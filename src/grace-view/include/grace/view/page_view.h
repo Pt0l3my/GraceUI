@@ -357,6 +357,7 @@ class PageView {
   struct Bounds {
     Rect row;
     Rect control;
+    Rect reach;  // where a press beside it still takes it: the row grown to §3.12's 32 px targets (D288)
   };
   Bounds bounds_of(std::string_view name) const;
   // Every element the last layout drew, by name, in drawing order.
@@ -470,6 +471,8 @@ class PageView {
     std::size_t index = 0;     // into rail_ or focus_ (top: 0)
     std::size_t segments = 0;  // a choice's
     Rect value;                // a slider's value: a press there types one (D266)
+    Rect reach;                // the rect grown about its centre to §3.12's 32 by 32 px, clipped as it is (D288); a
+                               // link in running text keeps its own
   };
   const Hit* hit_at(float x, float y) const;
   std::string name_of(Scope scope, std::size_t index) const;

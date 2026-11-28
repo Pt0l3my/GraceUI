@@ -4306,3 +4306,138 @@ TEST_CASE("this PC alone at registration: a pc_only topic on pc_only pages alone
   CHECK(refused([&](Json&, Json& s) { homed(s, true); }).find("shows a setting that lives on a pc_only page") !=
         std::string::npos);
 }
+
+namespace {
+
+// A built-in space's fixture topics (fixtures/<id>/topics.json), each set as its space would publish it, so that its
+// tables, filters, documents and editors are drawn.
+void with_fixture_topics(PageView& view, std::string_view id) {
+  std::ifstream file(std::string(GRACE_FIXTURES) + "/" + std::string(id) + "/topics.json");
+  REQUIRE(file);
+  std::stringstream text;
+  text << file.rdbuf();
+  const Json topics = Json::parse(text.str());  // kept: items() refers into it
+  for (const auto& [topic, body] : topics.items()) {
+    view.set_topic(topic, body);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("every target the menu draws reaches 32 by 32 px, a link in running text alone excepted (§3.12, D288)") {
+  for (const char* id : {"graceui", "demo"}) {
+    const auto pages = test::decoded<grace::protocol::SpacePages>(test::space(id).pages);
+    for (const grace::protocol::Page& page : pages.pages) {
+      if (page.browser_only.value_or(false)) {
+        continue;  // in the browser alone (D258), whose own audit checks it (D287)
+      }
+      const std::size_t tabs = page.tabs ? page.tabs->size() : 1;
+      for (std::size_t t = 0; t < tabs; ++t) {
+        PageView view = loaded(id, page.id);
+        with_fixture_topics(view, id);
+        if (page.flow && page.tabs) {
+          view.set_topic(page.flow->topic, Json::object({{"step", Json((*page.tabs)[t].id)}}));
+        } else {
+          for (std::size_t i = 0; i < t; ++i) {
+            press(view, Key::next_tab);
+          }
+        }
+        for (const float scale : {1.0f, 1.25f}) {
+          DisplayList list;
+          view.layout(Viewport{1920, 4320, scale}, test::fonts(), list);  // tall: nothing cut by the page's scroll
+          const float least = std::round(32 * scale);
+          for (const auto& [name, bounds] : view.all_bounds()) {
+            if (name.rfind("link:", 0) == 0) {
+              CHECK(bounds.reach.h == bounds.row.h);  // in running text: its own, as the browser's audit allows
+              continue;
+            }
+            CAPTURE(page.id);
+            CAPTURE(t);
+            CAPTURE(scale);
+            CAPTURE(name);
+            CHECK(bounds.reach.w >= least);
+            CHECK(bounds.reach.h >= least);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("a press beside a control drawn under 32 px reaches it; a press on what is drawn takes that (§3.12, D288)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  // A switch, 22 px tall in its 48 px row: 4 px under it turns it, 7 px under it only focuses the row.
+  const PageView::Bounds lit = view.bounds_of("setting:lantern.enabled");
+  REQUIRE(lit.control.h == doctest::Approx(22));
+  const float x = lit.control.x + lit.control.w / 2;
+  Action a = view.pointer(Pointer{Pointer::Kind::press, x, lit.control.bottom() + 4, 0});
+  REQUIRE(a.kind == Action::Kind::command);
+  CHECK(a.command.args == Json::object({{"key", "lantern.enabled"}, {"value", false}}));
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(view.pointer(Pointer{Pointer::Kind::press, x, lit.control.bottom() + 7, 0}).kind == Action::Kind::none);
+  CHECK(view.focused() == "setting:lantern.enabled");
+
+  // Every page element drawn under 32 px tall: a press 1 px above it, where nothing else is drawn, focuses it; a press
+  // 1 px inside a neighbour drawn there takes the neighbour.
+  std::size_t reached = 0;
+  for (const char* page : {"demo.behaviour", "demo.lamps", "demo.log", "demo.overview"}) {
+    PageView v = loaded("demo", page);
+    with_fixture_topics(v, "demo");
+    DisplayList l;
+    v.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), l);
+    const auto all = v.all_bounds();
+    for (const auto& [name, b] : all) {
+      if (b.row.h >= 30 || name.rfind("link:", 0) == 0 || name.find(':') == std::string::npos ||
+          name.rfind("rail:", 0) == 0 || name.rfind("top:", 0) == 0) {
+        continue;
+      }
+      const float px = b.row.x + b.row.w / 2;
+      const float py = b.row.y - 1;
+      bool covered = false;
+      for (const auto& [other, ob] : all) {
+        covered = covered || (px >= ob.row.x && px < ob.row.right() && py >= ob.row.y && py < ob.row.bottom());
+      }
+      CAPTURE(page);
+      CAPTURE(name);
+      PageView pressed = loaded("demo", page);
+      with_fixture_topics(pressed, "demo");
+      DisplayList again;
+      pressed.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), again);
+      pressed.pointer(Pointer{Pointer::Kind::press, px, py, 0});
+      if (covered) {
+        CHECK(pressed.focused() != name);  // its neighbour's, drawn there
+      } else {
+        CHECK(pressed.focused() == name);
+        ++reached;
+      }
+    }
+  }
+  CHECK(reached > 5);
+}
+
+TEST_CASE("pad mode forces 44 px rows on the rail and in search's results (§5.4, D288)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  const auto rows = [&](bool pad) {
+    view.set_pad_mode(pad);
+    DisplayList list;
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    std::vector<float> heights;
+    for (const auto& [name, b] : view.all_bounds()) {
+      if (name.rfind("rail:", 0) == 0 || (name == "search" && b.row.h > 30)) {
+        heights.push_back(b.row.h);
+      }
+    }
+    return heights;
+  };
+  press(view, Key::search);
+  type(view, "lamp");
+  const std::vector<float> keys = rows(false);
+  REQUIRE(keys.size() > 4);
+  CHECK(std::find(keys.begin(), keys.end(), 32.0f) != keys.end());  // a page's row
+  CHECK(std::find(keys.begin(), keys.end(), 40.0f) != keys.end());  // a category's, and a result's
+  for (const float h : rows(true)) {
+    CHECK(h == doctest::Approx(44));
+  }
+}

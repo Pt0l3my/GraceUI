@@ -17,7 +17,8 @@ if(GRACEUI_UNIT_TESTS)
     GRACE_VIEW_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
     GRACE_FILTER_CASES="${CMAKE_SOURCE_DIR}/fixtures/filter-cases.json"
     GRACE_DOCUMENT_CASES="${CMAKE_SOURCE_DIR}/fixtures/document-cases.json"
-    GRACE_TYPED_CASES="${CMAKE_SOURCE_DIR}/fixtures/typed-cases.json")
+    GRACE_TYPED_CASES="${CMAKE_SOURCE_DIR}/fixtures/typed-cases.json"
+    GRACE_FIXTURES="${CMAKE_SOURCE_DIR}/fixtures")
   gu_own_code(grace_view_tests)
   add_test(NAME grace_view_tests COMMAND grace_view_tests)
 endif()
