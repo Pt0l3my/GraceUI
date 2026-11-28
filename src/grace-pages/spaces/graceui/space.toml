@@ -81,6 +81,18 @@ effect = "now"
 availability = "live"
 
 [[setting]]
+key = "ui.menu.table_rows"
+type = "choice"
+default = "comfortable"
+choices = [{ value = "comfortable", label = "Comfortable" }, { value = "compact", label = "Compact" }]
+label = "Table rows"
+help = "Comfortable rows, or compact ones that show more of a table at once. With a pad, rows stay comfortable in game."
+synonyms = ["density", "dense", "compact", "row height"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
 key = "ui.menu.reduce_motion"
 type = "bool"
 default = false
@@ -159,11 +171,11 @@ sensitive = true
 id = "graceui.menu"
 category = "graceui"
 name = "Menu"
-description = "How the menu looks: its size, its theme, its motion and its type."
+description = "How the menu looks: its size, its theme, its motion, its type and its tables' rows."
 increment = "0.2"
 related = ["graceui.hotkeys", "graceui.browser"]
 help.purpose = "Choose how GraceUI's menu is drawn, in game and in the browser alike."
-help.steps = ["Set the menu's size with the slider; the menu redraws at once.", "Pick Grace Clear for brighter text and thicker outlines.", "Turn on Reduce motion or Plain text if fades or serif type bother you."]
+help.steps = ["Set the menu's size with the slider; the menu redraws at once.", "Pick Grace Clear for brighter text and thicker outlines.", "Turn on Reduce motion or Plain text if fades or serif type bother you.", "Choose compact table rows to see more of a long table at once."]
 
 [[page.sections]]
 id = "look"
@@ -173,7 +185,7 @@ blocks = [{ kind = "settings", keys = ["ui.scale", "ui.menu.theme"] }]
 [[page.sections]]
 id = "comfort"
 title = "Comfort"
-blocks = [{ kind = "settings", keys = ["ui.menu.reduce_motion", "ui.menu.plain_text"] }]
+blocks = [{ kind = "settings", keys = ["ui.menu.reduce_motion", "ui.menu.plain_text", "ui.menu.table_rows"] }]
 
 [[page]]
 id = "graceui.hotkeys"

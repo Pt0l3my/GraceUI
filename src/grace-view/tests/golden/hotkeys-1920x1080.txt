@@ -82,7 +82,7 @@ stroke  rule          340, 684 1540x175  r5 w1 clip1
 text    gold          365, 704   67x20   clip1 glyphs 7 "Related"
 line    rule          365, 734 1490x1    clip1
 text    ink.hi        380, 748   38x28   clip1 glyphs 4 "Menu"
-text    ink.mute      862, 749  548x25   clip1 glyphs 53 "How the menu looks: its size, its theme, its motion and its type."
+text    ink.mute      862, 749  700x25   clip1 glyphs 68 "How the menu looks: its size, its theme, its motion, its type and its tables' rows."
 text    gold         1820, 748    9x28   clip1 glyphs 1 "→"
 line    rule          365, 789 1490x1    clip1
 text    ink.hi        380, 803  131x28   clip1 glyphs 13 "Installed mods"

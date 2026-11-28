@@ -1892,6 +1892,11 @@ button.lives-in, button.link, button.quick__home {
   color: var(--ink-body);
 }
 
+/* Table rows: compact (§3.6, D290), GraceUI's ui.menu.table_rows, for every space's tables. */
+[data-compact-rows] .table td {
+  height: var(--size-row-compact);
+}
+
 /* A gap between columns, none before the first (D191). */
 .table th + th, .table td + td {
   padding-left: var(--space-16);

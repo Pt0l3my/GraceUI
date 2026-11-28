@@ -76,6 +76,7 @@ export function App({ session }: { session: Session }) {
     root.dataset.theme = typeof theme === "string" && THEMES.has(theme) ? theme : "grace";
     root.toggleAttribute("data-reduce-motion", session.stored(GRACEUI_SPACE, "ui.menu.reduce_motion") === true);
     root.toggleAttribute("data-plain-text", session.stored(GRACEUI_SPACE, "ui.menu.plain_text") === true);
+    root.toggleAttribute("data-compact-rows", session.stored(GRACEUI_SPACE, "ui.menu.table_rows") === "compact");
     const scale = scaleOf(session);
     root.style.setProperty("--ui-scale", String(scale));  // CSSOM, which the CSP allows
     menuWidth.value = window.innerWidth / scale;

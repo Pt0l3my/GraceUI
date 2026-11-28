@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "b0225bedbe42c935"
+    "hash": "ebe53e7cbdb7e45d"
   },
   "settings": [
     {
@@ -45,6 +45,33 @@
         "contrast",
         "colours",
         "high contrast"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.menu.table_rows",
+      "type": "choice",
+      "default": "comfortable",
+      "choices": [
+        {
+          "value": "comfortable",
+          "label": "Comfortable"
+        },
+        {
+          "value": "compact",
+          "label": "Compact"
+        }
+      ],
+      "label": "Table rows",
+      "help": "Comfortable rows, or compact ones that show more of a table at once. With a pad, rows stay comfortable in game.",
+      "synonyms": [
+        "density",
+        "dense",
+        "compact",
+        "row height"
       ],
       "home": "graceui.menu",
       "effect": "now",
