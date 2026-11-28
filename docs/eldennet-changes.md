@@ -2093,3 +2093,15 @@ a setting's Lives in and a related link are 32 px tall.
   level 2 before it in its document, which skips a level as a screen reader reads the page.
 - **The dump's text is unchanged**, so EldenNet's golden stays as it is.
 - **No change to the protocol or the ABI**; graceui.dll changes only in its version and the web app it serves.
+
+## 110. The menu's targets in game, and pad mode's 44 px rows (2026-11-28, D288; GraceUI 0.2.78)
+
+The in-game half of v1.0's accessibility pass. A click within 32 px of a control drawn smaller (a switch, a tab, a
+filter, a row action, a section's title) now takes it, while a click on whatever is drawn still takes that. Nothing
+drawn moves. In pad mode the rail's rows and search's results are 44 px tall, back to 40 and 32 once a key or the
+mouse is used.
+
+- **What to do.** Nothing. EldenNet's pages in game gain the larger targets as they are.
+- **EldenNet's goldens.** A dump of the menu in keyboard mode is unchanged. One taken in pad mode has its rail rows 44
+  px tall at scale 1 (55 at Menu size 1.25); accept it if you keep one.
+- **No change to the protocol or the ABI** (1.11); graceui.dll changes only in its version and its menu.
