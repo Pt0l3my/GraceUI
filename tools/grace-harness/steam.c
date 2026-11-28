@@ -2,7 +2,9 @@
  * of our own that exports the flat API's names GraceUI looks for when a text field is edited from a pad, and records each
  * call, so that a test build of GraceUI, told this module's name (GraceUI_Test_SetSteamModule), opens and closes its
  * "keyboard" with no Steam present. It is named as nothing of Steam's, and is never shipped. Two accessors, v010 and
- * v011, each with its own object, so that the check sees GraceUI take the newest one the library exports. */
+ * v011, each with its own object, so that the check sees GraceUI take the newest one the library exports. It also
+ * answers IsSteamRunningOnSteamDeck as the deck scenario sets it (G6, D289), and its accessors answer null while that
+ * scenario says Steam is not started in the game. */
 #include <windows.h>
 
 #include <stdbool.h>
@@ -17,6 +19,8 @@ static volatile LONG g_y;
 static volatile LONG g_w;
 static volatile LONG g_h;
 static volatile LONG g_newest = 1;  /* every call was on the v011 object */
+static volatile LONG g_deck;         /* IsSteamRunningOnSteamDeck's answer */
+static volatile LONG g_started = 1;  /* 0: Steam not started in the game, so its accessors answer null */
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved) {
   (void)module;
@@ -25,9 +29,25 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved) {
   return TRUE;
 }
 
-__declspec(dllexport) void* SteamAPI_SteamUtils_v010(void) { return &g_utils_v010; }
+__declspec(dllexport) void* SteamAPI_SteamUtils_v010(void) {
+  return InterlockedCompareExchange(&g_started, 0, 0) != 0 ? &g_utils_v010 : NULL;
+}
 
-__declspec(dllexport) void* SteamAPI_SteamUtils_v011(void) { return &g_utils_v011; }
+__declspec(dllexport) void* SteamAPI_SteamUtils_v011(void) {
+  return InterlockedCompareExchange(&g_started, 0, 0) != 0 ? &g_utils_v011 : NULL;
+}
+
+__declspec(dllexport) bool SteamAPI_ISteamUtils_IsSteamRunningOnSteamDeck(void* utils) {
+  if (utils != &g_utils_v011) {
+    InterlockedExchange(&g_newest, 0);
+  }
+  return InterlockedCompareExchange(&g_deck, 0, 0) != 0;
+}
+
+/* The deck scenario's switches: whether this is a Steam Deck, and whether Steam is started in the game. */
+__declspec(dllexport) void GraceHarnessSteam_SetDeck(LONG on) { InterlockedExchange(&g_deck, on); }
+
+__declspec(dllexport) void GraceHarnessSteam_SetStarted(LONG on) { InterlockedExchange(&g_started, on); }
 
 __declspec(dllexport) bool SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput(void* utils, int mode, int x, int y, int w,
                                                                             int h) {

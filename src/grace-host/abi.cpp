@@ -750,7 +750,10 @@ void test_set_anti_cheat_names(const wchar_t* module_prefix, const wchar_t* pare
   anticheat::set_names(module_prefix, parent);
 }
 
-void test_set_steam_module(const wchar_t* name) noexcept { steam::set_module_name(name); }
+void test_set_steam_module(const wchar_t* name) noexcept {
+  steam::set_module_name(name);
+  spaces::test_ask_deck_again();  // a first run asks the stand-in whether it is a Steam Deck (D289)
+}
 
 bool test_copy_notice(std::uint32_t index, GraceUiTestNotice& out) noexcept {
   grace::abi::Notice notice;

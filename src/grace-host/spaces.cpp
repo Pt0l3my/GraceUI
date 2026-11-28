@@ -33,6 +33,7 @@
 #include "input.h"
 #include "log.h"
 #include "session.h"
+#include "steam.h"
 #include "wake.h"
 
 namespace grace::host::spaces {
@@ -48,6 +49,13 @@ constinit std::uint64_t g_kept_quiet = 1;     // the quiet mods' revision last w
 constinit std::uint64_t g_kept_bindings = 0;  // the kept hotkey bindings' revision last written there (D208)
 constinit bool g_menu_key_applied = false;    // GraceUI's thread: hotkeys.menu applied once, at the start
 constinit bool g_keep_failed = false;
+// G6 (D289): a first run (no settings file) asks whether this is a Steam Deck, at each wake until Steam answers, and on
+// one sets the Menu size to 1.35. 0 nothing to ask, 1 asking, 2 answered; a test's GraceUI_Test_SetSteamModule asks again
+// (its own thread, hence atomic).
+constinit std::atomic<int> g_deck_check{0};
+constinit std::atomic<bool> g_first_run{false};
+constinit std::atomic<std::int64_t> g_deck_since_ms{0};
+constexpr std::int64_t kDeckWaitMs = 120000;  // Steam not started in two minutes: the environment's word alone
 constinit std::atomic<bool> g_running{false};
 constinit std::atomic<std::uint32_t> g_port{0};
 // An anti-cheat found after the first request (§7.2 item 1, D81): the server is closed for the rest of the session.
@@ -279,7 +287,11 @@ void restore_saved(grace::spaces::OwnSpace& own) {
   std::filesystem::path path;
   std::error_code error;
   if (!settings_path(path) || !std::filesystem::is_regular_file(path, error)) {
-    return;  // none yet: the defaults
+    // None yet: the defaults, and a first run, whose Menu size a Steam Deck sets (G6, D289).
+    g_first_run.store(true, std::memory_order_relaxed);
+    g_deck_since_ms.store(steady_ms(), std::memory_order_relaxed);
+    g_deck_check.store(1, std::memory_order_release);
+    return;
   }
   const std::uintmax_t size = std::filesystem::file_size(path, error);
   if (error || size > kSettingsFileMax) {
@@ -998,6 +1010,44 @@ void publish_ui_scale(const grace::spaces::OwnSpace& own) noexcept {
                         static_cast<float>(default_value), own.store().held("ui.menu.plain_text") == true);
 }
 
+namespace {
+
+// G6 (D289): on a first run, until it is answered, whether this is a Steam Deck; on one, ui.scale 1.35, as if the player
+// had chosen it in the menu (the same command, so the views, the mods' display event and the settings file follow),
+// unless the player chose a Menu size first.
+void check_deck(grace::spaces::OwnSpace& own) {
+  if (g_deck_check.load(std::memory_order_acquire) != 1) {
+    return;
+  }
+  if (own.saved_settings().contains("ui.scale")) {
+    g_deck_check.store(2, std::memory_order_release);
+    log_line("GraceUI's settings: a first run whose Menu size the player chose: no Steam Deck check");
+    return;
+  }
+  steam::Deck deck = steam::on_steam_deck();
+  if (deck == steam::Deck::not_yet) {
+    if (steady_ms() - g_deck_since_ms.load(std::memory_order_relaxed) < kDeckWaitMs) {
+      return;  // Steam not started yet, or busy: the next wake asks again
+    }
+    deck = steam::deck_variable() ? steam::Deck::variable : steam::Deck::no;
+  }
+  g_deck_check.store(2, std::memory_order_release);
+  if (deck == steam::Deck::no) {
+    log_line("GraceUI's settings: a first run, not on a Steam Deck: the Menu size is the default");
+    return;
+  }
+  protocol::Cmd command;
+  command.space = "graceui";
+  command.name = "settings.set";
+  command.args = protocol::Json::object({{"key", "ui.scale"}, {"value", 1.35}});
+  const grace::pages::Outcome out = own.apply(command);
+  log_line(out.ok ? "GraceUI's settings: a first run on a Steam Deck (%s), so the Menu size starts at 1.35 (G6)"
+                  : "GraceUI's settings: a first run on a Steam Deck (%s), but the Menu size could not be set",
+           deck == steam::Deck::steam ? "Steam says so" : "Steam's SteamDeck variable says so");
+}
+
+}  // namespace
+
 void keep_own_settings() noexcept {
   grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire);
   if (own == nullptr || (own->revision() == g_kept_revision && session::quiet().ids_revision() == g_kept_quiet &&
@@ -1119,6 +1169,7 @@ void serve() noexcept {
     refresh_topics(*own_space);  // the Mods page: a mod came or went, or a quiet one posted (D181)
     own_space->serve();
     registry().expire(std::chrono::steady_clock::now());
+    check_deck(*own_space);  // a first run on a Steam Deck: its Menu size (G6, D289)
     // A change from a browser while the menu is closed: the mods hear of it, and the next session keeps it (D179).
     publish_ui_scale(*own_space);
     publish_menu_key(*own_space);  // hotkeys.menu, live since D208
@@ -1267,6 +1318,14 @@ void test_view(TestView& out) noexcept {
 }
 
 void test_set_recheck_ms(std::uint32_t ms) noexcept { g_test_recheck_ms.store(ms, std::memory_order_relaxed); }
+
+void test_ask_deck_again() noexcept {
+  if (g_first_run.load(std::memory_order_relaxed)) {
+    g_deck_since_ms.store(steady_ms(), std::memory_order_relaxed);
+    g_deck_check.store(1, std::memory_order_release);
+    hooks::wake();
+  }
+}
 
 std::uint32_t test_pairing_code(char* out, std::uint32_t capacity) noexcept {
   if (out == nullptr || capacity == 0) {

@@ -84,6 +84,9 @@ struct TestView {
 void test_view(TestView& out) noexcept;
 // The module re-check's interval, for a test: 0 keeps 60 s.
 void test_set_recheck_ms(std::uint32_t ms) noexcept;
+// A first run's Steam Deck check asked again (GraceUI_Test_SetSteamModule, D289): a test names its stand-in for Steam's
+// library after GraceUI's thread may have asked the real one. Nothing on a run that found a settings file.
+void test_ask_deck_again() noexcept;
 // The code the pairing sheet shows (G9), as GraceUI_Test_GetPairingCode reads it: its length, 0 while none shows.
 std::uint32_t test_pairing_code(char* out, std::uint32_t capacity) noexcept;
 // The network listener's addresses for a test (127.0.0.2), taken at the server's next start.
