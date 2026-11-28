@@ -54,6 +54,16 @@ On the block:
 - `page`: rows read a page at a time from a command of the space's, with Show more (1.14). See
   [The protocol](protocol.md#rows-a-page-at-a-time-114).
 
+How tall a row is belongs to the player, not the page data:
+- Rows are comfortable by default: 44 px in the browser and 48 in game.
+- GraceUI › Menu's Table rows makes every space's rows compact, 36 px (GraceUI 0.2.80, D290). In game, pad mode keeps
+  them comfortable.
+- A row's controls keep their size, centred in the row.
+- In game, a press within 32 px of a control drawn smaller still reaches it (0.2.78, D288).
+
+So a page counts on no row height, and a golden of a page with a table is taken at the default, as `check:space` and
+grace-dev take it.
+
 ### Report previews
 
 A report preview shows what a report would hold before the player sends or saves it (1.12):
