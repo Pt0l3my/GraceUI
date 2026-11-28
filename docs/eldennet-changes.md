@@ -2078,3 +2078,18 @@ has always said; GraceUI 0.2.75 and earlier answered `GRACEUI_REFUSED`. Every ot
 - **What to do.** Nothing, if eldennet.dll registers its space before it publishes, as it does. If anything of yours
   treats `REFUSED` from `publish` as a fault to log, a `NOT_YET` there now means only "register first".
 - **No change to the protocol or the ABI's layout**; ABI 1.11 as before.
+
+## 109. The browser view's accessibility audit, and the space check runs it (2026-11-28, D287; GraceUI 0.2.77)
+
+The browser view passes an accessibility audit of GraceUI's own on every page: every control named, ARIA's roles and
+their states, references to elements that are there, one main landmark, headings that skip no level, and targets of
+32 by 32 px or more at the default Menu size. Its fixes change what EldenNet's pages look like in the browser in three
+small ways: a switch is a 48 × 32 target around the same 40 × 22 track, a slider's track and value are 32 px tall, and
+a setting's Lives in and a related link are 32 px tall.
+
+- **What to do.** Run the space check over EldenNet's space folder with GraceUI 0.2.77's web app: it now also fails on
+  an audit finding, each named once with the page, the theme and the element. A finding in GraceUI's own drawing is
+  GraceUI's to fix: send it. One in the page data is EldenNet's: for example, a document heading of level 3 with no
+  level 2 before it in its document, which skips a level as a screen reader reads the page.
+- **The dump's text is unchanged**, so EldenNet's golden stays as it is.
+- **No change to the protocol or the ABI**; graceui.dll changes only in its version and the web app it serves.

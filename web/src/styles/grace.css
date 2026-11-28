@@ -1236,6 +1236,13 @@ ul, ol {
   grid-column: 2;
 }
 
+/* A link-like button (a shortcut's home, a Related link): its words as a link's, its target 32 px tall (§3.12). */
+button.lives-in, button.link, button.quick__home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
 .lives-in {
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
@@ -1248,7 +1255,7 @@ ul, ol {
   color: var(--gold-hi);
 }
 
-/* Switch (§3.8): 40 × 22, the word beside it. */
+/* Switch (§3.8): 40 × 22, the word beside it; the button its 48 × 32 target around the track (§3.12). */
 .switch-wrap {
   display: inline-flex;
   align-items: center;
@@ -1257,6 +1264,21 @@ ul, ol {
 
 .switch {
   position: relative;
+  flex: none;
+  width: 48px;
+  height: 32px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 5px;
   width: 40px;
   height: 22px;
   box-sizing: border-box;
@@ -1268,8 +1290,8 @@ ul, ol {
 
 .switch__knob {
   position: absolute;
-  top: 2px;
-  left: 2px;
+  top: 8px;
+  left: 7px;
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -1277,17 +1299,17 @@ ul, ol {
   transition: left var(--dur-state), background-color var(--dur-state);
 }
 
-.switch[aria-checked="true"] {
+.switch[aria-checked="true"]::before {
   background: var(--gold);
   border-color: var(--gold);
 }
 
 .switch[aria-checked="true"] .switch__knob {
-  left: calc(100% - 18px);
+  left: 25px;
   background: var(--on-gold);
 }
 
-.switch[aria-checked="true"]:focus-visible, .button--primary:focus-visible {
+.button--primary:focus-visible {
   box-shadow: 0 0 0 1px var(--ground-well);
 }
 
@@ -1302,7 +1324,7 @@ ul, ol {
   cursor: default;
 }
 
-.switch[aria-disabled="true"] {
+.switch[aria-disabled="true"]::before {
   border-color: var(--edge);
   background: var(--ground-well);
 }
@@ -1311,7 +1333,8 @@ ul, ol {
   background: var(--ink-off);
 }
 
-/* Slider (§3.8): a 4 px well track, an 18 px gold.hi thumb, the value and its unit. */
+/* Slider (§3.8): a 4 px well track, an 18 px gold.hi thumb, the value and its unit; the track's target and the
+ * value's 32 px tall (§3.12). */
 .slider {
   display: inline-flex;
   align-items: center;
@@ -1322,7 +1345,7 @@ ul, ol {
 .slider__track {
   position: relative;
   flex: 1;
-  height: 24px;
+  height: 32px;
   cursor: pointer;
   touch-action: none;
   --fill: 0;
@@ -1333,7 +1356,7 @@ ul, ol {
   position: absolute;
   left: 0;
   right: 0;
-  top: 10px;
+  top: 14px;
   height: 4px;
   border-radius: 2px;
   background: var(--ground-well);
@@ -1343,7 +1366,7 @@ ul, ol {
 .slider__fill {
   position: absolute;
   left: 0;
-  top: 10px;
+  top: 14px;
   height: 4px;
   width: calc(var(--fill) * 100%);
   border-radius: 2px;
@@ -1352,7 +1375,7 @@ ul, ol {
 
 .slider__thumb {
   position: absolute;
-  top: 3px;
+  top: 7px;
   left: calc(var(--fill) * 100% - 9px);
   width: 18px;
   height: 18px;
@@ -1367,6 +1390,7 @@ ul, ol {
 
 .slider__value {
   min-width: 64px;
+  min-height: 32px;
   padding: 0;
   text-align: right;
   font-family: var(--stack-mono);

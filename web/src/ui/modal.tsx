@@ -25,7 +25,7 @@ export function Modal({ open, onClose, labelledBy, size, children }: {
     }
   }, [open]);
   return (
-    <dialog ref={dialog} class={`modal modal--${size}`} aria-labelledby={labelledBy}
+    <dialog ref={dialog} class={`modal modal--${size}`} aria-labelledby={open ? labelledBy : undefined}
             onClose={() => {
               onClose();
               const back = opener.current as HTMLElement | null;
