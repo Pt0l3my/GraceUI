@@ -108,8 +108,8 @@ Each checks a mod's pages without the game.
   `web/`, opens the real browser view over a space's files and prints what it shows, for this PC's browser and for a
   paired device, in both themes. It fails on a console error, a CSP violation, a request outside the page's origin, a
   text under 4.5:1, or a finding of the browser view's accessibility audit (a control with no name, a heading that
-  skips a level, a target under 32 px, D287). Its dump is a golden of the mod's own: `--golden` compares with it, and `--update` writes it.
-  Nothing it prints names the folder or any path (PV3).
+  skips a level, a target under 32 px, D287). Its dump is a golden of the mod's own: `--golden` compares with it, and
+  `--update` writes it. Nothing it prints names the folder or any path (PV3).
 
 ## A bug report
 

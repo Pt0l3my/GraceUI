@@ -39,6 +39,17 @@ std::string lower(std::string_view text) {
 // A tri-state's three values, its third auto or inherit (D163), and their labels.
 constexpr std::size_t kNone = static_cast<std::size_t>(-1);  // no focus index: nothing the pointer can act on
 
+// §3.12's least mouse target, 32 by 32 px at scale 1 (D288): a press beside a control drawn smaller, within that, reaches
+// it, and a press on what is drawn always takes what is drawn there.
+constexpr float kLeastTarget = 32;
+
+// A rectangle grown about its centre to at least `least` across and down; one as large already is itself.
+Rect reach_of(Rect r, float least) {
+  const float dw = std::max(0.0f, least - r.w);
+  const float dh = std::max(0.0f, least - r.h);
+  return Rect{r.x - std::floor(dw / 2), r.y - std::floor(dh / 2), r.w + dw, r.h + dh};
+}
+
 const char* tri_value(const Setting& s, int i) {
   if (i < 2) {
     return i == 0 ? "on" : "off";
@@ -2685,7 +2696,7 @@ std::vector<std::pair<std::string, PageView::Bounds>> PageView::all_bounds() con
   std::vector<std::pair<std::string, Bounds>> out;
   out.reserve(hits_.size());
   for (const Hit& h : hits_) {
-    out.emplace_back(name_of(h.scope, h.index), Bounds{h.rect, h.control.w > 0 ? h.control : h.rect});
+    out.emplace_back(name_of(h.scope, h.index), Bounds{h.rect, h.control.w > 0 ? h.control : h.rect, h.reach});
   }
   return out;
 }
@@ -2693,7 +2704,7 @@ std::vector<std::pair<std::string, PageView::Bounds>> PageView::all_bounds() con
 PageView::Bounds PageView::bounds_of(std::string_view name) const {
   for (const Hit& h : hits_) {
     if (name_of(h.scope, h.index) == name) {
-      return Bounds{h.rect, h.control.w > 0 ? h.control : h.rect};
+      return Bounds{h.rect, h.control.w > 0 ? h.control : h.rect, h.reach};
     }
   }
   return {};
@@ -2834,13 +2845,28 @@ Action PageView::change(const Setting& s, int direction, bool shift) {
 // ---- The mouse (§5.5).
 
 const PageView::Hit* PageView::hit_at(float x, float y) const {
+  const auto inside = [&](const Rect& r) { return x >= r.x && x < r.right() && y >= r.y && y < r.bottom(); };
   for (std::size_t i = hits_.size(); i-- > 0;) {  // the last drawn is on top
-    const Rect& r = hits_[i].rect;
-    if (x >= r.x && x < r.right() && y >= r.y && y < r.bottom()) {
+    if (inside(hits_[i].rect)) {
       return &hits_[i];
     }
   }
-  return nullptr;
+  // On nothing drawn: the nearest of the controls whose reach holds the press (D288), the last drawn if two are as near.
+  const Hit* best = nullptr;
+  float nearest = 0;
+  for (std::size_t i = hits_.size(); i-- > 0;) {
+    const Hit& h = hits_[i];
+    if (!inside(h.reach)) {
+      continue;
+    }
+    const float dx = std::max({h.rect.x - x, 0.0f, x - h.rect.right()});
+    const float dy = std::max({h.rect.y - y, 0.0f, y - h.rect.bottom()});
+    if (best == nullptr || dx * dx + dy * dy < nearest) {
+      best = &h;
+      nearest = dx * dx + dy * dy;
+    }
+  }
+  return best;
 }
 
 Action PageView::slide(float x) {
@@ -3000,7 +3026,11 @@ Action PageView::pointer_body(const Pointer& in) {
   page_focus_ = target.index;
   const Focus f = focus_[target.index];
   const Rect& c = target.control;
-  const bool on_control = c.w > 0 && in.x >= c.x && in.x < c.right() && in.y >= c.y && in.y < c.bottom();
+  // On its control, or within §3.12's 32 px of a control drawn smaller (a switch is 22 tall), inside its row (D288).
+  const Rect r = reach_of(c, std::round(kLeastTarget * scale_));
+  const Rect& row = target.rect;
+  const bool on_control = c.w > 0 && in.x >= std::max(r.x, row.x) && in.x < std::min(r.right(), row.right()) &&
+                          in.y >= std::max(r.y, row.y) && in.y < std::min(r.bottom(), row.bottom());
   switch (f.kind) {
     case FocusKind::setting:
     case FocusKind::shortcut: {
@@ -5586,23 +5616,38 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     edit_box_ = {};
     edit_stops_.clear();
     prose_stops_.clear();
-    const auto hit = [&](Rect rect, Scope scope, std::size_t index, Rect control = {}, Rect track = {},
-                         std::size_t segments = 0, Rect value = {}) {
+    // §3.12's 32 px targets (D288): each hit reaches a press beside it within them, clipped as the hit is.
+    const float least = std::round(kLeastTarget * s);
+    const auto clipped = [&](Rect rect) {
       const Rect& clip = out.clips[c.clip];
       const float left = std::max(rect.x, clip.x);
       const float top = std::max(rect.y, clip.y);
       const float right = std::min(rect.right(), clip.right());
       const float bottom = std::min(rect.bottom(), clip.bottom());
-      if (right > left && bottom > top && index != kNone) {
-        hits_.push_back(Hit{Rect{left, top, right - left, bottom - top}, control, track, scope, index, segments, value});
+      return Rect{left, top, std::max(0.0f, right - left), std::max(0.0f, bottom - top)};
+    };
+    const auto add_hit = [&](Rect rect, Rect reach, Scope scope, std::size_t index, Rect control, Rect track,
+                             std::size_t segments, Rect value) {
+      const Rect at = clipped(rect);
+      if (at.w > 0 && at.h > 0 && index != kNone) {
+        hits_.push_back(Hit{at, control, track, scope, index, segments, value, clipped(reach)});
       }
+    };
+    const auto hit = [&](Rect rect, Scope scope, std::size_t index, Rect control = {}, Rect track = {},
+                         std::size_t segments = 0, Rect value = {}) {
+      add_hit(rect, reach_of(rect, least), scope, index, control, track, segments, value);
+    };
+    // A link in running text keeps its own rect: grown, it would cover the lines above and below it (WCAG 2.2's inline
+    // exception, as the browser view's audit, D287).
+    const auto text_hit = [&](Rect rect, Scope scope, std::size_t index) {
+      add_hit(rect, rect, scope, index, {}, {}, 0, {});
     };
     const auto hovered = [&](Rect rect) {
       const Rect& clip = out.clips[c.clip];
       const auto inside = [&](const Rect& r) {
         return pointer_x_ >= r.x && pointer_x_ < r.right() && pointer_y_ >= r.y && pointer_y_ < r.bottom();
       };
-      return pointer_in_ && drag_.empty() && inside(rect) && inside(clip);
+      return pointer_in_ && drag_.empty() && inside(reach_of(rect, least)) && inside(clip);
     };
     const auto focus_index = [&](FocusKind kind, std::string_view id) {
       for (std::size_t i = 0; i < focus_.size(); ++i) {
@@ -5714,7 +5759,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                               : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
                                                                 : nullptr;
       const bool is_page = e.own_page() || (other != nullptr && !other->category);
-      return std::round((is_page ? size::rail_page : size::rail_category) * s);
+      // Pad mode forces 44 px rows (§5.4; D242 left them to v1.0's accessibility pass, D288).
+      return std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
     };
     std::size_t first_foot = rail_.size();
     for (std::size_t i = 0; i < rail_.size() && first_foot == rail_.size(); ++i) {
@@ -6917,7 +6963,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   c.text(run, role, run_x, cy + std::round((lh - line_height(role, s)) / 2), rw + 1, ink);
                   if (is_link) {
                     const Rect r{run_x, cy, rw, lh};
-                    hit(r, Scope::page, focus_index(FocusKind::link, id));
+                    text_hit(r, Scope::page, focus_index(FocusKind::link, id));
                     if (!ringed && page_focus(FocusKind::link, id)) {
                       c.focused(r);
                       ringed = true;
@@ -8253,7 +8299,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     if (edit_.kind == EditKind::search && !search_query_.empty()) {
       c.clip = 0;
       const float rr = std::round(tokens::radius::control * s);
-      const float rh = std::round(40 * s);
+      const float rh = std::round((pad_mode_ ? size::row : 40) * s);  // 44 in pad mode (§5.4, D288)
       const float list_w = std::round(std::min(page_w - 2 * gutter, 560 * s));
       const std::size_t shown_rows = std::max<std::size_t>(search_hits_.size(), 1);
       const Rect list{search.x, search.bottom() + std::round(6 * s), list_w,
