@@ -2069,3 +2069,12 @@ floor's protocol minor in the page data (your `PROTOCOL_MINOR`), and `--check` f
   from every view, before the space hears of it (it always has: serve::confirmed); a setting's type and bounds are the
   space's alone to check.
 - **No change to the protocol or the ABI**; graceui.dll changes only in its version.
+
+## 108. publish before register_pages answers not yet (2026-11-28, D286; GraceUI 0.2.76)
+
+`publish` from a mod that has not registered its space now answers `GRACEUI_NOT_YET`, whatever the frame, as graceui.h
+has always said; GraceUI 0.2.75 and earlier answered `GRACEUI_REFUSED`. Every other answer of `publish` is as before.
+
+- **What to do.** Nothing, if eldennet.dll registers its space before it publishes, as it does. If anything of yours
+  treats `REFUSED` from `publish` as a fault to log, a `NOT_YET` there now means only "register first".
+- **No change to the protocol or the ABI's layout**; ABI 1.11 as before.
