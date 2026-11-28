@@ -128,6 +128,31 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("Table rows: compact rows are 36 px tall in every space's tables, comfortable ones 44 (§3.6, D290)", async () => {
+    const { page, close } = await fresh();
+    try {
+      const rowHeight = async () => {
+        await page.locator(".table td").first().waitFor({ timeout: 5000 });
+        return page.evaluate(() => getComputedStyle(document.querySelector(".table td") as Element).height);
+      };
+      await openFromRail(page, "lanterns", "demo.keepers");
+      assert.equal(await rowHeight(), "44px");
+      await openFromRail(page, "graceui", "graceui.menu");
+      await page.locator("[data-row='setting:ui.menu.table_rows'] [role=radio]", { hasText: "Compact" }).click();
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-compact-rows"));
+      await openFromRail(page, "lanterns", "demo.keepers");
+      assert.equal(await rowHeight(), "36px");
+      await openFromRail(page, "graceui", "graceui.menu");
+      await page.locator("[data-row='setting:ui.menu.table_rows'] [role=radio]", { hasText: "Comfortable" }).click();
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-compact-rows"));
+      await openFromRail(page, "lanterns", "demo.keepers");
+      assert.equal(await rowHeight(), "44px");
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("components draw their topics: tiles, a sentence, a live feed newest first, a log tail; nothing published, an empty state",
        async () => {
     const spaces = builtinSpaces();

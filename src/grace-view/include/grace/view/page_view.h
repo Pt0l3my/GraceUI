@@ -347,6 +347,8 @@ class PageView {
   // without it, as a keyboard player sees it (grace-dev's dumps).
   void set_pad_mode(bool on) noexcept { pad_mode_ = on; }
   bool pad_mode() const noexcept { return pad_mode_; }
+  // ui.menu.table_rows is compact (§3.6, D290): a table's rows 36 px tall, but in pad mode, which keeps them as they are.
+  void set_compact_rows(bool on) noexcept { compact_rows_ = on; }
   // Whether the key hints are drawn (View on a pad turns them off and on, D242), and the footer's words as the last
   // layout drew them: the keys' names and labels, or in pad mode the buttons' ("A  Toggle    B  Back").
   void set_hints_shown(bool shown) noexcept { hints_shown_ = shown; }
@@ -673,6 +675,7 @@ class PageView {
   bool pointer_in_ = false;     // the pointer is over the menu: hover tints
   bool focus_shown_ = true;     // the focus ring is drawn (G42)
   bool pad_mode_ = false;       // the key hints as the pad's buttons (D242)
+  bool compact_rows_ = false;   // ui.menu.table_rows is compact (D290)
   bool hints_shown_ = true;     // the key hints drawn (View, D242)
   std::string footer_;          // the footer's words as the last layout drew them
   float pointer_x_ = 0;

@@ -22,13 +22,14 @@
       "id": "graceui.menu",
       "category": "graceui",
       "name": "Menu",
-      "description": "How the menu looks: its size, its theme, its motion and its type.",
+      "description": "How the menu looks: its size, its theme, its motion, its type and its tables' rows.",
       "help": {
         "purpose": "Choose how GraceUI's menu is drawn, in game and in the browser alike.",
         "steps": [
           "Set the menu's size with the slider; the menu redraws at once.",
           "Pick Grace Clear for brighter text and thicker outlines.",
-          "Turn on Reduce motion or Plain text if fades or serif type bother you."
+          "Turn on Reduce motion or Plain text if fades or serif type bother you.",
+          "Choose compact table rows to see more of a long table at once."
         ]
       },
       "related": [
@@ -58,7 +59,8 @@
               "kind": "settings",
               "keys": [
                 "ui.menu.reduce_motion",
-                "ui.menu.plain_text"
+                "ui.menu.plain_text",
+                "ui.menu.table_rows"
               ]
             }
           ]

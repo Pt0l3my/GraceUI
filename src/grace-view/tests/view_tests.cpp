@@ -4441,3 +4441,30 @@ TEST_CASE("pad mode forces 44 px rows on the rail and in search's results (§5.4
     CHECK(h == doctest::Approx(44));
   }
 }
+
+TEST_CASE("compact table rows are 36 px tall, but in pad mode; the rest of the page as before (§3.6, D290)") {
+  PageView mods = loaded("graceui", "graceui.mods");
+  with_fixture_topics(mods, "graceui");
+  const auto layout = [&](bool compact, bool pad) {
+    mods.set_compact_rows(compact);
+    mods.set_pad_mode(pad);
+    DisplayList list;
+    mods.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), list);
+    return mods.bounds_of("cell:graceui.mods/tide-charts");
+  };
+  const PageView::Bounds comfortable = layout(false, false);
+  REQUIRE(comfortable.row.w > 0);
+  CHECK(comfortable.row.h == doctest::Approx(48));
+  const PageView::Bounds compact = layout(true, false);
+  CHECK(compact.row.h == doctest::Approx(36));
+  CHECK(compact.row.y <= comfortable.row.y);  // no lower: a table above it is compact too
+  CHECK(compact.control.h == doctest::Approx(22));             // its switch as before, centred in the row
+  CHECK(compact.control.y == doctest::Approx(compact.row.y + 7));
+  CHECK(layout(true, true).row.h == doctest::Approx(48));      // pad mode keeps them comfortable
+  // A settings row is no table row: its height stays.
+  PageView menu = loaded("graceui", "graceui.menu");
+  menu.set_compact_rows(true);
+  DisplayList list;
+  menu.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(menu.bounds_of("setting:ui.menu.theme").row.h >= 48);
+}

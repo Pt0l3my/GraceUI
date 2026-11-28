@@ -169,6 +169,7 @@ struct State {
   double ui_scale = 1.0;
   bool plain = false;  // ui.menu.plain_text: the serif and display roles in Noto Sans (§3.4, D267)
   bool clear = false;  // ui.menu.theme is Grace Clear
+  bool compact = false;  // ui.menu.table_rows is compact: every space's tables (D290)
   std::vector<std::unique_ptr<SpaceView>> spaces;  // the mods' first, in the order they registered, GraceUI's last
   std::size_t active = 0;                          // the space whose page is open
   std::string last_content;                        // the mod's space last open: its wordmark heads GraceUI's rail
@@ -648,6 +649,7 @@ void take_effects(State& m) {
   m.plain = store.held("ui.menu.plain_text") == true;
   g_plain_text.store(m.plain ? 1 : 0, std::memory_order_relaxed);
   g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
+  m.compact = store.held("ui.menu.table_rows") == "compact";
   own_view(m).view.set_values(store.values());
   m.revision = own_space().revision();
   spaces::publish_ui_scale(own_space());  // the mods hear of a new ui.scale (D180)
@@ -1021,6 +1023,7 @@ void publish(State& m) {
   const float scale = static_cast<float>(m.height) / 1080.0f * static_cast<float>(m.ui_scale);  // §3.13
   active_view(m).set_focus_shown(m.focus_shown);  // the menu's, whichever space's view is drawn (G42)
   active_view(m).set_pad_mode(m.pad_mode);        // likewise the last device used, and View's toggle (D242)
+  active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
   active_view(m).set_hints_shown(m.hints_shown);
   active_view(m).layout(grace::view::Viewport{static_cast<float>(m.width), static_cast<float>(m.height), scale},
                         *fonts, m.list);

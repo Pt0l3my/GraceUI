@@ -7623,6 +7623,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               y += std::round(line_height(TypeRole::ui_sm, s) + 10 * s);
             }
+            // A table's rows: compact ones 36 px tall when the player chose them, but in pad mode (§3.6, D290).
+            const float table_row_h = compact_rows_ && !pad_mode_ ? std::round(size::row_compact * s) : row_h;
             for (const std::size_t r : shown_lines) {
               const Json& line = rows[r];
               if (!line.is_object()) {
@@ -7631,7 +7633,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const std::string row_key = sw != nullptr ? cell_words(line, (*sw)["key"].get<std::string>()) : std::string();
               const std::string cell_id = cell_base(block) + "/" + (row_key.empty() ? std::to_string(r) : row_key);
               const auto refusal = sw != nullptr ? refusals_.find(cell_id) : refusals_.end();
-              const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, row_h};
+              const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, table_row_h};
               // A row with a drawer (D256): a mark at its start, pointing down while its drawer is open.
               const std::string drawer_id = drawer_columns.empty() || !row_has_drawer(*table, line)
                                                 ? std::string()
@@ -7645,7 +7647,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float mark_w = lead_w;  // the mark's room on every row, so that the columns line up (D262)
               if (!drawer_id.empty()) {
                 const float m = std::round(10 * s);
-                c.triangle(Rect{row.x, y + std::round((row_h - m) / 2), m, m}, drawer_shown ? Facing::down : Facing::right,
+                c.triangle(Rect{row.x, y + std::round((table_row_h - m) / 2), m, m}, drawer_shown ? Facing::down : Facing::right,
                            Colour::ink_mute);
                 hit(row, Scope::page, focus_index(FocusKind::drawer, drawer_id));
                 if (page_focus(FocusKind::drawer, drawer_id)) {
@@ -7667,7 +7669,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
                 cells[k] = std::move(words);
               }
-              const float label_y = y + std::round((row_h - line_height(TypeRole::ui, s)) / 2);
+              const float label_y = y + std::round((table_row_h - line_height(TypeRole::ui, s)) / 2);
               c.text(label, TypeRole::ui, row.x + mark_w, label_y, row.w / 3 - std::round(12 * s) - mark_w, Colour::ink_hi);
               // Its row actions (D192), right-aligned, the last at the row's end; a switch, if any, before them.
               float right = row.right();
@@ -7682,7 +7684,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const std::string words = running("row:" + id) ? "Working…" : asking ? "Press again to confirm" : act.label;
                 const std::uint8_t alpha = asking && !armed() ? 128 : 255;  // its confirmation waits (D274)
                 const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
-                const Rect button{right - w, y + std::round((row_h - 28 * s) / 2), w, std::round(28 * s)};
+                const Rect button{right - w, y + std::round((table_row_h - 28 * s) / 2), w, std::round(28 * s)};
                 const float rr = std::round(tokens::radius::control * s);
                 Colour ink = Colour::ink_hi;
                 if (act.tone == protocol::ActionTone::primary) {
@@ -7710,7 +7712,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const std::string id = secret_id(block, line, r);
                 if (edit_.kind == EditKind::row_secret && edit_.id == id) {
                   const float fw = std::round(240 * s);
-                  const Rect box{right - fw, y + std::round((row_h - 28 * s) / 2), fw, std::round(28 * s)};
+                  const Rect box{right - fw, y + std::round((table_row_h - 28 * s) / 2), fw, std::round(28 * s)};
                   draw_field(box, {}, Colour::ink_body, true, 255, TypeRole::ui_sm);
                   hit(box, Scope::page, focus_index(FocusKind::row_secret, id));
                   if (page_focus(FocusKind::row_secret, id)) {
@@ -7720,7 +7722,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 } else {
                   const char* set_words = "Set";
                   const float w = c.width(set_words, TypeRole::ui_sm) + std::round(24 * s);
-                  const Rect button{right - w, y + std::round((row_h - 28 * s) / 2), w, std::round(28 * s)};
+                  const Rect button{right - w, y + std::round((table_row_h - 28 * s) / 2), w, std::round(28 * s)};
                   c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s),
                            std::round(tokens::radius::control * s));
                   c.text(set_words, TypeRole::ui_sm, button.x + std::round(12 * s),
@@ -7737,7 +7739,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               const float actions_w = row.right() - right;
               const float rest_w = (sw != nullptr ? row.w - control_w : row.w) - actions_w - row.w / 3 - std::round(12 * s);
-              const float cell_y = y + std::round((row_h - line_height(TypeRole::ui_sm, s)) / 2);
+              const float cell_y = y + std::round((table_row_h - line_height(TypeRole::ui_sm, s)) / 2);
               if (slotted) {
                 // Each cell in its column's slot, within this row's own controls; an empty one leaves its slot empty.
                 const float limit = row.right() - actions_w - (sw != nullptr ? control_w : 0.0f) - std::round(12 * s);
@@ -7754,11 +7756,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (sw != nullptr) {
                 const std::string words = cell_words(line, switch_column);
                 const bool on = words == (*sw)["on"].get<std::string>();
-                const Rect control{right - std::round(40 * s), y + std::round((row_h - 22 * s) / 2),
+                const Rect control{right - std::round(40 * s), y + std::round((table_row_h - 22 * s) / 2),
                                    std::round(40 * s), std::round(22 * s)};
                 const float word_w = c.width(words, TypeRole::ui_sm);
                 c.text(words, TypeRole::ui_sm, control.x - std::round(12 * s) - word_w,
-                       y + std::round((row_h - line_height(TypeRole::ui_sm, s)) / 2), word_w + 1, Colour::ink_body);
+                       y + std::round((table_row_h - line_height(TypeRole::ui_sm, s)) / 2), word_w + 1, Colour::ink_body);
                 if (on) {
                   c.fill(control, Colour::gold, control.h / 2);
                 } else {
@@ -7774,7 +7776,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   c.focused(control);
                 }
               }
-              y += row_h;
+              y += table_row_h;
               const auto said = refusal != refusals_.end() ? refusal : refusals_.find(row_refusal_id);
               if (said != refusals_.end()) {  // the space's reason, under its row (§5.7)
                 c.text(said->second, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::rot);
