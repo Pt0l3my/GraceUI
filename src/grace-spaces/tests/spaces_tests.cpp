@@ -175,6 +175,10 @@ TEST_CASE("sub, publish, cmd and answer across the ABI, end to end through the s
   CHECK(registry.publish(kMod, R"({"v":1,"t":"state","space":"demo","topic":"lantern.log","rev":1,"body":{}})", why) ==
         Status::refused);
   CHECK(registry.publish(kMod, "lantern", why) == Status::refused);
+  // A mod with no space: not yet, whatever it sends, as graceui.h promises (D286).
+  CHECK(registry.publish(kMod + 1, R"({"v":1,"t":"state","space":"demo","topic":"lantern.status","rev":1,"body":{}})",
+                         why) == Status::not_yet);
+  CHECK(registry.publish(kMod + 1, "lantern", why) == Status::not_yet);
 
   // A command: the mod polls its cmd frame and a reply handle; a buffer too small keeps it for the next poll.
   REQUIRE(view->send_json(frame("cmd", {{"space", "demo"}, {"id", 42}, {"name", "lantern.trim"}, {"args", Json::object()}})));
