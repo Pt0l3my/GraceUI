@@ -131,6 +131,10 @@ the game at first (§7.2 item 26).
 
 **Owner's words.** "that's okay."
 
+*Later (2026-11-28):* built in GraceUI 0.2.79 (DESIGN D289), as decided. GraceUI asks Steam's
+`IsSteamRunningOnSteamDeck` at each wake of a first run until Steam is started. Where the game's library predates that
+call, the `SteamDeck=1` that Steam sets on a Deck answers instead. Nothing is set if the player chose a size first.
+
 ## G7
 
 **Later-version features in the sidebar: "WIP"** · *2026-11-07 · Decided by the owner, as recommended, with the tag named "WIP"*
