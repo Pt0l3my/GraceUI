@@ -2116,3 +2116,14 @@ the display event (D180), as for any change of the size. Nothing changes on a PC
   First light's to do: GraceUI › Menu's Menu size, whose value on a Deck is already 1.35 when First light opens.
 - **No change to the protocol or the ABI** (1.11). A mod that reads `ui.scale` at connect may, on a Deck's first run,
   see 1.25 and then 1.35 a moment later, in a display event.
+
+## 112. Table rows: comfortable or compact (2026-11-28, D290; GraceUI 0.2.80)
+
+GraceUI › Menu has a new setting, Table rows: Comfortable (the default) or Compact. Compact draws every space's table
+rows 36 px tall, EldenNet's among them: in the browser, and in game except in pad mode. Nothing else on a page changes
+height.
+
+- **What to do.** Nothing. Your tables follow it as they are, and their controls stay their size, centred.
+- **Your goldens** are unchanged while Table rows is comfortable, as it is by default. A dump of GraceUI › Menu itself,
+  or of a page whose Related card shows that page's description, gains the new row and the new description.
+- **No change to the protocol or the ABI** (1.11). A mod's page data says nothing of row heights.
