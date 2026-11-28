@@ -863,6 +863,7 @@ GraceUiStatus status_of(grace::spaces::Status status) noexcept {
     case grace::spaces::Status::ok: return GRACEUI_OK;
     case grace::spaces::Status::duplicate: return GRACEUI_DUPLICATE_ID;
     case grace::spaces::Status::full: return GRACEUI_FULL;
+    case grace::spaces::Status::not_yet: return GRACEUI_NOT_YET;  // publish before register_pages (D286)
     case grace::spaces::Status::refused:
     case grace::spaces::Status::too_new: break;
   }
@@ -929,7 +930,7 @@ GraceUiStatus publish(GraceUiConsumer consumer, std::string_view frame) noexcept
   try {
     std::string why;
     const grace::spaces::Status published = spaces::registry().publish(consumer, frame, why);
-    if (published != grace::spaces::Status::ok) {
+    if (published != grace::spaces::Status::ok && published != grace::spaces::Status::not_yet) {
       refused("publish", "a frame that is not a state or rows of the mod's own space, of a topic it declares");
     }
     return status_of(published);

@@ -4938,6 +4938,10 @@ void run_pages(const std::wstring& dll) {
         "spaces: page data for a newer GraceUI refused, in a notice (D264)", "register_pages %s; GraceUI's notice: %s",
         status_name(newer_refused), said_newer.empty() ? "NONE" : said_newer.c_str());
   const GraceUiSpaceDesc both = describe(space.pages, GRACEUI_VIEW_GAME | GRACEUI_VIEW_BROWSER);
+  // Before register_pages, publish is not yet, whatever the frame, as graceui.h promises (D286).
+  const std::string early_frame =
+      R"({"v":1,"t":"state","space":"demo","topic":"lantern.status","rev":1,"body":{"sentence":"Too soon."}})";
+  const GraceUiStatus early = table->publish(demo.answer.consumer, early_frame.data(), early_frame.size());
   const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &both);
   const GraceUiStatus twice = table->register_pages(demo.answer.consumer, &both);
   const GraceUiStatus not_its_own = table->register_pages(other.answer.consumer, &both);
@@ -4949,13 +4953,14 @@ void run_pages(const std::wstring& dll) {
     Sleep(20);
     server = grace.server();
   }
-  check(registered == GRACEUI_OK && twice == GRACEUI_DUPLICATE_ID && not_its_own == GRACEUI_REFUSED &&
-            viewless == GRACEUI_REFUSED && server.running == 1 && server.spaces == 1 && server.port == 8642,
+  check(early == GRACEUI_NOT_YET && registered == GRACEUI_OK && twice == GRACEUI_DUPLICATE_ID &&
+            not_its_own == GRACEUI_REFUSED && viewless == GRACEUI_REFUSED && server.running == 1 && server.spaces == 1 &&
+            server.port == 8642,
         "spaces: register",
-        "the demo space: %s, again %s; another mod's register of it %s, with no view %s; the server %s on port %u "
-        "with %u space(s)",
-        status_name(registered), status_name(twice), status_name(not_its_own), status_name(viewless),
-        server.running != 0 ? "runs" : "DOES NOT RUN", server.port, server.spaces);
+        "a publish before it %s; the demo space: %s, again %s; another mod's register of it %s, with no view %s; the "
+        "server %s on port %u with %u space(s)",
+        status_name(early), status_name(registered), status_name(twice), status_name(not_its_own),
+        status_name(viewless), server.running != 0 ? "runs" : "DOES NOT RUN", server.port, server.spaces);
   if (server.running == 0) {
     grace.print_log();
     return;

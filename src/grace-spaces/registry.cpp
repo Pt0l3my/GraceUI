@@ -243,6 +243,13 @@ void Registry::attach(serve::Server& server) {
 }
 
 Status Registry::publish(std::uint64_t owner, std::string_view frame, std::string& why) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (find(owner) == nullptr) {
+      why = "the mod has no space";
+      return Status::not_yet;  // before register_pages, whatever the frame (graceui.h, D286)
+    }
+  }
   protocol::Message message;
   protocol::Refusal refusal;
   if (!protocol::parse_frame(frame, protocol::Direction::to_page, message, refusal)) {
