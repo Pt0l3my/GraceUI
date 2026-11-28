@@ -6,7 +6,9 @@
 // category with the icon it draws, by its name), and each
 // page as its text reads (its gate first, then the page behind it), in both themes for the contrast check; and each
 // flow (D278) as the player meets it, a load whose state says start landing on it, step by step. It fails,
-// naming each, on a console error, a CSP violation, a request outside the page's origin or a text under 4.5:1. The
+// naming each, on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a
+// finding of the browser view's accessibility audit (D287: names, roles and their states, references, landmarks,
+// headings, 32 px targets) on each page and step as it first shows. The
 // printed dump is a consumer's golden: --golden <file> compares with it and --update writes it. Nothing it prints names
 // the folder or any path (PV3).
 //
@@ -21,7 +23,7 @@ import type { JsonObject, SettingsDescription, SpacePages } from "../src/protoco
 import type { FixtureSpaceData, PagedFixture } from "../src/transport/fixture-space.ts";
 import type { PwBrowser, PwPage } from "../tests/support/browser.ts";
 import type { FakeHost } from "../tests/support/fake-host.ts";
-import { DIST, launch, lowContrast, openPage, violations } from "../tests/support/browser.ts";
+import { DIST, accessibilityProblems, launch, lowContrast, openPage, violations } from "../tests/support/browser.ts";
 import { startHost } from "../tests/support/fake-host.ts";
 import { withinIncrement, withShown } from "../src/model/layout.ts";
 import { space as builtin } from "../tests/support/fixtures.ts";
@@ -249,6 +251,9 @@ async function flows(browser: PwBrowser, data: FixtureSpaceData, problems: strin
           for (const faint of await lowContrast(page)) {
             problems.push(`flow ${flow.id}, ${theme} theme, step ${step.id}: under 4.5:1: ${faint}`);
           }
+          for (const found of await accessibilityProblems(page)) {
+            problems.push(`flow ${flow.id}, ${theme} theme, step ${step.id}: accessibility: ${found}`);
+          }
         }
       }
       for (const v of await violations(page)) {
@@ -293,6 +298,11 @@ async function view(browser: PwBrowser, data: FixtureSpaceData, as: "browser" | 
           }
           for (const faint of await lowContrast(page)) {
             problems.push(`${label}, ${theme} theme, page ${id}: under 4.5:1: ${faint}`);
+          }
+          if (!/: (absent|did not open)$/.test(lines[0] ?? "")) {
+            for (const found of await accessibilityProblems(page)) {
+              problems.push(`${label}, ${theme} theme, page ${id}: accessibility: ${found}`);
+            }
           }
         }
       }
@@ -352,10 +362,11 @@ async function main(): Promise<number> {
     }
   }
   process.stdout.write(text);
-  for (const problem of problems) {
+  const named = [...new Set(problems)];  // a fault of the view's own is found on each page that shows it: named once
+  for (const problem of named) {
     process.stderr.write(`check:space: ${problem}\n`);
   }
-  process.stderr.write(`check:space: ${id}: ${failed ? `${problems.length} problem(s)` : "passes"}\n`);
+  process.stderr.write(`check:space: ${id}: ${failed ? `${named.length} problem(s)` : "passes"}\n`);
   return failed ? 1 : 0;
 }
 

@@ -50,7 +50,7 @@ function Search() {
       <label class="visually-hidden" for="search">Search every page and setting</label>
       <input id="search" class="search__field" type="text" role="combobox" autocomplete="off" spellcheck={false}
              placeholder="Search pages and settings" value={query} aria-expanded={showing && results.length > 0}
-             aria-controls="search-results" aria-autocomplete="list"
+             aria-controls={showing && results.length > 0 ? "search-results" : undefined} aria-autocomplete="list"
              aria-activedescendant={showing && results[active] ? `search-result-${active}` : undefined}
              onInput={(e) => {
                setQuery((e.currentTarget as HTMLInputElement).value);
@@ -326,7 +326,7 @@ function QuickSwitches() {
   };
   return (
     <div class="quick">
-      <button ref={button} type="button" class="topbar__control" aria-expanded={open} aria-controls="quick-switches"
+      <button ref={button} type="button" class="topbar__control" aria-expanded={open} aria-controls={open ? "quick-switches" : undefined}
               onClick={() => setOpen(!open)}>
         <Power />
         <span class="topbar__value">Quick switches</span>

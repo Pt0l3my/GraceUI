@@ -1157,7 +1157,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // Esc closes it, focus back on its button; "Lives in" opens the page it lives in.
       await page.keyboard.press("Escape");
       assert.equal(await page.locator("#quick-switches").count(), 0);
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-controls")), "quick-switches");
+      // Focus is back on the button, which names no panel while none is shown (D287: no dangling reference).
+      assert.deepEqual(await page.evaluate(() => {
+        const at = document.activeElement;
+        return [at?.matches(".quick .topbar__control"), at?.getAttribute("aria-expanded"), at?.hasAttribute("aria-controls")];
+      }), [true, "false", false]);
       await button.click();
       await page.locator(".quick__home").nth(2).click();
       await page.waitForFunction(() => document.querySelector("#page")?.getAttribute("data-page") === "demo.overview");

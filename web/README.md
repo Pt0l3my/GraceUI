@@ -39,8 +39,9 @@ fake host with those fixtures, and prints what the view shows. The dump covers t
 each switch a page is shown with turned the other way, and each flow (D278) as a player meets it, step by step. It holds
 the rail (each category with the icon it draws, by its name in GraceUI's set), and each page's text, its gate's words first. The space is welcomed at increment 0.2, or the one
 `--increment X.Y` names, as grace-dev's option does: a page of a later increment is absent (D173).
-It fails on a console error, a CSP violation, a request outside the page's origin or a text under 4.5:1, in either
-theme; `--golden` compares the dump with a file of the mod's, and `--update` writes it. It names no path. CTest runs it
+It fails on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a finding of
+the accessibility audit (D287: `accessibilityProblems`, on each page and step as it first shows), in either theme, each
+named once; `--golden` compares the dump with a file of the mod's, and `--update` writes it. It names no path. CTest runs it
 over the demo space (`web_space_check`, its golden `tests/golden/space-demo.txt`). Each page is read once the page has
 sent nothing for 1.2 s (its subscriptions go a batch a second, so a page watching many topics sends them over several
 seconds), then once its text has held still for 400 ms; the dump goes whole through a pipe, the process ending only
@@ -59,7 +60,10 @@ once it has been handed on (D269).
   first; its paths are options, for `grace-serve` and `grace-dev`).
 - `src/ui/`: the frame (rail, top bar, page), the settings row and its controls, the components, and the keyboard map.
 - `tests/unit/`: logic tests, including the parity goldens that `grace_view_tests` writes
-  (`src/grace-view/tests/golden/rows-order.txt` and `formats.txt`). `tests/dom/`: the bundle scan and the DOM tests.
+  (`src/grace-view/tests/golden/rows-order.txt` and `formats.txt`). `tests/dom/`: the bundle scan, the DOM tests and
+  the accessibility audit (`a11y.test.ts`, D287: every page of both spaces in both themes, each tab and every fold
+  open, then what opens over a page, checked by `accessibilityProblems` in `tests/support/browser.ts` for names, roles
+  and their states, references, landmarks, headings and 32 px targets at the default Menu size).
   `tests/support/fake-host.ts` stands in for `grace-serve` (its CSP, cookie, ticket and socket) until `grace-dev`.
 
 ## Rules the code keeps
