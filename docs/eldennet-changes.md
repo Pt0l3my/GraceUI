@@ -2105,3 +2105,14 @@ mouse is used.
 - **EldenNet's goldens.** A dump of the menu in keyboard mode is unchanged. One taken in pad mode has its rail rows 44
   px tall at scale 1 (55 at Menu size 1.25); accept it if you keep one.
 - **No change to the protocol or the ABI** (1.11); graceui.dll changes only in its version and its menu.
+
+## 111. The first run's Menu size on a Steam Deck (2026-11-28, D289, G6; GraceUI 0.2.79)
+
+On a Steam Deck's first run (no `user\settings.json` yet), GraceUI sets `ui.scale` to 1.35 once Steam says it is a
+Deck. The player sees it as their own choice of Menu size, kept for later sessions. EldenNet's text follows it through
+the display event (D180), as for any change of the size. Nothing changes on a PC, or once the player has chosen a size.
+
+- **What to do.** Nothing for the scale itself. G6 asked that First light show it and let the player change it. That is
+  First light's to do: GraceUI › Menu's Menu size, whose value on a Deck is already 1.35 when First light opens.
+- **No change to the protocol or the ABI** (1.11). A mod that reads `ui.scale` at connect may, on a Deck's first run,
+  see 1.25 and then 1.35 a moment later, in a display event.

@@ -6641,6 +6641,131 @@ void run_settings_bad(const std::wstring& dll) {
   DeleteFileW(file.c_str());
 }
 
+// ---- A first run on a Steam Deck (G6, D289): with no settings file, GraceUI asks the Steam library the game loaded whether
+// this is a Deck, at each wake until Steam is started, and on one sets the Menu size to 1.35, kept for the next session;
+// where the library is not there, Steam's SteamDeck=1 in the environment says so; a run that found a settings file asks
+// nothing. Each in a process of its own, so that each is GraceUI's first start in it.
+
+using SteamSwitch = void (*)(LONG);
+
+struct SteamStandIn {
+  SteamSwitch set_deck = nullptr;
+  SteamSwitch set_started = nullptr;
+};
+
+SteamStandIn steam_stand_in() {
+  SteamStandIn out;
+  if (const HMODULE steam = LoadLibraryW(L"grace-harness-steam.dll"); steam != nullptr) {
+    // SAFETY: the stand-in's own exports, of this type (steam.c).
+    out.set_deck = reinterpret_cast<SteamSwitch>(reinterpret_cast<void*>(GetProcAddress(steam, "GraceHarnessSteam_SetDeck")));
+    // SAFETY: as above.
+    out.set_started =
+        reinterpret_cast<SteamSwitch>(reinterpret_cast<void*>(GetProcAddress(steam, "GraceHarnessSteam_SetStarted")));
+  }
+  if (out.set_deck == nullptr || out.set_started == nullptr) {
+    fatal("grace-harness-steam.dll did not load, or lacks the deck scenario's switches");
+  }
+  return out;
+}
+
+void wait_frames(Game& game, int count) {
+  for (int i = 0; i < count; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+}
+
+void run_deck_steam(const std::wstring& dll) {
+  using grace::protocol::Json;
+  const SteamStandIn steam = steam_stand_in();
+  steam.set_deck(1);
+  steam.set_started(0);  // the library loaded, Steam not yet started in the game
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  grace.set_steam_module(L"grace-harness-steam.dll");  // and a first run asks it again
+  wait_frames(game, 25);
+  const std::string waiting = grace.setting("ui.scale");
+  const bool none_waiting = no_settings_file(dll);
+  steam.set_started(1);
+  for (int i = 0; i < 150 && grace.setting("ui.scale") != "1.35"; ++i) {
+    wait_frames(game, 1);
+  }
+  const Json kept = wait_for_kept(game, dll, Json::object({{"ui.scale", 1.35}}));
+  const bool said = grace.logged("a first run on a Steam Deck (Steam says so), so the Menu size starts at 1.35");
+  check(waiting == "1.25" && none_waiting && grace.setting("ui.scale") == "1.35" && !kept.is_discarded() &&
+            kept.value("values", Json()) == Json::object({{"ui.scale", 1.35}}) && said,
+        "deck: Steam's word, once Steam is started",
+        "while Steam was not started: ui.scale %s, %s; once started: %s, kept %s; the log %s", waiting.c_str(),
+        none_waiting ? "nothing written" : "A FILE WRITTEN", grace.setting("ui.scale").c_str(),
+        kept.is_discarded() ? "NO FILE" : kept.dump().c_str(), said ? "says why" : "DOES NOT SAY WHY");
+  DeleteFileW(settings_file_of(dll).c_str());
+}
+
+void run_deck_variable(const std::wstring& dll) {
+  SetEnvironmentVariableW(L"SteamDeck", L"1");  // no library of Steam's in this process: the environment's word
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  for (int i = 0; i < 150 && grace.setting("ui.scale") != "1.35"; ++i) {
+    wait_frames(game, 1);
+  }
+  const bool said = grace.logged("a first run on a Steam Deck (Steam's SteamDeck variable says so)");
+  check(grace.setting("ui.scale") == "1.35" && said, "deck: Steam's SteamDeck variable, with no library",
+        "ui.scale %s; the log %s", grace.setting("ui.scale").c_str(), said ? "says why" : "DOES NOT SAY WHY");
+  SetEnvironmentVariableW(L"SteamDeck", nullptr);
+  DeleteFileW(settings_file_of(dll).c_str());
+}
+
+void run_deck_kept(const std::wstring& dll) {
+  g_keep_settings = true;
+  const std::wstring file = settings_file_of(dll);
+  CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
+  const HANDLE out = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const char kept[] = "{\"graceui_settings\": 1, \"values\": {}}";  // an earlier session's: no first run
+  DWORD written = 0;
+  if (out != INVALID_HANDLE_VALUE) {
+    WriteFile(out, kept, sizeof kept - 1, &written, nullptr);
+    CloseHandle(out);
+  }
+  const SteamStandIn steam = steam_stand_in();
+  steam.set_deck(1);
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  grace.set_steam_module(L"grace-harness-steam.dll");
+  wait_frames(game, 40);
+  const bool asked = grace.logged("a first run");
+  check(written > 0 && grace.setting("ui.scale") == "1.25" && !asked, "deck: a run that kept settings asks nothing",
+        "on a Deck with a kept file: ui.scale %s; the log %s", grace.setting("ui.scale").c_str(),
+        asked ? "SPEAKS OF A FIRST RUN" : "says nothing of a first run");
+  DeleteFileW(file.c_str());
+}
+
+void run_deck(const std::wstring& dll) {
+  DeleteFileW(settings_file_of(dll).c_str());
+  for (const wchar_t* child : {L"deck-steam", L"deck-variable", L"deck-kept"}) {
+    std::fflush(stdout);
+    const int status = run_child(dll, child);
+    char name[64];
+    std::snprintf(name, sizeof name, "%ls scenario", child);
+    check(status == 0, name, "its process ended with %d", status);
+  }
+  DeleteFileW(settings_file_of(dll).c_str());
+}
+
 void run_settings(const std::wstring& dll) {
   DeleteFileW(settings_file_of(dll).c_str());
   for (const wchar_t* child : {L"settings-write", L"settings-read", L"settings-bad"}) {
@@ -11580,6 +11705,18 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"settings-bad") {
     std::printf("-- scenario: a settings file that is not GraceUI's (D179)\n");
     run_settings_bad(dll);
+  } else if (scenario == L"deck") {
+    std::printf("-- scenario: a first run on a Steam Deck sets the Menu size to 1.35 (G6, D289)\n");
+    run_deck(dll);
+  } else if (scenario == L"deck-steam") {
+    std::printf("-- scenario: Steam says it is a Deck, once it is started (D289)\n");
+    run_deck_steam(dll);
+  } else if (scenario == L"deck-variable") {
+    std::printf("-- scenario: Steam's SteamDeck variable says it is a Deck, with no library (D289)\n");
+    run_deck_variable(dll);
+  } else if (scenario == L"deck-kept") {
+    std::printf("-- scenario: a run that kept settings asks nothing (D289)\n");
+    run_deck_kept(dll);
   } else if (scenario == L"free-port") {
     std::printf("-- scenario: a test build's free port for the browser view (D234)\n");
     run_free_port(dll);
@@ -11672,7 +11809,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"settings", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
+            L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

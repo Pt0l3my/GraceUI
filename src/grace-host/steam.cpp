@@ -1,7 +1,8 @@
 // steam.cpp: Steam's floating keyboard by the flat API's C exports of the already-loaded steam_api64.dll (steam.h,
 // §5.6, D275, D276). Resolved once, at the first show: the module by name (never loaded by GraceUI, and pinned once
 // found, so that its functions stay where they were found), ISteamUtils's newest accessor it exports
-// (SteamAPI_SteamUtils_v0NN, the interface that has the floating keyboard being v010 or later), and the two functions.
+// (SteamAPI_SteamUtils_v0NN, the interface that has the floating keyboard being v010 or later), and the two functions;
+// and, for the first run's Menu size on a Steam Deck (G6, D289), IsSteamRunningOnSteamDeck, wherever the library has it.
 // One lock (an SRW lock: nothing allocated, nothing to destroy) keeps GraceUI's thread and a mod's thread apart; the
 // present thread never comes here.
 // SAFETY: this file turns GetProcAddress's answers into the exports' C types; it is one of the files D110 allows for it
@@ -24,11 +25,13 @@ namespace {
 using Accessor = void* (*)();
 using Show = bool (*)(void* utils, int mode, int x, int y, int w, int h);
 using Dismiss = bool (*)(void* utils);
+using IsDeck = bool (*)(void* utils);
 
 struct Exports {
   Accessor utils = nullptr;
   Show show = nullptr;
   Dismiss dismiss = nullptr;
+  IsDeck deck = nullptr;  // G6: its own, whatever the keyboard's
 };
 
 constexpr std::uint64_t kNobody = ~std::uint64_t{0};
@@ -68,13 +71,15 @@ void resolve() noexcept {
   if (g_resolved) {
     return;
   }
-  g_resolved = true;
   HMODULE module = nullptr;
-  // Already loaded by the game, or nothing: GraceUI never loads it. Pinned, so that what is found stays.
+  // Already loaded by the game, or nothing: GraceUI never loads it. Pinned, so that what is found stays. Not found, it is
+  // looked for again at the next call: the first run's Steam Deck check (D289) comes at the start, before a pad's text
+  // field ever would.
   if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, module_name(), &module) == 0 || module == nullptr) {
     say_once(1, "Steam's floating keyboard: Steam's library is not loaded, so a pad's text fields have none");
     return;
   }
+  g_resolved = true;
   FARPROC accessor = nullptr;
   for (int version = 30; version >= 10 && accessor == nullptr; --version) {
     char name[40];
@@ -83,6 +88,13 @@ void resolve() noexcept {
   }
   const FARPROC show = GetProcAddress(module, "SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput");
   const FARPROC dismiss = GetProcAddress(module, "SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput");
+  const FARPROC deck = GetProcAddress(module, "SteamAPI_ISteamUtils_IsSteamRunningOnSteamDeck");
+  if (accessor != nullptr && deck != nullptr) {
+    // SAFETY: each address is the named export of Steam's flat C API, whose C signature these types repeat.
+    g_exports.utils = reinterpret_cast<Accessor>(reinterpret_cast<void*>(accessor));
+    // SAFETY: as above.
+    g_exports.deck = reinterpret_cast<IsDeck>(reinterpret_cast<void*>(deck));
+  }
   if (accessor == nullptr || show == nullptr || dismiss == nullptr) {
     // Without Dismiss GraceUI could open a keyboard it could not close when the field or its holder goes.
     say_once(2, "Steam's floating keyboard: this Steam library has none, so a pad's text fields have none");
@@ -173,6 +185,26 @@ void dismiss_owner(std::uint32_t owner) noexcept {
 }
 
 bool keyboard_open() noexcept { return g_for.load(std::memory_order_seq_cst) != kNobody; }
+
+bool deck_variable() noexcept {
+  wchar_t value[4] = {};
+  return GetEnvironmentVariableW(L"SteamDeck", value, 4) == 1 && value[0] == L'1';
+}
+
+Deck on_steam_deck() noexcept {
+  if (TryAcquireSRWLockExclusive(&g_lock) == 0) {
+    return Deck::not_yet;  // a mod's call is in Steam: GraceUI's thread asks at a later wake rather than wait
+  }
+  resolve();
+  Deck answer = Deck::not_yet;
+  if (g_exports.deck == nullptr) {
+    answer = deck_variable() ? Deck::variable : Deck::no;  // no library, or one without the export
+  } else if (void* const utils = g_exports.utils(); utils != nullptr) {
+    answer = g_exports.deck(utils) ? Deck::steam : Deck::no;
+  }
+  ReleaseSRWLockExclusive(&g_lock);
+  return answer;
+}
 
 void follow_holder() noexcept {
   const std::uint64_t now = g_for.load(std::memory_order_acquire);

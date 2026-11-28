@@ -35,6 +35,15 @@ void dismiss_owner(std::uint32_t owner) noexcept;
 // Whether a keyboard GraceUI opened is open now (any thread, lock-free): a holder's end then wakes GraceUI's thread,
 // which closes it (follow_holder).
 bool keyboard_open() noexcept;
+// Whether the game runs on a Steam Deck (G6, D289), for the first run's Menu size: ISteamUtils's
+// IsSteamRunningOnSteamDeck in the already-loaded library; where the library or that export is missing, the SteamDeck=1
+// that Steam puts in the environment of what it starts on a Deck. not_yet while Steam is not started in the game, or a
+// call of a mod's holds the lock (GraceUI's thread never waits for Steam): ask again at a later wake.
+enum class Deck : std::uint8_t { no, steam, variable, not_yet };
+Deck on_steam_deck() noexcept;
+// The environment's word alone (SteamDeck=1), for when Steam never started.
+bool deck_variable() noexcept;
+
 // GraceUI's own thread, at each wake: a keyboard closes once the holder it was opened for no longer holds input,
 // whatever ended it; if a mod's call holds the lock, the next wake tries again (it never waits for Steam).
 void follow_holder() noexcept;

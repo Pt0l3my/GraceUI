@@ -275,7 +275,8 @@ GRACEUI_API void GraceUI_Test_SetAntiCheatNames(const wchar_t* module_prefix, co
 
 /* Steam's floating keyboard (D275) is looked for in this module instead of steam_api64.dll: the harness's stand-in,
  * which exports the flat API's names and records its calls, so that no file of the harness bears Steam's name. Before
- * a pad's first text field; null keeps Steam's name. */
+ * a pad's first text field; null keeps Steam's name. On a first run (no settings file) it also asks again whether this
+ * is a Steam Deck, of the module named (G6, D289). */
 GRACEUI_API void GraceUI_Test_SetSteamModule(const wchar_t* module_name);
 
 typedef struct GraceUiTestNotice {
