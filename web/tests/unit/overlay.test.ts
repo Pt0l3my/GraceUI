@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { home, viewProjection } from "../../src/map/camera.ts";
 import { playTime, type MapItem, type MapPoint } from "../../src/map/layers.ts";
-import { defaultTone, glowAlpha, glowLevel, hit, nearest, place, stepFrom, type Ground, type ShownLayer } from
-  "../../src/map/overlay.ts";
+import { defaultTone, drawOverlay, glowAlpha, glowLevel, hit, nearest, overlayColours, place, stepFrom, type Ground,
+  type ShownLayer } from "../../src/map/overlay.ts";
 
 const W = 800;  // the canvas, in CSS pixels
 const H = 800;
@@ -134,4 +134,44 @@ test("the glow's level (D314): full, half, or none; what a setting holds, full u
   assert.deepEqual(["full", "soft", "off"].map((l) => glowAlpha(l as "full" | "soft" | "off")), [1, 0.5, 0]);
   assert.deepEqual(["soft", "off", "full", "bright", undefined, 3].map(glowLevel),
                    ["soft", "off", "full", "full", "full", "full"]);
+});
+
+test("a long line is thinned, its ends kept; one across the canvas is kept though its ends lie off it", () => {
+  const dense = Array.from({ length: 2000 }, (_, i) => ({ x: 1000 + i, y: 2048 }));
+  const placed = place([layer("l", "lines", [item("trail", dense)])], m, flat, W, H, Infinity, measure);
+  const points = placed[0]?.points ?? [];
+  assert.ok(points.length > 50 && points.length < 300, String(points.length));
+  for (let k = 1; k + 1 < points.length; ++k) {
+    const a = points[k - 1] as { x: number; y: number };
+    const b = points[k] as { x: number; y: number };
+    assert.ok(Math.hypot(b.x - a.x, b.y - a.y) >= 1.5 - 1e-9);
+  }
+  const ends = place([layer("l", "lines", [item("ends", [{ x: 1000, y: 2048 }, { x: 2999, y: 2048 }])])], m, flat, W,
+                     H, Infinity, measure)[0]?.points ?? [];
+  assert.deepEqual([points[0], points[points.length - 1]], [ends[0], ends[ends.length - 1]]);
+  // Zoomed in, a line from far west to far east: both its points off the canvas, its middle across it.
+  const near = viewProjection({ ...orbit, distance: orbit.distance / 8 }, 0, W / H, METRES);
+  const across = place([layer("l", "lines", [item("across", [{ x: 0, y: 2048 }, { x: 4096, y: 2048 }])])], near,
+                       { ...flat, step: 1e9 }, W, H, Infinity, measure);
+  assert.equal(across.length, 1);
+});
+
+test("a line is one stroke, a fading one eight, however many points it has", () => {
+  const strokes: number[] = [];
+  let count = 0;
+  const ctx = new Proxy({}, {
+    get: (_t, name) => name === "stroke" ? () => { count += 1; } :
+      name === "measureText" ? () => ({ width: 10 }) : () => undefined,
+    set: () => true,
+  }) as unknown as CanvasRenderingContext2D;
+  const colours = overlayColours(() => "#808080");
+  for (const fade of [false, true]) {
+    count = 0;
+    const points = Array.from({ length: 500 }, (_, i) => ({ x: 10 + i, y: 100 + (i % 7) }));
+    const placed = [{ layer: 0, item: item("t", points, { fade }), points, anchor: points[250] as MapPoint }];
+    drawOverlay(ctx, placed, [layer("l", "lines", [])], colours,
+                { hover: -1, focus: -1, flare: 0, serif: "serif", sans: "sans", glow: "off" });
+    strokes.push(count);
+  }
+  assert.deepEqual(strokes, [1, 8]);
 });

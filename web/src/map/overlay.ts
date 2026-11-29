@@ -82,6 +82,35 @@ function draped(ground: Ground, m: Mat4, points: MapPoint[], closed: boolean, wi
   return out;
 }
 
+const FADE_BANDS = 8;  // a fading line's strokes
+const THIN_UNDER = 1.5;  // a line's points closer than this, in CSS pixels, to the last kept are left out (D319)
+
+/** A line's points thinned on the canvas: each closer than THIN_UNDER to the last kept is left out, the last kept. */
+function thinned(points: { x: number; y: number }[]): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  points.forEach((p, k) => {
+    const last = out[out.length - 1];
+    if (last === undefined || k === points.length - 1 || Math.hypot(p.x - last.x, p.y - last.y) >= THIN_UNDER) {
+      out.push(p);
+    }
+  });
+  return out;
+}
+
+/** Whether any segment of a line or an area's edge comes onto the canvas, though all its points lie off it (D319). */
+function onCanvas(points: { x: number; y: number }[], closed: boolean, width: number, height: number): boolean {
+  const n = points.length;
+  for (let i = 0; i < (closed ? n : n - 1); ++i) {
+    const a = points[i] as { x: number; y: number };
+    const b = points[(i + 1) % n] as { x: number; y: number };
+    if (Math.max(a.x, b.x) >= 0 && Math.min(a.x, b.x) <= width && Math.max(a.y, b.y) >= 0 &&
+        Math.min(a.y, b.y) <= height) {
+      return true;
+    }
+  }
+  return n === 1 && inside(points[0] as { x: number; y: number }, width, height, 0);
+}
+
 function inside(p: { x: number; y: number }, width: number, height: number, margin = MARGIN): boolean {
   return p.x >= -margin && p.y >= -margin && p.x <= width + margin && p.y <= height + margin;
 }
@@ -129,8 +158,9 @@ export function place(layers: ShownLayer[], m: Mat4, ground: Ground, width: numb
         }
         continue;
       }
-      const points = draped(ground, m, at, layer.kind === "areas", width, height);
-      if (points === null || points.every((p) => !inside(p, width, height, 0))) continue;
+      const drapedPoints = draped(ground, m, at, layer.kind === "areas", width, height);
+      if (drapedPoints === null || !onCanvas(drapedPoints, layer.kind === "areas", width, height)) continue;
+      const points = layer.kind === "lines" ? thinned(drapedPoints) : drapedPoints;
       let anchor: { x: number; y: number };
       if (layer.kind === "areas") {
         const sx = points.reduce((s, p) => s + p.x, 0) / points.length;
@@ -353,12 +383,22 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, placed: Placed[], lay
       const n = it.points.length;
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = tone;
-      for (let k = 1; k < n; ++k) {
-        ctx.globalAlpha = it.item.fade ? 0.35 + (0.65 * k) / (n - 1) : 1;  // older points fainter (D89)
-        path(ctx, [it.points[k - 1] as { x: number; y: number }, it.points[k] as { x: number; y: number }], false);
+      if (!it.item.fade) {
+        path(ctx, it.points, false);  // one path, one stroke, however long the line (D319)
         ctx.stroke();
+      } else {
+        // Older points fainter (D89), in eight bands of the line's length, each one path: a long trail is eight
+        // strokes rather than one a segment.
+        const bands = Math.min(FADE_BANDS, n - 1);
+        for (let band = 0; band < bands; ++band) {
+          const from = Math.floor((band * (n - 1)) / bands);
+          const to = Math.floor(((band + 1) * (n - 1)) / bands);
+          ctx.globalAlpha = 0.35 + (0.65 * (band + 1)) / bands;
+          path(ctx, it.points.slice(from, to + 1), false);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
     } else if (layer.kind === "marks") {
       const r = MARK_RADIUS[it.item.size];
       const { x, y } = it.anchor;
