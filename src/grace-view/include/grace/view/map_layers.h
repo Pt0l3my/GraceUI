@@ -46,6 +46,7 @@ struct MapItem {
   bool fresh = false;         // "new": it flares once when the map opens (D310)
   bool fade = false;          // a line's older points drawn fainter (D89)
   MapItemSize size = MapItemSize::normal;
+  std::vector<std::uint16_t> triangles;  // an area's, as indices into its points, found once when it is read (D317)
   bool operator==(const MapItem&) const = default;
 };
 
@@ -86,5 +87,10 @@ bool map_items_timed(const std::vector<MapItem>& items, double& first, double& l
 
 // Whether `points` are one simple polygon: no two edges cross or touch, but neighbours at their shared corner.
 bool simple_polygon(const std::vector<MapPoint>& points);
+
+// A simple polygon's triangles by ear clipping, as indices into `points` (three a triangle), whichever way it winds;
+// none for fewer than three points or more than 65,535. Each scan carries on from the last ear, so a polygon of n
+// corners takes some n * n steps, a comb's included; one that is not simple is clipped as far as it can be (D317).
+std::vector<std::uint16_t> map_polygon_triangles(const std::vector<MapPoint>& points);
 
 }  // namespace grace::view

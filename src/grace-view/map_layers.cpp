@@ -3,6 +3,7 @@
 #include "grace/view/map_layers.h"
 
 #include <algorithm>
+#include <numeric>
 #include <cmath>
 #include <unordered_set>
 
@@ -175,6 +176,8 @@ std::optional<MapItem> read_item(const Json& value, const MapLayerRules& rules) 
       }
     } else if (!simple_polygon(item.points)) {
       return std::nullopt;
+    } else {
+      item.triangles = map_polygon_triangles(item.points);  // once, here, rather than at every layout (D317)
     }
   }
   return item;
@@ -322,6 +325,67 @@ bool simple_polygon(const std::vector<MapPoint>& points) {
     }
   }
   return true;
+}
+
+std::vector<std::uint16_t> map_polygon_triangles(const std::vector<MapPoint>& points) {
+  std::vector<std::uint16_t> out;
+  const std::size_t n = points.size();
+  if (n < 3 || n > 0xFFFF) {
+    return out;
+  }
+  // Its winding, by its signed area: the ears are the corners that turn the same way as the whole.
+  double area = 0;
+  for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+    area += points[j].x * points[i].y - points[i].x * points[j].y;
+  }
+  const double sign = area >= 0 ? 1.0 : -1.0;
+  std::vector<std::uint16_t> left(n);
+  std::iota(left.begin(), left.end(), std::uint16_t{0});
+  const auto cross = [&](std::uint16_t a, std::uint16_t b, std::uint16_t c) {
+    const MapPoint& p = points[a];
+    const MapPoint& q = points[b];
+    const MapPoint& r = points[c];
+    return ((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) * sign;
+  };
+  const auto contains = [&](std::uint16_t a, std::uint16_t b, std::uint16_t c, std::uint16_t p) {
+    return cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  };
+  out.reserve(3 * (n - 2));
+  std::size_t i = 0;
+  std::size_t misses = 0;  // corners looked at since the last ear: a whole round of them and none is an ear
+  bool straight = false;   // past such a round, a straight corner is clipped too (a corner in the middle of an edge)
+  while (left.size() > 3) {
+    if (misses >= left.size()) {
+      if (straight) {
+        break;  // what is left is not simple: drawn no further
+      }
+      straight = true;
+      misses = 0;
+    }
+    i %= left.size();
+    const std::uint16_t a = left[(i + left.size() - 1) % left.size()];
+    const std::uint16_t b = left[i];
+    const std::uint16_t c = left[(i + 1) % left.size()];
+    const double turn = cross(a, b, c);
+    bool ear = turn > 0 || (straight && turn == 0);  // a reflex corner is no ear
+    for (std::size_t k = 0; ear && k < left.size(); ++k) {
+      const std::uint16_t p = left[k];
+      ear = p == a || p == b || p == c || !contains(a, b, c, p);
+    }
+    if (ear) {
+      out.insert(out.end(), {a, b, c});
+      left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));  // the next corner to look at is c, now at i
+      misses = 0;
+      straight = false;
+    } else {
+      ++i;
+      ++misses;
+    }
+  }
+  if (left.size() == 3 && cross(left[0], left[1], left[2]) > 0) {
+    out.insert(out.end(), {left[0], left[1], left[2]});
+  }
+  return out;
 }
 
 }  // namespace grace::view

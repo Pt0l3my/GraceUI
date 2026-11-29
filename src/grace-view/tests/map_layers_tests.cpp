@@ -2,6 +2,7 @@
 // web/tests/unit/layers.test.ts runs too, so that both views draw the same items; and the demo isle's own layers.
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -225,4 +226,62 @@ TEST_CASE("map layers: the demo isle's layers, as its fixtures publish them") {
                                           "lanterns:harbour-mouth", "lanterns:fish-steps", "lanterns:old-crane",
                                           "lanterns:north-light", "names:high-moor", "names:harbour",
                                           "names:west-shore"});
+}
+
+namespace {
+
+// The area the triangles cover, and the polygon's own, by the shoelace.
+double covered(const std::vector<MapPoint>& p, const std::vector<std::uint16_t>& t) {
+  double sum = 0;
+  for (std::size_t i = 0; i + 2 < t.size(); i += 3) {
+    const MapPoint& a = p[t[i]];
+    const MapPoint& b = p[t[i + 1]];
+    const MapPoint& c = p[t[i + 2]];
+    sum += std::fabs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2;
+  }
+  return sum;
+}
+
+double shoelace(const std::vector<MapPoint>& p) {
+  double sum = 0;
+  for (std::size_t i = 0, j = p.size() - 1; i < p.size(); j = i++) {
+    sum += p[j].x * p[i].y - p[i].x * p[j].y;
+  }
+  return std::fabs(sum) / 2;
+}
+
+}  // namespace
+
+TEST_CASE("map layers: an area's triangles, a comb of 256 corners and a corner mid-edge included (D317)") {
+  // A comb: 63 teeth along a spine, every other corner reflex, the case that made a scan from the start slow.
+  std::vector<MapPoint> comb;
+  for (int k = 0; k < 63; ++k) {
+    comb.push_back({10.0 + 20 * k, 100, {}});
+    comb.push_back({20.0 + 20 * k, 100, {}});
+    comb.push_back({20.0 + 20 * k, 10, {}});
+    comb.push_back({30.0 + 20 * k, 10, {}});
+  }
+  comb.push_back({1300, 10, {}});
+  comb.push_back({1300, 200, {}});
+  comb.push_back({10, 200, {}});
+  comb.push_back({10, 150, {}});
+  REQUIRE(comb.size() == 256);
+  REQUIRE(simple_polygon(comb));
+  const std::vector<std::uint16_t> t = map_polygon_triangles(comb);
+  CHECK(t.size() == 3 * (comb.size() - 2));
+  CHECK(covered(comb, t) == doctest::Approx(shoelace(comb)));
+  // A square with a corner in the middle of an edge: still whole, the straight corner clipped last.
+  const std::vector<MapPoint> square{{0, 0, {}}, {10, 0, {}}, {20, 0, {}}, {20, 20, {}}, {0, 20, {}}};
+  const std::vector<std::uint16_t> s = map_polygon_triangles(square);
+  CHECK(covered(square, s) == doctest::Approx(400));
+  // A body's area carries its triangles from the read on; a mark carries none.
+  MapLayerRules rules;
+  rules.kind = grace::protocol::MapLayerKind::areas;
+  rules.width = 4096;
+  rules.height = 4096;
+  const MapLayerBody body = read_map_layer_body(
+      Json{{"items", Json::array({{{"id", "a"}, {"points", Json::array({{0, 0}, {20, 0}, {20, 20}, {0, 20}})}}})}},
+      rules, true);
+  REQUIRE(body.items.size() == 1);
+  CHECK(body.items[0].triangles.size() == 6);
 }
