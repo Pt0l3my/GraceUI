@@ -154,8 +154,9 @@ face's glyph table at each frame until it is given one.
 
 Draw in sRGB, as on any screen: a vertex's colour and a texture's pixels are sRGB values, with straight alpha in a
 texture. Where the game's back buffer holds HDR, GraceUI draws everything into a frame of its own as it would in SDR,
-then composites that frame into the back buffer in linear light, scaled to the player's paper white (D321): a panel
-needs no HDR palette of its own, and looks the same on every display. The player chooses `ui.hdr` and the paper white
+then composites that frame into the back buffer in linear light, scaled to the player's paper white (D321), or to
+SDR's 80 nits where a float buffer is shown on a display not in HDR (D324): a panel needs no HDR palette of its own,
+and looks the same on every display. The player chooses `ui.hdr` and the paper white
 on GraceUI › Menu › Screen. Keep large dark gradients out of a panel: they band in 8 bits, and more so in HDR.
 
 ## Notices

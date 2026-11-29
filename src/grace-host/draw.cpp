@@ -242,14 +242,18 @@ constinit std::atomic<std::uint8_t> g_display{static_cast<std::uint8_t>(grace::v
 constinit std::atomic<float> g_paper_white{grace::view::kSrgbWhite};
 constinit std::atomic<std::uint32_t> g_format{0};  // the bound swap chain's DXGI_FORMAT, for the test build
 
+// The test build's readers see a format only with the path drawn for it: a new format waits, while its rebuild is
+// pending, until the rebuild publishes both (the review of 0.2.97, D324). The menu is woken after the stores.
 void publish_hdr() noexcept {
-  if (g_hdr_now.exchange(g.hdr.hdr, std::memory_order_relaxed) != g.hdr.hdr) {
-    hooks::wake();  // the menu lays itself out again with its backdrop for it, if it is open (D26)
-  }
   g_hdr_path.store(static_cast<std::uint8_t>(g.hdr.path), std::memory_order_relaxed);
   g_display.store(static_cast<std::uint8_t>(g.display), std::memory_order_relaxed);
   g_paper_white.store(g.hdr.paper_white, std::memory_order_relaxed);
-  g_format.store(static_cast<std::uint32_t>(g.format), std::memory_order_relaxed);
+  if (!g.format_pending && !g.hdr_pending) {
+    g_format.store(static_cast<std::uint32_t>(g.format), std::memory_order_relaxed);
+  }
+  if (g_hdr_now.exchange(g.hdr.hdr, std::memory_order_release) != g.hdr.hdr) {
+    hooks::wake();  // the menu lays itself out again with its backdrop for it, if it is open (D26)
+  }
 }
 
 const char* display_word(grace::view::DisplaySpace display) noexcept {
@@ -411,11 +415,67 @@ grace::view::BufferFormat buffer_format(DXGI_FORMAT format) noexcept {
   }
 }
 
+// The output most of `window` is on, from a factory of GraceUI's own, made now: the game's factory keeps what its
+// outputs said when it was made, so after Windows' HDR switch it can say SDR still (DXGI's IsCurrent; the review of
+// 0.2.97, D324), and GetContainingOutput can fail outright on a laptop with two GPUs.
+IDXGIOutput* fresh_output(HWND window) noexcept {
+  RECT area{};
+  if (window == nullptr || !GetWindowRect(window, &area)) {
+    return nullptr;
+  }
+  IDXGIFactory1* factory = nullptr;
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || factory == nullptr) {
+    return nullptr;
+  }
+  IDXGIOutput* best = nullptr;
+  LONG best_overlap = 0;
+  IDXGIAdapter1* adapter = nullptr;
+  for (UINT a = 0; SUCCEEDED(factory->EnumAdapters1(a, &adapter)) && adapter != nullptr; ++a) {
+    IDXGIOutput* output = nullptr;
+    for (UINT o = 0; SUCCEEDED(adapter->EnumOutputs(o, &output)) && output != nullptr; ++o) {
+      DXGI_OUTPUT_DESC desc{};
+      LONG overlap = 0;
+      if (SUCCEEDED(output->GetDesc(&desc))) {
+        const RECT& d = desc.DesktopCoordinates;
+        const LONG w = std::min(area.right, d.right) - std::max(area.left, d.left);
+        const LONG h = std::min(area.bottom, d.bottom) - std::max(area.top, d.top);
+        overlap = w > 0 && h > 0 ? w * h : 0;
+      }
+      if (overlap > best_overlap) {
+        release(best);
+        best = output;
+        best_overlap = overlap;
+      } else {
+        output->Release();
+      }
+      output = nullptr;
+    }
+    adapter->Release();
+    adapter = nullptr;
+  }
+  factory->Release();
+  return best;
+}
+
 // The colour space of the display the swap chain is on, as its output reports it: read at a bind and after a
-// ResizeBuffers, never in a frame; unknown where DXGI cannot say (a window across two displays, Wine).
-grace::view::DisplaySpace display_space(IDXGISwapChain3* swap_chain) noexcept {
+// ResizeBuffers, never in a frame. The swap chain's own output while its factory is current, else the window's from a
+// fresh factory; unknown where DXGI cannot say (Wine reports SDR).
+grace::view::DisplaySpace display_space(IDXGISwapChain3* swap_chain, HWND window) noexcept {
+  if (swap_chain == nullptr) {
+    return grace::view::DisplaySpace::unknown;
+  }
+  bool current = false;
+  IDXGIFactory1* parent = nullptr;
+  if (SUCCEEDED(swap_chain->GetParent(IID_PPV_ARGS(&parent))) && parent != nullptr) {
+    current = parent->IsCurrent() != FALSE;
+    parent->Release();
+  }
   IDXGIOutput* output = nullptr;
-  if (swap_chain == nullptr || FAILED(swap_chain->GetContainingOutput(&output)) || output == nullptr) {
+  if (!current || FAILED(swap_chain->GetContainingOutput(&output)) || output == nullptr) {
+    release(output);
+    output = fresh_output(window);
+  }
+  if (output == nullptr) {
     return grace::view::DisplaySpace::unknown;
   }
   grace::view::DisplaySpace space = grace::view::DisplaySpace::unknown;
@@ -1266,11 +1326,11 @@ bool rebuild(const grace::view::HdrChoice& wanted) {
     release_hdr_frame();
     log_line("GraceUI's HDR frame could not be made: GraceUI draws directly into the back buffer");
   }
-  publish_hdr();
   g.hdr_pending = false;
   const DXGI_FORMAT needed = g.hdr.path == grace::view::HdrPath::direct ? g.format : DXGI_FORMAT_R8G8B8A8_UNORM;
   if (needed == g.backend_format) {
     g.format_pending = false;
+    publish_hdr();  // the format with the path drawn for it (D324)
     log_line("GraceUI's frame is drawn %s", g.hdr.path == grace::view::HdrPath::direct ? "directly"
                                             : g.hdr.path == grace::view::HdrPath::scrgb ? "in scRGB" : "in HDR10");
     return true;
@@ -1289,6 +1349,7 @@ bool rebuild(const grace::view::HdrChoice& wanted) {
     slot.fence_value = 0;
   }
   g.format_pending = false;
+  publish_hdr();
   log_line("the DX12 backend was rebuilt for the frame it draws into; GraceUI's frame is drawn %s",
            g.hdr.path == grace::view::HdrPath::direct  ? "directly"
            : g.hdr.path == grace::view::HdrPath::scrgb ? "in scRGB"
@@ -1331,7 +1392,7 @@ void reread_swap_chain() noexcept {
     g.format = desc.Format;
     g.format_pending = g.ready;
   }
-  g.display = display_space(g.swap_chain);  // a game's HDR switch resizes its buffers, often to a new format (D321)
+  g.display = display_space(g.swap_chain, g.window);  // a game's HDR switch resizes its buffers, often anew (D321)
   publish_hdr();
   // Which format and colour space a game uses with its HDR option on and off is read from here (D322).
   log_line("the swap chain's buffers after ResizeBuffers: %ux%u, %u buffers, format %d, display %s", desc.Width,
@@ -2130,7 +2191,7 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
   display::set_size(g.width, g.height);  // a bound swap chain's size (D180)
   g.buffer_count = desc.BufferCount;
   g.format = desc.Format;
-  g.display = display_space(swap_chain);  // for the HDR path (D321)
+  g.display = display_space(swap_chain, window);  // for the HDR path (D321, D324)
   publish_hdr();
   forget_back_buffers();
   g_buffers_stale.store(false, std::memory_order_relaxed);

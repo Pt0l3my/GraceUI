@@ -27,10 +27,12 @@ HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, HdrSetting setti
   const float white = clamp_paper_white(paper_white);
   switch (format) {
     case BufferFormat::rgba16f:
-      if (setting == HdrSetting::off) {
-        return {HdrPath::scrgb, kSrgbWhite, false};
+      // Linear light always; at paper white only where it can be shown: on an SDR display (or one not known) scRGB is
+      // clipped above 1.0, so sRGB white there is 1.0, sRGB's 80 nits (the review of 0.2.97, D324).
+      if (setting == HdrSetting::on || (setting == HdrSetting::automatic && display == DisplaySpace::hdr10)) {
+        return {HdrPath::scrgb, white, true};
       }
-      return {HdrPath::scrgb, white, true};
+      return {HdrPath::scrgb, kSrgbWhite, false};
     case BufferFormat::rgb10a2:
       if (setting == HdrSetting::on || (setting == HdrSetting::automatic && display == DisplaySpace::hdr10)) {
         return {HdrPath::hdr10, white, true};

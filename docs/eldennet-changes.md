@@ -2371,3 +2371,13 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **Your tests:** a fake-game case that expected `log` to answer `GRACEUI_NOT_YET` now gets `GRACEUI_OK`; at your pin
   the mock answers `ok` from minor 14.
 - **ABI 1.14.** No new slot and no struct changed: the cap and the slot's working. The protocol is unchanged (1.26).
+
+## 128. The HDR path after its review (2026-11-29, D324; GraceUI 0.2.101)
+
+- **On auto, a float buffer on a display not in HDR** is drawn at sRGB's 80 nits, as on an SDR screen. 0.2.97 drew it
+  at paper white, which an SDR display clips: the menu came out too bright and washed out.
+- **The display's colour space** is read from a fresh DXGI factory where the game's is no longer current, so Windows'
+  HDR switched mid-game is seen at the next ResizeBuffers.
+- **What to do.** Nothing. The spike report's `buffers` row (D322) now lists only pairs of a format and a path that
+  were drawn.
+- **No change to the protocol or the ABI** (1.26, 1.14).
