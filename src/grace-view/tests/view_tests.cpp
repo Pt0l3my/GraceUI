@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -4518,19 +4519,21 @@ TEST_CASE("under 1100 px of menu width the rail collapses to its marks; the open
   CHECK(view.page() == "demo.log");
 }
 
-TEST_CASE("the map in game: nothing until published, then drawn from the host's texture, moved and zoomed (D303)") {
+TEST_CASE("the map in game: nothing until published, then the relief under its texture, moved, turned, tilted and "
+          "zoomed (D303, D305)") {
   PageView view = loaded("demo", "demo.map");
   DisplayList list;
   const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
   const auto has = [&](std::string_view words) { return list.text.find(words) != std::string::npos; };
-  const auto image = [&]() -> const Item* {
+  const auto mesh = [&]() -> const Item* {
     for (const Item& item : list.items) {
-      if (item.shape == Shape::image) {
+      if (item.shape == Shape::mesh) {
         return &item;
       }
     }
     return nullptr;
   };
+  constexpr float kDegree = 3.14159265358979f / 180;
   // Not published: nothing of it, nothing to compose, no stop (invariant 2).
   lay();
   CHECK(view.map_wants().empty());
@@ -4542,17 +4545,33 @@ TEST_CASE("the map in game: nothing until published, then drawn from the host's 
   CHECK(view.map_wants()[0] == PageView::MapWant{"isle", 1});
   lay();
   CHECK(has("Drawing the map."));
-  CHECK(image() == nullptr);
-  // The texture: drawn whole, from all of it, a line under it saying so.
-  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1});
+  CHECK(mesh() == nullptr);
+  // The texture and its land, a hill 8 km across: the whole of it from straight above, north up, a line saying so.
+  auto land = std::make_shared<ReliefField>();
+  land->columns = 33;
+  land->rows = 33;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  for (std::uint32_t j = 0; j < 33; ++j) {
+    for (std::uint32_t i = 0; i < 33; ++i) {
+      const float d = std::hypot(static_cast<float>(i) - 16, static_cast<float>(j) - 16) / 16;
+      land->samples.push_back(std::max(0.0f, 300 * (1 - d)));
+    }
+  }
+  land->top = 300;
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1, land});
   lay();
-  const Item* drawn = image();
+  const Item* drawn = mesh();
   REQUIRE(drawn != nullptr);
   CHECK(drawn->texture == 77);
-  CHECK(drawn->uv == Rect{0, 0, 1, 1});
-  CHECK(has("The whole map."));
+  CHECK(drawn->index_count > 0);
+  CHECK(drawn->clip > 1);  // its own clip, the frame within the page
+  CHECK(list.clips[drawn->clip].w <= drawn->rect.w);
+  CHECK(has("Facing north, from straight above. The whole map."));
   const Rect frame = drawn->rect;
-  // One stop: Enter begins moving it; the triggers' keys zoom, the arrows pan, R shows it whole, Esc ends it.
+  const Orbit home = view.map_view("isle");
+  CHECK(home.x == doctest::Approx(4000));
+  // One stop: Enter begins moving it; then the keys pan, turn, tilt and zoom it, R brings it home, Esc ends it.
   for (int i = 0; i < 64 && view.focused() != "map:isle"; ++i) {
     press(view, Key::up);  // the test's look for it above left focus at the page's foot
   }
@@ -4562,43 +4581,70 @@ TEST_CASE("the map in game: nothing until published, then drawn from the host's 
   press(view, Key::activate);
   CHECK(view.moving_map() == "isle");
   lay();
+  CHECK(has("Turn"));
+  CHECK(has("Tilt"));
   CHECK(has("Whole map"));
   press(view, Key::next_page);
-  CHECK(view.map_zoom("isle") == doctest::Approx(1.5));
-  press(view, Key::right);
-  press(view, Key::down);
+  CHECK(view.map_zoom("isle") == doctest::Approx(1.25));
+  for (int i = 0; i < 6; ++i) {
+    press(view, Key::next_tab);  // E: 15° a press
+  }
+  CHECK(view.map_view("isle").yaw == doctest::Approx(90 * kDegree));
+  for (int i = 0; i < 4; ++i) {
+    view.input(Input{Key::down, true});  // Shift+↓: 10° nearer the horizon a press
+  }
+  CHECK(view.map_view("isle").pitch == doctest::Approx(40 * kDegree));
+  press(view, Key::scroll_down);  // the right stick tilts too, to 60° at most
+  press(view, Key::scroll_down);
+  press(view, Key::scroll_down);
+  CHECK(view.map_view("isle").pitch == doctest::Approx(kReliefPitchMax));
+  view.input(Input{Key::up, true});
+  CHECK(view.map_view("isle").pitch == doctest::Approx(50 * kDegree));
   lay();
-  drawn = image();
-  REQUIRE(drawn != nullptr);
-  // The frame is wider than the square isle, so at 1.5 times its height is what is cut: a part of it, moved south.
-  CHECK(drawn->uv.w == doctest::Approx(1.0));
-  CHECK(drawn->uv.h == doctest::Approx(1.0 / 1.5).epsilon(0.01));
-  CHECK(drawn->uv.y > 1.0f / 6.0f);
-  CHECK(has("Zoomed in 1.5 times."));
-  CHECK(view.focused() == "map:isle");  // the arrows moved the map, not focus
+  CHECK(has("Facing east, tilted 50°. Zoomed in 1.3 times."));
+  const float south = view.map_view("isle").z;
+  press(view, Key::right);  // facing east, the right is south
+  CHECK(view.map_view("isle").z > south);
+  CHECK(view.focused() == "map:isle");  // the keys moved the map, not focus
   press(view, Key::reset);
-  CHECK(view.map_zoom("isle") == doctest::Approx(1.0));
+  CHECK(view.map_view("isle") == home);
   press(view, Key::back);
   CHECK(view.moving_map().empty());
   CHECK(view.focused() == "map:isle");  // done: focus stays on the map
-  // The wheel zooms about the pointer, with no need to begin; a drag moves it.
+  // The wheel zooms about the pointer, with no need to begin: the land under it stays under it.
   lay();
   view.pointer(Pointer{Pointer::Kind::wheel, frame.x + frame.w * 0.75f, frame.y + frame.h * 0.5f, 1});
-  CHECK(view.map_zoom("isle") == doctest::Approx(1.5));
+  CHECK(view.map_zoom("isle") == doctest::Approx(1.25));
+  CHECK(view.map_view("isle").x > home.x);
+  // The left button drags the land: up, and the land further south comes into the frame.
   lay();
-  const float before = image()->uv.y;
-  view.pointer(Pointer{Pointer::Kind::press, frame.x + 100, frame.y + 100, 0});
-  view.pointer(Pointer{Pointer::Kind::move, frame.x + 100, frame.y + 50, 0});
-  view.pointer(Pointer{Pointer::Kind::release, frame.x + 100, frame.y + 50, 0});
-  lay();
-  CHECK(image()->uv.y > before);  // dragged up: the land further south comes into the frame
+  const float before = view.map_view("isle").z;
+  view.pointer(Pointer{Pointer::Kind::press, frame.x + frame.w / 2, frame.y + frame.h / 2, 0});
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + frame.w / 2, frame.y + frame.h / 2 - 100, 0});
+  view.pointer(Pointer{Pointer::Kind::release, frame.x + frame.w / 2, frame.y + frame.h / 2 - 100, 0});
+  CHECK(view.map_view("isle").z > before + 100);
+  // The right button turns it across and tilts it down, half a degree a pixel.
+  view.pointer(Pointer{Pointer::Kind::press, frame.x + 200, frame.y + 200, 0, 1});
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + 300, frame.y + 240, 0});
+  view.pointer(Pointer{Pointer::Kind::release, frame.x + 300, frame.y + 240, 0, 1});
+  CHECK(view.map_view("isle").yaw == doctest::Approx(50 * kDegree));
+  CHECK(view.map_view("isle").pitch == doctest::Approx(20 * kDegree));
+  // The right button anywhere else does nothing.
+  press(view, Key::up);
+  const std::string elsewhere = view.focused();
+  view.pointer(Pointer{Pointer::Kind::press, 5, 5, 0, 1});
+  view.pointer(Pointer{Pointer::Kind::release, 5, 5, 0, 1});
+  CHECK(view.focused() == elsewhere);
   // The close routine ends moving; a texture that cannot be had says where the map is shown.
+  while (view.focused() != "map:isle") {
+    press(view, Key::down);
+  }
   press(view, Key::activate);
   CHECK(view.moving_map() == "isle");
   view.cancel_confirmation();
   CHECK(view.moving_map().empty());
-  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::unavailable, 0, 0, 0, 1});
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::unavailable, 0, 0, 0, 1, nullptr});
   lay();
-  CHECK(image() == nullptr);
+  CHECK(mesh() == nullptr);
   CHECK(has("Shown in the browser view."));
 }

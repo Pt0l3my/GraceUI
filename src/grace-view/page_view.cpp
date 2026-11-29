@@ -7308,20 +7308,28 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float fh = std::round(std::max(120 * s, std::min(fw * 0.75f, H * 0.6f)));
               const Rect frame{inner_x, y + std::round(8 * s), fw, fh};
               map_frames_[id] = frame;
-              clamp_map(id);
-              const MapCamera& cam = map_cameras_[id];
-              const float fit = std::min(fw / static_cast<float>(tex.width), fh / static_cast<float>(tex.height));
-              const float dw = static_cast<float>(tex.width) * fit * cam.zoom;
-              const float dh = static_cast<float>(tex.height) * fit * cam.zoom;
-              const float ix = frame.x + fw / 2 - cam.cx * dw;
-              const float iy = frame.y + fh / 2 - cam.cy * dh;
-              const float x0 = std::max(frame.x, ix);
-              const float y0 = std::max(frame.y, iy);
-              const float x1 = std::min(frame.right(), ix + dw);
-              const float y1 = std::min(frame.bottom(), iy + dh);
-              if (x1 > x0 && y1 > y0) {
-                c.image(Rect{x0, y0, x1 - x0, y1 - y0}, tex.texture,
-                        Rect{(x0 - ix) / dw, (y0 - iy) / dh, (x1 - x0) / dw, (y1 - y0) / dh});
+              // The relief (D305): the land under the map's orbit camera, its texture on it, farthest first, clipped
+              // to the frame within the page; the browser's ground colour behind it, where the tilted land ends.
+              MapCamera& cam = map_cameras_[id];
+              const ReliefField* field = tex.relief.get();
+              c.fill(frame, Colour::ground_1);
+              if (field != nullptr) {
+                if (!cam.placed) {
+                  cam.orbit = relief_home(*field, fw / fh);
+                  cam.placed = true;
+                }
+                cam.orbit = relief_clamp(cam.orbit, *field);
+                const Rect& outer = out.clips[c.clip];
+                const float cx0 = std::max(frame.x, outer.x);
+                const float cy0 = std::max(frame.y, outer.y);
+                const float cx1 = std::min(frame.right(), outer.right());
+                const float cy1 = std::min(frame.bottom(), outer.bottom());
+                if (cx1 > cx0 && cy1 > cy0 && out.clips.size() < 0xFFFF) {
+                  out.clips.push_back(Rect{cx0, cy0, cx1 - cx0, cy1 - cy0});
+                  Item mesh = relief_mesh(*field, cam.orbit, frame, tex.texture, out);
+                  mesh.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
+                  out.items.push_back(mesh);
+                }
               }
               c.stroke(frame, Colour::rule, std::max(1.0f, std::round(s)));
               hit(frame, Scope::page, focus_index(FocusKind::map, id));
@@ -7329,12 +7337,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.focused(frame);
               }
               y = frame.bottom() + std::round(6 * s);
-              char words[64];
-              if (cam.zoom <= 1.0001f) {
-                std::snprintf(words, sizeof words, "The whole map.");
+              // The view in words (D305): which way it faces and its tilt, then how near.
+              std::string words = field != nullptr ? relief_status(cam.orbit) : std::string();
+              const float zoom = field != nullptr ? relief_zoom(cam.orbit, *field, fw / fh) : 1.0f;
+              char near[48];
+              if (zoom <= 1.05f) {
+                std::snprintf(near, sizeof near, "The whole map.");
               } else {
-                std::snprintf(words, sizeof words, "Zoomed in %g times.", std::round(cam.zoom * 10) / 10);
+                std::snprintf(near, sizeof near, "Zoomed in %g times.", std::round(zoom * 10) / 10);
               }
+              words += words.empty() ? near : std::string(" ") + near;
               c.text(words, TypeRole::ui_sm, inner_x, y, inner_w, Colour::ink_mute);
               y += std::round(line_height(TypeRole::ui_sm, s)) + std::round(6 * s);
               continue;
@@ -8422,10 +8434,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       } else if (f.kind == FocusKind::flow) {
         hints = "Enter  Press    Esc  Back";  // a flow's Back, Skip, Next or Done (D278)
       } else if (f.kind == FocusKind::map) {
-        // A map (D303): its own keys while it moves; the pad's triggers zoom.
+        // A map (D303, D305): its own keys while it moves; on a pad the bumpers turn it, the right stick tilts it and
+        // the triggers zoom.
         hints = moving_map_ != f.id ? "Enter  Move the map    Esc  Back"
-                : pad_mode_         ? "↑ ↓  Move    LT RT  Zoom    R  Whole map    Enter  Done"
-                                    : "← → ↑ ↓  Move    PgUp PgDn  Zoom    R  Whole map    Enter  Done";
+                : pad_mode_ ? "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    R  Whole map    Enter  Done"
+                            : "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
+                              "Enter  Done";
       } else if (f.kind == FocusKind::row_action) {
         hints = confirming_ == "row:" + f.id ? "Enter  Confirm    Esc  Back" : "Enter  Press    Esc  Back";
       } else if (f.kind == FocusKind::filter) {
@@ -8868,12 +8882,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
   }
 }
 
-// ---- The map in game (D301, D303).
+// ---- The map in game (D301, D303, D305).
 
 namespace {
 
-// The zoom's steps: the whole map, then each a little nearer, to kMapZoomMax.
-constexpr float kMapZooms[] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+constexpr float kMapZoomStep = 1.25f;              // a press of PgUp or PgDn, or a notch of the wheel
+constexpr float kMapTurnStep = 0.261799388f;       // 15°, a press of Q or E (LB or RB)
+constexpr float kMapTiltStep = 0.174532925f;       // 10°, a press of Shift+↑ or ↓ (the right stick)
+constexpr float kMapTurnPerPixel = 0.0087266463f;  // 0.5° a pixel of a right drag, across or down
 
 }  // namespace
 
@@ -8925,7 +8941,13 @@ std::vector<PageView::MapWant> PageView::map_wants() const {
 }
 
 void PageView::set_map_texture(std::string_view map, const MapTexture& texture) {
-  map_textures_[std::string(map)] = texture;
+  MapTexture& kept = map_textures_[std::string(map)];
+  // A new revision's land of another size: its view starts again from the whole map; the same land keeps its view.
+  if (kept.relief && texture.relief &&
+      (kept.relief->metres_w != texture.relief->metres_w || kept.relief->metres_h != texture.relief->metres_h)) {
+    map_cameras_.erase(std::string(map));
+  }
+  kept = texture;
   if (texture.picture != MapPicture::ready && moving_map_ == map) {
     moving_map_.clear();
   }
@@ -8934,66 +8956,56 @@ void PageView::set_map_texture(std::string_view map, const MapTexture& texture) 
   }
 }
 
+Orbit PageView::map_view(std::string_view map) const {
+  const auto cam = map_cameras_.find(map);
+  return cam == map_cameras_.end() ? Orbit{} : cam->second.orbit;
+}
+
 float PageView::map_zoom(std::string_view map) const {
   const auto cam = map_cameras_.find(map);
-  return cam == map_cameras_.end() ? 1.0f : cam->second.zoom;
-}
-
-// Keeps a map's centre where the land fills its frame: at the whole map, its middle.
-void PageView::clamp_map(std::string_view map) {
-  MapCamera& cam = map_cameras_[std::string(map)];
   const auto tex = map_textures_.find(map);
   const auto frame = map_frames_.find(map);
-  cam.zoom = std::clamp(cam.zoom, 1.0f, kMapZoomMax);
-  if (tex == map_textures_.end() || frame == map_frames_.end() || tex->second.width == 0 || tex->second.height == 0) {
+  if (cam == map_cameras_.end() || !cam->second.placed || tex == map_textures_.end() || !tex->second.relief ||
+      frame == map_frames_.end() || frame->second.h <= 0) {
+    return 1.0f;
+  }
+  return relief_zoom(cam->second.orbit, *tex->second.relief, frame->second.w / frame->second.h);
+}
+
+PageView::MapCamera* PageView::map_camera(std::string_view map, const ReliefField*& field, Rect& frame) {
+  const auto cam = map_cameras_.find(map);
+  const auto tex = map_textures_.find(map);
+  const auto at = map_frames_.find(map);
+  if (cam == map_cameras_.end() || !cam->second.placed || tex == map_textures_.end() ||
+      tex->second.picture != MapPicture::ready || !tex->second.relief || at == map_frames_.end()) {
+    return nullptr;
+  }
+  field = tex->second.relief.get();
+  frame = at->second;
+  return &cam->second;
+}
+
+// Nearer by `factor` (above 1) or farther, about a point of the display, whose ground stays under it (the browser's
+// wheel, D300).
+void PageView::zoom_map(std::string_view map, float factor, float at_x, float at_y) {
+  const ReliefField* field = nullptr;
+  Rect frame;
+  MapCamera* cam = map_camera(map, field, frame);
+  if (cam == nullptr) {
     return;
   }
-  const Rect& f = frame->second;
-  const float fit = std::min(f.w / static_cast<float>(tex->second.width), f.h / static_cast<float>(tex->second.height));
-  const float dw = static_cast<float>(tex->second.width) * fit * cam.zoom;
-  const float dh = static_cast<float>(tex->second.height) * fit * cam.zoom;
-  const float half_u = f.w / (2 * dw);
-  const float half_v = f.h / (2 * dh);
-  cam.cx = half_u >= 0.5f ? 0.5f : std::clamp(cam.cx, half_u, 1 - half_u);
-  cam.cy = half_v >= 0.5f ? 0.5f : std::clamp(cam.cy, half_v, 1 - half_v);
-}
-
-// A step of the zoom nearer (factor above 1) or farther, about a point of the display, which stays over the same land.
-void PageView::zoom_map(std::string_view map, float factor, float at_x, float at_y) {
-  MapCamera& cam = map_cameras_[std::string(map)];
-  float next = cam.zoom;
-  if (factor > 1) {
-    for (const float z : kMapZooms) {
-      if (z > cam.zoom + 0.001f) {
-        next = z;
-        break;
-      }
-    }
-  } else {
-    for (const float z : kMapZooms) {
-      if (z < cam.zoom - 0.001f) {
-        next = z;
-      }
-    }
+  float bx = 0;
+  float bz = 0;
+  const bool before = relief_ground_at(cam->orbit, *field, frame, at_x, at_y, bx, bz);
+  cam->orbit.distance /= factor;
+  cam->orbit = relief_clamp(cam->orbit, *field);
+  float ax = 0;
+  float az = 0;
+  if (before && relief_ground_at(cam->orbit, *field, frame, at_x, at_y, ax, az)) {
+    cam->orbit.x += bx - ax;
+    cam->orbit.z += bz - az;
+    cam->orbit = relief_clamp(cam->orbit, *field);
   }
-  const auto tex = map_textures_.find(map);
-  const auto frame = map_frames_.find(map);
-  if (tex != map_textures_.end() && frame != map_frames_.end() && tex->second.width > 0 && tex->second.height > 0) {
-    const Rect& f = frame->second;
-    const float fit =
-        std::min(f.w / static_cast<float>(tex->second.width), f.h / static_cast<float>(tex->second.height));
-    const float dw = static_cast<float>(tex->second.width) * fit;
-    const float dh = static_cast<float>(tex->second.height) * fit;
-    // The land under the point, before and after: the centre moves so that it stays put.
-    const float px = at_x - (f.x + f.w / 2);
-    const float py = at_y - (f.y + f.h / 2);
-    const float u = cam.cx + px / (dw * cam.zoom);
-    const float v = cam.cy + py / (dh * cam.zoom);
-    cam.cx = u - px / (dw * next);
-    cam.cy = v - py / (dh * next);
-  }
-  cam.zoom = next;
-  clamp_map(map);
 }
 
 bool PageView::map_key(const Input& in) {
@@ -9009,37 +9021,53 @@ bool PageView::map_key(const Input& in) {
     }
     return true;
   }
-  MapCamera& cam = map_cameras_[moving_map_];
-  const float step = 0.15f / cam.zoom;  // a seventh of the frame's span, at any zoom
-  switch (in.key) {
-    case Key::left: cam.cx -= step; break;
-    case Key::right: cam.cx += step; break;
-    case Key::up: cam.cy -= step; break;
-    case Key::down: cam.cy += step; break;
-    case Key::previous_page:
-    case Key::next_page: {
-      if (in.repeat) {
-        return true;  // a zoom a press, never at the repeat's pace
-      }
-      const auto frame = map_frames_.find(moving_map_);
-      const float cx = frame != map_frames_.end() ? frame->second.x + frame->second.w / 2 : 0;
-      const float cy = frame != map_frames_.end() ? frame->second.y + frame->second.h / 2 : 0;
-      zoom_map(moving_map_, in.key == Key::next_page ? 2.0f : 0.5f, cx, cy);
-      return true;
+  const ReliefField* field = nullptr;
+  Rect frame;
+  MapCamera* cam = map_camera(moving_map_, field, frame);
+  if (cam == nullptr) {
+    // Not drawn yet: Enter or Esc still ends the moving; nothing else moves.
+    if ((in.key == Key::activate || in.key == Key::back) && !in.repeat) {
+      moving_map_.clear();
     }
+    return in.key != Key::search && in.key != Key::quick && in.key != Key::toggle_hints;
+  }
+  Orbit& o = cam->orbit;
+  switch (in.key) {
+    // The arrows move across the land as the eye sees it; with Shift, ↑ and ↓ tilt it instead.
+    case Key::left: o = relief_pan(o, -1, 0); break;
+    case Key::right: o = relief_pan(o, 1, 0); break;
+    case Key::up:
+      o = in.shift ? Orbit{o.x, o.z, o.distance, o.yaw, o.pitch - kMapTiltStep} : relief_pan(o, 0, 1);
+      break;
+    case Key::down:
+      o = in.shift ? Orbit{o.x, o.z, o.distance, o.yaw, o.pitch + kMapTiltStep} : relief_pan(o, 0, -1);
+      break;
+    // The right stick tilts: up towards straight above, down towards the horizon (never past 60°).
+    case Key::scroll_up: o.pitch -= kMapTiltStep; break;
+    case Key::scroll_down: o.pitch += kMapTiltStep; break;
+    // Q and E (LB and RB) turn the view about the frame's middle, 15° a press.
+    case Key::previous_tab: o.yaw -= kMapTurnStep; break;
+    case Key::next_tab: o.yaw += kMapTurnStep; break;
+    case Key::previous_page:
+    case Key::next_page:
+      zoom_map(moving_map_, in.key == Key::next_page ? kMapZoomStep : 1 / kMapZoomStep, frame.x + frame.w / 2,
+               frame.y + frame.h / 2);
+      return true;
     case Key::reset:
-      cam = MapCamera{};  // the whole map
+      if (frame.h > 0) {
+        o = relief_home(*field, frame.w / frame.h);  // the whole map, north up, from straight above
+      }
       return true;
     case Key::activate:
     case Key::back:
       if (!in.repeat) {
-        moving_map_.clear();  // done: focus stays on the map
+        moving_map_.clear();  // done: focus stays on the map, its view kept
       }
       return true;
     default:
-      return false;  // search, the quick switches, the right stick: as ever
+      return false;  // search, the quick switches, the hints: as ever
   }
-  clamp_map(moving_map_);
+  o = relief_clamp(o, *field);
   return true;
 }
 
@@ -9058,11 +9086,21 @@ bool PageView::map_pointer(const Pointer& in) {
     case Pointer::Kind::press: {
       const std::string id = ready_at(in.x, in.y);
       if (id.empty() || editing() || capture_open()) {
-        return false;
+        return in.button != 0;  // the right button does nothing but turn a map
       }
+      const ReliefField* field = nullptr;
+      Rect frame;
+      MapCamera* cam = map_camera(id, field, frame);
       dragging_map_ = id;
+      turning_map_ = in.button != 0;
       drag_x_ = in.x;
       drag_y_ = in.y;
+      // The left button takes hold of the ground under it, which then follows the pointer (the browser's drag).
+      if (!turning_map_ && cam != nullptr &&
+          !relief_ground_at(cam->orbit, *field, frame, in.x, in.y, drag_ground_x_, drag_ground_z_)) {
+        drag_ground_x_ = cam->orbit.x;
+        drag_ground_z_ = cam->orbit.z;
+      }
       for (std::size_t i = 0; i < focus_.size(); ++i) {
         if (focus_[i].kind == FocusKind::map && focus_[i].id == id) {
           scope_ = Scope::page;
@@ -9075,16 +9113,23 @@ bool PageView::map_pointer(const Pointer& in) {
       if (dragging_map_.empty()) {
         return false;
       }
-      const auto tex = map_textures_.find(dragging_map_);
-      const auto frame = map_frames_.find(dragging_map_);
-      if (tex != map_textures_.end() && frame != map_frames_.end() && tex->second.width > 0 && tex->second.height > 0) {
-        MapCamera& cam = map_cameras_[dragging_map_];
-        const Rect& f = frame->second;
-        const float fit =
-            std::min(f.w / static_cast<float>(tex->second.width), f.h / static_cast<float>(tex->second.height));
-        cam.cx -= (in.x - drag_x_) / (static_cast<float>(tex->second.width) * fit * cam.zoom);
-        cam.cy -= (in.y - drag_y_) / (static_cast<float>(tex->second.height) * fit * cam.zoom);
-        clamp_map(dragging_map_);
+      const ReliefField* field = nullptr;
+      Rect frame;
+      if (MapCamera* cam = map_camera(dragging_map_, field, frame); cam != nullptr) {
+        Orbit& o = cam->orbit;
+        if (turning_map_) {
+          // Across turns it, down tilts it: half a degree a pixel.
+          o.yaw += (in.x - drag_x_) * kMapTurnPerPixel;
+          o.pitch += (in.y - drag_y_) * kMapTurnPerPixel;
+        } else {
+          float gx = 0;
+          float gz = 0;
+          if (relief_ground_at(o, *field, frame, in.x, in.y, gx, gz)) {
+            o.x += drag_ground_x_ - gx;
+            o.z += drag_ground_z_ - gz;
+          }
+        }
+        o = relief_clamp(o, *field);
       }
       drag_x_ = in.x;
       drag_y_ = in.y;
@@ -9092,20 +9137,22 @@ bool PageView::map_pointer(const Pointer& in) {
     }
     case Pointer::Kind::release:
       if (dragging_map_.empty()) {
-        return false;
+        return in.button != 0;
       }
       dragging_map_.clear();
+      turning_map_ = false;
       return true;
     case Pointer::Kind::wheel: {
       const std::string id = ready_at(in.x, in.y);
       if (id.empty() || in.wheel == 0) {
         return false;
       }
-      zoom_map(id, in.wheel > 0 ? 2.0f : 0.5f, in.x, in.y);
+      zoom_map(id, std::pow(kMapZoomStep, std::clamp(in.wheel, -4.0f, 4.0f)), in.x, in.y);
       return true;
     }
     case Pointer::Kind::leave:
       dragging_map_.clear();
+      turning_map_ = false;
       return false;
   }
   return false;

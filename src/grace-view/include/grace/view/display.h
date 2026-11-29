@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "grace/tokens.h"
@@ -35,6 +36,10 @@ enum class Shape : std::uint8_t {
              // `radius` 1 it is joined to the segment before it, whose end's disc is its start's
   image,     // a texture of GraceUI's own (`texture`) over the rectangle, from `uv` (its u0, v0, width and height in the
              // texture's fractions), its colour white at the item's alpha: the in-game map (D304)
+  mesh,      // triangles of a texture of GraceUI's own (`texture`), white at the item's alpha:
+             // mesh_vertices[mesh_first, +mesh_count) indexed by mesh_indices[index_first, +index_count), each index
+             // counted from mesh_first, in the order they are painted; the rectangle bounds them (the in-game map's
+             // relief, D305)
 };
 
 // Where a triangle points (D247).
@@ -55,6 +60,10 @@ struct Item {
   Rect uv{};                      // an image's part of its texture, in fractions of it
   std::uint32_t text_first = 0;   // a text item's words, in DisplayList::text, for the structure dump
   std::uint32_t text_size = 0;
+  std::uint32_t mesh_first = 0;   // a mesh's vertices and indices, in DisplayList::mesh_vertices and mesh_indices
+  std::uint32_t mesh_count = 0;
+  std::uint32_t index_first = 0;
+  std::uint32_t index_count = 0;
 };
 
 // A glyph's quad on the display and in the atlas.
@@ -63,9 +72,21 @@ struct PlacedGlyph {
   float u0, v0, u1, v1;
 };
 
+// A mesh's vertex on the display, with its point in the texture.
+struct MeshVertex {
+  float x, y;
+  float u, v;
+};
+
 struct DisplayList {
   std::vector<Item> items;
   std::vector<PlacedGlyph> glyphs;
+  std::vector<MeshVertex> mesh_vertices;
+  std::vector<std::uint16_t> mesh_indices;
+  // A mesh's working room while it is laid out (map_relief.h), kept from frame to frame and never drawn.
+  std::vector<std::uint8_t> mesh_scratch_ok;
+  std::vector<float> mesh_scratch_depth;
+  std::vector<std::pair<float, std::uint32_t>> mesh_scratch_order;
   std::vector<Rect> clips;  // clips[0] is the whole display
   std::string text;         // every text item's words, one after another
   std::uint32_t generation = 0;  // the shared atlas's generation its glyphs come from
@@ -81,6 +102,8 @@ struct DisplayList {
   void clear() noexcept {
     items.clear();
     glyphs.clear();
+    mesh_vertices.clear();
+    mesh_indices.clear();
     clips.clear();
     text.clear();
     body_first = 0;

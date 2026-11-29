@@ -16,7 +16,7 @@ double whole(float value) noexcept { return std::nearbyint(static_cast<double>(v
 
 std::string DisplayList::dump() const {
   static constexpr const char* kShape[] = {"fill", "stroke", "line", "circle", "text", "diamond", "tri", "segment",
-                                           "image"};
+                                           "image", "mesh"};
   static constexpr const char* kFacing[] = {">", "v", "<", "^"};
   std::string out;
   char line[160];
@@ -49,6 +49,11 @@ std::string DisplayList::dump() const {
       // Its part of its texture, in thousandths, and never the texture's id (a session's number, D304).
       std::snprintf(line, sizeof line, " uv %.0f,%.0f %.0fx%.0f", whole(item.uv.x * 1000), whole(item.uv.y * 1000),
                     whole(item.uv.w * 1000), whole(item.uv.h * 1000));
+      out += line;
+    }
+    if (item.shape == Shape::mesh) {
+      // Its counts, never its points (a camera's floats) nor its texture's id (D305).
+      std::snprintf(line, sizeof line, " vertices %u triangles %u", item.mesh_count, item.index_count / 3);
       out += line;
     }
     if (item.shape == Shape::text) {

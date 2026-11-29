@@ -15,10 +15,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "grace/protocol/messages.h"
+#include "grace/view/map_relief.h"
 #include "grace/tokens.h"
 
 namespace grace::view {
@@ -73,6 +75,9 @@ class MapImage {
   // The texture from what has come: RGBA8, straight alpha, width() × height(), rows top first. A tile that has not come
   // is treated as none. The tiles are freed; plan again to compose anew.
   void compose(const MapColours& colours, std::vector<std::uint8_t>& out);
+  // The relief the texture is drawn on in game (D305), made by compose: the heights it was lit with, kept at most
+  // kReliefSamplesMax samples a side, NaN where none was shown; flat at 0 for a map with no heights. Null before.
+  std::shared_ptr<const ReliefField> relief() const noexcept { return relief_; }
 
  private:
   struct Field;
@@ -99,6 +104,7 @@ class MapImage {
   std::vector<std::vector<std::uint8_t>> heights_;  // by y * height_x_ + x; empty for none
   std::vector<std::uint8_t> came_;                  // by wants_' index
   std::size_t answered_ = 0;
+  std::shared_ptr<const ReliefField> relief_;
 };
 
 }  // namespace grace::view

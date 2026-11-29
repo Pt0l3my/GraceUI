@@ -85,7 +85,7 @@ A report preview shows what a report would hold before the player sends or saves
 |---|---|
 | `editor` | A document of fields on a state topic, or a family's member on a master page: edited in the view, saved through the space's commands, a draft beside it (1.7, D217) |
 | `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251) |
-| `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights (1.24, D300); in game from one texture GraceUI composes from the same tiles and lights by the heights, composed again for each new revision the player opens it at, moved and zoomed by keys, pad, mouse and wheel (0.2.84, D301 to D303) |
+| `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights (1.24, D300); in game from one texture GraceUI composes from the same tiles and lights by the heights, composed again for each new revision the player opens it at (0.2.84, D301 to D303), and drawn on the same relief in 3D, to drag, turn, tilt and zoom by mouse, keys or pad, with nothing uploaded at a change of view (0.2.85, D305) |
 
 ## Not drawn yet
 

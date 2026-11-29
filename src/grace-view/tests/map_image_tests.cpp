@@ -3,6 +3,7 @@
 // space's tiles, lit by its heights, styled where it has no image, and clear wherever the space showed nothing.
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -172,6 +173,14 @@ TEST_CASE("a flat map: its tiles copied, a tile answered none or never answered 
   CHECK(texel(pixels, 512, 10, 10)[3] == 255);
   CHECK(texel(pixels, 512, 300, 10)[3] == 0);
   CHECK_FALSE(image.planned());  // composed: plan again to compose anew
+  // Its relief (D305): flat, a metre a pixel of level 0, as the browser's.
+  const auto relief = image.relief();
+  REQUIRE(relief);
+  CHECK(relief->columns == 2);
+  CHECK(relief->rows == 2);
+  CHECK(relief->metres_w == 512);
+  CHECK(relief->metres_h == 256);
+  CHECK(relief->at(0.3f, 0.7f) == 0);
 }
 
 TEST_CASE("the island at revision 0 and 1: the piece not held is clear, the rest lit by its heights (D301, D297)") {
@@ -184,10 +193,22 @@ TEST_CASE("the island at revision 0 and 1: the piece not held is clear, the rest
   REQUIRE(image.width() == 1024);
   answer_from_island(image, map, 0);
   REQUIRE(image.complete());
+  CHECK_FALSE(image.relief());
   image.compose(colours(), before);
+  // Its relief (D305): the heights it was lit with, the piece not held NaN, never drawn.
+  const auto relief_before = image.relief();
+  REQUIRE(relief_before);
+  CHECK(relief_before->columns == 8 * 64 + 1);
+  CHECK(relief_before->rows == 8 * 64 + 1);
+  CHECK(relief_before->metres_w == 8000);
+  CHECK(relief_before->top > 0);
+  CHECK(std::isnan(relief_before->at(0.95f, 0.5f)));
+  CHECK_FALSE(std::isnan(relief_before->at(0.3f, 0.5f)));
   REQUIRE(image.plan(map, 1));
   answer_from_island(image, map, 1);
   image.compose(colours(), after);
+  CHECK_FALSE(std::isnan(image.relief()->at(0.95f, 0.5f)));
+  CHECK(relief_before->at(0.3f, 0.5f) == image.relief()->at(0.3f, 0.5f));  // the first is kept, whole
   REQUIRE(before.size() == std::size_t{1024} * 1024 * 4);
   REQUIRE(after.size() == before.size());
   // The east quarter: nothing at revision 0 (invariant 2), the land at revision 1.

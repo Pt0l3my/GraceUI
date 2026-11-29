@@ -38,10 +38,12 @@ bool key_down(std::uint32_t vk, grace::input::Key code, bool shift, bool ctrl, b
 // `repeat`: a held key's auto-repeat, which types only into the field its key went down in (D270).
 void character(char32_t code_point, bool repeat = false) noexcept;
 
-// The present thread, for the menu holder's mouse (§5.5): a move (0), a left button's press (1) or release (2), the wheel
-// (3, in notches, positive away from the player) or the pointer gone (4), at `x`, `y` in the display's pixels as Dear
-// ImGui has them, so that a press lands where the Grace pointer is drawn; to GraceUI's thread as the page view's input.
-void pointer(std::uint8_t kind, float x, float y, float wheel, std::uint32_t generation) noexcept;
+// The present thread, for the menu holder's mouse (§5.5): a move (0), a button's press (1) or release (2), the left's
+// (`button` 0) or the right's (1, which only turns a map, D305), the wheel (3, in notches, positive away from the
+// player) or the pointer gone (4), at `x`, `y` in the display's pixels as Dear ImGui has them, so that a press lands
+// where the Grace pointer is drawn; to GraceUI's thread as the page view's input.
+void pointer(std::uint8_t kind, float x, float y, float wheel, std::uint32_t generation,
+             std::uint8_t button = 0) noexcept;
 
 // The present thread, each frame: the menu's newest list for the holder of this generation if the menu holds input and
 // has published one for it, with the alpha of its fade in (§3.10, D271); after a close by the player, its last list

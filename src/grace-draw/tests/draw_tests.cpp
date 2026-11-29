@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #include "alloc_counter.h"
 #include "fake_face.h"
@@ -423,4 +424,76 @@ TEST_CASE("a page far longer than the view tessellates only its rows in view, wi
   context.atlas_generation = 1;
   out.atlas_generation = 1;
   CHECK(abi::check_draw_list(out, context) == abi::Refusal::none);
+}
+
+TEST_CASE("the map's relief on its page: one command for its texture, painted in the list's order, within a mod's "
+          "limits (D305, D256)") {
+  view::PageView page;
+  std::string why;
+  const auto& s = view::test::space("demo");
+  REQUIRE(page.load(view::test::decoded<protocol::SpacePages>(s.pages),
+                    view::test::decoded<protocol::SettingsDescription>(s.settings), why));
+  REQUIRE(page.open("demo.map"));
+  page.set_topic("isle.revision", protocol::Json::object({{"rev", 1}}));
+  auto land = std::make_shared<view::ReliefField>();
+  land->columns = 257;
+  land->rows = 257;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  for (std::uint32_t j = 0; j < 257; ++j) {
+    for (std::uint32_t i = 0; i < 257; ++i) {
+      land->samples.push_back(200 * std::sin(static_cast<float>(i) / 20) * std::cos(static_cast<float>(j) / 30) + 200);
+    }
+  }
+  land->top = 400;
+  constexpr std::uint64_t kMap = 0x4D41500000000000ull;
+  page.set_map_texture("isle",
+                       view::PageView::MapTexture{view::PageView::MapPicture::ready, kMap, 2048, 2048, 1, land});
+  view::DisplayList list;
+  page.layout(view::Viewport{1920, 1080, 1}, view::test::fonts(), list);
+  const auto mesh =
+      std::find_if(list.items.begin(), list.items.end(), [](const Item& i) { return i.shape == Shape::mesh; });
+  REQUIRE(mesh != list.items.end());
+  CHECK(mesh->mesh_count == (view::kReliefCells + 1) * (view::kReliefCells + 1));
+  abi::DrawListData out;
+  const draw::Stats stats = draw::tessellate(list, tokens::kGrace.colour, kAtlas, out);
+  std::size_t map_commands = 0;
+  for (const GraceUiDrawCommand& command : out.commands) {
+    if (command.texture == kMap) {
+      ++map_commands;
+      CHECK(command.vertex_count == mesh->mesh_count);
+      CHECK(command.index_count == mesh->index_count);
+      // Its triangles in the list's order, farthest first.
+      for (std::uint32_t i = 0; i < command.index_count; ++i) {
+        REQUIRE(out.indices[command.index_offset + i] == list.mesh_indices[mesh->index_first + i]);
+      }
+      const GraceUiDrawVert& v = out.vertices[command.vertex_offset];
+      CHECK((v.colour >> 24) == 255);
+      CHECK((v.colour & 0xFFFFFFu) == 0xFFFFFFu);  // white: the texture's own colours
+    }
+  }
+  CHECK(map_commands == 1);
+  abi::DrawContext context;
+  context.width = 1920;
+  context.height = 1080;
+  context.atlas = kAtlas.texture;
+  context.atlas_generation = 1;
+  context.textures = &kMap;
+  context.texture_count = 1;
+  out.atlas_generation = 1;
+  CHECK(abi::check_draw_list(out, context) == abi::Refusal::none);
+  CHECK(stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
+  CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
+  MESSAGE("the map page at 1920x1080: ", stats.vertices, " vertices, ", stats.indices, " indices, ", stats.commands,
+          " commands");
+  // A mesh that names vertices the list does not hold is not drawn.
+  view::DisplayList broken = list;
+  for (Item& item : broken.items) {
+    if (item.shape == Shape::mesh) {
+      item.mesh_count = static_cast<std::uint32_t>(broken.mesh_vertices.size()) + 1;
+    }
+  }
+  draw::tessellate(broken, tokens::kGrace.colour, kAtlas, out);
+  CHECK(std::none_of(out.commands.begin(), out.commands.end(),
+                     [&](const GraceUiDrawCommand& c) { return c.texture == kMap; }));
 }
