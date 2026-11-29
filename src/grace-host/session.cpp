@@ -399,9 +399,8 @@ GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, std::string_vie
   if (owner == 0) {
     return GRACEUI_NOT_CONNECTED;
   }
-  const grace::abi::Inactive inactive = session::inactive();
-  if (inactive != grace::abi::Inactive::none && inactive != grace::abi::Inactive::anti_cheat) {
-    return GRACEUI_INACTIVE;  // as notice: in the notice-only mode a mod may still say why in GraceUI's log (D88)
+  if (session::inactive() != grace::abi::Inactive::none) {
+    return GRACEUI_INACTIVE;  // calls do nothing while GraceUI is inactive, notice alone excepted (D88)
   }
   grace::abi::ConsumerInfo info;
   if (!session::consumers().info_of(owner, info)) {

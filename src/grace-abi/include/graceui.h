@@ -753,8 +753,8 @@ typedef struct GraceUiWorldState {
  * GraceUI's lines (160 bytes with its id and level); copied before the call returns. Any thread of the mod's but the
  * present thread's callbacks; it never waits. GRACEUI_OK; _REFUSED for a level not below, or a text empty, longer or
  * not UTF-8; _FULL past the mod's budget, 32 lines at once and then 8 a second (EST): the line is dropped, and the
- * mod's next line that is taken is preceded by one saying how many were. Allowed in the anti-cheat's notice-only mode, as notice
- * is (D88). */
+ * mod's next line that is taken is preceded by one saying how many were. GRACEUI_INACTIVE while GraceUI is, the
+ * notice-only mode included, where notice alone is callable (D88). */
 
 #define GRACEUI_LOG_INFO 0u
 #define GRACEUI_LOG_WARNING 1u
