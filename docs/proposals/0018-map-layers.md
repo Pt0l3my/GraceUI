@@ -127,3 +127,8 @@ from §2 to §6:
 - **Areas in game** are not draped over the land, and draw their outline only up to 64 corners (D312).
 - **Glow's level** (D95: full, soft, off) is EldenNet's setting; GraceUI draws one still glow until a space can name
   the level in page data, which waits on EldenNet (§117 of EldenNet's changes).
+
+*Later (2026-11-29):* the atlas's quads came in GraceUI 0.2.89 (DESIGN D313): every mark in game is drawn with its
+line icon and its still glow, as in the browser, at four or five quads a mark, and the 800 vertices kept aside for the
+walk's icon return to the layers. The bullet above on icons and glow in game holds now only where the atlas has no
+room for the sprites.
