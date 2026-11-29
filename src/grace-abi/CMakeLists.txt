@@ -10,6 +10,7 @@ target_include_directories(grace_abi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/inclu
 add_library(grace_abi_rules STATIC
   consumers.cpp
   drawlist.cpp
+  mod_log.cpp
   notices.cpp
   panels.cpp
   present.cpp
@@ -37,6 +38,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/anticheat_tests.cpp
     tests/consumers_tests.cpp
     tests/drawlist_tests.cpp
+    tests/mod_log_tests.cpp
     tests/notices_tests.cpp
     tests/panels_tests.cpp
     tests/present_tests.cpp

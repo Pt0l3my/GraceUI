@@ -2711,10 +2711,6 @@ std::vector<GraceUiStatus> unbuilt_answers(const GraceUiApi1* table, GraceUiCons
 }
 
 // The one slot GraceUI 0.2 still only declares, log: not yet (the bridge protocol's three are built, D169).
-std::vector<GraceUiStatus> declared_answers(const GraceUiApi1* table, GraceUiConsumer consumer) {
-  return {table->log(consumer, GRACEUI_LOG_INFO, "invented", 8)};
-}
-
 // The bridge protocol's three with nothing to read: refused, before anything else (D169).
 std::vector<GraceUiStatus> protocol_nulls(const GraceUiApi1* table, GraceUiConsumer consumer) {
   return {table->register_pages(consumer, nullptr), table->publish(consumer, nullptr, 0),
@@ -2837,7 +2833,7 @@ void run_abi(const std::wstring& dll) {
                        api.has_cap(GRACEUI_CAP_INPUT) && api.has_cap(GRACEUI_CAP_WORLD_STATE) &&
                        api.has_cap(GRACEUI_CAP_HOTKEYS) && api.has_cap(GRACEUI_CAP_PAGES) &&
                        api.has_cap(GRACEUI_CAP_HOLDER_EVENTS) && api.has_cap(GRACEUI_CAP_DISPLAY) &&
-                       !api.has_cap("log") &&
+                       api.has_cap(GRACEUI_CAP_LOG) &&  // since ABI 1.14 (D323)
                        !api.has_cap("Panels") &&
                        !api.has_cap("") &&
                        !api.has_cap("Notices") && table->has_cap(nullptr, 0) == 0 && table->has_cap(nullptr, 7) == 0;
@@ -2852,8 +2848,8 @@ void run_abi(const std::wstring& dll) {
             GRACEUI_API1_COVERS(table, log),
         "table",
         "%u bytes (this header's %zu), ABI 1.%u, GraceUI %u.%u.%u; every one of the 20 slots %s; majors 0, 2 and "
-        "0xFFFFFFFF %s; has_cap: notices, panels, textures, faces, input, world-state, hotkeys, pages, holder-events and display yes, log, "
-        "\"Panels\", \"\", \"Notices\" and a null name %s",
+        "0xFFFFFFFF %s; has_cap: notices, panels, textures, faces, input, world-state, hotkeys, pages, holder-events, "
+        "display and log yes, \"Panels\", \"\", \"Notices\" and a null name %s",
         table->size, sizeof(GraceUiApi1), table->abi_minor, GRACEUI_VERSION_MAJOR(table->graceui_version),
         GRACEUI_VERSION_MINOR(table->graceui_version), GRACEUI_VERSION_PATCH(table->graceui_version),
         slots_present ? "set" : "NOT SET", only_major_1 ? "answered null" : "ANSWERED A TABLE",
@@ -3040,16 +3036,60 @@ void run_abi(const std::wstring& dll) {
         status_name(still_stale));
   table->disconnect(back.answer.consumer);
 
-  // 7. The slots later increments build: "not yet" to a connected mod; every slot after notice "not connected" to a
-  // handle that names nobody.
+  // 7. Every slot built since ABI 1.14, log the last (D323): the protocol's three refuse nothing to read; every slot
+  // after notice answers "not connected" to a handle that names nobody.
   const Connected waiting = connect(table, request_for("abi-waiting"));
-  const std::vector<GraceUiStatus> unbuilt = declared_answers(table, waiting.answer.consumer);
   const std::vector<GraceUiStatus> nulls = protocol_nulls(table, waiting.answer.consumer);
   const std::vector<GraceUiStatus> nobody = unbuilt_answers(table, 0);
-  check(all_answer(unbuilt, GRACEUI_NOT_YET) && all_answer(nulls, GRACEUI_REFUSED) &&
-            all_answer(nobody, GRACEUI_NOT_CONNECTED) && unbuilt.size() == 1 && nobody.size() == 16,
-        "not yet", "a connected mod: log %s, the protocol's three with nothing to read %s; a handle of 0: %s",
-        answers_text(unbuilt).c_str(), answers_text(nulls).c_str(), answers_text(nobody).c_str());
+  check(all_answer(nulls, GRACEUI_REFUSED) && all_answer(nobody, GRACEUI_NOT_CONNECTED) && nobody.size() == 16,
+        "every slot built", "a connected mod: the protocol's three with nothing to read %s; a handle of 0: %s",
+        answers_text(nulls).c_str(), answers_text(nobody).c_str());
+
+  // 7b. log (ABI 1.14, D323): a mod's line in GraceUI's log under its id and level, one line a call; refused for an
+  // unknown level or a text empty, too long or not UTF-8; past 32 at once FULL, and the next line taken after the
+  // budget refills says how many were dropped.
+  {
+    const GraceUiConsumer me = waiting.answer.consumer;
+    const bool cap = table->has_cap(GRACEUI_CAP_LOG, std::strlen(GRACEUI_CAP_LOG)) == 1;
+    const GraceUiStatus info = table->log(me, GRACEUI_LOG_INFO, "the lamps are lit", 17);
+    const GraceUiStatus two = table->log(me, GRACEUI_LOG_WARNING, "one\ntwo", 7);
+    const std::string long_text(4097, 'x');
+    const GraceUiStatus refused_level = table->log(me, 3, "x", 1);
+    const GraceUiStatus refused_utf8 = table->log(me, GRACEUI_LOG_INFO, "bad \xC3", 5);
+    const GraceUiStatus refused_long = table->log(me, GRACEUI_LOG_INFO, long_text.c_str(), long_text.size());
+    const GraceUiStatus refused_null = table->log(me, GRACEUI_LOG_INFO, nullptr, 4);
+    const GraceUiStatus refused_empty = table->log(me, GRACEUI_LOG_INFO, "", 0);
+    frames(game, 2);  // GraceUI's thread drains the ring at its wakes
+    const bool written = grace.logged("abi-waiting info: the lamps are lit") &&
+                         grace.logged("abi-waiting warning: one two");
+    // Two lines taken: 30 more pass, then the rest of a burst of 40 is FULL.
+    int passed = 0;
+    int full = 0;
+    for (int i = 0; i < 40; ++i) {
+      const std::string text = "burst line " + std::to_string(i);
+      const GraceUiStatus s = table->log(me, GRACEUI_LOG_INFO, text.c_str(), text.size());
+      passed += s == GRACEUI_OK ? 1 : 0;
+      full += s == GRACEUI_FULL ? 1 : 0;
+    }
+    Sleep(1300);  // the budget earns ten lines back
+    const GraceUiStatus later = table->log(me, GRACEUI_LOG_ERROR, "after the burst", 15);
+    frames(game, 2);
+    Sleep(50);
+    frames(game, 2);
+    const bool dropped_said = grace.logged("abi-waiting: 10 of its log lines were dropped") &&
+                              grace.logged("abi-waiting error: after the burst");
+    check(cap && info == GRACEUI_OK && two == GRACEUI_OK && refused_level == GRACEUI_REFUSED &&
+              refused_utf8 == GRACEUI_REFUSED && refused_long == GRACEUI_REFUSED && refused_null == GRACEUI_REFUSED &&
+              refused_empty == GRACEUI_REFUSED && written && passed == 30 && full == 10 && later == GRACEUI_OK &&
+              dropped_said,
+          "log",
+          "cap %s; two lines %s, %s, %s in GraceUI's log; refused: a level of 3 %s, not UTF-8 %s, 4097 bytes %s, "
+          "null %s, empty %s; a burst of 40: %d passed, %d full; a second later %s, the drop %s",
+          cap ? "named" : "NOT NAMED", status_name(info), status_name(two), written ? "both" : "NOT",
+          status_name(refused_level), status_name(refused_utf8), status_name(refused_long), status_name(refused_null),
+          status_name(refused_empty), passed, full, status_name(later),
+          dropped_said ? "said, and the line written" : "NOT SAID");
+  }
 
   // 8. Notices: replaced in place by key, withdrawn by an empty text, timed, bounded, and refused when they should be.
   const GraceUiConsumer mod = waiting.answer.consumer;

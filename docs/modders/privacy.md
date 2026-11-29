@@ -102,8 +102,9 @@ output in release builds, and no analytics (PV3).
   never sees the session cookie, a device's cookie or a ticket ([The protocol](protocol.md)).
 - **An uploaded file** goes to the space with its command; GraceUI keeps no copy once it is written to the mod's event,
   and sends no file name (1.9; [File commands](protocol.md#file-commands-19)).
-- **The `log` slot** answers `GRACEUI_NOT_YET` until the increment that builds it ([Log](abi.md#log)): a mod keeps its
-  own log meanwhile.
+- **The `log` slot** (1.14, [Log](abi.md#log)) writes a mod's line into GraceUI's log, which a player may send with a
+  report: a line names nothing personal, no key, path, user or machine name, and no player's or model's words (PV3).
+  GraceUI leaves out of its file a line that seems to name a place on the player's PC, as it does its own.
 
 ## The clipboard
 

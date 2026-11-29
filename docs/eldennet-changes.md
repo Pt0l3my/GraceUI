@@ -2359,3 +2359,15 @@ ResizeBuffers. The spike report's new `buffers` row lists them in order for each
   a by-hand answer, `hdr_menu=`. Please ask the owner whether their display has HDR before you plan it.
 - **No change to the protocol or the ABI** (1.26, 1.13). The test header renames 0.2.97's `reserved3` in
   `GraceUiTestState` to `buffer_format`, at the same offset.
+
+## 127. A mod's lines in GraceUI's log (2026-11-29, D323; GraceUI 0.2.100, ABI 1.14)
+
+The `log` slot, declared since ABI 1.0 and answering `GRACEUI_NOT_YET`, now writes a mod's line into GraceUI's log
+under its id and level, through GraceUI's own scrub: `has_cap("log")`.
+
+- **What to do.** Nothing. EldenNet keeps its own log; where a line belongs beside GraceUI's own about EldenNet (a
+  refused frame's context, a hotkey's binding), it may write it there too, within its budget of 32 lines at once and
+  8 a second. A line names nothing personal and no player's or model's words (PV3, PV6).
+- **Your tests:** a fake-game case that expected `log` to answer `GRACEUI_NOT_YET` now gets `GRACEUI_OK`; at your pin
+  the mock answers `ok` from minor 14.
+- **ABI 1.14.** No new slot and no struct changed: the cap and the slot's working. The protocol is unchanged (1.26).

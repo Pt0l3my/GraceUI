@@ -18,6 +18,7 @@
 #include <string_view>
 
 #include "grace/abi/drawlist.h"
+#include "grace/abi/mod_log.h"
 #include "grace/host/host.h"
 #include "graceui.h"
 
@@ -553,17 +554,6 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent* event) noexcept {
   }
 }
 
-// ---- The slots later increments build: not connected, inactive, or not yet.
-
-GraceUiStatus not_yet(GraceUiConsumer consumer, const char* slot) noexcept {
-  try {
-    return grace::host::abi1::not_yet(consumer);
-  } catch (...) {
-    grace::host::abi1::fault(slot);
-    return GRACEUI_FAULT;
-  }
-}
-
 // ---- D169's slots: a mod's space, the bridge protocol's frames across the ABI.
 
 // A mod's JSON, seen whole within the call: null with a length of 0 is empty; longer than `limit` fails.
@@ -634,11 +624,22 @@ GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, const char* 
     return GRACEUI_FAULT;
   }
 }
-GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t, const char*, std::uint64_t) noexcept {
-  if (grace::host::abi1::in_present_callback()) {
-    return grace::host::abi1::refused_in_callback("log");  // D259: no slot from inside a callback
+GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, const char* text, std::uint64_t length) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("log");  // D259: no slot from inside a callback
+    }
+    std::string_view view;
+    if (!frame_text(text, length, grace::abi::kModLogTextMax, view)) {
+      return refused_argument(consumer, "log", "a text that is null with a length, or longer than 4096 bytes");
+    }
+    // Copied first (D110): a mod's other thread that changes its buffer meanwhile changes nothing.
+    const std::string copy(view);
+    return grace::host::abi1::log(consumer, level, copy);
+  } catch (...) {
+    grace::host::abi1::fault("log");
+    return GRACEUI_FAULT;
   }
-  return not_yet(consumer, "log");
 }
 
 // ---- ABI 1.1's slot (D176).

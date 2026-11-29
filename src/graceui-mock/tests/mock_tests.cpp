@@ -246,11 +246,23 @@ TEST_CASE("the notice-only mode: inactive with a handle, notices with the anti-c
   CHECK(notice(dark.answer.consumer, "Nothing is drawn.") == GRACEUI_INACTIVE);
 }
 
-TEST_CASE("log: declared, not provided yet, as GraceUI's; its line kept for the test") {
+TEST_CASE("log: provided from ABI 1.14 (D323), declared but not yet before it; its line kept for the test") {
   graceui_mock_reset();
-  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  GraceUiConsumer me = connect("a-mod").answer.consumer;
+  CHECK(graceui_mock_api()->log(me, GRACEUI_LOG_WARNING, "a line", 6) == GRACEUI_OK);
+  CHECK(std::string(graceui_mock_last(GRACEUI_MOCK_LOG)->text) == "a line");
+  CHECK(graceui_mock_last(GRACEUI_MOCK_LOG)->id == GRACEUI_LOG_WARNING);
+  CHECK(graceui_mock_api()->log(me, 3, "x", 1) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->log(me, GRACEUI_LOG_INFO, "", 0) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->log(me, GRACEUI_LOG_INFO, nullptr, 3) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_LOG, sizeof GRACEUI_CAP_LOG - 1) != 0);
+  // At ABI 1.13 GraceUI declared the slot and answered not yet.
+  graceui_mock_reset();
+  graceui_mock_set_minor(13);
+  me = connect("a-mod").answer.consumer;
   CHECK(graceui_mock_api()->log(me, GRACEUI_LOG_WARNING, "a line", 6) == GRACEUI_NOT_YET);
   CHECK(std::string(graceui_mock_last(GRACEUI_MOCK_LOG)->text) == "a line");
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_LOG, sizeof GRACEUI_CAP_LOG - 1) == 0);
 }
 
 TEST_CASE("a refused call's text is never read past its slot's bound") {

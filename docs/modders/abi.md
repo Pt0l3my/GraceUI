@@ -132,6 +132,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `hotkey-pause` | `set_hotkey_enabled` (D280) | 1.11 |
 | `tiles` | `GRACEUI_EVENT_TILE`, `answer_tile` (D298) | 1.12 |
 | `page-keys` | `GraceUiHotkeyDesc`'s `opens`: a page key (D306) | 1.13 |
+| `log` | `log`, a mod's lines in GraceUI's log (D323) | 1.14 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -356,8 +357,21 @@ game state (D78).
 
 ### Log
 
-**`log(consumer, level, text, length)`**, with `GRACEUI_LOG_INFO`, `_WARNING` and `_ERROR`, is declared for the
-increment that builds it, and answers `GRACEUI_NOT_YET` until then (D131, D169).
+Cap `log` (1.14, D323). **`log(consumer, level, text, length)`**, with `GRACEUI_LOG_INFO`, `_WARNING` and `_ERROR`,
+writes one line into GraceUI's log, `<the mod's id> <info|warning|error>: <text>`: the debugger's output and
+`GraceUI\user\graceui.log`, which a player may send with a report, so a line names nothing personal
+([Secrets and privacy](privacy.md)).
+
+| Answer | When |
+|---|---|
+| `GRACEUI_OK` | Written. Control characters, a line feed among them, are spaces; a text too long for one of GraceUI's lines (160 bytes with the id and level) is cut at a character with an ellipsis. Copied before the call returns |
+| `GRACEUI_REFUSED` | A level not above; a text that is null, empty, longer than 4096 bytes or not UTF-8 |
+| `GRACEUI_FULL` | Past the mod's budget: 32 lines at once, then 8 a second (EST). The line is dropped; the mod's next line that is written is preceded by one saying how many were |
+| `GRACEUI_NOT_YET` | A GraceUI before 0.2.100 (ABI 1.13 or older), which declared the slot without providing it |
+
+Any of the mod's threads may call it, but not the present thread's callbacks; it never waits. In the anti-cheat's
+notice-only mode it still writes, as `notice` still shows (D88). A line that seems to name a place on the player's PC
+is left out of the file, as GraceUI's own are.
 
 ### on_present
 

@@ -137,7 +137,7 @@ static const struct {
     {GRACEUI_CAP_DISPLAY, 2},         {GRACEUI_CAP_PAD_CHORDS, 3},      {GRACEUI_CAP_HOTKEY_BINDINGS, 4},
     {GRACEUI_CAP_HOTKEY_BY, 7},       {GRACEUI_CAP_ON_PRESENT, 8},      {GRACEUI_CAP_PLAIN_TEXT, 9},
     {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
-    {GRACEUI_CAP_PAGE_KEYS, 13},
+    {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -146,7 +146,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 14), GRACEUI_VERSION_PACK(0, 2, 16), GRACEUI_VERSION_PACK(0, 2, 17),
     GRACEUI_VERSION_PACK(0, 2, 26), GRACEUI_VERSION_PACK(0, 2, 38), GRACEUI_VERSION_PACK(0, 2, 52),
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
-    GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87),
+    GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -979,7 +979,13 @@ static GraceUiStatus mock_log(GraceUiConsumer consumer, uint32_t level, const ch
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_LOG, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
-    status = GRACEUI_NOT_YET; /* GraceUI declares log but does not provide it yet: the mock keeps the line all the same */
+    if (g.minor < 14) {
+      status = GRACEUI_NOT_YET; /* before ABI 1.14 GraceUI declares log without providing it: the line is kept all the
+                                   same */
+    } else if (level > GRACEUI_LOG_ERROR || text == NULL || text_length == 0 || text_length > MOCK_LOG_TEXT_MAX) {
+      status = GRACEUI_REFUSED; /* GraceUI refuses as well a text that is not UTF-8; the mock keeps every line, where
+                                   GraceUI drops past its budget of 32 at once and 8 a second (D323) */
+    }
   }
   return record(GRACEUI_MOCK_LOG, status, consumer, level, 0, text, within(text, text_length, MOCK_LOG_TEXT_MAX));
 }
