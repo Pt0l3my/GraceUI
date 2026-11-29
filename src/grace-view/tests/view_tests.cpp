@@ -5101,6 +5101,18 @@ TEST_CASE("a live feed's new rows in game: each arrival tinted under its rows un
   rows(7);
   lay();
   CHECK(list.tint_count == 1);
+  // A feed a layout does not draw forgets its rows, as the browser's does unmounted: what came while Reduce motion was
+  // on is not new once it is off; only what comes after.
+  view.set_reduce_motion(true);
+  lay();
+  rows(9);
+  lay();
+  view.set_reduce_motion(false);
+  lay();
+  CHECK(list.tint_count == 0);
+  rows(10);
+  lay();
+  CHECK(list.tint_count == 1);
 }
 
 TEST_CASE("a slider's typed entry from a pad, where Steam's keyboard can show: A opens it, its footer says so (D326)") {

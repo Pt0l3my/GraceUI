@@ -385,6 +385,31 @@ TEST_CASE("GraceUI's own stream, the Log page's: rows appended, a ring kept, eve
   CHECK(kept.size() == 500);
   CHECK(kept.back()["line"] == "line 599");
   CHECK(kept.back()["seq"] == 603);
+  // What the ring holds goes out in batches of at most 100 (the port refuses a larger one), each from the seq after the
+  // last: to the view watching (a gap from 4 to 104, past the rows the ring dropped, which starts its stream over) and
+  // to a view that starts to watch again.
+  const auto batches = [&]() {
+    std::vector<std::pair<std::uint64_t, std::size_t>> got;  // each batch's from_seq and size
+    std::size_t total = 0;
+    for (int i = 0; i < 600 && total < 500; ++i) {
+      own.serve();
+      if (auto json = view->next_json(std::chrono::milliseconds(10)); json && (*json)["t"] == "rows") {
+        got.emplace_back((*json)["from_seq"].get<std::uint64_t>(), (*json)["rows"].size());
+        total += (*json)["rows"].size();
+      }
+    }
+    return got;
+  };
+  const std::vector<std::pair<std::uint64_t, std::size_t>> five = {{104, 100}, {204, 100}, {304, 100}, {404, 100},
+                                                                    {504, 100}};
+  CHECK(batches() == five);
+  REQUIRE(view->send_json(frame("unsub", {{"space", "graceui"}, {"id", 1}, {"topic", "graceui.log"}})));
+  for (int i = 0; i < 20; ++i) {
+    own.serve();
+    view->next_json(std::chrono::milliseconds(5));
+  }
+  REQUIRE(view->send_json(frame("sub", {{"space", "graceui"}, {"id", 2}, {"topic", "graceui.log"}})));
+  CHECK(batches() == five);
 }
 
 TEST_CASE("GraceUI's other topics and commands (D181): bodies the host sets, published to a watching view") {

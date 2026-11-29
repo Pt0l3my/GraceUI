@@ -1131,6 +1131,7 @@ void publish(State& m) {
   if (follow_keyboard(m)) {  // the field's box as just laid out, before the list is published (D275)
     active_view(m).layout(viewport, *fonts, m.list);  // ... or the entry dropped, with no keyboard for it (D326)
     follow_keyboard(m);
+    g_editing.store(m.open && active_view(m).editing(), std::memory_order_release);  // a dropped entry takes no key
   }
   grace::draw::Atlas atlas{grace::abi::kAtlasTexture, 0.0f, 0.0f};
   atlas::white_pixel(atlas.white_u, atlas.white_v);

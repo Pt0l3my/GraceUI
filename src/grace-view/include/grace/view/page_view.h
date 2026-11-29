@@ -865,9 +865,11 @@ class PageView {
   // items[from, the end) marked as what opened, if `what` is it.
   void mark_reveal(DisplayList& out, std::string_view what, std::size_t from) const noexcept;
   // A live feed's rows as the view has drawn them (D325), by its topic: the highest seq drawn, and when each later
-  // batch was first drawn, its first seq and its time; forgotten at a change of page, so that a page's rows are new
-  // only once it shows them.
+  // batch was first drawn, its first seq and its time; forgotten at a change of page, and by a layout that does not
+  // draw it (its section folded, another tab, Reduce motion), so that rows are new only while it shows them, as the
+  // browser's feed, unmounted, forgets them.
   struct FeedSeen {
+    bool drawn = false;  // drawn by the layout under way
     bool known = false;  // drawn once since the page or the menu opened
     bool any = false;    // it held a row then or since
     std::uint64_t top = 0;

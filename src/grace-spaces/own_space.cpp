@@ -2,6 +2,7 @@
 // own_space.cpp: GraceUI's own space, shared by both views (own_space.h, D169).
 #include "grace/spaces/own_space.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "grace/pages/builtin.h"
@@ -99,7 +100,6 @@ bool OwnSpace::append_rows(std::string_view topic, std::vector<protocol::Json> r
     state.body = protocol::Json::object({{"rows", protocol::Json::array()}});
   }
   protocol::Json& held = state.body["rows"];
-  const std::size_t first_new = held.size();
   for (protocol::Json& row : rows) {
     if (!row.is_object()) {
       continue;
@@ -107,40 +107,47 @@ bool OwnSpace::append_rows(std::string_view topic, std::vector<protocol::Json> r
     row["seq"] = state.next_seq++;
     held.push_back(std::move(row));
   }
-  std::size_t from = first_new;
   if (held.size() > state.ring) {
-    const std::size_t over = held.size() - state.ring;
-    held.erase(held.begin(), held.begin() + static_cast<std::ptrdiff_t>(over));
-    from = over >= from ? 0 : from - over;
+    held.erase(held.begin(), held.begin() + static_cast<std::ptrdiff_t>(held.size() - state.ring));
   }
   state.rev += 1;
   ++states_revision_;
   if (state.watched) {
-    publish_rows(found->first, state, from);
+    publish_rows(found->first, state);
   }
   return true;
 }
 
-// The rows held from `from` on to the views watching, as one batch from the first one's seq; without their seq, which
-// the batch's from_seq gives (protocol 1.1).
-void OwnSpace::publish_rows(const std::string& topic, const Topic& state, std::size_t from) {
+// The rows held that the port has not taken since the watch began, to the views watching: in batches of at most
+// kRowsPerBatch, each from its first row's seq, the rows without their seq, which the batch's from_seq gives (protocol
+// 1.1). A batch the port refuses (its inbox full) is sent again at the next append or serve, so no gap is left; rows
+// the ring dropped before they were taken leave one, which starts the stream over in the views (§6.3).
+void OwnSpace::publish_rows(const std::string& topic, Topic& state) {
   if (port_ == nullptr || !state.body.is_object() || !state.body.contains("rows")) {
     return;
   }
   const protocol::Json& held = state.body["rows"];
-  if (from >= held.size()) {
-    return;
+  std::size_t from = 0;
+  while (from < held.size() && held[from].value("seq", std::uint64_t{0}) < state.sent_seq) {
+    ++from;
   }
-  protocol::Rows frame;
-  frame.space = pages_.space;
-  frame.topic = topic;
-  frame.from_seq = held[from].value("seq", std::uint64_t{0});
-  for (std::size_t i = from; i < held.size(); ++i) {
-    protocol::Json row = held[i];
-    row.erase("seq");
-    frame.rows.push_back(std::move(row));
+  while (from < held.size()) {
+    const std::size_t to = std::min(held.size(), from + protocol::kRowsPerBatch);
+    protocol::Rows frame;
+    frame.space = pages_.space;
+    frame.topic = topic;
+    frame.from_seq = held[from].value("seq", std::uint64_t{0});
+    for (std::size_t i = from; i < to; ++i) {
+      protocol::Json row = held[i];
+      row.erase("seq");
+      frame.rows.push_back(std::move(row));
+    }
+    if (!port_->publish(std::move(frame))) {
+      return;
+    }
+    state.sent_seq = held[to - 1].value("seq", std::uint64_t{0}) + 1;
+    from = to;
   }
-  port_->publish(std::move(frame));
 }
 
 const protocol::Json* OwnSpace::state_of(std::string_view topic) const {
@@ -210,7 +217,8 @@ void OwnSpace::serve() {
           found->second.watched = true;
           found->second.published = 0;  // a new view: the newest body again
           if (found->second.stream) {
-            publish_rows(found->first, found->second, 0);  // ... or every row a stream holds (D328)
+            found->second.sent_seq = 0;
+            publish_rows(found->first, found->second);  // ... or every row a stream holds (D328)
           } else {
             publish_topic(found->first, found->second);
           }
@@ -264,6 +272,12 @@ void OwnSpace::serve() {
       }
       case serve::SpaceEvent::Kind::none:
         break;
+    }
+  }
+  // A stream's batch the port refused earlier (its inbox full), sent again (D328).
+  for (auto& [topic, state] : topics_) {
+    if (state.stream && state.watched && state.sent_seq < state.next_seq) {
+      publish_rows(topic, state);
     }
   }
 }

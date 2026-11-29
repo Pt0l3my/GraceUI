@@ -85,8 +85,9 @@ class OwnSpace {
     bool stream = false;          // a stream's rows (D328): body {"rows": [...]}, each with its seq
     std::uint32_t ring = 0;       // the most rows it keeps
     std::uint64_t next_seq = 1;   // the seq the next row takes
+    std::uint64_t sent_seq = 0;   // the seq of the first row the port has not taken since the watch began; 0 for none
   };
-  void publish_rows(const std::string& topic, const Topic& state, std::size_t from);
+  void publish_rows(const std::string& topic, Topic& state);
 
   void publish_settings();
   void publish_topic(const std::string& topic, Topic& state);
