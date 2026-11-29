@@ -15,6 +15,8 @@ using protocol::MapLayerKind;
 constexpr float kMargin = 24;         // a point this far off the frame is still placed (a mark's disc, a label's start)
 constexpr std::uint32_t kDrapeMax = 8;  // a segment's steps over the land, at most
 constexpr float kDrapeEvery = 24;     // display pixels a step, at scale 1
+constexpr float kThinUnder = 3;       // a line's points closer than this to the last kept are left out (D316)
+constexpr float kLineMargin = 16;     // a line's segment this near the frame is drawn, at scale 1
 
 bool inside(const MapScreenPoint& p, const Rect& f, float margin) noexcept {
   return p.x >= f.x - margin && p.y >= f.y - margin && p.x <= f.right() + margin && p.y <= f.bottom() + margin;
@@ -34,6 +36,7 @@ constexpr std::uint32_t kSegmentCost = 24;   // a joined segment: its quad (8) a
 constexpr std::uint32_t kGlyphCost = 4;      // a glyph's quad
 constexpr std::uint32_t kHaloCost = 4;       // a label's halo, a square quad
 constexpr std::uint32_t kSpriteCost = 4;     // a sprite of the atlas, a quad (D313)
+constexpr std::uint32_t kPolylineCost = 8;   // a line's point: four vertices of its stroke and four of its glow (D316)
 
 }  // namespace
 
@@ -68,128 +71,182 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
   std::vector<Rect> boxes;
   std::vector<MapPoint> at;
   std::vector<MapScreenPoint> ends;
+  std::vector<MapScreenPoint> draped;  // a line's points draped, before its runs on the frame are kept (D316)
   const auto onto = [&](const MapPoint& p, MapScreenPoint& s) {
     return projection.project(static_cast<float>(p.x) * per_pixel_x, static_cast<float>(p.y) * per_pixel_y, s.x, s.y);
   };
-  for (std::size_t li = 0; li < layers.size(); ++li) {
-    const MapLayerDrawn& layer = layers[li];
-    for (std::size_t ii = 0; ii < layer.items.size(); ++ii) {
-      const MapItem& item = layer.items[ii];
-      if (!map_item_at(item, layer.kind, time, at)) {
-        continue;
-      }
-      MapPlaced placed;
-      placed.layer = static_cast<std::uint16_t>(li);
-      placed.item = static_cast<std::uint32_t>(ii);
-      placed.first = static_cast<std::uint32_t>(out.points.size());
-      if (layer.kind == MapLayerKind::marks || layer.kind == MapLayerKind::labels) {
-        MapScreenPoint p;
-        if (!onto(at.front(), p) || !inside(p, frame, margin)) {
+  // One pass places every item, a line's points thinned to `thin` pixels apart.
+  const auto pass = [&](float thin) {
+    out.clear();
+    boxes.clear();
+    for (std::size_t li = 0; li < layers.size(); ++li) {
+      const MapLayerDrawn& layer = layers[li];
+      for (std::size_t ii = 0; ii < layer.items.size(); ++ii) {
+        const MapItem& item = layer.items[ii];
+        if (!map_item_at(item, layer.kind, time, at)) {
           continue;
         }
-        placed.anchor = p;
-        if (layer.kind == MapLayerKind::labels) {
-          const float h = map_label_height(item.size, scale);
-          const float w = measure(item.text, item.size);
-          const float pad = std::round(4 * scale);
-          const Rect box{p.x - w / 2 - pad, p.y - h / 2 - pad / 2, w + 2 * pad, h + pad};
-          if (std::any_of(boxes.begin(), boxes.end(), [&](const Rect& b) { return meets(b, box); })) {
-            continue;  // the later one is left out where they would meet
+        MapPlaced placed;
+        placed.layer = static_cast<std::uint16_t>(li);
+        placed.item = static_cast<std::uint32_t>(ii);
+        placed.first = static_cast<std::uint32_t>(out.points.size());
+        if (layer.kind == MapLayerKind::marks || layer.kind == MapLayerKind::labels) {
+          MapScreenPoint p;
+          if (!onto(at.front(), p) || !inside(p, frame, margin)) {
+            continue;
           }
-          boxes.push_back(box);
-          placed.box = box;
-          placed.cost = kHaloCost + kGlyphCost * static_cast<std::uint32_t>(item.text.size());
-        } else {
-          const float r = map_mark_radius(item.size, scale);
-          boxes.push_back(Rect{p.x - r, p.y - r, 2 * r, 2 * r});
-          // Its disc, its halo and its middle or icon, and a new thing's ring: with sprites, those and its glow as
-          // quads (D313); as shapes, the walk's item's icon and glow kept aside.
-          placed.cost = sprites ? kSpriteCost * (item.fresh ? 5 : 4)
-                                : disc_cost(r) + disc_cost(r - 1.5f * scale) + disc_cost(r * 0.3f) +
-                                      (item.fresh ? disc_cost(r + 3 * scale) : 0);
-          if (!item.text.empty()) {
-            const float h = map_label_height(MapItemSize::little, scale);
-            const float w = measure(item.text, MapItemSize::little);
+          placed.anchor = p;
+          if (layer.kind == MapLayerKind::labels) {
+            const float h = map_label_height(item.size, scale);
+            const float w = measure(item.text, item.size);
             const float pad = std::round(4 * scale);
-            const Rect box{p.x + r + std::round(3 * scale), p.y - h / 2 - pad / 2, w + 2 * pad, h + pad};
-            placed.labelled = std::none_of(boxes.begin(), boxes.end(), [&](const Rect& b) { return meets(b, box); });
-            if (placed.labelled) {
-              boxes.push_back(box);
-              placed.box = box;
-              placed.cost += kHaloCost + kGlyphCost * static_cast<std::uint32_t>(item.text.size());
+            const Rect box{p.x - w / 2 - pad, p.y - h / 2 - pad / 2, w + 2 * pad, h + pad};
+            if (std::any_of(boxes.begin(), boxes.end(), [&](const Rect& b) { return meets(b, box); })) {
+              continue;  // the later one is left out where they would meet
+            }
+            boxes.push_back(box);
+            placed.box = box;
+            placed.cost = kHaloCost + kGlyphCost * static_cast<std::uint32_t>(item.text.size());
+          } else {
+            const float r = map_mark_radius(item.size, scale);
+            boxes.push_back(Rect{p.x - r, p.y - r, 2 * r, 2 * r});
+            // Its disc, its halo and its middle or icon, and a new thing's ring: with sprites, those and its glow as
+            // quads (D313); as shapes, the walk's item's icon and glow kept aside.
+            placed.cost = sprites ? kSpriteCost * (item.fresh ? 5 : 4)
+                                  : disc_cost(r) + disc_cost(r - 1.5f * scale) + disc_cost(r * 0.3f) +
+                                        (item.fresh ? disc_cost(r + 3 * scale) : 0);
+            if (!item.text.empty()) {
+              const float h = map_label_height(MapItemSize::little, scale);
+              const float w = measure(item.text, MapItemSize::little);
+              const float pad = std::round(4 * scale);
+              const Rect box{p.x + r + std::round(3 * scale), p.y - h / 2 - pad / 2, w + 2 * pad, h + pad};
+              placed.labelled = std::none_of(boxes.begin(), boxes.end(), [&](const Rect& b) { return meets(b, box); });
+              if (placed.labelled) {
+                boxes.push_back(box);
+                placed.box = box;
+                placed.cost += kHaloCost + kGlyphCost * static_cast<std::uint32_t>(item.text.size());
+              }
             }
           }
+          out.points.push_back(p);
+          placed.count = 1;
+          out.placed.push_back(placed);
+          continue;
         }
-        out.points.push_back(p);
-        placed.count = 1;
-        out.placed.push_back(placed);
-        continue;
-      }
-      // A line or an area: its points onto the frame, each segment draped over the land in steps of about 24 pixels.
-      const bool closed = layer.kind == MapLayerKind::areas;
-      ends.resize(at.size());
-      bool behind = false;
-      for (std::size_t k = 0; k < at.size() && !behind; ++k) {
-        behind = !onto(at[k], ends[k]);
-      }
-      if (behind) {
-        continue;  // behind the eye: left out whole rather than drawn torn
-      }
-      const std::size_t n = at.size();
-      const std::size_t segments = closed ? n : n - 1;
-      bool any_inside = false;
-      for (std::size_t k = 0; k < segments && !behind; ++k) {
-        const MapPoint& a = at[k];
-        const MapPoint& b = at[(k + 1) % n];
-        const float length = std::hypot(ends[(k + 1) % n].x - ends[k].x, ends[(k + 1) % n].y - ends[k].y);
-        // A line is draped over the land between its points; an area's corners alone sit on it, its fill flat
-        // between them (an area's outline draped would cost more than the page has to give).
-        const auto steps = closed ? 1u
-                                  : std::clamp<std::uint32_t>(
-                                        static_cast<std::uint32_t>(std::ceil(length / (kDrapeEvery * scale))), 1,
-                                        kDrapeMax);
-        for (std::uint32_t s = 0; s < steps; ++s) {
-          const double f = static_cast<double>(s) / steps;
-          MapScreenPoint q = ends[k];
-          if (s > 0 && !onto(MapPoint{a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, std::nullopt}, q)) {
-            behind = true;
-            break;
+        // A line or an area: its points onto the frame, each segment draped over the land in steps of about 24 pixels;
+        // a line's then kept in runs on the frame and thinned (D316).
+        const bool closed = layer.kind == MapLayerKind::areas;
+        std::vector<MapScreenPoint>& onto_frame = closed ? out.points : draped;
+        draped.clear();
+        ends.resize(at.size());
+        bool behind = false;
+        for (std::size_t k = 0; k < at.size() && !behind; ++k) {
+          behind = !onto(at[k], ends[k]);
+        }
+        if (behind) {
+          continue;  // behind the eye: left out whole rather than drawn torn
+        }
+        const std::size_t n = at.size();
+        const std::size_t segments = closed ? n : n - 1;
+        bool any_inside = false;
+        for (std::size_t k = 0; k < segments && !behind; ++k) {
+          const MapPoint& a = at[k];
+          const MapPoint& b = at[(k + 1) % n];
+          const float length = std::hypot(ends[(k + 1) % n].x - ends[k].x, ends[(k + 1) % n].y - ends[k].y);
+          // A line is draped over the land between its points; an area's corners alone sit on it, its fill flat
+          // between them (an area's outline draped would cost more than the page has to give).
+          const auto steps = closed ? 1u
+                                    : std::clamp<std::uint32_t>(
+                                          static_cast<std::uint32_t>(std::ceil(length / (kDrapeEvery * scale))), 1,
+                                          kDrapeMax);
+          for (std::uint32_t s = 0; s < steps; ++s) {
+            const double f = static_cast<double>(s) / steps;
+            MapScreenPoint q = ends[k];
+            if (s > 0 && !onto(MapPoint{a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, std::nullopt}, q)) {
+              behind = true;
+              break;
+            }
+            any_inside = any_inside || inside(q, frame, 0);
+            onto_frame.push_back(q);
           }
-          any_inside = any_inside || inside(q, frame, 0);
-          out.points.push_back(q);
         }
-      }
-      if (!closed && !behind) {
-        out.points.push_back(ends[n - 1]);
-        any_inside = any_inside || inside(ends[n - 1], frame, 0);
-      }
-      if (behind || !any_inside) {
-        out.points.resize(placed.first);
-        continue;
-      }
-      placed.count = static_cast<std::uint32_t>(out.points.size()) - placed.first;
-      if (closed) {
-        float sx = 0;
-        float sy = 0;
-        for (std::uint32_t k = placed.first; k < placed.first + placed.count; ++k) {
-          sx += out.points[k].x;
-          sy += out.points[k].y;
+        if (!closed && !behind) {
+          onto_frame.push_back(ends[n - 1]);
+          any_inside = any_inside || inside(ends[n - 1], frame, 0);
         }
-        placed.anchor = MapScreenPoint{sx / static_cast<float>(placed.count), sy / static_cast<float>(placed.count)};
-        // Its fill, and its outline where it has at most 64 corners.
-        placed.cost = placed.count + (placed.count <= kMapAreaOutline ? placed.count * kSegmentCost : 0);
-      } else {
-        placed.anchor = out.points[placed.first + (placed.count - 1) / 2];
-        placed.cost = (placed.count - 1) * kSegmentCost + 16;
+        if (!closed && !behind) {
+          // Its runs on the frame (D316): a point is kept where a segment beside it comes near the frame, each run's
+          // first and last always, the others only past kThinUnder pixels from the last kept; a run after a gap starts
+          // with a lift, so nothing is drawn across the gap.
+          const Rect near{frame.x - kLineMargin * scale, frame.y - kLineMargin * scale,
+                          frame.w + 2 * kLineMargin * scale, frame.h + 2 * kLineMargin * scale};
+          const auto shown = [&](const MapScreenPoint& a, const MapScreenPoint& b) {
+            return std::max(a.x, b.x) >= near.x && std::min(a.x, b.x) <= near.right() &&
+                   std::max(a.y, b.y) >= near.y && std::min(a.y, b.y) <= near.bottom();
+          };
+          const std::size_t m = draped.size();
+          for (std::size_t k = 0; k < m; ++k) {
+            const bool before = k > 0 && shown(draped[k - 1], draped[k]);
+            const bool after = k + 1 < m && shown(draped[k], draped[k + 1]);
+            if (!before && !after) {
+              continue;
+            }
+            const bool ends_run = !before || !after;
+            const bool has = out.points.size() > placed.first;
+            if (!ends_run && has && std::hypot(draped[k].x - out.points.back().x, draped[k].y - out.points.back().y) <
+                                        thin) {
+              continue;
+            }
+            MapScreenPoint q = draped[k];
+            q.lift = !before && has;
+            out.points.push_back(q);
+          }
+          any_inside = out.points.size() >= placed.first + 2;
+        }
+        if (behind || !any_inside) {
+          out.points.resize(placed.first);
+          continue;
+        }
+        placed.count = static_cast<std::uint32_t>(out.points.size()) - placed.first;
+        if (closed) {
+          float sx = 0;
+          float sy = 0;
+          for (std::uint32_t k = placed.first; k < placed.first + placed.count; ++k) {
+            sx += out.points[k].x;
+            sy += out.points[k].y;
+          }
+          placed.anchor = MapScreenPoint{sx / static_cast<float>(placed.count), sy / static_cast<float>(placed.count)};
+          // Its fill, and its outline where it has at most 64 corners.
+          placed.cost = placed.count + (placed.count <= kMapAreaOutline ? placed.count * kSegmentCost : 0);
+        } else {
+          placed.anchor = out.points[placed.first + (placed.count - 1) / 2];
+          placed.cost = kPolylineCost * placed.count;  // its stroke and its glow, each four vertices a point (D316)
+        }
+        out.placed.push_back(placed);
       }
-      out.placed.push_back(placed);
     }
+  };
+  // A line set past the budget is drawn coarser before anything is left out (D316): its points thinned further, by
+  // the share of the budget it overruns, twice at most; a trail is never torn where it could be drawn whole.
+  float thin = kThinUnder * scale;
+  std::uint32_t total = 0;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    pass(thin);
+    total = 0;
+    std::uint32_t lines = 0;
+    for (const MapPlaced& p : out.placed) {
+      total += p.cost;
+      if (p.layer < layers.size() && layers[p.layer].kind == MapLayerKind::lines) {
+        lines += p.cost;
+      }
+    }
+    const std::uint32_t others = total - lines;
+    if (total <= budget || lines == 0 || others >= budget) {
+      break;
+    }
+    thin *= std::min(8.0f, 1.25f * static_cast<float>(lines) / static_cast<float>(budget - others));
   }
   // The budget: past it, the items nearest the frame's middle are kept, the farthest left out, the order unchanged.
-  std::uint32_t total = 0;
-  for (const MapPlaced& p : out.placed) {
-    total += p.cost;
-  }
   if (total <= budget) {
     return;
   }
@@ -262,7 +319,8 @@ int map_hit(const MapPlacement& placement, const std::vector<MapLayerDrawn>& lay
     }
     if (layer.kind == MapLayerKind::lines) {
       for (std::uint32_t k = it.first + 1; k < it.first + it.count; ++k) {
-        if (to_segment(x, y, placement.points[k - 1], placement.points[k]) <= 6 * scale) {
+        if (!placement.points[k].lift &&
+            to_segment(x, y, placement.points[k - 1], placement.points[k]) <= 6 * scale) {
           return static_cast<int>(i);
         }
       }

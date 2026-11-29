@@ -214,3 +214,60 @@ TEST_CASE("map overlay: with the marks baked into the atlas a mark costs its qua
   CHECK(sprites.placed[1].cost == 20);  // and a new thing's ring
   CHECK(shapes.placed[0].cost > 5 * sprites.placed[0].cost);
 }
+
+TEST_CASE("map overlay: a long line is thinned on screen, and kept only where it comes near the frame (D316)") {
+  const ReliefField flat = field_of(0);
+  const Orbit home = relief_home(flat, 1);
+  // Two thousand points a level-0 pixel apart, across the middle of the map: about 0.2 display pixels apart.
+  std::vector<MapPoint> dense;
+  for (int i = 0; i < 2000; ++i) {
+    dense.push_back({1000.0 + i, 2048, {}});
+  }
+  const std::vector<MapLayerDrawn> layers{layer("l", MapLayerKind::lines, {item("trail", dense)})};
+  const MapPlacement p = place(layers, flat, home);
+  REQUIRE(p.placed.size() == 1);
+  const MapPlaced& trail = p.placed[0];
+  CHECK(trail.count < 200);  // some 390 display pixels long, a point every 3 or more
+  CHECK(trail.count > 100);
+  CHECK(trail.cost == 8 * trail.count);  // its stroke and its glow, four vertices a point each
+  for (std::uint32_t k = trail.first + 1; k + 1 < trail.first + trail.count; ++k) {
+    CHECK(std::hypot(p.points[k].x - p.points[k - 1].x, p.points[k].y - p.points[k - 1].y) >= 3 - 1e-3);
+  }
+  // Its ends are kept: the line still starts and ends where a line of its two ends alone does.
+  const std::vector<MapLayerDrawn> straight{
+      layer("l", MapLayerKind::lines, {item("ends", {{1000, 2048, {}}, {2999, 2048, {}}})})};
+  const MapPlacement q = place(straight, flat, home);
+  REQUIRE(q.placed.size() == 1);
+  CHECK(std::fabs(p.points[trail.first].x - q.points[q.placed[0].first].x) < 0.01f);
+  CHECK(std::fabs(p.points[trail.first + trail.count - 1].x - q.points[q.placed[0].first + q.placed[0].count - 1].x) <
+        0.01f);
+}
+
+TEST_CASE("map overlay: a line that leaves the frame and comes back lifts the pen across the gap (D316)") {
+  const ReliefField flat = field_of(0);
+  Orbit o = relief_home(flat, 1);
+  o.distance /= 4;  // zoomed in: the frame shows the middle quarter of the map
+  // Out to the west, far past the frame, then back in further south.
+  const std::vector<MapLayerDrawn> layers{layer(
+      "l", MapLayerKind::lines,
+      {item("loop", {{2048, 2000, {}}, {100, 2000, {}}, {100, 2100, {}}, {2048, 2100, {}}})})};
+  const MapPlacement p = place(layers, flat, o);
+  REQUIRE(p.placed.size() == 1);
+  const MapPlaced& loop = p.placed[0];
+  std::uint32_t lifts = 0;
+  for (std::uint32_t k = loop.first; k < loop.first + loop.count; ++k) {
+    lifts += p.points[k].lift ? 1 : 0;
+  }
+  CHECK(lifts == 1);  // one gap, where the line was off the frame
+  CHECK_FALSE(p.points[loop.first].lift);
+  // Nothing is hit in the gap between the runs, though both runs are there.
+  const auto at = [&](std::uint32_t k) { return p.points[k]; };
+  std::uint32_t lift = loop.first;
+  while (!at(lift).lift) {
+    ++lift;
+  }
+  const MapScreenPoint a = at(lift - 1);
+  const MapScreenPoint b = at(lift);
+  CHECK(map_hit(p, layers, (a.x + b.x) / 2 + 40, (a.y + b.y) / 2, 1) == -1);
+  CHECK(map_hit(p, layers, at(loop.first).x, at(loop.first).y, 1) == 0);
+}

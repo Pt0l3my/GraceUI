@@ -424,6 +424,91 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         }
         break;
       }
+      case Shape::polyline: {
+        // A map layer's line (D316): each run one strip of four vertices a point (clear, solid, solid, clear across
+        // it), its joins mitred and held to twice its half width; a point's `u` scales its alpha (a fade), and `v` 1
+        // starts a new run, nothing drawn from the point before. A run longer than a command holds is drawn in parts
+        // that share a point. One that names vertices the list does not hold is not drawn.
+        if (item.mesh_count < 2 || std::size_t{item.mesh_first} + item.mesh_count > list.mesh_vertices.size()) {
+          break;
+        }
+        const view::MeshVertex* p = &list.mesh_vertices[item.mesh_first];
+        const std::uint32_t n = item.mesh_count;
+        const float half = std::max(item.width, 1.0f) / 2;
+        const float inner = std::max(half - kFringe * 0.5f, 0.0f);
+        const float outer = half + kFringe * 0.5f;
+        const std::uint32_t rgb = colour & 0x00FFFFFFu;
+        const float alpha = static_cast<float>(colour >> 24);
+        constexpr std::uint32_t kPart = kMaxVertices / 4;
+        const auto unit = [](float x, float y, float& ux, float& uy) {
+          const float length = std::sqrt(x * x + y * y);
+          if (length < 1e-4f) {
+            return false;
+          }
+          ux = x / length;
+          uy = y / length;
+          return true;
+        };
+        for (std::uint32_t s = 0; s < n;) {
+          std::uint32_t e = s + 1;
+          while (e < n && p[e].v < 0.5f) {
+            ++e;
+          }
+          for (std::uint32_t a = s; a + 1 < e;) {
+            const std::uint32_t b = std::min(e, a + kPart);
+            const std::uint32_t count = b - a;
+            const std::uint32_t base = w.begin(4 * count, w.solid_texture(), clip);
+            for (std::uint32_t k = a; k < b; ++k) {
+              float px = 0;
+              float py = 0;
+              float qx = 0;
+              float qy = 0;
+              const bool before = k > s && unit(p[k].x - p[k - 1].x, p[k].y - p[k - 1].y, px, py);
+              const bool after = k + 1 < e && unit(p[k + 1].x - p[k].x, p[k + 1].y - p[k].y, qx, qy);
+              float nx = 0;
+              float ny = 1;
+              if (before && after) {
+                float mx = 0;
+                float my = 0;
+                if (unit(-py - qy, px + qx, mx, my)) {
+                  const float dot = std::max(mx * -py + my * px, 0.5f);  // the miter, at most twice the half width
+                  nx = mx / dot;
+                  ny = my / dot;
+                } else {
+                  nx = -py;  // it turns back on itself
+                  ny = px;
+                }
+              } else if (before) {
+                nx = -py;
+                ny = px;
+              } else if (after) {
+                nx = -qy;
+                ny = qx;
+              }
+              const auto a8 = static_cast<std::uint32_t>(std::clamp(alpha * p[k].u, 0.0f, 255.0f) + 0.5f);
+              const std::uint32_t solid = rgb | (a8 << 24);
+              w.solid(p[k].x + nx * outer, p[k].y + ny * outer, rgb);
+              w.solid(p[k].x + nx * inner, p[k].y + ny * inner, solid);
+              w.solid(p[k].x - nx * inner, p[k].y - ny * inner, solid);
+              w.solid(p[k].x - nx * outer, p[k].y - ny * outer, rgb);
+            }
+            for (std::uint32_t i = 0; i + 1 < count; ++i) {
+              const std::uint32_t v0 = base + 4 * i;
+              const std::uint32_t v1 = v0 + 4;
+              for (std::uint32_t r = 0; r < 3; ++r) {
+                w.triangle(v0 + r, v1 + r, v1 + r + 1);
+                w.triangle(v0 + r, v1 + r + 1, v0 + r + 1);
+              }
+            }
+            if (b == e) {
+              break;
+            }
+            a = b - 1;
+          }
+          s = e;
+        }
+        break;
+      }
       case Shape::sprite: {
         // A mark's disc, glow or icon from the shared atlas (D313): one quad in the item's colour, as a glyph is.
         if (item.texture == 0) {
