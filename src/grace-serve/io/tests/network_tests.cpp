@@ -570,3 +570,68 @@ TEST_CASE("a page and a topic on this PC alone: a paired device never gets the p
   REQUIRE(readings.has_value());
   CHECK((*readings)["topic"] == "lantern.readings");
 }
+
+TEST_CASE("a paired device holds half of a space's waiting tiles at most; this PC's map has the rest (D320)") {
+  Fixture f(home_options());
+  REQUIRE(network_on(f));
+  const std::string device = pair(f);
+  REQUIRE_FALSE(device.empty());
+  const std::string cookie = f.cookie();
+  std::mutex mutex;
+  std::vector<SpaceEvent> held;
+  f.demo->set_on_tile([&](const SpaceEvent& event) {
+    std::lock_guard lock(mutex);
+    held.push_back(event);
+  });
+  const auto device_tile = [&](int x) {
+    return "GET /tiles/demo/isle/image/1/0/" + std::to_string(x) + "/0 HTTP/1.1\r\nHost: " + home_host(f.port) +
+           "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n" +
+           device_cookie(device) + "\r\n";
+  };
+  const auto pc_tile = [&](int x) {
+    return plain_get(f.port, "/tiles/demo/isle/image/1/0/" + std::to_string(x) + "/1",
+                     "Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n"
+                     "Cookie: en_session=" + cookie + "\r\n");
+  };
+  const auto waiting = [&](std::size_t count) {
+    return f.demo->wait_for([&] {
+      std::lock_guard lock(mutex);
+      return held.size() == count;
+    });
+  };
+  std::vector<std::thread> threads;
+  std::atomic<int> answered{0};
+  for (int x = 0; x < 4; ++x) {
+    threads.emplace_back([&, x] {
+      if (request_ipv4(kHome, f.port, device_tile(x), 5s).status == 200) {
+        answered.fetch_add(1);
+      }
+    });
+  }
+  REQUIRE(waiting(4));
+  // The device's fifth: 503, though four more could wait.
+  const Reply busy = request_ipv4(kHome, f.port, device_tile(4));
+  CHECK(busy.status == 503);
+  CHECK(busy.field("retry-after") == "1");
+  // This PC's: four more wait, and then the space's eight are taken.
+  for (int x = 0; x < 4; ++x) {
+    threads.emplace_back([&, x] {
+      if (request(f.port, pc_tile(x), 5s).status == 200) {
+        answered.fetch_add(1);
+      }
+    });
+  }
+  REQUIRE(waiting(8));
+  CHECK(request(f.port, pc_tile(4)).status == 503);
+  {
+    std::lock_guard lock(mutex);
+    for (const SpaceEvent& e : held) {
+      const std::vector<std::uint8_t> bytes(tile_bytes(TileKind::image), 3);
+      CHECK(f.demo->port->answer_tile(e.reply, TileStatus::bytes, bytes) == TileAnswer::ok);
+    }
+  }
+  for (std::thread& t : threads) {
+    t.join();
+  }
+  CHECK(answered.load() == 8);
+}

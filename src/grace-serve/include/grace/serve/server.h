@@ -35,6 +35,7 @@
 #include "grace/serve/files.h"
 #include "grace/serve/pairing.h"
 #include "grace/serve/space.h"
+#include "grace/serve/tiles.h"
 
 namespace grace::serve {
 
@@ -115,6 +116,8 @@ struct ServerConfig {
   std::vector<std::array<std::uint8_t, 4>> network_addresses;
   // Called on the I/O thread when a device has paired; the host then takes it with take_paired(), on its own thread.
   std::function<void()> paired_wake;
+  // The tile cache's entries at most, a none's included (D299 as amended); tests set it low.
+  std::size_t tile_cache_entries = kTileCacheEntries;
 };
 
 enum class StartResult : std::uint8_t {
@@ -151,6 +154,7 @@ struct ServerStats {
   std::size_t tiles_none = 0;        // answered 204: none, or timed out
   std::size_t tiles_refused = 0;     // answered 404, 503 or refused by a check
   std::size_t tile_cache_bytes = 0;  // held in the cache now
+  std::size_t tile_cache_entries = 0;  // and its entries, a none's included
 };
 
 namespace detail {

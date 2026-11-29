@@ -92,14 +92,18 @@ void Engine::tile_get(Connection& c, Clock::time_point now) {
   bool full = false;
   {
     std::lock_guard lock(port->mutex);
-    if (port->tile_waits.size() >= kMaxTileRequests) {
+    // A paired device holds half of a space's waits at most, so that it can never leave this PC's map without tiles.
+    const auto devices = std::count_if(port->tile_waits.begin(), port->tile_waits.end(),
+                                       [](const PortState::TileWait& w) { return w.device; });
+    if (port->tile_waits.size() >= kMaxTileRequests ||
+        (c.network && static_cast<std::size_t>(devices) >= kMaxTileRequests / 2)) {
       full = true;
     } else {
       const std::uint32_t id = port->next_tile++;
       if (port->next_tile == 0) {
         port->next_tile = 1;
       }
-      port->tile_waits.push_back({c.serial, id, path.kind, key});
+      port->tile_waits.push_back({c.serial, id, path.kind, key, c.network});
       SpaceEvent event;
       event.kind = SpaceEvent::Kind::tile;
       event.tile = TileKey{std::string(path.map), path.kind, path.rev, path.level, path.x, path.y};
@@ -158,13 +162,15 @@ void Engine::tile_answer(Outgoing& item, Clock::time_point now) {
     tile_cache_.push_front(CachedTile{item.tile_key, item.port, std::move(map), item.frame});
     tile_index_[item.tile_key] = tile_cache_.begin();
     tile_bytes_ += size;
-    while (tile_bytes_ > kTileCacheBytes && !tile_cache_.empty()) {
+    // Its bytes and its entries both bounded: a none holds no bytes, but its entry is counted (D320).
+    while ((tile_bytes_ > kTileCacheBytes || tile_cache_.size() > config_.tile_cache_entries) && !tile_cache_.empty()) {
       const CachedTile& oldest = tile_cache_.back();
       tile_bytes_ -= oldest.bytes != nullptr ? oldest.bytes->size() : 0;
       tile_index_.erase(oldest.key);
       tile_cache_.pop_back();
     }
     stat_tile_bytes_.store(tile_bytes_);
+    stat_tile_entries_.store(tile_cache_.size());
   }
   for (const auto& slot : pool_) {
     Connection& c = *slot;
@@ -254,6 +260,7 @@ void Engine::tile_revision(const std::shared_ptr<PortState>& held_port, std::siz
         }
       }
       stat_tile_bytes_.store(tile_bytes_);
+      stat_tile_entries_.store(tile_cache_.size());
     }
   }
 }
@@ -273,6 +280,7 @@ void Engine::drop_removed_tiles() noexcept {
     return held == nullptr || !held->registered.load();
   });
   stat_tile_bytes_.store(tile_bytes_);
+  stat_tile_entries_.store(tile_cache_.size());
 }
 
 }  // namespace grace::serve::detail

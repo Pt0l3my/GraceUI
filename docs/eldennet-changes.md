@@ -2311,3 +2311,18 @@ its outline, one stroke round its corners, as the browser draws it.
 - **What to do.** Nothing.
 - **Your goldens:** in-game shots of a map with areas of more than 64 corners change (their outline drawn).
 - **No change to the protocol or the ABI** (1.26, 1.13).
+
+## 123. The map's route after its review (2026-11-29, D320; GraceUI 0.2.96)
+
+A security review of the map's route found three things, fixed in 0.2.96:
+
+- **A map kept to this PC keeps its layers there.** With a map that only `pc_only` pages draw, its layers' topics and
+  families, its time now, its revision topic and its seen command are kept to this PC too, as a topic or command such
+  pages alone name is (D291): a paired device's sub of one is refused and its seen command is refused from it.
+- **The tile cache's entries are bounded** as well as its bytes (8,192 at most, EST), so your "none" answers are
+  evicted like any other.
+- **A paired device holds half of your waiting tile requests at most** (4 of 8); its next is 503 while this PC's map
+  still gets its tiles.
+- **What to do.** Nothing: a map EldenNet draws on a page a device sees is unchanged. If you keep a map to this PC (a
+  developer's view, say), its layers now follow it, with no field of yours to set.
+- **No change to the protocol or the ABI** (1.26, 1.13).

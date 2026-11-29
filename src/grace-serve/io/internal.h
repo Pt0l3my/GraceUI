@@ -67,7 +67,8 @@ struct PortState {
     std::uint64_t connection = 0;
     std::uint32_t id = 0;
     TileKind kind = TileKind::image;
-    std::string key;  // the cache's key for its answer
+    std::string key;       // the cache's key for its answer
+    bool device = false;   // asked by a paired device: half of a space's waits at most (D320)
   };
   std::deque<SpaceEvent> tiles;
   std::vector<TileWait> tile_waits;

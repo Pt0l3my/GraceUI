@@ -304,6 +304,7 @@ ServerStats Engine::stats() const noexcept {
   stats.tiles_none = stat_tiles_none_.load();
   stats.tiles_refused = stat_tiles_refused_.load();
   stats.tile_cache_bytes = stat_tile_bytes_.load();
+  stats.tile_cache_entries = stat_tile_entries_.load();
   return stats;
 }
 

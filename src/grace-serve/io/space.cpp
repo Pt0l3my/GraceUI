@@ -386,6 +386,15 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
     if (pages.scope) {
       named(protocol::encode(*pages.scope), device_named);
     }
+    // A map's own fields (its layers' topics and families, its time now, its seen command) go with its map: kept to
+    // this PC with a map only pc_only pages draw (D299), a device's with one a device sees (D320).
+    const auto map_pc_only = [&](const std::string& id) {
+      const MapBounds* bounds = description.map(id);
+      return bounds == nullptr || bounds->pc_only;
+    };
+    for (const protocol::MapInfo& m : pages.maps.value_or(std::vector<protocol::MapInfo>{})) {
+      named(protocol::encode(m), map_pc_only(m.id) ? pc_named : device_named);
+    }
     for (const std::string& command : pc_named) {
       if (std::find(device_named.begin(), device_named.end(), command) == device_named.end()) {
         add(description.sensitive, command);
@@ -420,6 +429,9 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
     drawn(own_fields, device_drawn);
     for (const protocol::Page& page : pages.pages) {
       drawn(protocol::encode(page), page.pc_only.value_or(false) ? pc_drawn : device_drawn);
+    }
+    for (const protocol::MapInfo& m : pages.maps.value_or(std::vector<protocol::MapInfo>{})) {
+      drawn(protocol::encode(m), map_pc_only(m.id) ? pc_drawn : device_drawn);  // its layers' topics, with it
     }
     for (protocol::TopicInfo& t : description.topics) {
       if (!t.pc_only.value_or(false) && std::find(pc_drawn.begin(), pc_drawn.end(), t.id) != pc_drawn.end() &&

@@ -89,6 +89,7 @@ struct Fixture {
     // The network listener's addresses, in place of the PC's own (G9's tests: 127.0.0.2, never a real one).
     std::vector<std::array<std::uint8_t, 4>> network;
     std::function<void()> paired_wake;
+    std::size_t tile_cache_entries = kTileCacheEntries;
   };
   Fixture();
   explicit Fixture(Options options);

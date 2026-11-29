@@ -874,3 +874,51 @@ TEST_CASE("a topic drawn by pc_only pages alone is kept to this PC unmarked, and
   CHECK(trim_kept);
   CHECK(flow_kept);
 }
+
+TEST_CASE("a map that pc_only pages alone draw keeps its layers' topics and its seen command to this PC (D320)") {
+  const auto& demo = *std::find_if(grace::pages::builtin_spaces().begin(), grace::pages::builtin_spaces().end(),
+                                   [](const grace::pages::BuiltinSpace& s) { return s.id == "demo"; });
+  const auto describe = [&](bool map_on_pc) {
+    Json pages_json = Json::parse(demo.pages);
+    for (Json& p : pages_json["pages"]) {
+      if (p["id"] == "demo.map" && map_on_pc) {
+        p["pc_only"] = true;
+      }
+    }
+    grace::protocol::SpacePages pages;
+    grace::protocol::SettingsDescription settings;
+    grace::protocol::DecodeError error;
+    REQUIRE(grace::protocol::decode(pages_json, pages, "", error));
+    REQUIRE(grace::protocol::decode(Json::parse(demo.settings), settings, "", error));
+    return describe_space(pages, settings, "0.2.0", "0.2");
+  };
+  const auto kept = [](const SpaceDescription& d, std::string_view topic) {
+    return std::any_of(d.topics.begin(), d.topics.end(),
+                       [&](const grace::protocol::TopicInfo& t) { return t.id == topic && t.pc_only.value_or(false); });
+  };
+  const auto sensitive = [](const SpaceDescription& d, std::string_view command) {
+    return std::find(d.sensitive.begin(), d.sensitive.end(), command) != d.sensitive.end();
+  };
+  // The Map page kept to this PC: the isle's tiles, layers, time now and seen command with it.
+  const SpaceDescription on_pc = describe(true);
+  REQUIRE(on_pc.map("isle") != nullptr);
+  CHECK(on_pc.map("isle")->pc_only);
+  for (const std::string_view topic : {"isle.harbour", "isle.walk", "isle.walk_part", "isle.lanterns", "isle.names",
+                                       "isle.now", "isle.revision"}) {
+    CAPTURE(topic);
+    CHECK(kept(on_pc, topic));
+    CHECK(on_pc.device_pages.dump().find("\"" + std::string(topic) + "\"") == std::string::npos);
+  }
+  CHECK_FALSE(kept(on_pc, "lantern.lamp"));  // the Lamps page, a device's, draws it too
+  CHECK(sensitive(on_pc, "isle.seen"));
+  CHECK_FALSE(on_pc.device_pages.contains("maps"));
+  // As shipped, a device's page draws it: every one of them a device's.
+  const SpaceDescription shared = describe(false);
+  REQUIRE(shared.map("isle") != nullptr);
+  CHECK_FALSE(shared.map("isle")->pc_only);
+  for (const std::string_view topic : {"isle.harbour", "isle.walk", "isle.now", "isle.revision"}) {
+    CAPTURE(topic);
+    CHECK_FALSE(kept(shared, topic));
+  }
+  CHECK_FALSE(sensitive(shared, "isle.seen"));
+}

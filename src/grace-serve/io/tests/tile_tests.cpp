@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // tile_tests.cpp: the tile route (D298, D299) in the server suite: a GET checked as an API call, held to the map's
 // bounds before the space hears of it, asked of the space, answered 200 with its bytes, 204 for none, 404 for a stale
-// revision, 503 when 16 wait; kept in memory, the cache emptied at the map's new revision; a request that times out
-// answered none, and the space's late answer told so.
+// revision, 503 when 8 wait; kept in memory, its bytes and its entries bounded, the cache emptied at the map's new
+// revision; a request that times out answered none, and the space's late answer told so.
 #include <doctest/doctest.h>
 
 #include <atomic>
@@ -197,6 +197,30 @@ TEST_CASE("a wrong length is refused and the request still waits; 8 waiting, the
     t.join();
   }
   CHECK(answered_200.load() == 8);
+}
+
+TEST_CASE("the cache holds so many entries at most, a none's among them though it holds no bytes (D320)") {
+  Fixture::Options options;
+  options.tile_cache_entries = 4;
+  Fixture fixture(options);
+  REQUIRE(fixture.started == StartResult::ok);
+  const std::string cookie = fixture.cookie();
+  fixture.demo->set_on_tile([&](const SpaceEvent& event) {
+    fixture.demo->port->answer_tile(event.reply, TileStatus::none, {});
+  });
+  const auto path = [](int x) { return "/tiles/demo/isle/image/1/0/" + std::to_string(x) + "/0"; };
+  for (int x = 0; x < 8; ++x) {
+    CHECK(request(fixture.port, tile_get(fixture.port, path(x), cookie)).status == 204);
+  }
+  CHECK(fixture.server.stats().tile_cache_entries == 4);
+  CHECK(fixture.server.stats().tile_cache_bytes == 0);
+  // The newest four kept; the oldest gone, and its space asked again.
+  CHECK(request(fixture.port, tile_get(fixture.port, path(7), cookie)).status == 204);
+  CHECK(fixture.server.stats().tiles_cached == 1);
+  CHECK(request(fixture.port, tile_get(fixture.port, path(0), cookie)).status == 204);
+  CHECK(fixture.server.stats().tiles_cached == 1);
+  CHECK(fixture.server.stats().tiles_asked == 9);
+  CHECK(fixture.server.stats().tile_cache_entries == 4);
 }
 
 TEST_CASE("the map's revision topic published anew empties its tiles from the cache (D299)") {
