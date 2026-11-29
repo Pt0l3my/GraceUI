@@ -27,3 +27,4 @@ if(GRACEUI_UNIT_TESTS)
   gu_own_code(grace_view_tests)
   add_test(NAME grace_view_tests COMMAND grace_view_tests)
 endif()
+

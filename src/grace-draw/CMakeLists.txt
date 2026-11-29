@@ -14,3 +14,15 @@ if(GRACEUI_UNIT_TESTS)
   gu_own_code(grace_draw_tests)
   add_test(NAME grace_draw_tests COMMAND grace_draw_tests)
 endif()
+
+# A space's map layers under libFuzzer (D307 to D317): any topic bodies on the demo isle, laid out, walked, tessellated
+# and checked; Linux with Clang only, -DGRACEUI_FUZZ=ON (BUILD.md runs it). The view and the tessellator carry its
+# coverage.
+if(GRACEUI_FUZZ)
+  target_compile_options(grace_draw PRIVATE -fsanitize=fuzzer-no-link)
+  add_executable(grace_map_layers_fuzz fuzz/map_layers_fuzz.cpp)
+  target_include_directories(grace_map_layers_fuzz PRIVATE ${CMAKE_SOURCE_DIR}/src/grace-view/tests)
+  target_link_libraries(grace_map_layers_fuzz PRIVATE grace_view grace_draw grace_pages grace_protocol)
+  target_compile_options(grace_map_layers_fuzz PRIVATE -fsanitize=fuzzer)
+  target_link_options(grace_map_layers_fuzz PRIVATE -fsanitize=fuzzer)
+endif()
