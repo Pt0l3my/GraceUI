@@ -2183,6 +2183,10 @@ counted (G26). For your sheets that is level 2's 81 image tiles, resampled from 
 waiting at once. Answer `GRACEUI_TILE_STALE` for a revision no longer current and the menu waits for the new one. At
 most three sheets keep a texture at once (48 MiB); a fourth opened lets the least recently shown one go.
 
+*Later (2026-11-29, GraceUI 0.2.85, D305):* by the owner's word (G27's later note), the game's menu draws each sheet in
+3D, its texture on the heights it was lit with, dragged, turned, tilted and zoomed by the player; nothing changes for
+you: the same tiles, asked at the same times, and no upload at a change of view.
+
 1. **Declare each sheet** in your page data's `maps`, with the game's three levels and their scales:
    `{"id": "...", "levels": [{"tiles": [41, 41], "scale": 1}, {"tiles": [31, 31], "scale": 0.74857},
    {"tiles": [9, 9], "scale": 0.19875}], "heights": {"tiles": [41, 41], "levels": N}, "metres": [10496, 10496],

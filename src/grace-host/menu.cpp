@@ -171,10 +171,12 @@ struct MapWork {
   std::uint32_t rev_offered = 0;
   std::uint32_t width = 0;            // the offer's size
   std::uint32_t height = 0;
+  std::shared_ptr<const grace::view::ReliefField> relief_offered;  // the land the offer is drawn on (D305)
   bool drawn = false;                 // rev_drawn's texture is drawable
   std::uint32_t rev_drawn = 0;
   std::uint32_t drawn_width = 0;
   std::uint32_t drawn_height = 0;
+  std::shared_ptr<const grace::view::ReliefField> relief_drawn;
   bool failed = false;                // its plan failed at failed_rev: shown in the browser view only
   std::uint32_t failed_rev = 0;
   bool composing = false;
@@ -187,6 +189,7 @@ struct MapWork {
   grace::view::PageView::MapPicture told = grace::view::PageView::MapPicture::unavailable;  // the view's, last set
   std::uint64_t told_texture = ~std::uint64_t{0};
   std::uint32_t told_rev = 0;
+  std::shared_ptr<const grace::view::ReliefField> told_relief;
 };
 
 // GraceUI's thread's: the spaces' page views, GraceUI's settings and what was laid out last.
@@ -1203,6 +1206,7 @@ bool serve_maps(State& m, std::int64_t now) {
       w->rev_drawn = w->rev_offered;
       w->drawn_width = w->width;
       w->drawn_height = w->height;
+      w->relief_drawn = w->relief_offered;
     } else if (w->drawn && !w->offered && drawable != w->serial) {
       w->drawn = false;  // it went with the device: composed again at its next showing
     }
@@ -1247,7 +1251,8 @@ bool serve_maps(State& m, std::int64_t now) {
         }
       }
       if (slot == draw::kMapTextures) {
-        space.view.set_map_texture(want.map, {Picture::unavailable, 0, 0, 0, want.rev});  // over the budget (D301)
+        // Over the budget (D301).
+        space.view.set_map_texture(want.map, {Picture::unavailable, 0, 0, 0, want.rev, nullptr});
         changed = true;
         continue;
       }
@@ -1284,18 +1289,20 @@ bool serve_maps(State& m, std::int64_t now) {
     }
     // Drawn: the texture of the revision published, or the one before it while the new one is composed (the space
     // showed all of it; the new revision only adds); else drawing, or the browser's if its plan failed.
-    grace::view::PageView::MapTexture shown{Picture::drawing, 0, 0, 0, want.rev};
+    grace::view::PageView::MapTexture shown{Picture::drawing, 0, 0, 0, want.rev, nullptr};
     if (work->drawn && work->rev_drawn <= want.rev && !(work->failed && work->failed_rev == want.rev)) {
       shown = {Picture::ready, draw::kMapTextureBase + work->slot, work->drawn_width, work->drawn_height,
-               work->rev_drawn};
+               work->rev_drawn, work->relief_drawn};
     } else if (work->failed && work->failed_rev == want.rev) {
-      shown = {Picture::unavailable, 0, 0, 0, want.rev};
+      shown = {Picture::unavailable, 0, 0, 0, want.rev, nullptr};
     }
-    if (shown.picture != work->told || shown.texture != work->told_texture || shown.rev != work->told_rev) {
+    if (shown.picture != work->told || shown.texture != work->told_texture || shown.rev != work->told_rev ||
+        shown.relief != work->told_relief) {
       space.view.set_map_texture(want.map, shown);
       work->told = shown.picture;
       work->told_texture = shown.texture;
       work->told_rev = shown.rev;
+      work->told_relief = shown.relief;
       changed = true;
     }
   }
@@ -1328,6 +1335,7 @@ bool serve_maps(State& m, std::int64_t now) {
       w->width = w->image.width();
       w->height = w->image.height();
       w->image.compose(grace::view::map_colours(palette), w->pixels);
+      w->relief_offered = w->image.relief();
       w->composing = false;
       w->serial = ++m.map_serial;
       w->rev_offered = rev;
@@ -1650,9 +1658,9 @@ void open_requested() noexcept {
   }
 }
 
-void pointer(std::uint8_t kind, float x, float y, float wheel, std::uint32_t generation) noexcept {
+void pointer(std::uint8_t kind, float x, float y, float wheel, std::uint32_t generation, std::uint8_t button) noexcept {
   MenuPointer in;
-  in.pointer = grace::view::Pointer{static_cast<grace::view::Pointer::Kind>(kind), x, y, wheel};
+  in.pointer = grace::view::Pointer{static_cast<grace::view::Pointer::Kind>(kind), x, y, wheel, button};
   in.generation = generation;
   if (g_pointer.push(in)) {
     hooks::wake();

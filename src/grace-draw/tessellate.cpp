@@ -374,6 +374,32 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         w.triangle(base, base + 2, base + 3);
         break;
       }
+      case Shape::mesh: {
+        // The relief's triangles (D305), in the order the list holds them: farthest first, so the nearer land is
+        // painted over what it hides. A mesh that would not fit one command, or names vertices it does not hold, is
+        // not drawn.
+        if (item.texture == 0 || item.mesh_count == 0 || item.mesh_count > kMaxVertices ||
+            std::size_t{item.mesh_first} + item.mesh_count > list.mesh_vertices.size() ||
+            std::size_t{item.index_first} + item.index_count > list.mesh_indices.size()) {
+          break;
+        }
+        const std::uint32_t white = (std::uint32_t{item.alpha} << 24) | 0x00FFFFFFu;
+        const std::uint32_t base = w.begin(item.mesh_count, item.texture, clip);
+        for (std::uint32_t v = item.mesh_first; v < item.mesh_first + item.mesh_count; ++v) {
+          const view::MeshVertex& p = list.mesh_vertices[v];
+          w.vertex(p.x, p.y, white, p.u, p.v);
+        }
+        const std::uint32_t index_end = item.index_first + item.index_count;
+        for (std::uint32_t i = item.index_first; i + 3 <= index_end; i += 3) {
+          const std::uint16_t a = list.mesh_indices[i];
+          const std::uint16_t b = list.mesh_indices[i + 1];
+          const std::uint16_t c = list.mesh_indices[i + 2];
+          if (a < item.mesh_count && b < item.mesh_count && c < item.mesh_count) {
+            w.triangle(base + a, base + b, base + c);
+          }
+        }
+        break;
+      }
       case Shape::text: {
         for (std::uint32_t g = item.glyph_first; g < item.glyph_first + item.glyph_count && g < list.glyphs.size(); ++g) {
           const view::PlacedGlyph& q = list.glyphs[g];

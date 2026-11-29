@@ -5328,9 +5328,30 @@ SpaceEvent wait_kind(Game& game, const GraceUiApi1* table, GraceUiConsumer mod, 
   return event;
 }
 
+// A menu element's bounds, by its name as the view names it, in the back buffer's pixels (§5.5).
+struct MenuBounds {
+  bool found = false;
+  float row[4] = {};
+  float control[4] = {};
+};
+
+MenuBounds menu_bounds(const GraceUi& grace, const char* name) {
+  MenuBounds out;
+  float values[8] = {};
+  out.found = grace.get_menu_bounds(name, values) != 0;
+  std::copy(values, values + 4, out.row);
+  std::copy(values + 4, values + 8, out.control);
+  return out;
+}
+
+void post_mouse(HWND window, UINT message, float x, float y, WPARAM wparam = 0) {
+  PostMessageW(window, message, wparam, MAKELPARAM(static_cast<int>(x), static_cast<int>(y)));
+}
+
 // ---- The in-game map (D301 to D304, G26): the demo space's isle, its revision published once the menu watches it,
-// composed from the mod's tiles into one texture of GraceUI's own, uploaded once a revision and drawn; reopened with no
-// upload; moved and zoomed with keys; a new revision composed and uploaded once more.
+// composed from the mod's tiles into one texture of GraceUI's own, uploaded once a revision and drawn on its relief
+// (D305); reopened with no upload; moved, zoomed and turned with keys, tilted with the right button; a new revision
+// composed and uploaded once more.
 void run_menu_map(const std::wstring& dll) {
   using grace::protocol::Json;
   namespace island = grace::dev::island;
@@ -5485,7 +5506,7 @@ void run_menu_map(const std::wstring& dll) {
   menu = menu_after(game, grace, menu.lists);
   press(window, VK_NEXT, 0x51);
   menu = menu_after(game, grace, menu.lists);
-  const bool zoomed = grace.menu_shows("Zoomed in 1.5 times.") != 0;
+  const bool zoomed = grace.menu_shows("Zoomed in 1.3 times.") != 0;
   const std::string zoom_hints = menu.footer;
   press(window, VK_NEXT, 0x51);
   press(window, VK_RIGHT, 0x4D);
@@ -5494,14 +5515,53 @@ void run_menu_map(const std::wstring& dll) {
   save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-zoomed-1920x1080.bmp");
   press(window, 'R', 0x13);
   menu = menu_after(game, grace, menu.lists);
-  const bool whole = grace.menu_shows("The whole map.") != 0;
+  const bool whole = grace.menu_shows("Facing north, from straight above. The whole map.") != 0;
+  check(on_map == "map:isle" && zoomed && zoom_hints.find("Whole map") != std::string::npos &&
+            zoom_hints.find("Turn") != std::string::npos && zoom_hints.find("Tilt") != std::string::npos && whole,
+        "map: moved and zoomed with keys (D303, D305)",
+        "focus %s; Page Down: zoomed %s, the hints \"%s\"; R: the whole map from straight above %s", on_map.c_str(),
+        zoomed ? "yes" : "NO", zoom_hints.c_str(), whole ? "yes" : "NO");
+
+  // 4b. In 3D (D305): E turns it a step at a time, to face east; the right button's drag down tilts it; R brings it
+  // home; Esc ends moving, the page and focus kept.
+  for (int i = 0; i < 6; ++i) {
+    press(window, 'E', 0x12);
+  }
+  menu = menu_after(game, grace, menu.lists);
+  const bool east = grace.menu_shows("Facing east, from straight above.") != 0;
+  const MenuBounds frame = menu_bounds(grace, "map:isle");
+  RECT client{};
+  GetClientRect(window, &client);
+  const float to_x = client.right > 0 ? static_cast<float>(client.right) / 1920.0f : 1.0f;
+  const float to_y = client.bottom > 0 ? static_cast<float>(client.bottom) / 1080.0f : 1.0f;
+  const float mx = (frame.row[0] + frame.row[2] / 2) * to_x;
+  const float my = (frame.row[1] + frame.row[3] / 3) * to_y;
+  post_mouse(window, WM_MOUSEMOVE, mx, my);
+  frames(game, 2);
+  post_mouse(window, WM_RBUTTONDOWN, mx, my, MK_RBUTTON);
+  frames(game, 2);
+  for (int i = 1; i <= 8; ++i) {
+    post_mouse(window, WM_MOUSEMOVE, mx, my + 10.0f * static_cast<float>(i) * to_y, MK_RBUTTON);
+    frames(game, 1);
+  }
+  post_mouse(window, WM_RBUTTONUP, mx, my + 80.0f * to_y);
+  menu = menu_after(game, grace, menu.lists);
+  const bool tilted = grace.menu_shows("Facing east, tilted") != 0;
+  const std::string view_words = grace.menu_shows("tilted 40°") != 0 ? "tilted 40°" : "another tilt";
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-tilted-1920x1080.bmp");
+  press(window, 'R', 0x13);
+  menu = menu_after(game, grace, menu.lists);
+  const bool home = grace.menu_shows("Facing north, from straight above. The whole map.") != 0;
   press(window, VK_ESCAPE, kScanEscape);
   menu = menu_after(game, grace, menu.lists);
-  check(on_map == "map:isle" && zoomed && zoom_hints.find("Whole map") != std::string::npos && whole &&
-            std::string_view(menu.page) == "demo.map" && std::string_view(menu.focused) == "map:isle",
-        "map: moved and zoomed with keys (D303)",
-        "focus %s; Page Down: zoomed %s, the hints \"%s\"; R: whole %s; Esc: page %s, focus %s", on_map.c_str(),
-        zoomed ? "yes" : "NO", zoom_hints.c_str(), whole ? "yes" : "NO", menu.page, menu.focused);
+  check(east && frame.found && tilted && home && std::string_view(menu.page) == "demo.map" &&
+            std::string_view(menu.focused) == "map:isle",
+        "map: turned with keys and tilted with the right button, in 3D (D305)",
+        "E six times: facing east %s; the map's frame %s at %.0f,%.0f %.0fx%.0f; the right button's drag: %s (%s); "
+        "R: home %s; Esc: page %s, focus %s",
+        east ? "yes" : "NO", frame.found ? "drawn" : "NOT FOUND", frame.row[0], frame.row[1], frame.row[2],
+        frame.row[3], tilted ? "tilted" : "NOT TILTED", view_words.c_str(), home ? "yes" : "NO", menu.page,
+        menu.focused);
 
   // 5. A piece gained: the revision raised, the map composed and uploaded once more (G26's one exception).
   isle_rev = 2;
@@ -7357,28 +7417,6 @@ void run_page_shots(const std::wstring& dll) {
   }
 }
 
-// ---- The menu's mouse (§5.5): a press focuses and acts on what it is on, a held button's moves set a slider, the rail
-// takes a click; at 1920 by 1080, where the client area and the back buffer are the same size.
-
-struct MenuBounds {
-  bool found = false;
-  float row[4] = {};
-  float control[4] = {};
-};
-
-MenuBounds menu_bounds(const GraceUi& grace, const char* name) {
-  MenuBounds out;
-  float values[8] = {};
-  out.found = grace.get_menu_bounds(name, values) != 0;
-  std::copy(values, values + 4, out.row);
-  std::copy(values + 4, values + 8, out.control);
-  return out;
-}
-
-void post_mouse(HWND window, UINT message, float x, float y, WPARAM wparam = 0) {
-  PostMessageW(window, message, wparam, MAKELPARAM(static_cast<int>(x), static_cast<int>(y)));
-}
-
 // ---- The in-game text field (G38 (a), D57): GraceUI's own field for a text setting, a secret, a form's fields, a
 // table's row secret and search, typed through the window procedure's characters; the clipboard both ways; the IME at
 // the caret; and the close routine, which keeps a form's text for the next open.
@@ -8757,6 +8795,9 @@ void run_menu_recentred(const std::wstring& dll) {
   press(window, VK_F5, kScanF5);
   frames(game, 2);
 }
+
+// ---- The menu's mouse (§5.5): a press focuses and acts on what it is on, a held button's moves set a slider, the rail
+// takes a click; at 1920 by 1080, where the client area and the back buffer are the same size.
 
 void run_menu_mouse(const std::wstring& dll) {
   Game game(false, 1920, 1080);

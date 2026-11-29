@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <utility>
 
 namespace grace::view {
 namespace {
@@ -151,6 +153,14 @@ bool MapImage::plan(const protocol::MapInfo& map, std::uint32_t rev) {
     }
   }
   images_.resize(std::size_t{tiles_x_} * tiles_y_);
+  // The ground level 0's grid covers: the space's metres, or else a metre a pixel of level 0, as the browser's.
+  if (map.metres && map.metres->size() == 2) {
+    metres_w_ = std::max(1.0, (*map.metres)[0]);
+    metres_h_ = std::max(1.0, (*map.metres)[1]);
+  } else {
+    metres_w_ = base_w;
+    metres_h_ = base_h;
+  }
   if (map.heights && map.heights->tiles.size() == 2 && map.heights->tiles[0] > 0 && map.heights->tiles[1] > 0 &&
       map.heights->levels > 0 && map.metres && map.metres->size() == 2) {
     has_heights_ = true;
@@ -171,8 +181,6 @@ bool MapImage::plan(const protocol::MapInfo& map, std::uint32_t rev) {
     const double step = static_cast<double>(1u << height_level_);
     span_x_ = height_x_ * step / map.heights->tiles[0];
     span_y_ = height_y_ * step / map.heights->tiles[1];
-    metres_w_ = std::max(1.0, (*map.metres)[0]);
-    metres_h_ = std::max(1.0, (*map.metres)[1]);
     for (std::uint32_t y = 0; y < height_y_; ++y) {
       for (std::uint32_t x = 0; x < height_x_; ++x) {
         wants_.push_back(MapTileWant{true, height_level_, x, y});
@@ -241,6 +249,34 @@ void MapImage::compose(const MapColours& colours, std::vector<std::uint8_t>& out
       }
     }
   }
+  // The relief it is drawn on in game (D305): the same heights, every step-th sample, a power of two that keeps it
+  // within kReliefSamplesMax a side; the span grows by what a last partial step leaves out.
+  auto relief = std::make_shared<ReliefField>();
+  relief->metres_w = static_cast<float>(metres_w_);
+  relief->metres_h = static_cast<float>(metres_h_);
+  if (has_heights_ && field.columns >= 2 && field.rows >= 2) {
+    std::uint32_t step = 1;
+    while ((std::max(field.columns, field.rows) - 1) / step + 1 > kReliefSamplesMax) {
+      step *= 2;
+    }
+    relief->columns = (field.columns - 1) / step + 1;
+    relief->rows = (field.rows - 1) / step + 1;
+    relief->span_x = static_cast<float>(field.span_x * ((relief->columns - 1) * step) / (field.columns - 1));
+    relief->span_y = static_cast<float>(field.span_y * ((relief->rows - 1) * step) / (field.rows - 1));
+    relief->samples.resize(std::size_t{relief->columns} * relief->rows);
+    for (std::uint32_t j = 0; j < relief->rows; ++j) {
+      for (std::uint32_t i = 0; i < relief->columns; ++i) {
+        relief->samples[std::size_t{j} * relief->columns + i] =
+            field.samples[std::size_t{j * step} * field.columns + i * step];
+      }
+    }
+    relief->top = field.top;
+  } else {
+    relief->columns = 2;
+    relief->rows = 2;
+    relief->samples.assign(4, 0.0F);
+  }
+  relief_ = std::move(relief);
   // The image's samples: a texel's footprint sampled n × n where the texture is smaller than the level's extent.
   const double per_x = extent_w_ / width_;   // the level's pixels a texel covers
   const double per_y = extent_h_ / height_;

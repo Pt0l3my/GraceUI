@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -21,6 +22,7 @@
 #include "grace/view/document.h"
 #include "grace/view/editor.h"
 #include "grace/view/filter.h"
+#include "grace/view/map_relief.h"
 #include "grace/view/text.h"
 #include "grace/view/text_field.h"
 
@@ -60,6 +62,7 @@ struct Pointer {
   float x = 0;
   float y = 0;
   float wheel = 0;  // with wheel: notches, positive away from the player (the page moves down)
+  std::uint8_t button = 0;  // with press and release: 0 the left button, 1 the right (which only turns a map, D305)
 };
 
 struct Action {
@@ -330,17 +333,18 @@ class PageView {
   enum class MapPicture : std::uint8_t { drawing, ready, unavailable };
   struct MapTexture {
     MapPicture picture = MapPicture::drawing;
-    std::uint64_t texture = 0;  // with ready: the host's texture, drawn as an image (D304)
+    std::uint64_t texture = 0;  // with ready: the host's texture, drawn on the relief (D304, D305)
     std::uint32_t width = 0;    // its size, in pixels
     std::uint32_t height = 0;
     std::uint32_t rev = 0;      // the revision it was composed at
+    std::shared_ptr<const ReliefField> relief;  // with ready: the land it is drawn on (MapImage::relief)
   };
   void set_map_texture(std::string_view map, const MapTexture& texture);
   // The map whose moving has begun (Enter on it), or empty.
   const std::string& moving_map() const noexcept { return moving_map_; }
-  // A map's zoom, 1 for the whole map, up to kMapZoomMax.
+  // A map's view (D305): its orbit camera, the home view until it is first drawn; and its zoom against the whole map.
+  Orbit map_view(std::string_view map) const;
   float map_zoom(std::string_view map) const;
-  static constexpr float kMapZoomMax = 8.0f;
 
   // ---- The editor block (D217, proposal 0010 §3.3 and §7). Its document is its topic's body; the player's edits over
   // it are kept in the view for the session (G38 (2)), whatever page is open and whether the menu is open or not, by the
@@ -583,23 +587,27 @@ class PageView {
   std::map<std::string, EditorState, std::less<>> editors_;      // by the document's topic
   // The maps (D303): what the host has of each, each one's camera, the one moving and the one the mouse drags, and where
   // each was last drawn.
+  // A map's camera (D305): its orbit, set to the home view once the map is first drawn in a frame.
   struct MapCamera {
-    float zoom = 1;
-    float cx = 0.5f;  // the point of the map at the frame's centre, in fractions of the map
-    float cy = 0.5f;
+    Orbit orbit;
+    bool placed = false;
   };
   std::map<std::string, MapTexture, std::less<>> map_textures_;
   std::map<std::string, MapCamera, std::less<>> map_cameras_;
   std::map<std::string, Rect, std::less<>> map_frames_;
   std::string moving_map_;
   std::string dragging_map_;
+  bool turning_map_ = false;  // the drag is the right button's: it turns and tilts
   float drag_x_ = 0;
   float drag_y_ = 0;
+  float drag_ground_x_ = 0;   // the ground point the left button took hold of, kept under the pointer
+  float drag_ground_z_ = 0;
   const protocol::PageBlock* map_block(std::string_view map) const;
   bool map_key(const Input& in);
   bool map_pointer(const Pointer& in);
+  // The map's camera with its land and frame, or null where it is not drawn yet.
+  MapCamera* map_camera(std::string_view map, const ReliefField*& field, Rect& frame);
   void zoom_map(std::string_view map, float factor, float at_x, float at_y);
-  void clamp_map(std::string_view map);
   struct EditorSent {
     std::string topic;  // the document's
     std::string page;   // the page its editor is on
