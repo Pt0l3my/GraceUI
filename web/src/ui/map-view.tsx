@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: MIT
 // map-view.tsx: a space's map in the browser view (DESIGN §4.13, D91, G27 (a)): its 3D relief, tilted, turned and zoomed
 // with the pointer, the keys or the buttons below it. Tiles are asked for as the view needs them (proposal 0016) and
-// kept in memory for the revision the space's topic names; a new revision asks again. It draws when something changes,
-// never in a loop (invariant 14), and says in words what it cannot draw.
-import { useEffect, useRef, useState } from "preact/hooks";
+// kept in memory for the revision the space's topic names; a new revision asks again. Its layers (D307 to D311) are
+// drawn over the relief: a legend to show or hide each for the moment, a tooltip at hover or focus, the focus walk on
+// the keys, a chosen item's detail beside it, a timeline where items carry times, and one flare for new things. It
+// draws when something changes, never in a loop (invariant 14; the flare is one, once), and says in words what it
+// cannot draw.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { clampOrbit, facing, home, metresPerPixel, pan, type Orbit } from "../map/camera.ts";
+import { itemsTimed, playTime, type MapItem } from "../map/layers.ts";
+import { drawOverlay, hit, nearest, overlayColours, place, stepFrom } from "../map/overlay.ts";
+import type { Placed, ShownLayer } from "../map/overlay.ts";
 import { Relief, coloursFromCss } from "../map/relief.ts";
 import { TileLoader, heightGrid, levelGrid, type Fetcher, type MapDescription, type TileKey } from "../map/tiles.ts";
+
+const FLARE_MS = 1200;  // the one flare of new things, when the map first shows them (D310)
 
 const TURN = Math.PI / 12;   // 15° a press
 const TILT = Math.PI / 18;   // 10° a press
@@ -19,6 +27,11 @@ export interface MapViewProps {
   rev: number | null;        // the revision topic's rev, null until it has come
   styled?: boolean;          // the relief in GraceUI's own styling, without the space's image (Settings › Map's base: none)
   fetcher?: Fetcher;         // the tests' own
+  layers?: ShownLayer[];     // its published layers, bottom to top (an unpublished one is absent, invariant 2)
+  opensShown?: Record<string, boolean>;  // each layer's `shown` setting as the space holds it; absent, shown
+  now?: number | null;       // the play time now (D309), from the map's now topic
+  chosen?: string | null;    // the chosen item, "<layer>/<item>", whose detail the page shows
+  onChoose?: (layer: ShownLayer, item: MapItem) => void;
 }
 
 function describe(o: Orbit): string {
@@ -26,8 +39,39 @@ function describe(o: Orbit): string {
   return `Facing ${facing(o.yaw)}${tilt > 0 ? `, tilted ${tilt}°` : ", from straight above"}.`;
 }
 
-export function MapView({ space, map, name, rev, styled = false, fetcher }: MapViewProps) {
+export function MapView({ space, map, name, rev, styled = false, fetcher, layers = [], opensShown = {}, now = null,
+                         chosen = null, onChoose }: MapViewProps) {
   const title = name ?? map.name ?? "Map";
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const placedRef = useRef<Placed[]>([]);
+  const drawnRef = useRef<ShownLayer[]>([]);
+  // The legend's choices for the moment, the space never told (proposal 0018 §2); each layer as its setting opens it.
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const seenLayers = useRef<Set<string>>(new Set());
+  const [time, setTime] = useState<number | null>(null);  // the timeline's time; null: now
+  const [hover, setHover] = useState(-1);
+  const [focus, setFocus] = useState(-1);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const tipRef = useRef<HTMLParagraphElement>(null);
+  const flareRef = useRef(0);
+  const flaredRef = useRef(false);
+  const stateRef = useRef({ hover: -1, focus: -1 });
+  stateRef.current = { hover, focus };
+  // A layer opens as its setting says, the first time it is published; after that the legend's choice stands.
+  for (const layer of layers) {
+    if (!seenLayers.current.has(layer.id)) {
+      seenLayers.current.add(layer.id);
+      if (opensShown[layer.id] === false) hidden.add(layer.id);
+    }
+  }
+  const shownLayers = useMemo(() => layers.filter((l) => !hidden.has(l.id)), [layers, hidden, hidden.size]);
+  drawnRef.current = shownLayers;
+  // The timeline (D309): from the earliest time any shown item carries to now, never past it.
+  const span = useMemo(() => itemsTimed(shownLayers.flatMap((l) => l.items)), [shownLayers]);
+  const end = span === null ? 0 : Math.max(span.first, now ?? span.last);
+  const at = span === null || time === null ? Infinity : Math.min(time, end);
+  const timeRef = useRef(Infinity);
+  timeRef.current = at;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reliefRef = useRef<Relief | null>(null);
   const loaderRef = useRef<TileLoader | null>(null);
@@ -82,7 +126,40 @@ export function MapView({ space, map, name, rev, styled = false, fetcher }: MapV
       } else {
         relief.draw(o, cw, ch);
       }
+      drawLayers(relief, o);
     });
+  };
+
+  // The layers over the relief, placed through its camera at the timeline's time (D311).
+  const drawLayers = (relief: Relief, o: Orbit): void => {
+    const canvas = overlayRef.current;
+    const ctx = canvas?.getContext("2d") ?? null;
+    if (canvas === null || ctx === null) return;
+    const [cw, ch] = sizeRef.current;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.setTransform(cw / Math.max(1, width), 0, 0, ch / Math.max(1, height), 0, 0);
+    const shown = drawnRef.current;
+    const style = getComputedStyle(canvas);
+    const serif = style.getPropertyValue("--font-serif").trim() || "serif";
+    const sans = style.getPropertyValue("--font-sans").trim() || "sans-serif";
+    const [w, d] = relief.metres;
+    const grid = map.levels[0]?.tiles ?? [1, 1];
+    const ground = { perPixel: [w / ((grid[0] ?? 1) * 256), d / ((grid[1] ?? 1) * 256)] as [number, number],
+      heightAt: (x: number, z: number) => relief.heightAt(x, z), step: relief.sampleStep * 2 };
+    const at = timeRef.current;
+    placedRef.current = place(shown, relief.matrix(o, cw, ch), ground, width, height, at, (text, px) => {
+      ctx.font = `600 ${px}px ${serif}`;
+      return ctx.measureText(text).width;
+    });
+    drawOverlay(ctx, placedRef.current, shown, overlayColours((n) => style.getPropertyValue(n)),
+                { ...stateRef.current, flare: flareRef.current, serif, sans });
   };
 
   const move = (next: Orbit, say: boolean): void => {
@@ -167,10 +244,107 @@ export function MapView({ space, map, name, rev, styled = false, fetcher }: MapV
     draw();
   }, [rev, space, map, styled]);
 
+  // The tooltip sits over its item, placed by CSSOM, which the CSP allows (no inline style).
+  useEffect(() => {
+    tipRef.current?.style.setProperty("--tip-x", `${tip?.x ?? 0}px`);
+    tipRef.current?.style.setProperty("--tip-y", `${tip?.y ?? 0}px`);
+  }, [tip]);
+
+  // The layers, the legend, the timeline, the hover and the focus each draw again; nothing moves by itself.
+  useEffect(() => {
+    if (hover >= placedRef.current.length) setHover(-1);
+    draw();
+  }, [shownLayers, at, hover, focus, chosen]);
+
+  // New things flare once when the map first shows them (D310): one rise and fall over 1.2 s, never under reduced
+  // motion, and never again while the map stays open (invariant 14).
+  useEffect(() => {
+    if (flaredRef.current || !shownLayers.some((l) => l.items.some((i) => i.fresh))) return undefined;
+    flaredRef.current = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const start = performance.now();
+    let frame = 0;
+    const tick = (t: number): void => {
+      const f = Math.min(1, (t - start) / FLARE_MS);
+      flareRef.current = Math.sin(Math.PI * f);
+      const relief = reliefRef.current;
+      const o = orbitRef.current;
+      if (relief !== null && o !== null) drawLayers(relief, o);
+      if (f < 1) {
+        frame = requestAnimationFrame(tick);
+      } else {
+        flareRef.current = 0;
+        draw();
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [shownLayers]);
+
+  // What the tooltip and the status line say of an item: its tip, else its words, with its layer's name.
+  const describeItem = (i: number): string | null => {
+    const it = placedRef.current[i];
+    const layer = it !== undefined ? drawnRef.current[it.layer] : undefined;
+    if (it === undefined || layer === undefined) return null;
+    const words = it.item.tip !== "" ? it.item.tip : it.item.text;
+    return words !== "" ? `${layer.name}: ${words}` : layer.name;
+  };
+  const showTip = (i: number): void => {
+    const it = placedRef.current[i];
+    const words = describeItem(i);
+    setTip(it !== undefined && words !== null ? { x: it.anchor.x, y: it.anchor.y, text: words } : null);
+  };
+  const choose = (i: number): void => {
+    const it = placedRef.current[i];
+    const layer = it !== undefined ? drawnRef.current[it.layer] : undefined;
+    if (it !== undefined && layer !== undefined) onChoose?.(layer, it.item);
+  };
+
   // The keys, on the focused map (DESIGN §5.9's repeat rules let a held arrow move it along).
   const onKey = (e: KeyboardEvent): void => {
     const o = orbitRef.current;
     if (o === null) return;
+    // The focus walk (proposal 0018 §4): F to the item nearest the centre, the arrows to the nearest the way they
+    // point, Enter to show its detail, Escape back to moving the map.
+    if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {  // Ctrl+F stays the browser's
+      const canvas = canvasRef.current;
+      const i = canvas !== null ? nearest(placedRef.current, canvas.clientWidth / 2, canvas.clientHeight / 2) : -1;
+      e.preventDefault();
+      setFocus(i);
+      if (i >= 0) {
+        showTip(i);
+        setStatus(describeItem(i) ?? "");
+      } else {
+        setStatus("Nothing on the map here.");
+      }
+      return;
+    }
+    if (focus >= 0) {
+      const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (step !== undefined) {
+        e.preventDefault();
+        const i = stepFrom(placedRef.current, focus, step[0] ?? 0, step[1] ?? 0);
+        if (i >= 0) {
+          setFocus(i);
+          showTip(i);
+          setStatus(describeItem(i) ?? "");
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        choose(focus);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setFocus(-1);
+        setTip(null);
+        setStatus(describe(o));
+        return;
+      }
+    }
     let next: Orbit | null = null;
     switch (e.key) {
       case "ArrowLeft": next = pan(o, -1, 0); break;
@@ -196,20 +370,36 @@ export function MapView({ space, map, name, rev, styled = false, fetcher }: MapV
   };
 
   // The pointer: a drag moves the land with it; with the right button or Shift held it turns and tilts; the wheel zooms.
-  const drag = useRef<{ id: number; x: number; y: number; turn: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; turn: boolean; moved: number } | null>(null);
   const onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 && e.button !== 2) return;
     (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, turn: e.button === 2 || e.shiftKey };
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, turn: e.button === 2 || e.shiftKey, moved: 0 };
+  };
+  const pointIn = (e: PointerEvent): { x: number; y: number } => {
+    const r = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const onPointerMove = (e: PointerEvent): void => {
     const d = drag.current;
     const o = orbitRef.current;
-    if (d === null || d.id !== e.pointerId || o === null) return;
+    if (d === null) {
+      // No button held: the item under the pointer is lit and its tooltip shown (proposal 0018 §3).
+      const p = pointIn(e);
+      const i = hit(placedRef.current, drawnRef.current, p.x, p.y);
+      if (i !== hover) {
+        setHover(i);
+        if (i >= 0) showTip(i);
+        else if (focus < 0) setTip(null);
+      }
+      return;
+    }
+    if (d.id !== e.pointerId || o === null) return;
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     d.x = e.clientX;
     d.y = e.clientY;
+    d.moved += Math.abs(dx) + Math.abs(dy);
     if (d.turn) {
       move({ ...o, yaw: o.yaw - dx * 0.006, pitch: o.pitch + dy * 0.006 }, false);
     } else {
@@ -221,8 +411,20 @@ export function MapView({ space, map, name, rev, styled = false, fetcher }: MapV
     }
   };
   const onPointerUp = (e: PointerEvent): void => {
-    if (drag.current?.id === e.pointerId) {
+    const d = drag.current;
+    if (d?.id === e.pointerId) {
       drag.current = null;
+      if (d.moved < 4 && !d.turn && e.type === "pointerup") {
+        // A click, not a drag: the item under it is chosen, its detail shown beside the map.
+        const p = pointIn(e);
+        const i = hit(placedRef.current, drawnRef.current, p.x, p.y);
+        if (i >= 0) {
+          setFocus(i);
+          showTip(i);
+          choose(i);
+          return;
+        }
+      }
       if (orbitRef.current !== null) setStatus(describe(orbitRef.current));
     }
   };
@@ -249,17 +451,57 @@ export function MapView({ space, map, name, rev, styled = false, fetcher }: MapV
     if (relief !== null) move(home(relief.metres[0], relief.metres[1], cw / Math.max(1, ch)), true);
   };
 
+  const toggle = (id: string): void => {
+    const next = new Set(hidden);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setHidden(next);
+    setFocus(-1);
+    setTip(null);
+  };
+
   return (
     <div class="map" role="group" aria-label={title}>
       {problem !== null && <p class="map__problem">{problem}</p>}
-      <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${title}, a 3D map`}
-              aria-describedby={helpId} onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={(e) => e.preventDefault()}
-              hidden={problem !== null} />
+      <div class="map__stage" hidden={problem !== null}>
+        <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${title}, a 3D map`}
+                aria-describedby={helpId} onKeyDown={onKey} onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+                onPointerLeave={() => { if (drag.current === null) { setHover(-1); if (focus < 0) setTip(null); } }}
+                onBlur={() => { setFocus(-1); setTip(null); }}
+                onContextMenu={(e) => e.preventDefault()} />
+        <canvas ref={overlayRef} class="map__overlay" aria-hidden="true" />
+        {tip !== null && <p ref={tipRef} class="map__tip" role="tooltip">{tip.text}</p>}
+      </div>
       <p id={helpId} class="map__help">
         Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the
         focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+        {layers.length > 0 && " Point at a mark to read it, or click it to see more; on the keys, F goes to the one " +
+          "nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map."}
       </p>
+      {layers.length > 0 && (
+        <div class="map__legend" role="group" aria-label="Shown on the map">
+          {layers.map((l) => (
+            <button type="button" key={l.id} class={`map__key map__key--${l.tone}`} aria-pressed={!hidden.has(l.id)}
+                    data-layer={l.id} onClick={() => toggle(l.id)}>
+              <span class={`map__swatch map__swatch--${l.kind}`} aria-hidden="true" />{l.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {span !== null && (
+        <div class="map__timeline">
+          <label class="map__timeline-label" for={`${helpId}-time`}>Up to</label>
+          <input id={`${helpId}-time`} type="range" class="map__timeline-range" min={span.first} max={end}
+                 step={1} value={Number.isFinite(at) ? at : end}
+                 aria-valuetext={time === null || at >= end ? "Now" : playTime(at)}
+                 onInput={(e) => {
+                   const v = Number((e.currentTarget as HTMLInputElement).value);
+                   setTime(v >= end ? null : v);
+                 }} />
+          <span class="map__timeline-words">{time === null || at >= end ? "Now" : `${playTime(at)} of play`}</span>
+        </div>
+      )}
       <div class="map__bar">
         <button type="button" class="button" onClick={press((o) => ({ ...o, distance: o.distance / ZOOM }))}>Zoom in</button>
         <button type="button" class="button" onClick={press((o) => ({ ...o, distance: o.distance * ZOOM }))}>Zoom out</button>

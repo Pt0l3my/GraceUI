@@ -417,6 +417,11 @@ def lint(space_pages, description, fixtures, known_spaces):
         if p.get("scoped") and scope is None:
             failures.append(f"{where}: a scoped page follows the space's scope, which the space does not declare (D254)")
         master = p.get("master")  # a master list, its detail the page's own tabs and sections (D215)
+        # A map's chosen item names a member of its layer's detail family, as a master's chosen row does (D307).
+        map_details = {layer["detail_family"] for sec in sections for b in sec["blocks"] + sec.get("advanced", [])
+                       if b.get("component") == "map"
+                       for layer in maps.get((b.get("props") or {}).get("map"), {}).get("layers", [])
+                       if "detail_family" in layer}
         if master is not None:
             mt = master.get("topic")
             if ("topic" in master) == ("page" in master):
@@ -604,7 +609,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                     if (topic not in topics or topics[topic]["shape"] != "state" or
                             topic in ("settings", SPACE_STATE)):
                         failures.append(f"{bwhere}: an editor's topic is a state topic or a family of the space's own")
-                    elif topic in families and master is None and not p.get("scoped"):
+                    elif topic in families and master is None and not p.get("scoped") and topic not in map_details:
                         failures.append(f"{bwhere}: an editor draws family {topic} on a page with no master list (D215)")
                     for part in ("save", "check", "reset", "restore", "draft"):
                         if part in ed and ed[part] not in commands:
@@ -681,7 +686,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                         failures.append(f"{bwhere}: {component} cannot draw {topics[topic]['shape']} topic {topic}")
                     elif topic == SPACE_STATE:
                         failures.append(f"{bwhere}: {SPACE_STATE} is the framework's topic, drawn by no component")
-                    elif topic in families and master is None and not p.get("scoped"):
+                    elif topic in families and master is None and not p.get("scoped") and topic not in map_details:
                         failures.append(f"{bwhere}: {component} draws family {topic} on a page with no master list, "
                                         "whose chosen row names its member (D215)")
                     props = block.get("props") or {}
@@ -775,7 +780,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                     ("start" in body and not isinstance(body["start"], bool)):
                 failures.append(f"{space}: fixture {p['flow']['topic']}: a flow's state names its own steps, its "
                                 "blocked words at most 160 characters and start a boolean (D278)")
-    lint_maps(space, space_pages, topics, families, fixtures, failures)
+    lint_maps(space, space_pages, topics, families, fixtures, failures, settings, commands)
     lint_pc_only(space, space_pages, description, failures)
     lint_private(space, space_pages, description, failures)
     return failures
@@ -784,9 +789,13 @@ def lint(space_pages, description, fixtures, known_spaces):
 MAP_ID = re.compile(r"^[a-z0-9._-]{1,32}$")
 
 
-def lint_maps(space, space_pages, topics, families, fixtures, failures):
-    """10. A space's maps (D296): their ids, levels, heights, metres and revision topics, and those topics' fixtures."""
+def lint_maps(space, space_pages, topics, families, fixtures, failures, settings=None, commands=None):
+    """10. A space's maps (D296): their ids, levels, heights, metres and revision topics, and those topics' fixtures;
+    since 1.25 their layers, time now and seen command (D307 to D310), and the layers' items in the fixtures."""
     seen, revisions = set(), {}
+    settings = settings or {}
+    commands = commands or set()
+    layer_topics = {}
     for m in space_pages.get("maps", []):
         mid = m["id"]
         where = f"{space}: map {mid}"
@@ -837,6 +846,209 @@ def lint_maps(space, space_pages, topics, families, fixtures, failures):
                     set(body) - {"rev", "name"}:
                 failures.append(f"{space}: fixture {rev}: a map's revision is {{rev, name}}, rev a whole number "
                                 "below 2^32 and name 1 to 64 characters (D296)")
+        lint_map_layers(space, m, topics, families, fixtures, failures, settings, commands, layer_topics)
+
+
+def own_state(tid, topics, families):
+    """A state topic of the space's own: neither a family, private, its settings nor its state."""
+    t = topics.get(tid)
+    return t is not None and t["shape"] == "state" and tid not in families and not t.get("private") and \
+        tid not in ("settings", SPACE_STATE)
+
+
+def lint_map_layers(space, m, topics, families, fixtures, failures, settings, commands, layer_topics):
+    """A map's layers (D307, D308), its time now (D309) and its seen command (D310)."""
+    mid = m["id"]
+    where = f"{space}: map {mid}"
+    level0 = m["levels"][0]["tiles"] if m["levels"] else [0, 0]
+    grid = (level0[0] * 256, level0[1] * 256) if len(level0) == 2 else (0, 0)
+    ids = set()
+    for layer in m.get("layers", []):
+        lid, kind = layer["id"], layer["kind"]
+        lwhere = f"{where}, layer {lid}"
+        if not MAP_ID.match(lid):
+            failures.append(f"{lwhere}: a layer's id is 1 to 32 of a-z, 0-9, '.', '_' and '-' (D307)")
+        if lid in ids:
+            failures.append(f"{lwhere} twice")
+        ids.add(lid)
+        if not 1 <= len(layer["name"]) <= 64:
+            failures.append(f"{lwhere}: its name, the legend's words, is 1 to 64 characters (D307)")
+        tid = layer["topic"]
+        if not own_state(tid, topics, families) or tid == m["revision"]:
+            failures.append(f"{lwhere}: its topic {tid} is a state topic of the space's own, neither a family, "
+                            "private nor its map's revision (D307)")
+        if tid in layer_topics:
+            failures.append(f"{lwhere}: its topic {tid} is layer {layer_topics[tid]}'s too (D307)")
+        layer_topics[tid] = f"{mid}/{lid}"
+        if "icon" in layer and kind != "marks":
+            failures.append(f"{lwhere}: an icon is a marks layer's alone (D307)")
+        shown = layer.get("shown")
+        if shown is not None and (shown not in settings or settings[shown]["type"] != "bool"):
+            failures.append(f"{lwhere}: shown names a switch of the space's settings (D307)")
+        detail = layer.get("detail_family")
+        if detail is not None and detail not in families:
+            failures.append(f"{lwhere}: detail_family names a family of the space's (D307, D215)")
+        family = layer.get("family")
+        if family is not None and (kind != "lines" or family not in families or family == detail):
+            failures.append(f"{lwhere}: a family of parts is a lines layer's, a family of the space's other than "
+                            "its detail's (D308)")
+        if fixtures is None or not isinstance(fixtures.get(tid), dict):
+            continue
+        body = fixtures[tid]
+        bodies = [(tid, body)]
+        parts = body.get("parts")
+        if parts is not None:
+            if family is None or not isinstance(parts, list) or len(parts) > 64 or \
+                    any(not isinstance(k, str) or not MAP_ID.match(k) for k in parts) or len(set(parts)) != len(parts):
+                failures.append(f"{space}: fixture {tid}: parts are a lines layer's with a family, at most 64 "
+                                "distinct keys of 1 to 32 of a-z, 0-9, '.', '_' and '-' (D308)")
+                parts = []
+            for key in parts:
+                member = fixtures.get(f"{family}/{key}")
+                if not isinstance(member, dict) or set(member) - {"items"}:
+                    failures.append(f"{space}: fixture {family}/{key}: a part of layer {lid} is {{items}} (D308)")
+                else:
+                    bodies.insert(len(bodies) - 1, (f"{family}/{key}", member))
+        seen_items, count = set(), 0
+        for name, part in bodies:
+            if set(part) - ({"items", "parts"} if name == tid else {"items"}):
+                failures.append(f"{space}: fixture {name}: a layer's body is {{items}}, and {{parts}} for lines "
+                                "(D307)")
+            if len(json.dumps(part, ensure_ascii=False).encode("utf-8")) > 262144:
+                failures.append(f"{space}: fixture {name}: a layer's body is at most 256 KiB (§6.8)")
+            items = part.get("items", [])
+            if not isinstance(items, list):
+                failures.append(f"{space}: fixture {name}: items is a list (D307)")
+                continue
+            count += len(items)
+            for i, item in enumerate(items):
+                for problem in map_item_problems(kind, item, grid, detail is not None):
+                    failures.append(f"{space}: fixture {name}: item {i}: {problem}")
+                if isinstance(item, dict) and isinstance(item.get("id"), str):
+                    if item["id"] in seen_items:
+                        failures.append(f"{space}: fixture {name}: item {item['id']} twice in layer {lid} (D307)")
+                    seen_items.add(item["id"])
+        if count > 4096:
+            failures.append(f"{space}: layer {lid} has {count} items, more than 4096 (D307, D308)")
+    now = m.get("now_topic")
+    if now is not None:
+        if not own_state(now, topics, families):
+            failures.append(f"{where}: its now_topic {now} is a state topic of the space's own, neither a family nor "
+                            "private (D309)")
+        body = fixtures.get(now) if fixtures is not None else None
+        if isinstance(body, dict) and (set(body) != {"now"} or not is_number(body["now"]) or body["now"] < 0):
+            failures.append(f"{space}: fixture {now}: the time now is {{now}}, play seconds from 0 (D309)")
+    seen = m.get("seen_command")
+    if seen is not None and seen not in commands:
+        failures.append(f"{where}: its seen_command {seen} is a command of the space's (D310)")
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and \
+        value not in (float("inf"), float("-inf"))
+
+
+MAP_SIZES = ("small", "normal", "large")
+
+
+def map_point_problem(p, grid, timed):
+    """A point in level 0's pixels, inside its grid; [x, y], or [x, y, t] where `timed` (a line's)."""
+    if not isinstance(p, list) or len(p) not in ((2, 3) if timed else (2,)) or not all(is_number(v) for v in p):
+        return "a point is [x, y]" + (" or [x, y, t]" if timed else "") + " in numbers (D307)"
+    if not (0 <= p[0] <= grid[0] and 0 <= p[1] <= grid[1]):
+        return f"point {p[:2]} is outside level 0's grid, {grid[0]} by {grid[1]} pixels (D307)"
+    if len(p) == 3 and p[2] < 0:
+        return "a point's t is play seconds from 0 (D309)"
+    return None
+
+
+def segments_cross(a, b, c, d):
+    """Whether segments ab and cd cross or touch (an area's edges, not neighbours)."""
+    def orient(p, q, r):
+        v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+        return (v > 0) - (v < 0)
+
+    def on(p, q, r):
+        return min(p[0], q[0]) <= r[0] <= max(p[0], q[0]) and min(p[1], q[1]) <= r[1] <= max(p[1], q[1])
+    o1, o2, o3, o4 = orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b)
+    if o1 != o2 and o3 != o4:
+        return True
+    return (o1 == 0 and on(a, b, c)) or (o2 == 0 and on(a, b, d)) or (o3 == 0 and on(c, d, a)) or \
+        (o4 == 0 and on(c, d, b))
+
+
+def simple_polygon(points):
+    """One simple polygon: no two edges cross or touch but neighbours at their shared corner."""
+    n = len(points)
+    for i in range(n):
+        a, b = points[i], points[(i + 1) % n]
+        if a[:2] == b[:2]:
+            return False
+        for j in range(i + 1, n):
+            if j == i or (j + 1) % n == i or j == (i + 1) % n:
+                continue
+            if segments_cross(a, b, points[j], points[(j + 1) % n]):
+                return False
+    return True
+
+
+def map_item_problems(kind, item, grid, has_detail):
+    """An item of a layer (D307): what the views would leave out, each the lint's refusal. web/src/map/layers.ts and
+    grace-view's map_layers.cpp keep the same rules (fixtures/map-layer-cases.json)."""
+    if not isinstance(item, dict):
+        return ["an item is an object (D307)"]
+    out = []
+    allowed = {"id", "tip", "detail", "t", "new"} | {
+        "marks": {"at", "label", "size"}, "lines": {"points", "fade"}, "areas": {"points"},
+        "labels": {"at", "text", "size"}}[kind]
+    one = {"marks": "a mark", "lines": "a line", "areas": "an area", "labels": "a label"}[kind]
+    if set(item) - allowed:
+        out.append(f"{one} has no {sorted(set(item) - allowed)[0]} (D307)")
+    iid = item.get("id")
+    if not isinstance(iid, str) or not 1 <= len(iid.encode("utf-8")) <= 64:
+        out.append("its id is 1 to 64 bytes (D307)")
+    tip = item.get("tip")
+    if tip is not None and (not isinstance(tip, str) or not 1 <= len(tip.encode("utf-8")) <= 160 or
+                            any(c in tip for c in "\n\r\t")):
+        out.append("its tip is one line, 1 to 160 bytes (D307)")
+    if "detail" in item:
+        if not has_detail:
+            out.append("a detail needs the layer's detail_family (D307)")
+        elif not isinstance(item["detail"], str) or not MAP_ID.match(item["detail"]):
+            out.append("its detail is a member's key, 1 to 32 of a-z, 0-9, '.', '_' and '-' (D307)")
+    if "t" in item and (not is_number(item["t"]) or item["t"] < 0):
+        out.append("its t is play seconds from 0 (D309)")
+    if "new" in item and not isinstance(item["new"], bool):
+        out.append("new is true or false (D310)")
+    if "size" in item and item["size"] not in MAP_SIZES:
+        out.append("its size is small, normal or large (D307)")
+    if "fade" in item and not isinstance(item["fade"], bool):
+        out.append("fade is true or false (D307)")
+    if kind in ("marks", "labels"):
+        problem = map_point_problem(item.get("at"), grid, False)
+        if problem:
+            out.append(f"its at: {problem}")
+    if kind == "marks" and "label" in item and (not isinstance(item["label"], str) or
+                                                 not 1 <= len(item["label"].encode("utf-8")) <= 64):
+        out.append("its label is 1 to 64 bytes (D307)")
+    if kind == "labels":
+        text = item.get("text")
+        if not isinstance(text, str) or not 1 <= len(text.encode("utf-8")) <= 64 or \
+                any(c in text for c in "\n\r\t"):
+            out.append("its text is one line, 1 to 64 bytes (D307)")
+    if kind in ("lines", "areas"):
+        points = item.get("points")
+        low = 2 if kind == "lines" else 3
+        if not isinstance(points, list) or not low <= len(points) <= 256:
+            out.append(f"{one} has {low} to 256 points (D307)")
+        else:
+            problems = [map_point_problem(p, grid, kind == "lines") for p in points]
+            problems = [p for p in problems if p]
+            if problems:
+                out.append(problems[0])
+            elif kind == "areas" and not simple_polygon(points):
+                out.append("an area is one simple polygon, never crossing itself (D307)")
+    return out
 
 
 def topics_named(node):

@@ -37,6 +37,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -5383,6 +5384,41 @@ void run_menu_map(const std::wstring& dll) {
                               R"(,"name":"The isle"}})";
     table->publish(demo.answer.consumer, frame.data(), frame.size());
   };
+  // Its layers (D307 to D312), from step 7: the demo's isle as its fixtures have it, each published once the menu
+  // watches it; before then a watched one waits, unpublished.
+  const Json layer_bodies = Json::parse(R"({
+    "isle.lanterns": {"items": [
+      {"id": "harbour-mouth", "at": [2160, 3140], "tip": "The harbour-mouth lamp, behind its green glass",
+       "detail": "harbour-mouth", "t": 600, "size": "large"},
+      {"id": "fish-steps", "at": [1720, 3010], "tip": "The fish-steps lamp, by the landing", "detail": "fish-steps",
+       "t": 1500},
+      {"id": "old-crane", "at": [2560, 3040], "tip": "The old-crane lamp, on the east quay", "detail": "old-crane",
+       "t": 2400, "new": true},
+      {"id": "north-light", "at": [1620, 1210], "label": "North light", "tip": "The north light, high on the cliff",
+       "t": 4200, "size": "large"}]},
+    "isle.walk": {"parts": ["first-evening"], "items": [
+      {"id": "to-the-north", "points": [[1720, 3010, 1500], [1500, 2600, 2000], [1450, 1900, 2900],
+       [1620, 1210, 4200]], "fade": true, "tip": "Up the west shore to the north light"}]},
+    "isle.walk_part/first-evening": {"items": [
+      {"id": "round-the-harbour", "points": [[2560, 3040, 300], [2160, 3140, 600], [1950, 3050, 900],
+       [1720, 3010, 1500]], "fade": true, "tip": "Round the harbour on the first evening"}]},
+    "isle.harbour": {"items": [{"id": "harbour", "points": [[1980, 3080], [2340, 3080], [2380, 3200], [1940, 3200]],
+                                "tip": "The harbour, inside its wall"}]},
+    "isle.names": {"items": [{"id": "high-moor", "at": [2000, 2000], "text": "The high moor", "size": "large"},
+                             {"id": "harbour", "at": [2160, 3230], "text": "Harbour", "size": "small"},
+                             {"id": "west-shore", "at": [1150, 2200], "text": "West shore"}]},
+    "isle.now": {"now": 4500},
+    "lantern.lamp/harbour-mouth": {"facts": {"items": [{"label": "Glass", "value": "Green, for the harbour mouth"},
+                                                        {"label": "Lit", "value": "At dusk"}]}}
+  })");
+  bool layers_on = false;
+  std::set<std::string> layers_waiting;
+  std::vector<Json> seen_commands;
+  const auto publish_body = [&](const std::string& topic) {
+    const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":")" + topic + R"(","rev":)" +
+                              std::to_string(++state_rev) + R"(,"body":)" + layer_bodies[topic].dump() + "}";
+    table->publish(demo.answer.consumer, frame.data(), frame.size());
+  };
   const auto serve_mod = [&] {
     for (int i = 0; i < 64; ++i) {
       const SpaceEvent e = poll_space(table, demo.answer.consumer);
@@ -5392,6 +5428,28 @@ void run_menu_map(const std::wstring& dll) {
       if (e.kind == GRACEUI_EVENT_WATCHED && e.frame.find("\"isle.revision\"") != std::string::npos) {
         watched = true;
         publish_revision();
+      }
+      if (e.kind == GRACEUI_EVENT_WATCHED) {
+        const Json f = Json::parse(e.frame, nullptr, false);
+        const std::string topic = f.is_object() && f.contains("topic") && f["topic"].is_string()
+                                      ? f["topic"].get<std::string>() : std::string();
+        if (layer_bodies.contains(topic)) {
+          if (layers_on) {
+            publish_body(topic);
+          } else {
+            layers_waiting.insert(topic);
+          }
+        }
+      }
+      if (e.kind == GRACEUI_EVENT_COMMAND) {
+        // The seen command (D310), and any other: answered ok.
+        const Json f = Json::parse(e.frame, nullptr, false);
+        if (f.is_object() && f.contains("name") && f["name"] == "isle.seen") {
+          seen_commands.push_back(f.contains("args") ? f["args"] : Json::object());
+        }
+        const std::string ok = R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})";
+        table->answer(demo.answer.consumer, e.reply, ok.data(), ok.size());
+        continue;
       }
       if (e.kind != GRACEUI_EVENT_TILE) {
         continue;
@@ -5505,8 +5563,14 @@ void run_menu_map(const std::wstring& dll) {
     }
     return grace.menu_shows(words) != 0;
   };
+  // Up to the map from the page's first stop (the setting under it, the page's first before the map was published),
+  // else down to it.
   for (int i = 0; i < 20 && std::string_view(menu.focused) != "map:isle"; ++i) {
-    press(window, VK_DOWN, 0x50);  // from the section's header, down to the map
+    press(window, VK_UP, 0x48);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  for (int i = 0; i < 20 && std::string_view(menu.focused) != "map:isle"; ++i) {
+    press(window, VK_DOWN, 0x50);
     menu = menu_after(game, grace, menu.lists);
   }
   const std::string on_map = menu.focused;
@@ -5629,6 +5693,63 @@ void run_menu_map(const std::wstring& dll) {
         "%d in all reached it; paused: the menu %s, %d in all",
         status_name(page_status), menu.open == 1 ? "open" : "CLOSED", menu.page, menu.focused, masked,
         after_second.open == 0 ? "closed" : "STILL OPEN", passed, paused.open == 0 ? "closed" : "OPEN", paused_passed);
+
+  // 7. Its layers (D307 to D312): published once the menu watches them, drawn over the land with their legend; F walks
+  // them, the arrows to the harbour-mouth lamp, Enter shows its detail under the map; the menu's close tells the mod
+  // the isle was seen, and for how long.
+  layers_on = true;
+  for (const std::string& topic : layers_waiting) {
+    publish_body(topic);
+  }
+  seen_commands.clear();
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, 0);
+  const auto shown_soon = [&](const char* words) {
+    for (int i = 0; i < 150 && grace.menu_shows(words) == 0; ++i) {
+      step(1);
+    }
+    return grace.menu_shows(words) != 0;
+  };
+  const bool legend = shown_soon("The keepers' walk") && shown_soon("Up to");
+  for (int i = 0; i < 24 && std::string_view(grace.menu().focused) != "map:isle"; ++i) {
+    press(window, VK_UP, 0x48);
+    step(2);
+  }
+  const bool on_isle = std::string_view(grace.menu().focused) == "map:isle";
+  press(window, VK_RETURN, 0x1C);  // moving it
+  step(4);
+  press(window, 'F', 0x21);  // the item nearest the middle
+  const bool found = shown_soon("Names: The high moor");
+  bool lamp = false;
+  for (int i = 0; i < 8 && !lamp; ++i) {
+    press(window, VK_DOWN, 0x50);
+    step(2);
+    lamp = grace.menu_shows("Lanterns: The harbour-mouth lamp") != 0;
+  }
+  press(window, VK_RETURN, 0x1C);  // its detail
+  const bool detail = shown_soon("Green, for the harbour mouth");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-layers-1920x1080.bmp");
+  press(window, VK_ESCAPE, kScanEscape);  // back to moving the map
+  step(4);
+  const bool walk_ended = grace.menu_shows("Facing north") != 0;
+  press(window, VK_ESCAPE, kScanEscape);  // done moving it
+  step(4);
+  press(window, VK_F5, kScanF5);  // the menu closes: the isle was seen
+  faded_out(game, grace);
+  for (int i = 0; i < 100 && seen_commands.empty(); ++i) {
+    step(1);
+  }
+  const Json seen = seen_commands.empty() ? Json::object() : seen_commands.front();
+  const bool told = seen_commands.size() == 1 && seen.value("map", std::string()) == "isle" &&
+                    seen.contains("shown_ms") && seen["shown_ms"].is_number_integer() &&
+                    seen["shown_ms"].get<std::int64_t>() > 0;
+  check(legend && on_isle && found && lamp && detail && walk_ended && told,
+        "map: its layers drawn with their legend; F walks them to a lamp, Enter shows its detail; the close says the "
+        "isle was seen (D307 to D312)",
+        "legend and timeline %s; focus on the map %s; F found the high moor %s; the arrows reached the lamp %s; its "
+        "detail %s; Esc back to moving %s; seen command(s) %zu: %s",
+        legend ? "shown" : "NOT SHOWN", on_isle ? "yes" : "NO", found ? "yes" : "NO", lamp ? "yes" : "NO",
+        detail ? "shown" : "NOT SHOWN", walk_ended ? "yes" : "NO", seen_commands.size(), seen.dump().c_str());
   grace.print_log();
 }
 

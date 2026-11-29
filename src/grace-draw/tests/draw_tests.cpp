@@ -497,3 +497,73 @@ TEST_CASE("the map's relief on its page: one command for its texture, painted in
   CHECK(std::none_of(out.commands.begin(), out.commands.end(),
                      [&](const GraceUiDrawCommand& c) { return c.texture == kMap; }));
 }
+
+TEST_CASE("the map's layers at their most, over the relief: within a mod's limits, nearest the middle first (D312, "
+          "D256)") {
+  view::PageView page;
+  std::string why;
+  const auto& s = view::test::space("demo");
+  REQUIRE(page.load(view::test::decoded<protocol::SpacePages>(s.pages),
+                    view::test::decoded<protocol::SettingsDescription>(s.settings), why));
+  REQUIRE(page.open("demo.map"));
+  page.set_topic("isle.revision", protocol::Json::object({{"rev", 1}}));
+  auto land = std::make_shared<view::ReliefField>();
+  land->columns = 65;
+  land->rows = 65;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  land->samples.assign(65 * 65, 50.0f);
+  land->top = 50;
+  constexpr std::uint64_t kMap = 0x4D41500000000000ull;
+  page.set_map_texture("isle",
+                       view::PageView::MapTexture{view::PageView::MapPicture::ready, kMap, 2048, 2048, 1, land});
+  // 4096 lamps over the whole map, sixteen trails of 256 points, an area of 256 corners and 64 names.
+  protocol::Json lamps = protocol::Json::array();
+  for (int i = 0; i < 4096; ++i) {
+    lamps.push_back({{"id", "m" + std::to_string(i)}, {"at", {(i % 64) * 64 + 20, (i / 64) * 64 + 20}},
+                     {"label", "Lamp " + std::to_string(i)}, {"new", true}});
+  }
+  protocol::Json trails = protocol::Json::array();
+  for (int t = 0; t < 16; ++t) {
+    protocol::Json points = protocol::Json::array();
+    for (int k = 0; k < 256; ++k) {
+      points.push_back({k * 16, (t * 256 + k * 7) % 4096});
+    }
+    trails.push_back({{"id", "w" + std::to_string(t)}, {"points", points}});
+  }
+  protocol::Json ring = protocol::Json::array();
+  for (int k = 0; k < 256; ++k) {
+    const double a = 6.283185307 * k / 256;
+    ring.push_back({2048 + 1500 * std::cos(a), 2048 + 1500 * std::sin(a)});
+  }
+  protocol::Json names = protocol::Json::array();
+  for (int i = 0; i < 64; ++i) {
+    names.push_back({{"id", "n" + std::to_string(i)}, {"at", {(i % 8) * 512 + 100, (i / 8) * 512 + 100}},
+                     {"text", "A name of the isle"}});
+  }
+  page.set_topic("isle.lanterns", protocol::Json{{"items", lamps}});
+  page.set_topic("isle.walk", protocol::Json{{"items", trails}});
+  page.set_topic("isle.harbour", protocol::Json{{"items", protocol::Json::array({{{"id", "a"}, {"points", ring}}})}});
+  page.set_topic("isle.names", protocol::Json{{"items", names}});
+  view::DisplayList list;
+  page.layout(view::Viewport{1920, 1080, 1}, view::test::fonts(), list);
+  const std::vector<std::string> drawn = page.map_items_drawn("isle");
+  CHECK(!drawn.empty());
+  CHECK(drawn.size() < 4096);  // past the budget, the farthest are left out
+  CHECK(std::any_of(list.items.begin(), list.items.end(), [](const Item& i) { return i.shape == Shape::polygon; }));
+  abi::DrawListData out;
+  const draw::Stats stats = draw::tessellate(list, tokens::kGrace.colour, kAtlas, out);
+  abi::DrawContext context;
+  context.width = 1920;
+  context.height = 1080;
+  context.atlas = kAtlas.texture;
+  context.atlas_generation = 1;
+  context.textures = &kMap;
+  context.texture_count = 1;
+  out.atlas_generation = 1;
+  CHECK(abi::check_draw_list(out, context) == abi::Refusal::none);
+  CHECK(stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
+  CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
+  MESSAGE("the map page with its layers at their most: ", drawn.size(), " items drawn, ", stats.vertices,
+          " vertices, ", stats.indices, " indices");
+}

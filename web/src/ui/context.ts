@@ -36,11 +36,24 @@ export interface ScopeInPage {
 }
 export const ScopeContext = createContext<ScopeInPage | null>(null);
 
+/** A map page's chosen item (D307): the families its maps' layers name for their items' detail, and the chosen item's
+ * member of one of them (null while none is chosen); a block bound to such a family draws that member, as a master
+ * page's block draws its chosen row's (D215). */
+export interface MapChoice {
+  families: readonly string[];
+  chosen: { family: string; key: string; item: string } | null;
+  choose: (chosen: { family: string; key: string; item: string } | null) => void;
+}
+export const MapChoiceContext = createContext<MapChoice | null>(null);
+
 /** The topic a block draws: its own, or on a master page for a block bound to a family the chosen row's member
  * (undefined while no row is chosen); on a scoped page a family's member for the scope in view (D254), save the
  * master's detail family, which follows the chosen row. */
 export function topicFor(master: MasterDetail | null, topic: string | undefined,
-                         scope: ScopeInPage | null = null): string | undefined {
+                         scope: ScopeInPage | null = null, map: MapChoice | null = null): string | undefined {
+  if (topic !== undefined && map !== null && map.families.includes(topic)) {
+    return map.chosen !== null && map.chosen.family === topic ? `${topic}/${map.chosen.key}` : undefined;
+  }
   if (topic !== undefined && scope !== null && scope.families.includes(topic) &&
       (master === null || topic !== master.family)) {
     return scope.id !== null ? `${topic}/${scope.id}` : undefined;

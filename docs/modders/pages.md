@@ -22,7 +22,7 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 |---|---|
 | `[space]` | The space's id and name, its commands and their kinds, its quick switches and its scope |
 | `[[topic]]` | Each topic its pages draw: a state (one body, replaced) or a stream (rows, appended) |
-| `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24) |
+| `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24), and its layers (1.25) |
 | `[[category]]` | The rail's categories, in order, and the pages each lists |
 | `[[setting]]` | Every setting, with its one home page ([The settings description](settings.md)) |
 | `[[page]]` | Each page, with its tabs or sections, under `[[page.tabs]]`, `[[page.sections]]` and `[[page.actions]]` |
@@ -70,9 +70,64 @@ time, as a view shows them ([The C ABI](abi.md#map-tiles)), and keeps none on di
 | `heights` | Its ground's height tiles, if it has relief: their grid over level 0's whole grid, `[columns, rows]` of 1 to 64, and 1 to 6 `levels`; level k is ceil(tiles / 2^k) a side |
 | `metres` | The ground level 0's whole grid covers, `[width, height]`, 1 to 1,000,000 each; needed with `heights` |
 | `revision` | A state topic of the space's own, neither a family nor private, whose body is `{rev, name}`: the map shows nothing until it is published, and a new `rev` empties GraceUI's tiles of it |
+| `layers` | What is drawn on the land (1.25, D307), at most 16, bottom to top: see below |
+| `now_topic` | A state topic of the space's own whose body is `{now}`, the play time now in seconds: the timeline runs to it (D309) |
+| `seen_command` | A command of the space's, sent `{map, shown_ms}` when the map stops being shown, `shown_ms` how long it was (D310) |
 
 The block names the map and is bound to its revision topic: `{ kind = "component", component = "map", topic =
 "isle.revision", props = { map = "isle" } }`.
+
+### A map's layers
+
+Each layer is one state topic of the space's own whose body is `{items}`, drawn on the land in both views, with a
+legend entry under the map to show or hide it for the moment. A layer whose topic is unpublished has no legend entry,
+and an empty one draws nothing; neither is counted (invariant 2). The demo space's isle has one of each kind.
+
+| Field | Meaning |
+|---|---|
+| `id` | 1 to 32 of a-z, 0-9, `.`, `_` and `-`, unique in the map |
+| `name` | The legend's words, 1 to 64 bytes |
+| `kind` | `marks`, `lines`, `areas` or `labels` |
+| `topic` | A state topic of the space's own, neither a family, private nor the map's revision, and one layer's alone |
+| `icon` | A marks layer's line icon, one of GraceUI's own (as a category's) |
+| `tone` | `mark`, `thread`, `area` or `label`: one of the map's tones; its kind's own without one |
+| `shown` | A switch among the space's settings: whether the layer opens shown (without one, it does) |
+| `detail_family` | A topic family of the space's: an item's `detail` names its member, shown by the page's blocks bound to that family once the item is chosen, as a master's chosen row (D215) |
+| `family` | A lines layer's alone: a topic family whose members hold the older parts of its lines (D308) |
+
+**Items.** At most 4096 a layer (counted across its parts) and 256 KiB a body. Every item has an `id`, 1 to 64 bytes,
+unique in its layer, and may have a `tip` (one line, 1 to 160 bytes), a `detail` (a member's key, with a detail
+family), `t` (play seconds when it happened, 0 or more) and `new` (true or false). Points are `[x, y]` in level 0's
+pixels, x to the east and y to the south, inside level 0's grid.
+
+| Kind | Its own fields |
+|---|---|
+| `marks` | `at`, one point; `label`, 1 to 64 bytes; `size`, `small`, `normal` or `large` |
+| `lines` | `points`, 2 to 256, each `[x, y]` or `[x, y, t]`; `fade`, its older points drawn fainter |
+| `areas` | `points`, 3 to 256, one simple polygon: no two edges cross or touch |
+| `labels` | `at`, one point; `text`, one line of 1 to 64 bytes; `size` |
+
+An item that breaks a rule of a field it has is left out by both views, never mended, and the lint refuses it in the
+space's fixtures; a field neither view knows is ignored. A layer's own items come after its parts'; an id seen before
+in the layer is left out.
+
+**A trail in parts** (D308). A lines layer with a `family` may give its topic's body `parts`, at most 64 keys of its
+family's members, each a body `{items}` of its own: they are drawn first, in the order named, then the topic's own
+items, as one layer. As a trail grows, publish its newest stretch in the topic and move a finished stretch into a new
+member, so that only small bodies change.
+
+**The timeline** (D309). Where a shown layer's items or a line's points carry `t`, the map shows a timeline from the
+earliest time to `now_topic`'s now. Back from now it draws only what had happened by then: an item later than the time
+is not drawn, a line only to its last point by then (a point without `t` takes the one's before it, else its item's),
+and a line of fewer than two points not at all. What is drawn is still only what the space published.
+
+**New things** (D310). An item with `new: true` is marked once as the map shows it. Clear `new` when the seen command
+says the map was shown long enough for your own rule; GraceUI keeps no record of what is new.
+
+**Pointer and keys.** Pointing at an item shows its tooltip and a click chooses it, in both views. On a map that is
+moving by keys, F (Ctrl+F stays search), or the right stick's press in game, goes to the item nearest the middle; the
+arrows step to the next the way they point, Enter shows its detail and Escape goes back to moving the map. In game, a
+mark's line icon is drawn for that item alone for now, every other mark as a disc of its tone (D312).
 
 ## `[[category]]`
 
@@ -203,7 +258,8 @@ The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 10:
 7. An action's command is the space's, and a destructive one asks first.
 8. Fixtures, where they exist, have every topic, of its shape.
 9. Flows keep the rules above.
-10. Maps are well formed, each with a revision topic of its own, and a map block names one, bound to its revision.
+10. Maps are well formed, each with a revision topic of its own, and a map block names one, bound to its revision;
+    a map's layers, now topic and seen command are the space's own, and every item in the fixtures keeps its rules.
 
 A page that needs something no component offers asks GraceUI for it: only GraceUI adds a component, in both views at
 once, with the protocol minor that brings it.

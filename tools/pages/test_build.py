@@ -558,6 +558,140 @@ class Seeded(unittest.TestCase):
         del sp["maps"]
         self.expect("a map block names one of the space's maps", sp, desc, fx)
 
+    def test_a_maps_layers(self):  # D307 to D310
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        isle = sp["maps"][0]
+        self.assertEqual([(lay["id"], lay["kind"]) for lay in isle["layers"]],
+                         [("harbour", "areas"), ("walk", "lines"), ("lanterns", "marks"), ("names", "labels")])
+
+        def broken(change, words, fixtures=True):
+            sp, desc, fx = demo()
+            change(sp, fx)
+            self.expect(words, sp, desc, fx if fixtures else None)
+
+        layer = lambda sp, lid: next(lay for lay in sp["maps"][0]["layers"] if lay["id"] == lid)  # noqa: E731
+        items = lambda fx, tid: fx[tid]["items"]  # noqa: E731
+        # The layers in page data.
+        broken(lambda sp, fx: layer(sp, "names").update(id="names/west"), "a layer's id is 1 to 32 of a-z")
+        broken(lambda sp, fx: layer(sp, "names").update(id="lanterns"), "layer lanterns twice")
+        broken(lambda sp, fx: layer(sp, "names").update(name=""), "its name, the legend's words, is 1 to 64")
+        broken(lambda sp, fx: layer(sp, "names").update(topic="lantern.lamp"),
+               "its topic lantern.lamp is a state topic")
+        broken(lambda sp, fx: layer(sp, "names").update(topic="lantern.log"), "its topic lantern.log is a state topic")
+        broken(lambda sp, fx: layer(sp, "names").update(topic="lantern.journal"), "is a state topic of the space's own")
+        broken(lambda sp, fx: layer(sp, "names").update(topic="isle.revision"), "nor its map's revision")
+        broken(lambda sp, fx: layer(sp, "names").update(topic="isle.harbour"), "its topic isle.harbour is layer isle/")
+        broken(lambda sp, fx: layer(sp, "names").update(icon="lamp"), "an icon is a marks layer's alone")
+        broken(lambda sp, fx: layer(sp, "names").update(shown="lantern.colour"), "shown names a switch of the space's")
+        broken(lambda sp, fx: layer(sp, "names").update(shown="nowhere"), "shown names a switch of the space's")
+        broken(lambda sp, fx: layer(sp, "lanterns").update(detail_family="lantern.lamps"),
+               "detail_family names a family")
+        broken(lambda sp, fx: layer(sp, "harbour").update(family="isle.walk_part"),
+               "a family of parts is a lines layer's")
+        broken(lambda sp, fx: layer(sp, "walk").update(family="isle.walk"), "a family of parts is a lines layer's")
+        broken(lambda sp, fx: layer(sp, "walk").update(detail_family="isle.walk_part"),
+               "a family of the space's other than its detail's")
+        broken(lambda sp, fx: sp["maps"][0].update(now_topic="lantern.lamp"), "its now_topic lantern.lamp is a state")
+        broken(lambda sp, fx: sp["maps"][0].update(seen_command="isle.unseen"),
+               "its seen_command isle.unseen is a command")
+        broken(lambda sp, fx: fx.update({"isle.now": {"now": -1}}), "the time now is {now}, play seconds from 0")
+        broken(lambda sp, fx: fx.update({"isle.now": {"now": 5, "then": 4}}), "the time now is {now}")
+        broken(lambda sp, fx: fx.update({"isle.now": {"now": True}}), "the time now is {now}")
+        # A detail family's blocks belong on a page with a map whose layer names it, as a master's do (D215).
+        broken(lambda sp, fx: layer(sp, "lanterns").pop("detail_family"), "key_value_list draws family lantern.lamp")
+        # The items in the fixtures.
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[0].update(at=[4097, 10]), "outside level 0's grid, 4096 by")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[0].update(at=[10, -1]), "outside level 0's grid")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[0].update(at=[10, 10, 5]), "a point is [x, y] in numbers")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[0].update(at=["10", 10]), "a point is [x, y] in numbers")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[0].pop("at"), "its at: a point is [x, y]")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(id="harbour-mouth"), "item harbour-mouth twice")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(id=""), "its id is 1 to 64 bytes")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(tip="Two\nlines"), "its tip is one line")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(tip="x" * 161), "its tip is one line, 1 to 160")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(label="x" * 65), "its label is 1 to 64 bytes")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(size="huge"), "its size is small, normal or large")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(new="yes"), "new is true or false")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(t=-3), "its t is play seconds from 0")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(detail="Fish Steps"), "its detail is a member's key")
+        broken(lambda sp, fx: items(fx, "isle.lanterns")[1].update(points=[[1, 1], [2, 2]]), "a mark has no points")
+        broken(lambda sp, fx: items(fx, "isle.names")[0].update(detail="high-moor"),
+               "a detail needs the layer's detail_family")
+        broken(lambda sp, fx: items(fx, "isle.names")[0].update(text="x" * 65), "its text is one line, 1 to 64 bytes")
+        broken(lambda sp, fx: items(fx, "isle.names")[0].update(text="é" * 33), "its text is one line, 1 to 64 bytes")
+        broken(lambda sp, fx: items(fx, "isle.names")[0].pop("text"), "its text is one line")
+        broken(lambda sp, fx: items(fx, "isle.walk")[0].update(points=[[1, 1]]), "a line has 2 to 256 points")
+        broken(lambda sp, fx: items(fx, "isle.walk")[0].update(points=[[1, 1]] * 257), "a line has 2 to 256 points")
+        broken(lambda sp, fx: items(fx, "isle.walk")[0]["points"][1].append(9), "a point is [x, y] or [x, y, t]")
+        broken(lambda sp, fx: items(fx, "isle.walk")[0]["points"][1].__setitem__(2, -1), "a point's t is play seconds")
+        broken(lambda sp, fx: items(fx, "isle.walk")[0].update(fade=1), "fade is true or false")
+        broken(lambda sp, fx: items(fx, "isle.harbour")[0].update(points=[[1, 1], [9, 9]]),
+               "an area has 3 to 256 points")
+        broken(lambda sp, fx: items(fx, "isle.harbour")[0]["points"][0].append(4), "a point is [x, y] in numbers")
+        broken(lambda sp, fx: items(fx, "isle.harbour")[0].update(points=[[0, 0], [10, 10], [10, 0], [0, 10]]),
+               "an area is one simple polygon, never crossing itself")
+        broken(lambda sp, fx: items(fx, "isle.harbour")[0].update(points=[[0, 0], [10, 0], [10, 0], [0, 10]]),
+               "an area is one simple polygon")
+        broken(lambda sp, fx: items(fx, "isle.harbour")[0].update(fade=True), "an area has no fade")
+        broken(lambda sp, fx: fx["isle.names"].update(parts=["x"]), "parts are a lines layer's with a family")
+        broken(lambda sp, fx: fx["isle.names"].update(words="x"), "a layer's body is {items}")
+        broken(lambda sp, fx: fx["isle.names"].update(items={}), "items is a list")
+        broken(lambda sp, fx: fx["isle.walk"].update(parts=["first-evening", "first-evening"]),
+               "at most 64 distinct keys")
+        broken(lambda sp, fx: fx["isle.walk"].update(parts=["Early"]), "parts are a lines layer's with a family")
+        broken(lambda sp, fx: fx["isle.walk"].update(parts=["first-evening", "second"]),
+               "fixture isle.walk_part/second: a part of layer walk is {items}")
+        broken(lambda sp, fx: fx["isle.walk_part/first-evening"].update(parts=[]), "a part of layer walk is {items}")
+        broken(lambda sp, fx: fx["isle.walk_part/first-evening"]["items"].append(
+            copy.deepcopy(fx["isle.walk"]["items"][0])), "item to-the-north twice in layer walk")
+        # The budgets: 4096 items a layer, counted across its parts; 256 KiB a body.
+        def many(sp, fx):
+            line = {"id": "", "points": [[1, 1], [2, 2]]}
+            fx["isle.walk_part/first-evening"]["items"] = [dict(line, id=f"a{i}") for i in range(2048)]
+            fx["isle.walk"]["items"] = [dict(line, id=f"b{i}") for i in range(2049)]
+        broken(many, "layer walk has 4097 items, more than 4096")
+        broken(lambda sp, fx: items(fx, "isle.lanterns").extend(
+            {"id": f"m{i}", "at": [1, 1], "tip": "x" * 120} for i in range(2000)), "a layer's body is at most 256 KiB")
+        sp, desc, fx = demo()
+        fx["isle.walk"]["parts"] = []
+        fx["isle.lanterns"]["items"] = []
+        self.assertEqual(failures(sp, desc, fx), [])  # an empty layer, and a lines layer of its own items alone
+        fx["isle.walk"] = {"items": []}
+        self.assertEqual(failures(sp, desc, fx), [])
+
+    def test_the_lint_and_the_views_agree_on_items(self):  # fixtures/map-layer-cases.json (D307)
+        cases = json.loads((pathlib.Path(__file__).resolve().parents[2] / "fixtures" / "map-layer-cases.json")
+                           .read_text(encoding="utf-8"))
+        grid = tuple(cases["grid"])
+        known = {"id", "tip", "detail", "t", "new"}
+        own = {"marks": {"at", "label", "size"}, "lines": {"points", "fade"}, "areas": {"points"},
+               "labels": {"at", "text", "size"}}
+
+        def expand(value):
+            if isinstance(value, dict) and set(value) == {"repeat", "times"}:
+                return [expand(value["repeat"]) for _ in range(value["times"])]
+            if isinstance(value, dict):
+                return {k: expand(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [expand(v) for v in value]
+            return value
+        checked = 0
+        for c in cases["cases"]:
+            if "kept_count" in c:
+                continue
+            kind = c.get("kind", "marks")
+            items = expand(c["body"]).get("items")
+            for item in items if isinstance(items, list) else []:
+                # A field the views ignore is the lint's alone to refuse; every other rule is the same in all three.
+                if isinstance(item, dict) and set(item) - known - own[kind]:
+                    continue
+                passed = not build.map_item_problems(kind, item, grid, c.get("detail", False))
+                kept = isinstance(item, dict) and item.get("id") in c["kept"]
+                self.assertEqual(passed, kept, f"{c['name']}: {item}")
+                checked += 1
+        self.assertGreater(checked, 40)
+
     def test_a_flow(self):  # D278
         sp, desc, fx = demo()
         self.assertEqual(failures(sp, desc, fx), [])  # the demo's setup flow, outside the rail

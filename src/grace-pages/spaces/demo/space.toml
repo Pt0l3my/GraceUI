@@ -15,7 +15,7 @@ settings_schema = 1
 commands = ["settings.set", "settings.reset", "lantern.trim", "lantern.clear_log", "keepers.dismiss", "keepers.ward",
             "keepers.hire", "keepers.dismiss_all", "oil.order", "note.check", "note.save", "note.reset", "note.restore",
             "note.draft", "keepers.import", "report.part", "report.save", "bell.hush", "lightings.page", "setup.step",
-            "setup.restart"]
+            "setup.restart", "isle.seen"]
 slow_commands = ["oil.order", "note.draft"]  # the harbour store's oil and a drafted note: within 90 s (D216)
 file_commands = ["keepers.import"]  # a roster file, by the upload route from this PC alone (D226)
 sensitive_commands = ["keepers.import", "report.save"]  # report.save: the lamp report written to a file (D263)
@@ -107,6 +107,31 @@ private = true  # the keeper's own words: drawn in the journal's block alone (D2
 id = "isle.revision"  # the isle's map's revision and name (D296): {rev, name}; nothing of the map shows before it
 shape = "state"
 
+[[topic]]
+id = "isle.lanterns"  # the isle's lanterns, a layer of marks (D307): {items}
+shape = "state"
+
+[[topic]]
+id = "isle.walk"  # the keepers' walk, a layer of lines (D307, D308): {parts, items}, its newest stretch its own
+shape = "state"
+
+[[topic]]
+id = "isle.walk_part"  # the walk's older stretches, a member each (D308): {items}
+shape = "state"
+family = true
+
+[[topic]]
+id = "isle.harbour"  # the harbour, a layer of areas (D307): {items}
+shape = "state"
+
+[[topic]]
+id = "isle.names"  # the isle's names, a layer of labels (D307): {items}
+shape = "state"
+
+[[topic]]
+id = "isle.now"  # the keepers' play time now, in seconds (D309): {now}
+shape = "state"
+
 # ---- The isle (D296, D300): invented land of our own, its east quarter not shown until revision 1. grace-dev and the
 # web tests answer its tiles from web/src/map/island.ts and its C++ copy.
 
@@ -117,6 +142,14 @@ levels = [{ tiles = [16, 16], scale = 1.0 }, { tiles = [8, 8], scale = 0.5 }, { 
 heights = { tiles = [8, 8], levels = 3 }
 metres = [8000.0, 8000.0]
 revision = "isle.revision"
+layers = [  # bottom to top (D307); then the time now and the seen command, in the schema's order
+  { id = "harbour", name = "The harbour", kind = "areas", topic = "isle.harbour" },
+  { id = "walk", name = "The keepers' walk", kind = "lines", topic = "isle.walk", shown = "isle.walk_shown", family = "isle.walk_part" },
+  { id = "lanterns", name = "Lanterns", kind = "marks", topic = "isle.lanterns", icon = "lamp", detail_family = "lantern.lamp" },
+  { id = "names", name = "Names", kind = "labels", topic = "isle.names" },
+]
+now_topic = "isle.now"  # the timeline runs to it (D309)
+seen_command = "isle.seen"  # sent {map, shown_ms} when the player closes the isle they saw (D310)
 
 [[category]]
 id = "lanterns"
@@ -264,6 +297,17 @@ help = "The token the oil merchant asked for. It is never shown again once saved
 synonyms = ["token", "key", "merchant"]
 home = "demo.behaviour"
 effect = "next_request"
+availability = "live"
+
+[[setting]]
+key = "isle.walk_shown"
+type = "bool"
+default = false
+label = "Show the keepers' walk"
+help = "Shows the keepers' walk when the isle opens. The map's key still shows or hides it for a moment."
+synonyms = ["walk", "trail", "path"]
+home = "demo.map"
+effect = "now"
 availability = "live"
 
 [[setting]]
@@ -478,8 +522,8 @@ description = "Where the lanterns stand: the isle, to turn, tilt and look over."
 increment = "0.2"
 related = ["demo.overview"]
 help.purpose = "Look over the isle the lanterns stand on."
-help.steps = ["Drag the land to move it, and turn or tilt it with the right button held.", "Zoom with the wheel, or with + and − on the focused map.", "Press Home on the map to see the whole isle again."]
-sections = [{ id = "isle", title = "The isle", blocks = [{ kind = "component", component = "map", topic = "isle.revision", props = { map = "isle" } }] }]
+help.steps = ["Drag the land to move it, and turn or tilt it with the right button held.", "Zoom with the wheel, or with + and − on the focused map.", "Press Home on the map to see the whole isle again.", "Choose a lantern on the map to see its lamp below it."]
+sections = [{ id = "isle", title = "The isle", blocks = [{ kind = "component", component = "map", topic = "isle.revision", props = { map = "isle" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }, { id = "shown", title = "When the isle opens", blocks = [{ kind = "settings", keys = ["isle.walk_shown"] }] }]
 
 [[page]]
 id = "demo.lightings"

@@ -246,6 +246,9 @@ struct State {
   std::uint64_t states = 0;    // its other topics', as the menu last took them (D181)
   grace::view::DisplayList list;
   std::vector<std::unique_ptr<MapWork>> maps;  // the in-game maps' textures (D301)
+  // The maps the open page shows, "<space>\x01<map>", each since when (ms): told to their space by its seen command
+  // when they stop showing (D310).
+  std::map<std::string, std::int64_t> maps_shown;
   std::uint32_t map_serial = 0;
   std::string page;  // as the test exports read it, under its lock
   std::string focused;
@@ -1140,7 +1143,51 @@ void drain() noexcept {
 
 // The menu's part of the close routine (§5.1), whatever closed it: changes stay and the page is kept; a confirmation
 // is cancelled and a field's edit ends (its text kept, G38 (2)); Pair a device's code is void (G9, D113).
+// The seen command (D310): a map the open page showed and shows no longer (another page or space, or the menu closing,
+// `closing`) is told to its space with {map, shown_ms}, if its page data names one; the space clears its new things as
+// it judges. Its answer is no one's.
+void seen_maps(State& m, std::int64_t now, bool closing) {
+  std::set<std::string> showing;
+  if (!closing && m.open && !m.spaces.empty() && !m.spaces[m.active]->own) {
+    const SpaceView& space = *m.spaces[m.active];
+    for (const grace::view::PageView::MapWant& want : space.view.map_wants()) {
+      showing.insert(space.id + '\x01' + want.map);
+    }
+  }
+  for (auto it = m.maps_shown.begin(); it != m.maps_shown.end();) {
+    if (showing.count(it->first) != 0) {
+      ++it;
+      continue;
+    }
+    const std::size_t cut = it->first.find('\x01');
+    const std::string space_id = it->first.substr(0, cut);
+    const std::string map_id = it->first.substr(cut + 1);
+    for (const auto& view : m.spaces) {
+      if (view->id != space_id || view->own || !view->view.space_pages().maps) {
+        continue;
+      }
+      for (const grace::protocol::MapInfo& info : *view->view.space_pages().maps) {
+        if (info.id == map_id && info.seen_command) {
+          grace::protocol::Cmd cmd;
+          cmd.space = space_id;
+          cmd.id = m.next_command++;
+          cmd.name = *info.seen_command;
+          cmd.args = grace::protocol::Json::object(
+              {{"map", map_id}, {"shown_ms", std::max<std::int64_t>(0, now - it->second)}});
+          std::uint64_t ticket = 0;
+          spaces::registry().game_command(space_id, std::move(cmd), ticket);
+        }
+      }
+    }
+    it = m.maps_shown.erase(it);
+  }
+  for (const std::string& key : showing) {
+    m.maps_shown.emplace(key, now);
+  }
+}
+
 void close_view(State& m) {
+  seen_maps(m, input::now_ms(), true);  // the maps it showed are seen (D310)
   end_pairing(m);
   active_view(m).cancel_confirmation();
 }
@@ -1539,6 +1586,7 @@ void serve_menu() {
   if (serve_maps(m, now)) {  // the in-game map: its texture composed, then drawn (D301)
     dirty = true;
   }
+  seen_maps(m, now, false);  // a map no longer shown is told to its space (D310)
   const std::uint32_t width = g_width.load(std::memory_order_relaxed);
   const std::uint32_t height = g_height.load(std::memory_order_relaxed);
   if (width != m.width || height != m.height) {
@@ -1641,6 +1689,7 @@ void pad_inputs(std::uint32_t generation) noexcept {
       {0x0200, Key::next_tab},     {0x4000, Key::reset},   {0x8000, Key::search},   // Y (D242)
       {0x0020, Key::toggle_hints},  // View: the key hints off and on (D242)
       {0x0010, Key::quick},         // Start: the space's Quick switches (D252); like B, it never reaches the game
+      {0x0080, Key::find},          // the right stick's press: a moving map's items (D312)
   };
   bool any = false;
   for (std::size_t i = 0; i < 4; ++i) {
@@ -1933,10 +1982,8 @@ bool key_down(std::uint32_t vk, grace::input::Key code, bool shift, bool ctrl, b
     case VK_NEXT: key = Key::next_page; break;
     case 'R': key = Key::reset; break;
     case 'F':
-      if (!ctrl) {
-        return false;
-      }
-      key = Key::search;  // Ctrl+F (§4.3); `/` comes as its character
+      // Ctrl+F searches (§4.3; `/` comes as its character); F alone walks a moving map's items (D312).
+      key = ctrl ? Key::search : Key::find;
       break;
     default: return false;
   }

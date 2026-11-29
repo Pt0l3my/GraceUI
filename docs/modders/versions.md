@@ -48,6 +48,11 @@ own loader, which starts nothing until a mod asks (§2.7). It is never unloaded,
 - **Caps, not versions.** A mod relies on a feature only if `has_cap` names it, never on GraceUI's version, and goes
   without it otherwise, saying so in its own words if the player would notice ([Caps](abi.md#caps),
   [Features by version](features.md)).
+- **Which headers.** A mod may build with any `graceui.h` at least as new as the slots and fields it uses, and may stay
+  on the one it was tested with: newer headers are never required. The minor it sends in `connect`
+  (`GRACEUI_ABI1_MINOR` as built) tells GraceUI what the mod understands, so taking a newer header means handling what
+  that minor brings, such as `GRACEUI_EVENT_HOTKEY_CHANGED` from 1.4, files from 1.6 or GraceUI's asks for map tiles
+  from 1.12 (a mod that declares no map is asked for none). A mod that uses no map may stay on 1.11's headers.
 - **Page data.** A space's page data names in `minor` the protocol minor of the GraceUI it names as its floor, not the
   newest. GraceUI refuses page data above its own minor, in its log and in one notice of its own, "‹Mod› needs a newer
   GraceUI for its pages: page data for protocol 1.21; this GraceUI reads up to 1.20." (D264).

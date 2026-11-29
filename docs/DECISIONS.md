@@ -427,6 +427,12 @@ with a tool, so it stays a developer's route for testing. Placements and areas n
 
 **Owner's words.** "No: still glow (Recommended)".
 
+*Later (2026-11-29):* built in GraceUI 0.2.88 as DESIGN D310 to D312. In the browser a new thing flares once (a ring
+that rises and falls over 1.2 s, none under reduced motion); in game it keeps a still ring until the map is first
+moved, with no motion at all, since the in-game frame has no per-frame animation; the glow is still in both. What is
+new is the space's to say (`new` on an item, cleared when its `seen_command` hears the map was shown), never a record
+GraceUI keeps.
+
 ## G23
 
 **Who writes the lore notes?** · *Open since 2026-11-14 · Decided by the owner 2026-11-15, not as recommended*

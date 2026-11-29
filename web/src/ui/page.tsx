@@ -8,7 +8,8 @@ import type { Json, Page, PageAction, PageBlock, PageSection } from "../protocol
 import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
 import { refusalWords } from "../model/session.ts";
 import type { TopicData } from "../model/session.ts";
-import { GreyedContext, MasterContext, ScopeContext, useSession } from "./context.ts";
+import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, useSession } from "./context.ts";
+import type { MapChoice } from "./context.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
 import { Arrow, Chevron, Cross, HelpMark, Lozenge, Warning } from "./icons.tsx";
@@ -414,6 +415,7 @@ export function PageView() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirming, setConfirming] = useState<PageAction | null>(null);
   const [notice, setNotice] = useState<{ page: string; text: string } | null>(null);
+  const [mapChosen, setMapChosen] = useState<{ at: string; chosen: MapChoice["chosen"] }>({ at: "", chosen: null });
   const route = session.route.value;
   const pages = route ? session.space(route.space)?.pages.value : undefined;
   const page = route && pages ? pageById(pages, route.page) : undefined;
@@ -504,6 +506,22 @@ export function PageView() {
   const flowBody = flowData?.kind === "state" ? flowData.body : undefined;
   const step = page.flow ? flowStep(page, flowBody) : route.tab;  // a flow's step is its space's (D278)
   const sections = sectionsOf(page, step);
+  // A map's chosen item (D307): its layer's detail family's blocks draw its member; until one is chosen, a section of
+  // such blocks alone is not shown, as a master page's detail waits for its row (D215).
+  const mapFamilies = sections.flatMap((s) => [...s.blocks, ...(s.advanced ?? [])])
+    .filter((b) => b.component === "map" && typeof b.props?.map === "string")
+    .flatMap((b) => pages?.maps?.find((m) => m.id === b.props?.map)?.layers ?? [])
+    .flatMap((l) => (l.detail_family !== undefined ? [l.detail_family] : []));
+  const choiceAt = `${space}/${page.id}`;
+  const mapChoice: MapChoice | null = mapFamilies.length === 0 ? null : {
+    families: mapFamilies, chosen: mapChosen.at === choiceAt ? mapChosen.chosen : null,
+    choose: (chosen) => setMapChosen({ at: choiceAt, chosen }),
+  };
+  const shownSections = mapChoice === null ? sections : sections.filter((s) => {
+    const blocks = [...s.blocks, ...(s.advanced ?? [])];
+    const detailOnly = blocks.length > 0 && blocks.every((b) => b.topic !== undefined && mapFamilies.includes(b.topic));
+    return !detailOnly || blocks.some((b) => b.topic === mapChoice.chosen?.family);
+  });
   const tabs = page.flow ? [] : page.tabs ?? [];
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
@@ -568,6 +586,7 @@ export function PageView() {
         families, page: page.id, keys: masterKeys,
       } : null}>
       <ScopeContext.Provider value={scoped ? { id: scopeIn, families, ready: scope.come } : null}>
+      <MapChoiceContext.Provider value={mapChoice}>
       {(!master || current !== null) && tabs.length > 0 && (
         <div class="tabs" role="tablist" aria-label={page.name}>
           {tabs.map((tab, i) => (
@@ -593,10 +612,11 @@ export function PageView() {
       <div class="page__body" id={panelId} role={tabs.length > 0 ? "tabpanel" : undefined}
            aria-labelledby={tabs.length > 0 ? domId("tab", space, page.id, tabs[route.tab]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
-          sections.map((section) => <SectionCard key={section.id} space={space} page={page} section={section} />)}
+          shownSections.map((section) => <SectionCard key={section.id} space={space} page={page} section={section} />)}
         {page.flow && <FlowButtons space={space} page={page} step={step} body={flowBody} inert={pageWords !== null} />}
         <RelatedCard space={space} page={page} />
       </div>
+      </MapChoiceContext.Provider>
       </ScopeContext.Provider>
       </MasterContext.Provider>
       </div>

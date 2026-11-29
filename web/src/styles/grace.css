@@ -2533,6 +2533,119 @@ button.lives-in, button.link, button.quick__home {
   gap: var(--space-12);
 }
 
+.map__stage {
+  position: relative;
+}
+
+.map__stage[hidden] {
+  display: none;
+}
+
+/* A map's layers (D311): drawn over the relief on a canvas of their own, the pointer's events going to the relief's. */
+.map__overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border-radius: var(--radius-card);
+}
+
+.map__tip {
+  position: absolute;
+  left: var(--tip-x, 0);
+  top: var(--tip-y, 0);
+  margin: 0;
+  transform: translate(-50%, calc(-100% - 18px));
+  max-width: 36ch;
+  padding: var(--space-4) var(--space-8);
+  background: var(--ground-4);
+  color: var(--ink-hi);
+  border: var(--size-edge-width) solid var(--edge);
+  border-radius: var(--radius-control);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.map__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 32px;
+  padding: 0 var(--space-12);
+  background: var(--ground-2);
+  color: var(--ink-body);
+  border: var(--size-edge-width) solid var(--edge);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--type-ui-sm-size);
+  cursor: pointer;
+  transition: color var(--dur-state), background-color var(--dur-state);
+}
+
+.map__key[aria-pressed="false"] {
+  color: var(--ink-faint);
+  background: var(--ground-1);
+}
+
+.map__key:hover {
+  background: var(--ground-3);
+}
+
+.map__key:focus-visible {
+  outline: var(--size-focus-width) solid var(--gold-hi);
+  outline-offset: var(--size-focus-offset);
+}
+
+.map__swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--map-halo);
+  border: 2px solid currentColor;
+}
+
+.map__key--mark .map__swatch { color: var(--map-mark); }
+.map__key--thread .map__swatch { color: var(--map-thread); }
+.map__key--area .map__swatch { color: var(--map-area); }
+.map__key--label .map__swatch { color: var(--map-label); }
+.map__swatch--lines { height: 4px; border-radius: 2px; background: currentColor; border: none; }
+.map__swatch--areas { border-radius: 2px; background: var(--map-area-fill); }
+.map__swatch--labels { width: auto; height: auto; border: none; background: none; }
+.map__swatch--labels::before { content: "Aa"; font-family: var(--font-serif); font-weight: 600; }
+.map__key[aria-pressed="false"] .map__swatch { opacity: 0.45; }
+
+.map__timeline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  max-width: 72ch;
+}
+
+.map__timeline-label, .map__timeline-words {
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+  white-space: nowrap;
+}
+
+.map__timeline-range {
+  flex: 1;
+  height: 32px;  /* a target of 32 px at least (§3.12) */
+  margin: 0;
+  accent-color: var(--gold);
+}
+
 .map__canvas {
   display: block;
   width: 100%;

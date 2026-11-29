@@ -40,6 +40,8 @@ enum class Shape : std::uint8_t {
              // mesh_vertices[mesh_first, +mesh_count) indexed by mesh_indices[index_first, +index_count), each index
              // counted from mesh_first, in the order they are painted; the rectangle bounds them (the in-game map's
              // relief, D305)
+  polygon,   // filled triangles in the item's colour, its vertices and indices as a mesh's (their uv unused): a map
+             // layer's area (D312)
 };
 
 // Where a triangle points (D247).

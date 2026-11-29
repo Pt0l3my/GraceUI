@@ -11,7 +11,7 @@ import type { Signal } from "@preact/signals";
 import type { Json, JsonObject, PageBlock, RowAction, RowSecret } from "../protocol.ts";
 import type { TopicData } from "../model/session.ts";
 import { refusalWords } from "../model/session.ts";
-import { GreyedContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
+import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
 import { Chevron, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
 import { ConfirmDialog } from "./modal.tsx";
@@ -23,6 +23,8 @@ import { domId, filters } from "./view-state.ts";
 import { FRESH } from "../model/filter.ts";
 import { shareOf } from "../model/share.ts";
 import { MapView } from "./map-view.tsx";
+import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
+import { defaultTone, type ShownLayer } from "../map/overlay.ts";
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
@@ -629,27 +631,126 @@ function CheckList({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
 }
 
 /**
+ * Several topics of a space watched at once, each while it is named: a topic added is watched, one dropped released,
+ * and the rest kept as they are (a trail's new part watched without the older ones asked for again, D308).
+ */
+function useTopics(space: string, topics: readonly string[]): Map<string, TopicData | undefined> {
+  const session = useSession();
+  const held = useRef(new Map<string, { data: Signal<TopicData | undefined>; release: () => void }>());
+  const [, setTick] = useState(0);
+  const key = topics.join("\u0001");
+  useEffect(() => {
+    const want = new Set(topics);
+    let changed = false;
+    for (const [topic, handle] of held.current) {
+      if (!want.has(topic)) {
+        handle.release();
+        held.current.delete(topic);
+        changed = true;
+      }
+    }
+    for (const topic of want) {
+      if (!held.current.has(topic)) {
+        held.current.set(topic, session.watch(space, topic));
+        changed = true;
+      }
+    }
+    if (changed) setTick((n) => n + 1);
+  }, [space, key]);
+  useEffect(() => () => {
+    for (const handle of held.current.values()) handle.release();
+    held.current.clear();
+  }, [space]);
+  const out = new Map<string, TopicData | undefined>();
+  for (const topic of topics) out.set(topic, held.current.get(topic)?.data.value);
+  return out;
+}
+
+function stateBody(data: TopicData | undefined): JsonObject | undefined {
+  return data?.kind === "state" ? data.body : undefined;
+}
+
+/**
  * A map block (D296, D300): the space's map its props name, drawn once its revision topic is published, with the rev
  * and the name that topic gives. Before then nothing at all is drawn: a map's existence may itself be a spoiler
- * (invariant 2).
+ * (invariant 2). Its layers (D307 to D310): each published layer's items, its parts' members' first, drawn over it; a
+ * layer whose topic is unpublished has no legend entry. When the map closes, the space hears for how long it was shown.
  */
 function MapBlock({ space, block, body }: { space: string; block: PageBlock; body: JsonObject | undefined }) {
   const session = useSession();
+  const choice = useContext(MapChoiceContext);
   const id = typeof block.props?.map === "string" ? block.props.map : undefined;
   const map = session.space(space)?.pages.value?.maps?.find((m) => m.id === id);
   const rev = typeof body?.rev === "number" && Number.isInteger(body.rev) && body.rev >= 0 ? body.rev : null;
+  const declared = map?.layers ?? [];
+  // The layers' topics and the time now first; then, once a lines layer's topic names its parts, their members.
+  const first = useTopics(space, rev === null ? [] : [...declared.map((l) => l.topic),
+    ...(map?.now_topic !== undefined ? [map.now_topic] : [])]);
+  const partTopics: string[] = [];
+  if (map !== undefined && rev !== null) {
+    for (const layer of declared) {
+      const rules = layerRules(map, layer);
+      if (layer.family !== undefined && rules.parts) {
+        for (const part of readLayerBody(stateBody(first.get(layer.topic)), rules, true).parts) {
+          partTopics.push(`${layer.family}/${part}`);
+        }
+      }
+    }
+  }
+  const parts = useTopics(space, partTopics);
+  // The seen command (D310): when the map closes having been shown, {map, shown_ms}; the space clears its new flags.
+  const shownSince = useRef<number | null>(null);
+  useEffect(() => {
+    if (rev === null || map?.seen_command === undefined) return undefined;
+    shownSince.current ??= performance.now();
+    const command = map.seen_command;
+    const mapId = map.id;
+    return () => {
+      if (shownSince.current === null) return;
+      const shownMs = Math.round(performance.now() - shownSince.current);
+      shownSince.current = null;
+      void session.command(space, command, { map: mapId, shown_ms: shownMs });
+    };
+  }, [space, map?.id, map?.seen_command, rev === null]);
   if (map === undefined || rev === null) {
     return null;
   }
+  const layers: ShownLayer[] = [];
+  const opensShown: Record<string, boolean> = {};
+  for (const layer of declared) {
+    const data = first.get(layer.topic);
+    if (data?.kind !== "state") continue;  // unpublished: no legend entry (invariant 2)
+    const rules = layerRules(map, layer);
+    const topic = readLayerBody(data.body, rules, true);
+    const members = layer.family !== undefined
+      ? topic.parts.map((p) => {
+        const member = parts.get(`${layer.family}/${p}`);
+        return member?.kind === "state" ? readLayerBody(member.body, rules, false) : null;
+      }) : [];
+    layers.push({ id: layer.id, name: layer.name, kind: layer.kind, tone: layer.tone ?? defaultTone(layer.kind),
+      icon: layer.icon, items: layerItems(topic, members) });
+    if (layer.shown !== undefined) opensShown[layer.id] = session.stored(space, layer.shown) !== false;
+  }
+  const nowBody = map.now_topic !== undefined ? stateBody(first.get(map.now_topic)) : undefined;
+  const now = typeof nowBody?.now === "number" && Number.isFinite(nowBody.now) && nowBody.now >= 0 ? nowBody.now : null;
   const name = typeof body?.name === "string" && body.name.length > 0 ? body.name : map.name ?? "Map";
-  return <MapView space={space} map={map} name={name} rev={rev} />;
+  const chosen = choice?.chosen ?? null;
+  return <MapView space={space} map={map} name={name} rev={rev} layers={layers} opensShown={opensShown} now={now}
+                  chosen={chosen !== null ? chosen.item : null}
+                  onChoose={(layer, item) => {
+                    const family = declared.find((l) => l.id === layer.id)?.detail_family;
+                    if (choice !== null && family !== undefined && item.detail !== "") {
+                      choice.choose({ family, key: item.detail, item: `${layer.id}/${item.id}` });
+                    }
+                  }} />;
 }
 
 /** A component block: its topic watched while it is shown, its body drawn by its kind. */
 export function ComponentBlock({ space, block }: { space: string; block: PageBlock }) {
   // A block bound to the page's master family draws the chosen row's member (D215).
   const master = useContext(MasterContext);
-  const topic = topicFor(master, block.topic, useContext(ScopeContext));  // since D217, any family the page's blocks name
+  // Since D217 any family the page's blocks name; since D307 a map's chosen item's member.
+  const topic = topicFor(master, block.topic, useContext(ScopeContext), useContext(MapChoiceContext));
   const data = useLiveTopic(space, block.component === "statement" ? undefined : topic);
   const props = block.props ?? {};
   // D185: one topic feeding several blocks, each drawing the member its props.field names.

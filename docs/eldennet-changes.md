@@ -2221,3 +2221,38 @@ map key once you register it.
   reads such a key as a press; the second press is the way to the game's map until then.
 - **Nothing else changes for you**: no event, no command, no change to your pages.
 
+
+## 117. The map's layers (2026-11-29, D307 to D312; GraceUI 0.2.88; protocol 1.25; proposal 0018)
+
+This is proposal 0018 as you answered it, built in GraceUI 0.2.88 with protocol 1.25, your floor for the Map page's
+layers (1.1, your S17.1.d). Nothing changes for you until your page data names layers.
+
+- **Page data.** Your `[[map]]` gains `layers` (at most 16, bottom to top), each `{id, name, kind, topic, icon?, tone?,
+  shown?, detail_family?, family?}`, and `now_topic` and `seen_command`. The modders' guide's pages.md, "A map's
+  layers", has every field and rule; the lint checks them, and every item in your fixtures.
+- **Items** in each layer's topic, `{items}`: points in level 0's pixels, whole numbers as you send them (your answer
+  (a)), inside level 0's grid, never a game coordinate.
+- **The trail** in parts (your answer (b)): give the trails layer a `family`, and its topic's body `parts`, at most 64
+  of the family's members, each under 256 KiB, the 4096 items counted across them; only the newest stretch changes as
+  the trail grows. An id seen before in the layer is left out, so give each stretch's lines ids of their own.
+- **The detail** (your answer (c)): an item's `detail` is a member's key in the layer's `detail_family`, asked for only
+  once the item is chosen, and shown by your page's blocks bound to that family; a section of such blocks alone stays
+  hidden until an item is chosen, so put the map in a section of its own.
+- **The timeline** (your answer (d)): `t` in play seconds on an item or a line's point, and `now_topic`'s `{now}`.
+  GraceUI filters what you published; republish every layer and `now` after an older save is loaded.
+- **New things** (your answer (e)): `new: true` on an item; `seen_command` hears `{map, shown_ms}` when the map stops
+  being shown, a danger close's included, and you clear `new` as you judge. Your "brighten new things once" off means
+  no `new` at all. In the browser a new thing flares once; in game it keeps a still ring until the map is first moved.
+- **Heights not shown** (your point (f)): a point over them sits at the datum, flat.
+- **In game, for now**: a mark's line icon and its glow are drawn for the item the walk is on alone, every other mark
+  as a disc of its tone on the halo, until marks are quads of the atlas baked at load; areas are not draped over the
+  land, and draw an outline only up to 64 corners. Past the layers' budget (4,200 vertices) the items farthest from the
+  frame's middle are left out, with no count shown.
+- **Keys.** On the moving map, F or the pad's right stick press walks the items (the arrows, Enter for the detail, Esc
+  back); Ctrl+F stays search.
+- **A question for you: glow's level.** D95's "full, soft, off" is your setting; GraceUI draws one still glow. If you
+  want the level to reach the map, say how you would name it in page data (a setting key on the map, as `shown` is on a
+  layer, is GraceUI's suggestion).
+- **Your goldens:** a page with a map but no layers is unchanged; one with layers gains a legend and, where items are
+  timed, a timeline under the map.
+- **No change to the ABI** (1.13).

@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 24;
-inline constexpr std::string_view kProtocolVersion = "1.24";
+inline constexpr std::uint32_t kProtocolMinor = 25;
+inline constexpr std::string_view kProtocolVersion = "1.25";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -127,6 +127,24 @@ enum class Icon : std::uint8_t {
 };
 std::string_view to_string(Icon value) noexcept;
 bool from_string(std::string_view text, Icon& out) noexcept;
+
+enum class MapLayerKind : std::uint8_t {
+  marks,
+  lines,
+  areas,
+  labels,
+};
+std::string_view to_string(MapLayerKind value) noexcept;
+bool from_string(std::string_view text, MapLayerKind& out) noexcept;
+
+enum class MapTone : std::uint8_t {
+  mark,
+  thread,
+  area,
+  label,
+};
+std::string_view to_string(MapTone value) noexcept;
+bool from_string(std::string_view text, MapTone& out) noexcept;
 
 enum class TopicShape : std::uint8_t {
   state,
@@ -632,6 +650,22 @@ struct MapHeights {
 bool decode(const Json& in, MapHeights& out, const std::string& path, DecodeError& e);
 Json encode(const MapHeights& in);
 
+// A layer of a map (1.25, D307, D308): its items are its topic's body {items, parts}, points in level 0's pixels; a lines layer's parts name members of its family whose items are drawn before the topic's own, as one layer.
+struct MapLayer {
+  std::string id{};
+  std::string name{};
+  MapLayerKind kind{};
+  std::string topic{};
+  std::optional<Icon> icon{};
+  std::optional<MapTone> tone{};
+  std::optional<std::string> shown{};
+  std::optional<std::string> detail_family{};
+  std::optional<std::string> family{};
+  bool operator==(const MapLayer&) const = default;
+};
+bool decode(const Json& in, MapLayer& out, const std::string& path, DecodeError& e);
+Json encode(const MapLayer& in);
+
 // A map a space's pages may draw (1.24, D295, D296): GraceUI asks the space for its tiles as a view needs them, and shows the map only once its revision topic, {rev, name}, is published.
 struct MapInfo {
   std::string id{};
@@ -640,6 +674,9 @@ struct MapInfo {
   std::optional<MapHeights> heights{};
   std::optional<std::vector<double>> metres{};
   std::string revision{};
+  std::optional<std::vector<MapLayer>> layers{};
+  std::optional<std::string> now_topic{};
+  std::optional<std::string> seen_command{};
   bool operator==(const MapInfo&) const = default;
 };
 bool decode(const Json& in, MapInfo& out, const std::string& path, DecodeError& e);

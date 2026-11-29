@@ -48,6 +48,13 @@ name = "Grace"
 "map.high" = "#6B5B40"      # high land
 "map.peak" = "#B3A685"      # the highest land
 "map.contour" = { mix = "gold", alpha = 0.22 }  # the relief's contour lines
+"map.halo" = "#100E0B"      # under a layer's marks and around its words, so they read on any land (D311)
+"map.mark" = "#E8CB7E"      # a layer's tones (D307): its marks' icons and labels
+"map.thread" = "#E0A86A"    # its lines: a trail, a route
+"map.area" = "#A9C6DA"      # its areas' edges
+"map.label" = "#EFE7D2"     # its names on the land
+"map.area.fill" = { mix = "map.area", alpha = 0.20 }  # inside an area; never text
+"map.glow" = { mix = "gold.hi", alpha = 0.30 }        # the still halo under a mark or a line (G22 (a))
 
 [variant.grace.size]
 "edge.width" = 1            # a control's border
@@ -79,9 +86,10 @@ grounds = ["ground.well", "ground.0", "ground.1", "ground.2", "ground.3", "groun
 text_min = 4.5
 edges = ["edge"]
 edge_min = 3.0
-pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"]]
+pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"], ["map.mark", "map.halo"], ["map.thread", "map.halo"],
+         ["map.area", "map.halo"], ["map.label", "map.halo"]]  # a layer's words in any tone, on their halo (D311)
 never_text = ["rot.edge", "gold.deep", "ink.off", "rule", "rule.strong", "tint.hover", "tint.select", "map.sea",
-              "map.low", "map.high", "map.peak", "map.contour"]
+              "map.low", "map.high", "map.peak", "map.contour", "map.halo", "map.area.fill", "map.glow"]
 
 # ---- Fonts (§3.4): families by role; the files are fetched pinned with their OFL.txt (cmake/fonts.cmake).
 
