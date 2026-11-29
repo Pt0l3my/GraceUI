@@ -17,7 +17,7 @@ TEST_CASE("the path: a float buffer is scRGB, a 10-bit one HDR10 on an HDR displ
   using S = HdrSetting;
   const auto path = [](F f, D d, S s) { return hdr_choice(f, d, s, 203.0f).path; };
   for (const D d : {D::sdr, D::hdr10, D::unknown}) {
-    CHECK(path(F::rgba16f, d, S::automatic) == HdrPath::scrgb);
+    CHECK(path(F::rgba16f, d, S::automatic) == HdrPath::scrgb);  // linear light in every case
     CHECK(path(F::rgba16f, d, S::on) == HdrPath::scrgb);
     CHECK(path(F::rgba16f, d, S::off) == HdrPath::scrgb);  // linear light whatever the setting
     CHECK(path(F::rgba8, d, S::on) == HdrPath::direct);
@@ -35,6 +35,17 @@ TEST_CASE("the path: a float buffer is scRGB, a 10-bit one HDR10 on an HDR displ
   const HdrChoice on = hdr_choice(F::rgba16f, D::hdr10, S::automatic, 300.0f);
   CHECK(on.paper_white == doctest::Approx(300.0));
   CHECK(on.hdr);
+  // On auto, a float buffer on a display not in HDR is drawn as SDR: scRGB above 1.0 would clip (D324).
+  for (const D d : {D::sdr, D::unknown}) {
+    const HdrChoice sdr = hdr_choice(F::rgba16f, d, S::automatic, 300.0f);
+    CHECK(sdr.path == HdrPath::scrgb);
+    CHECK(sdr.paper_white == doctest::Approx(80.0));
+    CHECK_FALSE(sdr.hdr);
+  }
+  // ui.hdr on: at paper white whatever the display says.
+  const HdrChoice forced = hdr_choice(F::rgba16f, D::sdr, S::on, 300.0f);
+  CHECK(forced.paper_white == doctest::Approx(300.0));
+  CHECK(forced.hdr);
   CHECK_FALSE(hdr_choice(F::rgba8, D::hdr10, S::on, 203.0f).hdr);
 }
 

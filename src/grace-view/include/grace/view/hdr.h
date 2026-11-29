@@ -34,8 +34,9 @@ struct HdrChoice {
 };
 
 // The path for a buffer's format on a display, under ui.hdr and ui.paper_white_nits:
-// - a 16-bit float buffer holds linear light whatever the setting (scRGB): in HDR at paper white, or with ui.hdr off at
-//   sRGB's own 80 nits, so that it looks as it does in SDR;
+// - a 16-bit float buffer holds linear light whatever the setting (scRGB): at paper white in HDR (the display in HDR on
+//   auto, or ui.hdr on), else at sRGB's own 80 nits, so that it looks as it does in SDR: an SDR display clips scRGB
+//   above 1.0 (D324);
 // - a 10-bit buffer is HDR10 when the display is in HDR (auto) or ui.hdr is on, and otherwise SDR, drawn into directly;
 // - an 8-bit buffer, or one of any other format, is drawn into directly.
 HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, HdrSetting setting, float paper_white) noexcept;

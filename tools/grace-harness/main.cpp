@@ -7372,16 +7372,19 @@ int matching(const Frame& frame, const std::vector<Spot>& spots, At at, Light ex
   return n;
 }
 
-void run_hdr(const std::wstring& dll) {
+// `automatic`: ui.hdr "auto", and the scenario ends after its float buffers, drawn at 80 nits unless the display is
+// in HDR (D324), since an SDR display clips scRGB above 1.0.
+void run_hdr(const std::wstring& dll, bool automatic) {
   g_keep_settings = true;
   const std::wstring file = settings_file_of(dll);
   CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
   const HANDLE out =
       CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  const char kept[] = "{\"values\": {\"ui.hdr\": \"on\", \"ui.paper_white_nits\": 160}}";
+  const std::string kept = std::string("{\"values\": {\"ui.hdr\": \"") + (automatic ? "auto" : "on") +
+                           "\", \"ui.paper_white_nits\": 160}}";
   DWORD written = 0;
   if (out != INVALID_HANDLE_VALUE) {
-    WriteFile(out, kept, sizeof kept - 1, &written, nullptr);
+    WriteFile(out, kept.data(), static_cast<DWORD>(kept.size()), &written, nullptr);
     CloseHandle(out);
   }
   // 1600 by 600: the menu 1140 wide at its height's 1.9, the game's image beside it on either side.
@@ -7396,7 +7399,7 @@ void run_hdr(const std::wstring& dll) {
   frames(game, 5);
   const GraceUiTestState sdr = grace.state();
   check(written > 0 && sdr.hdr_path == GRACEUI_TEST_HDR_DIRECT && sdr.paper_white_nits == 80 &&
-            sdr.hdr_composites == 0 && grace.setting("ui.hdr") == "\"on\"" &&
+            sdr.hdr_composites == 0 && grace.setting("ui.hdr") == (automatic ? "\"auto\"" : "\"on\"") &&
             grace.setting("ui.paper_white_nits") == "160",
         "hdr: 8 bits, drawn directly",
         "ui.hdr %s, ui.paper_white_nits %s kept; on an 8-bit buffer the path is %u (0: direct), at %u nits, %llu "
@@ -7442,7 +7445,8 @@ void run_hdr(const std::wstring& dll) {
         opened.open != 0 ? "open" : "NOT OPEN", page_spots.size(), backdrop_spots.size(), describe(dimmed).c_str());
   save_shot(first, "hdr-sdr-1600x600.bmp");
 
-  // 2. scRGB: the game's buffers turned into 16-bit float ones.
+  // 2. scRGB: the game's buffers turned into 16-bit float ones; at paper white, or on auto at sRGB's 80 nits unless the
+  // display is in HDR.
   const HRESULT to_float = game.reformat(DXGI_FORMAT_R16G16B16A16_FLOAT);
   GraceUiTestState state = grace.state();
   for (int i = 0;
@@ -7456,22 +7460,42 @@ void run_hdr(const std::wstring& dll) {
   state = grace.state();
   std::string page_miss;
   std::string backdrop_miss;
-  const Light page_scrgb = scrgb_of(page, 160.0f);
-  const Light rail_scrgb = scrgb_of(rail, 160.0f);
+  const std::uint32_t float_nits = automatic && state.display_space != GRACEUI_TEST_DISPLAY_HDR10 ? 80 : 160;
+  const Light page_scrgb = scrgb_of(page, static_cast<float>(float_nits));
+  // On auto on an SDR display the backdrop is auto's dimming scrim, blended in light over the game's float pixel.
+  const grace::tokens::Rgba scrim = grace::tokens::colour(palette, grace::tokens::Colour::scrim);
+  const Light scrim_light = scrgb_of(Colour{scrim.r, scrim.g, scrim.b}, static_cast<float>(float_nits));
+  const float scrim_alpha = scrim.a / 255.0f;
+  const auto over_game = [&](float scrim_channel, std::uint8_t game_channel) {
+    return scrim_channel * scrim_alpha + game_channel / 255.0f * (1.0f - scrim_alpha);
+  };
+  const bool scrim_backdrop = automatic && float_nits == 80;
+  const Light rail_scrgb = scrim_backdrop ? Light{over_game(scrim_light.r, kInputColour.r),
+                                                  over_game(scrim_light.g, kInputColour.g),
+                                                  over_game(scrim_light.b, kInputColour.b)}
+                                          : scrgb_of(rail, static_cast<float>(float_nits));
   const int page_scrgb_n =
       SUCCEEDED(to_float) ? matching(wide, page_spots, scrgb_at, page_scrgb, 0.03f, 0.0005f, page_miss) : 0;
   const int backdrop_scrgb_n =
       SUCCEEDED(to_float) ? matching(wide, backdrop_spots, scrgb_at, rail_scrgb, 0.03f, 0.0005f, backdrop_miss) : 0;
-  check(SUCCEEDED(to_float) && state.hdr_path == GRACEUI_TEST_HDR_SCRGB && state.paper_white_nits == 160 &&
+  check(SUCCEEDED(to_float) && state.hdr_path == GRACEUI_TEST_HDR_SCRGB && state.paper_white_nits == float_nits &&
             state.hdr_composites > 0 && page_scrgb_n * 100 >= static_cast<int>(page_spots.size()) * 95 &&
             backdrop_scrgb_n * 100 >= static_cast<int>(backdrop_spots.size()) * 95,
-        "hdr: scRGB, at paper white",
-        "ResizeBuffers to 16-bit float 0x%08lX; the path %u (1: scRGB) at %u nits, %llu composites; the page's ground "
-        "%s expected at %d of %zu spots, the backdrop opaque %s at %d of %zu (first miss: %s; %s)",
-        static_cast<unsigned long>(to_float), state.hdr_path, state.paper_white_nits,
+        automatic ? "hdr: scRGB on auto, as on its display" : "hdr: scRGB, at paper white",
+        "ResizeBuffers to 16-bit float 0x%08lX; the display %u (0: SDR, 1: HDR10, 2: unknown); the path %u (1: scRGB) "
+        "at %u nits, %llu composites; the page's ground %s expected at %d of %zu spots, the backdrop %s %s at %d of "
+        "%zu (first miss: %s; %s)",
+        static_cast<unsigned long>(to_float), state.display_space, state.hdr_path, state.paper_white_nits,
         static_cast<unsigned long long>(state.hdr_composites), describe_light(page_scrgb).c_str(), page_scrgb_n,
-        page_spots.size(), describe_light(rail_scrgb).c_str(), backdrop_scrgb_n, backdrop_spots.size(),
+        page_spots.size(), scrim_backdrop ? "dimmed" : "opaque", describe_light(rail_scrgb).c_str(), backdrop_scrgb_n,
+        backdrop_spots.size(),
         page_miss.empty() ? "none" : page_miss.c_str(), backdrop_miss.empty() ? "none" : backdrop_miss.c_str());
+  if (automatic) {
+    press(window, VK_ESCAPE, 0x01);
+    faded_out(game, grace);
+    DeleteFileW(file.c_str());
+    return;
+  }
 
   // 3. HDR10: 10-bit buffers, ui.hdr on.
   const HRESULT to_ten = game.reformat(DXGI_FORMAT_R10G10B10A2_UNORM);
@@ -12557,7 +12581,10 @@ int wmain(int argc, wchar_t** argv) {
     run_editor(dll);
   } else if (scenario == L"hdr") {
     std::printf("-- scenario: the HDR path, composited into float and 10-bit buffers (D321)\n");
-    run_hdr(dll);
+    run_hdr(dll, false);
+  } else if (scenario == L"hdr-auto") {
+    std::printf("-- scenario: the HDR path on auto, float buffers drawn as on their display (D324)\n");
+    run_hdr(dll, true);
   } else if (scenario == L"menu-map") {
     std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
     run_menu_map(dll);
@@ -12691,7 +12718,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-map", L"hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-map", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
