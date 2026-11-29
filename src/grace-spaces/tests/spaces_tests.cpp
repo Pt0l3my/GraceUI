@@ -327,6 +327,66 @@ TEST_CASE("GraceUI's own space: the settings topic and its commands, one store f
   CHECK(disconnects == 1);
 }
 
+TEST_CASE("GraceUI's own stream, the Log page's: rows appended, a ring kept, every row to a new watcher (D328)") {
+  Fixture fixture(no_spaces());
+  REQUIRE(fixture.started == serve::StartResult::ok);
+  spaces::OwnSpace own;
+  std::string why;
+  REQUIRE_MESSAGE(own.load(why), why);
+  own.attach(fixture.server, "0.2.0", spaces::OwnSpace::Hooks{});
+  REQUIRE(fixture.wait_files());
+  // A stream takes rows, never a state; a state topic takes no rows.
+  CHECK_FALSE(own.set_state("graceui.log", Json::object()));
+  CHECK_FALSE(own.append_rows("graceui.mods", {Json::object({{"line", "x"}})}));
+  CHECK(own.state_of("graceui.log") == nullptr);
+  const std::uint64_t before = own.states_revision();
+  REQUIRE(own.append_rows("graceui.log", {Json{{"time", "19:02:11"}, {"line", "first"}},
+                                          Json{{"time", "19:02:12"}, {"line", "second"}}}));
+  CHECK(own.states_revision() == before + 1);
+  REQUIRE(own.state_of("graceui.log") != nullptr);
+  const Json& held = (*own.state_of("graceui.log"))["rows"];
+  REQUIRE(held.size() == 2);
+  CHECK(held[0]["seq"] == 1);
+  CHECK(held[1]["line"] == "second");
+  // A view that starts to watch it has every row held, as one batch from the first one's seq.
+  auto view = fixture.join();
+  REQUIRE(view != nullptr);
+  REQUIRE(view->send_json(frame("sub", {{"space", "graceui"}, {"id", 1}, {"topic", "graceui.log"}})));
+  const auto rows_frame = [&]() {
+    std::optional<Json> got;
+    for (int i = 0; i < 300 && !got; ++i) {
+      own.serve();
+      if (auto json = view->next_json(std::chrono::milliseconds(10)); json && (*json)["t"] == "rows") {
+        got = json;
+      }
+    }
+    return got;
+  };
+  const std::optional<Json> all = rows_frame();
+  REQUIRE(all);
+  CHECK((*all)["from_seq"] == 1);
+  REQUIRE((*all)["rows"].size() == 2);
+  CHECK((*all)["rows"][0]["line"] == "first");
+  CHECK_FALSE((*all)["rows"][0].contains("seq"));  // the batch's from_seq gives it (protocol 1.1)
+  // A row appended later goes to it alone, from its own seq.
+  REQUIRE(own.append_rows("graceui.log", {Json{{"time", "19:03:00"}, {"line", "third"}}}));
+  const std::optional<Json> later = rows_frame();
+  REQUIRE(later);
+  CHECK((*later)["from_seq"] == 3);
+  REQUIRE((*later)["rows"].size() == 1);
+  CHECK((*later)["rows"][0]["line"] == "third");
+  // The ring the page data declares (500) keeps the newest.
+  std::vector<Json> many;
+  for (int i = 0; i < 600; ++i) {
+    many.push_back(Json{{"time", "19:04:00"}, {"line", "line " + std::to_string(i)}});
+  }
+  REQUIRE(own.append_rows("graceui.log", std::move(many)));
+  const Json& kept = (*own.state_of("graceui.log"))["rows"];
+  CHECK(kept.size() == 500);
+  CHECK(kept.back()["line"] == "line 599");
+  CHECK(kept.back()["seq"] == 603);
+}
+
 TEST_CASE("GraceUI's other topics and commands (D181): bodies the host sets, published to a watching view") {
   Fixture fixture(no_spaces());
   REQUIRE(fixture.started == serve::StartResult::ok);

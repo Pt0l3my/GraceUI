@@ -9,6 +9,8 @@
 namespace grace::spaces {
 namespace {
 
+constexpr std::uint32_t kDefaultRing = 500;  // a stream's rows kept where its page data names no ring, as the browser's
+
 template <class T>
 bool decode_json(std::string_view text, T& out) {
   protocol::Json json = protocol::Json::parse(text.begin(), text.end(), nullptr, false);
@@ -29,7 +31,10 @@ bool OwnSpace::load(std::string& why) {
   }
   for (const protocol::TopicInfo& topic : pages_.topics) {
     if (topic.id != "settings") {
-      topics_.emplace(topic.id, Topic{});
+      Topic record;
+      record.stream = topic.shape == protocol::TopicShape::stream;
+      record.ring = topic.ring.value_or(kDefaultRing);
+      topics_.emplace(topic.id, std::move(record));
     }
   }
   loaded_ = true;
@@ -71,7 +76,7 @@ pages::Outcome OwnSpace::apply(const protocol::Cmd& command) {
 
 bool OwnSpace::set_state(std::string_view topic, protocol::Json body) {
   const auto found = topics_.find(topic);
-  if (found == topics_.end()) {
+  if (found == topics_.end() || found->second.stream) {
     return false;
   }
   found->second.body = std::move(body);
@@ -79,6 +84,63 @@ bool OwnSpace::set_state(std::string_view topic, protocol::Json body) {
   ++states_revision_;
   publish_topic(found->first, found->second);
   return true;
+}
+
+bool OwnSpace::append_rows(std::string_view topic, std::vector<protocol::Json> rows) {
+  const auto found = topics_.find(topic);
+  if (found == topics_.end() || !found->second.stream) {
+    return false;
+  }
+  if (rows.empty()) {
+    return true;
+  }
+  Topic& state = found->second;
+  if (!state.body.is_object() || !state.body.contains("rows") || !state.body["rows"].is_array()) {
+    state.body = protocol::Json::object({{"rows", protocol::Json::array()}});
+  }
+  protocol::Json& held = state.body["rows"];
+  const std::size_t first_new = held.size();
+  for (protocol::Json& row : rows) {
+    if (!row.is_object()) {
+      continue;
+    }
+    row["seq"] = state.next_seq++;
+    held.push_back(std::move(row));
+  }
+  std::size_t from = first_new;
+  if (held.size() > state.ring) {
+    const std::size_t over = held.size() - state.ring;
+    held.erase(held.begin(), held.begin() + static_cast<std::ptrdiff_t>(over));
+    from = over >= from ? 0 : from - over;
+  }
+  state.rev += 1;
+  ++states_revision_;
+  if (state.watched) {
+    publish_rows(found->first, state, from);
+  }
+  return true;
+}
+
+// The rows held from `from` on to the views watching, as one batch from the first one's seq; without their seq, which
+// the batch's from_seq gives (protocol 1.1).
+void OwnSpace::publish_rows(const std::string& topic, const Topic& state, std::size_t from) {
+  if (port_ == nullptr || !state.body.is_object() || !state.body.contains("rows")) {
+    return;
+  }
+  const protocol::Json& held = state.body["rows"];
+  if (from >= held.size()) {
+    return;
+  }
+  protocol::Rows frame;
+  frame.space = pages_.space;
+  frame.topic = topic;
+  frame.from_seq = held[from].value("seq", std::uint64_t{0});
+  for (std::size_t i = from; i < held.size(); ++i) {
+    protocol::Json row = held[i];
+    row.erase("seq");
+    frame.rows.push_back(std::move(row));
+  }
+  port_->publish(std::move(frame));
 }
 
 const protocol::Json* OwnSpace::state_of(std::string_view topic) const {
@@ -147,7 +209,11 @@ void OwnSpace::serve() {
         } else if (const auto found = topics_.find(event.topic); found != topics_.end()) {
           found->second.watched = true;
           found->second.published = 0;  // a new view: the newest body again
-          publish_topic(found->first, found->second);
+          if (found->second.stream) {
+            publish_rows(found->first, found->second, 0);  // ... or every row a stream holds (D328)
+          } else {
+            publish_topic(found->first, found->second);
+          }
         }
         break;
       case serve::SpaceEvent::Kind::tile:

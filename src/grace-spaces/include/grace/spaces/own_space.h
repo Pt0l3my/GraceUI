@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "grace/pages/settings_store.h"
 #include "grace/protocol/messages.h"
@@ -50,6 +51,11 @@ class OwnSpace {
   // set_state answers false for a topic the page data does not declare.
   bool set_state(std::string_view topic, protocol::Json body);
   const protocol::Json* state_of(std::string_view topic) const;
+  // A stream topic of GraceUI's own (D328, the Log page's): rows the host appends, each given the next seq, the ring
+  // the page data declares keeping the newest. The new rows go to the views watching it, every row the ring holds to a
+  // view that starts to watch it, and state_of gives the in-game view {"rows": [...]}, oldest first, each with its seq,
+  // as the menu keeps a mod's stream (D257). False for a topic the page data does not declare as a stream.
+  bool append_rows(std::string_view topic, std::vector<protocol::Json> rows);
   // Rises with every set_state: the in-game view compares it with the last it took.
   std::uint64_t states_revision() const noexcept { return states_revision_; }
 
@@ -76,7 +82,11 @@ class OwnSpace {
     std::uint64_t rev = 0;  // 0 before the host set it
     bool watched = false;
     std::uint64_t published = 0;
+    bool stream = false;          // a stream's rows (D328): body {"rows": [...]}, each with its seq
+    std::uint32_t ring = 0;       // the most rows it keeps
+    std::uint64_t next_seq = 1;   // the seq the next row takes
   };
+  void publish_rows(const std::string& topic, const Topic& state, std::size_t from);
 
   void publish_settings();
   void publish_topic(const std::string& topic, Topic& state);

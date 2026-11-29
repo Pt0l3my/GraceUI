@@ -1135,13 +1135,15 @@ TEST_CASE("a page of a later increment is absent: rail, Page Down, search, relat
   CHECK_FALSE(view.present("graceui.compatibility"));  // 0.6
   CHECK_FALSE(view.open("graceui.compatibility"));
   CHECK_FALSE(view.search("menu key").empty());  // hotkeys.menu lives on Hotkeys
-  // Page Down from Menu: Hotkeys, Browser view, Installed mods, then About past Compatibility.
+  // Page Down from Menu: Hotkeys, Browser view, Installed mods, then Log (0.2, D328) past Compatibility, and About.
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.hotkeys");
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.browser");
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.mods");
+  press(view, Key::next_page);
+  CHECK(view.page() == "graceui.log");
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.about");
   DisplayList list;

@@ -40,7 +40,7 @@ TEST_CASE("every built-in space decodes as the protocol's types") {
   }
 }
 
-TEST_CASE("GraceUI's own space: its six pages and its own settings (D79, D115)") {
+TEST_CASE("GraceUI's own space: its seven pages and its own settings (D79, D115, D328)") {
   const SpacePages pages = decoded<SpacePages>(grace::pages::builtin_spaces()[0].pages);
   const SettingsDescription settings = decoded<SettingsDescription>(grace::pages::builtin_spaces()[0].settings);
   std::set<std::string> ids;
@@ -48,7 +48,7 @@ TEST_CASE("GraceUI's own space: its six pages and its own settings (D79, D115)")
     ids.insert(page.id);
   }
   CHECK(ids == std::set<std::string>{"graceui.menu", "graceui.hotkeys", "graceui.browser", "graceui.mods",
-                                     "graceui.compatibility", "graceui.about"});
+                                     "graceui.compatibility", "graceui.log", "graceui.about"});
   std::set<std::string> keys;
   for (const Setting& setting : settings.settings) {
     keys.insert(setting.key);

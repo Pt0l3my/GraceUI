@@ -73,5 +73,11 @@
       {"label": "Built on", "value": "Dear ImGui and MinHook in game; Preact in the browser"},
       {"label": "Type", "value": "Cinzel, EB Garamond, Noto Sans and Noto Sans Mono, under the SIL Open Font Licence"}
     ]
-  }
+  },
+  "graceui.log": [
+    {"seq": 1, "time": "19:02:11", "line": "the menu's faces baked at a scale of 1.25"},
+    {"seq": 2, "time": "19:02:12", "line": "the browser view listens on this PC"},
+    {"seq": 3, "time": "19:04:30", "line": "lantern-keeper info: the lamps are lit"},
+    {"seq": 4, "time": "19:05:02", "line": "lantern-keeper warning: oil low in the north lamp"}
+  ]
 }
