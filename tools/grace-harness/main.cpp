@@ -1162,13 +1162,49 @@ Costs frame_costs(const GraceUi& grace) {
 // least p99 of up to five windows (three before D154's amendment) of the same frames, each as long as the one window
 // was. A cost of GraceUI's own shows in every window, a busy spell of the machine's in one; the budget and the
 // percentile are unchanged, every window's figures are printed, and what a window must do besides (frames drawn, no
-// allocation) holds in every one.
+// allocation) holds in every one. A window after one over its budget waits first, up to 20 s, for a calm half second of
+// the machine's (D293): a spell longer than five windows no longer fails a check whose medians are as ever, and a cost of
+// GraceUI's own still shows in every window, calm or not.
 constexpr int kCostWindows = 5;  // D154 as amended after 0.2.74: five (EST)
+constexpr DWORD kCalmWaitMs = 20000;
+constexpr double kCalmCores = 0.75;  // the other processes' work, in cores, below which a half second is calm
+
+std::uint64_t ticks_of(const FILETIME& t) { return (std::uint64_t{t.dwHighDateTime} << 32) | t.dwLowDateTime; }
+
+// The other processes' work over `ms`, in cores: every core's time less its idle (GetSystemTimes' kernel time holds the
+// idle time), less this process's own (the game, GraceUI and Mesa's render threads); negative if the clocks disagree.
+double others_busy(DWORD ms) {
+  FILETIME idle0{}, kernel0{}, user0{}, idle1{}, kernel1{}, user1{};
+  FILETIME made{}, ended{}, own_kernel0{}, own_user0{}, own_kernel1{}, own_user1{};
+  if (GetSystemTimes(&idle0, &kernel0, &user0) == 0 ||
+      GetProcessTimes(GetCurrentProcess(), &made, &ended, &own_kernel0, &own_user0) == 0) {
+    return 0.0;  // no clock: never wait
+  }
+  Sleep(ms);
+  if (GetSystemTimes(&idle1, &kernel1, &user1) == 0 ||
+      GetProcessTimes(GetCurrentProcess(), &made, &ended, &own_kernel1, &own_user1) == 0) {
+    return 0.0;
+  }
+  const double all = static_cast<double>((ticks_of(kernel1) - ticks_of(kernel0)) + (ticks_of(user1) - ticks_of(user0)) -
+                                         (ticks_of(idle1) - ticks_of(idle0)));
+  const double own = static_cast<double>((ticks_of(own_kernel1) - ticks_of(own_kernel0)) +
+                                         (ticks_of(own_user1) - ticks_of(own_user0)));
+  return (all - own) / (static_cast<double>(ms) * 10000.0);  // FILETIME counts 100 ns
+}
+
+// Waits for a calm half second, at most kCalmWaitMs; answers the milliseconds waited.
+DWORD wait_for_calm() {
+  const DWORD start = GetTickCount();
+  while (GetTickCount() - start < kCalmWaitMs && others_busy(500) >= kCalmCores) {
+  }
+  return GetTickCount() - start;
+}
 
 struct CostWindow {
   Costs costs;
   GraceUiTestState before{};
   GraceUiTestState after{};
+  DWORD waited_ms = 0;  // for a calm spell before it (D293)
 };
 
 struct CostWindows {
@@ -1199,6 +1235,10 @@ struct CostWindows {
       std::snprintf(part, sizeof part, "%s%.1f / %.1f", out.empty() ? "" : ", ", run.costs.own.median_us,
                     run.costs.own.p99_us);
       out += part;
+      if (run.waited_ms > 0) {
+        std::snprintf(part, sizeof part, " (after %.1f s for calm)", static_cast<double>(run.waited_ms) / 1000.0);
+        out += part;
+      }
     }
     return out;
   }
@@ -1210,8 +1250,11 @@ template <class Run>
 CostWindows cost_windows(const GraceUi& grace, double budget_us, Run&& run) {
   CostWindows windows;
   for (int i = 0; i < kCostWindows; ++i) {
-    grace.reset_counters();
     CostWindow window;
+    if (i > 0) {
+      window.waited_ms = wait_for_calm();  // the window before was over its budget: a calm spell first (D293)
+    }
+    grace.reset_counters();
     window.before = grace.state();
     run();
     window.after = grace.state();
