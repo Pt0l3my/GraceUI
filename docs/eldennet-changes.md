@@ -2144,3 +2144,16 @@ three low ones are fixed:
   them off a phone either way, but the page data should say what is meant.
 - **Your goldens:** a dump of a paired device shows no `pc_only` page, as before, so it is unchanged.
 - **No change to the protocol or the ABI** (1.11).
+
+## 114. The in-game rail collapsed where the menu is narrow (2026-11-29, D294; GraceUI 0.2.82)
+
+Under 1100 px of menu width at the effective scale, the game's menu draws its rail as the browser's does: 56 px of
+marks, a category's icon or its name's first letter, with the open category's pages in a flyout beside it while focus
+is on them. On a 16:9 or 16:10 screen it never happens at any Menu size; on a 4:3 screen it does above a Menu size of
+about 1.3, on a 5:4 one from its default 1.25, and in a narrow window.
+
+- **What to do.** Nothing. A category with an icon (D277) shows it; one without shows its name's first letter, so
+  give EldenNet's categories icons if a letter would read poorly.
+- **Your goldens:** a dump laid out under 1100 px of menu width at its scale changes (the rail's marks, the flyout and
+  a wider page); one at a wider viewport is unchanged.
+- **No change to the protocol or the ABI** (1.11).
