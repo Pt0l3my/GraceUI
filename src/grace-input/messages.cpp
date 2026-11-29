@@ -38,6 +38,15 @@ bool MessageRules::hotkey_key(Key key, bool down, bool repeat, const Holder& hol
   }
   const auto fire = [&](std::uint8_t with) {
     const std::uint32_t id = hotkeys_->match(key, with);
+    if (id != 0 && hotkeys_->page_key(id)) {
+      // A page key (D306): no event to its mod; the host opens the menu on its page, the press masked as the menu
+      // key's is, unless the host refuses it (refuse_page_key).
+      hotkey_down_.set(key);
+      hotkeys_->hold(key);
+      decision.route = Route::consume;
+      decision.page_key = id;
+      return true;
+    }
     if (id == 0 || !hotkeys_->pressed(id)) {
       return false;
     }
@@ -79,6 +88,31 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
       }
     }
     return decision;
+  }
+  if (hotkeys_ != nullptr && key != kNoKey) {
+    if (!down) {
+      hotkeys_->end_pass(key);  // a press a page key let through: its release ends it (D306)
+    } else if (!repeat && holder.kind == Kind::menu && holder.phase == Phase::active) {
+      // A page key while the menu holds input (D306): with its own page shown, the menu closes and the press is the
+      // game's, the one exception to invariant 8 (G25 (a)); with another page, the menu goes to its page.
+      const std::uint32_t id = hotkeys_->match(key, modifiers);
+      if (id != 0 && hotkeys_->page_key(id)) {
+        if (shown_page_key() == id) {
+          decision.closed = capture_->close(Closed::page_key, now_ms, holder.generation);
+          captured_down_.clear(key);
+          game_down_.set(key);
+          hotkeys_->pass(key);
+          decision.route = Route::game;
+          decision.page_passed = true;
+        } else {
+          hotkey_down_.set(key);
+          hotkeys_->hold(key);
+          decision.route = Route::consume;
+          decision.page_key = id;
+        }
+        return decision;
+      }
+    }
   }
   if (hotkey_key(key, down, repeat, holder, modifiers, decision)) {
     return decision;
@@ -127,6 +161,16 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
     decision.route = capturing ? Route::consume : Route::game;
   }
   return decision;
+}
+
+void MessageRules::refuse_page_key(Key key) noexcept {
+  if (hotkeys_ == nullptr || key == kNoKey) {
+    return;
+  }
+  hotkey_down_.clear(key);
+  hotkeys_->let_go(key);
+  hotkeys_->pass(key);  // shown to the game's readers too, until released
+  game_down_.set(key);
 }
 
 Decision MessageRules::character(Key key) noexcept {

@@ -35,8 +35,8 @@ void Hotkeys::update_bare(const Slot* pausing) noexcept {
   KeyBits keys;
   std::uint16_t chord_keys = 0;
   for (const Slot& slot : slots_) {
-    if (&slot == pausing || slot.paused.load(std::memory_order_relaxed)) {
-      continue;  // paused by its mod, or about to be (D280): neither its key nor its chord kept from the game
+    if (&slot == pausing || !live(slot)) {
+      continue;  // paused by its mod, or about to be (D280), or a page key unarmed (D306): nothing kept from the game
     }
     const std::uint64_t chord = slot.chord.load(std::memory_order_relaxed);
     if ((chord >> 32 & 1u) != 0) {
@@ -113,6 +113,8 @@ Added Hotkeys::add(std::uint16_t owner, std::string_view action, Key key, std::u
   slot.defaults = defaults;
   slot.changed.store(false, std::memory_order_relaxed);
   slot.paused.store(false, std::memory_order_release);  // a new hotkey starts live, whatever the slot's last one was
+  slot.page.store(false, std::memory_order_release);    // ... and an ordinary hotkey until its mod says otherwise
+  slot.armed.store(false, std::memory_order_release);
   const std::size_t name_size = name.size() < kHotkeyNameMax ? name.size() : kHotkeyNameMax;
   slot.name_length = static_cast<std::uint8_t>(name_size);
   if (name_size != 0) {
@@ -206,7 +208,7 @@ std::uint32_t Hotkeys::match(Key key, std::uint8_t modifiers) const noexcept {
   for (std::uint32_t i = 0; i < kMaxHotkeys; ++i) {
     const std::uint64_t word = slots_[i].word.load(std::memory_order_acquire);
     if (state_of(word) == bound && key_of(word) == key && modifiers_of(word) == (modifiers & kModAll)) {
-      return slots_[i].paused.load(std::memory_order_acquire) ? 0 : id_of(i, generation_of(word));
+      return live(slots_[i]) ? id_of(i, generation_of(word)) : 0;
     }
   }
   return 0;
@@ -481,6 +483,63 @@ bool Hotkeys::set_enabled(std::uint16_t owner, std::uint32_t id, bool enabled) n
   return true;
 }
 
+bool Hotkeys::set_page(std::uint16_t owner, std::uint32_t id) noexcept {
+  lock();
+  Slot* slot = slot_of(id);
+  if (slot == nullptr || slot->owner != owner) {
+    unlock();
+    return false;
+  }
+  // Unarmed first, out of the sets, then a page key: a press meanwhile is the game's, never an event the mod's page
+  // key would not have sent.
+  slot->armed.store(false, std::memory_order_seq_cst);
+  slot->page.store(true, std::memory_order_seq_cst);
+  update_bare();
+  unlock();
+  return true;
+}
+
+void Hotkeys::set_armed(std::uint32_t id, bool armed) noexcept {
+  lock();
+  Slot* slot = slot_of(id);
+  if (slot == nullptr || !slot->page.load(std::memory_order_relaxed) ||
+      slot->armed.load(std::memory_order_relaxed) == armed) {
+    unlock();
+    return;
+  }
+  // As set_enabled orders it (D280): arming matches first, then joins the sets; disarming leaves the sets first.
+  if (armed) {
+    slot->armed.store(true, std::memory_order_seq_cst);
+    update_bare();
+  } else {
+    update_bare(slot);
+    slot->armed.store(false, std::memory_order_seq_cst);
+  }
+  unlock();
+}
+
+bool Hotkeys::page_key(std::uint32_t id) const noexcept {
+  const std::uint32_t index = (id & 0xFFu) - 1;
+  if ((id & 0xFFu) == 0 || index >= kMaxHotkeys) {
+    return false;
+  }
+  const std::uint64_t word = slots_[index].word.load(std::memory_order_acquire);
+  return state_of(word) != free && generation_of(word) == (id >> 8) &&
+         slots_[index].page.load(std::memory_order_acquire);
+}
+
+void Hotkeys::pass(Key key) noexcept {
+  KeyBits bit;
+  bit.set(key);
+  passing_.or_with(bit);
+}
+
+void Hotkeys::end_pass(Key key) noexcept {
+  KeyBits bit;
+  bit.set(key);
+  passing_.and_with(~bit);
+}
+
 std::uint64_t Hotkeys::changed_owners() const noexcept {
   std::uint64_t owners = 0;
   lock();
@@ -517,8 +576,7 @@ std::uint32_t Hotkeys::match_chord(std::uint16_t anchor, std::uint16_t key) cons
   for (std::uint32_t i = 0; i < kMaxHotkeys; ++i) {
     const std::uint64_t word = slots_[i].chord.load(std::memory_order_acquire);
     if ((word >> 32 & 1u) != 0 && static_cast<std::uint32_t>(word) == chord) {
-      return slots_[i].paused.load(std::memory_order_acquire) ? 0
-                                                              : id_of(i, static_cast<std::uint32_t>(word >> 33) & 0x7FFFFu);
+      return live(slots_[i]) ? id_of(i, static_cast<std::uint32_t>(word >> 33) & 0x7FFFFu) : 0;
     }
   }
   return 0;

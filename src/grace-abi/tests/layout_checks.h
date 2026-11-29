@@ -169,7 +169,7 @@ GU_AT(GraceUiCaret, y, 20);
 GU_AT(GraceUiCaret, height, 24);
 GU_AT(GraceUiCaret, reserved2, 28);
 
-GU_SIZE(GraceUiHotkeyDesc, 48);
+GU_SIZE(GraceUiHotkeyDesc, 64); /* 48 until ABI 1.13 added the page key's `opens` (D306) */
 GU_AT(GraceUiHotkeyDesc, size, 0);
 GU_AT(GraceUiHotkeyDesc, key, 4);
 GU_AT(GraceUiHotkeyDesc, modifiers, 8);
@@ -178,6 +178,8 @@ GU_AT(GraceUiHotkeyDesc, action, 16);
 GU_AT(GraceUiHotkeyDesc, action_length, 24);
 GU_AT(GraceUiHotkeyDesc, name, 32);
 GU_AT(GraceUiHotkeyDesc, name_length, 40);
+GU_AT(GraceUiHotkeyDesc, opens, 48);
+GU_AT(GraceUiHotkeyDesc, opens_length, 56);
 
 GU_SIZE(GraceUiEvent, 168); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
                                file in 1.6 (D226); Plain text in 1.9 (D268) */
@@ -310,7 +312,8 @@ GU_AT(GraceUiPresentHook, callback, 16);
 GU_AT(GraceUiPresentHook, user, 24);
 
 /* The numbers a mod compiles in. */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 12u, "ABI 1.12");
+/* 1.13 brought a page key's field in GraceUiHotkeyDesc and no new slot (D306). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 13u, "ABI 1.13");
 GU_ASSERT(GRACEUI_EVENT_TILE == 12u && GRACEUI_TILE_BYTES == 1u && GRACEUI_TILE_NONE == 2u && GRACEUI_TILE_STALE == 3u,
           "a tile's event and answers (D298)");
 GU_ASSERT(GRACEUI_TILE_IMAGE_LENGTH == 256u * 256u * 4u && GRACEUI_TILE_HEIGHT_LENGTH == 65u * 65u * 2u,

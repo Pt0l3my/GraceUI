@@ -95,6 +95,8 @@ struct MenuPointer {
   std::uint32_t generation = 0;  // the holder it is for
 };
 constinit grace::input::SpscRing<MenuPointer, 64> g_pointer;
+// A page key's press the menu opens on, for GraceUI's thread (D306).
+constinit std::atomic<std::uint32_t> g_page_key{0};
 constinit std::atomic<grace::abi::DrawListBuffers*> g_lists{nullptr};  // made by GraceUI's thread, never freed
 constinit std::atomic<bool> g_off{false};
 constinit std::atomic<std::uint32_t> g_width{0};
@@ -220,6 +222,9 @@ struct State {
   // within kLandWithinMs of it.
   bool landed = false;
   bool moved = true;
+  // The page keys (D306), armed as their pages come and go: the revisions last armed for.
+  std::uint64_t page_keys_seen = ~std::uint64_t{0};
+  std::uint64_t page_spaces_seen = ~std::uint64_t{0};
   std::int64_t opened_ms = 0;
   bool away = false;                    // let go of input at an Alt+Tab, kept for the focus's return (G40)
   bool focus_shown = false;             // the focus ring drawn: after a key or the pad, until the mouse (G42)
@@ -1348,6 +1353,74 @@ bool serve_maps(State& m, std::int64_t now) {
   return changed;
 }
 
+// The page keys armed whose page is among their space's for the game's view now, and the rest not (D306), from the
+// spaces' registry, which has every mod's page data from its registration on, the menu opened yet or not. Only when a
+// page key or a space came or went. A page absent from the view itself (a later increment, a setting's page off) is
+// found at the press, which opens the menu on the space as it is.
+void arm_page_keys(State& m) {
+  const std::uint64_t keys = input::page_keys_revision();
+  const std::uint64_t spaces_now = spaces::registry().spaces_revision();
+  if (keys == m.page_keys_seen && spaces_now == m.page_spaces_seen) {
+    return;
+  }
+  m.page_keys_seen = keys;
+  m.page_spaces_seen = spaces_now;
+  const std::vector<input::PageKey> page_keys = input::page_keys();
+  if (page_keys.empty()) {
+    return;
+  }
+  const std::vector<grace::spaces::Registry::GameSpace> spaces_for_game = spaces::registry().game_spaces();
+  for (const input::PageKey& key : page_keys) {
+    bool there = false;
+    for (const grace::spaces::Registry::GameSpace& space : spaces_for_game) {
+      if (space.id != key.space || !space.pages) {
+        continue;
+      }
+      for (const grace::protocol::Page& page : space.pages->pages) {
+        there = there || (page.id == key.page && !page.browser_only.value_or(false));
+      }
+    }
+    input::hotkeys().set_armed(key.id, there);
+  }
+}
+
+// The page key whose page the menu shows now, or 0 (D306): its next press closes the menu and reaches the game.
+std::uint32_t shown_page_key(State& m) {
+  if (!m.open || m.spaces.empty() || m.spaces[m.active]->own) {
+    return 0;
+  }
+  const SpaceView& space = *m.spaces[m.active];
+  const std::string_view page = space.view.page();
+  for (const input::PageKey& key : input::page_keys()) {
+    if (key.space == space.id && key.page == page) {
+      return key.id;
+    }
+  }
+  return 0;
+}
+
+// A page key's press (D306): the menu on its page, focus on the page's first map once it is there (as a flow lands,
+// D278), the ring shown, as a key was pressed. A page the view cannot open leaves the menu on the space as it is.
+bool open_page_key(State& m, std::uint32_t id) {
+  for (const input::PageKey& key : input::page_keys()) {
+    if (key.id != id) {
+      continue;
+    }
+    activate(m, key.space, key.page, From::open);
+    SpaceView& space = *m.spaces[m.active];
+    if (space.id != key.space || space.view.page() != key.page) {
+      log_line("a page key's page is not there now: the menu shows the space as it is");
+      return true;
+    }
+    space.view.focus_map_on_open();
+    m.moved = true;  // the player chose this page: no flow lands on them now (D278)
+    m.focus_shown = true;
+    log_line("the menu opened on a page by its page key (D306)");
+    return true;
+  }
+  return false;
+}
+
 void serve_menu() {
   if (g_lists.load(std::memory_order_acquire) == nullptr) {
     g_lists.store(new grace::abi::DrawListBuffers(), std::memory_order_release);
@@ -1361,7 +1434,10 @@ void serve_menu() {
   if (m.loaded) {
     sync_spaces(m);  // a mod's space came or went, open or not
   }
+  arm_page_keys(m);  // a page key's page came or went, open or not (D306)
   if (!ours(holder)) {
+    g_page_key.store(0, std::memory_order_release);   // a page key's opening that did not last is not kept for the next
+    input::messages().set_shown_page_key(0);         // and no page key closes a menu that is not open
     const bool away = input::menu_away();  // G40: let go at an Alt+Tab, kept for the focus's return
     if (m.open) {
       m.open = false;
@@ -1420,6 +1496,9 @@ void serve_menu() {
     watch(m, true);
     dirty = true;
   }
+  if (const std::uint32_t key = g_page_key.exchange(0, std::memory_order_acq_rel); key != 0 && open_page_key(m, key)) {
+    dirty = true;  // a page key's press: its page (D306)
+  }
   if (take_from_spaces(m)) {
     dirty = true;
   }
@@ -1449,6 +1528,7 @@ void serve_menu() {
       }
     }
   }
+  input::messages().set_shown_page_key(shown_page_key(m));  // its page shown: the page key's next press closes (D306)
   if (watch_topics(m)) {  // the page or the space changed: what its components need (D184)
     take_from_spaces(m);
     dirty = true;
@@ -1656,6 +1736,21 @@ void open_requested() noexcept {
                                                          : "Not now: GraceUI is not drawing yet.";
     session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_NORMAL, session::kOwnNoticeMs, why);
   }
+}
+
+bool page_key_pressed(std::uint32_t id) noexcept {
+  if (g_off.load(std::memory_order_acquire) || atlas::menu_fonts() == nullptr) {
+    return false;
+  }
+  const grace::input::Holder holder = input::capture().holder();
+  if (holder.kind != Kind::menu || holder.phase != grace::input::Phase::active) {
+    if (input::request(0, Kind::menu, grace::input::want_all).answer != grace::input::Answer::granted) {
+      return false;
+    }
+  }
+  g_page_key.store(id, std::memory_order_release);
+  hooks::wake();
+  return true;
 }
 
 void pointer(std::uint8_t kind, float x, float y, float wheel, std::uint32_t generation, std::uint8_t button) noexcept {

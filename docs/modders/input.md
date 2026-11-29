@@ -199,6 +199,26 @@ knows it.
 - It never waits on the game, so any of the mod's threads may call it. It answers `GRACEUI_OK`, also when the hotkey
   was so already, or `GRACEUI_REFUSED` for an id not the mod's.
 
+### Page keys
+
+A page key (ABI 1.13, cap `page-keys`, D306) is a hotkey that opens a page of the mod's own space: register it as any
+hotkey, with `opens` set to the page's id (1 to 64 bytes, as page ids are). Check the cap first: a GraceUI before 1.13
+reads the struct only as far as `name_length` and takes an ordinary hotkey.
+
+- **Its first press** opens the menu on that page, its focus on the page's first map once the map is published (as a
+  flow lands), the press masked from the game as the menu key's is. The mod hears no event of it: the player's own press
+  opens the menu, never the mod (invariant 17). With the menu already open, the press takes it to that page.
+- **Where the menu cannot open** (danger, loading, a game menu a provider names, another holder, GraceUI's menu off),
+  the press reaches the game untouched, so the game's own action for that key happens as ever. A page key whose page is
+  not among the space's pages for the game's view is the game's key until the page is there.
+- **Pressed again** while the menu shows its page, the menu closes by its one close routine and the press reaches the
+  game: the one exception to the closing press's mask (invariant 8), which G25 (a) names for a map key. The press is
+  shown to every reader of the keyboard until it is released, never masked as a key held through a close.
+- **Pause it** with `set_hotkey_enabled`, as any hotkey; paused, its key is the game's. The player rebinds it on the
+  Hotkeys page.
+- **Keyboard only, for now**: a page key with a `pad_chord` is refused. A hold that lets the press through (proposal
+  0017's) waits on a check in the game that a key unmasked mid-hold reads as a press there.
+
 ## Pad chords
 
 A hotkey's pad chord (ABI 1.3, cap `pad-chords`, D204) is two of XInput's buttons in order, an anchor and a key, given

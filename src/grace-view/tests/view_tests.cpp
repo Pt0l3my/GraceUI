@@ -4648,3 +4648,20 @@ TEST_CASE("the map in game: nothing until published, then the relief under its t
   CHECK(mesh() == nullptr);
   CHECK(has("Shown in the browser view."));
 }
+
+TEST_CASE("opened by a page key, focus lands on the page's map once it is published, unless a key moved it (D306)") {
+  PageView view = loaded("demo", "demo.map");
+  view.focus_map_on_open();
+  CHECK(view.focused() != "map:isle");  // not published: no stop yet
+  view.set_topic("isle.revision", Json::object({{"rev", 1}}));
+  CHECK(view.focused() == "map:isle");
+  // Opened again, and a key moves focus before the map is there: the key's choice stands.
+  PageView moved = loaded("demo", "demo.map");
+  moved.focus_map_on_open();
+  const std::string before = moved.focused();
+  press(moved, Key::down);
+  const std::string chosen = moved.focused();
+  moved.set_topic("isle.revision", Json::object({{"rev", 1}}));
+  CHECK(moved.focused() == chosen);
+  CHECK(before != "map:isle");
+}

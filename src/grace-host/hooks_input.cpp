@@ -317,14 +317,22 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       const auto vk = static_cast<std::uint32_t>(wparam);
       const Key key = grace::input::key_from_message(bits, vk);
       const bool repeat = down && (bits & (1u << 30)) != 0;
-      // The modifiers are read only for a fresh press of a key some hotkey binds, with no holder: GetKeyState can cost
-      // a call into Wine's server (100 us and more under Xvfb), and no other message has a use for them.
+      // The modifiers are read only for a fresh press of a key some hotkey binds, with no holder or the menu holding
+      // (a page key's second press, D306): GetKeyState can cost a call into Wine's server (100 us and more under Xvfb),
+      // and no other message has a use for them.
+      const grace::input::Holder holder = input::capture().holder();
       const std::uint8_t modifiers = down && !repeat && key != grace::input::kNoKey &&
                                              input::hotkeys().bound_keys().test(key) &&
-                                             !input::capture().holder().holds()
+                                             (!holder.holds() || holder.kind == grace::input::Kind::menu)
                                          ? modifiers_now()
                                          : 0;
-      const Decision decision = rules.key(key, vk, down, system, repeat, now, modifiers);
+      Decision decision = rules.key(key, vk, down, system, repeat, now, modifiers);
+      if (decision.page_key != 0 && !menu::page_key_pressed(decision.page_key)) {
+        // A page key's press where the menu cannot open (D306): the game's, untouched, to its release.
+        rules.refuse_page_key(key);
+        decision.route = grace::input::Route::game;
+        decision.page_key = 0;
+      }
       handled(decision);
       if (decision.hotkey != 0) {
         wake::signal(input::hotkeys().owner_of(decision.hotkey));  // its mod's poll has a press (D212)
@@ -616,7 +624,8 @@ void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) n
         std::uint8_t before[256];
         std::memcpy(before, keys, sizeof before);
 #endif
-        input::keyboard().filter(keys, input::capture(), input::hidden_keys(), input::hotkeys().bare(), now);
+        input::keyboard().filter(keys, input::capture(), input::hidden_keys(), input::hotkeys().bare(), now,
+                                 input::hotkeys().passing());  // a page key's press let through (D306)
 #if defined(GRACEUI_TEST_EXPORTS)
         if (std::memcmp(before, keys, sizeof before) != 0) {
           counters::count_masked(counters::dinput_keyboard, input::capture().holder().holds());

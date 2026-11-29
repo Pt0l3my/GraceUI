@@ -41,7 +41,7 @@ void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, 
 }
 
 void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, const KeyBits& hidden,
-                            const KeyBits& fresh, std::int64_t now_ms) noexcept {
+                            const KeyBits& fresh, std::int64_t now_ms, const KeyBits& passing) noexcept {
   KeyBits real;
   for (int key = 0; key < 256; ++key) {
     if ((state[key] & 0x80u) != 0) {
@@ -55,12 +55,13 @@ void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, 
   if (!capturing && arm_after_close(armed_for_, capture, want_keyboard, real, before, now_ms, arm)) {
     masked_.or_with(arm);
   }
-  masked_.and_with(real);  // a masked key seen up is the game's again
+  masked_.and_with(real & ~passing);  // a masked key seen up is the game's again, and a key let through is never masked
   // A key the game was shown held, and holds still, stays the game's until released, whatever was bound meanwhile; as
   // long as reads went on (a read long ago tells nothing of what was released since).
   const bool recent = now_ms - shown_at_.load(std::memory_order_acquire) <= kShownForMs;
   const KeyBits game_holds = recent ? shown_.load() & real : KeyBits{};
-  const KeyBits hide = capturing ? KeyBits::all() : (masked_.load() & real) | hidden | (fresh & ~game_holds);
+  const KeyBits hide =
+      capturing ? KeyBits::all() : ((masked_.load() & real) | hidden | (fresh & ~game_holds)) & ~passing;
   for (int key = 0; key < 256; ++key) {
     if (hide.test(static_cast<Key>(key))) {
       state[key] = 0;

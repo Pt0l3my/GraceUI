@@ -127,7 +127,8 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
 7. **One close routine for every exit path**, for every input holder (the menu, a panel, a modal), which releases
    capture and keeps changes (input leaks; the close matrix).
 8. **The closing press never reaches the game**, whoever held input, and the opening press does nothing in the menu
-   until released (Esc opens the game's menu, B dodges; the pad-ledger tests).
+   until released (Esc opens the game's menu, B dodges; the pad-ledger tests). The one exception: a page key pressed
+   again on its own page, which closes the menu and reaches the game, as G25 (a) asks of the map key (D306; its tests).
 9. **Danger closes every view at once** and cancels any open confirmation: any world-state provider's danger (D78);
    without a provider there is no danger close, and that is documented (the game never pauses; in-game checks).
 10. **The present thread never waits and allocates nothing per frame after warm-up**, in GraceUI and in every opted-in

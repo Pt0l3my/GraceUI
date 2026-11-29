@@ -7,6 +7,9 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "grace/input/devices.h"
 #include "grace/input/holder.h"
@@ -34,6 +37,16 @@ void set_menu_key(grace::input::Key key) noexcept;
 // The player's hotkey bindings, kept between sessions and applied at each registration (G37, D208).
 grace::input::KeptBindings& kept_bindings() noexcept;
 grace::input::Hotkeys& hotkeys() noexcept;  // the mods' hotkeys (D155)
+// The page keys (ABI 1.13, D306): each one's hotkey id, its mod's space and the page of it that it opens. A mod's
+// thread adds one; GraceUI's thread reads them, a hotkey no longer there left out (and forgotten).
+struct PageKey {
+  std::uint32_t id = 0;
+  std::string space;
+  std::string page;
+};
+void add_page_key(std::uint32_t id, std::string_view space, std::string_view page);
+std::vector<PageKey> page_keys();
+std::uint64_t page_keys_revision() noexcept;  // moves at each one added
 grace::input::PadChords& chords() noexcept;  // their pad chords, in XInput's reads (D204)
 // Whether chords stand aside now: a holder has input, or request_input would answer not_now (D204).
 grace::input::Aside chord_aside() noexcept;

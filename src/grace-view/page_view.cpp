@@ -1163,6 +1163,7 @@ void PageView::leave_absent_page() {
 bool PageView::open(std::string_view page_id) {
   for (std::size_t i = 0; i < pages_.pages.size(); ++i) {
     if (pages_.pages[i].id == page_id && present(page_id)) {
+      map_focus_pending_ = false;  // a page key's landing is for the page it opened (D306)
       release_held();  // what the last page held is applied (D252)
       quick_open_ = false;
       paged_.clear();  // nothing a page answered is kept past leaving it (D254)
@@ -1283,11 +1284,14 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
     }
   }
   const bool stepped = flow_follow(topic);  // the open flow's step, as its space publishes it (D278)
+  const bool landing = map_focus_pending_;
   rebuild();
   if (stepped) {
     if (scope_ == Scope::page) {
       focus_first_control();  // a new step: its first control, as a page's
     }
+  } else if (landing && !map_focus_pending_) {
+    // A page key's map came, and focus landed on it (D306): where focus was before is not kept.
   } else if (scope_ == Scope::page) {  // the same element, wherever it now is, as rows come and go (D181, D192)
     // Or the one a new row's choice took focus from, once the new member draws it (D218).
     const std::string want = refocus_name_.empty() ? was : refocus_name_;
@@ -2632,6 +2636,16 @@ void PageView::rebuild() {
   }
   page_focus_ = std::min(page_focus_, focus_.empty() ? std::size_t{0} : focus_.size() - 1);
   rail_focus_ = std::min(rail_focus_, rail_.empty() ? std::size_t{0} : rail_.size() - 1);
+  if (map_focus_pending_ && scope_ == Scope::page) {
+    // Opened by a page key (D306), and no key or press has moved focus since: its first map, once it is published.
+    for (std::size_t i = 0; i < focus_.size(); ++i) {
+      if (focus_[i].kind == FocusKind::map) {
+        page_focus_ = i;
+        map_focus_pending_ = false;
+        break;
+      }
+    }
+  }
 }
 
 void PageView::focus_first_control() {
@@ -3519,6 +3533,7 @@ Action PageView::input(const Input& in) {
     return {};
   }
   master_focus_pending_ = false;  // a key moves focus on its own from now on
+  map_focus_pending_ = false;
   refocus_name_.clear();
   if (in.key == Key::activate && !editing() && !capture_open() && scope_ == Scope::page && running(focused())) {
     return {};  // a control waiting for its slow command's answer takes no press (D216)
@@ -3566,6 +3581,7 @@ Action PageView::pointer(const Pointer& in) {
   }
   if (in.kind == Pointer::Kind::press) {
     master_focus_pending_ = false;
+    map_focus_pending_ = false;
     refocus_name_.clear();
     repeat_stays_ = false;  // a held key's repeats stop at a press of the mouse (D270)
     if (const Hit* hit = hit_at(in.x, in.y); hit != nullptr && !editing() && !capture_open() &&
@@ -3614,6 +3630,12 @@ bool PageView::running(std::string_view element) const {
     }
   }
   return false;
+}
+
+void PageView::focus_map_on_open() {
+  scope_ = Scope::page;
+  map_focus_pending_ = true;
+  rebuild();  // lands now if the map is published, else once it is
 }
 
 void PageView::focus_master_on_open() {

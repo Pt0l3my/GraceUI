@@ -5351,7 +5351,7 @@ void post_mouse(HWND window, UINT message, float x, float y, WPARAM wparam = 0) 
 // ---- The in-game map (D301 to D304, G26): the demo space's isle, its revision published once the menu watches it,
 // composed from the mod's tiles into one texture of GraceUI's own, uploaded once a revision and drawn on its relief
 // (D305); reopened with no upload; moved, zoomed and turned with keys, tilted with the right button; a new revision
-// composed and uploaded once more.
+// composed and uploaded once more; and a page key that opens it, then lets its second press through (D306).
 void run_menu_map(const std::wstring& dll) {
   using grace::protocol::Json;
   namespace island = grace::dev::island;
@@ -5591,6 +5591,44 @@ void run_menu_map(const std::wstring& dll) {
         "the earlier texture kept meanwhile %s",
         tiles - tiles_first, st.map_uploads, st.maps_drawn, shown ? "shown" : "NOT SHOWN", said ? "yes" : "NO",
         kept ? "yes" : "NO");
+
+  // 6. A page key (ABI 1.13, D306), as EldenNet's map key: G opens the menu on the isle's page with focus on its map,
+  // the press masked from the game; pressed there again, the menu closes and the press reaches the game (G25 (a)); the
+  // mod's pause makes G the game's at once.
+  press(window, VK_F5, kScanF5);
+  faded_out(game, grace);
+  std::uint32_t page_key = 0;
+  const GraceUiStatus page_status =
+      api.register_page_key(demo.answer.consumer, "map", "Open the map", 'G', 0, "demo.map", page_key);
+  step(10);  // armed on GraceUI's thread once it finds the page among the space's
+  const int g_before = g_seen.key_down['G'];
+  press(window, 'G', 0x22);
+  menu = menu_after(game, grace, 0);
+  for (int i = 0; i < 100 && std::string_view(grace.menu().focused) != "map:isle"; ++i) {
+    step(1);
+  }
+  menu = grace.menu();
+  const bool opened = menu.open == 1 && std::string_view(menu.page) == "demo.map" &&
+                      std::string_view(menu.focused) == "map:isle";
+  const int masked = g_seen.key_down['G'] - g_before;
+  press(window, 'G', 0x22);
+  faded_out(game, grace);
+  step(5);
+  const GraceUiTestMenu after_second = grace.menu();
+  const int passed = g_seen.key_down['G'] - g_before;
+  const GraceUiStatus pause_status = table->set_hotkey_enabled(demo.answer.consumer, page_key, 0);
+  press(window, 'G', 0x22);
+  step(10);
+  const GraceUiTestMenu paused = grace.menu();
+  const int paused_passed = g_seen.key_down['G'] - g_before;
+  check(page_status == GRACEUI_OK && opened && masked == 0 && after_second.open == 0 && passed == 1 &&
+            pause_status == GRACEUI_OK && paused.open == 0 && paused_passed == 2,
+        "map: a page key opens its page, focus on the map; pressed again it closes the menu and reaches the game "
+        "(D306)",
+        "register_page_key: %s; G: the menu %s on %s, focus %s, %d press(es) reached the game; G again: the menu %s, "
+        "%d in all reached it; paused: the menu %s, %d in all",
+        status_name(page_status), menu.open == 1 ? "open" : "CLOSED", menu.page, menu.focused, masked,
+        after_second.open == 0 ? "closed" : "STILL OPEN", passed, paused.open == 0 ? "closed" : "OPEN", paused_passed);
   grace.print_log();
 }
 

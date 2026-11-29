@@ -131,6 +131,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `pad-keyboard` | `pad_keyboard` (D276) | 1.10 |
 | `hotkey-pause` | `set_hotkey_enabled` (D280) | 1.11 |
 | `tiles` | `GRACEUI_EVENT_TILE`, `answer_tile` (D298) | 1.12 |
+| `page-keys` | `GraceUiHotkeyDesc`'s `opens`: a page key (D306) | 1.13 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -323,11 +324,13 @@ focus](input.md) holds the rules.
 ### Hotkeys
 
 Cap `hotkeys`; pad chords with `pad-chords` (1.3), bindings with `hotkey-bindings` (1.4), pausing with `hotkey-pause`
-(1.11). [Input and focus](input.md#hotkeys) holds the rules.
+(1.11), page keys with `page-keys` (1.13). [Input and focus](input.md#hotkeys) holds the rules.
 
 - **`register_hotkey(consumer, &hotkey, &hotkey_id)`**: `GRACEUI_OK` with its id, bound; `GRACEUI_UNBOUND` with its
   id, registered but unbound (D164); `GRACEUI_REFUSED`; `GRACEUI_FULL` (8 a mod, or 64 in the session);
-  `GRACEUI_NOT_YET` for a pad chord from a mod built before 1.3.
+  `GRACEUI_NOT_YET` for a pad chord from a mod built before 1.3. With `opens` (1.13), a page key
+  ([Page keys](input.md#page-keys)): `GRACEUI_REFUSED` also for a page that is not a page id, or a page key with a pad
+  chord.
 - **`describe_hotkey(consumer, hotkey_id, &binding)`** (1.4): the hotkey as the player has bound it now.
   `GRACEUI_OK`; `GRACEUI_REFUSED` for an id not the mod's, or a binding that is null or smaller than 1.4's.
 - **`set_hotkey_enabled(consumer, hotkey_id, enabled)`** (1.11): pauses (`enabled` 0) or resumes one of the mod's own
