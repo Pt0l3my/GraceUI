@@ -87,6 +87,8 @@ struct HdrState {
   float paper_white;
 };
 HdrState hdr_state() noexcept;
+// The bound swap chain's DXGI_FORMAT, 0 before a bind (the test build's, D322).
+std::uint32_t buffer_format_now() noexcept;
 
 #if defined(GRACEUI_TEST_EXPORTS)
 // The render path turns itself off at the next frame, as a fault would turn it off (the harness's last checks).

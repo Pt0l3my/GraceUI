@@ -34,7 +34,9 @@ FRAME_STEPS = {1: "a Present through GraceUI's detour", 2: "the game's swap chai
                11: "the game's Present returned after it"}
 ATLAS_LIMIT = 4096  # DESIGN §3.16: within 4096 x 4096 at 4K or 150%
 RECEIVED_SLACK = 2  # characters typed as a test ends, discarded with its holder before its panel took them (D176)
-HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton")
+HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu")
+# DXGI's formats a game's swap chain may have (D322), by their numbers.
+FORMATS = {28: "R8G8B8A8_UNORM", 87: "B8G8R8A8_UNORM", 24: "R10G10B10A2_UNORM", 10: "R16G16B16A16_FLOAT"}
 
 PASSED, FAILED, NOT_MEASURED = "passed", "failed", "not_measured"
 
@@ -113,7 +115,30 @@ def common_rules(header, states):
                           f"{warm[0].get('private_kb')} to {last.get('private_kb')} KB (shown, not judged)"))
     else:
         rules.append(rule("no_leak", NOT_MEASURED, "nothing drawn"))
+    rules.append(buffers_rule(states))
     return rules
+
+
+def buffers_rule(states):
+    """The back buffer's formats and the display's colour spaces a run saw, in order, and the path GraceUI drew each
+    by (D322): never judged, since it is what the run is to find out. A 10-bit buffer on a display that is not in HDR
+    is named, since GraceUI then draws directly unless ui.hdr is on."""
+    seen = []
+    for state in states:
+        if "buffer_format" not in state or not state.get("buffer_format"):
+            continue
+        key = (state["buffer_format"], state.get("display"), state.get("hdr"))
+        if not seen or seen[-1] != key:
+            seen.append(key)
+    if not seen:
+        return rule("buffers", NOT_MEASURED, "no bound swap chain's format recorded (a test build before 0.2.99?)",
+                    optional=True)
+    parts = []
+    for fmt, display, path in seen:
+        name = FORMATS.get(fmt, f"format {fmt}")
+        note = "; a 10-bit buffer on a display not in HDR" if fmt == 24 and display != "hdr10" else ""
+        parts.append(f"{name} on a display {display}, drawn {path}{note}")
+    return rule("buffers", PASSED, "; then ".join(parts), optional=True)
 
 
 def s0e_rules(spike, header, states, hand):
@@ -138,6 +163,8 @@ def s0e_rules(spike, header, states, hand):
         rules.append(rule("beside_standin", NOT_MEASURED, "the stand-in was not loaded", optional=True))
     rules.append(hand_rule("steam_overlay", hand, f"the Steam overlay {header.get('steam_overlay', 'absent')}",
                            optional=True))
+    rules.append(hand_rule("hdr_menu", hand, "with the game's HDR on, the menu and notices read as in SDR, neither "
+                           "glaring nor washed out", optional=True))
     return rules
 
 

@@ -502,6 +502,7 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.display_space = static_cast<std::uint32_t>(hdr.display);
   out.paper_white_nits = static_cast<std::uint32_t>(std::lround(hdr.paper_white));
   out.hdr_composites = state::hdr_composites.load(std::memory_order_relaxed);
+  out.buffer_format = draw::buffer_format_now();
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();
