@@ -312,8 +312,10 @@ GU_AT(GraceUiPresentHook, callback, 16);
 GU_AT(GraceUiPresentHook, user, 24);
 
 /* The numbers a mod compiles in. */
-/* 1.13 brought a page key's field in GraceUiHotkeyDesc and no new slot (D306). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 13u, "ABI 1.13");
+/* 1.13 brought a page key's field in GraceUiHotkeyDesc and no new slot (D306); 1.14 the log slot's working, with its
+ * cap and no new slot (D323). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 14u, "ABI 1.14");
+GU_ASSERT(GRACEUI_LOG_INFO == 0u && GRACEUI_LOG_WARNING == 1u && GRACEUI_LOG_ERROR == 2u, "log's levels (D323)");
 GU_ASSERT(GRACEUI_EVENT_TILE == 12u && GRACEUI_TILE_BYTES == 1u && GRACEUI_TILE_NONE == 2u && GRACEUI_TILE_STALE == 3u,
           "a tile's event and answers (D298)");
 GU_ASSERT(GRACEUI_TILE_IMAGE_LENGTH == 256u * 256u * 4u && GRACEUI_TILE_HEIGHT_LENGTH == 65u * 65u * 2u,

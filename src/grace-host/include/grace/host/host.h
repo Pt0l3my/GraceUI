@@ -36,6 +36,8 @@ grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noe
 GraceUiStatus disconnect(GraceUiConsumer consumer) noexcept;
 GraceUiStatus notice(GraceUiConsumer consumer, std::uint32_t tone, std::uint32_t key, std::uint32_t duration_ms,
                      std::string_view text) noexcept;
+// One line of a mod's in GraceUI's log (ABI 1.14, D323): its id and level before its text, within its budget.
+GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, std::string_view text) noexcept;
 // What a slot answers that this GraceUI does not provide yet: not connected, inactive, or not yet.
 GraceUiStatus not_yet(GraceUiConsumer consumer) noexcept;
 

@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 13u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 14u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -59,7 +59,8 @@ extern "C" {
                                  keyboard for the holder's field (GraceUI 0.2.69, D276); 11: a mod's own hotkey paused
                                  and resumed (GraceUI 0.2.72, D280); 12: a map's tiles, asked of the space and answered
                                  by it (GraceUI 0.2.83, D298); 13: a page key, a hotkey that opens a page of the mod's
-                                 space (GraceUI 0.2.87, D306) */
+                                 space (GraceUI 0.2.87, D306); 14: a mod's lines in GraceUI's log (GraceUI 0.2.100,
+                                 D323) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -174,6 +175,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_HOTKEY_PAUSE "hotkey-pause" /* set_hotkey_enabled: since 0.2.72, ABI 1.11 (D280) */
 #define GRACEUI_CAP_TILES "tiles"     /* GRACEUI_EVENT_TILE, answer_tile: since 0.2.83, ABI 1.12 (D298) */
 #define GRACEUI_CAP_PAGE_KEYS "page-keys" /* GraceUiHotkeyDesc.opens: since 0.2.87, ABI 1.13 (D306) */
+#define GRACEUI_CAP_LOG "log"         /* log: since 0.2.100, ABI 1.14 (D323) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -744,7 +746,15 @@ typedef struct GraceUiWorldState {
   uint32_t flags;  /* GRACEUI_WORLD_* */
 } GraceUiWorldState;
 
-/* ---- log. */
+/* ---- log (cap "log", ABI 1.14, D323). One line in GraceUI's log, "<the mod's id> <info|warning|error>: <text>": the
+ * debugger's output and GraceUI\user\graceui.log, which a player may send with a report, so a text holds nothing
+ * personal (PV3); a line that seems to name a place on the player's PC is left out of the file, as GraceUI's own are.
+ * The text is UTF-8 of 1 to 4096 bytes, its control characters made spaces, cut with an ellipsis to fit one of
+ * GraceUI's lines (160 bytes with its id and level); copied before the call returns. Any thread of the mod's but the
+ * present thread's callbacks; it never waits. GRACEUI_OK; _REFUSED for a level not below, or a text empty, longer or
+ * not UTF-8; _FULL past the mod's budget, 32 lines at once and then 8 a second (EST): the line is dropped, and the
+ * mod's next line that is taken is preceded by one saying how many were. Allowed in the anti-cheat's notice-only mode, as notice
+ * is (D88). */
 
 #define GRACEUI_LOG_INFO 0u
 #define GRACEUI_LOG_WARNING 1u
@@ -760,8 +770,8 @@ typedef GraceUiStatus (*GraceUiReservedSlot)(GraceUiConsumer consumer, const voi
  * GRACEUI_NOT_YET where this GraceUI does not provide it. GraceUI 0.1 provides every slot but three of the bridge
  * protocol's four (register_pages, publish, answer) and log, and its poll gives hotkey events alone (D155); GraceUI 0.2
  * provides the protocol's three and poll's protocol events (D169), and log is declared for the increment that builds
- * it; GraceUI 0.2.1 (ABI 1.1) adds set_caret and poll's holder events (D176); GraceUI 0.2.2 (ABI 1.2) connect's display
- * fields, poll's display event and scaled faces (D180), with no new slot.
+ * it (GraceUI 0.2.100, ABI 1.14, D323); GraceUI 0.2.1 (ABI 1.1) adds set_caret and poll's holder events (D176);
+ * GraceUI 0.2.2 (ABI 1.2) connect's display fields, poll's display event and scaled faces (D180), with no new slot.
  */
 typedef struct GraceUiApi1 {
   uint32_t size;             /* the table's size in this GraceUI: a slot exists only if it ends within it */

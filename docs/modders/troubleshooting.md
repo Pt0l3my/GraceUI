@@ -44,8 +44,9 @@ The lines about a mod:
 | a second copy of GraceUI is loaded, and idle: ‹name› | Another copy of GraceUI is loaded ([One copy](versions.md#one-copy)) |
 | the anti-cheat check found ‹what›: GraceUI shows notices only this session (D88) | The notice-only mode ([Versions and distribution](versions.md#the-anti-cheats-notice-only-mode)) |
 
-A mod that never reaches `connect` leaves no line naming it. The `log` slot answers `GRACEUI_NOT_YET` until the
-increment that builds it ([Log](abi.md#log)), so a mod says in its own log why it did not connect.
+A mod that never reaches `connect` leaves no line naming it, so it says in its own log why it did not connect. Once
+connected, a mod may write to GraceUI's log with the `log` slot (1.14, [Log](abi.md#log)): its lines carry its id,
+beside GraceUI's own about it.
 
 ## GraceUI's notices about a mod
 

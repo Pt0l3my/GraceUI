@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "display.h"
+#include "grace/abi/mod_log.h"
 #include "grace/abi/text.h"
 #include "grace/host/host.h"
 #include "grace/input/keys.h"
@@ -59,6 +60,9 @@ grace::abi::World& world() noexcept { return stores().world; }
 grace::abi::PresentHooks& present() noexcept { return stores().present; }
 
 namespace {
+// Each mod's budget of log lines (D323), by its number: made whole again when the number is given up.
+constinit grace::abi::ModLogBudget g_mod_log;
+
 // The ids of the mods whose on_present callbacks were suspended (D259): GraceUI's own thread writes them, a mod's
 // set_on_present reads them; never the present thread.
 constinit grace::abi::SpinLock g_present_suspended_lock;
@@ -277,7 +281,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_DISPLAY || name == GRACEUI_CAP_PAD_CHORDS || name == GRACEUI_CAP_HOTKEY_BINDINGS ||
          name == GRACEUI_CAP_WAKE || name == GRACEUI_CAP_HOTKEY_BY || name == GRACEUI_CAP_ON_PRESENT ||
          name == GRACEUI_CAP_PLAIN_TEXT || name == GRACEUI_CAP_PAD_KEYBOARD || name == GRACEUI_CAP_HOTKEY_PAUSE ||
-         name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_PAGE_KEYS;
+         name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_PAGE_KEYS || name == GRACEUI_CAP_LOG;
 }
 
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept {
@@ -337,6 +341,7 @@ GraceUiStatus disconnect(GraceUiConsumer consumer) noexcept {
     // that number is this mod's alone.
     session::notices().withdraw_owner(owner, input::now_ms());
     forget(consumer, owner);
+    session::g_mod_log.forget(owner);  // the next mod given this number starts with a whole budget (D323)
     session::consumers().left(owner);
     hooks::wake();  // the Mods page lists it no more (D181)
     log_line("%s disconnected", known ? info.id : "a mod");
@@ -387,6 +392,42 @@ GraceUiStatus notice(GraceUiConsumer consumer, std::uint32_t tone, std::uint32_t
   }
   refused("notice", "a text that is not a notice's (UTF-8 text of 1 to 512 bytes), or an unknown tone");
   return GRACEUI_REFUSED;
+}
+
+GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, std::string_view text) noexcept {
+  const std::uint32_t owner = session::consumers().owner_of(consumer);
+  if (owner == 0) {
+    return GRACEUI_NOT_CONNECTED;
+  }
+  const grace::abi::Inactive inactive = session::inactive();
+  if (inactive != grace::abi::Inactive::none && inactive != grace::abi::Inactive::anti_cheat) {
+    return GRACEUI_INACTIVE;  // as notice: in the notice-only mode a mod may still say why in GraceUI's log (D88)
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info)) {
+    return GRACEUI_NOT_CONNECTED;
+  }
+  char line[kLogLineBytes];
+  std::size_t length = 0;
+  switch (grace::abi::mod_log_line(info.id, level, text, line, sizeof line, length)) {
+    case grace::abi::ModLogCheck::ok: break;
+    case grace::abi::ModLogCheck::level:
+      refused("log", "a level that is not GRACEUI_LOG_INFO, _WARNING or _ERROR");
+      return GRACEUI_REFUSED;
+    case grace::abi::ModLogCheck::text:
+      refused("log", "a text that is empty, longer than 4096 bytes or not UTF-8");
+      return GRACEUI_REFUSED;
+  }
+  const grace::abi::ModLogBudget::Taken taken = session::g_mod_log.take(owner, input::now_ms());
+  if (!taken.ok) {
+    return GRACEUI_FULL;  // dropped and counted: the mod's next taken line says how many (D323)
+  }
+  if (taken.dropped_before != 0) {
+    log_line("%s: %u of its log lines were dropped, past its budget of 32 at once and then 8 a second", info.id,
+             taken.dropped_before);
+  }
+  log_line("%s", line);
+  return GRACEUI_OK;
 }
 
 GraceUiStatus not_yet(GraceUiConsumer consumer) noexcept {
