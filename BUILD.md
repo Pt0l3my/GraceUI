@@ -202,6 +202,22 @@ Each input lays out every page it registers, each of its tabs (at most four) or 
 glyph at its offset; an invented seed of one 100 KB sentence went from 17 s a run to 4.6 s). Its first run, on 2026-11-29 at GraceUI
 0.2.81: 24,878 runs in 600 s, 19,160 coverage edges, none failing.
 
+A space's map layers have a fuzzer of their own (D307 to D317), `grace_map_layers_fuzz` in grace-draw. Its input is a
+JSON object of topic bodies (and `values` for the space's settings), given to the demo space's isle with its land in
+relief, as a mod publishes its layers, their parts and its time now. The map page is laid out with marks as shapes
+and from the atlas's sprites, walked with F and the arrows, a chosen item's detail opened and the timeline stepped
+back, and every list tessellated and checked as a submission is: a list refused or past a mod's bounds is a finding.
+Its seeds are committed, invented: the isle's own layers, a trail in forty parts, a comb of an area, odd values.
+
+```sh
+cmake --build build-linux-fuzz --target grace_map_layers_fuzz
+build-linux-fuzz/bin/grace_map_layers_fuzz -max_total_time=600 -max_len=65536 <a corpus folder> \
+  src/grace-draw/fuzz/corpus/map-layers
+```
+
+Its first run, on 2026-11-29 at GraceUI 0.2.93: 32,987 runs in 601 s, about 55 a second, coverage from 18,425 edges to
+19,008 and a corpus of 801, none failing, refused or past a mod's bounds.
+
 ## The page descriptions
 
 GraceUI's built-in spaces, its own and the demo space, are `src/grace-pages/spaces/<id>/space.toml` (D160).
