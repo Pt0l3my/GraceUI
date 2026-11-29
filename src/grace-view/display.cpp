@@ -2,6 +2,7 @@
 // display.cpp: the display list's structure dump (display.h).
 #include "grace/view/display.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -13,6 +14,37 @@ namespace {
 double whole(float value) noexcept { return std::nearbyint(static_cast<double>(value)); }
 
 }  // namespace
+
+void DisplayList::insert(std::size_t at, std::initializer_list<Item> put) {
+  at = std::min(at, items.size());
+  items.insert(items.begin() + static_cast<std::ptrdiff_t>(at), put);
+  const auto n = static_cast<std::uint32_t>(put.size());
+  // A run that starts at `at` or after moves with its items; one that ended at `at` keeps what it held, and an empty
+  // one stays empty.
+  const auto move = [&](std::uint32_t& first, std::uint32_t& end) {
+    if (first == end) {
+      if (first >= at) {
+        first += n;
+        end += n;
+      }
+      return;
+    }
+    if (first >= at) {
+      first += n;
+    }
+    if (end > at) {
+      end += n;
+    }
+  };
+  move(body_first, body_end);
+  move(ring_first, ring_end);
+  move(reveal_first, reveal_end);
+  for (std::uint32_t i = 0; i < tint_count; ++i) {
+    if (tints[i].item >= at) {
+      tints[i].item += n;
+    }
+  }
+}
 
 std::string DisplayList::dump() const {
   static constexpr const char* kShape[] = {"fill", "stroke", "line", "circle", "text", "diamond", "tri", "segment",

@@ -63,6 +63,9 @@ struct Frame {
   float alpha = 1.0f;                        // its fade (§3.10): below 1 while it fades in or out
   bool closing = false;                      // it fades out after a close by the player, holding no input
   float body_alpha = 1.0f;                   // its page body's own, below 1 while a new page fades in (D272)
+  float reveal_alpha = 1.0f;                 // what has just opened's own, below 1 for its 100 ms (D325)
+  std::int64_t tint_ms = 0;                  // the host's milliseconds now, for the new rows' tints (D325)
+  bool tinting = false;                      // a tint of the list's is past its hold, fading out
 };
 Frame frame(std::uint32_t width, std::uint32_t height) noexcept;
 // The present thread: whether the menu's list was drawn in its last frame, open or fading out (D271), so that the next
@@ -70,6 +73,9 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept;
 bool drawing() noexcept;
 // The present thread, for the test build: a frame was drawn with a page's body fading in (D272).
 void body_faded() noexcept;
+// ... with something just opened fading in, or a live feed's new rows' tint fading out (D325).
+void reveal_faded() noexcept;
+void tint_faded() noexcept;
 
 // GraceUI's own thread, when woken.
 void serve() noexcept;
@@ -111,6 +117,9 @@ struct TestView {
   std::uint32_t body_fade_frames;  // frames drawn while a page's body faded in (D272)
   std::uint32_t map_sprites;       // 1 if the map's marks were baked into the atlas (D313)
   std::uint32_t sprites_drawn;     // items of the last list drawn from them
+  std::uint32_t reveal_fade_frames;  // frames drawn while something just opened faded in (D325)
+  std::uint32_t tint_fade_frames;    // and while a live feed's new rows' tint faded out
+  std::uint32_t tints;               // tints in the last list published
 };
 void test_view(TestView& out) noexcept;
 // A setting of GraceUI's own space as JSON text (a secret's as its status); answers its length, 0 for none.

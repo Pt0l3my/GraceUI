@@ -393,6 +393,11 @@ void test_fill_menu(GraceUiTestMenu& out) noexcept {
     out.map_sprites = view.map_sprites;
     out.sprites_drawn = view.sprites_drawn;
   }
+  if (out.size >= offsetof(GraceUiTestMenu, tints) + sizeof out.tints) {  // D325's
+    out.reveal_fade_frames = view.reveal_fade_frames;
+    out.tint_fade_frames = view.tint_fade_frames;
+    out.tints = view.tints;
+  }
 }
 
 void test_fill_server(GraceUiTestServer& out) noexcept {

@@ -8571,6 +8571,58 @@ void run_master(const std::wstring& dll) {
         "on Log %s; lantern.log watched %s; its rows published %s; drawn %s", on_log ? "yes" : "NO",
         log_watched ? "yes" : "NO", published == GRACEUI_OK ? "ok" : "REFUSED", stream_drawn ? "yes" : "NO");
 
+  // 5b. What opens and a live feed's new rows (D325): a row that comes is tinted under it in the menu's list; the
+  // present thread fades the tint out after its second, and the list drops it by 1.3 s; the Journal, opened with
+  // Enter, fades in over 100 ms, and closes again at once.
+  const GraceUiTestMenu before_new = grace.menu();
+  const std::string new_row =
+      R"({"v":1,"t":"rows","space":"demo","topic":"lantern.log","from_seq":3,)"
+      R"("rows":[{"time":"19:58","line":"The oil ran low.","level":"warning"}],"dropped":0})";
+  const GraceUiStatus more_published = table->publish(mod, new_row.data(), new_row.size());
+  const bool more_drawn = until_shows(game, grace, "The oil ran low.");
+  const std::uint32_t tinted = grace.menu().tints;
+  const DWORD tinted_at = GetTickCount();
+  for (int i = 0; i < 400 && grace.menu().tints != 0; ++i) {
+    frames(game, 1);
+    Sleep(10);
+  }
+  const DWORD untinted_after = GetTickCount() - tinted_at;
+  const GraceUiTestMenu after_new = grace.menu();
+  check(more_published == GRACEUI_OK && more_drawn && tinted >= 1 && after_new.tints == 0 &&
+            after_new.tint_fade_frames > before_new.tint_fade_frames && untinted_after >= 900 && untinted_after <= 2600,
+        "master: a live feed's new rows tinted, then the tint faded and gone (D325)",
+        "a row published %s, drawn %s; %u tints in the list, none %lu ms later; %u frames drawn with a tint fading",
+        more_published == GRACEUI_OK ? "ok" : "REFUSED", more_drawn ? "yes" : "NO", tinted,
+        static_cast<unsigned long>(untinted_after), after_new.tint_fade_frames - before_new.tint_fade_frames);
+  menu = grace.menu();
+  if (std::string_view(menu.focused).starts_with("rail:")) {
+    press(window, VK_RIGHT, 0x4D);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  for (int i = 0; i < 20 && std::strcmp(menu.focused, "section:journal") != 0; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const bool on_journal = std::strcmp(menu.focused, "section:journal") == 0;
+  const GraceUiTestMenu before_open = grace.menu();
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  for (int i = 0; i < 20; ++i) {
+    frames(game, 1);
+    Sleep(10);
+  }
+  const GraceUiTestMenu opened_journal = grace.menu();
+  press(window, VK_RETURN, 0x1C);  // closed again, so that the page is as the steps below expect
+  menu = menu_after(game, grace, menu.lists);
+  frames(game, 5);
+  const GraceUiTestMenu closed_journal = grace.menu();
+  check(on_journal && opened_journal.reveal_fade_frames > before_open.reveal_fade_frames &&
+            closed_journal.reveal_fade_frames == opened_journal.reveal_fade_frames,
+        "master: a section opened fades in, and closes at once (D325)",
+        "on the Journal %s; %u frames drawn with it fading in; %u more after its close", on_journal ? "yes" : "NO",
+        opened_journal.reveal_fade_frames - before_open.reveal_fade_frames,
+        closed_journal.reveal_fade_frames - opened_journal.reveal_fade_frames);
+
   // 6. A report's Copy and Save in game (D263): a click on Copy puts the mod's text on Windows' clipboard on the click
   // itself; Save, by its key, sends the mod's command with {}, its answer's words under it.
   publish_state(table, mod, "lantern.report", 2,

@@ -580,6 +580,7 @@ ul, ol {
 .drawer {
   margin: 0;
   padding: var(--space-8) 0 var(--space-12) 32px;
+  animation: grace-fade var(--dur-reveal) ease-out;  /* opened, its words fade in (§3.10, D325) */
 }
 
 .drawer__part + .drawer__part {
@@ -2154,6 +2155,17 @@ button.lives-in, button.link, button.quick__home {
 @keyframes grace-fade {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* A live feed's new row (§3.10, D325): tinted for row.tint's second, then the tint fades over row.fade's 300 ms, run
+ * once; with reduced motion, no hold and a short fade. */
+.feed__row--new {
+  animation: grace-row-tint var(--dur-row-fade) ease-out var(--dur-row-tint) backwards;
+}
+
+@keyframes grace-row-tint {
+  from { background-color: var(--tint-select); }
+  to { background-color: transparent; }
 }
 
 /* The rail's width at the menu's width (§4.2.5), set by the view as the frame's breakpoint. */

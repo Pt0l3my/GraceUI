@@ -36,6 +36,7 @@
 #include <dxgi1_6.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <atomic>
@@ -44,6 +45,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "counters.h"
@@ -55,6 +57,7 @@
 #include "grace/abi/registry.h"
 #include "grace/draw/pointer.h"
 #include "grace/tokens.h"
+#include "grace/view/display.h"
 #include "grace/view/hdr.h"
 #include "imgui.h"
 #include "imgui_impl_dx12.h"
@@ -276,20 +279,43 @@ constinit ImDrawData* g_frame = nullptr;
 constexpr std::size_t kFadeVertices = 16384;
 constinit ImDrawVert g_fade_vertices[kFadeVertices] = {};
 
-// The menu's vertices into the fade room, each one's alpha times `alpha`, and the page body's (D272) times `body` too.
-void fade_into(const grace::abi::DrawListData& data, float alpha, float body) noexcept {
+// The menu's vertices into the fade room, each one's alpha times the menu's, the page body's (D272) times its own too,
+// what has just opened times its own and a new row's tint times its own (D325).
+void fade_into(const grace::abi::DrawListData& data, const menu::Frame& frame) noexcept {
   const std::size_t count = data.vertices.size();  // within the room: build_frame checks it first
-  const std::size_t body_first = std::min<std::size_t>(data.body_first, count);
-  const std::size_t body_end = std::min<std::size_t>(std::max(data.body_end, data.body_first), count);
-  const std::size_t ring_first = std::min<std::size_t>(data.ring_first, count);  // the ring on the page, with it
-  const std::size_t ring_end = std::min<std::size_t>(std::max(data.ring_end, data.ring_first), count);
+  const auto run = [count](std::uint32_t first, std::uint32_t end) {
+    return std::pair<std::size_t, std::size_t>{std::min<std::size_t>(first, count),
+                                               std::min<std::size_t>(std::max(end, first), count)};
+  };
+  const auto [body_first, body_end] = run(data.body_first, data.body_end);
+  const auto [ring_first, ring_end] = run(data.ring_first, data.ring_end);  // the ring on the page, with it
+  const auto [reveal_first, reveal_end] = run(data.reveal_first, data.reveal_end);
+  struct Tinted {
+    std::size_t first = 0;
+    std::size_t end = 0;
+    float alpha = 1.0f;
+  };
+  std::array<Tinted, grace::abi::DrawListData::kTints> tints{};
+  const std::uint32_t tint_count = std::min<std::uint32_t>(data.tint_count, grace::abi::DrawListData::kTints);
+  for (std::uint32_t t = 0; t < tint_count; ++t) {
+    const auto [first, end] = run(data.tints[t].first, data.tints[t].end);
+    tints[t] = {first, end, grace::view::tint_alpha(frame.tint_ms - data.tints[t].born_ms)};
+  }
   // SAFETY: GraceUiDrawVert has ImDrawVert's layout (the static_asserts above); the list is read, never written.
   const auto* from = reinterpret_cast<const ImDrawVert*>(data.vertices.data());
   for (std::size_t i = 0; i < count; ++i) {
     ImDrawVert vertex = from[i];
     const auto a = static_cast<float>((vertex.col & IM_COL32_A_MASK) >> IM_COL32_A_SHIFT);
     const bool in_body = (i >= body_first && i < body_end) || (i >= ring_first && i < ring_end);
-    const float times = in_body ? alpha * body : alpha;
+    float times = in_body ? frame.alpha * frame.body_alpha : frame.alpha;
+    if (i >= reveal_first && i < reveal_end) {
+      times *= frame.reveal_alpha;
+    }
+    for (std::uint32_t t = 0; t < tint_count; ++t) {
+      if (i >= tints[t].first && i < tints[t].end) {
+        times *= tints[t].alpha;
+      }
+    }
     const auto scaled = static_cast<ImU32>(a * times + 0.5f);
     vertex.col = (vertex.col & ~IM_COL32_A_MASK) | (std::min<ImU32>(scaled, 255u) << IM_COL32_A_SHIFT);
     g_fade_vertices[i] = vertex;
@@ -1959,14 +1985,21 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   // its last while it fades out after the player closed it, at its fade's alpha (D271).
   if (const menu::Frame menu_frame = menu::frame(g.width, g.height);
       menu_frame.list != nullptr && g_menu_list != nullptr) {
-    const bool fading = menu_frame.alpha < 1.0f || menu_frame.body_alpha < 1.0f;
+    const bool fading = menu_frame.alpha < 1.0f || menu_frame.body_alpha < 1.0f || menu_frame.reveal_alpha < 1.0f ||
+                        menu_frame.tinting;
     const bool room = menu_frame.list->vertices.size() <= kFadeVertices;
     if ((!fading || room || !menu_frame.closing) &&
         lend(g_menu_list, *menu_frame.list, 0.0f, 0.0f, ImVec4(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y))) {
       if (fading && room) {
-        fade_into(*menu_frame.list, menu_frame.alpha, menu_frame.body_alpha);
+        fade_into(*menu_frame.list, menu_frame);
         if (menu_frame.body_alpha < 1.0f && menu_frame.list->body_end > menu_frame.list->body_first) {
           menu::body_faded();  // for the test build: a frame drawn with a page's body fading in (D272)
+        }
+        if (menu_frame.reveal_alpha < 1.0f && menu_frame.list->reveal_end > menu_frame.list->reveal_first) {
+          menu::reveal_faded();  // ... with something just opened fading in (D325)
+        }
+        if (menu_frame.tinting) {
+          menu::tint_faded();  // ... with a new row's tint fading out
         }
         g_menu_list->VtxBuffer.Data = g_fade_vertices;  // SAFETY: rule (6): this thread's own, for this frame's call
       }

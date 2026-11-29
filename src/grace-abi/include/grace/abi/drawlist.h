@@ -8,6 +8,7 @@
 // slot §2.9 describes for a shared snapshot is not needed here (D137).
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <vector>
@@ -67,6 +68,20 @@ struct DrawListData {
   std::uint32_t ring_first = 0;  // and the focus ring's, while it is on the page: it fades with the body
   std::uint32_t ring_end = 0;
   std::uint64_t page_serial = 0;
+  // And what has just opened (D325), [reveal_first, reveal_end), faded in when its serial changes; and a live feed's
+  // new rows' tints, each its vertices and when the view first drew it (the host's milliseconds), faded out by the
+  // present thread after their hold.
+  std::uint32_t reveal_first = 0;
+  std::uint32_t reveal_end = 0;
+  std::uint64_t reveal_serial = 0;
+  struct Tint {
+    std::uint32_t first = 0;
+    std::uint32_t end = 0;
+    std::int64_t born_ms = 0;
+  };
+  static constexpr std::size_t kTints = 8;
+  std::array<Tint, kTints> tints{};
+  std::uint32_t tint_count = 0;
   // The reader's own: where its vertices now are, in the display's pixels (it moves them where the panel is placed).
   float placed_x = 0.0f;
   float placed_y = 0.0f;

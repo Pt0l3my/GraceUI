@@ -62,6 +62,48 @@ TEST_CASE("the Menu page passes the checker a mod's panel passes") {
   CHECK(stats.commands <= GRACEUI_DRAW_COMMANDS_MAX);
 }
 
+TEST_CASE("what just opened and each new row's tint: the vertex runs their items made, to the list's end (D325)") {
+  view::DisplayList list = one(Item{});
+  list.items[0].rect = Rect{0, 0, 10, 10};
+  for (int i = 1; i < 4; ++i) {
+    list.items.push_back(list.items[0]);  // four plain quads, four vertices each
+  }
+  list.reveal_first = 1;
+  list.reveal_end = 3;
+  list.reveal_serial = 7;
+  list.tints[0] = {3, 1234};
+  list.tint_count = 1;
+  abi::DrawListData out;
+  CHECK(draw::tessellate(list, tokens::kGrace.colour, kAtlas, out).vertices == 16);
+  CHECK(out.reveal_first == 4);
+  CHECK(out.reveal_end == 12);
+  CHECK(out.reveal_serial == 7);
+  REQUIRE(out.tint_count == 1);
+  CHECK(out.tints[0].first == 12);
+  CHECK(out.tints[0].end == 16);  // the last item's: to the list's end
+  CHECK(out.tints[0].born_ms == 1234);
+  // An insertion under what follows moves the runs with their items.
+  list.insert(1, {list.items[0]});
+  CHECK(list.reveal_first == 2);
+  CHECK(list.reveal_end == 4);
+  CHECK(list.tints[0].item == 4);
+  list.insert(4, {list.items[0]});  // at the reveal's end: after it, not in it; before the tint
+  CHECK(list.reveal_end == 4);
+  CHECK(list.tints[0].item == 5);
+  list.clear();
+  CHECK(list.tint_count == 0);
+  CHECK(list.reveal_end == list.reveal_first);
+}
+
+TEST_CASE("a new row's tint: whole for its second, then down to nothing over 300 ms (D325)") {
+  CHECK(view::tint_alpha(-5) == 1.0f);
+  CHECK(view::tint_alpha(0) == 1.0f);
+  CHECK(view::tint_alpha(999) == 1.0f);
+  CHECK(view::tint_alpha(1150) == doctest::Approx(0.5f));
+  CHECK(view::tint_alpha(1300) == 0.0f);
+  CHECK(view::tint_alpha(60000) == 0.0f);
+}
+
 TEST_CASE("the page's body: its items' vertices, between the rail and top bar's and the key hints' (D272)") {
   const view::DisplayList list = menu();
   REQUIRE(list.body_first > 0);

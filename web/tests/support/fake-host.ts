@@ -58,6 +58,8 @@ export interface FakeHost {
   setView(view: "browser" | "device"): void;
   /** A state topic's new body, as the space publishes it by itself, to every connection that watches it (D252). */
   push(space: string, topic: string, body: JsonObject): void;
+  /** A stream's new rows from `fromSeq`, as its space publishes them, to every connection that watches it (D325). */
+  pushRows(space: string, topic: string, fromSeq: number, rows: JsonObject[]): void;
   /** Holds a topic's first answers until release (a space slow to answer: what a view shows before a topic comes). */
   hold(space: string, topic: string): void;
   release(space: string, topic: string): void;
@@ -419,6 +421,13 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
       for (const w of watchers) {
         if ([...w.subs.values()].some((sub) => sub.space === space && sub.topic === topic)) {
           w.send({ v: 1, t: "state", space, topic, rev: pushRev, body });
+        }
+      }
+    },
+    pushRows: (space, topic, fromSeq, rows) => {
+      for (const w of watchers) {
+        if ([...w.subs.values()].some((sub) => sub.space === space && sub.topic === topic)) {
+          w.send({ v: 1, t: "rows", space, topic, from_seq: fromSeq, rows, dropped: 0 });
         }
       }
     },

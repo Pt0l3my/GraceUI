@@ -25,7 +25,7 @@ A block's `props` shape how its body is read:
 | `check_list` | state | `{checks: [{label, state, detail}]}`, `state` one of `pass`, `warn`, `fail`, `wait` (Passed, Warning, Failed, Waiting) |
 | `table` | state, or a page source | `{columns: [...], rows: [...]}`, below |
 | `report_preview` | state | `{parts: [...], share}`, below (1.12, 1.19) |
-| `live_feed` | stream | Rows `{seq, time, line}`, newest first, moving by themselves |
+| `live_feed` | stream | Rows `{seq, time, line}`, newest first, moving by themselves; a row that comes while the page is shown is tinted for a moment (D325) |
 | `log_tail` | stream | Rows `{seq, time, line}`, oldest first unless `newest_first` |
 | `statement` | none | `props.text`: words of the page's own, such as "This arrives in a later version." |
 

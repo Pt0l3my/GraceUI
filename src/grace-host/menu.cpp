@@ -123,6 +123,9 @@ constinit std::atomic<std::uint32_t> g_refusals{0};
 constinit std::atomic<std::uint32_t> g_layout_us{0};
 constinit std::atomic<std::uint32_t> g_vertices{0};
 constinit std::atomic<std::uint32_t> g_sprites_drawn{0};  // the last list's items drawn from the atlas's sprites (D313)
+constinit std::atomic<std::uint32_t> g_reveal_fade_frames{0};  // frames drawn while something just opened faded in
+constinit std::atomic<std::uint32_t> g_tint_fade_frames{0};    // and while a new row's tint faded out (D325)
+constinit std::atomic<std::uint32_t> g_tints{0};               // the last list's new rows' tints
 constinit std::atomic<std::uint32_t> g_indices{0};
 constinit std::atomic<std::uint32_t> g_commands{0};
 constinit std::atomic<float> g_scale{0.0f};
@@ -1104,6 +1107,10 @@ void publish(State& m) {
   drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)
   active_view(m).set_opaque_backdrop(grace::view::opaque_backdrop(m.backdrop, drawn));
   active_view(m).set_hints_shown(m.hints_shown);
+  active_view(m).set_reduce_motion(g_reduce_motion.load(std::memory_order_relaxed));  // no new rows' tint (D325)
+  if (m.spaces[m.active]->id + "\n" + std::string(active_view(m).page()) != m.shown_page) {
+    active_view(m).forget_feeds();  // another page or space: what its live feeds hold is not new (D325)
+  }
   active_view(m).layout(grace::view::Viewport{static_cast<float>(m.width), static_cast<float>(m.height), scale},
                         *fonts, m.list);
   follow_keyboard(m);  // the field's box as just laid out, before the list is published (D275)
@@ -1128,6 +1135,7 @@ void publish(State& m) {
   g_published.fetch_add(1, std::memory_order_relaxed);
   g_layout_us.store(micros_since(started), std::memory_order_relaxed);
   g_vertices.store(stats.vertices, std::memory_order_relaxed);
+  g_tints.store(m.list.tint_count, std::memory_order_relaxed);
   g_sprites_drawn.store(static_cast<std::uint32_t>(std::count_if(
                             m.list.items.begin(), m.list.items.end(),
                             [](const grace::view::Item& item) { return item.shape == grace::view::Shape::sprite; })),
@@ -1575,6 +1583,7 @@ void serve_menu() {
       m.focus_shown = false;  // a fresh open: no ring until a key or the pad is used (G42)
       m.moved = false;        // and a flow that asks may still land on it (D278)
       m.opened_ms = now;
+      active_view(m).forget_feeds();  // and the rows its live feeds hold are not new (D325)
     }
     m.away = false;  // back from an Alt+Tab: the page, row, confirmation, field and sheet as they were (G40)
     watch(m, true);
@@ -1638,15 +1647,16 @@ void serve_menu() {
   // A mod's answer may have closed the capture, or the menu closed with it open (D209).
   g_awaiting_key.store(m.open && active_view(m).awaiting_key(), std::memory_order_release);
   g_editing.store(m.open && active_view(m).editing(), std::memory_order_release);
-  // Every 5 s holding bodies: GraceUI's thread wakes once a second to apply them on time (D252).
+  if (dirty && m.open) {
+    publish(m);
+  }
+  // Every 5 s holding bodies: GraceUI's thread wakes once a second to apply them on time (D252). Read after the
+  // layout, which is when a live feed's new rows are first drawn, their tints' end with them (D325).
   g_timer.store(m.open && ((active_view(m).holding() &&
                              active_view(m).live_mode() == grace::view::PageView::LiveMode::every_5s) ||
                             active_view(m).timed()),  // a report's "Copied", ended on time (D263)
                 std::memory_order_release);
   g_due.store(m.open ? active_view(m).next_due() : 0, std::memory_order_release);  // a confirmation's wait (D274)
-  if (dirty && m.open) {
-    publish(m);
-  }
 }
 
 void push_pad(Key key, std::uint32_t generation, bool& any, bool repeat = false) noexcept {
@@ -2069,6 +2079,15 @@ struct BodyFade {
 };
 constinit BodyFade g_body{};
 constexpr std::int64_t kBodyFadeUs = 120'000;  // the page change's (§3.10)
+// The present thread's: what has just opened fading in (§3.10, D325), for the holder whose list it draws.
+struct RevealFade {
+  std::uint32_t generation = 0;
+  std::uint64_t serial = 0;  // the opening whose fade is drawn
+  std::int64_t start_us = 0;
+  bool running = false;
+};
+constinit RevealFade g_reveal{};
+constexpr std::int64_t kRevealFadeUs = static_cast<std::int64_t>(grace::tokens::dur::reveal.ms) * 1000;
 constexpr std::int64_t kFadeOutUs = 200'000;  // close by the player: F5, Esc or B on the top level, the close button
 
 constinit std::int64_t g_qpc_frequency = 0;  // the present thread's, read at its first fade (no static's guard)
@@ -2106,6 +2125,29 @@ float body_alpha(std::int64_t now) noexcept {
   return static_cast<float>(std::max<std::int64_t>(since, 0)) / static_cast<float>(kBodyFadeUs);
 }
 
+// What has just opened's alpha now (D325): below 1 for 100 ms after an opening, else 1.
+float reveal_alpha(std::int64_t now) noexcept {
+  if (!g_reveal.running) {
+    return 1.0f;
+  }
+  const std::int64_t since = now - g_reveal.start_us;
+  if (since >= kRevealFadeUs) {
+    g_reveal.running = false;
+    return 1.0f;
+  }
+  return static_cast<float>(std::max<std::int64_t>(since, 0)) / static_cast<float>(kRevealFadeUs);
+}
+
+// Whether a tint of `data`'s is past its hold at `ms`, so drawn below its whole (D325).
+bool tinting(const grace::abi::DrawListData& data, std::int64_t ms) noexcept {
+  for (std::uint32_t t = 0; t < std::min<std::uint32_t>(data.tint_count, grace::abi::DrawListData::kTints); ++t) {
+    if (data.tints[t].end > data.tints[t].first && grace::view::tint_alpha(ms - data.tints[t].born_ms) < 1.0f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // The last drawn frame's alpha for the test build, in thousandths: at least 1 while anything is drawn, 0 only once
 // nothing is.
 void store_alpha(float alpha) noexcept {
@@ -2125,8 +2167,10 @@ Frame faded(grace::abi::DrawListBuffers* lists, std::int64_t now, bool out) noex
       }
       // A page's body still fading in goes on from where it is (D272), under the close's fade.
       const float body = g_body.generation == g_fade.generation ? body_alpha(now) : 1.0f;
+      const float reveal = g_reveal.generation == g_fade.generation ? reveal_alpha(now) : 1.0f;
+      const std::int64_t ms = input::now_ms();
       store_alpha(alpha * body);
-      return {&data, alpha, true, body};
+      return {&data, alpha, true, body, reveal, ms, tinting(data, ms)};
     }
   }
   g_fade.drawn = false;
@@ -2206,17 +2250,32 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
     g_body.running = !g_reduce_motion.load(std::memory_order_relaxed);
   }
   const float body = body_alpha(now);
+  // What has just opened (D325): a section's body, a drawer, the Quick switches menu or a modal fades in over 100 ms;
+  // the list that first shows a new opening's serial starts it, and Reduce motion draws it whole at once.
+  if (g_reveal.generation != holder.generation) {
+    g_reveal = RevealFade{holder.generation, data.reveal_serial, now, false};
+  } else if (data.reveal_serial != g_reveal.serial) {
+    g_reveal.serial = data.reveal_serial;
+    g_reveal.start_us = now;
+    g_reveal.running = !g_reduce_motion.load(std::memory_order_relaxed) && data.reveal_end > data.reveal_first;
+  }
+  const float reveal = reveal_alpha(now);
+  const std::int64_t ms = input::now_ms();
   g_frames.fetch_add(1, std::memory_order_relaxed);
   if (alpha < 1.0f) {
     g_fade_in_frames.fetch_add(1, std::memory_order_relaxed);
   }
   store_alpha(alpha * body);
-  return {&data, alpha, false, body};
+  return {&data, alpha, false, body, reveal, ms, tinting(data, ms)};
 }
 
 bool drawing() noexcept { return g_fade.drawn; }
 
 void body_faded() noexcept { g_body_fade_frames.fetch_add(1, std::memory_order_relaxed); }
+
+void reveal_faded() noexcept { g_reveal_fade_frames.fetch_add(1, std::memory_order_relaxed); }
+
+void tint_faded() noexcept { g_tint_fade_frames.fetch_add(1, std::memory_order_relaxed); }
 
 bool wants_timer() noexcept { return g_timer.load(std::memory_order_acquire); }
 
@@ -2275,6 +2334,9 @@ void test_view(TestView& out) noexcept {
   const grace::view::Fonts* fonts = atlas::menu_fonts();
   out.map_sprites = fonts != nullptr && fonts->map_sprites != nullptr ? 1 : 0;
   out.sprites_drawn = g_sprites_drawn.load(std::memory_order_relaxed);
+  out.reveal_fade_frames = g_reveal_fade_frames.load(std::memory_order_relaxed);
+  out.tint_fade_frames = g_tint_fade_frames.load(std::memory_order_relaxed);
+  out.tints = g_tints.load(std::memory_order_relaxed);
   g_view_lock.lock();
   if (g_state != nullptr) {
     std::snprintf(out.page, sizeof out.page, "%s", g_state->page.c_str());
