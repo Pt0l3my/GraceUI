@@ -43,6 +43,11 @@ name = "Grace"
 "tint.select" = { mix = "gold", alpha = 0.10 }
 "scrim" = { mix = "ground.0", alpha = 0.70 }    # the modal scrim (§3.6)
 "shadow" = { mix = "#000000", alpha = 0.50 }    # the one soft shadow (§3.6)
+"map.sea" = "#1A2126"       # the map's water and below its datum (§4.13, D298); never text
+"map.low" = "#3B3326"       # low land, where the relief has no base image
+"map.high" = "#6B5B40"      # high land
+"map.peak" = "#B3A685"      # the highest land
+"map.contour" = { mix = "gold", alpha = 0.22 }  # the relief's contour lines
 
 [variant.grace.size]
 "edge.width" = 1            # a control's border
@@ -75,7 +80,8 @@ text_min = 4.5
 edges = ["edge"]
 edge_min = 3.0
 pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"]]
-never_text = ["rot.edge", "gold.deep", "ink.off", "rule", "rule.strong", "tint.hover", "tint.select"]
+never_text = ["rot.edge", "gold.deep", "ink.off", "rule", "rule.strong", "tint.hover", "tint.select", "map.sea",
+              "map.low", "map.high", "map.peak", "map.contour"]
 
 # ---- Fonts (§3.4): families by role; the files are fetched pinned with their OFL.txt (cmake/fonts.cmake).
 

@@ -138,6 +138,11 @@
   --tint-select: rgb(201 166 90 / 10%);
   --scrim: rgb(16 14 11 / 70%);
   --shadow: rgb(0 0 0 / 50%);
+  --map-sea: #1A2126;
+  --map-low: #3B3326;
+  --map-high: #6B5B40;
+  --map-peak: #B3A685;
+  --map-contour: rgb(201 166 90 / 22%);
   --size-edge-width: 1px;
   --size-focus-width: 2px;
   --size-focus-offset: 2px;
@@ -174,6 +179,11 @@
   --tint-select: rgb(201 166 90 / 10%);
   --scrim: rgb(16 14 11 / 70%);
   --shadow: rgb(0 0 0 / 50%);
+  --map-sea: #1A2126;
+  --map-low: #3B3326;
+  --map-high: #6B5B40;
+  --map-peak: #B3A685;
+  --map-contour: rgb(201 166 90 / 22%);
   --size-edge-width: 2px;
   --size-focus-width: 3px;
   --size-focus-offset: 2px;

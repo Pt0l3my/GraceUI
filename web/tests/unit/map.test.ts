@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MIT
+// The map's pure parts (proposal 0016, DESIGN §4.13): the invented island, the tiles' formats and loader, the relief's
+// camera and its ground.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ISLAND, hash32, hidden, islandHeightTile, islandImageTile, islandSample } from "../../src/map/island.ts";
+import { HEIGHT_BYTES, HEIGHT_SAMPLES, IMAGE_BYTES, NO_GROUND, TileLoader, decodeHeights, decodeImage, inMap,
+  tileUrl, type Fetcher, type Tile, type TileKey } from "../../src/map/tiles.ts";
+import { PITCH_MAX, clampOrbit, eyeOf, facing, home, levelFor, mayShow, metresPerPixel, pan, project,
+  viewProjection } from "../../src/map/camera.ts";
+import { FLOATS_PER_VERTEX, HeightField, PATCH, buildPatch, heightsReady, patchIndices } from "../../src/map/mesh.ts";
+
+test("the island's noise is integers alone: the same samples every time, which grace-dev's copy must match", () => {
+  assert.equal(hash32(0, 0, 0), hash32(0, 0, 0));
+  assert.notEqual(hash32(1, 0, 0), hash32(0, 1, 0));
+  const a = [islandSample(0, 0), islandSample(256, 256), islandSample(100, 300), islandSample(511, 7)];
+  const b = [islandSample(0, 0), islandSample(256, 256), islandSample(100, 300), islandSample(511, 7)];
+  assert.deepEqual(a, b);
+  for (const s of a) {
+    assert.ok(Number.isInteger(s));
+  }
+  // Land at the middle, sea at the corners.
+  assert.ok(islandSample(256, 256) > 0, `the centre stands at ${islandSample(256, 256)}`);
+  assert.ok(islandSample(0, 0) < 0);
+  assert.ok(islandSample(512, 512) < 0);
+});
+
+test("the island's tiles have the formats' sizes; the east quarter is 'none' until revision 1", () => {
+  const heights = islandHeightTile(2, 3, 0);
+  assert.ok(heights !== null);
+  assert.equal(heights.length, HEIGHT_SAMPLES * HEIGHT_SAMPLES);
+  assert.ok(heights.every((s) => s >= 0));  // the sea drawn flat
+  const image = islandImageTile(1, 2, 3, 0);
+  assert.ok(image !== null);
+  assert.equal(image.length, IMAGE_BYTES);
+  assert.equal(hidden(0.8, 0), true);
+  assert.equal(hidden(0.8, 1), false);
+  assert.equal(islandHeightTile(7, 0, 0), null);
+  assert.ok(islandHeightTile(7, 0, 1) !== null);
+  assert.equal(islandImageTile(0, 15, 4, 0), null);
+  assert.ok(islandImageTile(0, 15, 4, 1) !== null);
+  assert.equal(islandImageTile(3, 0, 0, 1), null);   // no such level
+  assert.equal(islandHeightTile(8, 0, 1), null);     // outside the grid
+  // Neighbouring tiles share their edge samples: no seam.
+  const left = islandHeightTile(2, 3, 1);
+  const right = islandHeightTile(3, 3, 1);
+  assert.ok(left !== null && right !== null);
+  for (let j = 0; j < HEIGHT_SAMPLES; ++j) {
+    assert.equal(left[j * HEIGHT_SAMPLES + HEIGHT_SAMPLES - 1], right[j * HEIGHT_SAMPLES]);
+  }
+});
+
+test("a tile's address and bounds follow the map's declaration; a wrong length is 'none'", () => {
+  assert.equal(tileUrl("demo", "isle", 3, { kind: "image", level: 2, x: 1, y: 0 }), "/tiles/demo/isle/image/3/2/1/0");
+  assert.equal(inMap(ISLAND, { kind: "image", level: 0, x: 15, y: 15 }), true);
+  assert.equal(inMap(ISLAND, { kind: "image", level: 0, x: 16, y: 0 }), false);
+  assert.equal(inMap(ISLAND, { kind: "image", level: 3, x: 0, y: 0 }), false);
+  assert.equal(inMap(ISLAND, { kind: "height", level: 0, x: 7, y: 7 }), true);
+  assert.equal(inMap(ISLAND, { kind: "height", level: 1, x: 0, y: 0 }), false);
+  assert.equal(inMap({ ...ISLAND, heights: undefined }, { kind: "height", level: 0, x: 0, y: 0 }), false);
+  assert.equal(decodeHeights(new ArrayBuffer(HEIGHT_BYTES - 2)), null);
+  assert.equal(decodeImage(new ArrayBuffer(IMAGE_BYTES + 4)), null);
+  const bytes = new ArrayBuffer(HEIGHT_BYTES);
+  new DataView(bytes).setInt16(0, -1234, true);
+  new DataView(bytes).setInt16(2, NO_GROUND, true);
+  const samples = decodeHeights(bytes);
+  assert.ok(samples !== null);
+  assert.equal(samples[0], -1234);
+  assert.equal(samples[1], NO_GROUND);
+});
+
+const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+
+test("the loader keeps six requests going, nearest first; a new revision drops the old one's answers", async () => {
+  const asked: string[] = [];
+  const pending: { url: string; answer: (status: number) => void }[] = [];
+  const fetcher: Fetcher = (url) => new Promise((resolve) => {
+    asked.push(url);
+    pending.push({ url, answer: (status) => resolve({ status, body: new ArrayBuffer(status === 200 ? HEIGHT_BYTES : 0) }) });
+  });
+  const got: [TileKey, Tile][] = [];
+  const loader = new TileLoader("demo", ISLAND, (k, t) => got.push([k, t]), fetcher);
+  loader.want([{ key: { kind: "height", level: 0, x: 0, y: 0 }, priority: 1 }]);
+  assert.equal(asked.length, 0);  // no revision yet: nothing is asked
+  loader.revision(0);
+  const keys = Array.from({ length: 8 }, (_, i) => ({ key: { kind: "height" as const, level: 0, x: i, y: 0 }, priority: 8 - i }));
+  loader.want(keys);
+  assert.equal(asked.length, 6);
+  assert.equal(asked[0], "/tiles/demo/isle/height/0/0/7/0");  // priority 1, the nearest
+  pending[0]?.answer(200);
+  await settle();
+  assert.equal(asked.length, 7);
+  assert.equal(got.length, 1);
+  assert.equal(got[0]?.[1].kind, "height");
+  // A new revision: what comes back for revision 0 is dropped.
+  loader.revision(1);
+  pending[1]?.answer(200);
+  await settle();
+  assert.equal(got.length, 1);
+  loader.want([{ key: { kind: "image", level: 2, x: 0, y: 0 }, priority: 0 }]);
+  assert.equal(asked.at(-1), "/tiles/demo/isle/image/1/2/0/0");
+  pending.at(-1)?.answer(204);
+  await settle();
+  assert.equal(got.at(-1)?.[1].kind, "none");
+  assert.equal(loader.tile({ kind: "image", level: 2, x: 0, y: 0 })?.kind, "none");
+  // Outside the map: never asked.
+  const before = asked.length;
+  loader.want([{ key: { kind: "image", level: 2, x: 9, y: 0 }, priority: 0 }]);
+  assert.equal(asked.length, before);
+  loader.stop();
+});
+
+test("a 503 asks again after a second, three times at most, then 'none'", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let asked = 0;
+  const fetcher: Fetcher = () => {
+    asked += 1;
+    return Promise.resolve({ status: 503, body: new ArrayBuffer(0) });
+  };
+  const got: Tile[] = [];
+  const loader = new TileLoader("demo", ISLAND, (_, tile) => got.push(tile), fetcher);
+  loader.revision(0);
+  loader.want([{ key: { kind: "height", level: 0, x: 1, y: 1 }, priority: 0 }]);
+  for (let i = 0; i < 4; ++i) {
+    await Promise.resolve();
+    await Promise.resolve();
+    t.mock.timers.tick(1000);
+  }
+  await Promise.resolve();
+  assert.equal(asked, 4);
+  assert.deepEqual(got, [{ kind: "none" }]);
+});
+
+test("the camera opens on the whole land from above, north up, and keeps to the map", () => {
+  const o = home(8000, 8000, 16 / 9);
+  assert.equal(o.pitch, 0);
+  assert.equal(o.yaw, 0);
+  const m = viewProjection(o, 0, 16 / 9, 8000);
+  // Every corner of the land is on screen, and the north edge is at the top.
+  for (const [x, z] of [[0, 0], [8000, 0], [0, 8000], [8000, 8000]] as const) {
+    const p = project(m, [x, 0, z]);
+    assert.ok(Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1, `${x}, ${z}: ${p.x}, ${p.y}`);
+  }
+  assert.ok(project(m, [4000, 0, 0]).y > project(m, [4000, 0, 8000]).y);
+  const c = clampOrbit({ x: -5, z: 9000, distance: 1e9, yaw: -Math.PI / 2, pitch: 2 }, 8000, 8000);
+  assert.equal(c.x, 0);
+  assert.equal(c.z, 8000);
+  assert.equal(c.pitch, PITCH_MAX);
+  assert.ok(Math.abs(c.yaw - (3 * Math.PI) / 2) < 1e-9);
+  assert.ok(c.distance < 1e6);
+  // Tilted, the eye stands south of the target, above it, and looks north.
+  const tilted = eyeOf({ x: 100, z: 100, distance: 50, yaw: 0, pitch: Math.PI / 4 }, 10);
+  assert.ok(tilted.eye[2] > 100 && tilted.eye[1] > 10);
+  assert.equal(facing(0), "north");
+  assert.equal(facing(Math.PI / 2), "east");
+  assert.equal(facing(-Math.PI / 4), "north-west");
+});
+
+test("panning goes the way the screen shows; the level follows the zoom; boxes off screen are culled", () => {
+  const o = { x: 1000, z: 1000, distance: 100, yaw: 0, pitch: 0 };
+  assert.ok(pan(o, 1, 0).x > 1000);   // right is east at yaw 0
+  assert.ok(pan(o, 0, 1).z < 1000);   // ahead is north
+  const east = { ...o, yaw: Math.PI / 2 };
+  assert.ok(pan(east, 0, 1).x > 1000);  // facing east, ahead is east
+  // Far out, the coarsest level; close in, the finest.
+  assert.equal(levelFor(ISLAND.levels, 8000, metresPerPixel(home(8000, 8000, 1), 800)), 2);
+  assert.equal(levelFor(ISLAND.levels, 8000, metresPerPixel({ ...o, distance: 300 }, 800)), 0);
+  const m = viewProjection(o, 0, 1, 8000);
+  assert.equal(mayShow(m, [990, 0, 990], [1010, 10, 1010]), true);
+  assert.equal(mayShow(m, [6000, 0, 6000], [7000, 10, 7000]), false);
+});
+
+test("the ground: tiles into a field of metres, patches with holes where nothing came, one index list", () => {
+  const field = new HeightField(ISLAND);
+  assert.equal(field.columns, 8 * 64 + 1);
+  assert.ok(Number.isNaN(field.at(0.5, 0.5)));
+  const tile = new Int16Array(HEIGHT_SAMPLES * HEIGHT_SAMPLES).fill(500);  // 50 m
+  tile[0] = NO_GROUND;
+  field.put(0, 0, tile);
+  assert.equal(field.at(0.05, 0.05), 50);
+  assert.ok(Number.isNaN(field.at(0, 0)));
+  const patch = buildPatch(field, 16, 16, 0, 0);
+  assert.equal(patch.length, PATCH * PATCH * FLOATS_PER_VERTEX);
+  assert.equal(patch[8], 1);  // the corner, no ground: a hole
+  const mid = (16 * PATCH + 16) * FLOATS_PER_VERTEX;
+  assert.equal(patch[mid + 8], 0);
+  assert.ok(Math.abs((patch[mid + 1] ?? 0) - 75) < 1e-4);  // 50 m, exaggerated by 1.5
+  assert.ok(Math.abs((patch[mid + 4] ?? 0) - 1) < 1e-6);   // flat ground's normal points up
+  assert.equal(patchIndices().length, (PATCH - 1) * (PATCH - 1) * 6);
+  const come = new Set(["0,0"]);
+  assert.equal(heightsReady(field, ISLAND, 16, 16, 0, 0, (x, y) => come.has(`${x},${y}`)), true);
+  assert.equal(heightsReady(field, ISLAND, 16, 16, 2, 0, (x, y) => come.has(`${x},${y}`)), false);
+  // A map without heights is flat and always ready.
+  const flat = new HeightField({ ...ISLAND, heights: undefined, metres: undefined });
+  assert.equal(flat.at(0.3, 0.3), 0);
+  assert.equal(heightsReady(flat, { ...ISLAND, heights: undefined }, 16, 16, 5, 5, () => false), true);
+});
