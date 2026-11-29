@@ -418,6 +418,9 @@ the ground around it (D297).
 | `GRACEUI_TOO_LATE` | It was not answered within `GRACEUI_TILE_DEADLINE_MS` (10 s), and its view had none for now |
 
 At most `GRACEUI_TILES_WAITING` (8) of a space's requests wait at once; the view is told to come back for the next.
+The game's menu asks in the same way, for the tiles it composes the map's one texture from (D301, D302): the image
+level whose whole grid fits 2048 pixels a side, and the height level no denser than that, when the player first opens
+the map at a revision; a mod cannot tell its requests from a browser's, and needs nothing more for them.
 A space with nothing yet answers none at once, then publishes its map's revision topic with a new `rev` when it has
 something, and every view asks again. GraceUI keeps tiles in memory alone, never on disk, in its log or in a report.
 

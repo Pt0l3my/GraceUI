@@ -154,7 +154,18 @@ bool MapImage::plan(const protocol::MapInfo& map, std::uint32_t rev) {
   if (map.heights && map.heights->tiles.size() == 2 && map.heights->tiles[0] > 0 && map.heights->tiles[1] > 0 &&
       map.heights->levels > 0 && map.metres && map.metres->size() == 2) {
     has_heights_ = true;
-    height_level_ = std::min<std::uint32_t>(map.heights->levels - 1, 30);
+    // The finest height level whose samples are no denser than the texture's pixels, else the coarsest: the light
+    // follows the land as closely as the texture can show it.
+    const std::uint32_t coarsest = std::min<std::uint32_t>(map.heights->levels - 1, 30);
+    height_level_ = coarsest;
+    for (std::uint32_t k = 0; k <= coarsest; ++k) {
+      const std::uint64_t across = std::uint64_t{grid_of(map.heights->tiles[0], k)} * (kMapHeightSamples - 1);
+      const std::uint64_t down = std::uint64_t{grid_of(map.heights->tiles[1], k)} * (kMapHeightSamples - 1);
+      if (across <= width_ && down <= height_) {
+        height_level_ = k;
+        break;
+      }
+    }
     height_x_ = grid_of(map.heights->tiles[0], height_level_);
     height_y_ = grid_of(map.heights->tiles[1], height_level_);
     const double step = static_cast<double>(1u << height_level_);

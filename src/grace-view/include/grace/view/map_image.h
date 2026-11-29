@@ -5,8 +5,9 @@
 // from its tiles (invariant 11's one exception, G26 (a)).
 //
 // The image comes from the finest level whose whole grid, at its scale, fits kMapTextureMax pixels a side, or else
-// from the coarsest, resampled to fit. Where the map has heights, the coarsest height level lights it as the browser's
-// relief does (D300): from the north-west, the heights drawn half as tall again; and where the space gave no image, the
+// from the coarsest, resampled to fit. Where the map has heights, the finest height level no denser than the texture
+// lights it as the browser's relief does (D300): from the north-west, the heights drawn half as tall again; and where
+// the space gave no image, the
 // land is styled in the map tokens, a ramp by height with a contour every 50 m. A tile answered none, or never
 // answered, leaves its square clear, and so does every height sample not shown (D297): nothing the space has not shown
 // is drawn (invariant 2).
@@ -84,7 +85,7 @@ class MapImage {
   double extent_h_ = 0;
   std::uint32_t tiles_x_ = 0;  // the chosen level's tiles that cover it
   std::uint32_t tiles_y_ = 0;
-  // Heights: the coarsest height level, its grid, and the fraction of level 0's grid that grid covers.
+  // Heights: the height level read, its grid, and the fraction of level 0's grid that grid covers.
   bool has_heights_ = false;
   std::uint32_t height_level_ = 0;
   std::uint32_t height_x_ = 0;

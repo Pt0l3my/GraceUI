@@ -95,11 +95,19 @@ TEST_CASE("the map's texture is planned at the finest level that fits 2048 pixel
   CHECK(image.level() == 1);  // level 0 is 4096 pixels a side; level 1, at half, 2048
   CHECK(image.width() == 2048);
   CHECK(image.height() == 2048);
-  REQUIRE(image.wants().size() == 64 + 4);  // level 1's 8 × 8, then height level 2's 2 × 2
+  // Level 1's 8 × 8, then height level 0's 8 × 8: 512 samples across, no denser than the texture's 2048 pixels.
+  REQUIRE(image.wants().size() == 64 + 64);
   CHECK(image.wants().front() == MapTileWant{false, 1, 0, 0});
   CHECK(image.wants()[63] == MapTileWant{false, 1, 7, 7});
-  CHECK(image.wants()[64] == MapTileWant{true, 2, 0, 0});
-  CHECK(image.wants().back() == MapTileWant{true, 2, 1, 1});
+  CHECK(image.wants()[64] == MapTileWant{true, 0, 0, 0});
+  CHECK(image.wants().back() == MapTileWant{true, 0, 7, 7});
+  // A small texture reads a coarser height level: 256 pixels a side take height level 1's 256 samples.
+  protocol::MapInfo tiny = isle();
+  tiny.levels = {{{16, 16}, 1.0}, {{1, 1}, 0.0625}};
+  REQUIRE(image.plan(tiny, 1));
+  CHECK(image.width() == 256);
+  CHECK(image.wants().back() == MapTileWant{true, 1, 3, 3});
+  REQUIRE(image.plan(isle(), 1));
 
   // EldenNet's sheets: no level fits, so the coarsest, its 2086 pixels resampled to 2048.
   protocol::MapInfo sheet;
@@ -139,7 +147,7 @@ TEST_CASE("a tile is taken once, of its kind's length, and only if the plan want
   CHECK_FALSE(image.put(MapTileWant{false, 1, 0, 0}, height_tile)); // a height tile's length
   CHECK(image.put(MapTileWant{false, 1, 0, 0}, image_tile));
   CHECK_FALSE(image.put(MapTileWant{false, 1, 0, 0}, image_tile));  // once
-  CHECK(image.put(MapTileWant{true, 2, 1, 1}, {}));                 // none
+  CHECK(image.put(MapTileWant{true, 0, 7, 7}, {}));                 // none
   CHECK(image.answered() == 2);
   CHECK_FALSE(image.complete());
 }

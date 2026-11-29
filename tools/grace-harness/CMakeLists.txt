@@ -3,7 +3,8 @@
 # example mods (examples/), two copies, and simulated anti-cheat hits. It links no hook library and no Dear ImGui: it is
 # the game here, and a mod through graceui-sys, nothing more. BUILD.md says how to run it under Wine.
 # The "pages" scenario is a browser too: it reaches graceui.dll's server with the server suite's own test client.
-add_executable(grace_harness main.cpp ${CMAKE_SOURCE_DIR}/src/grace-serve/io/tests/client.cpp)
+add_executable(grace_harness main.cpp ${CMAKE_SOURCE_DIR}/src/grace-serve/io/tests/client.cpp
+  ${CMAKE_SOURCE_DIR}/tools/grace-dev/island.cpp)  # the map scenario's mod answers the invented island's tiles (D300)
 set_target_properties(grace_harness PROPERTIES OUTPUT_NAME grace-harness)
 target_link_libraries(grace_harness PRIVATE grace_abi graceui_sys grace_pages grace_protocol grace_serve_core d3d12 dxgi user32 dinput8
   dxguid imm32 ws2_32)
@@ -12,7 +13,8 @@ target_compile_definitions(grace_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UN
   GRACE_BUILD_MAJOR=${PROJECT_VERSION_MAJOR} GRACE_BUILD_MINOR=${PROJECT_VERSION_MINOR}
   GRACE_BUILD_PATCH=${PROJECT_VERSION_PATCH})
 target_include_directories(grace_harness PRIVATE ${CMAKE_SOURCE_DIR}/examples/hello-panel  # what the examples draw
-  ${CMAKE_SOURCE_DIR}/examples/hello-debug-view ${CMAKE_SOURCE_DIR}/examples/hello-space ${CMAKE_SOURCE_DIR}/tools/grace-spike)
+  ${CMAKE_SOURCE_DIR}/examples/hello-debug-view ${CMAKE_SOURCE_DIR}/examples/hello-space ${CMAKE_SOURCE_DIR}/tools/grace-spike
+  ${CMAKE_SOURCE_DIR}/tools/grace-dev)
 add_dependencies(grace_harness graceui hello_notice hello_panel hello_debug_view hello_space grace_harness_shield grace_spike
   grace_standin grace_harness_steam)
 gu_own_code(grace_harness)

@@ -2175,6 +2175,14 @@ points differ from the proposal or add to it:
   older minor, and GraceUI's log names ABI 1.12. In game a map block says "Shown in the browser view." until the
   in-game map comes (D91's panel kind, a later version); the browser view draws the relief now.
 
+*Later (2026-11-29, GraceUI 0.2.84, D301 to D304):* the game's menu draws the map too, from one texture of GraceUI's
+own a sheet, composed from your tiles through the same `GRACEUI_EVENT_TILE` (its requests look like a view's) the first
+time the player opens the sheet at a revision, and again at the first opening after each new rev; one upload each time,
+counted (G26). For your sheets that is level 2's 81 image tiles, resampled from 2086 to 2048 pixels, and height level
+1's 441 tiles (21 × 21), the finest no denser than the texture: about 522 requests a sheet a revision opened, at most 8
+waiting at once. Answer `GRACEUI_TILE_STALE` for a revision no longer current and the menu waits for the new one. At
+most three sheets keep a texture at once (48 MiB); a fourth opened lets the least recently shown one go.
+
 1. **Declare each sheet** in your page data's `maps`, with the game's three levels and their scales:
    `{"id": "...", "levels": [{"tiles": [41, 41], "scale": 1}, {"tiles": [31, 31], "scale": 0.74857},
    {"tiles": [9, 9], "scale": 0.19875}], "heights": {"tiles": [41, 41], "levels": N}, "metres": [10496, 10496],
