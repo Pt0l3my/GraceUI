@@ -846,6 +846,10 @@ class PageView {
   };
   std::optional<bool> header_state(const protocol::PageAction& a) const;  // a header switch's state (D256)
   static bool has_drawer(const protocol::Json& table);  // a table with drawer columns (D256)
+  // The columns a table's rows show in their drawers: those a narrow layout moved there (D327), then its own (D256).
+  std::vector<std::string> drawer_columns_of(const protocol::PageBlock& block, const protocol::Json& table) const;
+  // Each table's columns its last layout moved into the drawers, by the table (D327).
+  std::map<std::string, std::vector<std::string>, std::less<>> narrow_moved_;
   static bool row_has_drawer(const protocol::Json& table, const protocol::Json& row);  // ... one it fills (D262)
   static bool is_stream(const protocol::PageBlock& block);  // a live feed or a log tail (D257)
   static std::string drawer_key(const protocol::Json& row, std::size_t index);

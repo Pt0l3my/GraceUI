@@ -391,6 +391,7 @@ inline constexpr float row_compact = 36.0f;
 inline constexpr float row_head = 32.0f;
 inline constexpr float settings_row = 48.0f;
 inline constexpr float settings_control = 280.0f;
+inline constexpr float table_column_min = 96.0f;
 }  // namespace size
 
 namespace radius {

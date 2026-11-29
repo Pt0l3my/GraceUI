@@ -2680,10 +2680,12 @@ void PageView::rebuild() {
           if (paged != nullptr && paged->fresh) {
             focus_.push_back({FocusKind::paging, cell_base(block) + "/fresh", 0, &block});  // "New rows · Show" (D254)
           }
-          const bool drawers = has_drawer(*table);
+          const std::vector<std::string> drawer_ids = drawer_columns_of(block, *table);
           for (const std::size_t r : shown_rows(block, (*table)["rows"])) {
             const Json& row = (*table)["rows"][r];
-            if (drawers && row.is_object() && row_has_drawer(*table, row)) {
+            if (row.is_object() && std::any_of(drawer_ids.begin(), drawer_ids.end(), [&](const std::string& id) {
+                  return !cell_words(row, id).empty();
+                })) {
               // The row itself first, where its table has drawer columns and it fills one: Enter opens its drawer
               // (D256, D262).
               focus_.push_back({FocusKind::drawer, cell_base(block) + "/" + drawer_key(row, r), r, &block});
@@ -4933,6 +4935,21 @@ bool PageView::is_stream(const protocol::PageBlock& block) {
          (block.component == protocol::Component::live_feed || block.component == protocol::Component::log_tail);
 }
 
+std::vector<std::string> PageView::drawer_columns_of(const protocol::PageBlock& block, const Json& table) const {
+  std::vector<std::string> ids;
+  if (const auto moved = narrow_moved_.find(cell_base(block)); moved != narrow_moved_.end()) {
+    ids = moved->second;  // a narrow table's last columns (D327), first
+  }
+  if (table.is_object() && table.contains("columns") && table["columns"].is_array()) {
+    for (const Json& c : table["columns"]) {
+      if (c.is_object() && c.contains("drawer") && c["drawer"] == true && c.contains("id") && c["id"].is_string()) {
+        ids.push_back(c["id"].get<std::string>());
+      }
+    }
+  }
+  return ids;
+}
+
 bool PageView::has_drawer(const Json& table) {
   if (!table.is_object() || !table.contains("columns") || !table["columns"].is_array()) {
     return false;
@@ -5876,6 +5893,7 @@ Action PageView::input_body(const Input& in) {
 
 void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList& out) {
   for (int pass = 0; pass < 2; ++pass) {
+    bool drawers_moved = false;  // a narrow table moved other columns into its drawers than before (D327)
     out.clear();
     out.generation = fonts.generation;
     const float s = viewport.scale;
@@ -8305,7 +8323,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float table_x = x0 + card_pad;
             const float table_w = content_w - 2 * card_pad;
             const float gap12 = std::round(12 * s);
-            const float lead_w = drawer_columns.empty() ? 0.0f : std::round(20 * s);
             // A row's controls at its right, by their own words (a pressed button's "Working…" may narrow its cells).
             const auto controls_of = [&](const Json& line) {
               float w = 0;
@@ -8324,9 +8341,38 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             for (const std::size_t r : shown_lines) {
               widest_controls = std::max(widest_controls, controls_of(rows[r]));
             }
-            const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
             const float slots_x = table_x + table_w / 3;
             const float slots_w = table_x + table_w - widest_controls - slots_x;
+            // A narrow table (§4.2.5, D327): its last text columns go into each row's drawer, one at a time from the
+            // end, while its slots would be narrower than table.column.min; the first column stays, and so does a row
+            // secret's, whose status is read beside its control. Which went is kept for the focus list, so that a row
+            // with a drawer has its focus stop; a change of them lays the page out again.
+            {
+              std::vector<std::string> moved;
+              std::size_t shown_count = text_columns.size();
+              const float column_min = std::round(size::table_column_min * s);
+              for (std::size_t k = text_columns.size(); k-- > 1 && shown_count > 1;) {
+                if (std::floor(slots_w / static_cast<float>(shown_count - 1)) >= column_min) {
+                  break;
+                }
+                if (block.row_secret && text_columns[k] == block.row_secret->column) {
+                  continue;
+                }
+                moved.insert(moved.begin(), text_columns[k]);
+                drawer_columns.insert(drawer_columns.begin(), {text_columns[k], text_labels[k]});
+                text_columns.erase(text_columns.begin() + static_cast<std::ptrdiff_t>(k));
+                text_labels.erase(text_labels.begin() + static_cast<std::ptrdiff_t>(k));
+                text_numeric.erase(text_numeric.begin() + static_cast<std::ptrdiff_t>(k));
+                --shown_count;
+              }
+              auto& kept_moved = narrow_moved_[cell_base(block)];
+              if (kept_moved != moved) {
+                kept_moved = std::move(moved);
+                drawers_moved = true;
+              }
+            }
+            const float lead_w = drawer_columns.empty() ? 0.0f : std::round(20 * s);
+            const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
             const float even_w = slot_count > 0 ? std::floor(slots_w / static_cast<float>(slot_count)) : 0.0f;
             const bool slotted = slot_count > 0 && even_w >= std::round(64 * s);
             // A cell's words in its slot: a row secret's status in words alone, its label in the header (D194, D260).
@@ -8400,9 +8446,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const auto refusal = sw != nullptr ? refusals_.find(cell_id) : refusals_.end();
               const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, table_row_h};
               // A row with a drawer (D256): a mark at its start, pointing down while its drawer is open.
-              const std::string drawer_id = drawer_columns.empty() || !row_has_drawer(*table, line)
-                                                ? std::string()
-                                                : cell_base(block) + "/" + drawer_key(line, r);
+              const bool fills_drawer =
+                  line.is_object() && std::any_of(drawer_columns.begin(), drawer_columns.end(), [&](const auto& d) {
+                    return !cell_words(line, d.first).empty();
+                  });
+              const std::string drawer_id =
+                  !fills_drawer ? std::string() : cell_base(block) + "/" + drawer_key(line, r);
               const auto open_at = drawer_id.empty() ? drawer_open_.end() : drawer_open_.find(cell_base(block));
               const bool drawer_shown = open_at != drawer_open_.end() && cell_base(block) + "/" + open_at->second == drawer_id;
               if ((sw != nullptr || !drawer_id.empty()) && hovered(row)) {
@@ -9456,6 +9505,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     out.reveal_serial = reveal_serial_;
     // Keep the focused element in view, unless the wheel has scrolled since a key last moved focus; within the page's
     // length either way. Then lay out once more.
+    if (pass == 0 && drawers_moved) {
+      // Rows gained or lost their drawers: the focus list again, the focused element kept, and the page once more.
+      const std::string was = name_of(Scope::page, page_focus_);
+      rebuild();
+      if (scope_ == Scope::page) {
+        for (std::size_t i = 0; i < focus_.size(); ++i) {
+          if (name_of(Scope::page, i) == was) {
+            page_focus_ = i;
+            break;
+          }
+        }
+      }
+      continue;
+    }
     if (pass == 0) {
       const float margin = std::round(24 * s);
       float next = scroll_;

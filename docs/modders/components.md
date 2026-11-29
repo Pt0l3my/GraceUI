@@ -42,6 +42,9 @@ A table's body has its `columns` and its `rows`:
   - `switch: {command, key, on, off}` makes each cell a switch. It shows the state the space published, and sends
     `command` with the row's `key` and `on` (D181).
 - Each row is an object of its members.
+- Put the columns most important first. On a narrow screen (a Steam Deck, a narrow browser window) a table's last
+  plain columns move into each row's drawer while a column would be narrower than 96 px. The first column, a switch's
+  and a row secret's stay (GraceUI 0.2.104, D327).
 
 On the block:
 - `row_actions`: up to three buttons on each row. Each sends its `command` with the row's `key` member.

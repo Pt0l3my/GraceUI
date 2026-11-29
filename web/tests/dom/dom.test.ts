@@ -1429,6 +1429,51 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a narrow table moves its last columns into each row's drawer; a wider one fewer (§4.2.5, D327)", async () => {
+    const many = () => {
+      const spaces = builtinSpaces();
+      const topics = spaces.find((sp) => sp.pages.topics.some((t) => t.id === "lantern.keepers"))?.topics;
+      const keepers = topics?.["lantern.keepers"] as JsonObject | undefined;
+      const columns = keepers?.columns as JsonObject[];
+      const rows = keepers?.rows as JsonObject[];
+      for (let k = 1; k <= 8; ++k) {
+        columns.splice(columns.length - 1, 0, { id: `c${k}`, label: `Col ${k}` });
+        for (const row of rows) {
+          row[`c${k}`] = `${k * 10}`;
+        }
+      }
+      return spaces;
+    };
+    let movedNarrow = 0;
+    for (const [width, narrow] of [[900, true], [2560, false]] as const) {
+      const { page, close } = await fresh(many(), { width, height: 900 });
+      try {
+        await openFromRail(page, "lanterns", "demo.keepers");
+        const table = page.locator("main .table").first();
+        await table.locator("tbody tr").first().waitFor();
+        await page.waitForTimeout(100);  // measured, then laid out again
+        const heads = await table.locator("thead th").allTextContents();
+        const moved = Number(await table.getAttribute("data-moved") ?? "0");
+        if (!narrow) {
+          assert.ok(moved < movedNarrow, `at ${width}: fewer moved (${moved} of ${movedNarrow}; ${heads.join(", ")})`);
+          assert.ok(heads.includes("Col 5"));
+          continue;
+        }
+        movedNarrow = moved;
+        assert.ok(heads.includes("Keeper"), "the first column stays");
+        assert.ok(!heads.includes("Col 8"), `the last moved (${heads.join(", ")})`);
+        assert.ok(Number(await table.getAttribute("data-moved")) >= 1);
+        await table.locator("[data-drawer='k3']").click();  // Ada Marsh, with no notes: her drawer holds the moved
+        const drawer = page.locator(".table__drawer .drawer");
+        await drawer.waitFor();
+        assert.ok((await drawer.locator(".drawer__label").allTextContents()).includes("Col 8"));
+        assert.ok((await drawer.locator(".drawer__value").allTextContents()).includes("80"));
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("a stream's filter bar: its level filter and its search over the rows it holds, newest first (D257)", async () => {
     const { page, close } = await fresh();
     try {
