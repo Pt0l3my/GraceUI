@@ -348,6 +348,7 @@ class Engine {
   std::atomic<std::size_t> stat_tiles_none_{0};
   std::atomic<std::size_t> stat_tiles_refused_{0};
   std::atomic<std::size_t> stat_tile_bytes_{0};
+  std::atomic<std::size_t> stat_tile_entries_{0};
   std::atomic<std::size_t> stat_devices_{0};
   std::atomic<std::size_t> stat_device_connections_{0};
 };

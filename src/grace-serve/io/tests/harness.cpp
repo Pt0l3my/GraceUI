@@ -293,6 +293,7 @@ Fixture::Fixture(Options options) {
     }
     config.network_addresses = options.network;
     config.paired_wake = options.paired_wake;
+    config.tile_cache_entries = options.tile_cache_entries;
     config.log = [this](LogLevel, std::string_view line) {
       std::lock_guard lock(log_mutex_);
       logs_.emplace_back(line);

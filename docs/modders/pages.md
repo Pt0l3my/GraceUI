@@ -159,7 +159,7 @@ more than the menu can draw (0.2.92, D316).
 | `shown_with` | Present only while this switch of the space's is on (1.17) |
 | `gate` | Words asked once a session before it opens, with a confirm label; a browser-only page's (1.17) |
 | `ribbon` | A band at its top while it is open, at most 32 characters (1.17) |
-| `pc_only` | Never in a paired device's view (1.20) |
+| `pc_only` | Never in a paired device's view (1.20); a map only such pages draw is kept to this PC whole, its tiles and its layers' topics and seen command with it |
 | `flow` | A setup flow outside the rail, its tabs its steps (1.23, below) |
 
 ### Sections

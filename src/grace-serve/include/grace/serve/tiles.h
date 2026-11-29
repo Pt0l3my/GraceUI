@@ -32,6 +32,9 @@ inline constexpr std::size_t kHeightTileBytes = kHeightSamples * kHeightSamples 
 // server keeps of answered tiles, in memory alone (EST, D299).
 inline constexpr std::size_t kMaxTileRequests = 8;
 inline constexpr std::size_t kTileCacheBytes = std::size_t{32} << 20;
+// And its entries, a none's among them though it holds no bytes, so that a space answering none to every revision
+// asked cannot grow it without end (EST; D320): some 3,970 height tiles fill the bytes first.
+inline constexpr std::size_t kTileCacheEntries = 8192;
 
 constexpr std::size_t tile_bytes(TileKind kind) noexcept {
   return kind == TileKind::image ? kImageTileBytes : kHeightTileBytes;
