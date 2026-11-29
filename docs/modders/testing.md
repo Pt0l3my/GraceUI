@@ -109,3 +109,10 @@ time, from one thread: `graceui_mock_reset` starts the next.
 **What it does not do.** It draws nothing and runs no present thread, keeps no clock (a notice never times out, and
 the notices never fill), and has no Hotkeys page, browser or server. Those are GraceUI's, tested by its harness on Windows; a mod's own panels and pages
 are seen in game or with grace-dev.
+
+## GraceUI's own test build
+
+GraceUI's test build (`GRACEUI_TEST_EXPORTS=ON`) adds the exports of `graceui_test.h`, which GraceUI's harness and
+EldenNet's test their work with in a real Direct3D 12 frame under Wine; a release build has none, and no mod calls them
+in a player's game. A struct they fill grows only at its end, and each export writes as far as your `size` reaches and
+no further (0.2.91, D315), so a harness built against an older copy of the header keeps working with a newer test DLL.
