@@ -472,7 +472,7 @@ TEST_CASE("a flow (D278): the step its space publishes, Back, Skip, Next and Don
   REQUIRE(view.open("demo.setup"));
   view.set_topic("lantern.setup", Json::object({{"step", Json("dusk")}}));
   CHECK(view.focused() == "flow:next");
-  view.layout(Viewport{640, 360, 1.0f}, test::fonts(), list);
+  view.layout(Viewport{440, 360, 1.0f}, test::fonts(), list);  // a page of 384 px beside the collapsed rail (D294)
   CHECK(list.dump().find("Step 1 of 4") != std::string::npos);
 }
 
@@ -4467,4 +4467,50 @@ TEST_CASE("compact table rows are 36 px tall, but in pad mode; the rest of the p
   DisplayList list;
   menu.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
   CHECK(menu.bounds_of("setting:ui.menu.theme").row.h >= 48);
+}
+
+TEST_CASE("under 1100 px of menu width the rail collapses to its marks; the open category's pages in a flyout (§3.13, D294)") {
+  PageView view = loaded("demo", "demo.lamps");
+  DisplayList list;
+  const Viewport narrow{1024, 768, 1.5f};  // 683 px of menu width at its scale
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  CHECK_FALSE(view.rail_collapsed());
+  view.layout(narrow, test::fonts(), list);
+  REQUIRE(view.rail_collapsed());
+  const float rail_w = std::round(56 * 1.5f);
+  const PageView::Bounds records = view.bounds_of("rail:records");
+  CHECK(records.row.w == doctest::Approx(rail_w));
+  CHECK(records.row.x == doctest::Approx(0));
+  // The space's name by its first letter; no page row while focus is on the page.
+  CHECK(list.dump().find("glyphs 1 \"D\"") != std::string::npos);
+  CHECK(view.bounds_of("rail:demo.lamps").row.w == 0);
+  // Back to the rail: focus on the open page, its category's pages in the flyout beside the rail, under its name.
+  press(view, Key::back);
+  REQUIRE(view.scope() == Scope::rail);
+  CHECK(view.focused() == "rail:demo.lamps");
+  view.layout(narrow, test::fonts(), list);
+  const PageView::Bounds lamps = view.bounds_of("rail:demo.lamps");
+  CHECK(lamps.row.x == doctest::Approx(rail_w));
+  CHECK(lamps.row.w == doctest::Approx(std::round(240 * 1.5f)));
+  CHECK(view.bounds_of("rail:demo.log").row.w > 0);
+  CHECK(list.dump().find("\"Records\"") != std::string::npos);  // the flyout's title
+  // ↑ walks the flyout as the rail's own order: Log, then the category's mark, where the flyout stays and no tag shows.
+  while (view.focused() != "rail:records") {
+    press(view, Key::up);
+  }
+  view.layout(narrow, test::fonts(), list);
+  CHECK(view.bounds_of("rail:demo.log").row.w > 0);
+  // Up to Lanterns, a closed category: the flyout goes, and the mark's name shows in a tag beside it.
+  press(view, Key::up);
+  REQUIRE(view.focused() == "rail:lanterns");
+  view.layout(narrow, test::fonts(), list);
+  CHECK(view.bounds_of("rail:demo.log").row.w == 0);
+  CHECK(list.dump().find("\"Lanterns\"") != std::string::npos);
+  // A press on a flyout's page opens it.
+  press(view, Key::down);
+  view.layout(narrow, test::fonts(), list);
+  const PageView::Bounds log = view.bounds_of("rail:demo.log");
+  REQUIRE(log.row.w > 0);
+  view.pointer(Pointer{Pointer::Kind::press, log.row.x + log.row.w / 2, log.row.y + log.row.h / 2, 0});
+  CHECK(view.page() == "demo.log");
 }
