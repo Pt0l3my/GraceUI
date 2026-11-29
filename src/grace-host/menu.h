@@ -7,6 +7,7 @@
 #pragma once
 
 #include "grace/input/keys.h"
+#include "grace/view/hdr.h"
 
 #include <cstdint>
 
@@ -23,6 +24,10 @@ float bake_scale(std::uint32_t height) noexcept;
 bool bake_plain() noexcept;
 // Whether GraceUI's theme is Grace Clear (ui.menu.theme), for what the present thread draws in it: the pointer.
 bool clear_theme() noexcept;
+// ui.hdr and ui.paper_white_nits as GraceUI's store holds them, for the present thread's HDR path (D321): auto and 203
+// until the store is read.
+grace::view::HdrSetting hdr_setting() noexcept;
+float paper_white_nits() noexcept;
 
 // The window procedure, on a fresh press of the menu key with no holder: asks for input as the menu; granted, GraceUI's
 // thread lays out the first frame; not now, one of GraceUI's notices says why (§5.1).

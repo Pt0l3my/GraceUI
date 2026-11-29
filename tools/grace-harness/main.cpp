@@ -51,6 +51,7 @@
 #include "grace/pages/builtin.h"
 #include "grace/protocol/messages.h"  // kProtocolMinor: page data for a newer GraceUI (D264)
 #include "grace/serve/codec.h"
+#include "grace/tokens.h"  // the HDR scenario's grounds (D321)
 #include "graceui_sys.hpp"
 #include "graceui_test.h"
 #include "hello_debug_view.h"
@@ -157,7 +158,8 @@ bool close_to(std::uint32_t pixel, Colour c, int tolerance) {
 struct Frame {
   UINT width = 0;
   UINT height = 0;
-  std::vector<std::uint32_t> pixels;
+  std::vector<std::uint32_t> pixels;  // a 4-byte format's (RGBA8, BGRA8, RGB10A2), as it lies
+  std::vector<std::uint16_t> halves;  // a 16-bit float buffer's, four a pixel (D321)
   std::uint32_t at(UINT x, UINT y) const { return pixels[static_cast<std::size_t>(y) * width + x]; }
 };
 
@@ -649,14 +651,23 @@ class Game {
     Frame frame;
     frame.width = static_cast<UINT>(desc.Width);
     frame.height = desc.Height;
-    frame.pixels.resize(static_cast<std::size_t>(frame.width) * frame.height);
+    const bool wide = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;  // D321's scenario
+    if (wide) {
+      frame.halves.resize(static_cast<std::size_t>(frame.width) * frame.height * 4);
+    } else {
+      frame.pixels.resize(static_cast<std::size_t>(frame.width) * frame.height);
+    }
     void* mapped = nullptr;
     const D3D12_RANGE everything{0, static_cast<SIZE_T>(bytes)};
     require(readback_->Map(0, &everything, &mapped), "Map");
     const unsigned char* rows = static_cast<const unsigned char*>(mapped) + footprint.Offset;
     for (UINT y = 0; y < frame.height; ++y) {
-      std::memcpy(&frame.pixels[static_cast<std::size_t>(y) * frame.width],
-                  rows + static_cast<std::size_t>(y) * footprint.Footprint.RowPitch, frame.width * 4u);
+      const unsigned char* row = rows + static_cast<std::size_t>(y) * footprint.Footprint.RowPitch;
+      if (wide) {
+        std::memcpy(&frame.halves[static_cast<std::size_t>(y) * frame.width * 4], row, frame.width * 8u);
+      } else {
+        std::memcpy(&frame.pixels[static_cast<std::size_t>(y) * frame.width], row, frame.width * 4u);
+      }
     }
     const D3D12_RANGE nothing{0, 0};
     readback_->Unmap(0, &nothing);
@@ -669,6 +680,15 @@ class Game {
     wait_idle();
     release_buffers();
     const HRESULT result = swap_chain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    acquire_buffers();
+    return result;
+  }
+
+  // ResizeBuffers to a new format, as a game's HDR switch does (D321).
+  HRESULT reformat(DXGI_FORMAT format) {
+    wait_idle();
+    release_buffers();
+    const HRESULT result = swap_chain_->ResizeBuffers(0, width_, height_, format, 0);
     acquire_buffers();
     return result;
   }
@@ -707,7 +727,7 @@ class Game {
   ID3D12Device* device() const { return device_; }
 
  private:
-  static constexpr UINT64 kReadbackBytes = 1920ull * 1088 * 4;  // a 1920 x 1080 frame, its rows aligned
+  static constexpr UINT64 kReadbackBytes = 1920ull * 1088 * 8;  // a 1920 x 1080 frame of 8-byte pixels, rows aligned
 
   void transition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
     D3D12_RESOURCE_BARRIER barrier{};
@@ -7220,6 +7240,263 @@ void run_settings_bad(const std::wstring& dll) {
   DeleteFileW(file.c_str());
 }
 
+// ---- The HDR path (D321; DESIGN §3.14, D26). GraceUI starts with ui.hdr on and a paper white of 160 nits kept, on an
+// 8-bit swap chain, drawn directly; the game then turns its buffers into 16-bit float ones (scRGB), and 10-bit ones
+// (HDR10, on: no HDR display under Wine), and back to 8 bits. At pixels that hold the page's ground and the backdrop
+// beside the menu in the first frame, each later frame holds what the composite makes of them, by this harness's own
+// arithmetic: linear light at 160 / 80, then BT.2020 in PQ at 160 nits; the backdrop opaque in HDR, dimmed in SDR.
+
+float half_to_float(std::uint16_t h) {
+  const std::uint32_t exponent = (h >> 10) & 0x1Fu;
+  const std::uint32_t mantissa = h & 0x3FFu;
+  float value = 0.0f;
+  if (exponent == 0) {
+    value = std::ldexp(static_cast<float>(mantissa), -24);
+  } else if (exponent == 31) {
+    value = mantissa != 0 ? NAN : INFINITY;
+  } else {
+    value = std::ldexp(static_cast<float>(mantissa | 0x400u), static_cast<int>(exponent) - 25);
+  }
+  return (h & 0x8000u) != 0 ? -value : value;
+}
+
+float linear_of(std::uint8_t c) {
+  const float v = static_cast<float>(c) / 255.0f;
+  return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+}
+
+float pq_of(float nits) {
+  const float y = std::clamp(nits / 10000.0f, 0.0f, 1.0f);
+  const float p = std::pow(y, 0.1593017578125f);
+  return std::pow((0.8359375f + 18.8515625f * p) / (1.0f + 18.6875f * p), 78.84375f);
+}
+
+struct Light {
+  float r, g, b;
+};
+
+Light scrgb_of(Colour c, float paper) {
+  const float k = paper / 80.0f;
+  return {linear_of(c.r) * k, linear_of(c.g) * k, linear_of(c.b) * k};
+}
+
+Light hdr10_of(Colour c, float paper) {
+  const float r = linear_of(c.r);
+  const float g = linear_of(c.g);
+  const float b = linear_of(c.b);
+  return {pq_of((0.6274039f * r + 0.3292830f * g + 0.0433131f * b) * paper),
+          pq_of((0.0690973f * r + 0.9195404f * g + 0.0113623f * b) * paper),
+          pq_of((0.0163914f * r + 0.0880133f * g + 0.8955953f * b) * paper)};
+}
+
+Light scrgb_at(const Frame& frame, UINT x, UINT y) {
+  const std::size_t i = (static_cast<std::size_t>(y) * frame.width + x) * 4;
+  return {half_to_float(frame.halves[i]), half_to_float(frame.halves[i + 1]), half_to_float(frame.halves[i + 2])};
+}
+
+Light hdr10_at(const Frame& frame, UINT x, UINT y) {
+  const std::uint32_t p = frame.at(x, y);
+  return {static_cast<float>(p & 0x3FFu) / 1023.0f, static_cast<float>((p >> 10) & 0x3FFu) / 1023.0f,
+          static_cast<float>((p >> 20) & 0x3FFu) / 1023.0f};
+}
+
+bool near_light(Light a, Light b, float relative, float absolute) {
+  const auto within = [&](float x, float y) { return std::fabs(x - y) <= std::fabs(y) * relative + absolute; };
+  return within(a.r, b.r) && within(a.g, b.g) && within(a.b, b.b);
+}
+
+std::string describe_light(Light l) {
+  char text[64];
+  std::snprintf(text, sizeof text, "%.4f,%.4f,%.4f", l.r, l.g, l.b);
+  return text;
+}
+
+struct Spot {
+  UINT x;
+  UINT y;
+};
+
+// Of `spots`, how many hold `expected` in `frame` by `at`, within the tolerance.
+template <typename At>
+int matching(const Frame& frame, const std::vector<Spot>& spots, At at, Light expected, float relative, float absolute,
+             std::string& first_miss) {
+  int n = 0;
+  for (const Spot& spot : spots) {
+    const Light seen = at(frame, spot.x, spot.y);
+    if (near_light(seen, expected, relative, absolute)) {
+      ++n;
+    } else if (first_miss.empty()) {
+      first_miss = std::to_string(spot.x) + "," + std::to_string(spot.y) + " " + describe_light(seen);
+    }
+  }
+  return n;
+}
+
+void run_hdr(const std::wstring& dll) {
+  g_keep_settings = true;
+  const std::wstring file = settings_file_of(dll);
+  CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
+  const HANDLE out =
+      CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const char kept[] = "{\"values\": {\"ui.hdr\": \"on\", \"ui.paper_white_nits\": 160}}";
+  DWORD written = 0;
+  if (out != INVALID_HANDLE_VALUE) {
+    WriteFile(out, kept, sizeof kept - 1, &written, nullptr);
+    CloseHandle(out);
+  }
+  // 1600 by 600: the menu 1140 wide at its height's 1.9, the game's image beside it on either side.
+  Game game(false, 1600, 600);
+  const HWND window = game.window();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  frames(game, 5);
+  const GraceUiTestState sdr = grace.state();
+  check(written > 0 && sdr.hdr_path == GRACEUI_TEST_HDR_DIRECT && sdr.paper_white_nits == 80 &&
+            sdr.hdr_composites == 0 && grace.setting("ui.hdr") == "\"on\"" &&
+            grace.setting("ui.paper_white_nits") == "160",
+        "hdr: 8 bits, drawn directly",
+        "ui.hdr %s, ui.paper_white_nits %s kept; on an 8-bit buffer the path is %u (0: direct), at %u nits, %llu "
+        "composites; the display %u",
+        grace.setting("ui.hdr").c_str(), grace.setting("ui.paper_white_nits").c_str(), sdr.hdr_path,
+        sdr.paper_white_nits, static_cast<unsigned long long>(sdr.hdr_composites), sdr.display_space);
+
+  press(window, VK_F5, kScanF5);
+  const GraceUiTestMenu opened = menu_after(game, grace, 0);
+  const Frame first = game.frame_and_read(kInputColour, PresentWith::present);
+  const grace::tokens::Palette& palette = grace::tokens::kGrace.colour;
+  const grace::tokens::Rgba ground_1 = grace::tokens::colour(palette, grace::tokens::Colour::ground_1);
+  const grace::tokens::Rgba ground_0 = grace::tokens::colour(palette, grace::tokens::Colour::ground_0);
+  const Colour page{ground_1.r, ground_1.g, ground_1.b};
+  const Colour rail{ground_0.r, ground_0.g, ground_0.b};
+  // The page's ground, on a grid over the menu; the backdrop, on a grid beside it, as dimmed in this first frame.
+  std::vector<Spot> page_spots;
+  std::vector<Spot> backdrop_spots;
+  const UINT menu_x = (1600 - 1140) / 2;
+  std::uint32_t dimmed = 0;
+  for (UINT y = 20; y < 580; y += 16) {
+    for (UINT x = 4; x < 1596; x += 16) {
+      const std::uint32_t p = first.at(x, y);
+      if (x >= menu_x + 8 && x < menu_x + 1132 && channel(p, 0) == page.r && channel(p, 8) == page.g &&
+          channel(p, 16) == page.b) {
+        page_spots.push_back({x, y});
+      } else if (x < menu_x - 8 || x >= menu_x + 1148) {
+        if (dimmed == 0) {
+          dimmed = p;
+        }
+        if (p == dimmed) {
+          backdrop_spots.push_back({x, y});
+        }
+      }
+    }
+  }
+  const bool backdrop_dimmed = !backdrop_spots.empty() && !close_to(dimmed, rail, 1) &&
+                               !close_to(dimmed, Colour{kInputColour.r, kInputColour.g, kInputColour.b}, 1);
+  check(opened.open == 1 && page_spots.size() >= 200 && backdrop_spots.size() >= 400 && backdrop_dimmed,
+        "hdr: the first frame, in SDR",
+        "the menu %s; %zu of the grid's spots hold the page's ground, %zu beside the menu the backdrop, %s (dimmed, "
+        "neither ground.0 nor the game's colour)",
+        opened.open != 0 ? "open" : "NOT OPEN", page_spots.size(), backdrop_spots.size(), describe(dimmed).c_str());
+  save_shot(first, "hdr-sdr-1600x600.bmp");
+
+  // 2. scRGB: the game's buffers turned into 16-bit float ones.
+  const HRESULT to_float = game.reformat(DXGI_FORMAT_R16G16B16A16_FLOAT);
+  GraceUiTestState state = grace.state();
+  for (int i = 0;
+       i < 100 && SUCCEEDED(to_float) && (state.hdr_path != GRACEUI_TEST_HDR_SCRGB || state.hdr_composites == 0); ++i) {
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(10);
+    state = grace.state();
+  }
+  frames(game, 3);  // the menu laid out again with its backdrop for HDR
+  const Frame wide = game.frame_and_read(kInputColour, PresentWith::present);
+  state = grace.state();
+  std::string page_miss;
+  std::string backdrop_miss;
+  const Light page_scrgb = scrgb_of(page, 160.0f);
+  const Light rail_scrgb = scrgb_of(rail, 160.0f);
+  const int page_scrgb_n =
+      SUCCEEDED(to_float) ? matching(wide, page_spots, scrgb_at, page_scrgb, 0.03f, 0.0005f, page_miss) : 0;
+  const int backdrop_scrgb_n =
+      SUCCEEDED(to_float) ? matching(wide, backdrop_spots, scrgb_at, rail_scrgb, 0.03f, 0.0005f, backdrop_miss) : 0;
+  check(SUCCEEDED(to_float) && state.hdr_path == GRACEUI_TEST_HDR_SCRGB && state.paper_white_nits == 160 &&
+            state.hdr_composites > 0 && page_scrgb_n * 100 >= static_cast<int>(page_spots.size()) * 95 &&
+            backdrop_scrgb_n * 100 >= static_cast<int>(backdrop_spots.size()) * 95,
+        "hdr: scRGB, at paper white",
+        "ResizeBuffers to 16-bit float 0x%08lX; the path %u (1: scRGB) at %u nits, %llu composites; the page's ground "
+        "%s expected at %d of %zu spots, the backdrop opaque %s at %d of %zu (first miss: %s; %s)",
+        static_cast<unsigned long>(to_float), state.hdr_path, state.paper_white_nits,
+        static_cast<unsigned long long>(state.hdr_composites), describe_light(page_scrgb).c_str(), page_scrgb_n,
+        page_spots.size(), describe_light(rail_scrgb).c_str(), backdrop_scrgb_n, backdrop_spots.size(),
+        page_miss.empty() ? "none" : page_miss.c_str(), backdrop_miss.empty() ? "none" : backdrop_miss.c_str());
+
+  // 3. HDR10: 10-bit buffers, ui.hdr on.
+  const HRESULT to_ten = game.reformat(DXGI_FORMAT_R10G10B10A2_UNORM);
+  const std::uint64_t composites_before = state.hdr_composites;
+  for (int i = 0; i < 100 && SUCCEEDED(to_ten) &&
+                  (state.hdr_path != GRACEUI_TEST_HDR_HDR10 || state.hdr_composites == composites_before);
+       ++i) {
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(10);
+    state = grace.state();
+  }
+  frames(game, 3);
+  const Frame ten = game.frame_and_read(kInputColour, PresentWith::present);
+  state = grace.state();
+  page_miss.clear();
+  backdrop_miss.clear();
+  const Light page_pq = hdr10_of(page, 160.0f);
+  const Light rail_pq = hdr10_of(rail, 160.0f);
+  const int page_pq_n =
+      SUCCEEDED(to_ten) ? matching(ten, page_spots, hdr10_at, page_pq, 0.0f, 2.5f / 1023, page_miss) : 0;
+  const int backdrop_pq_n =
+      SUCCEEDED(to_ten) ? matching(ten, backdrop_spots, hdr10_at, rail_pq, 0.0f, 2.5f / 1023, backdrop_miss) : 0;
+  check(SUCCEEDED(to_ten) && state.hdr_path == GRACEUI_TEST_HDR_HDR10 && state.paper_white_nits == 160 &&
+            page_pq_n * 100 >= static_cast<int>(page_spots.size()) * 95 &&
+            backdrop_pq_n * 100 >= static_cast<int>(backdrop_spots.size()) * 95,
+        "hdr: HDR10, BT.2020 in PQ",
+        "ResizeBuffers to 10 bits 0x%08lX; the path %u (2: HDR10) at %u nits; the page's ground %s expected at %d of "
+        "%zu spots, the backdrop %s at %d of %zu (first miss: %s; %s)",
+        static_cast<unsigned long>(to_ten), state.hdr_path, state.paper_white_nits, describe_light(page_pq).c_str(),
+        page_pq_n, page_spots.size(), describe_light(rail_pq).c_str(), backdrop_pq_n, backdrop_spots.size(),
+        page_miss.empty() ? "none" : page_miss.c_str(), backdrop_miss.empty() ? "none" : backdrop_miss.c_str());
+
+  // 4. Back to 8 bits: drawn directly again, the backdrop dimmed, nothing composited.
+  const HRESULT to_eight = game.reformat(DXGI_FORMAT_R8G8B8A8_UNORM);
+  for (int i = 0; i < 100 && SUCCEEDED(to_eight) && state.hdr_path != GRACEUI_TEST_HDR_DIRECT; ++i) {
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(10);
+    state = grace.state();
+  }
+  frames(game, 3);
+  const std::uint64_t composites_then = grace.state().hdr_composites;
+  const Frame last = game.frame_and_read(kInputColour, PresentWith::present);
+  state = grace.state();
+  int page_again = 0;
+  int backdrop_again = 0;
+  for (const Spot& spot : page_spots) {
+    page_again += close_to(last.at(spot.x, spot.y), page, 0) ? 1 : 0;
+  }
+  for (const Spot& spot : backdrop_spots) {
+    backdrop_again += last.at(spot.x, spot.y) == dimmed ? 1 : 0;
+  }
+  check(SUCCEEDED(to_eight) && state.hdr_path == GRACEUI_TEST_HDR_DIRECT && state.hdr_composites == composites_then &&
+            page_again * 100 >= static_cast<int>(page_spots.size()) * 95 &&
+            backdrop_again * 100 >= static_cast<int>(backdrop_spots.size()) * 95 && grace.state().render_off == 0,
+        "hdr: back to 8 bits",
+        "ResizeBuffers to 8 bits 0x%08lX; the path %u, no composite since (%llu); the page's ground as before at %d of "
+        "%zu spots, the backdrop dimmed again at %d of %zu; the render path %s",
+        static_cast<unsigned long>(to_eight), state.hdr_path, static_cast<unsigned long long>(state.hdr_composites),
+        page_again, page_spots.size(), backdrop_again, backdrop_spots.size(),
+        grace.state().render_off != 0 ? "TURNED OFF" : "on");
+  press(window, VK_ESCAPE, 0x01);
+  faded_out(game, grace);
+  DeleteFileW(file.c_str());
+}
+
 // ---- A first run on a Steam Deck (G6, D289): with no settings file, GraceUI asks the Steam library the game loaded whether
 // this is a Deck, at each wake until Steam is started, and on one sets the Menu size to 1.35, kept for the next session;
 // where the library is not there, Steam's SteamDeck=1 in the environment says so; a run that found a settings file asks
@@ -12238,6 +12515,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"editor") {
     std::printf("-- scenario: the editor block in game (G38, D217)\n");
     run_editor(dll);
+  } else if (scenario == L"hdr") {
+    std::printf("-- scenario: the HDR path, composited into float and 10-bit buffers (D321)\n");
+    run_hdr(dll);
   } else if (scenario == L"menu-map") {
     std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
     run_menu_map(dll);
@@ -12371,7 +12651,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-map", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-map", L"hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

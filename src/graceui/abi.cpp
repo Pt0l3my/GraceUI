@@ -20,7 +20,9 @@ namespace {
 // A sized test struct is filled as the ABI's own structs are (D315, GraceUI 0.2.91): a full copy filled, then as much
 // of it as the caller's `size` reaches written back, its size kept; 0 only below the struct's first form, `first`. So
 // a harness built against an older graceui_test.h keeps reading every field it knows from a newer test DLL, and
-// nothing past its own struct is written.
+// nothing past its own struct is written. `first` never moves: a struct that has never grown passes sizeof(T), and when
+// one grows, its call passes offsetof(T, its first appended field) from then on, today's size, as GraceUiTestState's
+// and GraceUiTestMenu's do (Engine's slice 10).
 template <typename T, typename Fill>
 uint32_t fill_sized(T* out, std::size_t first, Fill fill) {
   if (out == nullptr || out->size < first) {

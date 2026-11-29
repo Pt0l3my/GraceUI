@@ -2326,3 +2326,25 @@ A security review of the map's route found three things, fixed in 0.2.96:
 - **What to do.** Nothing: a map EldenNet draws on a page a device sees is unchanged. If you keep a map to this PC (a
   developer's view, say), its layers now follow it, with no field of yours to set.
 - **No change to the protocol or the ABI** (1.26, 1.13).
+
+## 124. The menu and panels in HDR (2026-11-29, D321; GraceUI 0.2.97)
+
+GraceUI now composites everything it draws, EldenNet's panels and notices among it, into an HDR back buffer: in
+scRGB for a 16-bit float buffer, in HDR10 for a 10-bit one on an HDR display. It scales the UI to the player's paper
+white (`ui.paper_white_nits`, 203 by default) and keeps the menu's backdrop opaque in HDR (D26). Your NPC §10.7 rules
+are GraceUI's, as G15 moved them: nothing is left for EldenNet to apply.
+
+- **What to do.** Nothing in code. Draw your panels in sRGB as before; GraceUI linearises them. If EldenNet's own
+  settings page named `ui.hdr` or `ui.paper_white_nits`, they are GraceUI's settings now, on GraceUI › Menu › Screen.
+- **Your checks.** The compatibility matrix's HDR machine (DESIGN §1.3 C1) checks the menu and a panel in game, on
+  a 10-bit and a 16-bit swap chain if Elden Ring offers both; a game that fills a 10-bit buffer in SDR on an HDR
+  display needs `ui.hdr` off, since GraceUI cannot read the swap chain's colour space without a new hook.
+- **No change to the protocol or the ABI** (1.26, 1.13).
+
+## 125. Areas filled from triangles found once (2026-11-29, D317; GraceUI 0.2.93)
+
+Recorded after the fact, at EldenNet's slice 10, so that no reader has to check: 0.2.93 fills a map's areas in game
+from triangles found once, as an area is read, rather than in each frame.
+
+- **What to do.** Nothing: the same areas are drawn, the same way, at less cost while the map moves.
+- **No change to the protocol or the ABI** (1.26, 1.13).

@@ -102,6 +102,9 @@ constinit std::atomic<bool> g_off{false};
 constinit std::atomic<std::uint32_t> g_width{0};
 constinit std::atomic<std::uint32_t> g_height{0};
 constinit std::atomic<bool> g_clear_theme{false};  // ui.menu.theme is Grace Clear: the pointer's colours (G31)
+// ui.hdr (a HdrSetting) and ui.paper_white_nits, for the present thread's HDR path (D321).
+constinit std::atomic<std::uint8_t> g_hdr{0};
+constinit std::atomic<float> g_paper_white{grace::view::kPaperWhiteDefault};
 constinit std::atomic<float> g_ui_scale{0.0f};  // ui.scale as the store holds it, for the next bake's scale; 0 unread
 constinit std::atomic<int> g_plain_text{-1};     // ui.menu.plain_text as the store holds it (D267): 1, 0, or -1 unread
 constinit std::atomic<bool> g_reduce_motion{false};  // ui.menu.reduce_motion as the store holds it: no fades (D271)
@@ -209,6 +212,8 @@ struct State {
   bool plain = false;  // ui.menu.plain_text: the serif and display roles in Noto Sans (§3.4, D267)
   bool clear = false;  // ui.menu.theme is Grace Clear
   bool compact = false;  // ui.menu.table_rows is compact: every space's tables (D290)
+  grace::view::Backdrop backdrop = grace::view::Backdrop::automatic;  // ui.menu.backdrop (D26)
+  bool hdr = false;  // the present thread composites in HDR (D321), as the last layout saw it
   std::vector<std::unique_ptr<SpaceView>> spaces;  // the mods' first, in the order they registered, GraceUI's last
   std::size_t active = 0;                          // the space whose page is open
   std::string last_content;                        // the mod's space last open: its wordmark heads GraceUI's rail
@@ -667,6 +672,26 @@ bool take_from_spaces(State& m) {
 // GraceUI's own settings that the present thread and the test build read (the scale, the theme, Plain text, Reduce
 // motion), as the store holds them now, whether the menu is open or not (D273): read at GraceUI's thread's first wake
 // and after every change, a browser's while the menu is closed among them, as the mods hear of them.
+// ui.hdr and ui.paper_white_nits, for the present thread (D321).
+void follow_screen(const grace::pages::SettingsStore& store) {
+  const grace::protocol::Json& hdr = store.held("ui.hdr");
+  const grace::view::HdrSetting setting = hdr == "on"    ? grace::view::HdrSetting::on
+                                          : hdr == "off" ? grace::view::HdrSetting::off
+                                                         : grace::view::HdrSetting::automatic;
+  g_hdr.store(static_cast<std::uint8_t>(setting), std::memory_order_relaxed);
+  const grace::protocol::Json& white = store.held("ui.paper_white_nits");
+  g_paper_white.store(grace::view::clamp_paper_white(white.is_number() ? white.get<float>()
+                                                                       : grace::view::kPaperWhiteDefault),
+                      std::memory_order_relaxed);
+}
+
+grace::view::Backdrop backdrop_of(const grace::pages::SettingsStore& store) {
+  const grace::protocol::Json& backdrop = store.held("ui.menu.backdrop");
+  return backdrop == "dim"      ? grace::view::Backdrop::dim
+         : backdrop == "opaque" ? grace::view::Backdrop::opaque
+                                : grace::view::Backdrop::automatic;
+}
+
 void follow_settings(State& m) {
   try {
     const std::uint64_t revision = own_space().revision();
@@ -679,6 +704,8 @@ void follow_settings(State& m) {
     g_clear_theme.store(store.held("ui.menu.theme") == "clear", std::memory_order_relaxed);
     g_plain_text.store(store.held("ui.menu.plain_text") == true ? 1 : 0, std::memory_order_relaxed);
     g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
+    follow_screen(store);
+    m.backdrop = backdrop_of(store);
     m.followed = revision;
   } catch (...) {
     // GraceUI's own space not loaded yet: followed at a later wake
@@ -697,6 +724,8 @@ void take_effects(State& m) {
   g_plain_text.store(m.plain ? 1 : 0, std::memory_order_relaxed);
   g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
   m.compact = store.held("ui.menu.table_rows") == "compact";
+  follow_screen(store);
+  m.backdrop = backdrop_of(store);
   own_view(m).view.set_values(store.values());
   m.revision = own_space().revision();
   spaces::publish_ui_scale(own_space());  // the mods hear of a new ui.scale (D180)
@@ -1071,6 +1100,9 @@ void publish(State& m) {
   active_view(m).set_focus_shown(m.focus_shown);  // the menu's, whichever space's view is drawn (G42)
   active_view(m).set_pad_mode(m.pad_mode);        // likewise the last device used, and View's toggle (D242)
   active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
+  grace::view::HdrChoice drawn;
+  drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)
+  active_view(m).set_opaque_backdrop(grace::view::opaque_backdrop(m.backdrop, drawn));
   active_view(m).set_hints_shown(m.hints_shown);
   active_view(m).layout(grace::view::Viewport{static_cast<float>(m.width), static_cast<float>(m.height), scale},
                         *fonts, m.list);
@@ -1599,6 +1631,10 @@ void serve_menu() {
     m.height = height;
     dirty = true;
   }
+  if (const bool hdr = draw::hdr_now(); hdr != m.hdr) {  // drawn in HDR now, or no longer: the backdrop (D26, D321)
+    m.hdr = hdr;
+    dirty = true;
+  }
   // A mod's answer may have closed the capture, or the menu closed with it open (D209).
   g_awaiting_key.store(m.open && active_view(m).awaiting_key(), std::memory_order_release);
   g_editing.store(m.open && active_view(m).editing(), std::memory_order_release);
@@ -1744,6 +1780,12 @@ float stored_ui_scale() noexcept {
 }  // namespace
 
 bool clear_theme() noexcept { return g_clear_theme.load(std::memory_order_relaxed); }
+
+grace::view::HdrSetting hdr_setting() noexcept {
+  return static_cast<grace::view::HdrSetting>(g_hdr.load(std::memory_order_relaxed));
+}
+
+float paper_white_nits() noexcept { return g_paper_white.load(std::memory_order_relaxed); }
 
 bool bake_plain() noexcept {
   const int read = g_plain_text.load(std::memory_order_relaxed);

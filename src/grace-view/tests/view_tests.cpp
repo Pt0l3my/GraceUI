@@ -190,7 +190,7 @@ TEST_CASE("View hides and shows the key hints, and the right stick scrolls the p
   const std::string hidden = laid(1080);
   CHECK_FALSE(view.hints_shown());
   CHECK(view.footer().empty());
-  CHECK(hidden.find("Back") == std::string::npos);
+  CHECK(hidden.find("\"Back\"") == std::string::npos);  // the hint's label; the Backdrop setting is not one
   view.input(Input{Key::toggle_hints, false, true});
   laid(1080);
   CHECK(view.footer() == "D-pad ← →  Change    X  Reset    B  Back");
@@ -4471,6 +4471,28 @@ TEST_CASE("compact table rows are 36 px tall, but in pad mode; the rest of the p
   DisplayList list;
   menu.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
   CHECK(menu.bounds_of("setting:ui.menu.theme").row.h >= 48);
+}
+
+TEST_CASE("the backdrop over the game: the dimming scrim, or ground.0 when opaque (D26, D321)") {
+  PageView menu = loaded("graceui", "graceui.menu");
+  const auto first_fill = [&](bool opaque) {
+    menu.set_opaque_backdrop(opaque);
+    DisplayList list;
+    menu.layout(Viewport{3440, 1440, 1.0f}, test::fonts(), list);
+    const std::string dump = list.dump();
+    return dump.substr(0, dump.find('\n'));
+  };
+  CHECK(first_fill(false).find("scrim") != std::string::npos);
+  const std::string opaque = first_fill(true);
+  CHECK(opaque.find("ground.0") != std::string::npos);
+  CHECK(opaque.find("3440x1440") != std::string::npos);
+  // The menu's own Screen section holds the three settings that choose it.
+  DisplayList list;
+  menu.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  for (const char* key : {"setting:ui.hdr", "setting:ui.paper_white_nits", "setting:ui.menu.backdrop"}) {
+    CAPTURE(key);
+    CHECK(menu.bounds_of(key).row.h > 0);
+  }
 }
 
 TEST_CASE("under 1100 px of menu width the rail collapses to its marks; the open category's pages in a flyout (§3.13, D294)") {
