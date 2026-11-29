@@ -21,11 +21,13 @@ constexpr Conditions kReady{true, false, false, false};
 constexpr std::int64_t kStart = 100000;
 constexpr Key kA = 0x1E;
 constexpr Key kK = 0x25;
+constexpr Key kG = 0x22;
 constexpr Key kF4 = 0x3E;
 constexpr Key kF11 = 0x57;
 constexpr Key kLeftCtrl = 0x1D;
 constexpr std::uint32_t kVkA = 'A';
 constexpr std::uint32_t kVkK = 'K';
+constexpr std::uint32_t kVkG = 'G';
 constexpr std::uint32_t kVkF11 = 0x7A;
 
 struct World {
@@ -51,6 +53,15 @@ struct World {
     KeyBits hidden = hotkeys.held();
     hidden.set(rules.menu_key());
     keyboard.filter(state, capture, hidden, hotkeys.bare(), kStart);
+    return (state[key] & 0x80u) != 0;
+  }
+  // The same, with the keys a page key let through shown (D306), as the host passes them.
+  bool game_reads_passing(Key key) {
+    std::uint8_t state[256] = {};
+    state[key] = 0x80;
+    KeyBits hidden = hotkeys.held();
+    hidden.set(rules.menu_key());
+    keyboard.filter(state, capture, hidden, hotkeys.bare(), kStart, hotkeys.passing());
     return (state[key] & 0x80u) != 0;
   }
   // DirectInput's read with every key up.
@@ -667,4 +678,98 @@ TEST_CASE("a slot a paused hotkey left starts live for the next one (D280)") {
   hotkeys.remove_owner(1);  // the mod went: its paused hotkey with it
   CHECK(hotkeys.count() == 0);
   CHECK_FALSE(hotkeys.bare().test(kF11));
+}
+
+TEST_CASE("a page key: unarmed its key is the game's; armed its press is masked with no event to its mod (D306)") {
+  World world;
+  std::uint32_t id = 0;
+  REQUIRE(world.hotkeys.add(1, "map", kG, 0, kF5, id) == Added::bound);
+  CHECK_FALSE(world.hotkeys.page_key(id));
+  CHECK_FALSE(world.hotkeys.set_page(2, id));  // another mod's
+  REQUIRE(world.hotkeys.set_page(1, id));
+  CHECK(world.hotkeys.page_key(id));
+  // Unarmed (its page not there yet): matched by nothing, kept from nothing.
+  CHECK(world.press(kG, kVkG).route == Route::game);
+  CHECK(world.game_reads_passing(kG));
+  CHECK(world.release(kG, kVkG).route == Route::game);
+  // Armed: its press opens its page, masked to its release, and its mod hears nothing of it.
+  world.hotkeys.set_armed(id, true);
+  Decision decision = world.press(kG, kVkG);
+  CHECK(decision.route == Route::consume);
+  CHECK(decision.page_key == id);
+  CHECK(decision.hotkey == 0);
+  CHECK_FALSE(world.game_reads_passing(kG));
+  CHECK(world.press(kG, kVkG, 0, true).route == Route::consume);
+  CHECK(world.release(kG, kVkG).route == Route::consume);
+  Press press;
+  CHECK_FALSE(world.hotkeys.take(1, press));
+  // The menu cannot open (danger, loading, a game menu): the host refuses it, and the press is the game's to its
+  // release.
+  decision = world.press(kG, kVkG);
+  REQUIRE(decision.page_key == id);
+  world.rules.refuse_page_key(kG);
+  CHECK(world.game_reads_passing(kG));
+  CHECK(world.press(kG, kVkG, 0, true).route == Route::game);
+  CHECK(world.release(kG, kVkG).route == Route::game);
+  CHECK_FALSE(world.hotkeys.passing().test(kG));
+  world.game_reads_none();                    // DirectInput sees it released
+  CHECK_FALSE(world.game_reads_passing(kG));  // bound with no modifier: hidden again from the next press
+  // Paused by its mod, it is the game's, as any paused hotkey is.
+  REQUIRE(world.hotkeys.set_enabled(1, id, false));
+  CHECK(world.press(kG, kVkG).route == Route::game);
+  CHECK(world.release(kG, kVkG).route == Route::game);
+  REQUIRE(world.hotkeys.set_enabled(1, id, true));
+  // Disarmed (its page gone), the same.
+  world.hotkeys.set_armed(id, false);
+  CHECK(world.press(kG, kVkG).route == Route::game);
+  CHECK(world.release(kG, kVkG).route == Route::game);
+}
+
+TEST_CASE("a page key while the menu shows its page closes it, the press the game's; on another page, goes to it "
+          "(G25 (a), D306)") {
+  World world;
+  std::uint32_t id = 0;
+  REQUIRE(world.hotkeys.add(1, "map", kG, 0, kF5, id) == Added::bound);
+  REQUIRE(world.hotkeys.set_page(1, id));
+  world.hotkeys.set_armed(id, true);
+  REQUIRE(world.capture.request(0, Kind::menu, want_all, kReady, kStart).answer == Answer::granted);
+  // The menu on another page: the key takes it to its own, masked, the menu still open.
+  world.rules.set_shown_page_key(0);
+  Decision decision = world.press(kG, kVkG);
+  CHECK(decision.route == Route::consume);
+  CHECK(decision.page_key == id);
+  CHECK_FALSE(decision.page_passed);
+  CHECK(world.capture.holder().kind == Kind::menu);
+  CHECK(world.release(kG, kVkG).route == Route::consume);
+  // The menu on its page: pressed again, the menu closes by its one routine and the press is the game's (invariant 8's
+  // one exception), never masked as a key held through a close would be.
+  world.rules.set_shown_page_key(id);
+  decision = world.press(kG, kVkG);
+  CHECK(decision.route == Route::game);
+  CHECK(decision.page_passed);
+  CHECK(decision.page_key == 0);
+  CHECK(decision.closed.kind == Kind::menu);
+  CHECK_FALSE(world.capture.holder().holds());
+  CHECK(world.capture.last_close().why == Closed::page_key);
+  CHECK(world.game_reads_passing(kG));
+  CHECK(world.press(kG, kVkG, 0, true).route == Route::game);
+  CHECK(world.game_reads_passing(kG));
+  CHECK(world.release(kG, kVkG).route == Route::game);
+  CHECK_FALSE(world.hotkeys.passing().test(kG));
+  // Any other key held through that close is masked as ever.
+  REQUIRE(world.capture.request(0, Kind::menu, want_all, kReady, kStart).answer == Answer::granted);
+  world.rules.set_shown_page_key(id);
+  std::uint8_t state[256] = {};
+  state[kA] = 0x80;
+  state[kG] = 0x80;
+  world.keyboard.filter(state, world.capture, world.hotkeys.held(), world.hotkeys.bare(), kStart);
+  decision = world.press(kG, kVkG);
+  REQUIRE(decision.page_passed);
+  std::uint8_t after[256] = {};
+  after[kA] = 0x80;
+  after[kG] = 0x80;
+  world.keyboard.filter(after, world.capture, world.hotkeys.held(), world.hotkeys.bare(), kStart,
+                        world.hotkeys.passing());
+  CHECK(after[kA] == 0);     // held through the close: masked until released (invariant 8)
+  CHECK(after[kG] == 0x80);  // the page key's press: the game's
 }

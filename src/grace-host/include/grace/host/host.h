@@ -80,10 +80,11 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
                             std::uint32_t flags, GraceUiInputAnswer& out) noexcept;
 GraceUiStatus release_input(GraceUiConsumer consumer) noexcept;
 GraceUiStatus set_world_state(GraceUiConsumer consumer, std::uint32_t flags) noexcept;
-// A hotkey (D155): `key` a virtual key, the strings already copied; `id` set with GRACEUI_OK.
+// A hotkey (D155): `key` a virtual key, the strings already copied; `id` set with GRACEUI_OK. With `opens`, a page
+// key (ABI 1.13, D306): its press opens the menu on that page of the mod's space.
 GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::uint32_t modifiers,
                               std::uint32_t pad_chord, std::string_view action, std::string_view name,
-                              std::uint32_t& id) noexcept;
+                              std::string_view opens, std::uint32_t& id) noexcept;
 // One of the mod's hotkeys as the player has bound it (ABI 1.4, D210): GRACEUI_OK, or _REFUSED for an id not the mod's.
 GraceUiStatus describe_hotkey(GraceUiConsumer consumer, std::uint32_t id, GraceUiHotkeyBinding& out) noexcept;
 // One of the mod's own hotkeys paused or resumed (ABI 1.11, D280): GRACEUI_OK, or _REFUSED for an id not the mod's.

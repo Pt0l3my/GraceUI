@@ -36,10 +36,12 @@ class KeyboardLedger {
   // The same, also hiding each key of `fresh` but one the game was shown held at the last read and holds still, until
   // it is released: the keys bound with no modifier, so that a hotkey resumed while the game holds its key leaves that
   // press whole (D280). A last read more than kShownForMs ago (reads stopped: focus lost, a load, GraceUI off) counts
-  // as none, so a key released meanwhile is hidden from its next press.
+  // as none, so a key released meanwhile is hidden from its next press. A key of `passing` (a page key's press let
+  // through, D306) is shown whatever else would hide it, once no holder takes the keyboard, and never masked after the
+  // close it made.
   static constexpr std::int64_t kShownForMs = 1000;
   void filter(std::uint8_t (&state)[256], const Capture& capture, const KeyBits& hidden, const KeyBits& fresh,
-              std::int64_t now_ms) noexcept;
+              std::int64_t now_ms, const KeyBits& passing = KeyBits{}) noexcept;
 
   KeyBits latest() const noexcept { return latest_.load(); }   // the newest real state read
   KeyBits masked() const noexcept { return masked_.load(); }

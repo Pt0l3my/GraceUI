@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 12u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 13u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -58,7 +58,8 @@ extern "C" {
                                  text, at connect and with the display (GraceUI 0.2.61, D268); 10: Steam's floating
                                  keyboard for the holder's field (GraceUI 0.2.69, D276); 11: a mod's own hotkey paused
                                  and resumed (GraceUI 0.2.72, D280); 12: a map's tiles, asked of the space and answered
-                                 by it (GraceUI 0.2.83, D298) */
+                                 by it (GraceUI 0.2.83, D298); 13: a page key, a hotkey that opens a page of the mod's
+                                 space (GraceUI 0.2.87, D306) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -172,6 +173,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_PAD_KEYBOARD "pad-keyboard" /* pad_keyboard: since 0.2.69, ABI 1.10 (D276) */
 #define GRACEUI_CAP_HOTKEY_PAUSE "hotkey-pause" /* set_hotkey_enabled: since 0.2.72, ABI 1.11 (D280) */
 #define GRACEUI_CAP_TILES "tiles"     /* GRACEUI_EVENT_TILE, answer_tile: since 0.2.83, ABI 1.12 (D298) */
+#define GRACEUI_CAP_PAGE_KEYS "page-keys" /* GraceUiHotkeyDesc.opens: since 0.2.87, ABI 1.13 (D306) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -557,6 +559,15 @@ typedef struct GraceUiHotkeyDesc {
   uint64_t action_length;
   const char* name;      /* what the Hotkeys page calls it: 1 to 64 bytes of UTF-8 */
   uint64_t name_length;
+  /* ABI 1.13 (D306): a page key. With `opens`, a page id of the mod's own space (1 to 64 bytes), the hotkey's press
+   * opens GraceUI's menu on that page instead of sending the mod an event, its focus on the page's first map; pressed
+   * again while the menu shows that page, the menu closes and the press reaches the game (the one exception to the
+   * closing press's mask, G25 (a)). Where the menu cannot open (danger, loading, a game menu, another holder, the page
+   * absent), the press is the game's. Pause it with set_hotkey_enabled as any hotkey. Keyboard only for now: a page key
+   * with a pad_chord is refused. A GraceUI before 1.13 reads the struct only to name_length and takes an ordinary
+   * hotkey, so check has_cap(GRACEUI_CAP_PAGE_KEYS) first. 0 and null: an ordinary hotkey. */
+  const char* opens;
+  uint64_t opens_length;
 } GraceUiHotkeyDesc;
 
 /* ---- poll's events (D155): what GraceUI has for a mod, one at a time, on the mod's own thread. GraceUI 0.1 gives

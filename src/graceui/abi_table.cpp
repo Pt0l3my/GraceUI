@@ -465,6 +465,7 @@ GraceUiStatus set_world_state(GraceUiConsumer consumer, const GraceUiWorldState*
 // ---- D155's slots: hotkeys, and poll's hotkey events.
 
 constexpr std::uint32_t kHotkey10 = 48;
+constexpr std::uint32_t kHotkey113 = 64;    // with the page key's `opens`, ABI 1.13 (D306)
 constexpr std::uint32_t kEvent10 = 16;
 constexpr std::uint32_t kEvent02 = 48;       // with reply, frame, frame_capacity and frame_length (D169)
 constexpr std::uint32_t kEvent11 = 104;      // with a holder's fields, ABI 1.1 (D176)
@@ -494,9 +495,16 @@ GraceUiStatus register_hotkey(GraceUiConsumer consumer, const GraceUiHotkeyDesc*
       return refused_argument(consumer, "register_hotkey",
                               "a hotkey that is null, below its first size, or with an action or name too long");
     }
+    // ABI 1.13's page key (D306): read_in leaves it zero, an ordinary hotkey, for a desc of an older size.
+    static_assert(sizeof(GraceUiHotkeyDesc) == kHotkey113);
+    char opens[64];  // a page id: 1 to 64 bytes, checked by the host (D306)
+    std::string_view opens_view;
+    if ((in.opens != nullptr || in.opens_length != 0) && !read_text(in.opens, in.opens_length, opens, opens_view)) {
+      return refused_argument(consumer, "register_hotkey", "a page key whose page id is null or too long");
+    }
     std::uint32_t id = 0;
     const GraceUiStatus status = grace::host::abi1::register_hotkey(consumer, in.key, in.modifiers, in.pad_chord,
-                                                                    action_view, name_view, id);
+                                                                    action_view, name_view, opens_view, id);
     if (status == GRACEUI_OK || status == GRACEUI_UNBOUND) {
       *hotkey_id = id;  // SAFETY: checked not null above
     }

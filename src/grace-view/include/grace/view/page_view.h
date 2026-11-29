@@ -345,6 +345,9 @@ class PageView {
   // A map's view (D305): its orbit camera, the home view until it is first drawn; and its zoom against the whole map.
   Orbit map_view(std::string_view map) const;
   float map_zoom(std::string_view map) const;
+  // After an open by a page key (D306): focus on the page's first map, now or once its revision is published, until a
+  // key or a press moves focus; the page's other blocks are a key away, as a flow's are (D278).
+  void focus_map_on_open();
 
   // ---- The editor block (D217, proposal 0010 §3.3 and §7). Its document is its topic's body; the player's edits over
   // it are kept in the view for the session (G38 (2)), whatever page is open and whether the menu is open or not, by the
@@ -570,6 +573,7 @@ class PageView {
   Action pointer_body(const Pointer& in);
   std::map<std::string, std::string, std::less<>> chosen_;  // a page's chosen row's key, by the page's id
   bool master_focus_pending_ = false;  // a master page opened before its list had rows: focus goes to the first one
+  bool map_focus_pending_ = false;     // opened by a page key: focus to its first map once there is one (D306)
   // A row a save's answer named (D218), by the page's id: chosen once the page's list has it, unless the player chooses
   // a row by hand first.
   std::map<std::string, std::string, std::less<>> expected_;

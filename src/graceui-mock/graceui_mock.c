@@ -8,6 +8,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 
 #define MOCK_QUEUE_MAX 256u      /* a mod's events waiting, as GraceUI's holder queue holds */
@@ -59,6 +60,7 @@ typedef struct MockHotkey {
   uint32_t pad_chord;
   uint32_t bound;   /* GRACEUI_HOTKEY_*_BOUND */
   uint32_t enabled;
+  char opens[65];   /* a page key's page (ABI 1.13, D306), or empty */
 } MockHotkey;
 
 typedef struct MockPanel {
@@ -135,6 +137,7 @@ static const struct {
     {GRACEUI_CAP_DISPLAY, 2},         {GRACEUI_CAP_PAD_CHORDS, 3},      {GRACEUI_CAP_HOTKEY_BINDINGS, 4},
     {GRACEUI_CAP_HOTKEY_BY, 7},       {GRACEUI_CAP_ON_PRESENT, 8},      {GRACEUI_CAP_PLAIN_TEXT, 9},
     {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
+    {GRACEUI_CAP_PAGE_KEYS, 13},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -143,7 +146,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 14), GRACEUI_VERSION_PACK(0, 2, 16), GRACEUI_VERSION_PACK(0, 2, 17),
     GRACEUI_VERSION_PACK(0, 2, 26), GRACEUI_VERSION_PACK(0, 2, 38), GRACEUI_VERSION_PACK(0, 2, 52),
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
-    GRACEUI_VERSION_PACK(0, 2, 83),
+    GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -256,6 +259,21 @@ static GraceUiStatus gate(uint32_t slot, GraceUiConsumer consumer, MockMod** mod
 
 static int fits(uint32_t given, size_t first) {
   return given >= first;
+}
+
+/* 1 if `text` is a page id: 1 to 64 of a-z, 0-9, '.', '_', '-' and '/' (the protocol's ids). */
+static int valid_page_id(const char* text, uint64_t length) {
+  uint64_t i;
+  if (text == NULL || length == 0 || length > 64) {
+    return 0;
+  }
+  for (i = 0; i < length; ++i) {
+    const char c = text[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' || c == '/')) {
+      return 0;
+    }
+  }
+  return 1;
 }
 
 /* 1 if `text` is `least` to `most` of a-z, 0-9 and '-': a mod's id (3 to 32) or a hotkey's action (1 to 32). */
@@ -840,8 +858,12 @@ static GraceUiStatus mock_register_hotkey(GraceUiConsumer consumer, const GraceU
   if (status == GRACEUI_OK) {
     const uint32_t modifiers = hotkey != NULL ? hotkey->modifiers : 0;
     const uint32_t chord = hotkey != NULL && g.minor >= 3 ? hotkey->pad_chord : 0; /* before 1.3: not read */
-    const int named = hotkey != NULL && hotkey_id != NULL && fits(hotkey->size, sizeof(GraceUiHotkeyDesc)) &&
+    const int named = hotkey != NULL && hotkey_id != NULL && fits(hotkey->size, offsetof(GraceUiHotkeyDesc, opens)) &&
                       valid_name(hotkey->action, hotkey->action_length, 1, 32);
+    /* A page key (ABI 1.13, D306): read from a desc of 1.13's size, at a minor that has it; a page id, no chord. */
+    const int page_key = named && g.minor >= 13 && fits(hotkey->size, sizeof(GraceUiHotkeyDesc)) &&
+                         (hotkey->opens != NULL || hotkey->opens_length != 0);
+    const int page_ok = !page_key || (chord == 0 && valid_page_id(hotkey->opens, hotkey->opens_length));
     int same_action = 0;
     uint32_t i;
     for (i = 0; named && i < g.hotkey_count; ++i) {
@@ -852,7 +874,8 @@ static GraceUiStatus mock_register_hotkey(GraceUiConsumer consumer, const GraceU
     }
     if (!named || same_action || hotkey->name == NULL || hotkey->name_length == 0 || hotkey->name_length > 64 ||
         (modifiers & ~7u) != 0 || reserved_key(hotkey->key) ||
-        (hotkey->key == 0x73 && (modifiers & GRACEUI_MOD_ALT) != 0) || (chord != 0 && !valid_chord(chord))) {
+        (hotkey->key == 0x73 && (modifiers & GRACEUI_MOD_ALT) != 0) || (chord != 0 && !valid_chord(chord)) ||
+        !page_ok) {
       status = GRACEUI_REFUSED;
     } else if (chord != 0 && mod->abi_minor < 3) {
       status = GRACEUI_NOT_YET;
@@ -887,6 +910,9 @@ static GraceUiStatus mock_register_hotkey(GraceUiConsumer consumer, const GraceU
         made->modifiers = modifiers;
         made->pad_chord = chord;
         made->enabled = 1;
+        if (page_key) {
+          memcpy(made->opens, hotkey->opens, (size_t)hotkey->opens_length);
+        }
         made->bound = (key_taken ? 0u : GRACEUI_HOTKEY_KEY_BOUND) | (chord_taken ? 0u : GRACEUI_HOTKEY_CHORD_BOUND);
         ++mod->hotkeys;
         id = g.hotkey_count;
@@ -1469,6 +1495,12 @@ uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id) {
   return hotkey_id >= 1 && hotkey_id <= g.hotkey_count && g.hotkeys[hotkey_id - 1].owner != 0
              ? g.hotkeys[hotkey_id - 1].enabled
              : 0;
+}
+
+const char* graceui_mock_hotkey_opens(uint32_t hotkey_id) {
+  return hotkey_id >= 1 && hotkey_id <= g.hotkey_count && g.hotkeys[hotkey_id - 1].owner != 0
+             ? g.hotkeys[hotkey_id - 1].opens
+             : "";
 }
 
 uint32_t graceui_mock_present(uint64_t panel_id, const GraceUiPresentFrame* frame, GraceUiDrawList* list) {

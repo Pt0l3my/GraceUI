@@ -149,6 +149,27 @@ class Api {
     in.name_length = name.size();
     return table_->register_hotkey(consumer, &in, &id);
   }
+  // A page key (ABI 1.13, D306; has_cap(GRACEUI_CAP_PAGE_KEYS)): a hotkey whose press opens GraceUI's menu on `page` of
+  // the mod's own space, with no event; pressed again on that page, the menu closes and the press reaches the game.
+  // Keyboard only. A GraceUI before 1.13 takes it as an ordinary hotkey, so check the cap first.
+  GraceUiStatus register_page_key(GraceUiConsumer consumer, std::string_view action, std::string_view name,
+                                  std::uint32_t key, std::uint32_t modifiers, std::string_view page,
+                                  std::uint32_t& id) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, register_hotkey)) {
+      return GRACEUI_NOT_YET;
+    }
+    GraceUiHotkeyDesc in{};
+    in.size = sizeof in;
+    in.key = key;
+    in.modifiers = modifiers;
+    in.action = action.data();
+    in.action_length = action.size();
+    in.name = name.data();
+    in.name_length = name.size();
+    in.opens = page.data();
+    in.opens_length = page.size();
+    return table_->register_hotkey(consumer, &in, &id);
+  }
   // The mod's next event: GRACEUI_OK with one, its kind GRACEUI_EVENT_NONE once nothing is waiting. Never waits.
   // Hotkeys, and from GraceUI 0.2.1 a holder's events (D176): with no buffer, the space's events wait for a poll that
   // has one (below). GraceUI gives a holder's events and hotkeys before a space's, so a space's event that needs a

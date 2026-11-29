@@ -713,3 +713,37 @@ TEST_CASE("a mod's logic in C, tested on the mock: connected, registered, a watc
   graceui_mock_set_caps("notices");
   CHECK(c_mod_start(graceui_mock_api()) == GRACEUI_NOT_YET);  // a GraceUI without pages: the mod stays headless
 }
+
+TEST_CASE("a page key (ABI 1.13, D306): its page kept, a chord or a page that is no id refused, an older table's "
+          "an ordinary hotkey") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  GraceUiHotkeyDesc map = hotkey_desc(0x47, "map");
+  map.opens = "a-mod.map";
+  map.opens_length = 9;
+  std::uint32_t id = 0;
+  CHECK(register_hotkey(me, map, &id) == GRACEUI_OK);
+  CHECK(std::string(graceui_mock_hotkey_opens(id)) == "a-mod.map");
+  GraceUiHotkeyDesc chorded = hotkey_desc(0x48, "chorded", GRACEUI_PAD_CHORD(0x0100, 0x0200));
+  chorded.opens = "a-mod.map";
+  chorded.opens_length = 9;
+  CHECK(register_hotkey(me, chorded) == GRACEUI_REFUSED);  // keyboard only for now
+  GraceUiHotkeyDesc odd = hotkey_desc(0x49, "odd");
+  odd.opens = "Not A Page";
+  odd.opens_length = 10;
+  CHECK(register_hotkey(me, odd) == GRACEUI_REFUSED);
+  // A desc of 1.12's size: read as far as name_length, an ordinary hotkey whatever lies past it.
+  GraceUiHotkeyDesc older = hotkey_desc(0x4A, "older");
+  older.size = offsetof(GraceUiHotkeyDesc, opens);
+  older.opens = "a-mod.map";
+  older.opens_length = 9;
+  std::uint32_t plain = 0;
+  CHECK(register_hotkey(me, older, &plain) == GRACEUI_OK);
+  CHECK(std::string(graceui_mock_hotkey_opens(plain)).empty());
+  // A table of 1.12 never reads it either.
+  graceui_mock_reset();
+  graceui_mock_set_minor(12);
+  const GraceUiConsumer then = connect("a-mod").answer.consumer;
+  CHECK(register_hotkey(then, map, &plain) == GRACEUI_OK);
+  CHECK(std::string(graceui_mock_hotkey_opens(plain)).empty());
+}

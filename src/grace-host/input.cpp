@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <utility>
 
 #include "counters.h"
+#include "grace/abi/spin.h"
 #include "grace/abi/world.h"
 #include "grace/input/queue.h"
 #include "hooks.h"
@@ -131,6 +133,7 @@ const char* closed_name(grace::input::Closed why) noexcept {
     case Closed::no_render: return "2 s without a frame";
     case Closed::fault: return "a fault";
     case Closed::player: return "the player's exit";
+    case Closed::page_key: return "a page key";
     case Closed::none: break;
   }
   return "none";
@@ -372,6 +375,48 @@ grace::input::MouseLedger& mouse() noexcept { return g_mouse; }
 grace::input::PadLedger& pads() noexcept { return g_pads; }
 grace::input::MessageRules& messages() noexcept { return g_messages; }
 grace::input::Hotkeys& hotkeys() noexcept { return g_hotkeys; }
+
+namespace {
+
+constinit grace::abi::SpinLock g_page_keys_lock;
+constinit std::vector<PageKey>* g_page_keys = nullptr;  // made at the first page key, never freed (process exit)
+constinit std::atomic<std::uint64_t> g_page_keys_revision{0};
+
+}  // namespace
+
+void add_page_key(std::uint32_t id, std::string_view space, std::string_view page) {
+  PageKey key{id, std::string(space), std::string(page)};
+  g_page_keys_lock.lock();
+  try {
+    if (g_page_keys == nullptr) {
+      g_page_keys = new std::vector<PageKey>();
+    }
+    g_page_keys->push_back(std::move(key));
+  } catch (...) {
+    g_page_keys_lock.unlock();
+    throw;
+  }
+  g_page_keys_lock.unlock();
+  g_page_keys_revision.fetch_add(1, std::memory_order_acq_rel);
+}
+
+std::vector<PageKey> page_keys() {
+  std::vector<PageKey> out;
+  g_page_keys_lock.lock();
+  try {
+    if (g_page_keys != nullptr) {
+      std::erase_if(*g_page_keys, [](const PageKey& key) { return !g_hotkeys.page_key(key.id); });
+      out = *g_page_keys;
+    }
+  } catch (...) {
+    g_page_keys_lock.unlock();
+    throw;
+  }
+  g_page_keys_lock.unlock();
+  return out;
+}
+
+std::uint64_t page_keys_revision() noexcept { return g_page_keys_revision.load(std::memory_order_acquire); }
 grace::input::PadChords& chords() noexcept { return g_chords; }
 
 grace::input::Aside chord_aside() noexcept {

@@ -38,6 +38,12 @@ struct Decision {
   MenuKey menu = MenuKey::nothing;  // what a fresh press of the menu key did
   Holder closed{};                  // a holder this message ended (the menu key, the player's exit, focus loss)
   std::uint32_t hotkey = 0;         // the hotkey this fresh press fired (counted already), or 0
+  // A page key's fresh press (D306): the host opens the menu on its page, or, while the menu shows another, goes to it;
+  // the press is masked. If the menu cannot open, the host calls refuse_page_key and the press is the game's.
+  std::uint32_t page_key = 0;
+  // A page key pressed while the menu showed its page: the menu closed (`closed`), and the press is the game's
+  // (G25 (a), invariant 8's one exception).
+  bool page_passed = false;
 };
 
 class MessageRules {
@@ -52,6 +58,12 @@ class MessageRules {
   void set_menu_key(Key key) noexcept { menu_key_.store(key, std::memory_order_release); }
   Key menu_key() const noexcept { return menu_key_.load(std::memory_order_acquire); }
   void set_hotkeys(Hotkeys* hotkeys) noexcept { hotkeys_ = hotkeys; }
+  // GraceUI's thread: the page key whose page the menu shows now, or 0 (D306); its next press closes the menu.
+  void set_shown_page_key(std::uint32_t id) noexcept { shown_page_key_.store(id, std::memory_order_release); }
+  std::uint32_t shown_page_key() const noexcept { return shown_page_key_.load(std::memory_order_acquire); }
+  // The window's thread, at once after a decision with page_key: the menu could not open (danger, loading, a game menu,
+  // another holder), so the press goes to the game untouched, to its release, as if the key were the game's (D306).
+  void refuse_page_key(Key key) noexcept;
 
   // WM_KEYDOWN, WM_KEYUP and their system forms. `repeat` is bit 30 of a key-down's lParam (the key was already down);
   // `modifiers` the Ctrl, Shift and Alt keys held as the message came (kModCtrl and the rest).
@@ -94,6 +106,7 @@ class MessageRules {
   Hotkeys* hotkeys_ = nullptr;
   KeyBits hotkey_down_;    // a hotkey's press, from its press to its release: never the game's
   std::atomic<Key> menu_key_{kF5};
+  std::atomic<std::uint32_t> shown_page_key_{0};
   std::uint32_t followed_ = 0;  // the holder's generation the holder sets below belong to
 
   KeyBits game_down_;      // pressed with the game seeing it, not yet released

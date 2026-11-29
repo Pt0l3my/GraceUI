@@ -42,6 +42,7 @@ enum class Closed : std::uint8_t {
   no_render = 6,   // 2 s without an overlay frame
   fault = 7,       // a fault in GraceUI's frame or in its input handling
   player = 8,      // the player's exit: a second menu-key press within 2 s, or Escape held 1 s
+  page_key = 9,    // a page key pressed while the menu showed its page: the press is the game's (D306)
 };
 
 struct Holder {

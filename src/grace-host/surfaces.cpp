@@ -21,6 +21,7 @@
 #include "grace/abi/text.h"
 #include "grace/abi/world.h"
 #include "grace/host/host.h"
+#include "grace/protocol/codec.h"
 #include "grace/spaces/registry.h"
 #include "hooks.h"
 #include "input.h"
@@ -709,7 +710,7 @@ GraceUiStatus set_hotkey_enabled(GraceUiConsumer consumer, std::uint32_t id, boo
 
 GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::uint32_t modifiers,
                               std::uint32_t pad_chord, std::string_view action, std::string_view name,
-                              std::uint32_t& id) noexcept {
+                              std::string_view opens, std::uint32_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted(consumer, status);
   if (owner == 0) {
@@ -721,6 +722,12 @@ GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::
     if (!session::consumers().info_of(owner, info) || info.abi_minor < 3) {
       return GRACEUI_NOT_YET;
     }
+  }
+  // A page key (ABI 1.13, D306): a page id of the mod's own space, on the keyboard only for now.
+  if (!opens.empty() && (!grace::protocol::valid_id(opens) || pad_chord != 0)) {
+    refused("register_hotkey", "a page key whose page is not a page id, or with a pad chord (a page key is the "
+                               "keyboard's for now)");
+    return GRACEUI_REFUSED;
   }
   const grace::input::Key place = key_of_virtual(key);
   if (!valid_action(action) || !grace::abi::valid_name(name) || (key != 0 && place == grace::input::kNoKey) ||
@@ -765,8 +772,18 @@ GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::
     input::hotkeys().remove(added_id);
     return GRACEUI_NOT_CONNECTED;
   }
+  if (!opens.empty()) {
+    // Unarmed until GraceUI's thread finds its page among the space's (D306): meanwhile its key is the game's.
+    input::hotkeys().set_page(static_cast<std::uint16_t>(owner), added_id);
+    try {
+      input::add_page_key(added_id, std::string_view(mod.id), opens);
+    } catch (...) {
+      input::hotkeys().remove(added_id);
+      return GRACEUI_FAULT;
+    }
+  }
   id = added_id;
-  hooks::wake();  // the Hotkeys page lists it (D206)
+  hooks::wake();  // the Hotkeys page lists it (D206); a page key is armed once its page is there
   return added == grace::input::Added::unbound ? GRACEUI_UNBOUND : GRACEUI_OK;  // D164: the mod learns which
 }
 

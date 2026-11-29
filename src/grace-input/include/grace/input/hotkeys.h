@@ -149,8 +149,16 @@ class Hotkeys {
   // reaches the game until released and fires nothing. Not the player's change: no HOTKEY_CHANGED. False if `id`
   // names no hotkey of `owner`'s now.
   bool set_enabled(std::uint16_t owner, std::uint32_t id, bool enabled) noexcept;
+  // The mod's own hotkey `id` made a page key (ABI 1.13, D306): its press opens the menu on a page of the mod's space,
+  // with no event to the mod. It starts unarmed, matching nothing and keeping nothing from the game, until GraceUI's
+  // thread arms it once that page is there. False if `id` names no hotkey of `owner`'s now.
+  bool set_page(std::uint16_t owner, std::uint32_t id) noexcept;
 
   // ---- GraceUI's thread.
+
+  // A page key armed (its page is in its space's pages now) or not (D306). Unarmed, it matches nothing and its key is
+  // the game's, as a paused hotkey's is. Does nothing for a hotkey that is not a page key.
+  void set_armed(std::uint32_t id, bool armed) noexcept;
 
   // Every hotkey added and not yet removed, in the table's order, at most `capacity`: how many were written.
   std::size_t list(Listed* out, std::size_t capacity) const noexcept;
@@ -190,6 +198,13 @@ class Hotkeys {
 
   // The hotkey whose bound chord is `anchor` then `key` (one button each), or 0; a paused one is none (D280).
   std::uint32_t match_chord(std::uint16_t anchor, std::uint16_t key) const noexcept;
+  // Whether `id` is a page key (D306), armed or not.
+  bool page_key(std::uint32_t id) const noexcept;
+  // The keys a page key has let through to the game (its press when the menu could not open, or its second press,
+  // which closed the menu): shown to the game by every reader until released, whatever binds them (D306).
+  void pass(Key key) noexcept;
+  void end_pass(Key key) noexcept;
+  KeyBits passing() const noexcept { return passing_.load(); }
   // The key buttons of every bound chord: a fresh press of any other starts no chord, so no table need be searched.
   std::uint16_t chord_keys() const noexcept { return chord_keys_.load(std::memory_order_acquire); }
   // A press with modifiers that a hotkey took: hidden from DirectInput's readers until released (held()).
@@ -255,7 +270,14 @@ class Hotkeys {
     std::atomic<std::uint16_t> owner_now{0};  // `owner`, readable without the lock (D212)
     std::atomic<bool> changed{false};   // the player changed it since its mod last asked
     std::atomic<bool> paused{false};    // its mod paused it (D280): set under the lock, read without it
+    std::atomic<bool> page{false};      // a page key (D306): set under the lock, read without it
+    std::atomic<bool> armed{false};     // ... whose page is there now
   };
+  // Whether a hotkey matches and keeps its key: not paused, and armed if it is a page key.
+  static bool live(const Slot& slot) noexcept {
+    return !slot.paused.load(std::memory_order_acquire) &&
+           (!slot.page.load(std::memory_order_acquire) || slot.armed.load(std::memory_order_acquire));
+  }
 
   // Under the lock: the slot's key and modifiers, bound or not, its generation and presses kept.
   void set_key(Slot& slot, Key key, std::uint8_t modifiers, bool bound) noexcept;
@@ -271,6 +293,7 @@ class Hotkeys {
   AtomicKeyBits bare_;
   AtomicKeyBits bound_;
   AtomicKeyBits held_;
+  AtomicKeyBits passing_;
   std::atomic<std::uint16_t> chord_keys_{0};
 };
 

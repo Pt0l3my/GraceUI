@@ -170,6 +170,7 @@ int graceui_mock_tile_answer(uint64_t reply, uint32_t* status, const uint8_t** b
 GraceUiConsumer graceui_mock_input_holder(void);          /* the handle holding input, 0 if none */
 uint32_t graceui_mock_panel_shown(uint64_t panel_id);     /* 1 if the panel is shown, 0 if hidden or unknown */
 uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id); /* 1 if enabled (as registered), 0 if paused or unknown */
+const char* graceui_mock_hotkey_opens(uint32_t hotkey_id); /* a page key's page (ABI 1.13, D306), else "" */
 
 /* One frame of a panel's on_present callback, as GraceUI's present thread would call it: `list` zeroed but for its size
  * and command_size, then handed to the callback with `frame` (its panel set to `panel_id`; NULL for a frame of 1/60 s at
