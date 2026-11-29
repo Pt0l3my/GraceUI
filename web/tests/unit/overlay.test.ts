@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { home, viewProjection } from "../../src/map/camera.ts";
 import { playTime, type MapItem, type MapPoint } from "../../src/map/layers.ts";
-import { defaultTone, hit, nearest, place, stepFrom, type Ground, type ShownLayer } from "../../src/map/overlay.ts";
+import { defaultTone, glowAlpha, glowLevel, hit, nearest, place, stepFrom, type Ground, type ShownLayer } from
+  "../../src/map/overlay.ts";
 
 const W = 800;  // the canvas, in CSS pixels
 const H = 800;
@@ -127,4 +128,10 @@ test("play time as the timeline says it", () => {
   assert.equal(playTime(40), "40 s");
   assert.equal(playTime(12 * 60 + 5), "12 min");
   assert.equal(playTime(2 * 3600 + 5 * 60), "2 h 05 min");
+});
+
+test("the glow's level (D314): full, half, or none; what a setting holds, full unless soft or off", () => {
+  assert.deepEqual(["full", "soft", "off"].map((l) => glowAlpha(l as "full" | "soft" | "off")), [1, 0.5, 0]);
+  assert.deepEqual(["soft", "off", "full", "bright", undefined, 3].map(glowLevel),
+                   ["soft", "off", "full", "full", "full", "full"]);
 });

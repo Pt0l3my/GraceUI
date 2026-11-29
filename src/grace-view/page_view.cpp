@@ -6731,6 +6731,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float per_y = field.metres_h / (static_cast<float>(grid[1]) * 256.0f);
       const double time = st.time < 0 ? std::numeric_limits<double>::infinity() : st.time;
       const bool sprites = c.fonts.map_sprites != nullptr && c.fonts.map_sprites->texture != 0;  // D313
+      // The glow's level (D314): the setting the map's `glow` names, full, soft (half its alpha) or off (none, at the
+      // walk too); full without one. The walk's focus ring stays whatever the level.
+      const protocol::Json& level = info->glow ? value(*info->glow) : protocol::Json();
+      const std::uint8_t glow = level == "off" ? 0 : level == "soft" ? 128 : 255;
       place_map_layers(st.drawn, relief_projection(field, orbit, frame), per_x, per_y, time, s,
                        [&](std::string_view t, MapItemSize size) { return c.width(t, label_role(size)); },
                        kMapLayerVertices - (sprites ? 0 : kMapWalkVertices), st.placement, sprites);
@@ -6779,10 +6783,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (sprites != nullptr && sprites->texture != 0) {
             // Every mark its still glow, brighter at focus, and its line icon: quads of the atlas (D313).
             const auto& discs = sprites->discs[static_cast<std::size_t>(item.size)];
-            const auto put = [&](MapDisc d, Colour colour) {
-              c.sprite(discs[static_cast<std::size_t>(d)], sprites->texture, x, yy, radius(d), colour);
+            const auto put = [&](MapDisc d, Colour colour, std::uint8_t alpha = 255) {
+              c.sprite(discs[static_cast<std::size_t>(d)], sprites->texture, x, yy, radius(d), colour, alpha);
             };
-            put(walked ? MapDisc::glow_lit : MapDisc::glow, Colour::map_glow);
+            if (glow > 0) {
+              put(walked ? MapDisc::glow_lit : MapDisc::glow, Colour::map_glow, glow);
+            }
             if (st.fresh && item.fresh) {
               put(MapDisc::fresh, Colour::gold_hi);  // new since last opened (D310): a ring until first moved
             }
@@ -6796,12 +6802,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               put(MapDisc::dot, tone);
             }
           } else {
-            const auto disc = [&](MapDisc d, Colour colour) {
+            const auto disc = [&](MapDisc d, Colour colour, std::uint8_t alpha = 255) {
               const float rr = radius(d);
-              c.circle(Rect{x - rr, yy - rr, 2 * rr, 2 * rr}, colour);
+              c.circle(Rect{x - rr, yy - rr, 2 * rr, 2 * rr}, colour, alpha);
             };
-            if (walked) {
-              disc(MapDisc::glow_lit, Colour::map_glow);  // its still glow, brighter at focus (G22 (a))
+            if (walked && glow > 0) {
+              disc(MapDisc::glow_lit, Colour::map_glow, glow);  // its still glow, brighter at focus (G22 (a))
             }
             if (st.fresh && item.fresh) {
               disc(MapDisc::fresh, Colour::gold_hi);  // new since last opened (D310): a ring until first moved

@@ -258,7 +258,22 @@ export function overlayColours(read: (name: string) => string): OverlayColours {
 }
 
 /** What the draw marks out: the item under the pointer, the item with focus, and new items' flare (0 to 1, once). */
-export interface OverlayState { hover: number; focus: number; flare: number; serif: string; sans: string }
+export type GlowLevel = "full" | "soft" | "off";
+
+/** The glow's strength at a level (D314): whole, half, or none at all, hover and focus included. */
+export function glowAlpha(level: GlowLevel): number {
+  return level === "off" ? 0 : level === "soft" ? 0.5 : 1;
+}
+
+/** A level as a space's setting holds it: full, soft or off; anything else, or none, full (D314). */
+export function glowLevel(value: unknown): GlowLevel {
+  return value === "soft" || value === "off" ? value : "full";
+}
+
+export interface OverlayState {
+  hover: number; focus: number; flare: number; serif: string; sans: string;
+  glow?: GlowLevel;  // the map's glow level (D314); full without one
+}
 
 function path(ctx: CanvasRenderingContext2D, points: { x: number; y: number }[], closed: boolean): void {
   ctx.beginPath();
@@ -311,6 +326,7 @@ function words(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
 /** Draws what `place` placed, in its order, onto a canvas the size of the relief's (CSS pixels, already scaled). */
 export function drawOverlay(ctx: CanvasRenderingContext2D, placed: Placed[], layers: ShownLayer[],
                             colours: OverlayColours, state: OverlayState): void {
+  const glow = glowAlpha(state.glow ?? "full");
   placed.forEach((it, i) => {
     const layer = layers[it.layer];
     if (layer === undefined) return;
@@ -327,9 +343,13 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, placed: Placed[], lay
       path(ctx, it.points, false);
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
-      ctx.lineWidth = lit ? 9 : 6;
-      ctx.strokeStyle = colours.glow;  // the still glow along it (G22 (a))
-      ctx.stroke();
+      if (glow > 0) {
+        ctx.lineWidth = lit ? 9 : 6;
+        ctx.strokeStyle = colours.glow;  // the still glow along it (G22 (a)), at the map's level (D314)
+        ctx.globalAlpha = glow;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
       const n = it.points.length;
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = tone;
@@ -342,10 +362,14 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, placed: Placed[], lay
     } else if (layer.kind === "marks") {
       const r = MARK_RADIUS[it.item.size];
       const { x, y } = it.anchor;
-      ctx.beginPath();
-      ctx.arc(x, y, r + (lit ? 6 : 4), 0, Math.PI * 2);
-      ctx.fillStyle = colours.glow;
-      ctx.fill();
+      if (glow > 0) {
+        ctx.beginPath();
+        ctx.arc(x, y, r + (lit ? 6 : 4), 0, Math.PI * 2);
+        ctx.fillStyle = colours.glow;
+        ctx.globalAlpha = glow;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       if (it.item.fresh && state.flare > 0) {  // the one flare of a thing new since the map was last opened (D310)
         ctx.beginPath();
         ctx.arc(x, y, r + 4 + 14 * (1 - state.flare), 0, Math.PI * 2);

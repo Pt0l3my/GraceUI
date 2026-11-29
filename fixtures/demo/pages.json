@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 25,
+  "minor": 26,
   "categories": [
     {
       "id": "lanterns",
@@ -689,6 +689,18 @@
               ]
             }
           ]
+        },
+        {
+          "id": "glow",
+          "title": "Glow",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "isle.glow"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -1229,7 +1241,8 @@
         }
       ],
       "now_topic": "isle.now",
-      "seen_command": "isle.seen"
+      "seen_command": "isle.seen",
+      "glow": "isle.glow"
     }
   ]
 }

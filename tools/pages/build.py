@@ -791,7 +791,8 @@ MAP_ID = re.compile(r"^[a-z0-9._-]{1,32}$")
 
 def lint_maps(space, space_pages, topics, families, fixtures, failures, settings=None, commands=None):
     """10. A space's maps (D296): their ids, levels, heights, metres and revision topics, and those topics' fixtures;
-    since 1.25 their layers, time now and seen command (D307 to D310), and the layers' items in the fixtures."""
+    since 1.25 their layers, time now and seen command (D307 to D310), and the layers' items in the fixtures; since
+    1.26 their glow level's setting (D314)."""
     seen, revisions = set(), {}
     settings = settings or {}
     commands = commands or set()
@@ -941,6 +942,13 @@ def lint_map_layers(space, m, topics, families, fixtures, failures, settings, co
     seen = m.get("seen_command")
     if seen is not None and seen not in commands:
         failures.append(f"{where}: its seen_command {seen} is a command of the space's (D310)")
+    glow = m.get("glow")
+    if glow is not None:
+        setting = settings.get(glow)
+        values = sorted(c["value"] for c in setting.get("choices", [])) if setting is not None else []
+        if setting is None or setting["type"] != "choice" or values != ["full", "off", "soft"]:
+            failures.append(f"{where}: its glow {glow} names a choice of the space's settings whose choices are full, "
+                            "soft and off (D314)")
 
 
 def is_number(value):

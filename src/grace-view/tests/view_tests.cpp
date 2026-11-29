@@ -4760,7 +4760,8 @@ TEST_CASE("the map's layers in game: drawn over the relief, the legend, the time
   CHECK(view.focused() == "map:isle");
 }
 
-TEST_CASE("the map's marks in game from the atlas: every mark its icon and still glow, a quad each (D313)") {
+TEST_CASE("the map's marks in game from the atlas: every mark its icon and still glow, a quad each, the glow at "
+          "its level (D313, D314)") {
   PageView view = loaded("demo", "demo.map");
   view.set_topic("isle.revision", Json::object({{"rev", 1}, {"name", "The isle"}}));
   auto land = std::make_shared<ReliefField>();
@@ -4846,6 +4847,36 @@ TEST_CASE("the map's marks in game from the atlas: every mark its icon and still
   CHECK(disc_uses(MapDisc::glow_lit) == 1);
   CHECK(disc_uses(MapDisc::glow) == lanterns - 1);
   CHECK(icon_uses(grace::protocol::Icon::lamp) == lanterns);
+  // The glow's level (D314), from the setting the map's `glow` names: soft draws it at half its alpha, off not at all,
+  // at the walk too; the walk's focus ring stays.
+  const auto glows = [&] {
+    std::vector<std::uint8_t> out;
+    for (const Item& i : list.items) {
+      for (std::size_t size = 0; size < kMapSizes; ++size) {
+        for (const MapDisc d : {MapDisc::glow, MapDisc::glow_lit}) {
+          if (i.shape == Shape::sprite && i.uv == sprites.discs[size][static_cast<std::size_t>(d)].uv) {
+            out.push_back(i.alpha);
+          }
+        }
+      }
+    }
+    return out;
+  };
+  const auto ringed = [&] {
+    return std::any_of(list.items.begin(), list.items.end(), [](const Item& i) {
+      return i.shape == Shape::stroke && i.colour == grace::tokens::Colour::gold_hi;
+    });
+  };
+  CHECK(glows() == std::vector<std::uint8_t>(static_cast<std::size_t>(lanterns), 255));
+  view.set_values(Json::object({{"isle.glow", "soft"}}));
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, list);
+  CHECK(glows() == std::vector<std::uint8_t>(static_cast<std::size_t>(lanterns), 128));
+  view.set_values(Json::object({{"isle.glow", "off"}}));
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, list);
+  CHECK(glows().empty());
+  CHECK(ringed());
+  CHECK(icon_uses(grace::protocol::Icon::lamp) == lanterns);
+  view.set_values(Json::object({{"isle.glow", "full"}}));
   // At twice the scale the same sprites are drawn twice as large.
   view.layout(Viewport{1920, 1080, 2.0f}, fonts, list);
   const auto large = std::find_if(list.items.begin(), list.items.end(), [&](const Item& i) {

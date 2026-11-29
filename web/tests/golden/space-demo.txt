@@ -287,6 +287,11 @@ page demo.map:
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
+  GLOW
+  Glow on the map
+  Full
+  Soft
+  Off
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
@@ -552,6 +557,11 @@ page demo.map:
   Facing north, from straight above.
   WHEN THE ISLE OPENS
   Show the keepers' walk
+  Off
+  GLOW
+  Glow on the map
+  Full
+  Soft
   Off
   RELATED
   Overview
@@ -924,6 +934,11 @@ page demo.map:
   Facing north, from straight above.
   WHEN THE ISLE OPENS
   Show the keepers' walk
+  Off
+  GLOW
+  Glow on the map
+  Full
+  Soft
   Off
   RELATED
   Overview

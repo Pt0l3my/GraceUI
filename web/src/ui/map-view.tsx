@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { clampOrbit, facing, home, metresPerPixel, pan, type Orbit } from "../map/camera.ts";
 import { itemsTimed, playTime, type MapItem } from "../map/layers.ts";
-import { drawOverlay, hit, nearest, overlayColours, place, stepFrom } from "../map/overlay.ts";
+import { drawOverlay, hit, nearest, overlayColours, place, stepFrom, type GlowLevel } from "../map/overlay.ts";
 import type { Placed, ShownLayer } from "../map/overlay.ts";
 import { Relief, coloursFromCss } from "../map/relief.ts";
 import { TileLoader, heightGrid, levelGrid, type Fetcher, type MapDescription, type TileKey } from "../map/tiles.ts";
@@ -30,6 +30,7 @@ export interface MapViewProps {
   layers?: ShownLayer[];     // its published layers, bottom to top (an unpublished one is absent, invariant 2)
   opensShown?: Record<string, boolean>;  // each layer's `shown` setting as the space holds it; absent, shown
   now?: number | null;       // the play time now (D309), from the map's now topic
+  glow?: GlowLevel;          // the map's glow level (D314), from the setting its `glow` names; full without one
   chosen?: string | null;    // the chosen item, "<layer>/<item>", whose detail the page shows
   onChoose?: (layer: ShownLayer, item: MapItem) => void;
 }
@@ -40,7 +41,7 @@ function describe(o: Orbit): string {
 }
 
 export function MapView({ space, map, name, rev, styled = false, fetcher, layers = [], opensShown = {}, now = null,
-                         chosen = null, onChoose }: MapViewProps) {
+                         glow = "full", chosen = null, onChoose }: MapViewProps) {
   const title = name ?? map.name ?? "Map";
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const placedRef = useRef<Placed[]>([]);
@@ -72,6 +73,8 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
   const at = span === null || time === null ? Infinity : Math.min(time, end);
   const timeRef = useRef(Infinity);
   timeRef.current = at;
+  const glowRef = useRef<GlowLevel>("full");
+  glowRef.current = glow;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reliefRef = useRef<Relief | null>(null);
   const loaderRef = useRef<TileLoader | null>(null);
@@ -159,7 +162,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
       return ctx.measureText(text).width;
     });
     drawOverlay(ctx, placedRef.current, shown, overlayColours((n) => style.getPropertyValue(n)),
-                { ...stateRef.current, flare: flareRef.current, serif, sans });
+                { ...stateRef.current, flare: flareRef.current, serif, sans, glow: glowRef.current });
   };
 
   const move = (next: Orbit, say: boolean): void => {
@@ -254,7 +257,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
   useEffect(() => {
     if (hover >= placedRef.current.length) setHover(-1);
     draw();
-  }, [shownLayers, at, hover, focus, chosen]);
+  }, [shownLayers, at, hover, focus, chosen, glow]);
 
   // New things flare once when the map first shows them (D310): one rise and fall over 1.2 s, never under reduced
   // motion, and never again while the map stays open (invariant 14).

@@ -22,7 +22,7 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 |---|---|
 | `[space]` | The space's id and name, its commands and their kinds, its quick switches and its scope |
 | `[[topic]]` | Each topic its pages draw: a state (one body, replaced) or a stream (rows, appended) |
-| `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24), and its layers (1.25) |
+| `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24), its layers (1.25) and its glow level (1.26) |
 | `[[category]]` | The rail's categories, in order, and the pages each lists |
 | `[[setting]]` | Every setting, with its one home page ([The settings description](settings.md)) |
 | `[[page]]` | Each page, with its tabs or sections, under `[[page.tabs]]`, `[[page.sections]]` and `[[page.actions]]` |
@@ -73,6 +73,7 @@ time, as a view shows them ([The C ABI](abi.md#map-tiles)), and keeps none on di
 | `layers` | What is drawn on the land (1.25, D307), at most 16, bottom to top: see below |
 | `now_topic` | A state topic of the space's own whose body is `{now}`, the play time now in seconds: the timeline runs to it (D309) |
 | `seen_command` | A command of the space's, sent `{map, shown_ms}` when the map stops being shown, `shown_ms` how long it was (D310) |
+| `glow` | A choice among the space's settings whose choices are `full`, `soft` and `off`: the glow on its marks and lines, at half its alpha when soft and none at all when off, the walk's ring kept; full without one (1.26, D314) |
 
 The block names the map and is bound to its revision topic: `{ kind = "component", component = "map", topic =
 "isle.revision", props = { map = "isle" } }`.
@@ -260,7 +261,8 @@ The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 10:
 8. Fixtures, where they exist, have every topic, of its shape.
 9. Flows keep the rules above.
 10. Maps are well formed, each with a revision topic of its own, and a map block names one, bound to its revision;
-    a map's layers, now topic and seen command are the space's own, and every item in the fixtures keeps its rules.
+    a map's layers, now topic and seen command are the space's own, its glow a full, soft and off choice of its
+    settings, and every item in the fixtures keeps its rules.
 
 A page that needs something no component offers asks GraceUI for it: only GraceUI adds a component, in both views at
 once, with the protocol minor that brings it.

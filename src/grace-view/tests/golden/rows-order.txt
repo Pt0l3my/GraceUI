@@ -15,7 +15,7 @@ demo demo.keepers: setting:lantern.oil_kind
 demo demo.lamps#lamp:
 demo demo.lamps#notes:
 demo demo.lamps#yours:
-demo demo.map: setting:isle.walk_shown
+demo demo.map: setting:isle.walk_shown setting:isle.glow
 demo demo.lightings:
 demo demo.handbook:
 demo demo.setup#welcome:

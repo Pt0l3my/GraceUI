@@ -2792,6 +2792,15 @@ bool decode(const Json& in, MapInfo& out, const std::string& path, DecodeError& 
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "glow", false, path, e)) {
+    const std::string p = path.empty() ? std::string("glow") : path + ".glow";
+    out.glow.emplace();
+    if (!read_id(*v, *out.glow, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2817,6 +2826,9 @@ Json encode(const MapInfo& in) {
   }
   if (in.seen_command) {
     out["seen_command"] = Json(*in.seen_command);
+  }
+  if (in.glow) {
+    out["glow"] = Json(*in.glow);
   }
   return out;
 }
