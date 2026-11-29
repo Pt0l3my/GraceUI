@@ -306,7 +306,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
     if (o === null) return;
     // The focus walk (proposal 0018 §4): F to the item nearest the centre, the arrows to the nearest the way they
     // point, Enter to show its detail, Escape back to moving the map.
-    if (e.key === "f" || e.key === "F") {
+    if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {  // Ctrl+F stays the browser's
       const canvas = canvasRef.current;
       const i = canvas !== null ? nearest(placedRef.current, canvas.clientWidth / 2, canvas.clientHeight / 2) : -1;
       e.preventDefault();
