@@ -45,6 +45,7 @@ The space's page data gains a top-level `maps` list. Each map is drawn by a bloc
   {"id": "lands", "name": "The Lands",
    "levels": [[41, 41], [31, 31], [9, 9]],
    "heights": [33, 33],
+   "metres": [33000, 33000],
    "revision": "map.revision"}
 ]
 ```
@@ -54,6 +55,9 @@ The space's page data gains a top-level `maps` list. Each map is drawn by a bloc
   level covers the whole map, so a tile's place on the map is the same fraction at every level. At most 6 levels.
 - `heights`, optional: the grid of height tiles over the same whole map, `[columns, rows]`, 1 to 64 a side. A map
   without it is flat.
+- `metres`, with `heights`: the ground the whole map covers, `[width, height]` in metres, 1 to 1,000,000 each, so that
+  the relief keeps its true proportions. *(Added 2026-11-29, before EldenNet's answer: without it a view cannot tell
+  how far apart two height samples stand.)*
 - `revision`: a state topic of the space whose body is `{"rev": <n>}`, n from 0 to 2³²−1. The space raises it whenever
   any tile's answer changes, such as a map piece gained (G26), and a view asks for tiles at the revision it last read.
   It is an ordinary topic: watched and published as any other, with no story text in it (SP9).
