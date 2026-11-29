@@ -2203,3 +2203,21 @@ you: the same tiles, asked at the same times, and no upload at a change of view.
   in memory only (no-store in the browser), empties a sheet's cache at its new revision and your space's when you
   register again, and draws the 3D relief in the browser and the map in game.
 - **Your goldens:** unchanged until you declare a map.
+
+## 116. The map key as a page key (2026-11-29, D306; GraceUI 0.2.87; proposal 0017)
+
+This is proposal 0017 as you answered it, built in GraceUI 0.2.87 with ABI 1.13 (cap `page-keys`), your floor for the
+map key once you register it.
+
+- **Register it** as a hotkey with `opens` set to your Map page's id (in C++, `graceui::Api::register_page_key`), its
+  default the game's own map key, G, provisional until the game's key assignments are read (your answer (a)); no pad
+  chord: a page key with one is refused, and the pad keeps the game's own map button.
+- **Pause it at connect** with `set_hotkey_enabled`, and resume or pause it whenever "The map key opens" changes:
+  paused, G is the game's.
+- **What GraceUI does**: G opens the menu on your Map page, focus on its map block once its revision is published
+  (your answer (c)), the press masked, and you hear no event of it. Pressed again on that page, the menu closes and G
+  reaches the game, which opens its own map. Where the menu cannot open, G goes to the game untouched. A key unmasked
+  while held is not let through yet: the hold (your answer (b), 500 ms EST) waits on your check in game that the game
+  reads such a key as a press; the second press is the way to the game's map until then.
+- **Nothing else changes for you**: no event, no command, no change to your pages.
+
