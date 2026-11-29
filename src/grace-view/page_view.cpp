@@ -164,6 +164,24 @@ struct Cursor {
     item.rect = r;
     out.items.push_back(item);
   }
+  // A sprite of the shared atlas (D313) about (x, y), drawn for `extent` (a disc's radius, or half an icon's side)
+  // as it was baked for its own: the same proportions at any scale.
+  void sprite(const MapSpriteUv& s, std::uint64_t texture, float x, float y, float extent, Colour c,
+              std::uint8_t alpha = 255) {
+    if (s.nominal <= 0) {
+      return;
+    }
+    const float half = s.half * extent / s.nominal;
+    Item item;
+    item.shape = Shape::sprite;
+    item.colour = c;
+    item.alpha = alpha;
+    item.clip = clip;
+    item.rect = Rect{x - half, y - half, 2 * half, 2 * half};
+    item.texture = texture;
+    item.uv = s.uv;
+    out.items.push_back(item);
+  }
   // A texture of GraceUI's own over `r`, from its part `uv` (D304): the in-game map.
   void image(Rect r, std::uint64_t texture, Rect uv, std::uint8_t alpha = 255) {
     Item item;
@@ -6712,9 +6730,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float per_x = field.metres_w / (static_cast<float>(grid[0]) * 256.0f);
       const float per_y = field.metres_h / (static_cast<float>(grid[1]) * 256.0f);
       const double time = st.time < 0 ? std::numeric_limits<double>::infinity() : st.time;
+      const bool sprites = c.fonts.map_sprites != nullptr && c.fonts.map_sprites->texture != 0;  // D313
       place_map_layers(st.drawn, relief_projection(field, orbit, frame), per_x, per_y, time, s,
                        [&](std::string_view t, MapItemSize size) { return c.width(t, label_role(size)); },
-                       kMapLayerVertices - kMapWalkVertices, st.placement);
+                       kMapLayerVertices - (sprites ? 0 : kMapWalkVertices), st.placement, sprites);
       const MapPlacement& pl = st.placement;
       std::vector<MapScreenPoint> pts;
       for (std::size_t i = 0; i < pl.placed.size(); ++i) {
@@ -6753,26 +6772,49 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                       k > 1);
           }
         } else if (layer.kind == protocol::MapLayerKind::marks) {
-          const float r = map_mark_radius(item.size, s);
           const float x = p.anchor.x;
           const float yy = p.anchor.y;
-          const auto disc = [&](float radius, Colour colour, std::uint8_t alpha = 255) {
-            c.circle(Rect{x - radius, yy - radius, 2 * radius, 2 * radius}, colour, alpha);
-          };
-          if (walked) {
-            disc(r + std::round(6 * s), Colour::map_glow);  // its still glow, brighter at focus (G22 (a))
-          }
-          if (st.fresh && item.fresh) {
-            disc(r + std::round(3 * s), Colour::gold_hi);  // new since last opened (D310): a ring until first moved
-          }
-          disc(r, tone);
-          disc(r - std::max(1.0f, std::round(1.5f * s)), Colour::map_halo);
-          if (layer.icon && walked) {
-            // Its line icon, the walk's item's alone in game until marks are quads of the atlas (proposal 0018 §4).
-            const float size = std::round(r * 1.3f);
-            c.icon(*layer.icon, x - size / 2, yy - size / 2, size, tone);
+          const auto radius = [&](MapDisc d) { return map_disc_radius(d, item.size, s); };
+          const MapSprites* sprites = c.fonts.map_sprites;
+          if (sprites != nullptr && sprites->texture != 0) {
+            // Every mark its still glow, brighter at focus, and its line icon: quads of the atlas (D313).
+            const auto& discs = sprites->discs[static_cast<std::size_t>(item.size)];
+            const auto put = [&](MapDisc d, Colour colour) {
+              c.sprite(discs[static_cast<std::size_t>(d)], sprites->texture, x, yy, radius(d), colour);
+            };
+            put(walked ? MapDisc::glow_lit : MapDisc::glow, Colour::map_glow);
+            if (st.fresh && item.fresh) {
+              put(MapDisc::fresh, Colour::gold_hi);  // new since last opened (D310): a ring until first moved
+            }
+            put(MapDisc::tone, tone);
+            put(MapDisc::halo, Colour::map_halo);
+            const auto icon = layer.icon ? static_cast<std::size_t>(*layer.icon) : kMapIcons;
+            if (icon < kMapIcons) {
+              c.sprite(sprites->icons[static_cast<std::size_t>(item.size)][icon], sprites->texture, x, yy,
+                       map_icon_side(item.size, s) / 2, tone);
+            } else {
+              put(MapDisc::dot, tone);
+            }
           } else {
-            disc(std::round(r * 0.3f), tone);
+            const auto disc = [&](MapDisc d, Colour colour) {
+              const float rr = radius(d);
+              c.circle(Rect{x - rr, yy - rr, 2 * rr, 2 * rr}, colour);
+            };
+            if (walked) {
+              disc(MapDisc::glow_lit, Colour::map_glow);  // its still glow, brighter at focus (G22 (a))
+            }
+            if (st.fresh && item.fresh) {
+              disc(MapDisc::fresh, Colour::gold_hi);  // new since last opened (D310): a ring until first moved
+            }
+            disc(MapDisc::tone, tone);
+            disc(MapDisc::halo, Colour::map_halo);
+            if (layer.icon && walked) {
+              // Its line icon as strokes, the walk's item's alone where the atlas holds no sprites (D312).
+              const float size = map_icon_side(item.size, s);
+              c.icon(*layer.icon, x - size / 2, yy - size / 2, size, tone);
+            } else {
+              disc(MapDisc::dot, tone);
+            }
           }
           if (p.labelled) {
             c.fill(p.box, Colour::map_halo);

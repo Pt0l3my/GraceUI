@@ -2,7 +2,7 @@
 # tokens into a display list, and the keyboard's and pad's navigation turned into the protocol's commands. Pure: no
 # ImGui, no Win32; it links the protocol's types and the tokens, both pure.
 add_library(grace_view STATIC display.cpp document.cpp editor.cpp filter.cpp map_image.cpp map_layers.cpp
-            map_overlay.cpp map_relief.cpp page_view.cpp text.cpp text_field.cpp typed.cpp)
+            map_overlay.cpp map_relief.cpp map_sprites.cpp page_view.cpp text.cpp text_field.cpp typed.cpp)
 target_include_directories(grace_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(grace_view PUBLIC grace_protocol grace_tokens)
 gu_own_code(grace_view)
@@ -12,7 +12,7 @@ if(GRACEUI_UNIT_TESTS)
   add_executable(grace_view_tests tests/main.cpp tests/view_tests.cpp tests/text_field_tests.cpp tests/editor_tests.cpp
                  tests/filter_tests.cpp tests/document_tests.cpp tests/typed_tests.cpp tests/map_image_tests.cpp
                  tests/map_relief_tests.cpp tests/map_layers_tests.cpp
-                 tests/map_overlay_tests.cpp
+                 tests/map_overlay_tests.cpp tests/map_sprites_tests.cpp
                  ${CMAKE_SOURCE_DIR}/tools/grace-dev/island.cpp)  # the invented island, as grace-dev serves it (D300)
   target_include_directories(grace_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests
                              ${CMAKE_SOURCE_DIR}/tools/grace-dev)

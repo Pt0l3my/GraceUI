@@ -126,8 +126,9 @@ says the map was shown long enough for your own rule; GraceUI keeps no record of
 
 **Pointer and keys.** Pointing at an item shows its tooltip and a click chooses it, in both views. On a map that is
 moving by keys, F (Ctrl+F stays search), or the right stick's press in game, goes to the item nearest the middle; the
-arrows step to the next the way they point, Enter shows its detail and Escape goes back to moving the map. In game, a
-mark's line icon is drawn for that item alone for now, every other mark as a disc of its tone (D312).
+arrows step to the next the way they point, Enter shows its detail and Escape goes back to moving the map. In game,
+every mark is drawn with its layer's line icon and its glow, from sprites baked into the atlas at warm-up (0.2.89,
+D313).
 
 ## `[[category]]`
 

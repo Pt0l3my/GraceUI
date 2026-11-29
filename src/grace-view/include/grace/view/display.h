@@ -42,6 +42,8 @@ enum class Shape : std::uint8_t {
              // relief, D305)
   polygon,   // filled triangles in the item's colour, its vertices and indices as a mesh's (their uv unused): a map
              // layer's area (D312)
+  sprite,    // a part of the shared atlas (`texture`, `uv`) over the rectangle, in the item's colour at its alpha: a
+             // map mark's disc, glow or line icon, baked at warm-up (D313)
 };
 
 // Where a triangle points (D247).
@@ -58,8 +60,8 @@ struct Item {
   float width = 0;
   std::uint32_t glyph_first = 0;
   std::uint32_t glyph_count = 0;
-  std::uint64_t texture = 0;      // a text item's atlas; an image's texture
-  Rect uv{};                      // an image's part of its texture, in fractions of it
+  std::uint64_t texture = 0;      // a text item's atlas; an image's texture; a sprite's atlas
+  Rect uv{};                      // an image's or a sprite's part of its texture, in fractions of it
   std::uint32_t text_first = 0;   // a text item's words, in DisplayList::text, for the structure dump
   std::uint32_t text_size = 0;
   std::uint32_t mesh_first = 0;   // a mesh's vertices and indices, in DisplayList::mesh_vertices and mesh_indices

@@ -24,6 +24,7 @@
 #include "grace/view/filter.h"
 #include "grace/view/map_overlay.h"
 #include "grace/view/map_relief.h"
+#include "grace/view/map_sprites.h"
 #include "grace/view/text.h"
 #include "grace/view/text_field.h"
 

@@ -23,7 +23,7 @@ namespace grace::view {
 
 // The vertices a page with its map leaves its layers (D76's 13,107 for a submission, less the land's 4,225 and the
 // page's own words and controls), as the tessellator draws each shape; and those kept aside for the walk's item's line
-// icon and glow, the one mark drawn with its icon in game until marks are quads of the atlas (proposal 0018 §4).
+// icon and glow as strokes, the one mark drawn with its icon where the atlas holds no sprites (D312, D313).
 inline constexpr std::uint32_t kMapLayerVertices = 5000;
 inline constexpr std::uint32_t kMapWalkVertices = 800;
 inline constexpr std::uint32_t kMapAreaOutline = 64;  // an area of more corners is filled without its outline
@@ -74,11 +74,11 @@ float map_label_height(MapItemSize size, float scale) noexcept;
 
 // Every drawn item placed at the timeline's `time`, bottom layer first and in each layer's order, within `budget`
 // vertices. `per_pixel` is the metres a level-0 pixel covers; `measure` gives a text's width in display pixels (a
-// mark's label at `small`).
+// mark's label at `small`). With `sprites`, a mark costs what its quads of the atlas cost (D313), else its shapes'.
 void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProjection& projection, float per_pixel_x,
                       float per_pixel_y, double time, float scale,
                       const std::function<float(std::string_view, MapItemSize)>& measure, std::uint32_t budget,
-                      MapPlacement& out);
+                      MapPlacement& out, bool sprites = false);
 
 // The item under a point of the frame, the topmost drawn first: a mark within its disc, a label within its words, a
 // line within 6 pixels, an area containing it; -1 for none.

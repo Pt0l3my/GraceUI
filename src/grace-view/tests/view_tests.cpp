@@ -4760,6 +4760,101 @@ TEST_CASE("the map's layers in game: drawn over the relief, the legend, the time
   CHECK(view.focused() == "map:isle");
 }
 
+TEST_CASE("the map's marks in game from the atlas: every mark its icon and still glow, a quad each (D313)") {
+  PageView view = loaded("demo", "demo.map");
+  view.set_topic("isle.revision", Json::object({{"rev", 1}, {"name", "The isle"}}));
+  auto land = std::make_shared<ReliefField>();
+  land->columns = 33;
+  land->rows = 33;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  land->samples.assign(33 * 33, 20.0f);
+  land->top = 20;
+  with_fixture_topics(view, "demo");
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1, land});
+  // A table as the host's bake fills it: each sprite its own part of the atlas.
+  MapSprites sprites;
+  sprites.texture = test::kAtlas;
+  for (std::size_t size = 0; size < kMapSizes; ++size) {
+    for (std::size_t d = 0; d < kMapDiscs; ++d) {
+      const float u = 0.1f * static_cast<float>(size) + 0.01f * static_cast<float>(d);
+      sprites.discs[size][d] = MapSpriteUv{Rect{u, 0.5f, 0.01f, 0.01f}, 12, 11};
+    }
+    for (std::size_t i = 0; i < kMapIcons; ++i) {
+      const float u = 0.1f * static_cast<float>(size) + 0.005f * static_cast<float>(i);
+      sprites.icons[size][i] = MapSpriteUv{Rect{u, 0.6f, 0.005f, 0.01f}, 8, 7};
+    }
+  }
+  Fonts fonts = test::fonts();
+  fonts.map_sprites = &sprites;
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, list);
+  const std::vector<std::string> drawn = view.map_items_drawn("isle");
+  const auto lanterns = std::count_if(drawn.begin(), drawn.end(), [](const std::string& id) {
+    return id.starts_with("lanterns/");
+  });
+  REQUIRE(lanterns >= 2);
+  const auto uses = [&](const Rect& uv) {
+    return std::count_if(list.items.begin(), list.items.end(),
+                         [&](const Item& i) { return i.shape == Shape::sprite && i.uv == uv; });
+  };
+  const std::size_t normal = static_cast<std::size_t>(MapItemSize::normal);
+  // A sprite's uses at every size (the fixture's lanterns are of more than one).
+  const auto icon_uses = [&](grace::protocol::Icon icon) {
+    std::ptrdiff_t n = 0;
+    for (std::size_t size = 0; size < kMapSizes; ++size) {
+      n += uses(sprites.icons[size][static_cast<std::size_t>(icon)].uv);
+    }
+    return n;
+  };
+  const auto disc_uses = [&](MapDisc d) {
+    std::ptrdiff_t n = 0;
+    for (std::size_t size = 0; size < kMapSizes; ++size) {
+      n += uses(sprites.discs[size][static_cast<std::size_t>(d)].uv);
+    }
+    return n;
+  };
+  CHECK(icon_uses(grace::protocol::Icon::lamp) == lanterns);  // every lantern its lamp, not the walk's item's alone
+  CHECK(disc_uses(MapDisc::glow) == lanterns);
+  CHECK(disc_uses(MapDisc::glow_lit) == 0);
+  // A sprite is drawn for its own radius at any scale: a normal mark's disc, 11 px at scale 1, 2 x 12 px square.
+  const auto tone = std::find_if(list.items.begin(), list.items.end(), [&](const Item& i) {
+    return i.shape == Shape::sprite && i.uv == sprites.discs[normal][static_cast<std::size_t>(MapDisc::tone)].uv;
+  });
+  REQUIRE(tone != list.items.end());
+  CHECK(tone->rect.w == doctest::Approx(24));
+  CHECK(tone->texture == test::kAtlas);
+  CHECK(list.dump().find("sprite ") != std::string::npos);
+  // The walk's item: its glow lit, its focus ring.
+  const auto to_map = [&] {
+    for (int i = 0; i < 64 && view.focused() != "map:isle"; ++i) {
+      press(view, Key::up);
+    }
+    return view.focused() == "map:isle";
+  };
+  REQUIRE(to_map());
+  press(view, Key::activate);
+  REQUIRE(view.moving_map() == "isle");
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, list);
+  press(view, Key::find);
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, list);
+  for (int i = 0; i < 8 && view.map_walk_item("isle") != "lanterns/harbour-mouth"; ++i) {
+    press(view, Key::down);
+    view.layout(Viewport{1920, 1080, 1.0f}, fonts, list);
+  }
+  REQUIRE(view.map_walk_item("isle") == "lanterns/harbour-mouth");
+  CHECK(disc_uses(MapDisc::glow_lit) == 1);
+  CHECK(disc_uses(MapDisc::glow) == lanterns - 1);
+  CHECK(icon_uses(grace::protocol::Icon::lamp) == lanterns);
+  // At twice the scale the same sprites are drawn twice as large.
+  view.layout(Viewport{1920, 1080, 2.0f}, fonts, list);
+  const auto large = std::find_if(list.items.begin(), list.items.end(), [&](const Item& i) {
+    return i.shape == Shape::sprite && i.uv == sprites.discs[normal][static_cast<std::size_t>(MapDisc::tone)].uv;
+  });
+  REQUIRE(large != list.items.end());
+  CHECK(large->rect.w == doctest::Approx(48));
+}
+
 TEST_CASE("opened by a page key, focus lands on the page's map once it is published, unless a key moved it (D306)") {
   PageView view = loaded("demo", "demo.map");
   view.focus_map_on_open();
