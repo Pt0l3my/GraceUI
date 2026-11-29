@@ -2279,3 +2279,13 @@ This is your answer of 2026-11-29 on glow's level, built in GraceUI 0.2.90 with 
   without `glow`, or a value that is neither soft nor off, draws full. A change of the setting redraws the map at once.
 - **Your goldens:** unchanged until your map names `glow`; then an in-game shot at soft or off changes.
 - **No change to the ABI** (1.13).
+
+## 120. The test build's structs fill an older header's (2026-11-29, D315; GraceUI 0.2.91)
+
+Your slice 9 note: since 0.2.84 `GraceUI_Test_GetState` refused a state smaller than its own, so a harness built
+against an older `graceui_test.h` read nothing from a newer test DLL. From 0.2.91 every sized test export (the state,
+the menu, input, a hook's lead, the server, the heap guard, a notice, a consumer) writes as far as your `size` reaches
+and no further, and refuses only a size below the struct's first form.
+
+- **What to do.** Nothing: you may keep taking the newest test header with each pin, or stay on an older one.
+- **No change to the protocol or the ABI** (1.26, 1.13); the release build has no test exports, as before.
