@@ -360,7 +360,7 @@ game state (D78).
 Cap `log` (1.14, D323). **`log(consumer, level, text, length)`**, with `GRACEUI_LOG_INFO`, `_WARNING` and `_ERROR`,
 writes one line into GraceUI's log, `<the mod's id> <info|warning|error>: <text>`: the debugger's output and
 `GraceUI\user\graceui.log`, which a player may send with a report, so a line names nothing personal
-([Secrets and privacy](privacy.md)).
+([Secrets and privacy](privacy.md)); since 0.2.105 GraceUI › Log shows it too, on this PC alone (D328).
 
 | Answer | When |
 |---|---|

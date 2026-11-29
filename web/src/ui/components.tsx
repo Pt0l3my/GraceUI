@@ -303,23 +303,29 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // whose controls are in the row. By the width its table has, measured as it changes.
   const [table, setTable] = useState<HTMLTableElement | null>(null);
   const [room, setRoom] = useState<{ box: number; fixed: number } | null>(null);
+  const measure = () => {
+    const box = table?.parentElement;
+    if (!table || !box) {
+      return;
+    }
+    let fixed = 0;
+    for (const cell of table.querySelectorAll<HTMLElement>("th.table__mark, th.table__actions")) {
+      fixed += cell.offsetWidth;
+    }
+    setRoom((was) => (was?.box === box.clientWidth && was.fixed === fixed ? was : { box: box.clientWidth, fixed }));
+  };
   useLayoutEffect(() => {
     const box = table?.parentElement;
     if (!table || !box) {
       return;
     }
-    const measure = () => {
-      let fixed = 0;
-      for (const cell of table.querySelectorAll<HTMLElement>("th.table__mark, th.table__actions")) {
-        fixed += cell.offsetWidth;
-      }
-      setRoom((was) => (was?.box === box.clientWidth && was.fixed === fixed ? was : { box: box.clientWidth, fixed }));
-    };
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();
   }, [table]);
+  // And after every render, which may have drawn or taken away the mark column a moved column brings: more columns
+  // moved only ever widen it, so this settles at once.
+  useLayoutEffect(measure);
   const secretColumn = block.row_secret?.column;
   const movable = allColumns.filter((c, i) => i > 0 && switchOf(c) === null && text(c.id) !== secretColumn);
   let moving = 0;

@@ -45,10 +45,19 @@ shape = "state"
 id = "graceui.about"
 shape = "state"
 
+# GraceUI's log this session (D328): its own lines and the lines mods write to it, scrubbed as its file is; this PC's
+# alone, never a paired device's (D264).
+[[topic]]
+id = "graceui.log"
+shape = "stream"
+ring = 500
+pc_only = true
+
 [[category]]
 id = "graceui"
 name = "GraceUI"
-pages = ["graceui.menu", "graceui.hotkeys", "graceui.browser", "graceui.mods", "graceui.compatibility", "graceui.about"]
+pages = ["graceui.menu", "graceui.hotkeys", "graceui.browser", "graceui.mods", "graceui.compatibility", "graceui.log",
+         "graceui.about"]
 icon = "grace"  # its line icon on the rail (D277), after the category's other fields, in the schema's order
 
 # ---- Settings (§6.9; D84, D115).
@@ -327,6 +336,22 @@ help.steps = ["Look for a check that is not passed.", "Read what it names: a fil
 id = "checks"
 title = "Checks"
 blocks = [{ kind = "component", component = "check_list", topic = "graceui.compatibility" }]
+
+[[page]]
+id = "graceui.log"
+category = "graceui"
+name = "Log"
+description = "What GraceUI and the mods that use it have logged this session, newest first."
+increment = "0.2"
+related = ["graceui.mods", "graceui.compatibility"]
+help.purpose = "Read what GraceUI and its mods have written to GraceUI's log, without opening its file."
+help.steps = ["Read the newest lines at the top.", "Find a mod's lines by its id, or a word, in the search.", "Quote the lines when you report a problem; they name no place on this PC."]
+pc_only = true
+
+[[page.sections]]
+id = "log"
+title = "This session"
+blocks = [{ kind = "component", component = "log_tail", topic = "graceui.log", props = { newest_first = true, empty = "Nothing has been logged yet." }, filter_bar = { search = { columns = ["line"], label = "Find in the log" } } }]
 
 [[page]]
 id = "graceui.about"

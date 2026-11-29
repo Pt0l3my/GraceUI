@@ -12,6 +12,7 @@
         "graceui.browser",
         "graceui.mods",
         "graceui.compatibility",
+        "graceui.log",
         "graceui.about"
       ],
       "icon": "grace"
@@ -327,6 +328,51 @@
       ]
     },
     {
+      "id": "graceui.log",
+      "category": "graceui",
+      "name": "Log",
+      "description": "What GraceUI and the mods that use it have logged this session, newest first.",
+      "help": {
+        "purpose": "Read what GraceUI and its mods have written to GraceUI's log, without opening its file.",
+        "steps": [
+          "Read the newest lines at the top.",
+          "Find a mod's lines by its id, or a word, in the search.",
+          "Quote the lines when you report a problem; they name no place on this PC."
+        ]
+      },
+      "related": [
+        "graceui.mods",
+        "graceui.compatibility"
+      ],
+      "increment": "0.2",
+      "sections": [
+        {
+          "id": "log",
+          "title": "This session",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "log_tail",
+              "topic": "graceui.log",
+              "props": {
+                "newest_first": true,
+                "empty": "Nothing has been logged yet."
+              },
+              "filter_bar": {
+                "search": {
+                  "columns": [
+                    "line"
+                  ],
+                  "label": "Find in the log"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "pc_only": true
+    },
+    {
       "id": "graceui.about",
       "category": "graceui",
       "name": "About",
@@ -391,6 +437,12 @@
     {
       "id": "graceui.about",
       "shape": "state"
+    },
+    {
+      "id": "graceui.log",
+      "shape": "stream",
+      "ring": 500,
+      "pc_only": true
     }
   ],
   "commands": [

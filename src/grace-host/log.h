@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 #if defined(__GNUC__) || defined(__clang__)
 #define GRACE_PRINTF_LIKE __attribute__((format(printf, 1, 2)))
@@ -32,6 +33,10 @@ bool log_copy_line(std::uint32_t index, LogText& out) noexcept;
 // misses no line the ring still holds and repeats none.
 std::uint64_t log_count() noexcept;
 bool log_copy_number(std::uint64_t number, LogText& out) noexcept;
+// The number of the oldest line the ring still keeps: a reader behind it has lost the lines between (D328).
+std::uint64_t log_oldest() noexcept;
+// What each line begins with ("GraceUI: "), as the debugger shows it; the Log page leaves it off (D328).
+std::string_view log_prefix() noexcept;
 
 // GraceUI's own thread only: sends the lines written since its last call to OutputDebugString and the log file, oldest
 // first; lines the ring has already overwritten are skipped, with a line saying how many.

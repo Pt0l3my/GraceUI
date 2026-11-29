@@ -4785,6 +4785,7 @@ PageView::FeedSeen& PageView::see_feed(std::string_view page, const std::string&
     feeds_page_ = std::string(page);
   }
   FeedSeen& seen = feeds_[topic];
+  seen.drawn = true;
   bool any = false;
   std::uint64_t low = 0;
   std::uint64_t high = 0;
@@ -5892,7 +5893,11 @@ Action PageView::input_body(const Input& in) {
 // ---- Layout (§3.6, §3.16, §4.2, §4.7).
 
 void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList& out) {
-  for (int pass = 0; pass < 2; ++pass) {
+  for (auto& [topic, seen] : feeds_) {
+    seen.drawn = false;
+  }
+  bool regrouped = false;  // the focus list built again once for a narrow table's moved columns (D327)
+  for (int pass = 0; pass < 3; ++pass) {
     bool drawers_moved = false;  // a narrow table moved other columns into its drawers than before (D327)
     out.clear();
     out.generation = fonts.generation;
@@ -7949,6 +7954,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 if (group < 0) {
                   return;
                 }
+                if (out.tint_count >= DisplayList::kTints) {
+                  group = -1;  // a page's ninth tint and after are not drawn: the present thread could not fade them
+                  return;
+                }
                 Item tint;
                 tint.shape = Shape::fill;
                 tint.colour = Colour::tint_select;
@@ -7957,10 +7966,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                  inner_w + std::round(16 * s), bottom - group_top + std::round(6 * s)};
                 tint.radius = std::round(tokens::radius::control * s);
                 out.insert(group_at, {tint});
-                if (out.tint_count < DisplayList::kTints) {
-                  out.tints[out.tint_count++] = {static_cast<std::uint32_t>(group_at),
-                                                 seen->born[static_cast<std::size_t>(group)].second};
-                }
+                out.tints[out.tint_count++] = {static_cast<std::uint32_t>(group_at),
+                                               seen->born[static_cast<std::size_t>(group)].second};
                 group = -1;
               };
               for (const std::size_t r : order) {
@@ -9505,8 +9512,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     out.reveal_serial = reveal_serial_;
     // Keep the focused element in view, unless the wheel has scrolled since a key last moved focus; within the page's
     // length either way. Then lay out once more.
-    if (pass == 0 && drawers_moved) {
-      // Rows gained or lost their drawers: the focus list again, the focused element kept, and the page once more.
+    if (!regrouped && drawers_moved) {
+      // Rows gained or lost their drawers: the focus list again, the focused element kept, and the page once more,
+      // its scroll then kept as any layout's.
+      regrouped = true;
       const std::string was = name_of(Scope::page, page_focus_);
       rebuild();
       if (scope_ == Scope::page) {
@@ -9519,7 +9528,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       continue;
     }
-    if (pass == 0) {
+    if (pass == (regrouped ? 1 : 0)) {
       const float margin = std::round(24 * s);
       float next = scroll_;
       if (follow_ && scope_ == Scope::page && c.focus_found) {
@@ -9537,6 +9546,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     break;
   }
+  std::erase_if(feeds_, [](const auto& entry) { return !entry.second.drawn; });  // a feed not drawn forgets (D325)
 }
 
 // ---- The map in game (D301, D303, D305).

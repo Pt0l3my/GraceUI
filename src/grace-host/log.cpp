@@ -183,6 +183,13 @@ bool log_copy_line(std::uint32_t index, LogText& out) noexcept {
 
 std::uint64_t log_count() noexcept { return g_next.load(std::memory_order_acquire); }
 
+std::uint64_t log_oldest() noexcept {
+  const std::uint64_t next = g_next.load(std::memory_order_acquire);
+  return next > kLines ? next - kLines : 0;
+}
+
+std::string_view log_prefix() noexcept { return std::string_view(kPrefix, sizeof kPrefix - 1); }
+
 bool log_copy_number(std::uint64_t number, LogText& out) noexcept {
   const std::uint64_t next = g_next.load(std::memory_order_acquire);
   if (number >= next || (next > kLines && number < next - kLines)) {

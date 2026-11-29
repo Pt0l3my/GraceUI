@@ -19,6 +19,11 @@ says so and later lines go to the debugger alone. A line that seems to name a pl
 share, a home folder) is left out of the file, and a line says one was. The files stay in `user\` across GraceUI's
 updates, and are in no release.
 
+Since GraceUI 0.2.105 the same lines are on GraceUI › Log too, in game and in the browser on this PC (never on a paired
+device): this session's newest 500, newest first, each with the time GraceUI took it, `GraceUI: ` left off, and a
+search on their words; a line the file leaves out is left out there too (D328). The quickest look at what a mod wrote
+is that page, its id in the search.
+
 A line holds GraceUI's own words, numbers and mods' ids, never a path, a user or machine name, or game text (PV3,
 D230). The first says which GraceUI this is: "GraceUI ‹version› starting (ABI 1.‹minor›, a preview)".
 

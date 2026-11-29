@@ -4,6 +4,7 @@ graceui graceui.hotkeys: setting:hotkeys.menu
 graceui graceui.browser: setting:dashboard.enabled setting:dashboard.port setting:dashboard.lan
 graceui graceui.mods:
 graceui graceui.compatibility:
+graceui graceui.log:
 graceui graceui.about:
 demo demo.overview: shortcut:lantern.brightness
 demo demo.behaviour#light: setting:lantern.enabled setting:lantern.brightness setting:lantern.colour setting:lantern.mode setting:lantern.shield

@@ -2,12 +2,15 @@
 // own_space.cpp: GraceUI's own space, shared by both views (own_space.h, D169).
 #include "grace/spaces/own_space.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "grace/pages/builtin.h"
 
 namespace grace::spaces {
 namespace {
+
+constexpr std::uint32_t kDefaultRing = 500;  // a stream's rows kept where its page data names no ring, as the browser's
 
 template <class T>
 bool decode_json(std::string_view text, T& out) {
@@ -29,7 +32,10 @@ bool OwnSpace::load(std::string& why) {
   }
   for (const protocol::TopicInfo& topic : pages_.topics) {
     if (topic.id != "settings") {
-      topics_.emplace(topic.id, Topic{});
+      Topic record;
+      record.stream = topic.shape == protocol::TopicShape::stream;
+      record.ring = topic.ring.value_or(kDefaultRing);
+      topics_.emplace(topic.id, std::move(record));
     }
   }
   loaded_ = true;
@@ -71,7 +77,7 @@ pages::Outcome OwnSpace::apply(const protocol::Cmd& command) {
 
 bool OwnSpace::set_state(std::string_view topic, protocol::Json body) {
   const auto found = topics_.find(topic);
-  if (found == topics_.end()) {
+  if (found == topics_.end() || found->second.stream) {
     return false;
   }
   found->second.body = std::move(body);
@@ -79,6 +85,69 @@ bool OwnSpace::set_state(std::string_view topic, protocol::Json body) {
   ++states_revision_;
   publish_topic(found->first, found->second);
   return true;
+}
+
+bool OwnSpace::append_rows(std::string_view topic, std::vector<protocol::Json> rows) {
+  const auto found = topics_.find(topic);
+  if (found == topics_.end() || !found->second.stream) {
+    return false;
+  }
+  if (rows.empty()) {
+    return true;
+  }
+  Topic& state = found->second;
+  if (!state.body.is_object() || !state.body.contains("rows") || !state.body["rows"].is_array()) {
+    state.body = protocol::Json::object({{"rows", protocol::Json::array()}});
+  }
+  protocol::Json& held = state.body["rows"];
+  for (protocol::Json& row : rows) {
+    if (!row.is_object()) {
+      continue;
+    }
+    row["seq"] = state.next_seq++;
+    held.push_back(std::move(row));
+  }
+  if (held.size() > state.ring) {
+    held.erase(held.begin(), held.begin() + static_cast<std::ptrdiff_t>(held.size() - state.ring));
+  }
+  state.rev += 1;
+  ++states_revision_;
+  if (state.watched) {
+    publish_rows(found->first, state);
+  }
+  return true;
+}
+
+// The rows held that the port has not taken since the watch began, to the views watching: in batches of at most
+// kRowsPerBatch, each from its first row's seq, the rows without their seq, which the batch's from_seq gives (protocol
+// 1.1). A batch the port refuses (its inbox full) is sent again at the next append or serve, so no gap is left; rows
+// the ring dropped before they were taken leave one, which starts the stream over in the views (§6.3).
+void OwnSpace::publish_rows(const std::string& topic, Topic& state) {
+  if (port_ == nullptr || !state.body.is_object() || !state.body.contains("rows")) {
+    return;
+  }
+  const protocol::Json& held = state.body["rows"];
+  std::size_t from = 0;
+  while (from < held.size() && held[from].value("seq", std::uint64_t{0}) < state.sent_seq) {
+    ++from;
+  }
+  while (from < held.size()) {
+    const std::size_t to = std::min(held.size(), from + protocol::kRowsPerBatch);
+    protocol::Rows frame;
+    frame.space = pages_.space;
+    frame.topic = topic;
+    frame.from_seq = held[from].value("seq", std::uint64_t{0});
+    for (std::size_t i = from; i < to; ++i) {
+      protocol::Json row = held[i];
+      row.erase("seq");
+      frame.rows.push_back(std::move(row));
+    }
+    if (!port_->publish(std::move(frame))) {
+      return;
+    }
+    state.sent_seq = held[to - 1].value("seq", std::uint64_t{0}) + 1;
+    from = to;
+  }
 }
 
 const protocol::Json* OwnSpace::state_of(std::string_view topic) const {
@@ -147,7 +216,12 @@ void OwnSpace::serve() {
         } else if (const auto found = topics_.find(event.topic); found != topics_.end()) {
           found->second.watched = true;
           found->second.published = 0;  // a new view: the newest body again
-          publish_topic(found->first, found->second);
+          if (found->second.stream) {
+            found->second.sent_seq = 0;
+            publish_rows(found->first, found->second);  // ... or every row a stream holds (D328)
+          } else {
+            publish_topic(found->first, found->second);
+          }
         }
         break;
       case serve::SpaceEvent::Kind::tile:
@@ -198,6 +272,12 @@ void OwnSpace::serve() {
       }
       case serve::SpaceEvent::Kind::none:
         break;
+    }
+  }
+  // A stream's batch the port refused earlier (its inbox full), sent again (D328).
+  for (auto& [topic, state] : topics_) {
+    if (state.stream && state.watched && state.sent_seq < state.next_seq) {
+      publish_rows(topic, state);
     }
   }
 }

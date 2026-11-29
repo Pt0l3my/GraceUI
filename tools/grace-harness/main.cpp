@@ -2777,6 +2777,10 @@ unsigned look_of(const std::string& text) {
 
 std::wstring example_path() { return folder_of_this_program() + L"hello-notice.dll"; }
 
+// GraceUI's own topic `topic`, read until `until` holds (defined with the Mods page's steps).
+grace::protocol::Json own_topic(Game& game, const GraceUi& grace, const char* topic,
+                                const std::function<bool(const grace::protocol::Json&)>& until);
+
 void run_abi(const std::wstring& dll) {
   Game game(false);
   std::string why;
@@ -3062,6 +3066,24 @@ void run_abi(const std::wstring& dll) {
     frames(game, 2);  // GraceUI's thread drains the ring at its wakes
     const bool written = grace.logged("abi-waiting info: the lamps are lit") &&
                          grace.logged("abi-waiting warning: one two");
+    // The same lines as rows of GraceUI › Log's stream (D328), "GraceUI: " left off, each with its seq and time.
+    const auto on_page = [](const grace::protocol::Json& body, const char* line) {
+      if (!body.is_object() || !body.contains("rows") || !body["rows"].is_array()) {
+        return false;
+      }
+      for (const grace::protocol::Json& row : body["rows"]) {
+        if (row.value("line", std::string()) == line && row.contains("seq") &&
+            row.value("time", std::string()).size() == 8) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const grace::protocol::Json log_rows = own_topic(game, grace, "graceui.log", [&](const grace::protocol::Json& b) {
+      return on_page(b, "abi-waiting warning: one two");
+    });
+    const bool paged = on_page(log_rows, "abi-waiting info: the lamps are lit") &&
+                       on_page(log_rows, "abi-waiting warning: one two");
     // Two lines taken: 30 more pass, then the rest of a burst of 40 is FULL.
     int passed = 0;
     int full = 0;
@@ -3080,12 +3102,13 @@ void run_abi(const std::wstring& dll) {
                               grace.logged("abi-waiting error: after the burst");
     check(cap && info == GRACEUI_OK && two == GRACEUI_OK && refused_level == GRACEUI_REFUSED &&
               refused_utf8 == GRACEUI_REFUSED && refused_long == GRACEUI_REFUSED && refused_null == GRACEUI_REFUSED &&
-              refused_empty == GRACEUI_REFUSED && written && passed == 30 && full == 10 && later == GRACEUI_OK &&
-              dropped_said,
+              refused_empty == GRACEUI_REFUSED && written && paged && passed == 30 && full == 10 &&
+              later == GRACEUI_OK && dropped_said,
           "log",
-          "cap %s; two lines %s, %s, %s in GraceUI's log; refused: a level of 3 %s, not UTF-8 %s, 4097 bytes %s, "
-          "null %s, empty %s; a burst of 40: %d passed, %d full; a second later %s, the drop %s",
+          "cap %s; two lines %s, %s, %s in GraceUI's log and %s on its Log page; refused: a level of 3 %s, not UTF-8 "
+          "%s, 4097 bytes %s, null %s, empty %s; a burst of 40: %d passed, %d full; a second later %s, the drop %s",
           cap ? "named" : "NOT NAMED", status_name(info), status_name(two), written ? "both" : "NOT",
+          paged ? "both" : "NOT",
           status_name(refused_level), status_name(refused_utf8), status_name(refused_long), status_name(refused_null),
           status_name(refused_empty), passed, full, status_name(later),
           dropped_said ? "said, and the line written" : "NOT SAID");
@@ -9546,7 +9569,7 @@ grace::protocol::Json own_topic(Game& game, const GraceUi& grace, const char* to
   using grace::protocol::Json;
   Json body;
   for (int i = 0; i < 100; ++i) {
-    std::vector<char> text(16 * 1024);
+    std::vector<char> text(256 * 1024);  // the Log page's ring of 500 lines too (D328)
     const std::uint32_t length = grace.get_topic(topic, text.data(), static_cast<std::uint32_t>(text.size()));
     body = length == 0 ? Json() : Json::parse(text.data(), text.data() + length, nullptr, false);
     if (!body.is_discarded() && !body.is_null() && until(body)) {

@@ -1135,13 +1135,15 @@ TEST_CASE("a page of a later increment is absent: rail, Page Down, search, relat
   CHECK_FALSE(view.present("graceui.compatibility"));  // 0.6
   CHECK_FALSE(view.open("graceui.compatibility"));
   CHECK_FALSE(view.search("menu key").empty());  // hotkeys.menu lives on Hotkeys
-  // Page Down from Menu: Hotkeys, Browser view, Installed mods, then About past Compatibility.
+  // Page Down from Menu: Hotkeys, Browser view, Installed mods, then Log (0.2, D328) past Compatibility, and About.
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.hotkeys");
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.browser");
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.mods");
+  press(view, Key::next_page);
+  CHECK(view.page() == "graceui.log");
   press(view, Key::next_page);
   CHECK(view.page() == "graceui.about");
   DisplayList list;
@@ -5097,6 +5099,18 @@ TEST_CASE("a live feed's new rows in game: each arrival tinted under its rows un
   lay();
   CHECK(list.tint_count == 0);
   rows(7);
+  lay();
+  CHECK(list.tint_count == 1);
+  // A feed a layout does not draw forgets its rows, as the browser's does unmounted: what came while Reduce motion was
+  // on is not new once it is off; only what comes after.
+  view.set_reduce_motion(true);
+  lay();
+  rows(9);
+  lay();
+  view.set_reduce_motion(false);
+  lay();
+  CHECK(list.tint_count == 0);
+  rows(10);
   lay();
   CHECK(list.tint_count == 1);
 }

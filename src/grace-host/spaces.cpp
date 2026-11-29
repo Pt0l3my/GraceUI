@@ -25,6 +25,7 @@
 #include "display.h"
 #include "draw_atlas.h"
 #include "grace/abi/spin.h"
+#include "grace/abi/text.h"
 #include "grace/serve/server.h"
 #include "grace/spaces/devices.h"
 #include "grace/spaces/own_space.h"
@@ -683,6 +684,50 @@ protocol::Json devices_body() {
           {"rows", std::move(rows)}};
 }
 
+// GraceUI's log to its Log page (D328): the lines written since the last wake, oldest first, as rows of graceui.log,
+// each at the time it was taken; "GraceUI: " left off, and a line that seems to name a place on this PC said to be left
+// out, as the file has it (PV3). Lines the ring overwrote first are skipped; one still being written waits for the next
+// wake.
+constinit std::uint64_t g_log_fed = 0;
+
+void refresh_log(grace::spaces::OwnSpace& own) {
+  const std::uint64_t count = log_count();
+  g_log_fed = std::max(g_log_fed, log_oldest());
+  if (g_log_fed >= count) {
+    return;
+  }
+  SYSTEMTIME now{};
+  GetLocalTime(&now);
+  char time[16];
+  std::snprintf(time, sizeof time, "%02u:%02u:%02u", static_cast<unsigned>(now.wHour),
+                static_cast<unsigned>(now.wMinute), static_cast<unsigned>(now.wSecond));
+  std::vector<protocol::Json> rows;
+  for (; g_log_fed < count; ++g_log_fed) {
+    LogText text{};
+    if (!log_copy_number(g_log_fed, text)) {
+      break;
+    }
+    text.back() = '\0';
+    std::string_view line(text.data());
+    if (line.starts_with(log_prefix())) {
+      line.remove_prefix(log_prefix().size());
+    }
+    rows.push_back({{"time", time},
+                    {"line", grace::abi::names_a_path(line) ? std::string("a line that named a place on this PC was "
+                                                                          "left out")
+                                                            : std::string(line)}});
+  }
+  own.append_rows("graceui.log", std::move(rows));
+#if defined(GRACEUI_TEST_EXPORTS)
+  if (const protocol::Json* body = own.state_of("graceui.log"); body != nullptr) {
+    std::string copy = body->dump();
+    g_test_topics_lock.lock();
+    test_topics()["graceui.log"] = std::move(copy);
+    g_test_topics_lock.unlock();
+  }
+#endif
+}
+
 void refresh_topics(grace::spaces::OwnSpace& own) {
   for (const auto& [topic, body] : {std::pair<const char*, protocol::Json>{"graceui.mods", mods_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.notices", notices_body()},
@@ -1167,6 +1212,7 @@ void serve() noexcept {
     g_lan_applied = lan ? 1 : 0;
     take_paired_devices();
     refresh_topics(*own_space);  // the Mods page: a mod came or went, or a quiet one posted (D181)
+    refresh_log(*own_space);     // the Log page's new lines (D328)
     own_space->serve();
     registry().expire(std::chrono::steady_clock::now());
     check_deck(*own_space);  // a first run on a Steam Deck: its Menu size (G6, D289)

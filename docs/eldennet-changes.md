@@ -2410,3 +2410,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **What to do.** Order a table's columns most important first, as its page data already does for the first one;
   nothing else. No new field.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 132. GraceUI › Log, this session's log on this PC (2026-11-29, D328; GraceUI 0.2.105)
+
+- **In both views**, GraceUI's own space gains a Log page, between Compatibility and About: the lines GraceUI and the
+  mods that use it have written to GraceUI's log this session, newest first (the last 500), with a search on their
+  words. A line that seemed to name a place on the PC is left out, as in the file; a paired device never sees it.
+- **What to do.** Nothing. EldenNet's lines through `log` (D323) show there under its id and level; a report may point
+  the player to the page instead of the file. EldenNet's own Workshop logs stay its own pages.
+- **Fixed from a review of 0.2.102 to 0.2.104**, nothing to do: a live feed folded away, on another tab or under
+  Reduce motion no longer tints what came meanwhile once it shows again, and no tint past a page's eighth is drawn; a
+  slider entry dropped because Steam declined its keyboard takes no key after; a narrow table's regrouped layout keeps
+  the focus in view; and the browser counts the drawer's mark column when it narrows a table.
+- **No change to the protocol or the ABI** (1.26, 1.14).
