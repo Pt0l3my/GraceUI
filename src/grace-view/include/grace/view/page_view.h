@@ -225,7 +225,9 @@ class PageView {
   bool holding() const noexcept { return !pending_.empty(); }
   // Something drawn for a while that tick() ends (a report's "Copied", D263), or a confirmation that waits before its
   // second press counts (D274), drawn live once it does: the host wakes at next_due() for it.
-  bool timed() const noexcept { return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_); }
+  bool timed() const noexcept {
+    return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0;
+  }
   // When the first of them ends, on tick()'s clock: so that the host wakes then (D274); 0 with none.
   std::int64_t next_due() const noexcept;
   std::size_t held_new() const noexcept { return held_new_; }
@@ -395,6 +397,10 @@ class PageView {
   bool pad_mode() const noexcept { return pad_mode_; }
   // ui.menu.table_rows is compact (§3.6, D290): a table's rows 36 px tall, but in pad mode, which keeps them as they are.
   void set_compact_rows(bool on) noexcept { compact_rows_ = on; }
+  // Reduce motion (§3.10): a live feed's new rows are drawn untinted (D325).
+  void set_reduce_motion(bool on) noexcept { reduce_motion_ = on; }
+  // The menu opened: the rows its live feeds hold are not new (D325).
+  void forget_feeds() noexcept { feeds_.clear(); }
   // ui.menu.backdrop as the host resolves it (D26, D321): the game beside the menu hidden rather than dimmed.
   void set_opaque_backdrop(bool on) noexcept { opaque_backdrop_ = on; }
   // The last layout's rail: collapsed to its marks under 1100 px of menu width (§3.13, D294).
@@ -839,6 +845,34 @@ class PageView {
   static bool is_stream(const protocol::PageBlock& block);  // a live feed or a log tail (D257)
   static std::string drawer_key(const protocol::Json& row, std::size_t index);
   std::map<std::string, std::string, std::less<>> drawer_open_;  // a table's open row drawer, by its key (D256)
+  // What opened last (§3.10, D325), as "section:<page>/<section>", "advanced:<page>/<section>", "drawer:<table>/<row>",
+  // "quick", "capture" or "sheet", and the serial its fade in game goes by, counted up at each opening.
+  std::string reveal_;
+  std::uint64_t reveal_serial_ = 0;
+  void opened(std::string what) {
+    reveal_ = std::move(what);
+    ++reveal_serial_;
+  }
+  // items[from, the end) marked as what opened, if `what` is it.
+  void mark_reveal(DisplayList& out, std::string_view what, std::size_t from) const noexcept;
+  // A live feed's rows as the view has drawn them (D325), by its topic: the highest seq drawn, and when each later
+  // batch was first drawn, its first seq and its time; forgotten at a change of page, so that a page's rows are new
+  // only once it shows them.
+  struct FeedSeen {
+    bool known = false;  // drawn once since the page or the menu opened
+    bool any = false;    // it held a row then or since
+    std::uint64_t top = 0;
+    std::vector<std::pair<std::uint64_t, std::int64_t>> born;  // {first seq, ms}, oldest first
+  };
+  // `topic`'s record on `page`, brought up to date with the rows it holds now.
+  FeedSeen& see_feed(std::string_view page, const std::string& topic, const protocol::Json& rows);
+  std::map<std::string, FeedSeen, std::less<>> feeds_;
+  std::string feeds_page_;
+  bool reduce_motion_ = false;
+  // A new row's tint, held, then faded (§3.10).
+  static constexpr std::int64_t kTintMs = tokens::dur::row_tint.ms + tokens::dur::row_fade.ms;
+  // When the newest of the feeds' tints ends, or 0 with none: the host wakes then, so that the list drops it.
+  std::int64_t tint_due() const noexcept;
   std::map<std::string, Paged, std::less<>> paged_;
   std::uint64_t page_serial_ = 0;  // every page asked for, across pages and the menu's closes: never reset
   struct ScopeChoice {

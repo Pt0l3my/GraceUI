@@ -220,12 +220,19 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
   out.body_end = 0;
   out.ring_first = 0;
   out.ring_end = 0;
+  out.reveal_first = 0;
+  out.reveal_end = 0;
+  out.reveal_serial = list.reveal_serial;
   const bool body = list.body_end > list.body_first;
   const bool ring = list.ring_end > list.ring_first;
-  std::uint32_t index = 0;
-  for (const Item& item : list.items) {
-    // The page body's and the focus ring's first and end vertices, as their items begin and end (D272).
-    const auto at = static_cast<std::uint32_t>(out.vertices.size());
+  const bool reveal = list.reveal_end > list.reveal_first;
+  out.tint_count = std::min<std::uint32_t>(list.tint_count, static_cast<std::uint32_t>(abi::DrawListData::kTints));
+  for (std::uint32_t t = 0; t < out.tint_count; ++t) {
+    out.tints[t] = {0, 0, list.tints[t].born_ms};
+  }
+  // The page body's, the focus ring's, what just opened's and each tint's first and end vertices, as their items
+  // begin and end (D272, D325); a run that ends with the list ends at its last vertex.
+  const auto mark = [&](std::uint32_t index, std::uint32_t at) {
     if (body && index == list.body_first) {
       out.body_first = at;
     }
@@ -238,6 +245,25 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
     if (ring && index == list.ring_end) {
       out.ring_end = at;
     }
+    if (reveal && index == list.reveal_first) {
+      out.reveal_first = at;
+    }
+    if (reveal && index == list.reveal_end) {
+      out.reveal_end = at;
+    }
+    for (std::uint32_t t = 0; t < out.tint_count; ++t) {
+      if (index == list.tints[t].item) {
+        out.tints[t].first = at;
+      }
+      if (index == list.tints[t].item + 1) {
+        out.tints[t].end = at;
+      }
+    }
+  };
+  std::uint32_t index = 0;
+  for (const Item& item : list.items) {
+    const auto at = static_cast<std::uint32_t>(out.vertices.size());
+    mark(index, at);
     ++index;
     const Rect& clip = item.clip < list.clips.size() ? list.clips[item.clip] : kNoClip;
     const std::uint32_t colour = pack(tokens::colour(palette, item.colour), item.alpha);
@@ -547,6 +573,14 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
   }
   if (ring && list.ring_end >= list.items.size()) {
     out.ring_end = static_cast<std::uint32_t>(out.vertices.size());
+  }
+  if (reveal && list.reveal_end >= list.items.size()) {
+    out.reveal_end = static_cast<std::uint32_t>(out.vertices.size());
+  }
+  for (std::uint32_t t = 0; t < out.tint_count; ++t) {
+    if (list.tints[t].item + 1 >= list.items.size()) {
+      out.tints[t].end = static_cast<std::uint32_t>(out.vertices.size());
+    }
   }
   stats.vertices = static_cast<std::uint32_t>(out.vertices.size());
   stats.indices = static_cast<std::uint32_t>(out.indices.size());

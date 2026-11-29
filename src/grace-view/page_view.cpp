@@ -1615,6 +1615,7 @@ Action PageView::row_action(const Focus& f) {
     // A key or a pad chord first (D209): the modal takes it, then sends the row's key with it as "value".
     capture_ = Capture{};
     capture_.kind = *a.capture == protocol::RowCapture::key ? CaptureKind::key : CaptureKind::chord;
+    opened("capture");
     capture_.row = true;
     capture_.command = a.command;
     capture_.key_field = a.key;
@@ -4685,6 +4686,9 @@ void PageView::show_sheet(Sheet sheet) {
   if (editing()) {
     end_edit();  // nothing types under a sheet
   }
+  if (!sheet_open_) {
+    opened("sheet");
+  }
   sheet_ = std::move(sheet);
   sheet_open_ = true;
 }
@@ -4728,7 +4732,86 @@ std::int64_t PageView::next_due() const noexcept {
   for (const auto& [name, until] : copied_until_) {
     due = due == 0 ? until : std::min(due, until);
   }
+  if (const std::int64_t tint = tint_due(); tint != 0) {
+    due = due == 0 ? tint : std::min(due, tint);
+  }
   return due;
+}
+
+std::int64_t PageView::tint_due() const noexcept {
+  std::int64_t due = 0;
+  for (const auto& [topic, seen] : feeds_) {
+    for (const auto& [first, born] : seen.born) {
+      if (const std::int64_t end = born + kTintMs; end > now_ms_) {
+        due = due == 0 ? end : std::min(due, end);
+      }
+    }
+  }
+  return due;
+}
+
+namespace {
+
+// A stream row's seq, as GraceUI numbers it (a whole number from 0), or none.
+std::optional<std::uint64_t> seq_of(const protocol::Json& row) {
+  if (!row.is_object() || !row.contains("seq")) {
+    return std::nullopt;
+  }
+  const protocol::Json& seq = row["seq"];
+  if (seq.is_number_unsigned()) {
+    return seq.get<std::uint64_t>();
+  }
+  if (seq.is_number_integer() && seq.get<std::int64_t>() >= 0) {
+    return static_cast<std::uint64_t>(seq.get<std::int64_t>());
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+PageView::FeedSeen& PageView::see_feed(std::string_view page, const std::string& topic, const protocol::Json& rows) {
+  if (feeds_page_ != page) {
+    feeds_.clear();  // another page: what its feeds hold is not new (D325)
+    feeds_page_ = std::string(page);
+  }
+  FeedSeen& seen = feeds_[topic];
+  bool any = false;
+  std::uint64_t low = 0;
+  std::uint64_t high = 0;
+  for (const protocol::Json& row : rows) {
+    if (const std::optional<std::uint64_t> at = seq_of(row)) {
+      const std::uint64_t seq = *at;
+      low = any ? std::min(low, seq) : seq;
+      high = any ? std::max(high, seq) : seq;
+      any = true;
+    }
+  }
+  if (!seen.known || (any && seen.any && high < seen.top)) {
+    // First drawn, or begun again by its mod: what it holds now is where its new rows count from.
+    seen.known = true;
+    seen.any = any;
+    seen.top = high;
+    seen.born.clear();
+    return seen;
+  }
+  if (any && (!seen.any || high > seen.top)) {
+    const std::uint64_t first = seen.any ? std::max(seen.top + 1, low) : low;
+    seen.born.emplace_back(first, now_ms_);
+    if (seen.born.size() > DisplayList::kTints) {
+      seen.born.erase(seen.born.begin());
+    }
+    seen.any = true;
+    seen.top = high;
+  }
+  return seen;
+}
+
+void PageView::mark_reveal(DisplayList& out, std::string_view what, std::size_t from) const noexcept {
+  if (reveal_.empty() || what != reveal_ || from >= out.items.size()) {
+    return;
+  }
+  out.reveal_first = static_cast<std::uint32_t>(from);
+  out.reveal_end = static_cast<std::uint32_t>(out.items.size());
 }
 
 void PageView::ask(std::string name, std::optional<std::uint32_t> after_ms) {
@@ -4752,6 +4835,18 @@ bool PageView::tick(std::int64_t now_ms) {
       ended = true;
     } else {
       ++at;
+    }
+  }
+  for (auto& [topic, seen] : feeds_) {
+    const auto over = std::find_if(seen.born.begin(), seen.born.end(),
+                                   [&](const auto& b) { return now_ms_ >= b.second + kTintMs; });
+    if (over != seen.born.end()) {
+      // A new row's tint has ended (D325): drawn without it from now. The batches are oldest first, so every one
+      // before the first still tinted has ended too.
+      const auto alive = std::find_if(seen.born.begin(), seen.born.end(),
+                                      [&](const auto& b) { return now_ms_ < b.second + kTintMs; });
+      seen.born.erase(seen.born.begin(), alive);
+      ended = true;
     }
   }
   // Every 5 s releases its held bodies on time even in a wake that also ended something above.
@@ -5247,6 +5342,7 @@ Action PageView::input_body(const Input& in) {
       confirming_.clear();
       quick_open_ = true;
       quick_focus_ = 0;
+      opened("quick");
     }
     return {};
   }
@@ -5409,6 +5505,7 @@ Action PageView::input_body(const Input& in) {
         if (top_focus_ == kTopQuick) {
           quick_open_ = true;
           quick_focus_ = 0;
+          opened("quick");
           return {};
         }
         if (top_focus_ == kTopScope) {
@@ -5584,6 +5681,7 @@ Action PageView::input_body(const Input& in) {
             drawer_open_.erase(open);
           } else {
             drawer_open_[base] = key;
+            opened("drawer:" + f.id);
           }
           return {};
         }
@@ -5652,6 +5750,8 @@ Action PageView::input_body(const Input& in) {
           const std::string id = current().id + "/" + f.id;
           if (!collapsed_.erase(id)) {
             collapsed_.insert(id);
+          } else {
+            opened("section:" + id);  // its body fades in, in game (§3.10, D325)
           }
           rebuild();
           return {};
@@ -5660,6 +5760,7 @@ Action PageView::input_body(const Input& in) {
           const std::string id = current().id + "/" + f.id;
           if (!advanced_open_.erase(id)) {
             advanced_open_.insert(id);
+            opened("advanced:" + id);
           }
           rebuild();
           return {};
@@ -5689,6 +5790,7 @@ Action PageView::input_body(const Input& in) {
           if (s->type == SettingType::key_name && !s->locked && s->availability != "later") {
             capture_ = Capture{};  // a key's setting takes the next key press (D209)
             capture_.kind = CaptureKind::key;
+            opened("capture");
             capture_.command = "settings.set";
             capture_.key_field = "key";
             capture_.key_value = s->key;
@@ -6623,7 +6725,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       border.shape = Shape::stroke;
       border.colour = Colour::rule;
       border.width = std::max(1.0f, std::round(s));
-      out.items.insert(out.items.begin() + static_cast<std::ptrdiff_t>(card_at), {ground, border});
+      out.insert(card_at, {ground, border});
       master_bottom = my + std::round(16 * s);
     }
     {
@@ -7432,7 +7534,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 ground.clip = c.clip;
                 ground.rect = Rect{ix, top, iw, y - top};
                 ground.radius = rr;
-                out.items.insert(out.items.begin() + static_cast<std::ptrdiff_t>(ground_at), ground);
+                out.insert(ground_at, {ground});
               }
             }
             y += std::round(8 * s);
@@ -7770,6 +7872,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (stream_bar) {
                 y = draw_bar(stream_bar, inner_x, y + std::round(4 * s), inner_w);
               }
+              // A live feed's new rows (§3.10, D325): those that came after the first rows the view drew of it, each
+              // arrival tinted under its rows, held a second and faded by the present thread; none with Reduce motion.
+              // Counted from the rows it holds, whatever its bar shows of them.
+              const FeedSeen* seen = block.component == protocol::Component::live_feed && block.topic &&
+                                             !reduce_motion_ && rows != nullptr && !rows->empty()
+                                         ? &see_feed(page.id, *block.topic, *rows)
+                                         : nullptr;
               std::vector<std::size_t> order;
               if (rows != nullptr) {
                 for (const std::size_t r : shown_rows(block, *rows)) {
@@ -7792,8 +7901,51 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float lh = std::round(line_height(TypeRole::ui_sm, s));
               const float time_w = std::round(96 * s);
               y += std::round(6 * s);
+              const auto arrival = [&](const Json& row) -> std::ptrdiff_t {
+                const std::optional<std::uint64_t> at = seen != nullptr ? seq_of(row) : std::nullopt;
+                if (!at) {
+                  return -1;
+                }
+                const std::uint64_t seq = *at;
+                for (std::size_t b = seen->born.size(); b-- > 0;) {
+                  if (seq >= seen->born[b].first) {
+                    return now_ms_ < seen->born[b].second + kTintMs ? static_cast<std::ptrdiff_t>(b) : -1;
+                  }
+                }
+                return -1;
+              };
+              std::ptrdiff_t group = -1;  // the arrival the rows drawn since group_at belong to
+              std::size_t group_at = 0;
+              float group_top = 0;
+              const auto end_group = [&](float bottom) {
+                if (group < 0) {
+                  return;
+                }
+                Item tint;
+                tint.shape = Shape::fill;
+                tint.colour = Colour::tint_select;
+                tint.clip = c.clip;
+                tint.rect = Rect{inner_x - std::round(8 * s), group_top - std::round(3 * s),
+                                 inner_w + std::round(16 * s), bottom - group_top + std::round(6 * s)};
+                tint.radius = std::round(tokens::radius::control * s);
+                out.insert(group_at, {tint});
+                if (out.tint_count < DisplayList::kTints) {
+                  out.tints[out.tint_count++] = {static_cast<std::uint32_t>(group_at),
+                                                 seen->born[static_cast<std::size_t>(group)].second};
+                }
+                group = -1;
+              };
               for (const std::size_t r : order) {
                 const Json& row = (*rows)[r];
+                const std::ptrdiff_t from = arrival(row);
+                if (from != group) {
+                  end_group(y - std::round(4 * s));
+                  if (from >= 0) {
+                    group = from;
+                    group_at = out.items.size();
+                    group_top = y;
+                  }
+                }
                 c.text(cell_words(row, "time"), TypeRole::ui_sm, inner_x, y, time_w - std::round(8 * s), Colour::ink_faint);
                 const float lx = inner_x + time_w;
                 const float lw = inner_w - time_w;
@@ -7816,6 +7968,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.text(run, TypeRole::ui_sm, lx, y, lw, Colour::ink_body);
                 y += lh + std::round(4 * s);
               }
+              end_group(y - std::round(4 * s));
               y += std::round(6 * s);
               continue;
             }
@@ -8385,7 +8538,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 y += std::round(line_height(TypeRole::ui_sm, s));
               }
               if (drawer_shown) {
-                // Its drawer (D256): each drawer column's label, then its words wrapped to the row, line breaks kept.
+                // Its drawer (D256): each drawer column's label, then its words wrapped to the row, line breaks kept;
+                // just opened, it fades in (D325).
+                const std::size_t drawer_from = out.items.size();
                 const float dx = row.x + mark_w;
                 const float dw = row.w - mark_w;
                 const float lh = std::round(line_height(TypeRole::ui_sm, s));
@@ -8425,6 +8580,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   }
                   y += std::round(8 * s);
                 }
+                mark_reveal(out, "drawer:" + drawer_id, drawer_from);
               }
             }
             if (paged != nullptr) {
@@ -8628,6 +8784,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           }
         }
       };
+      const std::size_t section_from = out.items.size();  // its body, which fades in once opened (D325)
       if (!collapsed) {
         draw_blocks(section.blocks, false);
         if (section.advanced && !section.advanced->empty()) {
@@ -8642,9 +8799,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           }
           y += std::round(40 * s);
           if (open) {
+            const std::size_t advanced_from = out.items.size();
             draw_blocks(*section.advanced, true);
+            mark_reveal(out, "advanced:" + page.id + "/" + section.id, advanced_from);
           }
         }
+        mark_reveal(out, "section:" + page.id + "/" + section.id, section_from);
       }
       y += std::round(12 * s);
       // The card under what it holds: its ground and its rule border, inserted before its contents.
@@ -8659,7 +8819,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       border.shape = Shape::stroke;
       border.colour = Colour::rule;
       border.width = std::max(1.0f, std::round(s));
-      out.items.insert(out.items.begin() + static_cast<std::ptrdiff_t>(card_at), {ground, border});
+      out.insert(card_at, {ground, border});
       y += std::round(16 * s);
     }
     // A flow's buttons (D278): Back at the left; Skip and Next, or Done, at the right. Above them the space's refusal
@@ -8766,7 +8926,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       border.shape = Shape::stroke;
       border.colour = Colour::rule;
       border.width = std::max(1.0f, std::round(s));
-      out.items.insert(out.items.begin() + static_cast<std::ptrdiff_t>(card_at), {ground, border});
+      out.insert(card_at, {ground, border});
       y += std::round(16 * s);
     }
     }
@@ -9015,6 +9175,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     // The Quick switches menu (D252), over the page under its pill: a row a switch, its words, the page it lives in and
     // its control; a session switch's state as the space last published it, and none claimed until it has come.
+    const std::size_t quick_from = out.items.size();  // what opens over the page fades in, in game (D325)
     if (quick_open_ && has_quick()) {
       c.clip = 0;
       const auto& quick = *pages_.quick;
@@ -9107,7 +9268,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
       }
     }
+    mark_reveal(out, "quick", quick_from);
     // The capture's modal (D209), over everything: the page under it takes no pointer.
+    const std::size_t capture_from = out.items.size();
     if (capture_open()) {
       hits_.clear();
       c.clip = 0;
@@ -9193,7 +9356,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // Its keys, in the card where they can be read: the footer's are under its scrim. Key caps, or the pad's glyphs.
       hints_line(c, hints, pad_mode_, card.x + pad, cy + std::round(20 * s), hints_h, inner);
     }
+    mark_reveal(out, "capture", capture_from);
     // The sheet (G9), over everything, as the capture's modal is: its title, its figure, its lines and its Close.
+    const std::size_t sheet_from = out.items.size();
     if (sheet_open_) {
       hits_.clear();
       c.clip = 0;
@@ -9276,6 +9441,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.text("Enter or Esc  Close", TypeRole::ui_sm, card.x + pad, button.bottom() + std::round(14 * s), inner,
              Colour::ink_faint);
     }
+    mark_reveal(out, "sheet", sheet_from);
+    out.reveal_serial = reveal_serial_;
     // Keep the focused element in view, unless the wheel has scrolled since a key last moved focus; within the page's
     // length either way. Then lay out once more.
     if (pass == 0) {

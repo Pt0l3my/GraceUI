@@ -4924,3 +4924,144 @@ TEST_CASE("opened by a page key, focus lands on the page's map once it is publis
   CHECK(moved.focused() == chosen);
   CHECK(before != "map:isle");
 }
+
+namespace {
+
+// The first text item drawing `words`, or the list's size.
+std::size_t index_of(const DisplayList& list, std::string_view words) {
+  for (std::size_t i = 0; i < list.items.size(); ++i) {
+    const Item& item = list.items[i];
+    if (item.shape == Shape::text && std::string_view(list.text).substr(item.text_first, item.text_size) == words) {
+      return i;
+    }
+  }
+  return list.items.size();
+}
+
+bool in_run(const DisplayList& list, std::size_t item, std::uint32_t first, std::uint32_t end) {
+  return item < list.items.size() && item >= first && item < end;
+}
+
+}  // namespace
+
+TEST_CASE("what opens in game is marked to fade in: a row's drawer, a section's body, the Quick switches (D325)") {
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},
+    {"id": "notes", "label": "Notes", "drawer": true}],
+    "rows": [{"id": "k1", "name": "Orla Venn", "notes": "Keeps the north light."}]})"));
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  lay();
+  const std::uint64_t serial = list.reveal_serial;
+  CHECK(list.reveal_end == list.reveal_first);  // nothing opened yet
+  REQUIRE(move_to(view, "drawer:lantern.keepers/k1"));
+  press(view, Key::activate);
+  lay();
+  CHECK(list.reveal_serial == serial + 1);
+  CHECK(in_run(list, index_of(list, "Keeps the north light."), list.reveal_first, list.reveal_end));
+  CHECK_FALSE(in_run(list, index_of(list, "Orla Venn"), list.reveal_first, list.reveal_end));  // its row stays
+  lay();  // laid out again, the same opening: the same serial, so no second fade
+  CHECK(list.reveal_serial == serial + 1);
+  press(view, Key::activate);  // closed: nothing to mark
+  lay();
+  CHECK(list.reveal_end == list.reveal_first);
+  CHECK(list.reveal_serial == serial + 1);  // a close is no opening
+
+  // A section's body, opened with Enter: its words in the run, its head and its card's ground outside it.
+  PageView log = loaded("demo", "demo.log");
+  while (log.focused() != "section:journal") {
+    press(log, Key::down);
+  }
+  press(log, Key::activate);
+  log.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  REQUIRE(list.reveal_end > list.reveal_first);
+  for (std::uint32_t i = list.reveal_first; i < list.reveal_end; ++i) {
+    CHECK_FALSE((list.items[i].shape == Shape::fill && list.items[i].colour == grace::tokens::Colour::ground_2));
+  }
+  const std::uint64_t opened = list.reveal_serial;
+  press(log, Key::activate);  // collapsed again: nothing marked, and opening it again is a new opening
+  log.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(list.reveal_end == list.reveal_first);
+  press(log, Key::activate);
+  log.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(list.reveal_serial == opened + 1);
+  CHECK(list.reveal_end > list.reveal_first);
+
+  // The Quick switches menu, over the page.
+  PageView quick = loaded("demo", "demo.overview");
+  press(quick, Key::quick);
+  REQUIRE(quick.quick_open());
+  quick.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(list.reveal_end > list.reveal_first);
+  CHECK(list.reveal_end <= list.items.size());
+}
+
+TEST_CASE("a live feed's new rows in game: each arrival tinted under its rows until its second and fade end (D325)") {
+  PageView view = loaded("demo", "demo.log");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto rows = [&](int n) {
+    Json all = Json::array();
+    for (int i = 1; i <= n; ++i) {
+      all.push_back({{"seq", i}, {"time", "19:0" + std::to_string(i % 10)}, {"line", "Line " + std::to_string(i)},
+                     {"level", "info"}});
+    }
+    view.set_topic("lantern.log", Json::object({{"rows", all}}));
+  };
+  view.tick(1000);
+  rows(2);
+  lay();
+  CHECK(list.tint_count == 0);  // what it held when first drawn is not new
+  CHECK_FALSE(view.timed());
+  rows(4);
+  lay();
+  REQUIRE(list.tint_count == 1);
+  const Item& tint = list.items[list.tints[0].item];
+  CHECK(tint.shape == Shape::fill);
+  CHECK(tint.colour == grace::tokens::Colour::tint_select);
+  CHECK(list.tints[0].born_ms == 1000);
+  // Under the new rows' words, drawn before them; not under the old rows'.
+  const std::size_t three = index_of(list, "Line 3");
+  const std::size_t four = index_of(list, "Line 4");
+  const std::size_t one = index_of(list, "Line 1");
+  REQUIRE(three < list.items.size());
+  REQUIRE(four < list.items.size());
+  REQUIRE(one < list.items.size());
+  CHECK(list.tints[0].item < four);
+  const auto under = [&](std::size_t words) {
+    const Rect& r = list.items[words].rect;
+    return r.y >= tint.rect.y && r.bottom() <= tint.rect.bottom() + 1;
+  };
+  CHECK(under(three));
+  CHECK(under(four));
+  CHECK_FALSE(under(one));
+  // The host wakes when it ends, and the list drops it then.
+  CHECK(view.timed());
+  CHECK(view.next_due() == 1000 + 1300);
+  CHECK_FALSE(view.tick(2299));
+  lay();
+  CHECK(list.tint_count == 1);
+  CHECK(view.tick(2300));
+  lay();
+  CHECK(list.tint_count == 0);
+  CHECK_FALSE(view.timed());
+  // Two arrivals a little apart: two tints, each its own birth.
+  rows(5);
+  lay();
+  view.tick(2500);
+  rows(6);
+  lay();
+  REQUIRE(list.tint_count == 2);
+  CHECK(list.tints[0].born_ms != list.tints[1].born_ms);
+  // Reduce motion: none drawn. The menu opened again, or another page: nothing it holds is new.
+  view.set_reduce_motion(true);
+  lay();
+  CHECK(list.tint_count == 0);
+  view.set_reduce_motion(false);
+  view.forget_feeds();
+  lay();
+  CHECK(list.tint_count == 0);
+  rows(7);
+  lay();
+  CHECK(list.tint_count == 1);
+}

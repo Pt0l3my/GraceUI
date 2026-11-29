@@ -401,6 +401,10 @@ typedef struct GraceUiTestMenu {
   /* Appended for the map's marks baked into the atlas (D313): */
   uint32_t map_sprites;      /* 1 if the map's marks were baked into the atlas at warm-up; 0: drawn as shapes */
   uint32_t sprites_drawn;    /* items of the last list drawn from those sprites (a mark is four or five) */
+  /* Appended for what opens and a live feed's new rows (D325): */
+  uint32_t reveal_fade_frames; /* frames the present thread drew with something just opened fading in */
+  uint32_t tint_fade_frames;   /* and with a live feed's new rows' tint fading out after its hold */
+  uint32_t tints;              /* new rows' tints in the menu's last list (one an arrival of rows, at most 8) */
 } GraceUiTestMenu;
 
 /* Fills *out as far as out->size reaches (a caller built against an older header gets the fields it knows); answers 1,

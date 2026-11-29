@@ -4,7 +4,9 @@
 // placed from the atlas's glyph tables. Pure. Its vectors keep their room from frame to frame (invariant 10).
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
@@ -85,6 +87,17 @@ struct MeshVertex {
   float u, v;
 };
 
+// A new row's tint, `age_ms` after the view first drew it (§3.10, D325): whole for row.tint's second, then down to
+// nothing over row.fade's 300 ms; nothing before it was drawn.
+constexpr float tint_alpha(std::int64_t age_ms) noexcept {
+  const std::int64_t hold = tokens::dur::row_tint.ms;
+  const std::int64_t fade = tokens::dur::row_fade.ms;
+  if (age_ms < 0 || age_ms >= hold + fade) {
+    return age_ms < 0 ? 1.0f : 0.0f;
+  }
+  return age_ms < hold ? 1.0f : 1.0f - static_cast<float>(age_ms - hold) / static_cast<float>(fade);
+}
+
 struct DisplayList {
   std::vector<Item> items;
   std::vector<PlacedGlyph> glyphs;
@@ -105,6 +118,21 @@ struct DisplayList {
   // body. Empty when the ring is on the rail or the top bar, or not drawn.
   std::uint32_t ring_first = 0;
   std::uint32_t ring_end = 0;
+  // What has just opened, items[reveal_first, reveal_end) (§3.10, D325): a section's body, a row's drawer, the Quick
+  // switches menu or a modal. In game it fades in over 100 ms from the frame the present thread first draws its serial,
+  // which the view counts up at each opening; empty while it is not drawn.
+  std::uint32_t reveal_first = 0;
+  std::uint32_t reveal_end = 0;
+  std::uint64_t reveal_serial = 0;
+  // A live feed's new rows (§3.10, D325): each batch's tint, one fill under its rows, held 1 s from when the view first
+  // drew it (the host's milliseconds) and faded out over 300 ms by the present thread. At most kTints, newest first.
+  struct Tint {
+    std::uint32_t item = 0;
+    std::int64_t born_ms = 0;
+  };
+  static constexpr std::size_t kTints = 8;
+  std::array<Tint, kTints> tints{};
+  std::uint32_t tint_count = 0;
 
   void clear() noexcept {
     items.clear();
@@ -117,7 +145,13 @@ struct DisplayList {
     body_end = 0;
     ring_first = 0;
     ring_end = 0;
+    reveal_first = 0;
+    reveal_end = 0;
+    tint_count = 0;
   }
+  // `items` put in at `at`, under what follows (a card's ground, a new row's tint): the runs marked so far moved with
+  // the items they mark.
+  void insert(std::size_t at, std::initializer_list<Item> put);
   // One line per item, with its colour's role and the text it draws: the structure dumps of §9.3's parity tests.
   std::string dump() const;
 };

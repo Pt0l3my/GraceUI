@@ -1393,6 +1393,42 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a live feed's new rows tinted for a moment, a row's drawer faded in; rows held at first are not (D325)",
+       async () => {
+    const spaces = builtinSpaces();
+    const held = spaces.find((s) => s.pages.topics.some((t) => t.id === "lantern.log"))?.topics?.["lantern.log"];
+    const last = Array.isArray(held) ? held[held.length - 1] : undefined;
+    const next = typeof last === "object" && last !== null && !Array.isArray(last) && typeof last.seq === "number"
+      ? last.seq + 1 : 0;
+    const { page, close } = await fresh(spaces);
+    try {
+      await openFromRail(page, "records", "demo.log");
+      const log = page.locator("[data-section='log']");
+      await log.locator(".feed__row").first().waitFor();
+      assert.equal(await log.locator(".feed__row--new").count(), 0, "what it held when first drawn is not new");
+      host.pushRows("demo", "lantern.log", next, [{ time: "19:58", line: "The oil ran low.", level: "warning" }]);
+      await log.locator(".feed__row--new").first().waitFor();
+      assert.deepEqual(await log.locator(".feed__row--new .feed__line").allTextContents(), ["The oil ran low."]);
+      assert.equal((await log.locator(".feed__line").allTextContents())[0], "The oil ran low.");  // newest first
+      const tinted = log.locator(".feed__row--new").first();
+      assert.equal(await tinted.evaluate((el) => getComputedStyle(el).animationName), "grace-row-tint");
+      // A row's drawer fades in as it opens.
+      const drawer = await page.evaluate(() => {
+        for (const sheet of [...document.styleSheets]) {
+          for (const rule of [...sheet.cssRules]) {
+            if (rule instanceof CSSStyleRule && rule.selectorText === ".drawer") {
+              return rule.style.getPropertyValue("animation");  // a shorthand with a var(): its longhands read empty
+            }
+          }
+        }
+        return "";
+      });
+      assert.match(drawer, /^grace-fade /);
+    } finally {
+      await close();
+    }
+  });
+
   test("a stream's filter bar: its level filter and its search over the rows it holds, newest first (D257)", async () => {
     const { page, close } = await fresh();
     try {

@@ -105,9 +105,34 @@ function StatTiles({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
   );
 }
 
-function Feed({ rows, newestFirst, live, empty, barKey, spec }: {
-  rows: JsonObject[]; newestFirst: boolean; live: boolean; empty: JSX.Element; barKey?: string; spec?: PageBlock["filter_bar"];
+// How long a live feed's new row stays new: its tint held, then faded (§3.10's row.tint and row.fade, D325).
+const ROW_NEW_MS = 1000 + 300;
+
+function Feed({ rows, next, newestFirst, live, empty, barKey, spec }: {
+  rows: JsonObject[]; next?: number; newestFirst: boolean; live: boolean; empty: JSX.Element; barKey?: string;
+  spec?: PageBlock["filter_bar"];
 }) {
+  // Each row's seq: the rows held run without a gap up to the next one expected (protocol 1.1).
+  const first = (next ?? rows.length) - rows.length;
+  const seqOf = new Map(rows.map((r, i) => [r, first + i] as const));
+  // A live feed's new rows (D325): those that came after the first rows it was given, each arrival tinted for a
+  // while, as in game; a feed that began again counts from there. Nothing is new before its topic has answered.
+  const seen = useRef<{ next: number; arrivals: { from: number; at: number }[] } | null>(null);
+  const now = Date.now();
+  if (next !== undefined && rows.length > 0) {
+    if (seen.current === null || next < seen.current.next) {
+      seen.current = { next, arrivals: [] };
+    } else if (next > seen.current.next) {
+      seen.current.arrivals.push({ from: seen.current.next, at: now });
+      seen.current.next = next;
+    }
+    seen.current.arrivals = seen.current.arrivals.filter((a) => now - a.at < ROW_NEW_MS);
+  }
+  const arrivals = seen.current?.arrivals ?? [];
+  const isNew = (r: JsonObject) => {
+    const seq = seqOf.get(r);
+    return live && seq !== undefined && arrivals.some((a) => seq >= a.from);
+  };
   const lines = rows.filter((r) => text(r.line) !== null);
   // Its filter bar (D257): filters and a search over the rows it holds, in time's order (no sort).
   const bar = useFilterBar(barKey ?? "", spec, lines);
@@ -125,7 +150,7 @@ function Feed({ rows, newestFirst, live, empty, barKey, spec }: {
   const list = (
     <ol class={live ? "feed feed--live" : "feed"}>
       {ordered.map((r) => (
-        <li class="feed__row" key={text(r.seq) ?? text(r.line)}>
+        <li class={isNew(r) ? "feed__row feed__row--new" : "feed__row"} key={seqOf.get(r) ?? text(r.line)}>
           {text(r.time) !== null && <span class="feed__time">{text(r.time)}</span>}
           <span class="feed__line">{text(r.line)}</span>
         </li>
@@ -774,7 +799,8 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
       return line !== null ? <p class="sentence">{line}</p> : empty;
     }
     case "live_feed":
-      return <Feed rows={data?.kind === "rows" ? data.rows : []} newestFirst live empty={empty}
+      return <Feed rows={data?.kind === "rows" ? data.rows : []} next={data?.kind === "rows" ? data.next : undefined}
+                   newestFirst live empty={empty}
                    barKey={`${space}/${topic ?? ""}`} spec={block.filter_bar} />;
     case "log_tail":  // D187: newest first if the page says so
       return <Feed rows={data?.kind === "rows" ? data.rows : []} newestFirst={props.newest_first === true} live={false}
