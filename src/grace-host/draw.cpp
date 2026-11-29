@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <vector>
 
 #include "counters.h"
 #include "display.h"
@@ -75,7 +76,9 @@ constexpr UINT kSlots = 4;  // frames GraceUI may have on the GPU at once (EST, 
 constexpr UINT kMaxBuffers = DXGI_MAX_SWAP_CHAIN_BUFFERS;
 // The shader-visible heap: the atlas, then one descriptor for each texture slot (1 + its slot), then the DX12 backend's.
 constexpr UINT kTextureDescriptors = grace::abi::kMaxTextures;
-constexpr UINT kSrvDescriptors = 1 + kTextureDescriptors + 16;
+// Then two for each of GraceUI's map textures (D304): the one drawn, and the next while it is copied.
+constexpr UINT kMapDescriptors = 2 * kMapTextures;
+constexpr UINT kSrvDescriptors = 1 + kTextureDescriptors + kMapDescriptors + 16;
 
 // A panel's vertices and indices are drawn as they lie (SAFETY (4)): GraceUI's vertex is Dear ImGui's.
 static_assert(sizeof(GraceUiDrawVert) == sizeof(ImDrawVert) && offsetof(GraceUiDrawVert, x) == offsetof(ImDrawVert, pos) &&
@@ -349,15 +352,15 @@ D3D12_GPU_DESCRIPTOR_HANDLE texture_gpu(std::uint32_t slot) noexcept {
   return handle;
 }
 
-// One texture's objects and copy, recorded into the upload list; false if the device refused an object.
-bool record_texture(std::uint32_t slot, const grace::abi::TexturePixels& pixels) {
-  GpuTexture& gpu = g.textures[slot];
+// One texture's objects and copy, recorded into the upload list, its view in the heap's descriptor `descriptor`; false
+// if the device refused an object.
+bool record_image(GpuTexture& gpu, UINT descriptor, UINT width, UINT height, const unsigned char* source_rows) {
   D3D12_HEAP_PROPERTIES device_heap{};
   device_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
   D3D12_RESOURCE_DESC desc{};
   desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-  desc.Width = pixels.width;
-  desc.Height = pixels.height;
+  desc.Width = width;
+  desc.Height = height;
   desc.DepthOrArraySize = 1;
   desc.MipLevels = 1;
   desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -391,9 +394,8 @@ bool record_texture(std::uint32_t slot, const grace::abi::TexturePixels& pixels)
     return false;
   }
   unsigned char* const rows = static_cast<unsigned char*>(mapped) + footprint.Offset;
-  const std::size_t row_bytes = static_cast<std::size_t>(pixels.width) * 4;
-  const unsigned char* const source_rows = pixels.pixels->data();
-  for (UINT y = 0; y < pixels.height; ++y) {
+  const std::size_t row_bytes = static_cast<std::size_t>(width) * 4;
+  for (UINT y = 0; y < height; ++y) {
     std::memcpy(rows + static_cast<std::size_t>(y) * footprint.Footprint.RowPitch, source_rows + y * row_bytes,
                 row_bytes);
   }
@@ -406,7 +408,7 @@ bool record_texture(std::uint32_t slot, const grace::abi::TexturePixels& pixels)
   view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
   view.Texture2D.MipLevels = 1;
   D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srv_cpu_start;
-  cpu.ptr += static_cast<SIZE_T>(1 + slot) * g.srv_increment;
+  cpu.ptr += static_cast<SIZE_T>(descriptor) * g.srv_increment;
   g.device->CreateShaderResourceView(gpu.resource, &view, cpu);
 
   D3D12_TEXTURE_COPY_LOCATION target{};
@@ -420,6 +422,109 @@ bool record_texture(std::uint32_t slot, const grace::abi::TexturePixels& pixels)
   g.upload_list->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
   transition(g.upload_list, gpu.resource, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
   return true;
+}
+
+bool record_texture(std::uint32_t slot, const grace::abi::TexturePixels& pixels) {
+  return record_image(g.textures[slot], 1 + slot, pixels.width, pixels.height, pixels.pixels->data());
+}
+
+// ---- GraceUI's map textures (D301, D304): composed on GraceUI's thread, handed here, uploaded in the textures' batch,
+// drawn once copied, the one before released once no frame can draw it. Never waits.
+
+struct MapSlot {
+  // Handed between the threads: GraceUI's thread sets the pixels and stores 1; this thread copies them and stores 2;
+  // GraceUI's thread frees them and stores 0.
+  std::atomic<std::uint32_t> phase{0};
+  std::vector<std::uint8_t>* pixels = nullptr;  // GraceUI's thread's: made and freed there, read here at phase 1
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::uint32_t serial = 0;                  // the offer's
+  std::atomic<std::uint32_t> drawable{0};    // the serial of the offer drawn now; 0, none
+  // This thread's: the two textures, the one drawn (`shown`) and the next while it is copied.
+  GpuTexture gpu[2]{};
+  int shown = -1;
+  int next = -1;
+  std::uint32_t next_serial = 0;
+  std::uint32_t next_width = 0;
+  std::uint32_t next_height = 0;
+};
+constinit MapSlot g_maps[kMapTextures];
+
+UINT map_descriptor(std::uint32_t slot, int buffer) noexcept {
+  return 1 + kTextureDescriptors + 2 * slot + static_cast<UINT>(buffer);
+}
+
+// The offers waiting whose slot has no copy under way, recorded into the upload list; answers how many.
+std::uint32_t record_maps() {
+  std::uint32_t recorded = 0;
+  for (std::uint32_t slot = 0; slot < kMapTextures; ++slot) {
+    MapSlot& map = g_maps[slot];
+    if (map.next >= 0 || map.phase.load(std::memory_order_acquire) != 1 || map.pixels == nullptr) {
+      continue;
+    }
+    const int buffer = map.shown == 0 ? 1 : 0;
+    GpuTexture& gpu = map.gpu[buffer];
+    gpu = GpuTexture{};
+    const bool ok = record_image(gpu, map_descriptor(slot, buffer), map.width, map.height, map.pixels->data());
+    const std::uint32_t serial = map.serial;
+    const std::uint32_t width = map.width;
+    const std::uint32_t height = map.height;
+    map.phase.store(2, std::memory_order_release);  // copied (or never to be): GraceUI's thread frees the pixels
+    if (!ok) {
+      log_line("a map's texture of %ux%u could not be made on the GPU: it is not drawn", width, height);
+      continue;
+    }
+    map.next = buffer;
+    map.next_serial = serial;
+    map.next_width = width;
+    map.next_height = height;
+    ++recorded;
+    state::map_uploads.fetch_add(1, std::memory_order_relaxed);  // G26's upload counter
+  }
+  return recorded;
+}
+
+// Once a frame: a copy that has passed is drawn from now, and the texture before it released once no frame can draw
+// it; answers whether an offer waits for the next batch.
+bool update_maps() {
+  bool waiting = false;
+  for (std::uint32_t slot = 0; slot < kMapTextures; ++slot) {
+    MapSlot& map = g_maps[slot];
+    if (map.next >= 0 && map.gpu[map.next].copied_after != 0 && fence_passed(map.gpu[map.next].copied_after)) {
+      release(map.gpu[map.next].upload);
+      if (map.shown >= 0) {
+        GpuTexture& old = map.gpu[map.shown];
+        old.releasing = true;  // no frame from now draws it: only those already submitted might
+        old.release_after = g.fence_last;
+      }
+      map.shown = map.next;
+      map.next = -1;
+      map.drawable.store(map.next_serial, std::memory_order_release);
+      hooks::wake();  // the menu draws it from its next layout
+    }
+    for (GpuTexture& gpu : map.gpu) {
+      if (gpu.releasing && fence_passed(gpu.release_after)) {
+        release(gpu.upload);
+        release(gpu.resource);
+        gpu = GpuTexture{};
+      }
+    }
+    waiting = waiting || (map.next < 0 && map.phase.load(std::memory_order_acquire) == 1);
+  }
+  return waiting;
+}
+
+void release_maps() noexcept {
+  for (MapSlot& map : g_maps) {
+    for (GpuTexture& gpu : map.gpu) {
+      release(gpu.upload);
+      release(gpu.resource);
+      gpu = GpuTexture{};
+    }
+    map.shown = -1;
+    map.next = -1;
+    map.drawable.store(0, std::memory_order_release);  // the menu composes it again when it is next shown
+  }
 }
 
 // Every texture waiting, recorded into the upload list (reset by the caller); answers how many.
@@ -464,6 +569,11 @@ bool submit_upload() {
       g.textures[slot].copied_after = g.upload_fence;
     }
   }
+  for (MapSlot& map : g_maps) {
+    if (map.next >= 0 && map.gpu[map.next].copied_after == 0 && map.gpu[map.next].resource != nullptr) {
+      map.gpu[map.next].copied_after = g.upload_fence;
+    }
+  }
   state::texture_uploads.fetch_add(1, std::memory_order_relaxed);
   return true;
 }
@@ -497,7 +607,8 @@ void update_textures() {
     }
     waiting = waiting || (now == grace::abi::TextureState::pending && !registry.retiring(slot));
   }
-  if (!waiting || !fence_passed(g.upload_fence)) {
+  const bool maps_waiting = update_maps();
+  if ((!waiting && !maps_waiting) || !fence_passed(g.upload_fence)) {
     return;
   }
   if (FAILED(g.upload_allocator->Reset()) || FAILED(g.upload_list->Reset(g.upload_allocator, nullptr))) {
@@ -505,11 +616,17 @@ void update_textures() {
     return;
   }
   const std::uint32_t recorded = record_textures();
+  const std::uint32_t maps = record_maps();
   if (!submit_upload()) {
     turn_off("a texture's upload could not be submitted");
     return;
   }
-  log_line("%u textures of a mod's uploaded after warm-up", recorded);
+  if (recorded > 0) {
+    log_line("%u textures of a mod's uploaded after warm-up", recorded);
+  }
+  if (maps > 0) {
+    log_line("%u map textures uploaded (G26)", maps);
+  }
 }
 
 // The GPU descriptor a draw command's texture id names: the atlas, or a mod's texture that is ready; 0 for none (the
@@ -517,6 +634,16 @@ void update_textures() {
 ImTextureID texture_of(std::uint64_t id) noexcept {
   if (id == grace::abi::kAtlasTexture) {
     return static_cast<ImTextureID>(g.atlas_gpu.ptr);
+  }
+  if (id >= kMapTextureBase && id < kMapTextureBase + kMapTextures) {
+    const auto slot = static_cast<std::uint32_t>(id - kMapTextureBase);
+    const MapSlot& map = g_maps[slot];
+    if (map.shown < 0 || map.gpu[map.shown].resource == nullptr) {
+      return ImTextureID{0};
+    }
+    D3D12_GPU_DESCRIPTOR_HANDLE handle = g.srv_gpu_start;
+    handle.ptr += static_cast<UINT64>(map_descriptor(slot, map.shown)) * g.srv_increment;
+    return static_cast<ImTextureID>(handle.ptr);
   }
   const std::uint32_t slot = session::registry().drawable(id);
   if (slot >= grace::abi::kMaxTextures || g.textures[slot].resource == nullptr) {
@@ -707,7 +834,7 @@ bool start_atlas() {
   view.Texture2D.MipLevels = 1;
   g.device->CreateShaderResourceView(g.atlas, &view, g.srv_cpu_start);
   g.atlas_gpu = g.srv_gpu_start;
-  g.srv_used = 1 + kTextureDescriptors;
+  g.srv_used = 1 + kTextureDescriptors + kMapDescriptors;
 
   // The copy runs on the present queue, so every later frame of ours, on the same queue, comes after it.
   if (FAILED(g.upload_allocator->Reset()) || FAILED(g.upload_list->Reset(g.upload_allocator, nullptr))) {
@@ -1545,6 +1672,7 @@ void release_device_objects() {
     release(texture.upload);
     release(texture.resource);
   }
+  release_maps();
   release(g.rtv_heap);
   release(g.srv_heap);
   release(g.fence);
@@ -1803,6 +1931,50 @@ void serve_present() noexcept {
 }
 
 bool in_present_callback() noexcept { return t_in_callback; }
+
+bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,
+               std::uint32_t serial) noexcept {
+  if (slot >= kMapTextures || width == 0 || height == 0 || pixels.size() != std::size_t{width} * height * 4) {
+    return false;
+  }
+  MapSlot& map = g_maps[slot];
+  if (map.phase.load(std::memory_order_acquire) != 0) {
+    return false;  // the last offer is on its way
+  }
+  try {
+    map.pixels = new std::vector<std::uint8_t>(std::move(pixels));
+  } catch (...) {
+    return false;
+  }
+  pixels.clear();
+  map.width = width;
+  map.height = height;
+  map.serial = serial;
+  map.phase.store(1, std::memory_order_release);
+  return true;
+}
+
+std::uint32_t map_drawable(std::uint32_t slot) noexcept {
+  return slot < kMapTextures ? g_maps[slot].drawable.load(std::memory_order_acquire) : 0;
+}
+
+void reclaim_maps() noexcept {
+  for (MapSlot& map : g_maps) {
+    if (map.phase.load(std::memory_order_acquire) == 2) {
+      delete map.pixels;  // freed here, on GraceUI's thread, never on the present thread (invariant 10)
+      map.pixels = nullptr;
+      map.phase.store(0, std::memory_order_release);
+    }
+  }
+}
+
+std::uint32_t maps_drawn() noexcept {
+  std::uint32_t n = 0;
+  for (const MapSlot& map : g_maps) {
+    n += map.drawable.load(std::memory_order_acquire) != 0 ? 1 : 0;
+  }
+  return n;
+}
 
 #if defined(GRACEUI_TEST_EXPORTS)
 void test_turn_off() noexcept { g_test_turn_off.store(true, std::memory_order_release); }

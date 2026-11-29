@@ -33,6 +33,8 @@ enum class Shape : std::uint8_t {
   segment,   // a line `width` wide with round ends, between two corners of the rectangle: its top-left and bottom-right
              // with `facing` down, its bottom-left and top-right with `facing` up (a line icon's stroke, D277); with
              // `radius` 1 it is joined to the segment before it, whose end's disc is its start's
+  image,     // a texture of GraceUI's own (`texture`) over the rectangle, from `uv` (its u0, v0, width and height in the
+             // texture's fractions), its colour white at the item's alpha: the in-game map (D304)
 };
 
 // Where a triangle points (D247).
@@ -49,7 +51,8 @@ struct Item {
   float width = 0;
   std::uint32_t glyph_first = 0;
   std::uint32_t glyph_count = 0;
-  std::uint64_t texture = 0;      // a text item's atlas
+  std::uint64_t texture = 0;      // a text item's atlas; an image's texture
+  Rect uv{};                      // an image's part of its texture, in fractions of it
   std::uint32_t text_first = 0;   // a text item's words, in DisplayList::text, for the structure dump
   std::uint32_t text_size = 0;
 };

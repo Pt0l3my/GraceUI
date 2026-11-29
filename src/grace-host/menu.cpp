@@ -18,11 +18,13 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <span>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "draw.h"
 #include "draw_atlas.h"
 #include "grace/abi/drawlist.h"
 #include "grace/abi/registry.h"
@@ -33,6 +35,7 @@
 #include "grace/spaces/own_space.h"
 #include "grace/spaces/registry.h"
 #include "grace/tokens.h"
+#include "grace/view/map_image.h"
 #include "grace/view/page_view.h"
 #include "hooks.h"
 #include "input.h"
@@ -156,6 +159,36 @@ struct SpaceView {
   std::map<std::string, std::uint64_t, std::less<>> topics;
 };
 
+// The in-game map (D301, D302): a map's texture, composed from its space's tiles on this thread, one map at a time, its
+// tiles asked as a view's are; handed to the draw path, which uploads it in the textures' batch (G26's counter there).
+struct MapWork {
+  std::string space;
+  std::string map;
+  std::uint32_t slot = 0;             // its texture slot in the draw path
+  std::int64_t shown_ms = 0;          // when the menu last showed it: the least recently shown gives its slot up first
+  std::uint32_t serial = 0;           // the offer drawn, or on its way
+  bool offered = false;               // handed to the draw path, not yet drawable
+  std::uint32_t rev_offered = 0;
+  std::uint32_t width = 0;            // the offer's size
+  std::uint32_t height = 0;
+  bool drawn = false;                 // rev_drawn's texture is drawable
+  std::uint32_t rev_drawn = 0;
+  std::uint32_t drawn_width = 0;
+  std::uint32_t drawn_height = 0;
+  bool failed = false;                // its plan failed at failed_rev: shown in the browser view only
+  std::uint32_t failed_rev = 0;
+  bool composing = false;
+  bool stale = false;                 // the space called stale_rev no longer current: not composed again until it moves
+  std::uint32_t stale_rev = 0;
+  grace::view::MapImage image;
+  std::size_t next_want = 0;                   // the next of image.wants() to ask
+  std::map<std::uint64_t, std::size_t> asked;  // a ticket: its want
+  std::vector<std::uint8_t> pixels;            // composed, waiting for its slot to take it
+  grace::view::PageView::MapPicture told = grace::view::PageView::MapPicture::unavailable;  // the view's, last set
+  std::uint64_t told_texture = ~std::uint64_t{0};
+  std::uint32_t told_rev = 0;
+};
+
 // GraceUI's thread's: the spaces' page views, GraceUI's settings and what was laid out last.
 struct State {
   bool loaded = false;
@@ -204,6 +237,8 @@ struct State {
   std::uint64_t followed = ~std::uint64_t{0};  // and as the present thread's settings last followed it (D273)
   std::uint64_t states = 0;    // its other topics', as the menu last took them (D181)
   grace::view::DisplayList list;
+  std::vector<std::unique_ptr<MapWork>> maps;  // the in-game maps' textures (D301)
+  std::uint32_t map_serial = 0;
   std::string page;  // as the test exports read it, under its lock
   std::string focused;
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -1129,6 +1164,182 @@ bool send_page_requests(State& m) {
   return any;
 }
 
+// The in-game map's textures (D301, D302): the space's answers put in, the drawn ones told to the view, and the open
+// page's maps composed when the texture drawn is not of the revision published. Answers whether the view changed.
+bool serve_maps(State& m, std::int64_t now) {
+  using grace::view::MapTileWant;
+  using Picture = grace::view::PageView::MapPicture;
+  draw::reclaim_maps();
+  bool changed = false;
+  for (const auto& tile : spaces::registry().take_game_tiles()) {
+    for (const auto& w : m.maps) {
+      const auto it = w->asked.find(tile.ticket);
+      if (it == w->asked.end()) {
+        continue;
+      }
+      const MapTileWant want = w->image.wants()[it->second];
+      w->asked.erase(it);
+      if (tile.status == grace::serve::TileStatus::stale) {
+        w->composing = false;  // the revision moved on: composed afresh once its topic says so (D302)
+        w->stale = true;
+        w->stale_rev = w->image.rev();
+        w->asked.clear();
+      } else if (w->composing) {
+        w->image.put(want, tile.status == grace::serve::TileStatus::bytes ? std::span<const std::uint8_t>(tile.bytes)
+                                                                          : std::span<const std::uint8_t>());
+      }
+      break;
+    }
+  }
+  // A space gone takes its maps with it.
+  std::erase_if(m.maps, [&](const std::unique_ptr<MapWork>& w) {
+    return std::none_of(m.spaces.begin(), m.spaces.end(), [&](const auto& v) { return v->id == w->space; });
+  });
+  for (const auto& w : m.maps) {
+    const std::uint32_t drawable = draw::map_drawable(w->slot);
+    if (w->offered && drawable == w->serial) {
+      w->offered = false;
+      w->drawn = true;
+      w->rev_drawn = w->rev_offered;
+      w->drawn_width = w->width;
+      w->drawn_height = w->height;
+    } else if (w->drawn && !w->offered && drawable != w->serial) {
+      w->drawn = false;  // it went with the device: composed again at its next showing
+    }
+    if (!w->pixels.empty() && draw::offer_map(w->slot, w->pixels, w->width, w->height, w->serial)) {
+      w->offered = true;
+    }
+  }
+  if (!m.open || m.spaces.empty()) {
+    return changed;
+  }
+  SpaceView& space = *m.spaces[m.active];
+  if (space.own) {
+    return changed;
+  }
+  const bool busy = std::any_of(m.maps.begin(), m.maps.end(), [](const auto& w) { return w->composing; });
+  for (const grace::view::PageView::MapWant& want : space.view.map_wants()) {
+    MapWork* work = nullptr;
+    for (const auto& w : m.maps) {
+      if (w->space == space.id && w->map == want.map) {
+        work = w.get();
+      }
+    }
+    if (work == nullptr) {
+      // A slot of its own: a free one, or the least recently shown map's that is not being composed or copied.
+      std::uint32_t slot = draw::kMapTextures;
+      for (std::uint32_t s = 0; s < draw::kMapTextures && slot == draw::kMapTextures; ++s) {
+        if (std::none_of(m.maps.begin(), m.maps.end(), [&](const auto& w) { return w->slot == s; })) {
+          slot = s;
+        }
+      }
+      if (slot == draw::kMapTextures) {
+        auto oldest = m.maps.end();
+        for (auto it = m.maps.begin(); it != m.maps.end(); ++it) {
+          if (!(*it)->composing && !(*it)->offered && (*it)->pixels.empty() && (*it)->shown_ms < now &&
+              (oldest == m.maps.end() || (*it)->shown_ms < (*oldest)->shown_ms)) {
+            oldest = it;
+          }
+        }
+        if (oldest != m.maps.end()) {
+          slot = (*oldest)->slot;
+          m.maps.erase(oldest);
+        }
+      }
+      if (slot == draw::kMapTextures) {
+        space.view.set_map_texture(want.map, {Picture::unavailable, 0, 0, 0, want.rev});  // over the budget (D301)
+        changed = true;
+        continue;
+      }
+      auto made = std::make_unique<MapWork>();
+      made->space = space.id;
+      made->map = want.map;
+      made->slot = slot;
+      work = made.get();
+      m.maps.push_back(std::move(made));
+    }
+    work->shown_ms = now;
+    const bool current = work->drawn && work->rev_drawn == want.rev;
+    const bool failed = work->failed && work->failed_rev == want.rev;
+    if (!current && !failed && !(work->offered && work->rev_offered == want.rev) && work->pixels.empty() &&
+        !(work->composing && work->image.rev() == want.rev) && !(work->stale && work->stale_rev == want.rev) &&
+        (!busy || work->composing)) {
+      const grace::protocol::MapInfo* info = nullptr;
+      if (space.view.space_pages().maps) {
+        for (const grace::protocol::MapInfo& candidate : *space.view.space_pages().maps) {
+          if (candidate.id == want.map) {
+            info = &candidate;
+          }
+        }
+      }
+      if (info == nullptr || !work->image.plan(*info, want.rev)) {
+        work->failed = true;
+        work->failed_rev = want.rev;
+        work->composing = false;
+      } else {
+        work->composing = true;
+        work->next_want = 0;
+        work->asked.clear();
+      }
+    }
+    // Drawn: the texture of the revision published, or the one before it while the new one is composed (the space
+    // showed all of it; the new revision only adds); else drawing, or the browser's if its plan failed.
+    grace::view::PageView::MapTexture shown{Picture::drawing, 0, 0, 0, want.rev};
+    if (work->drawn && work->rev_drawn <= want.rev && !(work->failed && work->failed_rev == want.rev)) {
+      shown = {Picture::ready, draw::kMapTextureBase + work->slot, work->drawn_width, work->drawn_height,
+               work->rev_drawn};
+    } else if (work->failed && work->failed_rev == want.rev) {
+      shown = {Picture::unavailable, 0, 0, 0, want.rev};
+    }
+    if (shown.picture != work->told || shown.texture != work->told_texture || shown.rev != work->told_rev) {
+      space.view.set_map_texture(want.map, shown);
+      work->told = shown.picture;
+      work->told_texture = shown.texture;
+      work->told_rev = shown.rev;
+      changed = true;
+    }
+  }
+  // The one being composed: its tiles asked, eight at a time, and once all have come, composed and offered.
+  for (const auto& w : m.maps) {
+    if (!w->composing) {
+      continue;
+    }
+    const std::vector<MapTileWant>& wants = w->image.wants();
+    while (w->asked.size() < grace::serve::kMaxTileRequests && w->next_want < wants.size()) {
+      const MapTileWant& t = wants[w->next_want];
+      grace::serve::TileKey key;
+      key.map = w->map;
+      key.kind = t.height ? grace::serve::TileKind::height : grace::serve::TileKind::image;
+      key.rev = w->image.rev();
+      key.level = t.level;
+      key.x = t.x;
+      key.y = t.y;
+      std::uint64_t ticket = 0;
+      if (spaces::registry().game_tile(w->space, key, ticket)) {
+        w->asked[ticket] = w->next_want;
+      } else {
+        w->image.put(t, {});  // not to be asked (outside what the map declared): none
+      }
+      ++w->next_want;
+    }
+    if (w->image.complete()) {
+      const grace::tokens::Palette& palette = m.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour;
+      const std::uint32_t rev = w->image.rev();
+      w->width = w->image.width();
+      w->height = w->image.height();
+      w->image.compose(grace::view::map_colours(palette), w->pixels);
+      w->composing = false;
+      w->serial = ++m.map_serial;
+      w->rev_offered = rev;
+      log_line("the map %s composed at %ux%u for revision %u (G26)", w->map.c_str(), w->width, w->height, rev);
+      if (draw::offer_map(w->slot, w->pixels, w->width, w->height, w->serial)) {
+        w->offered = true;
+      }
+    }
+  }
+  return changed;
+}
+
 void serve_menu() {
   if (g_lists.load(std::memory_order_acquire) == nullptr) {
     g_lists.store(new grace::abi::DrawListBuffers(), std::memory_order_release);
@@ -1235,6 +1446,9 @@ void serve_menu() {
     dirty = true;
   }
   if (send_page_requests(m)) {  // rows read a page at a time: "Loading…" until they come (D254)
+    dirty = true;
+  }
+  if (serve_maps(m, now)) {  // the in-game map: its texture composed, then drawn (D301)
     dirty = true;
   }
   const std::uint32_t width = g_width.load(std::memory_order_relaxed);

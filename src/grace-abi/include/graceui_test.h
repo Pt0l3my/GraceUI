@@ -99,6 +99,9 @@ typedef struct GraceUiTestState {
   uint64_t present_refused;       /* lists a callback gave that did not fit their hook or failed the check */
   uint32_t present_hooks;         /* callbacks set now */
   uint32_t present_suspended;     /* mods whose callbacks were suspended this session (budget or exception) */
+  /* Appended for the in-game map (D301): */
+  uint32_t map_uploads;           /* map textures recorded for the GPU (G26's upload counter) */
+  uint32_t maps_drawn;            /* map texture slots drawable now */
 } GraceUiTestState;
 
 /* What Present's first bytes held when GraceUI installed its hook (D86's cue that another hook was there first). */

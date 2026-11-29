@@ -1179,7 +1179,10 @@ void serve() noexcept {
   }
 }
 
-bool wants_timer() noexcept { return g_running.load(std::memory_order_acquire); }
+bool wants_timer() noexcept {
+  // While the server runs (its commands' deadlines, D169), and while the in-game map's tiles wait (theirs, D302).
+  return g_running.load(std::memory_order_acquire) || registry().game_tiles_waiting() > 0;
+}
 
 void close_for_anti_cheat(const char* source) noexcept {
   if (!g_closed.exchange(true, std::memory_order_acq_rel)) {

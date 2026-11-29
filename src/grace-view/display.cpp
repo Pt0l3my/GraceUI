@@ -15,7 +15,8 @@ double whole(float value) noexcept { return std::nearbyint(static_cast<double>(v
 }  // namespace
 
 std::string DisplayList::dump() const {
-  static constexpr const char* kShape[] = {"fill", "stroke", "line", "circle", "text", "diamond", "tri", "segment"};
+  static constexpr const char* kShape[] = {"fill", "stroke", "line", "circle", "text", "diamond", "tri", "segment",
+                                           "image"};
   static constexpr const char* kFacing[] = {">", "v", "<", "^"};
   std::string out;
   char line[160];
@@ -43,6 +44,12 @@ std::string DisplayList::dump() const {
     if (item.shape == Shape::triangle || item.shape == Shape::segment) {
       out += ' ';
       out += kFacing[static_cast<int>(item.facing)];
+    }
+    if (item.shape == Shape::image) {
+      // Its part of its texture, in thousandths, and never the texture's id (a session's number, D304).
+      std::snprintf(line, sizeof line, " uv %.0f,%.0f %.0fx%.0f", whole(item.uv.x * 1000), whole(item.uv.y * 1000),
+                    whole(item.uv.w * 1000), whole(item.uv.h * 1000));
+      out += line;
     }
     if (item.shape == Shape::text) {
       std::snprintf(line, sizeof line, " glyphs %u \"", item.glyph_count);

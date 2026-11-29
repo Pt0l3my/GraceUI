@@ -53,6 +53,7 @@
 #include "hello_space.h"
 #include "grace_spike.h"
 #include "hello_panel.h"
+#include "island.h"  // grace-dev's invented island: the map scenario's mod answers its tiles (D300)
 
 namespace {
 
@@ -5325,6 +5326,204 @@ SpaceEvent wait_kind(Game& game, const GraceUiApi1* table, GraceUiConsumer mod, 
     }
   }
   return event;
+}
+
+// ---- The in-game map (D301 to D304, G26): the demo space's isle, its revision published once the menu watches it,
+// composed from the mod's tiles into one texture of GraceUI's own, uploaded once a revision and drawn; reopened with no
+// upload; moved and zoomed with keys; a new revision composed and uploaded once more.
+void run_menu_map(const std::wstring& dll) {
+  using grace::protocol::Json;
+  namespace island = grace::dev::island;
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &desc);
+  const graceui::Api api(table);
+
+  // The mod's side, at every frame: the isle's revision published once the menu watches it, and each tile answered
+  // from the island at the revision asked, stale for any other.
+  std::uint32_t isle_rev = 1;
+  std::uint64_t state_rev = 0;
+  bool watched = false;
+  int tiles = 0;
+  int tiles_refused = 0;
+  const auto publish_revision = [&] {
+    const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":"isle.revision","rev":)" +
+                              std::to_string(++state_rev) + R"(,"body":{"rev":)" + std::to_string(isle_rev) +
+                              R"(,"name":"The isle"}})";
+    table->publish(demo.answer.consumer, frame.data(), frame.size());
+  };
+  const auto serve_mod = [&] {
+    for (int i = 0; i < 64; ++i) {
+      const SpaceEvent e = poll_space(table, demo.answer.consumer);
+      if (e.status != GRACEUI_OK || e.kind == GRACEUI_EVENT_NONE) {
+        return;
+      }
+      if (e.kind == GRACEUI_EVENT_WATCHED && e.frame.find("\"isle.revision\"") != std::string::npos) {
+        watched = true;
+        publish_revision();
+      }
+      if (e.kind != GRACEUI_EVENT_TILE) {
+        continue;
+      }
+      ++tiles;
+      const Json f = Json::parse(e.frame);
+      const int level = f["level"].get<int>();
+      const int x = f["x"].get<int>();
+      const int y = f["y"].get<int>();
+      const std::uint32_t rev = f["rev"].get<std::uint32_t>();
+      GraceUiStatus answered = GRACEUI_OK;
+      if (rev != isle_rev) {
+        answered = api.answer_tile(demo.answer.consumer, e.reply, GRACEUI_TILE_STALE);
+      } else if (f["kind"] == "height") {
+        const auto samples = island::height_tile(level, x, y, rev);
+        std::vector<std::uint8_t> bytes;
+        for (const std::int16_t v : samples ? *samples : std::vector<std::int16_t>{}) {
+          const auto u = static_cast<std::uint16_t>(v);
+          bytes.push_back(static_cast<std::uint8_t>(u & 0xFF));
+          bytes.push_back(static_cast<std::uint8_t>(u >> 8));
+        }
+        answered = samples ? api.answer_tile(demo.answer.consumer, e.reply, GRACEUI_TILE_BYTES, bytes.data(), bytes.size())
+                           : api.answer_tile(demo.answer.consumer, e.reply, GRACEUI_TILE_NONE);
+      } else {
+        const auto pixels = island::image_tile(level, x, y, rev);
+        answered = pixels ? api.answer_tile(demo.answer.consumer, e.reply, GRACEUI_TILE_BYTES, pixels->data(),
+                                            pixels->size())
+                          : api.answer_tile(demo.answer.consumer, e.reply, GRACEUI_TILE_NONE);
+      }
+      tiles_refused += answered == GRACEUI_OK ? 0 : 1;
+    }
+  };
+  const auto step = [&](int n) {
+    for (int i = 0; i < n; ++i) {
+      serve_mod();
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(20);
+    }
+  };
+  const auto logged = [&](std::string_view words) {
+    char line[200];
+    for (std::uint32_t i = 0; grace.log_line(i, line, sizeof line) > 0; ++i) {
+      if (std::string_view(line).find(words) != std::string_view::npos) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 1. F5 opens the menu on the demo space; the rail is walked to Records' last page, The isle.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  press(window, VK_ESCAPE, kScanEscape);  // to the rail
+  menu = menu_after(game, grace, menu.lists);
+  for (int i = 0; i < 40 && std::string_view(menu.focused) != "rail:demo.map"; ++i) {
+    if (std::string_view(menu.focused) == "rail:records") {
+      press(window, VK_RETURN, 0x1C);  // Records opens, on its first page
+      menu = menu_after(game, grace, menu.lists);
+      if (std::string_view(menu.focused).rfind("rail:", 0) != 0) {
+        press(window, VK_ESCAPE, kScanEscape);  // back to the rail, if Enter took focus into the page
+        menu = menu_after(game, grace, menu.lists);
+      }
+      continue;
+    }
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+    serve_mod();
+  }
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  check(registered == GRACEUI_OK && std::string_view(menu.page) == "demo.map", "map: the page in game",
+        "the demo space for the game's view: %s; the rail walked to page %s, focus %s", status_name(registered),
+        menu.page, menu.focused);
+
+  // 2. Watched, published, asked, composed and drawn: one upload (G26).
+  GraceUiTestState st = grace.state();
+  for (int i = 0; i < 600 && !(st.maps_drawn == 1 && grace.menu_shows("The whole map.") != 0); ++i) {
+    step(1);
+    st = grace.state();
+  }
+  const int tiles_first = tiles;
+  check(watched && tiles_first == 128 && tiles_refused == 0 && st.map_uploads == 1 && st.maps_drawn == 1 &&
+            grace.menu_shows("The whole map.") != 0 && grace.menu_shows("Drawing the map.") == 0 &&
+            logged("the map isle composed at 2048x2048 for revision 1"),
+        "map: composed from the mod's tiles, uploaded once, drawn (D301, D302)",
+        "the revision watched %s; %d tiles asked (128 wanted), %d answers refused; %u upload(s), %u drawn; \"The whole "
+        "map.\" %s; the log says so %s",
+        watched ? "yes" : "NO", tiles_first, tiles_refused, st.map_uploads, st.maps_drawn,
+        grace.menu_shows("The whole map.") != 0 ? "shown" : "NOT SHOWN",
+        logged("the map isle composed") ? "yes" : "NO");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-1920x1080.bmp");
+
+  // 3. Closed and opened again at the same revision: drawn at once, nothing asked, nothing uploaded.
+  press(window, VK_F5, kScanF5);
+  faded_out(game, grace);
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, 0);
+  step(30);
+  st = grace.state();
+  check(std::string_view(menu.page) == "demo.map" && tiles == tiles_first && st.map_uploads == 1 &&
+            grace.menu_shows("The whole map.") != 0,
+        "map: reopened at the same revision, no upload (G26)", "page %s; %d more tiles asked; %u upload(s)",
+        menu.page, tiles - tiles_first, st.map_uploads);
+
+  // 4. Enter begins moving it; Page Down zooms a step; R shows it whole; Esc ends moving, the page kept.
+  for (int i = 0; i < 20 && std::string_view(menu.focused) != "map:isle"; ++i) {
+    press(window, VK_DOWN, 0x50);  // from the section's header, down to the map
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string on_map = menu.focused;
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  press(window, VK_NEXT, 0x51);
+  menu = menu_after(game, grace, menu.lists);
+  const bool zoomed = grace.menu_shows("Zoomed in 1.5 times.") != 0;
+  const std::string zoom_hints = menu.footer;
+  press(window, VK_NEXT, 0x51);
+  press(window, VK_RIGHT, 0x4D);
+  press(window, VK_DOWN, 0x50);
+  menu = menu_after(game, grace, menu.lists);
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-zoomed-1920x1080.bmp");
+  press(window, 'R', 0x13);
+  menu = menu_after(game, grace, menu.lists);
+  const bool whole = grace.menu_shows("The whole map.") != 0;
+  press(window, VK_ESCAPE, kScanEscape);
+  menu = menu_after(game, grace, menu.lists);
+  check(on_map == "map:isle" && zoomed && zoom_hints.find("Whole map") != std::string::npos && whole &&
+            std::string_view(menu.page) == "demo.map" && std::string_view(menu.focused) == "map:isle",
+        "map: moved and zoomed with keys (D303)",
+        "focus %s; Page Down: zoomed %s, the hints \"%s\"; R: whole %s; Esc: page %s, focus %s", on_map.c_str(),
+        zoomed ? "yes" : "NO", zoom_hints.c_str(), whole ? "yes" : "NO", menu.page, menu.focused);
+
+  // 5. A piece gained: the revision raised, the map composed and uploaded once more (G26's one exception).
+  isle_rev = 2;
+  publish_revision();
+  st = grace.state();
+  bool kept = true;  // the earlier texture drawn while the new one is composed: never "Drawing the map." again
+  for (int i = 0; i < 600 && st.map_uploads < 2; ++i) {
+    step(1);
+    st = grace.state();
+    kept = kept && grace.menu_shows("Drawing the map.") == 0;
+  }
+  step(20);
+  st = grace.state();
+  const bool shown = grace.menu_shows("The whole map.") != 0;
+  const bool said = logged("for revision 2");
+  check(tiles - tiles_first == 128 && st.map_uploads == 2 && st.maps_drawn == 1 && shown && said && kept,
+        "map: a new revision composed and uploaded once more (G26)",
+        "%d tiles asked again (128 wanted); %u upload(s) in all, %u drawn; \"The whole map.\" %s; the log says so %s; "
+        "the earlier texture kept meanwhile %s",
+        tiles - tiles_first, st.map_uploads, st.maps_drawn, shown ? "shown" : "NOT SHOWN", said ? "yes" : "NO",
+        kept ? "yes" : "NO");
+  grace.print_log();
 }
 
 void run_menu_space(const std::wstring& dll) {
@@ -11784,6 +11983,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"editor") {
     std::printf("-- scenario: the editor block in game (G38, D217)\n");
     run_editor(dll);
+  } else if (scenario == L"menu-map") {
+    std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
+    run_menu_map(dll);
   } else if (scenario == L"menu-space") {
     std::printf("-- scenario: the in-game menu on mods' spaces, with GraceUI's at the rail's foot (D171)\n");
     run_menu_space(dll);
@@ -11914,7 +12116,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-map", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

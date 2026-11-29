@@ -5,6 +5,7 @@
 // in-game menu through one store.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 
 #include <chrono>
@@ -1055,4 +1056,77 @@ TEST_CASE("a space with maps needs a mod built for ABI 1.12 (D298)") {
   CHECK(why.find("ABI 1.12") != std::string::npos);
   older.takes_tiles = true;
   CHECK(registry.add(kMod, "demo", older, why) == Status::ok);
+}
+
+TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, answered to the menu (D302)") {
+  spaces::Registry registry;
+  std::string why;
+  const std::string pages = demo_pages();
+  const std::string settings = demo_settings();
+  REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings, spaces::kViewGame), why) == Status::ok);
+  using Answered = spaces::Registry::TileAnswered;
+  serve::TileKey key;
+  key.map = "isle";
+  key.kind = serve::TileKind::image;
+  key.rev = 2;
+  key.level = 1;
+  key.x = 7;
+  key.y = 0;
+  std::uint64_t ticket = 0;
+  REQUIRE(registry.game_tile("demo", key, ticket));
+  CHECK(registry.game_tiles_waiting() == 1);
+  const Polled tile = poll(registry);
+  REQUIRE(tile.kind == EventKind::tile);
+  CHECK(tile.reply == ticket);
+  CHECK(tile.frame == R"({"v":1,"t":"tile","space":"demo","map":"isle","kind":"image","rev":2,"level":1,"x":7,"y":0})");
+  // Held to its kind's length; once.
+  const std::vector<std::uint8_t> image(serve::kImageTileBytes, 5);
+  const std::vector<std::uint8_t> height(serve::kHeightTileBytes, 5);
+  CHECK(registry.answer_tile(kMod, ticket, serve::TileStatus::bytes, height) == Answered::refused);
+  CHECK(registry.answer_tile(kMod, ticket, serve::TileStatus::none, image) == Answered::refused);
+  CHECK(registry.answer_tile(kMod, ticket, serve::TileStatus::bytes, image) == Answered::ok);
+  CHECK(registry.answer_tile(kMod, ticket, serve::TileStatus::bytes, image) == Answered::refused);
+  std::vector<spaces::Registry::GameTile> came = registry.take_game_tiles();
+  REQUIRE(came.size() == 1);
+  CHECK(came[0].ticket == ticket);
+  CHECK(came[0].status == serve::TileStatus::bytes);
+  CHECK(came[0].bytes == image);
+  CHECK_FALSE(came[0].timed_out);
+  CHECK(registry.game_tiles_waiting() == 0);
+
+  // Outside what the map declared, of no map, or of no such space: never asked.
+  serve::TileKey outside = key;
+  outside.x = 8;
+  CHECK_FALSE(registry.game_tile("demo", outside, ticket));
+  serve::TileKey no_map = key;
+  no_map.map = "atlas";
+  CHECK_FALSE(registry.game_tile("demo", no_map, ticket));
+  CHECK_FALSE(registry.game_tile("nowhere", key, ticket));
+  CHECK(poll(registry).kind == EventKind::none);
+
+  // Eight wait at once; the ninth is not asked.
+  std::vector<std::uint64_t> tickets;
+  for (std::uint32_t x = 0; x < 8; ++x) {
+    serve::TileKey k = key;
+    k.x = x;
+    std::uint64_t t = 0;
+    REQUIRE(registry.game_tile("demo", k, t));
+    tickets.push_back(t);
+  }
+  CHECK_FALSE(registry.game_tile("demo", key, ticket));
+  // Unanswered past its time: none for now, and a late answer is too late.
+  registry.expire(std::chrono::steady_clock::now() + spaces::kGameTileDeadline + std::chrono::seconds(1));
+  came = registry.take_game_tiles();
+  CHECK(came.size() == 8);
+  CHECK(std::all_of(came.begin(), came.end(), [](const auto& t) { return t.timed_out && t.bytes.empty(); }));
+  CHECK(registry.answer_tile(kMod, tickets[0], serve::TileStatus::bytes, image) == Answered::too_late);
+  CHECK(registry.game_tiles_waiting() == 0);
+
+  // The space gone: what still waits is none.
+  REQUIRE(registry.game_tile("demo", key, ticket));
+  registry.remove_owner(kMod);
+  came = registry.take_game_tiles();
+  REQUIRE(came.size() == 1);
+  CHECK(came[0].ticket == ticket);
+  CHECK(came[0].timed_out);
 }

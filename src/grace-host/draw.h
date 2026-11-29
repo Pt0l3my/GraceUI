@@ -8,6 +8,9 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 
+#include <cstdint>
+#include <vector>
+
 #include "state.h"
 
 namespace grace::host {
@@ -59,6 +62,21 @@ void serve_present() noexcept;
 
 // Whether this thread is inside a mod's on_present callback now (D259).
 bool in_present_callback() noexcept;
+
+// ---- GraceUI's map textures (D301, D304), handed over from GraceUI's own thread. A slot's texture id is
+// kMapTextureBase plus its number, drawn once its offer has been copied, its earlier one until then.
+inline constexpr std::uint32_t kMapTextures = 3;
+inline constexpr std::uint64_t kMapTextureBase = 0x4D41500000000000ull;  // "MAP", far from mods' ids and the atlas's
+// Hands slot `slot` a composed texture, RGBA8 `width` × `height`, taking `pixels` (left empty): false, with nothing
+// taken, while the slot's last offer has not been copied and freed yet (offer it again later).
+bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,
+               std::uint32_t serial) noexcept;
+// The serial of the offer slot `slot` draws now: 0 if none, or if its texture went with the device (compose again).
+std::uint32_t map_drawable(std::uint32_t slot) noexcept;
+// Frees the pixels the present thread has copied; GraceUI's thread calls it at each serve.
+void reclaim_maps() noexcept;
+// The slots drawable now (the test build's).
+std::uint32_t maps_drawn() noexcept;
 
 #if defined(GRACEUI_TEST_EXPORTS)
 // The render path turns itself off at the next frame, as a fault would turn it off (the harness's last checks).

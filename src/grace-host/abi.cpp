@@ -490,6 +490,8 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.textures_ready = session::registry().textures_ready();
   out.texture_uploads = state::texture_uploads.load(std::memory_order_relaxed);
   out.textures_uploaded = state::textures_uploaded.load(std::memory_order_relaxed);
+  out.map_uploads = state::map_uploads.load(std::memory_order_relaxed);
+  out.maps_drawn = draw::maps_drawn();
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();

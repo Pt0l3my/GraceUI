@@ -164,6 +164,18 @@ struct Cursor {
     item.rect = r;
     out.items.push_back(item);
   }
+  // A texture of GraceUI's own over `r`, from its part `uv` (D304): the in-game map.
+  void image(Rect r, std::uint64_t texture, Rect uv, std::uint8_t alpha = 255) {
+    Item item;
+    item.shape = Shape::image;
+    item.colour = Colour::ink_hi;
+    item.alpha = alpha;
+    item.clip = clip;
+    item.rect = r;
+    item.texture = texture;
+    item.uv = uv;
+    out.items.push_back(item);
+  }
   void diamond(Rect r, Colour c) {
     Item item;
     item.shape = Shape::diamond;
@@ -1341,6 +1353,7 @@ bool PageView::drawn_in_game(protocol::Component component) {
     case protocol::Component::report_preview:  // D251
     case protocol::Component::live_feed:       // the streams, their newest rows (D257)
     case protocol::Component::log_tail:
+    case protocol::Component::map:  // from a texture the host composes (D301, D303)
       return true;
     default:
       return false;  // anything newer: the browser view's for now
@@ -2500,6 +2513,15 @@ void PageView::rebuild() {
           push_doc_links(block);  // its links, in reading order (D251)
           continue;
         }
+        if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::map) {
+          // A map (D303): one stop, once its revision is published (invariant 2).
+          const std::string id = prop_text(block, "map");
+          const auto body = block.topic ? topics_.find(*block.topic) : topics_.end();
+          if (!id.empty() && body != topics_.end() && body->second.is_object() && body->second.contains("rev")) {
+            focus_.push_back({FocusKind::map, id, 0, &block});
+          }
+          continue;
+        }
         if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::report_preview &&
             (block.command || block.share)) {
           if (block.command) {
@@ -2696,7 +2718,8 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
   }
   static constexpr const char* kKind[] = {"action", "tab", "section", "advanced", "setting", "shortcut", "related",
                                           "cell", "row", "section-action", "field", "submit", "secret", "item", "editor",
-                                          "filter", "link", "part", "paging", "drawer", "share", "flow"};
+                                          "filter", "link", "part", "paging", "drawer", "share", "flow", "map"};
+  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::map) + 1, "a name for every focus kind");
   const Focus& f = focus_[index];
   return std::string(kKind[static_cast<int>(f.kind)]) + ":" + f.id;
 }
@@ -3477,6 +3500,9 @@ Action PageView::input(const Input& in) {
     hints_shown_ = !hints_shown_;  // View (§5.4): focus and the page stay as they are
     return {};
   }
+  if (map_key(in)) {
+    return {};  // a map's own keys while it moves, or Enter beginning to (D303)
+  }
   if (in.key == Key::scroll_up || in.key == Key::scroll_down) {
     // The right stick (§5.4): a step of the page, as a third of the wheel's notch; the page stays where it is left
     // until a key moves focus, as after the wheel.
@@ -3506,6 +3532,11 @@ Action PageView::input(const Input& in) {
     held = value(settings_[focus_[page_focus_].index].key);
   }
   Action action = input_body(in);
+  if (!moving_map_.empty() &&
+      !(scope_ == Scope::page && page_focus_ < focus_.size() && focus_[page_focus_].kind == FocusKind::map &&
+        focus_[page_focus_].id == moving_map_)) {
+    moving_map_.clear();  // focus went elsewhere (a search, the rail): the map no longer moves
+  }
   if (!in.repeat) {
     repeat_stays_ = region() == from;
   } else if (!(region() == from)) {
@@ -3529,6 +3560,9 @@ Action PageView::pointer(const Pointer& in) {
   if (in.kind != Pointer::Kind::leave) {
     focus_shown_ = false;  // the mouse: the ring goes, the focus stays (G42)
     pad_mode_ = false;     // and the key hints are the keyboard's again (D242)
+  }
+  if (map_pointer(in)) {
+    return {};  // a map dragged or zoomed by the wheel (D303)
   }
   if (in.kind == Pointer::Kind::press) {
     master_focus_pending_ = false;
@@ -4524,6 +4558,8 @@ void PageView::close_sheet() noexcept {
 
 void PageView::cancel_confirmation() noexcept {
   confirming_.clear();
+  moving_map_.clear();  // and a map's moving ends, its place kept (D303)
+  dragging_map_.clear();
   scope_choice_.clear();  // the scope's current one again at the next open (D254)
   paged_.clear();         // and pages asked for afresh
   drawer_open_.clear();
@@ -5386,6 +5422,8 @@ Action PageView::input_body(const Input& in) {
         case FocusKind::master_row:
         case FocusKind::editor:
           return {};  // handled above, with the master's keys (D215) or the editor's (D217)
+        case FocusKind::map:
+          return {};  // handled in input, before here: Enter begins moving it (D303)
         case FocusKind::row_action:
           return row_action(f);
         case FocusKind::filter:
@@ -5590,6 +5628,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     out.generation = fonts.generation;
     const float s = viewport.scale;
     scale_ = s;
+    map_frames_.clear();  // where each map is drawn, as this layout draws it (D303)
     Cursor c{out, fonts, s};
     // Words wrapped to `w`, drawn from (x, y) a line under another; the height they took (D260, D261). A wrapped
     // line keeps the space it broke at; an empty text takes none.
@@ -7246,6 +7285,60 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               continue;
             }
+            if (block.component == protocol::Component::map) {
+              // A map (D301, D303): nothing until its revision is published (invariant 2); then the host's texture,
+              // fitted whole at first, moved and zoomed, with a line under it saying how far.
+              const std::string id = prop_text(block, "map");
+              const auto body = block.topic ? topics_.find(*block.topic) : topics_.end();
+              if (id.empty() || body == topics_.end() || !body->second.is_object() || !body->second.contains("rev")) {
+                continue;
+              }
+              const auto have = map_textures_.find(id);
+              if (have == map_textures_.end() || have->second.picture == MapPicture::drawing) {
+                one_line("Drawing the map.", Colour::ink_mute);
+                continue;
+              }
+              if (have->second.picture == MapPicture::unavailable || have->second.width == 0 ||
+                  have->second.height == 0) {
+                one_line("Shown in the browser view.", Colour::ink_mute);
+                continue;
+              }
+              const MapTexture& tex = have->second;
+              const float fw = inner_w;
+              const float fh = std::round(std::max(120 * s, std::min(fw * 0.75f, H * 0.6f)));
+              const Rect frame{inner_x, y + std::round(8 * s), fw, fh};
+              map_frames_[id] = frame;
+              clamp_map(id);
+              const MapCamera& cam = map_cameras_[id];
+              const float fit = std::min(fw / static_cast<float>(tex.width), fh / static_cast<float>(tex.height));
+              const float dw = static_cast<float>(tex.width) * fit * cam.zoom;
+              const float dh = static_cast<float>(tex.height) * fit * cam.zoom;
+              const float ix = frame.x + fw / 2 - cam.cx * dw;
+              const float iy = frame.y + fh / 2 - cam.cy * dh;
+              const float x0 = std::max(frame.x, ix);
+              const float y0 = std::max(frame.y, iy);
+              const float x1 = std::min(frame.right(), ix + dw);
+              const float y1 = std::min(frame.bottom(), iy + dh);
+              if (x1 > x0 && y1 > y0) {
+                c.image(Rect{x0, y0, x1 - x0, y1 - y0}, tex.texture,
+                        Rect{(x0 - ix) / dw, (y0 - iy) / dh, (x1 - x0) / dw, (y1 - y0) / dh});
+              }
+              c.stroke(frame, Colour::rule, std::max(1.0f, std::round(s)));
+              hit(frame, Scope::page, focus_index(FocusKind::map, id));
+              if (page_focus(FocusKind::map, id)) {
+                c.focused(frame);
+              }
+              y = frame.bottom() + std::round(6 * s);
+              char words[64];
+              if (cam.zoom <= 1.0001f) {
+                std::snprintf(words, sizeof words, "The whole map.");
+              } else {
+                std::snprintf(words, sizeof words, "Zoomed in %g times.", std::round(cam.zoom * 10) / 10);
+              }
+              c.text(words, TypeRole::ui_sm, inner_x, y, inner_w, Colour::ink_mute);
+              y += std::round(line_height(TypeRole::ui_sm, s)) + std::round(6 * s);
+              continue;
+            }
             if (!block.component || !drawn_in_game(*block.component)) {
               one_line("Shown in the browser view.", Colour::ink_mute);
               continue;
@@ -8328,6 +8421,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         hints = f.index == 0 ? "Enter  Copy    Esc  Back" : "Enter  Save    Esc  Back";
       } else if (f.kind == FocusKind::flow) {
         hints = "Enter  Press    Esc  Back";  // a flow's Back, Skip, Next or Done (D278)
+      } else if (f.kind == FocusKind::map) {
+        // A map (D303): its own keys while it moves; the pad's triggers zoom.
+        hints = moving_map_ != f.id ? "Enter  Move the map    Esc  Back"
+                : pad_mode_         ? "↑ ↓  Move    LT RT  Zoom    R  Whole map    Enter  Done"
+                                    : "← → ↑ ↓  Move    PgUp PgDn  Zoom    R  Whole map    Enter  Done";
       } else if (f.kind == FocusKind::row_action) {
         hints = confirming_ == "row:" + f.id ? "Enter  Confirm    Esc  Back" : "Enter  Press    Esc  Back";
       } else if (f.kind == FocusKind::filter) {
@@ -8768,6 +8866,249 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     break;
   }
+}
+
+// ---- The map in game (D301, D303).
+
+namespace {
+
+// The zoom's steps: the whole map, then each a little nearer, to kMapZoomMax.
+constexpr float kMapZooms[] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+
+}  // namespace
+
+const protocol::PageBlock* PageView::map_block(std::string_view map) const {
+  for (const protocol::PageSection& section : sections()) {
+    for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+      if (blocks == nullptr) {
+        continue;
+      }
+      for (const protocol::PageBlock& block : *blocks) {
+        if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::map &&
+            prop_text(block, "map") == map) {
+          return &block;
+        }
+      }
+    }
+  }
+  return nullptr;
+}
+
+std::vector<PageView::MapWant> PageView::map_wants() const {
+  std::vector<MapWant> out;
+  for (const protocol::PageSection& section : sections()) {
+    for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+      if (blocks == nullptr) {
+        continue;
+      }
+      for (const protocol::PageBlock& block : *blocks) {
+        if (block.kind != protocol::BlockKind::component || block.component != protocol::Component::map ||
+            !block.topic) {
+          continue;
+        }
+        const std::string id = prop_text(block, "map");
+        const auto body = topics_.find(*block.topic);
+        if (id.empty() || body == topics_.end() || !body->second.is_object() || !body->second.contains("rev") ||
+            !body->second["rev"].is_number_integer() || body->second["rev"].get<std::int64_t>() < 0) {
+          continue;  // not published: nothing is composed, nothing is asked (invariant 2)
+        }
+        const auto rev = body->second["rev"].get<std::int64_t>();
+        if (rev > 0xFFFFFFFFll ||
+            std::any_of(out.begin(), out.end(), [&](const MapWant& w) { return w.map == id; })) {
+          continue;
+        }
+        out.push_back(MapWant{id, static_cast<std::uint32_t>(rev)});
+      }
+    }
+  }
+  return out;
+}
+
+void PageView::set_map_texture(std::string_view map, const MapTexture& texture) {
+  map_textures_[std::string(map)] = texture;
+  if (texture.picture != MapPicture::ready && moving_map_ == map) {
+    moving_map_.clear();
+  }
+  if (texture.picture != MapPicture::ready && dragging_map_ == map) {
+    dragging_map_.clear();
+  }
+}
+
+float PageView::map_zoom(std::string_view map) const {
+  const auto cam = map_cameras_.find(map);
+  return cam == map_cameras_.end() ? 1.0f : cam->second.zoom;
+}
+
+// Keeps a map's centre where the land fills its frame: at the whole map, its middle.
+void PageView::clamp_map(std::string_view map) {
+  MapCamera& cam = map_cameras_[std::string(map)];
+  const auto tex = map_textures_.find(map);
+  const auto frame = map_frames_.find(map);
+  cam.zoom = std::clamp(cam.zoom, 1.0f, kMapZoomMax);
+  if (tex == map_textures_.end() || frame == map_frames_.end() || tex->second.width == 0 || tex->second.height == 0) {
+    return;
+  }
+  const Rect& f = frame->second;
+  const float fit = std::min(f.w / static_cast<float>(tex->second.width), f.h / static_cast<float>(tex->second.height));
+  const float dw = static_cast<float>(tex->second.width) * fit * cam.zoom;
+  const float dh = static_cast<float>(tex->second.height) * fit * cam.zoom;
+  const float half_u = f.w / (2 * dw);
+  const float half_v = f.h / (2 * dh);
+  cam.cx = half_u >= 0.5f ? 0.5f : std::clamp(cam.cx, half_u, 1 - half_u);
+  cam.cy = half_v >= 0.5f ? 0.5f : std::clamp(cam.cy, half_v, 1 - half_v);
+}
+
+// A step of the zoom nearer (factor above 1) or farther, about a point of the display, which stays over the same land.
+void PageView::zoom_map(std::string_view map, float factor, float at_x, float at_y) {
+  MapCamera& cam = map_cameras_[std::string(map)];
+  float next = cam.zoom;
+  if (factor > 1) {
+    for (const float z : kMapZooms) {
+      if (z > cam.zoom + 0.001f) {
+        next = z;
+        break;
+      }
+    }
+  } else {
+    for (const float z : kMapZooms) {
+      if (z < cam.zoom - 0.001f) {
+        next = z;
+      }
+    }
+  }
+  const auto tex = map_textures_.find(map);
+  const auto frame = map_frames_.find(map);
+  if (tex != map_textures_.end() && frame != map_frames_.end() && tex->second.width > 0 && tex->second.height > 0) {
+    const Rect& f = frame->second;
+    const float fit =
+        std::min(f.w / static_cast<float>(tex->second.width), f.h / static_cast<float>(tex->second.height));
+    const float dw = static_cast<float>(tex->second.width) * fit;
+    const float dh = static_cast<float>(tex->second.height) * fit;
+    // The land under the point, before and after: the centre moves so that it stays put.
+    const float px = at_x - (f.x + f.w / 2);
+    const float py = at_y - (f.y + f.h / 2);
+    const float u = cam.cx + px / (dw * cam.zoom);
+    const float v = cam.cy + py / (dh * cam.zoom);
+    cam.cx = u - px / (dw * next);
+    cam.cy = v - py / (dh * next);
+  }
+  cam.zoom = next;
+  clamp_map(map);
+}
+
+bool PageView::map_key(const Input& in) {
+  if (moving_map_.empty()) {
+    // Enter or A on a map begins moving it, once it is drawn.
+    if (in.key != Key::activate || in.repeat || editing() || capture_open() || scope_ != Scope::page ||
+        page_focus_ >= focus_.size() || focus_[page_focus_].kind != FocusKind::map) {
+      return false;
+    }
+    const auto tex = map_textures_.find(focus_[page_focus_].id);
+    if (tex != map_textures_.end() && tex->second.picture == MapPicture::ready) {
+      moving_map_ = focus_[page_focus_].id;
+    }
+    return true;
+  }
+  MapCamera& cam = map_cameras_[moving_map_];
+  const float step = 0.15f / cam.zoom;  // a seventh of the frame's span, at any zoom
+  switch (in.key) {
+    case Key::left: cam.cx -= step; break;
+    case Key::right: cam.cx += step; break;
+    case Key::up: cam.cy -= step; break;
+    case Key::down: cam.cy += step; break;
+    case Key::previous_page:
+    case Key::next_page: {
+      if (in.repeat) {
+        return true;  // a zoom a press, never at the repeat's pace
+      }
+      const auto frame = map_frames_.find(moving_map_);
+      const float cx = frame != map_frames_.end() ? frame->second.x + frame->second.w / 2 : 0;
+      const float cy = frame != map_frames_.end() ? frame->second.y + frame->second.h / 2 : 0;
+      zoom_map(moving_map_, in.key == Key::next_page ? 2.0f : 0.5f, cx, cy);
+      return true;
+    }
+    case Key::reset:
+      cam = MapCamera{};  // the whole map
+      return true;
+    case Key::activate:
+    case Key::back:
+      if (!in.repeat) {
+        moving_map_.clear();  // done: focus stays on the map
+      }
+      return true;
+    default:
+      return false;  // search, the quick switches, the right stick: as ever
+  }
+  clamp_map(moving_map_);
+  return true;
+}
+
+bool PageView::map_pointer(const Pointer& in) {
+  const auto ready_at = [&](float x, float y) -> std::string {
+    for (const auto& [id, frame] : map_frames_) {
+      const auto tex = map_textures_.find(id);
+      if (tex != map_textures_.end() && tex->second.picture == MapPicture::ready && x >= frame.x &&
+          x < frame.right() && y >= frame.y && y < frame.bottom()) {
+        return id;
+      }
+    }
+    return {};
+  };
+  switch (in.kind) {
+    case Pointer::Kind::press: {
+      const std::string id = ready_at(in.x, in.y);
+      if (id.empty() || editing() || capture_open()) {
+        return false;
+      }
+      dragging_map_ = id;
+      drag_x_ = in.x;
+      drag_y_ = in.y;
+      for (std::size_t i = 0; i < focus_.size(); ++i) {
+        if (focus_[i].kind == FocusKind::map && focus_[i].id == id) {
+          scope_ = Scope::page;
+          page_focus_ = i;
+        }
+      }
+      return true;
+    }
+    case Pointer::Kind::move: {
+      if (dragging_map_.empty()) {
+        return false;
+      }
+      const auto tex = map_textures_.find(dragging_map_);
+      const auto frame = map_frames_.find(dragging_map_);
+      if (tex != map_textures_.end() && frame != map_frames_.end() && tex->second.width > 0 && tex->second.height > 0) {
+        MapCamera& cam = map_cameras_[dragging_map_];
+        const Rect& f = frame->second;
+        const float fit =
+            std::min(f.w / static_cast<float>(tex->second.width), f.h / static_cast<float>(tex->second.height));
+        cam.cx -= (in.x - drag_x_) / (static_cast<float>(tex->second.width) * fit * cam.zoom);
+        cam.cy -= (in.y - drag_y_) / (static_cast<float>(tex->second.height) * fit * cam.zoom);
+        clamp_map(dragging_map_);
+      }
+      drag_x_ = in.x;
+      drag_y_ = in.y;
+      return true;
+    }
+    case Pointer::Kind::release:
+      if (dragging_map_.empty()) {
+        return false;
+      }
+      dragging_map_.clear();
+      return true;
+    case Pointer::Kind::wheel: {
+      const std::string id = ready_at(in.x, in.y);
+      if (id.empty() || in.wheel == 0) {
+        return false;
+      }
+      zoom_map(id, in.wheel > 0 ? 2.0f : 0.5f, in.x, in.y);
+      return true;
+    }
+    case Pointer::Kind::leave:
+      dragging_map_.clear();
+      return false;
+  }
+  return false;
 }
 
 }  // namespace grace::view
