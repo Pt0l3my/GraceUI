@@ -198,7 +198,8 @@ seconds a run in this build (ASan and UBSan, unoptimised), so give it `-timeout=
 fuzz build with `-DCMAKE_CXX_FLAGS=-O1` for more runs a second.
 
 Each input lays out every page it registers, each of its tabs (at most four) or once if it has none, so it runs about
-40 a second. Its first run, on 2026-11-29 at GraceUI
+70 a second on the repository's spaces (40 before GraceUI 0.2.86 wrapped text by doubling and halving and found a
+glyph at its offset; an invented seed of one 100 KB sentence went from 17 s a run to 4.6 s). Its first run, on 2026-11-29 at GraceUI
 0.2.81: 24,878 runs in 600 s, 19,160 coverage edges, none failing.
 
 ## The page descriptions

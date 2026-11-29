@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "grace/view/text.h"
 #include "grace/view/text_field.h"
 
 using grace::view::TextField;
@@ -325,4 +326,32 @@ TEST_CASE("a cap in characters as well as bytes (an editor's field, D217)") {
   CHECK(f.paste("abcdefgh"));
   CHECK(f.text() == "\u00E9abcd");
   CHECK(f.characters() == 5);
+}
+
+TEST_CASE("a face finds each glyph it holds, at its offset or by halving, and none it lacks") {
+  // Invented tables: one unbroken from the space, one with gaps and a run far above it.
+  std::vector<grace::view::Glyph> table;
+  for (std::uint32_t c = 32; c < 127; ++c) {
+    table.push_back(grace::view::Glyph{c, static_cast<float>(c)});
+  }
+  for (const std::uint32_t c : {0xA0u, 0xE9u, 0x2014u, 0x2192u, 0x1F600u}) {
+    table.push_back(grace::view::Glyph{c, static_cast<float>(c)});
+  }
+  grace::view::Face face;
+  face.glyphs = table;
+  for (const grace::view::Glyph& g : table) {
+    const grace::view::Glyph* found = face.find(g.code_point);
+    REQUIRE(found != nullptr);
+    CHECK(found->code_point == g.code_point);
+  }
+  for (const std::uint32_t c : {0u, 31u, 127u, 0xA1u, 0x2015u, 0x10FFFFu}) {
+    CHECK(face.find(c) == nullptr);
+  }
+  std::vector<grace::view::Glyph> sparse{{65, 1}, {67, 1}, {70, 1}};
+  face.glyphs = sparse;
+  CHECK(face.find(67) == &sparse[1]);  // its offset holds another glyph: found by halving
+  CHECK(face.find(70) == &sparse[2]);
+  CHECK(face.find(66) == nullptr);
+  face.glyphs = {};
+  CHECK(face.find(65) == nullptr);
 }

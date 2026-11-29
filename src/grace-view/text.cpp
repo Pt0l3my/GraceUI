@@ -43,6 +43,14 @@ const Glyph* glyph_for(const Face& face, std::uint32_t c) noexcept {
 }  // namespace
 
 const Glyph* Face::find(std::uint32_t code_point) const noexcept {
+  // The table is sorted and its runs are mostly unbroken (ASCII's always is): where the glyph sits at its offset from
+  // the first, it is found at once, and only elsewhere by halving the table.
+  if (!glyphs.empty() && code_point >= glyphs.front().code_point) {
+    const std::size_t guess = code_point - glyphs.front().code_point;
+    if (guess < glyphs.size() && glyphs[guess].code_point == code_point) {
+      return &glyphs[guess];
+    }
+  }
   const auto it = std::lower_bound(glyphs.begin(), glyphs.end(), code_point,
                                    [](const Glyph& g, std::uint32_t c) { return g.code_point < c; });
   return it != glyphs.end() && it->code_point == code_point ? &*it : nullptr;
