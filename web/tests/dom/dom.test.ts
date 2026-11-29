@@ -1576,6 +1576,35 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a gated page asks for nothing until its gate is opened: its master list's rows wait with it (D258, D291)", async () => {
+    // The Workbench given the Lightings' master list, read a page at a time by its own command.
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo");
+    const lightings = demo?.pages.pages.find((p) => p.id === "demo.lightings");
+    const bench = demo?.pages.pages.find((p) => p.id === "demo.workbench");
+    assert.ok(lightings?.master !== undefined && bench !== undefined);
+    bench.master = lightings.master;
+    const { page, close } = await fresh(spaces);
+    try {
+      // The master list's own ask: its command with its args, apart from another page's use of the same command.
+      const asked = () => host.received.filter((f) => f.t === "cmd" && f.name === "lightings.page" &&
+        JSON.stringify((f as { args?: unknown }).args ?? null).includes('"view":"list"')).length;
+      await page.waitForTimeout(600);  // the landing page's own asks, made and counted first
+      const before = asked();
+      await openFromRail(page, "records", "demo.workbench");
+      await page.locator("[data-gate='open']").waitFor();
+      await page.waitForTimeout(600);
+      assert.equal(asked(), before, "nothing of the page asked for before its gate is opened");
+      await page.locator("[data-gate='open']").click();
+      for (let i = 0; i < 100 && asked() === before; ++i) {
+        await page.waitForTimeout(50);
+      }
+      assert.ok(asked() > before, "its rows asked for once the gate is opened");
+    } finally {
+      await close();
+    }
+  });
+
   test("a gated page: its words once a session before anything shows, its ribbon, and present only with its setting (D258)", async () => {
     const { page, close } = await fresh();
     try {

@@ -817,3 +817,60 @@ TEST_CASE("a pc_only page's own commands are refused from a device, and its sett
   Json other = body;
   CHECK_FALSE(grace::serve::detail::strip_pc_settings(description, "lantern.status", other));
 }
+
+TEST_CASE("a topic drawn by pc_only pages alone is kept to this PC unmarked, and no device link names such a page "
+          "(D291)") {
+  // The demo's Workbench (pc_only) given a topic of its own, not marked pc_only; it draws lantern.status too, which
+  // other pages draw. The Overview's Trim opens the Workbench once answered, and the setup flow ends on it.
+  const auto& demo = *std::find_if(grace::pages::builtin_spaces().begin(), grace::pages::builtin_spaces().end(),
+                                   [](const grace::pages::BuiltinSpace& s) { return s.id == "demo"; });
+  Json pages_json = Json::parse(demo.pages);
+  pages_json["topics"].push_back({{"id", "lantern.bench"}, {"shape", "state"}});
+  for (Json& p : pages_json["pages"]) {
+    if (p["id"] == "demo.workbench") {
+      p["sections"][0]["blocks"].push_back(
+          {{"kind", "component"}, {"component", "key_value_list"}, {"topic", "lantern.bench"}});
+    } else if (p["id"] == "demo.overview") {
+      p["actions"][0]["opens"] = "demo.workbench";
+    } else if (p["id"] == "demo.setup") {
+      p["flow"]["then"] = "demo.workbench";
+    }
+  }
+  grace::protocol::SpacePages pages;
+  grace::protocol::SettingsDescription settings;
+  grace::protocol::DecodeError error;
+  REQUIRE(grace::protocol::decode(pages_json, pages, "", error));
+  REQUIRE(grace::protocol::decode(Json::parse(demo.settings), settings, "", error));
+  const SpaceDescription description = describe_space(pages, settings, "0.2.0", "0.2");
+  const auto pc_only = [&](std::string_view id) {
+    for (const grace::protocol::TopicInfo& t : description.topics) {
+      if (t.id == id) {
+        return t.pc_only.value_or(false);
+      }
+    }
+    return false;
+  };
+  CHECK(pc_only("lantern.bench"));         // drawn by the Workbench alone: a device's sub is refused
+  CHECK(pc_only("lantern.readings"));      // marked, as before
+  CHECK_FALSE(pc_only("lantern.status"));  // drawn on pages a device sees too
+  const std::string device = description.device_pages.dump();
+  CHECK(device.find("lantern.bench") == std::string::npos);
+  CHECK(device.find("lantern.status") != std::string::npos);
+  CHECK(device.find("demo.workbench") == std::string::npos);  // not as a page, nor in an opens or a then
+  // This PC's copy keeps every link.
+  const std::string here = description.pages.dump();
+  CHECK(here.find("\"opens\":\"demo.workbench\"") != std::string::npos);
+  CHECK(here.find("\"then\":\"demo.workbench\"") != std::string::npos);
+  // A device's copy keeps the action and the flow, without the link.
+  bool trim_kept = false;
+  bool flow_kept = false;
+  for (const Json& p : description.device_pages["pages"]) {
+    if (p["id"] == "demo.overview") {
+      trim_kept = p["actions"][0]["id"] == "trim" && !p["actions"][0].contains("opens");
+    } else if (p["id"] == "demo.setup") {
+      flow_kept = p["flow"]["done"] == "Light it" && !p["flow"].contains("then");
+    }
+  }
+  CHECK(trim_kept);
+  CHECK(flow_kept);
+}

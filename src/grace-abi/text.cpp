@@ -157,7 +157,18 @@ bool names_a_path(std::string_view text) noexcept {
       return true;  // a drive
     }
   }
-  return has("\\\\") || has("\\users\\") || has("/users/") || has("/home/");
+  // A share, a Windows home, and the homes and mount points of Linux, macOS and a Steam Deck (its SD card under
+  // /run/media/), the user's own as ~/ too (D291, after the review of 2026-11-29).
+  for (const std::string_view part : {std::string_view("\\\\"), std::string_view("\\users\\"),
+                                      std::string_view("/users/"), std::string_view("/home/"),
+                                      std::string_view("/root/"), std::string_view("/run/media/"),
+                                      std::string_view("/media/"), std::string_view("/mnt/"),
+                                      std::string_view("/var/home/"), std::string_view("~/")}) {
+    if (has(part)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace grace::abi

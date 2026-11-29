@@ -70,12 +70,14 @@ hears of it and before any confirmation is asked (D221, D264).
 | Every row secret's command | Refused | 1.8 |
 | A command in `file_commands` | Never: a file is sent by the upload block, in the browser on this PC alone | 1.9 |
 | A report preview's Copy and Save | Not offered | 1.19 |
-| A page marked `pc_only` | Left out of its page data, with every link to it; a category it leaves empty goes too. Its commands, where no page a device sees names them, are sensitive; its settings are left out of the device's settings topic | 1.20 |
-| A topic marked `pc_only` | Its watch refused; the space never hears of it | 1.20 |
+| A page marked `pc_only` | Left out of its page data, with every link to it (a Related link, an action's `opens`, a flow's `then`; since 0.2.81, D291); a category it leaves empty goes too. Its commands, where no page a device sees names them, are sensitive; its settings are left out of the device's settings topic | 1.20 |
+| A topic marked `pc_only`, or drawn on `pc_only` pages alone (since 0.2.81, D291) | Its watch refused and its name left out; the space never hears of it | 1.20 |
 
 The lint and `register_pages` keep `pc_only` whole (D264): a `pc_only` topic is drawn on `pc_only` pages alone, and a
 setting homed on a `pc_only` page is shown on no page a device sees and is sensitive or a secret. A topic a `pc_only`
-page shares with other pages stays readable by a device.
+page shares with other pages, or that a quick switch or the scope names, stays readable by a device. A topic that only
+`pc_only` pages draw is kept to this PC whether you mark it or not (D291), as a command named only there is sensitive
+by itself. Mark it all the same, so that your page data says what you mean.
 
 A command's `view` says which channel sent it: `game`, `browser` or `device` (1.8, D224). GraceUI has already refused a
 device what the space marks, so a space reads `view` only for rules of its own ([Commands](protocol.md#commands)).

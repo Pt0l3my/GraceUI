@@ -128,6 +128,12 @@ TEST_CASE("a log line that seems to name a place on the player's machine is caug
   CHECK(names_a_path("in \\USERS\\someone"));
   CHECK(names_a_path("in /home/someone"));
   CHECK(names_a_path("in /Users/someone"));
+  CHECK(names_a_path("in /root/x"));                    // D291
+  CHECK(names_a_path("on /run/media/deck/card/x"));     // a Steam Deck's SD card
+  CHECK(names_a_path("on /media/someone/x"));
+  CHECK(names_a_path("on /mnt/games/x"));
+  CHECK(names_a_path("in /var/home/someone"));
+  CHECK(names_a_path("in ~/games"));
   CHECK_FALSE(names_a_path("the menu's key is F5"));
   CHECK_FALSE(names_a_path("a second copy at second-copy\\graceui.dll idles"));  // a folder's tail, as the notice keeps
   CHECK_FALSE(names_a_path("ratio 3:2 at 16:9"));
