@@ -2267,3 +2267,15 @@ now"). A mark costs four or five quads, so a map page keeps about ten times as m
 - **Your goldens:** in-game shots of a map with marks change (each mark its icon and glow); a dump from a host without
   the baked atlas (your fake game's fonts) is unchanged.
 - **No change to the protocol or the ABI** (1.25, 1.13).
+
+## 119. The map's glow level (2026-11-29, D314; GraceUI 0.2.90; protocol 1.26)
+
+This is your answer of 2026-11-29 on glow's level, built in GraceUI 0.2.90 with protocol 1.26.
+
+- **Page data.** Your `[[map]]` names `glow = "map.glow"`, your setting, whose choices must be `full`, `soft` and `off`
+  (in any order); the lint checks it.
+- **What GraceUI draws.** full: the still glow as before. soft: the glow at half its alpha. off: no glow at all, under
+  hover and at the walk too; the walk's focus ring stays, so the player still sees which item they are on. A map
+  without `glow`, or a value that is neither soft nor off, draws full. A change of the setting redraws the map at once.
+- **Your goldens:** unchanged until your map names `glow`; then an in-game shot at soft or off changes.
+- **No change to the ABI** (1.13).
