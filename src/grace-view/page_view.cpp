@@ -6791,7 +6791,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           bounds.w = std::max(1.0f, x1 - bounds.x);
           bounds.h = std::max(1.0f, y1 - bounds.y);
           const bool own = layer.tone == protocol::MapTone::area;
-          c.polygon(pts, map_triangulate(pts), bounds, own ? Colour::map_area_fill : tone, own ? 255 : 51);
+          // Its triangles as its item found them when read (D317), its corners being placed one for one.
+          const bool found = !item.triangles.empty() && pts.size() == item.points.size();
+          c.polygon(pts, found ? item.triangles : map_triangulate(pts), bounds, own ? Colour::map_area_fill : tone,
+                    own ? 255 : 51);
           for (std::size_t k = 0; pts.size() <= kMapAreaOutline && k < pts.size(); ++k) {
             const MapScreenPoint& a = pts[k];
             const MapScreenPoint& b = pts[(k + 1) % pts.size()];

@@ -382,60 +382,12 @@ int map_step(const MapPlacement& placement, int from, float dx, float dy) noexce
 }
 
 std::vector<std::uint16_t> map_triangulate(const std::vector<MapScreenPoint>& points) {
-  std::vector<std::uint16_t> out;
-  const std::size_t n = points.size();
-  if (n < 3 || n > 0xFFFF) {
-    return out;
+  std::vector<MapPoint> corners;
+  corners.reserve(points.size());
+  for (const MapScreenPoint& p : points) {
+    corners.push_back(MapPoint{p.x, p.y, std::nullopt});
   }
-  // Its winding, by its signed area: the ears are the corners that turn the same way as the whole.
-  double area = 0;
-  for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
-    area += static_cast<double>(points[j].x) * points[i].y - static_cast<double>(points[i].x) * points[j].y;
-  }
-  const float sign = area >= 0 ? 1.0f : -1.0f;
-  std::vector<std::uint16_t> left(n);
-  std::iota(left.begin(), left.end(), std::uint16_t{0});
-  const auto cross = [&](std::uint16_t a, std::uint16_t b, std::uint16_t c) {
-    const MapScreenPoint& p = points[a];
-    const MapScreenPoint& q = points[b];
-    const MapScreenPoint& r = points[c];
-    return ((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) * sign;
-  };
-  const auto contains = [&](std::uint16_t a, std::uint16_t b, std::uint16_t c, std::uint16_t p) {
-    return cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
-  };
-  std::size_t guard = 0;
-  while (left.size() > 3 && guard < n * n) {
-    ++guard;
-    bool clipped = false;
-    for (std::size_t i = 0; i < left.size() && !clipped; ++i) {
-      const std::uint16_t a = left[(i + left.size() - 1) % left.size()];
-      const std::uint16_t b = left[i];
-      const std::uint16_t c = left[(i + 1) % left.size()];
-      if (cross(a, b, c) <= 0) {
-        continue;  // a reflex corner (or a straight one) is no ear
-      }
-      bool ear = true;
-      for (const std::uint16_t p : left) {
-        if (p != a && p != b && p != c && contains(a, b, c, p)) {
-          ear = false;
-          break;
-        }
-      }
-      if (ear) {
-        out.insert(out.end(), {a, b, c});
-        left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
-        clipped = true;
-      }
-    }
-    if (!clipped) {
-      break;  // what is left is not simple on the display (a projection's rounding): drawn no further
-    }
-  }
-  if (left.size() == 3 && cross(left[0], left[1], left[2]) > 0) {
-    out.insert(out.end(), {left[0], left[1], left[2]});
-  }
-  return out;
+  return map_polygon_triangles(corners);
 }
 
 }  // namespace grace::view
