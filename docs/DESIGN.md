@@ -1126,7 +1126,9 @@ statement in the rail (principle 8 and §4.2.1 of EldenNet's PAGES).
   player drags, turns, tilts and zooms with no upload (D305). Danger closes it as it closes every view (invariant 9).
 - **The map key** (G25 (a)). A setting, off by default. With it on, GraceUI catches the map key and opens its map, the
   press masked from the game as the menu's closing press is (invariant 8); the key pressed again, or held, opens the
-  game's map, where fast travel and markers stay in v1. Fast travel from GraceUI's map is a later-version seam.
+  game's map, where fast travel and markers stay in v1. Fast travel from GraceUI's map is a later-version seam. How
+  GraceUI builds it, a page key that opens a mod's page and lets a second press or a hold through to the game, is put
+  to EldenNet in [proposal 0017](proposals/0017-map-key.md) (open since 2026-11-29).
 - **Glow and motion** (G22 (a)). A still glow, brightening on hover, and one flare for a thing new since the map was
   last opened (off under reduced motion); invariant 14 is unchanged. Glow is full, soft or off (D95).
 - **Lore notes** (G23 (c)). The model adds notes on its own, each from two or more of the player's memories tied to one
