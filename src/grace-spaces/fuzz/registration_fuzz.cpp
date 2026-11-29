@@ -4,6 +4,7 @@
 // space would publish). Registry::add takes the space or refuses it, never crashing and never throwing. A space it takes
 // is then drawn as the game's menu draws it: every page and every tab laid out, its focus walked, with those bodies as
 // its topics, at two sizes. Nothing may crash, throw or read past its own memory.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -73,7 +74,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (!view.open(id)) {
       continue;  // a page of a later increment, or one shown with a setting that is off
     }
-    for (int tab = 0; tab < 4; ++tab) {
+    // Each of the page's tabs, at most four, or the page once if it has none: a page without tabs laid out four times
+    // over spent a large space's runs on nothing new (EldenNet's fuzz run, 2026-11-29).
+    std::size_t tabs = 1;
+    for (const grace::protocol::Page& page : pages.pages) {
+      if (page.id == id && page.tabs && !page.tabs->empty()) {
+        tabs = std::min<std::size_t>(page.tabs->size(), 4);
+      }
+    }
+    for (std::size_t tab = 0; tab < tabs; ++tab) {
       for (const grace::view::Viewport viewport : {grace::view::Viewport{1920, 1080, 1.25f},
                                                    grace::view::Viewport{1024, 768, 1.5f}}) {
         grace::view::DisplayList list;

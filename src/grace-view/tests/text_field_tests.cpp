@@ -2,9 +2,12 @@
 // text_field_tests.cpp: GraceUI's own text field (text_field.h; §5.6, D57, G38).
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "grace/view/text.h"
 #include "grace/view/text_field.h"
 
 using grace::view::TextField;
@@ -169,6 +172,121 @@ TEST_CASE("wrapping: after spaces, a long word broken, and the caret's line") {
   CHECK(typed("abc").wrap(1, tens).size() == 3);
 }
 
+namespace {
+
+// The wrapping as it was before 2026-11-29, measuring the run at every character: the reference the faster one must
+// match break for break.
+std::vector<TextField::Line> wrapped_slowly(const TextField& f, float width, float (*measure)(std::string_view)) {
+  const std::string& text = f.text();
+  std::vector<TextField::Line> lines;
+  std::size_t begin = 0;
+  const std::size_t n = text.size();
+  if (n == 0) {
+    lines.push_back(TextField::Line{0, 0});
+    return lines;
+  }
+  const auto next = [&](std::size_t at) {
+    do {
+      ++at;
+    } while (at < n && !grace::view::at_boundary(text, at));
+    return at;
+  };
+  while (begin < n) {
+    std::size_t fit = begin;
+    std::size_t last_break = begin;
+    std::size_t at = begin;
+    while (at < n) {
+      const std::size_t after = next(at);
+      if (measure(std::string_view(text).substr(begin, after - begin)) > width && text[at] != ' ') {
+        break;
+      }
+      fit = after;
+      if (text[at] == ' ') {
+        last_break = after;
+      }
+      at = after;
+    }
+    std::size_t end = fit;
+    if (fit < n && last_break > begin) {
+      end = last_break;
+    }
+    if (end == begin) {
+      end = next(begin);
+    }
+    lines.push_back(TextField::Line{begin, end});
+    begin = end;
+  }
+  return lines;
+}
+
+// Widths that differ by character, as a proportional face's do: an i narrow, an m wide, a space between.
+float proportional(std::string_view run) {
+  float w = 0;
+  for (std::size_t at = 0; at < run.size(); ++at) {
+    const auto b = static_cast<unsigned char>(run[at]);
+    if ((b & 0xC0u) == 0x80u) {
+      continue;
+    }
+    w += b == 'i' ? 3.5f : b == 'm' ? 13.0f : b == ' ' ? 4.0f : b >= 0x80 ? 11.0f : 7.0f + static_cast<float>(b % 5);
+  }
+  return w;
+}
+
+}  // namespace
+
+TEST_CASE("wrapping by doubling and halving breaks where measuring every character did (EldenNet's fuzz run)") {
+  // Invented texts: words of every length, runs of spaces, a word longer than any line, and two-byte characters.
+  std::uint32_t state = 12345;
+  const auto random = [&](std::uint32_t below) {
+    state = state * 1664525u + 1013904223u;
+    return (state >> 8) % below;
+  };
+  static constexpr const char* kPieces[] = {"lamp", "i", "mm", "a", "lanternlight", "é", "harbourmaster's", "  ",
+                                            "  ", "tide", "smallest", "wick", "ü", "imminently"};
+  for (int round = 0; round < 300; ++round) {
+    std::string text;
+    const std::uint32_t words = 1 + random(round % 7 == 0 ? 400 : 40);
+    for (std::uint32_t w = 0; w < words; ++w) {
+      text += kPieces[random(sizeof kPieces / sizeof kPieces[0])];
+      if (random(4) != 0) {
+        text += ' ';
+      }
+    }
+    const TextField f(text, 1u << 20);
+    REQUIRE(f.text() == text);
+    for (const float width : {1.0f, 9.0f, 40.0f, 75.5f, 120.0f, 333.0f, 1000.0f, 1e6f}) {
+      CAPTURE(round);
+      CAPTURE(width);
+      const auto fast = f.wrap(width, proportional);
+      const auto slow = wrapped_slowly(f, width, proportional);
+      REQUIRE(fast.size() == slow.size());
+      for (std::size_t i = 0; i < fast.size(); ++i) {
+        CHECK(fast[i].begin == slow[i].begin);
+        CHECK(fast[i].end == slow[i].end);
+      }
+    }
+  }
+}
+
+TEST_CASE("wrapping a long paragraph measures a few times a line, not once a character (EldenNet's fuzz run)") {
+  std::string text;
+  for (int i = 0; i < 2000; ++i) {
+    text += "the lamplighter walks the harbour wall ";
+  }
+  const TextField f(text, 1u << 20);
+  static std::size_t measured = 0;
+  measured = 0;
+  const auto lines = f.wrap(600, [](std::string_view run) {
+    measured += run.size();
+    return tens(run);
+  });
+  CHECK(lines.size() > 1000);
+  // Each line of about 60 characters, measured in runs of at most twice its length a dozen times: far below the
+  // quadratic count, about 1,800 bytes a line, that measuring every character's run cost.
+  MESSAGE("bytes measured a line: ", measured / lines.size());
+  CHECK(measured / lines.size() < 1000);
+}
+
 TEST_CASE("↑ and ↓ in a wrapped field keep the caret's x, and leave at the ends") {
   TextField f = typed("hums an old road song");
   auto lines = f.wrap(80, tens);
@@ -208,4 +326,32 @@ TEST_CASE("a cap in characters as well as bytes (an editor's field, D217)") {
   CHECK(f.paste("abcdefgh"));
   CHECK(f.text() == "\u00E9abcd");
   CHECK(f.characters() == 5);
+}
+
+TEST_CASE("a face finds each glyph it holds, at its offset or by halving, and none it lacks") {
+  // Invented tables: one unbroken from the space, one with gaps and a run far above it.
+  std::vector<grace::view::Glyph> table;
+  for (std::uint32_t c = 32; c < 127; ++c) {
+    table.push_back(grace::view::Glyph{c, static_cast<float>(c)});
+  }
+  for (const std::uint32_t c : {0xA0u, 0xE9u, 0x2014u, 0x2192u, 0x1F600u}) {
+    table.push_back(grace::view::Glyph{c, static_cast<float>(c)});
+  }
+  grace::view::Face face;
+  face.glyphs = table;
+  for (const grace::view::Glyph& g : table) {
+    const grace::view::Glyph* found = face.find(g.code_point);
+    REQUIRE(found != nullptr);
+    CHECK(found->code_point == g.code_point);
+  }
+  for (const std::uint32_t c : {0u, 31u, 127u, 0xA1u, 0x2015u, 0x10FFFFu}) {
+    CHECK(face.find(c) == nullptr);
+  }
+  std::vector<grace::view::Glyph> sparse{{65, 1}, {67, 1}, {70, 1}};
+  face.glyphs = sparse;
+  CHECK(face.find(67) == &sparse[1]);  // its offset holds another glyph: found by halving
+  CHECK(face.find(70) == &sparse[2]);
+  CHECK(face.find(66) == nullptr);
+  face.glyphs = {};
+  CHECK(face.find(65) == nullptr);
 }
