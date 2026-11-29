@@ -93,6 +93,7 @@ In the in-game menu (F5) and the browser view:
 | A page reads "Something went wrong; the log has the details" | The space answered `internal`, or left the command unanswered past its deadline (its log line) |
 | A paired device is told "Only on the PC the game runs on." | GraceUI keeps that command, setting, page or topic to this PC ([This PC and paired devices](privacy.md#this-pc-and-paired-devices)) |
 | A hotkey does nothing | `register_hotkey` answered `GRACEUI_UNBOUND`: the player binds it on GraceUI › Hotkeys ([Hotkeys](input.md#hotkeys)) |
+| A panel glares or looks washed out on an HDR screen | GraceUI's log names the back buffer's format and the display's colour space at each bind and resize, and the path it draws by (D321, D322). A 10-bit buffer that the game fills in SDR on an HDR display needs GraceUI › Menu › Screen › HDR set to Off; a menu too bright in a dark room, a lower HDR paper white. A panel's own colours stay sRGB ([Colour and HDR](panels.md#colour-and-hdr)) |
 
 ## The tools
 
