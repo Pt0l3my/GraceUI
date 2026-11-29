@@ -150,6 +150,7 @@ layers = [  # bottom to top (D307); then the time now and the seen command, in t
 ]
 now_topic = "isle.now"  # the timeline runs to it (D309)
 seen_command = "isle.seen"  # sent {map, shown_ms} when the player closes the isle they saw (D310)
+glow = "isle.glow"  # its glow level, full, soft or off (D314)
 
 [[category]]
 id = "lanterns"
@@ -306,6 +307,18 @@ default = false
 label = "Show the keepers' walk"
 help = "Shows the keepers' walk when the isle opens. The map's key still shows or hides it for a moment."
 synonyms = ["walk", "trail", "path"]
+home = "demo.map"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "isle.glow"  # the isle's glow level (D314): its map's `glow` names it
+type = "choice"
+default = "full"
+choices = [{ value = "full", label = "Full" }, { value = "soft", label = "Soft" }, { value = "off", label = "Off" }]
+label = "Glow on the map"
+help = "How brightly the isle's marks and paths glow. Off draws none; the mark you are on is still ringed."
+synonyms = ["glow", "brightness", "halo"]
 home = "demo.map"
 effect = "now"
 availability = "live"
@@ -523,7 +536,7 @@ increment = "0.2"
 related = ["demo.overview"]
 help.purpose = "Look over the isle the lanterns stand on."
 help.steps = ["Drag the land to move it, and turn or tilt it with the right button held.", "Zoom with the wheel, or with + and − on the focused map.", "Press Home on the map to see the whole isle again.", "Choose a lantern on the map to see its lamp below it."]
-sections = [{ id = "isle", title = "The isle", blocks = [{ kind = "component", component = "map", topic = "isle.revision", props = { map = "isle" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }, { id = "shown", title = "When the isle opens", blocks = [{ kind = "settings", keys = ["isle.walk_shown"] }] }]
+sections = [{ id = "isle", title = "The isle", blocks = [{ kind = "component", component = "map", topic = "isle.revision", props = { map = "isle" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }, { id = "shown", title = "When the isle opens", blocks = [{ kind = "settings", keys = ["isle.walk_shown"] }] }, { id = "glow", title = "Glow", blocks = [{ kind = "settings", keys = ["isle.glow"] }] }]
 
 [[page]]
 id = "demo.lightings"

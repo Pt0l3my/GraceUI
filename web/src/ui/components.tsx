@@ -24,7 +24,7 @@ import { FRESH } from "../model/filter.ts";
 import { shareOf } from "../model/share.ts";
 import { MapView } from "./map-view.tsx";
 import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
-import { defaultTone, type ShownLayer } from "../map/overlay.ts";
+import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
@@ -735,8 +735,9 @@ function MapBlock({ space, block, body }: { space: string; block: PageBlock; bod
   const now = typeof nowBody?.now === "number" && Number.isFinite(nowBody.now) && nowBody.now >= 0 ? nowBody.now : null;
   const name = typeof body?.name === "string" && body.name.length > 0 ? body.name : map.name ?? "Map";
   const chosen = choice?.chosen ?? null;
+  const glow = map.glow !== undefined ? glowLevel(session.stored(space, map.glow)) : "full";  // D314
   return <MapView space={space} map={map} name={name} rev={rev} layers={layers} opensShown={opensShown} now={now}
-                  chosen={chosen !== null ? chosen.item : null}
+                  glow={glow} chosen={chosen !== null ? chosen.item : null}
                   onChoose={(layer, item) => {
                     const family = declared.find((l) => l.id === layer.id)?.detail_family;
                     if (choice !== null && family !== undefined && item.detail !== "") {

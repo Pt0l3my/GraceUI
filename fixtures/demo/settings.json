@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "2dde14ddba8ec13e"
+    "hash": "21a137dca8af4221"
   },
   "settings": [
     {
@@ -209,6 +209,36 @@
         "walk",
         "trail",
         "path"
+      ],
+      "home": "demo.map",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "isle.glow",
+      "type": "choice",
+      "default": "full",
+      "choices": [
+        {
+          "value": "full",
+          "label": "Full"
+        },
+        {
+          "value": "soft",
+          "label": "Soft"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        }
+      ],
+      "label": "Glow on the map",
+      "help": "How brightly the isle's marks and paths glow. Off draws none; the mark you are on is still ringed.",
+      "synonyms": [
+        "glow",
+        "brightness",
+        "halo"
       ],
       "home": "demo.map",
       "effect": "now",

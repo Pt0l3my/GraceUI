@@ -595,6 +595,14 @@ class Seeded(unittest.TestCase):
         broken(lambda sp, fx: sp["maps"][0].update(now_topic="lantern.lamp"), "its now_topic lantern.lamp is a state")
         broken(lambda sp, fx: sp["maps"][0].update(seen_command="isle.unseen"),
                "its seen_command isle.unseen is a command")
+        # Its glow level (D314): a choice of the space's settings, full, soft and off, in any order.
+        broken(lambda sp, fx: sp["maps"][0].update(glow="lantern.colour"), "its glow lantern.colour names a choice")
+        broken(lambda sp, fx: sp["maps"][0].update(glow="isle.walk_shown"), "whose choices are full, soft and off")
+        broken(lambda sp, fx: sp["maps"][0].update(glow="nowhere"), "its glow nowhere names a choice")
+        sp, desc, fx = demo()
+        glow = next(s for s in desc["settings"] if s["key"] == "isle.glow")
+        glow["choices"].reverse()
+        self.assertEqual(failures(sp, desc, fx), [])
         broken(lambda sp, fx: fx.update({"isle.now": {"now": -1}}), "the time now is {now}, play seconds from 0")
         broken(lambda sp, fx: fx.update({"isle.now": {"now": 5, "then": 4}}), "the time now is {now}")
         broken(lambda sp, fx: fx.update({"isle.now": {"now": True}}), "the time now is {now}")

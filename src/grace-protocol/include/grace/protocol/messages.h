@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 25;
-inline constexpr std::string_view kProtocolVersion = "1.25";
+inline constexpr std::uint32_t kProtocolMinor = 26;
+inline constexpr std::string_view kProtocolVersion = "1.26";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -677,6 +677,7 @@ struct MapInfo {
   std::optional<std::vector<MapLayer>> layers{};
   std::optional<std::string> now_topic{};
   std::optional<std::string> seen_command{};
+  std::optional<std::string> glow{};
   bool operator==(const MapInfo&) const = default;
 };
 bool decode(const Json& in, MapInfo& out, const std::string& path, DecodeError& e);
