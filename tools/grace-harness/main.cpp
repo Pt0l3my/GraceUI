@@ -5496,7 +5496,15 @@ void run_menu_map(const std::wstring& dll) {
         "map: reopened at the same revision, no upload (G26)", "page %s; %d more tiles asked; %u upload(s)",
         menu.page, tiles - tiles_first, st.map_uploads);
 
-  // 4. Enter begins moving it; Page Down zooms a step; R shows it whole; Esc ends moving, the page kept.
+  // 4. Enter begins moving it; Page Down zooms a step; R shows it whole. Each waits for its words, at most 3 s: the list
+  // after a press may be one an earlier event made.
+  const auto shows_soon = [&](const char* words) {
+    for (int i = 0; i < 150 && grace.menu_shows(words) == 0; ++i) {
+      frames(game, 1);
+      Sleep(20);
+    }
+    return grace.menu_shows(words) != 0;
+  };
   for (int i = 0; i < 20 && std::string_view(menu.focused) != "map:isle"; ++i) {
     press(window, VK_DOWN, 0x50);  // from the section's header, down to the map
     menu = menu_after(game, grace, menu.lists);
@@ -5506,7 +5514,7 @@ void run_menu_map(const std::wstring& dll) {
   menu = menu_after(game, grace, menu.lists);
   press(window, VK_NEXT, 0x51);
   menu = menu_after(game, grace, menu.lists);
-  const bool zoomed = grace.menu_shows("Zoomed in 1.3 times.") != 0;
+  const bool zoomed = shows_soon("Zoomed in 1.3 times.");
   const std::string zoom_hints = menu.footer;
   press(window, VK_NEXT, 0x51);
   press(window, VK_RIGHT, 0x4D);
@@ -5515,7 +5523,7 @@ void run_menu_map(const std::wstring& dll) {
   save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-zoomed-1920x1080.bmp");
   press(window, 'R', 0x13);
   menu = menu_after(game, grace, menu.lists);
-  const bool whole = grace.menu_shows("Facing north, from straight above. The whole map.") != 0;
+  const bool whole = shows_soon("Facing north, from straight above. The whole map.");
   check(on_map == "map:isle" && zoomed && zoom_hints.find("Whole map") != std::string::npos &&
             zoom_hints.find("Turn") != std::string::npos && zoom_hints.find("Tilt") != std::string::npos && whole,
         "map: moved and zoomed with keys (D303, D305)",
@@ -5528,7 +5536,7 @@ void run_menu_map(const std::wstring& dll) {
     press(window, 'E', 0x12);
   }
   menu = menu_after(game, grace, menu.lists);
-  const bool east = grace.menu_shows("Facing east, from straight above.") != 0;
+  const bool east = shows_soon("Facing east, from straight above.");
   const MenuBounds frame = menu_bounds(grace, "map:isle");
   RECT client{};
   GetClientRect(window, &client);
@@ -5546,12 +5554,12 @@ void run_menu_map(const std::wstring& dll) {
   }
   post_mouse(window, WM_RBUTTONUP, mx, my + 80.0f * to_y);
   menu = menu_after(game, grace, menu.lists);
-  const bool tilted = grace.menu_shows("Facing east, tilted") != 0;
+  const bool tilted = shows_soon("Facing east, tilted");
   const std::string view_words = grace.menu_shows("tilted 40°") != 0 ? "tilted 40°" : "another tilt";
   save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-map-tilted-1920x1080.bmp");
   press(window, 'R', 0x13);
   menu = menu_after(game, grace, menu.lists);
-  const bool home = grace.menu_shows("Facing north, from straight above. The whole map.") != 0;
+  const bool home = shows_soon("Facing north, from straight above. The whole map.");
   press(window, VK_ESCAPE, kScanEscape);
   menu = menu_after(game, grace, menu.lists);
   check(east && frame.found && tilted && home && std::string_view(menu.page) == "demo.map" &&
