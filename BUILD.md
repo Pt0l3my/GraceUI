@@ -156,8 +156,24 @@ The Linux build's CTest runs `--check`, the generator's tests, `grace_protocol_t
 ```sh
 CC=clang-18 CXX=clang++-18 cmake -S . -B build-linux-fuzz -G Ninja -DGRACEUI_FUZZ=ON -DGRACEUI_SANITIZE=address,undefined
 cmake --build build-linux-fuzz --target grace_frame_fuzz
-build-linux-fuzz/bin/grace_frame_fuzz -max_total_time=60 -max_len=20000 <a corpus folder: the golden frames, one a file>
+build-linux-fuzz/bin/grace_frame_fuzz -max_total_time=60 -max_len=20000 -dict=src/grace-protocol/fuzz/frame.dict \
+  <a corpus folder> <a seed folder: the golden frames, one a file>
 ```
+
+`tools/protocol/fuzz_seeds.py --seeds <a seed folder>` writes the golden frames there, one a file. Its `--dict` writes
+`src/grace-protocol/fuzz/frame.dict` from `protocol.toml`: every message kind, field name, command name and enum value,
+quoted, so that the fuzzer reaches every kind of frame sooner. CTest's `protocol_fuzz_dict` (`--check`) fails once the
+schema grows without it. On 2026-11-29, at protocol 1.23 and GraceUI 0.2.81, every fuzzer ran clean:
+
+- `grace_frame_fuzz`: 1,358,845 runs in 300 s, from the 37 golden frames with a first dictionary of 221 of the schema's words, reaching 5,294 coverage
+  edges and a corpus of 1,516; and 516,784 runs in 120 s from the script's seeds and dictionary, 4,681 edges at the
+  start and 5,203 at the end.
+- `grace_head_fuzz`: 1,178,292 runs in 300 s.
+- `grace_ws_frame_fuzz`: 952,495 runs in 300 s.
+- `grace_drawlist_fuzz`: 584,746 runs in 180 s.
+- `grace_font_fuzz`: 406,914 runs in 180 s.
+
+None failed.
 
 ## The page descriptions
 

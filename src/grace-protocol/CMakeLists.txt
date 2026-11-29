@@ -23,6 +23,8 @@ if(GRACEUI_UNIT_TESTS)
   find_package(Python3 3.11 COMPONENTS Interpreter)
   if(Python3_FOUND)
     add_test(NAME protocol_check COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/protocol/generate.py --check)
+    # The frame fuzzer's dictionary, the schema's words (BUILD.md): stale once the schema grows without it.
+    add_test(NAME protocol_fuzz_dict COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/protocol/fuzz_seeds.py --check)
     add_test(NAME protocol_tool_tests
              COMMAND ${Python3_EXECUTABLE} -I -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/protocol)
   endif()
