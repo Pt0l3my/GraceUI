@@ -223,6 +223,12 @@ void Registry::remove_owner(std::uint64_t owner) noexcept {
     spaces_.erase(it);
     pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const Pending& p) { return p.owner == owner; }),
                    pending_.end());
+    for (const TileWait& w : tile_waits_) {
+      if (w.owner == owner && w.game && !w.expired) {
+        game_tiles_.push_back(GameTile{w.reply, serve::TileStatus::none, {}, true});  // its space is gone (D302)
+        game = true;
+      }
+    }
     std::erase_if(tile_waits_, [&](const TileWait& w) { return w.owner == owner; });
   }
   if (game) {
@@ -536,17 +542,37 @@ Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t 
                                              std::span<const std::uint8_t> bytes) {
   std::shared_ptr<serve::SpacePort> port;
   TileWait wait;
+  bool wake = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = std::find_if(tile_waits_.begin(), tile_waits_.end(),
                                  [&](const TileWait& w) { return w.reply == reply && w.owner == owner; });
     const Space* space = find(owner);
-    if (it == tile_waits_.end() || space == nullptr || space->port == nullptr) {
+    if (it == tile_waits_.end() || space == nullptr || (!it->game && space->port == nullptr)) {
       return TileAnswered::refused;
     }
     wait = *it;
-    port = space->port;
-    tile_waits_.erase(it);
+    if (wait.game) {
+      // The in-game composer's (D302): held to its kind's length here, as the server holds a view's.
+      if (wait.expired) {
+        tile_waits_.erase(it);
+        return TileAnswered::too_late;
+      }
+      const bool with_bytes = status == serve::TileStatus::bytes;
+      if (with_bytes ? bytes.size() != serve::tile_bytes(wait.kind) : !bytes.empty()) {
+        return TileAnswered::refused;  // and it still waits for a right answer
+      }
+      game_tiles_.push_back(GameTile{wait.reply, status, std::vector<std::uint8_t>(bytes.begin(), bytes.end()), false});
+      tile_waits_.erase(it);
+      wake = true;
+    } else {
+      port = space->port;
+      tile_waits_.erase(it);
+    }
+  }
+  if (wake) {
+    wake_game();
+    return TileAnswered::ok;
   }
   switch (port->answer_tile(wait.ref, status, bytes)) {
     case serve::TileAnswer::ok:
@@ -610,10 +636,19 @@ Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_vi
 std::size_t Registry::expire(std::chrono::steady_clock::time_point now) {
   std::vector<std::pair<std::shared_ptr<serve::SpacePort>, Pending>> late;
   std::vector<std::string> names;
+  bool tiles_late = false;
   // (A slow command's deadline is its own, set when it was polled or sent: kSlowAnswerDeadline, D216.)
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    // A tile's request the server has long timed out (D298): its reply is let go.
+    // A tile's request the server has long timed out (D298): its reply is let go. The in-game composer's past its time
+    // (D302): none for now, and a late answer told it is too late until it too is let go.
+    for (TileWait& w : tile_waits_) {
+      if (w.game && !w.expired && now - w.polled > kGameTileDeadline) {
+        w.expired = true;
+        game_tiles_.push_back(GameTile{w.reply, serve::TileStatus::none, {}, true});
+        tiles_late = true;
+      }
+    }
     std::erase_if(tile_waits_, [&](const TileWait& w) { return now - w.polled > std::chrono::seconds(30); });
     for (auto it = pending_.begin(); it != pending_.end();) {
       if (it->deadline > now) {
@@ -634,7 +669,7 @@ std::size_t Registry::expire(std::chrono::steady_clock::time_point now) {
       it = pending_.erase(it);
     }
   }
-  bool game = false;
+  bool game = tiles_late;
   for (std::size_t i = 0; i < late.size(); ++i) {
     protocol::Result result;
     result.space = names[i];
@@ -795,6 +830,62 @@ bool Registry::game_command(std::string_view space_id, protocol::Cmd command, st
     wake_game();
   }
   return answered;
+}
+
+bool Registry::game_tile(std::string_view space_id, const serve::TileKey& key, std::uint64_t& ticket) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& space : spaces_) {
+      if (space->id != space_id || (space->views & kViewGame) == 0) {
+        continue;
+      }
+      const serve::MapBounds* map = space->description.map(key.map);
+      if (map == nullptr || !serve::tile_in_bounds(*map, key.kind, key.level, key.x, key.y)) {
+        return false;  // as the server holds a view's (D299): the space never hears of it
+      }
+      const auto waiting = std::count_if(tile_waits_.begin(), tile_waits_.end(), [&](const TileWait& w) {
+        return w.owner == space->owner && w.game && !w.expired;
+      });
+      if (static_cast<std::size_t>(waiting) >= serve::kMaxTileRequests) {
+        return false;
+      }
+      protocol::Json frame = protocol::Json::object();
+      frame["v"] = 1;
+      frame["t"] = "tile";
+      frame["space"] = space->id;
+      frame["map"] = key.map;
+      frame["kind"] = key.kind == serve::TileKind::image ? "image" : "height";
+      frame["rev"] = key.rev;
+      frame["level"] = key.level;
+      frame["x"] = key.x;
+      frame["y"] = key.y;
+      TileWait wait;
+      wait.reply = next_reply_++;
+      wait.owner = space->owner;
+      wait.polled = std::chrono::steady_clock::now();
+      wait.game = true;
+      wait.kind = key.kind;
+      tile_waits_.push_back(wait);
+      space->internal.push_back(Space::Internal{EventKind::tile, frame.dump(), wait.reply});
+      ticket = wait.reply;
+      wake_owner(space->owner);
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<Registry::GameTile> Registry::take_game_tiles() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<GameTile> out;
+  out.swap(game_tiles_);
+  return out;
+}
+
+std::size_t Registry::game_tiles_waiting() const noexcept {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return static_cast<std::size_t>(
+      std::count_if(tile_waits_.begin(), tile_waits_.end(), [](const TileWait& w) { return w.game && !w.expired; }));
 }
 
 std::vector<Registry::GameResult> Registry::take_game_results() {

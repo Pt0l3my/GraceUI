@@ -318,6 +318,30 @@ class PageView {
   void finished(std::string_view command);
   bool running(std::string_view element) const;  // an element, named as focused() names it, waits for its answer
 
+  // ---- The map in game (D301, D303). The host composes each map's texture (MapImage) and hands it here; the view draws
+  // it and moves and zooms it. A map shows nothing until its revision topic is published (invariant 2).
+  struct MapWant {
+    std::string map;        // the map's id, in the space's page data
+    std::uint32_t rev = 0;  // the revision its topic gives
+    bool operator==(const MapWant&) const = default;
+  };
+  // The maps the open page draws, each once, with the rev its published revision topic gives.
+  std::vector<MapWant> map_wants() const;
+  enum class MapPicture : std::uint8_t { drawing, ready, unavailable };
+  struct MapTexture {
+    MapPicture picture = MapPicture::drawing;
+    std::uint64_t texture = 0;  // with ready: the host's texture, drawn as an image (D304)
+    std::uint32_t width = 0;    // its size, in pixels
+    std::uint32_t height = 0;
+    std::uint32_t rev = 0;      // the revision it was composed at
+  };
+  void set_map_texture(std::string_view map, const MapTexture& texture);
+  // The map whose moving has begun (Enter on it), or empty.
+  const std::string& moving_map() const noexcept { return moving_map_; }
+  // A map's zoom, 1 for the whole map, up to kMapZoomMax.
+  float map_zoom(std::string_view map) const;
+  static constexpr float kMapZoomMax = 8.0f;
+
   // ---- The editor block (D217, proposal 0010 §3.3 and §7). Its document is its topic's body; the player's edits over
   // it are kept in the view for the session (G38 (2)), whatever page is open and whether the menu is open or not, by the
   // document's topic. Its focus stops are named "editor:<section>/<n>/<part>": save, check, reset, restore, reload,
@@ -382,7 +406,8 @@ class PageView {
                                         paging,  // Show more, or "New rows · Show", of rows read a page at a time (D254)
                                         drawer,    // a table's row, its drawer opened with Enter (D256)
                                         share,     // a report preview's Copy or Save (D263)
-                                        flow };    // a flow's Back, Skip, Next or Done (D278)
+                                        flow,      // a flow's Back, Skip, Next or Done (D278)
+                                        map };     // a map block (D303): Enter begins moving it
   struct Focus {
     FocusKind kind;
     std::string id;     // an action's, tab's or section's id, a setting's key, a related page, a cell's topic/key, a
@@ -556,6 +581,25 @@ class PageView {
   enum class EditorPart : std::uint8_t { save, check, reset, restore, reload, notes, draft, use_all, field, item, add,
                                          use, keep };
   std::map<std::string, EditorState, std::less<>> editors_;      // by the document's topic
+  // The maps (D303): what the host has of each, each one's camera, the one moving and the one the mouse drags, and where
+  // each was last drawn.
+  struct MapCamera {
+    float zoom = 1;
+    float cx = 0.5f;  // the point of the map at the frame's centre, in fractions of the map
+    float cy = 0.5f;
+  };
+  std::map<std::string, MapTexture, std::less<>> map_textures_;
+  std::map<std::string, MapCamera, std::less<>> map_cameras_;
+  std::map<std::string, Rect, std::less<>> map_frames_;
+  std::string moving_map_;
+  std::string dragging_map_;
+  float drag_x_ = 0;
+  float drag_y_ = 0;
+  const protocol::PageBlock* map_block(std::string_view map) const;
+  bool map_key(const Input& in);
+  bool map_pointer(const Pointer& in);
+  void zoom_map(std::string_view map, float factor, float at_x, float at_y);
+  void clamp_map(std::string_view map);
   struct EditorSent {
     std::string topic;  // the document's
     std::string page;   // the page its editor is on

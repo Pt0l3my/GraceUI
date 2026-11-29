@@ -354,6 +354,26 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         }
         break;
       }
+      case Shape::image: {
+        // A texture of GraceUI's own (D304): one quad, white at the item's alpha, its uv the item's part of it; clipped
+        // as every shape is, by the command's clip rectangle.
+        if (item.texture == 0) {
+          break;
+        }
+        const std::uint32_t white = (std::uint32_t{item.alpha} << 24) | 0x00FFFFFFu;
+        const std::uint32_t base = w.begin(4, item.texture, clip);
+        const float u0 = item.uv.x;
+        const float v0 = item.uv.y;
+        const float u1 = item.uv.x + item.uv.w;
+        const float v1 = item.uv.y + item.uv.h;
+        w.vertex(r.x, r.y, white, u0, v0);
+        w.vertex(r.right(), r.y, white, u1, v0);
+        w.vertex(r.right(), r.bottom(), white, u1, v1);
+        w.vertex(r.x, r.bottom(), white, u0, v1);
+        w.triangle(base, base + 1, base + 2);
+        w.triangle(base, base + 2, base + 3);
+        break;
+      }
       case Shape::text: {
         for (std::uint32_t g = item.glyph_first; g < item.glyph_first + item.glyph_count && g < list.glyphs.size(); ++g) {
           const view::PlacedGlyph& q = list.glyphs[g];

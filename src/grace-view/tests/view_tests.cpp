@@ -4517,3 +4517,88 @@ TEST_CASE("under 1100 px of menu width the rail collapses to its marks; the open
   view.pointer(Pointer{Pointer::Kind::press, log.row.x + log.row.w / 2, log.row.y + log.row.h / 2, 0});
   CHECK(view.page() == "demo.log");
 }
+
+TEST_CASE("the map in game: nothing until published, then drawn from the host's texture, moved and zoomed (D303)") {
+  PageView view = loaded("demo", "demo.map");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto has = [&](std::string_view words) { return list.text.find(words) != std::string::npos; };
+  const auto image = [&]() -> const Item* {
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::image) {
+        return &item;
+      }
+    }
+    return nullptr;
+  };
+  // Not published: nothing of it, nothing to compose, no stop (invariant 2).
+  lay();
+  CHECK(view.map_wants().empty());
+  CHECK_FALSE(has("Drawing the map."));
+  CHECK_FALSE(down_to(view, "map:isle"));
+  // Published: the host is asked for it, and the block says it is drawing until the texture comes.
+  view.set_topic("isle.revision", Json::object({{"rev", 1}, {"name", "The isle"}}));
+  REQUIRE(view.map_wants().size() == 1);
+  CHECK(view.map_wants()[0] == PageView::MapWant{"isle", 1});
+  lay();
+  CHECK(has("Drawing the map."));
+  CHECK(image() == nullptr);
+  // The texture: drawn whole, from all of it, a line under it saying so.
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1});
+  lay();
+  const Item* drawn = image();
+  REQUIRE(drawn != nullptr);
+  CHECK(drawn->texture == 77);
+  CHECK(drawn->uv == Rect{0, 0, 1, 1});
+  CHECK(has("The whole map."));
+  const Rect frame = drawn->rect;
+  // One stop: Enter begins moving it; the triggers' keys zoom, the arrows pan, R shows it whole, Esc ends it.
+  for (int i = 0; i < 64 && view.focused() != "map:isle"; ++i) {
+    press(view, Key::up);  // the test's look for it above left focus at the page's foot
+  }
+  REQUIRE(view.focused() == "map:isle");
+  lay();
+  CHECK(has("Move the map"));
+  press(view, Key::activate);
+  CHECK(view.moving_map() == "isle");
+  lay();
+  CHECK(has("Whole map"));
+  press(view, Key::next_page);
+  CHECK(view.map_zoom("isle") == doctest::Approx(1.5));
+  press(view, Key::right);
+  press(view, Key::down);
+  lay();
+  drawn = image();
+  REQUIRE(drawn != nullptr);
+  // The frame is wider than the square isle, so at 1.5 times its height is what is cut: a part of it, moved south.
+  CHECK(drawn->uv.w == doctest::Approx(1.0));
+  CHECK(drawn->uv.h == doctest::Approx(1.0 / 1.5).epsilon(0.01));
+  CHECK(drawn->uv.y > 1.0f / 6.0f);
+  CHECK(has("Zoomed in 1.5 times."));
+  CHECK(view.focused() == "map:isle");  // the arrows moved the map, not focus
+  press(view, Key::reset);
+  CHECK(view.map_zoom("isle") == doctest::Approx(1.0));
+  press(view, Key::back);
+  CHECK(view.moving_map().empty());
+  CHECK(view.focused() == "map:isle");  // done: focus stays on the map
+  // The wheel zooms about the pointer, with no need to begin; a drag moves it.
+  lay();
+  view.pointer(Pointer{Pointer::Kind::wheel, frame.x + frame.w * 0.75f, frame.y + frame.h * 0.5f, 1});
+  CHECK(view.map_zoom("isle") == doctest::Approx(1.5));
+  lay();
+  const float before = image()->uv.y;
+  view.pointer(Pointer{Pointer::Kind::press, frame.x + 100, frame.y + 100, 0});
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + 100, frame.y + 50, 0});
+  view.pointer(Pointer{Pointer::Kind::release, frame.x + 100, frame.y + 50, 0});
+  lay();
+  CHECK(image()->uv.y > before);  // dragged up: the land further south comes into the frame
+  // The close routine ends moving; a texture that cannot be had says where the map is shown.
+  press(view, Key::activate);
+  CHECK(view.moving_map() == "isle");
+  view.cancel_confirmation();
+  CHECK(view.moving_map().empty());
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::unavailable, 0, 0, 0, 1});
+  lay();
+  CHECK(image() == nullptr);
+  CHECK(has("Shown in the browser view."));
+}

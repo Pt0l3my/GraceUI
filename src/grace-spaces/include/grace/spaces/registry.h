@@ -33,6 +33,7 @@ inline constexpr std::uint32_t kViewBrowser = 2;  // GRACEUI_VIEW_BROWSER
 inline constexpr std::size_t kGameStreamRows = 200;
 inline constexpr std::size_t kMaxSpaces = 16;     // mods' spaces in a session (EST)
 inline constexpr std::chrono::milliseconds kAnswerDeadline{10000};  // a command unanswered past this: internal (EST)
+inline constexpr std::chrono::milliseconds kGameTileDeadline{10000};  // an in-game tile unanswered past this: none (D302)
 inline constexpr std::chrono::milliseconds kSlowAnswerDeadline{90000};  // a slow command's (D216): a model's draft (EST)
 inline constexpr std::size_t kMaxPending = 256;  // commands polled and not yet answered, across every space (EST)
 
@@ -145,6 +146,19 @@ class Registry {
   // its result.
   bool game_command(std::string_view space, protocol::Cmd command, std::uint64_t& ticket);
   std::vector<GameResult> take_game_results();
+  // The in-game map's tiles (D302): asked of a space through its poll as a view's are, GRACEUI_EVENT_TILE with the same
+  // frame, held first to what its map declared; at most kMaxTileRequests of a space's wait. False if the space is not
+  // the game's, the map is not its own, the tile is outside what the map declared, or 8 wait. Its answer, or "none"
+  // once kGameTileDeadline has passed or the space has gone, waits in take_game_tiles under `ticket`.
+  struct GameTile {
+    std::uint64_t ticket = 0;
+    serve::TileStatus status = serve::TileStatus::none;
+    std::vector<std::uint8_t> bytes;
+    bool timed_out = false;  // unanswered in its time, or its space gone: none for now
+  };
+  bool game_tile(std::string_view space, const serve::TileKey& key, std::uint64_t& ticket);
+  std::vector<GameTile> take_game_tiles();
+  std::size_t game_tiles_waiting() const noexcept;
 
  private:
   struct Space;
@@ -163,9 +177,13 @@ class Registry {
     std::uint64_t reply = 0;
     std::uint64_t owner = 0;
     serve::CommandRef ref;
-    std::chrono::steady_clock::time_point polled;
+    std::chrono::steady_clock::time_point polled;  // a game tile's: when it was asked
+    bool game = false;                             // the in-game composer's (D302): its answer waits in game_tiles_
+    serve::TileKind kind = serve::TileKind::image; // a game tile's, for its answer's length
+    bool expired = false;                          // a game tile past its time: answered none, a late answer too late
   };
   std::vector<TileWait> tile_waits_;
+  std::vector<GameTile> game_tiles_;
   std::uint64_t next_reply_ = 1;
   std::uint64_t spaces_revision_ = 1;
   std::vector<GameResult> game_results_;
