@@ -4,7 +4,7 @@
 // what its topic's body holds, as text: a space formats its own words (§6.1), and no string is ever markup (D81). A topic
 // with nothing published yet shows an empty state, and nothing it might hold (invariant 2). Until protocol.toml defines
 // the components' bodies, each reads the shape the demo space's fixtures give (D166).
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Fragment } from "preact";
 import type { JSX } from "preact";
 import type { Signal } from "@preact/signals";
@@ -272,6 +272,16 @@ function PagedTable({ space, block, own }: { space: string; block: PageBlock; ow
   return <Table space={space} block={block} body={body} empty={empty} paged={paged} own={choices} barKey={key} />;
 }
 
+// table.column.min (§4.2.5, D327), as the token file gives both views, read once.
+let columnMinPx = 0;
+function columnMin(): number {
+  if (columnMinPx === 0) {
+    const token = getComputedStyle(document.documentElement).getPropertyValue("--size-table-column-min");
+    columnMinPx = parseFloat(token) || 96;
+  }
+  return columnMinPx;
+}
+
 function Table({ space, block, body, empty, paged, own, barKey }: {
   space: string; block: PageBlock; body: JsonObject; empty: JSX.Element;
   paged?: Paged; own?: ({ value: string; label: string }[] | null)[]; barKey?: string;
@@ -286,9 +296,44 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const inert = greyed.words(greyed.page) !== null;  // a greyed page's switches do nothing (D188)
   const labelled = objects(body.columns).filter((c) => text(c.id) !== null && text(c.label) !== null);
   // A column marked `drawer` shows only in its row's drawer (D256), opened by the row's mark, one a table.
-  const columns = labelled.filter((c) => c.drawer !== true);
-  const drawerColumns = labelled.filter((c) => c.drawer === true);
+  const allColumns = labelled.filter((c) => c.drawer !== true);
   const [openRow, setOpenRow] = useState<string | null>(null);
+  // A narrow table (§4.2.5, D327): its last plain columns go into each row's drawer, one at a time from the end, while
+  // its columns would be narrower than table.column.min; the first stays, and so do a switch's and a row secret's,
+  // whose controls are in the row. By the width its table has, measured as it changes.
+  const [table, setTable] = useState<HTMLTableElement | null>(null);
+  const [room, setRoom] = useState<{ box: number; fixed: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = table?.parentElement;
+    if (!table || !box) {
+      return;
+    }
+    const measure = () => {
+      let fixed = 0;
+      for (const cell of table.querySelectorAll<HTMLElement>("th.table__mark, th.table__actions")) {
+        fixed += cell.offsetWidth;
+      }
+      setRoom((was) => (was?.box === box.clientWidth && was.fixed === fixed ? was : { box: box.clientWidth, fixed }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [table]);
+  const secretColumn = block.row_secret?.column;
+  const movable = allColumns.filter((c, i) => i > 0 && switchOf(c) === null && text(c.id) !== secretColumn);
+  let moving = 0;
+  if (room !== null && room.box > 0) {
+    const min = columnMin();
+    for (let shown = allColumns.length; moving < movable.length && shown > 1; ++moving, --shown) {
+      if ((room.box - room.fixed) / shown >= min) {
+        break;
+      }
+    }
+  }
+  const moved = movable.slice(movable.length - moving);
+  const columns = allColumns.filter((c) => !moved.includes(c));
+  const drawerColumns = [...moved, ...labelled.filter((c) => c.drawer === true)];
   const rows = objects(body.rows);
   // Its filter bar (G43, D250): the rows that show, in the order they show, by their index in the space's rows.
   const spec = block.filter_bar;
@@ -360,7 +405,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={bar.order.length} set={bar.set} label=""
                           own={own} />}
       {paged && <PagingTop paged={paged} />}
-      {bar.order.length > 0 && <table class="table">
+      {bar.order.length > 0 && <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
         <thead>
           <tr>
             {drawerColumns.length > 0 && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}

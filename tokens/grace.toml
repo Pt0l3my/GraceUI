@@ -142,6 +142,7 @@ steps = [2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64]
 "row.head" = 32
 "settings.row" = 48
 "settings.control" = 280
+"table.column.min" = 96  # a table's column narrower than this goes into its row's drawer (§4.2.5, D327)
 
 [radius]
 "control" = 2

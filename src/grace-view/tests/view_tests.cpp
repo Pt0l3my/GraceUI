@@ -3745,8 +3745,7 @@ TEST_CASE("an in-game table: its columns' labels over a slot each, a numeric one
   CHECK(list.dump().find("  ·  ") == std::string::npos);  // nothing joined
 }
 
-TEST_CASE("an in-game table with more columns than slots of a readable width: each value after its label, joined "
-          "(D260)") {
+TEST_CASE("a narrow in-game table moves its last columns into each row's drawer, opened with Enter (§4.2.5, D327)") {
   PageView view = loaded("demo", "demo.keepers");
   Json columns = Json::array({{{"id", "name"}, {"label", "Keeper"}}});
   Json row = Json::object({{"name", "Ada Marsh"}});
@@ -3760,9 +3759,44 @@ TEST_CASE("an in-game table with more columns than slots of a readable width: ea
   view.set_topic("lantern.keepers", Json{{"columns", columns}, {"rows", Json::array({row})}});
   DisplayList list;
   view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list);
-  const std::string dump = list.dump();
-  CHECK(dump.find("Col 1 10  ·  Col 3 30") != std::string::npos);  // the missing Col 2 is left out, labels kept
-  CHECK(item_with(list, "Col 4") == nullptr);                          // and no header line
+  std::string dump = list.dump();
+  // The first columns in slots of a readable width under their header line; the last in the drawer, closed.
+  CHECK(item_with(list, "Keeper") != nullptr);
+  CHECK(item_with(list, "Col 1") != nullptr);
+  CHECK(item_with(list, "Col 14") == nullptr);
+  CHECK(item_with(list, "140") == nullptr);
+  CHECK(dump.find("Col 1 10  \u00b7") == std::string::npos);  // no longer joined after their labels (D260)
+  std::size_t narrow_slots = 0;
+  for (int k = 1; k <= 14; ++k) {
+    narrow_slots += item_with(list, "Col " + std::to_string(k)) != nullptr ? 1 : 0;
+  }
+  CHECK(narrow_slots >= 1);
+  CHECK(narrow_slots < 14);
+  // The row gains its drawer's mark and focus stop: Enter opens it, each moved column's label and value, the empty
+  // Col 2's left out as a drawer leaves an empty column out (D262).
+  REQUIRE(move_to(view, "drawer:lantern.keepers/#0"));
+  press(view, Key::activate);
+  view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list);
+  CHECK(item_with(list, "Col 14") != nullptr);
+  CHECK(item_with(list, "140") != nullptr);
+  // Wider, at the same scale: more columns keep their slots, fewer go to the drawer.
+  PageView wide = loaded("demo", "demo.keepers");
+  wide.set_topic("lantern.keepers", Json{{"columns", columns}, {"rows", Json::array({row})}});
+  DisplayList wide_list;
+  wide.layout(Viewport{2560, 1440, 1.0f}, test::fonts(), wide_list);
+  std::size_t wide_slots = 0;
+  for (int k = 1; k <= 14; ++k) {
+    wide_slots += item_with(wide_list, "Col " + std::to_string(k)) != nullptr ? 1 : 0;
+  }
+  CHECK(wide_slots >= narrow_slots);
+  // Three columns at 1920 by 1080 keep all three, with no drawer (as before).
+  PageView three = loaded("demo", "demo.keepers");
+  three.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},
+    {"id": "post", "label": "Post"}, {"id": "shift", "label": "Shift"}],
+    "rows": [{"id": "k1", "name": "Orla Venn", "post": "North light", "shift": "Night"}]})"));
+  three.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(item_with(list, "Night") != nullptr);
+  CHECK_FALSE(move_to(three, "drawer:lantern.keepers/k1"));
 }
 
 TEST_CASE("a computed sentence wraps to its card in game, and a tile's unit is small after its value (D260)") {
