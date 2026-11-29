@@ -2348,3 +2348,14 @@ from triangles found once, as an area is read, rather than in each frame.
 
 - **What to do.** Nothing: the same areas are drawn, the same way, at less cost while the map moves.
 - **No change to the protocol or the ABI** (1.26, 1.13).
+
+## 126. Which buffers the game draws HDR in (2026-11-29, D322; GraceUI 0.2.99)
+
+GraceUI's log names the back buffer's format and the display's colour space at the first Present and after every
+ResizeBuffers. The spike report's new `buffers` row lists them in order for each run, as you asked on 0.2.97.
+
+- **What to do.** When you next repack the spike package, take 0.2.99's test build and `tools/grace-spike/`. Run A1
+  has an optional last step for an HDR display (the game's HDR option on, F5's menu looked at, the option off), with
+  a by-hand answer, `hdr_menu=`. Please ask the owner whether their display has HDR before you plan it.
+- **No change to the protocol or the ABI** (1.26, 1.13). The test header renames 0.2.97's `reserved3` in
+  `GraceUiTestState` to `buffer_format`, at the same offset.
