@@ -32,7 +32,12 @@
 // their place for the same RenderDrawData call; the menu's list itself is never written.
 #include "draw.h"
 
+#include <d3dcompiler.h>
+#include <dxgi1_6.h>
+
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <atomic>
 #include <cfloat>
 #include <cstddef>
@@ -50,6 +55,7 @@
 #include "grace/abi/registry.h"
 #include "grace/draw/pointer.h"
 #include "grace/tokens.h"
+#include "grace/view/hdr.h"
 #include "imgui.h"
 #include "imgui_impl_dx12.h"
 #include "imgui_impl_win32.h"
@@ -78,7 +84,9 @@ constexpr UINT kMaxBuffers = DXGI_MAX_SWAP_CHAIN_BUFFERS;
 constexpr UINT kTextureDescriptors = grace::abi::kMaxTextures;
 // Then two for each of GraceUI's map textures (D304): the one drawn, and the next while it is copied.
 constexpr UINT kMapDescriptors = 2 * kMapTextures;
-constexpr UINT kSrvDescriptors = 1 + kTextureDescriptors + kMapDescriptors + 16;
+// Then GraceUI's own frame, read by the HDR composite (D321).
+constexpr UINT kFrameDescriptor = 1 + kTextureDescriptors + kMapDescriptors;
+constexpr UINT kSrvDescriptors = kFrameDescriptor + 1 + 16;
 
 // A panel's vertices and indices are drawn as they lie (SAFETY (4)): GraceUI's vertex is Dear ImGui's.
 static_assert(sizeof(GraceUiDrawVert) == sizeof(ImDrawVert) && offsetof(GraceUiDrawVert, x) == offsetof(ImDrawVert, pos) &&
@@ -207,9 +215,40 @@ struct Renderer {
 
   std::int64_t qpc_frequency;
   std::int64_t qpc_last;
+
+  // The HDR path (D321): GraceUI's frame drawn into a frame of its own and composited into the back buffer.
+  grace::view::DisplaySpace display;  // the colour space of the display the swap chain is on
+  grace::view::HdrChoice hdr;         // the path drawn now
+  bool hdr_pending;                   // the path, the size or the format changed: rebuilt once our frames are done
+  bool hdr_broken;                    // its shaders or objects could not be made: drawn directly for the session
+  DXGI_FORMAT backend_format;         // the format the DX12 backend's pipeline states are built for
+  ID3DBlob* composite_vs;
+  ID3DBlob* composite_ps;
+  ID3D12RootSignature* composite_root;
+  ID3D12PipelineState* composite_pso;
+  DXGI_FORMAT composite_format;       // the back buffer's format the composite's pipeline writes
+  ID3D12Resource* frame;              // RGBA8, the back buffer's size, in PIXEL_SHADER_RESOURCE between frames
+  UINT frame_width;
+  UINT frame_height;
+  D3D12_CPU_DESCRIPTOR_HANDLE frame_rtv;
+  D3D12_GPU_DESCRIPTOR_HANDLE frame_srv;
 };
 
 constinit Renderer g{};
+// The HDR path drawn now, for other threads: the menu's backdrop on GraceUI's thread (D26), and the test build.
+constinit std::atomic<bool> g_hdr_now{false};
+constinit std::atomic<std::uint8_t> g_hdr_path{0};
+constinit std::atomic<std::uint8_t> g_display{static_cast<std::uint8_t>(grace::view::DisplaySpace::unknown)};
+constinit std::atomic<float> g_paper_white{grace::view::kSrgbWhite};
+
+void publish_hdr() noexcept {
+  if (g_hdr_now.exchange(g.hdr.hdr, std::memory_order_relaxed) != g.hdr.hdr) {
+    hooks::wake();  // the menu lays itself out again with its backdrop for it, if it is open (D26)
+  }
+  g_hdr_path.store(static_cast<std::uint8_t>(g.hdr.path), std::memory_order_relaxed);
+  g_display.store(static_cast<std::uint8_t>(g.display), std::memory_order_relaxed);
+  g_paper_white.store(g.hdr.paper_white, std::memory_order_relaxed);
+}
 
 // Warm-up's own: one ImDrawList for each panel slot, which lends itself a panel's newest list each frame, and the
 // frame's draw data, which orders every list by layer. Made once, never freed.
@@ -311,7 +350,9 @@ bool init_dx12_backend() {
   info.Device = g.device;
   info.CommandQueue = g.queue;  // used only by the backend's own texture path, which never runs (D117)
   info.NumFramesInFlight = static_cast<int>(kSlots);
-  info.RTVFormat = g.format;
+  // The back buffer's format, or GraceUI's own frame's where the HDR path composites it (D321).
+  g.backend_format = g.hdr.path == grace::view::HdrPath::direct ? g.format : DXGI_FORMAT_R8G8B8A8_UNORM;
+  info.RTVFormat = g.backend_format;
   info.DSVFormat = DXGI_FORMAT_UNKNOWN;
   info.SrvDescriptorHeap = g.srv_heap;
   info.SrvDescriptorAllocFn = &srv_alloc;
@@ -341,6 +382,248 @@ void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12
   barrier.Transition.StateBefore = before;
   barrier.Transition.StateAfter = after;
   list->ResourceBarrier(1, &barrier);
+}
+
+// ---- HDR (DESIGN §3.14, D321; grace/view/hdr.h). Where the back buffer holds HDR, GraceUI's frame is drawn as on an
+// SDR screen into a frame of its own, RGBA8 and the back buffer's size, then composited into the back buffer by one
+// full-screen triangle in linear light, scaled to the player's paper white. The shaders are compiled at warm-up; the
+// frame, the root signature and the pipeline are made once the path is needed, and again after a change of size or
+// format, only once none of GraceUI's frames is on the GPU (rebuild). Nothing of it is made or done in SDR.
+
+grace::view::BufferFormat buffer_format(DXGI_FORMAT format) noexcept {
+  switch (format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM: return grace::view::BufferFormat::rgba8;
+    case DXGI_FORMAT_R10G10B10A2_UNORM: return grace::view::BufferFormat::rgb10a2;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: return grace::view::BufferFormat::rgba16f;
+    default: return grace::view::BufferFormat::other;
+  }
+}
+
+// The colour space of the display the swap chain is on, as its output reports it: read at a bind and after a
+// ResizeBuffers, never in a frame; unknown where DXGI cannot say (a window across two displays, Wine).
+grace::view::DisplaySpace display_space(IDXGISwapChain3* swap_chain) noexcept {
+  IDXGIOutput* output = nullptr;
+  if (swap_chain == nullptr || FAILED(swap_chain->GetContainingOutput(&output)) || output == nullptr) {
+    return grace::view::DisplaySpace::unknown;
+  }
+  grace::view::DisplaySpace space = grace::view::DisplaySpace::unknown;
+  IDXGIOutput6* output6 = nullptr;
+  if (SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(&output6))) && output6 != nullptr) {
+    DXGI_OUTPUT_DESC1 desc{};
+    if (SUCCEEDED(output6->GetDesc1(&desc))) {
+      space = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 ? grace::view::DisplaySpace::hdr10
+                                                                             : grace::view::DisplaySpace::sdr;
+    }
+    output6->Release();
+  }
+  output->Release();
+  return space;
+}
+
+// The path the player's settings ask for now, on this buffer and display.
+grace::view::HdrChoice wanted_hdr() noexcept {
+  if (g.hdr_broken) {
+    return {};
+  }
+  return grace::view::hdr_choice(buffer_format(g.format), g.display, menu::hdr_setting(), menu::paper_white_nits());
+}
+
+// The composite's two shaders, from grace/view/hdr.h's HLSL, by the D3DCompile bound at run time (D170). At warm-up.
+bool compile_composite() noexcept {
+  const auto compile = [](const char* entry, const char* target, ID3DBlob** out) {
+    ID3DBlob* errors = nullptr;
+    const HRESULT result = D3DCompile(grace::view::kCompositeHlsl, grace::view::kCompositeHlslLength, nullptr, nullptr,
+                                      nullptr, entry, target, 0, 0, out, &errors);
+    release(errors);
+    return SUCCEEDED(result) && *out != nullptr;
+  };
+  return compile("vs_main", "vs_5_0", &g.composite_vs) && compile("ps_main", "ps_5_0", &g.composite_ps);
+}
+
+bool make_composite_root() noexcept {
+  using Serialize = HRESULT(WINAPI*)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**,
+                                     ID3DBlob**);
+  const HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll");  // the game's: loaded, never loaded by GraceUI (D170)
+  const FARPROC found = d3d12 != nullptr ? GetProcAddress(d3d12, "D3D12SerializeRootSignature") : nullptr;
+  if (found == nullptr) {
+    return false;
+  }
+  Serialize serialize = nullptr;
+  std::memcpy(&serialize, &found, sizeof serialize);
+  D3D12_DESCRIPTOR_RANGE range{};
+  range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+  range.NumDescriptors = 1;
+  range.OffsetInDescriptorsFromTableStart = 0;
+  D3D12_ROOT_PARAMETER parameters[2]{};
+  parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+  parameters[0].Constants.ShaderRegister = 0;  // b0: the scale and the path
+  parameters[0].Constants.Num32BitValues = 4;
+  parameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+  parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+  parameters[1].DescriptorTable.NumDescriptorRanges = 1;
+  parameters[1].DescriptorTable.pDescriptorRanges = &range;  // t0: GraceUI's frame
+  parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+  D3D12_ROOT_SIGNATURE_DESC desc{};
+  desc.NumParameters = 2;
+  desc.pParameters = parameters;
+  desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_DENY_HULL_SHADER_ROOT_ACCESS |
+               D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
+               D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
+  ID3DBlob* blob = nullptr;
+  ID3DBlob* errors = nullptr;
+  const HRESULT serialized = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
+  release(errors);
+  if (FAILED(serialized) || blob == nullptr) {
+    release(blob);
+    return false;
+  }
+  const HRESULT made = g.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                                     IID_PPV_ARGS(&g.composite_root));
+  release(blob);
+  return SUCCEEDED(made);
+}
+
+bool make_composite_pso() noexcept {
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+  desc.pRootSignature = g.composite_root;
+  desc.VS = {g.composite_vs->GetBufferPointer(), g.composite_vs->GetBufferSize()};
+  desc.PS = {g.composite_ps->GetBufferPointer(), g.composite_ps->GetBufferSize()};
+  // Premultiplied over the game's pixel; the game's alpha kept.
+  D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
+  blend.BlendEnable = TRUE;
+  blend.SrcBlend = D3D12_BLEND_ONE;
+  blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+  blend.BlendOp = D3D12_BLEND_OP_ADD;
+  blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+  blend.DestBlendAlpha = D3D12_BLEND_ONE;
+  blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+  blend.LogicOp = D3D12_LOGIC_OP_NOOP;
+  blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN |
+                                D3D12_COLOR_WRITE_ENABLE_BLUE;
+  desc.SampleMask = UINT_MAX;
+  desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+  desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+  desc.RasterizerState.DepthClipEnable = TRUE;
+  desc.DepthStencilState.DepthEnable = FALSE;
+  desc.DepthStencilState.StencilEnable = FALSE;
+  desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  desc.NumRenderTargets = 1;
+  desc.RTVFormats[0] = g.format;
+  desc.SampleDesc.Count = 1;
+  if (FAILED(g.device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&g.composite_pso)))) {
+    return false;
+  }
+  g.composite_format = g.format;
+  return true;
+}
+
+bool make_frame() noexcept {
+  D3D12_HEAP_PROPERTIES heap{};
+  heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+  D3D12_RESOURCE_DESC desc{};
+  desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+  desc.Width = g.width;
+  desc.Height = g.height;
+  desc.DepthOrArraySize = 1;
+  desc.MipLevels = 1;
+  desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.SampleDesc.Count = 1;
+  desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+  desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+  D3D12_CLEAR_VALUE clear{};
+  clear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;  // transparent: what each frame is cleared to
+  if (FAILED(g.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                               D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear,
+                                               IID_PPV_ARGS(&g.frame)))) {
+    return false;
+  }
+  g.frame_width = g.width;
+  g.frame_height = g.height;
+  g.frame_rtv.ptr = g.rtv_start.ptr + static_cast<SIZE_T>(kMaxBuffers) * g.rtv_increment;
+  g.device->CreateRenderTargetView(g.frame, nullptr, g.frame_rtv);
+  D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+  view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+  view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+  view.Texture2D.MipLevels = 1;
+  D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srv_cpu_start;
+  cpu.ptr += static_cast<SIZE_T>(kFrameDescriptor) * g.srv_increment;
+  g.device->CreateShaderResourceView(g.frame, &view, cpu);
+  g.frame_srv = g.srv_gpu_start;
+  g.frame_srv.ptr += static_cast<UINT64>(kFrameDescriptor) * g.srv_increment;
+  return true;
+}
+
+// The HDR path's objects for g.hdr, g.format and the size, the stale ones released first. Only once none of GraceUI's
+// frames is on the GPU.
+bool make_hdr_objects() noexcept {
+  if (g.composite_vs == nullptr || g.composite_ps == nullptr) {
+    return false;
+  }
+  if (g.composite_root == nullptr && !make_composite_root()) {
+    return false;
+  }
+  if (g.composite_pso != nullptr && g.composite_format != g.format) {
+    release(g.composite_pso);
+  }
+  if (g.composite_pso == nullptr && !make_composite_pso()) {
+    return false;
+  }
+  if (g.frame != nullptr && (g.frame_width != g.width || g.frame_height != g.height)) {
+    release(g.frame);
+  }
+  return g.frame != nullptr || make_frame();
+}
+
+// The frame and the pipeline, let go when the path is direct again (the shaders and the root signature stay).
+void release_hdr_frame() noexcept {
+  release(g.frame);
+  release(g.composite_pso);
+  g.frame_width = 0;
+  g.frame_height = 0;
+}
+
+// Whether `wanted` needs the HDR path's objects or the backend made again: a new path, or a new size or format
+// under it.
+bool hdr_rebuild_needed(const grace::view::HdrChoice& wanted) noexcept {
+  if (wanted.path != g.hdr.path) {
+    return true;
+  }
+  return wanted.path != grace::view::HdrPath::direct &&
+         (g.frame_width != g.width || g.frame_height != g.height || g.composite_format != g.format);
+}
+
+// What the frame's lists draw over: every command's clip rectangle, joined, in whole pixels within the back buffer.
+// Only that much of GraceUI's frame is cleared and composited.
+D3D12_RECT frame_bounds(const ImDrawData* data) noexcept {
+  float x0 = FLT_MAX;
+  float y0 = FLT_MAX;
+  float x1 = -FLT_MAX;
+  float y1 = -FLT_MAX;
+  for (const ImDrawList* list : data->CmdLists) {
+    for (const ImDrawCmd& cmd : list->CmdBuffer) {
+      if (cmd.UserCallback != nullptr || cmd.ElemCount == 0) {
+        continue;
+      }
+      x0 = std::min(x0, cmd.ClipRect.x - data->DisplayPos.x);
+      y0 = std::min(y0, cmd.ClipRect.y - data->DisplayPos.y);
+      x1 = std::max(x1, cmd.ClipRect.z - data->DisplayPos.x);
+      y1 = std::max(y1, cmd.ClipRect.w - data->DisplayPos.y);
+    }
+  }
+  D3D12_RECT rect{0, 0, 0, 0};
+  if (x1 <= x0 || y1 <= y0) {
+    return rect;
+  }
+  const auto within = [](float v, UINT limit) {
+    return static_cast<LONG>(std::clamp(v, 0.0f, static_cast<float>(limit)));
+  };
+  rect.left = within(std::floor(x0), g.width);
+  rect.top = within(std::floor(y0), g.height);
+  rect.right = within(std::ceil(x1), g.width);
+  rect.bottom = within(std::ceil(y1), g.height);
+  return rect;
 }
 
 // ---- Mods' textures (D76, invariant 11): each uploaded once, on the present queue, in a batch the upload list records;
@@ -834,7 +1117,7 @@ bool start_atlas() {
   view.Texture2D.MipLevels = 1;
   g.device->CreateShaderResourceView(g.atlas, &view, g.srv_cpu_start);
   g.atlas_gpu = g.srv_gpu_start;
-  g.srv_used = 1 + kTextureDescriptors + kMapDescriptors;
+  g.srv_used = kFrameDescriptor + 1;
 
   // The copy runs on the present queue, so every later frame of ours, on the same queue, comes after it.
   if (FAILED(g.upload_allocator->Reset()) || FAILED(g.upload_list->Reset(g.upload_allocator, nullptr))) {
@@ -887,7 +1170,7 @@ bool finish_atlas() noexcept {
 bool build_renderer() {
   D3D12_DESCRIPTOR_HEAP_DESC rtv_desc{};
   rtv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-  rtv_desc.NumDescriptors = kMaxBuffers;
+  rtv_desc.NumDescriptors = kMaxBuffers + 1;  // the back buffers', then GraceUI's own frame's (D321)
   if (FAILED(g.device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&g.rtv_heap)))) {
     return false;
   }
@@ -922,6 +1205,21 @@ bool build_renderer() {
     return false;
   }
 
+  // The HDR composite's shaders, whether or not the path is drawn yet (D321); without them it is never drawn.
+  if (!compile_composite()) {
+    g.hdr_broken = true;
+    log_line("the HDR composite's shaders could not be compiled: GraceUI draws directly into the back buffer");
+  }
+  // The path decided now, so that the DX12 backend is built for the frame it draws into.
+  g.hdr = wanted_hdr();
+  if (g.hdr.path != grace::view::HdrPath::direct && !make_hdr_objects()) {
+    g.hdr_broken = true;
+    g.hdr = {};
+    release_hdr_frame();
+    log_line("GraceUI's HDR frame could not be made: GraceUI draws directly into the back buffer");
+  }
+  publish_hdr();
+
   // Dear ImGui's context and the baked atlas are GraceUI's thread's (bake_atlas), made before this runs.
   state::reach_frame_step(6);  // the renderer's own objects made on the game's device (D230)
   if (!ImGui_ImplWin32_Init(g.window) || !init_dx12_backend()) {
@@ -940,11 +1238,30 @@ bool build_renderer() {
   return true;
 }
 
-// The swap chain's format changed (ResizeBuffers, or a new swap chain): the DX12 backend's pipeline states are built
-// for one format, so the backend is shut down and initialised again once none of our frames is on the GPU.
-bool rebuild_for_format() {
+// The swap chain's format changed (ResizeBuffers, or a new swap chain), or the HDR path, its size or its format did
+// (D321): once none of our frames is on the GPU, the HDR path's objects are made again for `wanted`, and the DX12
+// backend, whose pipeline states are built for one format, is shut down and initialised again if its format changed.
+bool rebuild(const grace::view::HdrChoice& wanted) {
   if (!fence_passed(g.fence_last)) {
     return false;
+  }
+  g.hdr = wanted;
+  if (g.hdr.path == grace::view::HdrPath::direct) {
+    release_hdr_frame();
+  } else if (!make_hdr_objects()) {
+    g.hdr_broken = true;
+    g.hdr = {};
+    release_hdr_frame();
+    log_line("GraceUI's HDR frame could not be made: GraceUI draws directly into the back buffer");
+  }
+  publish_hdr();
+  g.hdr_pending = false;
+  const DXGI_FORMAT needed = g.hdr.path == grace::view::HdrPath::direct ? g.format : DXGI_FORMAT_R8G8B8A8_UNORM;
+  if (needed == g.backend_format) {
+    g.format_pending = false;
+    log_line("GraceUI's frame is drawn %s", g.hdr.path == grace::view::HdrPath::direct ? "directly"
+                                            : g.hdr.path == grace::view::HdrPath::scrgb ? "in scRGB" : "in HDR10");
+    return true;
   }
   ImGui_ImplDX12_Shutdown();
   g.dx12_live = false;
@@ -960,7 +1277,10 @@ bool rebuild_for_format() {
     slot.fence_value = 0;
   }
   g.format_pending = false;
-  log_line("the swap chain's format changed; the DX12 backend was rebuilt for it");
+  log_line("the DX12 backend was rebuilt for the frame it draws into; GraceUI's frame is drawn %s",
+           g.hdr.path == grace::view::HdrPath::direct  ? "directly"
+           : g.hdr.path == grace::view::HdrPath::scrgb ? "in scRGB"
+                                                        : "in HDR10");
   return true;
 }
 
@@ -999,6 +1319,8 @@ void reread_swap_chain() noexcept {
     g.format = desc.Format;
     g.format_pending = g.ready;
   }
+  g.display = display_space(g.swap_chain);  // a game's HDR switch resizes its buffers, often to a new format (D321)
+  publish_hdr();
 }
 
 bool notice_showing(const grace::abi::NoticeList& notices, std::int64_t now_ms) noexcept {
@@ -1592,13 +1914,46 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
     turn_off("a command allocator could not be reset");
     return;
   }
-  transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
-  slot.list->OMSetRenderTargets(1, &buffer.rtv, FALSE, nullptr);
   ID3D12DescriptorHeap* const heaps[] = {g.srv_heap};
-  slot.list->SetDescriptorHeaps(1, heaps);
-  ImGui_ImplDX12_RenderDrawData(data, slot.list);
-  ++g.draws;  // the backend advanced its frame index: keep step with it whatever follows (D119)
-  transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+  if (g.hdr.path == grace::view::HdrPath::direct) {
+    transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    slot.list->OMSetRenderTargets(1, &buffer.rtv, FALSE, nullptr);
+    slot.list->SetDescriptorHeaps(1, heaps);
+    ImGui_ImplDX12_RenderDrawData(data, slot.list);
+    ++g.draws;  // the backend advanced its frame index: keep step with it whatever follows (D119)
+    transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+  } else {
+    // D321: the frame drawn into GraceUI's own, as on an SDR screen, over what it covers cleared to transparent; then
+    // composited into the back buffer in linear light over the same rectangle.
+    const D3D12_RECT bounds = frame_bounds(data);
+    transition(slot.list, g.frame, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const float transparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (bounds.right > bounds.left && bounds.bottom > bounds.top) {
+      slot.list->ClearRenderTargetView(g.frame_rtv, transparent, 1, &bounds);
+    }
+    slot.list->OMSetRenderTargets(1, &g.frame_rtv, FALSE, nullptr);
+    slot.list->SetDescriptorHeaps(1, heaps);
+    ImGui_ImplDX12_RenderDrawData(data, slot.list);
+    ++g.draws;  // D119, as above
+    transition(slot.list, g.frame, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    if (bounds.right > bounds.left && bounds.bottom > bounds.top) {
+      slot.list->OMSetRenderTargets(1, &buffer.rtv, FALSE, nullptr);
+      slot.list->SetGraphicsRootSignature(g.composite_root);
+      slot.list->SetPipelineState(g.composite_pso);
+      const float constants[4] = {grace::view::composite_scale(g.hdr),
+                                  g.hdr.path == grace::view::HdrPath::scrgb ? 1.0f : 2.0f, 0.0f, 0.0f};
+      slot.list->SetGraphicsRoot32BitConstants(0, 4, constants, 0);
+      slot.list->SetGraphicsRootDescriptorTable(1, g.frame_srv);
+      const D3D12_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(g.width), static_cast<float>(g.height), 0.0f, 1.0f};
+      slot.list->RSSetViewports(1, &viewport);
+      slot.list->RSSetScissorRects(1, &bounds);
+      slot.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+      slot.list->DrawInstanced(3, 1, 0, 0);
+      state::hdr_composites.fetch_add(1, std::memory_order_relaxed);
+    }
+    transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+  }
   if (FAILED(slot.list->Close())) {
     turn_off("a frame's command list could not be closed");
     return;
@@ -1673,6 +2028,10 @@ void release_device_objects() {
     release(texture.resource);
   }
   release_maps();
+  release_hdr_frame();
+  release(g.composite_root);
+  release(g.composite_vs);
+  release(g.composite_ps);
   release(g.rtv_heap);
   release(g.srv_heap);
   release(g.fence);
@@ -1756,12 +2115,17 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
   display::set_size(g.width, g.height);  // a bound swap chain's size (D180)
   g.buffer_count = desc.BufferCount;
   g.format = desc.Format;
+  g.display = display_space(swap_chain);  // for the HDR path (D321)
+  publish_hdr();
   forget_back_buffers();
   g_buffers_stale.store(false, std::memory_order_relaxed);
   state::bound.store(true, std::memory_order_relaxed);
   state::binds.fetch_add(1, std::memory_order_relaxed);
-  log_line("bound a Direct3D 12 swap chain: %ux%u, %u buffers, format %d", desc.Width, desc.Height, desc.BufferCount,
-           static_cast<int>(desc.Format));
+  log_line("bound a Direct3D 12 swap chain: %ux%u, %u buffers, format %d, display %s", desc.Width, desc.Height,
+           desc.BufferCount, static_cast<int>(desc.Format),
+           g.display == grace::view::DisplaySpace::hdr10 ? "in HDR"
+           : g.display == grace::view::DisplaySpace::sdr ? "in SDR"
+                                                         : "unknown");
 }
 
 void unbind() noexcept {
@@ -1825,8 +2189,18 @@ void render() {
     return;
   }
   update_textures();  // a mod's texture: drawable once copied, released once its mod has gone, or uploaded now
-  if (g.format_pending && !rebuild_for_format()) {
-    return;
+  {
+    const grace::view::HdrChoice wanted = wanted_hdr();
+    if (hdr_rebuild_needed(wanted)) {
+      g.hdr_pending = true;
+    } else {
+      g.hdr.paper_white = wanted.paper_white;  // a new paper white is a root constant: at once
+      g.hdr.hdr = wanted.hdr;
+      publish_hdr();
+    }
+    if ((g.format_pending || g.hdr_pending) && !rebuild(wanted)) {
+      return;
+    }
   }
   if (!g.primed) {
     prime_frame();
@@ -1966,6 +2340,14 @@ void reclaim_maps() noexcept {
       map.phase.store(0, std::memory_order_release);
     }
   }
+}
+
+bool hdr_now() noexcept { return g_hdr_now.load(std::memory_order_relaxed); }
+
+HdrState hdr_state() noexcept {
+  return {static_cast<grace::view::HdrPath>(g_hdr_path.load(std::memory_order_relaxed)),
+          static_cast<grace::view::DisplaySpace>(g_display.load(std::memory_order_relaxed)),
+          g_paper_white.load(std::memory_order_relaxed)};
 }
 
 std::uint32_t maps_drawn() noexcept {

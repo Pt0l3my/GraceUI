@@ -82,6 +82,7 @@ inline constinit std::atomic<std::uint64_t> present_refused{0};
 inline constinit std::atomic<std::uint32_t> present_suspended{0};
 inline constinit std::atomic<std::uint32_t> texture_uploads{0};  // copies queued on the GPU (the upload counter)
 inline constinit std::atomic<std::uint32_t> textures_uploaded{0};
+inline constinit std::atomic<std::uint64_t> hdr_composites{0};  // frames composited in HDR (D321), for the test build
 inline constinit std::atomic<std::uint32_t> map_uploads{0};  // the in-game map's textures copied (G26's counter, D301)
 
 }  // namespace state

@@ -17,7 +17,7 @@ text    ink.faint     147,  18   61x30   glyphs 6 "Search"
 text    ink.faint    1141,  18   91x30   glyphs 7 "F5  Close"
 line    rule           84,  66 1196x1   
 text    ink.hi        132, 103   95x54   clip1 glyphs 4 "Menu"
-text    ink.mute      132, 163  840x30   clip1 glyphs 68 "How the menu looks: its size, its theme, its motion, its type and its tables' rows."
+text    ink.mute      132, 163  932x30   clip1 glyphs 75 "How the menu looks: its size, its theme, its motion, its type, its tables' rows and its HDR."
 line    rule.strong   132, 211 1100x1    clip1
 diamond gold.deep     132, 205   14x14   w2 clip1
 fill    ground.2      132, 241 1100x258  r6 clip1
@@ -57,17 +57,42 @@ stroke  edge          782, 747  420x45   r3 w2 clip1
 fill    ground.3      784, 749  206x41   r3 clip1
 text    gold.hi       831, 755  111x30   clip1 glyphs 11 "Comfortable"
 text    ink.mute     1062, 755   71x30   clip1 glyphs 7 "Compact"
-fill    ground.2      132, 847 1100x210  r6 clip1
-stroke  rule          132, 847 1100x210  r6 w2 clip1
-text    gold          162, 871   81x24   clip1 glyphs 7 "Related"
-line    rule          162, 907 1040x1    clip1
-text    ink.hi        180, 924   79x33   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      509, 925  618x30   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-text    gold         1160, 924   11x33   clip1 glyphs 1 "→"
-line    rule          162, 973 1040x1    clip1
-text    ink.hi        180, 990  135x33   clip1 glyphs 11 "Browser view"
-text    ink.mute      509, 991  628x30   clip1 glyphs 48 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
-text    gold         1160, 990   11x33   clip1 glyphs 1 "→"
+fill    ground.2      132, 847 1100x330  r6 clip1
+stroke  rule          132, 847 1100x330  r6 w2 clip1
+text    gold          162, 871   69x24   clip1 glyphs 6 "Screen"
+text    ink.faint    1187, 871   10x30   clip1 glyphs 1 "-"
+text    ink.mute      162, 901  688x30   clip1 glyphs 54 "How the menu is drawn over the game, on an HDR screen and beside it."
+line    rule          162, 943 1040x1    clip1
+text    ink.hi        162, 963   34x33   clip1 glyphs 3 "HDR"
+stroke  edge          782, 957  420x45   r3 w2 clip1
+fill    ground.3      784, 959  136x41   r3 clip1
+text    gold.hi       806, 965   91x30   clip1 glyphs 9 "Automatic"
+text    ink.mute      982, 965   20x30   clip1 glyphs 2 "On"
+text    ink.mute     1117, 965   30x30   clip1 glyphs 3 "Off"
+line    rule          162,1015 1040x1    clip1
+text    ink.hi        162,1035  169x33   clip1 glyphs 13 "HDR paper white"
+text    ink.body     1100,1036   84x30   clip1 glyphs 7 "203 nits"
+fill    ground.well   800,1048  288x6    r3 clip1
+fill    gold          800,1048  111x6    r3 clip1
+circle  gold.hi       900,1041   21x21   clip1
+line    rule          162,1087 1040x1    clip1
+text    ink.hi        162,1107   90x33   clip1 glyphs 8 "Backdrop"
+stroke  edge          782,1101  420x45   r3 w2 clip1
+fill    ground.3      784,1103  136x41   r3 clip1
+text    gold.hi       806,1109   91x30   clip1 glyphs 9 "Automatic"
+text    ink.mute      962,1109   61x30   clip1 glyphs 6 "Dimmed"
+text    ink.mute     1102,1109   61x30   clip1 glyphs 6 "Opaque"
+fill    ground.2      132,1201 1100x210  r6 clip1
+stroke  rule          132,1201 1100x210  r6 w2 clip1
+text    gold          162,1225   81x24   clip1 glyphs 7 "Related"
+line    rule          162,1261 1040x1    clip1
+text    ink.hi        180,1278   79x33   clip1 glyphs 7 "Hotkeys"
+text    ink.mute      509,1279  618x30   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+text    gold         1160,1278   11x33   clip1 glyphs 1 "→"
+line    rule          162,1327 1040x1    clip1
+text    ink.hi        180,1344  135x33   clip1 glyphs 11 "Browser view"
+text    ink.mute      509,1345  628x30   clip1 glyphs 48 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
+text    gold         1160,1344   11x33   clip1 glyphs 1 "→"
 line    rule           84, 746 1196x1   
 fill    ground.well   132, 757   64x33   r3
 stroke  edge          132, 757   64x33   r3 w2

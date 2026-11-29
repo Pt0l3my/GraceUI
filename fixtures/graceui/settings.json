@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "ebe53e7cbdb7e45d"
+    "hash": "eda4bfb1ca63ee7d"
   },
   "settings": [
     {
@@ -105,6 +105,89 @@
         "serif",
         "readability",
         "dyslexia"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.hdr",
+      "type": "choice",
+      "default": "auto",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Automatic"
+        },
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        }
+      ],
+      "label": "HDR",
+      "help": "In game, whether the menu is drawn for an HDR screen. Automatic follows the game and the display; choose On or Off if the menu looks washed out or glaring.",
+      "synonyms": [
+        "high dynamic range",
+        "hdr10",
+        "brightness",
+        "nits"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.paper_white_nits",
+      "type": "number",
+      "default": 203,
+      "min": 80,
+      "max": 400,
+      "step": 1,
+      "unit": "nits",
+      "label": "HDR paper white",
+      "help": "In game, in HDR: how bright the menu's white is drawn. 203 nits is the usual reference; lower it if the menu glares in a dark room.",
+      "synonyms": [
+        "brightness",
+        "white level",
+        "nits",
+        "glare"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.menu.backdrop",
+      "type": "choice",
+      "default": "auto",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Automatic"
+        },
+        {
+          "value": "dim",
+          "label": "Dimmed"
+        },
+        {
+          "value": "opaque",
+          "label": "Opaque"
+        }
+      ],
+      "label": "Backdrop",
+      "help": "In game, what shows of the game beside the menu: dimmed, or hidden. Automatic hides it in HDR, where a bright sky would show through.",
+      "synonyms": [
+        "background",
+        "scrim",
+        "behind the menu",
+        "transparency"
       ],
       "home": "graceui.menu",
       "effect": "now",

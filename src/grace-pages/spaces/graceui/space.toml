@@ -115,6 +115,45 @@ effect = "now"
 availability = "live"
 
 [[setting]]
+key = "ui.hdr"
+type = "choice"
+default = "auto"
+choices = [{ value = "auto", label = "Automatic" }, { value = "on", label = "On" }, { value = "off", label = "Off" }]
+label = "HDR"
+help = "In game, whether the menu is drawn for an HDR screen. Automatic follows the game and the display; choose On or Off if the menu looks washed out or glaring."
+synonyms = ["high dynamic range", "hdr10", "brightness", "nits"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "ui.paper_white_nits"
+type = "number"
+default = 203
+min = 80
+max = 400
+step = 1
+unit = "nits"
+label = "HDR paper white"
+help = "In game, in HDR: how bright the menu's white is drawn. 203 nits is the usual reference; lower it if the menu glares in a dark room."
+synonyms = ["brightness", "white level", "nits", "glare"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "ui.menu.backdrop"
+type = "choice"
+default = "auto"
+choices = [{ value = "auto", label = "Automatic" }, { value = "dim", label = "Dimmed" }, { value = "opaque", label = "Opaque" }]
+label = "Backdrop"
+help = "In game, what shows of the game beside the menu: dimmed, or hidden. Automatic hides it in HDR, where a bright sky would show through."
+synonyms = ["background", "scrim", "behind the menu", "transparency"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
 key = "hotkeys.menu"
 type = "key_name"
 default = "F5"
@@ -171,11 +210,11 @@ sensitive = true
 id = "graceui.menu"
 category = "graceui"
 name = "Menu"
-description = "How the menu looks: its size, its theme, its motion, its type and its tables' rows."
+description = "How the menu looks: its size, its theme, its motion, its type, its tables' rows and its HDR."
 increment = "0.2"
 related = ["graceui.hotkeys", "graceui.browser"]
 help.purpose = "Choose how GraceUI's menu is drawn, in game and in the browser alike."
-help.steps = ["Set the menu's size with the slider; the menu redraws at once.", "Pick Grace Clear for brighter text and thicker outlines.", "Turn on Reduce motion or Plain text if fades or serif type bother you.", "Choose compact table rows to see more of a long table at once."]
+help.steps = ["Set the menu's size with the slider; the menu redraws at once.", "Pick Grace Clear for brighter text and thicker outlines.", "Turn on Reduce motion or Plain text if fades or serif type bother you.", "Choose compact table rows to see more of a long table at once.", "On an HDR screen, set how bright the menu's white is in game."]
 
 [[page.sections]]
 id = "look"
@@ -186,6 +225,12 @@ blocks = [{ kind = "settings", keys = ["ui.scale", "ui.menu.theme"] }]
 id = "comfort"
 title = "Comfort"
 blocks = [{ kind = "settings", keys = ["ui.menu.reduce_motion", "ui.menu.plain_text", "ui.menu.table_rows"] }]
+
+[[page.sections]]
+id = "screen"
+title = "Screen"
+description = "How the menu is drawn over the game, on an HDR screen and beside it."
+blocks = [{ kind = "settings", keys = ["ui.hdr", "ui.paper_white_nits", "ui.menu.backdrop"] }]
 
 [[page]]
 id = "graceui.hotkeys"

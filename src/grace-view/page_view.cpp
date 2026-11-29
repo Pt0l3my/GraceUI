@@ -5920,8 +5920,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.fill(caret_rect_, Colour::gold_hi);
       edit_box_ = box;
     };
-    // The scrim over the game, then the menu: at most 1.9 × the height wide, centred (§3.6).
-    c.fill(Rect{0, 0, W, H}, Colour::scrim);
+    // The scrim over the game, then the menu: at most 1.9 × the height wide, centred (§3.6). Opaque in HDR, or when the
+    // player chooses it: a bright sky behind a dimmed scrim would show as a blotch (D26).
+    c.fill(Rect{0, 0, W, H}, opaque_backdrop_ ? Colour::ground_0 : Colour::scrim);
     const float menu_w = std::min(W, std::round(1.9f * H));
     const float menu_x = std::round((W - menu_w) / 2);
     c.fill(Rect{menu_x, 0, menu_w, H}, Colour::ground_1);

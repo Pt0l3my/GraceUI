@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstddef>
 #include <cstring>
@@ -496,6 +497,11 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.textures_uploaded = state::textures_uploaded.load(std::memory_order_relaxed);
   out.map_uploads = state::map_uploads.load(std::memory_order_relaxed);
   out.maps_drawn = draw::maps_drawn();
+  const draw::HdrState hdr = draw::hdr_state();
+  out.hdr_path = static_cast<std::uint32_t>(hdr.path);
+  out.display_space = static_cast<std::uint32_t>(hdr.display);
+  out.paper_white_nits = static_cast<std::uint32_t>(std::lround(hdr.paper_white));
+  out.hdr_composites = state::hdr_composites.load(std::memory_order_relaxed);
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();
