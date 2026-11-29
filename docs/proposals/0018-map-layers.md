@@ -132,3 +132,7 @@ from §2 to §6:
 line icon and its still glow, as in the browser, at four or five quads a mark, and the 800 vertices kept aside for the
 walk's icon return to the layers. The bullet above on icons and glow in game holds now only where the atlas has no
 room for the sprites.
+
+*Later (2026-11-29):* EldenNet answered the glow question: a map's `glow` names its setting `map.glow`, full, soft or
+off, full when absent; soft at half the strength, off with no glow at all and the walk's highlight kept. Built in
+GraceUI 0.2.90, protocol 1.26 (DESIGN D314).
