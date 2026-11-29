@@ -175,6 +175,21 @@ schema grows without it. On 2026-11-29, at protocol 1.23 and GraceUI 0.2.81, eve
 
 None failed.
 
+A mod's page data has its fuzzer too (D292), `grace_registration_fuzz` in grace-spaces. It takes the path
+`register_pages` takes, then lays out every page of a space it takes, with the input's topic bodies. Its input is the
+page data, a NUL, the settings description, a NUL and, if any, a JSON object of topic bodies. Its seeds are the
+repository's own space folders:
+
+```sh
+cmake --build build-linux-fuzz --target grace_registration_fuzz
+python3 -I tools/protocol/fuzz_seeds.py --space-seeds <a seed folder>
+build-linux-fuzz/bin/grace_registration_fuzz -max_total_time=600 -max_len=65536 -timeout=25 \
+  -dict=src/grace-protocol/fuzz/frame.dict <a corpus folder> <the seed folder>
+```
+
+Each input lays out every page it registers, so it runs about 40 a second. Its first run, on 2026-11-29 at GraceUI
+0.2.81: 24,878 runs in 600 s, 19,160 coverage edges, none failing.
+
 ## The page descriptions
 
 GraceUI's built-in spaces, its own and the demo space, are `src/grace-pages/spaces/<id>/space.toml` (D160).
