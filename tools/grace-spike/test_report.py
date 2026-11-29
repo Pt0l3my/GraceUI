@@ -195,6 +195,31 @@ class Reader(unittest.TestCase):
         self.assertEqual((stalls["guard_in_detour_us"], stalls["heap_check_max_us"]), (12, 1500))
         self.assertIsNone(report.judge(self.write("s0e-t", [header("s0e"), state()]), {})["stalls"])
 
+    def test_the_buffers_formats_are_listed_in_order_never_judged(self):  # D322
+        lines = [header("s0e", standin="absent"),
+                 state(buffer_format=28, display="hdr10", hdr="direct"),
+                 state(buffer_format=28, display="hdr10", hdr="direct"),
+                 state(buffer_format=24, display="hdr10", hdr="hdr10", hdr_composites=300),
+                 state(buffer_format=24, display="sdr", hdr="direct")]
+        verdict = report.judge(self.write("a1-hdr", lines), {"hdr_menu": True})
+        buffers = next(r for r in verdict["rules"] if r["rule"] == "buffers")
+        self.assertEqual(buffers["result"], "passed")
+        self.assertTrue(buffers["optional"])
+        self.assertEqual(buffers["detail"],
+                         "R8G8B8A8_UNORM on a display hdr10, drawn direct; then R10G10B10A2_UNORM on a display hdr10, "
+                         "drawn hdr10; then R10G10B10A2_UNORM on a display sdr, drawn direct; a 10-bit buffer on a "
+                         "display not in HDR")
+        self.assertEqual(self.results(verdict)["hdr_menu"], "passed")
+
+    def test_a_build_before_the_format_leaves_the_buffers_unmeasured_and_the_run_whole(self):  # D322
+        lines = [header("s0e", standin="patched"),
+                 state(standin="patched", standin_presents=10, frames_drawn=50),
+                 state(eldennet="present", consumers=2, standin="patched", standin_presents=900, frames_drawn=880)]
+        verdict = report.judge(self.write("a1-old", lines), {})
+        self.assertEqual(self.results(verdict)["buffers"], "not_measured")
+        self.assertEqual(self.results(verdict)["hdr_menu"], "not_measured")
+        self.assertEqual(verdict["verdict"], "passed", verdict)
+
     def test_the_atlas_at_150_is_judged_against_its_limit(self):
         lines = [header("s4"), state(ui_scale_x100=150, atlas=[4096, 8192]), typing(), state()]
         self.assertEqual(self.results(report.judge(self.write("s4-1", lines), {}))["atlas_150"], "failed")

@@ -240,6 +240,7 @@ constinit std::atomic<bool> g_hdr_now{false};
 constinit std::atomic<std::uint8_t> g_hdr_path{0};
 constinit std::atomic<std::uint8_t> g_display{static_cast<std::uint8_t>(grace::view::DisplaySpace::unknown)};
 constinit std::atomic<float> g_paper_white{grace::view::kSrgbWhite};
+constinit std::atomic<std::uint32_t> g_format{0};  // the bound swap chain's DXGI_FORMAT, for the test build
 
 void publish_hdr() noexcept {
   if (g_hdr_now.exchange(g.hdr.hdr, std::memory_order_relaxed) != g.hdr.hdr) {
@@ -248,6 +249,16 @@ void publish_hdr() noexcept {
   g_hdr_path.store(static_cast<std::uint8_t>(g.hdr.path), std::memory_order_relaxed);
   g_display.store(static_cast<std::uint8_t>(g.display), std::memory_order_relaxed);
   g_paper_white.store(g.hdr.paper_white, std::memory_order_relaxed);
+  g_format.store(static_cast<std::uint32_t>(g.format), std::memory_order_relaxed);
+}
+
+const char* display_word(grace::view::DisplaySpace display) noexcept {
+  switch (display) {
+    case grace::view::DisplaySpace::hdr10: return "in HDR";
+    case grace::view::DisplaySpace::sdr: return "in SDR";
+    case grace::view::DisplaySpace::unknown: break;
+  }
+  return "unknown";
 }
 
 // Warm-up's own: one ImDrawList for each panel slot, which lends itself a panel's newest list each frame, and the
@@ -1322,6 +1333,9 @@ void reread_swap_chain() noexcept {
   }
   g.display = display_space(g.swap_chain);  // a game's HDR switch resizes its buffers, often to a new format (D321)
   publish_hdr();
+  // Which format and colour space a game uses with its HDR option on and off is read from here (D322).
+  log_line("the swap chain's buffers after ResizeBuffers: %ux%u, %u buffers, format %d, display %s", desc.Width,
+           desc.Height, desc.BufferCount, static_cast<int>(desc.Format), display_word(g.display));
 }
 
 bool notice_showing(const grace::abi::NoticeList& notices, std::int64_t now_ms) noexcept {
@@ -2123,10 +2137,7 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
   state::bound.store(true, std::memory_order_relaxed);
   state::binds.fetch_add(1, std::memory_order_relaxed);
   log_line("bound a Direct3D 12 swap chain: %ux%u, %u buffers, format %d, display %s", desc.Width, desc.Height,
-           desc.BufferCount, static_cast<int>(desc.Format),
-           g.display == grace::view::DisplaySpace::hdr10 ? "in HDR"
-           : g.display == grace::view::DisplaySpace::sdr ? "in SDR"
-                                                         : "unknown");
+           desc.BufferCount, static_cast<int>(desc.Format), display_word(g.display));
 }
 
 void unbind() noexcept {
@@ -2346,6 +2357,8 @@ void reclaim_maps() noexcept {
 }
 
 bool hdr_now() noexcept { return g_hdr_now.load(std::memory_order_relaxed); }
+
+std::uint32_t buffer_format_now() noexcept { return g_format.load(std::memory_order_relaxed); }
 
 HdrState hdr_state() noexcept {
   return {static_cast<grace::view::HdrPath>(g_hdr_path.load(std::memory_order_relaxed)),

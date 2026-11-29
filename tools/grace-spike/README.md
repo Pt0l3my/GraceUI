@@ -42,6 +42,10 @@ In the game:
 5. If the Steam overlay shows in this game (Shift+Tab), open it and close it again, and note whether GraceUI's notice
    is still drawn afterwards.
 6. Play for two minutes, then quit from the game's own menu.
+7. In A1 only, and only if your display has HDR (Windows' HDR switched on): before you quit, open the game's display
+   settings, turn its HDR option on, and return to the game. Press F5 and look at the menu for a few seconds: is it
+   as easy to read as before, neither glaring nor washed out? Close it, turn the game's HDR option off again, and
+   quit. GraceUI's log and the report then say which buffer format the game uses with HDR on and off (D322).
 
 ### A0: S0-E with GraceUI alone (about 4 minutes)
 
@@ -75,9 +79,10 @@ Send the files in `%APPDATA%\EldenNet\spikes\` as EldenNet's README says, with y
 
 - Did the Tarnished stay still during the typing test (run B)? (yes or no; the camera may turn if you moved the mouse)
 - If the Steam overlay showed: was GraceUI still drawing after it closed? (yes or no)
+- If you did A1's HDR step: did the menu read well with the game's HDR on? (yes or no)
 
 We read the reports with `python3 -I tools/grace-spike/report.py <the spikes folder> --by-hand movement=yes` (and
-`steam_overlay=`, `steam_keyboard=`, `proton=` as you answer). A run passes when every rule it needs passes, is
+`steam_overlay=`, `steam_keyboard=`, `proton=`, `hdr_menu=` as you answer). A run passes when every rule it needs passes, is
 incomplete when one is not measured, and fails otherwise; a row "if you have one" never makes a run incomplete. Until
 EldenNet's recording can measure movement (once EldenNet's start is ready, S10.1.m; R1 is retired, O106), the
 movement row is your answer. Since GraceUI 0.2.24 (D220) each state line also says how far GraceUI's start got
@@ -118,3 +123,9 @@ state line near it says whether the window was in front and whether the game rea
 `poll_gaps`, the longest gaps between the game's DirectInput reads of the keyboard and of the mouse and the gaps over
 100 ms (a press shorter than such a gap can be lost; loading screens make long gaps too); `guard_in_detour_us`; and
 `heap_check_us`, the heap guard's last and longest whole check.
+
+Since GraceUI 0.2.99 (D322) each state line also names the back buffer's format (`buffer_format`, DXGI's number), the
+display's colour space as Windows reports it (`display`), and the path GraceUI draws by (`hdr`: direct, scRGB or
+HDR10, D321), and the observer writes a line at once whenever the format or the path changes. The report's `buffers`
+row lists them in order, judging nothing; GraceUI's log names the format at the first Present and after each
+ResizeBuffers.

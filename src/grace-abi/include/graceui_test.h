@@ -118,7 +118,7 @@ typedef struct GraceUiTestState {
   uint32_t hdr_path;              /* GRACEUI_TEST_HDR_*: how GraceUI's frame reaches the back buffer now */
   uint32_t display_space;         /* GRACEUI_TEST_DISPLAY_*: the colour space of the display the swap chain is on */
   uint32_t paper_white_nits;      /* the nits sRGB white is composited at: 80 outside HDR */
-  uint32_t reserved3;
+  uint32_t buffer_format;         /* the bound swap chain's DXGI_FORMAT, 0 before a bind (0.2.99; reserved in 0.2.97) */
   uint64_t hdr_composites;        /* frames composited from GraceUI's own frame into the back buffer */
 } GraceUiTestState;
 

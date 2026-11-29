@@ -566,6 +566,24 @@ const char* queue_word(std::uint32_t method) {
   }
 }
 
+// The HDR path GraceUI draws by, and the display's colour space (D321, D322).
+const char* hdr_word(std::uint32_t path) {
+  switch (path) {
+    case GRACEUI_TEST_HDR_DIRECT: return "direct";
+    case GRACEUI_TEST_HDR_SCRGB: return "scrgb";
+    case GRACEUI_TEST_HDR_HDR10: return "hdr10";
+    default: return "unknown";
+  }
+}
+
+const char* display_word(std::uint32_t space) {
+  switch (space) {
+    case GRACEUI_TEST_DISPLAY_SDR: return "sdr";
+    case GRACEUI_TEST_DISPLAY_HDR10: return "hdr10";
+    default: return "unknown";
+  }
+}
+
 const char* holder_word(std::uint32_t kind) {
   switch (kind) {
     case 0: return "none";
@@ -830,6 +848,13 @@ void write_state(const Report& report, const Counters& counters) {
       .nums("atlas", {s.atlas_width, s.atlas_height})
       .num("atlas_generation", s.atlas_generation)
       .num("resizes", s.resizes)
+      // D322: the back buffer's DXGI_FORMAT, the display's colour space and the path GraceUI draws by, so that a run
+      // with the game's HDR option off and on says which the game uses.
+      .num("buffer_format", s.buffer_format)
+      .word("display", display_word(s.display_space))
+      .word("hdr", hdr_word(s.hdr_path))
+      .num("paper_white", s.paper_white_nits)
+      .num("hdr_composites", s.hdr_composites)
       .num("passed_through", s.passed_through)
       .word("prologue", prologue_word(s.present_prologue))
       .word("holder", holder_word(in.holder_kind))
@@ -1068,6 +1093,8 @@ DWORD WINAPI spike_worker(LPVOID) {
   Typing typing;
   std::int64_t next_state = now_ms();
   std::uint32_t last_step = 0;  // GraceUI's frame step as last written (D230)
+  std::uint32_t last_format = 0;  // and the back buffer's format and GraceUI's HDR path (D322)
+  std::uint32_t last_path = 0;
   std::int64_t modules_read = now_ms();
   for (;;) {
     GraceUiEvent event{};
@@ -1142,11 +1169,16 @@ DWORD WINAPI spike_worker(LPVOID) {
       modules_read = now_ms();
     }
     // A state line at each of GraceUI's first-frame steps as well as on the clock (D230): a game that falls in them
-    // leaves the last step it reached, within this loop's 50 ms.
+    // leaves the last step it reached, within this loop's 50 ms. Likewise at each new back buffer format or HDR path
+    // (D322): the game's HDR option switched shows at once.
     const std::uint32_t step = counters.frame_step != nullptr ? counters.frame_step() : 0;
-    if (now_ms() >= next_state || step != last_step) {
+    const GraceUiTestState buffers = counters.read_state();
+    if (now_ms() >= next_state || step != last_step || buffers.buffer_format != last_format ||
+        buffers.hdr_path != last_path) {
       write_state(report, counters);
       last_step = step;
+      last_format = buffers.buffer_format;
+      last_path = buffers.hdr_path;
       next_state = now_ms() + state_ms;
     }
     Sleep(typing.on ? 33 : 50);  // while it types, a frame of its own about 30 times a second
