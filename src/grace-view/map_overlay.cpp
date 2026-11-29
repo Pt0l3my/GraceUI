@@ -32,7 +32,6 @@ std::uint32_t disc_cost(float radius) noexcept {
   return 2 * static_cast<std::uint32_t>(std::max(12.0f, std::ceil(radius * 2)));
 }
 
-constexpr std::uint32_t kSegmentCost = 24;   // a joined segment: its quad (8) and one round end of 8 sides (16)
 constexpr std::uint32_t kGlyphCost = 4;      // a glyph's quad
 constexpr std::uint32_t kHaloCost = 4;       // a label's halo, a square quad
 constexpr std::uint32_t kSpriteCost = 4;     // a sprite of the atlas, a quad (D313)
@@ -216,8 +215,8 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
             sy += out.points[k].y;
           }
           placed.anchor = MapScreenPoint{sx / static_cast<float>(placed.count), sy / static_cast<float>(placed.count)};
-          // Its fill, and its outline where it has at most 64 corners.
-          placed.cost = placed.count + (placed.count <= kMapAreaOutline ? placed.count * kSegmentCost : 0);
+          // Its fill, and its outline round every corner.
+          placed.cost = placed.count + kPolylineCost / 2 * (placed.count + 1);  // its fill and its outline (D318)
         } else {
           placed.anchor = out.points[placed.first + (placed.count - 1) / 2];
           placed.cost = kPolylineCost * placed.count;  // its stroke and its glow, each four vertices a point (D316)

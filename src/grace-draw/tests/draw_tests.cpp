@@ -499,7 +499,7 @@ TEST_CASE("the map's relief on its page: one command for its texture, painted in
 }
 
 TEST_CASE("the map's layers at their most, over the relief: within a mod's limits, nearest the middle first (D312, "
-          "D256)") {
+          "D256, D318)") {
   view::PageView page;
   std::string why;
   const auto& s = view::test::space("demo");
@@ -551,6 +551,9 @@ TEST_CASE("the map's layers at their most, over the relief: within a mod's limit
   CHECK(!drawn.empty());
   CHECK(drawn.size() < 4096);  // past the budget, the farthest are left out
   CHECK(std::any_of(list.items.begin(), list.items.end(), [](const Item& i) { return i.shape == Shape::polygon; }));
+  // The area of 256 corners has its outline, one stroke round every corner and back to the first (D318).
+  CHECK(std::any_of(list.items.begin(), list.items.end(),
+                    [](const Item& i) { return i.shape == Shape::polyline && i.mesh_count == 257; }));
   abi::DrawListData out;
   const draw::Stats stats = draw::tessellate(list, tokens::kGrace.colour, kAtlas, out);
   abi::DrawContext context;
