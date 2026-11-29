@@ -43,6 +43,15 @@ constexpr std::size_t kNone = static_cast<std::size_t>(-1);  // no focus index: 
 // it, and a press on what is drawn always takes what is drawn there.
 constexpr float kLeastTarget = 32;
 
+// A name's first character, whole (UTF-8): a collapsed rail's mark for a category without an icon (D294), as the browser's.
+std::string first_letter(std::string_view name) {
+  std::size_t n = name.empty() ? 0 : 1;
+  while (n < name.size() && (static_cast<unsigned char>(name[n]) & 0xC0u) == 0x80u) {
+    ++n;
+  }
+  return std::string(name.substr(0, n));
+}
+
 // A rectangle grown about its centre to at least `least` across and down; one as large already is itself.
 Rect reach_of(Rect r, float least) {
   const float dw = std::max(0.0f, least - r.w);
@@ -5738,9 +5747,22 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const float menu_x = std::round((W - menu_w) / 2);
     c.fill(Rect{menu_x, 0, menu_w, H}, Colour::ground_1);
 
-    // ---- The rail.
-    const float rail_w = std::round(size::rail * s);
+    // ---- The rail: collapsed to its 56 px of marks under 1100 px of menu width (§3.13, §4.2.2; D294), as the browser's.
+    const bool narrow = menu_w < std::round(1100 * s);
+    rail_collapsed_ = narrow;
+    const float rail_w = std::round((narrow ? size::rail_collapsed : size::rail) * s);
     c.fill(Rect{menu_x, 0, rail_w, H}, Colour::ground_0);
+    // Drawn over the page once it is laid out (D294): the open category's flyout of its pages, and a focused or hovered
+    // mark's name.
+    struct RailOverlay {
+      std::vector<std::size_t> pages;  // rail_ indices of the open category's pages, while the flyout shows
+      float pages_y = 0;
+      std::string title;
+      std::size_t category = kNone;  // the open category's rail index: its title in the flyout acts as its mark
+      std::size_t named = kNone;     // a mark whose name shows beside it
+      Rect named_row{};
+    };
+    RailOverlay overlay;
     // A rail row's focus, inset so that its ring, drawn outside it by the ring's offset, falls whole within the rail: at
     // the display's left edge and short of the page (D245).
     const auto rail_ring = [&](Rect row) {
@@ -5749,8 +5771,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     const float pad = std::round(size::rail_padding * s);
     float y = pad;
-    c.text(context_.title.empty() ? pages_.name : context_.title, TypeRole::display_md, menu_x + pad, y,
-           rail_w - 2 * pad, Colour::gold);
+    if (narrow) {
+      // The space's name by its first letter, centred (the browser's collapsed head).
+      const std::string letter = first_letter(context_.title.empty() ? pages_.name : context_.title);
+      c.text(letter, TypeRole::display_md, menu_x + std::round((rail_w - c.width(letter, TypeRole::display_md)) / 2), y,
+             rail_w, Colour::gold);
+    } else {
+      c.text(context_.title.empty() ? pages_.name : context_.title, TypeRole::display_md, menu_x + pad, y,
+             rail_w - 2 * pad, Colour::gold);
+    }
     y += std::round(line_height(TypeRole::display_md, s) + 16 * s);
     // The rail's foot, pinned to its bottom under a rule (§4.2.2's foot): the space's own foot categories, with the open
     // one's pages (D248), then GraceUI's links (D79); below the rest where the rail is too short to keep them apart.
@@ -5769,9 +5798,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         first_foot = i;
       }
     }
+    // A collapsed rail's column holds the marks alone: the open category's pages are in its flyout (D294).
+    const auto column_h = [&](const RailEntry& e) { return narrow && e.own_page() ? 0.0f : entry_h(e); };
     float foot_y = H - pad;
     for (std::size_t i = first_foot; i < rail_.size(); ++i) {
-      foot_y -= entry_h(rail_[i]);
+      foot_y -= column_h(rail_[i]);
     }
     // Whether any of this space's own categories on the rail has an icon (D277): then the names all start after its
     // place, and the other spaces' category links show theirs too. A space without icons keeps its rail as it was,
@@ -5781,7 +5812,71 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       rail_icons = rail_icons || (entry.category() && pages_.categories[entry.index].icon.has_value());
     }
     const float icon_slot = std::round(30 * s);  // the icon's 18 and the browser's 12 after it
-    for (std::size_t i = 0; i < rail_.size(); ++i) {
+    // The flyout shows while focus is on the open category or one of its pages, the only pages the rail lists (D294).
+    const bool flyout = narrow && scope_ == Scope::rail && rail_focus_ < rail_.size() &&
+                        (rail_[rail_focus_].own_page() ||
+                         (rail_[rail_focus_].category() &&
+                          pages_.categories[rail_[rail_focus_].index].id == current().category));
+    for (std::size_t i = 0; narrow && i < rail_.size(); ++i) {
+      // Collapsed (D294): a mark a row, its icon or its name's first letter centred; the open category's pages wait for
+      // the flyout, which shows while focus is on that category or one of its pages.
+      const RailEntry& e = rail_[i];
+      const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
+                              : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
+                                                                : nullptr;
+      const bool open_category = e.category() && pages_.categories[e.index].id == current().category;
+      if (e.own_page()) {
+        if (flyout) {
+          overlay.pages.push_back(i);
+        }
+        continue;
+      }
+      const float h = entry_h(e);
+      if (i == first_foot) {
+        y = std::max(y, foot_y);
+        c.line(menu_x + std::round(8 * s), y, rail_w - std::round(16 * s), Colour::rule);
+      } else if (i != 0 && (e.category() || other != nullptr) && rail_[i - 1].kind != RailEntry::Kind::switcher) {
+        c.line(menu_x + std::round(8 * s), y, rail_w - std::round(16 * s), Colour::rule);
+      }
+      const Rect row{menu_x, y, rail_w, h};
+      hit(row, Scope::rail, i);
+      const std::string label = e.kind == RailEntry::Kind::switcher ? context_.switcher
+                                : other != nullptr                ? other->label
+                                                                  : pages_.categories[e.index].name;
+      if (open_category) {
+        c.fill(row, Colour::tint_select);
+        c.fill(Rect{menu_x, y, std::round(2 * s), h}, Colour::gold);
+        overlay.pages_y = y;
+        overlay.title = label;
+        overlay.category = i;
+      } else if (hovered(row)) {
+        c.fill(row, Colour::tint_hover);
+      }
+      const std::optional<protocol::Icon> icon = other != nullptr ? (other->category ? other->icon : std::nullopt)
+                                                 : e.category()   ? pages_.categories[e.index].icon
+                                                                  : std::nullopt;
+      const Colour ink = open_category ? Colour::gold_hi : Colour::ink_mute;
+      if (icon) {
+        const float size = std::round(18 * s);
+        c.icon(*icon, menu_x + std::round((rail_w - size) / 2), y + std::round((h - size) / 2), size,
+               open_category ? Colour::gold_hi : Colour::ink_faint);
+      } else {
+        const std::string mark = e.kind == RailEntry::Kind::switcher ? "\u2039\u203A" : first_letter(label);
+        const TypeRole role = e.kind == RailEntry::Kind::switcher ? TypeRole::ui_sm : TypeRole::rail;
+        c.text(mark, role, menu_x + std::round((rail_w - c.width(mark, role)) / 2),
+               y + std::round((h - line_height(role, s)) / 2), rail_w, ink);
+      }
+      const bool focused_here = scope_ == Scope::rail && i == rail_focus_;
+      if (focused_here) {
+        c.focused(rail_ring(row));
+      }
+      if ((focused_here && !open_category) || (hovered(row) && !open_category && overlay.named == kNone)) {
+        overlay.named = i;  // its name beside it, as the browser's on focus and hover
+        overlay.named_row = row;
+      }
+      y += h;
+    }
+    for (std::size_t i = 0; !narrow && i < rail_.size(); ++i) {
       const RailEntry& e = rail_[i];
       const bool link = e.kind == RailEntry::Kind::head || e.kind == RailEntry::Kind::foot;
       const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
@@ -8296,6 +8391,63 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         out.ring_first = ring_first;  // the ring on the page fades in with its body (D272)
         out.ring_end = static_cast<std::uint32_t>(out.items.size());
       }
+    }
+    // A collapsed rail's flyout and its marks' names (D294), over the page: the open category's pages under its name, a
+    // panel beside its mark; a focused or hovered mark's name in a tag beside it.
+    if (narrow && !overlay.pages.empty()) {
+      c.clip = 0;
+      const float fly_x = menu_x + rail_w;
+      const float fly_w = std::round(size::rail * s);
+      const float inner = std::round(12 * s);
+      const float title_h = std::round(line_height(TypeRole::eyebrow, s) + 16 * s);
+      float fly_h = title_h + inner;
+      for (const std::size_t i : overlay.pages) {
+        fly_h += entry_h(rail_[i]);
+      }
+      const float fly_y = std::max(0.0f, std::min(overlay.pages_y, H - fly_h));
+      const Rect panel{fly_x, fly_y, fly_w, fly_h};
+      c.fill(panel, Colour::ground_0, std::round(tokens::radius::card * s));
+      c.stroke(panel, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), std::round(tokens::radius::card * s));
+      hit(Rect{fly_x, fly_y, fly_w, title_h}, Scope::rail, overlay.category);  // its title: as the category's mark
+      c.text(overlay.title, TypeRole::eyebrow, fly_x + inner, fly_y + std::round(10 * s), fly_w - 2 * inner, Colour::gold);
+      float py = fly_y + title_h;
+      for (const std::size_t i : overlay.pages) {
+        const float h = entry_h(rail_[i]);
+        const Rect row{fly_x, py, fly_w, h};
+        hit(row, Scope::rail, i);
+        const bool current_page = rail_[i].index == page_;
+        if (current_page) {
+          c.fill(row, Colour::tint_select);
+          c.fill(Rect{fly_x, py, std::round(2 * s), h}, Colour::gold);
+        } else if (hovered(row)) {
+          c.fill(row, Colour::tint_hover);
+        }
+        c.text(pages_.pages[rail_[i].index].name, TypeRole::ui_sm, fly_x + inner,
+               py + std::round((h - line_height(TypeRole::ui_sm, s)) / 2), fly_w - 2 * inner,
+               current_page ? Colour::gold_hi : Colour::ink_mute);
+        if (scope_ == Scope::rail && i == rail_focus_) {
+          c.focused(rail_ring(row));
+        }
+        py += h;
+      }
+    }
+    if (narrow && overlay.named != kNone) {
+      c.clip = 0;
+      const RailEntry& e = rail_[overlay.named];
+      const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
+                              : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
+                                                                : nullptr;
+      const std::string& name = e.kind == RailEntry::Kind::switcher ? context_.switcher
+                                : other != nullptr                ? other->label
+                                                                  : pages_.categories[e.index].name;
+      const float tag_h = std::round(28 * s);
+      const float tag_w = c.width(name, TypeRole::ui_sm) + std::round(24 * s);
+      const Rect tag{menu_x + rail_w + std::round(4 * s),
+                     overlay.named_row.y + std::round((overlay.named_row.h - tag_h) / 2), tag_w, tag_h};
+      c.fill(tag, Colour::ground_0, std::round(tokens::radius::control * s));
+      c.stroke(tag, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), std::round(tokens::radius::control * s));
+      c.text(name, TypeRole::ui_sm, tag.x + std::round(12 * s), tag.y + std::round((tag_h - line_height(TypeRole::ui_sm, s)) / 2),
+             tag_w, Colour::ink_hi);
     }
     // Search's results (§4.3), under its box and over the page: this space's settings, each by its label and its page.
     if (edit_.kind == EditKind::search && !search_query_.empty()) {

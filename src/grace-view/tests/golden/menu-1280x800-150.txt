@@ -1,108 +1,99 @@
 fill    scrim           0,   0 1280x800 
 fill    ground.1        0,   0 1280x800 
-fill    ground.0        0,   0  360x800 
-text    gold           36,  36  120x42   glyphs 7 "GraceUI"
-segment gold.hi        50, 122    9x10   w2 v
-segment gold.hi        50, 132    9x10   r1 w2 ^
-segment gold.hi        40, 132    9x10   r1 w2 v
-segment gold.hi        40, 122    9x10   r1 w2 ^
-segment gold.hi        50, 128    4x4    w2 v
-segment gold.hi        50, 132    4x4    r1 w2 ^
-segment gold.hi        45, 132    4x4    r1 w2 v
-segment gold.hi        45, 128    4x4    r1 w2 ^
-text    ink.hi         81, 114   89x36   glyphs 7 "GraceUI"
-fill    tint.select     0, 162  360x48  
-fill    gold            0, 162    3x48  
-text    gold.hi        81, 171   40x30   glyphs 4 "Menu"
-text    ink.mute       81, 219   71x30   glyphs 7 "Hotkeys"
-text    ink.mute       81, 267  122x30   glyphs 11 "Browser view"
-text    ink.mute       81, 315  142x30   glyphs 13 "Installed mods"
-text    ink.mute       81, 363  132x30   glyphs 13 "Compatibility"
-text    ink.mute       81, 411   51x30   glyphs 5 "About"
-fill    ground.well   408,  12  420x42   r3
-text    ink.faint     423,  18   61x30   glyphs 6 "Search"
+fill    ground.0        0,   0   84x800 
+text    gold           34,  36   17x42   glyphs 1 "G"
+fill    tint.select     0, 102   84x60  
+fill    gold            0, 102    3x60  
+segment gold.hi        42, 122    9x10   w2 v
+segment gold.hi        42, 132    9x10   r1 w2 ^
+segment gold.hi        34, 132    9x10   r1 w2 v
+segment gold.hi        34, 122    9x10   r1 w2 ^
+segment gold.hi        42, 128    4x4    w2 v
+segment gold.hi        42, 132    4x4    r1 w2 ^
+segment gold.hi        38, 132    4x4    r1 w2 v
+segment gold.hi        38, 128    4x4    r1 w2 ^
+fill    ground.well   132,  12  420x42   r3
+text    ink.faint     147,  18   61x30   glyphs 6 "Search"
 text    ink.faint    1141,  18   91x30   glyphs 7 "F5  Close"
-line    rule          360,  66  920x1   
-text    ink.hi        408, 103   95x54   clip1 glyphs 4 "Menu"
-text    ink.mute      408, 163  790x30   clip1 glyphs 63 "How the menu looks: its size, its theme, its motion, its type and its tables' "
-text    ink.mute      408, 193   51x30   clip1 glyphs 5 "rows."
-line    rule.strong   408, 241  824x1    clip1
-diamond gold.deep     408, 235   14x14   w2 clip1
-fill    ground.2      408, 271  824x288  r6 clip1
-stroke  rule          408, 271  824x288  r6 w2 clip1
-text    gold          438, 295   46x24   clip1 glyphs 4 "Look"
-text    ink.faint    1187, 295   10x30   clip1 glyphs 1 "-"
-line    rule          438, 337  764x1    clip1
-text    ink.hi        438, 357  101x33   clip1 glyphs 8 "Menu size"
-text    ink.mute      438, 397  719x30   clip1 glyphs 56 "How large the menu and its text are drawn, in game and in the browser. "
-text    ink.mute      438, 427  152x30   clip1 glyphs 14 "Default: 1.25×."
-text    ink.body     1132, 358   52x30   clip1 glyphs 5 "1.25×"
-fill    ground.well   800, 370  288x6    r3 clip1
-fill    gold          800, 370  192x6    r3 clip1
-circle  gold.hi       982, 363   21x21   clip1
-line    rule          438, 469  764x1    clip1
-text    ink.hi        438, 489   56x33   clip1 glyphs 5 "Theme"
-stroke  edge          782, 483  420x45   r3 w2 clip1
-fill    ground.3      784, 485  206x41   r3 clip1
-text    gold.hi       862, 491   51x30   clip1 glyphs 5 "Grace"
-text    ink.mute      998, 491  192x30   clip1 glyphs 16 "Grace Clear (high contrast)"
-fill    ground.2      408, 583  824x300  r6 clip1
-stroke  rule          408, 583  824x300  r6 w2 clip1
-text    gold          438, 607   81x24   clip1 glyphs 7 "Comfort"
-text    ink.faint    1187, 607   10x30   clip1 glyphs 1 "-"
-line    rule          438, 649  764x1    clip1
-text    ink.hi        438, 669  146x33   clip1 glyphs 12 "Reduce motion"
-fill    ground.well  1142, 669   60x33   r16 clip1
-stroke  edge         1142, 669   60x33   r16 w2 clip1
-circle  ink.mute     1147, 674   24x24   clip1
-line    rule          438, 721  764x1    clip1
-text    ink.hi        438, 741  112x33   clip1 glyphs 9 "Plain text"
-fill    ground.well  1142, 741   60x33   r16 clip1
-stroke  edge         1142, 741   60x33   r16 w2 clip1
-circle  ink.mute     1147, 746   24x24   clip1
-line    rule          438, 793  764x1    clip1
-text    ink.hi        438, 813  112x33   clip1 glyphs 9 "Table rows"
-stroke  edge          782, 807  420x45   r3 w2 clip1
-fill    ground.3      784, 809  206x41   r3 clip1
-text    gold.hi       831, 815  111x30   clip1 glyphs 11 "Comfortable"
-text    ink.mute     1062, 815   71x30   clip1 glyphs 7 "Compact"
-fill    ground.2      408, 907  824x210  r6 clip1
-stroke  rule          408, 907  824x210  r6 w2 clip1
-text    gold          438, 931   81x24   clip1 glyphs 7 "Related"
-line    rule          438, 967  764x1    clip1
-text    ink.hi        456, 984   79x33   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      693, 985  446x30   clip1 glyphs 37 "The menu's key, and every mod's hotkeys with their conflicts."
-text    gold         1160, 984   11x33   clip1 glyphs 1 "→"
-line    rule          438,1033  764x1    clip1
-text    ink.hi        456,1050  135x33   clip1 glyphs 11 "Browser view"
-text    ink.mute      693,1051  446x30   clip1 glyphs 34 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
-text    gold         1160,1050   11x33   clip1 glyphs 1 "→"
-line    rule          360, 746  920x1   
-fill    ground.well   408, 757   64x33   r3
-stroke  edge          408, 757   64x33   r3 w2
-fill    ink.body      424, 773   11x2   
-tri     ink.body      417, 766    8x16   <
-fill    ink.body      446, 773   11x2   
-tri     ink.body      456, 766    8x16   >
-text    ink.faint     482, 758   61x30   glyphs 6 "Change"
-fill    ground.well   572, 757  130x33   r3
-stroke  edge          572, 757  130x33   r3 w2
-text    ink.body      581, 759   63x30   glyphs 6 "Shift+"
-fill    ink.body      654, 773   11x2   
-tri     ink.body      647, 766    8x16   <
-fill    ink.body      676, 773   11x2   
-tri     ink.body      686, 766    8x16   >
-text    ink.faint     712, 758   61x30   glyphs 5 "By ten"
-fill    ground.well   802, 757   70x33   r3
-stroke  edge          802, 757   70x33   r3 w2
-text    ink.body      812, 759   52x30   glyphs 5 "Enter"
-text    ink.faint     882, 758   40x30   glyphs 4 "Type"
-fill    ground.well   952, 757   28x33   r3
-stroke  edge          952, 757   28x33   r3 w2
-text    ink.body      962, 759   10x30   glyphs 1 "R"
-text    ink.faint     990, 758   51x30   glyphs 5 "Reset"
-fill    ground.well  1071, 757   50x33   r3
-stroke  edge         1071, 757   50x33   r3 w2
-text    ink.body     1080, 759   32x30   glyphs 3 "Esc"
-text    ink.faint    1129, 758   40x30   glyphs 4 "Back"
-stroke  gold.hi       779, 349  426x48   r6 w3 clip1
+line    rule           84,  66 1196x1   
+text    ink.hi        132, 103   95x54   clip1 glyphs 4 "Menu"
+text    ink.mute      132, 163  840x30   clip1 glyphs 68 "How the menu looks: its size, its theme, its motion, its type and its tables' rows."
+line    rule.strong   132, 211 1100x1    clip1
+diamond gold.deep     132, 205   14x14   w2 clip1
+fill    ground.2      132, 241 1100x258  r6 clip1
+stroke  rule          132, 241 1100x258  r6 w2 clip1
+text    gold          162, 265   46x24   clip1 glyphs 4 "Look"
+text    ink.faint    1187, 265   10x30   clip1 glyphs 1 "-"
+line    rule          162, 307 1040x1    clip1
+text    ink.hi        162, 327  101x33   clip1 glyphs 8 "Menu size"
+text    ink.mute      162, 367  871x30   clip1 glyphs 70 "How large the menu and its text are drawn, in game and in the browser. Default: 1.25×."
+text    ink.body     1132, 328   52x30   clip1 glyphs 5 "1.25×"
+fill    ground.well   800, 340  288x6    r3 clip1
+fill    gold          800, 340  192x6    r3 clip1
+circle  gold.hi       982, 333   21x21   clip1
+line    rule          162, 409 1040x1    clip1
+text    ink.hi        162, 429   56x33   clip1 glyphs 5 "Theme"
+stroke  edge          782, 423  420x45   r3 w2 clip1
+fill    ground.3      784, 425  206x41   r3 clip1
+text    gold.hi       862, 431   51x30   clip1 glyphs 5 "Grace"
+text    ink.mute      998, 431  192x30   clip1 glyphs 16 "Grace Clear (high contrast)"
+fill    ground.2      132, 523 1100x300  r6 clip1
+stroke  rule          132, 523 1100x300  r6 w2 clip1
+text    gold          162, 547   81x24   clip1 glyphs 7 "Comfort"
+text    ink.faint    1187, 547   10x30   clip1 glyphs 1 "-"
+line    rule          162, 589 1040x1    clip1
+text    ink.hi        162, 609  146x33   clip1 glyphs 12 "Reduce motion"
+fill    ground.well  1142, 609   60x33   r16 clip1
+stroke  edge         1142, 609   60x33   r16 w2 clip1
+circle  ink.mute     1147, 614   24x24   clip1
+line    rule          162, 661 1040x1    clip1
+text    ink.hi        162, 681  112x33   clip1 glyphs 9 "Plain text"
+fill    ground.well  1142, 681   60x33   r16 clip1
+stroke  edge         1142, 681   60x33   r16 w2 clip1
+circle  ink.mute     1147, 686   24x24   clip1
+line    rule          162, 733 1040x1    clip1
+text    ink.hi        162, 753  112x33   clip1 glyphs 9 "Table rows"
+stroke  edge          782, 747  420x45   r3 w2 clip1
+fill    ground.3      784, 749  206x41   r3 clip1
+text    gold.hi       831, 755  111x30   clip1 glyphs 11 "Comfortable"
+text    ink.mute     1062, 755   71x30   clip1 glyphs 7 "Compact"
+fill    ground.2      132, 847 1100x210  r6 clip1
+stroke  rule          132, 847 1100x210  r6 w2 clip1
+text    gold          162, 871   81x24   clip1 glyphs 7 "Related"
+line    rule          162, 907 1040x1    clip1
+text    ink.hi        180, 924   79x33   clip1 glyphs 7 "Hotkeys"
+text    ink.mute      509, 925  618x30   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+text    gold         1160, 924   11x33   clip1 glyphs 1 "→"
+line    rule          162, 973 1040x1    clip1
+text    ink.hi        180, 990  135x33   clip1 glyphs 11 "Browser view"
+text    ink.mute      509, 991  628x30   clip1 glyphs 48 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
+text    gold         1160, 990   11x33   clip1 glyphs 1 "→"
+line    rule           84, 746 1196x1   
+fill    ground.well   132, 757   64x33   r3
+stroke  edge          132, 757   64x33   r3 w2
+fill    ink.body      148, 773   11x2   
+tri     ink.body      141, 766    8x16   <
+fill    ink.body      170, 773   11x2   
+tri     ink.body      180, 766    8x16   >
+text    ink.faint     206, 758   61x30   glyphs 6 "Change"
+fill    ground.well   296, 757  130x33   r3
+stroke  edge          296, 757  130x33   r3 w2
+text    ink.body      305, 759   63x30   glyphs 6 "Shift+"
+fill    ink.body      378, 773   11x2   
+tri     ink.body      371, 766    8x16   <
+fill    ink.body      400, 773   11x2   
+tri     ink.body      410, 766    8x16   >
+text    ink.faint     436, 758   61x30   glyphs 5 "By ten"
+fill    ground.well   526, 757   70x33   r3
+stroke  edge          526, 757   70x33   r3 w2
+text    ink.body      536, 759   52x30   glyphs 5 "Enter"
+text    ink.faint     606, 758   40x30   glyphs 4 "Type"
+fill    ground.well   676, 757   28x33   r3
+stroke  edge          676, 757   28x33   r3 w2
+text    ink.body      686, 759   10x30   glyphs 1 "R"
+text    ink.faint     714, 758   51x30   glyphs 5 "Reset"
+fill    ground.well   795, 757   50x33   r3
+stroke  edge          795, 757   50x33   r3 w2
+text    ink.body      804, 759   32x30   glyphs 3 "Esc"
+text    ink.faint     853, 758   40x30   glyphs 4 "Back"
+stroke  gold.hi       779, 319  426x48   r6 w3 clip1
