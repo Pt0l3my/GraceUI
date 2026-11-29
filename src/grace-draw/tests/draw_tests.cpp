@@ -566,4 +566,37 @@ TEST_CASE("the map's layers at their most, over the relief: within a mod's limit
   CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
   MESSAGE("the map page with its layers at their most: ", drawn.size(), " items drawn, ", stats.vertices,
           " vertices, ", stats.indices, " indices");
+
+  // With the marks baked into the atlas (D313): a quad for each of a mark's discs and its icon, every lamp with its
+  // icon and glow, far more of them within the same bound.
+  view::MapSprites sprites;
+  sprites.texture = kAtlas.texture;
+  for (std::size_t size = 0; size < view::kMapSizes; ++size) {
+    for (std::size_t d = 0; d < view::kMapDiscs; ++d) {
+      sprites.discs[size][d] = view::MapSpriteUv{view::Rect{0.01f * static_cast<float>(d), 0.5f, 0.01f, 0.01f}, 12, 11};
+    }
+    for (std::size_t i = 0; i < view::kMapIcons; ++i) {
+      sprites.icons[size][i] = view::MapSpriteUv{view::Rect{0.01f * static_cast<float>(i), 0.6f, 0.01f, 0.01f}, 8, 7};
+    }
+  }
+  view::Fonts baked = view::test::fonts();
+  baked.map_sprites = &sprites;
+  view::DisplayList with;
+  page.layout(view::Viewport{1920, 1080, 1}, baked, with);
+  const std::vector<std::string> more = page.map_items_drawn("isle");
+  CHECK(more.size() > drawn.size());
+  const auto lamp_icon = sprites.icons[1][static_cast<std::size_t>(protocol::Icon::lamp)].uv;
+  const auto icons = std::count_if(with.items.begin(), with.items.end(), [&](const Item& i) {
+    return i.shape == Shape::sprite && i.uv == lamp_icon;
+  });
+  const auto lamps_drawn = std::count_if(more.begin(), more.end(), [](const std::string& id) {
+    return id.starts_with("lanterns/");
+  });
+  CHECK(lamps_drawn > 0);
+  CHECK(icons == lamps_drawn);  // every lamp drawn with its icon, not the walk's item's alone
+  const draw::Stats baked_stats = draw::tessellate(with, tokens::kGrace.colour, kAtlas, out);
+  CHECK(abi::check_draw_list(out, context) == abi::Refusal::none);
+  CHECK(baked_stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
+  CHECK(baked_stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
+  MESSAGE("with the marks baked: ", more.size(), " items drawn, ", baked_stats.vertices, " vertices");
 }

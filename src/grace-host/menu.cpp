@@ -119,6 +119,7 @@ constinit std::atomic<std::uint32_t> g_inputs{0};
 constinit std::atomic<std::uint32_t> g_refusals{0};
 constinit std::atomic<std::uint32_t> g_layout_us{0};
 constinit std::atomic<std::uint32_t> g_vertices{0};
+constinit std::atomic<std::uint32_t> g_sprites_drawn{0};  // the last list's items drawn from the atlas's sprites (D313)
 constinit std::atomic<std::uint32_t> g_indices{0};
 constinit std::atomic<std::uint32_t> g_commands{0};
 constinit std::atomic<float> g_scale{0.0f};
@@ -1095,6 +1096,10 @@ void publish(State& m) {
   g_published.fetch_add(1, std::memory_order_relaxed);
   g_layout_us.store(micros_since(started), std::memory_order_relaxed);
   g_vertices.store(stats.vertices, std::memory_order_relaxed);
+  g_sprites_drawn.store(static_cast<std::uint32_t>(std::count_if(
+                            m.list.items.begin(), m.list.items.end(),
+                            [](const grace::view::Item& item) { return item.shape == grace::view::Shape::sprite; })),
+                        std::memory_order_relaxed);
   g_indices.store(stats.indices, std::memory_order_relaxed);
   g_commands.store(stats.commands, std::memory_order_relaxed);
   g_scale.store(scale, std::memory_order_relaxed);
@@ -2225,6 +2230,9 @@ void test_view(TestView& out) noexcept {
   out.fade_out_frames = g_fade_out_frames.load(std::memory_order_relaxed);
   out.alpha_milli = g_alpha_milli.load(std::memory_order_relaxed);
   out.body_fade_frames = g_body_fade_frames.load(std::memory_order_relaxed);
+  const grace::view::Fonts* fonts = atlas::menu_fonts();
+  out.map_sprites = fonts != nullptr && fonts->map_sprites != nullptr ? 1 : 0;
+  out.sprites_drawn = g_sprites_drawn.load(std::memory_order_relaxed);
   g_view_lock.lock();
   if (g_state != nullptr) {
     std::snprintf(out.page, sizeof out.page, "%s", g_state->page.c_str());

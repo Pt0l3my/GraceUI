@@ -196,3 +196,21 @@ TEST_CASE("map overlay: an area's triangles by ear clipping, either winding, a c
   CHECK(area == doctest::Approx(64));
   CHECK(map_triangulate({{0, 0}, {1, 1}}).empty());
 }
+
+TEST_CASE("map overlay: with the marks baked into the atlas a mark costs its quads, a new one a fifth more (D313)") {
+  const ReliefField flat = field_of(0);
+  const Orbit home = relief_home(flat, 1);
+  MapItem fresh = item("new", {{3000, 2048, {}}});
+  fresh.fresh = true;
+  const std::vector<MapLayerDrawn> layers{layer("m", MapLayerKind::marks, {item("old", {{1000, 2048, {}}}), fresh})};
+  MapPlacement shapes;
+  place_map_layers(layers, relief_projection(flat, home, kFrame), 1, 1, std::numeric_limits<double>::infinity(), 1,
+                   measure, kMapLayerVertices, shapes);
+  MapPlacement sprites;
+  place_map_layers(layers, relief_projection(flat, home, kFrame), 1, 1, std::numeric_limits<double>::infinity(), 1,
+                   measure, kMapLayerVertices, sprites, true);
+  REQUIRE(sprites.placed.size() == 2);
+  CHECK(sprites.placed[0].cost == 16);  // its glow, its disc, its halo and its icon or middle
+  CHECK(sprites.placed[1].cost == 20);  // and a new thing's ring
+  CHECK(shapes.placed[0].cost > 5 * sprites.placed[0].cost);
+}

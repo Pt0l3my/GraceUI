@@ -388,6 +388,10 @@ void test_fill_menu(GraceUiTestMenu& out) noexcept {
   if (out.size >= offsetof(GraceUiTestMenu, body_fade_frames) + sizeof out.body_fade_frames) {  // D272's
     out.body_fade_frames = view.body_fade_frames;
   }
+  if (out.size >= offsetof(GraceUiTestMenu, sprites_drawn) + sizeof out.sprites_drawn) {  // D313's
+    out.map_sprites = view.map_sprites;
+    out.sprites_drawn = view.sprites_drawn;
+  }
 }
 
 void test_fill_server(GraceUiTestServer& out) noexcept {

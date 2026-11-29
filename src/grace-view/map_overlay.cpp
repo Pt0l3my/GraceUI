@@ -33,6 +33,7 @@ std::uint32_t disc_cost(float radius) noexcept {
 constexpr std::uint32_t kSegmentCost = 24;   // a joined segment: its quad (8) and one round end of 8 sides (16)
 constexpr std::uint32_t kGlyphCost = 4;      // a glyph's quad
 constexpr std::uint32_t kHaloCost = 4;       // a label's halo, a square quad
+constexpr std::uint32_t kSpriteCost = 4;     // a sprite of the atlas, a quad (D313)
 
 }  // namespace
 
@@ -60,7 +61,7 @@ float map_label_height(MapItemSize size, float scale) noexcept {
 void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProjection& projection, float per_pixel_x,
                       float per_pixel_y, double time, float scale,
                       const std::function<float(std::string_view, MapItemSize)>& measure, std::uint32_t budget,
-                      MapPlacement& out) {
+                      MapPlacement& out, bool sprites) {
   out.clear();
   const Rect& frame = projection.frame;
   const float margin = kMargin * scale;
@@ -101,9 +102,11 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
         } else {
           const float r = map_mark_radius(item.size, scale);
           boxes.push_back(Rect{p.x - r, p.y - r, 2 * r, 2 * r});
-          // Its disc, its halo and its middle; a new thing's ring (the walk's item's icon and glow are kept aside).
-          placed.cost = disc_cost(r) + disc_cost(r - 1.5f * scale) + disc_cost(r * 0.3f) +
-                        (item.fresh ? disc_cost(r + 3 * scale) : 0);
+          // Its disc, its halo and its middle or icon, and a new thing's ring: with sprites, those and its glow as
+          // quads (D313); as shapes, the walk's item's icon and glow kept aside.
+          placed.cost = sprites ? kSpriteCost * (item.fresh ? 5 : 4)
+                                : disc_cost(r) + disc_cost(r - 1.5f * scale) + disc_cost(r * 0.3f) +
+                                      (item.fresh ? disc_cost(r + 3 * scale) : 0);
           if (!item.text.empty()) {
             const float h = map_label_height(MapItemSize::little, scale);
             const float w = measure(item.text, MapItemSize::little);

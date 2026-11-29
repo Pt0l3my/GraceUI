@@ -32,10 +32,14 @@ struct Face {
   const Glyph* find(std::uint32_t code_point) const noexcept;
 };
 
-// The face each type role is drawn in (§3.16's bakes): the host fills it from the faces it baked.
+struct MapSprites;
+
+// The face each type role is drawn in (§3.16's bakes): the host fills it from the faces it baked; and the map's marks
+// baked with them (D313), or null where the atlas holds none.
 struct Fonts {
   std::array<const Face*, tokens::kTypeCount> by_role{};
   std::uint32_t generation = 0;
+  const MapSprites* map_sprites = nullptr;
   const Face* face(tokens::TypeRole role) const noexcept { return by_role[static_cast<std::size_t>(role)]; }
 };
 

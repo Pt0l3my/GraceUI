@@ -424,6 +424,24 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         }
         break;
       }
+      case Shape::sprite: {
+        // A mark's disc, glow or icon from the shared atlas (D313): one quad in the item's colour, as a glyph is.
+        if (item.texture == 0) {
+          break;
+        }
+        const std::uint32_t base = w.begin(4, item.texture, clip);
+        const float u0 = item.uv.x;
+        const float v0 = item.uv.y;
+        const float u1 = item.uv.x + item.uv.w;
+        const float v1 = item.uv.y + item.uv.h;
+        w.vertex(r.x, r.y, colour, u0, v0);
+        w.vertex(r.right(), r.y, colour, u1, v0);
+        w.vertex(r.right(), r.bottom(), colour, u1, v1);
+        w.vertex(r.x, r.bottom(), colour, u0, v1);
+        w.triangle(base, base + 1, base + 2);
+        w.triangle(base, base + 2, base + 3);
+        break;
+      }
       case Shape::text: {
         for (std::uint32_t g = item.glyph_first; g < item.glyph_first + item.glyph_count && g < list.glyphs.size(); ++g) {
           const view::PlacedGlyph& q = list.glyphs[g];

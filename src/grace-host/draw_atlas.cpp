@@ -20,6 +20,7 @@
 
 #include "grace/abi/registry.h"
 #include "grace/tokens.h"
+#include "grace/view/map_sprites.h"
 #include "grace/view/text.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // ImFontAtlasBuildMain, ImFontBaked's glyphs
@@ -114,6 +115,68 @@ constinit bool g_plain_baked = false;
 constinit float g_white_u = 0.0f;
 constinit float g_white_v = 0.0f;
 constinit float g_menu_scale = 0.0f;
+constinit grace::view::MapSprites* g_map_sprites = nullptr;  // made at the bake, never changed or freed after it
+
+// The map's marks (D313): every sprite grace-view names for the menu's scale, packed into the atlas once its faces are
+// baked, then drawn as coverage in white; false, with the rectangles given back and one log line, where the atlas has
+// no room for them all, and the map draws its marks as shapes (D312). Before the glyph tables are read: a rectangle
+// that grows the atlas repacks it, moving the glyphs.
+bool bake_map_sprites(ImFontAtlas* fonts, float scale) {
+  const std::vector<grace::view::MapSpriteShape> shapes = grace::view::map_sprite_shapes(scale);
+  std::vector<ImFontAtlasRectId> ids;
+  ids.reserve(shapes.size());
+  for (const grace::view::MapSpriteShape& shape : shapes) {
+    const int side = grace::view::map_sprite_side(shape);
+    const ImFontAtlasRectId id = fonts->AddCustomRect(side, side);
+    if (id == ImFontAtlasRectId_Invalid) {
+      break;
+    }
+    ids.push_back(id);
+  }
+  ImTextureData* texture = fonts->TexData;
+  if (ids.size() != shapes.size() || texture == nullptr || texture->Pixels == nullptr ||
+      texture->Format != ImTextureFormat_RGBA32) {
+    for (const ImFontAtlasRectId id : ids) {
+      fonts->RemoveCustomRect(id);
+    }
+    log_line("the shared atlas has no room for the map's marks: they are drawn as shapes, the walk's item alone with "
+             "its icon");
+    return false;
+  }
+  if (g_map_sprites == nullptr) {
+    g_map_sprites = new grace::view::MapSprites();
+  }
+  *g_map_sprites = grace::view::MapSprites{};
+  std::vector<std::uint8_t> coverage;
+  for (std::size_t i = 0; i < shapes.size(); ++i) {
+    const grace::view::MapSpriteShape& shape = shapes[i];
+    ImFontAtlasRect rect;
+    if (!fonts->GetCustomRect(ids[i], &rect)) {
+      return false;  // not reached: each was packed above; the table stays without a texture, so it is not drawn from
+    }
+    const int side = grace::view::map_sprite_side(shape);
+    coverage.assign(static_cast<std::size_t>(side) * static_cast<std::size_t>(side), 0);
+    grace::view::map_sprite_raster(shape, side, coverage);
+    for (int y = 0; y < side; ++y) {
+      for (int x = 0; x < side; ++x) {
+        auto* pixel = static_cast<unsigned char*>(texture->GetPixelsAt(rect.x + x, rect.y + y));
+        pixel[0] = 255;
+        pixel[1] = 255;
+        pixel[2] = 255;
+        pixel[3] = coverage[static_cast<std::size_t>(y) * static_cast<std::size_t>(side) + static_cast<std::size_t>(x)];
+      }
+    }
+    const grace::view::Rect uv{rect.uv0.x, rect.uv0.y, rect.uv1.x - rect.uv0.x, rect.uv1.y - rect.uv0.y};
+    const grace::view::MapSpriteUv entry = grace::view::map_sprite_uv(shape, side, uv);
+    if (shape.icon) {
+      g_map_sprites->icons[shape.size][shape.which] = entry;
+    } else {
+      g_map_sprites->discs[shape.size][shape.which] = entry;
+    }
+  }
+  g_map_sprites->texture = grace::abi::kAtlasTexture;
+  return true;
+}
 
 // GraceUI's folder (the folder of graceui.dll), with its last separator.
 bool own_folder(std::vector<wchar_t>& path, DWORD& length) {
@@ -396,6 +459,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   }
 
   ImFontAtlasBuildMain(fonts);  // static mode (D117): every glyph of every range baked now, at each face's own size
+  const bool sprites = menu && bake_map_sprites(fonts, menu_scale);  // the map's marks (D313), before the tables
   add_table(g_notice_font, kNoticeFace);
   for (std::uint32_t i = 0; i < mod_count; ++i) {
     add_table(mod_fonts[i], mod_ids[i]);
@@ -415,6 +479,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
       g_menu_fonts->by_role[static_cast<std::size_t>(role)] = &g_menu_faces[role];
     }
     g_menu_fonts->generation = 1;
+    g_menu_fonts->map_sprites = sprites ? g_map_sprites : nullptr;  // Plain text's table copies it (D313)
     // Plain text's table (D267): a serif or display role from its own plain bake, or from the sans role of the same
     // weight nearest its size (a larger one on a tie), scaled, until a bake with Plain text on.
     if (g_plain_faces == nullptr) {

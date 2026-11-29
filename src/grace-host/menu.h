@@ -104,6 +104,8 @@ struct TestView {
   std::uint32_t fade_out_frames;  // and while it faded out after a close by the player
   std::uint32_t alpha_milli;      // the last frame's alpha, in thousandths (the body's times the menu's)
   std::uint32_t body_fade_frames;  // frames drawn while a page's body faded in (D272)
+  std::uint32_t map_sprites;       // 1 if the map's marks were baked into the atlas (D313)
+  std::uint32_t sprites_drawn;     // items of the last list drawn from them
 };
 void test_view(TestView& out) noexcept;
 // A setting of GraceUI's own space as JSON text (a secret's as its status); answers its length, 0 for none.
