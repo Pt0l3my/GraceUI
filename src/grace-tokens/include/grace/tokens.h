@@ -57,6 +57,11 @@ struct Palette {
   Rgba tint_select;
   Rgba scrim;
   Rgba shadow;
+  Rgba map_sea;
+  Rgba map_low;
+  Rgba map_high;
+  Rgba map_peak;
+  Rgba map_contour;
 };
 
 struct Sizes {
@@ -105,6 +110,11 @@ inline constexpr Variant kGrace{
         Rgba{201, 166, 90, 26},  // tint.select
         Rgba{16, 14, 11, 179},  // scrim
         Rgba{0, 0, 0, 128},  // shadow
+        Rgba{26, 33, 38, 255},  // map.sea
+        Rgba{59, 51, 38, 255},  // map.low
+        Rgba{107, 91, 64, 255},  // map.high
+        Rgba{179, 166, 133, 255},  // map.peak
+        Rgba{201, 166, 90, 56},  // map.contour
     },
     {1.0f, 2.0f, 2.0f},
 };
@@ -141,6 +151,11 @@ inline constexpr Variant kClear{
         Rgba{201, 166, 90, 26},  // tint.select
         Rgba{16, 14, 11, 179},  // scrim
         Rgba{0, 0, 0, 128},  // shadow
+        Rgba{26, 33, 38, 255},  // map.sea
+        Rgba{59, 51, 38, 255},  // map.low
+        Rgba{107, 91, 64, 255},  // map.high
+        Rgba{179, 166, 133, 255},  // map.peak
+        Rgba{201, 166, 90, 56},  // map.contour
     },
     {2.0f, 3.0f, 2.0f},
 };
@@ -176,8 +191,13 @@ enum class Colour : std::uint8_t {
   tint_select,
   scrim,
   shadow,
+  map_sea,
+  map_low,
+  map_high,
+  map_peak,
+  map_contour,
 };
-inline constexpr int kColourCount = 29;
+inline constexpr int kColourCount = 34;
 
 constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
   switch (role) {
@@ -210,6 +230,11 @@ constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
     case Colour::tint_select: return palette.tint_select;
     case Colour::scrim: return palette.scrim;
     case Colour::shadow: return palette.shadow;
+    case Colour::map_sea: return palette.map_sea;
+    case Colour::map_low: return palette.map_low;
+    case Colour::map_high: return palette.map_high;
+    case Colour::map_peak: return palette.map_peak;
+    case Colour::map_contour: return palette.map_contour;
   }
   return Rgba{};
 }
@@ -244,6 +269,11 @@ inline constexpr const char* kColourName[] = {
     "tint.select",
     "scrim",
     "shadow",
+    "map.sea",
+    "map.low",
+    "map.high",
+    "map.peak",
+    "map.contour",
 };
 
 enum class Font : std::uint8_t {

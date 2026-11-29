@@ -2525,3 +2525,51 @@ button.lives-in, button.link, button.quick__home {
 .flow-foot .button[aria-disabled="true"] {
   opacity: 0.5;
 }
+
+/* ---- A space's map (DESIGN §4.13, D91, G27 (a)): the 3D relief, its help and its buttons. */
+.map {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.map__canvas {
+  display: block;
+  width: 100%;
+  height: clamp(320px, 62vh, 760px);
+  border: var(--size-edge-width) solid var(--rule-strong);
+  border-radius: var(--radius-card);
+  background: var(--ground-1);
+  touch-action: none;
+  cursor: grab;
+}
+
+.map__canvas:active {
+  cursor: grabbing;
+}
+
+.map__canvas:focus-visible {
+  outline: var(--size-focus-width) solid var(--gold-hi);
+  outline-offset: var(--size-focus-offset);
+}
+
+.map__help, .map__problem {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  max-width: 72ch;
+}
+
+.map__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.map__status {
+  color: var(--ink-faint);
+  font-size: var(--type-ui-sm-size);
+  margin-left: var(--space-8);
+}
