@@ -173,9 +173,11 @@ stroke  edge          478,1051   33x22   r2 w1
 text    ink.body      484,1052   21x20   glyphs 3 "Esc"
 text    ink.faint     516,1052   34x20   glyphs 5 "Close"
 stroke  gold.hi       270,   6  284x32   r4 w2
-fill    ground.3      272,  42  560x52   r2
-stroke  edge          272,  42  560x52   r2 w1
+fill    ground.3      272,  42  560x92   r2
+stroke  edge          272,  42  560x92   r2 w1
 fill    tint.select   272,  48  560x40  
 fill    gold          272,  48    2x40  
 text    ink.hi        286,  57   98x22   glyphs 12 "Keeper's name"
 text    ink.mute      396,  58   61x20   glyphs 9 "Behaviour"
+text    ink.hi        286,  97  165x22   glyphs 19 "Show the keepers' walk"
+text    ink.mute      463,  98   54x20   glyphs 7 "The isle"

@@ -62,6 +62,13 @@ struct Palette {
   Rgba map_high;
   Rgba map_peak;
   Rgba map_contour;
+  Rgba map_halo;
+  Rgba map_mark;
+  Rgba map_thread;
+  Rgba map_area;
+  Rgba map_label;
+  Rgba map_area_fill;
+  Rgba map_glow;
 };
 
 struct Sizes {
@@ -115,6 +122,13 @@ inline constexpr Variant kGrace{
         Rgba{107, 91, 64, 255},  // map.high
         Rgba{179, 166, 133, 255},  // map.peak
         Rgba{201, 166, 90, 56},  // map.contour
+        Rgba{16, 14, 11, 255},  // map.halo
+        Rgba{232, 203, 126, 255},  // map.mark
+        Rgba{224, 168, 106, 255},  // map.thread
+        Rgba{169, 198, 218, 255},  // map.area
+        Rgba{239, 231, 210, 255},  // map.label
+        Rgba{169, 198, 218, 51},  // map.area.fill
+        Rgba{227, 197, 121, 77},  // map.glow
     },
     {1.0f, 2.0f, 2.0f},
 };
@@ -156,6 +170,13 @@ inline constexpr Variant kClear{
         Rgba{107, 91, 64, 255},  // map.high
         Rgba{179, 166, 133, 255},  // map.peak
         Rgba{201, 166, 90, 56},  // map.contour
+        Rgba{16, 14, 11, 255},  // map.halo
+        Rgba{232, 203, 126, 255},  // map.mark
+        Rgba{224, 168, 106, 255},  // map.thread
+        Rgba{169, 198, 218, 255},  // map.area
+        Rgba{239, 231, 210, 255},  // map.label
+        Rgba{169, 198, 218, 51},  // map.area.fill
+        Rgba{227, 197, 121, 77},  // map.glow
     },
     {2.0f, 3.0f, 2.0f},
 };
@@ -196,8 +217,15 @@ enum class Colour : std::uint8_t {
   map_high,
   map_peak,
   map_contour,
+  map_halo,
+  map_mark,
+  map_thread,
+  map_area,
+  map_label,
+  map_area_fill,
+  map_glow,
 };
-inline constexpr int kColourCount = 34;
+inline constexpr int kColourCount = 41;
 
 constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
   switch (role) {
@@ -235,6 +263,13 @@ constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
     case Colour::map_high: return palette.map_high;
     case Colour::map_peak: return palette.map_peak;
     case Colour::map_contour: return palette.map_contour;
+    case Colour::map_halo: return palette.map_halo;
+    case Colour::map_mark: return palette.map_mark;
+    case Colour::map_thread: return palette.map_thread;
+    case Colour::map_area: return palette.map_area;
+    case Colour::map_label: return palette.map_label;
+    case Colour::map_area_fill: return palette.map_area_fill;
+    case Colour::map_glow: return palette.map_glow;
   }
   return Rgba{};
 }
@@ -274,6 +309,13 @@ inline constexpr const char* kColourName[] = {
     "map.high",
     "map.peak",
     "map.contour",
+    "map.halo",
+    "map.mark",
+    "map.thread",
+    "map.area",
+    "map.label",
+    "map.area.fill",
+    "map.glow",
 };
 
 enum class Font : std::uint8_t {

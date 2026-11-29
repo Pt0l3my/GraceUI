@@ -19,5 +19,6 @@ demo	lantern.night_only	default=Off	right={"key":"lantern.night_only","value":tr
 demo	lantern.keeper	default=The north keeper	right=none	left=none	shift_right=none	shift_left=none
 demo	lantern.trim_key	default=F9	right=none	left=none	shift_right=none	shift_left=none
 demo	lantern.oil_token	default=Missing	right=none	left=none	shift_right=none	shift_left=none	set=Set	unset=Missing
+demo	isle.walk_shown	default=Off	right={"key":"isle.walk_shown","value":true}|On	left={"key":"isle.walk_shown","value":true}|On	shift_right={"key":"isle.walk_shown","value":true}|On	shift_left={"key":"isle.walk_shown","value":true}|On
 demo	lantern.festival	default=Off	right=none	left=none	shift_right=none	shift_left=none
 demo	lantern.oil_kind	default=rapeseed	right=none	left=none	shift_right=none	shift_left=none

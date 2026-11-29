@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "2ebf66894211f51d"
+    "hash": "2dde14ddba8ec13e"
   },
   "settings": [
     {
@@ -196,6 +196,22 @@
       ],
       "home": "demo.behaviour",
       "effect": "next_request",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "isle.walk_shown",
+      "type": "bool",
+      "default": false,
+      "label": "Show the keepers' walk",
+      "help": "Shows the keepers' walk when the isle opens. The map's key still shows or hides it for a moment.",
+      "synonyms": [
+        "walk",
+        "trail",
+        "path"
+      ],
+      "home": "demo.map",
+      "effect": "now",
       "availability": "live",
       "locked": false
     },

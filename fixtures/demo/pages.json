@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 24,
+  "minor": 25,
   "categories": [
     {
       "id": "lanterns",
@@ -641,7 +641,8 @@
         "steps": [
           "Drag the land to move it, and turn or tilt it with the right button held.",
           "Zoom with the wheel, or with + and − on the focused map.",
-          "Press Home on the map to see the whole isle again."
+          "Press Home on the map to see the whole isle again.",
+          "Choose a lantern on the map to see its lamp below it."
         ]
       },
       "related": [
@@ -660,6 +661,32 @@
               "props": {
                 "map": "isle"
               }
+            }
+          ]
+        },
+        {
+          "id": "lamp",
+          "title": "The lamp chosen",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "key_value_list",
+              "topic": "lantern.lamp",
+              "props": {
+                "field": "facts"
+              }
+            }
+          ]
+        },
+        {
+          "id": "shown",
+          "title": "When the isle opens",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "isle.walk_shown"
+              ]
             }
           ]
         }
@@ -1048,6 +1075,31 @@
     {
       "id": "isle.revision",
       "shape": "state"
+    },
+    {
+      "id": "isle.lanterns",
+      "shape": "state"
+    },
+    {
+      "id": "isle.walk",
+      "shape": "state"
+    },
+    {
+      "id": "isle.walk_part",
+      "shape": "state",
+      "family": true
+    },
+    {
+      "id": "isle.harbour",
+      "shape": "state"
+    },
+    {
+      "id": "isle.names",
+      "shape": "state"
+    },
+    {
+      "id": "isle.now",
+      "shape": "state"
     }
   ],
   "commands": [
@@ -1071,7 +1123,8 @@
     "bell.hush",
     "lightings.page",
     "setup.step",
-    "setup.restart"
+    "setup.restart",
+    "isle.seen"
   ],
   "slow_commands": [
     "oil.order",
@@ -1144,7 +1197,39 @@
         8000.0,
         8000.0
       ],
-      "revision": "isle.revision"
+      "revision": "isle.revision",
+      "layers": [
+        {
+          "id": "harbour",
+          "name": "The harbour",
+          "kind": "areas",
+          "topic": "isle.harbour"
+        },
+        {
+          "id": "walk",
+          "name": "The keepers' walk",
+          "kind": "lines",
+          "topic": "isle.walk",
+          "shown": "isle.walk_shown",
+          "family": "isle.walk_part"
+        },
+        {
+          "id": "lanterns",
+          "name": "Lanterns",
+          "kind": "marks",
+          "topic": "isle.lanterns",
+          "icon": "lamp",
+          "detail_family": "lantern.lamp"
+        },
+        {
+          "id": "names",
+          "name": "Names",
+          "kind": "labels",
+          "topic": "isle.names"
+        }
+      ],
+      "now_topic": "isle.now",
+      "seen_command": "isle.seen"
     }
   ]
 }

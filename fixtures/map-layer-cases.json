@@ -1,0 +1,88 @@
+{
+ "about": "A map's layers (D307 to D310): the same bodies keep the same items, the same layers draw the same items in the same order, and the timeline draws the same points, in both views. Run by web/tests/unit/layers.test.ts and grace-view's map layer tests. Level 0's grid is 4096 by 4096 pixels. Invented places. A value {\"repeat\": x, \"times\": n} stands for a list of n copies of x, and a repeated item whose id is empty takes its index as its id.",
+ "grid": [4096, 4096],
+ "cases": [
+  {"name": "marks kept in order; a bad field leaves its mark out", "kind": "marks", "detail": true, "kept": ["a", "b", "p", "q", "r"], "body": {"items": [
+    {"id": "a", "at": [10, 20]},
+    {"id": "b", "at": [4096, 4096], "tip": "At the corner", "size": "large", "t": 5, "new": true, "detail": "b-1"},
+    {"id": "c", "at": [4097, 0]},
+    {"id": "d", "at": [0, -0.5]},
+    {"id": "e", "at": [1, 2, 3]},
+    {"id": "f", "at": ["1", 2]},
+    {"id": "g"},
+    {"id": "h", "at": [1, 1], "tip": ""},
+    {"id": "i", "at": [1, 1], "tip": "two\nlines"},
+    {"id": "j", "at": [1, 1], "tip": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+    {"id": "k", "at": [1, 1], "size": "huge"},
+    {"id": "l", "at": [1, 1], "new": "yes"},
+    {"id": "m", "at": [1, 1], "t": -1},
+    {"id": "n", "at": [1, 1], "detail": "Not A Key"},
+    {"id": "o", "at": [1, 1], "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+    {"id": "p", "at": [1, 1], "label": "Pier"},
+    {"at": [1, 1]},
+    {"id": "", "at": [1, 1]},
+    {"id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "at": [1, 1]},
+    "not an item",
+    {"id": "q", "at": [1, 1], "points": "ignored, a mark has none"},
+    {"id": "r", "at": [1.5, 2.25], "tip": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+  ]}},
+  {"name": "a detail without the layer's detail family leaves its item out", "kind": "marks", "detail": false, "kept": ["b"], "body": {"items": [
+    {"id": "a", "at": [1, 1], "detail": "a"},
+    {"id": "b", "at": [1, 1]}
+  ]}},
+  {"name": "labels need one line of text, 1 to 64 bytes", "kind": "labels", "kept": ["a", "f"], "body": {"items": [
+    {"id": "a", "at": [5, 5], "text": "The high moor", "size": "small"},
+    {"id": "b", "at": [5, 5]},
+    {"id": "c", "at": [5, 5], "text": ""},
+    {"id": "d", "at": [5, 5], "text": "ééééééééééééééééééééééééééééééééé"},
+    {"id": "e", "at": [5, 5], "text": "a\tb"},
+    {"id": "f", "at": [5, 5], "text": "éééééééééééééééééééééééééééééééé"}
+  ]}},
+  {"name": "lines: 2 to 256 points, each [x, y] or [x, y, t]", "kind": "lines", "kept": ["a", "d"], "body": {"items": [
+    {"id": "a", "points": [[0, 0], [10, 10, 5]], "fade": true},
+    {"id": "b", "points": [[0, 0]]},
+    {"id": "c", "points": {"repeat": [0, 0], "times": 257}},
+    {"id": "d", "points": {"repeat": [0, 0], "times": 256}},
+    {"id": "e", "points": [[0, 0], [1, 1, -2]]},
+    {"id": "f", "points": [[0, 0], [1, 1, 2, 3]]},
+    {"id": "g", "points": [[0, 0], [1, 1]], "fade": 1},
+    {"id": "h", "points": "no"},
+    {"id": "i", "points": [[0, 0], [5000, 1]]}
+  ]}},
+  {"name": "areas: 3 to 256 points, one simple polygon, no times", "kind": "areas", "kept": ["square", "tri"], "body": {"items": [
+    {"id": "square", "points": [[0, 0], [10, 0], [10, 10], [0, 10]]},
+    {"id": "bow", "points": [[0, 0], [10, 10], [10, 0], [0, 10]]},
+    {"id": "two", "points": [[0, 0], [10, 0]]},
+    {"id": "repeat", "points": [[0, 0], [10, 0], [10, 0], [0, 10]]},
+    {"id": "timed", "points": [[0, 0], [10, 0, 4], [10, 10]]},
+    {"id": "touch", "points": [[0, 0], [10, 0], [5, 0], [5, 10]]},
+    {"id": "tri", "points": [[0, 0], [10, 0], [5, 8]], "tip": "A wedge"}
+  ]}},
+  {"name": "parts are read from a lines layer's topic with a family alone", "kind": "lines", "parts": true, "kept": [], "parts_kept": ["one", "two", "three"], "body": {"parts": ["one", "two", "one", "Bad", 7, "three"], "items": [
+  ]}},
+  {"name": "no parts without a family", "kind": "lines", "parts": false, "body": {"parts": ["one"], "items": [{"id": "a", "points": [[0, 0], [1, 1]]}]}, "kept": ["a"], "parts_kept": []},
+  {"name": "a member holds items alone: its parts are not read", "kind": "lines", "parts": true, "topic": false, "kept": ["a"], "parts_kept": [], "body": {"parts": ["one"], "items": [
+    {"id": "a", "points": [[0, 0], [1, 1]]}
+  ]}},
+  {"name": "a body that is not an object, or items that are not a list, holds nothing", "kind": "marks", "body": {"items": {"a": 1}}, "kept": []},
+  {"name": "at most 4096 items a body", "kind": "marks", "body": {"items": {"repeat": {"id": "", "at": [1, 1]}, "times": 4100}}, "kept_count": 4096, "note": "each repeated item's id is its index (expand)"}
+ ],
+ "layers": [
+  {"name": "parts first, in the parts' order, then the topic's own; a repeated id left out", "topic": {"items": ["t1", "p1"]}, "members": [{"items": ["p2", "p1"]}, null, {"items": ["p3"]}], "kept": ["p2", "p1", "p3", "t1"]},
+  {"name": "4096 items across the parts", "topic": {"count": 100, "prefix": "t"}, "members": [{"count": 4000, "prefix": "a"}, {"count": 50, "prefix": "b"}], "kept_count": 4096, "last": "t45"}
+ ],
+ "timeline": [
+  {"name": "an untimed mark is always drawn", "kind": "marks", "item": {"id": "a", "at": [1, 1]}, "time": 0, "points": [[1, 1]]},
+  {"name": "a mark later than the time is not", "kind": "marks", "item": {"id": "a", "at": [1, 1], "t": 10}, "time": 9.5, "points": null},
+  {"name": "a mark at the time is", "kind": "marks", "item": {"id": "a", "at": [1, 1], "t": 10}, "time": 10, "points": [[1, 1]]},
+  {"name": "a line drawn to its last point by then", "kind": "lines", "item": {"id": "a", "points": [[0, 0, 1], [1, 1, 5], [2, 2], [3, 3, 9]]}, "time": 6, "points": [[0, 0, 1], [1, 1, 5], [2, 2]]},
+  {"name": "a line with one point by then is not drawn", "kind": "lines", "item": {"id": "a", "points": [[0, 0, 1], [1, 1, 5]]}, "time": 2, "points": null},
+  {"name": "a line's untimed points take its item's time", "kind": "lines", "item": {"id": "a", "t": 4, "points": [[0, 0], [1, 1], [2, 2, 8]]}, "time": 4, "points": [[0, 0], [1, 1]]},
+  {"name": "a line whose item is later is not drawn", "kind": "lines", "item": {"id": "a", "t": 4, "points": [[0, 0], [1, 1]]}, "time": 3, "points": null},
+  {"name": "an area by its item's time", "kind": "areas", "item": {"id": "a", "t": 2, "points": [[0, 0], [9, 0], [4, 7]]}, "time": 2, "points": [[0, 0], [9, 0], [4, 7]]}
+ ],
+ "timed": [
+  {"name": "no times", "items": [{"id": "a", "at": [1, 1]}], "timed": false},
+  {"name": "the earliest and the latest, items and points", "kind": "lines", "items": [{"id": "a", "t": 30, "points": [[0, 0], [1, 1, 50]]}, {"id": "b", "points": [[0, 0, 12], [2, 2]]}], "timed": true, "first": 12, "last": 50}
+ ]
+}

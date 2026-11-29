@@ -278,6 +278,12 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
+  THE LAMP CHOSEN
+  Nothing to show.
+  It appears here as soon as there is something to show.
+  WHEN THE ISLE OPENS
+  Show the keepers' walk
+  Off
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
@@ -535,6 +541,12 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
+  THE LAMP CHOSEN
+  Nothing to show.
+  It appears here as soon as there is something to show.
+  WHEN THE ISLE OPENS
+  Show the keepers' walk
+  Off
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
@@ -898,6 +910,12 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
+  THE LAMP CHOSEN
+  Nothing to show.
+  It appears here as soon as there is something to show.
+  WHEN THE ISLE OPENS
+  Show the keepers' walk
+  Off
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.

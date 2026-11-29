@@ -143,6 +143,13 @@
   --map-high: #6B5B40;
   --map-peak: #B3A685;
   --map-contour: rgb(201 166 90 / 22%);
+  --map-halo: #100E0B;
+  --map-mark: #E8CB7E;
+  --map-thread: #E0A86A;
+  --map-area: #A9C6DA;
+  --map-label: #EFE7D2;
+  --map-area-fill: rgb(169 198 218 / 20%);
+  --map-glow: rgb(227 197 121 / 30%);
   --size-edge-width: 1px;
   --size-focus-width: 2px;
   --size-focus-offset: 2px;
@@ -184,6 +191,13 @@
   --map-high: #6B5B40;
   --map-peak: #B3A685;
   --map-contour: rgb(201 166 90 / 22%);
+  --map-halo: #100E0B;
+  --map-mark: #E8CB7E;
+  --map-thread: #E0A86A;
+  --map-area: #A9C6DA;
+  --map-label: #EFE7D2;
+  --map-area-fill: rgb(169 198 218 / 20%);
+  --map-glow: rgb(227 197 121 / 30%);
   --size-edge-width: 2px;
   --size-focus-width: 3px;
   --size-focus-offset: 2px;
