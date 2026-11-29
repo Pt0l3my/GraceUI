@@ -2401,3 +2401,12 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   GraceUI's harness alone, against its Steam stand-in: the owner has no pad and no Deck, so no S4 run sees it until a
   tester with one does.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 131. A narrow table's last columns in its rows' drawers (2026-11-29, D327; GraceUI 0.2.104)
+
+- **In both views**, while a table's columns would be narrower than 96 px at the effective scale (a Steam Deck at
+  1.35, a narrow browser window), its last plain columns move into each row's drawer, before its own drawer columns;
+  the first column, a switch's and a row secret's stay. A row that fills a moved column gains the drawer's mark.
+- **What to do.** Order a table's columns most important first, as its page data already does for the first one;
+  nothing else. No new field.
+- **No change to the protocol or the ABI** (1.26, 1.14).
