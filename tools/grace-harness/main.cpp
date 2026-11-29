@@ -30,6 +30,7 @@
 #include <array>
 #include <atomic>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +43,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "client.h"  // the server suite's test client: the "pages" scenario is a browser too
@@ -1552,6 +1555,32 @@ void run_main(const std::wstring& dll) {
   state = grace.state();
   check(state.render_off == 0, "render path", "still on after every check; %llu presents, %llu frames drawn",
         static_cast<unsigned long long>(state.presents), static_cast<unsigned long long>(state.frames_drawn));
+
+  // An older graceui_test.h (EldenNet's slice 9 note, GraceUI 0.2.91): a harness whose structs are their first forms
+  // reads every field it knows, and nothing past its own struct is written; one smaller still is refused.
+  const auto older = [&](auto* get, auto probe, std::size_t first) {
+    using T = std::remove_pointer_t<decltype(probe)>;
+    alignas(T) unsigned char buffer[sizeof(T) + 64];
+    std::memset(buffer, 0xA5, sizeof buffer);
+    T* old = reinterpret_cast<T*>(buffer);
+    old->size = static_cast<std::uint32_t>(first);
+    const std::uint32_t answered = get(old);
+    const bool kept = std::all_of(buffer + first, buffer + sizeof buffer, [](unsigned char b) { return b == 0xA5; });
+    old->size = static_cast<std::uint32_t>(first - 4);
+    const std::uint32_t smaller = get(old);
+    return std::tuple{answered, kept, smaller};
+  };
+  const auto [state_answered, state_kept, state_smaller] =
+      older(grace.get_state, static_cast<GraceUiTestState*>(nullptr), offsetof(GraceUiTestState, present_prologue));
+  const auto [input_answered, input_kept, input_smaller] =
+      older(grace.get_input, static_cast<GraceUiTestInput*>(nullptr), offsetof(GraceUiTestInput, passed_presses));
+  check(state_answered == 1 && state_kept && state_smaller == 0 && input_answered == 1 && input_kept &&
+            input_smaller == 0,
+        "older test header", "GetState with 0.1's struct: %s, nothing past it written %s, a smaller one %s; GetInput "
+        "likewise: %s, %s, %s",
+        state_answered == 1 ? "filled" : "REFUSED", state_kept ? "yes" : "NO",
+        state_smaller == 0 ? "refused" : "FILLED", input_answered == 1 ? "filled" : "REFUSED",
+        input_kept ? "yes" : "NO", input_smaller == 0 ? "refused" : "FILLED");
   grace.print_log();
 }
 

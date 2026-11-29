@@ -3,6 +3,10 @@
  * graceui_test.h: graceui.dll's test-only exports, for tools/grace-harness. They exist only in a build configured with
  * GRACEUI_TEST_EXPORTS=ON, never in a release build (tools/check_safety.py --exports checks a DLL's export table), and
  * they are not part of the public ABI: no mod may call them.
+ *
+ * A struct with a `size` is filled as the ABI's own are (D315, GraceUI 0.2.91): its fields grow only at its end, and an
+ * export writes as far as the caller's `size` reaches and no further, answering 0 only to a size below the struct's
+ * first form. A harness built against an older copy of this header keeps reading every field it knows.
  */
 #ifndef GRACEUI_TEST_H
 #define GRACEUI_TEST_H
@@ -112,7 +116,8 @@ enum { GRACEUI_TEST_ANTI_CHEAT_NONE = 0, GRACEUI_TEST_ANTI_CHEAT_MODULE = 1, GRA
 
 /* Turns the test panel on (1) or off (0). */
 GRACEUI_API void GraceUI_Test_SetPanel(uint32_t on);
-/* Fills *out (out->size set by the caller); answers 1, or 0 if the size is too small. */
+/* Fills *out as far as out->size reaches (set by the caller); answers 1, or 0 if the size is smaller than GraceUI 0.1's
+ * struct, which ended at providers. */
 GRACEUI_API uint32_t GraceUI_Test_GetState(GraceUiTestState* out);
 /* Resets the allocation counters, the frame-cost and input-cost samples, and the characters Dear ImGui received. */
 GRACEUI_API void GraceUI_Test_ResetCounters(void);

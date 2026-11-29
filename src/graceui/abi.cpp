@@ -14,6 +14,30 @@
 #include <cstring>
 
 #include "graceui_test.h"
+
+namespace {
+
+// A sized test struct is filled as the ABI's own structs are (D315, GraceUI 0.2.91): a full copy filled, then as much
+// of it as the caller's `size` reaches written back, its size kept; 0 only below the struct's first form, `first`. So
+// a harness built against an older graceui_test.h keeps reading every field it knows from a newer test DLL, and
+// nothing past its own struct is written.
+template <typename T, typename Fill>
+uint32_t fill_sized(T* out, std::size_t first, Fill fill) {
+  if (out == nullptr || out->size < first) {
+    return 0;
+  }
+  T full{};
+  full.size = static_cast<uint32_t>(sizeof(T));
+  if (!fill(full)) {
+    return 0;
+  }
+  const uint32_t size = out->size;
+  std::memcpy(out, &full, std::min<std::size_t>(size, sizeof(T)));
+  out->size = size;
+  return 1;
+}
+
+}  // namespace
 #endif
 
 extern "C" {
@@ -44,11 +68,11 @@ GRACEUI_API void GraceUI_Test_SetPanel(uint32_t on) {
 
 GRACEUI_API uint32_t GraceUI_Test_GetState(GraceUiTestState* out) {
   try {
-    if (out == nullptr || out->size < sizeof(GraceUiTestState)) {
-      return 0;
-    }
-    grace::host::test_fill_state(*out);
-    return 1;
+    // GraceUI 0.1's struct ended before present_prologue (D175's).
+    return fill_sized(out, offsetof(GraceUiTestState, present_prologue), [](GraceUiTestState& full) {
+      grace::host::test_fill_state(full);
+      return true;
+    });
   } catch (...) {
     return 0;
   }
@@ -87,10 +111,8 @@ GRACEUI_API uint32_t GraceUI_Test_GetHookName(uint32_t index, char* out, uint32_
 
 GRACEUI_API uint32_t GraceUI_Test_GetHookLead(uint32_t index, GraceUiTestHookLead* out) {
   try {
-    if (out == nullptr || out->size < sizeof(GraceUiTestHookLead)) {
-      return 0;
-    }
-    return grace::host::test_fill_hook_lead(index, *out) ? 1 : 0;
+    return fill_sized(out, sizeof(GraceUiTestHookLead),
+                      [&](GraceUiTestHookLead& full) { return grace::host::test_fill_hook_lead(index, full); });
   } catch (...) {
     return 0;
   }
@@ -155,14 +177,10 @@ GRACEUI_API uint64_t GraceUI_Test_GetPanelPublished(uint64_t panel) {
 GRACEUI_API uint32_t GraceUI_Test_GetMenu(GraceUiTestMenu* out) {
   try {
     // GraceUI 0.2.33's struct ended at focus_shown: a caller built against it still gets every field it knows (D242).
-    if (out == nullptr || out->size < offsetof(GraceUiTestMenu, pad_mode)) {
-      return 0;
-    }
-    GraceUiTestMenu full{};
-    full.size = out->size;
-    grace::host::test_fill_menu(full);
-    std::memcpy(out, &full, std::min<std::size_t>(out->size, sizeof full));
-    return 1;
+    return fill_sized(out, offsetof(GraceUiTestMenu, pad_mode), [](GraceUiTestMenu& full) {
+      grace::host::test_fill_menu(full);
+      return true;
+    });
   } catch (...) {
     return 0;
   }
@@ -170,25 +188,20 @@ GRACEUI_API uint32_t GraceUI_Test_GetMenu(GraceUiTestMenu* out) {
 
 GRACEUI_API uint32_t GraceUI_Test_GetServer(GraceUiTestServer* out) {
   try {
-    if (out == nullptr || out->size < sizeof(GraceUiTestServer)) {
-      return 0;
-    }
-    grace::host::test_fill_server(*out);
-    return 1;
+    return fill_sized(out, sizeof(GraceUiTestServer), [](GraceUiTestServer& full) {
+      grace::host::test_fill_server(full);
+      return true;
+    });
   } catch (...) {
     return 0;
   }
 }
 
 GRACEUI_API uint32_t GraceUI_Test_GetHeapGuard(GraceUiTestHeapGuard* out) {
-  if (out == nullptr || out->size < sizeof(GraceUiTestHeapGuard)) {
-    return 0;
-  }
-  const uint32_t size = out->size;
-  *out = GraceUiTestHeapGuard{};
-  out->size = size;
-  grace::host::test_fill_heap_guard(*out);  // noexcept, and waits for nothing
-  return 1;
+  return fill_sized(out, sizeof(GraceUiTestHeapGuard), [](GraceUiTestHeapGuard& full) {
+    grace::host::test_fill_heap_guard(full);  // noexcept, and waits for nothing
+    return true;
+  });
 }
 
 GRACEUI_API uint32_t GraceUI_Test_HeapGuardProbe(uint32_t kind, uint32_t raise) {
@@ -335,11 +348,11 @@ GRACEUI_API uint32_t GraceUI_Test_PadRead(uint32_t user, uint32_t buttons, uint3
 
 GRACEUI_API uint32_t GraceUI_Test_GetInput(GraceUiTestInput* out) {
   try {
-    if (out == nullptr || out->size < sizeof(GraceUiTestInput)) {
-      return 0;
-    }
-    grace::host::test_fill_input(*out);
-    return 1;
+    // GraceUI 0.1's struct ended before passed_presses (D175's).
+    return fill_sized(out, offsetof(GraceUiTestInput, passed_presses), [](GraceUiTestInput& full) {
+      grace::host::test_fill_input(full);
+      return true;
+    });
   } catch (...) {
     return 0;
   }
@@ -377,10 +390,8 @@ GRACEUI_API void GraceUI_Test_SetSteamModule(const wchar_t* module_name) {
 
 GRACEUI_API uint32_t GraceUI_Test_GetNotice(uint32_t index, GraceUiTestNotice* out) {
   try {
-    if (out == nullptr || out->size < sizeof(GraceUiTestNotice)) {
-      return 0;
-    }
-    return grace::host::test_copy_notice(index, *out) ? 1 : 0;
+    return fill_sized(out, sizeof(GraceUiTestNotice),
+                      [&](GraceUiTestNotice& full) { return grace::host::test_copy_notice(index, full); });
   } catch (...) {
     return 0;
   }
@@ -395,10 +406,8 @@ GRACEUI_API void GraceUI_Test_ClearNotices(void) {
 
 GRACEUI_API uint32_t GraceUI_Test_GetConsumer(uint32_t index, GraceUiTestConsumer* out) {
   try {
-    if (out == nullptr || out->size < sizeof(GraceUiTestConsumer)) {
-      return 0;
-    }
-    return grace::host::test_copy_consumer(index, *out) ? 1 : 0;
+    return fill_sized(out, sizeof(GraceUiTestConsumer),
+                      [&](GraceUiTestConsumer& full) { return grace::host::test_copy_consumer(index, full); });
   } catch (...) {
     return 0;
   }
