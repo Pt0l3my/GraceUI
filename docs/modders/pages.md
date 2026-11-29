@@ -61,7 +61,7 @@ values. `space.state`, if declared, holds the space's greyed pages: `{"greyed": 
 | `id`, `name` | The category's id and its name on the rail |
 | `pages` | Its pages, in order; every page of the rail is in exactly the category it names (rule 2) |
 | `foot` | At the rail's foot, under a rule, after every other category (1.10) |
-| `icon` | Its line icon, one of GraceUI's own: home, spark, voice, people, map, history, sliders, pulse, tools, gear, grace, lamp, book, chat, cube, shield (1.22). Give one to every category or to none |
+| `icon` | Its line icon, one of GraceUI's own: home, spark, voice, people, map, history, sliders, pulse, tools, gear, grace, lamp, book, chat, cube, shield (1.22). Give one to every category or to none. Under 1100 px of menu width the rail shows only these marks, in both views, and a category without an icon shows its name's first letter |
 
 ## `[[page]]`
 
