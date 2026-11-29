@@ -9094,6 +9094,10 @@ void run_menu_pad(const std::wstring& dll) {
     fatal("grace-harness-steam.dll did not load");
   }
   grace.set_steam_module(L"grace-harness-steam.dll");
+  using SteamSwitchFn = void (*)(LONG);
+  // SAFETY: the stand-in's own export, of this type (steam.c).
+  const auto steam_decline = reinterpret_cast<SteamSwitchFn>(
+      reinterpret_cast<void*>(GetProcAddress(steam, "GraceHarnessSteam_SetDecline")));
   const auto calls = [&] {
     std::array<LONG, 8> out{};
     steam_calls(out.data());
@@ -9164,7 +9168,8 @@ void run_menu_pad(const std::wstring& dll) {
   const std::string scale_reset = grace.setting("ui.scale");
   check(std::string_view(menu.page) == "graceui.menu" && focus == "setting:ui.scale" && scale_before == "1.25" &&
             std::fabs(std::stod(scale_changed.empty() ? "0" : scale_changed) - 1.3) < 0.001 &&
-            scale_reset == "1.25" && slider_footer == "D-pad ← →  Change    X  Reset    B  Back",
+            scale_reset == "1.25" &&
+            slider_footer == "D-pad ← →  Change    A  Type    X  Reset    B  Back",  // A types, Steam able (D326)
         "menu by pad: a setting",
         "on %s, %s: %s, the D-pad's → made it %s, X reset it to %s; the hints \"%s\"", menu.page, focus.c_str(),
         scale_before.c_str(), scale_changed.c_str(), scale_reset.c_str(), slider_footer.c_str());
@@ -9244,6 +9249,44 @@ void run_menu_pad(const std::wstring& dll) {
         "at Menu size %s, %s's row at y %.0f; the stick down for 0.5 s (%u steps taken): %.0f (focus %s); up for 1.5 s: "
         "%.0f; Menu size reset to %s",
         largest.c_str(), held.c_str(), y_before, inputs_down, y_down, focus_down == held ? "kept" : "MOVED", y_back,
+        grace.setting("ui.scale").c_str());
+
+  // A slider's typed entry from the pad (D326): where Steam's keyboard can be shown, Menu size's footer offers A; A
+  // opens its field and the keyboard in its numeric mode, beside it; B drops the entry, the value as it was. Where
+  // Steam declines, the entry goes at once and A opens none again, its footer saying nothing of it.
+  const std::string offered(menu.footer);
+  const std::array<LONG, 8> before_slider = calls();
+  pad_menu(XINPUT_GAMEPAD_A);
+  const std::array<LONG, 8> on_slider = calls();
+  const std::string typing(menu.footer);
+  pad_menu(XINPUT_GAMEPAD_B);
+  const std::array<LONG, 8> slider_closed = calls();
+  const std::string after_b(menu.focused);
+  const std::string kept_scale = grace.setting("ui.scale");
+  if (steam_decline != nullptr) {
+    steam_decline(1);
+  }
+  pad_menu(XINPUT_GAMEPAD_A);
+  frames(game, 3);
+  menu = grace.menu();
+  const std::string declined_footer(menu.footer);
+  const std::array<LONG, 8> declined = calls();
+  pad_menu(XINPUT_GAMEPAD_A);  // A again: nothing opens now
+  const std::array<LONG, 8> again = calls();
+  if (steam_decline != nullptr) {
+    steam_decline(0);
+  }
+  check(offered.find("A  Type") != std::string::npos && on_slider[0] == before_slider[0] + 1 && on_slider[2] == 3 &&
+            typing.find("Set") != std::string::npos && slider_closed[1] > on_slider[1] &&
+            after_b == "setting:ui.scale" && kept_scale == "1.25" && steam_decline != nullptr &&
+            declined[0] == slider_closed[0] && declined_footer.find("Set") == std::string::npos &&
+            declined_footer.find("A  Type") == std::string::npos && again[0] == declined[0] &&
+            std::string(menu.focused) == "setting:ui.scale" && grace.setting("ui.scale") == "1.25",
+        "menu by pad: a slider's value typed with Steam's numeric keyboard (D326)",
+        "Menu size's footer \"%s\"; A: shown %ld (was %ld), mode %ld (3: numeric), the footer \"%s\"; B: closed %ld, "
+        "focus on %s, Menu size %s; Steam declining, A: the footer \"%s\", shown %ld; A again: shown %ld; Menu size %s",
+        offered.c_str(), on_slider[0], before_slider[0], on_slider[2], typing.c_str(), slider_closed[1],
+        after_b.c_str(), kept_scale.c_str(), declined_footer.c_str(), declined[0], again[0],
         grace.setting("ui.scale").c_str());
 
   // A held direction (D270): its press, then, held, its repeats, the first after 400 ms and then one every 80 ms (40

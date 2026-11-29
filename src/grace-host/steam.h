@@ -28,6 +28,10 @@ enum class Outcome : std::uint8_t {
 // window's client pixels, closing another holder's first.
 Outcome show_keyboard(std::uint32_t owner, std::uint32_t generation, KeyboardMode mode, std::int32_t x, std::int32_t y,
                       std::int32_t w, std::int32_t h) noexcept;
+// Whether Steam's floating keyboard can be shown here, as far as GraceUI can tell without showing one (D326): the
+// library loaded with its exports, Steam started in the game, and Steam not having declined one since the game started.
+// GraceUI's own thread; it never waits for Steam: while a mod's call holds the lock, the last answer.
+bool keyboard_possible() noexcept;
 // Closes it, if GraceUI opened it for that holder.
 void dismiss_keyboard(std::uint32_t owner, std::uint32_t generation) noexcept;
 // Closes it, if GraceUI opened it for any holder of `owner`'s (a mod's disconnect, the menu's fault).

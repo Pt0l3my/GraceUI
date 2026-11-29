@@ -48,6 +48,8 @@ constinit Exports g_exports{};
 constinit bool g_resolved = false;
 constinit std::uint32_t g_said = 0;  // the log lines already written, one each (bits)
 constinit std::atomic<std::uint64_t> g_for{kNobody};  // the holder GraceUI opened the keyboard for, and has not closed it
+constinit bool g_declined = false;                    // Steam declined a keyboard once: none is offered again (D326)
+constinit std::atomic<bool> g_possible{false};        // keyboard_possible's last answer
 
 // Under the lock.
 class Locked {
@@ -147,6 +149,8 @@ Outcome show_keyboard(std::uint32_t owner, std::uint32_t generation, KeyboardMod
     return Outcome::unavailable;
   }
   if (!g_exports.show(utils, static_cast<int>(mode), x, y, w, h)) {
+    g_declined = true;
+    g_possible.store(false, std::memory_order_relaxed);
     say_once(16, "Steam's floating keyboard: Steam declined it (it opens on a Steam Deck or in Big Picture)");
     return Outcome::unavailable;
   }
@@ -206,6 +210,17 @@ Deck on_steam_deck() noexcept {
   return answer;
 }
 
+bool keyboard_possible() noexcept {
+  if (TryAcquireSRWLockExclusive(&g_lock) == 0) {
+    return g_possible.load(std::memory_order_relaxed);  // a mod's call is in Steam: GraceUI's thread never waits
+  }
+  resolve();
+  const bool possible = g_exports.show != nullptr && !g_declined && g_exports.utils() != nullptr;
+  ReleaseSRWLockExclusive(&g_lock);
+  g_possible.store(possible, std::memory_order_relaxed);
+  return possible;
+}
+
 void follow_holder() noexcept {
   const std::uint64_t now = g_for.load(std::memory_order_acquire);
   if (now == kNobody || still_holds(owner_of(now), generation_of(now))) {
@@ -230,6 +245,7 @@ void set_module_name(const wchar_t* name) noexcept {
     g_module_name[i] = name[i];
   }
   g_resolved = false;  // looked for again, by the new name
+  g_declined = false;
   g_exports = Exports{};
   g_said = 0;
 }
