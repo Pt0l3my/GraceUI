@@ -530,6 +530,13 @@ game shipped; the browser has room for 3D, the in-game view keeps to one upload.
 **Follows from.** The owner's messages of 2026-11-14 on topography and a 3D map; [proposal 0002](proposals/0002-map.md)
 §3; D97.
 
+*Later (2026-11-29):* the owner asked for the 3D relief in game too, once the in-game map was drawn as a relief image
+(GraceUI 0.2.84): "Ah yes I wanted a 3D map. I believe the game actually render the full map visible in 3D model too.",
+and then "A want a proper 3d model that the user can drag and turn and zoom in or out." So (a) now reads: a local 3D
+relief in both views, the browser's and the game's. In game it is the texture of D301 drawn on its land's heights,
+through the browser's camera, which the player drags, turns, tilts and zooms with the mouse, the keys or the pad
+(DESIGN D305, GraceUI 0.2.85); the texture is still uploaded once a revision (G26), so a change of view uploads nothing.
+
 
 ## G28
 
