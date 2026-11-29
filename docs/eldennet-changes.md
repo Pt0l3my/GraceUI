@@ -2289,3 +2289,16 @@ and no further, and refuses only a size below the struct's first form.
 
 - **What to do.** Nothing: you may keep taking the newest test header with each pin, or stay on an older one.
 - **No change to the protocol or the ABI** (1.26, 1.13); the release build has no test exports, as before.
+
+## 121. Long trails in game (2026-11-29, D316; GraceUI 0.2.92)
+
+In 0.2.88 a line in game cost 24 vertices a draped point, so a part of your trail of a few hundred points could
+overrun the layers' budget and be left out whole. From 0.2.92 a line is thinned on screen (points 3 pixels apart,
+each run's ends kept), kept only where it comes near the frame (a lift where it left and came back, nothing drawn
+across), and drawn as one stroke with its glow at eight vertices a point. Past the budget the lines are drawn coarser
+before anything is left out. A trail of 10,240 points in forty parts at the whole view now draws every part.
+
+- **What to do.** Nothing. Keep publishing your trail in parts (§117); its parts and their points are as before.
+- **Your goldens:** in-game shots of a map with lines change a little (one smooth stroke, and its glow, as the
+  browser draws); dumps name the shape `polyline` where they named segments.
+- **No change to the protocol or the ABI** (1.26, 1.13).
