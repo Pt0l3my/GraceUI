@@ -23,3 +23,16 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     add_test(NAME grace_spaces_tests COMMAND grace_spaces_tests)
   endif()
 endif()
+
+# A mod's page data under libFuzzer (§9.1, D292): register_pages' path and the menu's layout of what it takes, Linux with
+# Clang only, -DGRACEUI_FUZZ=ON (BUILD.md runs it). The registry, the view and the page store carry its coverage.
+if(GRACEUI_FUZZ)
+  foreach(library IN ITEMS grace_spaces grace_view grace_pages)
+    target_compile_options(${library} PRIVATE -fsanitize=fuzzer-no-link)
+  endforeach()
+  add_executable(grace_registration_fuzz fuzz/registration_fuzz.cpp)
+  target_include_directories(grace_registration_fuzz PRIVATE ${CMAKE_SOURCE_DIR}/src/grace-view/tests)
+  target_link_libraries(grace_registration_fuzz PRIVATE grace_spaces grace_view grace_pages grace_protocol)
+  target_compile_options(grace_registration_fuzz PRIVATE -fsanitize=fuzzer)
+  target_link_options(grace_registration_fuzz PRIVATE -fsanitize=fuzzer)
+endif()
