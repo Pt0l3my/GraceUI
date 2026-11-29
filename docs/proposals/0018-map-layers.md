@@ -1,8 +1,9 @@
 # Proposal 0018: How a mod hands GraceUI its map's layers
 
-**Status: proposal, 2026-11-29, sent to EldenNet's session before anything is built on it (§7). To be settled under the
-owner's instruction of 2026-11-24 to carry on without asking, as DESIGN entries, once EldenNet answers. It is D91's
-remaining part: the map panel's layers, tooltips, detail pane and timeline over the base that D295 to D305 built.**
+**Status: settled, 2026-11-29, as DESIGN D307 to D312, with EldenNet's answers to §7 (§9), and built in GraceUI 0.2.88
+(protocol 1.25). It was put to EldenNet's session before anything was built on it, and settled under the owner's
+instruction of 2026-11-24 to carry on without asking. It is D91's remaining part: the map panel's layers, tooltips,
+detail pane and timeline over the base that D295 to D305 built.**
 
 ## 1. Where the map stands
 
@@ -101,3 +102,28 @@ names one, with `{map}`. The space then clears its `new` flags as it judges; Gra
 - The demo space's isle: invented layers (a few lanterns as marks, a walk as a line, a harbour as an area, names as
   labels, a timeline of the walk), in both views' goldens and the harness's map scenario: what is drawn at revisions 0
   and 1, at a timeline's earlier time, and a mark's detail opened by mouse and by keys.
+
+## 9. As settled (2026-11-29)
+
+EldenNet answered §7: (a) level 0's pixels, in whole numbers, a metre a pixel on its sheets, each sheet keeping its own
+transform; (b) the budgets fit but for a long trail, which comes in parts (D308) rather than in one larger body; (c) the
+detail as a member of a family, with no inline fields beyond `tip`; (d) `t` on every item from its event log, filtered
+on GraceUI's side, which its spoiler goldens accept since every item drawn is one it published (it republishes every
+layer and the play time after an older save is loaded, and a new game plus starts fresh layers); (e) `new` and the
+seen command, which carries how long the map was shown (`shown_ms`), so that a map open only a moment counts for
+nothing; and (f), a point of its own: a point over heights no tile shows sits at the datum, flat, never at a height
+guessed from its neighbours. Where the build differs
+from §2 to §6:
+
+- **The parts.** A lines layer names a `family` in page data, and its topic's body a list of `parts` (D308); §2 had one
+  body a layer.
+- **The detail section.** A section of blocks bound to a layer's detail family alone is not shown until an item is
+  chosen, rather than showing an empty pane (D307).
+- **In game, icons and glow** are drawn for the walk's item only, until marks are quads of the atlas baked at load: a
+  line icon as strokes is some 500 vertices, and the page's bound for a submission has room for some ten (D312). Every
+  other mark is its tone's disc on the halo.
+- **In game, a new thing** keeps a still ring until the map is first moved, rather than a flare, since the in-game
+  frame has no per-frame animation (D310; G22's later note).
+- **Areas in game** are not draped over the land, and draw their outline only up to 64 corners (D312).
+- **Glow's level** (D95: full, soft, off) is EldenNet's setting; GraceUI draws one still glow until a space can name
+  the level in page data, which waits on EldenNet (§117 of EldenNet's changes).
