@@ -19,6 +19,17 @@ test("the island's noise is integers alone: the same samples every time, which g
   for (const s of a) {
     assert.ok(Number.isInteger(s));
   }
+  // The values grace-dev's C++ copy gives too (tools/grace-dev's island test holds the same).
+  const pins = [[0, 0, -2500], [256, 256, 7698], [100, 300, -1115], [511, 7, -2500], [300, 180, 3686], [200, 350, 4392]];
+  assert.deepEqual(pins.map(([x, y]) => islandSample(x ?? 0, y ?? 0)), pins.map((p) => p[2]));
+  assert.equal(hash32(3, -4, 7), 165468685);
+  const checksum = (values: ArrayLike<number>, mask: number): number => {
+    let sum = 0;
+    for (let i = 0; i < values.length; ++i) sum = (Math.imul(sum, 31) + ((values[i] ?? 0) & mask)) >>> 0;
+    return sum;
+  };
+  assert.equal(checksum(islandImageTile(1, 3, 4, 1) ?? [], 0xff), 1271332864);
+  assert.equal(checksum(islandHeightTile(3, 4, 1) ?? [], 0xffff), 2272321755);
   // Land at the middle, sea at the corners.
   assert.ok(islandSample(256, 256) > 0, `the centre stands at ${islandSample(256, 256)}`);
   assert.ok(islandSample(0, 0) < 0);
