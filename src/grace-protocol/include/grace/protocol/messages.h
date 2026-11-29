@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 23;
-inline constexpr std::string_view kProtocolVersion = "1.23";
+inline constexpr std::uint32_t kProtocolMinor = 24;
+inline constexpr std::string_view kProtocolVersion = "1.24";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -153,6 +153,7 @@ enum class Component : std::uint8_t {
   action_button,
   wizard_steps,
   key_value_list,
+  map,
 };
 std::string_view to_string(Component value) noexcept;
 bool from_string(std::string_view text, Component& out) noexcept;
@@ -613,6 +614,37 @@ struct Category {
 bool decode(const Json& in, Category& out, const std::string& path, DecodeError& e);
 Json encode(const Category& in);
 
+// One zoom level of a map (1.24, D296): its tile grid, and its size against the finest; every level shares the top-left corner, and what lies past level 0's grid is margin.
+struct MapLevel {
+  std::vector<std::uint32_t> tiles{};
+  double scale{};
+  bool operator==(const MapLevel&) const = default;
+};
+bool decode(const Json& in, MapLevel& out, const std::string& path, DecodeError& e);
+Json encode(const MapLevel& in);
+
+// A map's height tiles (1.24, D296, D297): their grid over level 0's whole grid, and its levels; level k is ceil(tiles / 2^k) a side, each tile covering 2^k by 2^k of level 0's.
+struct MapHeights {
+  std::vector<std::uint32_t> tiles{};
+  std::uint32_t levels{};
+  bool operator==(const MapHeights&) const = default;
+};
+bool decode(const Json& in, MapHeights& out, const std::string& path, DecodeError& e);
+Json encode(const MapHeights& in);
+
+// A map a space's pages may draw (1.24, D295, D296): GraceUI asks the space for its tiles as a view needs them, and shows the map only once its revision topic, {rev, name}, is published.
+struct MapInfo {
+  std::string id{};
+  std::optional<std::string> name{};
+  std::vector<MapLevel> levels{};
+  std::optional<MapHeights> heights{};
+  std::optional<std::vector<double>> metres{};
+  std::string revision{};
+  bool operator==(const MapInfo&) const = default;
+};
+bool decode(const Json& in, MapInfo& out, const std::string& path, DecodeError& e);
+Json encode(const MapInfo& in);
+
 // A space's page data (§2.5): its rail, its pages, the topics and commands they use, and the protocol minor its components need.
 struct SpacePages {
   std::string space{};
@@ -627,6 +659,7 @@ struct SpacePages {
   std::optional<std::vector<std::string>> file_commands{};
   std::optional<std::vector<QuickSwitch>> quick{};
   std::optional<SpaceScope> scope{};
+  std::optional<std::vector<MapInfo>> maps{};
   bool operator==(const SpacePages&) const = default;
 };
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e);

@@ -126,9 +126,27 @@ TEST_CASE("the session cookie is set with its attributes, and only a token is wr
   CHECK(head_of(response).empty());
 }
 
+TEST_CASE("a 204 has no Content-Length and no content; a 503 may say when to ask again (D299)") {
+  Response none;
+  none.status = 204;
+  const std::string head = head_of(none);
+  CHECK(head.starts_with("HTTP/1.1 204 No Content\r\n"));
+  CHECK(head.find("Content-Length") == std::string::npos);
+  CHECK(head.find("Cache-Control: no-store\r\n") != std::string::npos);
+  none.content_length = 3;
+  none.content_type = "application/octet-stream";
+  CHECK(head_of(none).empty());  // a 204 with content is never written
+  Response busy;
+  busy.status = 503;
+  busy.retry_after = 1;
+  CHECK(head_of(busy).find("Retry-After: 1\r\n") != std::string::npos);
+  busy.retry_after = 0;
+  CHECK(head_of(busy).find("Retry-After") == std::string::npos);
+}
+
 TEST_CASE("the writer refuses what it does not answer, a bad media type, and a buffer too small") {
   Response response;
-  for (const std::uint16_t status : {0, 101, 199, 204, 301, 302, 304, 307, 308, 418, 599, 999}) {
+  for (const std::uint16_t status : {0, 101, 199, 301, 302, 304, 307, 308, 418, 599, 999}) {
     response.status = static_cast<std::uint16_t>(status);
     CAPTURE(status);
     CHECK(head_of(response).empty());

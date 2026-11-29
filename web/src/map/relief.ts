@@ -4,9 +4,10 @@
 // tile there, the patch is styled in GraceUI's own map tokens (a ramp by height, contour lines and hillshade). It draws
 // only when asked (a change of the view or a tile come), never in a loop (invariant 14). Holes, where there is no ground
 // or the space showed none, are left out: nothing is drawn that the space did not hand over (D90).
-import { EXAGGERATION, levelFor, mayShow, metresPerPixel, viewProjection, type Orbit } from "./camera.ts";
-import { FLOATS_PER_VERTEX, HeightField, buildPatch, heightsReady, patchIndices } from "./mesh.ts";
-import { TILE_PX, type MapDescription, type Tile, type TileKey } from "./tiles.ts";
+import { EXAGGERATION, levelFor, mayShow, metresPerPixel, viewProjection, type Mat4, type Orbit } from "./camera.ts";
+import { FLOATS_PER_VERTEX, HeightField, buildPatch, heightExtent, patchIndices, type Extent } from "./mesh.ts";
+import { HEIGHT_SAMPLES, TILE_PX, heightGrid, imageExtent, levelGrid, mapMetres, type MapDescription, type Tile,
+  type TileKey } from "./tiles.ts";
 
 const VERTEX = `#version 300 es
 in vec3 a_pos;
@@ -75,21 +76,21 @@ export interface ReliefColours {
 interface Patch {
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
-  builtAt: number;  // the field's revision of tiles when it was built
+  built: string;  // the field's level and revision of tiles when it was built
 }
+
+const LIGHT: [number, number, number] = [-0.5, 0.8, -0.35];  // from the north-west, as maps are lit
 
 /** Draws one map's relief on a canvas; the caller hands it tiles as they come and asks it to draw. */
 export class Relief {
   readonly gl: WebGL2RenderingContext;
   private readonly map: MapDescription;
-  private field: HeightField;
+  private fields: HeightField[] = [];
   private readonly program: WebGLProgram;
   private readonly indices: WebGLBuffer;
   private readonly indexCount: number;
   private readonly patches = new Map<string, Patch>();
   private readonly textures = new Map<string, WebGLTexture>();
-  private readonly none = new Set<string>();      // image tiles the space answered "none" for
-  private readonly heightsCome = new Set<string>();
   private readonly locations: Record<string, WebGLUniformLocation | null>;
   private colours: ReliefColours;
   private top = 1;
@@ -98,7 +99,7 @@ export class Relief {
     this.gl = gl;
     this.map = map;
     this.colours = colours;
-    this.field = new HeightField(map);
+    this.fields = this.newFields();
     this.program = link(gl, VERTEX, FRAGMENT);
     const indices = patchIndices();
     this.indexCount = indices.length;
@@ -112,82 +113,137 @@ export class Relief {
     }
   }
 
+  private newFields(): HeightField[] {
+    const levels = this.map.heights?.levels ?? 0;
+    if (levels === 0) return [new HeightField(this.map, 0)];  // flat
+    return Array.from({ length: levels }, (_, k) => new HeightField(this.map, k));
+  }
+
   get metres(): [number, number] {
-    return this.field.metres;
+    return mapMetres(this.map);
   }
 
   setColours(colours: ReliefColours): void {
     this.colours = colours;
   }
 
-  /** A tile has come (or "none"): heights go into the field, an image into a texture. */
+  /** A tile has come (or "none"): heights go into their level's field, an image into a texture. */
   put(key: TileKey, tile: Tile): void {
-    const text = `${key.level}/${key.x}/${key.y}`;
     if (key.kind === "height") {
-      this.heightsCome.add(`${key.x},${key.y}`);
+      const field = this.fields[key.level];
+      if (field === undefined || !field.hasHeights) return;
       if (tile.kind === "height") {
-        this.field.put(key.x, key.y, tile.samples);
-        this.top = Math.max(1, this.field.highest() * EXAGGERATION);
+        field.put(key.x, key.y, tile.samples);
+        this.top = Math.max(this.top, field.highest() * EXAGGERATION);
+      } else {
+        field.none(key.x, key.y);
       }
       return;
     }
-    if (tile.kind === "image") {
-      const gl = this.gl;
-      const texture = must(gl.createTexture(), "a texture");
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TILE_PX, TILE_PX, 0, gl.RGBA, gl.UNSIGNED_BYTE, tile.pixels);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      this.textures.set(text, texture);
-    } else {
-      this.none.add(text);
-    }
+    if (tile.kind !== "image") return;  // "none": nothing is drawn there
+    const gl = this.gl;
+    const texture = must(gl.createTexture(), "a texture");
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TILE_PX, TILE_PX, 0, gl.RGBA, gl.UNSIGNED_BYTE, tile.pixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.textures.set(`${key.level}/${key.x}/${key.y}`, texture);
   }
 
-  /** Whether a height tile has come (or was "none"), so that the caller asks for each once. */
-  heightCome(x: number, y: number): boolean {
-    return this.heightsCome.has(`${x},${y}`);
-  }
-
-  /** The height under a point of the map, for the camera's target; 0 where none has come. */
+  /** The height under a point of the map, for the camera's target: the finest level that has it; 0 where none has. */
   groundAt(x: number, z: number): number {
-    const [w, d] = this.field.metres;
-    const h = this.field.at(x / w, z / d);
-    return Number.isNaN(h) ? 0 : h * EXAGGERATION;
+    const [w, d] = this.metres;
+    for (const field of this.fields) {
+      const h = field.at(x / w, z / d);
+      if (!Number.isNaN(h)) return h * EXAGGERATION;
+    }
+    return 0;
   }
 
-  /** The image level to draw at this view, and its tiles that may show, nearest the target first. */
+  /** The height level the zoom calls for: samples about three screen pixels apart. */
+  heightLevel(o: Orbit, viewportHeight: number): number {
+    const levels = this.map.heights?.levels ?? 0;
+    if (levels === 0) return 0;
+    const [w] = this.metres;
+    const spacing0 = w / ((this.map.heights?.tiles[0] ?? 1) * (HEIGHT_SAMPLES - 1));
+    const k = Math.round(Math.log2((metresPerPixel(o, viewportHeight) * 3) / spacing0));
+    return Math.min(levels - 1, Math.max(0, k));
+  }
+
+  /** What the view needs at this orbit: the image level, its tiles that may show and the heights under them, nearest
+   * the target first. */
   visible(o: Orbit, width: number, height: number): { level: number; keys: { key: TileKey; priority: number }[] } {
-    const [w, d] = this.field.metres;
-    const level = levelFor(this.map.levels, w, metresPerPixel(o, height));
-    return { level, keys: this.tilesAt(level, o, width / Math.max(1, height)) };
+    const [w] = this.metres;
+    const level = levelFor(this.map.levels.map((l) => [l.tiles[0] ?? 1, l.tiles[1] ?? 1] as [number, number]), w,
+                           metresPerPixel(o, height));
+    const aspect = width / Math.max(1, height);
+    const keys = this.tilesAt(level, o, aspect);
+    const k = this.heightLevel(o, height);
+    const field = this.fields[k];
+    if (field !== undefined && field.hasHeights) {
+      keys.push(...this.heightTilesAt(field, o, aspect));
+    }
+    return { level, keys };
+  }
+
+  private viewOf(o: Orbit, aspect: number): Mat4 {
+    const [w, d] = this.metres;
+    return viewProjection(o, this.groundAt(o.x, o.z), aspect, Math.max(w, d));
+  }
+
+  private shows(m: Mat4, e: Extent): boolean {
+    const [w, d] = this.metres;
+    return mayShow(m, [e.u0 * w, -1, e.v0 * d], [e.u1 * w, this.top + 1, e.v1 * d]);
   }
 
   private tilesAt(level: number, o: Orbit, aspect: number): { key: TileKey; priority: number }[] {
-    const [w, d] = this.field.metres;
-    const grid = this.map.levels[level];
+    const grid = levelGrid(this.map, level);
     if (grid === undefined) return [];
-    const m = viewProjection(o, this.groundAt(o.x, o.z), aspect, Math.max(w, d));
+    const [w, d] = this.metres;
+    const m = this.viewOf(o, aspect);
     const out: { key: TileKey; priority: number }[] = [];
-    const tw = w / grid[0];
-    const td = d / grid[1];
     for (let y = 0; y < grid[1]; ++y) {
       for (let x = 0; x < grid[0]; ++x) {
-        if (!mayShow(m, [x * tw, -1, y * td], [(x + 1) * tw, this.top + 1, (y + 1) * td])) continue;
-        const priority = Math.hypot((x + 0.5) * tw - o.x, (y + 0.5) * td - o.z);
+        const e = imageExtent(this.map, level, x, y);
+        if (e === null || !this.shows(m, e)) continue;
+        const priority = Math.hypot(((e.u0 + e.u1) / 2) * w - o.x, ((e.v0 + e.v1) / 2) * d - o.z);
         out.push({ key: { kind: "image", level, x, y }, priority });
       }
     }
     return out.sort((a, b) => a.priority - b.priority);
   }
 
-  /** Draws the view: the coarsest level beneath as it has come, the chosen level over it. */
-  draw(o: Orbit, width: number, height: number): void {
+  private heightTilesAt(field: HeightField, o: Orbit, aspect: number): { key: TileKey; priority: number }[] {
+    const grid = heightGrid(this.map, field.level);
+    if (grid === undefined) return [];
+    const [w, d] = this.metres;
+    const m = this.viewOf(o, aspect);
+    const out: { key: TileKey; priority: number }[] = [];
+    for (let y = 0; y < grid[1]; ++y) {
+      for (let x = 0; x < grid[0]; ++x) {
+        const e = heightExtent(field, x, y);
+        if (e === null || !this.shows(m, e)) continue;
+        out.push({ key: { kind: "height", level: field.level, x, y },
+          priority: Math.hypot(((e.u0 + e.u1) / 2) * w - o.x, ((e.v0 + e.v1) / 2) * d - o.z) - 1e7 });
+      }
+    }
+    return out;
+  }
+
+  /** The finest field from `from` down to the coarsest whose tiles under a part have all come; null if none has. */
+  private fieldFor(e: Extent, from: number): HeightField | null {
+    for (let k = from; k < this.fields.length; ++k) {
+      const field = this.fields[k];
+      if (field !== undefined && field.ready(e)) return field;
+    }
+    return null;
+  }
+
+  private begin(o: Orbit, width: number, height: number, image: boolean): Mat4 {
     const gl = this.gl;
-    const [w, d] = this.field.metres;
     gl.viewport(0, 0, width, height);
     const [r, g, b] = this.colours.ground;
     gl.clearColor(r, g, b, 1);
@@ -195,12 +251,10 @@ export class Relief {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.useProgram(this.program);
-    const aspect = width / Math.max(1, height);
-    const m = viewProjection(o, this.groundAt(o.x, o.z), aspect, Math.max(w, d));
+    const m = this.viewOf(o, width / Math.max(1, height));
     const loc = this.locations;
     gl.uniformMatrix4fv(loc["u_vp"] ?? null, false, m);
-    const light = normalise3([-0.5, 0.8, -0.35]);  // from the north-west, as maps are lit
-    gl.uniform3fv(loc["u_light"] ?? null, light);
+    gl.uniform3fv(loc["u_light"] ?? null, normalise3(LIGHT));
     gl.uniform3fv(loc["u_sea"] ?? null, this.colours.sea);
     gl.uniform3fv(loc["u_low"] ?? null, this.colours.low);
     gl.uniform3fv(loc["u_high"] ?? null, this.colours.high);
@@ -209,73 +263,62 @@ export class Relief {
     gl.uniform1f(loc["u_top"] ?? null, this.top);
     gl.uniform1f(loc["u_step"] ?? null, 50 * EXAGGERATION);
     gl.uniform1i(loc["u_image"] ?? null, 0);
+    gl.uniform1i(loc["u_has_image"] ?? null, image ? 1 : 0);
+    return m;
+  }
+
+  /** Draws the view: the coarsest image level beneath as it has come, the chosen level over it. */
+  draw(o: Orbit, width: number, height: number): void {
+    this.begin(o, width, height, true);
+    const gl = this.gl;
     const { level } = this.visible(o, width, height);
+    const k = this.heightLevel(o, height);
     const coarsest = this.map.levels.length - 1;
     // The coarsest level first, pushed back, so the finer one wins where both have come.
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(4, 16);
-    this.drawLevel(coarsest, o, aspect);
+    this.drawLevel(coarsest, o, width / Math.max(1, height), k);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     if (level !== coarsest) {
-      this.drawLevel(level, o, aspect);
-    }
-  }
-
-  private drawLevel(level: number, o: Orbit, aspect: number): void {
-    const gl = this.gl;
-    const grid = this.map.levels[level];
-    if (grid === undefined) return;
-    for (const { key } of this.tilesAt(level, o, aspect)) {
-      const text = `${level}/${key.x}/${key.y}`;
-      const texture = this.textures.get(text);
-      if (texture === undefined) {
-        continue;  // not come, or "none": nothing is drawn there
-      }
-      if (!heightsReady(this.field, this.map, grid[0], grid[1], key.x, key.y, (x, y) => this.heightCome(x, y))) {
-        continue;
-      }
-      const patch = this.patch(text, grid[0], grid[1], key.x, key.y);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.uniform1i(this.locations["u_has_image"] ?? null, 1);
-      gl.bindVertexArray(patch.vao);
-      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+      this.drawLevel(level, o, width / Math.max(1, height), k);
     }
     gl.bindVertexArray(null);
   }
 
+  private drawLevel(level: number, o: Orbit, aspect: number, heightLevel: number): void {
+    const gl = this.gl;
+    for (const { key } of this.tilesAt(level, o, aspect)) {
+      const text = `${level}/${key.x}/${key.y}`;
+      const texture = this.textures.get(text);
+      const e = imageExtent(this.map, level, key.x, key.y);
+      if (texture === undefined || e === null) continue;  // not come, or "none": nothing is drawn there
+      const field = this.fieldFor(e, heightLevel);
+      if (field === null) continue;
+      const patch = this.patch(`i${text}`, field, e);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.bindVertexArray(patch.vao);
+      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
   /** Draws the relief styled in the map tokens alone, where heights have come, for a map shown without its image. */
   drawStyled(o: Orbit, width: number, height: number): void {
+    const m = this.begin(o, width, height, false);
     const gl = this.gl;
-    const [w, d] = this.field.metres;
-    gl.viewport(0, 0, width, height);
-    const [r, g, b] = this.colours.ground;
-    gl.clearColor(r, g, b, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.useProgram(this.program);
-    const aspect = width / Math.max(1, height);
-    const m = viewProjection(o, this.groundAt(o.x, o.z), aspect, Math.max(w, d));
-    const loc = this.locations;
-    gl.uniformMatrix4fv(loc["u_vp"] ?? null, false, m);
-    gl.uniform3fv(loc["u_light"] ?? null, normalise3([-0.5, 0.8, -0.35]));
-    gl.uniform3fv(loc["u_sea"] ?? null, this.colours.sea);
-    gl.uniform3fv(loc["u_low"] ?? null, this.colours.low);
-    gl.uniform3fv(loc["u_high"] ?? null, this.colours.high);
-    gl.uniform3fv(loc["u_peak"] ?? null, this.colours.peak);
-    gl.uniform4fv(loc["u_contour"] ?? null, this.colours.contour);
-    gl.uniform1f(loc["u_top"] ?? null, this.top);
-    gl.uniform1f(loc["u_step"] ?? null, 50 * EXAGGERATION);
-    gl.uniform1i(loc["u_has_image"] ?? null, 0);
-    // Styled, the patches follow the heights' own grid, one a height tile.
-    const [hc, hr] = this.map.heights ?? [1, 1];
-    for (let y = 0; y < hr; ++y) {
-      for (let x = 0; x < hc; ++x) {
-        if (!this.heightCome(x, y)) continue;
-        const tw = w / hc;
-        const td = d / hr;
-        if (!mayShow(m, [x * tw, -1, y * td], [(x + 1) * tw, this.top + 1, (y + 1) * td])) continue;
-        const patch = this.patch(`h/${x}/${y}`, hc, hr, x, y);
+    const k = this.heightLevel(o, height);
+    const field = this.fields[k];
+    const grid = heightGrid(this.map, k);
+    if (field === undefined || grid === undefined) {
+      return;
+    }
+    for (let y = 0; y < grid[1]; ++y) {
+      for (let x = 0; x < grid[0]; ++x) {
+        const e = heightExtent(field, x, y);
+        if (e === null || !this.shows(m, e)) continue;
+        const source = this.fieldFor(e, k);
+        if (source === null) continue;
+        const patch = this.patch(`h${k}/${x}/${y}`, source, e);
         gl.bindVertexArray(patch.vao);
         gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       }
@@ -283,13 +326,14 @@ export class Relief {
     gl.bindVertexArray(null);
   }
 
-  private patch(text: string, cols: number, rows: number, x: number, y: number): Patch {
+  private patch(text: string, field: HeightField, e: Extent): Patch {
     const gl = this.gl;
+    const built = `${field.level}:${field.revisionOfTiles}`;
     const had = this.patches.get(text);
-    if (had !== undefined && had.builtAt === this.field.revisionOfTiles) {
+    if (had !== undefined && had.built === built) {
       return had;
     }
-    const vertices = buildPatch(this.field, cols, rows, x, y);
+    const vertices = buildPatch(field, e);
     const vao = had?.vao ?? must(gl.createVertexArray(), "a vertex array");
     const buffer = had?.buffer ?? must(gl.createBuffer(), "a vertex buffer");
     gl.bindVertexArray(vao);
@@ -308,7 +352,7 @@ export class Relief {
     attribute("a_hole", 1, 8);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
     gl.bindVertexArray(null);
-    const patch = { vao, buffer, builtAt: this.field.revisionOfTiles };
+    const patch = { vao, buffer, built };
     this.patches.set(text, patch);
     return patch;
   }
@@ -325,9 +369,7 @@ export class Relief {
     }
     this.patches.clear();
     this.textures.clear();
-    this.none.clear();
-    this.heightsCome.clear();
-    this.field = new HeightField(this.map);
+    this.fields = this.newFields();
     this.top = 1;
   }
 

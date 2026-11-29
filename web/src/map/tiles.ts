@@ -4,21 +4,17 @@
 // after a 503. A tile is the space's answer, masked by it (D90): "none" draws nothing, and nothing is kept on disk (the
 // server sends no-store; the loader keeps tiles in memory only, for one revision).
 
-/** A map, as a space declares it in its page data (protocol 1.24's `maps`). */
-export interface MapDescription {
-  id: string;
-  name: string;
-  levels: [number, number][];         // each zoom level's tile grid, [columns, rows], finest first
-  heights?: [number, number];         // the height tiles' grid over the whole map
-  metres?: [number, number];          // the ground the whole map covers, with heights
-  revision: string;                   // the state topic whose body is {"rev": n}
-}
+import type { MapInfo } from "../protocol.ts";
+
+/** A map, as a space declares it in its page data (protocol 1.24's `maps`, D296). */
+export type MapDescription = MapInfo;
 
 export const TILE_PX = 256;
 export const IMAGE_BYTES = TILE_PX * TILE_PX * 4;
 export const HEIGHT_SAMPLES = 65;
 export const HEIGHT_BYTES = HEIGHT_SAMPLES * HEIGHT_SAMPLES * 2;
-export const NO_GROUND = -32768;
+export const NOT_SHOWN = -32768;  // outside the pieces the player holds: never drawn (D297)
+export const NO_GROUND = -32767;  // no ground read (water): drawn level with the ground around it
 
 export type TileKind = "image" | "height";
 
@@ -38,11 +34,48 @@ export function tileUrl(space: string, map: string, rev: number, k: TileKey): st
   return `/tiles/${encodeURIComponent(space)}/${encodeURIComponent(map)}/${k.kind}/${rev}/${k.level}/${k.x}/${k.y}`;
 }
 
+/** An image level's grid, [columns, rows]. */
+export function levelGrid(map: MapDescription, level: number): [number, number] | undefined {
+  const l = map.levels[level];
+  return l === undefined ? undefined : [l.tiles[0] ?? 1, l.tiles[1] ?? 1];
+}
+
+/** A height level's grid (D296): level k is ceil(level 0's / 2^k) a side. */
+export function heightGrid(map: MapDescription, level: number): [number, number] | undefined {
+  const h = map.heights;
+  if (h === undefined || level < 0 || level >= h.levels) return undefined;
+  const step = 2 ** level;
+  return [Math.ceil((h.tiles[0] ?? 1) / step), Math.ceil((h.tiles[1] ?? 1) / step)];
+}
+
 /** Whether a key is inside the map as declared: a level it has, and x and y inside that level's grid. */
 export function inMap(map: MapDescription, k: TileKey): boolean {
-  const grid = k.kind === "image" ? map.levels[k.level] : k.level === 0 ? map.heights : undefined;
+  const grid = k.kind === "image" ? levelGrid(map, k.level) : heightGrid(map, k.level);
   return grid !== undefined && Number.isInteger(k.x) && Number.isInteger(k.y) && k.x >= 0 && k.y >= 0 &&
     k.x < grid[0] && k.y < grid[1];
+}
+
+/** The ground level 0's whole grid covers, in metres: the map's own, or a metre a pixel. */
+export function mapMetres(map: MapDescription): [number, number] {
+  const g = levelGrid(map, 0) ?? [1, 1];
+  return [map.metres?.[0] ?? g[0] * TILE_PX, map.metres?.[1] ?? g[1] * TILE_PX];
+}
+
+/** The part of the map an image tile covers (D296), as fractions of level 0's grid, clipped to it, and how much of the
+ * tile's own uv that is; null for a tile wholly past level 0's grid (margin). */
+export function imageExtent(map: MapDescription, level: number, x: number, y: number):
+  { u0: number; v0: number; u1: number; v1: number; uMax: number; vMax: number } | null {
+  const g0 = levelGrid(map, 0);
+  const l = map.levels[level];
+  if (g0 === undefined || l === undefined || !(l.scale > 0)) return null;
+  const across = TILE_PX / l.scale;  // level 0's pixels one tile covers
+  const u0 = (x * across) / (g0[0] * TILE_PX);
+  const v0 = (y * across) / (g0[1] * TILE_PX);
+  const u1 = ((x + 1) * across) / (g0[0] * TILE_PX);
+  const v1 = ((y + 1) * across) / (g0[1] * TILE_PX);
+  if (u0 >= 1 || v0 >= 1) return null;
+  return { u0, v0, u1: Math.min(1, u1), v1: Math.min(1, v1),
+    uMax: (Math.min(1, u1) - u0) / (u1 - u0), vMax: (Math.min(1, v1) - v0) / (v1 - v0) };
 }
 
 /** A height tile's samples from its bytes (little-endian int16, the top row first), or null for any other length. */

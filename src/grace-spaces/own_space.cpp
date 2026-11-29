@@ -150,6 +150,9 @@ void OwnSpace::serve() {
           publish_topic(found->first, found->second);
         }
         break;
+      case serve::SpaceEvent::Kind::tile:
+        port_->answer_tile(event.reply, serve::TileStatus::none, {});  // GraceUI's own space has no map (D298)
+        break;
       case serve::SpaceEvent::Kind::unwatched:
         if (event.topic == "settings") {
           settings_watched_ = false;

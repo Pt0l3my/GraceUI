@@ -115,6 +115,11 @@ void TestSpace::set_on_command(std::function<void(const SpaceEvent&)> handler) {
   on_command_ = std::move(handler);
 }
 
+void TestSpace::set_on_tile(std::function<void(const SpaceEvent&)> handler) {
+  std::lock_guard lock(mutex_);
+  on_tile_ = std::move(handler);
+}
+
 std::vector<std::string> TestSpace::commands() {
   std::lock_guard lock(mutex_);
   return commands_;
@@ -202,10 +207,24 @@ void TestSpace::run() {
           commands_.push_back(event.command);
           events_.push_back("command " + event.command);
           break;
+        case SpaceEvent::Kind::tile:
+          events_.push_back("tile " + event.tile.map + (event.tile.kind == TileKind::image ? " image " : " height ") +
+                            std::to_string(event.tile.rev) + " " + std::to_string(event.tile.level) + " " +
+                            std::to_string(event.tile.x) + " " + std::to_string(event.tile.y));
+          break;
         case SpaceEvent::Kind::none:
           break;
       }
+      const auto tile_handler = on_tile_;
       lock.unlock();
+      if (event.kind == SpaceEvent::Kind::tile) {
+        if (tile_handler) {
+          tile_handler(event);
+        } else {
+          port->answer_tile(event.reply, TileStatus::none, {});
+        }
+        continue;
+      }
       if (event.kind == SpaceEvent::Kind::watched) {
         publish_topic(event.topic);
       } else if (event.kind == SpaceEvent::Kind::command) {

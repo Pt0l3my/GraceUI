@@ -38,6 +38,8 @@ class TestSpace {
   void hold(bool on);
   // Called for each command instead of answering ok; it answers through `port` itself.
   void set_on_command(std::function<void(const SpaceEvent&)> handler);
+  // Called for each tile asked for instead of answering none (D298); it answers through `port` itself, or not at all.
+  void set_on_tile(std::function<void(const SpaceEvent&)> handler);
 
   std::vector<std::string> commands();  // the names taken, in order
   std::vector<std::string> watched();   // topics watched now
@@ -50,6 +52,7 @@ class TestSpace {
 
   protocol::Json fixtures_;
   std::function<void(const SpaceEvent&)> on_command_;
+  std::function<void(const SpaceEvent&)> on_tile_;
   std::mutex mutex_;
   std::condition_variable wake_;
   bool woken_ = false;

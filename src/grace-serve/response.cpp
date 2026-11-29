@@ -95,6 +95,7 @@ std::string_view reason_phrase(std::uint16_t status) noexcept {
     case 101: return "Switching Protocols";
     case 200: return "OK";
     case 202: return "Accepted";  // an upload handed to its space (G28)
+    case 204: return "No Content";  // a tile its space answered "none" (D299)
     case 307: return "Temporary Redirect";
     case 400: return "Bad Request";
     case 403: return "Forbidden";
@@ -127,6 +128,9 @@ std::size_t write_response_head(const Response& response, std::span<char> out) n
   if (!media_type_ok(response.content_type) || (response.content_length != 0 && response.content_type.empty())) {
     return 0;
   }
+  if (response.status == 204 && (response.content_length != 0 || !response.content_type.empty())) {
+    return 0;  // a 204 has no content, and no Content-Length either (RFC 9110 §8.6)
+  }
   if ((!response.session_cookie.empty() && !valid_token(response.session_cookie)) ||
       (!response.device_cookie.empty() && !valid_token(response.device_cookie))) {
     return 0;
@@ -142,9 +146,16 @@ std::size_t write_response_head(const Response& response, std::span<char> out) n
     writer.put(response.content_type);
     writer.put("\r\n");
   }
-  writer.put("Content-Length: ");
-  writer.number(response.content_length);
-  writer.put("\r\n");
+  if (response.status != 204) {
+    writer.put("Content-Length: ");
+    writer.number(response.content_length);
+    writer.put("\r\n");
+  }
+  if (response.retry_after != 0) {
+    writer.put("Retry-After: ");
+    writer.number(response.retry_after);
+    writer.put("\r\n");
+  }
   if (response.status == 405) {
     writer.put("Allow: GET, POST\r\n");
   }

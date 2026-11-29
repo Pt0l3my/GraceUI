@@ -11,6 +11,7 @@
 
 #include "grace/pages/settings_store.h"
 #include "grace/serve/files.h"
+#include "island.h"
 #include "json_text.h"
 
 #ifndef GRACE_DEV_VERSION
@@ -631,10 +632,57 @@ struct DevHost::Live {
         case serve::SpaceEvent::Kind::command:
           command(event);
           break;
+        case serve::SpaceEvent::Kind::tile:
+          tile(event);
+          break;
         case serve::SpaceEvent::Kind::none:
           break;
       }
     }
+  }
+
+  // A tile asked for (D298): the isle's (any space's map of that id) from the invented island, at the revision its
+  // revision topic holds now; any other map's are none, since grace-dev has no tiles of its own for them.
+  void tile(const serve::SpaceEvent& event) {
+    const serve::MapBounds* map = port->description().map(event.tile.map);
+    if (map == nullptr || event.tile.map != island::kMapId) {
+      port->answer_tile(event.reply, serve::TileStatus::none, {});
+      return;
+    }
+    std::uint32_t rev = 0;
+    if (const auto found = states.find(map->revision); found != states.end()) {
+      const Json& body = found->second.has_body ? found->second.body : found->second.fixture;
+      if (body.is_object() && body.contains("rev") && body["rev"].is_number_unsigned()) {
+        rev = body["rev"].get<std::uint32_t>();
+      }
+    }
+    if (event.tile.rev != rev) {
+      port->answer_tile(event.reply, serve::TileStatus::stale, {});
+      return;
+    }
+    if (event.tile.kind == serve::TileKind::image) {
+      const auto pixels = island::image_tile(static_cast<int>(event.tile.level), static_cast<int>(event.tile.x),
+                                             static_cast<int>(event.tile.y), rev);
+      if (!pixels) {
+        port->answer_tile(event.reply, serve::TileStatus::none, {});
+      } else {
+        port->answer_tile(event.reply, serve::TileStatus::bytes, *pixels);
+      }
+      return;
+    }
+    const auto samples = island::height_tile(static_cast<int>(event.tile.level), static_cast<int>(event.tile.x),
+                                             static_cast<int>(event.tile.y), rev);
+    if (!samples) {
+      port->answer_tile(event.reply, serve::TileStatus::none, {});
+      return;
+    }
+    std::vector<std::uint8_t> bytes(samples->size() * 2);
+    for (std::size_t i = 0; i < samples->size(); ++i) {
+      const auto value = static_cast<std::uint16_t>((*samples)[i]);  // little-endian (D297)
+      bytes[i * 2] = static_cast<std::uint8_t>(value & 0xFF);
+      bytes[i * 2 + 1] = static_cast<std::uint8_t>(value >> 8);
+    }
+    port->answer_tile(event.reply, serve::TileStatus::bytes, bytes);
   }
 };
 

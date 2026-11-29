@@ -103,10 +103,25 @@ shape = "stream"
 ring = 500
 private = true  # the keeper's own words: drawn in the journal's block alone (D274)
 
+[[topic]]
+id = "isle.revision"  # the isle's map's revision and name (D296): {rev, name}; nothing of the map shows before it
+shape = "state"
+
+# ---- The isle (D296, D300): invented land of our own, its east quarter not shown until revision 1. grace-dev and the
+# web tests answer its tiles from web/src/map/island.ts and its C++ copy.
+
+[[map]]
+id = "isle"
+name = "The isle"
+levels = [{ tiles = [16, 16], scale = 1.0 }, { tiles = [8, 8], scale = 0.5 }, { tiles = [4, 4], scale = 0.25 }]
+heights = { tiles = [8, 8], levels = 3 }
+metres = [8000.0, 8000.0]
+revision = "isle.revision"
+
 [[category]]
 id = "lanterns"
 name = "Lanterns"
-pages = ["demo.overview", "demo.behaviour", "demo.keepers"]
+pages = ["demo.overview", "demo.behaviour", "demo.keepers", "demo.map"]
 icon = "lamp"  # its line icon on the rail (D277), after the category's other fields, in the schema's order
 
 [[category]]
@@ -454,6 +469,17 @@ sections = [{ id = "notes", title = "Keeper's notes", blocks = [{ kind = "compon
 id = "yours"
 name = "Your notes"
 sections = [{ id = "your_notes", title = "Your notes", blocks = [{ kind = "editor", topic = "lantern.note", editor = { save = "note.save", check = "note.check", reset = "note.reset", restore = "note.restore", draft = "note.draft", notes_label = "Your rough notes", notes_max = 400 } }] }]
+
+[[page]]
+id = "demo.map"
+category = "lanterns"
+name = "The isle"
+description = "Where the lanterns stand: the isle, to turn, tilt and look over."
+increment = "0.2"
+related = ["demo.overview"]
+help.purpose = "Look over the isle the lanterns stand on."
+help.steps = ["Drag the land to move it, and turn or tilt it with the right button held.", "Zoom with the wheel, or with + and − on the focused map.", "Press Home on the map to see the whole isle again."]
+sections = [{ id = "isle", title = "The isle", blocks = [{ kind = "component", component = "map", topic = "isle.revision", props = { map = "isle" } }] }]
 
 [[page]]
 id = "demo.lightings"

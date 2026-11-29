@@ -88,17 +88,33 @@ bool hidden(double u, std::uint32_t rev) {
   return rev < 1 && u >= 0.75;
 }
 
-std::optional<std::vector<std::int16_t>> height_tile(int x, int y, std::uint32_t rev) {
-  if (x < 0 || y < 0 || x >= kHeightTiles || y >= kHeightTiles ||
-      hidden(static_cast<double>(x) / kHeightTiles, rev)) {
+std::optional<std::vector<std::int16_t>> height_tile(int level, int x, int y, std::uint32_t rev) {
+  if (level < 0 || level >= kHeightLevels) {
     return std::nullopt;
   }
+  const int step = 1 << level;
+  const int across = (kHeightTiles + step - 1) / step;
+  if (x < 0 || y < 0 || x >= across || y >= across) {
+    return std::nullopt;
+  }
+  const int total = kHeightTiles * (kSamples - 1);
   std::vector<std::int16_t> out(static_cast<std::size_t>(kSamples) * kSamples);
+  bool shown = false;
   for (int j = 0; j < kSamples; ++j) {
     for (int i = 0; i < kSamples; ++i) {
-      const std::int32_t s = sample(x * (kSamples - 1) + i, y * (kSamples - 1) + j);
-      out[static_cast<std::size_t>(j) * kSamples + i] = static_cast<std::int16_t>(std::max<std::int32_t>(0, s));
+      const int gx = (x * (kSamples - 1) + i) * step;
+      const int gy = (y * (kSamples - 1) + j) * step;
+      std::int16_t& slot = out[static_cast<std::size_t>(j) * kSamples + i];
+      if (gx > total || gy > total || hidden(static_cast<double>(gx) / total, rev)) {
+        slot = kNotShown;
+        continue;
+      }
+      slot = static_cast<std::int16_t>(std::max<std::int32_t>(0, sample(gx, gy)));
+      shown = true;
     }
+  }
+  if (!shown) {
+    return std::nullopt;
   }
   return out;
 }

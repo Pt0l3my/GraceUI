@@ -47,6 +47,12 @@ are checked against the protocol's schema as grace-protocol's decoders check the
      live nor scoped; its state a state topic of the space's own, neither a family nor private; its command the
      space's, neither a settings nor a file command; its optional steps its own, never the last; its `then` a page of
      the rail's, in game too. An action's `opens` names another page of the space's and is no switch's.
+ 10. Maps (D296): at most 8, ids of 1 to 32 of a-z, 0-9, '.', '_' and '-', unique; one to six levels, each 1 to 64
+     tiles a side, level 0's scale 1 and each next one smaller, above 0; heights 1 to 64 tiles a side and 1 to 6
+     levels, with `metres`; metres two numbers of 1 to 1,000,000; each map's revision a state topic of the space's own,
+     neither a family nor private nor another map's, its fixture {rev, name} with rev a whole number below 2^32 and name
+     1 to 64 characters. A map block's props name one of the space's maps and nothing else, and its topic is that
+     map's revision topic.
 Exit status 0 when every space passes (and, with --check, nothing has drifted).
 """
 import argparse
@@ -115,6 +121,8 @@ def documents(path, schema):
         space_pages["quick"] = space["quick"]  # D252
     if "scope" in space:
         space_pages["scope"] = space["scope"]  # D254
+    if "map" in source:
+        space_pages["maps"] = source["map"]  # D296: each [[map]] of the space's
     settings = []
     for entry in source.get("setting", []):
         unknown = set(entry) - set(SETTING_FIELDS)
@@ -194,6 +202,7 @@ def lint(space_pages, description, fixtures, known_spaces):
     settings = {s["key"]: s for s in description["settings"]}
     topics = {t["id"]: t for t in space_pages["topics"]}
     commands = set(space_pages["commands"])
+    maps = {m["id"]: m for m in space_pages.get("maps", [])}
 
     def unique(kind, ids, where):
         seen = set()
@@ -686,6 +695,18 @@ def lint(space_pages, description, fixtures, known_spaces):
                     if "newest_first" in props and (component != "log_tail" or
                                                     not isinstance(props["newest_first"], bool)):
                         failures.append(f"{bwhere}: props.newest_first is a boolean on a log tail")
+                    if component == "map":
+                        # A map block (D296): its map one of the space's, its topic that map's revision topic.
+                        drawn = maps.get(props.get("map")) if isinstance(props.get("map"), str) else None
+                        if drawn is None:
+                            failures.append(f"{bwhere}: a map block names one of the space's maps in props.map (D296)")
+                        elif topic != drawn["revision"]:
+                            failures.append(f"{bwhere}: a map block's topic is its map's revision topic, "
+                                            f"{drawn['revision']} (D296)")
+                        if set(props) - {"map"}:
+                            failures.append(f"{bwhere}: a map block's props are its map alone (D296)")
+                    elif "map" in props:
+                        failures.append(f"{bwhere}: props.map is on a map block alone (D296)")
                     unique("row action", [a["id"] for a in block.get("row_actions", [])], bwhere)
                     for action in block.get("row_actions", []):
                         if action["command"] not in commands or not action["label"]:
@@ -754,9 +775,68 @@ def lint(space_pages, description, fixtures, known_spaces):
                     ("start" in body and not isinstance(body["start"], bool)):
                 failures.append(f"{space}: fixture {p['flow']['topic']}: a flow's state names its own steps, its "
                                 "blocked words at most 160 characters and start a boolean (D278)")
+    lint_maps(space, space_pages, topics, families, fixtures, failures)
     lint_pc_only(space, space_pages, description, failures)
     lint_private(space, space_pages, description, failures)
     return failures
+
+
+MAP_ID = re.compile(r"^[a-z0-9._-]{1,32}$")
+
+
+def lint_maps(space, space_pages, topics, families, fixtures, failures):
+    """10. A space's maps (D296): their ids, levels, heights, metres and revision topics, and those topics' fixtures."""
+    seen, revisions = set(), {}
+    for m in space_pages.get("maps", []):
+        mid = m["id"]
+        where = f"{space}: map {mid}"
+        if not MAP_ID.match(mid):
+            failures.append(f"{where}: a map's id is 1 to 32 of a-z, 0-9, '.', '_' and '-' (D296)")
+        if mid in seen:
+            failures.append(f"{where} twice")
+        seen.add(mid)
+
+        def grid(tiles, what):
+            if len(tiles) != 2 or any(not 1 <= t <= 64 for t in tiles):
+                failures.append(f"{where}: {what} is [columns, rows], 1 to 64 tiles each (D296)")
+
+        levels = m["levels"]
+        if not levels:
+            failures.append(f"{where}: a map has one to six levels (D296)")
+        last = None
+        for i, level in enumerate(levels):
+            grid(level["tiles"], f"level {i}'s grid")
+            scale = level["scale"]
+            if (i == 0 and scale != 1) or not 0 < scale <= 1 or (last is not None and scale >= last):
+                failures.append(f"{where}: level {i}'s scale: 1 for level 0, then each smaller, above 0 (D296)")
+            last = scale
+        heights = m.get("heights")
+        if heights is not None:
+            grid(heights["tiles"], "its heights' grid")
+            if not 1 <= heights["levels"] <= 6:
+                failures.append(f"{where}: its heights have 1 to 6 levels (D296)")
+            if "metres" not in m:
+                failures.append(f"{where}: a map with heights says the ground it covers in metres (D296)")
+        metres = m.get("metres")
+        if metres is not None and (len(metres) != 2 or any(not 1 <= x <= 1_000_000 for x in metres)):
+            failures.append(f"{where}: metres is [width, height], 1 to 1,000,000 each (D296)")
+        rev = m["revision"]
+        t = topics.get(rev)
+        if t is None or t["shape"] != "state" or rev in families or t.get("private") or \
+                rev in ("settings", SPACE_STATE):
+            failures.append(f"{where}: its revision {rev} is a state topic of the space's own, neither a family nor "
+                            "private (D296)")
+        if rev in revisions:
+            failures.append(f"{where}: its revision {rev} is map {revisions[rev]}'s too (D296)")
+        revisions[rev] = mid
+        body = fixtures.get(rev) if fixtures is not None else None
+        if isinstance(body, dict):
+            r, name = body.get("rev"), body.get("name")
+            if not isinstance(r, int) or isinstance(r, bool) or not 0 <= r < 2 ** 32 or \
+                    (name is not None and (not isinstance(name, str) or not 1 <= len(name) <= 64)) or \
+                    set(body) - {"rev", "name"}:
+                failures.append(f"{space}: fixture {rev}: a map's revision is {{rev, name}}, rev a whole number "
+                                "below 2^32 and name 1 to 64 characters (D296)")
 
 
 def topics_named(node):

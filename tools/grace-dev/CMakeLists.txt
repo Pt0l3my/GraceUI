@@ -45,6 +45,7 @@ add_library(grace_dev_core STATIC
   cli.cpp
   dump.cpp
   host.cpp
+  island.cpp
   json_text.cpp
   scenario.cpp
   space_data.cpp

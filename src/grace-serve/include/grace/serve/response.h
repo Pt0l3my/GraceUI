@@ -34,6 +34,9 @@ struct Response {
   // A paired device's cookie (G9, §7.2 item 16), a token: en_device=…; Path=/; Max-Age=kDeviceCookieSeconds; HttpOnly;
   // SameSite=Strict, with no Domain, so host-only. Set at pairing and renewed at each page load. Empty for none.
   std::string_view device_cookie;
+  // Retry-After in seconds (RFC 9110 §10.2.3), with a 503: a tile's space busy with as many requests as it may hold
+  // (D299). 0: none.
+  std::uint32_t retry_after = 0;
 };
 
 // Writes the head (status line, fields, the empty line) into `out`; returns its size, or 0 when the status is not one

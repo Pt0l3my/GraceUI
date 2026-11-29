@@ -58,6 +58,11 @@ Refusal check_api_request(const RequestHead& head, const Listener& listener, std
                           std::string_view cookie_value) noexcept;
 
 // A body that must be JSON (item 9): Content-Type application/json, without case, and no parameter but charset=utf-8.
+// A tile's GET (D299): an API call's checks, but a browser sends no Origin with a same-origin GET, so a missing Origin
+// is taken when Fetch Metadata says same-origin and the request is no page load; Origin, where sent, must still match.
+Refusal check_tile_request(const RequestHead& head, const Listener& listener, std::string_view cookie_name,
+                           std::string_view cookie_value) noexcept;
+
 bool content_type_is_json(const RequestHead& head) noexcept;
 // An upload's body (G28): Content-Type application/octet-stream, with no parameter.
 bool content_type_is_octets(const RequestHead& head) noexcept;

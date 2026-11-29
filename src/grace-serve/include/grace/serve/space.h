@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "grace/protocol/messages.h"
+#include "grace/serve/tiles.h"
 
 namespace grace::serve {
 
@@ -73,7 +74,17 @@ struct SpaceDescription {
     bool operator==(const SharedBody&) const = default;
   };
   std::vector<SharedBody> shared;
+  // Its maps (D296): what the tile route holds a request to before the space hears of it (D299).
+  std::vector<MapBounds> maps;
+  // The map of that id, or null.
+  const MapBounds* map(std::string_view id) const noexcept;
 };
+
+// A space's maps as registration holds them (D296): ids of 1 to 32 of a-z, 0-9, '.', '_' and '-', each once; one to six
+// levels of 1 to 64 tiles a side, level 0's scale 1 and each next smaller, above 0; heights of 1 to 64 tiles a side and
+// 1 to 6 levels, with metres; metres two numbers of 1 to 1,000,000; each revision a state topic of the space's own,
+// neither a family, private, settings nor space.state, and no two maps' the same. False, with the words why, if not.
+bool check_maps(const protocol::SpacePages& pages, std::string& why);
 
 // The framework's topic that carries a space's page data to a view (D166): every space has it, answered by the server.
 inline constexpr std::string_view kPagesTopic = "pages";
@@ -121,12 +132,33 @@ class FileBytes {
   std::vector<std::uint8_t> bytes_;
 };
 
+// A tile a view asks a space for (D298): one of its declared maps, the kind, the revision the view read, the level, and
+// x and y in that level's grid, already held to what the map declared.
+struct TileKey {
+  std::string map;
+  TileKind kind = TileKind::image;
+  std::uint32_t rev = 0;
+  std::uint32_t level = 0;
+  std::uint32_t x = 0;
+  std::uint32_t y = 0;
+  bool operator==(const TileKey&) const = default;
+};
+
+// What a space answers a tile with (D298): its bytes (of the kind's size, D297), "none" (no tile here, or nothing of it
+// shown), or "stale" (a revision no longer current).
+enum class TileStatus : std::uint8_t { bytes, none, stale };
+
+// What answer_tile says (D298): taken; refused (a wrong length, or no request waits for this reply); or too late (the
+// request had timed out, and its view got "none").
+enum class TileAnswer : std::uint8_t { ok, refused, too_late };
+
 struct SpaceEvent {
   enum class Kind : std::uint8_t {
     none,       // nothing is waiting
     watched,    // `topic` is now watched by a view: publish it (a stream from its oldest row still held)
     unwatched,  // `topic` is watched by no view: stop building it
     command,    // `command` with `args`, for the space to validate and apply, then answer(reply, ...)
+    tile,       // `tile`, for the space to answer with answer_tile(reply, ...) (D298)
   };
   Kind kind = Kind::none;
   std::string topic;
@@ -137,6 +169,8 @@ struct SpaceEvent {
   protocol::CommandView view = protocol::CommandView::browser;
   // With a file command (D226): the file, its SHA-256 checked against the ticket's; null for any other command.
   std::shared_ptr<const FileBytes> file;
+  // With tile: the tile asked for.
+  TileKey tile;
 };
 
 namespace detail {
@@ -166,6 +200,10 @@ class SpacePort {
   // The result of one command: ok, or an error code, with an optional body. False if it is both or neither, or the
   // space was removed; a result for a view that has gone is dropped.
   bool answer(const CommandRef& reply, protocol::Result result) noexcept;
+
+  // The answer to one tile request (D298), from any thread: its bytes, copied before this returns, of exactly the size
+  // of the tile's kind with TileStatus::bytes, and none with none or stale. A request is answered once.
+  TileAnswer answer_tile(const CommandRef& reply, TileStatus status, std::span<const std::uint8_t> bytes) noexcept;
 
   // False once the space has been removed from its server.
   bool registered() const noexcept;
