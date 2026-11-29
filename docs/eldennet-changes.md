@@ -2157,3 +2157,25 @@ about 1.3, on a 5:4 one from its default 1.25, and in a narrow window.
 - **Your goldens:** a dump laid out under 1100 px of menu width at its scale changes (the rail's marks, the flyout and
   a wider page); one at a wider viewport is unchanged.
 - **No change to the protocol or the ABI** (1.11).
+
+## 115. The map's tiles: how EldenNet hands GraceUI its three sheets (2026-11-29, D295 to D300; proposal 0016)
+
+This is proposal 0016 as you answered it. Nothing of it is built yet; the protocol (1.24), the ABI (1.12) and the
+server's route come in the next GraceUI versions, and this section will name the floor once they do.
+
+1. **Declare each sheet** in your page data's `maps`, with the game's three levels and their scales:
+   `{"id": "...", "levels": [{"tiles": [41, 41], "scale": 1}, {"tiles": [31, 31], "scale": 0.74857},
+   {"tiles": [9, 9], "scale": 0.19875}], "heights": {"tiles": [41, 41], "levels": N}, "metres": [10496, 10496],
+   "revision": "<state topic>"}`. Leave `name` out, or give a generic word: the sheet's own name is game text.
+2. **Publish the revision topic** as `{"rev": n, "name": "<the sheet's name from the player's game>"}` once the sheet
+   may be shown. Until then GraceUI shows nothing of the map (invariant 2). Never reuse a rev within a session.
+3. **Answer `GRACEUI_EVENT_TILE`** with `answer_tile`, from any thread of yours: an image tile as RGBA8 256 × 256, a
+   height tile as 65 × 65 int16 decimetres, or `GRACEUI_TILE_NONE`. In a height tile, −32768 marks a sample outside the
+   pieces held (never drawn) and −32767 one with no ground read (water: drawn level with the ground around it). Level k
+   of the heights covers 2^k × 2^k of level 0's tiles, averaged by you.
+4. **Raise the revision** when a piece is gained and when the cache is first built; answer "none" at once before then.
+
+- **What GraceUI does for you:** it checks every request against what you declared before you hear of it, keeps tiles
+  in memory only (no-store in the browser), empties a sheet's cache at its new revision and your space's when you
+  register again, and draws the 3D relief in the browser and the map in game.
+- **Your goldens:** unchanged until you declare a map.
