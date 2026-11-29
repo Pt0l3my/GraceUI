@@ -187,6 +187,10 @@ build-linux-fuzz/bin/grace_registration_fuzz -max_total_time=600 -max_len=65536 
   -dict=src/grace-protocol/fuzz/frame.dict <a corpus folder> <the seed folder>
 ```
 
+A mod's author can seed it with their own spaces: `--from` takes a compiled space folder (pages.json, settings.json
+and topics.json if any, as `check:space` and grace-dev read one) in place of the repository's own, once for each:
+`fuzz_seeds.py --space-seeds <a seed folder> --from <a space folder> --from <another>`.
+
 Each input lays out every page it registers, so it runs about 40 a second. Its first run, on 2026-11-29 at GraceUI
 0.2.81: 24,878 runs in 600 s, 19,160 coverage edges, none failing.
 
