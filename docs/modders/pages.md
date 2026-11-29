@@ -129,7 +129,8 @@ says the map was shown long enough for your own rule; GraceUI keeps no record of
 moving by keys, F (Ctrl+F stays search), or the right stick's press in game, goes to the item nearest the middle; the
 arrows step to the next the way they point, Enter shows its detail and Escape goes back to moving the map. In game,
 every mark is drawn with its layer's line icon and its glow, from sprites baked into the atlas at warm-up (0.2.89,
-D313).
+D313), and a line as one stroke with its glow, thinned on screen and drawn coarser rather than torn when a map holds
+more than the menu can draw (0.2.92, D316).
 
 ## `[[category]]`
 

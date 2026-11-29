@@ -44,6 +44,9 @@ enum class Shape : std::uint8_t {
              // layer's area (D312)
   sprite,    // a part of the shared atlas (`texture`, `uv`) over the rectangle, in the item's colour at its alpha: a
              // map mark's disc, glow or line icon, baked at warm-up (D313)
+  polyline,  // an open stroke `width` wide in the item's colour through mesh_vertices[mesh_first, +mesh_count), its
+             // joins mitred: each vertex's `u` its alpha (0 to 1, a fade), `v` 1 where a new run starts (the pen
+             // lifted); the rectangle bounds it (a map layer's line, D316)
 };
 
 // Where a triangle points (D247).

@@ -44,6 +44,7 @@ protocol::MapTone default_tone(protocol::MapLayerKind kind) noexcept;
 struct MapScreenPoint {
   float x = 0;
   float y = 0;
+  bool lift = false;  // a line's point that starts a new run: the line was off the frame before it (D316)
   bool operator==(const MapScreenPoint&) const = default;
 };
 
@@ -51,8 +52,8 @@ struct MapScreenPoint {
 struct MapPlaced {
   std::uint16_t layer = 0;        // its layer's index among those drawn
   std::uint32_t item = 0;         // its index among its layer's items
-  std::uint32_t first = 0;        // its points in MapPlacement::points: a mark's or label's one, a line's draped, an
-  std::uint32_t count = 0;        // area's outline draped
+  std::uint32_t first = 0;        // its points in MapPlacement::points: a mark's or label's one, a line's draped and
+  std::uint32_t count = 0;        // thinned in runs on the frame (D316), an area's corners
   MapScreenPoint anchor{};        // where its focus ring and its words in the status line belong
   Rect box{};                     // a label's words, or a mark's own label
   bool labelled = false;          // a mark's own label is drawn beside it

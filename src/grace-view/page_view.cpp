@@ -216,6 +216,37 @@ struct Cursor {
     item.index_count = static_cast<std::uint32_t>(indices.size());
     out.items.push_back(item);
   }
+  // A line through `points` (D316), `width` wide, its older points fainter with `fade` (from a third of `alpha` to
+  // whole along it), a point with `lift` starting a new run.
+  void polyline(const MapScreenPoint* points, std::uint32_t count, float width, Colour c, std::uint8_t alpha,
+                bool fade) {
+    if (count < 2) {
+      return;
+    }
+    Item item;
+    item.shape = Shape::polyline;
+    item.colour = c;
+    item.alpha = alpha;
+    item.clip = clip;
+    item.width = width;
+    item.mesh_first = static_cast<std::uint32_t>(out.mesh_vertices.size());
+    float x0 = points[0].x;
+    float y0 = points[0].y;
+    float x1 = x0;
+    float y1 = y0;
+    for (std::uint32_t k = 0; k < count; ++k) {
+      const MapScreenPoint& p = points[k];
+      const float a = fade ? (90.0f + 165.0f * static_cast<float>(k) / static_cast<float>(count - 1)) / 255.0f : 1.0f;
+      out.mesh_vertices.push_back(MeshVertex{p.x, p.y, a, p.lift ? 1.0f : 0.0f});
+      x0 = std::min(x0, p.x);
+      y0 = std::min(y0, p.y);
+      x1 = std::max(x1, p.x);
+      y1 = std::max(y1, p.y);
+    }
+    item.mesh_count = count;
+    item.rect = Rect{x0 - width, y0 - width, x1 - x0 + 2 * width, y1 - y0 + 2 * width};
+    out.items.push_back(item);
+  }
   void diamond(Rect r, Colour c) {
     Item item;
     item.shape = Shape::diamond;
@@ -6767,14 +6798,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             c.segment(a.x, a.y, b.x, b.y, tone, std::max(1.0f, (walked ? 2.5f : 1.5f) * s), 255, k > 0);
           }
         } else if (layer.kind == protocol::MapLayerKind::lines) {
-          const std::size_t n = pts.size();
-          for (std::size_t k = 1; k < n; ++k) {
-            // A trail's older points fainter (D89): from a third to whole along it.
-            const auto alpha = static_cast<std::uint8_t>(
-                item.fade ? 90 + (165 * k) / std::max<std::size_t>(1, n - 1) : 255);
-            c.segment(pts[k - 1].x, pts[k - 1].y, pts[k].x, pts[k].y, tone, std::round((walked ? 4 : 3) * s), alpha,
-                      k > 1);
+          // One stroke through its runs on the frame (D316), its still glow under it at the map's level (G22 (a),
+          // D314), as the browser's; a trail's older points fainter (D89).
+          const auto n = static_cast<std::uint32_t>(pts.size());
+          if (glow > 0) {
+            c.polyline(pts.data(), n, std::round((walked ? 9 : 6) * s), Colour::map_glow, glow, false);
           }
+          c.polyline(pts.data(), n, std::round((walked ? 4 : 3) * s), tone, 255, item.fade);
         } else if (layer.kind == protocol::MapLayerKind::marks) {
           const float x = p.anchor.x;
           const float yy = p.anchor.y;

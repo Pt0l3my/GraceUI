@@ -600,3 +600,96 @@ TEST_CASE("the map's layers at their most, over the relief: within a mod's limit
   CHECK(baked_stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
   MESSAGE("with the marks baked: ", more.size(), " items drawn, ", baked_stats.vertices, " vertices");
 }
+
+TEST_CASE("a polyline: four vertices a point, one strip a run, nothing drawn across a lift (D316)") {
+  view::DisplayList list;
+  list.generation = 1;
+  list.clips.push_back(view::Rect{0, 0, 1e6f, 1e6f});
+  Item item;
+  item.shape = Shape::polyline;
+  item.colour = tokens::Colour::map_thread;
+  item.width = 3;
+  item.rect = view::Rect{0, 0, 400, 100};
+  item.mesh_first = 0;
+  item.mesh_count = 5;
+  list.mesh_vertices = {{10, 10, 1, 0}, {100, 20, 1, 0}, {200, 10, 1, 0}, {300, 50, 0.5f, 1}, {390, 60, 1, 0}};
+  list.items.push_back(item);
+  abi::DrawListData out;
+  const draw::Stats stats = draw::tessellate(list, tokens::kGrace.colour, kAtlas, out);
+  CHECK(stats.vertices == 20);
+  CHECK(stats.indices == (2 + 1) * 18);  // the first run's two segments, the second's one
+  // The fourth point's solid edge at half the alpha: its fade.
+  CHECK((out.vertices[13].colour >> 24) == ((out.vertices[1].colour >> 24) + 1) / 2);  // rounded
+  // No triangle joins the third point to the fourth.
+  for (std::size_t i = 0; i < out.indices.size(); i += 3) {
+    bool third = false;
+    bool fourth = false;
+    for (std::size_t j = 0; j < 3; ++j) {
+      third = third || (out.indices[i + j] >= 8 && out.indices[i + j] < 12);
+      fourth = fourth || (out.indices[i + j] >= 12 && out.indices[i + j] < 16);
+    }
+    CHECK_FALSE((third && fourth));
+  }
+  CHECK(list.dump().find("polyline") != std::string::npos);
+}
+
+TEST_CASE("a long trail in game: forty parts of 256 points, every one drawn within a mod's bounds (D316)") {
+  view::PageView page;
+  std::string why;
+  const auto& s = view::test::space("demo");
+  REQUIRE(page.load(view::test::decoded<protocol::SpacePages>(s.pages),
+                    view::test::decoded<protocol::SettingsDescription>(s.settings), why));
+  REQUIRE(page.open("demo.map"));
+  page.set_values(protocol::Json::object({{"isle.walk_shown", true}}));
+  page.set_topic("isle.revision", protocol::Json::object({{"rev", 1}}));
+  auto land = std::make_shared<view::ReliefField>();
+  land->columns = 65;
+  land->rows = 65;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  land->samples.assign(65 * 65, 50.0f);
+  land->top = 50;
+  constexpr std::uint64_t kMap = 0x4D41500000000000ull;
+  page.set_map_texture("isle",
+                       view::PageView::MapTexture{view::PageView::MapPicture::ready, kMap, 2048, 2048, 1, land});
+  // A wandering walk of 10,240 points, three level-0 pixels a step, in forty lines of 256, each starting where the last
+  // ended, as a space publishes a trail in its parts (D308).
+  protocol::Json lines = protocol::Json::array();
+  double x = 2048;
+  double y = 2048;
+  for (int part = 0; part < 40; ++part) {
+    protocol::Json points = protocol::Json::array();
+    for (int k = 0; k < 256; ++k) {
+      const int step = part * 255 + k;
+      const double a = std::sin(step / 97.0) * 3.1 + std::cos(step / 23.0);
+      x = std::clamp(x + 3 * std::cos(a), 10.0, 4086.0);
+      y = std::clamp(y + 3 * std::sin(a), 10.0, 4086.0);
+      points.push_back({x, y});
+    }
+    lines.push_back({{"id", "w" + std::to_string(part)}, {"points", points}});
+    x = points.back()[0].get<double>();
+    y = points.back()[1].get<double>();
+  }
+  page.set_topic("isle.walk", protocol::Json{{"items", lines}});
+  view::DisplayList list;
+  page.layout(view::Viewport{1920, 1080, 1}, view::test::fonts(), list);
+  const std::vector<std::string> drawn = page.map_items_drawn("isle");
+  const auto parts = std::count_if(drawn.begin(), drawn.end(), [](const std::string& id) {
+    return id.starts_with("walk/");
+  });
+  CHECK(parts == 40);  // every part of it, where segments of their own would have spent the budget on a few
+  abi::DrawListData out;
+  const draw::Stats stats = draw::tessellate(list, tokens::kGrace.colour, kAtlas, out);
+  abi::DrawContext context;
+  context.width = 1920;
+  context.height = 1080;
+  context.atlas = kAtlas.texture;
+  context.atlas_generation = 1;
+  context.textures = &kMap;
+  context.texture_count = 1;
+  out.atlas_generation = 1;
+  CHECK(abi::check_draw_list(out, context) == abi::Refusal::none);
+  CHECK(stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
+  CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
+  MESSAGE("the map page with a trail of 10,240 points: ", parts, " parts drawn, ", stats.vertices, " vertices");
+}

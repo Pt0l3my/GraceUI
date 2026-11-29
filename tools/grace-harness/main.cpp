@@ -5740,6 +5740,18 @@ void run_menu_map(const std::wstring& dll) {
     return grace.menu_shows(words) != 0;
   };
   const bool legend = shown_soon("The keepers' walk") && shown_soon("Up to");
+  // The walk, which its setting opens hidden, shown from the legend: its line drawn in one stroke (D316).
+  for (int i = 0; i < 24 && std::string_view(grace.menu().focused) != "map-layer:isle/walk"; ++i) {
+    press(window, VK_UP, 0x48);
+    step(2);
+  }
+  for (int i = 0; i < 24 && std::string_view(grace.menu().focused) != "map-layer:isle/walk"; ++i) {
+    press(window, VK_DOWN, 0x50);
+    step(2);
+  }
+  const bool walk_entry = std::string_view(grace.menu().focused) == "map-layer:isle/walk";
+  press(window, VK_RETURN, 0x1C);
+  step(4);
   for (int i = 0; i < 24 && std::string_view(grace.menu().focused) != "map:isle"; ++i) {
     press(window, VK_UP, 0x48);
     step(2);
@@ -5775,12 +5787,14 @@ void run_menu_map(const std::wstring& dll) {
   const bool told = seen_commands.size() == 1 && seen.value("map", std::string()) == "isle" &&
                     seen.contains("shown_ms") && seen["shown_ms"].is_number_integer() &&
                     seen["shown_ms"].get<std::int64_t>() > 0;
-  check(legend && on_isle && found && lamp && detail && walk_ended && told && baked,
+  check(legend && walk_entry && on_isle && found && lamp && detail && walk_ended && told && baked,
         "map: its layers drawn with their legend, the marks from the atlas; F walks them to a lamp, Enter shows its "
         "detail; the close says the isle was seen (D307 to D313)",
-        "legend and timeline %s; marks baked %s, %u sprites drawn; focus on the map %s; F found the high moor %s; the "
-        "arrows reached the lamp %s; its detail %s; Esc back to moving %s; seen command(s) %zu: %s",
-        legend ? "shown" : "NOT SHOWN", marks.map_sprites == 1 ? "yes" : "NO", marks.sprites_drawn,
+        "legend and timeline %s; the walk shown from it %s; marks baked %s, %u sprites drawn; focus on the map %s; F "
+        "found the high moor %s; the arrows reached the lamp %s; its detail %s; Esc back to moving %s; seen "
+        "command(s) %zu: %s",
+        legend ? "shown" : "NOT SHOWN", walk_entry ? "yes" : "NO", marks.map_sprites == 1 ? "yes" : "NO",
+        marks.sprites_drawn,
         on_isle ? "yes" : "NO", found ? "yes" : "NO", lamp ? "yes" : "NO", detail ? "shown" : "NOT SHOWN",
         walk_ended ? "yes" : "NO", seen_commands.size(), seen.dump().c_str());
   grace.print_log();
