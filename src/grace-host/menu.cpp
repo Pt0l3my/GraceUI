@@ -245,6 +245,7 @@ struct State {
   std::uint64_t pad_edit = 0;
   bool keyboard_wanted = false;         // the edit seen began from a pad: Steam's floating keyboard, once laid out
   bool keyboard_asked = false;          // asked for that edit: closed when the field is let go
+  bool pad_keyboard = false;            // Steam's keyboard can be shown: a pad's A types a slider's value (D326)
   bool hints_shown = true;              // the key hints drawn: View on a pad turns them off and on (D242)
   bool pad_drawn = false;               // the last published layout's, under g_view_lock (the tests')
   bool hints_drawn = true;
@@ -1064,13 +1065,14 @@ void keyboard_let_go(State& m) {
   m.keyboard_asked = false;
 }
 
-void follow_keyboard(State& m) {
+// True if the edit was dropped (a slider's typed entry with no keyboard after all, D326): the page is laid out again.
+bool follow_keyboard(State& m) {
   const grace::view::PageView& view = active_view(m);
   if (!view.editing()) {
     keyboard_let_go(m);
     m.edit_view = nullptr;
     m.edit_seen = 0;
-    return;
+    return false;
   }
   if (&view != m.edit_view || view.edit_serial() != m.edit_seen) {
     keyboard_let_go(m);  // another edit: the last one's keyboard goes, and this one's is its own
@@ -1080,7 +1082,7 @@ void follow_keyboard(State& m) {
   }
   const grace::view::Rect box = view.edit_box();
   if (!m.keyboard_wanted || box.w <= 0 || box.h <= 0) {
-    return;
+    return false;
   }
   m.keyboard_wanted = false;
   m.keyboard_asked = true;
@@ -1089,7 +1091,19 @@ void follow_keyboard(State& m) {
   auto w = static_cast<std::int32_t>(box.w);
   auto h = static_cast<std::int32_t>(box.h);
   input::buffer_to_client(x, y, w, h);
-  steam::show_keyboard(steam::kMenu, m.generation, steam::KeyboardMode::single_line, x, y, w, h);
+  // A slider's typed entry in Steam's numeric mode (D326); every other field one line.
+  const bool number = view.edit_number();
+  const steam::Outcome shown = steam::show_keyboard(
+      steam::kMenu, m.generation, number ? steam::KeyboardMode::numeric : steam::KeyboardMode::single_line, x, y, w, h);
+  if (shown == steam::Outcome::unavailable && number) {
+    // Steam declined after all: a pad cannot type the number, so its entry goes as Escape drops it, and a pad's A opens
+    // none again this session (D326). A text field stays, as D275 has it: the keyboard may type into it.
+    m.pad_keyboard = false;
+    active_view(m).set_pad_keyboard(false);
+    active_view(m).edit(grace::view::PageView::EditInput{grace::view::PageView::EditKey::escape});
+    return true;
+  }
+  return false;
 }
 
 void publish(State& m) {
@@ -1111,9 +1125,13 @@ void publish(State& m) {
   if (m.spaces[m.active]->id + "\n" + std::string(active_view(m).page()) != m.shown_page) {
     active_view(m).forget_feeds();  // another page or space: what its live feeds hold is not new (D325)
   }
-  active_view(m).layout(grace::view::Viewport{static_cast<float>(m.width), static_cast<float>(m.height), scale},
-                        *fonts, m.list);
-  follow_keyboard(m);  // the field's box as just laid out, before the list is published (D275)
+  active_view(m).set_pad_keyboard(m.pad_keyboard);  // a pad's A types a slider's value where Steam can (D326)
+  const grace::view::Viewport viewport{static_cast<float>(m.width), static_cast<float>(m.height), scale};
+  active_view(m).layout(viewport, *fonts, m.list);
+  if (follow_keyboard(m)) {  // the field's box as just laid out, before the list is published (D275)
+    active_view(m).layout(viewport, *fonts, m.list);  // ... or the entry dropped, with no keyboard for it (D326)
+    follow_keyboard(m);
+  }
   grace::draw::Atlas atlas{grace::abi::kAtlasTexture, 0.0f, 0.0f};
   atlas::white_pixel(atlas.white_u, atlas.white_v);
   const grace::tokens::Palette& palette = m.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour;
@@ -1584,6 +1602,7 @@ void serve_menu() {
       m.moved = false;        // and a flow that asks may still land on it (D278)
       m.opened_ms = now;
       active_view(m).forget_feeds();  // and the rows its live feeds hold are not new (D325)
+      m.pad_keyboard = steam::keyboard_possible();  // whether a pad can type a slider's value (D326)
     }
     m.away = false;  // back from an Alt+Tab: the page, row, confirmation, field and sheet as they were (G40)
     watch(m, true);

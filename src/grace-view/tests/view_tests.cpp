@@ -1693,7 +1693,8 @@ TEST_CASE("a slider's typed entry in game: Enter from the keyboard, Enter sets, 
   DisplayList list;
   view.layout(Viewport{}, test::fonts(), list);
   CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back");
-  // A pad's A opens no field (a pad has its arrows; Steam's keyboard is not built yet), and its footer says nothing of it.
+  // A pad's A opens no field where Steam's keyboard cannot be shown (a pad has its arrows), and its footer says nothing
+  // of it (D326; the host's word, set_pad_keyboard, is no by default).
   CHECK(view.input(Input{Key::activate, false, true}).kind == Action::Kind::none);
   CHECK_FALSE(view.editing());
   view.set_pad_mode(true);
@@ -5064,4 +5065,32 @@ TEST_CASE("a live feed's new rows in game: each arrival tinted under its rows un
   rows(7);
   lay();
   CHECK(list.tint_count == 1);
+}
+
+TEST_CASE("a slider's typed entry from a pad, where Steam's keyboard can show: A opens it, its footer says so (D326)") {
+  PageView view = loaded("graceui", "graceui.menu");
+  REQUIRE(move_to(view, "setting:ui.scale"));
+  view.set_pad_keyboard(true);
+  view.set_pad_mode(true);
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(view.footer().find("Type") != std::string::npos);
+  CHECK(view.input(Input{Key::activate, false, true}).kind == Action::Kind::none);
+  REQUIRE(view.editing());
+  CHECK(view.edit_number());  // the host opens Steam's keyboard in its numeric mode for it
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(view.edit_box().w > 0);
+  // The host's Escape, when Steam declined after all: the entry dropped, the value as it was.
+  view.edit(PageView::EditInput{PageView::EditKey::escape});
+  CHECK_FALSE(view.editing());
+  CHECK(view.focused() == "setting:ui.scale");
+  // A text setting's field is no number: Steam's keyboard opens for it in one line, as before (D275).
+  PageView text = loaded("demo", "demo.behaviour");
+  text.set_pad_keyboard(true);
+  press(text, Key::next_tab);  // its Keeper tab
+  press(text, Key::next_tab);
+  REQUIRE(move_to(text, "setting:lantern.keeper"));
+  text.input(Input{Key::activate, false, true});
+  REQUIRE(text.editing());
+  CHECK_FALSE(text.edit_number());
 }

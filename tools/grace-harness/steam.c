@@ -14,6 +14,7 @@ static int g_utils_v011;
 static volatile LONG g_shown;
 static volatile LONG g_dismissed;
 static volatile LONG g_mode = -1;
+static volatile LONG g_decline = 0; /* 1: Steam declines every keyboard, as off a Steam Deck and Big Picture (D326) */
 static volatile LONG g_x;
 static volatile LONG g_y;
 static volatile LONG g_w;
@@ -49,10 +50,16 @@ __declspec(dllexport) void GraceHarnessSteam_SetDeck(LONG on) { InterlockedExcha
 
 __declspec(dllexport) void GraceHarnessSteam_SetStarted(LONG on) { InterlockedExchange(&g_started, on); }
 
+/* The pad scenario's: whether Steam declines a keyboard from now on (D326). */
+__declspec(dllexport) void GraceHarnessSteam_SetDecline(LONG on) { InterlockedExchange(&g_decline, on); }
+
 __declspec(dllexport) bool SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput(void* utils, int mode, int x, int y, int w,
                                                                             int h) {
   if (utils != &g_utils_v011) {
     InterlockedExchange(&g_newest, 0);
+  }
+  if (InterlockedCompareExchange(&g_decline, 0, 0) != 0) {
+    return false;
   }
   InterlockedExchange(&g_mode, mode);
   InterlockedExchange(&g_x, x);

@@ -4738,6 +4738,14 @@ std::int64_t PageView::next_due() const noexcept {
   return due;
 }
 
+bool PageView::edit_number() const noexcept {
+  if (edit_.kind != EditKind::setting) {
+    return false;
+  }
+  const Setting* s = setting(edit_.id);
+  return s != nullptr && numeric(s->type);
+}
+
 std::int64_t PageView::tint_due() const noexcept {
   std::int64_t due = 0;
   for (const auto& [topic, seen] : feeds_) {
@@ -5778,9 +5786,11 @@ Action PageView::input_body(const Input& in) {
                        kSettingTextMax, secret);
             return {};
           }
-          if (numeric(s->type) && !in.pad && !s->locked && !greyed(*s) && s->availability != "later") {
-            // A slider's typed entry (§3.8, D266), from the keyboard: its value in GraceUI's own field, all of it
-            // chosen, so that what is typed replaces it. A pad has its arrows (Steam's keyboard is not built yet).
+          if (numeric(s->type) && (!in.pad || pad_keyboard_) && !s->locked && !greyed(*s) &&
+              s->availability != "later") {
+            // A slider's typed entry (§3.8, D266): its value in GraceUI's own field, all of it chosen, so that what is
+            // typed replaces it. From a pad only where Steam's floating keyboard can be shown, which the host opens
+            // for it in its numeric mode (D326); else a pad has its arrows.
             const Json& v = value(s->key);
             start_edit(EditKind::setting, s->key, plain_number(*s, v.is_number() ? v.get<double>() : 0.0),
                        kTypedNumberMax, false);
@@ -8959,8 +8969,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         hints = changes ? "← →  Change    Enter  Go to its page    Esc  Back" : "Enter  Go to its page    Esc  Back";
       } else if (f.kind == FocusKind::setting) {
         const Setting& st = settings_[f.index];
-        // Enter types a value from the keyboard (D266); a pad has no keyboard yet, so its footer leaves it out.
-        hints = numeric(st.type) && !st.locked && !greyed(st) && st.availability != "later" && !pad_mode_
+        // Enter types a value from the keyboard (D266); a pad's A, where Steam's keyboard can be shown (D326).
+        hints = numeric(st.type) && !st.locked && !greyed(st) && st.availability != "later" &&
+                        (!pad_mode_ || pad_keyboard_)
                     ? "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back"
                 : numeric(st.type) ? "← →  Change    Shift+← →  By ten    R  Reset    Esc  Back"
                 : st.type == SettingType::bool_ ? "Enter  Toggle    R  Reset    Esc  Back"

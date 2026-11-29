@@ -2391,3 +2391,13 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   tinted publishes them to a `live_feed`; a `log_tail` is never tinted.
 - **No change to the protocol or the ABI** (1.26, 1.14). The test build's `GraceUiTestMenu` gains
   `reveal_fade_frames`, `tint_fade_frames` and `tints`, appended.
+
+## 130. A slider's value typed from a pad (2026-11-29, D326; GraceUI 0.2.103)
+
+- **In game**, where Steam's floating keyboard can be shown (a Steam Deck, or Big Picture), a pad's A on a focused
+  slider opens its typed entry with Steam's keyboard in its numeric mode; the footer offers "A  Type". Where Steam
+  declines, the entry closes at once and A does nothing on a slider for the rest of the session.
+- **What to do.** Nothing for EldenNet's pages: every integer, number and duration setting gains it. It is checked by
+  GraceUI's harness alone, against its Steam stand-in: the owner has no pad and no Deck, so no S4 run sees it until a
+  tester with one does.
+- **No change to the protocol or the ABI** (1.26, 1.14).

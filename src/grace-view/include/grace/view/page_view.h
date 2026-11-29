@@ -305,6 +305,11 @@ class PageView {
   // field's edit from the next even when one press ends the first and begins the second.
   Rect edit_box() const noexcept { return edit_box_; }
   std::uint64_t edit_serial() const noexcept { return edit_serial_; }
+  // Whether the edit is a slider's typed entry (D266): Steam's keyboard opens for it in its numeric mode (D326).
+  bool edit_number() const noexcept;
+  // Whether a pad can type here, the host's word: Steam's floating keyboard can be shown (D326). A pad's A on a
+  // slider then opens its typed entry, and its footer says so; else a pad has its arrows alone.
+  void set_pad_keyboard(bool on) noexcept { pad_keyboard_ = on; }
   // A command the space took, by where its refusal's words would have gone: a form's fields empty again (D195), a
   // report's Save its words under it (D263); a flow's button takes presses again, Done opening the flow's next page,
   // and an action that opens a page opens it if the page that sent it is still open (D278).
@@ -869,6 +874,7 @@ class PageView {
   std::map<std::string, FeedSeen, std::less<>> feeds_;
   std::string feeds_page_;
   bool reduce_motion_ = false;
+  bool pad_keyboard_ = false;  // set_pad_keyboard's
   // A new row's tint, held, then faded (§3.10).
   static constexpr std::int64_t kTintMs = tokens::dur::row_tint.ms + tokens::dur::row_fade.ms;
   // When the newest of the feeds' tints ends, or 0 with none: the host wakes then, so that the list drops it.
