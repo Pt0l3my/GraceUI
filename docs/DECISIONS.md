@@ -657,7 +657,7 @@ in 2025-26.
 
 ## G31
 
-**The menu's pointer** · *Open since 2026-11-20*
+**The menu's pointer** · *Open since 2026-11-20 · Decided by the owner 2026-11-20, as recommended*
 
 **Question.** In game, the menu and a mod's panel that holds the mouse show Dear ImGui's own arrow, drawn by the host
 (§5.5): a white arrow with a black edge, which looks nothing like the rest of Grace. Asked at the look review whether it
@@ -693,7 +693,7 @@ B with a lit edge, C with one glint played once (a loop being against invariant 
 
 ## G32
 
-**Quieting a mod's notices** · *Open since 2026-11-20*
+**Quieting a mod's notices** · *Open since 2026-11-20 · Decided by the owner 2026-11-20, as recommended*
 
 **Question.** Each mod sets its notices' durations (D134), and the player has no say over a chatty mod. SkyrimNet's
 dashboard has a switch for its in-game notices (research note SND), which led to the question whether GraceUI, as the
@@ -724,7 +724,8 @@ joins in 0.2 rather than 0.6 (D173 amended).
 
 ## G33
 
-**Five additions for mods' pages** · *Open since 2026-11-20*
+**Five additions for mods' pages** · *Open since 2026-11-20 · Decided by the owner 2026-11-20, as recommended,
+(4) as revised*
 
 **Question.** EldenNet's session, building its first pages, asked for six things; D184 built the first (a mod's
 key-value lists, check lists, stat tiles and sentences drawn in game). The other five change the page data's format or

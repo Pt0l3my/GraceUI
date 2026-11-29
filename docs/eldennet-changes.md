@@ -2381,3 +2381,13 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **What to do.** Nothing. The spike report's `buffers` row (D322) now lists only pairs of a format and a path that
   were drawn.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 129. What opens fades in, and a live feed's new rows (2026-11-29, D325; GraceUI 0.2.102)
+
+- **In game**, a section's body, a table row's drawer, the Quick switches menu, the capture's modal and a sheet fade
+  in over 100 ms when they open, and close at once; a live feed's new rows are tinted under them for a second, then
+  the tint fades over 300 ms. With Reduce motion, neither. The browser does the same.
+- **What to do.** Nothing: a live feed's rows are new by their seq, which GraceUI keeps. A mod that wants its rows
+  tinted publishes them to a `live_feed`; a `log_tail` is never tinted.
+- **No change to the protocol or the ABI** (1.26, 1.14). The test build's `GraceUiTestMenu` gains
+  `reveal_fade_frames`, `tint_fade_frames` and `tints`, appended.
