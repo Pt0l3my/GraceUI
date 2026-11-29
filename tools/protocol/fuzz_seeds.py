@@ -9,7 +9,8 @@
   --space-seeds DIR
                 writes grace_registration_fuzz's seeds into DIR (D292): each space folder of the repository's own
                 (fixtures/demo, fixtures/graceui, grace-dev's tidepool) as the fuzzer reads one, its page data, a NUL,
-                its settings description, a NUL and its topics, the space's id made the fuzzer's own ("fuzz")
+                its settings description, a NUL and its topics, the space's id made the fuzzer's own ("fuzz"); it
+                prints each seed's size, and warns of one past -max_len=65536 with the -max_len to pass
   --from FOLDER with --space-seeds: a space folder to seed from instead (pages.json, settings.json and topics.json if
                 any, as check:space reads one), such as a mod's own; repeat it for several
 
@@ -67,9 +68,14 @@ def seeds(folder: pathlib.Path) -> int:
     return count
 
 
+MAX_LEN = 65536  # BUILD.md's -max_len for grace_registration_fuzz: libFuzzer cuts a longer seed without a word
+
+
 def space_seeds(folder: pathlib.Path, spaces: list[pathlib.Path]) -> int:
+    """Writes the seeds and says each one's size; past MAX_LEN, it warns with the -max_len that keeps a seed whole."""
     folder.mkdir(parents=True, exist_ok=True)
     count = 0
+    largest = 0
     for space in spaces:
         if not (space / "pages.json").is_file() or not (space / "settings.json").is_file():
             raise SystemExit(f"fuzz seeds: {space.name} holds no pages.json and settings.json")
@@ -78,8 +84,19 @@ def space_seeds(folder: pathlib.Path, spaces: list[pathlib.Path]) -> int:
         settings = (space / "settings.json").read_text(encoding="utf-8")
         topics = (space / "topics.json").read_text(encoding="utf-8") if (space / "topics.json").exists() else "{}"
         seed = json.dumps(pages) + "\0" + settings + "\0" + topics
-        (folder / f"space-{count:02d}-{space.name}").write_text(seed, encoding="utf-8")
+        name = f"space-{count:02d}-{space.name}"
+        (folder / name).write_text(seed, encoding="utf-8")
+        size = len(seed.encode("utf-8"))
+        largest = max(largest, size)
+        print(f"fuzz seeds: {name}: {size} bytes")
         count += 1
+    if largest > MAX_LEN:
+        wanted = MAX_LEN
+        while wanted < largest:
+            wanted *= 2
+        print(f"fuzz seeds: warning: the largest seed is {largest} bytes, past -max_len={MAX_LEN}, which would cut it: "
+              f"run the fuzzer with -max_len={wanted}, and with -timeout=120 for a space this large (BUILD.md)",
+              file=sys.stderr)
     return count
 
 

@@ -5,6 +5,7 @@
 // own). Pure: no Win32, no ImGui; the page view draws it and the host gives it characters and keys.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -101,21 +102,59 @@ std::vector<TextField::Line> TextField::wrap(float width, Measure&& measure) con
     lines.push_back(Line{0, 0});
     return lines;
   }
+  const std::string_view text(text_);
+  const auto fits = [&](std::size_t from, std::size_t to) { return measure(text.substr(from, to - from)) <= width; };
+  // The first character boundary at or after `at`, within the text.
+  const auto boundary = [&](std::size_t at) {
+    while (at < n && !at_boundary(text, at)) {
+      ++at;
+    }
+    return at < n ? at : n;
+  };
   while (begin < n) {
-    // The longest run from begin that fits, ending after a space if one does; else as many characters as fit.
-    std::size_t fit = begin;        // the end of the longest run that fits
-    std::size_t last_break = begin; // the end of the longest such run that ends after a space
-    std::size_t at = begin;
-    while (at < n) {
-      const std::size_t after = next(at);
-      if (measure(std::string_view(text_).substr(begin, after - begin)) > width && text_[at] != ' ') {
-        break;  // a space may hang past the edge: it stays on the line it ends
+    // The longest run from begin that fits, ending after a space if one does; else as many characters as fit. A run's
+    // width never shrinks as it grows (no tracking is negative), so its end is found by doubling a step until a run
+    // does not fit, then halving between the two: a few measures a line rather than one a character, which had made
+    // a long paragraph's wrapping cost each line's length squared (found by EldenNet's fuzz run on its space,
+    // 2026-11-29).
+    std::size_t lo = begin;  // a run to it fits
+    std::size_t hi = n + 1;  // a run to it does not (n + 1: none found yet)
+    for (std::size_t step = 32;; step *= 2) {
+      const std::size_t probe = boundary(std::min(n, lo + step));
+      if (!fits(begin, probe)) {
+        hi = probe;
+        break;
       }
-      fit = after;
-      if (text_[at] == ' ') {
-        last_break = after;
+      lo = probe;
+      if (probe == n) {
+        break;
       }
-      at = after;
+    }
+    while (hi <= n) {
+      const std::size_t after = next(lo);
+      if (after >= hi) {
+        break;  // lo and hi are neighbours: lo is the longest run that fits
+      }
+      std::size_t mid = boundary(lo + (hi - lo) / 2);
+      if (mid >= hi || mid <= lo) {
+        mid = after;
+      }
+      if (fits(begin, mid)) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    std::size_t fit = lo;  // the end of the longest run that fits
+    while (fit < n && text_[fit] == ' ') {
+      fit = next(fit);  // a space may hang past the edge: it stays on the line it ends
+    }
+    std::size_t last_break = begin;  // the end of the longest such run that ends after a space
+    for (std::size_t at = fit; at > begin; --at) {
+      if (text_[at - 1] == ' ') {
+        last_break = at;
+        break;
+      }
     }
     std::size_t end = fit;
     if (fit < n && last_break > begin) {
