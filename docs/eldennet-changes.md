@@ -2397,6 +2397,7 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **In game**, where Steam's floating keyboard can be shown (a Steam Deck, or Big Picture), a pad's A on a focused
   slider opens its typed entry with Steam's keyboard in its numeric mode; the footer offers "A  Type". Where Steam
   declines, the entry closes at once and A does nothing on a slider for the rest of the session.
-- **What to do.** Nothing for EldenNet's pages: every integer, number and duration setting gains it. S4's run on the
-  Deck may check that the numeric keyboard comes up beside the field.
+- **What to do.** Nothing for EldenNet's pages: every integer, number and duration setting gains it. It is checked by
+  GraceUI's harness alone, against its Steam stand-in: the owner has no pad and no Deck, so no S4 run sees it until a
+  tester with one does.
 - **No change to the protocol or the ABI** (1.26, 1.14).
