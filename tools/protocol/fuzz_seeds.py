@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""tools/protocol/fuzz_seeds.py: what grace_frame_fuzz starts from (BUILD.md).
+
+  --seeds DIR   writes the golden frames (src/grace-protocol/tests/golden/frames.jsonl), one a file, into DIR
+  --dict        writes src/grace-protocol/fuzz/frame.dict from protocol.toml: every message kind, field name, command
+                name and enum value, quoted as a JSON string, so that the fuzzer reaches every kind of frame sooner
+  --check       fails if frame.dict is not what --dict would write (CTest: protocol_fuzz_dict)
+
+The standard library only; run with python3 -I.
+"""
+import argparse
+import json
+import pathlib
+import sys
+import tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCHEMA = ROOT / "src" / "grace-protocol" / "protocol.toml"
+GOLDEN = ROOT / "src" / "grace-protocol" / "tests" / "golden" / "frames.jsonl"
+DICT = ROOT / "src" / "grace-protocol" / "fuzz" / "frame.dict"
+
+HEADER = (
+    "# frame.dict: grace_frame_fuzz's words (BUILD.md), written by tools/protocol/fuzz_seeds.py --dict from\n"
+    "# src/grace-protocol/protocol.toml: every message kind, field name, command name and enum value, each quoted as a\n"
+    "# JSON string. Never edit it; CTest's protocol_fuzz_dict fails when it is stale.\n"
+)
+
+
+def words(schema: dict) -> list[str]:
+    found: set[str] = set(schema.get("messages", {})) | set(schema.get("commands", {}))
+    for group in ("messages", "types", "commands"):
+        for entry in schema.get(group, {}).values():
+            for field in entry.get("fields", []):
+                found.add(field["name"])
+    for enum in schema.get("enums", {}).values():
+        found.update(enum.get("values", []))
+    found.update(("v", "t", "space", "id", "topic", "body", "rev", "ok", "error"))  # the envelope's own
+    return sorted(w for w in found if isinstance(w, str) and w)
+
+
+def dictionary() -> str:
+    with SCHEMA.open("rb") as f:
+        schema = tomllib.load(f)
+    lines = ['"\\"%s\\""' % w.replace("\\", "\\\\").replace('"', '\\"') for w in words(schema)]
+    return HEADER + "\n".join(lines) + "\n"
+
+
+def seeds(folder: pathlib.Path) -> int:
+    folder.mkdir(parents=True, exist_ok=True)
+    count = 0
+    for line in GOLDEN.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        frame = entry["frame"]
+        (folder / f"golden-{count:03d}.json").write_text(frame if isinstance(frame, str) else json.dumps(frame),
+                                                        encoding="utf-8")
+        count += 1
+    return count
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--seeds", type=pathlib.Path, help="write the golden frames into this folder, one a file")
+    parser.add_argument("--dict", action="store_true", help="write src/grace-protocol/fuzz/frame.dict")
+    parser.add_argument("--check", action="store_true", help="fail if frame.dict is stale")
+    args = parser.parse_args()
+    if args.seeds is not None:
+        print(f"fuzz seeds: wrote {seeds(args.seeds)} golden frames")
+    if args.dict:
+        DICT.write_text(dictionary(), encoding="utf-8")
+        print(f"fuzz seeds: wrote {DICT.relative_to(ROOT)}")
+    if args.check:
+        if not DICT.exists() or DICT.read_text(encoding="utf-8") != dictionary():
+            print("fuzz seeds: src/grace-protocol/fuzz/frame.dict is stale: run tools/protocol/fuzz_seeds.py --dict",
+                  file=sys.stderr)
+            return 1
+        print("fuzz seeds: frame.dict is current")
+    if args.seeds is None and not args.dict and not args.check:
+        parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
