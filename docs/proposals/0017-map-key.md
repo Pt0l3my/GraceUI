@@ -4,6 +4,14 @@
 the owner's instruction of 2026-11-24 to carry on without asking, as DESIGN entries, once EldenNet answers. It settles
 the map key's input side (map part d); Settings › Map itself is EldenNet's page (G20 (a)).**
 
+**Settled, 2026-11-29: DESIGN D306, built in GraceUI 0.2.87 (ABI 1.13).** EldenNet's answers: (a) the default is the
+game's own map key, G on the keyboard, provisional until the game's key assignments are read; no pad chord (the pad
+keeps the game's map button), so §2 item 7 stays GraceUI's rule but is not built yet, and a page key with a chord is
+refused; (b) 500 ms is reasonable, kept EST, and the hold (§2 item 4) waits on EldenNet's check in the game that a key
+unmasked while held reads as a press, the second press being enough meanwhile; (c) focus on the map block, as a flow
+lands. As built, a page key is armed only while its page is among its space's pages for the game's view, and a press
+where the menu cannot open shows no notice.
+
 ## 1. What G25 (a) asks of GraceUI
 
 G25 (a), decided on 2026-11-15: a setting, off by default; with it on, the map key opens GraceUI's map, and the key

@@ -484,6 +484,12 @@ the game's archives remain.
 
 **Owner's words.** "A setting, off by default (Recommended)".
 
+*Later (2026-11-29):* GraceUI's side built in GraceUI 0.2.87 as a page key (DESIGN D306, proposal 0017 with EldenNet's
+answers): the map key opens GraceUI's map, and pressed again there closes it and reaches the game, which opens its own.
+The hold waits on EldenNet's check in the game that a key unmasked while held reads as a press there; until then the
+second press is the way to the game's map. The setting is EldenNet's (Settings › Map, D95), which pauses and resumes the
+key.
+
 ## G26
 
 **In game, how is the game's map kept to what the player has reached?** · *Open since 2026-11-14 · Decided by the owner 2026-11-15, as recommended when put again*
