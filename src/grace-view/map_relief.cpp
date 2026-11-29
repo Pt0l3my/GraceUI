@@ -200,6 +200,33 @@ bool relief_ground_at(const Orbit& o, const ReliefField& field, Rect frame, floa
   return true;
 }
 
+ReliefProjection relief_projection(const ReliefField& field, const Orbit& o, Rect frame) noexcept {
+  ReliefProjection p;
+  p.frame = frame;
+  p.field = &field;
+  if (frame.w > 0 && frame.h > 0) {
+    p.m = view_projection(o, ground_of(o, field), frame.w / frame.h, std::max(field.metres_w, field.metres_h));
+  }
+  return p;
+}
+
+bool ReliefProjection::project(float x, float z, float& px, float& py) const noexcept {
+  if (field == nullptr || frame.w <= 0 || frame.h <= 0) {
+    return false;
+  }
+  const float h = field->at(x / field->metres_w, z / field->metres_h);
+  const float y = std::isnan(h) ? 0.0f : h * kExaggeration;  // not shown: at the datum, flat, never guessed
+  const float cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+  const float cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+  const float cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (cw <= 1e-4f) {
+    return false;
+  }
+  px = frame.x + (cx / cw + 1) / 2 * frame.w;
+  py = frame.y + (1 - cy / cw) / 2 * frame.h;
+  return true;
+}
+
 Item relief_mesh(const ReliefField& field, const Orbit& o, Rect frame, std::uint64_t texture, DisplayList& out) {
   Item item;
   item.shape = Shape::mesh;

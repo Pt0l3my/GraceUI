@@ -8,6 +8,7 @@ import { EXAGGERATION, project, type Mat4 } from "./camera.ts";
 import { itemAt, type ItemSize, type MapItem, type MapPoint } from "./layers.ts";
 import type { Icon, MapLayerKind, MapTone } from "../protocol.ts";
 import { ICON_SIZE, ICONS } from "../icons.ts";
+import { parseColour } from "./relief.ts";
 
 /** A layer as the view draws it: its items already read (layers.ts), its tone resolved, and whether it is shown. */
 export interface ShownLayer {
@@ -31,6 +32,7 @@ export interface Placed {
   points: { x: number; y: number }[];  // a mark's or label's one; a line's draped; an area's outline, draped
   anchor: { x: number; y: number };    // where its tooltip and focus ring sit
   box?: { x: number; y: number; w: number; h: number };  // a label's text, for the rule that labels never meet
+  labelled?: boolean;                  // a mark's own label is drawn beside it (it met nothing placed before it)
 }
 
 /** The ground under the map: metres per level-0 pixel, and the height under a point in metres (NaN where not shown). */
@@ -90,9 +92,9 @@ function meets(a: { x: number; y: number; w: number; h: number }, b: { x: number
 }
 
 /**
- * Every shown item placed at the timeline's `time`, bottom layer first and in each layer's order. A label that would
- * meet one placed before it is left out, as is a mark's own label; an item wholly off the canvas is left out.
- * `measure` gives a text's width at a size in CSS pixels.
+ * Every shown item placed at the timeline's `time`, bottom layer first and in each layer's order. A mark claims its
+ * disc; a label, or a mark's own label, that would meet a mark or a label placed before it is left out (the mark
+ * stays); an item wholly off the canvas is left out. `measure` gives a text's width at a size in CSS pixels.
  */
 export function place(layers: ShownLayer[], m: Mat4, ground: Ground, width: number, height: number, time: number,
                       measure: (text: string, px: number) => number): Placed[] {
@@ -113,7 +115,17 @@ export function place(layers: ShownLayer[], m: Mat4, ground: Ground, width: numb
           boxes.push(box);
           out.push({ layer: li, item, points: [p], anchor: p, box });
         } else {
-          out.push({ layer: li, item, points: [p], anchor: p });
+          const r = MARK_RADIUS[item.size];
+          boxes.push({ x: p.x - r, y: p.y - r, w: 2 * r, h: 2 * r });
+          let labelled = false;
+          if (item.text !== "") {
+            const px = LABEL_PX.small;
+            const w = measure(item.text, px);
+            const box = { x: p.x + r + 3, y: p.y - px / 2 - 3, w: w + 6, h: px + 6 };
+            labelled = !boxes.some((b) => meets(b, box));
+            if (labelled) boxes.push(box);
+          }
+          out.push({ layer: li, item, points: [p], anchor: p, labelled });
         }
         continue;
       }
@@ -192,11 +204,16 @@ export function nearest(placed: Placed[], x: number, y: number): number {
 
 /**
  * The focus walk's step (§4's focus in game, the same in the browser): from one item to the nearest in a direction
- * (dx, dy on the canvas), an item more across than along costing more; -1 where there is none that way.
+ * (dx, dy on the canvas), an item more across than along costing more; -1 where there is none that way. Items at one
+ * place (a mark at an area's middle) are walked in turn first, in the order they are drawn, whichever arrow it is.
  */
 export function stepFrom(placed: Placed[], from: number, dx: number, dy: number): number {
   const a = placed[from]?.anchor;
   if (a === undefined) return -1;
+  for (let i = from + 1; i < placed.length; ++i) {
+    const b = (placed[i] as Placed).anchor;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 2) return i;
+  }
   let best = -1;
   let bestScore = Infinity;
   placed.forEach((it, i) => {
@@ -205,7 +222,7 @@ export function stepFrom(placed: Placed[], from: number, dx: number, dy: number)
     const vy = it.anchor.y - a.y;
     const along = vx * dx + vy * dy;
     const distance = Math.hypot(vx, vy);
-    if (along <= 0 || distance === 0) return;
+    if (along <= 0 || distance < 2) return;  // at its own place: walked in turn above, never stepped back to
     const score = distance * (1 + 2 * (1 - along / distance));
     if (score < bestScore) {
       best = i;
@@ -226,7 +243,10 @@ export interface OverlayColours {
 
 export function overlayColours(read: (name: string) => string): OverlayColours {
   const v = (name: string): string => read(name).trim();
-  const fill = (name: string): string => `color-mix(in srgb, ${v(name)} 20%, transparent)`;
+  const fill = (name: string): string => {  // a tone's fill, as map.area.fill is map.area's: a fifth of it
+    const [r, g, b] = parseColour(v(name));
+    return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / 20%)`;
+  };
   return {
     halo: v("--map-halo"),
     tone: { mark: v("--map-mark"), thread: v("--map-thread"), area: v("--map-area"), label: v("--map-label") },
@@ -343,7 +363,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, placed: Placed[], lay
       ctx.strokeStyle = tone;
       ctx.stroke();
       icon(ctx, layer.icon, x, y, r, tone);
-      if (it.item.text !== "") {
+      if (it.labelled === true) {
         words(ctx, it.item.text, x + r + 6, y, LABEL_PX.small, state.sans, tone, colours.halo, "left");
       }
     } else {

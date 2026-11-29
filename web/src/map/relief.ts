@@ -163,6 +163,28 @@ export class Relief {
     return 0;
   }
 
+  /** The height under a point of the map in metres, as the space gave it, the finest level that has it first; NaN where
+   * none has it (not shown: a layer's point there sits at the datum, flat, EldenNet's answer (f)). */
+  heightAt(x: number, z: number): number {
+    const [w, d] = this.metres;
+    for (const field of this.fields) {
+      const h = field.at(x / w, z / d);
+      if (!Number.isNaN(h)) return h;
+    }
+    return Number.NaN;
+  }
+
+  /** Metres between level 0's height samples, the step a layer's line is draped over the land at. */
+  get sampleStep(): number {
+    const [w] = this.metres;
+    return w / ((this.map.heights?.tiles[0] ?? 1) * (HEIGHT_SAMPLES - 1));
+  }
+
+  /** The camera's view and projection for a canvas of this aspect, as the relief draws with it. */
+  matrix(o: Orbit, width: number, height: number): Mat4 {
+    return this.viewOf(o, width / Math.max(1, height));
+  }
+
   /** The height level the zoom calls for: samples about three screen pixels apart. */
   heightLevel(o: Orbit, viewportHeight: number): number {
     const levels = this.map.heights?.levels ?? 0;

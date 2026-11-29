@@ -7,6 +7,7 @@
 // drawn on it.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -63,6 +64,18 @@ std::string relief_status(const Orbit& o);
 // The ground point under a point of the frame (its pixels), at the target's height; false if the ray meets none.
 bool relief_ground_at(const Orbit& o, const ReliefField& field, Rect frame, float px, float py, float& x,
                       float& z) noexcept;
+
+// The camera's view and projection for a frame, as the relief is drawn with it: a point of the map at the height the
+// field gives under it (the datum, flat, where the field shows none: EldenNet's answer (f) to proposal 0018) onto the
+// frame's pixels (D312).
+struct ReliefProjection {
+  std::array<float, 16> m{};  // column-major, as the browser's
+  Rect frame{};
+  const ReliefField* field = nullptr;
+  // A point of the ground, in metres east and south; false behind the eye.
+  bool project(float x, float z, float& px, float& py) const noexcept;
+};
+ReliefProjection relief_projection(const ReliefField& field, const Orbit& o, Rect frame) noexcept;
 
 // Writes the relief's mesh for `frame` into `out`: its vertices (on the display, with the texture's uv) appended to
 // out.mesh_vertices and its triangles' indices, farthest first, to out.mesh_indices; answers the item that draws them

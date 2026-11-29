@@ -327,3 +327,13 @@ export function itemsTimed(items: MapItem[]): { first: number; last: number } | 
   }
   return span;
 }
+
+/** Play seconds as the timeline says them: "2 h 05 min", "12 min", "40 s". */
+export function playTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h} h ${String(m).padStart(2, "0")} min`;
+  if (m > 0) return `${m} min`;
+  return `${s} s`;
+}

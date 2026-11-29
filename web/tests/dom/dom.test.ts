@@ -1764,6 +1764,67 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("the isle's layers: the legend, the focus walk, a lantern's detail, the timeline, the seen command (D307–D311)",
+       async () => {
+    const { page, problems, close } = await fresh();
+    try {
+      await page.locator(".rail__foot [data-rail='category:records']").click();
+      await page.locator(".rail__foot [data-rail='page:demo.map']").click();
+      await page.locator("main[data-page='demo.map']").waitFor();
+      const canvas = page.locator("canvas.map__canvas");
+      await page.waitForFunction(() => document.querySelector(".map__status")?.textContent?.startsWith("Facing"));
+      // The legend: every published layer, bottom to top; the walk hidden, as its setting opens it (D307).
+      await page.locator(".map__key").first().waitFor();
+      assert.deepEqual(await page.locator(".map__key").evaluateAll((els) => els.map((e) =>
+        [e.textContent, e.getAttribute("aria-pressed")])),
+      [["The harbour", "true"], ["The keepers' walk", "false"], ["Lanterns", "true"], ["Names", "true"]]);
+      // No lamp is chosen yet: the section that draws the chosen one waits, as a master page's detail does (D215).
+      assert.equal(await page.locator("text=The lamp chosen").count(), 0);
+      // The focus walk: F to the item nearest the middle, the arrows on to a lantern, Enter for its detail.
+      await page.waitForTimeout(800);
+      await canvas.focus();
+      await page.keyboard.press("f");
+      const status = () => page.locator(".map__status").textContent();
+      assert.equal(await status(), "Names: The high moor");
+      assert.equal(await page.locator(".map__tip").textContent(), "Names: The high moor");
+      for (let i = 0; i < 6 && !(await status())?.startsWith("Lanterns: The harbour-mouth"); ++i) {
+        await page.keyboard.press("ArrowDown");
+      }
+      assert.equal(await status(), "Lanterns: The harbour-mouth lamp, behind its green glass");
+      await page.keyboard.press("Enter");
+      await page.locator("text=The lamp chosen").waitFor();
+      await page.locator("text=Green, for the harbour mouth").waitFor();
+      // Escape leaves the walk for moving the map, and the page stays.
+      await page.keyboard.press("Escape");
+      assert.ok((await status())?.startsWith("Facing"));
+      assert.equal(await page.locator("main[data-page='demo.map']").count(), 1);
+      // The legend shows the walk for the moment; the space is not told (no command).
+      const before = host.received.filter((f) => f.t === "cmd").length;
+      await page.locator(".map__key[data-layer='walk']").click();
+      assert.equal(await page.locator(".map__key[data-layer='walk']").getAttribute("aria-pressed"), "true");
+      assert.equal(host.received.filter((f) => f.t === "cmd").length, before);
+      // The timeline: now at first; dragged back, it says how far into play.
+      assert.equal(await page.locator(".map__timeline-words").textContent(), "Now");
+      await page.locator(".map__timeline-range").evaluate((el) => {
+        (el as HTMLInputElement).value = "1500";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      assert.equal(await page.locator(".map__timeline-words").textContent(), "25 min of play");
+      // Closing the map (another page): the space's seen command with the map and how long it was shown (D310).
+      await page.locator(".related a, .related [data-related], [data-rail='page:demo.overview']").first().click();
+      await page.locator("main[data-page='demo.overview']").waitFor();
+      await page.waitForTimeout(200);
+      const seen = host.received.filter((f) => f.t === "cmd" && f.name === "isle.seen");
+      assert.equal(seen.length, 1);
+      const args = seen[0]?.args as { map?: string; shown_ms?: number };
+      assert.equal(args.map, "isle");
+      assert.ok(typeof args.shown_ms === "number" && args.shown_ms > 500, JSON.stringify(args));
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a map whose revision is not published shows nothing at all (invariant 2, D296)", async () => {
     const spaces = builtinSpaces().map((s) => s.pages.space !== "demo" ? s : {
       ...s, topics: Object.fromEntries(Object.entries(s.topics).filter(([k]) => k !== "isle.revision")) });

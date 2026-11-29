@@ -269,7 +269,13 @@ page demo.map:
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
   THE ISLE
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  The harbour
+  The keepers' walk
+  Lanterns
+  Names
+  Up to
+  Now
   Zoom in
   Zoom out
   Turn left
@@ -278,9 +284,6 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
-  THE LAMP CHOSEN
-  Nothing to show.
-  It appears here as soon as there is something to show.
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
@@ -532,7 +535,13 @@ page demo.map:
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
   THE ISLE
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  The harbour
+  The keepers' walk
+  Lanterns
+  Names
+  Up to
+  Now
   Zoom in
   Zoom out
   Turn left
@@ -541,9 +550,6 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
-  THE LAMP CHOSEN
-  Nothing to show.
-  It appears here as soon as there is something to show.
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
@@ -901,7 +907,13 @@ page demo.map:
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
   THE ISLE
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  The harbour
+  The keepers' walk
+  Lanterns
+  Names
+  Up to
+  Now
   Zoom in
   Zoom out
   Turn left
@@ -910,9 +922,6 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
-  THE LAMP CHOSEN
-  Nothing to show.
-  It appears here as soon as there is something to show.
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
