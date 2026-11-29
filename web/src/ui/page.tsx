@@ -425,9 +425,13 @@ export function PageView() {
   const scoped = page?.scoped === true && scope !== null;
   const scopeIn = scoped ? scope.id : null;
   const families = (pages?.topics ?? []).filter((t) => t.family === true).map((t) => t.id);
+  // A gated page (D258) watches nothing, and asks for no rows, until its gate is opened (D291): its master list's topic
+  // and paged rows, and its flow's state, wait with the rest of it.
+  const shut = route !== null && page !== undefined && page.gate !== undefined &&
+    !gatesOpened.value.has(`${route.space}/${page.id}`);
   // A master list (D215): its rows, and the chosen one (the first, as soon as the list has one); its topic a family's
   // member on a scoped page, or its rows read a page at a time.
-  const master = page?.master;
+  const master = shut ? undefined : page?.master;
   const masterTopic = master?.topic !== undefined && scoped && families.includes(master.topic)
     ? (scopeIn !== null ? `${master.topic}/${scopeIn}` : undefined) : master?.topic;
   const masterData = useLiveTopic(route?.space ?? "", masterTopic, page?.live === true);
@@ -440,7 +444,7 @@ export function PageView() {
     : masterData?.kind === "state" ? masterData.body : undefined;
   const masterKeys = master ? masterRows(master, masterBody).map((r) => r.key) : [];
   // A flow (D278): its state, which says the step shown.
-  const flowData = useTopic(route?.space ?? "", page?.flow?.topic);
+  const flowData = useTopic(route?.space ?? "", shut ? undefined : page?.flow?.topic);
   const held = route && page ? chosen.value.get(`${route.space}/${page.id}`) : undefined;
   const wanted = route && page ? expected.value.get(`${route.space}/${page.id}`) : undefined;
   const current = master ? rowToShow(masterKeys, held, wanted) : null;
@@ -460,7 +464,7 @@ export function PageView() {
   if (!route || !page) {
     return null;
   }
-  if (page.gate !== undefined && !gatesOpened.value.has(`${route.space}/${page.id}`)) {
+  if (shut && page.gate !== undefined) {
     // Its gate (D258): the space's words, once a session, before anything of the page is drawn or watched.
     const back = pages ? railOrder(pages).find((p) => p.id !== page.id) : undefined;
     return (

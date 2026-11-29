@@ -275,6 +275,42 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
         add(description.sensitive, command);
       }
     }
+    // Likewise the topics a pc_only page alone draws (D291): kept to this PC whether or not the mod marked them, so that
+    // a device's sub of one is refused and a device's page data leaves its name out. A topic named anywhere a device
+    // sees (another page, a quick switch, the scope, the space's own fields) stays a device's to watch.
+    std::vector<std::string> topic_ids;
+    for (const protocol::TopicInfo& t : pages.topics) {
+      topic_ids.push_back(t.id);
+    }
+    std::vector<std::string> pc_drawn;
+    std::vector<std::string> device_drawn;
+    const std::function<void(const protocol::Json&, std::vector<std::string>&)> drawn =
+        [&](const protocol::Json& node, std::vector<std::string>& out) {
+          if (node.is_string()) {
+            const std::string& word = node.get_ref<const std::string&>();
+            if (std::find(topic_ids.begin(), topic_ids.end(), word) != topic_ids.end()) {
+              out.push_back(word);
+            }
+          } else if (node.is_object() || node.is_array()) {
+            for (const protocol::Json& part : node) {
+              drawn(part, out);
+            }
+          }
+        };
+    protocol::Json own_fields = protocol::encode(pages);
+    for (const char* field : {"pages", "topics", "commands", "sensitive_commands", "file_commands"}) {
+      own_fields.erase(field);  // the pages are walked one by one; the declarations name every topic and command
+    }
+    drawn(own_fields, device_drawn);
+    for (const protocol::Page& page : pages.pages) {
+      drawn(protocol::encode(page), page.pc_only.value_or(false) ? pc_drawn : device_drawn);
+    }
+    for (protocol::TopicInfo& t : description.topics) {
+      if (!t.pc_only.value_or(false) && std::find(pc_drawn.begin(), pc_drawn.end(), t.id) != pc_drawn.end() &&
+          std::find(device_drawn.begin(), device_drawn.end(), t.id) == device_drawn.end()) {
+        t.pc_only = true;
+      }
+    }
     for (const protocol::Setting& setting : settings.settings) {
       if (on_pc(setting.home)) {
         description.pc_settings.push_back(setting.key);
@@ -283,12 +319,20 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
   }
   if (!pc_pages.empty() && description.pages.is_object() && description.pages.contains("pages")) {
     description.device_pages = description.pages;
-    // Nor the names of the topics kept to this PC, nor a quick switch whose home is a pc_only page.
+    // Nor the names of the topics kept to this PC, marked or drawn by pc_only pages alone (D291), nor a quick switch
+    // whose home is a pc_only page.
     if (description.device_pages.contains("topics") && description.device_pages["topics"].is_array()) {
       protocol::Json& topics = description.device_pages["topics"];
       topics.erase(std::remove_if(topics.begin(), topics.end(),
-                                  [](const protocol::Json& t) {
-                                    return t.is_object() && t.contains("pc_only") && t["pc_only"] == true;
+                                  [&](const protocol::Json& t) {
+                                    if (!t.is_object() || !t.contains("id") || !t["id"].is_string()) {
+                                      return false;
+                                    }
+                                    const std::string& id = t["id"].get_ref<const std::string&>();
+                                    return std::any_of(description.topics.begin(), description.topics.end(),
+                                                       [&](const protocol::TopicInfo& d) {
+                                                         return d.id == id && d.pc_only.value_or(false);
+                                                       });
                                   }),
                    topics.end());
     }
@@ -312,11 +356,28 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
     };
     kept.erase(std::remove_if(kept.begin(), kept.end(), [&](const protocol::Json& p) { return p.is_object() && pc(p["id"]); }),
                kept.end());
+    // Nor a link to one: a Related link, an action's `opens` or a flow's `then` (D291); the action still runs, and
+    // the flow still ends, where the device is.
+    const std::function<void(protocol::Json&)> unlink = [&](protocol::Json& node) {
+      if (node.is_object()) {
+        for (const char* link : {"opens", "then"}) {
+          if (node.contains(link) && pc(node[link])) {
+            node.erase(link);
+          }
+        }
+      }
+      if (node.is_object() || node.is_array()) {
+        for (protocol::Json& part : node) {
+          unlink(part);
+        }
+      }
+    };
     for (protocol::Json& p : kept) {
       if (p.is_object() && p.contains("related") && p["related"].is_array()) {
         protocol::Json& related = p["related"];
         related.erase(std::remove_if(related.begin(), related.end(), pc), related.end());
       }
+      unlink(p);
     }
     if (description.device_pages.contains("categories") && description.device_pages["categories"].is_array()) {
       // Each category without them; a category left with none goes too.
