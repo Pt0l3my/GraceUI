@@ -175,6 +175,18 @@ schema grows without it. On 2026-11-29, at protocol 1.23 and GraceUI 0.2.81, eve
 
 None failed.
 
+A mod's log line (D323) has a fuzzer of its own beside them, `grace_mod_log_fuzz`: its first byte picks the level, its
+second the room for the line (0 to 255 bytes), and the rest is the text. A made line must end within its room, be UTF-8
+with no control character and start with the mod's id and its level's word; a refused one must be so for the rule's
+own reason. Its seeds are in `src/grace-abi/fuzz/corpus/mod-log/` (a plain line, control characters, a cut, a refusal):
+
+```sh
+cmake --build build-linux-fuzz --target grace_mod_log_fuzz
+build-linux-fuzz/bin/grace_mod_log_fuzz -max_total_time=120 -max_len=6000 src/grace-abi/fuzz/corpus/mod-log
+```
+
+First run, 2026-11-29: 12,857,398 runs in 121 s, 176 coverage edges and a corpus of 90; none failed.
+
 A mod's page data has its fuzzer too (D292), `grace_registration_fuzz` in grace-spaces. It takes the path
 `register_pages` takes, then lays out every page of a space it takes, with the input's topic bodies. Its input is the
 page data, a NUL, the settings description, a NUL and, if any, a JSON object of topic bodies. Its seeds are the
