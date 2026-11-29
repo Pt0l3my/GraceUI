@@ -52,6 +52,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
   const [hover, setHover] = useState(-1);
   const [focus, setFocus] = useState(-1);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const tipRef = useRef<HTMLParagraphElement>(null);
   const flareRef = useRef(0);
   const flaredRef = useRef(false);
   const stateRef = useRef({ hover: -1, focus: -1 });
@@ -242,6 +243,12 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
     want();
     draw();
   }, [rev, space, map, styled]);
+
+  // The tooltip sits over its item, placed by CSSOM, which the CSP allows (no inline style).
+  useEffect(() => {
+    tipRef.current?.style.setProperty("--tip-x", `${tip?.x ?? 0}px`);
+    tipRef.current?.style.setProperty("--tip-y", `${tip?.y ?? 0}px`);
+  }, [tip]);
 
   // The layers, the legend, the timeline, the hover and the focus each draw again; nothing moves by itself.
   useEffect(() => {
@@ -464,9 +471,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
                 onBlur={() => { setFocus(-1); setTip(null); }}
                 onContextMenu={(e) => e.preventDefault()} />
         <canvas ref={overlayRef} class="map__overlay" aria-hidden="true" />
-        {tip !== null && (
-          <p class="map__tip" role="tooltip" style={{ left: `${tip.x}px`, top: `${tip.y}px` }}>{tip.text}</p>
-        )}
+        {tip !== null && <p ref={tipRef} class="map__tip" role="tooltip">{tip.text}</p>}
       </div>
       <p id={helpId} class="map__help">
         Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the

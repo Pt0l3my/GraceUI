@@ -4649,6 +4649,117 @@ TEST_CASE("the map in game: nothing until published, then the relief under its t
   CHECK(has("Shown in the browser view."));
 }
 
+TEST_CASE("the map's layers in game: drawn over the relief, the legend, the timeline, the walk and a lamp's detail "
+          "(D312)") {
+  PageView view = loaded("demo", "demo.map");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto has = [&](std::string_view words) { return list.text.find(words) != std::string::npos; };
+  const auto watched = [&](std::string_view topic) {
+    const std::vector<std::string> topics = view.component_topics();
+    return std::find(topics.begin(), topics.end(), topic) != topics.end();
+  };
+  // The isle published, and its land: a low hill under the whole map.
+  view.set_topic("isle.revision", Json::object({{"rev", 1}, {"name", "The isle"}}));
+  auto land = std::make_shared<ReliefField>();
+  land->columns = 33;
+  land->rows = 33;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  land->samples.assign(33 * 33, 20.0f);
+  land->top = 20;
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1, land});
+  lay();
+  // Its layers' topics and its time now are watched; none published, nothing of them drawn and no legend (invariant 2).
+  CHECK(watched("isle.lanterns"));
+  CHECK(watched("isle.walk"));
+  CHECK(watched("isle.now"));
+  CHECK_FALSE(watched("isle.walk_part/first-evening"));  // its parts come with the walk's own topic
+  CHECK(view.map_items_drawn("isle").empty());
+  CHECK_FALSE(has("The keepers' walk"));  // the legend's words (the setting says "Show the keepers' walk")
+  CHECK_FALSE(has("The lamp chosen"));  // a chosen item's detail waits for a choice (D215, D312)
+  // Published: every layer but the walk, which its setting opens hidden; its parts are watched now.
+  with_fixture_topics(view, "demo");
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1, land});
+  lay();
+  CHECK(watched("isle.walk_part/first-evening"));
+  const std::vector<std::string> drawn = view.map_items_drawn("isle");
+  const auto drew = [&](std::string_view item) { return std::find(drawn.begin(), drawn.end(), item) != drawn.end(); };
+  CHECK(drew("harbour/harbour"));
+  CHECK(drew("lanterns/harbour-mouth"));
+  CHECK(drew("lanterns/old-crane"));
+  CHECK(drew("names/high-moor"));
+  CHECK_FALSE(drew("walk/to-the-north"));
+  CHECK(std::any_of(list.items.begin(), list.items.end(), [](const Item& i) { return i.shape == Shape::polygon; }));
+  CHECK(has("Lanterns"));
+  CHECK(has("The keepers' walk"));
+  CHECK(has("Up to"));
+  CHECK(has("Now"));
+  CHECK_FALSE(has("The lamp chosen"));
+  // The legend: Enter on the walk's entry shows it for the moment; the space is not told.
+  const auto to = [&](std::string_view id) {
+    for (int i = 0; i < 64 && view.focused() != id; ++i) {
+      press(view, Key::up);
+    }
+    for (int i = 0; i < 64 && view.focused() != id; ++i) {
+      press(view, Key::down);
+    }
+    return view.focused() == id;
+  };
+  REQUIRE(to("map-layer:isle/walk"));
+  const Action shown = press(view, Key::activate);
+  CHECK(shown.kind == Action::Kind::none);
+  CHECK(view.focused() == "map-layer:isle/walk");
+  lay();
+  const std::vector<std::string> with_walk = view.map_items_drawn("isle");
+  CHECK(std::find(with_walk.begin(), with_walk.end(), "walk/round-the-harbour") != with_walk.end());
+  CHECK(std::find(with_walk.begin(), with_walk.end(), "walk/to-the-north") != with_walk.end());
+  // The timeline: ← steps it back from now, a twentieth of its span; the later items go.
+  REQUIRE(to("map-time:isle"));
+  for (int i = 0; i < 12; ++i) {
+    press(view, Key::left);
+  }
+  lay();
+  CHECK(has("of play"));
+  const std::vector<std::string> earlier = view.map_items_drawn("isle");
+  CHECK(std::find(earlier.begin(), earlier.end(), "lanterns/north-light") == earlier.end());
+  CHECK(std::find(earlier.begin(), earlier.end(), "lanterns/harbour-mouth") != earlier.end());
+  for (int i = 0; i < 30; ++i) {
+    press(view, Key::right);
+  }
+  lay();
+  CHECK(has("Now"));
+  // The walk: Enter on the map, F to the item nearest the middle, the arrows on to the harbour-mouth lamp.
+  REQUIRE(to("map:isle"));
+  press(view, Key::activate);
+  REQUIRE(view.moving_map() == "isle");
+  lay();
+  press(view, Key::find);
+  lay();
+  CHECK(view.map_walk_item("isle") == "names/high-moor");
+  CHECK(has("Names: The high moor"));
+  for (int i = 0; i < 8 && view.map_walk_item("isle") != "lanterns/harbour-mouth"; ++i) {
+    press(view, Key::down);
+    lay();
+  }
+  REQUIRE(view.map_walk_item("isle") == "lanterns/harbour-mouth");
+  CHECK(has("Lanterns: The harbour-mouth lamp, behind its green glass"));
+  // Enter: its detail, the lamp family's member, drawn by the page's block bound to it.
+  press(view, Key::activate);
+  CHECK(view.map_chosen_item() == "lanterns/harbour-mouth");
+  CHECK(watched("lantern.lamp/harbour-mouth"));
+  lay();
+  CHECK(has("The lamp chosen"));
+  CHECK(has("Green, for the harbour mouth"));
+  // Esc: back to moving the map; again, done.
+  press(view, Key::back);
+  CHECK(view.map_walk_item("isle").empty());
+  CHECK(view.moving_map() == "isle");
+  press(view, Key::back);
+  CHECK(view.moving_map().empty());
+  CHECK(view.focused() == "map:isle");
+}
+
 TEST_CASE("opened by a page key, focus lands on the page's map once it is published, unless a key moved it (D306)") {
   PageView view = loaded("demo", "demo.map");
   view.focus_map_on_open();

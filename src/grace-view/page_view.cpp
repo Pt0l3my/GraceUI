@@ -176,6 +176,28 @@ struct Cursor {
     item.uv = uv;
     out.items.push_back(item);
   }
+  // Filled triangles of `points` (a map layer's area, D312), `indices` three a triangle, in `c`.
+  void polygon(const std::vector<MapScreenPoint>& points, const std::vector<std::uint16_t>& indices, Rect bounds,
+               Colour c, std::uint8_t alpha = 255) {
+    if (points.empty() || indices.empty()) {
+      return;
+    }
+    Item item;
+    item.shape = Shape::polygon;
+    item.colour = c;
+    item.alpha = alpha;
+    item.clip = clip;
+    item.rect = bounds;
+    item.mesh_first = static_cast<std::uint32_t>(out.mesh_vertices.size());
+    item.index_first = static_cast<std::uint32_t>(out.mesh_indices.size());
+    for (const MapScreenPoint& p : points) {
+      out.mesh_vertices.push_back(MeshVertex{p.x, p.y, 0, 0});
+    }
+    out.mesh_indices.insert(out.mesh_indices.end(), indices.begin(), indices.end());
+    item.mesh_count = static_cast<std::uint32_t>(points.size());
+    item.index_count = static_cast<std::uint32_t>(indices.size());
+    out.items.push_back(item);
+  }
   void diamond(Rect r, Colour c) {
     Item item;
     item.shape = Shape::diamond;
@@ -1278,6 +1300,7 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   const std::string was = focused();
   const bool had = topics_.find(topic) != topics_.end();
   topics_[std::string(topic)] = body;
+  topic_serials_[std::string(topic)] = ++topic_serial_;  // a map layer's items are read again (D312)
   for (const std::string& prefix : std::array<std::string, 2>{std::string(topic) + "/", std::string(topic) + "#"}) {
     for (auto at = refusals_.lower_bound(prefix); at != refusals_.end() && at->first.rfind(prefix, 0) == 0;) {
       at = refusals_.erase(at);  // a new body answers what was refused of its rows
@@ -1944,6 +1967,25 @@ std::vector<std::string> PageView::component_topics() const {
       out.push_back(section.status->topic);
     }
   }
+  // A shown map's layers (D312): each layer's topic, the members a lines layer's parts name, and its time now.
+  for (const MapWant& w : map_wants()) {
+    const protocol::MapInfo* info = map_info(w.map);
+    if (info == nullptr) {
+      continue;
+    }
+    for (const protocol::MapLayer& layer : info->layers.value_or(std::vector<protocol::MapLayer>{})) {
+      want(layer.topic);
+      const MapLayerRules rules = map_layer_rules(*info, layer);
+      if (rules.parts && topics_.find(layer.topic) != topics_.end()) {
+        for (const std::string& part : map_body(layer.topic, rules, true).parts) {
+          want(*layer.family + "/" + part);
+        }
+      }
+    }
+    if (info->now_topic) {
+      want(*info->now_topic);
+    }
+  }
   // A picker's choices (D193), for every setting the page shows, homed here or a shortcut.
   const auto pickers = [&](const std::vector<protocol::PageBlock>& blocks) {
     for (const protocol::PageBlock& block : blocks) {
@@ -2448,6 +2490,9 @@ void PageView::rebuild() {
   const auto& list = detail ? sections() : no_sections_;
   for (std::size_t i = 0; i < list.size(); ++i) {
     const protocol::PageSection& section = list[i];
+    if (map_detail_waiting(section)) {
+      continue;  // a map's chosen item's detail, none chosen yet (D312)
+    }
     focus_.push_back({FocusKind::section, section.id, i});
     for (std::size_t a = 0; section.actions && a < section.actions->size(); ++a) {  // its own actions (D202)
       focus_.push_back({FocusKind::section_action, section.id + "/" + (*section.actions)[a].id, i, nullptr, a});
@@ -2523,6 +2568,20 @@ void PageView::rebuild() {
           const auto body = block.topic ? topics_.find(*block.topic) : topics_.end();
           if (!id.empty() && body != topics_.end() && body->second.is_object() && body->second.contains("rev")) {
             focus_.push_back({FocusKind::map, id, 0, &block});
+            // Its legend's entries, a published layer's each, and its timeline where items carry times (D312).
+            if (const protocol::MapInfo* info = map_info(id); info != nullptr) {
+              MapLayerState& st = map_layer_state_[id];
+              st.drawn = map_layers_of(*info, st);
+              const auto& layers = info->layers.value_or(std::vector<protocol::MapLayer>{});
+              for (std::size_t l = 0; l < layers.size(); ++l) {
+                if (topics_.find(layers[l].topic) != topics_.end()) {
+                  focus_.push_back({FocusKind::map_layer, id + "/" + layers[l].id, l, &block});
+                }
+              }
+              if (st.timed) {
+                focus_.push_back({FocusKind::map_time, id, 0, &block});
+              }
+            }
           }
           continue;
         }
@@ -2732,8 +2791,9 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
   }
   static constexpr const char* kKind[] = {"action", "tab", "section", "advanced", "setting", "shortcut", "related",
                                           "cell", "row", "section-action", "field", "submit", "secret", "item", "editor",
-                                          "filter", "link", "part", "paging", "drawer", "share", "flow", "map"};
-  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::map) + 1, "a name for every focus kind");
+                                          "filter", "link", "part", "paging", "drawer", "share", "flow", "map",
+                                          "map-layer", "map-time"};
+  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::map_time) + 1, "a name for every focus kind");
   const Focus& f = focus_[index];
   return std::string(kKind[static_cast<int>(f.kind)]) + ":" + f.id;
 }
@@ -3365,6 +3425,13 @@ std::string PageView::topic_of(const protocol::PageBlock& block) const {
   }
   if (!is_family(*block.topic)) {
     return *block.topic;
+  }
+  if (const std::vector<std::string> families = map_detail_families();
+      std::find(families.begin(), families.end(), *block.topic) != families.end()) {
+    // A family a map's layer names for its items' detail draws the chosen item's member (D312), as a master's does.
+    const auto at = map_chosen_.find(current().id);
+    return at != map_chosen_.end() && at->second.family == *block.topic ? *block.topic + "/" + at->second.key
+                                                                         : std::string();
   }
   const bool scoped = current().scoped.value_or(false);
   const protocol::PageMaster* m = master();
@@ -5445,7 +5512,9 @@ Action PageView::input_body(const Input& in) {
         case FocusKind::editor:
           return {};  // handled above, with the master's keys (D215) or the editor's (D217)
         case FocusKind::map:
-          return {};  // handled in input, before here: Enter begins moving it (D303)
+        case FocusKind::map_layer:
+        case FocusKind::map_time:
+          return {};  // handled in input, before here: Enter begins moving it (D303), shows or hides a layer (D312)
         case FocusKind::row_action:
           return row_action(f);
         case FocusKind::filter:
@@ -6615,11 +6684,228 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.line(x0, y, content_w, Colour::rule);
       y += std::round(20 * s);
     }
+    // ---- A map's layers (D312): over its relief, through its camera; then its legend and its timeline. A layer's
+    // tones are the map tokens (invariant 13); every item is one its space published (invariant 2).
+    const auto tone_colour = [](protocol::MapTone tone) {
+      switch (tone) {
+        case protocol::MapTone::mark: return Colour::map_mark;
+        case protocol::MapTone::thread: return Colour::map_thread;
+        case protocol::MapTone::area: return Colour::map_area;
+        case protocol::MapTone::label: return Colour::map_label;
+      }
+      return Colour::map_mark;
+    };
+    const auto label_role = [](MapItemSize size) {
+      return size == MapItemSize::small ? TypeRole::ui_sm : size == MapItemSize::large ? TypeRole::title : TypeRole::ui;
+    };
+    const auto draw_map_layers = [&](const std::string& id, const ReliefField& field, const Orbit& orbit, Rect frame) {
+      const protocol::MapInfo* info = map_info(id);
+      if (info == nullptr || !info->layers || info->levels.empty() || info->levels.front().tiles.size() != 2) {
+        return;
+      }
+      MapLayerState& st = map_layer_state_[id];
+      if (moving_map_ != id) {
+        st.walking = false;  // the walk is a moving map's (proposal 0018 §4)
+      }
+      st.drawn = map_layers_of(*info, st);
+      const auto& grid = info->levels.front().tiles;
+      const float per_x = field.metres_w / (static_cast<float>(grid[0]) * 256.0f);
+      const float per_y = field.metres_h / (static_cast<float>(grid[1]) * 256.0f);
+      const double time = st.time < 0 ? std::numeric_limits<double>::infinity() : st.time;
+      place_map_layers(st.drawn, relief_projection(field, orbit, frame), per_x, per_y, time, s,
+                       [&](std::string_view t, MapItemSize size) { return c.width(t, label_role(size)); },
+                       kMapLayerVertices - kMapWalkVertices, st.placement);
+      const MapPlacement& pl = st.placement;
+      std::vector<MapScreenPoint> pts;
+      for (std::size_t i = 0; i < pl.placed.size(); ++i) {
+        const MapPlaced& p = pl.placed[i];
+        const MapLayerDrawn& layer = st.drawn[p.layer];
+        const MapItem& item = layer.items[p.item];
+        const Colour tone = tone_colour(layer.tone);
+        const bool walked = st.walking && st.walk == layer.id + "/" + item.id;
+        pts.assign(pl.points.begin() + p.first, pl.points.begin() + p.first + p.count);
+        if (layer.kind == protocol::MapLayerKind::areas) {
+          Rect bounds{pts.front().x, pts.front().y, 0, 0};
+          float x1 = bounds.x;
+          float y1 = bounds.y;
+          for (const MapScreenPoint& q : pts) {
+            bounds.x = std::min(bounds.x, q.x);
+            bounds.y = std::min(bounds.y, q.y);
+            x1 = std::max(x1, q.x);
+            y1 = std::max(y1, q.y);
+          }
+          bounds.w = std::max(1.0f, x1 - bounds.x);
+          bounds.h = std::max(1.0f, y1 - bounds.y);
+          const bool own = layer.tone == protocol::MapTone::area;
+          c.polygon(pts, map_triangulate(pts), bounds, own ? Colour::map_area_fill : tone, own ? 255 : 51);
+          for (std::size_t k = 0; pts.size() <= kMapAreaOutline && k < pts.size(); ++k) {
+            const MapScreenPoint& a = pts[k];
+            const MapScreenPoint& b = pts[(k + 1) % pts.size()];
+            c.segment(a.x, a.y, b.x, b.y, tone, std::max(1.0f, (walked ? 2.5f : 1.5f) * s), 255, k > 0);
+          }
+        } else if (layer.kind == protocol::MapLayerKind::lines) {
+          const std::size_t n = pts.size();
+          for (std::size_t k = 1; k < n; ++k) {
+            // A trail's older points fainter (D89): from a third to whole along it.
+            const auto alpha = static_cast<std::uint8_t>(
+                item.fade ? 90 + (165 * k) / std::max<std::size_t>(1, n - 1) : 255);
+            c.segment(pts[k - 1].x, pts[k - 1].y, pts[k].x, pts[k].y, tone, std::round((walked ? 4 : 3) * s), alpha,
+                      k > 1);
+          }
+        } else if (layer.kind == protocol::MapLayerKind::marks) {
+          const float r = map_mark_radius(item.size, s);
+          const float x = p.anchor.x;
+          const float yy = p.anchor.y;
+          const auto disc = [&](float radius, Colour colour, std::uint8_t alpha = 255) {
+            c.circle(Rect{x - radius, yy - radius, 2 * radius, 2 * radius}, colour, alpha);
+          };
+          if (walked) {
+            disc(r + std::round(6 * s), Colour::map_glow);  // its still glow, brighter at focus (G22 (a))
+          }
+          if (st.fresh && item.fresh) {
+            disc(r + std::round(3 * s), Colour::gold_hi);  // new since last opened (D310): a ring until first moved
+          }
+          disc(r, tone);
+          disc(r - std::max(1.0f, std::round(1.5f * s)), Colour::map_halo);
+          if (layer.icon && walked) {
+            // Its line icon, the walk's item's alone in game until marks are quads of the atlas (proposal 0018 §4).
+            const float size = std::round(r * 1.3f);
+            c.icon(*layer.icon, x - size / 2, yy - size / 2, size, tone);
+          } else {
+            disc(std::round(r * 0.3f), tone);
+          }
+          if (p.labelled) {
+            c.fill(p.box, Colour::map_halo);
+            c.text(item.text, TypeRole::ui_sm, p.box.x + std::round(4 * s), p.box.y + std::round(2 * s), p.box.w,
+                   tone);
+          }
+        } else {
+          c.fill(p.box, Colour::map_halo);
+          c.text(item.text, label_role(item.size), p.box.x + std::round(4 * s), p.box.y + std::round(2 * s), p.box.w,
+                 tone);
+        }
+        if (walked) {
+          // The walk's item (proposal 0018 §4): the focus ring's gold about it.
+          const float width = std::max(1.0f, std::round(2 * s));
+          if (layer.kind == protocol::MapLayerKind::labels) {
+            const float g = std::round(2 * s);
+            c.stroke(Rect{p.box.x - g, p.box.y - g, p.box.w + 2 * g, p.box.h + 2 * g}, Colour::gold_hi, width);
+          } else {
+            const float rr = layer.kind == protocol::MapLayerKind::marks ? map_mark_radius(item.size, s) + 5 * s
+                                                                         : std::round(10 * s);
+            c.stroke(Rect{p.anchor.x - rr, p.anchor.y - rr, 2 * rr, 2 * rr}, Colour::gold_hi, width, rr);
+          }
+        }
+      }
+    };
+    // The walk's item in words, as the browser's status line says it: its layer's name and its tip (or its words).
+    const auto map_walk_words = [](const MapLayerState& st) -> std::string {
+      for (const MapPlaced& p : st.placement.placed) {
+        const MapLayerDrawn& layer = st.drawn[p.layer];
+        const MapItem& item = layer.items[p.item];
+        if (layer.id + "/" + item.id == st.walk) {
+          const std::string& words = !item.tip.empty() ? item.tip : item.text;
+          return words.empty() ? layer.name : layer.name + ": " + words;
+        }
+      }
+      return "Nothing on the map here.";
+    };
+    // The legend (one entry a published layer, in the page data's order) and the timeline, under the status line.
+    const auto draw_map_legend = [&](const std::string& id, float x, float top, float w) {
+      const protocol::MapInfo* info = map_info(id);
+      if (info == nullptr || !info->layers) {
+        return top;
+      }
+      MapLayerState& st = map_layer_state_[id];
+      float y_at = top;
+      float lx = x;
+      const float h = std::round((pad_mode_ ? 44.0f : 32.0f) * s);
+      const float gap = std::round(8 * s);
+      const float sw = std::round(14 * s);
+      bool any = false;
+      for (const protocol::MapLayer& layer : *info->layers) {
+        if (topics_.find(layer.topic) == topics_.end()) {
+          continue;  // unpublished: no entry (invariant 2)
+        }
+        any = true;
+        const float ew = std::round(12 * s) + sw + gap + c.width(layer.name, TypeRole::ui_sm) + std::round(12 * s);
+        if (lx > x && lx + ew > x + w) {
+          lx = x;
+          y_at += h + gap;
+        }
+        const Rect r{lx, y_at, std::min(ew, w), h};
+        const bool on = st.hidden.count(layer.id) == 0;
+        const Colour tone = tone_colour(layer.tone.value_or(default_tone(layer.kind)));
+        c.fill(r, on ? Colour::ground_2 : Colour::ground_1, std::round(2 * s));
+        c.stroke(r, Colour::edge, std::max(1.0f, std::round(s)), std::round(2 * s));
+        const Rect swatch{r.x + std::round(12 * s), r.y + (h - sw) / 2, sw, sw};
+        if (layer.kind == protocol::MapLayerKind::lines) {
+          c.fill(Rect{swatch.x, swatch.y + sw / 2 - 2 * s, sw, std::round(4 * s)}, tone, 2 * s, on ? 255 : 115);
+        } else {
+          c.circle(swatch, tone, on ? 255 : 115);
+          c.circle(Rect{swatch.x + 2 * s, swatch.y + 2 * s, sw - 4 * s, sw - 4 * s}, Colour::map_halo);
+        }
+        c.text(layer.name, TypeRole::ui_sm, swatch.right() + gap, r.y + (h - line_height(TypeRole::ui_sm, s)) / 2,
+               r.right() - swatch.right() - gap, on ? Colour::ink_body : Colour::ink_faint);
+        const std::string stop = id + "/" + layer.id;
+        hit(r, Scope::page, focus_index(FocusKind::map_layer, stop));
+        if (page_focus(FocusKind::map_layer, stop)) {
+          c.focused(r);
+        }
+        lx += r.w + gap;
+      }
+      if (any) {
+        y_at += h + std::round(10 * s);
+      }
+      if (st.timed) {
+        // The timeline (D309): "Up to", its track from the earliest time to now, and how far into play it is.
+        const double end = st.last;
+        const double at = st.time < 0 ? end : std::min(st.time, end);
+        const std::string label = "Up to";
+        char said[48];
+        if (st.time < 0 || at >= end) {
+          std::snprintf(said, sizeof said, "Now");
+        } else {
+          const auto secs = static_cast<long long>(at);
+          const long long hours = secs / 3600;
+          const long long mins = (secs % 3600) / 60;
+          if (hours > 0) {
+            std::snprintf(said, sizeof said, "%lld h %02lld min of play", hours, mins);
+          } else if (mins > 0) {
+            std::snprintf(said, sizeof said, "%lld min of play", mins);
+          } else {
+            std::snprintf(said, sizeof said, "%lld s of play", secs);
+          }
+        }
+        const float lw = c.width(label, TypeRole::ui_sm);
+        const float ww = c.width("88 h 88 min of play", TypeRole::ui_sm);
+        const float th = line_height(TypeRole::ui_sm, s);
+        c.text(label, TypeRole::ui_sm, x, y_at + (h - th) / 2, lw + 1, Colour::ink_mute);
+        const Rect track{x + lw + gap, y_at, std::max(40 * s, w - lw - ww - 3 * gap), h};
+        const float k = end > st.first ? static_cast<float>((at - st.first) / (end - st.first)) : 1.0f;
+        const float bar = std::round(4 * s);
+        c.fill(Rect{track.x, track.y + (h - bar) / 2, track.w, bar}, Colour::ground_well, bar / 2);
+        c.fill(Rect{track.x, track.y + (h - bar) / 2, track.w * k, bar}, Colour::gold, bar / 2);
+        const float knob = std::round(14 * s);
+        c.circle(Rect{track.x + track.w * k - knob / 2, track.y + (h - knob) / 2, knob, knob}, Colour::gold_hi);
+        c.text(said, TypeRole::ui_sm, track.right() + gap, y_at + (h - th) / 2, ww + gap, Colour::ink_mute);
+        hit(track, Scope::page, focus_index(FocusKind::map_time, id));
+        if (page_focus(FocusKind::map_time, id)) {
+          c.focused(track);
+        }
+        y_at += h + std::round(10 * s);
+      }
+      return y_at;
+    };
+
     // Sections: cards of rows.
     const float card_pad = std::round(20 * s);
     const float control_w = std::round(size::settings_control * s);
     const float row_h = std::round(size::settings_row * s);
     for (const protocol::PageSection& section : show_detail ? sections() : no_sections_) {
+      if (map_detail_waiting(section)) {
+        continue;  // a map's chosen item's detail, none chosen yet (D312)
+      }
       const float card_top = y;
       const std::size_t card_at = out.items.size();  // the card's ground goes under its rows, inserted below
       y += std::round(16 * s);
@@ -7351,6 +7637,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   Item mesh = relief_mesh(*field, cam.orbit, frame, tex.texture, out);
                   mesh.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
                   out.items.push_back(mesh);
+                  // Its layers (D312), over the land in the frame's clip.
+                  const std::uint16_t page_clip = c.clip;
+                  c.clip = mesh.clip;
+                  draw_map_layers(id, *field, cam.orbit, frame);
+                  c.clip = page_clip;
                 }
               }
               c.stroke(frame, Colour::rule, std::max(1.0f, std::round(s)));
@@ -7359,8 +7650,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.focused(frame);
               }
               y = frame.bottom() + std::round(6 * s);
-              // The view in words (D305): which way it faces and its tilt, then how near.
+              // The view in words (D305): which way it faces and its tilt, then how near; while the walk is on, its
+              // item (D312).
+              const auto walked = map_layer_state_.find(id);
               std::string words = field != nullptr ? relief_status(cam.orbit) : std::string();
+              if (walked != map_layer_state_.end() && walked->second.walking) {
+                words = map_walk_words(walked->second);
+              }
               const float zoom = field != nullptr ? relief_zoom(cam.orbit, *field, fw / fh) : 1.0f;
               char near[48];
               if (zoom <= 1.05f) {
@@ -7368,9 +7664,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               } else {
                 std::snprintf(near, sizeof near, "Zoomed in %g times.", std::round(zoom * 10) / 10);
               }
-              words += words.empty() ? near : std::string(" ") + near;
+              if (walked == map_layer_state_.end() || !walked->second.walking) {
+                words += words.empty() ? near : std::string(" ") + near;
+              }
               c.text(words, TypeRole::ui_sm, inner_x, y, inner_w, Colour::ink_mute);
               y += std::round(line_height(TypeRole::ui_sm, s)) + std::round(6 * s);
+              y = draw_map_legend(id, inner_x, y, inner_w);
               continue;
             }
             if (!block.component || !drawn_in_game(*block.component)) {
@@ -8457,11 +8756,25 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         hints = "Enter  Press    Esc  Back";  // a flow's Back, Skip, Next or Done (D278)
       } else if (f.kind == FocusKind::map) {
         // A map (D303, D305): its own keys while it moves; on a pad the bumpers turn it, the right stick tilts it and
-        // the triggers zoom.
+        // the triggers zoom. With layers, F (the right stick's press) walks its items (D312).
+        const auto st = map_layer_state_.find(f.id);
+        const bool items = st != map_layer_state_.end() && !st->second.drawn.empty();
+        const bool walking = items && st->second.walking;
         hints = moving_map_ != f.id ? "Enter  Move the map    Esc  Back"
-                : pad_mode_ ? "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    R  Whole map    Enter  Done"
-                            : "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
-                              "Enter  Done";
+                : walking ? (pad_mode_ ? "↑ ↓  Next    Enter  More    Esc  Back to the map"
+                                       : "← → ↑ ↓  Next    Enter  More    Esc  Back to the map")
+                : pad_mode_ ? (items ? "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    R  Whole map    "
+                                       "R3  Find    Enter  Done"
+                                     : "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    R  Whole map    "
+                                       "Enter  Done")
+                : items ? "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
+                          "F  Find    Enter  Done"
+                        : "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
+                          "Enter  Done";
+      } else if (f.kind == FocusKind::map_layer) {
+        hints = "Enter  Show or hide    Esc  Back";
+      } else if (f.kind == FocusKind::map_time) {
+        hints = "← →  Earlier or later    Esc  Back";
       } else if (f.kind == FocusKind::row_action) {
         hints = confirming_ == "row:" + f.id ? "Enter  Confirm    Esc  Back" : "Enter  Press    Esc  Back";
       } else if (f.kind == FocusKind::filter) {
@@ -9031,6 +9344,42 @@ void PageView::zoom_map(std::string_view map, float factor, float at_x, float at
 }
 
 bool PageView::map_key(const Input& in) {
+  // A map's legend entry and its timeline (D312).
+  if (scope_ == Scope::page && page_focus_ < focus_.size() && !editing() && !capture_open()) {
+    const Focus& f = focus_[page_focus_];
+    if (f.kind == FocusKind::map_layer && in.key == Key::activate) {
+      if (!in.repeat) {
+        // Shown or hidden for the moment; the space is not told (proposal 0018 §2).
+        const std::size_t slash = f.id.find('/');  // a map's id has none (D296)
+        const std::string map = f.id.substr(0, slash);
+        const std::string layer = f.id.substr(slash + 1);
+        MapLayerState& st = map_layer_state_[map];
+        if (st.hidden.erase(layer) == 0) {
+          st.hidden.insert(layer);
+        }
+        st.walking = false;
+        st.walk.clear();
+        const std::string was = f.id;
+        rebuild();  // its timeline may come or go with it
+        for (std::size_t i = 0; i < focus_.size(); ++i) {
+          if (focus_[i].kind == FocusKind::map_layer && focus_[i].id == was) {
+            page_focus_ = i;
+          }
+        }
+      }
+      return true;
+    }
+    if (f.kind == FocusKind::map_time && (in.key == Key::left || in.key == Key::right)) {
+      // A twentieth of its span a press, never past now; at now it follows now again.
+      MapLayerState& st = map_layer_state_[f.id];
+      const double span = st.last - st.first;
+      const double step = span > 0 ? span / 20 : 1;
+      double t = st.time < 0 ? st.last : std::min(st.time, st.last);
+      t = in.key == Key::left ? std::max(st.first, t - step) : t + step;
+      st.time = t >= st.last ? -1 : t;
+      return true;
+    }
+  }
   if (moving_map_.empty()) {
     // Enter or A on a map begins moving it, once it is drawn.
     if (in.key != Key::activate || in.repeat || editing() || capture_open() || scope_ != Scope::page ||
@@ -9052,6 +9401,13 @@ bool PageView::map_key(const Input& in) {
       moving_map_.clear();
     }
     return in.key != Key::search && in.key != Key::quick && in.key != Key::toggle_hints;
+  }
+  MapLayerState& layers = map_layer_state_[moving_map_];
+  if (map_walk_key(in, moving_map_, layers)) {
+    return true;
+  }
+  if (in.key != Key::search && in.key != Key::quick && in.key != Key::toggle_hints) {
+    layers.fresh = false;  // moved: new things settle (D310)
   }
   Orbit& o = cam->orbit;
   switch (in.key) {
@@ -9117,6 +9473,8 @@ bool PageView::map_pointer(const Pointer& in) {
       turning_map_ = in.button != 0;
       drag_x_ = in.x;
       drag_y_ = in.y;
+      press_x_ = in.x;
+      press_y_ = in.y;
       // The left button takes hold of the ground under it, which then follows the pointer (the browser's drag).
       if (!turning_map_ && cam != nullptr &&
           !relief_ground_at(cam->orbit, *field, frame, in.x, in.y, drag_ground_x_, drag_ground_z_)) {
@@ -9157,19 +9515,36 @@ bool PageView::map_pointer(const Pointer& in) {
       drag_y_ = in.y;
       return true;
     }
-    case Pointer::Kind::release:
+    case Pointer::Kind::release: {
       if (dragging_map_.empty()) {
         return in.button != 0;
       }
+      const std::string id = dragging_map_;
+      const bool turned = turning_map_;
       dragging_map_.clear();
       turning_map_ = false;
+      MapLayerState& st = map_layer_state_[id];
+      if (!turned && std::hypot(in.x - press_x_, in.y - press_y_) < 4) {
+        // A click, not a drag (D312): the item under it is the walk's, and its detail is shown.
+        const int i = map_hit(st.placement, st.drawn, in.x, in.y, scale_);
+        if (i >= 0) {
+          const MapPlaced& p = st.placement.placed[static_cast<std::size_t>(i)];
+          st.walk = st.drawn[p.layer].id + "/" + st.drawn[p.layer].items[p.item].id;
+          st.walking = moving_map_ == id;
+          map_choose(id, st, i);
+        }
+      } else {
+        st.fresh = false;  // moved: new things settle (D310)
+      }
       return true;
+    }
     case Pointer::Kind::wheel: {
       const std::string id = ready_at(in.x, in.y);
       if (id.empty() || in.wheel == 0) {
         return false;
       }
       zoom_map(id, std::pow(kMapZoomStep, std::clamp(in.wheel, -4.0f, 4.0f)), in.x, in.y);
+      map_layer_state_[id].fresh = false;
       return true;
     }
     case Pointer::Kind::leave:
@@ -9178,6 +9553,256 @@ bool PageView::map_pointer(const Pointer& in) {
       return false;
   }
   return false;
+}
+
+// ---- A map's layers in game (D312).
+
+const protocol::MapInfo* PageView::map_info(std::string_view map) const {
+  if (!pages_.maps) {
+    return nullptr;
+  }
+  for (const protocol::MapInfo& info : *pages_.maps) {
+    if (info.id == map) {
+      return &info;
+    }
+  }
+  return nullptr;
+}
+
+const MapLayerBody& PageView::map_body(const std::string& topic, const MapLayerRules& rules, bool own) const {
+  const auto body = topics_.find(topic);
+  const auto serial = topic_serials_.find(topic);
+  const std::uint64_t now = serial == topic_serials_.end() ? 0 : serial->second;
+  MapBodyRead& read = map_bodies_[topic];
+  if (read.serial != now || now == 0) {
+    read.serial = now;
+    read.body = body == topics_.end() ? MapLayerBody{} : read_map_layer_body(body->second, rules, own);
+  }
+  return read.body;
+}
+
+std::vector<MapLayerDrawn> PageView::map_layers_of(const protocol::MapInfo& info, MapLayerState& st) {
+  std::vector<MapLayerDrawn> out;
+  double first = std::numeric_limits<double>::infinity();
+  double last = -std::numeric_limits<double>::infinity();
+  bool timed = false;
+  for (const protocol::MapLayer& layer : info.layers.value_or(std::vector<protocol::MapLayer>{})) {
+    if (topics_.find(layer.topic) == topics_.end()) {
+      continue;  // unpublished: nothing drawn, no legend entry (invariant 2)
+    }
+    if (st.opened.insert(layer.id).second && layer.shown && value(*layer.shown) != true) {
+      st.hidden.insert(layer.id);  // its setting opens it hidden; the legend shows it for the moment
+    }
+    if (st.hidden.count(layer.id) != 0) {
+      continue;
+    }
+    const MapLayerRules rules = map_layer_rules(info, layer);
+    const MapLayerBody& own = map_body(layer.topic, rules, true);
+    std::vector<const MapLayerBody*> members;
+    if (rules.parts) {
+      for (const std::string& part : own.parts) {
+        const std::string topic = *layer.family + "/" + part;
+        members.push_back(topics_.find(topic) != topics_.end() ? &map_body(topic, rules, false) : nullptr);
+      }
+    }
+    MapLayerDrawn drawn;
+    drawn.id = layer.id;
+    drawn.name = layer.name;
+    drawn.kind = layer.kind;
+    drawn.tone = layer.tone.value_or(default_tone(layer.kind));
+    drawn.icon = layer.icon;
+    drawn.items = map_layer_items(own, members);
+    double f = 0;
+    double l = 0;
+    if (map_items_timed(drawn.items, f, l)) {
+      timed = true;
+      first = std::min(first, f);
+      last = std::max(last, l);
+    }
+    out.push_back(std::move(drawn));
+  }
+  st.timed = timed;
+  if (timed) {
+    // The timeline runs from the earliest time to now (D309), never past it; without a now, to the latest time.
+    if (info.now_topic) {
+      const auto now = topics_.find(*info.now_topic);
+      if (now != topics_.end() && now->second.is_object() && now->second.contains("now") &&
+          now->second["now"].is_number() && std::isfinite(now->second["now"].get<double>()) &&
+          now->second["now"].get<double>() >= 0) {
+        last = now->second["now"].get<double>();
+      }
+    }
+    st.first = first;
+    st.last = std::max(first, last);
+  }
+  return out;
+}
+
+std::vector<std::string> PageView::map_detail_families() const {
+  std::vector<std::string> out;
+  for (const protocol::PageSection& section : sections()) {
+    for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+      if (blocks == nullptr) {
+        continue;
+      }
+      for (const protocol::PageBlock& block : *blocks) {
+        if (block.kind != protocol::BlockKind::component || block.component != protocol::Component::map) {
+          continue;
+        }
+        if (const protocol::MapInfo* info = map_info(prop_text(block, "map")); info != nullptr && info->layers) {
+          for (const protocol::MapLayer& layer : *info->layers) {
+            if (layer.detail_family &&
+                std::find(out.begin(), out.end(), *layer.detail_family) == out.end()) {
+              out.push_back(*layer.detail_family);
+            }
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+bool PageView::map_detail_waiting(const protocol::PageSection& section) const {
+  if (!pages_.maps) {
+    return false;
+  }
+  const std::vector<std::string> families = map_detail_families();
+  if (families.empty()) {
+    return false;
+  }
+  const auto chosen = map_chosen_.find(current().id);
+  bool any = false;
+  for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+    if (blocks == nullptr) {
+      continue;
+    }
+    for (const protocol::PageBlock& block : *blocks) {
+      if (!block.topic || std::find(families.begin(), families.end(), *block.topic) == families.end()) {
+        return false;  // a block of its own: the section is drawn
+      }
+      if (chosen != map_chosen_.end() && chosen->second.family == *block.topic) {
+        return false;  // its family's item is chosen
+      }
+      any = true;
+    }
+  }
+  return any;
+}
+
+void PageView::map_choose(const std::string& map, const MapLayerState& st, int index) {
+  if (index < 0 || static_cast<std::size_t>(index) >= st.placement.placed.size()) {
+    return;
+  }
+  const MapPlaced& p = st.placement.placed[static_cast<std::size_t>(index)];
+  const MapLayerDrawn& layer = st.drawn[p.layer];
+  const MapItem& item = layer.items[p.item];
+  const protocol::MapInfo* info = map_info(map);
+  if (info == nullptr || item.detail.empty()) {
+    return;
+  }
+  for (const protocol::MapLayer& declared : info->layers.value_or(std::vector<protocol::MapLayer>{})) {
+    if (declared.id == layer.id && declared.detail_family) {
+      map_chosen_[current().id] = MapChoice{*declared.detail_family, item.detail, layer.id + "/" + item.id};
+      rebuild();  // its detail's sections are stops now, and their member is watched
+      return;
+    }
+  }
+}
+
+bool PageView::map_walk_key(const Input& in, const std::string& map, MapLayerState& st) {
+  const auto key_of = [&](int i) {
+    const MapPlaced& p = st.placement.placed[static_cast<std::size_t>(i)];
+    return st.drawn[p.layer].id + "/" + st.drawn[p.layer].items[p.item].id;
+  };
+  const auto index_of = [&]() {
+    for (std::size_t i = 0; i < st.placement.placed.size(); ++i) {
+      if (key_of(static_cast<int>(i)) == st.walk) {
+        return static_cast<int>(i);
+      }
+    }
+    return -1;
+  };
+  const auto frame = map_frames_.find(map);
+  const float cx = frame != map_frames_.end() ? frame->second.x + frame->second.w / 2 : 0;
+  const float cy = frame != map_frames_.end() ? frame->second.y + frame->second.h / 2 : 0;
+  if (in.key == Key::find) {
+    if (!in.repeat) {
+      // To the item nearest the middle (proposal 0018 §4): the walk begins, or starts again from there.
+      const int i = map_nearest(st.placement, cx, cy);
+      st.walking = true;
+      st.walk = i >= 0 ? key_of(i) : std::string();
+    }
+    return true;
+  }
+  if (!st.walking) {
+    return false;
+  }
+  float dx = 0;
+  float dy = 0;
+  switch (in.key) {
+    case Key::left: dx = -1; break;
+    case Key::right: dx = 1; break;
+    case Key::up:
+      if (in.shift) {
+        return false;  // Shift+↑ still tilts the map
+      }
+      dy = -1;
+      break;
+    case Key::down:
+      if (in.shift) {
+        return false;
+      }
+      dy = 1;
+      break;
+    case Key::activate:
+      if (!in.repeat) {
+        map_choose(map, st, index_of());  // its detail beside the map, where its layer has one
+      }
+      return true;
+    case Key::back:
+      if (!in.repeat) {
+        st.walking = false;  // back to moving the map
+        st.walk.clear();
+      }
+      return true;
+    default:
+      return false;  // turning, tilting and zooming still move the map under the walk
+  }
+  int from = index_of();
+  if (from < 0) {
+    from = map_nearest(st.placement, cx, cy);
+    if (from >= 0) {
+      st.walk = key_of(from);
+      return true;
+    }
+  }
+  if (const int to = map_step(st.placement, from, dx, dy); to >= 0) {
+    st.walk = key_of(to);
+  }
+  return true;
+}
+
+std::vector<std::string> PageView::map_items_drawn(std::string_view map) const {
+  std::vector<std::string> out;
+  const auto st = map_layer_state_.find(map);
+  if (st == map_layer_state_.end()) {
+    return out;
+  }
+  for (const MapPlaced& p : st->second.placement.placed) {
+    out.push_back(st->second.drawn[p.layer].id + "/" + st->second.drawn[p.layer].items[p.item].id);
+  }
+  return out;
+}
+
+std::string PageView::map_walk_item(std::string_view map) const {
+  const auto st = map_layer_state_.find(map);
+  return st == map_layer_state_.end() || !st->second.walking ? std::string() : st->second.walk;
+}
+
+std::string PageView::map_chosen_item() const {
+  const auto at = map_chosen_.find(current().id);
+  return at == map_chosen_.end() ? std::string() : at->second.item;
 }
 
 }  // namespace grace::view

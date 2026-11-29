@@ -30,10 +30,9 @@ std::uint32_t disc_cost(float radius) noexcept {
   return 2 * static_cast<std::uint32_t>(std::max(12.0f, std::ceil(radius * 2)));
 }
 
-constexpr std::uint32_t kSegmentCost = 24;   // a joined segment: its quad and one round end
-constexpr std::uint32_t kIconCost = 220;     // a line icon's strokes and rings
+constexpr std::uint32_t kSegmentCost = 24;   // a joined segment: its quad (8) and one round end of 8 sides (16)
 constexpr std::uint32_t kGlyphCost = 4;      // a glyph's quad
-constexpr std::uint32_t kHaloCost = 40;      // a label's rounded halo
+constexpr std::uint32_t kHaloCost = 4;       // a label's halo, a square quad
 
 }  // namespace
 
@@ -53,7 +52,8 @@ float map_mark_radius(MapItemSize size, float scale) noexcept {
 }
 
 float map_label_height(MapItemSize size, float scale) noexcept {
-  const float h = size == MapItemSize::small ? 13.0f : size == MapItemSize::large ? 19.0f : 15.0f;
+  // The line height of the role its words are drawn in: ui.sm, ui or title (tokens/grace.toml).
+  const float h = size == MapItemSize::small ? 20.0f : size == MapItemSize::large ? 26.0f : 22.0f;
   return std::round(h * scale);
 }
 
@@ -101,8 +101,9 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
         } else {
           const float r = map_mark_radius(item.size, scale);
           boxes.push_back(Rect{p.x - r, p.y - r, 2 * r, 2 * r});
-          placed.cost = disc_cost(r + 4 * scale) + disc_cost(r) + disc_cost(r - 1.5f * scale) +
-                        (layer.icon ? kIconCost : disc_cost(r * 0.3f));
+          // Its disc, its halo and its middle; a new thing's ring (the walk's item's icon and glow are kept aside).
+          placed.cost = disc_cost(r) + disc_cost(r - 1.5f * scale) + disc_cost(r * 0.3f) +
+                        (item.fresh ? disc_cost(r + 3 * scale) : 0);
           if (!item.text.empty()) {
             const float h = map_label_height(MapItemSize::small, scale);
             const float w = measure(item.text, MapItemSize::small);
@@ -138,8 +139,12 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
         const MapPoint& a = at[k];
         const MapPoint& b = at[(k + 1) % n];
         const float length = std::hypot(ends[(k + 1) % n].x - ends[k].x, ends[(k + 1) % n].y - ends[k].y);
-        const auto steps = std::clamp<std::uint32_t>(
-            static_cast<std::uint32_t>(std::ceil(length / (kDrapeEvery * scale))), 1, kDrapeMax);
+        // A line is draped over the land between its points; an area's corners alone sit on it, its fill flat
+        // between them (an area's outline draped would cost more than the page has to give).
+        const auto steps = closed ? 1u
+                                  : std::clamp<std::uint32_t>(
+                                        static_cast<std::uint32_t>(std::ceil(length / (kDrapeEvery * scale))), 1,
+                                        kDrapeMax);
         for (std::uint32_t s = 0; s < steps; ++s) {
           const double f = static_cast<double>(s) / steps;
           MapScreenPoint q = ends[k];
@@ -168,7 +173,8 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
           sy += out.points[k].y;
         }
         placed.anchor = MapScreenPoint{sx / static_cast<float>(placed.count), sy / static_cast<float>(placed.count)};
-        placed.cost = placed.count * (1 + kSegmentCost);
+        // Its fill, and its outline where it has at most 64 corners.
+        placed.cost = placed.count + (placed.count <= kMapAreaOutline ? placed.count * kSegmentCost : 0);
       } else {
         placed.anchor = out.points[placed.first + (placed.count - 1) / 2];
         placed.cost = (placed.count - 1) * kSegmentCost + 16;

@@ -22,6 +22,7 @@
 #include "grace/view/document.h"
 #include "grace/view/editor.h"
 #include "grace/view/filter.h"
+#include "grace/view/map_overlay.h"
 #include "grace/view/map_relief.h"
 #include "grace/view/text.h"
 #include "grace/view/text_field.h"
@@ -44,6 +45,7 @@ enum class Key : std::uint8_t {
   up, down, left, right, next, previous, activate, back, previous_tab, next_tab, previous_page, next_page, reset, search,
   scroll_up, scroll_down, toggle_hints,
   quick,  // the pad's Start (§5.4): the space's Quick switches, from anywhere in the menu (D252)
+  find,   // F, or the right stick's press: a moving map's item nearest its middle, the focus walk (D312)
 };
 
 struct Input {
@@ -348,6 +350,18 @@ class PageView {
   // After an open by a page key (D306): focus on the page's first map, now or once its revision is published, until a
   // key or a press moves focus; the page's other blocks are a key away, as a flow's are (D278).
   void focus_map_on_open();
+  // ---- A map's layers in game (D312). Each published layer's items are drawn over the relief, its legend entry under
+  // the status line (Enter shows or hides it for the moment; the space is not told), and where items carry times a
+  // timeline (← → step it, a twentieth of its span a press, from the earliest time to now). While the map moves, F (the
+  // right stick's press) walks its items: the one nearest the middle first, the arrows to the next the way they point,
+  // Enter to show its detail (its layer's detail family's member, drawn by the page's blocks bound to that family, as a
+  // master's chosen row is, D215) and Esc back to moving. New things wear a ring until the map is first moved.
+  // The items the map's layers drew in the last layout, "<layer>/<item>" in the order they were drawn.
+  std::vector<std::string> map_items_drawn(std::string_view map) const;
+  // The walk's item, "<layer>/<item>", or empty while there is none.
+  std::string map_walk_item(std::string_view map) const;
+  // The map page's chosen item, "<layer>/<item>", or empty.
+  std::string map_chosen_item() const;
 
   // ---- The editor block (D217, proposal 0010 §3.3 and §7). Its document is its topic's body; the player's edits over
   // it are kept in the view for the session (G38 (2)), whatever page is open and whether the menu is open or not, by the
@@ -414,7 +428,9 @@ class PageView {
                                         drawer,    // a table's row, its drawer opened with Enter (D256)
                                         share,     // a report preview's Copy or Save (D263)
                                         flow,      // a flow's Back, Skip, Next or Done (D278)
-                                        map };     // a map block (D303): Enter begins moving it
+                                        map,       // a map block (D303): Enter begins moving it
+                                        map_layer, // a map's legend entry (D312): Enter shows or hides its layer
+                                        map_time };  // a map's timeline (D312): ← → step it
   struct Focus {
     FocusKind kind;
     std::string id;     // an action's, tab's or section's id, a setting's key, a related page, a cell's topic/key, a
@@ -606,6 +622,50 @@ class PageView {
   float drag_y_ = 0;
   float drag_ground_x_ = 0;   // the ground point the left button took hold of, kept under the pointer
   float drag_ground_z_ = 0;
+  // A map's layers (D312): what the last layout drew of them and where, the legend's choices for the moment, the
+  // walk's item, the timeline's time and whether new things still wear their ring, by the map's id.
+  struct MapLayerState {
+    std::vector<MapLayerDrawn> drawn;
+    MapPlacement placement;
+    std::set<std::string, std::less<>> hidden;
+    std::set<std::string, std::less<>> opened;  // the layers whose `shown` setting has been read, once each
+    bool walking = false;
+    std::string walk;     // the walk's item, "<layer>/<item>"
+    double time = -1;     // the timeline's time; below 0, now
+    double first = 0;     // the timeline's span, as the last layout found it
+    double last = 0;
+    bool timed = false;
+    bool fresh = true;    // new things wear their ring until the map is first moved
+  };
+  std::map<std::string, MapLayerState, std::less<>> map_layer_state_;
+  // A map page's chosen item (D312): its layer's detail family, its member's key and "<layer>/<item>", by the page's
+  // id.
+  struct MapChoice {
+    std::string family;
+    std::string key;
+    std::string item;
+  };
+  std::map<std::string, MapChoice, std::less<>> map_chosen_;
+  // A layer topic's items as last read, kept while its body is unchanged (by the serial set_topic gives it).
+  struct MapBodyRead {
+    std::uint64_t serial = 0;
+    MapLayerBody body;
+  };
+  mutable std::map<std::string, MapBodyRead, std::less<>> map_bodies_;
+  std::map<std::string, std::uint64_t, std::less<>> topic_serials_;
+  std::uint64_t topic_serial_ = 0;
+  float press_x_ = 0;  // where the left button went down on a map: a release near it chooses the item there
+  float press_y_ = 0;
+  const protocol::MapInfo* map_info(std::string_view map) const;
+  const MapLayerBody& map_body(const std::string& topic, const MapLayerRules& rules, bool own) const;
+  // A map's published layers, read: each shown or hidden, its items in its parts' order then its own.
+  std::vector<MapLayerDrawn> map_layers_of(const protocol::MapInfo& info, MapLayerState& state);
+  // The families the open page's maps' layers name for their items' detail (D312).
+  std::vector<std::string> map_detail_families() const;
+  // A section of blocks bound to those families alone, while no item of theirs is chosen: not drawn, no stop (D312).
+  bool map_detail_waiting(const protocol::PageSection& section) const;
+  bool map_walk_key(const Input& in, const std::string& map, MapLayerState& st);
+  void map_choose(const std::string& map, const MapLayerState& st, int index);
   const protocol::PageBlock* map_block(std::string_view map) const;
   bool map_key(const Input& in);
   bool map_pointer(const Pointer& in);

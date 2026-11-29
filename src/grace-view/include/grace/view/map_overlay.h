@@ -22,8 +22,11 @@
 namespace grace::view {
 
 // The vertices a page with its map leaves its layers (D76's 13,107 for a submission, less the land's 4,225 and the
-// page's own words and controls): an estimate made before tessellation, the costliest item a mark with its icon.
+// page's own words and controls), as the tessellator draws each shape; and those kept aside for the walk's item's line
+// icon and glow, the one mark drawn with its icon in game until marks are quads of the atlas (proposal 0018 §4).
 inline constexpr std::uint32_t kMapLayerVertices = 5000;
+inline constexpr std::uint32_t kMapWalkVertices = 800;
+inline constexpr std::uint32_t kMapAreaOutline = 64;  // an area of more corners is filled without its outline
 
 // A layer as the view draws it: its items already read (map_layers.h), its tone resolved.
 struct MapLayerDrawn {
