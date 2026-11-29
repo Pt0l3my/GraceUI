@@ -26,7 +26,6 @@ namespace grace::view {
 // icon and glow as strokes, the one mark drawn with its icon where the atlas holds no sprites (D312, D313).
 inline constexpr std::uint32_t kMapLayerVertices = 5000;
 inline constexpr std::uint32_t kMapWalkVertices = 800;
-inline constexpr std::uint32_t kMapAreaOutline = 64;  // an area of more corners is filled without its outline
 
 // A layer as the view draws it: its items already read (map_layers.h), its tone resolved.
 struct MapLayerDrawn {

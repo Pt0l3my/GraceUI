@@ -6795,11 +6795,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const bool found = !item.triangles.empty() && pts.size() == item.points.size();
           c.polygon(pts, found ? item.triangles : map_triangulate(pts), bounds, own ? Colour::map_area_fill : tone,
                     own ? 255 : 51);
-          for (std::size_t k = 0; pts.size() <= kMapAreaOutline && k < pts.size(); ++k) {
-            const MapScreenPoint& a = pts[k];
-            const MapScreenPoint& b = pts[(k + 1) % pts.size()];
-            c.segment(a.x, a.y, b.x, b.y, tone, std::max(1.0f, (walked ? 2.5f : 1.5f) * s), 255, k > 0);
-          }
+          // Its outline, every area's, as one stroke round its corners and back to the first (D318).
+          pts.push_back(pts.front());
+          c.polyline(pts.data(), static_cast<std::uint32_t>(pts.size()), std::max(1.0f, (walked ? 2.5f : 1.5f) * s),
+                     tone, 255, false);
         } else if (layer.kind == protocol::MapLayerKind::lines) {
           // One stroke through its runs on the frame (D316), its still glow under it at the map's level (G22 (a),
           // D314), as the browser's; a trail's older points fainter (D89).
