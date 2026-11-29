@@ -10,6 +10,8 @@
                 writes grace_registration_fuzz's seeds into DIR (D292): each space folder of the repository's own
                 (fixtures/demo, fixtures/graceui, grace-dev's tidepool) as the fuzzer reads one, its page data, a NUL,
                 its settings description, a NUL and its topics, the space's id made the fuzzer's own ("fuzz")
+  --from FOLDER with --space-seeds: a space folder to seed from instead (pages.json, settings.json and topics.json if
+                any, as check:space reads one), such as a mod's own; repeat it for several
 
 The standard library only; run with python3 -I.
 """
@@ -65,16 +67,18 @@ def seeds(folder: pathlib.Path) -> int:
     return count
 
 
-def space_seeds(folder: pathlib.Path) -> int:
+def space_seeds(folder: pathlib.Path, spaces: list[pathlib.Path]) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     count = 0
-    for space in SPACES:
+    for space in spaces:
+        if not (space / "pages.json").is_file() or not (space / "settings.json").is_file():
+            raise SystemExit(f"fuzz seeds: {space.name} holds no pages.json and settings.json")
         pages = json.loads((space / "pages.json").read_text(encoding="utf-8"))
         pages["space"] = "fuzz"  # the fuzzer registers as the mod "fuzz"; graceui is GraceUI's own id
         settings = (space / "settings.json").read_text(encoding="utf-8")
         topics = (space / "topics.json").read_text(encoding="utf-8") if (space / "topics.json").exists() else "{}"
         seed = json.dumps(pages) + "\0" + settings + "\0" + topics
-        (folder / f"space-{space.name}").write_text(seed, encoding="utf-8")
+        (folder / f"space-{count:02d}-{space.name}").write_text(seed, encoding="utf-8")
         count += 1
     return count
 
@@ -85,6 +89,8 @@ def main() -> int:
     parser.add_argument("--dict", action="store_true", help="write src/grace-protocol/fuzz/frame.dict")
     parser.add_argument("--check", action="store_true", help="fail if frame.dict is stale")
     parser.add_argument("--space-seeds", type=pathlib.Path, help="write grace_registration_fuzz's seeds into this folder")
+    parser.add_argument("--from", dest="sources", type=pathlib.Path, action="append",
+                        help="with --space-seeds: a space folder to seed from instead of the repository's own")
     args = parser.parse_args()
     if args.seeds is not None:
         print(f"fuzz seeds: wrote {seeds(args.seeds)} golden frames")
@@ -97,8 +103,10 @@ def main() -> int:
                   file=sys.stderr)
             return 1
         print("fuzz seeds: frame.dict is current")
+    if args.sources and args.space_seeds is None:
+        parser.error("--from needs --space-seeds")
     if args.space_seeds is not None:
-        print(f"fuzz seeds: wrote {space_seeds(args.space_seeds)} spaces")
+        print(f"fuzz seeds: wrote {space_seeds(args.space_seeds, args.sources or SPACES)} spaces")
     if args.seeds is None and not args.dict and not args.check and args.space_seeds is None:
         parser.print_help()
     return 0
