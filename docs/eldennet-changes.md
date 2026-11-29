@@ -2302,3 +2302,12 @@ before anything is left out. A trail of 10,240 points in forty parts at the whol
 - **Your goldens:** in-game shots of a map with lines change a little (one smooth stroke, and its glow, as the
   browser draws); dumps name the shape `polyline` where they named segments.
 - **No change to the protocol or the ABI** (1.26, 1.13).
+
+## 122. Every area outlined in game (2026-11-29, D318; GraceUI 0.2.94)
+
+In game an area's outline was drawn only up to 64 corners (§117's "in game, for now"); from 0.2.94 every area has
+its outline, one stroke round its corners, as the browser draws it.
+
+- **What to do.** Nothing.
+- **Your goldens:** in-game shots of a map with areas of more than 64 corners change (their outline drawn).
+- **No change to the protocol or the ABI** (1.26, 1.13).
