@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,7 +45,7 @@ enum class Status : std::uint8_t {
   not_yet,    // publish from a mod that has registered no space (graceui.h: _NOT_YET before register_pages, D286)
 };
 
-enum class EventKind : std::uint8_t { none = 0, watched = 2, unwatched = 3, command = 4 };  // GRACEUI_EVENT_*
+enum class EventKind : std::uint8_t { none = 0, watched = 2, unwatched = 3, command = 4, tile = 12 };  // GRACEUI_EVENT_*
 
 struct Registration {
   std::uint32_t views = 0;      // kViewGame | kViewBrowser
@@ -53,6 +54,7 @@ struct Registration {
   std::string_view pages;       // space_pages JSON (D160): its "space" must be the mod's id
   std::string_view settings;    // settings_description JSON
   bool takes_files = true;      // built for ABI 1.6 or later (D226): a space with file commands needs it
+  bool takes_tiles = true;      // built for ABI 1.12 or later (D298): a space with maps needs it
 };
 
 // A file command's file, for poll (ABI 1.6, D226): the mod's buffer, and the file's length written back (0: none).
@@ -99,6 +101,11 @@ class Registry {
   // The result frame of the command `reply` names: ok, or refused (not a result, not the mod's command, answered
   // already, or past its deadline). Its space and id are set by the registry, whatever the frame held.
   Status answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why);
+  // A tile's answer (D298): ok; refused (no tile request of the mod's waits for this reply, or a length not its kind's,
+  // D297); too_late (the request timed out, and its view got none).
+  enum class TileAnswered : std::uint8_t { ok, refused, too_late };
+  TileAnswered answer_tile(std::uint64_t owner, std::uint64_t reply, serve::TileStatus status,
+                           std::span<const std::uint8_t> bytes);
   // Commands unanswered past kAnswerDeadline are answered `internal`, one log line each naming the space; answers how
   // many. GraceUI's own thread calls it about once a second while any command waits.
   std::size_t expire(std::chrono::steady_clock::time_point now);
@@ -150,6 +157,15 @@ class Registry {
   serve::Server* server_ = nullptr;
   std::vector<std::unique_ptr<Space>> spaces_;
   std::vector<Pending> pending_;
+  // Tile requests polled by their mods and not yet answered (D298): the reply the mod holds, its space's request, and
+  // when it was polled, so that one the server has long timed out is let go.
+  struct TileWait {
+    std::uint64_t reply = 0;
+    std::uint64_t owner = 0;
+    serve::CommandRef ref;
+    std::chrono::steady_clock::time_point polled;
+  };
+  std::vector<TileWait> tile_waits_;
   std::uint64_t next_reply_ = 1;
   std::uint64_t spaces_revision_ = 1;
   std::vector<GameResult> game_results_;

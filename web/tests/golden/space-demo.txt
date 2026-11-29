@@ -1,7 +1,7 @@
 # demo: the browser view at increment 0.2, by GraceUI's space check (D265)
 == this PC's browser
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench, demo.map
 page demo.overview:
   Overview
   Trim the wick
@@ -265,9 +265,25 @@ page demo.workbench:
   The lantern at a glance: its flame, its oil and its last trim.
   Log
   What the lantern did, as it happens, and the keeper's journal.
+page demo.map:
+  The isle
+  Where the lanterns stand: the isle, to turn, tilt and look over.
+  THE ISLE
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Tilt more
+  Tilt less
+  Whole map
+  Facing north, from straight above.
+  RELATED
+  Overview
+  The lantern at a glance: its flame, its oil and its last trim.
 == a paired device
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map
 page demo.overview:
   Overview
   Trim the wick
@@ -506,6 +522,22 @@ page demo.handbook:
   Log
   What the lantern did, as it happens, and the keeper's journal.
 page demo.workbench: absent
+page demo.map:
+  The isle
+  Where the lanterns stand: the isle, to turn, tilt and look over.
+  THE ISLE
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Tilt more
+  Tilt less
+  Whole map
+  Facing north, from straight above.
+  RELATED
+  Overview
+  The lantern at a glance: its flame, its oil and its last trim.
 == this PC's browser, its flows
 page demo.setup#welcome:
   Set up the lantern
@@ -611,7 +643,7 @@ page demo.setup#ready:
   How the lantern burns, how often it flickers, and who keeps it.
 == this PC's browser, lantern.enabled off
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map
 page demo.overview:
   Overview
   Trim the wick
@@ -853,3 +885,19 @@ page demo.handbook:
   Log
   What the lantern did, as it happens, and the keeper's journal.
 page demo.workbench: absent
+page demo.map:
+  The isle
+  Where the lanterns stand: the isle, to turn, tilt and look over.
+  THE ISLE
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Tilt more
+  Tilt less
+  Whole map
+  Facing north, from straight above.
+  RELATED
+  Overview
+  The lantern at a glance: its flame, its oil and its last trim.

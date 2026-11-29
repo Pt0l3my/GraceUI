@@ -5175,6 +5175,69 @@ void run_pages(const std::wstring& dll) {
         static_cast<unsigned long long>(no_room.file_length), status_name(second), same ? "whole" : "NOT WHOLE",
         status_name(done), upload_result ? upload_result->dump().c_str() : "NONE");
 
+  // 5c. A map's tile (ABI 1.12, D298, D299): a view's GET asks the mod, which polls GRACEUI_EVENT_TILE with its frame
+  // and answers once, held to its kind's length; the bytes reach the view, and the same tile again comes from GraceUI's
+  // cache without asking the mod.
+  const std::string tile_path = "/tiles/demo/isle/height/1/1/3/2";
+  const std::string tile_get = "GET " + tile_path + " HTTP/1.1\r\nHost: " + io::host_of(port) +
+                               "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty"
+                               "\r\nCookie: en_session=" + cookie + "\r\n\r\n";
+  io::Reply tile_served;
+  std::thread tile_view([&] { tile_served = io::request(port, tile_get, std::chrono::milliseconds(10000)); });
+  GraceUiEvent tile_event{};
+  for (int i = 0; i < 150; ++i) {
+    tile_event = GraceUiEvent{};
+    tile_event.size = sizeof tile_event;
+    tile_event.frame = frame_buffer.data();
+    tile_event.frame_capacity = frame_buffer.size();
+    if (table->poll(demo.answer.consumer, &tile_event) != GRACEUI_OK || tile_event.kind == GRACEUI_EVENT_TILE) {
+      break;
+    }
+    frames(game, 1);
+    Sleep(20);
+  }
+  const std::string tile_frame(frame_buffer.data(), static_cast<std::size_t>(tile_event.frame_length));
+  std::vector<std::uint8_t> heights(GRACEUI_TILE_HEIGHT_LENGTH);
+  for (std::size_t i = 0; i < heights.size(); ++i) {
+    heights[i] = static_cast<std::uint8_t>(i * 7);
+  }
+  const std::vector<std::uint8_t> image_bytes(GRACEUI_TILE_IMAGE_LENGTH, 1);
+  const graceui::Api tile_api(table);
+  const GraceUiStatus wrong_kind = tile_api.answer_tile(demo.answer.consumer, tile_event.reply, GRACEUI_TILE_BYTES,
+                                                        image_bytes.data(), image_bytes.size());
+  const GraceUiStatus tile_answered = tile_api.answer_tile(demo.answer.consumer, tile_event.reply, GRACEUI_TILE_BYTES,
+                                                           heights.data(), heights.size());
+  const GraceUiStatus tile_again = tile_api.answer_tile(demo.answer.consumer, tile_event.reply, GRACEUI_TILE_NONE);
+  tile_view.join();
+  const bool tile_whole = tile_served.body.size() == heights.size() &&
+                          std::equal(heights.begin(), heights.end(), tile_served.body.begin(),
+                                     [](std::uint8_t a, char b) { return a == static_cast<std::uint8_t>(b); });
+  const io::Reply tile_cached = io::request(port, tile_get, std::chrono::milliseconds(3000));
+  bool asked_again = false;
+  for (int i = 0; i < 10; ++i) {
+    GraceUiEvent later{};
+    later.size = sizeof later;
+    later.frame = frame_buffer.data();
+    later.frame_capacity = frame_buffer.size();
+    if (table->poll(demo.answer.consumer, &later) == GRACEUI_OK && later.kind == GRACEUI_EVENT_TILE) {
+      asked_again = true;
+    }
+    frames(game, 1);
+  }
+  check(table->has_cap(GRACEUI_CAP_TILES, std::strlen(GRACEUI_CAP_TILES)) == 1 &&
+            tile_event.kind == GRACEUI_EVENT_TILE &&
+            tile_frame == R"({"v":1,"t":"tile","space":"demo","map":"isle","kind":"height","rev":1,"level":1,"x":3,)"
+                          R"("y":2})" &&
+            wrong_kind == GRACEUI_REFUSED && tile_answered == GRACEUI_OK && tile_again == GRACEUI_REFUSED &&
+            tile_served.status == 200 && tile_whole && tile_cached.status == 200 && tile_cached.body == tile_served.body &&
+            !asked_again,
+        "spaces: a map's tile asked of the mod and served (D298, D299)",
+        "polled %s: %s; an image's length %s, the right one %s, again %s; the view's GET %d, %zu bytes %s; again %d "
+        "from the cache, the mod %s",
+        tile_event.kind == GRACEUI_EVENT_TILE ? "a tile" : "NO TILE", tile_frame.c_str(), status_name(wrong_kind),
+        status_name(tile_answered), status_name(tile_again), tile_served.status, tile_served.body.size(),
+        tile_whole ? "whole" : "NOT WHOLE", tile_cached.status, asked_again ? "ASKED AGAIN" : "not asked");
+
   // With GRACE_HOLD_S set, the mod stays for that many seconds and answers as the demo space would, so that a real
   // browser can be pointed at the server meanwhile (BUILD.md): fixture states on watched, ok to every command.
   char hold_text[16] = {};

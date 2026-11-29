@@ -4,11 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ISLAND, hash32, hidden, islandHeightTile, islandImageTile, islandSample } from "../../src/map/island.ts";
-import { HEIGHT_BYTES, HEIGHT_SAMPLES, IMAGE_BYTES, NO_GROUND, TileLoader, decodeHeights, decodeImage, inMap,
-  tileUrl, type Fetcher, type Tile, type TileKey } from "../../src/map/tiles.ts";
+import { HEIGHT_BYTES, HEIGHT_SAMPLES, IMAGE_BYTES, NOT_SHOWN, NO_GROUND, TileLoader, decodeHeights, decodeImage,
+  heightGrid, imageExtent, inMap, mapMetres, tileUrl, type Fetcher, type MapDescription, type Tile,
+  type TileKey } from "../../src/map/tiles.ts";
 import { PITCH_MAX, clampOrbit, eyeOf, facing, home, levelFor, mayShow, metresPerPixel, pan, project,
   viewProjection } from "../../src/map/camera.ts";
-import { FLOATS_PER_VERTEX, HeightField, PATCH, buildPatch, heightsReady, patchIndices } from "../../src/map/mesh.ts";
+import { FLOATS_PER_VERTEX, HeightField, PATCH, buildPatch, fillTile, heightExtent,
+  patchIndices } from "../../src/map/mesh.ts";
 
 test("the island's noise is integers alone: the same samples every time, which grace-dev's copy must match", () => {
   assert.equal(hash32(0, 0, 0), hash32(0, 0, 0));
@@ -29,15 +31,15 @@ test("the island's noise is integers alone: the same samples every time, which g
     return sum;
   };
   assert.equal(checksum(islandImageTile(1, 3, 4, 1) ?? [], 0xff), 1271332864);
-  assert.equal(checksum(islandHeightTile(3, 4, 1) ?? [], 0xffff), 2272321755);
+  assert.equal(checksum(islandHeightTile(0, 3, 4, 1) ?? [], 0xffff), 2272321755);
   // Land at the middle, sea at the corners.
   assert.ok(islandSample(256, 256) > 0, `the centre stands at ${islandSample(256, 256)}`);
   assert.ok(islandSample(0, 0) < 0);
   assert.ok(islandSample(512, 512) < 0);
 });
 
-test("the island's tiles have the formats' sizes; the east quarter is 'none' until revision 1", () => {
-  const heights = islandHeightTile(2, 3, 0);
+test("the island's tiles have the formats' sizes; the east quarter is not shown until revision 1", () => {
+  const heights = islandHeightTile(0, 2, 3, 0);
   assert.ok(heights !== null);
   assert.equal(heights.length, HEIGHT_SAMPLES * HEIGHT_SAMPLES);
   assert.ok(heights.every((s) => s >= 0));  // the sea drawn flat
@@ -46,15 +48,24 @@ test("the island's tiles have the formats' sizes; the east quarter is 'none' unt
   assert.equal(image.length, IMAGE_BYTES);
   assert.equal(hidden(0.8, 0), true);
   assert.equal(hidden(0.8, 1), false);
-  assert.equal(islandHeightTile(7, 0, 0), null);
-  assert.ok(islandHeightTile(7, 0, 1) !== null);
+  assert.equal(islandHeightTile(0, 7, 0, 0), null);
+  assert.ok(islandHeightTile(0, 7, 0, 1) !== null);
+  // At the piece's edge a tile shows its own part, its samples past the edge not shown.
+  const edge = islandHeightTile(0, 5, 3, 0);
+  assert.ok(edge !== null);
+  assert.equal(edge[HEIGHT_SAMPLES - 1], NOT_SHOWN);
+  assert.notEqual(edge[HEIGHT_SAMPLES - 2], NOT_SHOWN);
+  // A coarser level: 4 × 4 tiles, each two of level 0's a side.
+  assert.ok(islandHeightTile(1, 3, 3, 1) !== null);
+  assert.equal(islandHeightTile(1, 4, 0, 1), null);
+  assert.equal(islandHeightTile(3, 0, 0, 1), null);  // no fourth level
   assert.equal(islandImageTile(0, 15, 4, 0), null);
   assert.ok(islandImageTile(0, 15, 4, 1) !== null);
   assert.equal(islandImageTile(3, 0, 0, 1), null);   // no such level
-  assert.equal(islandHeightTile(8, 0, 1), null);     // outside the grid
+  assert.equal(islandHeightTile(0, 8, 0, 1), null);  // outside the grid
   // Neighbouring tiles share their edge samples: no seam.
-  const left = islandHeightTile(2, 3, 1);
-  const right = islandHeightTile(3, 3, 1);
+  const left = islandHeightTile(0, 2, 3, 1);
+  const right = islandHeightTile(0, 3, 3, 1);
   assert.ok(left !== null && right !== null);
   for (let j = 0; j < HEIGHT_SAMPLES; ++j) {
     assert.equal(left[j * HEIGHT_SAMPLES + HEIGHT_SAMPLES - 1], right[j * HEIGHT_SAMPLES]);
@@ -67,7 +78,9 @@ test("a tile's address and bounds follow the map's declaration; a wrong length i
   assert.equal(inMap(ISLAND, { kind: "image", level: 0, x: 16, y: 0 }), false);
   assert.equal(inMap(ISLAND, { kind: "image", level: 3, x: 0, y: 0 }), false);
   assert.equal(inMap(ISLAND, { kind: "height", level: 0, x: 7, y: 7 }), true);
-  assert.equal(inMap(ISLAND, { kind: "height", level: 1, x: 0, y: 0 }), false);
+  assert.equal(inMap(ISLAND, { kind: "height", level: 1, x: 3, y: 3 }), true);
+  assert.equal(inMap(ISLAND, { kind: "height", level: 1, x: 4, y: 0 }), false);
+  assert.equal(inMap(ISLAND, { kind: "height", level: 3, x: 0, y: 0 }), false);
   assert.equal(inMap({ ...ISLAND, heights: undefined }, { kind: "height", level: 0, x: 0, y: 0 }), false);
   assert.equal(decodeHeights(new ArrayBuffer(HEIGHT_BYTES - 2)), null);
   assert.equal(decodeImage(new ArrayBuffer(IMAGE_BYTES + 4)), null);
@@ -174,35 +187,78 @@ test("panning goes the way the screen shows; the level follows the zoom; boxes o
   const east = { ...o, yaw: Math.PI / 2 };
   assert.ok(pan(east, 0, 1).x > 1000);  // facing east, ahead is east
   // Far out, the coarsest level; close in, the finest.
-  assert.equal(levelFor(ISLAND.levels, 8000, metresPerPixel(home(8000, 8000, 1), 800)), 2);
-  assert.equal(levelFor(ISLAND.levels, 8000, metresPerPixel({ ...o, distance: 300 }, 800)), 0);
+  const grids = ISLAND.levels.map((l) => [l.tiles[0] ?? 1, l.tiles[1] ?? 1] as [number, number]);
+  assert.equal(levelFor(grids, 8000, metresPerPixel(home(8000, 8000, 1), 800)), 2);
+  assert.equal(levelFor(grids, 8000, metresPerPixel({ ...o, distance: 300 }, 800)), 0);
   const m = viewProjection(o, 0, 1, 8000);
   assert.equal(mayShow(m, [990, 0, 990], [1010, 10, 1010]), true);
   assert.equal(mayShow(m, [6000, 0, 6000], [7000, 10, 7000]), false);
 });
 
-test("the ground: tiles into a field of metres, patches with holes where nothing came, one index list", () => {
-  const field = new HeightField(ISLAND);
+test("the game's levels: each covers level 0's grid by its own scale, from the top-left corner (D296)", () => {
+  // EldenNet's sheet as it declares it: 41, 31 and 9 tiles a side, at 1, 0.74857 and 0.19875 (its WHY§76).
+  const sheet: MapDescription = { id: "sheet", revision: "sheet.revision", metres: [10496, 10496],
+    levels: [{ tiles: [41, 41], scale: 1 }, { tiles: [31, 31], scale: 0.74857 }, { tiles: [9, 9], scale: 0.19875 }],
+    heights: { tiles: [41, 41], levels: 4 } };
+  assert.deepEqual(mapMetres(sheet), [10496, 10496]);
+  const first = imageExtent(sheet, 2, 0, 0);
+  assert.ok(first !== null);
+  assert.ok(Math.abs(first.u1 - 256 / 0.19875 / 10496) < 1e-12);  // a level-2 tile covers 1288 px of level 0's
+  const last = imageExtent(sheet, 2, 8, 8);
+  assert.ok(last !== null);
+  assert.equal(last.u1, 1);                           // clipped at level 0's edge: the rest is margin
+  // Level 2 is 10,496 × 0.19875 = 2,086 px of the game's: its last tile holds 38 of them, the rest margin.
+  assert.ok(Math.abs(last.uMax - (10496 * 0.19875 - 8 * 256) / 256) < 1e-9);
+  const lastOf1 = imageExtent(sheet, 1, 30, 0);  // level 1's 7,857 px: its last tile 177 of them
+  assert.equal(lastOf1?.u1, 1);
+  assert.ok(Math.abs((lastOf1?.uMax ?? 0) - (10496 * 0.74857 - 30 * 256) / 256) < 1e-9);
+  assert.deepEqual(heightGrid(sheet, 0), [41, 41]);
+  assert.deepEqual(heightGrid(sheet, 2), [11, 11]);   // ceil(41 / 4)
+  assert.deepEqual(heightGrid(sheet, 3), [6, 6]);
+  assert.equal(heightGrid(sheet, 4), undefined);
+});
+
+test("no ground is filled from the ground around it; not shown stays a hole (D297)", () => {
+  const n = HEIGHT_SAMPLES;
+  const tile = new Int16Array(n * n).fill(1000);      // 100 m
+  for (let y = 20; y < 30; ++y) {
+    for (let x = 20; x < 30; ++x) tile[y * n + x] = NO_GROUND;  // a lake
+  }
+  tile[0] = NOT_SHOWN;
+  const metres = fillTile(tile);
+  assert.equal(metres[25 * n + 25], 100);             // level with its shores
+  assert.ok(Number.isNaN(metres[0] ?? 0));
+  const alone = new Int16Array(n * n).fill(NO_GROUND);  // nothing known: out of reach
+  assert.ok(Number.isNaN(fillTile(alone)[100] ?? 0));
+});
+
+test("the ground: a level's tiles into a field of metres, patches with holes where nothing came", () => {
+  const field = new HeightField(ISLAND, 0);
   assert.equal(field.columns, 8 * 64 + 1);
   assert.ok(Number.isNaN(field.at(0.5, 0.5)));
   const tile = new Int16Array(HEIGHT_SAMPLES * HEIGHT_SAMPLES).fill(500);  // 50 m
-  tile[0] = NO_GROUND;
+  tile[0] = NOT_SHOWN;
   field.put(0, 0, tile);
   assert.equal(field.at(0.05, 0.05), 50);
   assert.ok(Number.isNaN(field.at(0, 0)));
-  const patch = buildPatch(field, 16, 16, 0, 0);
+  const e = heightExtent(field, 0, 0);
+  assert.ok(e !== null);
+  assert.equal(field.ready(e), true);
+  assert.equal(field.ready({ ...e, u1: 0.2 }), false);  // tile 1 has not come
+  const patch = buildPatch(field, { u0: 0, v0: 0, u1: 1 / 16, v1: 1 / 16, uMax: 1, vMax: 1 });
   assert.equal(patch.length, PATCH * PATCH * FLOATS_PER_VERTEX);
-  assert.equal(patch[8], 1);  // the corner, no ground: a hole
+  assert.equal(patch[8], 1);  // the corner, not shown: a hole
   const mid = (16 * PATCH + 16) * FLOATS_PER_VERTEX;
   assert.equal(patch[mid + 8], 0);
   assert.ok(Math.abs((patch[mid + 1] ?? 0) - 75) < 1e-4);  // 50 m, exaggerated by 1.5
   assert.ok(Math.abs((patch[mid + 4] ?? 0) - 1) < 1e-6);   // flat ground's normal points up
   assert.equal(patchIndices().length, (PATCH - 1) * (PATCH - 1) * 6);
-  const come = new Set(["0,0"]);
-  assert.equal(heightsReady(field, ISLAND, 16, 16, 0, 0, (x, y) => come.has(`${x},${y}`)), true);
-  assert.equal(heightsReady(field, ISLAND, 16, 16, 2, 0, (x, y) => come.has(`${x},${y}`)), false);
+  // A coarser level covers the same ground with fewer samples.
+  const coarse = new HeightField(ISLAND, 2);
+  assert.equal(coarse.columns, 2 * 64 + 1);
+  assert.deepEqual(coarse.span, [1, 1]);
   // A map without heights is flat and always ready.
-  const flat = new HeightField({ ...ISLAND, heights: undefined, metres: undefined });
+  const flat = new HeightField({ ...ISLAND, heights: undefined, metres: undefined }, 0);
   assert.equal(flat.at(0.3, 0.3), 0);
-  assert.equal(heightsReady(flat, { ...ISLAND, heights: undefined }, 16, 16, 5, 5, () => false), true);
+  assert.equal(flat.ready({ u0: 0, v0: 0, u1: 1, v1: 1, uMax: 1, vMax: 1 }), true);
 });

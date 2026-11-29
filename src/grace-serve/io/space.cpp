@@ -1,6 +1,7 @@
 // space.cpp: SpacePort (space.h), on the space's own thread: its events from the I/O thread, and what it publishes and
 // answers, encoded here once as WebSocket text frames, so that the I/O thread only routes bytes (D55).
 #include <algorithm>
+#include <cstring>
 #include <functional>
 #include <utility>
 
@@ -148,6 +149,77 @@ bool file_command(const SpaceDescription& description, std::string_view command)
   return std::find(description.files.begin(), description.files.end(), command) != description.files.end();
 }
 
+const MapBounds* SpaceDescription::map(std::string_view id) const noexcept {
+  for (const MapBounds& m : maps) {
+    if (m.id == id) {
+      return &m;
+    }
+  }
+  return nullptr;
+}
+
+bool check_maps(const protocol::SpacePages& pages, std::string& why) {
+  if (!pages.maps) {
+    return true;
+  }
+  const auto name_ok = [](const std::string& id) {
+    if (id.empty() || id.size() > 32) {
+      return false;
+    }
+    return std::all_of(id.begin(), id.end(), [](char ch) {
+      return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-';
+    });
+  };
+  const auto grid_ok = [](const std::vector<std::uint32_t>& tiles) {
+    return tiles.size() == 2 && tiles[0] >= 1 && tiles[0] <= 64 && tiles[1] >= 1 && tiles[1] <= 64;
+  };
+  std::vector<std::string> ids;
+  std::vector<std::string> revisions;
+  for (const protocol::MapInfo& m : *pages.maps) {
+    const std::string where = "map " + m.id;
+    if (!name_ok(m.id) || std::find(ids.begin(), ids.end(), m.id) != ids.end()) {
+      why = where + ": its id is 1 to 32 of a-z, 0-9, '.', '_' and '-', once a space (D296)";
+      return false;
+    }
+    ids.push_back(m.id);
+    if (m.levels.empty() || m.levels.size() > 6) {
+      why = where + ": one to six levels (D296)";
+      return false;
+    }
+    double last = 2;
+    for (std::size_t i = 0; i < m.levels.size(); ++i) {
+      const protocol::MapLevel& level = m.levels[i];
+      if (!grid_ok(level.tiles) || !(level.scale > 0) || !(level.scale <= 1) || (i == 0 && level.scale != 1) ||
+          !(level.scale < last)) {
+        why = where + ": level " + std::to_string(i) + " is 1 to 64 tiles a side, its scale 1 for level 0 and each " +
+              "next smaller, above 0 (D296)";
+        return false;
+      }
+      last = level.scale;
+    }
+    if (m.heights && (!grid_ok(m.heights->tiles) || m.heights->levels < 1 || m.heights->levels > 6 || !m.metres)) {
+      why = where + ": its heights are 1 to 64 tiles a side and 1 to 6 levels, with metres (D296)";
+      return false;
+    }
+    if (m.metres && (m.metres->size() != 2 || !((*m.metres)[0] >= 1 && (*m.metres)[0] <= 1e6) ||
+                     !((*m.metres)[1] >= 1 && (*m.metres)[1] <= 1e6))) {
+      why = where + ": metres is [width, height], 1 to 1,000,000 each (D296)";
+      return false;
+    }
+    const auto topic = std::find_if(pages.topics.begin(), pages.topics.end(),
+                                    [&](const protocol::TopicInfo& t) { return t.id == m.revision; });
+    if (topic == pages.topics.end() || topic->shape != protocol::TopicShape::state || topic->family.value_or(false) ||
+        topic->private_.value_or(false) || m.revision == "settings" || m.revision == "space.state" ||
+        std::find(revisions.begin(), revisions.end(), m.revision) != revisions.end()) {
+      why = where + ": its revision is a state topic of the space's own, neither a family nor private, and no other " +
+            "map's (D296)";
+      return false;
+    }
+    revisions.push_back(m.revision);
+  }
+  return true;
+}
+
 SpaceDescription describe_space(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings,
                                 std::string version, std::string increment) {
   SpaceDescription description;
@@ -232,6 +304,50 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
       description.sensitive_keys.push_back({setting.key, setting.home});  // a secret is never set from a device
     }
   }
+  // The maps (D296, D299): each one's grids and revision, and whether only pages kept to this PC draw it, so that a
+  // paired device is refused its tiles (D264). A map no block draws on a device's page is this PC's alone.
+  std::vector<std::string> device_maps;
+  const auto maps_in = [&](const std::vector<protocol::PageSection>& sections, bool device) {
+    for (const protocol::PageSection& section : sections) {
+      for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+        if (blocks == nullptr) {
+          continue;
+        }
+        for (const protocol::PageBlock& block : *blocks) {
+          if (device && block.kind == protocol::BlockKind::component && block.component == protocol::Component::map &&
+              block.props && block.props->is_object() && block.props->contains("map") &&
+              (*block.props)["map"].is_string()) {
+            device_maps.push_back((*block.props)["map"].get<std::string>());
+          }
+        }
+      }
+    }
+  };
+  for (const protocol::Page& page : pages.pages) {
+    const bool device = !page.pc_only.value_or(false);
+    maps_in(page.sections.value_or(std::vector<protocol::PageSection>{}), device);
+    for (const protocol::PageTab& tab : page.tabs.value_or(std::vector<protocol::PageTab>{})) {
+      maps_in(tab.sections, device);
+    }
+  }
+  for (const protocol::MapInfo& m : pages.maps.value_or(std::vector<protocol::MapInfo>{})) {
+    MapBounds bounds;
+    bounds.id = m.id;
+    for (const protocol::MapLevel& level : m.levels) {
+      if (level.tiles.size() == 2) {
+        bounds.levels.push_back({level.tiles[0], level.tiles[1]});
+      }
+    }
+    if (m.heights && m.heights->tiles.size() == 2) {
+      for (std::uint32_t k = 0; k < m.heights->levels && k < 6; ++k) {
+        const std::uint32_t step = 1u << k;  // level k: ceil(level 0's / 2^k) a side
+        bounds.heights.push_back({(m.heights->tiles[0] + step - 1) / step, (m.heights->tiles[1] + step - 1) / step});
+      }
+    }
+    bounds.revision = m.revision;
+    bounds.pc_only = std::find(device_maps.begin(), device_maps.end(), m.id) == device_maps.end();
+    description.maps.push_back(std::move(bounds));
+  }
   description.pages = protocol::encode(pages);
   // A paired device's copy (D264): no pc_only page, and no link to one; its topics a device's sub is refused.
   std::vector<std::string> pc_pages;
@@ -298,7 +414,7 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
           }
         };
     protocol::Json own_fields = protocol::encode(pages);
-    for (const char* field : {"pages", "topics", "commands", "sensitive_commands", "file_commands"}) {
+    for (const char* field : {"pages", "topics", "commands", "sensitive_commands", "file_commands", "maps"}) {
       own_fields.erase(field);  // the pages are walked one by one; the declarations name every topic and command
     }
     drawn(own_fields, device_drawn);
@@ -349,6 +465,22 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
                                                 pc_keys.end()));
                                  }),
                   quick.end());
+    }
+    // Nor a map only pages kept to this PC draw (D299): its tiles are refused to a device, and its name left out.
+    if (description.device_pages.contains("maps") && description.device_pages["maps"].is_array()) {
+      protocol::Json& maps = description.device_pages["maps"];
+      maps.erase(std::remove_if(maps.begin(), maps.end(),
+                                [&](const protocol::Json& m) {
+                                  if (!m.is_object() || !m.contains("id") || !m["id"].is_string()) {
+                                    return false;
+                                  }
+                                  const MapBounds* bounds = description.map(m["id"].get_ref<const std::string&>());
+                                  return bounds != nullptr && bounds->pc_only;
+                                }),
+                 maps.end());
+      if (maps.empty()) {
+        description.device_pages.erase("maps");
+      }
     }
     protocol::Json& kept = description.device_pages["pages"];
     const auto pc = [&](const protocol::Json& id) {
@@ -467,6 +599,11 @@ bool SpacePort::poll(SpaceEvent& event) noexcept {
       state_->commands.pop_front();
       return true;
     }
+    if (!state_->tiles.empty()) {
+      event = std::move(state_->tiles.front());  // a tile asked for (D298), after the commands
+      state_->tiles.pop_front();
+      return true;
+    }
     return false;
   } catch (...) {
     event = SpaceEvent{};
@@ -558,6 +695,51 @@ bool SpacePort::publish(protocol::Message message) noexcept {
     return true;
   } catch (...) {
     return false;
+  }
+}
+
+TileAnswer SpacePort::answer_tile(const CommandRef& reply, TileStatus status,
+                                  std::span<const std::uint8_t> bytes) noexcept {
+  try {
+    detail::Outgoing out;
+    {
+      std::lock_guard lock(state_->mutex);
+      auto& waits = state_->tile_waits;
+      const auto it = std::find_if(waits.begin(), waits.end(), [&](const detail::PortState::TileWait& w) {
+        return w.connection == reply.connection && w.id == reply.id;
+      });
+      if (it == waits.end()) {
+        const std::uint64_t ref = (reply.connection << 32) | reply.id;
+        const auto& expired = state_->tile_expired;
+        return std::find(expired.begin(), expired.end(), ref) != expired.end() ? TileAnswer::too_late
+                                                                               : TileAnswer::refused;
+      }
+      if ((status == TileStatus::bytes) != (bytes.size() == tile_bytes(it->kind)) ||
+          (status != TileStatus::bytes && !bytes.empty())) {
+        return TileAnswer::refused;  // the kind's own size with bytes (D297), and nothing with none or stale
+      }
+      out.tile_key = std::move(it->key);
+      waits.erase(it);
+    }
+    out.kind = detail::Outgoing::Kind::tile;
+    out.port = state_;
+    out.reply = reply;
+    out.tile_status = status;
+    if (status == TileStatus::bytes) {
+      std::string copy(bytes.size(), '\0');
+      std::memcpy(copy.data(), bytes.data(), bytes.size());
+      out.frame = std::make_shared<const std::string>(std::move(copy));
+    }
+    std::lock_guard lock(hub_->mutex);
+    if (!registered() || !hub_->running) {
+      return TileAnswer::too_late;  // its view has gone with the space or the server
+    }
+    // Past the inbox's cap too: at most kMaxTileRequests a space wait, so the answers are bounded already.
+    hub_->inbox.push_back(std::move(out));
+    hub_->signal_locked();
+    return TileAnswer::ok;
+  } catch (...) {
+    return TileAnswer::refused;
   }
 }
 

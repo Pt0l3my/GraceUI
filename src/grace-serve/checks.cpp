@@ -139,6 +139,34 @@ Refusal check_api_request(const RequestHead& head, const Listener& listener, std
   return Refusal::cookie_mismatch;
 }
 
+Refusal check_tile_request(const RequestHead& head, const Listener& listener, std::string_view cookie_name,
+                           std::string_view cookie_value) noexcept {
+  if (head.method != Method::get || is_page_load(head)) {
+    return Refusal::cross_site;  // a tile is fetched by the page's script, never navigated to
+  }
+  if (check_origin(head, listener) == OriginCheck::missing) {
+    if (!head.sec_fetch_site || *head.sec_fetch_site != "same-origin") {
+      return Refusal::origin_missing;
+    }
+    // A same-origin GET: what check_api_request holds next, with the Origin found missing taken as the page's own.
+    if (listener.network && cookie_name == kSessionCookie) {
+      return Refusal::session_on_network;
+    }
+    switch (check_cookie(head.cookie, cookie_name, cookie_value)) {
+      case CookieCheck::matched:
+        return Refusal::none;
+      case CookieCheck::missing:
+        return Refusal::cookie_missing;
+      case CookieCheck::mismatch:
+        return Refusal::cookie_mismatch;
+      case CookieCheck::oversized:
+        return Refusal::cookie_too_large;
+    }
+    return Refusal::cookie_mismatch;
+  }
+  return check_api_request(head, listener, cookie_name, cookie_value);
+}
+
 bool content_type_is_json(const RequestHead& head) noexcept {
   if (!head.content_type) {
     return false;

@@ -61,6 +61,18 @@ struct PortState {
   };
   std::vector<Member> members;         // kMemberSlots
   std::uint64_t next_generation = 1;
+  // Tile requests (D298): those not yet polled, those waiting for the space's answer (polled or not, at most
+  // kMaxTileRequests), and the last replies that timed out, so that a late answer is told so.
+  struct TileWait {
+    std::uint64_t connection = 0;
+    std::uint32_t id = 0;
+    TileKind kind = TileKind::image;
+    std::string key;  // the cache's key for its answer
+  };
+  std::deque<SpaceEvent> tiles;
+  std::vector<TileWait> tile_waits;
+  std::deque<std::uint64_t> tile_expired;  // (connection << 32) | id, the newest 64
+  std::uint32_t next_tile = 1;
 
   std::atomic<bool> registered{true};
 
@@ -83,9 +95,10 @@ inline constexpr std::size_t npos = static_cast<std::size_t>(-1);
 // What spaces may have waiting for the I/O thread at once (EST); a publish past it is refused.
 inline constexpr std::size_t kMaxInbox = 1024;
 
-// Something a space hands the I/O thread: a state, rows or a result, its frame already encoded.
+// Something a space hands the I/O thread: a state, rows, a result, its frame already encoded; or a tile's answer, its
+// bytes in `frame` (null for none or stale).
 struct Outgoing {
-  enum class Kind : std::uint8_t { state, rows, result };
+  enum class Kind : std::uint8_t { state, rows, result, tile };
   Kind kind = Kind::state;
   std::shared_ptr<PortState> port;
   std::size_t topic = 0;
@@ -97,6 +110,8 @@ struct Outgoing {
   CommandRef reply;
   std::shared_ptr<const std::string> frame;
   std::shared_ptr<const std::string> device_frame;  // a state's for a paired device, where it differs (D263)
+  TileStatus tile_status = TileStatus::none;          // a tile's answer (D298)
+  std::string tile_key;
 };
 
 // Between the I/O thread and every other: the spaces registered, what they publish, and the host's requests. One mutex;

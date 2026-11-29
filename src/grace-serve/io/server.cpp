@@ -64,6 +64,8 @@ void Connection::clear() noexcept {
   queued = 0;
   spaces.clear();
   subs.clear();
+  tile_port.reset();
+  tile_id = 0;
   tokens = 0;
   told_rate = false;
   bad = 0;
@@ -296,6 +298,12 @@ ServerStats Engine::stats() const noexcept {
   stats.network = stat_network_.load();
   stats.devices = stat_devices_.load();
   stats.device_connections = stat_device_connections_.load();
+  stats.tiles_asked = stat_tiles_asked_.load();
+  stats.tiles_cached = stat_tiles_cached_.load();
+  stats.tiles_sent = stat_tiles_sent_.load();
+  stats.tiles_none = stat_tiles_none_.load();
+  stats.tiles_refused = stat_tiles_refused_.load();
+  stats.tile_cache_bytes = stat_tile_bytes_.load();
   return stats;
 }
 
@@ -671,6 +679,11 @@ void Engine::timers(Connection& c, Clock::time_point now) {
         drop(c);  // no answer to a head that never ended (D111), or a drain past its bound (item 24)
       }
       return;
+    case Phase::tile:
+      if (now >= c.deadline || c.tile_port == nullptr || !c.tile_port->registered.load()) {
+        tile_timeout(c, now);  // none for now: the view may ask again (D298)
+      }
+      return;
     case Phase::hello:
       if (now >= c.deadline) {
         log(LogLevel::info, "A WebSocket sent no hello within its time, and was closed.");
@@ -763,6 +776,7 @@ void Engine::readable(Connection& c, Clock::time_point now) {
       upload_bytes(c, data, now);  // into its file, up to the ticket's size (G28)
       return;
     case Phase::hashing:   // anything past the file is not read into it
+    case Phase::tile:      // nothing more is read while its space answers
     case Phase::draining:  // read and dropped, until the peer's end
     case Phase::files:
     case Phase::respond:
@@ -825,6 +839,7 @@ void Engine::begin_drain(Connection& c, Clock::time_point now) noexcept {
 }
 
 void Engine::drop(Connection& c) noexcept {
+  forget_tile(c);  // a tile's request it waited on is let go (D298)
   release(c);
   c.clear();
 }
@@ -876,6 +891,10 @@ void Engine::route(Connection& c, std::string_view after, Clock::time_point now)
     return;
   }
   const RequestHead& head = c.parser.head();
+  if (head.path.starts_with(kTileRoutePrefix)) {
+    tile_get(c, now);  // D299: a space's tile, under every check of an API call
+    return;
+  }
   if (head.path == kUploadRoute) {
     if (head.has_query || head.method != Method::post) {
       respond_status(c, 404, kNotFound, false, now);
@@ -1182,7 +1201,9 @@ void Engine::route_network(Connection& c, std::string_view after, Clock::time_po
     return;
   }
   // A paired device: this PC's routes, its cookie for credential; never the session cookie, never an upload.
-  if (head.path == kSocketRoute) {
+  if (head.path.starts_with(kTileRoutePrefix)) {
+    tile_get(c, now);  // D299: never a map kept to this PC
+  } else if (head.path == kSocketRoute) {
     upgrade(c, after.size(), now);
   } else if (head.path == kTicketRoute) {
     if (head.method == Method::post) {

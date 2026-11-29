@@ -59,7 +59,8 @@ extern "C" {
 #define GRACEUI_MOCK_SET_ON_PRESENT 24u     /* ABI 1.8 */
 #define GRACEUI_MOCK_PAD_KEYBOARD 25u       /* ABI 1.10 */
 #define GRACEUI_MOCK_SET_HOTKEY_ENABLED 26u /* ABI 1.11 */
-#define GRACEUI_MOCK_SLOTS 27u
+#define GRACEUI_MOCK_ANSWER_TILE 27u        /* ABI 1.12 */
+#define GRACEUI_MOCK_SLOTS 28u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -138,6 +139,19 @@ int graceui_mock_push_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id, uint3
  * a command's reply handle, which answer takes once; 1 for a watch or an unwatch; 0 if not queued. */
 uint64_t graceui_mock_push_frame(GraceUiConsumer consumer, uint32_t kind, const char* frame);
 
+/* A view's request for one of the space's map tiles (ABI 1.12, D298): GRACEUI_EVENT_TILE with its frame as GraceUI
+ * writes it ({"v":1,"t":"tile","space","map","kind","rev","level","x","y"}, the space the mod's id), `kind` "image" or
+ * "height". Answers its reply handle, which answer_tile takes once, held to the kind's length as GraceUI holds it; 0 if
+ * not queued, or if the mod connected with an ABI minor below 12 (GraceUI never asks one) or the map's name is not one
+ * the tile route takes. The mock does not hold the request to the map's levels: GraceUI has done that before a mod
+ * hears of a tile. */
+uint64_t graceui_mock_push_tile(GraceUiConsumer consumer, const char* map, const char* kind, uint32_t rev,
+                                uint32_t level, uint32_t x, uint32_t y);
+
+/* The tile request's 10 s pass, unanswered: its view has none for now, and the mod's next answer_tile is told
+ * GRACEUI_TOO_LATE, and any after it GRACEUI_REFUSED. Answers 1 if it was a tile request still waiting. */
+int graceui_mock_time_out_tile(uint64_t reply);
+
 /* Any other event (a holder's key or character, the display, a hotkey's change), its fields copied up to `event->size`
  * bytes; its frame and file are not read. Answers 1 if queued. */
 int graceui_mock_push_event(GraceUiConsumer consumer, const GraceUiEvent* event);
@@ -150,6 +164,9 @@ size_t graceui_mock_count(uint32_t slot);                 /* calls to one slot *
 const GraceUiMockCall* graceui_mock_last(uint32_t slot);  /* the last call to one slot, NULL if none */
 const char* graceui_mock_answer_to(uint64_t reply);       /* the result frame the mod answered a command with, NULL if
                                                              it has not answered */
+/* The mod's answer to a tile request: 1 with its GRACEUI_TILE_* status, and with GRACEUI_TILE_BYTES its bytes (the
+ * mock's copy, held until graceui_mock_reset) and their length, else NULL and 0; 0 if it has not answered it. */
+int graceui_mock_tile_answer(uint64_t reply, uint32_t* status, const uint8_t** bytes, uint64_t* length);
 GraceUiConsumer graceui_mock_input_holder(void);          /* the handle holding input, 0 if none */
 uint32_t graceui_mock_panel_shown(uint64_t panel_id);     /* 1 if the panel is shown, 0 if hidden or unknown */
 uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id); /* 1 if enabled (as registered), 0 if paused or unknown */

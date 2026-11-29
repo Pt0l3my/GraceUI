@@ -53,23 +53,32 @@ void Engine::take_hub(Clock::time_point now) {
     apply_network(*network, now);  // dashboard.lan switched: its listeners open, or close with every connection
   }
   if (removed) {
-    // A space withdrawn: every subscription to it ends; its topics and commands are unknown from now on (D81).
+    // A space withdrawn: every subscription to it ends; its topics and commands are unknown from now on (D81); and its
+    // tiles go from the cache, since its revisions restart if it registers again (D299).
     for (const auto& slot : pool_) {
       std::erase_if(slot->subs, [](const Subscription& sub) { return !sub.port->registered.load(); });
     }
+    drop_removed_tiles();
   }
   for (Outgoing& item : items) {
-    dispatch(item);
+    dispatch(item, now);
   }
   if (renewing) {
     renew(now);
   }
 }
 
-void Engine::dispatch(Outgoing& item) {
+void Engine::dispatch(Outgoing& item, Clock::time_point now) {
   PortState& port = *item.port;
   if (!port.registered.load()) {
     return;
+  }
+  if (item.kind == Outgoing::Kind::tile) {
+    tile_answer(item, now);
+    return;
+  }
+  if (item.kind == Outgoing::Kind::state) {
+    tile_revision(item.port, item.topic, item.rev);  // a map's new revision empties its tiles, watched or not (D299)
   }
   if (item.kind == Outgoing::Kind::result) {
     for (const auto& slot : pool_) {

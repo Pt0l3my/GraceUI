@@ -762,6 +762,35 @@ GraceUiStatus set_hotkey_enabled(GraceUiConsumer consumer, std::uint32_t hotkey_
   }
 }
 
+// ---- ABI 1.12's slot (D298).
+
+constexpr std::uint32_t kTile112 = 24;  // GraceUiTile as ABI 1.12 first gave it
+
+GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, const GraceUiTile* tile) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("answer_tile");  // D259: no slot from inside a callback
+    }
+    GraceUiTile in{};
+    if (!read_in(tile, kTile112, in)) {
+      return refused_argument(consumer, "answer_tile", "a tile that is null or below its first size");
+    }
+    const bool with_bytes = in.status == GRACEUI_TILE_BYTES;
+    if (with_bytes ? in.bytes == nullptr || (in.length != GRACEUI_TILE_IMAGE_LENGTH &&
+                                             in.length != GRACEUI_TILE_HEIGHT_LENGTH)
+                   : in.bytes != nullptr || in.length != 0) {
+      return refused_argument(consumer, "answer_tile", "bytes that are not a tile's, or bytes with none or stale");
+    }
+    // SAFETY: the mod's length is one of the two formats', checked above, and its bytes are there for the call (D298);
+    // the server copies them before this returns.
+    const std::span<const std::uint8_t> bytes(in.bytes, with_bytes ? static_cast<std::size_t>(in.length) : 0);
+    return grace::host::abi1::answer_tile(consumer, reply, in.status, bytes);
+  } catch (...) {
+    grace::host::abi1::fault("answer_tile");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -793,6 +822,7 @@ constinit const GraceUiApi1 kTable = {
     &set_on_present,
     &pad_keyboard,
     &set_hotkey_enabled,
+    &answer_tile,
 };
 
 }  // namespace

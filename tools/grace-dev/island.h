@@ -13,7 +13,10 @@ namespace grace::dev::island {
 inline constexpr const char* kMapId = "isle";
 inline constexpr int kLevels[3][2] = {{16, 16}, {8, 8}, {4, 4}};
 inline constexpr int kLevelCount = 3;
-inline constexpr int kHeightTiles = 8;     // 8 × 8 height tiles
+inline constexpr int kHeightTiles = 8;     // 8 × 8 height tiles at level 0
+inline constexpr int kHeightLevels = 3;    // level k: ceil(8 / 2^k) a side
+inline constexpr const char* kRevisionTopic = "isle.revision";
+inline constexpr std::int16_t kNotShown = -32768;  // D297
 inline constexpr int kMetres = 8000;       // the ground the whole map covers, each way
 inline constexpr int kTilePx = 256;
 inline constexpr int kSamples = 65;
@@ -26,8 +29,9 @@ std::int32_t sample(std::int32_t gx, std::int32_t gy);
 /** Whether a fraction of the map across is in the piece not held at a revision. */
 bool hidden(double u, std::uint32_t rev);
 
-/** A height tile, 65 × 65 int16 samples (the sea drawn flat at 0), or nothing for "none". */
-std::optional<std::vector<std::int16_t>> height_tile(int x, int y, std::uint32_t rev);
+/** A height tile of a level, 65 × 65 int16 samples (the sea drawn flat at 0, a sample in the piece not held not shown),
+ *  or nothing for "none" when nothing of it is shown. */
+std::optional<std::vector<std::int16_t>> height_tile(int level, int x, int y, std::uint32_t rev);
 
 /** An image tile, 256 × 256 RGBA8, or nothing for "none". */
 std::optional<std::vector<std::uint8_t>> image_tile(int level, int x, int y, std::uint32_t rev);

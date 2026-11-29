@@ -11,7 +11,8 @@ add_library(grace_serve_core STATIC
   head.cpp
   pairing.cpp
   refusal.cpp
-  response.cpp)
+  response.cpp
+  tiles.cpp)
 target_include_directories(grace_serve_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 gu_own_code(grace_serve_core)
 gu_dll_module(grace_serve_core)
@@ -26,6 +27,7 @@ add_library(grace_serve STATIC
   io/files.cpp
   io/server.cpp
   io/space.cpp
+  io/tiles.cpp
   io/upload.cpp)
 if(WIN32)
   target_sources(grace_serve PRIVATE io/platform_win32.cpp)
@@ -51,6 +53,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/head_tests.cpp
     tests/pairing_tests.cpp
     tests/response_tests.cpp
+    tests/tiles_tests.cpp
     # grace-abi's counting operator new, for the parser's and the decoder's no-allocation tests.
     ${CMAKE_SOURCE_DIR}/src/grace-abi/tests/alloc_counter.cpp)
   target_include_directories(grace_serve_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/grace-abi/tests)
@@ -71,6 +74,7 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     io/tests/http_tests.cpp
     io/tests/lifecycle_tests.cpp
     io/tests/network_tests.cpp
+    io/tests/tile_tests.cpp
     io/tests/upload_tests.cpp)
   target_link_libraries(grace_serve_io_tests PRIVATE grace_serve grace_pages gu_doctest)
   if(WIN32)

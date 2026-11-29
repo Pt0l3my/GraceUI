@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 23,
+  "minor": 24,
   "categories": [
     {
       "id": "lanterns",
@@ -22,7 +22,8 @@
         "demo.lamps",
         "demo.lightings",
         "demo.handbook",
-        "demo.workbench"
+        "demo.workbench",
+        "demo.map"
       ],
       "foot": true,
       "icon": "book"
@@ -631,6 +632,40 @@
       }
     },
     {
+      "id": "demo.map",
+      "category": "records",
+      "name": "The isle",
+      "description": "Where the lanterns stand: the isle, to turn, tilt and look over.",
+      "help": {
+        "purpose": "Look over the isle the lanterns stand on.",
+        "steps": [
+          "Drag the land to move it, and turn or tilt it with the right button held.",
+          "Zoom with the wheel, or with + and − on the focused map.",
+          "Press Home on the map to see the whole isle again."
+        ]
+      },
+      "related": [
+        "demo.overview"
+      ],
+      "increment": "0.2",
+      "sections": [
+        {
+          "id": "isle",
+          "title": "The isle",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "map",
+              "topic": "isle.revision",
+              "props": {
+                "map": "isle"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "demo.lightings",
       "category": "records",
       "name": "Lightings",
@@ -1009,6 +1044,10 @@
       "shape": "stream",
       "ring": 500,
       "private": true
+    },
+    {
+      "id": "isle.revision",
+      "shape": "state"
     }
   ],
   "commands": [
@@ -1066,5 +1105,46 @@
   "scope": {
     "label": "Season",
     "topic": "lantern.seasons"
-  }
+  },
+  "maps": [
+    {
+      "id": "isle",
+      "name": "The isle",
+      "levels": [
+        {
+          "tiles": [
+            16,
+            16
+          ],
+          "scale": 1.0
+        },
+        {
+          "tiles": [
+            8,
+            8
+          ],
+          "scale": 0.5
+        },
+        {
+          "tiles": [
+            4,
+            4
+          ],
+          "scale": 0.25
+        }
+      ],
+      "heights": {
+        "tiles": [
+          8,
+          8
+        ],
+        "levels": 3
+      },
+      "metres": [
+        8000.0,
+        8000.0
+      ],
+      "revision": "isle.revision"
+    }
+  ]
 }

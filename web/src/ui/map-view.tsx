@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { clampOrbit, facing, home, metresPerPixel, pan, type Orbit } from "../map/camera.ts";
 import { Relief, coloursFromCss } from "../map/relief.ts";
-import { TileLoader, type Fetcher, type MapDescription, type TileKey } from "../map/tiles.ts";
+import { TileLoader, heightGrid, levelGrid, type Fetcher, type MapDescription, type TileKey } from "../map/tiles.ts";
 
 const TURN = Math.PI / 12;   // 15° a press
 const TILT = Math.PI / 18;   // 10° a press
@@ -14,7 +14,8 @@ const ZOOM = 1.25;
 
 export interface MapViewProps {
   space: string;
-  map: MapDescription;
+  map: MapDescription;       // the same object while the page data is unchanged: a new one makes the relief anew
+  name?: string;             // its name, as the revision topic gives it (D296)
   rev: number | null;        // the revision topic's rev, null until it has come
   styled?: boolean;          // the relief in GraceUI's own styling, without the space's image (Settings › Map's base: none)
   fetcher?: Fetcher;         // the tests' own
@@ -25,7 +26,8 @@ function describe(o: Orbit): string {
   return `Facing ${facing(o.yaw)}${tilt > 0 ? `, tilted ${tilt}°` : ", from straight above"}.`;
 }
 
-export function MapView({ space, map, rev, styled = false, fetcher }: MapViewProps) {
+export function MapView({ space, map, name, rev, styled = false, fetcher }: MapViewProps) {
+  const title = name ?? map.name ?? "Map";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reliefRef = useRef<Relief | null>(null);
   const loaderRef = useRef<TileLoader | null>(null);
@@ -36,7 +38,8 @@ export function MapView({ space, map, rev, styled = false, fetcher }: MapViewPro
   const [status, setStatus] = useState("");
   const helpId = `map-help-${space}-${map.id}`.replace(/[^A-Za-z0-9-]/g, "_");
 
-  // Asks for what the view needs: every height tile, the coarsest level whole, and the chosen level's tiles in view.
+  // Asks for what the view needs: the coarsest height level and image level whole, then the levels the zoom calls for,
+  // their tiles in view, nearest the target first.
   const want = (): void => {
     const relief = reliefRef.current;
     const loader = loaderRef.current;
@@ -44,25 +47,24 @@ export function MapView({ space, map, rev, styled = false, fetcher }: MapViewPro
     if (relief === null || loader === null || o === null) return;
     const [w, d] = relief.metres;
     const keys: { key: TileKey; priority: number }[] = [];
-    const [hc, hr] = map.heights ?? [0, 0];
-    for (let y = 0; y < hr; ++y) {
-      for (let x = 0; x < hc; ++x) {
-        keys.push({ key: { kind: "height", level: 0, x, y },
-          priority: Math.hypot(((x + 0.5) * w) / hc - o.x, ((y + 0.5) * d) / hr - o.z) - 1e9 });
-      }
-    }
-    if (!styled) {
-      const coarsest = map.levels.length - 1;
-      const grid = map.levels[coarsest] ?? [0, 0];
+    const whole = (kind: "image" | "height", level: number, grid: [number, number] | undefined, first: number): void => {
+      if (grid === undefined) return;
       for (let y = 0; y < grid[1]; ++y) {
         for (let x = 0; x < grid[0]; ++x) {
-          keys.push({ key: { kind: "image", level: coarsest, x, y },
-            priority: Math.hypot(((x + 0.5) * w) / grid[0] - o.x, ((y + 0.5) * d) / grid[1] - o.z) - 1e8 });
+          keys.push({ key: { kind, level, x, y },
+            priority: Math.hypot(((x + 0.5) * w) / grid[0] - o.x, ((y + 0.5) * d) / grid[1] - o.z) + first });
         }
       }
-      const [cw, ch] = sizeRef.current;
-      keys.push(...relief.visible(o, cw, ch).keys);
+    };
+    const heightLevels = map.heights?.levels ?? 0;
+    if (heightLevels > 0) {
+      whole("height", heightLevels - 1, heightGrid(map, heightLevels - 1), -2e9);
     }
+    if (!styled) {
+      whole("image", map.levels.length - 1, levelGrid(map, map.levels.length - 1), -1e9);
+    }
+    const [cw, ch] = sizeRef.current;
+    keys.push(...relief.visible(o, cw, ch).keys.filter((k) => !styled || k.key.kind === "height"));
     loader.forgetWanted();
     loader.want(keys);
   };
@@ -248,10 +250,9 @@ export function MapView({ space, map, rev, styled = false, fetcher }: MapViewPro
   };
 
   return (
-    <div class="map" role="group" aria-label={map.name}>
+    <div class="map" role="group" aria-label={title}>
       {problem !== null && <p class="map__problem">{problem}</p>}
-      {rev === null && problem === null && <p class="map__problem">The map has not come yet.</p>}
-      <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${map.name}, a 3D map`}
+      <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${title}, a 3D map`}
               aria-describedby={helpId} onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
               onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={(e) => e.preventDefault()}
               hidden={problem !== null} />

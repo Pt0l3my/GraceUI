@@ -88,6 +88,7 @@ struct Timings {
   std::chrono::milliseconds rate_window{1000};    // the window of the 20 messages a connection may send (§6.8)
   std::chrono::milliseconds upload{30000};         // an upload's body within this of its head (EST; G28)
   std::chrono::milliseconds upload_ticket{60000};  // an upload's ticket, used once within this of its issue (§7.2 item 18)
+  std::chrono::milliseconds tile{10000};           // a tile's answer from its space within this, else none (D298)
 };
 
 enum class LogLevel : std::uint8_t { info, warning, error };
@@ -143,6 +144,13 @@ struct ServerStats {
   std::size_t network = 0;             // the network listener's sockets open (G9)
   std::size_t devices = 0;             // devices paired
   std::size_t device_connections = 0;  // connections from paired devices (HTTP and WebSocket)
+  // The tile route (D299): counts alone, never a tile, a map or a space.
+  std::size_t tiles_asked = 0;       // requests that reached a space
+  std::size_t tiles_cached = 0;      // answered from the cache
+  std::size_t tiles_sent = 0;        // answered 200 with bytes
+  std::size_t tiles_none = 0;        // answered 204: none, or timed out
+  std::size_t tiles_refused = 0;     // answered 404, 503 or refused by a check
+  std::size_t tile_cache_bytes = 0;  // held in the cache now
 };
 
 namespace detail {

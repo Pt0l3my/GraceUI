@@ -154,8 +154,9 @@ TEST_CASE("a fresh mock: the table of this header's minor, this GraceUI's versio
   CHECK(api->abi_minor == GRACEUI_ABI1_MINOR);
   CHECK(api->graceui_version == GRACEUI_VERSION_PACK(GRACE_BUILD_MAJOR, GRACE_BUILD_MINOR, GRACE_BUILD_PATCH));
   CHECK(api->graceui_version == GRACEUI_MOCK_VERSION);  // the build's define, which its users see too
-  CHECK(GRACEUI_API1_COVERS(api, set_hotkey_enabled));
-  for (const char* cap : {GRACEUI_CAP_NOTICES, GRACEUI_CAP_PAGES, GRACEUI_CAP_ON_PRESENT, GRACEUI_CAP_HOTKEY_PAUSE}) {
+  CHECK(GRACEUI_API1_COVERS(api, answer_tile));
+  for (const char* cap : {GRACEUI_CAP_NOTICES, GRACEUI_CAP_PAGES, GRACEUI_CAP_ON_PRESENT, GRACEUI_CAP_HOTKEY_PAUSE,
+                          GRACEUI_CAP_TILES}) {
     CHECK(api->has_cap(cap, std::strlen(cap)) == 1);
   }
   CHECK(api->has_cap(GRACEUI_CAP_WAKE, 4) == 0);  // no wake event to give
@@ -164,7 +165,7 @@ TEST_CASE("a fresh mock: the table of this header's minor, this GraceUI's versio
   graceui_mock_set_caps("notices panels");
   CHECK(api->has_cap("panels", 6) == 1);
   CHECK(api->has_cap("pages", 5) == 0);
-  CHECK(graceui_mock_count(GRACEUI_MOCK_HAS_CAP) == 9);
+  CHECK(graceui_mock_count(GRACEUI_MOCK_HAS_CAP) == 10);
 }
 
 TEST_CASE("an older minor: its table's size, its GraceUI's version and caps, and what it did not read") {
@@ -375,6 +376,73 @@ TEST_CASE("answer: a command's reply taken once, by the mod it was for") {
   CHECK(graceui_mock_api()->answer(me, 999, ok.data(), ok.size()) == GRACEUI_REFUSED);
   REQUIRE(graceui_mock_answer_to(reply) != nullptr);
   CHECK(std::string(graceui_mock_answer_to(reply)) == ok);
+}
+
+TEST_CASE("a tile request: polled as its frame, answered once by answer_tile, held to its kind's length (D298)") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const GraceUiConsumer other = connect("other").answer.consumer;
+  const GraceUiConsumer old = connect("old-mod", 0, 11).answer.consumer;
+  REQUIRE(register_space(me) == GRACEUI_OK);
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_TILES, std::strlen(GRACEUI_CAP_TILES)) == 1);
+  CHECK(graceui_mock_push_tile(old, "isle", "image", 1, 0, 0, 0) == 0);  // never asked of a mod before 1.12
+  CHECK(graceui_mock_push_tile(me, "Isle", "image", 1, 0, 0, 0) == 0);   // not a name the route takes
+  CHECK(graceui_mock_push_tile(me, "isle", "texture", 1, 0, 0, 0) == 0);
+  const std::uint64_t height = graceui_mock_push_tile(me, "isle", "height", 4, 1, 3, 2);
+  const std::uint64_t image = graceui_mock_push_tile(me, "isle", "image", 4, 0, 0, 0);
+  const std::uint64_t late = graceui_mock_push_tile(me, "isle", "image", 4, 0, 1, 0);
+  REQUIRE(height != 0);
+  const Polled polled = poll(me);
+  REQUIRE(polled.status == GRACEUI_OK);
+  CHECK(polled.event.kind == GRACEUI_EVENT_TILE);
+  CHECK(polled.event.reply == height);
+  CHECK(polled.frame == R"({"v":1,"t":"tile","space":"a-mod","map":"isle","kind":"height","rev":4,"level":1,"x":3,"y":2})");
+  std::vector<std::uint8_t> bytes(GRACEUI_TILE_IMAGE_LENGTH, 9);
+  GraceUiTile tile{};
+  tile.size = sizeof tile;
+  tile.status = GRACEUI_TILE_BYTES;
+  tile.bytes = bytes.data();
+  tile.length = GRACEUI_TILE_IMAGE_LENGTH;  // an image's length for a height tile
+  CHECK(graceui_mock_api()->answer_tile(me, height, &tile) == GRACEUI_REFUSED);
+  tile.length = GRACEUI_TILE_HEIGHT_LENGTH;
+  CHECK(graceui_mock_api()->answer_tile(other, height, &tile) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->answer_tile(me, height, nullptr) == GRACEUI_REFUSED);
+  const std::string ok = R"({"v":1,"t":"result","id":1,"ok":true})";
+  CHECK(graceui_mock_api()->answer(me, height, ok.data(), ok.size()) == GRACEUI_REFUSED);  // a tile's is answer_tile's
+  CHECK(graceui_mock_tile_answer(height, nullptr, nullptr, nullptr) == 0);
+  CHECK(graceui_mock_api()->answer_tile(me, height, &tile) == GRACEUI_OK);
+  CHECK(graceui_mock_api()->answer_tile(me, height, &tile) == GRACEUI_REFUSED);  // once
+  std::uint32_t status = 0;
+  const std::uint8_t* got = nullptr;
+  std::uint64_t length = 0;
+  REQUIRE(graceui_mock_tile_answer(height, &status, &got, &length) == 1);
+  CHECK(status == GRACEUI_TILE_BYTES);
+  CHECK(length == GRACEUI_TILE_HEIGHT_LENGTH);
+  CHECK(got[0] == 9);
+  // None with bytes is refused; none alone taken.
+  GraceUiTile none{};
+  none.size = sizeof none;
+  none.status = GRACEUI_TILE_NONE;
+  none.bytes = bytes.data();
+  CHECK(graceui_mock_api()->answer_tile(me, image, &none) == GRACEUI_REFUSED);
+  none.bytes = nullptr;
+  CHECK(graceui_mock_api()->answer_tile(me, image, &none) == GRACEUI_OK);
+  REQUIRE(graceui_mock_tile_answer(image, &status, &got, &length) == 1);
+  CHECK(status == GRACEUI_TILE_NONE);
+  CHECK(got == nullptr);
+  CHECK(length == 0);
+  // Past its time: too late once, then refused.
+  CHECK(graceui_mock_time_out_tile(late) == 1);
+  CHECK(graceui_mock_api()->answer_tile(me, late, &none) == GRACEUI_TOO_LATE);
+  CHECK(graceui_mock_api()->answer_tile(me, late, &none) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_tile_answer(late, nullptr, nullptr, nullptr) == 0);
+  CHECK(graceui_mock_time_out_tile(height) == 0);  // answered already
+  CHECK(graceui_mock_last(GRACEUI_MOCK_ANSWER_TILE)->status == GRACEUI_REFUSED);
+  CHECK(graceui_mock_last(GRACEUI_MOCK_ANSWER_TILE)->value == GRACEUI_TILE_NONE);
+  // A GraceUI before 1.12 has no such slot.
+  graceui_mock_set_minor(11);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), answer_tile));
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_TILES, std::strlen(GRACEUI_CAP_TILES)) == 0);
 }
 
 TEST_CASE("hotkeys: defaults taken and refused as GraceUI's, described, paused and freed by a disconnect") {

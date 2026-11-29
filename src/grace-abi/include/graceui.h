@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 11u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 12u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -57,7 +57,8 @@ extern "C" {
                                  panel's drawing each frame, on the present thread (GraceUI 0.2.52, D259); 9: Plain
                                  text, at connect and with the display (GraceUI 0.2.61, D268); 10: Steam's floating
                                  keyboard for the holder's field (GraceUI 0.2.69, D276); 11: a mod's own hotkey paused
-                                 and resumed (GraceUI 0.2.72, D280) */
+                                 and resumed (GraceUI 0.2.72, D280); 12: a map's tiles, asked of the space and answered
+                                 by it (GraceUI 0.2.83, D298) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -170,6 +171,7 @@ typedef uint32_t GraceUiStatus;
                                                (D268) */
 #define GRACEUI_CAP_PAD_KEYBOARD "pad-keyboard" /* pad_keyboard: since 0.2.69, ABI 1.10 (D276) */
 #define GRACEUI_CAP_HOTKEY_PAUSE "hotkey-pause" /* set_hotkey_enabled: since 0.2.72, ABI 1.11 (D280) */
+#define GRACEUI_CAP_TILES "tiles"     /* GRACEUI_EVENT_TILE, answer_tile: since 0.2.83, ABI 1.12 (D298) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -581,6 +583,10 @@ typedef struct GraceUiHotkeyDesc {
 /* From ABI 1.4 (D210), to a mod connected with ABI minor 4 or more: */
 #define GRACEUI_EVENT_HOTKEY_CHANGED 11u /* the player changed a hotkey's key or pad chord (hotkey_id): describe_hotkey
                                             gives it as it is now */
+/* From ABI 1.12 (D298), to a mod connected with ABI minor 12 or more whose space declares maps: */
+#define GRACEUI_EVENT_TILE 12u /* a view wants one of the space's map tiles: `frame` holds {"v":1,"t":"tile","space",
+                                  "map","kind":"image" or "height","rev","level","x","y"}, `reply` the handle
+                                  answer_tile takes (below) */
 
 /* Why a holder ended (GRACEUI_EVENT_INPUT_ENDED's `why`). */
 #define GRACEUI_CLOSED_RELEASED 1u   /* release_input, the holding panel hidden, or its mod gone */
@@ -679,6 +685,39 @@ typedef struct GraceUiSpaceDesc {
   const char* increment; /* the increment the space is at ("0.2"), named in welcome */
   uint64_t increment_length;
 } GraceUiSpaceDesc;
+
+/* ---- A map's tiles (ABI 1.12, D295 to D299; proposal 0016). A space whose page data declares maps draws each on a
+ * page's map block; the view asks for the tiles it shows, and GraceUI asks the space for each one it does not hold, as
+ * a GRACEUI_EVENT_TILE, which the mod answers with answer_tile from any of its threads, once. GraceUI has already held
+ * the request to what the map declares (its levels and their grids), so the space answers only for its own revision:
+ * the tile's bytes; none (nothing of it is shown, or the space has nothing yet: answer none at once, then publish a new
+ * revision when it has); or stale, for a revision no longer current. Unanswered after GRACEUI_TILE_DEADLINE_MS the view
+ * has none for now, and a late answer is GRACEUI_TOO_LATE; at most GRACEUI_TILES_WAITING requests of a space's wait at
+ * once (the next view's request is told to come back). GraceUI keeps answered tiles in memory, never on disk, until the
+ * map's revision topic is published with a new rev.
+ *
+ * The formats (D297): an image tile is GRACEUI_TILE_PIXELS square, RGBA8, rows top first, no padding; a height tile is
+ * GRACEUI_TILE_SAMPLES square, int16 little-endian, rows top first, each the height in decimetres, its edges shared with
+ * the tiles beside it, GRACEUI_HEIGHT_NOT_SHOWN where nothing is shown (never drawn) and GRACEUI_HEIGHT_NO_GROUND where
+ * the space has no ground read (drawn level with the ground around it). */
+#define GRACEUI_TILE_BYTES 1u /* answer_tile: the tile's bytes, `length` its kind's */
+#define GRACEUI_TILE_NONE 2u  /* nothing to draw: no bytes */
+#define GRACEUI_TILE_STALE 3u /* the request's revision is no longer the map's: no bytes */
+#define GRACEUI_TILE_PIXELS 256u
+#define GRACEUI_TILE_SAMPLES 65u
+#define GRACEUI_TILE_IMAGE_LENGTH 262144u /* 256 × 256 × 4 */
+#define GRACEUI_TILE_HEIGHT_LENGTH 8450u  /* 65 × 65 × 2 */
+#define GRACEUI_HEIGHT_NOT_SHOWN (-32768)
+#define GRACEUI_HEIGHT_NO_GROUND (-32767)
+#define GRACEUI_TILE_DEADLINE_MS 10000u
+#define GRACEUI_TILES_WAITING 8u
+
+typedef struct GraceUiTile {
+  uint32_t size;        /* set by the caller to sizeof(GraceUiTile) */
+  uint32_t status;      /* GRACEUI_TILE_* */
+  const uint8_t* bytes; /* with GRACEUI_TILE_BYTES: the tile, copied before answer_tile returns; else null */
+  uint64_t length;      /* its length: GRACEUI_TILE_IMAGE_LENGTH or _HEIGHT_LENGTH as the request's kind; else 0 */
+} GraceUiTile;
 
 /* ---- World-state providers (D78): every claim of every provider is combined. */
 
@@ -847,6 +886,16 @@ typedef struct GraceUiApi1 {
    * hotkey live. It never waits on the game: call it from any of the mod's threads. Since GraceUI 0.2.72
    * (GRACEUI_CAP_HOTKEY_PAUSE). */
   GraceUiStatus (*set_hotkey_enabled)(GraceUiConsumer consumer, uint32_t hotkey_id, uint32_t enabled);
+
+  /* ---- ABI 1.12 (GraceUI 0.2.83, D298). */
+
+  /* The answer to a GRACEUI_EVENT_TILE (above), from any of the mod's threads, its bytes copied before it returns:
+   * GRACEUI_OK; _REFUSED (a reply that names no tile request of the mod's waiting, answered already, a status not
+   * above, or bytes that are null or not the request's kind's length, or any with none or stale: the request still
+   * waits for a right answer within its time; or called from inside a callback); _TOO_LATE (the request was not
+   * answered within GRACEUI_TILE_DEADLINE_MS, and its view had none for now). Since GraceUI 0.2.83
+   * (GRACEUI_CAP_TILES). */
+  GraceUiStatus (*answer_tile)(GraceUiConsumer consumer, uint64_t reply, const GraceUiTile* tile);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

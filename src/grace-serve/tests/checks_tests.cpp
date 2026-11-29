@@ -209,6 +209,34 @@ TEST_CASE("an API request: Origin, then Fetch Metadata, then the cookie") {
         Refusal::origin_mismatch);
 }
 
+TEST_CASE("a tile's GET: Origin or, without one, same-origin Fetch Metadata; never a page load; then the cookie (D299)") {
+  const std::string session = token(3);
+  const std::string own = "Origin: http://127.0.0.1:8642\r\n";
+  const std::string cookie = "Cookie: en_session=" + session + "\r\n";
+  const std::string fetch = "Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n";
+  const auto tile = [&session](std::string_view method, std::string_view fields,
+                               const HeadRules& rules = loopback_rules(), std::string_view host = "127.0.0.1:8642") {
+    return with_head(
+        method, fields,
+        [&session, &rules](const RequestHead& head) {
+          return check_tile_request(head, rules.listener, kSessionCookie, session);
+        },
+        rules, host);
+  };
+  CHECK(tile("GET", fetch + cookie) == Refusal::none);         // a browser's same-origin fetch: no Origin
+  CHECK(tile("GET", own + fetch + cookie) == Refusal::none);
+  CHECK(tile("GET", fetch) == Refusal::cookie_missing);
+  CHECK(tile("GET", fetch + "Cookie: en_session=" + token(4) + "\r\n") == Refusal::cookie_mismatch);
+  CHECK(tile("GET", "Sec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: cors\r\n" + cookie) == Refusal::origin_missing);
+  CHECK(tile("GET", "Origin: http://attacker.example\r\n" + fetch + cookie) == Refusal::origin_mismatch);
+  CHECK(tile("GET", cookie) == Refusal::cross_site);  // no Fetch Metadata at all reads as a page load
+  CHECK(tile("GET", "Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: navigate\r\n" + cookie) == Refusal::cross_site);
+  CHECK(tile("POST", own + fetch + cookie) == Refusal::cross_site);
+  CHECK(tile("GET", "Origin: http://192.0.2.7:8642\r\n" + fetch + cookie, network_rules(), "192.0.2.7:8642") ==
+        Refusal::session_on_network);
+  CHECK(tile("GET", fetch + cookie, network_rules(), "192.0.2.7:8642") == Refusal::session_on_network);
+}
+
 TEST_CASE("a JSON body's Content-Type") {
   const auto json = [](std::string_view fields) {
     return with_head("POST", fields, [](const RequestHead& head) { return content_type_is_json(head); });

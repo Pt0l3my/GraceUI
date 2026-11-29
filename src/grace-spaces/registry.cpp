@@ -139,6 +139,13 @@ Status Registry::add(std::uint64_t owner, std::string_view mod_id, const Registr
     why = "its file commands need ABI 1.6, which hands a file to the mod (D226)";
     return Status::refused;
   }
+  if (!serve::check_maps(pages, why)) {
+    return Status::refused;  // what the tile route holds a request to (D296, D299)
+  }
+  if (!in.takes_tiles && pages.maps && !pages.maps->empty()) {
+    why = "its maps need ABI 1.12, which asks the mod for their tiles (D298)";
+    return Status::refused;
+  }
   for (const protocol::TopicInfo& topic : pages.topics) {
     if (topic.id == "pages") {
       why = "pages is the framework's own topic";  // the server sends a space's page data as it registered them (D169)
@@ -216,6 +223,7 @@ void Registry::remove_owner(std::uint64_t owner) noexcept {
     spaces_.erase(it);
     pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const Pending& p) { return p.owner == owner; }),
                    pending_.end());
+    std::erase_if(tile_waits_, [&](const TileWait& w) { return w.owner == owner; });
   }
   if (game) {
     wake_game();
@@ -480,6 +488,25 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
         pending_.push_back(pending);
         break;
       }
+      case serve::SpaceEvent::Kind::tile: {
+        // A tile asked for (D298): its key as a frame of its own, {"v":1,"t":"tile", ...}, and a reply the mod
+        // answers with answer_tile.
+        protocol::Json frame = protocol::Json::object();
+        frame["v"] = 1;
+        frame["t"] = "tile";
+        frame["space"] = space->id;
+        frame["map"] = event.tile.map;
+        frame["kind"] = event.tile.kind == serve::TileKind::image ? "image" : "height";
+        frame["rev"] = event.tile.rev;
+        frame["level"] = event.tile.level;
+        frame["x"] = event.tile.x;
+        frame["y"] = event.tile.y;
+        space->held_kind = EventKind::tile;
+        space->held_reply = next_reply_++;
+        space->held_frame = frame.dump();
+        tile_waits_.push_back(TileWait{space->held_reply, owner, event.reply, std::chrono::steady_clock::now()});
+        continue;
+      }
       case serve::SpaceEvent::Kind::none:
         return Status::ok;
     }
@@ -503,6 +530,38 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
   space->held_frame.clear();
   space->held_file.reset();  // GraceUI's copy is let go: zeroed with its last holder (D226)
   return Status::ok;
+}
+
+Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t reply, serve::TileStatus status,
+                                             std::span<const std::uint8_t> bytes) {
+  std::shared_ptr<serve::SpacePort> port;
+  TileWait wait;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = std::find_if(tile_waits_.begin(), tile_waits_.end(),
+                                 [&](const TileWait& w) { return w.reply == reply && w.owner == owner; });
+    const Space* space = find(owner);
+    if (it == tile_waits_.end() || space == nullptr || space->port == nullptr) {
+      return TileAnswered::refused;
+    }
+    wait = *it;
+    port = space->port;
+    tile_waits_.erase(it);
+  }
+  switch (port->answer_tile(wait.ref, status, bytes)) {
+    case serve::TileAnswer::ok:
+      return TileAnswered::ok;
+    case serve::TileAnswer::too_late:
+      return TileAnswered::too_late;
+    case serve::TileAnswer::refused:
+      break;
+  }
+  // A wrong length: the request still waits in the server, so the mod may answer it again within its time.
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (find(owner) != nullptr) {
+    tile_waits_.push_back(wait);  // as it was polled, so that it is still let go in its time
+  }
+  return TileAnswered::refused;
 }
 
 Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why) {
@@ -554,6 +613,8 @@ std::size_t Registry::expire(std::chrono::steady_clock::time_point now) {
   // (A slow command's deadline is its own, set when it was polled or sent: kSlowAnswerDeadline, D216.)
   {
     std::lock_guard<std::mutex> lock(mutex_);
+    // A tile's request the server has long timed out (D298): its reply is let go.
+    std::erase_if(tile_waits_, [&](const TileWait& w) { return now - w.polled > std::chrono::seconds(30); });
     for (auto it = pending_.begin(); it != pending_.end();) {
       if (it->deadline > now) {
         ++it;

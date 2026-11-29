@@ -4,17 +4,19 @@
 // grace-dev's C++ copy of it gives the same samples to the bit. Its image tiles are a parchment look of our own. The east
 // quarter is the one map piece not held at revision 0: every tile there answers "none" until the revision is 1 or more,
 // as a space masks what the player's own map does not show (D90).
-import { HEIGHT_SAMPLES, TILE_PX, type MapDescription } from "./tiles.ts";
+import { HEIGHT_SAMPLES, NOT_SHOWN, TILE_PX, type MapDescription } from "./tiles.ts";
 
 /** The island's map, as a space declares it in its page data (protocol 1.24's `maps`). */
 export const ISLAND: MapDescription = {
   id: "isle",
-  name: "Tern Isle",
-  levels: [[16, 16], [8, 8], [4, 4]],
-  heights: [8, 8],
+  name: "The isle",
+  levels: [{ tiles: [16, 16], scale: 1 }, { tiles: [8, 8], scale: 0.5 }, { tiles: [4, 4], scale: 0.25 }],
+  heights: { tiles: [8, 8], levels: 3 },
   metres: [8000, 8000],
   revision: "isle.revision",
 };
+
+const SAMPLES_ACROSS = 8 * (HEIGHT_SAMPLES - 1);  // level 0's height samples across the whole map
 
 const SEED = 0x47726163;  // "Grac"
 const OCTAVES = [{ shift: 8, weight: 16 }, { shift: 7, weight: 8 }, { shift: 6, weight: 4 }, { shift: 5, weight: 2 },
@@ -53,9 +55,8 @@ function octave(gx: number, gy: number, shift: number, seed: number): number {
 
 /** The island's height at a global sample, in decimetres above its datum (the sea), from −2500 to about 8000. */
 export function islandSample(gx: number, gy: number): number {
-  const [cols, rows] = ISLAND.heights ?? [1, 1];
-  const width = cols * (HEIGHT_SAMPLES - 1);
-  const height = rows * (HEIGHT_SAMPLES - 1);
+  const width = SAMPLES_ACROSS;
+  const height = SAMPLES_ACROSS;
   let sum = 0;
   OCTAVES.forEach((o, i) => {
     sum += octave(gx, gy, o.shift, SEED + i) * o.weight;
@@ -81,24 +82,35 @@ export function hidden(u: number, rev: number): boolean {
   return rev < 1 && u >= 0.75;
 }
 
-/** A height tile of the island at a revision, as a space answers one: 65 × 65 samples, or null for "none". */
-export function islandHeightTile(x: number, y: number, rev: number): Int16Array | null {
-  const [cols, rows] = ISLAND.heights ?? [1, 1];
-  if (x < 0 || y < 0 || x >= cols || y >= rows || hidden(x / cols, rev)) {
+/**
+ * A height tile of the island at a level and revision, as a space answers one (D296, D297): 65 × 65 samples, level k's
+ * tile covering 2^k × 2^k of level 0's (here sampled, not averaged), a sample in the piece not held "not shown"
+ * (−32768); or null for "none", when nothing of the tile is shown.
+ */
+export function islandHeightTile(level: number, x: number, y: number, rev: number): Int16Array | null {
+  const levels = ISLAND.heights?.levels ?? 1;
+  const step = 2 ** level;
+  const across = Math.ceil(8 / step);
+  if (level < 0 || level >= levels || x < 0 || y < 0 || x >= across || y >= across) {
     return null;
   }
   const n = HEIGHT_SAMPLES;
   const out = new Int16Array(n * n);
+  let shown = false;
   for (let j = 0; j < n; ++j) {
     for (let i = 0; i < n; ++i) {
-      const gx = x * (n - 1) + i;
-      const gy = y * (n - 1) + j;
-      // The sea's surface is the datum: what lies under it is drawn flat. A tile's edge samples on the hidden piece's
-      // border are its own, so the border is shared, never a hole.
+      const gx = (x * (n - 1) + i) * step;
+      const gy = (y * (n - 1) + j) * step;
+      if (gx > SAMPLES_ACROSS || gy > SAMPLES_ACROSS || hidden(gx / SAMPLES_ACROSS, rev)) {
+        out[j * n + i] = NOT_SHOWN;
+        continue;
+      }
+      // The sea's surface is the datum: what lies under it is drawn flat.
       out[j * n + i] = Math.max(0, islandSample(gx, gy));
+      shown = true;
     }
   }
-  return out;
+  return shown ? out : null;
 }
 
 // The parchment's colours: a fixture's own, not tokens (the relief's styling is the tokens').
@@ -111,13 +123,13 @@ export function islandImageTile(level: number, x: number, y: number, rev: number
   if (grid === undefined) {
     return null;
   }
-  const [cols, rows] = grid;
+  const cols = grid.tiles[0] ?? 1;
+  const rows = grid.tiles[1] ?? 1;
   if (x < 0 || y < 0 || x >= cols || y >= rows || hidden(x / cols, rev)) {
     return null;
   }
-  const [hc, hr] = ISLAND.heights ?? [1, 1];
-  const sw = hc * (HEIGHT_SAMPLES - 1);
-  const sh = hr * (HEIGHT_SAMPLES - 1);
+  const sw = SAMPLES_ACROSS;
+  const sh = SAMPLES_ACROSS;
   const out = new Uint8Array(TILE_PX * TILE_PX * 4);
   for (let py = 0; py < TILE_PX; ++py) {
     for (let px = 0; px < TILE_PX; ++px) {

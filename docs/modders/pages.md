@@ -22,6 +22,7 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 |---|---|
 | `[space]` | The space's id and name, its commands and their kinds, its quick switches and its scope |
 | `[[topic]]` | Each topic its pages draw: a state (one body, replaced) or a stream (rows, appended) |
+| `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24) |
 | `[[category]]` | The rail's categories, in order, and the pages each lists |
 | `[[setting]]` | Every setting, with its one home page ([The settings description](settings.md)) |
 | `[[page]]` | Each page, with its tabs or sections, under `[[page.tabs]]`, `[[page.sections]]` and `[[page.actions]]` |
@@ -53,6 +54,25 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 Two topics are the framework's own. `settings` is the settings body GraceUI serves from the space's description and
 values. `space.state`, if declared, holds the space's greyed pages: `{"greyed": {"<page>": "<words>"}, "inactive":
 "<words>"}` (D188).
+
+## `[[map]]`
+
+A map the space's pages draw with a `map` block (1.24, D295 to D300): GraceUI asks the space for its tiles one at a
+time, as a view shows them ([The C ABI](abi.md#map-tiles)), and keeps none on disk. GraceUI's demo space declares one,
+`isle`, of three levels (16, 8 and 4 tiles a side, at scales 1, 0.5 and 0.25), 8 by 8 height tiles in 3 levels over
+8,000 metres a side, and `isle.revision` as its revision topic.
+
+| Field | Meaning |
+|---|---|
+| `id` | 1 to 32 of a-z, 0-9, `.`, `_` and `-`, unique in the space; at most 8 maps |
+| `name` | Its name, 1 to 64 characters, if the revision topic's body has none |
+| `levels` | Its image's zoom levels, finest first, one to six: each a grid of 256-pixel tiles, `[columns, rows]` of 1 to 64, and its `scale` against the finest, 1 for level 0 and each next one smaller. Every level shares the top-left corner: a level-ℓ tile covers level 0's pixels x · 256 / scale to (x + 1) · 256 / scale, and what lies past level 0's grid is margin |
+| `heights` | Its ground's height tiles, if it has relief: their grid over level 0's whole grid, `[columns, rows]` of 1 to 64, and 1 to 6 `levels`; level k is ceil(tiles / 2^k) a side |
+| `metres` | The ground level 0's whole grid covers, `[width, height]`, 1 to 1,000,000 each; needed with `heights` |
+| `revision` | A state topic of the space's own, neither a family nor private, whose body is `{rev, name}`: the map shows nothing until it is published, and a new `rev` empties GraceUI's tiles of it |
+
+The block names the map and is bound to its revision topic: `{ kind = "component", component = "map", topic =
+"isle.revision", props = { map = "isle" } }`.
 
 ## `[[category]]`
 
@@ -173,7 +193,7 @@ tree from `space/space.toml`, with `--minor 22` for its floor, GraceUI 0.2.70.
 
 ## The lint's rules, in short
 
-The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 9:
+The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 10:
 1. Ids are unique.
 2. The rail lists every page in its category, the foot last.
 3. A page has tabs or sections, an increment or a tag, three to five help steps, and Related links that exist.
@@ -183,6 +203,7 @@ The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 9:
 7. An action's command is the space's, and a destructive one asks first.
 8. Fixtures, where they exist, have every topic, of its shape.
 9. Flows keep the rules above.
+10. Maps are well formed, each with a revision topic of its own, and a map block names one, bound to its revision.
 
 A page that needs something no component offers asks GraceUI for it: only GraceUI adds a component, in both views at
 once, with the protocol minor that brings it.

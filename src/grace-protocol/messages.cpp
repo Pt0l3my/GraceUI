@@ -160,13 +160,13 @@ bool from_string(std::string_view text, TopicShape& out) noexcept {
 }
 
 std::string_view to_string(Component value) noexcept {
-  static constexpr std::array<std::string_view, 17> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list"};
+  static constexpr std::array<std::string_view, 18> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map"};
   const auto index = static_cast<std::size_t>(value);
   return index < kNames.size() ? kNames[index] : std::string_view("");
 }
 
 bool from_string(std::string_view text, Component& out) noexcept {
-  static constexpr std::array<std::string_view, 17> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list"};
+  static constexpr std::array<std::string_view, 18> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map"};
   for (std::size_t i = 0; i < kNames.size(); ++i) {
     if (kNames[i] == text) {
       out = static_cast<Component>(i);
@@ -2508,6 +2508,141 @@ Json encode(const Category& in) {
   return out;
 }
 
+bool decode(const Json& in, MapLevel& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "tiles", true, path, e)) {
+    const std::string p = path.empty() ? std::string("tiles") : path + ".tiles";
+    if (!read_list(*v, 2, out.tiles, p, e, [&](const Json& v, std::uint32_t& o, const std::string& p, DecodeError& e) { return read_u32(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "scale", true, path, e)) {
+    const std::string p = path.empty() ? std::string("scale") : path + ".scale";
+    if (!read_f64(*v, out.scale, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const MapLevel& in) {
+  Json out = Json::object();
+  out["tiles"] = [&] { Json a = Json::array(); for (const auto& x : in.tiles) { a.push_back(Json(x)); } return a; }();
+  out["scale"] = Json(in.scale);
+  return out;
+}
+
+bool decode(const Json& in, MapHeights& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "tiles", true, path, e)) {
+    const std::string p = path.empty() ? std::string("tiles") : path + ".tiles";
+    if (!read_list(*v, 2, out.tiles, p, e, [&](const Json& v, std::uint32_t& o, const std::string& p, DecodeError& e) { return read_u32(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "levels", true, path, e)) {
+    const std::string p = path.empty() ? std::string("levels") : path + ".levels";
+    if (!read_u32(*v, out.levels, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const MapHeights& in) {
+  Json out = Json::object();
+  out["tiles"] = [&] { Json a = Json::array(); for (const auto& x : in.tiles) { a.push_back(Json(x)); } return a; }();
+  out["levels"] = Json(in.levels);
+  return out;
+}
+
+bool decode(const Json& in, MapInfo& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "id", true, path, e)) {
+    const std::string p = path.empty() ? std::string("id") : path + ".id";
+    if (!read_id(*v, out.id, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "name", false, path, e)) {
+    const std::string p = path.empty() ? std::string("name") : path + ".name";
+    out.name.emplace();
+    if (!read_string(*v, 64, *out.name, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "levels", true, path, e)) {
+    const std::string p = path.empty() ? std::string("levels") : path + ".levels";
+    if (!read_list(*v, 6, out.levels, p, e, [&](const Json& v, MapLevel& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "heights", false, path, e)) {
+    const std::string p = path.empty() ? std::string("heights") : path + ".heights";
+    out.heights.emplace();
+    if (!decode(*v, *out.heights, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "metres", false, path, e)) {
+    const std::string p = path.empty() ? std::string("metres") : path + ".metres";
+    out.metres.emplace();
+    if (!read_list(*v, 2, *out.metres, p, e, [&](const Json& v, double& o, const std::string& p, DecodeError& e) { return read_f64(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "revision", true, path, e)) {
+    const std::string p = path.empty() ? std::string("revision") : path + ".revision";
+    if (!read_id(*v, out.revision, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const MapInfo& in) {
+  Json out = Json::object();
+  out["id"] = Json(in.id);
+  if (in.name) {
+    out["name"] = Json(*in.name);
+  }
+  out["levels"] = [&] { Json a = Json::array(); for (const auto& x : in.levels) { a.push_back(encode(x)); } return a; }();
+  if (in.heights) {
+    out["heights"] = encode(*in.heights);
+  }
+  if (in.metres) {
+    out["metres"] = [&] { Json a = Json::array(); for (const auto& x : *in.metres) { a.push_back(Json(x)); } return a; }();
+  }
+  out["revision"] = Json(in.revision);
+  return out;
+}
+
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -2613,6 +2748,15 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "maps", false, path, e)) {
+    const std::string p = path.empty() ? std::string("maps") : path + ".maps";
+    out.maps.emplace();
+    if (!read_list(*v, 8, *out.maps, p, e, [&](const Json& v, MapInfo& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2639,6 +2783,9 @@ Json encode(const SpacePages& in) {
   }
   if (in.scope) {
     out["scope"] = encode(*in.scope);
+  }
+  if (in.maps) {
+    out["maps"] = [&] { Json a = Json::array(); for (const auto& x : *in.maps) { a.push_back(encode(x)); } return a; }();
   }
   return out;
 }

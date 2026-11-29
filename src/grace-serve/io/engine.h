@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <list>
+#include <unordered_map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -60,6 +62,7 @@ struct Connection {
     draining,  // the send side shut down: reading until the peer's end, within close_wait (item 24)
     upload,    // reading an upload's body into its file, within timings.upload of its head (G28)
     hashing,   // the worker checks the upload's SHA-256; then the file goes to its space, or is let go
+    tile,      // a tile's GET waiting for its space's answer, within timings.tile (D298, D299)
   };
 
   explicit Connection(const HeadRules& rules) noexcept : parser(rules) {}
@@ -111,6 +114,9 @@ struct Connection {
   std::shared_ptr<FileBytes> upload;
   std::size_t upload_got = 0;
   std::size_t upload_slot = 0;
+  // A tile's GET (D299): the space it waits on and its request's id there.
+  std::shared_ptr<PortState> tile_port;
+  std::uint32_t tile_id = 0;
 
   void clear() noexcept;
 };
@@ -167,6 +173,17 @@ class Engine {
   // Tells the session that asked, by its command's id, that its upload did not reach the space; frees the slot.
   void upload_failed(std::size_t slot, protocol::ErrorCode code, std::string_view words, Clock::time_point now);
   Connection* connection_of(std::uint64_t serial) noexcept;
+  // The tile route (tiles.cpp; D298, D299): a GET checked, answered from the cache or asked of its space; a space's
+  // answer sent and kept; a request timed out or let go; the cache emptied of a map's tiles at its new revision and of
+  // a removed space's.
+  void tile_get(Connection& c, Clock::time_point now);
+  void tile_answer(Outgoing& item, Clock::time_point now);
+  void tile_timeout(Connection& c, Clock::time_point now) noexcept;
+  void forget_tile(Connection& c) noexcept;
+  void respond_tile(Connection& c, const std::shared_ptr<const std::string>& bytes, Clock::time_point now) noexcept;
+  void tile_revision(const std::shared_ptr<PortState>& port, std::size_t topic, std::uint64_t rev) noexcept;
+  void drop_removed_tiles() noexcept;
+  Refusal check_device_tile(const Connection& c) const noexcept;
   // The PC's addresses the network listener may take: the test's own, else its private ones; deduplicated, at most
   // kMaxNetworkAddresses, never 0.0.0.0, multicast or reserved.
   std::vector<std::array<std::uint8_t, 4>> network_candidates() const;
@@ -194,7 +211,7 @@ class Engine {
 
   // The bridge (bridge.cpp).
   void take_hub(Clock::time_point now);
-  void dispatch(Outgoing& item);
+  void dispatch(Outgoing& item, Clock::time_point now);
   void ws_bytes(Connection& c, std::span<const std::uint8_t> in, Clock::time_point now);
   void message(Connection& c, bool text, std::span<const std::uint8_t> payload, Clock::time_point now);
   void hello(Connection& c, const protocol::Hello& hello, Clock::time_point now);
@@ -294,6 +311,23 @@ class Engine {
   std::size_t faults_ = 0;
   bool faulted_ = false;
   std::shared_ptr<const std::string> ping_frame_;
+  // The tile cache (D299): answered tiles in memory alone, least recently used first, at most kTileCacheBytes; a none
+  // kept as a null. And each map's revision topic's last revision, to empty the map's tiles at a new one.
+  struct CachedTile {
+    std::string key;
+    std::shared_ptr<PortState> port;
+    std::string map;
+    std::shared_ptr<const std::string> bytes;
+  };
+  std::list<CachedTile> tile_cache_;
+  std::unordered_map<std::string, std::list<CachedTile>::iterator> tile_index_;
+  std::size_t tile_bytes_ = 0;
+  struct MapRevision {
+    std::weak_ptr<PortState> port;
+    std::size_t topic = 0;
+    std::uint64_t rev = 0;
+  };
+  std::vector<MapRevision> map_revisions_;
   std::array<char, 16384> scratch_{};
   std::array<std::uint8_t, 16384> bytes_{};
   std::string text_;
@@ -308,6 +342,12 @@ class Engine {
   std::atomic<bool> files_ok_{false};
   std::atomic<std::size_t> stat_faults_{0};
   std::atomic<std::size_t> stat_network_{0};
+  std::atomic<std::size_t> stat_tiles_asked_{0};
+  std::atomic<std::size_t> stat_tiles_cached_{0};
+  std::atomic<std::size_t> stat_tiles_sent_{0};
+  std::atomic<std::size_t> stat_tiles_none_{0};
+  std::atomic<std::size_t> stat_tiles_refused_{0};
+  std::atomic<std::size_t> stat_tile_bytes_{0};
   std::atomic<std::size_t> stat_devices_{0};
   std::atomic<std::size_t> stat_device_connections_{0};
 };

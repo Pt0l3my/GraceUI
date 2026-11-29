@@ -509,6 +509,55 @@ class Seeded(unittest.TestCase):
         del sp["categories"][0]["icon"]
         self.assertEqual(failures(sp, desc, fx), [])  # optional: the rail draws its initial
 
+    def test_a_map(self):  # D296
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])  # the isle
+        isle = sp["maps"][0]
+        self.assertEqual([lv["scale"] for lv in isle["levels"]], [1.0, 0.5, 0.25])
+
+        def broken(change, words, fixtures=True):
+            sp, desc, fx = demo()
+            change(sp, fx)
+            self.expect(words, sp, desc, fx if fixtures else None)
+
+        broken(lambda sp, fx: sp["maps"][0].update(id="isle/north"), "a map's id is 1 to 32 of a-z")
+        broken(lambda sp, fx: sp["maps"][0].update(id="i" * 33), "a map's id is 1 to 32 of a-z")
+        broken(lambda sp, fx: sp["maps"].append(copy.deepcopy(sp["maps"][0])), "map isle twice")
+        broken(lambda sp, fx: sp["maps"][0].update(levels=[]), "a map has one to six levels")
+        broken(lambda sp, fx: sp["maps"][0]["levels"][1].update(tiles=[8, 65]), "level 1's grid is [columns, rows]")
+        broken(lambda sp, fx: sp["maps"][0]["levels"][1].update(tiles=[8]), "level 1's grid is [columns, rows]")
+        broken(lambda sp, fx: sp["maps"][0]["levels"][0].update(scale=0.9), "level 0's scale: 1 for level 0")
+        broken(lambda sp, fx: sp["maps"][0]["levels"][2].update(scale=0.5), "level 2's scale: 1 for level 0")
+        broken(lambda sp, fx: sp["maps"][0]["levels"][2].update(scale=0.0), "level 2's scale")
+        broken(lambda sp, fx: sp["maps"][0]["heights"].update(levels=7), "its heights have 1 to 6 levels")
+        broken(lambda sp, fx: sp["maps"][0]["heights"].update(tiles=[0, 8]), "its heights' grid is [columns, rows]")
+        broken(lambda sp, fx: sp["maps"][0].pop("metres"), "a map with heights says the ground it covers")
+        broken(lambda sp, fx: sp["maps"][0].update(metres=[8000.0, 2e6]), "metres is [width, height]")
+        broken(lambda sp, fx: sp["maps"][0].update(revision="lantern.log"), "is a state topic of the space's own")
+        broken(lambda sp, fx: sp["maps"][0].update(revision="lantern.lamp"), "is a state topic of the space's own")
+        broken(lambda sp, fx: sp["maps"][0].update(revision="nowhere"), "is a state topic of the space's own")
+
+        def two(sp, fx):
+            other = copy.deepcopy(sp["maps"][0])
+            other["id"] = "isle.deep"
+            sp["maps"].append(other)
+        broken(two, "its revision isle.revision is map isle's too")
+        broken(lambda sp, fx: fx.update({"isle.revision": {"rev": -1}}), "a map's revision is {rev, name}")
+        broken(lambda sp, fx: fx.update({"isle.revision": {"rev": 2 ** 32}}), "a map's revision is {rev, name}")
+        broken(lambda sp, fx: fx.update({"isle.revision": {"rev": 1, "name": ""}}), "a map's revision is {rev, name}")
+        broken(lambda sp, fx: fx.update({"isle.revision": {"rev": 1, "words": "x"}}), "a map's revision is {rev, name}")
+        # The block: its map one of the space's, its topic that map's revision, its props its map alone.
+        block = lambda sp: page(sp, "demo.map")["sections"][0]["blocks"][0]  # noqa: E731
+        broken(lambda sp, fx: block(sp)["props"].update(map="atlas"), "a map block names one of the space's maps")
+        broken(lambda sp, fx: block(sp).update(topic="lantern.status"), "a map block's topic is its map's revision")
+        broken(lambda sp, fx: block(sp)["props"].update(empty="Nothing yet."), "a map block's props are its map alone")
+        broken(lambda sp, fx: page(sp, "demo.lamps")["tabs"][0]["sections"][0]["blocks"][0].update(
+            props={"map": "isle"}), "props.map is on a map block alone")
+        # Without maps, a space's page data has none; the schema caps them at 8.
+        sp, desc, fx = demo()
+        del sp["maps"]
+        self.expect("a map block names one of the space's maps", sp, desc, fx)
+
     def test_a_flow(self):  # D278
         sp, desc, fx = demo()
         self.assertEqual(failures(sp, desc, fx), [])  # the demo's setup flow, outside the rail
