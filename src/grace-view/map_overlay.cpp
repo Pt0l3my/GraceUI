@@ -47,13 +47,13 @@ protocol::MapTone default_tone(MapLayerKind kind) noexcept {
 }
 
 float map_mark_radius(MapItemSize size, float scale) noexcept {
-  const float r = size == MapItemSize::small ? 8.0f : size == MapItemSize::large ? 14.0f : 11.0f;
+  const float r = size == MapItemSize::little ? 8.0f : size == MapItemSize::large ? 14.0f : 11.0f;
   return std::round(r * scale);
 }
 
 float map_label_height(MapItemSize size, float scale) noexcept {
   // The line height of the role its words are drawn in: ui.sm, ui or title (tokens/grace.toml).
-  const float h = size == MapItemSize::small ? 20.0f : size == MapItemSize::large ? 26.0f : 22.0f;
+  const float h = size == MapItemSize::little ? 20.0f : size == MapItemSize::large ? 26.0f : 22.0f;
   return std::round(h * scale);
 }
 
@@ -105,8 +105,8 @@ void place_map_layers(const std::vector<MapLayerDrawn>& layers, const ReliefProj
           placed.cost = disc_cost(r) + disc_cost(r - 1.5f * scale) + disc_cost(r * 0.3f) +
                         (item.fresh ? disc_cost(r + 3 * scale) : 0);
           if (!item.text.empty()) {
-            const float h = map_label_height(MapItemSize::small, scale);
-            const float w = measure(item.text, MapItemSize::small);
+            const float h = map_label_height(MapItemSize::little, scale);
+            const float w = measure(item.text, MapItemSize::little);
             const float pad = std::round(4 * scale);
             const Rect box{p.x + r + std::round(3 * scale), p.y - h / 2 - pad / 2, w + 2 * pad, h + pad};
             placed.labelled = std::none_of(boxes.begin(), boxes.end(), [&](const Rect& b) { return meets(b, box); });

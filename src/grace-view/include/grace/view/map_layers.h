@@ -23,7 +23,8 @@ inline constexpr std::size_t kMapLayerParts = 64;    // the members a lines laye
 inline constexpr std::size_t kMapTipBytes = 160;     // a tooltip, one line
 inline constexpr std::size_t kMapLabelBytes = 64;    // a mark's label, or a label's text
 
-enum class MapItemSize : std::uint8_t { small, normal, large };
+// The page data's "small", "normal" and "large"; `little`, since Windows' headers define `small` as a macro.
+enum class MapItemSize : std::uint8_t { little, normal, large };
 
 // A point in level 0's pixels (x to the east, y to the south); a line's point may carry its own time.
 struct MapPoint {

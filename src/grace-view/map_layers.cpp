@@ -129,7 +129,7 @@ std::optional<MapItem> read_item(const Json& value, const MapLayerRules& rules) 
   if (one_point) {
     if (const Json* size = find("size"); size != nullptr) {
       if (*size == "small") {
-        item.size = MapItemSize::small;
+        item.size = MapItemSize::little;
       } else if (*size == "large") {
         item.size = MapItemSize::large;
       } else if (*size != "normal") {

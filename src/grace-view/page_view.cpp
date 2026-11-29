@@ -6696,7 +6696,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       return Colour::map_mark;
     };
     const auto label_role = [](MapItemSize size) {
-      return size == MapItemSize::small ? TypeRole::ui_sm : size == MapItemSize::large ? TypeRole::title : TypeRole::ui;
+      return size == MapItemSize::little ? TypeRole::ui_sm : size == MapItemSize::large ? TypeRole::title : TypeRole::ui;
     };
     const auto draw_map_layers = [&](const std::string& id, const ReliefField& field, const Orbit& orbit, Rect frame) {
       const protocol::MapInfo* info = map_info(id);
