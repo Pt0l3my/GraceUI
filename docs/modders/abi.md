@@ -369,9 +369,9 @@ writes one line into GraceUI's log, `<the mod's id> <info|warning|error>: <text>
 | `GRACEUI_FULL` | Past the mod's budget: 32 lines at once, then 8 a second (EST). The line is dropped; the mod's next line that is written is preceded by one saying how many were |
 | `GRACEUI_NOT_YET` | A GraceUI before 0.2.100 (ABI 1.13 or older), which declared the slot without providing it |
 
-Any of the mod's threads may call it, but not the present thread's callbacks; it never waits. In the anti-cheat's
-notice-only mode it still writes, as `notice` still shows (D88). A line that seems to name a place on the player's PC
-is left out of the file, as GraceUI's own are.
+Any of the mod's threads may call it, but not the present thread's callbacks; it never waits. While GraceUI is
+inactive it answers `GRACEUI_INACTIVE`, in the anti-cheat's notice-only mode too, where `notice` alone is callable
+(D88). A line that seems to name a place on the player's PC is left out of the file, as GraceUI's own are.
 
 ### on_present
 
