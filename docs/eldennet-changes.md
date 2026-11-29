@@ -2256,3 +2256,14 @@ layers (1.1, your S17.1.d). Nothing changes for you until your page data names l
 - **Your goldens:** a page with a map but no layers is unchanged; one with layers gains a legend and, where items are
   timed, a timeline under the map.
 - **No change to the ABI** (1.13).
+
+## 118. Every mark with its icon in game (2026-11-29, D313; GraceUI 0.2.89)
+
+The map's marks are baked into the shared atlas at warm-up, at the menu's scale: in game every mark is now drawn with
+its layer's line icon and its still glow, as in the browser, rather than the walk's item alone (§117's "in game, for
+now"). A mark costs four or five quads, so a map page keeps about ten times as many marks within the same budget.
+
+- **What to do.** Nothing. Your marks layers' `icon` now shows on every mark in game.
+- **Your goldens:** in-game shots of a map with marks change (each mark its icon and glow); a dump from a host without
+  the baked atlas (your fake game's fonts) is unchanged.
+- **No change to the protocol or the ABI** (1.25, 1.13).
