@@ -4,6 +4,16 @@
 the owner's instruction of 2026-11-24 to carry on without asking, as D295 to D299, once EldenNet answers. Built ahead
 of the plan: the map ships in 1.1 (G24 (a)), and nothing here needs the game.**
 
+**Settled, 2026-11-29: DESIGN D295 to D300, with EldenNet's answers.** Its fault in §3 corrected: the game's levels share
+the top-left corner but not the fraction they cover, so each level gives its `scale` against the finest (1, 0.74857,
+0.19875), and what lies past level 0's grid is margin. Its other answers taken: (a) the formats as proposed, with the
+heights' grid at level 0's tiles (4 m a sample), coarser height levels the space averages, and two kinds of no height,
+−32768 not shown and −32767 no ground read, drawn level with the ground around it; (b) one map a sheet, each with its
+own revision, the cache emptied for that map alone, and a space's tiles dropped by views and the server when it
+registers again; (c) 10 s, and `answer_tile` from any thread of the mod's; (d) the map's name in its revision topic's
+body, the page data's `name` only a fallback, and a map shown only once its revision topic is published. `metres`
+stays, and EldenNet gives 10,496 m on all three sheets. The text below is the proposal as sent.
+
 The owner decided what the map is in G21 to G27 (proposal 0002, DESIGN §4.13): the player's own game map as its base,
 a 3D relief of the game's own terrain in the browser, and a relief image in game. This proposal settles the one thing
 those decisions leave open: how the base's tiles and the terrain's heights travel from the mod that reads them
