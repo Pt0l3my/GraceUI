@@ -1117,7 +1117,8 @@ statement in the rail (principle 8 and §4.2.1 of EldenNet's PAGES).
   trails, which are sightings, never tracking (D89); quests (the steps seen, from verified flags only, with no counts
   and no next step, SP5 and SP6); world changes (a world stage that holds, drawn by us); notes; and the player. Tooltips
   and the detail pane carry projected text only; search, titles and URLs carry no story text (SP9). The journey
-  timeline replays the playthrough and never goes past now (D96).
+  timeline replays the playthrough and never goes past now (D96). How a space hands GraceUI its layers, tooltips,
+  detail and timeline is put to EldenNet in [proposal 0018](proposals/0018-map-layers.md) (open since 2026-11-29).
 - **Two views.** In the browser: WebGL2 with a still bloom glow, zoom and pan, tooltips, the timeline and the 3D relief,
   with tiles from the loopback server (invariants 4 and 6). In game: the map panel from vertex lists (invariant 10), the
   glow as one halo sprite baked into the atlas at load, and the map's texture composed at start from the tiles for the
