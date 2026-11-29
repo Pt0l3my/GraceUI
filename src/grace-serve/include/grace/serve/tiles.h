@@ -27,9 +27,10 @@ inline constexpr std::size_t kHeightSamples = 65;
 inline constexpr std::size_t kImageTileBytes = kTilePixels * kTilePixels * 4;
 inline constexpr std::size_t kHeightTileBytes = kHeightSamples * kHeightSamples * 2;
 
-// A space's tile requests waiting for its answer at once (EST, D298), and the bytes the server keeps of answered tiles,
-// in memory alone (EST, D299).
-inline constexpr std::size_t kMaxTileRequests = 16;
+// A space's tile requests waiting for its answer at once (EST, D298 as amended): 8, half the loopback listener's 16
+// HTTP connections, since each waits on its own, so that one space's tiles never hold them all; and the bytes the
+// server keeps of answered tiles, in memory alone (EST, D299).
+inline constexpr std::size_t kMaxTileRequests = 8;
 inline constexpr std::size_t kTileCacheBytes = std::size_t{32} << 20;
 
 constexpr std::size_t tile_bytes(TileKind kind) noexcept {

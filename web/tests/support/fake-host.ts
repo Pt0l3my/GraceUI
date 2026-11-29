@@ -15,6 +15,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { join, relative, sep } from "node:path";
 import type { JsonObject } from "../../src/protocol.ts";
 import { FixtureSpace } from "../../src/transport/fixture-space.ts";
+import { ISLAND, islandHeightTile, islandImageTile } from "../../src/map/island.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
 export const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
@@ -50,6 +51,9 @@ export interface FakeHost {
   bodies: Map<string, JsonObject>;
   /** Every upload's bytes as the space received them (G28), with its command. */
   uploads: { name: string; bytes: Buffer }[];
+  /** Every tile asked for (D299), its route's path, and the isle's revision the host answers at. */
+  tiles: string[];
+  isleRevision: number;
   /** The view welcome names from the next connection on (1.9): this PC's browser, or a paired device. */
   setView(view: "browser" | "device"): void;
   /** A state topic's new body, as the space publishes it by itself, to every connection that watches it (D252). */
@@ -155,11 +159,53 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
     res.end(body);
   };
 
+  const host_ = { tiles: [] as string[], isleRevision: 1 };
   const server = createServer((req, res) => {
     const path = req.url ?? "/";
     requests.push(`${req.method} ${path}`);
     if (req.headers.host !== host) {
       answer(res, 421, "Misdirected request");
+      return;
+    }
+    const tile = /^\/tiles\/([a-z0-9._-]+)\/([a-z0-9._-]+)\/(image|height)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)$/
+      .exec(path);
+    if (req.method === "GET" && tile !== null) {
+      // The tile route as the server answers it (D299): same-origin and the cookie, the isle's tiles from the island.
+      host_.tiles.push(path);
+      const site = req.headers["sec-fetch-site"];
+      if ((req.headers.origin !== undefined && req.headers.origin !== origin) || site !== "same-origin" ||
+          !hasCookie(req)) {
+        answer(res, 403, "Forbidden", "text/plain; charset=utf-8", { "Cache-Control": "no-store" });
+        return;
+      }
+      const [, space, map, kind, rev, level, x, y] = tile;
+      if (space !== "demo" || map !== ISLAND.id) {
+        answer(res, 404, "Not found", "text/plain; charset=utf-8", { "Cache-Control": "no-store" });
+        return;
+      }
+      if (Number(rev) !== host_.isleRevision) {
+        answer(res, 404, "Not found", "text/plain; charset=utf-8", { "Cache-Control": "no-store" });  // stale
+        return;
+      }
+      let bytes: Buffer | null = null;
+      if (kind === "image") {
+        const pixels = islandImageTile(Number(level), Number(x), Number(y), Number(rev));
+        bytes = pixels === null ? null : Buffer.from(pixels);
+      } else {
+        const samples = islandHeightTile(Number(level), Number(x), Number(y), Number(rev));
+        if (samples !== null) {
+          bytes = Buffer.alloc(samples.length * 2);
+          samples.forEach((s, i) => bytes?.writeInt16LE(s, i * 2));
+        }
+      }
+      if (bytes === null) {
+        res.writeHead(204, { ...HEADERS, "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { ...HEADERS, "Content-Type": "application/octet-stream", "Content-Length": bytes.length,
+        "Cache-Control": "no-store" });
+      res.end(bytes);
       return;
     }
     if (req.method === "GET") {
@@ -358,6 +404,13 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
   origin = `http://${host}`;
   return {
     origin, requests, received, spaces, refuse, bodies, uploads,
+    tiles: host_.tiles,
+    get isleRevision() {
+      return host_.isleRevision;
+    },
+    set isleRevision(rev: number) {
+      host_.isleRevision = rev;
+    },
     setView: (v) => {
       view = v;
     },

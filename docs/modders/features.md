@@ -39,6 +39,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.21 | 0.2.67 | D274 | A confirmation that waits before its second press counts; a private topic |
 | 1.22 | 0.2.70 | D277 | A category's line icon, one of GraceUI's own |
 | 1.23 | 0.2.71 | D278 | A page that is a flow, outside the rail, its tabs its steps; an action that opens a page once answered |
+| 1.24 | 0.2.83 | D295 to D300 | A space's maps and the `map` block: land in relief in the browser, from tiles the space answers |
 
 ## The C ABI
 
@@ -57,6 +58,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.9 | 0.2.61 | D268 | `plain-text` | Whether Plain text is on, at connect and in `GRACEUI_EVENT_DISPLAY` |
 | 1.10 | 0.2.69 | D276 | `pad-keyboard` | `pad_keyboard`: Steam's floating keyboard for the holder's field |
 | 1.11 | 0.2.72 | D280 | `hotkey-pause` | `set_hotkey_enabled`: one of the mod's own hotkeys paused and resumed, a press under way kept whole |
+| 1.12 | 0.2.83 | D298 | `tiles` | `GRACEUI_EVENT_TILE` and `answer_tile`: a map's tiles asked of the space and answered by it |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

@@ -85,6 +85,7 @@ A report preview shows what a report would hold before the player sends or saves
 |---|---|
 | `editor` | A document of fields on a state topic, or a family's member on a master page: edited in the view, saved through the space's commands, a draft beside it (1.7, D217) |
 | `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251) |
+| `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights and drawn styled where WebGL2 is not to be had; in game "Shown in the browser view." for now (1.24, D300) |
 
 ## Not drawn yet
 

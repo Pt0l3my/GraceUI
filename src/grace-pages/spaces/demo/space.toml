@@ -121,13 +121,13 @@ revision = "isle.revision"
 [[category]]
 id = "lanterns"
 name = "Lanterns"
-pages = ["demo.overview", "demo.behaviour", "demo.keepers", "demo.map"]
+pages = ["demo.overview", "demo.behaviour", "demo.keepers"]
 icon = "lamp"  # its line icon on the rail (D277), after the category's other fields, in the schema's order
 
 [[category]]
 id = "records"
 name = "Records"
-pages = ["demo.log", "demo.festival", "demo.lamps", "demo.lightings", "demo.handbook", "demo.workbench"]
+pages = ["demo.log", "demo.festival", "demo.lamps", "demo.lightings", "demo.handbook", "demo.workbench", "demo.map"]
 foot = true  # at the rail's foot, under a rule (D248)
 icon = "book"
 
@@ -472,7 +472,7 @@ sections = [{ id = "your_notes", title = "Your notes", blocks = [{ kind = "edito
 
 [[page]]
 id = "demo.map"
-category = "lanterns"
+category = "records"
 name = "The isle"
 description = "Where the lanterns stand: the isle, to turn, tilt and look over."
 increment = "0.2"

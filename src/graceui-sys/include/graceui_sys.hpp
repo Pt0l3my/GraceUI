@@ -210,6 +210,20 @@ class Api {
                ? table_->answer(consumer, reply, frame.data(), frame.size())
                : GRACEUI_NOT_YET;
   }
+  // The answer to a GRACEUI_EVENT_TILE whose event gave `reply` (ABI 1.12, D298): `status` GRACEUI_TILE_*, and with
+  // GRACEUI_TILE_BYTES the tile's bytes, its kind's length; with none or stale, no bytes.
+  GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, std::uint32_t status,
+                            const std::uint8_t* bytes = nullptr, std::uint64_t length = 0) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, answer_tile) || !has_cap(GRACEUI_CAP_TILES)) {
+      return GRACEUI_NOT_YET;
+    }
+    GraceUiTile in{};
+    in.size = sizeof in;
+    in.status = status;
+    in.bytes = bytes;
+    in.length = length;
+    return table_->answer_tile(consumer, reply, &in);
+  }
 
  private:
   const GraceUiApi1* table_ = nullptr;

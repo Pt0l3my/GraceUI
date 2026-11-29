@@ -14,7 +14,8 @@ const ZOOM = 1.25;
 
 export interface MapViewProps {
   space: string;
-  map: MapDescription;
+  map: MapDescription;       // the same object while the page data is unchanged: a new one makes the relief anew
+  name?: string;             // its name, as the revision topic gives it (D296)
   rev: number | null;        // the revision topic's rev, null until it has come
   styled?: boolean;          // the relief in GraceUI's own styling, without the space's image (Settings › Map's base: none)
   fetcher?: Fetcher;         // the tests' own
@@ -25,7 +26,8 @@ function describe(o: Orbit): string {
   return `Facing ${facing(o.yaw)}${tilt > 0 ? `, tilted ${tilt}°` : ", from straight above"}.`;
 }
 
-export function MapView({ space, map, rev, styled = false, fetcher }: MapViewProps) {
+export function MapView({ space, map, name, rev, styled = false, fetcher }: MapViewProps) {
+  const title = name ?? map.name ?? "Map";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reliefRef = useRef<Relief | null>(null);
   const loaderRef = useRef<TileLoader | null>(null);
@@ -248,10 +250,9 @@ export function MapView({ space, map, rev, styled = false, fetcher }: MapViewPro
   };
 
   return (
-    <div class="map" role="group" aria-label={map.name}>
+    <div class="map" role="group" aria-label={title}>
       {problem !== null && <p class="map__problem">{problem}</p>}
-      {rev === null && problem === null && <p class="map__problem">The map has not come yet.</p>}
-      <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${map.name}, a 3D map`}
+      <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${title}, a 3D map`}
               aria-describedby={helpId} onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
               onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={(e) => e.preventDefault()}
               hidden={problem !== null} />

@@ -22,6 +22,7 @@ import { PagingFoot, PagingTop, pagedKey, pagedWords, useOwnChoices, usePaged } 
 import { domId, filters } from "./view-state.ts";
 import { FRESH } from "../model/filter.ts";
 import { shareOf } from "../model/share.ts";
+import { MapView } from "./map-view.tsx";
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
@@ -627,6 +628,23 @@ function CheckList({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
   );
 }
 
+/**
+ * A map block (D296, D300): the space's map its props name, drawn once its revision topic is published, with the rev
+ * and the name that topic gives. Before then nothing at all is drawn: a map's existence may itself be a spoiler
+ * (invariant 2).
+ */
+function MapBlock({ space, block, body }: { space: string; block: PageBlock; body: JsonObject | undefined }) {
+  const session = useSession();
+  const id = typeof block.props?.map === "string" ? block.props.map : undefined;
+  const map = session.space(space)?.pages.value?.maps?.find((m) => m.id === id);
+  const rev = typeof body?.rev === "number" && Number.isInteger(body.rev) && body.rev >= 0 ? body.rev : null;
+  if (map === undefined || rev === null) {
+    return null;
+  }
+  const name = typeof body?.name === "string" && body.name.length > 0 ? body.name : map.name ?? "Map";
+  return <MapView space={space} map={map} name={name} rev={rev} />;
+}
+
 /** A component block: its topic watched while it is shown, its body drawn by its kind. */
 export function ComponentBlock({ space, block }: { space: string; block: PageBlock }) {
   // A block bound to the page's master family draws the chosen row's member (D215).
@@ -671,6 +689,8 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
       return body ? <CheckList body={body} empty={empty} /> : empty;
     case "report_preview":
       return body ? <ReportPreview space={space} block={block} body={body} empty={empty} /> : empty;
+    case "map":
+      return <MapBlock space={space} block={block} body={whole} />;
     default:
       return <p class="empty__line">Not shown in this version of the browser view.</p>;
   }

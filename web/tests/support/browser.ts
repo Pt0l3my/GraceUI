@@ -70,6 +70,11 @@ export async function openPage(browser: PwBrowser, host: FakeHost,
   page.on("request", (request: { url(): string }) => requests.push(request.url()));
   page.on("websocket", (socket: { url(): string }) => requests.push(socket.url()));
   page.on("console", (message: { type(): string; text(): string }) => {
+    // Chromium's own notes on its software WebGL (a GPU stall when the page is read back for a screenshot) are the
+    // test browser's, not the page's.
+    if (/^\[\.WebGL-[0-9a-fx]+\]GL Driver Message/.test(message.text())) {
+      return;
+    }
     if (message.type() === "error" || message.type() === "warning") {
       problems.push(`console ${message.type()}: ${message.text()}`);
     }

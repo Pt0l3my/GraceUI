@@ -894,7 +894,9 @@ GraceUiStatus register_pages(GraceUiConsumer consumer, std::uint32_t views, std:
     registration.pages = pages;
     registration.settings = settings;
     grace::abi::ConsumerInfo info;
-    registration.takes_files = session::consumers().info_of(owner, info) && info.abi_minor >= 6;  // D226
+    const bool known = session::consumers().info_of(owner, info);
+    registration.takes_files = known && info.abi_minor >= 6;    // D226
+    registration.takes_tiles = known && info.abi_minor >= 12;   // D298
     std::string why;
     const grace::spaces::Status added = spaces::registry().add(consumer, mod_id, registration, why);
     if (added != grace::spaces::Status::ok) {
@@ -954,6 +956,38 @@ GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, std::string_
     return status_of(answered);
   } catch (...) {
     fault("answer");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, std::uint32_t status,
+                          std::span<const std::uint8_t> bytes) noexcept {
+  GraceUiStatus admitted_status = GRACEUI_OK;
+  if (admitted(consumer, admitted_status) == 0) {
+    return admitted_status;
+  }
+  grace::serve::TileStatus as;
+  switch (status) {
+    case GRACEUI_TILE_BYTES: as = grace::serve::TileStatus::bytes; break;
+    case GRACEUI_TILE_NONE: as = grace::serve::TileStatus::none; break;
+    case GRACEUI_TILE_STALE: as = grace::serve::TileStatus::stale; break;
+    default:
+      refused("answer_tile", "a status that is not GRACEUI_TILE_BYTES, _NONE or _STALE");
+      return GRACEUI_REFUSED;
+  }
+  try {
+    switch (spaces::registry().answer_tile(consumer, reply, as, bytes)) {
+      case grace::spaces::Registry::TileAnswered::ok:
+        return GRACEUI_OK;
+      case grace::spaces::Registry::TileAnswered::too_late:
+        return GRACEUI_TOO_LATE;  // the view had none for now (D298)
+      case grace::spaces::Registry::TileAnswered::refused:
+        break;
+    }
+    refused("answer_tile", "a reply that waits for no tile, or bytes not of the request's kind's length");
+    return GRACEUI_REFUSED;
+  } catch (...) {
+    fault("answer_tile");
     return GRACEUI_FAULT;
   }
 }

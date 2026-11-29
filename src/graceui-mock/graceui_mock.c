@@ -6,6 +6,7 @@
  */
 #include "graceui_mock.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -71,6 +72,14 @@ typedef struct MockReply {
   GraceUiConsumer owner;
   uint32_t answered;
   char* frame; /* the result it was answered with, owned */
+  /* A tile request's (ABI 1.12, D298): the length its kind takes; its answer's status and bytes, owned; and whether the
+   * test let it time out. */
+  uint32_t tile;
+  uint64_t tile_length;
+  uint32_t timed_out;
+  uint32_t tile_status;
+  uint8_t* tile_bytes;
+  uint64_t tile_bytes_length;
 } MockReply;
 
 typedef struct MockCall {
@@ -125,7 +134,7 @@ static const struct {
     {GRACEUI_CAP_HOTKEYS, 0},         {GRACEUI_CAP_PAGES, 0},           {GRACEUI_CAP_HOLDER_EVENTS, 1},
     {GRACEUI_CAP_DISPLAY, 2},         {GRACEUI_CAP_PAD_CHORDS, 3},      {GRACEUI_CAP_HOTKEY_BINDINGS, 4},
     {GRACEUI_CAP_HOTKEY_BY, 7},       {GRACEUI_CAP_ON_PRESENT, 8},      {GRACEUI_CAP_PLAIN_TEXT, 9},
-    {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},
+    {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -134,6 +143,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 14), GRACEUI_VERSION_PACK(0, 2, 16), GRACEUI_VERSION_PACK(0, 2, 17),
     GRACEUI_VERSION_PACK(0, 2, 26), GRACEUI_VERSION_PACK(0, 2, 38), GRACEUI_VERSION_PACK(0, 2, 52),
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
+    GRACEUI_VERSION_PACK(0, 2, 83),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -463,7 +473,8 @@ static int class_of(uint32_t kind) {
     case GRACEUI_EVENT_HOTKEY_CHANGED: return 2;
     case GRACEUI_EVENT_WATCHED:
     case GRACEUI_EVENT_UNWATCHED:
-    case GRACEUI_EVENT_COMMAND: return 3;
+    case GRACEUI_EVENT_COMMAND:
+    case GRACEUI_EVENT_TILE: return 3;
     default: return 0;
   }
 }
@@ -546,8 +557,8 @@ static GraceUiStatus mock_answer(GraceUiConsumer consumer, uint64_t reply, const
   GraceUiStatus status = gate(GRACEUI_MOCK_ANSWER, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     MockReply* known = reply >= 2 && reply - 2 < g.reply_count ? &g.replies[reply - 2] : NULL;
-    if (known == NULL || known->owner != consumer || known->answered || frame == NULL || frame_length == 0 ||
-        frame_length > GRACEUI_FRAME_TO_PAGE_MAX) {
+    if (known == NULL || known->owner != consumer || known->answered || known->tile || frame == NULL ||
+        frame_length == 0 || frame_length > GRACEUI_FRAME_TO_PAGE_MAX) {
       status = GRACEUI_REFUSED;
     } else {
       known->answered = 1;
@@ -1040,6 +1051,46 @@ static GraceUiStatus mock_pad_keyboard(GraceUiConsumer consumer, const GraceUiPa
                 keyboard != NULL ? keyboard->mode : 0, NULL, 0);
 }
 
+/* answer_tile (ABI 1.12, D298): checked as abi_table.cpp's and the registry's are. */
+static GraceUiStatus mock_answer_tile(GraceUiConsumer consumer, uint64_t reply, const GraceUiTile* tile) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_ANSWER_TILE, consumer, &mod, 0);
+  uint32_t tile_status = 0;
+  if (status == GRACEUI_OK) {
+    MockReply* known = reply >= 2 && reply - 2 < g.reply_count ? &g.replies[reply - 2] : NULL;
+    GraceUiTile in;
+    memset(&in, 0, sizeof in);
+    if (tile != NULL && fits(tile->size, sizeof in)) {
+      memcpy(&in, tile, sizeof in);
+      tile_status = in.status;
+    }
+    if (tile == NULL || !fits(tile->size, sizeof in) || known == NULL || known->owner != consumer || !known->tile ||
+        known->answered) {
+      status = GRACEUI_REFUSED;
+    } else if (known->timed_out) {
+      known->answered = 1; /* told once; after that it waits for nothing */
+      status = GRACEUI_TOO_LATE;
+    } else if (in.status == GRACEUI_TILE_BYTES
+                   ? in.bytes == NULL || in.length != known->tile_length
+                   : (in.status != GRACEUI_TILE_NONE && in.status != GRACEUI_TILE_STALE) || in.bytes != NULL ||
+                         in.length != 0) {
+      status = GRACEUI_REFUSED; /* and the request still waits for a right answer */
+    } else {
+      known->answered = 1;
+      known->tile_status = in.status;
+      if (in.status == GRACEUI_TILE_BYTES) {
+        known->tile_bytes = malloc((size_t)in.length);
+        if (known->tile_bytes == NULL) {
+          abort(); /* a test's mock out of memory: nothing sensible to answer */
+        }
+        memcpy(known->tile_bytes, in.bytes, (size_t)in.length);
+        known->tile_bytes_length = in.length;
+      }
+    }
+  }
+  return record(GRACEUI_MOCK_ANSWER_TILE, status, consumer, reply, tile_status, NULL, 0);
+}
+
 static GraceUiStatus mock_set_hotkey_enabled(GraceUiConsumer consumer, uint32_t hotkey_id, uint32_t enabled) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_SET_HOTKEY_ENABLED, consumer, &mod, 0);
@@ -1063,6 +1114,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor <= 7) return (uint32_t)offsetof(GraceUiApi1, set_on_present);
   if (minor <= 9) return (uint32_t)offsetof(GraceUiApi1, pad_keyboard);
   if (minor == 10) return (uint32_t)offsetof(GraceUiApi1, set_hotkey_enabled);
+  if (minor == 11) return (uint32_t)offsetof(GraceUiApi1, answer_tile);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -1115,6 +1167,7 @@ static void build_table(void) {
   if (g.minor >= 8) t->set_on_present = mock_set_on_present;
   if (g.minor >= 10) t->pad_keyboard = mock_pad_keyboard;
   if (g.minor >= 11) t->set_hotkey_enabled = mock_set_hotkey_enabled;
+  if (g.minor >= 12) t->answer_tile = mock_answer_tile;
 }
 
 /* ---- The mock's own calls. */
@@ -1127,6 +1180,7 @@ void graceui_mock_reset(void) {
   }
   for (i = 0; i < g.reply_count; ++i) {
     free(g.replies[i].frame);
+    free(g.replies[i].tile_bytes);
   }
   for (c = 0; c < g.call_count; ++c) {
     free(g.chunks[c / MOCK_CALLS_PER_CHUNK][c % MOCK_CALLS_PER_CHUNK].text);
@@ -1274,12 +1328,86 @@ uint64_t graceui_mock_push_frame(GraceUiConsumer consumer, uint32_t kind, const 
   return reply;
 }
 
+/* 1 if `text` is a map's name as the tile route takes it: 1 to 64 of a-z, 0-9, '.', '_' and '-', not "." or "..". */
+static int map_name(const char* text) {
+  size_t length = text != NULL ? strlen(text) : 0;
+  size_t i;
+  if (length == 0 || length > 64 || strcmp(text, ".") == 0 || strcmp(text, "..") == 0) {
+    return 0;
+  }
+  for (i = 0; i < length; ++i) {
+    char c = text[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+uint64_t graceui_mock_push_tile(GraceUiConsumer consumer, const char* map, const char* kind, uint32_t rev,
+                                uint32_t level, uint32_t x, uint32_t y) {
+  MockEvent* slot;
+  MockMod* mod;
+  MockReply* made;
+  char frame[256];
+  int height;
+  int written;
+  ensure_ready();
+  mod = mod_of(consumer);
+  height = kind != NULL && strcmp(kind, "height") == 0;
+  if (mod == NULL || mod->abi_minor < 12 || !map_name(map) || kind == NULL ||
+      (!height && strcmp(kind, "image") != 0) || g.reply_count == MOCK_REPLIES_MAX) {
+    return 0; /* GraceUI asks only a mod built for ABI 1.12, whose space declares the map */
+  }
+  written = snprintf(frame, sizeof frame,
+                     "{\"v\":1,\"t\":\"tile\",\"space\":\"%s\",\"map\":\"%s\",\"kind\":\"%s\",\"rev\":%lu,"
+                     "\"level\":%lu,\"x\":%lu,\"y\":%lu}",
+                     mod->id, map, kind, (unsigned long)rev, (unsigned long)level, (unsigned long)x, (unsigned long)y);
+  if (written < 0 || (size_t)written >= sizeof frame) {
+    return 0;
+  }
+  slot = queue_slot(consumer);
+  if (slot == NULL) {
+    return 0;
+  }
+  slot->event.kind = GRACEUI_EVENT_TILE;
+  slot->frame_length = (uint64_t)written;
+  slot->frame = copy_text(frame, slot->frame_length);
+  made = &g.replies[g.reply_count++];
+  memset(made, 0, sizeof *made);
+  made->owner = consumer;
+  made->tile = 1;
+  made->tile_length = height ? GRACEUI_TILE_HEIGHT_LENGTH : GRACEUI_TILE_IMAGE_LENGTH;
+  slot->event.reply = g.reply_count + 1;
+  return slot->event.reply;
+}
+
+int graceui_mock_time_out_tile(uint64_t reply) {
+  MockReply* known = reply >= 2 && reply - 2 < g.reply_count ? &g.replies[reply - 2] : NULL;
+  if (known == NULL || !known->tile || known->answered) {
+    return 0;
+  }
+  known->timed_out = 1;
+  return 1;
+}
+
+int graceui_mock_tile_answer(uint64_t reply, uint32_t* status, const uint8_t** bytes, uint64_t* length) {
+  const MockReply* known = reply >= 2 && reply - 2 < g.reply_count ? &g.replies[reply - 2] : NULL;
+  if (known == NULL || !known->tile || !known->answered || known->tile_status == 0) {
+    return 0;
+  }
+  if (status != NULL) *status = known->tile_status;
+  if (bytes != NULL) *bytes = known->tile_bytes;
+  if (length != NULL) *length = known->tile_bytes_length;
+  return 1;
+}
+
 int graceui_mock_push_event(GraceUiConsumer consumer, const GraceUiEvent* event) {
   MockEvent* slot;
   uint32_t size;
   if (event == NULL || !fits(event->size, offsetof(GraceUiEvent, hotkey_id)) || event->kind == GRACEUI_EVENT_NONE ||
       event->kind == GRACEUI_EVENT_WATCHED || event->kind == GRACEUI_EVENT_UNWATCHED ||
-      event->kind == GRACEUI_EVENT_COMMAND) {
+      event->kind == GRACEUI_EVENT_COMMAND || event->kind == GRACEUI_EVENT_TILE) {
     return 0;
   }
   slot = queue_slot(consumer);

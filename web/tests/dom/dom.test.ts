@@ -1721,6 +1721,65 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("the isle's map: its tiles asked for at its revision, drawn, turned and tilted with the keys (D296, D300)",
+       async () => {
+    const { page, problems, close } = await fresh();
+    try {
+      await page.locator(".rail__foot [data-rail='category:records']").click();
+      await page.locator(".rail__foot [data-rail='page:demo.map']").click();
+      await page.locator("main[data-page='demo.map']").waitFor();
+      const canvas = page.locator("canvas.map__canvas");
+      await canvas.waitFor();
+      assert.equal(await canvas.getAttribute("aria-label"), "The isle, a 3D map");
+      // Its tiles: the coarsest level whole and the heights, at the revision the topic published, within the grids.
+      await page.waitForFunction(() => document.querySelector(".map__status")?.textContent?.startsWith("Facing"));
+      for (let i = 0; i < 100 && !host.tiles.some((t) => t.startsWith("/tiles/demo/isle/image/1/2/")); ++i) {
+        await page.waitForTimeout(50);
+      }
+      assert.ok(host.tiles.some((t) => t.startsWith("/tiles/demo/isle/image/1/2/")), host.tiles.join(" "));
+      assert.ok(host.tiles.some((t) => t.startsWith("/tiles/demo/isle/height/1/2/")), host.tiles.join(" "));
+      for (const t of host.tiles) {
+        const [, , , , , rev, level, x, y] = t.split("/").map((p) => Number(p));
+        assert.equal(rev, 1, t);
+        const grid = t.includes("/image/") ? [16, 8, 4][level ?? 0] : [8, 4, 2][level ?? 0];
+        assert.ok(grid !== undefined && (x ?? 99) < grid && (y ?? 99) < grid, t);
+      }
+      // Drawn: the canvas holds the land, not one flat colour (a flat canvas's image is a few kilobytes).
+      await page.waitForTimeout(500);
+      const shot = await canvas.screenshot({}) as Buffer;
+      assert.ok(shot.length > 20000, `the map's canvas looks empty (${shot.length} bytes)`);
+      // The keys, on the focused map: turn, tilt, then back to the whole map.
+      await canvas.focus();
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+      assert.equal(await page.locator(".map__status").textContent(), "Facing north-east, from straight above.");
+      await page.keyboard.press("PageUp");
+      await page.keyboard.press("PageUp");
+      assert.equal(await page.locator(".map__status").textContent(), "Facing north-east, tilted 20°.");
+      await page.keyboard.press("Home");
+      assert.equal(await page.locator(".map__status").textContent(), "Facing north, from straight above.");
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a map whose revision is not published shows nothing at all (invariant 2, D296)", async () => {
+    const spaces = builtinSpaces().map((s) => s.pages.space !== "demo" ? s : {
+      ...s, topics: Object.fromEntries(Object.entries(s.topics).filter(([k]) => k !== "isle.revision")) });
+    const { page, close } = await fresh(spaces);
+    try {
+      await page.locator(".rail__foot [data-rail='category:records']").click();
+      await page.locator(".rail__foot [data-rail='page:demo.map']").click();
+      await page.locator("main[data-page='demo.map']").waitFor();
+      await page.waitForTimeout(400);
+      assert.equal(await page.locator(".map, canvas").count(), 0);
+      assert.equal(host.tiles.length, 0);
+    } finally {
+      await close();
+    }
+  });
+
   test("a space's foot categories sit at the rail's foot, under its rule, above GraceUI's own (D248)", async () => {
     const { page, close } = await fresh();
     try {
@@ -1754,7 +1813,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator(".mark__glyph").count(), 0);
       await page.locator("[data-rail='category:records']").click();
       await page.locator(".flyout").waitFor();
-      assert.equal(await page.locator(".flyout .flyout__page").count(), 6);  // Log, Festival, Lamps, Lightings, Handbook, Workbench
+      assert.equal(await page.locator(".flyout .flyout__page").count(), 7);  // Log, Festival, Lamps, Lightings, Handbook, Workbench, The isle
       await page.waitForFunction(() => document.activeElement?.classList.contains("flyout__page") === true);
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector(".flyout") === null);

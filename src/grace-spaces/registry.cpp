@@ -489,16 +489,18 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
         break;
       }
       case serve::SpaceEvent::Kind::tile: {
-        // A tile asked for (D298): its key as a frame of its own, {"t":"tile", ...}, and a reply the mod answers with
-        // answer_tile.
+        // A tile asked for (D298): its key as a frame of its own, {"v":1,"t":"tile", ...}, and a reply the mod
+        // answers with answer_tile.
         protocol::Json frame = protocol::Json::object();
+        frame["v"] = 1;
         frame["t"] = "tile";
+        frame["space"] = space->id;
         frame["map"] = event.tile.map;
         frame["kind"] = event.tile.kind == serve::TileKind::image ? "image" : "height";
+        frame["rev"] = event.tile.rev;
         frame["level"] = event.tile.level;
         frame["x"] = event.tile.x;
         frame["y"] = event.tile.y;
-        frame["rev"] = event.tile.rev;
         space->held_kind = EventKind::tile;
         space->held_reply = next_reply_++;
         space->held_frame = frame.dump();
@@ -533,7 +535,7 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
 Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t reply, serve::TileStatus status,
                                              std::span<const std::uint8_t> bytes) {
   std::shared_ptr<serve::SpacePort> port;
-  serve::CommandRef ref;
+  TileWait wait;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = std::find_if(tile_waits_.begin(), tile_waits_.end(),
@@ -542,11 +544,11 @@ Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t 
     if (it == tile_waits_.end() || space == nullptr || space->port == nullptr) {
       return TileAnswered::refused;
     }
-    ref = it->ref;
+    wait = *it;
     port = space->port;
     tile_waits_.erase(it);
   }
-  switch (port->answer_tile(ref, status, bytes)) {
+  switch (port->answer_tile(wait.ref, status, bytes)) {
     case serve::TileAnswer::ok:
       return TileAnswered::ok;
     case serve::TileAnswer::too_late:
@@ -557,7 +559,7 @@ Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t 
   // A wrong length: the request still waits in the server, so the mod may answer it again within its time.
   std::lock_guard<std::mutex> lock(mutex_);
   if (find(owner) != nullptr) {
-    tile_waits_.push_back(TileWait{reply, owner, ref, std::chrono::steady_clock::now()});
+    tile_waits_.push_back(wait);  // as it was polled, so that it is still let go in its time
   }
   return TileAnswered::refused;
 }

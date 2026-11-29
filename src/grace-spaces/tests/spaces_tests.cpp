@@ -1005,3 +1005,54 @@ TEST_CASE("a space with file commands needs a mod built for ABI 1.6 (D226)") {
   older.takes_files = true;
   CHECK(registry.add(kMod, "demo", older, why) == Status::ok);
 }
+
+TEST_CASE("a tile through the registry: polled as its own frame, answered once by answer_tile, served (D298)") {
+  Fixture fixture(no_spaces());
+  REQUIRE(fixture.started == serve::StartResult::ok);
+  spaces::Registry registry;
+  registry.attach(fixture.server);
+  const std::string pages = demo_pages();
+  const std::string settings = demo_settings();
+  std::string why;
+  REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings), why) == Status::ok);
+  REQUIRE(fixture.wait_files());
+  const std::string cookie = fixture.cookie();
+  serve::iotest::Reply served;
+  std::thread view([&] {
+    served = request(fixture.port,
+                     plain_get(fixture.port, "/tiles/demo/isle/height/1/1/3/2",
+                               "Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n"
+                               "Cookie: en_session=" + cookie + "\r\n"),
+                     5s);
+  });
+  const Polled tile = wait_event(registry);
+  REQUIRE(tile.kind == EventKind::tile);
+  CHECK(tile.frame ==
+        R"({"v":1,"t":"tile","space":"demo","map":"isle","kind":"height","rev":1,"level":1,"x":3,"y":2})");
+  const std::vector<std::uint8_t> image(serve::kImageTileBytes, 1);
+  const std::vector<std::uint8_t> height(serve::kHeightTileBytes, 2);
+  using Answered = spaces::Registry::TileAnswered;
+  // Another mod's answer, a wrong length, and bytes with none: refused, and the request still waits.
+  CHECK(registry.answer_tile(kMod + 1, tile.reply, serve::TileStatus::bytes, height) == Answered::refused);
+  CHECK(registry.answer_tile(kMod, tile.reply, serve::TileStatus::bytes, image) == Answered::refused);
+  CHECK(registry.answer_tile(kMod, tile.reply, serve::TileStatus::none, height) == Answered::refused);
+  CHECK(registry.answer_tile(kMod, tile.reply, serve::TileStatus::bytes, height) == Answered::ok);
+  CHECK(registry.answer_tile(kMod, tile.reply, serve::TileStatus::bytes, height) == Answered::refused);  // once
+  view.join();
+  CHECK(served.status == 200);
+  CHECK(served.body.size() == serve::kHeightTileBytes);
+  CHECK(served.body == std::string(height.begin(), height.end()));
+}
+
+TEST_CASE("a space with maps needs a mod built for ABI 1.12 (D298)") {
+  spaces::Registry registry;
+  std::string why;
+  const std::string pages = demo_pages();
+  const std::string settings = demo_settings();
+  spaces::Registration older = demo_registration(pages, settings, spaces::kViewGame);
+  older.takes_tiles = false;
+  CHECK(registry.add(kMod, "demo", older, why) == Status::refused);
+  CHECK(why.find("ABI 1.12") != std::string::npos);
+  older.takes_tiles = true;
+  CHECK(registry.add(kMod, "demo", older, why) == Status::ok);
+}

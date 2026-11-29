@@ -130,6 +130,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `plain-text` | `connect`'s and `GRACEUI_EVENT_DISPLAY`'s `plain_text` (D268) | 1.9 |
 | `pad-keyboard` | `pad_keyboard` (D276) | 1.10 |
 | `hotkey-pause` | `set_hotkey_enabled` (D280) | 1.11 |
+| `tiles` | `GRACEUI_EVENT_TILE`, `answer_tile` (D298) | 1.12 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -228,7 +229,7 @@ goes into `file`, `file_capacity` (`GRACEUI_UPLOAD_MAX`, 32 MiB, always suffices
 
 Each kind's fields were appended with the minor that brought it: an event struct too small for them never gets that
 kind, so an older mod sees what it saw. `GRACEUI_EVENT_HOTKEY_CHANGED` goes only to a mod connected with ABI minor 4 or
-more.
+more, and `GRACEUI_EVENT_TILE` only to one connected with 12 or more, whose space declares maps.
 
 | Kind | Value | What it says | Since |
 |---|---|---|---|
@@ -244,6 +245,7 @@ more.
 | `GRACEUI_EVENT_PAD` | 9 | The holder's pad button: `button`, `pressed`, `pad` | 1.1 |
 | `GRACEUI_EVENT_DISPLAY` | 10 | The display: once after warm-up, then after each change of its size or Menu size, and from 1.9 of Plain text | 1.2 |
 | `GRACEUI_EVENT_HOTKEY_CHANGED` | 11 | The player changed a hotkey's key or pad chord (`hotkey_id`): `describe_hotkey` gives it as it is now | 1.4 |
+| `GRACEUI_EVENT_TILE` | 12 | A view wants one of the space's map tiles: `frame` holds its `tile` frame, `reply` the handle `answer_tile` takes | 1.12 |
 
 The holder's events are in [Input and focus](input.md).
 
@@ -381,6 +383,43 @@ field of the mod's that holds input, or with a null keyboard closes the one Grac
 | `GRACEUI_REFUSED` | The mod does not hold input, a panel not the mod's, an unknown mode, a field not finite or not more than 0 wide and high, a keyboard below its size, or a call from inside a callback |
 
 [Input and focus](input.md#steams-floating-keyboard) holds the rules.
+
+### Map tiles
+
+Cap `tiles` (1.12, D295 to D299). A space whose page data declares maps ([The space and its pages](pages.md#map))
+draws each on a page's `map` block. The view asks for the tiles it shows; GraceUI holds each request to what the map
+declared, its levels and their grids, and asks the space only for one it does not hold, as a `GRACEUI_EVENT_TILE`
+whose frame is
+
+<!-- snippet: frame -->
+
+    {"v":1,"t":"tile","space":…,"map":…,"kind":…,"rev":…,"level":…,"x":…,"y":…}
+
+`kind` is `image` or `height`, `rev` the revision the view drew the map at, and `level`, `x` and `y` the tile. The mod
+answers each once, from any of its threads, with **`answer_tile(consumer, reply, &tile)`**: `GraceUiTile` starts with
+its `size`, then `status`, `bytes` and `length`, copied before it returns.
+
+| `status` | Its bytes |
+|---|---|
+| `GRACEUI_TILE_BYTES` | The tile: `GRACEUI_TILE_IMAGE_LENGTH` (262,144) or `GRACEUI_TILE_HEIGHT_LENGTH` (8,450) bytes, as its kind |
+| `GRACEUI_TILE_NONE` | None: nothing of it is shown, or the space has nothing yet |
+| `GRACEUI_TILE_STALE` | None: `rev` is no longer the map's revision |
+
+An image tile is 256 by 256 pixels of RGBA8, rows top first, with no padding. A height tile is 65 by 65 samples of
+int16, little-endian, rows top first, each the ground's height in decimetres; its edges are shared with the tiles
+beside it, so that the land joins. `GRACEUI_HEIGHT_NOT_SHOWN` (−32768) marks a sample the player has not been shown,
+which is never drawn, and `GRACEUI_HEIGHT_NO_GROUND` (−32767) one the space has no ground for, which is drawn level with
+the ground around it (D297).
+
+| Answer | When |
+|---|---|
+| `GRACEUI_OK` | Taken: the view gets it, and GraceUI keeps it in memory for the next view that asks, until the map's revision is published anew |
+| `GRACEUI_REFUSED` | A reply that names no tile request of the mod's, one answered already, a status not above, bytes null or not the kind's length, bytes with none or stale, or a call from inside a callback. The request still waits for a right answer within its time |
+| `GRACEUI_TOO_LATE` | It was not answered within `GRACEUI_TILE_DEADLINE_MS` (10 s), and its view had none for now |
+
+At most `GRACEUI_TILES_WAITING` (8) of a space's requests wait at once; the view is told to come back for the next.
+A space with nothing yet answers none at once, then publishes its map's revision topic with a new `rev` when it has
+something, and every view asks again. GraceUI keeps tiles in memory alone, never on disk, in its log or in a report.
 
 ## Status codes
 

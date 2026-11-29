@@ -74,6 +74,7 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     io/tests/http_tests.cpp
     io/tests/lifecycle_tests.cpp
     io/tests/network_tests.cpp
+    io/tests/tile_tests.cpp
     io/tests/upload_tests.cpp)
   target_link_libraries(grace_serve_io_tests PRIVATE grace_serve grace_pages gu_doctest)
   if(WIN32)

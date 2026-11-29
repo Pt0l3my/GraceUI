@@ -9,8 +9,7 @@
       "pages": [
         "demo.overview",
         "demo.behaviour",
-        "demo.keepers",
-        "demo.map"
+        "demo.keepers"
       ],
       "icon": "lamp"
     },
@@ -23,7 +22,8 @@
         "demo.lamps",
         "demo.lightings",
         "demo.handbook",
-        "demo.workbench"
+        "demo.workbench",
+        "demo.map"
       ],
       "foot": true,
       "icon": "book"
@@ -633,7 +633,7 @@
     },
     {
       "id": "demo.map",
-      "category": "lanterns",
+      "category": "records",
       "name": "The isle",
       "description": "Where the lanterns stand: the isle, to turn, tilt and look over.",
       "help": {

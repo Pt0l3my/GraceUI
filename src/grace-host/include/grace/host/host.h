@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "grace/abi/consumers.h"
@@ -116,6 +117,9 @@ GraceUiStatus register_pages(GraceUiConsumer consumer, std::uint32_t views, std:
                              std::string_view pages, std::string_view settings, std::string_view increment) noexcept;
 GraceUiStatus publish(GraceUiConsumer consumer, std::string_view frame) noexcept;
 GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, std::string_view frame) noexcept;
+// A tile's answer (ABI 1.12, D298): `status` a GRACEUI_TILE_*, the bytes the mod's, copied before it returns.
+GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, std::uint32_t status,
+                          std::span<const std::uint8_t> bytes) noexcept;
 // A mod disconnected: its panels, textures, claims and input go with it.
 void forget(GraceUiConsumer consumer, std::uint32_t owner) noexcept;
 // A connect refused before it reached the rules (a string longer than its bound, a struct below its first size): its log

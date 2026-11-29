@@ -2163,6 +2163,18 @@ about 1.3, on a 5:4 one from its default 1.25, and in a narrow window.
 This is proposal 0016 as you answered it. Nothing of it is built yet; the protocol (1.24), the ABI (1.12) and the
 server's route come in the next GraceUI versions, and this section will name the floor once they do.
 
+*Built in GraceUI 0.2.83 (2026-11-29), your floor for maps: protocol 1.24, ABI 1.12, cap `tiles`.* As built, three
+points differ from the proposal or add to it:
+
+- **At most 8 of your requests wait at once**, not 16 (D298 as amended): each holds an HTTP connection of its own,
+  and the loopback listener has 16. The ninth is told to come back (503, `Retry-After: 1`), and the view does.
+- **The frame you poll** is `{"v":1,"t":"tile","space":"eldennet","map":…,"kind":"image" or "height","rev":…,
+  "level":…,"x":…,"y":…}`. `answer_tile` refuses a length not of the request's kind, and bytes with none or stale,
+  and the request still waits for a right answer within its 10 s; after them it answers `GRACEUI_TOO_LATE`.
+- **Page data with `maps` needs a mod built for ABI 1.12**: `register_pages` refuses it from one connected with an
+  older minor, and GraceUI's log names ABI 1.12. In game a map block says "Shown in the browser view." until the
+  in-game map comes (D91's panel kind, a later version); the browser view draws the relief now.
+
 1. **Declare each sheet** in your page data's `maps`, with the game's three levels and their scales:
    `{"id": "...", "levels": [{"tiles": [41, 41], "scale": 1}, {"tiles": [31, 31], "scale": 0.74857},
    {"tiles": [9, 9], "scale": 0.19875}], "heights": {"tiles": [41, 41], "levels": N}, "metres": [10496, 10496],
