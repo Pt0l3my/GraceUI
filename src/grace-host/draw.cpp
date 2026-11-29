@@ -1210,8 +1210,9 @@ bool build_renderer() {
     g.hdr_broken = true;
     log_line("the HDR composite's shaders could not be compiled: GraceUI draws directly into the back buffer");
   }
-  // The path decided now, so that the DX12 backend is built for the frame it draws into.
-  g.hdr = wanted_hdr();
+  // The path decided now, so that the DX12 backend is built for the frame it draws into; with empty buffers (a game
+  // started minimised), direct until they have a size, when the frame is made at a rebuild.
+  g.hdr = g.width != 0 && g.height != 0 ? wanted_hdr() : grace::view::HdrChoice{};
   if (g.hdr.path != grace::view::HdrPath::direct && !make_hdr_objects()) {
     g.hdr_broken = true;
     g.hdr = {};
@@ -2189,7 +2190,9 @@ void render() {
     return;
   }
   update_textures();  // a mod's texture: drawable once copied, released once its mod has gone, or uploaded now
-  {
+  // With empty buffers nothing is drawn, and nothing of the HDR path is made: a 0 by 0 frame would fail, and turn the
+  // path off for the session. The change waits for the buffers' next size.
+  if (g.width != 0 && g.height != 0) {
     const grace::view::HdrChoice wanted = wanted_hdr();
     if (hdr_rebuild_needed(wanted)) {
       g.hdr_pending = true;
