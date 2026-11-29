@@ -2127,3 +2127,20 @@ height.
 - **Your goldens** are unchanged while Table rows is comfortable, as it is by default. A dump of GraceUI › Menu itself,
   or of a page whose Related card shows that page's description, gains the new row and the new description.
 - **No change to the protocol or the ABI** (1.11). A mod's page data says nothing of row heights.
+
+## 113. The browser view's third security review (2026-11-29, D291; GraceUI 0.2.81)
+
+An independent review of the browser view's changes since 0.2.26 found no high-severity fault. Its medium fault and its
+three low ones are fixed:
+
+1. A topic drawn only on `pc_only` pages is kept to this PC now, whether it is marked `pc_only` or not.
+2. A gated page asks for nothing before its gate is opened: neither its master list's rows nor its flow's state.
+3. A device's page data no longer names a `pc_only` page in an action's `opens` or a flow's `then`.
+4. The log file's path guard catches more homes and mount points.
+
+- **What to do.** Nothing is required. For the Workshop (SP8), point 2 means its gate now holds back the master list and
+  paged rows too, not only the page's body.
+- **Worth a look:** mark `pc_only` every topic that only the Workshop and other `pc_only` pages draw. GraceUI now keeps
+  them off a phone either way, but the page data should say what is meant.
+- **Your goldens:** a dump of a paired device shows no `pc_only` page, as before, so it is unchanged.
+- **No change to the protocol or the ABI** (1.11).
