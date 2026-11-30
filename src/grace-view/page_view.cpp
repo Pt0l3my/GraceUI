@@ -9072,9 +9072,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         hints = moving_map_ != f.id ? "Enter  Move the map    Esc  Back"
                 : walking ? (pad_mode_ ? "↑ ↓  Next    Enter  More    Esc  Back to the map"
                                        : "← → ↑ ↓  Next    Enter  More    Esc  Back to the map")
-                : pad_mode_ ? (items ? "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    R  Whole map    "
+                : pad_mode_ ? (items ? "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    X  Whole map    "
                                        "R3  Find    Enter  Done"
-                                     : "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    R  Whole map    "
+                                     : "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    X  Whole map    "
                                        "Enter  Done")
                 : items ? "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
                           "F  Find    Enter  Done"
