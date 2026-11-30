@@ -2622,6 +2622,7 @@ void PageView::rebuild() {
             if (const protocol::MapInfo* info = map_info(id); info != nullptr) {
               MapLayerState& st = map_layer_state_[id];
               st.drawn = map_layers_of(*info, st);
+              st.placement.clear();  // its indices were the old layers': placed again at the next layout
               const auto& layers = info->layers.value_or(std::vector<protocol::MapLayer>{});
               for (std::size_t l = 0; l < layers.size(); ++l) {
                 if (topics_.find(layers[l].topic) != topics_.end()) {

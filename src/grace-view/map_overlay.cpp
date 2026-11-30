@@ -303,8 +303,8 @@ int map_hit(const MapPlacement& placement, const std::vector<MapLayerDrawn>& lay
             float scale) noexcept {
   for (std::size_t i = placement.placed.size(); i-- > 0;) {
     const MapPlaced& it = placement.placed[i];
-    if (it.layer >= layers.size()) {
-      continue;
+    if (it.layer >= layers.size() || it.item >= layers[it.layer].items.size()) {
+      continue;  // a placement of other layers than these (the view clears it when it reads them again)
     }
     const MapLayerDrawn& layer = layers[it.layer];
     const MapItem& item = layer.items[it.item];

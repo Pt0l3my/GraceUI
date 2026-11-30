@@ -5490,6 +5490,7 @@ void run_menu_map(const std::wstring& dll) {
   bool watched = false;
   int tiles = 0;
   int tiles_refused = 0;
+  int tiles_stale = 0;  // asked at a revision the mod is no longer at
   const auto publish_revision = [&] {
     const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":"isle.revision","rev":)" +
                               std::to_string(++state_rev) + R"(,"body":{"rev":)" + std::to_string(isle_rev) +
@@ -5574,6 +5575,7 @@ void run_menu_map(const std::wstring& dll) {
       const std::uint32_t rev = f["rev"].get<std::uint32_t>();
       GraceUiStatus answered = GRACEUI_OK;
       if (rev != isle_rev) {
+        ++tiles_stale;
         answered = api.answer_tile(demo.answer.consumer, e.reply, GRACEUI_TILE_STALE);
       } else if (f["kind"] == "height") {
         const auto samples = island::height_tile(level, x, y, rev);
@@ -5767,6 +5769,36 @@ void run_menu_map(const std::wstring& dll) {
         "the earlier texture kept meanwhile %s",
         tiles - tiles_first, st.map_uploads, st.maps_drawn, shown ? "shown" : "NOT SHOWN", said ? "yes" : "NO",
         kept ? "yes" : "NO");
+
+  // 5b. A piece gained while the last is still being composed (the map review, GraceUI 0.2.106): revision 3's first
+  // tiles asked and left unanswered, then revision 4. Revision 3's requests still hold the space's eight, so revision
+  // 4's wait their turn rather than being drawn as none: all 128 asked, and one upload more, revision 3's never made.
+  const int tiles_before = tiles;
+  const int stale_before = tiles_stale;
+  isle_rev = 3;
+  publish_revision();
+  for (int i = 0; i < 25; ++i) {  // asked of the space, which does not poll meanwhile
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(20);
+  }
+  isle_rev = 4;
+  publish_revision();
+  st = grace.state();
+  for (int i = 0; i < 600 && st.map_uploads < 3; ++i) {
+    step(1);
+    st = grace.state();
+  }
+  step(20);
+  st = grace.state();
+  const int stale = tiles_stale - stale_before;
+  const int fourth = tiles - tiles_before - stale;
+  check(fourth == 128 && stale > 0 && stale <= 8 && st.map_uploads == 3 && logged("for revision 4") &&
+            !logged("for revision 3"),
+        "map: a revision gained while the last is composed waits for the space's requests (the map review)",
+        "revision 4: %d tiles asked (128 wanted); revision 3's answered stale: %d (1 to 8); %u upload(s) in all (3 "
+        "wanted); the log names revision 4 %s, revision 3 %s",
+        fourth, stale, st.map_uploads, logged("for revision 4") ? "yes" : "NO",
+        logged("for revision 3") ? "TOO" : "no");
 
   // 6. A page key (ABI 1.13, D306), as EldenNet's map key: G opens the menu on the isle's page with focus on its map,
   // the press masked from the game; pressed there again, the menu closes and the press reaches the game (G25 (a)); the

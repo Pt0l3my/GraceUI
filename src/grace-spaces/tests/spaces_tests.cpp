@@ -1158,7 +1158,7 @@ TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, an
   key.x = 7;
   key.y = 0;
   std::uint64_t ticket = 0;
-  REQUIRE(registry.game_tile("demo", key, ticket));
+  REQUIRE(registry.game_tile("demo", key, ticket) == spaces::Registry::TileAsked::asked);
   CHECK(registry.game_tiles_waiting() == 1);
   const Polled tile = poll(registry);
   REQUIRE(tile.kind == EventKind::tile);
@@ -1182,11 +1182,11 @@ TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, an
   // Outside what the map declared, of no map, or of no such space: never asked.
   serve::TileKey outside = key;
   outside.x = 8;
-  CHECK_FALSE(registry.game_tile("demo", outside, ticket));
+  CHECK(registry.game_tile("demo", outside, ticket) == spaces::Registry::TileAsked::none);
   serve::TileKey no_map = key;
   no_map.map = "atlas";
-  CHECK_FALSE(registry.game_tile("demo", no_map, ticket));
-  CHECK_FALSE(registry.game_tile("nowhere", key, ticket));
+  CHECK(registry.game_tile("demo", no_map, ticket) == spaces::Registry::TileAsked::none);
+  CHECK(registry.game_tile("nowhere", key, ticket) == spaces::Registry::TileAsked::none);
   CHECK(poll(registry).kind == EventKind::none);
 
   // Eight wait at once; the ninth is not asked.
@@ -1195,10 +1195,10 @@ TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, an
     serve::TileKey k = key;
     k.x = x;
     std::uint64_t t = 0;
-    REQUIRE(registry.game_tile("demo", k, t));
+    REQUIRE(registry.game_tile("demo", k, t) == spaces::Registry::TileAsked::asked);
     tickets.push_back(t);
   }
-  CHECK_FALSE(registry.game_tile("demo", key, ticket));
+  CHECK(registry.game_tile("demo", key, ticket) == spaces::Registry::TileAsked::busy);  // asked again once one has come
   // Unanswered past its time: none for now, and a late answer is too late.
   registry.expire(std::chrono::steady_clock::now() + spaces::kGameTileDeadline + std::chrono::seconds(1));
   came = registry.take_game_tiles();
@@ -1208,7 +1208,7 @@ TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, an
   CHECK(registry.game_tiles_waiting() == 0);
 
   // The space gone: what still waits is none.
-  REQUIRE(registry.game_tile("demo", key, ticket));
+  REQUIRE(registry.game_tile("demo", key, ticket) == spaces::Registry::TileAsked::asked);
   registry.remove_owner(kMod);
   came = registry.take_game_tiles();
   REQUIRE(came.size() == 1);
