@@ -4819,6 +4819,54 @@ TEST_CASE("the map's layers in game: drawn over the relief, the legend, the time
   CHECK(view.focused() == "map:isle");
 }
 
+TEST_CASE("a map's layer published again before the next layout: input in between reaches none of the old items "
+          "(the map review, GraceUI 0.2.106)") {
+  PageView view = loaded("demo", "demo.map");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  auto land = std::make_shared<ReliefField>();
+  land->columns = 33;
+  land->rows = 33;
+  land->metres_w = 8000;
+  land->metres_h = 8000;
+  land->samples.assign(33 * 33, 20.0f);
+  land->top = 20;
+  with_fixture_topics(view, "demo");
+  view.set_topic("isle.revision", Json::object({{"rev", 1}, {"name", "The isle"}}));
+  view.set_map_texture("isle", PageView::MapTexture{PageView::MapPicture::ready, 77, 2048, 2048, 1, land});
+  lay();
+  for (int i = 0; i < 64 && view.focused() != "map:isle"; ++i) {
+    press(view, Key::up);
+  }
+  for (int i = 0; i < 64 && view.focused() != "map:isle"; ++i) {
+    press(view, Key::down);
+  }
+  REQUIRE(view.focused() == "map:isle");
+  press(view, Key::activate);
+  REQUIRE(view.moving_map() == "isle");
+  lay();
+  // The walk on a lamp, then the lanterns' layer emptied, and the walk stepped and its item chosen before a layout:
+  // the placement of the old items is not read against the new (ASan's build would see it read past the end).
+  press(view, Key::find);
+  lay();
+  for (int i = 0; i < 8 && !view.map_walk_item("isle").starts_with("lanterns/"); ++i) {
+    press(view, Key::down);
+    lay();
+  }
+  REQUIRE(view.map_walk_item("isle").starts_with("lanterns/"));
+  view.set_topic("isle.lanterns", Json::object({{"items", Json::array()}}));
+  press(view, Key::down);
+  press(view, Key::right);
+  press(view, Key::activate);
+  view.pointer(Pointer{Pointer::Kind::press, 960, 540});
+  view.pointer(Pointer{Pointer::Kind::release, 960, 540});
+  lay();
+  CHECK(list.text.find("Lanterns:") == std::string::npos);  // the walk's lamp gone: nothing said of it
+  for (const std::string& item : view.map_items_drawn("isle")) {
+    CHECK_FALSE(item.starts_with("lanterns/"));
+  }
+}
+
 TEST_CASE("the map's marks in game from the atlas: every mark its icon and still glow, a quad each, the glow at "
           "its level (D313, D314)") {
   PageView view = loaded("demo", "demo.map");

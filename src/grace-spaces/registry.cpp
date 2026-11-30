@@ -832,7 +832,7 @@ bool Registry::game_command(std::string_view space_id, protocol::Cmd command, st
   return answered;
 }
 
-bool Registry::game_tile(std::string_view space_id, const serve::TileKey& key, std::uint64_t& ticket) {
+Registry::TileAsked Registry::game_tile(std::string_view space_id, const serve::TileKey& key, std::uint64_t& ticket) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& space : spaces_) {
@@ -841,13 +841,13 @@ bool Registry::game_tile(std::string_view space_id, const serve::TileKey& key, s
       }
       const serve::MapBounds* map = space->description.map(key.map);
       if (map == nullptr || !serve::tile_in_bounds(*map, key.kind, key.level, key.x, key.y)) {
-        return false;  // as the server holds a view's (D299): the space never hears of it
+        return TileAsked::none;  // as the server holds a view's (D299): the space never hears of it
       }
       const auto waiting = std::count_if(tile_waits_.begin(), tile_waits_.end(), [&](const TileWait& w) {
         return w.owner == space->owner && w.game && !w.expired;
       });
       if (static_cast<std::size_t>(waiting) >= serve::kMaxTileRequests) {
-        return false;
+        return TileAsked::busy;
       }
       protocol::Json frame = protocol::Json::object();
       frame["v"] = 1;
@@ -869,10 +869,10 @@ bool Registry::game_tile(std::string_view space_id, const serve::TileKey& key, s
       space->internal.push_back(Space::Internal{EventKind::tile, frame.dump(), wait.reply});
       ticket = wait.reply;
       wake_owner(space->owner);
-      return true;
+      return TileAsked::asked;
     }
   }
-  return false;
+  return TileAsked::none;
 }
 
 std::vector<Registry::GameTile> Registry::take_game_tiles() {

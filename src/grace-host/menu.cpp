@@ -1337,7 +1337,7 @@ bool serve_maps(State& m, std::int64_t now) {
   if (space.own) {
     return changed;
   }
-  const bool busy = std::any_of(m.maps.begin(), m.maps.end(), [](const auto& w) { return w->composing; });
+  bool busy = std::any_of(m.maps.begin(), m.maps.end(), [](const auto& w) { return w->composing; });
   for (const grace::view::PageView::MapWant& want : space.view.map_wants()) {
     MapWork* work = nullptr;
     for (const auto& w : m.maps) {
@@ -1401,6 +1401,7 @@ bool serve_maps(State& m, std::int64_t now) {
         work->composing = true;
         work->next_want = 0;
         work->asked.clear();
+        busy = true;  // one map composed at a time: another on the page waits its turn (the map review)
       }
     }
     // Drawn: the texture of the revision published, or the one before it while the new one is composed (the space
@@ -1438,7 +1439,11 @@ bool serve_maps(State& m, std::int64_t now) {
       key.x = t.x;
       key.y = t.y;
       std::uint64_t ticket = 0;
-      if (spaces::registry().game_tile(w->space, key, ticket)) {
+      const grace::spaces::Registry::TileAsked asked = spaces::registry().game_tile(w->space, key, ticket);
+      if (asked == grace::spaces::Registry::TileAsked::busy) {
+        break;  // 8 of the space's wait, an earlier revision's among them: asked again once one has come
+      }
+      if (asked == grace::spaces::Registry::TileAsked::asked) {
         w->asked[ticket] = w->next_want;
       } else {
         w->image.put(t, {});  // not to be asked (outside what the map declared): none

@@ -149,14 +149,17 @@ class Registry {
   // The in-game map's tiles (D302): asked of a space through its poll as a view's are, GRACEUI_EVENT_TILE with the same
   // frame, held first to what its map declared; at most kMaxTileRequests of a space's wait. False if the space is not
   // the game's, the map is not its own, the tile is outside what the map declared, or 8 wait. Its answer, or "none"
-  // once kGameTileDeadline has passed or the space has gone, waits in take_game_tiles under `ticket`.
+  // once kGameTileDeadline has passed or the space has gone, waits in take_game_tiles under `ticket`. `none`: never to
+  // be asked (no such space or map, or a tile outside it), drawn as none; `busy`: 8 wait, to be asked again once one
+  // has come (the map review, GraceUI 0.2.106).
   struct GameTile {
     std::uint64_t ticket = 0;
     serve::TileStatus status = serve::TileStatus::none;
     std::vector<std::uint8_t> bytes;
     bool timed_out = false;  // unanswered in its time, or its space gone: none for now
   };
-  bool game_tile(std::string_view space, const serve::TileKey& key, std::uint64_t& ticket);
+  enum class TileAsked : std::uint8_t { asked, none, busy };
+  TileAsked game_tile(std::string_view space, const serve::TileKey& key, std::uint64_t& ticket);
   std::vector<GameTile> take_game_tiles();
   std::size_t game_tiles_waiting() const noexcept;
 

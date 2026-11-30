@@ -844,6 +844,11 @@ std::uint32_t record_maps() {
     }
     const int buffer = map.shown == 0 ? 1 : 0;
     GpuTexture& gpu = map.gpu[buffer];
+    if (gpu.releasing) {
+      continue;  // the texture drawn before, which frames in flight may still sample: the offer waits for its release
+    }
+    release(gpu.upload);  // nothing else is ever left here; let go rather than lost if it were
+    release(gpu.resource);
     gpu = GpuTexture{};
     const bool ok = record_image(gpu, map_descriptor(slot, buffer), map.width, map.height, map.pixels->data());
     const std::uint32_t serial = map.serial;
