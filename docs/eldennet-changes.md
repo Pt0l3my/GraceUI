@@ -2423,3 +2423,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   slider entry dropped because Steam declined its keyboard takes no key after; a narrow table's regrouped layout keeps
   the focus in view; and the browser counts the drawer's mark column when it narrows a table.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 133. The in-game map's review fixes (2026-11-30; GraceUI 0.2.106)
+
+- **In game**, from an independent review of the map's code:
+  - A layer published again before the next layout no longer lets a press or a click read past its items; this could
+    crash.
+  - A revision gained while the last is still being composed now asks for all of its tiles, rather than drawing as
+    none every tile refused while the earlier revision's eight still wait. Before, the map lost its land exactly when
+    a piece was gained with the map open. Two maps on one page are composed one at a time for the same reason.
+  - A new texture's copy waits for the old one's release, rather than overwriting a texture still in use.
+- **What to do.** Nothing. EldenNet's map is S17.1.d's; its floor for maps stays 0.2.83, and 0.2.106 is the one to
+  pin when it is built.
+- **No change to the protocol or the ABI** (1.26, 1.14).
