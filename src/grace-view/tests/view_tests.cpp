@@ -4643,6 +4643,12 @@ TEST_CASE("the map in game: nothing until published, then the relief under its t
   CHECK(has("Turn"));
   CHECK(has("Tilt"));
   CHECK(has("Whole map"));
+  view.set_pad_mode(true);  // a pad's whole map is X, the reset key's button, never the keyboard's R (GraceUI 0.2.107)
+  lay();
+  CHECK(view.footer().find("X  Whole map") != std::string::npos);
+  CHECK(view.footer().find("R  Whole map") == std::string::npos);
+  view.set_pad_mode(false);
+  lay();
   press(view, Key::next_page);
   CHECK(view.map_zoom("isle") == doctest::Approx(1.25));
   for (int i = 0; i < 6; ++i) {
