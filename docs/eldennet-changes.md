@@ -2558,3 +2558,61 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   README, add run C after B (no launcher change: it uses any run's launch). `report.py`'s new rule needs nothing of the
   package. Nothing else to change.
 - **No change to the test build, the observer, the protocol or the ABI** (1.26, 1.14).
+
+## 144. U4 judged in game: the menu's frames' cost apart (2026-12-04, D338; GraceUI 0.2.117)
+
+- **What changed.** The test build keeps the cost of the frames that drew GraceUI's menu apart from the others
+  (`GraceUI_Test_GetMenuFrameCosts`), and its state names the back buffer's size and whether Steam says this is a Steam
+  Deck. The observer writes `menu_cost_frames`, `menu_own_p50_us`, `menu_own_p99_us`, `buffer_size` and `steam_deck` on
+  each state line, and `report.py`'s optional `menu_cost` judges U4: GraceUI's own work at p99 with the menu drawn,
+  within 800 us, or 1500 us on a Steam Deck. Step 3 of A0 to A4 now keeps the menu open, untouched, for 20 s.
+- **For EldenNet.** At the next spike package: carry 0.2.117's test build and `grace-spike.dll` together (an older
+  observer ignores the new export; a newer observer beside an older test build leaves `menu_cost` unmeasured), and the
+  README as it is. If your own README repeats GraceUI's steps, A0 to A4's step 3 gains the 20 s. Nothing else.
+- **No change to the protocol or the ABI** (1.26, 1.14); the test build's state grows at its end.
+
+## 145. U3 judged in game: each holder's closes by its way out (2026-12-04, D339; GraceUI 0.2.118)
+
+- **What changed.** The test build counts each close of an input holder by its kind (the menu, a panel, a modal) and its
+  way out, and its input report appends the three arrays. The observer writes `menu_closes` and `panel_closes` on each
+  state line, and `report.py`'s optional `exit_paths` judges run B's new step 8: the menu closed by F5 and by Esc twice,
+  an Alt+Tab that lets go of input while the menu stays open, and the typing test ended twice by the player's exit (F5
+  twice within 2 s, then Esc held 1 s), with no press reaching the game. Run B's quit moves to step 9.
+- **For EldenNet.** At the next spike package: carry 0.2.118's test build and `grace-spike.dll` together, as for
+  0.2.117, and the README as it is. If your own README repeats GraceUI's run B, add step 8. EldenNet's F11 view and chat box are
+  panels like the typing test, so their closes are counted too, but no rule reads them yet; say if you want one.
+- **No change to the protocol or the ABI** (1.26, 1.14); the test build's input report grows at its end.
+
+## 146. U4 judged in game with the menu closed: the panels' frames apart (2026-12-04, D340; GraceUI 0.2.119)
+
+- **What changed.** The test build keeps the cost of the frames that drew a mod's panel with the menu closed apart from
+  the others (`GraceUI_Test_GetPanelFrameCosts`). The observer writes `panel_cost_frames`, `panel_own_p50_us` and
+  `panel_own_p99_us` on each state line, and `report.py`'s optional `panel_cost` judges U4's second half: GraceUI's own
+  work at p99 with panels drawn, within 1000 us, all panels together. A0 to A4's step 4 keeps EldenNet's view open for
+  20 s; run B's typing test counts too.
+- **For EldenNet.** At the next spike package: carry 0.2.119's test build and `grace-spike.dll` together, and the README
+  as it is. If your own README repeats GraceUI's steps, step 4 gains the 20 s. The ring times GraceUI's side alone (the
+  lists lent, layered and submitted, and an `on_present` callback's time); your view's own build time on your thread
+  stays your C3's to measure.
+- **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 147. The browser view's own faces (2026-12-04, D341; GraceUI 0.2.120)
+
+- **What changed.** The browser view's bundle now holds nine WOFF2 faces in `web\assets\` (Cinzel, EB Garamond, Noto
+  Sans and Noto Sans Mono, 241 KiB in all), subsets of GraceUI's own fonts made at build time, and the page loads them
+  before it first draws. Until now it drew in the system's fonts wherever those were not installed.
+- **For EldenNet.** Nothing to change if you serve GraceUI's `web\` folder as released: `graceui.toml` lists the faces
+  with the other files. If your launcher compiles the web app in (G29's `MemoryFile` route), carry every file of
+  `web\dist\`, the faces among them, or its pages fall back to system fonts. Your pages need no change: they use the
+  tokens' families, which are now these faces.
+- **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 148. The menu's first frames after F5, measured in game (2026-12-04, D342; GraceUI 0.2.121)
+
+- **What changed.** The test build counts each opening of the menu and keeps GraceUI's own work at its worst over the
+  first five frames of each. The observer writes `menu_openings` and `menu_opening_max_us`, and `report.py`'s optional
+  `menu_opening` judges them against 1.5 times the menu's budget (1200 us, or 2250 us on a Steam Deck), §8's first
+  frame after F5. No step changes: every run opens the menu already.
+- **For EldenNet.** At the next spike package, carry 0.2.121's test build and `grace-spike.dll` together, as before.
+  Nothing else.
+- **No change to the protocol or the ABI** (1.26, 1.14); the test build's state grows at its end.
