@@ -302,6 +302,21 @@ class Reader(unittest.TestCase):
         deck = dict(slow, buffer_size=[1280, 800], steam_deck="yes")
         self.assertEqual(self.results(run("a3", state(consumers=2, **deck)))["menu_cost"], "passed")  # 1500 us there
 
+    def test_the_menus_first_frames_after_f5_are_judged(self):  # §8, D342
+        def run(name, *states):
+            lines = [header("s0e", eldennet_at_find="present"), *states]
+            return {r["rule"]: r for r in report.judge(self.write(name, lines), {})["rules"]}["menu_opening"]
+        rule = run("a1", state(consumers=2, menu_openings=1, menu_opening_max_us=700, steam_deck="no"),
+                   state(consumers=2, menu_openings=3, menu_opening_max_us=1100, steam_deck="no"))
+        self.assertEqual(rule["result"], "passed")
+        self.assertIn("at most 1100 us over 3 openings", rule["detail"])
+        self.assertEqual(run("a2", state(consumers=2, menu_openings=2, menu_opening_max_us=1300))["result"], "failed")
+        self.assertEqual(run("a3", state(consumers=2, menu_openings=2, menu_opening_max_us=1300,
+                                         steam_deck="yes"))["result"], "passed")  # 2250 us there
+        never = run("a4", state(consumers=2, menu_openings=0, menu_opening_max_us=0))
+        self.assertEqual((never["result"], never["detail"]), ("not_measured", "the menu never opened"))
+        self.assertEqual(run("a5", state(consumers=2))["result"], "not_measured")  # before 0.2.121
+
     def test_the_panels_frame_cost_is_judged_with_the_menu_closed(self):  # U4, D340
         def run(name, kind, *states):
             first = header("s0e", eldennet_at_find="present") if kind == "s0e" else header("s4")

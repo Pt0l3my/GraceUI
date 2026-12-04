@@ -114,6 +114,9 @@ on the present thread at p99 over the frames that drew the menu, once 300 have: 
 Deck (U4); a run whose menu was open too briefly leaves it unmeasured, never incomplete. With EldenNet's view open in
 step 4, or the typing test in run B (GraceUI 0.2.119 and later, D340), `panel_cost` judges GraceUI's own work at p99
 over the frames that drew a mod's panel with the menu closed, once 300 have: within 1000 us, all panels together (U4).
+Every opening of the menu in any run (GraceUI 0.2.121 and later, D342) is judged by `menu_opening`: GraceUI's own work
+at its worst over the first five frames of each, within 1.5 times the menu's budget (1200 us, or 2250 us on a Steam
+Deck; §8's first frame after F5).
 Run B's step 8 (GraceUI 0.2.118 and later, D339) is judged by `exit_paths` from the closes the test build counts for
 each holder by its way out: the menu closed by its key and by Esc, an Alt+Tab that ended its hold while it stayed open,
 the typing test ended twice by the player's exit, and no press of theirs reaching the game; a run without the step, or

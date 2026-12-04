@@ -2606,3 +2606,13 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   `web\dist\`, the faces among them, or its pages fall back to system fonts. Your pages need no change: they use the
   tokens' families, which are now these faces.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 148. The menu's first frames after F5, measured in game (2026-12-04, D342; GraceUI 0.2.121)
+
+- **What changed.** The test build counts each opening of the menu and keeps GraceUI's own work at its worst over the
+  first five frames of each. The observer writes `menu_openings` and `menu_opening_max_us`, and `report.py`'s optional
+  `menu_opening` judges them against 1.5 times the menu's budget (1200 us, or 2250 us on a Steam Deck), §8's first
+  frame after F5. No step changes: every run opens the menu already.
+- **For EldenNet.** At the next spike package, carry 0.2.121's test build and `grace-spike.dll` together, as before.
+  Nothing else.
+- **No change to the protocol or the ABI** (1.26, 1.14); the test build's state grows at its end.
