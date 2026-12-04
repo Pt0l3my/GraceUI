@@ -2516,3 +2516,18 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   the whole check; grace-dev's output can be your golden. It needs no fixtures (nothing published), so it adds no file
   of EldenNet's content.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 141. GraceUI's folder checked in the process (2026-12-04, D335; GraceUI 0.2.114)
+
+- **What changed.** U9's half-copied case, in the process: at start `graceui.dll` checks every file `graceui.toml`
+  lists outside `web/` (itself, the fonts, the licence and notices) by size and SHA-256, before it reads its fonts. A
+  font that fails is left out; one of GraceUI's own notices names what failed by its name in the folder ("GraceUI's
+  folder is damaged or half-copied: NOTICE.txt and fonts/Cinzel-Bold.ttf do not match its graceui.toml, so GraceUI
+  does not use them. Install GraceUI again."), and the log names each. A folder with no `graceui.toml` (a build's) is
+  not checked. GraceUI's own space now publishes `graceui.compatibility`: its folder's line, then each connected mod,
+  EldenNet among them, with the ABI minor it was built against and the GraceUI it asks for.
+- **For EldenNet.** Nothing to change. Your launcher's check before start (D83) stays the first line; this one catches
+  what happens after it, or without it. The staging folder you carry must keep `graceui.toml` beside `graceui.dll`, as
+  the release has it, or nothing is checked. A spike package whose `GraceUI\` folder is a test build with a
+  `graceui.toml` of its own is checked against it: repack from the build's `GraceUI\` folder whole.
+- **No change to the protocol or the ABI** (1.26, 1.14).
