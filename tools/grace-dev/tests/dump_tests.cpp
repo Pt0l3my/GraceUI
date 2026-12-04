@@ -9,6 +9,7 @@
 
 #include "cli.h"
 #include "dump.h"
+#include "grace/view/structure.h"
 #include "space_data.h"
 #include "support.h"
 
@@ -99,6 +100,25 @@ TEST_CASE("--dump at another scale and theme: the menu's own scale, and a palett
   CHECK(why == "the built-in space demo: it has no page demo.nowhere");
 }
 
+TEST_CASE("--structure: the demo's pages as the game's menu shows them, the golden check:space --structure matches") {
+  // §9.3, U6, D334: grace-dev --structure and the browser view's check:space --structure over the demo's fixture folder
+  // must both equal this golden (CTest's grace_dev_cli_structure and web_space_structure), at increment 0.2.
+  const SpaceData demo = builtin("demo");
+  std::string text;
+  std::string why;
+  REQUIRE_MESSAGE(grace::view::structure_dump(demo.pages, demo.settings, "0.2", text, why), why);
+  const std::filesystem::path golden = test::tests_folder() / "golden" / "demo-structure.txt";
+#ifndef _WIN32  // goldens are written on Linux, and only compared elsewhere
+  if (const char* update = std::getenv("GRACE_UPDATE_GOLDEN"); update != nullptr && update[0] == '1') {
+    std::ofstream(golden, std::ios::binary) << text;
+  }
+#endif
+  CHECK_MESSAGE(test::read_text(golden) == text, "the structure differs from ", golden.string(),
+                " (run with GRACE_UPDATE_GOLDEN=1 to accept it)");
+  CHECK(test::contains(text, "== demo demo.overview\n"));
+  CHECK_FALSE(test::contains(text, "== demo demo.workbench"));  // the browser's alone (D258)
+}
+
 TEST_CASE("the command line: each value checked as GraceUI's own settings take it") {
   Cli cli;
   std::string why;
@@ -115,6 +135,10 @@ TEST_CASE("the command line: each value checked as GraceUI's own settings take i
   CHECK(cli.host.port == 9000);
   REQUIRE(parse_cli({}, cli, why));
   CHECK(cli.host.port == 0);  // dashboard.port's default, when the host starts
+  REQUIRE(parse_cli({"--structure", "demo", "--increment", "0.6", "--space-dir", "x"}, cli, why));
+  CHECK(cli.mode == Cli::Mode::structure);
+  CHECK(cli.dump_space == "demo");
+  CHECK(cli.host.increment == "0.6");
   struct Case {
     std::vector<std::string> args;
     const char* says;
@@ -134,6 +158,10 @@ TEST_CASE("the command line: each value checked as GraceUI's own settings take i
       {{"--increment", "two"}, "--increment is a version's major and minor"},
       {{"--space"}, "--space needs a value"},
       {{"--dump", "demo"}, "--dump needs 2 values"},
+      {{"--dump", "demo", "demo.log", "--size", "640x480", "--increment", "0.6"}, "--dump takes --size, --scale"},
+      {{"--structure"}, "--structure needs a value"},
+      {{"--structure", "demo", "--size", "640x480"}, "--structure takes --increment and --space-dir alone"},
+      {{"--structure", "demo", "--port", "9000"}, "--structure takes --increment and --space-dir alone"},
       {{"--colour"}, "not an option of grace-dev's: --colour"},
   };
   for (const Case& c : cases) {

@@ -1,0 +1,271 @@
+== demo demo.overview
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		selected
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:live	Updates	Live	
+top:quick	Quick switches		
+action:trim	Trim the wick		
+action:hush	Hush the bell		unknown
+action:setup	Set up again		
+section:now	Now		
+shortcut:lantern.brightness	Brightness	0.80	lives in: Behaviour
+related:demo.behaviour	Behaviour		
+related:demo.log	Log		
+related:demo.setup	Set up the lantern		
+== demo demo.behaviour#light
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		selected
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+tab:light	Light		selected
+tab:timing	Timing		
+tab:keeper	Keeper		
+section:flame	Flame		
+setting:lantern.enabled	Lantern lit	On	
+setting:lantern.brightness	Brightness	0.80	
+setting:lantern.colour	Flame colour	Amber	effect: From the next moment
+setting:lantern.mode	Shutters	Auto	
+setting:lantern.shield	Wind shield	Inherit	
+related:demo.overview	Overview		
+related:demo.festival	Festival		
+== demo demo.behaviour#timing
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		selected
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+tab:light	Light		
+tab:timing	Timing		selected
+tab:keeper	Keeper		
+section:rhythm	Rhythm		
+setting:lantern.gap_s	Time between flickers	2.5 s	effect: From the next moment
+setting:lantern.wicks	Wicks	3	effect: From the next request
+advanced:rhythm	Advanced		closed
+setting:lantern.night_only	Only at night	Off	badge: Waits on a game check
+related:demo.overview	Overview		
+related:demo.festival	Festival		
+== demo demo.behaviour#keeper
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		selected
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+tab:light	Light		
+tab:timing	Timing		
+tab:keeper	Keeper		selected
+section:keeper	Keeper		
+setting:lantern.keeper	Keeper's name	The north keeper	
+setting:lantern.trim_key	Trim the wick	F9	
+setting:lantern.oil_token	Oil merchant's token	Missing	effect: From the next request
+related:demo.overview	Overview		
+related:demo.festival	Festival		
+== demo demo.log
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		selected
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:live	Updates	Live	
+top:quick	Quick switches		
+action:clear	Clear the log		
+section:log	Log		
+filter:lantern.log/f0	Level	All	
+filter:lantern.log/search	Find in the log		
+section:journal	Journal		closed
+section:history	Every lighting		
+filter:page.lightings.page.table/f0	Lamp	All	
+filter:page.lightings.page.table/sort	Sort	Time	
+filter:page.lightings.page.table/dir	Direction	Descending	
+filter:page.lightings.page.table/search	Find a keeper		
+section:report	Lamp report		
+related:demo.overview	Overview		
+== demo demo.festival
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		selected
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:festival	Festival		
+setting:lantern.festival	Festival lights	Later version	locked
+related:demo.behaviour	Behaviour		
+== demo demo.keepers
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		selected
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:roster	Roster		
+section-action:roster/dismiss_all	Dismiss all		
+section:hire	Hire a keeper		
+field:hire/0/name	Name		
+field:hire/0/post	Post		
+field:hire/0/notes	Notes		
+submit:hire/0	Hire		
+section:oil	Oil	store	
+section-action:oil/order	Order oil		
+setting:lantern.oil_kind	Oil	rapeseed	nothing to choose; effect: From the next moment
+section:roster_file	From a roster file		
+related:demo.behaviour	Behaviour		
+related:demo.overview	Overview		
+== demo demo.lamps#lamp
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		selected
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:quick	Quick switches		
+related:demo.overview	Overview		
+related:demo.log	Log		
+== demo demo.lamps#notes
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		selected
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:quick	Quick switches		
+related:demo.overview	Overview		
+related:demo.log	Log		
+== demo demo.lamps#yours
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		selected
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:quick	Quick switches		
+related:demo.overview	Overview		
+related:demo.log	Log		
+== demo demo.map
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		selected
+search	Search pages and settings		
+top:quick	Quick switches		
+section:isle	The isle		
+section:shown	When the isle opens		
+setting:isle.walk_shown	Show the keepers' walk	Off	
+section:glow	Glow		
+setting:isle.glow	Glow on the map	Full	
+related:demo.overview	Overview		
+== demo demo.lightings
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		selected
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:live	Updates	Live	
+top:quick	Quick switches		
+filter:master:demo.lightings.list/f0	Lamp	All	
+filter:master:demo.lightings.list/sort	Sort	Time	
+filter:master:demo.lightings.list/dir	Direction	Descending	
+related:demo.lamps	Lamps		
+related:demo.log	Log		
+== demo demo.handbook
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		selected
+rail:page:demo.map	The isle		
+search	Search pages and settings		
+top:quick	Quick switches		
+related:demo.lamps	Lamps		
+related:demo.log	Log		
+== demo demo.setup#welcome
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:before	Before you begin		
+flow:next	Next		
+related:demo.overview	Overview		
+related:demo.behaviour	Behaviour		
+== demo demo.setup#flame
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:flame	Its colour and brightness		
+shortcut:lantern.colour	Flame colour	Amber	lives in: Behaviour
+shortcut:lantern.brightness	Brightness	0.80	lives in: Behaviour
+flow:back	Back		
+flow:next	Next		
+related:demo.overview	Overview		
+related:demo.behaviour	Behaviour		
+== demo demo.setup#trim
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:trim	Trim the wick		
+section-action:trim/trim	Trim the wick		
+flow:back	Back		
+flow:skip	Skip		
+flow:next	Next		
+related:demo.overview	Overview		
+related:demo.behaviour	Behaviour		
+== demo demo.setup#ready
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:ready	Ready to light		
+flow:back	Back		
+flow:done	Light it		
+related:demo.overview	Overview		
+related:demo.behaviour	Behaviour		

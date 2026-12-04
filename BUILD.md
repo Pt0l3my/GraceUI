@@ -300,7 +300,10 @@ allocates nothing. Two more goldens there are the browser view's parity referenc
 page's rows in grace-view's focus order, and `formats.txt`, every setting's formatted value and each press's command;
 the web view's tests compare against both. A third, `structure.txt` (D333, §9.3), holds every page's structure and the
 frame with nothing published: each focus stop's name, label, value and state, in focus order, the rail and the top
-bar first; the browser view's DOM test reads each page from its own elements and must match it line for line.
+bar first; the browser view's DOM test reads each page from its own elements and must match it line for line. The
+same walk runs over any space folder (D334): `grace-dev --structure SPACE` prints the in-game view's, and the space
+check's `--structure` the browser's; CTest compares both with `tools/grace-dev/tests/golden/demo-structure.txt`
+(`grace_dev_cli_structure`, `web_space_structure`).
 
 ## The browser view
 

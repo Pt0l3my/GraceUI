@@ -139,14 +139,32 @@ fake face (every glyph 8 px wide at a bake of 16 px), so the dump needs no font 
 line for line; the real faces' widths differ, the structure does not. `--theme clear` changes the palette and so the
 vertices' colours, not the structure. It exits with 0 if the list passes the checker, 1 if it is refused.
 
+## The two views agree
+
+```sh
+build-linux/bin/grace-dev --structure demo > demo-structure.txt
+build-linux/bin/grace-dev --structure tidepool --space-dir path/to/tidepool --increment 0.3 > tidepool-structure.txt
+(cd web && npm run -s check:space -- path/to/tidepool --increment 0.3 --structure --golden ../tidepool-structure.txt)
+```
+
+`--structure SPACE` prints every page's structure as the in-game menu shows it (§9.3, U6, D334): for each page it shows
+(not a browser-only one, D258; none absent at the increment, `--increment`, 0.2 by default), and each of its tabs or a
+flow's steps, a line `== <space> <page>[#<tab>]`, the frame (the space's categories on the rail and the open one's
+pages, the top bar's stops), then every focus stop in focus order, each a line of its name, label, value and state,
+tab-separated, with nothing published but a flow's step, every folded section and Advanced opened, each state as it
+first showed (`grace-view`'s `structure_dump`, `structure.h`). The browser view's space check writes the same lines with
+`--structure`, and with `--golden` over grace-dev's output fails where the two views disagree, naming the first line.
+
 The C mock of the ABI and a consumer played over it come later, with the ABI's protocol slots (D169).
 
 ## Its tests
 
 `grace_dev_tests` (doctest) runs the host over real sockets with `grace-serve`'s own test client
 (`src/grace-serve/io/tests/`), checks the spaces and scenarios, and compares `--dump` with
-`tests/golden/demo-overview-800x600.txt` (`GRACE_UPDATE_GOLDEN=1` writes it anew). CTest also runs grace-dev itself:
-`--dump` against the same golden, a bad space folder and a bad scenario failing the start with their messages
+`tests/golden/demo-overview-800x600.txt` and the demo's structure with `tests/golden/demo-structure.txt`
+(`GRACE_UPDATE_GOLDEN=1` writes them anew). CTest also runs grace-dev itself: `--dump` and `--structure` against the
+same goldens (the browser view's `web_space_structure` compares its own with the second), a bad space folder and a
+bad scenario failing the start with their messages
 (`tests/run_cli.cmake`), and a run whose page and ticket are fetched and which SIGTERM and then SIGINT stop
 (`tests/cli_run.py`). `tests/tidepool/` is an author's space of the tests' own. In a Windows test build:
 

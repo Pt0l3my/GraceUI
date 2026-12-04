@@ -1,8 +1,9 @@
-// The structure golden's elements as the browser view's DOM shows them (§9.3, U6, D333): grace-view writes
-// src/grace-view/tests/golden/structure.txt from its structure() and frame(); these are the same lines read from the
-// page. An element is one the view marks with `data-focus` (named as grace-view's focused() names it) or a rail item of
-// the open space; its label is the text of its `data-focus-label` part (else an input's placeholder, else its own
-// text), its value its `data-focus-value` part or its control's, and its state the closed set of words grace-view uses.
+// The structure golden's elements as the browser view's DOM shows them (§9.3, U6, D333, D334): grace-view writes
+// src/grace-view/tests/golden/structure.txt, and grace-dev --structure any space's, from its structure_dump(); these
+// are the same lines read from the page. An element is one the view marks with `data-focus` (named as grace-view's
+// focused() names it) or a rail item of the open space; its label is the text of its `data-focus-label` part (else an
+// input's placeholder, else its own text), its value its `data-focus-value` part or its control's, and its state the
+// closed set of words grace-view uses.
 import type { PwPage } from "./browser.ts";
 
 export interface Stop {
@@ -140,4 +141,31 @@ export async function readStructure(page: PwPage, space: string): Promise<{ fram
  * "; ". */
 export function structureLine(e: Stop, state: string[] = e.state): string {
   return `${e.name}\t${e.label}\t${e.value}\t${state.join("; ")}`;
+}
+
+/** One block of the structure dump for the page now shown: its heading, the frame (a browser-only page's rail entry
+ * left out, the rail's alone, D258), then its elements, each with its state as it first showed, every folded section
+ * and Advanced then opened one by one, as grace-view's walk opens them. */
+export async function walkStructure(page: PwPage, space: string, where: string,
+                                    browserOnly: ReadonlySet<string>): Promise<string[]> {
+  const first = new Map<string, string[]>();
+  let now = await readStructure(page, space);
+  const frame = now.frame;
+  const note = () => now.page.forEach((e) => {
+    if (!first.has(e.name)) {
+      first.set(e.name, e.state);
+    }
+  });
+  note();
+  const closed = "main [data-focus][aria-expanded=false]";
+  for (let guard = 0; guard < 200 && (await page.locator(closed).count()) > 0; ++guard) {
+    await page.locator(closed).first().click();
+    now = await readStructure(page, space);
+    note();
+  }
+  return [
+    `== ${where}`,
+    ...frame.filter((e) => !browserOnly.has(e.name)).map((e) => structureLine(e)),
+    ...now.page.map((e) => structureLine(e, first.get(e.name) ?? e.state)),
+  ];
 }
