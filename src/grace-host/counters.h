@@ -48,7 +48,13 @@ inline std::uint32_t clamp_ns(std::uint64_t ns) noexcept {
 inline constinit std::atomic<std::uint32_t> menu_costs_total_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint32_t> menu_costs_submit_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint64_t> menu_cost_count{0};
-inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, bool menu) noexcept {
+// D340: and of the frames that drew at least one mod's panel with the menu not drawn, for U4's menu-closed budget (all
+// panels together). draw.cpp sets the flag in a frame that drew one; the Present detour reads and clears it.
+inline constinit std::atomic<std::uint32_t> panel_costs_total_ns[kCostSamples]{};
+inline constinit std::atomic<std::uint32_t> panel_costs_submit_ns[kCostSamples]{};
+inline constinit std::atomic<std::uint64_t> panel_cost_count{0};
+inline constinit std::atomic<bool> frame_drew_panels{false};
+inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, bool menu, bool panels) noexcept {
   const std::uint64_t n = cost_count.load(std::memory_order_relaxed);
   costs_total_ns[n % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
   costs_submit_ns[n % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
@@ -58,6 +64,11 @@ inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, bool me
     menu_costs_total_ns[m % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
     menu_costs_submit_ns[m % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
     menu_cost_count.store(m + 1, std::memory_order_release);
+  } else if (panels) {
+    const std::uint64_t m = panel_cost_count.load(std::memory_order_relaxed);
+    panel_costs_total_ns[m % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
+    panel_costs_submit_ns[m % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
+    panel_cost_count.store(m + 1, std::memory_order_release);
   }
 }
 

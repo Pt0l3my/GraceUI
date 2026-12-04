@@ -302,6 +302,21 @@ class Reader(unittest.TestCase):
         deck = dict(slow, buffer_size=[1280, 800], steam_deck="yes")
         self.assertEqual(self.results(run("a3", state(consumers=2, **deck)))["menu_cost"], "passed")  # 1500 us there
 
+    def test_the_panels_frame_cost_is_judged_with_the_menu_closed(self):  # U4, D340
+        def run(name, kind, *states):
+            first = header("s0e", eldennet_at_find="present") if kind == "s0e" else header("s4")
+            return {r["rule"]: r for r in report.judge(self.write(name, [first, *states]), {})["rules"]}["panel_cost"]
+        quick = dict(panel_cost_frames=1200, panel_own_p50_us=180, panel_own_p99_us=420)
+        rule = run("a1", "s0e", state(consumers=2, panel_cost_frames=40), state(consumers=2, **quick))
+        self.assertEqual(rule["result"], "passed")
+        self.assertIn("p99 420 us", rule["detail"])
+        slow = dict(quick, panel_own_p99_us=1300)
+        self.assertEqual(run("b1", "s4", state(**quick), typing(), state(**slow))["result"], "failed")
+        brief = run("a2", "s0e", state(consumers=2, panel_cost_frames=120, panel_own_p99_us=99999))
+        self.assertEqual(brief["result"], "not_measured")
+        self.assertTrue(brief["optional"])
+        self.assertEqual(run("a3", "s0e", state(consumers=2))["result"], "not_measured")  # before 0.2.119
+
     def test_a_menu_open_too_briefly_leaves_its_cost_unmeasured_and_the_run_whole(self):  # U4, D338
         lines = [header("s0e", eldennet_at_find="present"),
                  state(consumers=2, menu_cost_frames=120, menu_own_p99_us=99999)]

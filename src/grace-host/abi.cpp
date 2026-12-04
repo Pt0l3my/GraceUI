@@ -541,6 +541,7 @@ void test_reset_counters() noexcept {
   counters::frees.store(0, std::memory_order_relaxed);
   counters::cost_count.store(0, std::memory_order_release);
   counters::menu_cost_count.store(0, std::memory_order_release);
+  counters::panel_cost_count.store(0, std::memory_order_release);
   for (std::atomic<std::uint64_t>& count : counters::input_cost_count) {
     count.store(0, std::memory_order_release);
   }
@@ -573,6 +574,11 @@ std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t cap
 
 std::uint32_t test_copy_menu_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
   return copy_costs(counters::menu_cost_count, counters::menu_costs_total_ns, counters::menu_costs_submit_ns, out,
+                    capacity);
+}
+
+std::uint32_t test_copy_panel_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
+  return copy_costs(counters::panel_cost_count, counters::panel_costs_total_ns, counters::panel_costs_submit_ns, out,
                     capacity);
 }
 

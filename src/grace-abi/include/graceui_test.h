@@ -155,6 +155,9 @@ GRACEUI_API uint32_t GraceUI_Test_GetFrameCosts(GraceUiTestFrameCost* out, uint3
 /* The same, of the frames that drew the menu, open or fading (D338): U4's menu-open budget, apart from closed frames.
  * GraceUI_Test_ResetCounters resets these too. */
 GRACEUI_API uint32_t GraceUI_Test_GetMenuFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);
+/* The same, of the frames that drew at least one mod's panel (any layer) with the menu not drawn (D340): U4's
+ * menu-closed budget, all panels together. GraceUI_Test_ResetCounters resets these too. */
+GRACEUI_API uint32_t GraceUI_Test_GetPanelFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);
 /* Copies log line `index` (0 the oldest kept) into `out`, NUL-terminated; answers its length, or 0 past the last. */
 GRACEUI_API uint32_t GraceUI_Test_GetLogLine(uint32_t index, char* out, uint32_t capacity);
 /* Copies installed hook `index` (install order) into `out` as D102's list names it, with " in <DLL>" for one of

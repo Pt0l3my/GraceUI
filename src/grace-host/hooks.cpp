@@ -568,7 +568,9 @@ void record_cost([[maybe_unused]] std::int64_t own_ticks, [[maybe_unused]] std::
     const double value = static_cast<double>(ticks) * 1e9 / static_cast<double>(frequency.QuadPart);
     return value > 0 ? static_cast<std::uint64_t>(value) : 0;
   };
-  counters::record_cost(ns(own_ticks), ns(submit_ticks), menu::drawing());  // the menu's frames apart too (D338)
+  // The menu's frames apart too (D338), and the panels' with the menu not drawn (D340).
+  counters::record_cost(ns(own_ticks), ns(submit_ticks), menu::drawing(),
+                        counters::frame_drew_panels.exchange(false, std::memory_order_relaxed));
 #endif
 }
 

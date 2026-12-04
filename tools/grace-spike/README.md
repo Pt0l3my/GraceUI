@@ -40,7 +40,8 @@ In the game:
 3. Press F5: GraceUI's menu opens. Look round it for a few seconds, then leave it open, without touching anything, for
    20 seconds (GraceUI 0.2.117 and later measure its frames' cost while it is open, U4), and press F5 again to close
    it.
-4. Press F11: EldenNet's view opens. Press F11 again to close it.
+4. Press F11: EldenNet's view opens. Leave it open, without touching anything, for 20 seconds (GraceUI 0.2.119 and
+   later measure the cost of mods' panels with the menu closed, U4), then press F11 again to close it.
 5. If the Steam overlay shows in this game (Shift+Tab), open it and close it again, and note whether GraceUI's notice
    is still drawn afterwards.
 6. Play for two minutes, then quit from the game's own menu.
@@ -110,11 +111,13 @@ a network address that is not loopback's, in the report, `graceui-log.txt` or `g
 by its kind, file and line and never by its text; a run with no `graceui-log.txt` beside it leaves the rule unmeasured,
 never incomplete. With the menu open in step 3 (GraceUI 0.2.117 and later, D338), `menu_cost` judges GraceUI's own work
 on the present thread at p99 over the frames that drew the menu, once 300 have: within 800 us, or 1500 us on a Steam
-Deck (U4); a run whose menu was open too briefly leaves it unmeasured, never incomplete. Run B's step 8 (GraceUI
-0.2.118 and later, D339) is judged by `exit_paths` from the closes the test build counts for each holder by its way out:
-the menu closed by its key and by Esc, an Alt+Tab that ended its hold while it stayed open, the typing test ended twice
-by the player's exit, and no press of theirs reaching the game; a run without the step, or without the Alt+Tab away from
-a Steam Deck, leaves it unmeasured, never incomplete. A run passes when every rule it
+Deck (U4); a run whose menu was open too briefly leaves it unmeasured, never incomplete. With EldenNet's view open in
+step 4, or the typing test in run B (GraceUI 0.2.119 and later, D340), `panel_cost` judges GraceUI's own work at p99
+over the frames that drew a mod's panel with the menu closed, once 300 have: within 1000 us, all panels together (U4).
+Run B's step 8 (GraceUI 0.2.118 and later, D339) is judged by `exit_paths` from the closes the test build counts for
+each holder by its way out: the menu closed by its key and by Esc, an Alt+Tab that ended its hold while it stayed open,
+the typing test ended twice by the player's exit, and no press of theirs reaching the game; a run without the step, or
+without the Alt+Tab away from a Steam Deck, leaves it unmeasured, never incomplete. A run passes when every rule it
 needs passes, is incomplete when one is not measured, and fails otherwise; a row "if you have one" never makes a run
 incomplete. Until EldenNet's recording can measure movement (once EldenNet's start is ready, S10.1.m; R1 is retired,
 O106), the movement row is your answer. Since GraceUI 0.2.24 (D220) each state line also says how far GraceUI's start
@@ -171,7 +174,7 @@ in CI: U1 by EldenNet's goldens, U5 by the server suite, U6 by the structure gol
 |---|---|---|
 | U2, no input leak | Run B: the typing test's counts, the W held across F5, B twice on a pad; `free_downs` on every state line | Proton and the Steam Deck, as rows of their own |
 | U3, every exit path closes cleanly | `exit_paths` (D339): run B's step 8, each holder's closes counted by its way out (the menu by its key, by Esc and at an Alt+Tab; the typing test by the player's exit, both forms); run B's B twice; the harness's close matrix under Wine (D240) | A modal's ways out, and Alt+Tab with a mod's panel holding, in game |
-| U4, frame cost | `menu_cost` (D338): with the menu open (step 3 of A0 to A4), GraceUI's own work at p99 over the frames that drew it, within 800 us, or 1500 us on a Steam Deck; every state line's `own_p99_us` over all frames, recorded | The same at 1440p and on a Steam Deck; with the menu closed, EldenNet's panels within 1.0 ms all together |
+| U4, frame cost | `menu_cost` (D338): with the menu open (step 3 of A0 to A4), GraceUI's own work at p99 over the frames that drew it, within 800 us, or 1500 us on a Steam Deck; `panel_cost` (D340): with the menu closed and a mod's panel drawn (EldenNet's view in step 4, the typing test in run B), within 1000 us; every state line's `own_p99_us` over all frames, recorded | The same at 1440p and on a Steam Deck; EldenNet's own panel time on its thread, within its C3 (EldenNet's to measure) |
 | U7, legible | A1's HDR step, by hand (`hdr_menu`) | The same on a Steam Deck's screen |
 | U8, nothing personal leaves | `nothing_personal` on every run | The browser view's titles and URLs with EldenNet's pages, which EldenNet's own checks read |
 | U9, a mismatched GraceUI is explained | Run C, the half-copied folder; the harness's ABI, copies and folder scenarios | A patch dropped over the bundled copy and an older copy, with EldenNet's launcher (D88) |
