@@ -2436,3 +2436,9 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **What to do.** Nothing. EldenNet's map is S17.1.d's; its floor for maps stays 0.2.83, and 0.2.106 is the one to
   pin when it is built.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 134. The map's pad hint (2026-11-30; GraceUI 0.2.107)
+
+- **In game**, with a pad, the moving map's footer now names X for the whole map, the button that does it, where it
+  named the keyboard's R.
+- **What to do.** Nothing. No change to the protocol or the ABI (1.26, 1.14).
