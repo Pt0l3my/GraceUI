@@ -7,15 +7,19 @@ Each report is one run's graceui-spike.jsonl: JSON Lines, kind "graceui_spike", 
 spikes folder above them). For each run it prints every rule's result and the run's verdict, as EldenNet's
 spike-report does: a run passes when every rule it needs passes, is incomplete when one is not measured, and fails
 otherwise. A rule marked optional (a pad, the Steam overlay, the Steam floating keyboard, Proton: "if you have one")
-never makes a run incomplete. What only the owner can see is folded in with --by-hand RULE=yes|no.
+never makes a run incomplete. What only the owner can see is folded in with --by-hand RULE=yes|no. Every run's files
+(the report, GraceUI's log beside it and the faults' modules) are scanned for anything personal (U8): a hit fails the
+run, named by its kind, file and line, never by its text.
 
   python3 -I tools/grace-spike/report.py SPIKES_FOLDER [--by-hand movement=yes] [--json]
 
 Exit status 0 when no run failed (passed or incomplete), 1 when one did, 2 for a file it cannot read.
 """
 import argparse
+import ipaddress
 import json
 import pathlib
+import re
 import sys
 
 REPORT = "graceui_spike"
@@ -34,9 +38,24 @@ FRAME_STEPS = {1: "a Present through GraceUI's detour", 2: "the game's swap chai
                11: "the game's Present returned after it"}
 ATLAS_LIMIT = 4096  # DESIGN §3.16: within 4096 x 4096 at 4K or 150%
 RECEIVED_SLACK = 2  # characters typed as a test ends, discarded with its holder before its panel took them (D176)
-HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu")
+HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu", "folder_notice")
 # DXGI's formats a game's swap chain may have (D322), by their numbers.
 FORMATS = {28: "R8G8B8A8_UNORM", 87: "B8G8R8A8_UNORM", 24: "R10G10B10A2_UNORM", 10: "R16G16B16A16_FLOAT"}
+
+# What may never be in a run's files (U8; PV3, PV6, PV7, and EldenNet's PV1 to PV8): each kind, by its shape. A hit is
+# reported by its kind, file and line, never by its text, so that the report repeats nothing it found.
+LOG = "graceui-log.txt"
+FAULTS = "graceui-faults.txt"
+PERSONAL = (
+    ("a path", re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|(?<![A-Za-z0-9])/(?:home|Users)/[^/\s]+",
+                          re.IGNORECASE)),
+    ("a user's folder", re.compile(r"\\Users\\|\\Documents and Settings\\|\bAppData\b", re.IGNORECASE)),
+    ("an e-mail address", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
+    ("a SteamID", re.compile(r"(?<!\d)7656119\d{10}(?!\d)")),
+    ("a key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\bapi[_-]?key\s*[:=]\s*\S{8,}",
+                         re.IGNORECASE)),
+)
+ADDRESS = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
 
 PASSED, FAILED, NOT_MEASURED = "passed", "failed", "not_measured"
 
@@ -165,6 +184,8 @@ def s0e_rules(spike, header, states, hand):
                            optional=True))
     rules.append(hand_rule("hdr_menu", hand, "with the game's HDR on, the menu and notices read as in SDR, neither "
                            "glaring nor washed out", optional=True))
+    rules.append(hand_rule("folder_notice", hand, "with NOTICE.txt renamed (run C, U9, D335), GraceUI's notice and its "
+                           "Compatibility page named it, and said nothing once it was back", optional=True))
     return rules
 
 
@@ -238,6 +259,49 @@ def hand_rule(name, hand, what, optional=False):
                 optional=optional)
 
 
+def personal_in(text):
+    """Each kind of personal datum in a text, with the lines it is on (1-based): a path, a user's folder, an e-mail
+    address, a SteamID, a key, or an IPv4 address that is not loopback's or the unspecified one."""
+    found = {}
+    for number, words in enumerate(text.splitlines(), start=1):
+        kinds = [kind for kind, shape in PERSONAL if shape.search(words)]
+        for candidate in ADDRESS.findall(words):
+            try:
+                address = ipaddress.IPv4Address(candidate)
+            except ValueError:
+                continue  # not an address: a number with four parts over 255
+            if not address.is_loopback and not address.is_unspecified:
+                kinds.append("a network address")
+                break
+        for kind in kinds:
+            found.setdefault(kind, []).append(number)
+    return found
+
+
+def privacy_rule(folder):
+    """U8 over a run's files (its report, GraceUI's log the observer copied beside it, and the faults' modules): fails
+    on any personal datum, by kind, file and line. Needed once the log is there; with no log (a test build before
+    0.2.27, D230) it is not measured, and does not make the run incomplete."""
+    hits = []
+    scanned = []
+    for name in (FILE, LOG, FAULTS):
+        path = folder / name
+        if not path.is_file():
+            continue
+        scanned.append(name)
+        for kind, lines in personal_in(path.read_text(encoding="utf-8", errors="replace")).items():
+            shown = ", ".join(str(n) for n in lines[:5]) + (f" and {len(lines) - 5} more" if len(lines) > 5 else "")
+            hits.append(f"{kind} in {name} (line {shown})")
+    has_log = LOG in scanned
+    if hits:
+        return rule("nothing_personal", FAILED, "; ".join(hits), optional=not has_log)
+    if not has_log:
+        return rule("nothing_personal", NOT_MEASURED, f"no {LOG} beside the report; {', '.join(scanned)} clean",
+                    optional=True)
+    return rule("nothing_personal", PASSED, f"{', '.join(scanned)}: no path, user's folder, e-mail address, SteamID, "
+                                            "key or network address")
+
+
 def judge(path, hand):
     lines = read_lines(path)
     headers = of(lines, "header")
@@ -251,6 +315,7 @@ def judge(path, hand):
         rules += s0e_rules(spike, header, states, hand)
     elif spike == "s4":
         rules += s4_rules(header, states, of(lines, "typing"), hand)
+    rules.append(privacy_rule(path.parent))
     results = [r["result"] for r in rules]
     needed = [r["result"] for r in rules if not r["optional"]]
     verdict = FAILED if FAILED in results else "incomplete" if NOT_MEASURED in needed else PASSED
