@@ -905,6 +905,48 @@ def header_arrays(text):
     return arrays
 
 
+class DrawerMember(unittest.TestCase):
+    """A table's row drawer's member (protocol 1.27, D330): the page data's drawer_family, and its fixtures read as both
+    views read them, from the shared cases."""
+
+    def expect(self, words, sp, desc, fx=None):
+        found = failures(sp, desc, fx)
+        self.assertTrue(any(words in f for f in found), f"{words!r} not in {found}")
+
+    def roster(self, sp):
+        return page(sp, "demo.keepers")["sections"][0]["blocks"][0]
+
+    def test_shared_cases(self):
+        cases = json.loads((build.ROOT / "fixtures" / "parts-cases.json").read_text(encoding="utf-8"))["cases"]
+        for case in cases:
+            with self.subTest(case["name"]):
+                self.assertEqual(build.parse_member(case["body"]), case["expect"])
+
+    def test_a_family_of_the_spaces_on_a_table(self):
+        sp, desc, fx = demo()
+        self.roster(sp)["drawer_family"] = "lantern.keepers"
+        self.expect("drawer_family names a family the space declares (D330, D215)", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.overview")["sections"][0]["blocks"][0]["drawer_family"] = "lantern.lamp"
+        self.expect("drawer_family belongs to a table block (D330)", sp, desc, fx)
+
+    def test_its_members_fixtures_are_members(self):
+        sp, desc, fx = demo()
+        self.roster(sp)["drawer_family"] = "lantern.season"  # its fixtures are a season's facts, not parts
+        self.expect("fixture lantern.season/winter: it is neither {parts} nor {gone}", sp, desc, fx)
+        fx["lantern.season/winter"] = {"parts": [{"label": "Both", "text": "a", "runs": [{"text": "b"}]}]}
+        fx["lantern.season/autumn"] = {"gone": "Older than the kept ones."}
+        found = [f for f in failures(sp, desc, fx) if "lantern.season/" in f]
+        self.assertEqual(found, ["demo: fixture lantern.season/winter: part 'Both': a part has one of fields, text or "
+                                 "runs (D330)"])
+
+    def test_a_pc_only_family_from_a_page_a_device_sees(self):
+        sp, desc, fx = demo()
+        self.roster(sp)["drawer_family"] = "lantern.season"
+        next(t for t in sp["topics"] if t["id"] == "lantern.season")["pc_only"] = True
+        self.expect("page demo.keepers draws lantern.season, a topic on this PC alone", sp, desc, fx)
+
+
 class BuildOne(unittest.TestCase):  # D283: --build, a mod's space compiled
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())

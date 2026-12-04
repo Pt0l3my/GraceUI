@@ -1,0 +1,449 @@
+{
+ "about": "A table's row drawer's member (protocol 1.27, D330): the same body gives the same parts in both views. Run by web/tests/unit/parts.test.ts and grace-view's parts tests. Invented lantern-keeping words.",
+ "cases": [
+  {
+   "name": "fields, a text and marked runs, folded and open",
+   "body": {
+    "parts": [
+     {
+      "label": "The keeper's orders",
+      "folded": true,
+      "text": "Light the north lamp at dusk.\nTrim it at midnight."
+     },
+     {
+      "label": "The oil",
+      "fields": [
+       {
+        "label": "Kind",
+        "value": "Whale"
+       },
+       {
+        "label": "Left",
+        "value": "3 pints"
+       }
+      ]
+     },
+     {
+      "label": "The keeper's reply",
+      "runs": [
+       {
+        "text": "Lit at dusk, as asked. "
+       },
+       {
+        "text": "The gulls were loud. ",
+        "mark": "muted",
+        "note": "Aside"
+       },
+       {
+        "text": "I sang to them. ",
+        "mark": "struck",
+        "note": "Struck: not in the log"
+       },
+       {
+        "text": "Trimmed at midnight."
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "state": "parts",
+    "parts": [
+     {
+      "label": "The keeper's orders",
+      "folded": true,
+      "kind": "text",
+      "runs": [
+       {
+        "text": "Light the north lamp at dusk.\nTrim it at midnight.",
+        "mark": "none"
+       }
+      ]
+     },
+     {
+      "label": "The oil",
+      "folded": false,
+      "kind": "fields",
+      "fields": [
+       {
+        "label": "Kind",
+        "value": "Whale"
+       },
+       {
+        "label": "Left",
+        "value": "3 pints"
+       }
+      ]
+     },
+     {
+      "label": "The keeper's reply",
+      "folded": false,
+      "kind": "text",
+      "runs": [
+       {
+        "text": "Lit at dusk, as asked. ",
+        "mark": "none"
+       },
+       {
+        "text": "The gulls were loud. ",
+        "mark": "muted",
+        "note": "Aside"
+       },
+       {
+        "text": "I sang to them. ",
+        "mark": "struck",
+        "note": "Struck: not in the log"
+       },
+       {
+        "text": "Trimmed at midnight.",
+        "mark": "none"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a row older than the kept ones: the space's words",
+   "body": {
+    "gone": "This lighting is older than the hundred kept.",
+    "parts": [
+     {
+      "label": "Ignored",
+      "text": "x"
+     }
+    ]
+   },
+   "expect": {
+    "state": "gone",
+    "gone": "This lighting is older than the hundred kept."
+   }
+  },
+  {
+   "name": "empty parts: nothing to show",
+   "body": {
+    "parts": []
+   },
+   "expect": {
+    "state": "parts",
+    "parts": []
+   }
+  },
+  {
+   "name": "not a member",
+   "body": [
+    "parts"
+   ],
+   "expect": {
+    "state": "invalid"
+   }
+  },
+  {
+   "name": "no parts and no gone",
+   "body": {
+    "text": "loose"
+   },
+   "expect": {
+    "state": "invalid"
+   }
+  },
+  {
+   "name": "gone with no words, or too many",
+   "body": {
+    "gone": ""
+   },
+   "expect": {
+    "state": "invalid"
+   }
+  },
+  {
+   "name": "a part without a label is left out; one with a broken content keeps its label and says why",
+   "body": {
+    "parts": [
+     {
+      "text": "no label"
+     },
+     {
+      "label": "",
+      "text": "an empty label"
+     },
+     {
+      "label": "Both",
+      "text": "a",
+      "runs": [
+       {
+        "text": "b"
+       }
+      ]
+     },
+     {
+      "label": "Neither"
+     },
+     {
+      "label": "Folded oddly",
+      "folded": "yes",
+      "text": "a"
+     },
+     {
+      "label": "No fields",
+      "fields": []
+     },
+     {
+      "label": "A field without a value",
+      "fields": [
+       {
+        "label": "Kind"
+       }
+      ]
+     },
+     {
+      "label": "A number for a value",
+      "fields": [
+       {
+        "label": "Pints",
+        "value": 3
+       }
+      ]
+     },
+     {
+      "label": "A mark with no note",
+      "runs": [
+       {
+        "text": "a",
+        "mark": "muted"
+       }
+      ]
+     },
+     {
+      "label": "A note with no mark",
+      "runs": [
+       {
+        "text": "a",
+        "note": "Aside"
+       }
+      ]
+     },
+     {
+      "label": "An unknown mark",
+      "runs": [
+       {
+        "text": "a",
+        "mark": "bold",
+        "note": "Loud"
+       }
+      ]
+     },
+     {
+      "label": "No runs",
+      "runs": []
+     },
+     {
+      "label": "A run with no text",
+      "runs": [
+       {
+        "mark": "muted",
+        "note": "Aside"
+       }
+      ]
+     },
+     {
+      "label": "A text that is not words",
+      "text": 7
+     }
+    ]
+   },
+   "expect": {
+    "state": "parts",
+    "parts": [
+     {
+      "label": "Both",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a part has one of fields, text or runs"
+     },
+     {
+      "label": "Neither",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a part has one of fields, text or runs"
+     },
+     {
+      "label": "Folded oddly",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "folded is true or false"
+     },
+     {
+      "label": "No fields",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "fields are 1 to 16, each a label of 1 to 64 characters and a value of at most 1024"
+     },
+     {
+      "label": "A field without a value",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "fields are 1 to 16, each a label of 1 to 64 characters and a value of at most 1024"
+     },
+     {
+      "label": "A number for a value",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "fields are 1 to 16, each a label of 1 to 64 characters and a value of at most 1024"
+     },
+     {
+      "label": "A mark with no note",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a run's mark is muted or struck, with a note of 1 to 64 characters"
+     },
+     {
+      "label": "A note with no mark",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a run's mark is muted or struck, with a note of 1 to 64 characters"
+     },
+     {
+      "label": "An unknown mark",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a run's mark is muted or struck, with a note of 1 to 64 characters"
+     },
+     {
+      "label": "No runs",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "runs are 1 to 512, each a text, at most 64 KiB in all"
+     },
+     {
+      "label": "A run with no text",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "runs are 1 to 512, each a text, at most 64 KiB in all"
+     },
+     {
+      "label": "A text that is not words",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a text is words, at most 64 KiB"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty text, and empty runs, show nothing under their label",
+   "body": {
+    "parts": [
+     {
+      "label": "Nothing said",
+      "text": ""
+     },
+     {
+      "label": "Only marks",
+      "runs": [
+       {
+        "text": ""
+       },
+       {
+        "text": "",
+        "mark": "struck",
+        "note": "Cut"
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "state": "parts",
+    "parts": [
+     {
+      "label": "Nothing said",
+      "folded": false,
+      "kind": "text",
+      "runs": []
+     },
+     {
+      "label": "Only marks",
+      "folded": false,
+      "kind": "text",
+      "runs": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "labels, notes and values counted in characters, not bytes",
+   "body": {
+    "parts": [
+     {
+      "label": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "fields": [
+       {
+        "label": "Él",
+        "value": "ñ"
+       }
+      ]
+     },
+     {
+      "label": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "text": "a"
+     },
+     {
+      "label": "A long note",
+      "runs": [
+       {
+        "text": "a",
+        "mark": "muted",
+        "note": "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"
+       }
+      ]
+     },
+     {
+      "label": "A longer note",
+      "runs": [
+       {
+        "text": "a",
+        "mark": "muted",
+        "note": "ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "state": "parts",
+    "parts": [
+     {
+      "label": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "folded": false,
+      "kind": "fields",
+      "fields": [
+       {
+        "label": "Él",
+        "value": "ñ"
+       }
+      ]
+     },
+     {
+      "label": "A long note",
+      "folded": false,
+      "kind": "text",
+      "runs": [
+       {
+        "text": "a",
+        "mark": "muted",
+        "note": "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"
+       }
+      ]
+     },
+     {
+      "label": "A longer note",
+      "folded": false,
+      "kind": "invalid",
+      "fault": "a run's mark is muted or struck, with a note of 1 to 64 characters"
+     }
+    ]
+   }
+  }
+ ]
+}

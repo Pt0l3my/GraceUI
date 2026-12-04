@@ -1239,6 +1239,9 @@ bool PageView::open(std::string_view page_id) {
       quick_open_ = false;
       paged_.clear();  // nothing a page answered is kept past leaving it (D254)
   drawer_open_.clear();  // nor an open row drawer (D256)
+  folds_changed_.clear();  // and its member's folds and wrapped lines (D330)
+  read_steps_.clear();
+  part_wraps_.clear();
       page_ = i;
       arrive();
       page_focus_ = 0;
@@ -1979,6 +1982,12 @@ std::vector<std::string> PageView::component_topics() const {
           out.push_back(topic);
         }
       }
+      if (block.drawer_family) {
+        // A table's open drawer's member (D330), watched while that drawer is open: one a table.
+        if (const auto open = drawer_open_.find(cell_base(block)); open != drawer_open_.end()) {
+          want(drawer_member(block, Json::object({{"id", open->second}})));
+        }
+      }
       if (block.kind == protocol::BlockKind::document && block.topic) {
         // A document block's chosen member (D251): the reader's body, watched as any member is.
         if (const std::string topic = topic_of(block); !topic.empty() &&
@@ -2684,11 +2693,13 @@ void PageView::rebuild() {
           const std::vector<std::string> drawer_ids = drawer_columns_of(block, *table);
           for (const std::size_t r : shown_rows(block, (*table)["rows"])) {
             const Json& row = (*table)["rows"][r];
-            if (row.is_object() && std::any_of(drawer_ids.begin(), drawer_ids.end(), [&](const std::string& id) {
-                  return !cell_words(row, id).empty();
-                })) {
-              // The row itself first, where its table has drawer columns and it fills one: Enter opens its drawer
-              // (D256, D262).
+            const std::string member = drawer_member(block, row);
+            if (row.is_object() && (!member.empty() || std::any_of(drawer_ids.begin(), drawer_ids.end(),
+                                                                    [&](const std::string& id) {
+                                                                      return !cell_words(row, id).empty();
+                                                                    }))) {
+              // The row itself first, where its table has drawer columns and it fills one, or its drawer draws a
+              // member (D330): Enter opens its drawer (D256, D262).
               focus_.push_back({FocusKind::drawer, cell_base(block) + "/" + drawer_key(row, r), r, &block});
             }
             if (sw != nullptr) {
@@ -2704,6 +2715,26 @@ void PageView::rebuild() {
               const protocol::RowAction& act = (*block.row_actions)[a];
               if (row.is_object() && !cell_words(row, act.key).empty()) {  // a row with no key takes no actions (D209)
                 focus_.push_back({FocusKind::row_action, row_action_id(block, row, r, act), r, &block, a});
+              }
+            }
+            // Its open drawer's member (D330): each part's header, and an open text's reading steps, under the row.
+            const auto open = drawer_open_.find(cell_base(block));
+            const std::string drawer = cell_base(block) + "/" + drawer_key(row, r);
+            if (!member.empty() && open != drawer_open_.end() && open->second == drawer_key(row, r)) {
+              if (const auto body = topics_.find(member); body != topics_.end()) {
+                const DrawerMember m = parse_member(body->second);
+                for (std::size_t i = 0; i < m.parts.size(); ++i) {
+                  const std::string part = drawer + "/" + std::to_string(i);
+                  focus_.push_back({FocusKind::fold, part, r, &block, i});
+                  if (m.parts[i].kind == DrawerPart::Kind::text && !m.parts[i].runs.empty() &&
+                      part_open(drawer, i, m.parts[i].folded)) {
+                    const auto steps = read_steps_.find(part);
+                    const std::size_t n = steps == read_steps_.end() ? 1 : steps->second;
+                    for (std::size_t k = 0; k < n; ++k) {
+                      focus_.push_back({FocusKind::read, part + "/" + std::to_string(k), r, &block, i});
+                    }
+                  }
+                }
               }
             }
           }
@@ -2845,8 +2876,8 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
   static constexpr const char* kKind[] = {"action", "tab", "section", "advanced", "setting", "shortcut", "related",
                                           "cell", "row", "section-action", "field", "submit", "secret", "item", "editor",
                                           "filter", "link", "part", "paging", "drawer", "share", "flow", "map",
-                                          "map-layer", "map-time"};
-  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::map_time) + 1, "a name for every focus kind");
+                                          "map-layer", "map-time", "fold", "read"};
+  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::read) + 1, "a name for every focus kind");
   const Focus& f = focus_[index];
   return std::string(kKind[static_cast<int>(f.kind)]) + ":" + f.id;
 }
@@ -4708,6 +4739,9 @@ void PageView::cancel_confirmation() noexcept {
   scope_choice_.clear();  // the scope's current one again at the next open (D254)
   paged_.clear();         // and pages asked for afresh
   drawer_open_.clear();
+  folds_changed_.clear();  // and its member's folds and wrapped lines (D330)
+  read_steps_.clear();
+  part_wraps_.clear();
   capture_ = Capture{};  // and an open capture: nothing changes (D209)
   if (editing()) {
     // As Escape, whatever closed the menu (§5.1, G38 (2)): a form's fields keep their text for the next open (kept at
@@ -4977,6 +5011,61 @@ std::string PageView::drawer_key(const Json& row, std::size_t index) {
   const std::string id = row.is_object() && row.contains("id") && row["id"].is_string() ? row["id"].get<std::string>()
                                                                                          : std::string();
   return !id.empty() && id.size() <= 64 && id.find('/') == std::string::npos ? id : "#" + std::to_string(index);
+}
+
+std::string PageView::drawer_member(const protocol::PageBlock& block, const Json& row) {
+  // The row's id as a member's key: a-z, 0-9, '.', '_' and '-', the member's whole id at most 64 bytes (D215, D330).
+  if (!block.drawer_family || !row.is_object() || !row.contains("id") || !row["id"].is_string()) {
+    return {};
+  }
+  const std::string& id = row["id"].get_ref<const std::string&>();
+  const std::string member = *block.drawer_family + "/" + id;
+  if (id.empty() || member.size() > 64 || !std::all_of(id.begin(), id.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+      })) {
+    return {};
+  }
+  return member;
+}
+
+void PageView::forget_drawer(const std::string& drawer) {
+  // A drawer closed (D330): its parts' folds go back to the space's, and what was wrapped for them is let go.
+  folds_changed_.erase(drawer);
+  const std::string prefix = drawer + "/";
+  for (auto at = read_steps_.lower_bound(prefix); at != read_steps_.end() && at->first.rfind(prefix, 0) == 0;) {
+    at = read_steps_.erase(at);
+  }
+  for (auto at = part_wraps_.lower_bound(prefix); at != part_wraps_.end() && at->first.rfind(prefix, 0) == 0;) {
+    at = part_wraps_.erase(at);
+  }
+}
+
+std::string PageView::member_of_part(const Focus& f) const {
+  // A fold's or a reading step's member: its table's open drawer's (D330).
+  if (f.block == nullptr) {
+    return {};
+  }
+  const auto open = drawer_open_.find(cell_base(*f.block));
+  return open == drawer_open_.end() ? std::string() : drawer_member(*f.block, Json::object({{"id", open->second}}));
+}
+
+void PageView::rebuild_keeping_focus() {
+  const std::string was = name_of(Scope::page, page_focus_);
+  rebuild();
+  if (scope_ == Scope::page) {
+    for (std::size_t i = 0; i < focus_.size(); ++i) {
+      if (name_of(Scope::page, i) == was) {
+        page_focus_ = i;
+        break;
+      }
+    }
+  }
+}
+
+bool PageView::part_open(const std::string& drawer, std::size_t part, bool folded) const {
+  const auto changed = folds_changed_.find(drawer);
+  const bool flipped = changed != folds_changed_.end() && changed->second.count(part) != 0;
+  return folded == flipped;  // a folded part the player opened, or an open one they did not fold
 }
 
 std::optional<bool> PageView::header_state(const protocol::PageAction& a) const {
@@ -5312,6 +5401,9 @@ Action PageView::open_index(std::size_t index, Scope scope) {
   quick_open_ = false;
   paged_.clear();  // nothing a page answered is kept past leaving it (D254)
   drawer_open_.clear();  // nor an open row drawer (D256)
+  folds_changed_.clear();  // and its member's folds and wrapped lines (D330)
+  read_steps_.clear();
+  part_wraps_.clear();
   page_ = index;
   arrive();
   page_focus_ = 0;
@@ -5623,9 +5715,33 @@ Action PageView::input_body(const Input& in) {
     const std::size_t slash = f.id.rfind('/');
     if (const auto open = drawer_open_.find(f.id.substr(0, slash));
         open != drawer_open_.end() && open->second == f.id.substr(slash + 1)) {
+      forget_drawer(f.id);
       drawer_open_.erase(open);
+      rebuild_keeping_focus();
       return {};
     }
+  }
+  if ((f.kind == FocusKind::fold || f.kind == FocusKind::read) && in.key == Key::back) {
+    // Esc or B within a drawer's member (D330): the drawer closes, and its row is focused, as §5.3's Esc goes up.
+    std::string drawer = f.id.substr(0, f.id.rfind('/'));
+    if (f.kind == FocusKind::read) {
+      drawer = drawer.substr(0, drawer.rfind('/'));
+    }
+    const std::size_t slash = drawer.rfind('/');
+    if (const auto open = drawer_open_.find(drawer.substr(0, slash)); open != drawer_open_.end()) {
+      forget_drawer(drawer);
+      drawer_open_.erase(open);
+    }
+    rebuild();
+    refocus(drawer);
+    for (std::size_t i = 0; i < focus_.size(); ++i) {
+      if (focus_[i].kind == FocusKind::drawer && focus_[i].id == drawer) {
+        page_focus_ = i;
+        break;
+      }
+    }
+    follow_ = true;
+    return {};
   }
   // A shortcut row's control changes as its home's does (D189); Enter follows its link.
   const Setting* changeable = f.kind == FocusKind::setting || f.kind == FocusKind::shortcut ? &settings_[f.index] : nullptr;
@@ -5699,19 +5815,43 @@ Action PageView::input_body(const Input& in) {
         case FocusKind::share:
           return press_share(f);
         case FocusKind::drawer: {
-          // A row's drawer (D256): opened under it, one a table; Enter again closes it.
+          // A row's drawer (D256): opened under it, one a table; Enter again closes it. Its member's parts (D330) are
+          // stops of their own, so the focus list is built again, the row kept focused.
           const std::size_t slash = f.id.rfind('/');
           const std::string base = f.id.substr(0, slash);
           const std::string key = f.id.substr(slash + 1);
           const auto open = drawer_open_.find(base);
+          if (open != drawer_open_.end()) {
+            forget_drawer(base + "/" + open->second);
+          }
           if (open != drawer_open_.end() && open->second == key) {
             drawer_open_.erase(open);
           } else {
             drawer_open_[base] = key;
             opened("drawer:" + f.id);
           }
+          rebuild_keeping_focus();
           return {};
         }
+        case FocusKind::fold: {
+          // A drawer's part (D330): Enter opens a folded one and folds an open one; what opens fades in (D325).
+          const std::size_t slash = f.id.rfind('/');
+          const std::string drawer = f.id.substr(0, slash);
+          std::set<std::size_t>& changed = folds_changed_[drawer];
+          if (changed.erase(f.sub) == 0) {
+            changed.insert(f.sub);
+          }
+          if (const Json* body = latest(member_of_part(f)); body != nullptr) {
+            const DrawerMember m = parse_member(*body);
+            if (f.sub < m.parts.size() && part_open(drawer, f.sub, m.parts[f.sub].folded)) {
+              opened("part:" + f.id);
+            }
+          }
+          rebuild_keeping_focus();
+          return {};
+        }
+        case FocusKind::read:
+          return {};  // a step of reading: Enter does nothing; ↑ ↓ read on
         case FocusKind::paging: {
           // Show more, or "New rows · Show": the host takes the request at its next look (D254).
           const std::size_t slash = f.id.rfind('/');
@@ -5900,6 +6040,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
   bool regrouped = false;  // the focus list built again once for a narrow table's moved columns (D327)
   for (int pass = 0; pass < 3; ++pass) {
     bool drawers_moved = false;  // a narrow table moved other columns into its drawers than before (D327)
+    bool steps_changed = false;  // an open text part's reading steps are not those the focus list holds (D330)
     out.clear();
     out.generation = fonts.generation;
     const float s = viewport.scale;
@@ -6565,6 +6706,145 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                std::max(0.0f, x + w - right - std::round(16 * s)), Colour::ink_mute);
       }
       return right > x || p.total ? h : 0.0f;
+    };
+    // A row drawer's member (protocol 1.27, D330), under the drawer's own columns: "Loading…" until it comes, the
+    // space's words for a row gone, else each part: a header (its triangle and label, a stop that opens or folds it),
+    // then, open, its fields or its text wrapped to the drawer with its line breaks kept, a marked run led by its note in
+    // brackets and drawn muted or struck through. An open text's lines are read in steps of ten, each a stop, and only
+    // the lines within the page are drawn. Answers the height.
+    const auto draw_member = [&](const std::string& member, const std::string& drawer, float x, float y, float w) {
+      const float top = y;
+      const float lh = std::round(line_height(TypeRole::ui_sm, s));
+      const auto body = topics_.find(member);
+      const DrawerMember m = body == topics_.end() ? DrawerMember{} : parse_member(body->second);
+      if (body == topics_.end() || m.state != DrawerMember::State::parts || m.parts.empty()) {
+        const std::string words = body == topics_.end()                            ? "Loading…"
+                                  : m.state == DrawerMember::State::gone ? m.gone
+                                                                         : "Nothing to show.";
+        return draw_wrapped(words, TypeRole::ui_sm, x, y, w, Colour::ink_mute) + std::round(8 * s);
+      }
+      const float head_h = std::round((pad_mode_ ? 44.0f : 28.0f) * s);
+      const float indent = std::round(16 * s);
+      const float ix = x + indent;
+      const float iw = std::max(1.0f, w - indent);
+      for (std::size_t i = 0; i < m.parts.size(); ++i) {
+        const DrawerPart& part = m.parts[i];
+        const std::string part_id = drawer + "/" + std::to_string(i);
+        const bool open = part_open(drawer, i, part.folded);
+        const Rect head{x, y, w, head_h};
+        if (hovered(head)) {
+          c.fill(head, Colour::tint_hover);
+        }
+        const float tri = std::round(8 * s);
+        c.triangle(Rect{x + std::round(2 * s), y + std::round((head_h - tri) / 2), tri, tri},
+                   open ? Facing::down : Facing::right, Colour::ink_mute);
+        c.text(part.label, TypeRole::ui_sm, ix, y + std::round((head_h - lh) / 2), iw, Colour::ink_hi);
+        hit(head, Scope::page, focus_index(FocusKind::fold, part_id));
+        if (page_focus(FocusKind::fold, part_id)) {
+          c.focused(head);
+        }
+        y += head_h;
+        if (!open) {
+          continue;
+        }
+        const std::size_t part_from = out.items.size();
+        if (part.kind == DrawerPart::Kind::invalid) {
+          y += draw_wrapped("This part cannot be shown.", TypeRole::ui_sm, ix, y, iw, Colour::ink_mute);
+        } else if (part.kind == DrawerPart::Kind::fields) {
+          for (const PartField& f : part.fields) {
+            c.text(f.label, TypeRole::ui_sm, ix, y, iw, Colour::ink_faint);
+            y += lh;
+            y += f.value.empty() ? 0.0f : draw_wrapped(f.value, TypeRole::ui_sm, ix, y, iw, Colour::ink_body);
+            y += std::round(4 * s);
+          }
+        } else {
+          // The text shown: each run, a marked one led by its note in brackets; each byte's style by range.
+          enum class Ink : std::uint8_t { plain, muted, struck, note };
+          std::string shown;
+          std::vector<std::pair<std::size_t, Ink>> starts;  // where each style begins
+          for (const PartRun& r : part.runs) {
+            if (r.mark != PartRun::Mark::none) {
+              starts.emplace_back(shown.size(), Ink::note);
+              shown += "[" + r.note + "] ";
+            }
+            starts.emplace_back(shown.size(), r.mark == PartRun::Mark::muted    ? Ink::muted
+                                              : r.mark == PartRun::Mark::struck ? Ink::struck
+                                                                                : Ink::plain);
+            shown += r.text;
+          }
+          PartWrap& wrap = part_wraps_[part_id];
+          const std::size_t hash = std::hash<std::string>{}(shown);
+          if (wrap.hash != hash || wrap.width != iw || wrap.scale != s || wrap.generation != fonts.generation ||
+              wrap.lines.empty()) {
+            wrap = PartWrap{hash, iw, s, fonts.generation, {}};
+            std::size_t at = 0;
+            while (at <= shown.size()) {  // each paragraph wrapped alone: its line breaks kept
+              const std::size_t nl = std::min(shown.find('\n', at), shown.size());
+              const TextField paragraph(std::string_view(shown).substr(at, nl - at), nl - at + 4);
+              for (const TextField::Line& l : paragraph.wrap(iw, [&](std::string_view run) {
+                     return c.width(run, TypeRole::ui_sm);
+                   })) {
+                wrap.lines.emplace_back(at + l.begin, at + l.end);
+              }
+              at = nl + 1;
+            }
+          }
+          // Reading steps (D330): ten lines each; a layout that finds another count builds the focus list again.
+          const std::size_t steps = std::max<std::size_t>(1, (wrap.lines.size() + 9) / 10);
+          if (std::size_t& known = read_steps_[part_id]; known != steps) {
+            known = steps;
+            steps_changed = true;
+          }
+          const float visible_top = page_area.y - lh;
+          const float visible_bottom = page_area.bottom() + lh;
+          for (std::size_t k = 0; k < steps; ++k) {
+            const std::string step_id = part_id + "/" + std::to_string(k);
+            const std::size_t first = k * 10;
+            const std::size_t last = std::min(wrap.lines.size(), first + 10);
+            if (page_focus(FocusKind::read, step_id)) {
+              c.focused(Rect{ix - std::round(4 * s), y + static_cast<float>(first) * lh,
+                             iw + std::round(8 * s), static_cast<float>(last - first) * lh});
+            }
+          }
+          for (const auto& [from, to] : wrap.lines) {
+            if (y + lh >= visible_top && y <= visible_bottom) {
+              // The line's pieces, each in its style: plain ink.body, a note gold, muted and struck ink.mute.
+              auto style = std::upper_bound(starts.begin(), starts.end(), from,
+                                            [](std::size_t at, const auto& st) { return at < st.first; });
+              std::size_t at = from;
+              while (at < to) {
+                const Ink ink = style == starts.begin() ? Ink::plain : std::prev(style)->second;
+                const std::size_t end = style == starts.end() ? to : std::min(to, style->first);
+                if (end > at) {
+                  const std::string_view piece = std::string_view(shown).substr(at, end - at);
+                  const float px = ix + (at == from ? 0.0f
+                                                    : c.width(std::string_view(shown).substr(from, at - from),
+                                                              TypeRole::ui_sm));
+                  c.text(piece, TypeRole::ui_sm, px, y, std::max(1.0f, ix + iw - px) + 1,
+                         ink == Ink::note    ? Colour::gold
+                         : ink == Ink::plain ? Colour::ink_body
+                                             : Colour::ink_mute);
+                  if (ink == Ink::struck) {
+                    const std::size_t trail = piece.find_last_not_of(' ');
+                    const float sw = trail == std::string_view::npos
+                                         ? 0.0f
+                                         : c.width(piece.substr(0, trail + 1), TypeRole::ui_sm);
+                    c.fill(Rect{px, y + std::round(lh * 0.55f), sw, std::max(1.0f, std::round(s))}, Colour::ink_mute);
+                  }
+                }
+                at = end;
+                if (style != starts.end() && at >= style->first) {
+                  ++style;
+                }
+              }
+            }
+            y += lh;
+          }
+        }
+        mark_reveal(out, "part:" + part_id, part_from);
+        y += std::round(6 * s);
+      }
+      return y - top;
     };
     // The header: title, description, actions, the lozenge rule.
     c.text(page.name, TypeRole::display_lg, x0, y, content_w / 2, Colour::ink_hi);
@@ -8379,7 +8659,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 drawers_moved = true;
               }
             }
-            const float lead_w = drawer_columns.empty() ? 0.0f : std::round(20 * s);
+            const float lead_w = drawer_columns.empty() && !block.drawer_family ? 0.0f : std::round(20 * s);
             const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
             const float even_w = slot_count > 0 ? std::floor(slots_w / static_cast<float>(slot_count)) : 0.0f;
             const bool slotted = slot_count > 0 && even_w >= std::round(64 * s);
@@ -8454,10 +8734,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const auto refusal = sw != nullptr ? refusals_.find(cell_id) : refusals_.end();
               const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, table_row_h};
               // A row with a drawer (D256): a mark at its start, pointing down while its drawer is open.
+              const std::string member = drawer_member(block, line);  // its drawer's member (D330), if any
               const bool fills_drawer =
-                  line.is_object() && std::any_of(drawer_columns.begin(), drawer_columns.end(), [&](const auto& d) {
-                    return !cell_words(line, d.first).empty();
-                  });
+                  line.is_object() && (!member.empty() ||
+                                       std::any_of(drawer_columns.begin(), drawer_columns.end(), [&](const auto& d) {
+                                         return !cell_words(line, d.first).empty();
+                                       }));
               const std::string drawer_id =
                   !fills_drawer ? std::string() : cell_base(block) + "/" + drawer_key(line, r);
               const auto open_at = drawer_id.empty() ? drawer_open_.end() : drawer_open_.find(cell_base(block));
@@ -8646,6 +8928,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                     rest = rest.substr(nl + 1);
                   }
                   y += std::round(8 * s);
+                }
+                if (!member.empty()) {
+                  y += draw_member(member, drawer_id, dx, y, dw);
                 }
                 mark_reveal(out, "drawer:" + drawer_id, drawer_from);
               }
@@ -9018,6 +9303,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const auto open = drawer_open_.find(f.id.substr(0, slash));
         hints = open != drawer_open_.end() && open->second == f.id.substr(slash + 1) ? "Enter  Close    Esc  Close"
                                                                                        : "Enter  Open    Esc  Back";
+      } else if (f.kind == FocusKind::fold) {
+        // A drawer's part (D330): Enter opens or folds it; Esc closes the drawer.
+        bool open = false;
+        if (const Json* body = latest(member_of_part(f)); body != nullptr) {
+          const DrawerMember m = parse_member(*body);
+          open = f.sub < m.parts.size() && part_open(f.id.substr(0, f.id.rfind('/')), f.sub, m.parts[f.sub].folded);
+        }
+        hints = open ? "Enter  Fold    Esc  Close" : "Enter  Open    Esc  Close";
+      } else if (f.kind == FocusKind::read) {
+        hints = "↑ ↓  Read on    Esc  Close";  // a step of an open part's text (D330)
       } else if (f.kind == FocusKind::shortcut) {
         // Its home's control, and its link (D189).
         const Setting& st = settings_[f.index];
@@ -9513,7 +9808,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     out.reveal_serial = reveal_serial_;
     // Keep the focused element in view, unless the wheel has scrolled since a key last moved focus; within the page's
     // length either way. Then lay out once more.
-    if (!regrouped && drawers_moved) {
+    if (!regrouped && (drawers_moved || steps_changed)) {
       // Rows gained or lost their drawers: the focus list again, the focused element kept, and the page once more,
       // its scroll then kept as any layout's.
       regrouped = true;

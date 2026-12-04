@@ -64,6 +64,7 @@
 "\"document\""
 "\"done\""
 "\"draft\""
+"\"drawer_family\""
 "\"dropped\""
 "\"duration_s\""
 "\"editor\""

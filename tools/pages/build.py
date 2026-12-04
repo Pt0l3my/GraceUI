@@ -195,6 +195,101 @@ def lint_setting(space, s, failures):
         failures.append(f"{where}: a later setting is locked")
 
 
+# ---- A row drawer's member (protocol 1.27, D330): the twin of grace-view's parts.cpp and web/src/model/parts.ts, which
+# fixtures/parts-cases.json keeps in step (test_build.py runs it), for the fixtures of a drawer's family.
+
+PART_FAULTS = {
+    "content": "a part has one of fields, text or runs",
+    "folded": "folded is true or false",
+    "fields": "fields are 1 to 16, each a label of 1 to 64 characters and a value of at most 1024",
+    "text": "a text is words, at most 64 KiB",
+    "runs": "runs are 1 to 512, each a text, at most 64 KiB in all",
+    "mark": "a run's mark is muted or struck, with a note of 1 to 64 characters",
+}
+
+
+def _words(v, low, high):
+    return isinstance(v, str) and low <= len(v) <= high  # Python counts code points, as both views do
+
+
+def _part_content(part, label, folded):
+    def invalid(key):
+        return {"label": label, "folded": folded, "kind": "invalid", "fault": PART_FAULTS[key]}
+
+    if sum(k in part for k in ("fields", "text", "runs")) != 1:
+        return invalid("content")
+    if "fields" in part:
+        fields = part["fields"]
+        if not isinstance(fields, list) or not 1 <= len(fields) <= 16:
+            return invalid("fields")
+        out = []
+        for f in fields:
+            if not isinstance(f, dict) or not _words(f.get("label"), 1, 64) or not _words(f.get("value"), 0, 1024):
+                return invalid("fields")
+            out.append({"label": f["label"], "value": f["value"]})
+        return {"label": label, "folded": folded, "kind": "fields", "fields": out}
+    if "text" in part:
+        text = part["text"]
+        if not isinstance(text, str) or len(text.encode("utf-8")) > 64 * 1024:
+            return invalid("text")
+        return {"label": label, "folded": folded, "kind": "text",
+                "runs": [] if text == "" else [{"text": text, "mark": "none"}]}
+    runs = part["runs"]
+    if not isinstance(runs, list) or not 1 <= len(runs) <= 512:
+        return invalid("runs")
+    out = []
+    total = 0
+    for r in runs:
+        if not isinstance(r, dict) or not isinstance(r.get("text"), str):
+            return invalid("runs")
+        total += len(r["text"].encode("utf-8"))
+        run = {"text": r["text"], "mark": "none"}
+        if "mark" in r or "note" in r:
+            if r.get("mark") not in ("muted", "struck") or not _words(r.get("note"), 1, 64):
+                return invalid("mark")
+            run = {"text": r["text"], "mark": r["mark"], "note": r["note"]}
+        if run["text"]:
+            out.append(run)
+    if total > 64 * 1024:
+        return invalid("runs")
+    return {"label": label, "folded": folded, "kind": "text", "runs": out}
+
+
+def parse_member(body):
+    """A drawer's member as both views read it: {state: parts, parts}, {state: gone, gone} or {state: invalid}."""
+    if not isinstance(body, dict):
+        return {"state": "invalid"}
+    if "gone" in body:
+        return {"state": "gone", "gone": body["gone"]} if _words(body["gone"], 1, 256) else {"state": "invalid"}
+    if not isinstance(body.get("parts"), list):
+        return {"state": "invalid"}
+    parts = []
+    for part in body["parts"]:
+        if len(parts) == 32:
+            break
+        if not isinstance(part, dict) or not _words(part.get("label"), 1, 64):
+            continue
+        if "folded" in part and not isinstance(part["folded"], bool):
+            parts.append({"label": part["label"], "folded": False, "kind": "invalid", "fault": PART_FAULTS["folded"]})
+            continue
+        parts.append(_part_content(part, part["label"], part.get("folded") is True))
+    return {"state": "parts", "parts": parts}
+
+
+def member_faults(body):
+    """What a drawer member's fixture breaks: none for a member both views draw whole."""
+    member = parse_member(body)
+    if member["state"] == "invalid":
+        return ["it is neither {parts} nor {gone} with 1 to 256 characters (D330)"]
+    if member["state"] == "gone":
+        return []
+    raw = [p for p in body["parts"]]
+    faults = [f"part {p['label']!r}: {p['fault']} (D330)" for p in member["parts"] if p["kind"] == "invalid"]
+    if len(member["parts"]) < len(raw):
+        faults.append("a part without a label of 1 to 64 characters, or past the 32 drawn, is left out (D330)")
+    return faults
+
+
 def lint(space_pages, description, fixtures, known_spaces):
     failures = []
     space = space_pages["space"]
@@ -635,6 +730,12 @@ def lint(space_pages, description, fixtures, known_spaces):
                     filter_bar(block["filter_bar"], bwhere, paged="page" in block)
                 if "page" in block and (kind != "component" or block.get("component") != "table"):
                     failures.append(f"{bwhere}: a page source belongs to a table block (D254)")
+                if "drawer_family" in block:
+                    # A row drawer's member (D330): a family of the space's own, named by each row's id.
+                    if kind != "component" or block.get("component") != "table":
+                        failures.append(f"{bwhere}: drawer_family belongs to a table block (D330)")
+                    elif block["drawer_family"] not in families:
+                        failures.append(f"{bwhere}: drawer_family names a family the space declares (D330, D215)")
                 if kind == "component" and block.get("component") == "wizard_steps":
                     failures.append(f"{bwhere}: a flow's steps are drawn from its tabs, by its flow; wizard_steps is "
                                     "no block of its own (D278)")
@@ -741,6 +842,9 @@ def lint(space_pages, description, fixtures, known_spaces):
                             "(invariant 12)")
 
     # 8. Fixtures.
+    drawer_families = {b["drawer_family"] for p in pages.values()
+                       for sec in p.get("sections", []) + [s for t in p.get("tabs", []) for s in t["sections"]]
+                       for b in sec["blocks"] + sec.get("advanced", []) if "drawer_family" in b}
     if fixtures is not None:
         for tid, t in topics.items():
             if tid == "settings":
@@ -752,6 +856,8 @@ def lint(space_pages, description, fixtures, known_spaces):
                 for k in members:
                     if "/" in k[len(tid) + 1:] or not isinstance(fixtures[k], dict):
                         failures.append(f"{space}: fixture {k} is not an object for one member of {tid}")
+                    elif tid in drawer_families:
+                        failures += [f"{space}: fixture {k}: {f}" for f in member_faults(fixtures[k])]
                 continue
             body = fixtures.get(tid)
             if body is None:
@@ -1060,11 +1166,12 @@ def map_item_problems(kind, item, grid, has_detail):
 
 
 def topics_named(node):
-    """Every topic a part of page data names: a "topic" or "changes" id, a "choices_from" id or its topic."""
+    """Every topic a part of page data names: a "topic", "changes" or "drawer_family" id, a "choices_from" id or its
+    topic."""
     out = set()
     if isinstance(node, dict):
         for key, value in node.items():
-            if key in ("topic", "changes") and isinstance(value, str):
+            if key in ("topic", "changes", "drawer_family") and isinstance(value, str):
                 out.add(value)
             elif key == "choices_from" and isinstance(value, str):
                 out.add(value)

@@ -3585,6 +3585,110 @@ TEST_CASE("a table's row drawer: its columns off the row, opened with Enter unde
   CHECK_FALSE(shows(laid_out(view), "New to the wall."));
 }
 
+namespace {
+
+// The demo's keepers, their roster's rows drawing a member of lantern.season in their drawers (D330).
+PageView keepers_with_member_drawers() {
+  const auto& s = test::space("demo");
+  Json pages = Json::parse(s.pages);
+  pages["minor"] = 27;
+  for (Json& p : pages["pages"]) {
+    if (p["id"] == "demo.keepers") {
+      p["sections"][0]["blocks"][0]["drawer_family"] = "lantern.season";
+    }
+  }
+  PageView view;
+  std::string why;
+  REQUIRE(view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                    test::decoded<grace::protocol::SettingsDescription>(s.settings), why));
+  REQUIRE(view.open("demo.keepers"));
+  view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},
+    {"id": "post", "label": "Post"}], "rows": [{"id": "k1", "name": "Orla Venn", "post": "North light"},
+    {"id": "Not A Key", "name": "Tamsin Reed", "post": "Harbour wall"}]})"));
+  return view;
+}
+
+}  // namespace
+
+TEST_CASE("a row drawer's member in game: watched while open, its parts folded or open, fields, text and marks (D330)") {
+  PageView view = keepers_with_member_drawers();
+  laid_out(view);
+  CHECK_FALSE(has(view.component_topics(), "lantern.season/k1"));  // nothing watched before a drawer opens
+  {
+    PageView probe = keepers_with_member_drawers();
+    laid_out(probe);
+    CHECK_FALSE(move_to(probe, "drawer:lantern.keepers/Not A Key"));  // a row whose id is not a member's key: no drawer
+  }
+  REQUIRE(move_to(view, "drawer:lantern.keepers/k1"));  // one whose id is has a drawer, though it has no columns
+  press(view, Key::activate);
+  CHECK(has(view.component_topics(), "lantern.season/k1"));
+  CHECK(shows(laid_out(view), "Loading…"));
+  view.set_topic("lantern.season/k1", Json::parse(R"({"parts": [
+    {"label": "The keeper's orders", "folded": true, "text": "Light the north lamp at dusk."},
+    {"label": "The oil", "fields": [{"label": "Kind", "value": "Whale"}, {"label": "Left", "value": "3 pints"}]},
+    {"label": "The keeper's reply", "runs": [{"text": "Lit at dusk. "},
+      {"text": "The gulls were loud. ", "mark": "muted", "note": "Aside"},
+      {"text": "I sang to them.", "mark": "struck", "note": "Struck: not in the log"}]},
+    {"label": "Broken", "text": "a", "fields": []}]})"));
+  std::string dump = laid_out(view);
+  CHECK_FALSE(shows(dump, "Loading…"));
+  CHECK(shows(dump, "The keeper's orders"));
+  CHECK_FALSE(shows(dump, "Light the north lamp at dusk."));  // folded
+  CHECK(shows(dump, "Whale"));
+  CHECK(shows(dump, "3 pints"));
+  // One line, in pieces: plain in ink.body, each mark led by its note in gold, muted and struck in ink.mute.
+  CHECK(dump.find("ink.body") != std::string::npos);
+  CHECK(shows(dump, "Lit at dusk. "));
+  CHECK(shows(dump, "[Aside] "));
+  CHECK(shows(dump, "The gulls were loud. "));
+  CHECK(shows(dump, "[Struck: not in the log] "));
+  CHECK(shows(dump, "I sang to them."));
+  const std::size_t struck = dump.find("\"I sang to them.\"");
+  CHECK(dump.find("fill    ink.mute", struck) != std::string::npos);  // struck through
+  CHECK(shows(dump, "This part cannot be shown."));
+  // A folded part opens with Enter, and folds again.
+  REQUIRE(move_to(view, "fold:lantern.keepers/k1/0"));
+  laid_out(view);
+  CHECK(view.footer().find("Enter  Open") != std::string::npos);
+  press(view, Key::activate);
+  CHECK(view.focused() == "fold:lantern.keepers/k1/0");
+  CHECK(shows(laid_out(view), "Light the north lamp at dusk."));
+  CHECK(view.footer().find("Enter  Fold") != std::string::npos);
+  // An open text is read in steps of ten lines, each a stop; Esc within the member closes the drawer onto its row.
+  REQUIRE(move_to(view, "read:lantern.keepers/k1/0/0"));
+  laid_out(view);
+  CHECK(view.footer().find("Read on") != std::string::npos);
+  press(view, Key::back);
+  CHECK(view.focused() == "drawer:lantern.keepers/k1");
+  CHECK_FALSE(has(view.component_topics(), "lantern.season/k1"));  // unwatched once closed
+  // Opened again: the space's folds, not the player's last.
+  press(view, Key::activate);
+  CHECK_FALSE(shows(laid_out(view), "Light the north lamp at dusk."));
+}
+
+TEST_CASE("a row drawer's member in game: a long text's reading steps, the space's words for a row gone (D330)") {
+  PageView view = keepers_with_member_drawers();
+  laid_out(view);
+  REQUIRE(move_to(view, "drawer:lantern.keepers/k1"));
+  press(view, Key::activate);
+  std::string text;
+  for (int i = 0; i < 35; ++i) {
+    text += "Line " + std::to_string(i) + " of the answer.\n";
+  }
+  view.set_topic("lantern.season/k1",
+                 Json::object({{"parts", Json::array({Json::object({{"label", "Answer"}, {"text", text}})})}}));
+  laid_out(view);  // the layout counts the lines, and the focus list gains their steps
+  REQUIRE(move_to(view, "read:lantern.keepers/k1/0/3"));  // 36 lines: four steps of ten
+  const std::string dump = laid_out(view);
+  CHECK(shows(dump, "Line 34 of the answer."));  // the page followed the step down
+  press(view, Key::down);
+  CHECK(view.focused() == "secret:lantern.keepers/Not A Key");  // no fifth step: the next row's stops
+  view.set_topic("lantern.season/k1", Json::parse(R"({"gone": "This keeper's record is older than the kept ones."})"));
+  CHECK(shows(laid_out(view), "This keeper's record is older than the kept ones."));
+  view.set_topic("lantern.season/k1", Json::parse(R"({"parts": []})"));
+  CHECK(shows(laid_out(view), "Nothing to show."));
+}
+
 TEST_CASE("a stream in game: its rows newest first, its time and line; its bar filters and searches what it holds (D257)") {
   PageView view = loaded("demo", "demo.log");
   CHECK(has(view.component_topics(), "lantern.log"));  // watched with the page now

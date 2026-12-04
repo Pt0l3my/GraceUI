@@ -1702,6 +1702,15 @@ bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "drawer_family", false, path, e)) {
+    const std::string p = path.empty() ? std::string("drawer_family") : path + ".drawer_family";
+    out.drawer_family.emplace();
+    if (!read_id(*v, *out.drawer_family, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1749,6 +1758,9 @@ Json encode(const PageBlock& in) {
   }
   if (in.share) {
     out["share"] = encode(*in.share);
+  }
+  if (in.drawer_family) {
+    out["drawer_family"] = Json(*in.drawer_family);
   }
   return out;
 }

@@ -25,6 +25,7 @@
 #include "grace/view/map_overlay.h"
 #include "grace/view/map_relief.h"
 #include "grace/view/map_sprites.h"
+#include "grace/view/parts.h"
 #include "grace/view/text.h"
 #include "grace/view/text_field.h"
 
@@ -444,7 +445,9 @@ class PageView {
                                         flow,      // a flow's Back, Skip, Next or Done (D278)
                                         map,       // a map block (D303): Enter begins moving it
                                         map_layer, // a map's legend entry (D312): Enter shows or hides its layer
-                                        map_time };  // a map's timeline (D312): ← → step it
+                                        map_time,  // a map's timeline (D312): ← → step it
+                                        fold,      // a row drawer's member's part (D330): Enter opens or folds it
+                                        read };    // a step of an open part's long text, about ten lines (D330)
   struct Focus {
     FocusKind kind;
     std::string id;     // an action's, tab's or section's id, a setting's key, a related page, a cell's topic/key, a
@@ -854,6 +857,30 @@ class PageView {
   static bool is_stream(const protocol::PageBlock& block);  // a live feed or a log tail (D257)
   static std::string drawer_key(const protocol::Json& row, std::size_t index);
   std::map<std::string, std::string, std::less<>> drawer_open_;  // a table's open row drawer, by its key (D256)
+  // ---- A row drawer's member (protocol 1.27, D330): a table with drawer_family draws, in a row's open drawer, the
+  // member <family>/<row id>, watched while that drawer is open (one a table), its parts each opened or folded.
+  // The member a row's drawer draws, or empty: the block names a drawer family and the row's id is a member's key.
+  static std::string drawer_member(const protocol::PageBlock& block, const protocol::Json& row);
+  // The parts whose fold the player changed, by drawer (<table>/<row key>), its part's index: forgotten as it closes.
+  std::map<std::string, std::set<std::size_t>, std::less<>> folds_changed_;
+  bool part_open(const std::string& drawer, std::size_t part, bool folded) const;
+  void forget_drawer(const std::string& drawer);  // its folds, reading steps and wrapped lines, as it closes
+  std::string member_of_part(const Focus& f) const;
+  void rebuild_keeping_focus();  // the focus list built again, the focused element kept
+  // Each open text part's reading steps (<table>/<row key>/<part>), as its last layout wrapped it; the focus list
+  // gives it as many, and a layout that changes one builds the focus list again.
+  std::map<std::string, std::size_t, std::less<>> read_steps_;
+  // An open text part's lines as last wrapped, each a byte range of its shown text (its runs, each marked one led by
+  // its note), kept while that text, the width, the scale and the faces are the same: a 64 KiB answer is measured
+  // once, not at every layout.
+  struct PartWrap {
+    std::size_t hash = 0;
+    float width = 0;
+    float scale = 0;
+    std::uint32_t generation = 0;
+    std::vector<std::pair<std::size_t, std::size_t>> lines;
+  };
+  std::map<std::string, PartWrap, std::less<>> part_wraps_;
   // What opened last (§3.10, D325), as "section:<page>/<section>", "advanced:<page>/<section>", "drawer:<table>/<row>",
   // "quick", "capture" or "sheet", and the serial its fade in game goes by, counted up at each opening.
   std::string reveal_;
