@@ -147,6 +147,27 @@ class LicencesTest(unittest.TestCase):
         self.web.build([{"name": "quiet", "version": "1.0.0"}])
         self.assertIn("quiet 1.0.0 is in the bundle but carries no licence file", self.web.run()[1])
 
+    def test_the_faces_licences(self):  # D341
+        self.web.build([{"name": "tiny", "version": "1.0.0"}])
+        assets = self.web.root / "dist" / "assets"
+        assets.mkdir()
+        for name in ("Cinzel-Bold-AbCd1234.woff2", "NotoSans-Regular-Ab_d-234.woff2",
+                     "NotoSansMono-Regular-AAAAAAAA.woff2"):
+            (assets / name).write_bytes(b"wOF2")
+        fonts = self.web.root / "src" / "fonts"
+        fonts.mkdir(parents=True)
+        (fonts / "Cinzel-OFL.txt").write_text("Copyright 2020 An Invented Foundry\n\nSIL OPEN FONT LICENSE\n")
+        status, err = self.web.run()
+        self.assertIn("src/fonts/OFL.txt, the licence of Noto Sans, Noto Sans Mono, is missing", err)
+        (fonts / "OFL.txt").write_text("Copyright 2022 Invented Noto Authors\n\nSIL OPEN FONT LICENSE\n")
+        self.assertEqual(self.web.run(), (0, ""))
+        text = (self.web.root / "dist" / "licences.txt").read_text()
+        self.assertIn("Cinzel (Cinzel-Bold)\n", text)
+        self.assertIn("Noto Sans and Noto Sans Mono (NotoSans-Regular, NotoSansMono-Regular)", text)
+        self.assertIn("    Copyright 2020 An Invented Foundry", text)
+        (assets / "Unknown-Regular-AAAAAAAA.woff2").write_bytes(b"wOF2")
+        self.assertIn("Unknown-Regular-AAAAAAAA.woff2 is a face of no family", self.web.run()[1])
+
     def test_a_stale_record_asks_for_a_build(self):
         self.web.build([{"name": "tiny", "version": "1.0.0"}])
         record = self.web.root / "node_modules" / ".cache" / "graceui" / "bundled.json"

@@ -129,6 +129,37 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("the page's own faces: all nine loaded from this origin before it draws, and its text set in them (§3.4, D341)",
+       async () => {
+    const { page, problems, requests, close } = await fresh();
+    try {
+      const faces = await page.evaluate(() => [...document.fonts]
+        .map((f) => `${f.family} ${f.weight} ${f.style} ${f.status}`));
+      assert.equal(faces.length, 9, faces.join("; "));
+      for (const face of faces) {
+        assert.match(face, / loaded$/, face);  // Chromium's font sanitiser took the WOFF2 (tools/woff2.ts)
+      }
+      const families = [...new Set(faces.map((f) => (f.split(/ \d/)[0] ?? "").replace(/"/g, "")))].sort();
+      assert.deepEqual(families, ["Cinzel", "EB Garamond", "Noto Sans", "Noto Sans Mono"]);
+      // Each family ready for Latin text, as Chromium resolves it, and the page drawn after them (D341).
+      const ready = await page.evaluate(() => ({
+        status: document.fonts.status,
+        families: ["Cinzel", "EB Garamond", "Noto Sans", "Noto Sans Mono"]
+          .map((family) => [family, document.fonts.check(`16px "${family}"`, "Grace Ł → ‘ā’")] as const),
+      }));
+      assert.equal(ready.status, "loaded");
+      assert.deepEqual(ready.families.filter(([, ok]) => !ok), []);
+      const fontRequests = requests.filter((url) => url.endsWith(".woff2"));
+      assert.equal(fontRequests.length, 9, fontRequests.join("\n"));
+      for (const url of fontRequests) {
+        assert.ok(url.startsWith(`${host.origin}/assets/`), url);  // invariant 6: no remote font
+      }
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("Table rows: compact rows are 36 px tall in every space's tables, comfortable ones 44 (§3.6, D290)", async () => {
     const { page, close } = await fresh();
     try {

@@ -1,7 +1,8 @@
 # web/: the browser view's checks under CTest (D166; web/README.md). The licence tool's own tests always run; the rest
 # run where Node and the web app's packages are installed (npm ci --ignore-scripts in web/): the type check, the logic
-# tests, the build, the licence check that writes the bundle's licence file, the bundle scan and, where Playwright and
-# its Chromium are already on the machine (never installed by this build), the DOM tests against the built page.
+# tests, the faces made from GraceUI's fonts folder (D341), the build, the licence check that writes the bundle's
+# licence file, the bundle scan and, where Playwright and its Chromium are already on the machine (never installed by
+# this build), the DOM tests against the built page.
 find_package(Python3 3.11 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME web_licences_tool_tests
@@ -17,6 +18,12 @@ if(GU_NODE AND EXISTS ${GU_WEB}/node_modules/vite/package.json AND EXISTS ${GU_W
   add_test(NAME web_build COMMAND ${GU_NODE} node_modules/vite/bin/vite.js build --logLevel warn
            WORKING_DIRECTORY ${GU_WEB})
   set_tests_properties(web_build PROPERTIES FIXTURES_SETUP web_dist RESOURCE_LOCK web_dist)
+  if(DEFINED GU_FONTS_DIR AND EXISTS ${GU_WEB}/node_modules/harfbuzzjs/package.json)
+    # The browser view's faces (D341): GraceUI's own fonts, subset and written as WOFF2 into src/fonts/ for the build.
+    add_test(NAME web_faces COMMAND ${GU_NODE} tools/fonts.ts ${GU_FONTS_DIR} WORKING_DIRECTORY ${GU_WEB})
+    set_tests_properties(web_faces PROPERTIES FIXTURES_SETUP web_faces RESOURCE_LOCK web_dist)
+    set_tests_properties(web_build PROPERTIES FIXTURES_REQUIRED web_faces)
+  endif()
   if(Python3_FOUND)
     add_test(NAME web_licences COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/web/licences.py)
     set_tests_properties(web_licences PROPERTIES FIXTURES_REQUIRED web_dist FIXTURES_SETUP web_licensed

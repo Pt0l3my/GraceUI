@@ -233,7 +233,9 @@ Used:     Noto Sans Regular, GraceUI's notices' face (§3.8), and Noto Sans Regu
           and baked into the shared atlas; Noto Sans Mono Regular is also the face the second example mod
           (examples/hello-panel) registers. GraceUI's build downloads them at configure time, each checked against its SHA-256
           (cmake/fonts.cmake), and puts each beside its user with this licence as OFL.txt; no font is kept in this
-          repository, and no font is modified.
+          repository. The game's menu reads each file as published; the browser view's copies in web\assets\ are
+          subsets of them, cut by the build to the characters the menu has and written as WOFF2 (D341), under this
+          same licence, which web\licences.txt carries again.
 
 SHA-256 of each file used:
   f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8  fonts/LICENSE
@@ -347,7 +349,9 @@ Licence:  SIL Open Font License 1.1, the same text as Noto's above, under its ow
 Used:     Cinzel Regular and Bold, the in-game menu's display face (§3.4, D167), read at run time from GraceUI's fonts\
           folder and baked into the shared atlas. GraceUI's build downloads them at configure time, each checked
           against its SHA-256 (cmake/fonts.cmake), and puts them beside graceui.dll with this licence as
-          Cinzel-OFL.txt; no font is kept in this repository, and no font is modified.
+          Cinzel-OFL.txt; no font is kept in this repository. The game's menu reads each file as published; the
+          browser view's copies in web\assets\ are subsets of them, cut by the build to the characters the menu has
+          and written as WOFF2 (D341), under this same licence, which web\licences.txt carries again.
 
 SHA-256 of each file used:
   a46624198eeb4c2e442c38b0ff3bd8f52caeefd76675c36f410e2fb69014a239  OFL.txt
@@ -371,7 +375,9 @@ Used:     EB Garamond Regular, Medium and SemiBold, the in-game menu's serif fac
           GraceUI's fonts\ folder and baked into the shared atlas; and EB Garamond Italic, shipped in the same folder
           for mods to register as a face of their own (D241). GraceUI's build downloads them at configure time,
           each checked against its SHA-256 (cmake/fonts.cmake), and puts them beside graceui.dll with this licence as
-          EBGaramond-OFL.txt; no font is kept in this repository, and no font is modified.
+          EBGaramond-OFL.txt; no font is kept in this repository. The game's menu reads each file as published; the
+          browser view's copies in web\assets\ are subsets of them, cut by the build to the characters the menu has
+          and written as WOFF2 (D341), under this same licence, which web\licences.txt carries again.
 
 SHA-256 of each file used:
   058611bd968817d532cedeab6acaa055e882d365a88523df00e7917ad7a0f704  OFL.txt
@@ -399,6 +405,11 @@ The web app's build and type check also use Vite 7.3.8 (MIT) and TypeScript 7.0.
 esbuild and its Linux binary, Rollup and its Linux binaries, PostCSS, nanoid, picocolors (ISC), source-map-js
 (BSD-3-Clause), fdir, picomatch, tinyglobby and @types/estree (all MIT unless named). None of them is in the bundle or
 in any release. tools/web/licences.py fails on any installed package whose licence is not on the reviewed allowlist.
+
+The browser view's faces (D341) are made at build time by web/tools/fonts.ts with harfbuzzjs 1.6.4 (MIT, Copyright (c)
+2019-2026 The harfbuzzjs project authors; read in full on 2026-12-04, with no clause on the use of AI): only its
+WebAssembly build of HarfBuzz's subsetter, which imports nothing, is used, to cut each of GraceUI's fonts above to the
+menu's characters; GraceUI's own code writes the WOFF2. harfbuzzjs is in neither the bundle nor any release.
 
 
 Preact 11.2.0

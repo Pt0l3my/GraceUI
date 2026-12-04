@@ -2595,3 +2595,14 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   lists lent, layered and submitted, and an `on_present` callback's time); your view's own build time on your thread
   stays your C3's to measure.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 147. The browser view's own faces (2026-12-04, D341; GraceUI 0.2.120)
+
+- **What changed.** The browser view's bundle now holds nine WOFF2 faces in `web\assets\` (Cinzel, EB Garamond, Noto
+  Sans and Noto Sans Mono, 241 KiB in all), subsets of GraceUI's own fonts made at build time, and the page loads them
+  before it first draws. Until now it drew in the system's fonts wherever those were not installed.
+- **For EldenNet.** Nothing to change if you serve GraceUI's `web\` folder as released: `graceui.toml` lists the faces
+  with the other files. If your launcher compiles the web app in (G29's `MemoryFile` route), carry every file of
+  `web\dist\`, the faces among them, or its pages fall back to system fonts. Your pages need no change: they use the
+  tokens' families, which are now these faces.
+- **No change to the protocol or the ABI** (1.26, 1.14).
