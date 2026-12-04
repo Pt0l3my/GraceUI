@@ -1409,6 +1409,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(watched("sub"), []);  // nothing watched before a drawer opens
       await records.locator("[data-drawer='k1']").click();
       await records.locator(".member__note[role='status']", { hasText: "Loading…" }).waitFor();
+      for (let i = 0; i < 20 && watched("sub").length === 0; ++i) {
+        await page.waitForTimeout(50);  // the view draws Loading… as it sends the watch: the host may not have it yet
+      }
       assert.deepEqual(watched("sub"), ["lantern.record/k1"]);
       host.release("demo", "lantern.record/k1");
       const toggles = records.locator(".member__toggle");
@@ -1438,7 +1441,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await records.locator("[data-drawer='k3']").click();
       await records.locator(".member__note", { hasText: "older than the twenty the store keeps" }).waitFor();
       assert.equal(await records.locator(".member__toggle").count(), 0);
-      for (let i = 0; i < 20 && watched("unsub").length === 0; ++i) {
+      for (let i = 0; i < 20 && (watched("unsub").length === 0 || watched("sub").length < 2); ++i) {
         await page.waitForTimeout(50);
       }
       assert.deepEqual(watched("sub"), ["lantern.record/k1", "lantern.record/k3"]);
