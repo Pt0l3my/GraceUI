@@ -97,6 +97,11 @@ constinit std::atomic<std::uint32_t> g_last_granted{0};
 // confined, so that a close that finds it unset leaves the granting thread to undo its own confinement.
 constinit std::atomic<bool> g_clipped{false};
 constinit std::atomic<std::int32_t> g_saved_clip[4]{};
+// The cursor where a grant found it, in client pixels, read by the thread that asked for input (the window's thread at
+// the menu key, a mod's own thread for its request), so that the holder's first frame starts its pointer there with no
+// call into the system on the present thread (D343: under Wine and Proton each such call is a round trip to the
+// server, up to a millisecond). Packed: the holder's generation in the high 32 bits, then x and y, 16 bits each.
+constinit std::atomic<std::uint64_t> g_grant_cursor{0};
 
 // The present thread's: what it last fed Dear ImGui, and the holder's modifier keys as Dear ImGui last heard them (one
 // bit each: left and right Shift, Ctrl, Alt and the Windows keys, in that order).
@@ -104,6 +109,7 @@ struct Fed {
   std::uint32_t generation;
   bool active;
   std::uint8_t modifiers;
+  bool cursor_pending;  // a holder of the mouse whose start the grant's noted cursor has not given yet (D343)
 };
 constinit Fed g_fed{};
 
@@ -167,6 +173,21 @@ bool confine_cursor(bool first) noexcept {
     g_clipped.store(true, std::memory_order_seq_cst);
   }
   return true;
+}
+
+// Notes where the cursor is for the holder just granted (D343); a cursor that cannot be read is noted as none.
+void note_grant_cursor(std::uint32_t generation) noexcept {
+  const HWND target = g_window.load(std::memory_order_acquire);
+  POINT cursor{};
+  if (target == nullptr || !GetCursorPos(&cursor) || !ScreenToClient(target, &cursor)) {
+    g_grant_cursor.store(0, std::memory_order_release);
+    return;
+  }
+  const auto bits = [](LONG value) {
+    return std::uint64_t{static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp<LONG>(value, -32768, 32767)))};
+  };
+  g_grant_cursor.store((std::uint64_t{generation} << 32) | (bits(cursor.x) << 16) | bits(cursor.y),
+                       std::memory_order_release);
 }
 
 void restore_cursor() noexcept {
@@ -661,6 +682,9 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
   if (answer.answer == grace::input::Answer::granted &&
       g_last_granted.exchange(answer.holder.generation, std::memory_order_acq_rel) != answer.holder.generation) {
     log_line("%s holds input", kind_name(answer.holder.kind));
+    if ((answer.holder.wants & grace::input::want_mouse) != 0) {
+      note_grant_cursor(answer.holder.generation);  // here, on the asking thread, not in the holder's first frame
+    }
     if ((answer.holder.wants & grace::input::want_mouse) != 0 && confine_cursor(true)) {
       // The holder may have ended between its grant and the confinement (focus loss, on the window's thread), and that
       // close found nothing to put back: the confinement is undone here. g_clipped is stored above, the holder read
@@ -836,8 +860,6 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
     forget_input(io);  // a new holder, or the end of one: key-ups for everything Dear ImGui saw held (§5.1)
     g_fed.generation = holder.generation;
     g_fed.active = active;
-    POINT cursor{};
-    const HWND target = g_window.load(std::memory_order_acquire);
     g_menu_x = -1.0f;  // a new holder: where the pointer is, the menu learns from its first move
     g_menu_y = -1.0f;
     // The motion pointer starts where the cursor is, or at the client area's centre (D232); counts from before are
@@ -847,8 +869,18 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
     for (std::atomic<std::int32_t>* counts : {&g_motion_raw_x, &g_motion_raw_y, &g_motion_dinput_x, &g_motion_dinput_y}) {
       counts->store(0, std::memory_order_relaxed);
     }
-    if (active && holder.takes(grace::input::want_mouse) && target != nullptr && GetCursorPos(&cursor) &&
-        ScreenToClient(target, &cursor)) {
+    g_fed.cursor_pending = active && holder.takes(grace::input::want_mouse);
+  }
+  // Where the grant found the cursor (D343): read on the thread that asked, never here. The asking thread notes it just
+  // after the grant, so the holder's first frame may come before it: it is taken in the first frame that finds it,
+  // unless the player has moved the mouse meanwhile.
+  if (g_fed.cursor_pending && active) {
+    const std::uint64_t at_grant = g_grant_cursor.load(std::memory_order_acquire);
+    if (holder.generation != 0 && static_cast<std::uint32_t>(at_grant >> 32) == holder.generation) {
+      g_fed.cursor_pending = false;
+      POINT cursor{};
+      cursor.x = static_cast<std::int16_t>(static_cast<std::uint16_t>((at_grant >> 16) & 0xFFFFu));
+      cursor.y = static_cast<std::int16_t>(static_cast<std::uint16_t>(at_grant & 0xFFFFu));
       g_motion_x = static_cast<float>(cursor.x);
       g_motion_y = static_cast<float>(cursor.y);
       io.AddMousePosEvent(scaled(cursor.x, width, g_client_width.load(std::memory_order_relaxed)),
@@ -882,6 +914,7 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
     if (event.type == HolderEvent::Type::mouse_move) {
       move = event;
       moved = true;
+      g_fed.cursor_pending = false;  // the window's position is newer than the grant's (D343)
       g_motion_x = static_cast<float>(event.a);  // a position the window gave: the motion pointer goes on from it (D232)
       g_motion_y = static_cast<float>(event.b);
       continue;
@@ -919,6 +952,7 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
     const std::int32_t client_width = g_client_width.load(std::memory_order_relaxed);
     const std::int32_t client_height = g_client_height.load(std::memory_order_relaxed);
     if ((dx != 0 || dy != 0) && client_width > 0 && client_height > 0) {
+      g_fed.cursor_pending = false;  // the mouse moved before the grant's position came (D343)
       g_motion_x = std::clamp(g_motion_x + static_cast<float>(dx), 0.0f, static_cast<float>(client_width - 1));
       g_motion_y = std::clamp(g_motion_y + static_cast<float>(dy), 0.0f, static_cast<float>(client_height - 1));
       HolderEvent motion;
