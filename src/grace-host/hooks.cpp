@@ -29,6 +29,7 @@
 #include "draw.h"
 #include "draw_alloc.h"
 #include "draw_atlas.h"
+#include "folder.h"
 #include "hooks_input.h"
 #include "hooks_vtable.h"
 #include "input.h"
@@ -947,6 +948,7 @@ void run_init() noexcept {
   // hooks go in all the same, input off from the start (D88).
   const auto step = [](std::uint32_t n) { state::init_step.store(n, std::memory_order_release); };
   step(1);
+  folder::check();          // GraceUI's own files against graceui.toml, before any is read (§2.9's table, D335)
   atlas::load_own_fonts();  // GraceUI's notices' face, read here so that warm-up reads no file (§3.16)
   step(2);
   const HWND window = wait_for_game_window();

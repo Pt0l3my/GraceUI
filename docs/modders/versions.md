@@ -17,7 +17,10 @@ ABI 1.8, protocol minors as protocol 1.20.
 | `LICENSE.txt`, `NOTICE.txt`, `README.txt` | GraceUI's licence and the third-party work it carries |
 | `user\` | Written at run time: GraceUI's settings and paired devices; in no release, and kept when a release is copied over (D84) |
 
-GraceUI loads only what `graceui.toml` lists, and the server serves only the web files it lists (§2.7).
+GraceUI loads only what `graceui.toml` lists, and the server serves only the web files it lists (§2.7). At start it
+checks every other file the list names (`graceui.dll`, the fonts, the licence and notices) by size and SHA-256: one
+that fails is not loaded, and one of GraceUI's own notices and GraceUI › Compatibility name it by its name in the
+folder (D335). A folder with no `graceui.toml`, as a build's, is not checked.
 
 **A second copy.** The first `GraceUI_RequestApi` in the process takes a per-process mutex, and the copy that takes it
 starts the host (D72). A copy loaded from another folder installs no hook, answers null to every request from its

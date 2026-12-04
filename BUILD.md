@@ -489,7 +489,9 @@ anti-cheat hit by each clause ("anti-cheat", "anti-cheat-parent"); two example m
 found before the game's ("decoy-window"), the shared atlas running out of room ("atlas-full"), a request made while
 the first is still running ("slow-first"), a second copy with a long name ("long-name") and the game moving to a new
 device ("device-change"); a mod of EldenNet's kind beside a second copy, each way round ("copy-beside-mod", "copy-beside-mod-reversed",
-D240); and the menu by pad alone ("menu-pad", D242). Each scenario whose first `GraceUI_RequestApi`
+D240); the menu by pad alone ("menu-pad", D242); and GraceUI's folder against its `graceui.toml`, from copies of the
+build's GraceUI folder in `bin\`, whole and then half-copied, a font changed and `NOTICE.txt` gone ("whole-folder",
+"half-copied", D335). Each scenario whose first `GraceUI_RequestApi`
 matters has a process of its own: the anti-cheat check and the mutex are the first request's (D133, D135). A test build
 is told to look for names of the harness's own (`GraceUI_Test_SetAntiCheatNames`): `grace-harness-shield.dll`, loaded
 before the first request, and `grace-harness.exe`, every scenario's parent; no anti-cheat software, and no file named
@@ -609,6 +611,8 @@ answers `ERROR_DEVICE_NOT_CONNECTED`, which the checks require unchanged.
 | two copies at once | (the copies scenario) Of two copies asked at once from two threads, exactly one answers a table; the other idles, and the active one names it once |
 | found by scan | (found-by-scan) With no module named `graceui.dll`, the example finds a copy named `grace-renamed.dll` by its scan, at its first look |
 | found by path | (found-by-path) With no copy loaded, the example loads `GraceUI\graceui.dll` from the game's folder |
+| a whole folder | (whole-folder, D335) Every file `graceui.toml` lists matching: no notice, GraceUI › Compatibility's folder line passed, and the log says they match |
+| a half-copied folder | (half-copied, D335) A font changed and `NOTICE.txt` gone: one notice of GraceUI's own and the Compatibility page's folder line name both by relative name, never a path, the log names each, and the changed font is never read |
 | anti-cheat hit | (anti-cheat) A module named as the check was told: the notice-only mode by the module clause, input off, the hooks installed as usual, GraceUI's own notice and log line |
 | inactive (anti-cheat) | `connect` answers inactive (anti-cheat) with a handle; `notice` works; the other sixteen slots answer inactive; the example connected and posted its notice |
 | notices only | The test panel on: the three notices are drawn, GraceUI's own first, and nothing else |

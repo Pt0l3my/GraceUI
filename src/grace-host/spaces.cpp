@@ -24,6 +24,7 @@
 #include "anticheat.h"
 #include "display.h"
 #include "draw_atlas.h"
+#include "folder.h"
 #include "grace/abi/spin.h"
 #include "grace/abi/text.h"
 #include "grace/serve/server.h"
@@ -627,6 +628,30 @@ protocol::Json about_body() {
             item("Type", "Cinzel, EB Garamond, Noto Sans and Noto Sans Mono, under the SIL Open Font Licence")}}};
 }
 
+// GraceUI › Compatibility (§2.9, D335): its folder's check against graceui.toml, then each connected mod, the GraceUI
+// it asks for and the ABI it was built against. A mod built against a later ABI minor runs with what this one has,
+// its calls checked by size (D74): a warning, not a failure.
+protocol::Json compatibility_body() {
+  const auto version_words = [](std::uint32_t packed) {
+    return std::to_string(GRACEUI_VERSION_MAJOR(packed)) + "." + std::to_string(GRACEUI_VERSION_MINOR(packed)) + "." +
+           std::to_string(GRACEUI_VERSION_PATCH(packed));
+  };
+  const folder::Outcome own = folder::outcome();
+  protocol::Json checks = protocol::Json::array();
+  checks.push_back({{"label", "GraceUI's folder"}, {"state", own.state}, {"detail", own.detail}});
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; session::consumers().info(i, info); ++i) {
+    const bool later = info.abi_minor > GRACEUI_ABI1_MINOR;
+    std::string detail = "Built against ABI 1." + std::to_string(info.abi_minor) + (info.floor != 0
+                             ? "; asks for GraceUI " + version_words(info.floor) + " or later"
+                             : std::string()) +
+                         ". This is GraceUI " + version_text() + " with ABI 1." + std::to_string(GRACEUI_ABI1_MINOR) +
+                         (later ? ": it runs without what the later ABI adds." : ".");
+    checks.push_back({{"label", info.name}, {"state", later ? "warn" : "pass"}, {"detail", std::move(detail)}});
+  }
+  return {{"checks", std::move(checks)}};
+}
+
 protocol::Json dashboard_body(const grace::spaces::OwnSpace& own) {
   const protocol::Json& enabled = own.store().held("dashboard.enabled");
   std::string address;
@@ -733,6 +758,8 @@ void refresh_topics(grace::spaces::OwnSpace& own) {
                                     std::pair<const char*, protocol::Json>{"graceui.notices", notices_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.hotkeys", hotkeys_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.about", about_body()},
+                                    std::pair<const char*, protocol::Json>{"graceui.compatibility",
+                                                                           compatibility_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.dashboard", dashboard_body(own)},
                                     std::pair<const char*, protocol::Json>{"graceui.devices", devices_body()}}) {
     const protocol::Json* now = own.state_of(topic);

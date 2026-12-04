@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -41,6 +42,25 @@ struct ListedFile {
 // graceui.toml's web files: true with `out` set, or false with `why`, a fixed text that names a line number at most,
 // never the file's contents.
 bool parse_manifest(std::string_view text, std::vector<ListedFile>& out, std::string& why) noexcept;
+
+// graceui.toml's other files (graceui.dll, the fonts, the licence and notices), each by its name in GraceUI's folder
+// ("fonts/Cinzel-Bold.ttf", the same segments a web file's name takes), for the host's check before it loads one
+// (§2.9's table, D335): true with `out` set, or false with `why` as parse_manifest's, the list read by the same rules.
+bool parse_manifest_files(std::string_view text, std::vector<ListedFile>& out, std::string& why) noexcept;
+
+// GraceUI's own files against graceui.toml (§2.9's table, D335): every file the list names outside web/, each read
+// whole and compared by size and SHA-256 (the web files are the server's to check, §7.2 item 15). `no_list` where the
+// folder holds no graceui.toml (a build's folder; a release always carries one), `unreadable` where the list cannot be
+// read or parsed, else `checked` with the names that failed: missing, not a regular file, or of another size or hash.
+// Names are as the list gives them, never a path (PV5).
+struct FolderCheck {
+  enum class State : std::uint8_t { checked, no_list, unreadable };
+  State state = State::checked;
+  std::string why;                  // for `unreadable`: parse_manifest_files' words, or that it could not be read
+  std::vector<std::string> failed;  // for `checked`, in the list's order
+  std::size_t checked_files = 0;
+};
+FolderCheck check_folder(const std::filesystem::path& folder) noexcept;
 
 // A listed web file's name, as above (without "web/").
 bool valid_web_name(std::string_view name) noexcept;

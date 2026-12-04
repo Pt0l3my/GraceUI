@@ -35,6 +35,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -12172,6 +12174,56 @@ void run_found_by_path() {
   grace.print_log();
 }
 
+// GraceUI's folder against its graceui.toml (U9, §2.9's table, D335), from a copy of the build's GraceUI folder: whole,
+// every file it lists matching, nothing is said and GraceUI › Compatibility passes its folder; half-copied, a font
+// changed and NOTICE.txt gone, one notice of GraceUI's own and its Compatibility line name both by relative name,
+// never a path, the changed font left out, and the log says so for each.
+void run_folder_check(const std::wstring& dll, bool damaged) {
+  using grace::protocol::Json;
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  (void)start_host(game, grace);
+  const Json body = own_topic(game, grace, "graceui.compatibility", [](const Json& b) {
+    return b.is_object() && b.contains("checks") && b["checks"].is_array() && !b["checks"].empty() &&
+           b["checks"][0].value("state", "wait") != "wait";
+  });
+  const Json first = body.is_object() && body.contains("checks") && body["checks"].is_array() && !body["checks"].empty()
+                         ? body["checks"][0]
+                         : Json::object();
+  const std::string state = first.value("state", "");
+  const std::string detail = first.value("detail", "");
+  std::string said;
+  for (const GraceUiTestNotice& notice : grace.notices()) {
+    if (notice.owner == 0 && std::strstr(notice.text, "GraceUI's folder") != nullptr) {
+      said = notice.text;
+    }
+  }
+  if (!damaged) {
+    check(said.empty() && state == "pass" && grace.logged("graceui.toml lists outside web/ match it"),
+          "a whole folder", "every file graceui.toml lists matching: no notice (%s), GraceUI › Compatibility's folder "
+          "line %s (\"%s\"), and the log %s",
+          said.empty() ? "none" : said.c_str(), state.c_str(), detail.c_str(),
+          grace.logged("match it") ? "says they match" : "SAYS NOTHING");
+    return;
+  }
+  const std::string expected =
+      "GraceUI's folder is damaged or half-copied: NOTICE.txt and fonts/Cinzel-Bold.ttf do not match its graceui.toml, "
+      "so GraceUI does not use them. Install GraceUI again.";
+  const bool no_path = said.find('\\') == std::string::npos && said.find(':') == said.find(": ");
+  const bool logged = grace.logged("fonts/Cinzel-Bold.ttf does not match graceui.toml") &&
+                      grace.logged("NOTICE.txt does not match graceui.toml");
+  check(said == expected && no_path && state == "fail" && detail == expected && logged, "a half-copied folder",
+        "a font changed and NOTICE.txt gone: GraceUI's own notice \"%s\"%s; GraceUI › Compatibility's folder line %s "
+        "(\"%s\"); the log names %s",
+        said.c_str(), no_path ? "" : " (NAMES A PATH)", state.c_str(), detail.c_str(), logged ? "both" : "NOT BOTH");
+  check(!grace.logged("Cinzel-Bold.ttf is missing or not a font"), "a half-copied folder's font",
+        "the changed font is left out by the folder's check, never read as a font (%s)",
+        grace.logged("Cinzel-Bold.ttf is missing or not a font") ? "IT WAS READ" : "it was not");
+}
+
 // A simulated anti-cheat hit by the module clause (D88, D133): a module of the harness's own, whose name the test build
 // is told to look for, is loaded before GraceUI's first request.
 void run_anti_cheat(const std::wstring& dll) {
@@ -12675,6 +12727,10 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"found-by-path") {
     std::printf("-- scenario: the example loads GraceUI from the game's folder\n");
     run_found_by_path();
+  } else if (scenario == L"whole-folder" || scenario == L"half-copied") {
+    std::printf("-- scenario: GraceUI's folder against its graceui.toml, %s (U9, D335)\n",
+                scenario == L"whole-folder" ? "whole" : "half-copied");
+    run_folder_check(dll, scenario == L"half-copied");
   } else if (scenario == L"anti-cheat") {
     std::printf("-- scenario: an anti-cheat hit by the module clause\n");
     run_anti_cheat(dll);
@@ -12883,6 +12939,34 @@ int wmain(int argc, wchar_t** argv) {
       run(L"pairing", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // G9: the app's page
       run(L"free-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D234
       run(L"hello-space", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D283
+      // whole-folder and half-copied (U9, D335): GraceUI from a copy of the build's GraceUI folder, whole, then with a
+      // font changed (its size kept) and NOTICE.txt gone.
+      for (const bool damaged : {false, true}) {
+        const std::filesystem::path built = std::filesystem::path(folder_of_this_program()) / L".." / L"GraceUI";
+        const std::filesystem::path copy =
+            std::filesystem::path(folder_of_this_program()) / (damaged ? L"half-copied" : L"whole-folder");
+        std::error_code error;
+        std::filesystem::remove_all(copy, error);
+        error.clear();
+        std::filesystem::copy(built, copy, std::filesystem::copy_options::recursive, error);
+        if (!error && damaged) {
+          std::fstream font(copy / L"fonts" / L"Cinzel-Bold.ttf", std::ios::in | std::ios::out | std::ios::binary);
+          char byte = 0;
+          font.seekg(1000);
+          font.read(&byte, 1);
+          byte = static_cast<char>(byte ^ 0x5A);
+          font.seekp(1000);
+          font.write(&byte, 1);
+          font.close();
+          std::filesystem::remove(copy / L"NOTICE.txt", error);
+        }
+        if (error) {
+          check(false, damaged ? "half-copied scenario" : "whole-folder scenario", "its folder could not be made");
+        } else {
+          run(damaged ? L"half-copied" : L"whole-folder", (copy / L"graceui.dll").wstring(), this_program());
+        }
+        std::filesystem::remove_all(copy, error);
+      }
       DeleteFileW(settings_file_of(folder_of_this_program() + L"..\\GraceUI\\graceui.dll").c_str());  // D179: none left
       // found-by-path runs from a folder of its own, as a game's folder: the harness, the example, and GraceUI in
       // GraceUI\graceui.dll, which nothing else loads.

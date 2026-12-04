@@ -12,6 +12,7 @@ add_library(grace_host STATIC
   draw.cpp
   draw_alloc.cpp
   draw_atlas.cpp
+  folder.cpp
   hooks.cpp
   hooks_input.cpp
   hooks_vtable.c

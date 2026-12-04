@@ -274,7 +274,8 @@ std::string_view content_type_of(std::string_view name) noexcept {
 
 namespace {
 
-bool parse_lines(std::string_view text, std::vector<ListedFile>& out, std::string& why) {
+bool parse_lines(std::string_view text, std::vector<ListedFile>& out, std::string& why,
+                 std::vector<ListedFile>* others) {
   {
     if (text.size() > kMaxManifest) {
       return refuse(why, 0, "longer than the server reads");
@@ -365,7 +366,15 @@ bool parse_lines(std::string_view text, std::vector<ListedFile>& out, std::strin
         return refuse(why, number, "a file without exactly its size and sha256");
       }
       if (!key.starts_with("web/")) {
-        continue;  // graceui.dll, the fonts and the notices: checked by others, never served
+        // graceui.dll, the fonts and the notices: never served; the host checks them (D335).
+        if (others != nullptr) {
+          if (!valid_web_name(key)) {
+            return refuse(why, number, "a file's name the list does not take");
+          }
+          file.name = key;
+          others->push_back(std::move(file));
+        }
+        continue;
       }
       file.name = key.substr(4);
       if (!valid_web_name(file.name) || content_type_of(file.name).empty()) {
@@ -386,7 +395,7 @@ bool parse_manifest(std::string_view text, std::vector<ListedFile>& out, std::st
   try {
     out.clear();
     why.clear();
-    if (parse_lines(text, out, why)) {
+    if (parse_lines(text, out, why, nullptr)) {
       return true;
     }
   } catch (...) {
@@ -394,6 +403,103 @@ bool parse_manifest(std::string_view text, std::vector<ListedFile>& out, std::st
   }
   out.clear();  // a list that fails serves nothing of itself
   return false;
+}
+
+bool parse_manifest_files(std::string_view text, std::vector<ListedFile>& out, std::string& why) noexcept {
+  try {
+    out.clear();
+    why.clear();
+    std::vector<ListedFile> web;
+    if (parse_lines(text, web, why, &out)) {
+      return true;
+    }
+  } catch (...) {
+    why = "graceui.toml: could not be read";
+  }
+  out.clear();
+  return false;
+}
+
+namespace {
+
+// Whether a regular file of exactly `size` bytes, read in pieces, has this SHA-256: GraceUI's own files, up to
+// graceui.dll's few megabytes, never held whole.
+bool same_file(const std::filesystem::path& path, std::uint64_t size, const std::array<std::uint8_t, 32>& sha256) {
+  std::error_code error;
+  const std::filesystem::file_status status = std::filesystem::symlink_status(path, error);
+  if (error || !std::filesystem::is_regular_file(status) || std::filesystem::file_size(path, error) != size || error) {
+    return false;
+  }
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return false;
+  }
+  Sha256 hash;
+  std::array<char, 65536> piece{};
+  std::uint64_t total = 0;
+  while (in) {
+    in.read(piece.data(), static_cast<std::streamsize>(piece.size()));
+    const std::streamsize got = in.gcount();
+    if (got <= 0) {
+      break;
+    }
+    total += static_cast<std::uint64_t>(got);
+    hash.update(std::string_view(piece.data(), static_cast<std::size_t>(got)));
+  }
+  return total == size && hash.finish() == sha256;
+}
+
+}  // namespace
+
+FolderCheck check_folder(const std::filesystem::path& folder) noexcept {
+  FolderCheck out;
+  try {
+    const std::filesystem::path manifest_path = folder / "graceui.toml";
+    std::error_code error;
+    if (!std::filesystem::exists(manifest_path, error) && !error) {
+      out.state = FolderCheck::State::no_list;
+      return out;
+    }
+    const std::uintmax_t size = std::filesystem::file_size(manifest_path, error);
+    std::string text;
+    if (!error && size <= kMaxManifest) {
+      std::ifstream in(manifest_path, std::ios::binary);
+      text.assign(static_cast<std::size_t>(size), '\0');
+      in.read(text.data(), static_cast<std::streamsize>(size));
+      if (!in || static_cast<std::uintmax_t>(in.gcount()) != size) {
+        error = std::make_error_code(std::errc::io_error);
+      }
+    }
+    if (error || size > kMaxManifest) {
+      out.state = FolderCheck::State::unreadable;
+      out.why = "graceui.toml could not be read";
+      return out;
+    }
+    std::vector<ListedFile> listed;
+    if (!parse_manifest_files(text, listed, out.why)) {
+      out.state = FolderCheck::State::unreadable;
+      return out;
+    }
+    for (const ListedFile& file : listed) {
+      ++out.checked_files;
+      // Its name's segments, joined as the platform joins them: never a name made from anything but the list's.
+      std::filesystem::path path = folder;
+      std::size_t start = 0;
+      while (start <= file.name.size()) {
+        const std::size_t end = std::min(file.name.find('/', start), file.name.size());
+        path /= file.name.substr(start, end - start);
+        start = end + 1;
+      }
+      if (!same_file(path, file.size, file.sha256)) {
+        out.failed.push_back(file.name);
+      }
+    }
+  } catch (...) {
+    out = FolderCheck{};
+    out.state = FolderCheck::State::unreadable;
+    out.why = "graceui.toml could not be read";
+  }
+  return out;
 }
 
 namespace detail {
