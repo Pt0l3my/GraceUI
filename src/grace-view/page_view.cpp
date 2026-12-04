@@ -5931,6 +5931,38 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const TextField wrapped(words, words.size() + 4);
       return wrapped.wrap(w, [&c, role](std::string_view run) { return c.width(run, role); }).size();
     };
+    // Code in the mono face, its line breaks kept and each line wrapped to `w` (D332): a tab is four spaces and any other
+    // control a space; what follows a break is drawn `indent` in, so that no wrapped line passes for a line of its own.
+    const auto wrap_code = [&c](std::string_view text, float w, float indent, CodeWrap& into) {
+      const auto measure = [&c](std::string_view run) { return c.width(run, TypeRole::num); };
+      into.text.clear();
+      into.lines.clear();
+      std::size_t at = 0;
+      while (true) {
+        const std::size_t nl = text.find('\n', at);
+        std::string line;
+        for (const char ch : text.substr(at, nl == std::string_view::npos ? std::string_view::npos : nl - at)) {
+          line += ch == '\t' ? std::string(4, ' ') : std::string(1, ch);
+        }
+        const TextField first(line, line.size() + 4);
+        const std::size_t base = into.text.size();
+        into.text += first.text();
+        const std::vector<TextField::Line> head = first.wrap(w, measure);
+        into.lines.push_back({base + head.front().begin, base + head.front().end, false});
+        if (head.size() > 1) {
+          // The rest of the line, wrapped again at the narrower width its indent leaves.
+          const std::size_t from = head.front().end;
+          const TextField rest(std::string_view(first.text()).substr(from), first.text().size() - from + 4);
+          for (const TextField::Line& l : rest.wrap(std::max(1.0f, w - indent), measure)) {
+            into.lines.push_back({base + from + l.begin, base + from + l.end, true});
+          }
+        }
+        if (nl == std::string_view::npos) {
+          break;
+        }
+        at = nl + 1;
+      }
+    };
     const float W = viewport.width;
     const float H = viewport.height;
     out.clips.push_back(Rect{0, 0, W, H});
@@ -7655,6 +7687,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               y += std::round(8 * s + line_height(TypeRole::display_md, s) + 12 * s);
             }
             const float gap = std::round(10 * s);
+            if (code_wraps_topic_ != topic) {  // another document: the last one's wraps let go
+              code_wraps_.clear();
+              code_wraps_topic_ = topic;
+            }
+            std::size_t code_n = 0;
             for (const DocBlock& b : doc.blocks) {
               switch (b.kind) {
                 case DocBlock::Kind::heading: {
@@ -7690,23 +7727,36 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   y += gap;
                   break;
                 case DocBlock::Kind::code: {
+                  // Its lines wrapped to the block (D332), as the browser's are, the wrap kept between layouts; only
+                  // the lines in view drawn, so that a long block costs what is seen of it.
                   const float pad = std::round(10 * s);
                   const float lh = line_height(TypeRole::num, s);
-                  std::vector<std::string_view> lines;
-                  std::string_view rest(b.text);
-                  while (true) {
-                    const std::size_t nl = rest.find('\n');
-                    lines.push_back(rest.substr(0, nl));
-                    if (nl == std::string_view::npos) {
-                      break;
-                    }
-                    rest.remove_prefix(nl + 1);
+                  const float tw = std::max(1.0f, bw - 2 * pad);
+                  const float indent = std::round(c.width("  ", TypeRole::num));
+                  if (code_wraps_.size() <= code_n) {
+                    code_wraps_.resize(code_n + 1);
                   }
-                  const float h = lh * static_cast<float>(lines.size()) + 2 * pad;
+                  CodeWrap& wrap = code_wraps_[code_n++];
+                  const std::size_t hash = std::hash<std::string>{}(b.text);
+                  if (wrap.lines.empty() || wrap.hash != hash || wrap.width != tw || wrap.scale != s ||
+                      wrap.generation != fonts.generation) {
+                    wrap_code(b.text, tw, indent, wrap);
+                    wrap.hash = hash;
+                    wrap.width = tw;
+                    wrap.scale = s;
+                    wrap.generation = fonts.generation;
+                  }
+                  const float h = lh * static_cast<float>(wrap.lines.size()) + 2 * pad;
                   c.fill(Rect{bx, y, bw, h}, Colour::ground_well, std::round(tokens::radius::control * s));
-                  for (std::size_t i = 0; i < lines.size(); ++i) {
-                    c.text(lines[i], TypeRole::num, bx + pad, y + pad + lh * static_cast<float>(i), bw - 2 * pad,
-                           Colour::ink_body);
+                  for (std::size_t i = 0; i < wrap.lines.size(); ++i) {
+                    const float ly = y + pad + lh * static_cast<float>(i);
+                    if (ly + lh < page_area.y || ly > page_area.bottom()) {
+                      continue;
+                    }
+                    const CodeWrap::Line& line = wrap.lines[i];
+                    const float in = line.continued ? indent : 0.0f;
+                    c.text(std::string_view(wrap.text).substr(line.begin, line.end - line.begin), TypeRole::num,
+                           bx + pad + in, ly, tw - in + 1, Colour::ink_body);
                   }
                   y += h + gap;
                   break;
@@ -8086,18 +8136,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                       const float vw = inner_w - label_w;
                       std::string_view rest(value);
                       float fy = y + std::round(4 * s);
-                      const auto put = [&](std::string_view line) {
-                        c.text(line, role, inner_x + label_w, fy, vw, Colour::ink_body);
+                      const auto put = [&](std::string_view line, float in = 0.0f) {
+                        c.text(line, role, inner_x + label_w + in, fy, vw - in, Colour::ink_body);
                         fy += lh;
                       };
-                      while (true) {
-                        // Its line breaks kept; a code field's lines as they are, any other's words wrapped to its
-                        // column, so that every word of it shows (EldenNet's "What happened", up to 2000 characters).
+                      if (code) {
+                        // A code field's lines wrapped as a document's code is (D332), what follows a break indented.
+                        CodeWrap wrapped;
+                        const float indent = std::round(c.width("  ", TypeRole::num));
+                        wrap_code(value, std::max(1.0f, vw), indent, wrapped);
+                        for (const CodeWrap::Line& line : wrapped.lines) {
+                          put(std::string_view(wrapped.text).substr(line.begin, line.end - line.begin),
+                              line.continued ? indent : 0.0f);
+                        }
+                        rest = {};
+                      }
+                      while (!code) {
+                        // Its line breaks kept, its words wrapped to its column, so that every word of it shows
+                        // (EldenNet's "What happened", up to 2000 characters).
                         const std::size_t nl = rest.find('\n');
                         const std::string_view line = rest.substr(0, nl);
-                        if (code) {
-                          put(line);
-                        } else {
+                        {
                           std::string run;
                           std::size_t at = 0;
                           while (at <= line.size()) {

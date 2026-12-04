@@ -11,6 +11,7 @@ import type { DocBlock, Span } from "../model/document.ts";
 import { MapChoiceContext, MasterContext, ScopeContext, topicFor } from "./context.ts";
 import { useLiveTopic } from "./components.tsx";
 import { chooseByHand, domId } from "./view-state.ts";
+import { CodeBlock } from "./code.tsx";
 import { signal } from "@preact/signals";
 
 /** The document a followed link asked for, by "space/page/doc", and the element id of its heading if it named one:
@@ -71,7 +72,7 @@ function Block({ b, space, page, doc, keys }: { b: DocBlock; space: string; page
       return b.ordered ? <ol class="doc__list">{items}</ol> : <ul class="doc__list">{items}</ul>;
     }
     case "code":
-      return <pre class="doc__code"><code>{b.text}</code></pre>;
+      return <CodeBlock text={b.text} />;
     case "table":
       return (
         <table class="table doc__table">

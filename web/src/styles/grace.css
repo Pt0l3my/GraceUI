@@ -1764,7 +1764,16 @@ button.lives-in, button.link, button.quick__home {
   font-size: var(--type-num-size);
   line-height: var(--type-num-line);
   color: var(--ink-body);
-  white-space: pre;
+  white-space: pre-wrap;  /* each line wrapped to the block (D332), as in game; never scrolled sideways */
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+/* A line of code: what follows a break drawn two characters in, so that no wrapped line passes for a line of its own. */
+.doc__code-line {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
 }
 
 .doc code {
