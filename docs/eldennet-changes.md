@@ -2545,3 +2545,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   space folder with nothing published; your pages with their data stay in your own goldens (G20). If you want the
   published walk over your space folder's `topics.json` and `paged.json`, say so and it can follow as an option of both.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 143. The spike report reads a run's files for anything personal, and run C (2026-12-04, D337; GraceUI 0.2.116)
+
+- **What changed.** `tools/grace-spike/report.py` scans each run's `graceui-spike.jsonl`, `graceui-log.txt` and
+  `graceui-faults.txt` for a path, a user's folder, an e-mail address, a SteamID, a key or a non-loopback IPv4 address:
+  a hit fails the run (`nothing_personal`), by kind, file and line, never by its text. A run without the log leaves the
+  rule unmeasured and optional. The spike README (`tools/grace-spike/README.md`) gains run C, GraceUI's folder
+  half-copied in game (about 3 minutes, optional, with any run's launch), answered by hand as `folder_notice=yes|no`,
+  and a table of what the runs answer of GraceUI's criteria U2, U3, U4, U7, U8 and U9 and what each still needs.
+- **For EldenNet.** At the next spike package: carry the README as it is, and, if you list GraceUI's runs in your own
+  README, add run C after B (no launcher change: it uses any run's launch). `report.py`'s new rule needs nothing of the
+  package. Nothing else to change.
+- **No change to the test build, the observer, the protocol or the ABI** (1.26, 1.14).
