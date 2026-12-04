@@ -44,6 +44,16 @@ id = "lantern.keepers"
 shape = "state"
 
 [[topic]]
+id = "lantern.records"  # the keepers' records, one a row: each row's drawer draws its record (D330)
+shape = "state"
+
+[[topic]]
+id = "lantern.record"  # a keeper's record, drawn in its row's drawer while that is open (D330); the keeper's words
+shape = "state"
+family = true
+private = true
+
+[[topic]]
 id = "lantern.oils"
 shape = "state"
 
@@ -500,6 +510,12 @@ id = "roster_file"
 title = "From a roster file"
 description = "A harbour roster lists several keepers at once; each keeper it names joins the roster."
 blocks = [{ kind = "upload", command = "keepers.import", submit = "Add a roster file", accept = ".toml, .txt" }]
+
+[[page.sections]]
+id = "records"
+title = "Records"
+description = "What each keeper last wrote for the harbour master. Open a record to read it whole."
+blocks = [{ kind = "component", component = "table", topic = "lantern.records", props = { empty = "No record is kept yet." }, drawer_family = "lantern.record" }]
 
 [[page]]
 id = "demo.lamps"

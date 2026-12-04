@@ -133,3 +133,15 @@ export function parseMember(body: Json | undefined): DrawerMember {
 export function partText(part: DrawerPart): string {
   return part.kind === "text" ? part.runs.map((r) => r.text).join("") : "";
 }
+
+const MEMBER_KEY = /^[a-z0-9._-]+$/;
+
+/** The member a table row's drawer draws (D330): `<drawer_family>/<row id>`, where the block names a drawer family and
+ * the row's id is a member's key (a-z, 0-9, '.', '_', '-'; the member's whole id at most 64 bytes, D215); else null. */
+export function drawerMember(block: { drawer_family?: string }, row: JsonObject): string | null {
+  if (block.drawer_family === undefined || typeof row.id !== "string" || !MEMBER_KEY.test(row.id)) {
+    return null;
+  }
+  const member = `${block.drawer_family}/${row.id}`;
+  return encoder.encode(member).length <= 64 ? member : null;
+}

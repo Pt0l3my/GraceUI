@@ -23,6 +23,8 @@ import { domId, filters } from "./view-state.ts";
 import { FRESH } from "../model/filter.ts";
 import { shareOf } from "../model/share.ts";
 import { MapView } from "./map-view.tsx";
+import { MemberParts } from "./member.tsx";
+import { drawerMember } from "../model/parts.ts";
 import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 
@@ -340,6 +342,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const moved = movable.slice(movable.length - moving);
   const columns = allColumns.filter((c) => !moved.includes(c));
   const drawerColumns = [...moved, ...labelled.filter((c) => c.drawer === true)];
+  const marked = drawerColumns.length > 0 || block.drawer_family !== undefined;  // the mark's column (D256, D330)
   const rows = objects(body.rows);
   // Its filter bar (G43, D250): the rows that show, in the order they show, by their index in the space's rows.
   const spec = block.filter_bar;
@@ -414,7 +417,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       {bar.order.length > 0 && <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
         <thead>
           <tr>
-            {drawerColumns.length > 0 && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}
+            {marked && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}
             {columns.map((c) => <th scope="col" key={text(c.id)} class={c.numeric === true ? "num" : undefined}>{text(c.label)}</th>)}
             {actions.length > 0 && <th scope="col" class="table__actions"><span class="visually-hidden">Actions</span></th>}
           </tr>
@@ -422,15 +425,18 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
         <tbody>
           {bar.order.map((i) => rows[i]!).map((r, n) => {
             const rowKey = typeof r.id === "string" && r.id !== "" && !r.id.includes("/") ? r.id : `#${bar.order[n]}`;
-            // A row whose drawer columns are all empty has no drawer: its mark's cell stays, empty (D262).
-            const drawn = drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
+            // A row whose drawer columns are all empty has no drawer: its mark's cell stays, empty (D262); unless its
+            // drawer draws a member of the table's drawer family, named by its id (D330).
+            const member = drawerMember(block, r);
+            const drawn = member !== null ||
+              drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
             const open = drawn && openRow === rowKey;
             const drawerId = domId("drawer", space, block.topic ?? "", rowKey);
             const rowName = first ? text(r[text(first.id) ?? ""]) : null;
             return (
             <Fragment key={rowKey}>
             <tr>
-              {drawerColumns.length > 0 && (
+              {marked && (
                 <td class="table__mark">
                   {drawn && (
                     <button type="button" class="icon-button table__drawer-toggle" aria-expanded={open}
@@ -505,15 +511,18 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             {open && (
               <tr class="table__drawer" id={drawerId}>
                 <td colSpan={columns.length + 1 + (actions.length > 0 ? 1 : 0)}>
-                  <dl class="drawer">
-                    {drawerColumns.filter((c) => text(r[text(c.id) ?? ""]) !== null && text(r[text(c.id) ?? ""]) !== "")
-                      .map((c) => (
-                        <div class="drawer__part" key={text(c.id)}>
-                          <dt class="drawer__label">{text(c.label)}</dt>
-                          <dd class="drawer__value">{text(r[text(c.id) ?? ""])}</dd>
-                        </div>
-                      ))}
-                  </dl>
+                  {drawerColumns.some((c) => text(r[text(c.id) ?? ""]) !== null && text(r[text(c.id) ?? ""]) !== "") && (
+                    <dl class="drawer">
+                      {drawerColumns.filter((c) => text(r[text(c.id) ?? ""]) !== null && text(r[text(c.id) ?? ""]) !== "")
+                        .map((c) => (
+                          <div class="drawer__part" key={text(c.id)}>
+                            <dt class="drawer__label">{text(c.label)}</dt>
+                            <dd class="drawer__value">{text(r[text(c.id) ?? ""])}</dd>
+                          </div>
+                        ))}
+                    </dl>
+                  )}
+                  {member !== null && <MemberParts key={member} space={space} topic={member} base={drawerId} />}
                 </td>
               </tr>
             )}

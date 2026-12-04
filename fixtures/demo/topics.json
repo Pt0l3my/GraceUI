@@ -46,6 +46,93 @@
       }
     ]
   },
+  "lantern.records": {
+    "columns": [
+      {
+        "id": "keeper",
+        "label": "Keeper"
+      },
+      {
+        "id": "written",
+        "label": "Written"
+      }
+    ],
+    "rows": [
+      {
+        "id": "k1",
+        "keeper": "Orla Venn",
+        "written": "Last night"
+      },
+      {
+        "id": "k2",
+        "keeper": "Tamsin Reed",
+        "written": "Yesterday"
+      },
+      {
+        "id": "k3",
+        "keeper": "Ada Marsh",
+        "written": "Last spring"
+      }
+    ]
+  },
+  "lantern.record/k1": {
+    "parts": [
+      {
+        "label": "The harbour master's orders",
+        "folded": true,
+        "text": "Keep the north light burning from dusk to dawn.\nTrim the wick at every bell, and log each trim."
+      },
+      {
+        "label": "Oil drawn",
+        "fields": [
+          {
+            "label": "Kind",
+            "value": "Whale oil"
+          },
+          {
+            "label": "Drawn",
+            "value": "3 pints"
+          },
+          {
+            "label": "Left in the store",
+            "value": "18 pints"
+          }
+        ]
+      },
+      {
+        "label": "The keeper's report",
+        "runs": [
+          {
+            "text": "Lit at dusk, as ordered. "
+          },
+          {
+            "text": "The gulls were loud on the wall all evening. ",
+            "mark": "muted",
+            "note": "Aside"
+          },
+          {
+            "text": "I sang them a sea song. ",
+            "mark": "struck",
+            "note": "Struck from the log"
+          },
+          {
+            "text": "Trimmed at midnight and again at the third bell."
+          }
+        ]
+      }
+    ]
+  },
+  "lantern.record/k2": {
+    "parts": [
+      {
+        "label": "The keeper's report",
+        "text": "Walked the harbour wall at low tide. The third lamp's glass is cracked; a new pane is asked for."
+      }
+    ]
+  },
+  "lantern.record/k3": {
+    "gone": "This record is older than the twenty the store keeps."
+  },
   "lantern.oils": {
     "choices": [
       {

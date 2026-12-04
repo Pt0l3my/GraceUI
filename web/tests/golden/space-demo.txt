@@ -101,6 +101,13 @@ page demo.keepers:
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Drop a .toml or .txt file here, or choose one.
   Add a roster file
+  RECORDS
+  What each keeper last wrote for the harbour master. Open a record to read it whole.
+  DETAILS
+  KEEPER WRITTEN
+  Orla Venn Last night
+  Tamsin Reed Yesterday
+  Ada Marsh Last spring
   RELATED
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.
@@ -396,6 +403,13 @@ page demo.keepers:
   FROM A ROSTER FILE
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Add a roster file: only on the PC the game runs on. Open the browser view there to add a file.
+  RECORDS
+  What each keeper last wrote for the harbour master. Open a record to read it whole.
+  DETAILS
+  KEEPER WRITTEN
+  Orla Venn Last night
+  Tamsin Reed Yesterday
+  Ada Marsh Last spring
   RELATED
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.
@@ -771,6 +785,13 @@ page demo.keepers:
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Drop a .toml or .txt file here, or choose one.
   Add a roster file
+  RECORDS
+  What each keeper last wrote for the harbour master. Open a record to read it whole.
+  DETAILS
+  KEEPER WRITTEN
+  Orla Venn Last night
+  Tamsin Reed Yesterday
+  Ada Marsh Last spring
   RELATED
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.

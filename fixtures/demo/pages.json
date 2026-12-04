@@ -510,6 +510,22 @@
               "accept": ".toml, .txt"
             }
           ]
+        },
+        {
+          "id": "records",
+          "title": "Records",
+          "description": "What each keeper last wrote for the harbour master. Open a record to read it whole.",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "table",
+              "topic": "lantern.records",
+              "props": {
+                "empty": "No record is kept yet."
+              },
+              "drawer_family": "lantern.record"
+            }
+          ]
         }
       ]
     },
@@ -1023,6 +1039,16 @@
     {
       "id": "lantern.keepers",
       "shape": "state"
+    },
+    {
+      "id": "lantern.records",
+      "shape": "state"
+    },
+    {
+      "id": "lantern.record",
+      "shape": "state",
+      "family": true,
+      "private": true
     },
     {
       "id": "lantern.oils",

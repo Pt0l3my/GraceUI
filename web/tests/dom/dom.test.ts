@@ -1229,7 +1229,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     try {
       await openFromRail(page, "lanterns", "demo.keepers");
       // The roster's first cell is its drawer's mark (D256), its second the keeper's name.
-      const names = async () => page.locator(".table tbody tr:not(.table__drawer) td:nth-child(2)").allTextContents();
+      const roster = page.locator("[data-section='roster']");  // the page's Records table has a row k1 too (D330)
+      const names = async () => roster.locator(".table tbody tr:not(.table__drawer) td:nth-child(2)").allTextContents();
       await page.locator(".filter-bar select[data-filter='post']").waitFor();
       // Time kept, longest first: the space's own order here. The Post filter offers All and the posts the rows hold.
       assert.deepEqual(await names(), ["Orla Venn", "Tamsin Reed", "Ada Marsh"]);
@@ -1248,7 +1249,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // The search: nothing matching says so, and Clear filters brings every row back. Nothing went to the space.
       await page.locator(".filter-bar__search").fill("zz");
       await page.locator(".filter-bar__none").waitFor();
-      assert.equal(await page.locator(".table").count(), 0);
+      assert.equal(await roster.locator(".table").count(), 0);
       await page.locator("[data-clear-filters]").click();
       assert.equal((await names()).length, 3);
       assert.equal(await page.locator(".filter-bar__search").inputValue(), "");
@@ -1378,16 +1379,79 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(sent?.args, { on: true });
       // The keepers' roster: Notes is a drawer column, off the row until its drawer opens.
       await openFromRail(page, "lanterns", "demo.keepers");
-      await page.locator("[data-drawer='k1']").waitFor();
-      assert.equal(await page.locator(".table th", { hasText: "Notes" }).count(), 0);
+      const roster = page.locator("[data-section='roster']");  // the page's Records table has a row k1 too (D330)
+      await roster.locator("[data-drawer='k1']").waitFor();
+      assert.equal(await roster.locator(".table th", { hasText: "Notes" }).count(), 0);
       assert.equal(await page.locator(".drawer").count(), 0);
-      await page.locator("[data-drawer='k1']").click();
-      assert.equal(await page.locator("[data-drawer='k1']").getAttribute("aria-expanded"), "true");
-      assert.match((await page.locator(".drawer__value").first().textContent()) ?? "", /Keeps the north light/);
-      await page.locator("[data-drawer='k2']").click();  // one drawer open a table
+      await roster.locator("[data-drawer='k1']").click();
+      assert.equal(await roster.locator("[data-drawer='k1']").getAttribute("aria-expanded"), "true");
+      assert.match((await roster.locator(".drawer__value").first().textContent()) ?? "", /Keeps the north light/);
+      await roster.locator("[data-drawer='k2']").click();  // one drawer open a table
       assert.equal(await page.locator(".drawer").count(), 1);
       assert.match((await page.locator(".drawer__value").first().textContent()) ?? "", /learning the tides/);
       assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a row's drawer draws its member: watched while open, Loading… first, its parts folded or open, fields, " +
+       "text and marked runs with their notes, the space's words for a row gone (D330)", async () => {
+    const { page, close } = await fresh();
+    const watched = (t: "sub" | "unsub") =>
+      host.received.filter((f) => f.t === t && typeof f.topic === "string" && f.topic.startsWith("lantern.record/"))
+        .map((f) => f.topic);
+    try {
+      host.hold("demo", "lantern.record/k1");
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const records = page.locator("[data-section='records']");
+      await records.locator("[data-drawer='k1']").waitFor();
+      assert.deepEqual(watched("sub"), []);  // nothing watched before a drawer opens
+      await records.locator("[data-drawer='k1']").click();
+      await records.locator(".member__note[role='status']", { hasText: "Loading…" }).waitFor();
+      assert.deepEqual(watched("sub"), ["lantern.record/k1"]);
+      host.release("demo", "lantern.record/k1");
+      const toggles = records.locator(".member__toggle");
+      await toggles.nth(2).waitFor();
+      assert.deepEqual((await toggles.allTextContents()).map((t) => t.trim()),
+                       ["The harbour master's orders", "Oil drawn", "The keeper's report"]);
+      // The orders start folded, as the space says; the oil's fields and the report's runs start open.
+      assert.deepEqual(await Promise.all([0, 1, 2].map((i) => toggles.nth(i).getAttribute("aria-expanded"))),
+                       ["false", "true", "true"]);
+      assert.equal(await records.locator(".member__text", { hasText: "Keep the north light" }).count(), 0);
+      assert.deepEqual(await records.locator(".member__fields .drawer__value").allTextContents(),
+                       ["Whale oil", "3 pints", "18 pints"]);
+      // Each marked run led by its note, so no mark is told by its look alone; the struck one is a deletion.
+      assert.deepEqual(await records.locator(".member__mark-note").allTextContents(),
+                       ["[Aside] ", "[Struck from the log] "]);
+      assert.equal(await records.locator("del.member__run--struck").textContent(), "I sang them a sea song. ");
+      assert.equal(await records.locator(".member__run--muted").textContent(),
+                   "The gulls were loud on the wall all evening. ");
+      // Open the orders: its text, its line break kept; the toggle names what it controls.
+      await toggles.nth(0).click();
+      assert.equal(await toggles.nth(0).getAttribute("aria-expanded"), "true");
+      const controls = await toggles.nth(0).getAttribute("aria-controls");
+      assert.ok(controls !== null && controls !== "");
+      assert.match((await page.locator(`[id='${controls}']`).textContent()) ?? "", /dusk to dawn\.\nTrim the wick/);
+      assert.deepEqual(await violations(page), []);
+      // Ada Marsh's record is older than the store keeps: the space's words. One drawer a table, the last one let go.
+      await records.locator("[data-drawer='k3']").click();
+      await records.locator(".member__note", { hasText: "older than the twenty the store keeps" }).waitFor();
+      assert.equal(await records.locator(".member__toggle").count(), 0);
+      for (let i = 0; i < 20 && watched("unsub").length === 0; ++i) {
+        await page.waitForTimeout(50);
+      }
+      assert.deepEqual(watched("sub"), ["lantern.record/k1", "lantern.record/k3"]);
+      assert.deepEqual(watched("unsub"), ["lantern.record/k1"]);
+      // Opened again, the orders are folded as the space says: a reader's fold lasts while the drawer is open.
+      await records.locator("[data-drawer='k1']").click();
+      await toggles.nth(2).waitFor();
+      assert.equal(await toggles.nth(0).getAttribute("aria-expanded"), "false");
+      // The roster's own drawers have no member: its table names no family.
+      const roster = page.locator("[data-section='roster']");
+      await roster.locator("[data-drawer='k1']").click();
+      await roster.locator(".drawer__value").first().waitFor();
+      assert.equal(await roster.locator(".member, .member__note").count(), 0);
     } finally {
       await close();
     }
@@ -1521,9 +1585,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(await lines(), ["The lantern was lit."]);
       // The keepers: Ada Marsh's notes are empty, so her row has no drawer, its mark's cell kept.
       await openFromRail(page, "lanterns", "demo.keepers");
-      await page.locator("[data-drawer='k1']").waitFor();
-      assert.equal(await page.locator("[data-drawer='k3']").count(), 0);
-      assert.equal(await page.locator("tbody .table__mark").count(), 3);
+      const roster = page.locator("[data-section='roster']");  // the page's Records table has rows k1 to k3 too (D330)
+      await roster.locator("[data-drawer='k1']").waitFor();
+      assert.equal(await roster.locator("[data-drawer='k3']").count(), 0);
+      assert.equal(await roster.locator("tbody .table__mark").count(), 3);
       assert.deepEqual(await violations(page), []);
     } finally {
       await close();

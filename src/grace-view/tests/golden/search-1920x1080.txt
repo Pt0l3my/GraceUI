@@ -145,17 +145,23 @@ text    gold          292, 993  138x16   clip1 glyphs 15 "From a roster file"
 text    ink.faint    1842, 993    7x20   clip1 glyphs 1 "-"
 text    ink.mute      292,1013  580x20   clip1 glyphs 72 "A harbour roster lists several keepers at once; each keeper it names joins the roster."
 text    ink.mute      292,1053  338x20   clip1 glyphs 40 "Add a roster file: in the browser view on this PC."
-fill    ground.2      272,1117 1600x140  r4 clip1
-stroke  rule          272,1117 1600x140  r4 w1 clip1
-text    gold          292,1133   54x16   clip1 glyphs 7 "Related"
-line    rule          292,1157 1560x1    clip1
-text    ink.hi        304,1168   68x22   clip1 glyphs 9 "Behaviour"
-text    ink.mute      812,1169  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
-text    gold         1824,1168    8x22   clip1 glyphs 1 "→"
-line    rule          292,1201 1560x1    clip1
-text    ink.hi        304,1212   60x22   clip1 glyphs 8 "Overview"
-text    ink.mute      812,1213  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-text    gold         1824,1212    8x22   clip1 glyphs 1 "→"
+fill    ground.2      272,1117 1600x124  r4 clip1
+stroke  rule          272,1117 1600x124  r4 w1 clip1
+text    gold          292,1133   54x16   clip1 glyphs 7 "Records"
+text    ink.faint    1842,1133    7x20   clip1 glyphs 1 "-"
+text    ink.mute      292,1153  560x20   clip1 glyphs 68 "What each keeper last wrote for the harbour master. Open a record to read it whole."
+text    ink.mute      292,1193  108x20   clip1 glyphs 14 "Nothing to show."
+fill    ground.2      272,1257 1600x140  r4 clip1
+stroke  rule          272,1257 1600x140  r4 w1 clip1
+text    gold          292,1273   54x16   clip1 glyphs 7 "Related"
+line    rule          292,1297 1560x1    clip1
+text    ink.hi        304,1308   68x22   clip1 glyphs 9 "Behaviour"
+text    ink.mute      812,1309  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
+text    gold         1824,1308    8x22   clip1 glyphs 1 "→"
+line    rule          292,1341 1560x1    clip1
+text    ink.hi        304,1352   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute      812,1353  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+text    gold         1824,1352    8x22   clip1 glyphs 1 "→"
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   39x22   r2
 stroke  edge          272,1051   39x22   r2 w1

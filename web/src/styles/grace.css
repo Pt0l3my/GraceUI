@@ -2698,3 +2698,72 @@ button.lives-in, button.link, button.quick__home {
   font-size: var(--type-ui-sm-size);
   margin-left: var(--space-8);
 }
+
+/* A row drawer's member (protocol 1.27, D330): its parts under the drawer's own columns, each a disclosure that opens
+ * or folds it; a text keeps its line breaks; a marked run is led by its note and drawn muted or struck through. */
+.member {
+  padding: 0 0 var(--space-12) 32px;
+}
+
+.member__part + .member__part {
+  margin-top: var(--space-4);
+}
+
+.member__head {
+  margin: 0;
+  font: inherit;
+}
+
+.member__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 32px;
+  padding: 0 var(--space-8) 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink-hi);
+  font-size: var(--type-ui-sm-size);
+  cursor: pointer;
+}
+
+.member__body {
+  padding: var(--space-4) 0 var(--space-8) 22px;
+  animation: grace-fade var(--dur-reveal) ease-out;  /* opened, it fades in (§3.10, D325) */
+}
+
+.member__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-body);
+  font-size: var(--type-ui-sm-size);
+}
+
+.member__fields {
+  margin: 0;
+}
+
+.member__field + .member__field {
+  margin-top: var(--space-4);
+}
+
+.member__mark-note {
+  color: var(--gold);
+}
+
+.member__run--muted,
+.member__run--struck {
+  color: var(--ink-mute);
+}
+
+.member__run--struck {
+  text-decoration: line-through;
+}
+
+.member__note {
+  margin: 0;
+  padding: var(--space-8) 0 var(--space-12) 32px;
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+}
