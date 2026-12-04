@@ -56,6 +56,7 @@ def load(text=None):
         raise SchemaError("protocol: schema is not 1")
     enums = data.get("enums", {})
     types = data.get("types", {})
+    minor = data.get("protocol", {}).get("minor", 0)
     for name, enum in enums.items():
         values = enum.get("values", [])
         if not values or len(set(values)) != len(values):
@@ -63,6 +64,9 @@ def load(text=None):
         for value in values:
             if not re.fullmatch(r"[a-z][a-z0-9_]*", value):
                 raise SchemaError(f"enum {name}: value {value} is not lower_snake_case")
+        for value, since in enum.get("since", {}).items():  # D331: the minor a later value arrived in
+            if value not in values or not isinstance(since, int) or not 1 <= since <= minor:
+                raise SchemaError(f"enum {name}: since names a value of its, and a minor from 1 to {minor}")
 
     def check_fields(where, fields):
         seen = set()
@@ -76,6 +80,9 @@ def load(text=None):
                 raise SchemaError(f"{where}: field {name} is the envelope's")
             seen.add(name)
             check_type(f"{where}.{name}", kind, f, item=False)
+            since = f.get("since")  # D331: the minor the field arrived in
+            if since is not None and (not isinstance(since, int) or isinstance(since, bool) or not 1 <= since <= minor):
+                raise SchemaError(f"{where}.{name}: since is a minor from 1 to {minor}")
 
     def check_type(where, kind, f, item):
         if not isinstance(kind, str):
@@ -142,6 +149,35 @@ def load(text=None):
 
 ID = re.compile(r"[a-z0-9._/-]{1,64}")
 MAX_SAFE = 2 ** 53 - 1
+
+
+def newer_than(data, value, kind, minor, path="", field=None):
+    """What of `value`, a `kind` that validate() passes, arrived in a minor above `minor` (D331): a list of (path,
+    what, since), a field by its name and an enum's value as name=value, each where it is first met, nothing within a
+    field listed. An older GraceUI ignores a field it does not know and refuses a value it does not know, so page data
+    that names a minor below one of these would lose it, or be refused for a reason it does not name."""
+    found = []
+    if kind.startswith("list."):
+        for i, item in enumerate(value):
+            name = item.get("id") if isinstance(item, dict) and isinstance(item.get("id"), str) else str(i + 1)
+            found += newer_than(data, item, kind[5:], minor, f"{path}[{name}]", field)
+        return found
+    if kind.startswith("enum."):
+        since = data["enums"][kind[5:]].get("since", {}).get(value, 0)
+        if since > minor:
+            found.append((path, f"{(field or {}).get('name', kind[5:])} = \"{value}\"", since))
+        return found
+    if kind.startswith("type.") and isinstance(value, dict):
+        for f in data["types"][kind[5:]]["fields"]:
+            name = f["name"]
+            if name not in value or value[name] is None:
+                continue
+            sub = f"{path}.{name}" if path else name
+            if f.get("since", 0) > minor:
+                found.append((sub, name, f["since"]))
+            else:
+                found += newer_than(data, value[name], f["type"], minor, sub, f)
+    return found
 
 
 def json_size(value):

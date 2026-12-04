@@ -8,7 +8,9 @@
 #
 # Field types: string (with max, bytes of UTF-8), id (1 to 64 of a-z, 0-9, '.', '_', '-' and '/'), u32, u64, f64, bool,
 # json (any JSON value, at most max bytes when encoded), object (a JSON object, likewise), enum.<name>, type.<name>, and
-# list.<type> with max items. `optional = true` lets a field be absent.
+# list.<type> with max items. `optional = true` lets a field be absent. `since = N` on a field of the page data or the
+# settings description, and an enum's `since` table for its values, name the minor each arrived in (D331): an older
+# GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
 protocol = { major = 1, minor = 26 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
@@ -103,10 +105,12 @@ values = ["state", "stream"]
 values = ["stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement",
           "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence",
           "action_button", "wizard_steps", "key_value_list", "map"]  # map: 1.24 (D296, D300)
+since = { map = 24 }  # the minor each later value arrived in (D331); the others are 1.0's
 
 [enums.block_kind]
 values = ["settings", "shortcuts", "component", "form", "editor", "upload", "document"]  # upload: 1.9 (D226);
                                                                                       # document: 1.12 (D251)
+since = { form = 2, editor = 7, upload = 9, document = 12 }  # as above (D331)
 
 [enums.action_tone]
 values = ["primary", "secondary", "destructive"]
@@ -157,7 +161,7 @@ fields = [
   { name = "step", type = "f64", optional = true },
   { name = "unit", type = "string", max = 16, optional = true },
   { name = "choices", type = "list.type.choice", max = 64, optional = true },
-  { name = "choices_from", type = "id", optional = true },
+  { name = "choices_from", type = "id", optional = true, since = 2 },
   { name = "third", type = "enum.tri_third", optional = true },
   { name = "label", type = "string", max = 128 },
   { name = "help", type = "string", max = 1024 },
@@ -166,7 +170,7 @@ fields = [
   { name = "effect", type = "enum.setting_effect" },
   { name = "availability", type = "string", max = 128 },
   { name = "locked", type = "bool" },
-  { name = "sensitive", type = "bool", optional = true },  # 1.8 (D221): set or reset from this PC alone, never a paired device
+  { name = "sensitive", type = "bool", optional = true, since = 8 },  # 1.8 (D221): set or reset from this PC alone, never a paired device
 ]
 
 [types.inherited_value]
@@ -204,12 +208,12 @@ fields = [
   { name = "id", type = "id" },
   { name = "shape", type = "enum.topic_shape" },
   { name = "ring", type = "u32", optional = true },
-  { name = "family", type = "bool", optional = true },  # 1.5 (D215): its members are watched and published, never it
+  { name = "family", type = "bool", optional = true, since = 5 },  # 1.5 (D215): its members are watched and published, never it
   # 1.20 (D264): on this PC alone: a paired device's watch of it, or of a member of it, is refused
-  { name = "pc_only", type = "bool", optional = true },
+  { name = "pc_only", type = "bool", optional = true, since = 20 },
   # 1.21 (D274): its text (chat, a model's words) stays in the blocks that draw it: never a status, a switch's state, a
   # choice, the scope or a quick switch, nor anything GraceUI searches, titles, logs or keeps
-  { name = "private", type = "bool", optional = true },
+  { name = "private", type = "bool", optional = true, since = 21 },
 ]
 
 [types.page_action]
@@ -220,108 +224,108 @@ fields = [
   { name = "command", type = "id" },
   { name = "tone", type = "enum.action_tone" },
   { name = "confirm", type = "string", max = 256, optional = true },
-  { name = "state", type = "type.quick_state", optional = true },  # 1.15 (D256): a header switch
+  { name = "state", type = "type.quick_state", optional = true, since = 15 },  # 1.15 (D256): a header switch
   # 1.21 (D274): its second press counts only this long after the first, 1 to 3000 ms (PAGES §4.6.5's Forget: 1000)
-  { name = "confirm_after_ms", type = "u32", optional = true },
+  { name = "confirm_after_ms", type = "u32", optional = true, since = 21 },
   # 1.23 (D278): a page of the space's, opened once its command is answered ok (EldenNet's "Run setup again")
-  { name = "opens", type = "id", optional = true },
+  { name = "opens", type = "id", optional = true, since = 23 },
 ]
 
 [types.row_action]
 doc = "A button on each row of a table (D192): its command gets the row's key, a destructive one only after its confirmation; one that captures (D209) first takes a key or a pad chord from the player, sent as `value`, and a `confirm_required` answer with words is asked and sent again with `confirm`"
 fields = [
-  { name = "id", type = "id" },
-  { name = "label", type = "string", max = 64 },
-  { name = "command", type = "id" },
-  { name = "key", type = "id" },
-  { name = "tone", type = "enum.action_tone" },
-  { name = "confirm", type = "string", max = 256, optional = true },
-  { name = "capture", type = "enum.row_capture", optional = true },  # 1.4 (D209): the view captures first, sent as "value"
-  { name = "confirm_after_ms", type = "u32", optional = true },  # 1.21 (D274): as a header action's
+  { name = "id", type = "id", since = 2 },
+  { name = "label", type = "string", max = 64, since = 2 },
+  { name = "command", type = "id", since = 2 },
+  { name = "key", type = "id", since = 2 },
+  { name = "tone", type = "enum.action_tone", since = 2 },
+  { name = "confirm", type = "string", max = 256, optional = true, since = 2 },
+  { name = "capture", type = "enum.row_capture", optional = true, since = 4 },  # 1.4 (D209): the view captures first, sent as "value"
+  { name = "confirm_after_ms", type = "u32", optional = true, since = 21 },  # 1.21 (D274): as a header action's
 ]
 
 [types.row_secret]
 doc = "A secret on each row of a table (D194): the column whose cells hold its status (set, or empty) and the command that sets it, write-only (invariant 5)"
 fields = [
-  { name = "column", type = "id" },
-  { name = "command", type = "id" },
-  { name = "key", type = "id" },
+  { name = "column", type = "id", since = 2 },
+  { name = "command", type = "id", since = 2 },
+  { name = "key", type = "id", since = 2 },
 ]
 
 [types.form_field]
 doc = "A text field of a form block (D195): its id in the command's args, its label, its most bytes"
 fields = [
-  { name = "id", type = "id" },
-  { name = "label", type = "string", max = 64 },
-  { name = "max", type = "u32" },
-  { name = "prose", type = "bool", optional = true },  # 1.12 (D251): several lines, max up to 2000
+  { name = "id", type = "id", since = 2 },
+  { name = "label", type = "string", max = 64, since = 2 },
+  { name = "max", type = "u32", since = 2 },
+  { name = "prose", type = "bool", optional = true, since = 12 },  # 1.12 (D251): several lines, max up to 2000
 ]
 
 [types.editor_block]
 doc = "An editor block (1.7, D217): its document is its topic's body (a state topic, or a family's member on a master page); the commands it sends, each the space's own, and the draft's notes field"
 fields = [
-  { name = "save", type = "id" },
-  { name = "check", type = "id", optional = true },
-  { name = "reset", type = "id", optional = true },    # every field back to the space's own: asks first
-  { name = "restore", type = "id", optional = true },  # the version saved before the last
-  { name = "draft", type = "id", optional = true },    # a slow command (D216): a model's draft, shown beside the fields
-  { name = "notes_label", type = "string", max = 64, optional = true },
-  { name = "notes_max", type = "u32", optional = true },  # the notes' characters, 1 to 400
+  { name = "save", type = "id", since = 7 },
+  { name = "check", type = "id", optional = true, since = 7 },
+  { name = "reset", type = "id", optional = true, since = 7 },    # every field back to the space's own: asks first
+  { name = "restore", type = "id", optional = true, since = 7 },  # the version saved before the last
+  { name = "draft", type = "id", optional = true, since = 7 },    # a slow command (D216): a model's draft, shown beside the fields
+  { name = "notes_label", type = "string", max = 64, optional = true, since = 7 },
+  { name = "notes_max", type = "u32", optional = true, since = 7 },  # the notes' characters, 1 to 400
 ]
 
 [types.topic_member]
 doc = "A state topic of the space's, or one member of its body (1.14, D254)"
 fields = [
-  { name = "topic", type = "id" },
-  { name = "field", type = "string", max = 32, optional = true },
+  { name = "topic", type = "id", since = 14 },
+  { name = "field", type = "string", max = 32, optional = true, since = 14 },
 ]
 
 [types.filter_option]
 doc = "A filter of a filter bar (1.11, G43, D250): one of its table's columns, its choices the values the rows hold, or its own choices in their order and words (on any bar since 1.18, D262: a row whose value is not listed shows under All alone); on a table read a page at a time (1.14, D254), its own choices or a state topic's list of them, one of the two"
 fields = [
-  { name = "column", type = "id" },
-  { name = "label", type = "string", max = 32 },
-  { name = "choices", type = "list.type.choice", max = 32, optional = true },  # 1.14 (D254); on any bar 1.18 (D262)
-  { name = "choices_from", type = "type.topic_member", optional = true },     # 1.14 (D254)
+  { name = "column", type = "id", since = 11 },
+  { name = "label", type = "string", max = 32, since = 11 },
+  { name = "choices", type = "list.type.choice", max = 32, optional = true, since = 14 },  # 1.14 (D254); on any bar 1.18 (D262)
+  { name = "choices_from", type = "type.topic_member", optional = true, since = 14 },     # 1.14 (D254)
 ]
 
 [types.page_source]
 doc = "Rows read a page at a time (1.14, D254): a command of the space's, sent with its args and the view's cursor, filters, sort, search and scope, which answers {columns, rows, next, total}; and a state topic whose change means new rows"
 fields = [
-  { name = "command", type = "id" },
-  { name = "args", type = "object", max = 4096, optional = true },
-  { name = "changes", type = "id", optional = true },
+  { name = "command", type = "id", since = 14 },
+  { name = "args", type = "object", max = 4096, optional = true, since = 14 },
+  { name = "changes", type = "id", optional = true, since = 14 },
 ]
 
 [types.space_scope]
 doc = "A space's scope (1.14, D254): the top bar's chooser on its scoped pages (EldenNet's Journey), its label, and the state topic (or member) holding {choices: [{id, label, read_only}], current}"
 fields = [
-  { name = "label", type = "string", max = 32 },
-  { name = "topic", type = "id" },
-  { name = "field", type = "string", max = 32, optional = true },
+  { name = "label", type = "string", max = 32, since = 14 },
+  { name = "topic", type = "id", since = 14 },
+  { name = "field", type = "string", max = 32, optional = true, since = 14 },
 ]
 
 [types.sort_option]
 doc = "A sort option of a filter bar (1.11): a column, or a member of each row that is not shown; ascending unless it says"
 fields = [
-  { name = "key", type = "id" },
-  { name = "label", type = "string", max = 32 },
-  { name = "direction", type = "enum.sort_direction", optional = true },
+  { name = "key", type = "id", since = 11 },
+  { name = "label", type = "string", max = 32, since = 11 },
+  { name = "direction", type = "enum.sort_direction", optional = true, since = 11 },
 ]
 
 [types.filter_search]
 doc = "A filter bar's search (1.11): the columns it reads, never one holding chat or story text, and its field's label"
 fields = [
-  { name = "columns", type = "list.id", max = 4 },
-  { name = "label", type = "string", max = 64 },
+  { name = "columns", type = "list.id", max = 4, since = 11 },
+  { name = "label", type = "string", max = 64, since = 11 },
 ]
 
 [types.filter_bar]
 doc = "A table's or a master list's filter bar (1.11, G43, D250), done in the view on the rows published, never sent"
 fields = [
-  { name = "filters", type = "list.type.filter_option", max = 4, optional = true },
-  { name = "sort", type = "list.type.sort_option", max = 4, optional = true },
-  { name = "search", type = "type.filter_search", optional = true },
+  { name = "filters", type = "list.type.filter_option", max = 4, optional = true, since = 11 },
+  { name = "sort", type = "list.type.sort_option", max = 4, optional = true, since = 11 },
+  { name = "search", type = "type.filter_search", optional = true, since = 11 },
 ]
 
 [types.page_block]
@@ -332,49 +336,49 @@ fields = [
   { name = "component", type = "enum.component", optional = true },
   { name = "topic", type = "id", optional = true },
   { name = "props", type = "object", max = 4096, optional = true },
-  { name = "row_actions", type = "list.type.row_action", max = 3, optional = true },
-  { name = "row_secret", type = "type.row_secret", optional = true },
-  { name = "command", type = "id", optional = true },
-  { name = "fields", type = "list.type.form_field", max = 4, optional = true },
-  { name = "submit", type = "string", max = 32, optional = true },
-  { name = "editor", type = "type.editor_block", optional = true },  # 1.7 (D217)
+  { name = "row_actions", type = "list.type.row_action", max = 3, optional = true, since = 2 },
+  { name = "row_secret", type = "type.row_secret", optional = true, since = 2 },
+  { name = "command", type = "id", optional = true, since = 2 },
+  { name = "fields", type = "list.type.form_field", max = 4, optional = true, since = 2 },
+  { name = "submit", type = "string", max = 32, optional = true, since = 2 },
+  { name = "editor", type = "type.editor_block", optional = true, since = 7 },  # 1.7 (D217)
   # 1.9 (D226): an upload block's file kinds, as the browser's picker takes them (".zip, .toml"); a hint, checked by the space
-  { name = "accept", type = "string", max = 128, optional = true },
-  { name = "filter_bar", type = "type.filter_bar", optional = true },  # 1.11 (D250): a table block's alone
-  { name = "page", type = "type.page_source", optional = true },  # 1.14 (D254): a table's rows a page at a time
-  { name = "share", type = "type.report_share", optional = true },  # 1.19 (D263): a report preview's alone
+  { name = "accept", type = "string", max = 128, optional = true, since = 9 },
+  { name = "filter_bar", type = "type.filter_bar", optional = true, since = 11 },  # 1.11 (D250): a table block's alone
+  { name = "page", type = "type.page_source", optional = true, since = 14 },  # 1.14 (D254): a table's rows a page at a time
+  { name = "share", type = "type.report_share", optional = true, since = 19 },  # 1.19 (D263): a report preview's alone
 ]
 
 [types.report_share]
 doc = "A report preview's Copy and Save (1.19, D263): Copy puts its body's share.text on the clipboard, GraceUI's own, on the click alone; Save sends the space's command with {} in game, where the space writes the file, and in the browser on this PC downloads share.text as share.file; neither on a paired device. Its body's share is {text, file} (text at most 256 KiB, the space's and scanned by it; file 1 to 64 of a-z, 0-9, -, _ and ., ending .txt) or {blocked} (the space's words: what to change before it can be shared)"
 fields = [
-  { name = "copy", type = "bool", optional = true },
-  { name = "save", type = "id", optional = true },  # a command of the space's, sensitive (D221)
+  { name = "copy", type = "bool", optional = true, since = 19 },
+  { name = "save", type = "id", optional = true, since = 19 },  # a command of the space's, sensitive (D221)
 ]
 
 [types.section_status]
 doc = "A section's live status (D202): a state topic of the space's, or a member of its body, holding {word, tone} in the lamp's tones"
 fields = [
-  { name = "topic", type = "id" },
-  { name = "field", type = "string", max = 32, optional = true },
+  { name = "topic", type = "id", since = 3 },
+  { name = "field", type = "string", max = 32, optional = true, since = 3 },
 ]
 
 [types.quick_state]
 doc = "A session switch's state (1.13, D252): a boolean at a member of a state topic of the space's"
 fields = [
-  { name = "topic", type = "id" },
-  { name = "field", type = "string", max = 32 },
+  { name = "topic", type = "id", since = 13 },
+  { name = "field", type = "string", max = 32, since = 13 },
 ]
 
 [types.quick_switch]
 doc = "A quick switch (1.13, D252): a shortcut to a setting of the space's, a switch or a choice, by its key alone; or a session switch the space owns, which sends its command with {on} and shows the state the space publishes, named with the page it lives in"
 fields = [
-  { name = "key", type = "id", optional = true },
-  { name = "id", type = "id", optional = true },
-  { name = "label", type = "string", max = 64, optional = true },
-  { name = "command", type = "id", optional = true },
-  { name = "state", type = "type.quick_state", optional = true },
-  { name = "home", type = "id", optional = true },
+  { name = "key", type = "id", optional = true, since = 13 },
+  { name = "id", type = "id", optional = true, since = 13 },
+  { name = "label", type = "string", max = 64, optional = true, since = 13 },
+  { name = "command", type = "id", optional = true, since = 13 },
+  { name = "state", type = "type.quick_state", optional = true, since = 13 },
+  { name = "home", type = "id", optional = true, since = 13 },
 ]
 
 [types.page_section]
@@ -386,9 +390,9 @@ fields = [
   { name = "collapsed", type = "bool", optional = true },
   { name = "blocks", type = "list.type.page_block", max = 32 },
   { name = "advanced", type = "list.type.page_block", max = 16, optional = true },
-  { name = "chip", type = "string", max = 24, optional = true },
-  { name = "status", type = "type.section_status", optional = true },
-  { name = "actions", type = "list.type.page_action", max = 2, optional = true },
+  { name = "chip", type = "string", max = 24, optional = true, since = 3 },
+  { name = "status", type = "type.section_status", optional = true, since = 3 },
+  { name = "actions", type = "list.type.page_action", max = 2, optional = true, since = 3 },
 ]
 
 [types.page_tab]
@@ -409,14 +413,14 @@ fields = [
 [types.page_master]
 doc = "A page's master list (1.5, D215, D36): a table's state topic, the column of each row's key, and the family whose member that key names; the page's tabs and sections are its detail, and a block bound to the family draws the chosen row's member"
 fields = [
-  { name = "topic", type = "id", optional = true },  # optional since 1.14: a list read a page at a time has `page`
-  { name = "key", type = "id" },
-  { name = "detail", type = "id" },
-  { name = "label", type = "string", max = 64 },             # the list's own name, read by screen readers and in game
-  { name = "empty", type = "string", max = 160, optional = true },  # the list's words when it has no rows
-  { name = "none", type = "string", max = 160, optional = true },   # the detail's words while no row is chosen
-  { name = "filter_bar", type = "type.filter_bar", optional = true },  # 1.11 (D250)
-  { name = "page", type = "type.page_source", optional = true },  # 1.14 (D254): its rows a page at a time
+  { name = "topic", type = "id", optional = true, since = 5 },  # optional since 1.14: a list read a page at a time has `page`
+  { name = "key", type = "id", since = 5 },
+  { name = "detail", type = "id", since = 5 },
+  { name = "label", type = "string", max = 64, since = 5 },             # the list's own name, read by screen readers and in game
+  { name = "empty", type = "string", max = 160, optional = true, since = 5 },  # the list's words when it has no rows
+  { name = "none", type = "string", max = 160, optional = true, since = 5 },   # the detail's words while no row is chosen
+  { name = "filter_bar", type = "type.filter_bar", optional = true, since = 11 },  # 1.11 (D250)
+  { name = "page", type = "type.page_source", optional = true, since = 14 },  # 1.14 (D254): its rows a page at a time
 ]
 
 [types.page]
@@ -433,32 +437,32 @@ fields = [
   { name = "actions", type = "list.type.page_action", max = 4, optional = true },
   { name = "tabs", type = "list.type.page_tab", max = 8, optional = true },
   { name = "sections", type = "list.type.page_section", max = 32, optional = true },
-  { name = "master", type = "type.page_master", optional = true },  # 1.5 (D215)
-  { name = "live", type = "bool", optional = true },  # 1.13 (D252): its topics move by themselves; Live updates holds them
-  { name = "scoped", type = "bool", optional = true },  # 1.14 (D254): it follows the space's scope (EldenNet's Journey)
-  { name = "browser_only", type = "bool", optional = true },  # 1.17 (D258): absent in game (D5's Workshop)
-  { name = "shown_with", type = "id", optional = true },  # 1.17 (D258): present only while this switch setting is on
-  { name = "gate", type = "type.page_gate", optional = true },  # 1.17 (D258): asked once a session before it opens
-  { name = "ribbon", type = "string", max = 32, optional = true },  # 1.17 (D258): a band at its top while it is open
-  { name = "pc_only", type = "bool", optional = true },  # 1.20 (D264): never in a paired device's view
-  { name = "flow", type = "type.page_flow", optional = true },  # 1.23 (D278): a flow, outside the rail
+  { name = "master", type = "type.page_master", optional = true, since = 5 },  # 1.5 (D215)
+  { name = "live", type = "bool", optional = true, since = 13 },  # 1.13 (D252): its topics move by themselves; Live updates holds them
+  { name = "scoped", type = "bool", optional = true, since = 14 },  # 1.14 (D254): it follows the space's scope (EldenNet's Journey)
+  { name = "browser_only", type = "bool", optional = true, since = 17 },  # 1.17 (D258): absent in game (D5's Workshop)
+  { name = "shown_with", type = "id", optional = true, since = 17 },  # 1.17 (D258): present only while this switch setting is on
+  { name = "gate", type = "type.page_gate", optional = true, since = 17 },  # 1.17 (D258): asked once a session before it opens
+  { name = "ribbon", type = "string", max = 32, optional = true, since = 17 },  # 1.17 (D258): a band at its top while it is open
+  { name = "pc_only", type = "bool", optional = true, since = 20 },  # 1.20 (D264): never in a paired device's view
+  { name = "flow", type = "type.page_flow", optional = true, since = 23 },  # 1.23 (D278): a flow, outside the rail
 ]
 
 [types.page_flow]
 doc = "A page's flow (1.23, D278): a setup flow outside the rail (EldenNet's First light), its tabs its steps in order. The space owns where it is: its state topic holds {step, done, blocked, start}, and the view shows the step it names; Back, Skip, Next and Done send its command with {step, go}, go one of back, skip, next and done"
 fields = [
-  { name = "topic", type = "id" },  # a state topic of the space's
-  { name = "command", type = "id" },  # a command of the space's
-  { name = "optional", type = "list.id", max = 12, optional = true },  # the steps that may be skipped, never the last
-  { name = "done", type = "string", max = 32, optional = true },  # the last step's button; "Done" without it
-  { name = "then", type = "id", optional = true },  # the page opened once Done is answered; the space's first without it
+  { name = "topic", type = "id", since = 23 },  # a state topic of the space's
+  { name = "command", type = "id", since = 23 },  # a command of the space's
+  { name = "optional", type = "list.id", max = 12, optional = true, since = 23 },  # the steps that may be skipped, never the last
+  { name = "done", type = "string", max = 32, optional = true, since = 23 },  # the last step's button; "Done" without it
+  { name = "then", type = "id", optional = true, since = 23 },  # the page opened once Done is answered; the space's first without it
 ]
 
 [types.page_gate]
 doc = "A page's gate (1.17, D258): the space's words, asked once a session before the page opens, and its confirm button's label; going back leaves it shut"
 fields = [
-  { name = "words", type = "string", max = 256 },
-  { name = "confirm", type = "string", max = 32 },
+  { name = "words", type = "string", max = 256, since = 17 },
+  { name = "confirm", type = "string", max = 32, since = 17 },
 ]
 
 [types.category]
@@ -467,8 +471,8 @@ fields = [
   { name = "id", type = "id" },
   { name = "name", type = "string", max = 64 },
   { name = "pages", type = "list.id", max = 32 },
-  { name = "foot", type = "bool", optional = true },  # 1.10 (D248): after every other category, as the lint requires
-  { name = "icon", type = "enum.icon", optional = true },  # 1.22 (D277): its line icon on the rail; none, its initial
+  { name = "foot", type = "bool", optional = true, since = 10 },  # 1.10 (D248): after every other category, as the lint requires
+  { name = "icon", type = "enum.icon", optional = true, since = 22 },  # 1.22 (D277): its line icon on the rail; none, its initial
 ]
 
 [types.space_pages]
@@ -481,55 +485,55 @@ fields = [
   { name = "pages", type = "list.type.page", max = 128 },
   { name = "topics", type = "list.type.topic_info", max = 64 },
   { name = "commands", type = "list.id", max = 64 },
-  { name = "slow_commands", type = "list.id", max = 8, optional = true },  # 1.6 (D216): answered within 90 s, not 10
-  { name = "sensitive_commands", type = "list.id", max = 16, optional = true },  # 1.8 (D221): from this PC alone, never a paired device
-  { name = "file_commands", type = "list.id", max = 4, optional = true },  # 1.9 (D226): each takes one file by the upload route; each sensitive too
-  { name = "quick", type = "list.type.quick_switch", max = 12, optional = true },  # 1.13 (D252): the top bar's Quick switches
-  { name = "scope", type = "type.space_scope", optional = true },  # 1.14 (D254): its scoped pages' chooser
-  { name = "maps", type = "list.type.map_info", max = 8, optional = true },  # 1.24 (D296): the maps its pages draw
+  { name = "slow_commands", type = "list.id", max = 8, optional = true, since = 6 },  # 1.6 (D216): answered within 90 s, not 10
+  { name = "sensitive_commands", type = "list.id", max = 16, optional = true, since = 8 },  # 1.8 (D221): from this PC alone, never a paired device
+  { name = "file_commands", type = "list.id", max = 4, optional = true, since = 9 },  # 1.9 (D226): each takes one file by the upload route; each sensitive too
+  { name = "quick", type = "list.type.quick_switch", max = 12, optional = true, since = 13 },  # 1.13 (D252): the top bar's Quick switches
+  { name = "scope", type = "type.space_scope", optional = true, since = 14 },  # 1.14 (D254): its scoped pages' chooser
+  { name = "maps", type = "list.type.map_info", max = 8, optional = true, since = 24 },  # 1.24 (D296): the maps its pages draw
 ]
 
 [types.map_info]
 doc = "A map a space's pages may draw (1.24, D295, D296): GraceUI asks the space for its tiles as a view needs them, and shows the map only once its revision topic, {rev, name}, is published"
 fields = [
-  { name = "id", type = "id" },  # 1 to 32 of a-z, 0-9, '.', '_' and '-' (the lint)
-  { name = "name", type = "string", max = 64, optional = true },  # the fallback; the revision topic's name first
-  { name = "levels", type = "list.type.map_level", max = 6 },  # finest first
-  { name = "heights", type = "type.map_heights", optional = true },
-  { name = "metres", type = "list.f64", max = 2, optional = true },  # level 0's whole grid, [width, height]; with heights
-  { name = "revision", type = "id" },  # a state topic of the space's: {rev, name}
-  { name = "layers", type = "list.type.map_layer", max = 16, optional = true },  # 1.25 (D307): drawn bottom to top
-  { name = "now_topic", type = "id", optional = true },  # 1.25 (D309): a state topic {now}, play seconds now
-  { name = "seen_command", type = "id", optional = true },  # 1.25 (D310): a command of its, sent {map, shown_ms}
-  { name = "glow", type = "id", optional = true },  # 1.26 (D314): a choice setting of its: full, soft or off; full
+  { name = "id", type = "id", since = 24 },  # 1 to 32 of a-z, 0-9, '.', '_' and '-' (the lint)
+  { name = "name", type = "string", max = 64, optional = true, since = 24 },  # the fallback; the revision topic's name first
+  { name = "levels", type = "list.type.map_level", max = 6, since = 24 },  # finest first
+  { name = "heights", type = "type.map_heights", optional = true, since = 24 },
+  { name = "metres", type = "list.f64", max = 2, optional = true, since = 24 },  # level 0's whole grid, [width, height]; with heights
+  { name = "revision", type = "id", since = 24 },  # a state topic of the space's: {rev, name}
+  { name = "layers", type = "list.type.map_layer", max = 16, optional = true, since = 25 },  # 1.25 (D307): drawn bottom to top
+  { name = "now_topic", type = "id", optional = true, since = 25 },  # 1.25 (D309): a state topic {now}, play seconds now
+  { name = "seen_command", type = "id", optional = true, since = 25 },  # 1.25 (D310): a command of its, sent {map, shown_ms}
+  { name = "glow", type = "id", optional = true, since = 26 },  # 1.26 (D314): a choice setting of its: full, soft or off; full
 ]
 
 [types.map_layer]
 doc = "A layer of a map (1.25, D307, D308): its items are its topic's body {items, parts}, points in level 0's pixels; a lines layer's parts name members of its family whose items are drawn before the topic's own, as one layer"
 fields = [
-  { name = "id", type = "id" },  # 1 to 32 of a-z, 0-9, '.', '_' and '-' (the lint)
-  { name = "name", type = "string", max = 64 },  # the legend's words
-  { name = "kind", type = "enum.map_layer_kind" },
-  { name = "topic", type = "id" },  # a state topic of the space's: {items}, and for a lines layer with a family {parts}
-  { name = "icon", type = "enum.icon", optional = true },  # a marks layer's marks: one of GraceUI's line icons (D277)
-  { name = "tone", type = "enum.map_tone", optional = true },  # its colour role among the map's tokens; its kind's own
-  { name = "shown", type = "id", optional = true },  # a boolean setting of the space's: shown when the map opens
-  { name = "detail_family", type = "id", optional = true },  # an item's detail is this family's member <item.detail>
-  { name = "family", type = "id", optional = true },  # lines only (D308): members {items} the topic's parts name
+  { name = "id", type = "id", since = 25 },  # 1 to 32 of a-z, 0-9, '.', '_' and '-' (the lint)
+  { name = "name", type = "string", max = 64, since = 25 },  # the legend's words
+  { name = "kind", type = "enum.map_layer_kind", since = 25 },
+  { name = "topic", type = "id", since = 25 },  # a state topic of the space's: {items}, and for a lines layer with a family {parts}
+  { name = "icon", type = "enum.icon", optional = true, since = 25 },  # a marks layer's marks: one of GraceUI's line icons (D277)
+  { name = "tone", type = "enum.map_tone", optional = true, since = 25 },  # its colour role among the map's tokens; its kind's own
+  { name = "shown", type = "id", optional = true, since = 25 },  # a boolean setting of the space's: shown when the map opens
+  { name = "detail_family", type = "id", optional = true, since = 25 },  # an item's detail is this family's member <item.detail>
+  { name = "family", type = "id", optional = true, since = 25 },  # lines only (D308): members {items} the topic's parts name
 ]
 
 [types.map_level]
 doc = "One zoom level of a map (1.24, D296): its tile grid, and its size against the finest; every level shares the top-left corner, and what lies past level 0's grid is margin"
 fields = [
-  { name = "tiles", type = "list.u32", max = 2 },  # [columns, rows], 1 to 64 each
-  { name = "scale", type = "f64" },  # 1 for level 0, then falling, above 0
+  { name = "tiles", type = "list.u32", max = 2, since = 24 },  # [columns, rows], 1 to 64 each
+  { name = "scale", type = "f64", since = 24 },  # 1 for level 0, then falling, above 0
 ]
 
 [types.map_heights]
 doc = "A map's height tiles (1.24, D296, D297): their grid over level 0's whole grid, and its levels; level k is ceil(tiles / 2^k) a side, each tile covering 2^k by 2^k of level 0's"
 fields = [
-  { name = "tiles", type = "list.u32", max = 2 },  # [columns, rows], 1 to 64 each
-  { name = "levels", type = "u32" },  # 1 to 6
+  { name = "tiles", type = "list.u32", max = 2, since = 24 },  # [columns, rows], 1 to 64 each
+  { name = "levels", type = "u32", since = 24 },  # 1 to 6
 ]
 
 # ---- Message kinds (§6.3). `from` is who sends it: page (a view: the browser or the in-game view), grace (GraceUI),
