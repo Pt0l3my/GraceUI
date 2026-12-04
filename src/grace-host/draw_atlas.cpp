@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "folder.h"
 #include "grace/abi/font_check.h"
 #include "grace/abi/registry.h"
 #include "grace/tokens.h"
@@ -288,6 +289,9 @@ void load_menu_fonts(const std::vector<wchar_t>& folder_path, DWORD folder) {
     const std::wstring_view name(kMenuPaths[i]);
     path.insert(path.end(), name.begin(), name.end());
     path.push_back(L'\0');
+    if (folder::failed(kMenuNames[i])) {
+      continue;  // it does not match graceui.toml, and its check said so (D335): left out as a missing one is
+    }
     auto* data = new std::vector<unsigned char>();
     if (!read_font_file(path.data(), *data) || grace::abi::font_fault(data->data(), data->size()) != nullptr) {
       delete data;
@@ -314,6 +318,10 @@ void load_own_fonts() noexcept {
     path.resize(folder);
     load_menu_fonts(path, folder);
     path.insert(path.end(), std::begin(kNoticeFile), std::end(kNoticeFile));  // with its terminating NUL
+    if (folder::failed(kNoticeFileName)) {
+      log_line("%s does not match graceui.toml (D335): notices use Dear ImGui's own font", kNoticeFileName);
+      return;
+    }
     auto* data = new std::vector<unsigned char>();
     if (!read_font_file(path.data(), *data) || grace::abi::font_fault(data->data(), data->size()) != nullptr) {
       delete data;

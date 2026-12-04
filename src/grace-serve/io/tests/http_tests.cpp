@@ -4,10 +4,13 @@
 // redirects of item 23, and the notice page when a listed file fails its check (invariants 4 to 6).
 #include <doctest/doctest.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 
+#include "grace/serve/codec.h"
 #include "harness.h"
 
 using namespace grace::serve;
@@ -338,6 +341,101 @@ TEST_CASE("graceui.toml as GraceUI's release tool writes it (D165): its web file
   CHECK(files[0].size == 4096);
   CHECK(files[0].sha256[0] == 0x44);
   CHECK(files[1].name == "index.html");
+}
+
+TEST_CASE("graceui.toml's other files, for the host's check of its folder (D335): by their names, the same rules") {
+  const std::string hash(64, 'b');
+  const auto entry = [&](std::string_view name, std::string_view size = "10") {
+    return "\"" + std::string(name) + "\" = { size = " + std::string(size) + ", sha256 = \"" + hash + "\" }\n";
+  };
+  std::vector<ListedFile> files;
+  std::string why;
+  const std::string good = "graceui = \"0.2.0\"\n[files]\n" + entry("LICENSE.txt") + entry("fonts/Cinzel-Bold.ttf") +
+                           entry("graceui.dll", "4841984") + entry("web/index.html");
+  REQUIRE_MESSAGE(parse_manifest_files(good, files, why), why);
+  REQUIRE(files.size() == 3);
+  CHECK(files[0].name == "LICENSE.txt");
+  CHECK(files[1].name == "fonts/Cinzel-Bold.ttf");
+  CHECK(files[2].name == "graceui.dll");
+  CHECK(files[2].size == 4841984);
+  CHECK(files[2].sha256[0] == 0xBB);
+  // A list the server refuses is refused here too, and a name that leaves the folder or hides is refused.
+  for (const std::string& bad : {"[files]\n" + entry("graceui.dll") + entry("graceui.dll"),
+                                 "[files]\n" + entry("../graceui.dll"), "[files]\n" + entry("fonts/.hidden.ttf"),
+                                 "[files]\n" + entry("fonts//a.ttf"), "[files]\n" + entry("web/run.exe")}) {
+    CAPTURE(bad);
+    CHECK_FALSE(parse_manifest_files(bad, files, why));
+    CHECK(files.empty());
+    CHECK(why.starts_with("graceui.toml"));
+  }
+  // The release tool's own list: its web files are the server's, its others the host's.
+  std::ifstream file(std::string(GRACE_FIXTURES) + "/release/graceui.toml", std::ios::binary);
+  REQUIRE(file.good());
+  const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  REQUIRE_MESSAGE(parse_manifest_files(text, files, why), why);
+  for (const ListedFile& one : files) {
+    CHECK_FALSE(one.name.starts_with("web/"));
+  }
+}
+
+TEST_CASE("GraceUI's own folder against its graceui.toml (D335): each listed file outside web/ by size and hash") {
+  const std::filesystem::path folder =
+      std::filesystem::temp_directory_path() / ("grace-folder-check-" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directories(folder / "fonts");
+  struct Guard {
+    std::filesystem::path path;
+    ~Guard() {
+      std::error_code ignored;
+      std::filesystem::remove_all(path, ignored);
+    }
+  } guard{folder};
+  const auto write = [&](const std::string& name, const std::string& bytes) {
+    std::ofstream(folder / name, std::ios::binary) << bytes;
+  };
+  const auto hex = [](const std::string& bytes) {
+    Sha256 hash;
+    hash.update(bytes);
+    std::string out;
+    for (const std::uint8_t b : hash.finish()) {
+      static constexpr char kDigits[] = "0123456789abcdef";
+      out += kDigits[b >> 4];
+      out += kDigits[b & 15];
+    }
+    return out;
+  };
+  const std::string dll(70000, 'x');  // more than one piece of the read
+  const std::string font = "a font's bytes";
+  const std::string licence = "MIT";
+  const auto entry = [&](const std::string& name, const std::string& bytes) {
+    return "\"" + name + "\" = { size = " + std::to_string(bytes.size()) + ", sha256 = \"" + hex(bytes) + "\" }\n";
+  };
+  write("graceui.dll", dll);
+  write("fonts/Face.ttf", font);
+  write("LICENSE.txt", licence);
+  CHECK(check_folder(folder).state == FolderCheck::State::no_list);  // a build's folder: nothing to check against
+  write("graceui.toml", "graceui = \"0.2.0\"\n[files]\n" + entry("LICENSE.txt", licence) +
+                            entry("fonts/Face.ttf", font) + entry("graceui.dll", dll) +
+                            entry("web/index.html", "<!doctype html>"));
+  FolderCheck all = check_folder(folder);
+  CHECK(all.state == FolderCheck::State::checked);
+  CHECK(all.checked_files == 3);  // the web file is the server's
+  CHECK(all.failed.empty());
+  // A font of the same size but changed, then a missing licence, then the DLL's place taken by a folder.
+  write("fonts/Face.ttf", "a font's bytez");
+  std::filesystem::remove(folder / "LICENSE.txt");
+  FolderCheck half = check_folder(folder);
+  CHECK(half.state == FolderCheck::State::checked);
+  CHECK(half.failed == std::vector<std::string>{"LICENSE.txt", "fonts/Face.ttf"});
+  std::filesystem::remove(folder / "graceui.dll");
+  std::filesystem::create_directory(folder / "graceui.dll");
+  CHECK(check_folder(folder).failed.size() == 3);
+  // A list that cannot be read is no list to check by.
+  write("graceui.toml", "[files]\n\"../graceui.dll\" = { size = 1, sha256 = \"" + std::string(64, 'a') + "\" }\n");
+  const FolderCheck bad = check_folder(folder);
+  CHECK(bad.state == FolderCheck::State::unreadable);
+  CHECK(bad.failed.empty());
+  CHECK(bad.why.starts_with("graceui.toml"));
+  CHECK(bad.why.find(folder.string()) == std::string::npos);  // never a path (PV5)
 }
 
 TEST_CASE("graceui.toml's subset: what it takes and what fails the list") {
