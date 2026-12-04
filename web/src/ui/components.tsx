@@ -202,12 +202,18 @@ function named(value: Json | undefined): value is string | number {
   return typeof value === "string" || typeof value === "number";
 }
 
+/** A row's key as grace-view names a row's focus stop (U6, D336): its cell's words, or its place where it has none. */
+function stopKey(row: JsonObject, column: string, place: number): string {
+  const words = text(row[column]);
+  return words !== null && words !== "" ? words : String(place);
+}
+
 // A row secret's cell (D194, D197): its status as the space published it ("set", "refused", "none" for a row that needs
 // none, or empty), a field typed into and sent once, then cleared at once; never bound to state, kept or shown again
 // (invariant 5).
-function SecretCell({ space, secret, row, status, label, inert, onRefusal }: {
+function SecretCell({ space, secret, row, status, label, inert, onRefusal, stop }: {
   space: string; secret: RowSecret; row: JsonObject; status: string | null; label: string; inert: boolean;
-  onRefusal: (words: string | null) => void;
+  onRefusal: (words: string | null) => void; stop: string | undefined;
 }) {
   const session = useSession();
   const field = useRef<HTMLInputElement>(null);
@@ -236,8 +242,8 @@ function SecretCell({ space, secret, row, status, label, inert, onRefusal }: {
   }
   const refused = status === "refused";  // sent, and refused by whom it was for (D197)
   return (
-    <span class="secret">
-      <span class={set ? "badge badge--set" : refused ? "badge badge--refused" : "badge"}>
+    <span class="secret" data-focus={stop} data-focus-named={stop !== undefined ? label : undefined}>
+      <span class={set ? "badge badge--set" : refused ? "badge badge--refused" : "badge"} data-focus-value="">
         {set ? "Set" : refused ? "Refused" : "Missing"}
       </span>
       <input ref={field} type="text" class="field field--secret field--small" autocomplete="off" spellcheck={false}
@@ -356,12 +362,13 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       <>
         {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={0} set={bar.set} label="" own={own}
                             name={barName(block)} />}
-        <PagingTop paged={paged} />
+        <PagingTop paged={paged} name={barName(block)} />
         {empty}
       </>
     );
   }
   const first = columns.find((c) => switchOf(c) === null && c.numeric !== true);
+  const base = barName(block);  // its stops' names, as grace-view's (U6, D336)
   const actions = block.row_actions ?? [];
   const secret = block.row_secret ?? null;
   const act = async (a: RowAction, row: JsonObject, confirmed: boolean, value?: string | number) => {
@@ -414,7 +421,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     <>
       {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={bar.order.length} set={bar.set} label=""
                           own={own} name={barName(block)} />}
-      {paged && <PagingTop paged={paged} />}
+      {paged && <PagingTop paged={paged} name={base} />}
       {bar.order.length > 0 && <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
         <thead>
           <tr>
@@ -440,6 +447,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                     <button type="button" class="icon-button table__drawer-toggle" aria-expanded={open}
                             aria-controls={open ? drawerId : undefined} data-drawer={rowKey}
                             aria-label={rowName !== null ? `Details: ${rowName}` : "Details"}
+                            data-focus={`drawer:${base}/${rowKey}`}
+                            data-focus-named={rowName !== null ? `Details: ${rowName}` : "Details"}
                             onClick={() => setOpenRow(open ? null : rowKey)}>
                       <Chevron open={open} />
                     </button>
@@ -452,10 +461,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                 if (secret !== null && id === secret.column) {
                   const rowName = first ? text(r[text(first.id) ?? ""]) : null;
                   const label = `${text(c.label) ?? ""}${rowName !== null ? `: ${rowName}` : ""}`;
+                  const keyed = text(r[secret.key]);
+                  const stop = keyed !== null && keyed !== "" ? `secret:${base}/${keyed}` : undefined;
                   return (
                     <td key={id} class="table__secret">
                       <SecretCell space={space} secret={secret} row={r} status={text(r[id])} label={label} inert={inert}
-                                  onRefusal={setRefusal} />
+                                  onRefusal={setRefusal} stop={stop} />
                     </td>
                   );
                 }
@@ -473,6 +484,9 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                       <span class="switch-wrap">
                         <button type="button" role="switch" class="switch" aria-checked={on}
                                 aria-label={rowName !== null ? `${text(c.label)}: ${rowName}` : text(c.label) ?? undefined}
+                                data-focus={`cell:${base}/${stopKey(r, sw.key, bar.order[n]!)}`}
+                                data-focus-named={rowName !== null ? `${text(c.label) ?? ""}: ${rowName}`
+                                  : text(c.label) ?? ""}
                                 aria-disabled={busy !== null || inert || undefined} data-control=""
                                 onClick={() => void flip(sw, r, on)}
                                 onKeyDown={(e) => {
@@ -497,6 +511,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                       <button type="button" key={a.id}
                               class={`button button--small button--${a.tone === "destructive" ? "danger" : a.tone}`}
                               aria-label={rowName !== null ? `${a.label}: ${rowName}` : a.label}
+                              data-focus={`row:${base}/${stopKey(r, a.key, bar.order[n]!)}/${a.id}`}
+                              data-focus-named={rowName !== null ? `${a.label}: ${rowName}` : a.label}
                               aria-disabled={busy !== null || inert || undefined} data-row-action={a.id}
                               onClick={() => void act(a, r, false)}>
                         {a.label}
@@ -526,7 +542,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
           })}
         </tbody>
       </table>}
-      {paged && <PagingFoot paged={paged} />}
+      {paged && <PagingFoot paged={paged} name={base} />}
       {refusal !== null && <p class="table__notice" role="alert"><Warning /> {refusal}</p>}
       <ConfirmDialog space={space} action={asking?.action ?? null} onClose={() => setAsking(null)}
                      onConfirm={(a) => {
@@ -646,6 +662,7 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
               {optional && block.command !== undefined && (
                 <span class="switch-wrap">
                   <button type="button" role="switch" class="switch" aria-checked={included} aria-label={label}
+                          data-focus={`part:${block.topic ?? ""}/${id}`} data-focus-named={label}
                           aria-disabled={busy !== null || inert || undefined} data-control=""
                           onClick={() => void flip(id, included)}>
                     <span class="switch__knob" />
@@ -674,10 +691,12 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
         <div class="preview__share" data-share="">
           {block.share.copy === true && (
             <button type="button" class="button button--secondary" data-share-part="copy" disabled={!ready}
+                    data-focus={`share:${block.topic ?? ""}/copy`}
                     onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
           )}
           {block.share.save !== undefined && (
             <button type="button" class="button button--secondary" data-share-part="save" disabled={!ready}
+                    data-focus={`share:${block.topic ?? ""}/save`}
                     onClick={save}>Save</button>
           )}
           {under !== null && <p class="preview__share-words" role="status">{under}</p>}

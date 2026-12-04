@@ -9,7 +9,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FakeHost } from "../support/fake-host.ts";
 import { startHost } from "../support/fake-host.ts";
@@ -220,38 +220,65 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  /** Every page of both spaces walked, each tab or a flow's step: its block of the structure golden's lines. */
+  async function walkEveryPage(page: PwPage, published = false): Promise<string[]> {
+    const browserOnly = new Set(builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only === true)
+      .map((p) => `rail:page:${p.id}`)));  // the rail's alone (D258)
+    const ours: string[] = [];
+    const visits = builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only !== true).map((p) => ({
+      space: s.pages.space, page: p, tabs: (p.tabs ?? []).map((t) => t.id),
+    })));
+    for (const v of visits) {
+      const flow = v.page.flow !== undefined;
+      for (let t = 0; t < Math.max(v.tabs.length, 1); ++t) {
+        if (flow) {
+          if (t === 0) {
+            await openFlow(page, host);
+          }
+          await stepTo(page, host, v.tabs[t]!);
+        } else {
+          await openFromRail(page, v.page.category, v.page.id);
+          const tab = page.locator("[role=tab]").nth(t);
+          if (v.tabs.length > 0 && (await tab.count()) > 0) {
+            await tab.click();
+            await page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
+          }
+        }
+        const where = `${v.space} ${v.page.id}${v.tabs.length > 0 ? `#${v.tabs[t]}` : ""}`;
+        // With what the spaces published, until the page has asked for all it shows and been answered.
+        ours.push(...await walkStructure(page, v.space, where, browserOnly,
+                                         published ? () => host.received.length : undefined));
+      }
+    }
+    return ours;
+  }
+
+  test("each page's structure with what its space published, as grace-view's (§9.3, U6, D336)", async () => {
+    // The fixtures' topics and the demo's paged rows published, as grace_view_tests writes structure-published.txt:
+    // tables' rows and their controls, master lists, editors, documents' links, reports' parts and buttons, and maps'
+    // legends, each named, labelled and valued as in game.
+    const { page, close } = await fresh(everyPage());
+    try {
+      const ours = await walkEveryPage(page, true);
+      if (process.env.GRACE_STRUCTURE_DUMP) {
+        writeFileSync(process.env.GRACE_STRUCTURE_DUMP, `${ours.join("\n")}\n`);  // the browser's lines, to compare
+      }
+      const golden = goldenLines("structure-published.txt");
+      const first = ours.findIndex((line, i) => line !== golden[i]);
+      assert.equal(first, -1, first < 0 ? "" : `first difference at line ${first}:\n  browser: ${ours[first]}\n` +
+        `  game:    ${golden[first]}\n  (${ours.length} lines, ${golden.length} in the golden)`);
+      assert.equal(ours.length, golden.length);
+    } finally {
+      await close();
+    }
+  });
+
   test("each page's structure and the frame as grace-view's (the structure golden, §9.3, U6, D333)", async () => {
     // Nothing published, as grace_view_tests writes it: every page of both spaces, each tab or a flow's step, its frame
     // and its elements, each element's state as it first showed, every section and Advanced then opened one by one.
     const { page, close } = await fresh(everyPage().map((s) => ({ ...s, topics: {}, paged: {} })));
-    const browserOnly = new Set(builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only === true)
-      .map((p) => `rail:page:${p.id}`)));  // the rail's alone (D258)
     try {
-      const ours: string[] = [];
-      const visits = builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only !== true).map((p) => ({
-        space: s.pages.space, page: p, tabs: (p.tabs ?? []).map((t) => t.id),
-      })));
-      for (const v of visits) {
-        const flow = v.page.flow !== undefined;
-        for (let t = 0; t < Math.max(v.tabs.length, 1); ++t) {
-          if (flow) {
-            if (t === 0) {
-              await openFlow(page, host);
-            }
-            await stepTo(page, host, v.tabs[t]!);
-          } else {
-            await openFromRail(page, v.page.category, v.page.id);
-            const tab = page.locator("[role=tab]").nth(t);
-            if (v.tabs.length > 0 && (await tab.count()) > 0) {
-              await tab.click();
-              await page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
-            }
-          }
-          const where = `${v.space} ${v.page.id}${v.tabs.length > 0 ? `#${v.tabs[t]}` : ""}`;
-          ours.push(...await walkStructure(page, v.space, where, browserOnly));
-        }
-      }
-      assert.deepEqual(ours, goldenLines("structure.txt"));
+      assert.deepEqual(await walkEveryPage(page), goldenLines("structure.txt"));
     } finally {
       await close();
     }

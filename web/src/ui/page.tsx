@@ -113,7 +113,11 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
           </div>
         )
         : block.kind === "editor"
-        ? <div class="block block--editor" key={`e${i}`}><EditorBlockView space={space} block={block} /></div>
+        ? (
+          <div class="block block--editor" key={`e${i}`}>
+            <EditorBlockView space={space} block={block} stop={`${stops}${i}`} />
+          </div>
+        )
         : block.kind === "upload"
         ? <div class="block block--upload" key={`u${i}`}><UploadBlock space={space} block={block} /></div>
         : block.kind === "document"
@@ -371,6 +375,7 @@ function MasterList({ space, page, master, body, current, paged }: {
   const ids = columns.flatMap((c) => (typeof c === "object" && c !== null && !Array.isArray(c) && typeof c.id === "string"
     ? [c.id] : []));
   const optionId = (key: string) => domId("option", space, page.id, key);
+  const listName = master.topic ?? `${page.id}.list`;  // its stops' names, as grace-view's (U6, D336)
   const move = (to: number) => {
     const target = rows[Math.max(0, Math.min(rows.length - 1, to))];
     if (target !== undefined) {
@@ -387,7 +392,7 @@ function MasterList({ space, page, master, body, current, paged }: {
                    set={bar.set} label={master.label} own={paged !== null ? own : undefined}
                    name={`master:${master.topic ?? `${page.id}.list`}`} />
       )}
-      {paged !== null && <PagingTop paged={paged} />}
+      {paged !== null && <PagingTop paged={paged} name={listName} />}
       {all.length === 0
         ? <p class="master__empty">{paged !== null && (paged.refused !== null || paged.loading || paged.body === null)
                                       ? pagedWords(paged, "")
@@ -397,6 +402,7 @@ function MasterList({ space, page, master, body, current, paged }: {
             {rows.map(({ key, row }, i) => (
               <li key={key} id={optionId(key)} role="option" class="master__row" aria-selected={key === current}
                   data-key={key} tabIndex={key === current || (at < 0 && i === 0) ? 0 : -1}
+                  data-focus={`item:${listName}/${key}`}
                   onClick={() => chooseByHand(space, page.id, key)}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
@@ -409,13 +415,13 @@ function MasterList({ space, page, master, body, current, paged }: {
                       detail?.querySelector<HTMLElement>("button, [href], input, select, [tabindex='0']")?.focus();
                     }
                   }}>
-                <span class="master__name">{cellText(row, ids[0]) || key}</span>
-                {ids[1] !== undefined && <span class="master__more">{cellText(row, ids[1])}</span>}
+                <span class="master__name" data-focus-label="">{cellText(row, ids[0]) || key}</span>
+                {ids[1] !== undefined && <span class="master__more" data-focus-value="">{cellText(row, ids[1])}</span>}
               </li>
             ))}
           </ul>
         )}
-      {paged !== null && <PagingFoot paged={paged} />}
+      {paged !== null && <PagingFoot paged={paged} name={listName} />}
     </nav>
   );
 }

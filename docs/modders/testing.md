@@ -10,7 +10,7 @@ GraceUI itself, and the example mods with it, on Windows.
 | The page tool | A space's `space.toml` against the page lint, compiled into its page data ([Compiling a mod's space](pages.md#compiling-a-mods-space)) | `tools/pages/build.py --lint`, `--build` |
 | The space check | A space folder as the browser view draws it, dumped for a golden of the mod's own | `npm run -s check:space` in `web/` |
 | grace-dev | A space folder served to a browser on loopback, a scenario of states and answers played, a page's in-game layout dumped | `tools/grace-dev/` |
-| The views' agreement | Every page's structure in the game's menu and in the browser view, with nothing published: each control's name, label, value and state, in order, the rail and the top bar (U6, D334) | `grace-dev --structure SPACE --space-dir DIR > s.txt`, then `npm run -s check:space -- DIR --structure --golden s.txt` |
+| The views' agreement | Every page's structure in the game's menu and in the browser view, with nothing published: each control's name, label, value and state, in order, the rail and the top bar (U6, D334; GraceUI's own pages are also compared with their data published, D336) | `grace-dev --structure SPACE --space-dir DIR > s.txt`, then `npm run -s check:space -- DIR --structure --golden s.txt` |
 | The mock of the ABI | The mod's own code: its connect, its frames, its answers, its hotkeys and notices (D285) | `src/graceui-mock/` |
 
 ## The mock of the ABI

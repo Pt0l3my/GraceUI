@@ -468,6 +468,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
       {problem !== null && <p class="map__problem">{problem}</p>}
       <div class="map__stage" hidden={problem !== null}>
         <canvas ref={canvasRef} class="map__canvas" tabIndex={0} aria-label={`${title}, a 3D map`}
+                data-focus={`map:${map.id}`} data-focus-named=""
                 aria-describedby={helpId} onKeyDown={onKey} onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
                 onPointerLeave={() => { if (drag.current === null) { setHover(-1); if (focus < 0) setTip(null); } }}
@@ -486,7 +487,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
         <div class="map__legend" role="group" aria-label="Shown on the map">
           {layers.map((l) => (
             <button type="button" key={l.id} class={`map__key map__key--${l.tone}`} aria-pressed={!hidden.has(l.id)}
-                    data-layer={l.id} onClick={() => toggle(l.id)}>
+                    data-layer={l.id} data-focus={`map-layer:${map.id}/${l.id}`} onClick={() => toggle(l.id)}>
               <span class={`map__swatch map__swatch--${l.kind}`} aria-hidden="true" />{l.name}
             </button>
           ))}
@@ -496,6 +497,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
         <div class="map__timeline">
           <label class="map__timeline-label" for={`${helpId}-time`}>Up to</label>
           <input id={`${helpId}-time`} type="range" class="map__timeline-range" min={span.first} max={end}
+                 data-focus={`map-time:${map.id}`} data-focus-named="Up to"
                  step={1} value={Number.isFinite(at) ? at : end}
                  aria-valuetext={time === null || at >= end ? "Now" : playTime(at)}
                  onInput={(e) => {

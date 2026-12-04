@@ -1313,6 +1313,65 @@ std::string cell_words(const Json& row, const std::string& column) {
   return found->is_number() ? found->dump() : std::string();
 }
 
+// A row's name, as the browser view names its controls by it (web/src/ui/components.tsx): the words of the table's
+// first column that is not only in the drawer, not a switch and not numeric; none if the row holds no string or number
+// there (U6, D336).
+std::optional<std::string> row_name(const Json& table, const Json& row) {
+  if (!table.is_object() || !table.contains("columns") || !table["columns"].is_array() || !row.is_object()) {
+    return std::nullopt;
+  }
+  for (const Json& column : table["columns"]) {
+    if (!column.is_object() || !column.contains("id") || !column["id"].is_string() || !column.contains("label") ||
+        !column["label"].is_string() || (column.contains("drawer") && column["drawer"] == true)) {
+      continue;
+    }
+    if (switch_of(column) != nullptr || (column.contains("numeric") && column["numeric"] == true)) {
+      continue;
+    }
+    const auto found = row.find(column["id"].get<std::string>());
+    if (found == row.end() || !(found->is_string() || found->is_number())) {
+      return std::nullopt;
+    }
+    return cell_words(row, column["id"].get<std::string>());
+  }
+  return std::nullopt;
+}
+
+// A timeline's time as both views write it (D309): "1 h 05 min of play", "12 min of play" or "40 s of play".
+std::string play_words(double at) {
+  char said[48];
+  const auto secs = static_cast<long long>(at);
+  const long long hours = secs / 3600;
+  const long long mins = (secs % 3600) / 60;
+  if (hours > 0) {
+    std::snprintf(said, sizeof said, "%lld h %02lld min of play", hours, mins);
+  } else if (mins > 0) {
+    std::snprintf(said, sizeof said, "%lld min of play", mins);
+  } else {
+    std::snprintf(said, sizeof said, "%lld s of play", secs);
+  }
+  return said;
+}
+
+// A control's words and its row's name, "<words>: <name>", as the browser view's aria-label (U6, D336).
+std::string named_by_row(const std::string& words, const Json* table, const Json& row) {
+  const std::optional<std::string> name = table != nullptr ? row_name(*table, row) : std::nullopt;
+  return name ? words + ": " + *name : words;
+}
+
+// A column's label in a table's body, by its id.
+std::string column_label(const Json& table, std::string_view id) {
+  if (!table.is_object() || !table.contains("columns") || !table["columns"].is_array()) {
+    return {};
+  }
+  for (const Json& column : table["columns"]) {
+    if (column.is_object() && column.contains("id") && column["id"].is_string() && column["id"] == id) {
+      return cell_words(column, "label");
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 void PageView::set_topic(std::string_view topic, const Json& body) {
@@ -2304,7 +2363,7 @@ void PageView::push_doc_links(const protocol::PageBlock& block) {
   const auto spans = [&](const std::vector<DocSpan>& list) {
     for (const DocSpan& sp : list) {
       if (sp.style == DocSpan::Style::link && listed(sp.doc)) {
-        doc_links_.push_back({sp.doc, sp.heading});
+        doc_links_.push_back({sp.doc, sp.heading, sp.text});
         focus_.push_back({FocusKind::link, topic + "/" + std::to_string(n++), doc_links_.size() - 1, &block});
       }
     }
@@ -2715,7 +2774,8 @@ void PageView::rebuild() {
             }
             if (sw != nullptr) {
               const std::string id = row.is_object() ? cell_words(row, (*sw)["key"].get<std::string>()) : std::string();
-              focus_.push_back({FocusKind::cell, cell_base(block) + "/" + (id.empty() ? std::to_string(r) : id), r});
+              focus_.push_back(
+                  {FocusKind::cell, cell_base(block) + "/" + (id.empty() ? std::to_string(r) : id), r, &block});
             }
             // Its row secret (D194), set in game since G38 (a): a row that takes one and has a key.
             if (block.row_secret && row.is_object() && cell_words(row, block.row_secret->column) != "none" &&
@@ -3463,8 +3523,108 @@ std::vector<PageView::Element> PageView::structure() const {
                   : f.id == "next" ? std::string("Next")
                                    : page.flow->done.value_or("Done");
         break;
+      case FocusKind::cell:
+      case FocusKind::row_action:
+      case FocusKind::row_secret:
+      case FocusKind::drawer: {
+        // A table's row's control (D181, D192, D194, D256): its words and its row's name, as the browser names it
+        // (U6, D336).
+        const Json* table = f.block != nullptr ? table_of(*f.block) : nullptr;
+        if (table == nullptr || f.index >= (*table)["rows"].size()) {
+          break;
+        }
+        const Json& row = (*table)["rows"][f.index];
+        if (f.kind == FocusKind::row_action) {
+          e.label = named_by_row((*f.block->row_actions)[f.sub].label, table, row);
+        } else if (f.kind == FocusKind::row_secret) {
+          e.label = named_by_row(column_label(*table, f.block->row_secret->column), table, row);
+          const std::string status = cell_words(row, f.block->row_secret->column);
+          e.value = status == "set" ? "Set" : status == "refused" ? "Refused" : "Missing";
+        } else if (f.kind == FocusKind::drawer) {
+          e.label = named_by_row("Details", table, row);
+          if (drawer_open_.count(cell_base(*f.block)) == 0 ||
+              drawer_open_.at(cell_base(*f.block)) != drawer_key(row, f.index)) {
+            e.state.emplace_back("closed");
+          }
+        } else {
+          for (const Json& column : (*table)["columns"]) {
+            if (const Json* sw = switch_of(column); sw != nullptr) {
+              e.label = named_by_row(cell_words(column, "label"), table, row);
+              const bool on = cell_words(row, column["id"].get<std::string>()) == (*sw)["on"].get<std::string>();
+              e.value = on ? "On" : "Off";
+              break;
+            }
+          }
+        }
+        break;
+      }
+      case FocusKind::master_row: {
+        // A master list's row (D215): its first column's words, its second's, and whether it is the chosen one.
+        const auto rows = master_rows();
+        if (f.index >= rows.size()) {
+          break;
+        }
+        const auto& [key, row] = rows[f.index];
+        std::vector<std::string> ids;
+        if (const Json* body = master_body(); body != nullptr && body->is_object() && body->contains("columns") &&
+                                              (*body)["columns"].is_array()) {
+          for (const Json& column : (*body)["columns"]) {
+            if (column.is_object() && column.contains("id") && column["id"].is_string() && ids.size() < 2) {
+              ids.push_back(column["id"].get<std::string>());
+            }
+          }
+        }
+        e.label = ids.empty() ? key : cell_words(*row, ids[0]);
+        e.value = ids.size() > 1 ? cell_words(*row, ids[1]) : std::string();
+        if (key == chosen()) {
+          e.state.emplace_back("selected");
+        }
+        break;
+      }
+      case FocusKind::paging:
+        e.label = f.id.ends_with("/fresh") ? "New rows \u00B7 Show" : "Show more";
+        break;
+      case FocusKind::link:
+        e.label = f.index < doc_links_.size() ? doc_links_[f.index].text : std::string();
+        break;
+      case FocusKind::part: {
+        // A report preview's optional part's switch (D251): its label, included or left out.
+        const Json* body = f.block != nullptr ? drawn(*f.block).body : nullptr;
+        if (body != nullptr && body->contains("parts") && (*body)["parts"].is_array() &&
+            f.index < (*body)["parts"].size()) {
+          const Json& part = (*body)["parts"][f.index];
+          e.label = cell_words(part, "label");
+          e.value = part.contains("included") && part["included"] == false ? "Off" : "On";
+        }
+        break;
+      }
+      case FocusKind::share:
+        e.label = f.index == 0 ? "Copy" : "Save";
+        break;
+      case FocusKind::map_layer: {
+        const std::string map = f.id.substr(0, f.id.find('/'));
+        if (const protocol::MapInfo* info = map_info(map); info != nullptr && info->layers &&
+                                                            f.index < info->layers->size()) {
+          const protocol::MapLayer& layer = (*info->layers)[f.index];
+          e.label = layer.name;
+          const auto st = map_layer_state_.find(map);
+          e.value = st != map_layer_state_.end() && st->second.hidden.count(layer.id) != 0 ? "Off" : "On";
+        }
+        break;
+      }
+      case FocusKind::map_time: {
+        e.label = "Up to";
+        const auto st = map_layer_state_.find(f.id);
+        e.value = st == map_layer_state_.end() || st->second.time < 0 || st->second.time >= st->second.last
+                      ? std::string("Now")
+                      : play_words(st->second.time);
+        break;
+      }
+      case FocusKind::editor:
+        structure_editor(f, e);
+        break;
       default:
-        break;  // a stop on published data: its name alone, until the golden holds a published state
+        break;  // a map's frame: its name alone, as the browser's canvas has no words of its own
     }
     out.push_back(std::move(e));
   }
@@ -7322,21 +7482,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const double end = st.last;
         const double at = st.time < 0 ? end : std::min(st.time, end);
         const std::string label = "Up to";
-        char said[48];
-        if (st.time < 0 || at >= end) {
-          std::snprintf(said, sizeof said, "Now");
-        } else {
-          const auto secs = static_cast<long long>(at);
-          const long long hours = secs / 3600;
-          const long long mins = (secs % 3600) / 60;
-          if (hours > 0) {
-            std::snprintf(said, sizeof said, "%lld h %02lld min of play", hours, mins);
-          } else if (mins > 0) {
-            std::snprintf(said, sizeof said, "%lld min of play", mins);
-          } else {
-            std::snprintf(said, sizeof said, "%lld s of play", secs);
-          }
-        }
+        const std::string said = st.time < 0 || at >= end ? std::string("Now") : play_words(at);
         const float lw = c.width(label, TypeRole::ui_sm);
         const float ww = c.width("88 h 88 min of play", TypeRole::ui_sm);
         const float th = line_height(TypeRole::ui_sm, s);
@@ -10421,6 +10567,75 @@ std::string PageView::map_walk_item(std::string_view map) const {
 std::string PageView::map_chosen_item() const {
   const auto at = map_chosen_.find(current().id);
   return at == map_chosen_.end() ? std::string() : at->second.item;
+}
+
+void PageView::structure_editor(const Focus& f, Element& e) const {
+  // An editor's stop (D217) as the browser shows it (U6, D336): a button's words, the draft's notes, a field's label
+  // and the value its control holds (a line's or a prose field's words, none for none; a choice's label, "Not set
+  // here" for none; a number; On or Off), a list's item by its place, Add, and a draft's Use this and Keep mine.
+  if (f.block == nullptr || !f.block->editor) {
+    return;
+  }
+  const std::string topic = topic_of(*f.block);
+  const auto body = topics_.find(topic);
+  EditorDocument doc;
+  if (topic.empty() || body == topics_.end() || !EditorDocument::parse(body->second, doc)) {
+    return;
+  }
+  const auto found = editors_.find(topic);
+  const EditorState none;
+  const EditorState& st = found != editors_.end() ? found->second : none;
+  const std::string name = "editor:" + f.id;
+  const auto words = [&](const char* at_rest) {
+    return running(name) ? std::string("Working…") : confirming_ == name ? std::string("Press again to confirm")
+                                                                         : std::string(at_rest);
+  };
+  const EditorField* field = f.index < doc.fields.size() ? &doc.fields[f.index] : nullptr;
+  switch (static_cast<EditorPart>(f.part)) {
+    case EditorPart::reload: e.label = words("Reload"); return;
+    case EditorPart::save: e.label = words("Save"); return;
+    case EditorPart::check: e.label = words("Check"); return;
+    case EditorPart::restore: e.label = words("Restore the previous version"); return;
+    case EditorPart::reset: e.label = words("Reset all"); return;
+    case EditorPart::draft: e.label = words("Draft"); return;
+    case EditorPart::use_all: e.label = "Use all"; return;
+    case EditorPart::add: e.label = "+ Add"; return;
+    case EditorPart::use: e.label = "Use this"; return;
+    case EditorPart::keep: e.label = "Keep mine"; return;
+    case EditorPart::notes:
+      e.label = f.block->editor->notes_label.value_or("Notes for the draft");
+      e.value = st.notes;
+      return;
+    case EditorPart::item:
+      if (field != nullptr) {
+        e.label = field->label + ", item " + std::to_string(f.sub + 1);
+        const Json& items = st.value(*field);
+        e.value = items.is_array() && f.sub < items.size() ? list_item(items[f.sub]).text : std::string();
+      }
+      return;
+    case EditorPart::field:
+      break;
+  }
+  if (field == nullptr) {
+    return;
+  }
+  e.label = field->label;
+  const Json& v = st.value(*field);
+  if (field->kind == FieldKind::choice || field->kind == FieldKind::pick) {
+    e.value = "Not set here";
+    const std::vector<protocol::Choice> list =
+        field->kind == FieldKind::pick ? choices_in(topics_, field->choices_from) : field->choices;
+    for (const protocol::Choice& c : list) {
+      e.value = v.is_string() && c.value == v.get_ref<const std::string&>() ? (c.label.empty() ? c.value : c.label)
+                                                                             : e.value;
+    }
+  } else if (field->kind == FieldKind::toggle) {
+    e.value = v.is_boolean() && v.get<bool>() ? "On" : "Off";
+  } else if (field->kind == FieldKind::number) {
+    e.value = v.is_number() ? std::to_string(std::llround(v.get<double>())) : std::string();
+  } else {
+    e.value = v.is_string() ? v.get<std::string>() : std::string();
+  }
 }
 
 }  // namespace grace::view

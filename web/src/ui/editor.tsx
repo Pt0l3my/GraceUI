@@ -113,9 +113,11 @@ function capped(text: string, max: number): string {
   return chars.length > max ? chars.slice(0, max).join("") : text;
 }
 
-function FieldView({ space, editor, doc, field, st, inert }: {
+function FieldView({ space, editor, doc, field, st, inert, stop }: {
   space: string; editor: string; doc: EditorDocument; field: EditorField; st: EditorState; inert: boolean;
+  stop: string;
 }) {
+  const mark = `editor:${stop}/f/${field.id}`;  // its focus stop's name, as grace-view's (U6, D336)
   const choices = useChoices(space, field);
   const value = valueOf(st, field);
   const id = domId("editor", editor, field.id);
@@ -133,6 +135,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
       control = (
         <input id={id} type="text" class="field" value={typeof value === "string" ? value : ""} spellcheck={false}
                autocomplete="off" disabled={off} placeholder={value === null ? "Not set here" : undefined}
+               data-focus={mark} data-focus-named={field.label}
                onInput={(e) => set(capped(oneParagraph((e.currentTarget as HTMLInputElement).value), field.maxChars))} />
       );
       break;
@@ -140,6 +143,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
       control = (
         <textarea id={id} class="field field--prose" rows={3} value={typeof value === "string" ? value : ""}
                   spellcheck={false} disabled={off} placeholder={value === null ? "Not set here" : undefined}
+                  data-focus={mark} data-focus-named={field.label}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();  // one paragraph (G38 (3))
@@ -158,7 +162,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
     case "choice":
     case "pick":
       control = (
-        <select id={id} class="field field--small" disabled={off}
+        <select id={id} class="field field--small" disabled={off} data-focus={mark} data-focus-named={field.label}
                 value={typeof value === "string" ? value : ""}
                 onChange={(e) => {
                   const v = (e.currentTarget as HTMLSelectElement).value;
@@ -172,6 +176,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
     case "number":
       control = (
         <input id={id} type="number" class="field field--small" disabled={off} min={field.min} max={field.max} step={1}
+               data-focus={mark} data-focus-named={field.label}
                value={typeof value === "number" ? value : ""}
                onInput={(e) => {
                  const n = Number((e.currentTarget as HTMLInputElement).value);
@@ -184,6 +189,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
     case "switch":
       control = (
         <button id={id} type="button" role="switch" class="switch" aria-checked={value === true} disabled={off}
+                data-focus={mark} data-focus-named={field.label}
                 onClick={() => set(!(value === true))}>
           <span class="switch__thumb" aria-hidden="true" />
           <span class="visually-hidden">{value === true ? "On" : "Off"}</span>
@@ -215,6 +221,8 @@ function FieldView({ space, editor, doc, field, st, inert }: {
                 )}
                 <input id={itemId} type="text" class="field" value={item.text} disabled={itemOff} spellcheck={false}
                        autocomplete="off" aria-label={`${field.label}, item ${i + 1}`}
+                       data-focus={`editor:${stop}/i/${field.id}/${i}`}
+                       data-focus-named={`${field.label}, item ${i + 1}`}
                        onInput={(e) => {
                          const next = [...items];
                          next[i] = listJson({ ...item, text: capped(oneParagraph((e.currentTarget as HTMLInputElement).value), field.maxChars) }, withChoice);
@@ -245,6 +253,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
           {items.length === 0 && <p class="editor__none">No items.</p>}
           {!off && (field.maxItems === 0 || items.length < field.maxItems) && (
             <button type="button" class="button button--quiet button--small" data-add={field.id}
+                    data-focus={`editor:${stop}/add/${field.id}`}
                     onClick={() => put([...items, listJson({ text: "", choice: withChoice ? (choices[0]?.value ?? "") : "",
                                                              key: null, locked: "" }, withChoice)])}>
               + Add
@@ -277,6 +286,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
           <p class="editor__proposal-words">{valueWords(field, proposal, choices)}</p>
           <div class="editor__proposal-actions">
             <button type="button" class="button button--primary button--small" data-use={field.id}
+                    data-focus={`editor:${stop}/use/${field.id}`}
                     onClick={() => {
                       setValue(editor, doc, field, proposal);
                       update(editor, (s) => {
@@ -286,6 +296,7 @@ function FieldView({ space, editor, doc, field, st, inert }: {
                       });
                     }}>Use this</button>
             <button type="button" class="button button--secondary button--small" data-keep={field.id}
+                    data-focus={`editor:${stop}/keep/${field.id}`}
                     onClick={() => update(editor, (s) => {
                       const draft = { ...s.draft };
                       delete draft[field.id];
@@ -299,7 +310,8 @@ function FieldView({ space, editor, doc, field, st, inert }: {
 }
 
 /** An editor block: its document, its commands, the player's edits over it. */
-export function EditorBlockView({ space, block }: { space: string; block: PageBlock }) {
+/** An editor (D217); `stop` is its name among grace-view's focus stops ("<section>/<block>", U6, D336). */
+export function EditorBlockView({ space, block, stop }: { space: string; block: PageBlock; stop: string }) {
   const session = useSession();
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
@@ -431,6 +443,7 @@ export function EditorBlockView({ space, block }: { space: string; block: PageBl
         <div class="editor__conflict" role="alert">
           <p>{st.top || "Changed elsewhere since you opened it."}</p>
           <button type="button" class="button button--secondary button--small" data-editor-part="reload"
+                  data-focus={`editor:${stop}/reload`}
                   onClick={() => (dirty(st) ? setConfirming(RELOAD) : update(key, cleared))}>Reload</button>
         </div>
       )}
@@ -445,18 +458,22 @@ export function EditorBlockView({ space, block }: { space: string; block: PageBl
       </div>
       <div class="editor__actions">
         <button type="button" class="button button--primary" data-editor-part="save" aria-disabled={inert || undefined}
+                data-focus={`editor:${stop}/save`}
                 aria-busy={running.has("save") || undefined} onClick={() => void save()}>{words("save", "Save")}</button>
         {ed.check && (
           <button type="button" class="button button--secondary" data-editor-part="check"
+                  data-focus={`editor:${stop}/check`}
                   aria-disabled={inert || undefined} onClick={() => void check()}>{words("check", "Check")}</button>
         )}
         {ed.restore && (
           <button type="button" class="button button--secondary" data-editor-part="restore"
+                  data-focus={`editor:${stop}/restore`}
                   aria-disabled={inert || undefined}
                   onClick={() => void restore()}>{words("restore", "Restore the previous version")}</button>
         )}
         {ed.reset && (
           <button type="button" class="button button--danger" data-editor-part="reset" aria-disabled={inert || undefined}
+                  data-focus={`editor:${stop}/reset`}
                   onClick={() => (inert ? undefined : setConfirming(RESET))}>{words("reset", "Reset all")}</button>
         )}
       </div>
@@ -479,7 +496,8 @@ export function EditorBlockView({ space, block }: { space: string; block: PageBl
             <span class="editor__count">{countChars(st.notes)} / {notesMax}</span>
           </div>
           <textarea id={notesId} class="field field--prose" rows={2} value={st.notes} spellcheck={false}
-                    disabled={inert}
+                    disabled={inert} data-focus={`editor:${stop}/notes`}
+                    data-focus-named={ed.notes_label ?? "Notes for the draft"}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -495,6 +513,7 @@ export function EditorBlockView({ space, block }: { space: string; block: PageBl
                     }} />
           <div class="editor__draft-line">
             <button type="button" class="button button--secondary" data-editor-part="draft"
+                    data-focus={`editor:${stop}/draft`}
                     aria-disabled={inert || doc.draftBlocked !== "" || undefined}
                     aria-busy={running.has("draft") || undefined}
                     onClick={() => void draft()}>{words("draft", "Draft")}</button>
@@ -503,6 +522,7 @@ export function EditorBlockView({ space, block }: { space: string; block: PageBl
             )}
             {Object.keys(st.draft).length > 0 && (
               <button type="button" class="button button--secondary button--small" data-editor-part="use_all"
+                      data-focus={`editor:${stop}/use_all`}
                       onClick={() => {
                         for (const field of doc.fields) {
                           const proposal = st.draft[field.id];
@@ -518,7 +538,8 @@ export function EditorBlockView({ space, block }: { space: string; block: PageBl
         </div>
       )}
       {doc.fields.map((field) => (
-        <FieldView key={field.id} space={space} editor={key} doc={doc} field={field} st={st} inert={inert} />
+        <FieldView key={field.id} space={space} editor={key} doc={doc} field={field} st={st} inert={inert}
+                   stop={stop} />
       ))}
       <ConfirmDialog space={space} action={confirming} onClose={() => setConfirming(null)}
                      onConfirm={(action) => {

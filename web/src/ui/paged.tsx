@@ -176,13 +176,14 @@ export function usePaged(space: string, key: string, source: PageSource | undefi
   };
 }
 
-/** "New rows · Show" at a paged list's top, while new rows came past its first page. */
-export function PagingTop({ paged }: { paged: Paged }): JSX.Element | null {
+/** "New rows · Show" at a paged list's top, while new rows came past its first page; `name` its list's, as grace-view
+ * names its focus stop (U6, D336). */
+export function PagingTop({ paged, name }: { paged: Paged; name: string }): JSX.Element | null {
   if (!paged.fresh) {
     return null;
   }
   return (
-    <p class="paging paging--top" role="status">
+    <p class="paging paging--top" role="status" data-focus={`paging:${name}/fresh`}>
       New rows{" · "}
       <button type="button" class="button button--small button--secondary" data-paging="fresh" onClick={paged.showNew}>
         Show
@@ -193,7 +194,7 @@ export function PagingTop({ paged }: { paged: Paged }): JSX.Element | null {
 
 /** Its foot: "Loading…" while a page is asked for, Show more while the space has a next page, and how many in all if
  * it said. */
-export function PagingFoot({ paged }: { paged: Paged }): JSX.Element | null {
+export function PagingFoot({ paged, name }: { paged: Paged; name: string }): JSX.Element | null {
   const body = paged.body;
   if (body === null || body.rows.length === 0) {
     return null;
@@ -204,7 +205,8 @@ export function PagingFoot({ paged }: { paged: Paged }): JSX.Element | null {
       {paged.loading
         ? <span class="paging__loading" role="status">Loading{"…"}</span>
         : body.next !== null && (
-          <button type="button" class="button button--small button--secondary" data-paging="more" onClick={paged.more}>
+          <button type="button" class="button button--small button--secondary" data-paging="more" onClick={paged.more}
+                  data-focus={`paging:${name}/more`}>
             Show more
           </button>
         )}
