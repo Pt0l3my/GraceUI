@@ -2017,6 +2017,9 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   }
   if (layers.counts[0] + layers.counts[1] + layers.counts[2] > 0) {
     state::panel_frames.fetch_add(1, std::memory_order_relaxed);
+#if defined(GRACEUI_TEST_EXPORTS)
+    counters::frame_drew_panels.store(true, std::memory_order_relaxed);  // D340
+#endif
   }
   return g_frame;
 }

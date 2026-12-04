@@ -794,6 +794,7 @@ struct GraceUi {
   decltype(&GraceUI_Test_ResetCounters) reset_counters = nullptr;
   decltype(&GraceUI_Test_GetFrameCosts) frame_costs = nullptr;
   decltype(&GraceUI_Test_GetMenuFrameCosts) menu_frame_costs = nullptr;  // D338
+  decltype(&GraceUI_Test_GetPanelFrameCosts) panel_frame_costs = nullptr;  // D340
   decltype(&GraceUI_Test_GetLogLine) log_line = nullptr;
   decltype(&GraceUI_Test_GetHookName) hook_name = nullptr;
   decltype(&GraceUI_Test_GetHookLead) get_hook_lead = nullptr;
@@ -848,6 +849,7 @@ struct GraceUi {
     reset_counters = function_of<decltype(reset_counters)>(module, "GraceUI_Test_ResetCounters");
     frame_costs = function_of<decltype(frame_costs)>(module, "GraceUI_Test_GetFrameCosts");
     menu_frame_costs = function_of<decltype(menu_frame_costs)>(module, "GraceUI_Test_GetMenuFrameCosts");
+    panel_frame_costs = function_of<decltype(panel_frame_costs)>(module, "GraceUI_Test_GetPanelFrameCosts");
     log_line = function_of<decltype(log_line)>(module, "GraceUI_Test_GetLogLine");
     hook_name = function_of<decltype(hook_name)>(module, "GraceUI_Test_GetHookName");
     get_hook_lead = function_of<decltype(get_hook_lead)>(module, "GraceUI_Test_GetHookLead");
@@ -890,7 +892,8 @@ struct GraceUi {
            init_step != nullptr &&
            panel_published != nullptr && set_first_request_delay != nullptr && turn_off_render != nullptr && set_atlas_limit != nullptr &&
            version != nullptr && request_api != nullptr && set_panel != nullptr && get_state != nullptr &&
-           reset_counters != nullptr && frame_costs != nullptr && menu_frame_costs != nullptr && log_line != nullptr &&
+           reset_counters != nullptr && frame_costs != nullptr && menu_frame_costs != nullptr &&
+           panel_frame_costs != nullptr && log_line != nullptr &&
            hook_name != nullptr &&
            request_input != nullptr && release_input != nullptr && set_world != nullptr && set_caret != nullptr &&
            set_code_page != nullptr && pad != nullptr && pad_read != nullptr && get_input != nullptr && get_chars != nullptr && input_costs != nullptr &&
@@ -1170,6 +1173,12 @@ struct Costs {
 std::uint32_t menu_frames(const GraceUi& grace) {
   std::vector<GraceUiTestFrameCost> samples(4096);
   return grace.menu_frame_costs(samples.data(), static_cast<std::uint32_t>(samples.size()));
+}
+
+// How many frames since the counters' reset drew a mod's panel with the menu not drawn (D340), as the observer reads.
+std::uint32_t panel_cost_frames(const GraceUi& grace) {
+  std::vector<GraceUiTestFrameCost> samples(4096);
+  return grace.panel_frame_costs(samples.data(), static_cast<std::uint32_t>(samples.size()));
 }
 
 Costs frame_costs(const GraceUi& grace) {
@@ -3996,6 +4005,12 @@ void run_panels(const std::wstring& dll) {
   }
   GraceUiTestState after = grace.state();
   const Costs pipelined = frame_costs(grace);
+  const std::uint32_t panels_ring = panel_cost_frames(grace);
+  const std::uint32_t panels_menu_ring = menu_frames(grace);
+  check(panels_ring > 0 && panels_ring == after.panel_frames - before.panel_frames && panels_menu_ring == 0,
+        "panels' frames apart",
+        "the menu closed: %u frames drew panels and %u frames' costs went to the panels' ring (D340), %u to the menu's",
+        static_cast<unsigned>(after.panel_frames - before.panel_frames), panels_ring, panels_menu_ring);
   note("as a game runs, over %u frames: GraceUI's own work median %.1f us, p99 %.1f us; %llu lists published meanwhile",
        pipelined.count, pipelined.own.median_us, pipelined.own.p99_us,
        static_cast<unsigned long long>(after.lists_submitted - before.lists_submitted));
@@ -4462,10 +4477,12 @@ void run_menu(const std::wstring& dll) {
   const std::uint32_t closed_frames = frame_costs(grace).count;
   const GraceUiTestState sized = grace.state();
   check(closed_menu_frames == 0 && closed_frames > 0 && sized.buffer_width == 1920 && sized.buffer_height == 1080 &&
-            sized.steam_deck == GRACEUI_TEST_DECK_NO,
+            sized.steam_deck == GRACEUI_TEST_DECK_NO && panel_cost_frames(grace) == 0,
         "menu's frames apart",
-        "the menu closed: %u frames' costs, %u of them the menu's; the back buffer %ux%u, Steam Deck %u (1 is no)",
-        closed_frames, closed_menu_frames, sized.buffer_width, sized.buffer_height, sized.steam_deck);
+        "the menu closed: %u frames' costs, %u of them the menu's, %u a panel's (GraceUI's own drawing is none, D340); "
+        "the back buffer %ux%u, Steam Deck %u (1 is no)",
+        closed_frames, closed_menu_frames, panel_cost_frames(grace), sized.buffer_width, sized.buffer_height,
+        sized.steam_deck);
 
   // 1. F5 opens the menu: the menu holds input (GraceUI's, owner 0), its first list is laid out on GraceUI's thread and
   // drawn; the Menu page, focus on its first control; the press never reaches the game.

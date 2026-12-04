@@ -2582,3 +2582,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   0.2.117, and the README as it is. If your own README repeats GraceUI's run B, add step 8. EldenNet's F11 view and chat box are
   panels like the typing test, so their closes are counted too, but no rule reads them yet; say if you want one.
 - **No change to the protocol or the ABI** (1.26, 1.14); the test build's input report grows at its end.
+
+## 146. U4 judged in game with the menu closed: the panels' frames apart (2026-12-04, D340; GraceUI 0.2.119)
+
+- **What changed.** The test build keeps the cost of the frames that drew a mod's panel with the menu closed apart from
+  the others (`GraceUI_Test_GetPanelFrameCosts`). The observer writes `panel_cost_frames`, `panel_own_p50_us` and
+  `panel_own_p99_us` on each state line, and `report.py`'s optional `panel_cost` judges U4's second half: GraceUI's own
+  work at p99 with panels drawn, within 1000 us, all panels together. A0 to A4's step 4 keeps EldenNet's view open for
+  20 s; run B's typing test counts too.
+- **For EldenNet.** At the next spike package: carry 0.2.119's test build and `grace-spike.dll` together, and the README
+  as it is. If your own README repeats GraceUI's steps, step 4 gains the 20 s. The ring times GraceUI's side alone (the
+  lists lent, layered and submitted, and an `on_present` callback's time); your view's own build time on your thread
+  stays your C3's to measure.
+- **No change to the protocol or the ABI** (1.26, 1.14).

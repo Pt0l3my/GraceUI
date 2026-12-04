@@ -667,6 +667,7 @@ struct Counters {
   GetMenu menu = nullptr;
   GetCosts costs = nullptr;
   GetCosts menu_costs = nullptr;  // since 0.2.117 (D338): the frames that drew the menu, as init_step
+  GetCosts panel_costs = nullptr;  // since 0.2.119 (D340): the frames that drew a panel with the menu not drawn
   GetSetting setting = nullptr;
 
   bool bind(HMODULE module) {
@@ -675,6 +676,7 @@ struct Counters {
     menu = export_of<GetMenu>(module, "GraceUI_Test_GetMenu");
     costs = export_of<GetCosts>(module, "GraceUI_Test_GetFrameCosts");
     menu_costs = export_of<GetCosts>(module, "GraceUI_Test_GetMenuFrameCosts");
+    panel_costs = export_of<GetCosts>(module, "GraceUI_Test_GetPanelFrameCosts");
     setting = export_of<GetSetting>(module, "GraceUI_Test_GetSetting");
     init_step = export_of<GetStep>(module, "GraceUI_Test_InitStep");
     frame_step = export_of<GetStep>(module, "GraceUI_Test_FrameStep");
@@ -814,6 +816,7 @@ void write_state(const Report& report, const Counters& counters) {
   const GraceUiTestMenu menu = counters.read_menu();
   const CostSummary cost = costs_of(counters.costs);
   const CostSummary menu_cost = costs_of(counters.menu_costs);
+  const CostSummary panel_cost = costs_of(counters.panel_costs);
   std::uint64_t standin_presents = 0;
   const char* standin = standin_word(standin_presents);
   DWORD handles = 0;
@@ -911,6 +914,13 @@ void write_state(const Report& report, const Counters& counters) {
         .word("steam_deck", s.steam_deck == GRACEUI_TEST_DECK_YES  ? "yes"
                             : s.steam_deck == GRACEUI_TEST_DECK_NO ? "no"
                                                                    : "unknown");
+  }
+  if (counters.panel_costs != nullptr) {
+    // D340: U4's menu-closed budget, all panels together, over the newest frames that drew a mod's panel (EldenNet's
+    // F11 view, the typing test) with the menu not drawn.
+    line.num("panel_cost_frames", panel_cost.frames)
+        .num("panel_own_p50_us", panel_cost.own_p50_us)
+        .num("panel_own_p99_us", panel_cost.own_p99_us);
   }
   if (counters.heap_guard != nullptr) {
     GraceUiTestHeapGuard guard{};
