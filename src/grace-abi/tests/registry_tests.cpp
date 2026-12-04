@@ -158,6 +158,29 @@ TEST_CASE("a texture never uploaded, whose mod has gone, is taken back on a mod'
   CHECK(registry->textures() == 0);
 }
 
+TEST_CASE("a texture whose upload failed goes back to its mod's budget at the next sweep (the ABI review, 0.2.108)") {
+  auto registry = std::make_unique<Registry>();
+  const std::uint64_t id = add_texture(*registry, kModB, 1024, 2048);  // 8 MiB: the whole of B's budget
+  REQUIRE(id != 0);
+  Registered result = Registered::ok;
+  CHECK(add_texture(*registry, kModB, 1, 1, &result) == 0);
+  CHECK(result == Registered::full);
+  std::uint32_t slot = kMaxTextures;
+  for (std::uint32_t i = 0; i < kMaxTextures; ++i) {
+    TexturePixels pixels;
+    if (registry->claim(i, pixels)) {
+      slot = i;
+    }
+  }
+  REQUIRE(slot < kMaxTextures);
+  registry->upload_failed(slot);  // the present thread could not record its copy
+  CHECK(registry->drawable(id) == kMaxTextures);
+  CHECK(add_texture(*registry, kModB, 1, 1, &result) == 0);  // not yet: the refund waits for a mod's thread
+  registry->sweep();
+  CHECK(registry->state(slot) == TextureState::free);
+  CHECK(add_texture(*registry, kModB, 1024, 2048) != 0);  // its bytes are B's again
+}
+
 TEST_CASE("the present thread's side of textures allocates and frees nothing, while a mod's thread registers") {
   auto registry = std::make_unique<Registry>();
   std::atomic<bool> stop{false};

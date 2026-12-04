@@ -10,6 +10,7 @@ target_include_directories(grace_abi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/inclu
 add_library(grace_abi_rules STATIC
   consumers.cpp
   drawlist.cpp
+  font_check.cpp
   mod_log.cpp
   notices.cpp
   panels.cpp
@@ -38,6 +39,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/anticheat_tests.cpp
     tests/consumers_tests.cpp
     tests/drawlist_tests.cpp
+    tests/font_check_tests.cpp
     tests/mod_log_tests.cpp
     tests/notices_tests.cpp
     tests/panels_tests.cpp
@@ -47,6 +49,9 @@ if(GRACEUI_UNIT_TESTS)
     tests/text_tests.cpp
     tests/world_tests.cpp)
   target_link_libraries(grace_abi_tests PRIVATE grace_abi_rules gu_doctest)
+  if(GU_FONTS_DIR)  # GraceUI's own fonts, which font_check's tests check (cmake/fonts.cmake)
+    target_compile_definitions(grace_abi_tests PRIVATE GRACE_TEST_FONT_DIR="${GU_FONTS_DIR}")
+  endif()
   if(NOT WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(grace_abi_tests PRIVATE Threads::Threads)
@@ -76,6 +81,18 @@ if(GRACEUI_FUZZ)
   target_compile_options(grace_font_fuzz PRIVATE -fsanitize=fuzzer)
   target_link_options(grace_font_fuzz PRIVATE -fsanitize=fuzzer)
   gu_own_code(grace_font_fuzz)
+  # stb_truetype itself on every font the deep check passes (D329): Dear ImGui's copy at its pin, fetched into the
+  # fuzz build alone (test only; GraceUI's own code never includes it).
+  include(${CMAKE_SOURCE_DIR}/cmake/imgui_pin.cmake)
+  include(${CMAKE_SOURCE_DIR}/cmake/fetch.cmake)
+  set(GU_STB_DIR ${CMAKE_BINARY_DIR}/_deps/imgui-1.93.0)
+  gu_fetch(ocornut/imgui ${GU_IMGUI_COMMIT} imstb_truetype.h ${GU_STB_DIR} ${GU_IMSTB_TRUETYPE_SHA256})
+  add_executable(grace_font_stb_fuzz fuzz/font_stb_fuzz.cpp)
+  target_include_directories(grace_font_stb_fuzz SYSTEM PRIVATE ${GU_STB_DIR})
+  target_link_libraries(grace_font_stb_fuzz PRIVATE grace_abi_rules)
+  target_compile_options(grace_font_stb_fuzz PRIVATE -fsanitize=fuzzer)
+  target_link_options(grace_font_stb_fuzz PRIVATE -fsanitize=fuzzer)
+  gu_own_code(grace_font_stb_fuzz)
   # A mod's log line (D323): any level, room and text.
   add_executable(grace_mod_log_fuzz fuzz/mod_log_fuzz.cpp)
   target_link_libraries(grace_mod_log_fuzz PRIVATE grace_abi_rules)

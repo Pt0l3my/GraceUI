@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string_view>
+#include <thread>
 
 #include "display.h"
 #include "grace/abi/mod_log.h"
@@ -331,12 +332,34 @@ void connect_refused(std::uint32_t reason) noexcept {
   }
 }
 
+Call::Call(GraceUiConsumer consumer) noexcept
+    : counted_(session::consumers().begin_call(consumer) != 0 ? consumer : 0) {}
+
+Call::~Call() {
+  if (counted_ != 0) {
+    session::consumers().end_call(counted_);
+  }
+}
+
 GraceUiStatus disconnect(GraceUiConsumer consumer) noexcept {
   std::uint32_t owner = 0;
   grace::abi::ConsumerInfo info;
   const bool known = session::consumers().info_of(static_cast<std::uint32_t>(consumer & 0xFFu), info);
   const GraceUiStatus status = session::consumers().disconnect(consumer, owner);
   if (status == GRACEUI_OK) {
+    // Its calls on its other threads end first (0.2.108): whatever they add (a world-state claim, a notice, a texture,
+    // a panel, a hook) is then taken away below with the rest, and none is added after. No slot calls back into a
+    // mod, so none waits on this thread; a thread killed at the process's exit never ends its call, so the wait ends
+    // after a second, logged, and the clean-up goes on as before.
+    const std::int64_t until = input::now_ms() + 1000;
+    while (session::consumers().calls_of(owner) != 0) {
+      if (input::now_ms() >= until) {
+        log_line("%s disconnected while a call of its own was still under way on another thread",
+                 known ? info.id : "a mod");
+        break;
+      }
+      std::this_thread::yield();
+    }
     // The mod's number is not given to another until its clean-up is done (Consumers::left): what is withdrawn here by
     // that number is this mod's alone.
     session::notices().withdraw_owner(owner, input::now_ms());

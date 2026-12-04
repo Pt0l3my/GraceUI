@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -29,7 +30,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const std::uint32_t level = data[0] % 5;  // the three levels and two that are not
   const std::size_t room = data[1];
-  const std::string_view text(reinterpret_cast<const char*>(data + 2), size - 2);
+  const std::string bytes(data + 2, data + size);  // the text, copied: no cast outside D110's files
+  const std::string_view text(bytes);
   constexpr std::string_view id = "fuzz-mod";
   std::vector<char> out(room + 1, '\x7F');  // one byte past the room, never written
   std::size_t length = 12345;

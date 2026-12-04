@@ -63,6 +63,7 @@ ConnectResult Consumers::connect(const ConnectRequest& request, std::uint32_t gr
   Slot& slot = slots_[free];
   slot.connected = true;
   ++slot.generation;
+  slot.calls = 0;  // a call of the slot's last mod that never ended (a thread killed at exit) is not this one's
   slot.info = ConsumerInfo{};
   slot.info.owner = free + 1;
   slot.info.version = request.version;
@@ -116,6 +117,38 @@ std::uint32_t Consumers::owner_of(GraceUiConsumer handle) const noexcept {
   return slot.connected && handle_of(static_cast<std::uint32_t>(number - 1), slot.generation) == handle
              ? static_cast<std::uint32_t>(number)
              : 0;
+}
+
+std::uint32_t Consumers::begin_call(GraceUiConsumer handle) noexcept {
+  const SpinGuard guard(lock_);
+  const GraceUiConsumer number = handle & 0xFFu;
+  if (number == 0 || number > kMaxConsumers) {
+    return 0;
+  }
+  Slot& slot = slots_[number - 1];
+  if (!slot.connected || handle_of(static_cast<std::uint32_t>(number - 1), slot.generation) != handle) {
+    return 0;
+  }
+  ++slot.calls;
+  return static_cast<std::uint32_t>(number);
+}
+
+void Consumers::end_call(GraceUiConsumer handle) noexcept {
+  const SpinGuard guard(lock_);
+  const GraceUiConsumer number = handle & 0xFFu;
+  if (number == 0 || number > kMaxConsumers) {
+    return;
+  }
+  Slot& slot = slots_[number - 1];
+  // Connected or leaving, the same generation: its own count (a disconnect waits for it; a new connect began afresh).
+  if (handle_of(static_cast<std::uint32_t>(number - 1), slot.generation) == handle && slot.calls > 0) {
+    --slot.calls;
+  }
+}
+
+std::uint32_t Consumers::calls_of(std::uint32_t owner) const noexcept {
+  const SpinGuard guard(lock_);
+  return owner != 0 && owner <= kMaxConsumers ? slots_[owner - 1].calls : 0;
 }
 
 bool Consumers::info(std::uint32_t index, ConsumerInfo& out) const noexcept {

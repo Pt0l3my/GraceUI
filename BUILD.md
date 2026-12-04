@@ -88,7 +88,25 @@ Any bytes become a list and a context; the checker must answer without a crash o
 lets through must index only its own vertices (188,667 runs in 60 s, none failing, on 2026-11-16; 134,050 in 40 s with
 the rules instrumented). Any bytes become a font file and a face's ranges; the font checks and the character map's
 count must answer without a crash or undefined behaviour, and the count never exceeds the ranges' own (210,174 runs in
-60 s from a corpus seeded with invented maps of formats 0, 4, 6, 12 and 13, none failing, on 2026-11-16). `grace_abi_layout_c` and
+60 s from a corpus seeded with invented maps of formats 0, 4, 6, 12 and 13, none failing, on 2026-11-16).
+
+`grace_font_stb_fuzz` (D329) gives stb_truetype itself every font the deep check (`font_check.h`) passes, and calls it
+as Dear ImGui does when it bakes a face. It is test only: the fuzz build fetches Dear ImGui's own `imstb_truetype.h` at
+its pin (`cmake/imgui_pin.cmake`) for it, and GraceUI's own code never includes it. A first byte with its top bit clear
+is followed by eight code points of three bytes and a font file, so that real fonts (GraceUI's own, which the fuzz
+build fetches into `bin/fonts`, prefixed with those 25 bytes) seed it; with its top bit set, the bytes build a small
+font, its glyphs' points, flags and parts and its character map, which reaches stb_truetype's glyph code many times a
+second. A read outside the file, undefined behaviour, a glyph id outside the font or a bitmap past the check's bounds
+fails it; an assertion of stb_truetype's is thrown and caught, as the atlas's bake catches it (D148), unless
+`GRACE_FONT_FUZZ_STRICT` is set, when it aborts. An assertion's throw leaks what stb_truetype had allocated, as in the
+bake, so run it without leak detection:
+
+```sh
+cmake --build build-linux-fuzz --target grace_font_stb_fuzz
+build-linux-fuzz/bin/grace_font_stb_fuzz -max_total_time=600 -max_len=700000 -detect_leaks=0 <a corpus> <seeds>
+```
+
+`grace_abi_layout_c` and
 `grace_abi_layout_cpp` compile `graceui.h` as C and as C++ with a `static_assert` on every struct's size and every
 field's offset; CTest runs both on Linux, and both Windows builds compile them.
 

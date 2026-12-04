@@ -169,6 +169,7 @@ GraceUiStatus notice(GraceUiConsumer consumer, const GraceUiNotice* notice_in) n
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("notice");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiNotice in{};
     char text[GRACEUI_NOTICE_TEXT_MAX];
     std::string_view view;
@@ -216,6 +217,7 @@ GraceUiStatus register_texture(GraceUiConsumer consumer, const GraceUiTextureDes
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("register_texture");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiTextureDesc in{};
     if (texture_id == nullptr || !read_in(texture, kTexture10, in) || in.format != GRACEUI_TEXTURE_RGBA8 ||
         in.reserved != 0 || in.pixels == nullptr || in.width == 0 || in.height == 0 ||
@@ -252,6 +254,7 @@ GraceUiStatus register_face(GraceUiConsumer consumer, const GraceUiFaceDesc* fac
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("register_face");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiFaceDesc in{};
     if (face_id == nullptr || !read_in(face, kFace10, in) || in.data == nullptr ||
         (in.ranges == nullptr && in.range_count != 0) || (in.flags & ~std::uint32_t{GRACEUI_FACE_SCALED}) != 0) {
@@ -289,6 +292,7 @@ GraceUiStatus glyph_table(GraceUiConsumer consumer, std::uint32_t face_id, Grace
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("glyph_table");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     std::uint32_t table_size = 0;
     if (!can_write(table, kGlyphTable10, table_size)) {
       return refused_argument(consumer, "glyph_table", "an answer that is null or below its first size");
@@ -310,6 +314,7 @@ GraceUiStatus create_panel(GraceUiConsumer consumer, const GraceUiPanelDesc* pan
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("create_panel");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiPanelDesc in{};
     if (panel_id == nullptr || !read_in(panel, kPanel10, in)) {
       return refused_argument(consumer, "create_panel", "a panel that is null or below its first size");
@@ -344,6 +349,7 @@ GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel_id, const Gra
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("submit");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     ListSource source{};
     if (!read_in(list, kDrawList10, source.list)) {
       return refused_argument(consumer, "submit", "a draw list that is null or below its first size");
@@ -391,6 +397,7 @@ GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel_id) noexc
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("show_panel");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     return grace::host::abi1::show_panel(consumer, panel_id, true);
   } catch (...) {
     grace::host::abi1::fault("show_panel");
@@ -403,6 +410,7 @@ GraceUiStatus hide_panel(GraceUiConsumer consumer, std::uint64_t panel_id) noexc
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("hide_panel");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     return grace::host::abi1::show_panel(consumer, panel_id, false);
   } catch (...) {
     grace::host::abi1::fault("hide_panel");
@@ -416,6 +424,7 @@ GraceUiStatus request_input(GraceUiConsumer consumer, const GraceUiInputRequest*
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("request_input");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiInputRequest in{};
     std::uint32_t answer_size = 0;
     if (!can_write(answer, kInputAnswer10, answer_size) || !read_in(request, kInputRequest10, in)) {
@@ -440,6 +449,7 @@ GraceUiStatus release_input(GraceUiConsumer consumer) noexcept {
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("release_input");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     return grace::host::abi1::release_input(consumer);
   } catch (...) {
     grace::host::abi1::fault("release_input");
@@ -452,6 +462,7 @@ GraceUiStatus set_world_state(GraceUiConsumer consumer, const GraceUiWorldState*
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("set_world_state");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiWorldState in{};
     if (!read_in(state, kWorldState10, in)) {
       return refused_argument(consumer, "set_world_state", "a state that is null or below its first size");
@@ -485,6 +496,7 @@ GraceUiStatus register_hotkey(GraceUiConsumer consumer, const GraceUiHotkeyDesc*
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("register_hotkey");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiHotkeyDesc in{};
     char action[GRACEUI_ID_MAX];
     char name[GRACEUI_NAME_MAX];
@@ -521,6 +533,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent* event) noexcept {
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("poll");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     std::uint32_t event_size = 0;
     if (!can_write(event, kEvent10, event_size)) {
       return refused_argument(consumer, "poll", "an event that is null or below its first size");
@@ -570,6 +583,7 @@ GraceUiStatus register_pages(GraceUiConsumer consumer, const GraceUiSpaceDesc* s
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("register_pages");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiSpaceDesc in{};
     std::string_view pages;
     std::string_view settings;
@@ -595,6 +609,7 @@ GraceUiStatus publish(GraceUiConsumer consumer, const char* frame, std::uint64_t
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("publish");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     std::string_view text;
     if (!frame_text(frame, frame_length, GRACEUI_FRAME_TO_PAGE_MAX, text) || text.empty()) {
       return refused_argument(consumer, "publish", "a frame that is null, empty or too long");
@@ -613,6 +628,7 @@ GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, const char* 
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("answer");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     std::string_view text;
     if (!frame_text(frame, frame_length, GRACEUI_FRAME_TO_PAGE_MAX, text) || text.empty()) {
       return refused_argument(consumer, "answer", "a frame that is null, empty or too long");
@@ -629,6 +645,7 @@ GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, const char* tex
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("log");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     std::string_view view;
     if (!frame_text(text, length, grace::abi::kModLogTextMax, view)) {
       return refused_argument(consumer, "log", "a text that is null with a length, or longer than 4096 bytes");
@@ -649,6 +666,7 @@ GraceUiStatus set_caret(GraceUiConsumer consumer, const GraceUiCaret* caret) noe
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("set_caret");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiCaret in{};
     if (!read_in(caret, kCaret11, in)) {
       return refused_argument(consumer, "set_caret", "a caret that is null or below its first size");
@@ -667,6 +685,7 @@ GraceUiStatus describe_hotkey(GraceUiConsumer consumer, std::uint32_t hotkey_id,
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("describe_hotkey");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     if (binding == nullptr || binding->size < sizeof(GraceUiHotkeyBinding)) {
       return refused_argument(consumer, "describe_hotkey", "a binding that is null or below 1.4's size");
     }
@@ -691,6 +710,7 @@ GraceUiStatus wake_event(GraceUiConsumer consumer, void** event) noexcept {
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("wake_event");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     if (event == nullptr) {
       return refused_argument(consumer, "wake_event", "a null place for the handle");
     }
@@ -714,6 +734,7 @@ GraceUiStatus set_on_present(GraceUiConsumer consumer, std::uint64_t panel_id, c
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("set_on_present");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiPresentHook in{};
     if (!read_in(hook, kPresentHook18, in)) {
       return refused_argument(consumer, "set_on_present", "a hook that is null or below 1.8's size");
@@ -743,6 +764,7 @@ GraceUiStatus pad_keyboard(GraceUiConsumer consumer, const GraceUiPadKeyboard* k
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("pad_keyboard");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     if (keyboard == nullptr) {
       return grace::host::abi1::pad_keyboard(consumer, false, 0, 0, 0, 0, 0, 0);  // closes the mod's
     }
@@ -764,6 +786,7 @@ GraceUiStatus set_hotkey_enabled(GraceUiConsumer consumer, std::uint32_t hotkey_
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("set_hotkey_enabled");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     return grace::host::abi1::set_hotkey_enabled(consumer, hotkey_id, enabled != 0);
   } catch (...) {
     grace::host::abi1::fault("set_hotkey_enabled");
@@ -780,6 +803,7 @@ GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, const G
     if (grace::host::abi1::in_present_callback()) {
       return grace::host::abi1::refused_in_callback("answer_tile");  // D259: no slot from inside a callback
     }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiTile in{};
     if (!read_in(tile, kTile112, in)) {
       return refused_argument(consumer, "answer_tile", "a tile that is null or below its first size");

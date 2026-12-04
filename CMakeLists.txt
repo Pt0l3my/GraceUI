@@ -4,7 +4,7 @@
 # (cmake/mingw-w64.cmake), the harness run under Wine here. On Linux the pure modules and their unit tests build alone.
 # BUILD.md says how.
 cmake_minimum_required(VERSION 3.20)
-project(GraceUI VERSION 0.2.107 LANGUAGES C CXX)
+project(GraceUI VERSION 0.2.108 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,9 @@ endif()
 
 if(WIN32)
   include(cmake/third_party.cmake)
-  include(cmake/fonts.cmake)
+endif()
+if(WIN32 OR GRACEUI_UNIT_TESTS OR GRACEUI_FUZZ)
+  include(cmake/fonts.cmake)  # on Linux too: font_check's tests and the font fuzzer's seeds check GraceUI's own fonts
 endif()
 if(GRACEUI_UNIT_TESTS)
   include(cmake/doctest.cmake)

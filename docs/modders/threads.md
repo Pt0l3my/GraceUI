@@ -98,6 +98,12 @@ session:
 callback is not running, and it is never called again: the mod may then free what `user` points to, or unload. Each
 waits for the frame being drawn to end, for as long as that takes; GraceUI's present thread never waits for them.
 
+**Disconnecting while other calls run.** `disconnect` first waits, for at most a second, for the mod's calls still
+running on its other threads to return (GraceUI 0.2.108, D329), so that nothing a late call registers (a texture, a
+face, a callback, a hotkey) outlives the connection. Stop those calls before disconnecting, and never disconnect from a
+thread that one of them is waiting on: after the second, `disconnect` goes on, and the log says that a call was still
+under way.
+
 ## The registration window
 
 Textures and faces are registered once, before the drawing starts, within their budgets (invariant 11).

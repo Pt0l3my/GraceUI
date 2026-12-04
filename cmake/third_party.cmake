@@ -6,7 +6,7 @@
 #
 # Dear ImGui: its core, and of its backends only DX12 and Win32 (the Win32 one without its gamepad code, §5.4; see
 # src/grace-host/imgui/grace_imconfig.h). MinHook: its hook engine and the 64-bit Hacker Disassembler Engine.
-set(GU_IMGUI_COMMIT c1aaac65e896a45f81f47a4d68f9959e0f86c859)    # ocornut/imgui, tag v1.93.0
+include(${CMAKE_CURRENT_LIST_DIR}/imgui_pin.cmake)  # GU_IMGUI_COMMIT and stb_truetype's hash
 set(GU_MINHOOK_COMMIT c3fcafdc10146beb5919319d0683e44e3c30d537)  # TsudaKageyu/minhook, tag v1.3.4
 set(GU_IMGUI_DIR ${CMAKE_BINARY_DIR}/_deps/imgui-1.93.0)
 set(GU_MINHOOK_DIR ${CMAKE_BINARY_DIR}/_deps/minhook-1.3.4)
@@ -24,7 +24,7 @@ foreach(pin IN ITEMS
     "imgui_widgets.cpp|d2d388f711688f6a5ce1ae3b30168c1bf4f954ead40235b0b2b9667452850c93"
     "imstb_rectpack.h|889b396795202d1457560a797a7242e96f6f132d4b88ca2d69be58bf05e1771f"
     "imstb_textedit.h|a985f5fa0ed97353d493b497961e9eef52082edcd045cf6954b69990ec9d0741"
-    "imstb_truetype.h|c51a0f7e7ea760f2366bd3752635ec58e21fccfec4a832501639990ba6ce0528"
+    "imstb_truetype.h|${GU_IMSTB_TRUETYPE_SHA256}"
     "backends/imgui_impl_dx12.h|f9b26b6994e33c2fb80b343c076273564fde9ed3859685f0c2c52428c4634ebf"
     "backends/imgui_impl_dx12.cpp|b3a780be746161f8a869729f354ad5a23ff1b0800ba77d386d0c52c8150fbc56"
     "backends/imgui_impl_win32.h|2736595b8de1e56871661d5d9b96deec567d35521746fbe2ade8f0543acdfd2b"

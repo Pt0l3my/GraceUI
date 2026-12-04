@@ -13,9 +13,10 @@
 
 namespace grace::abi {
 
-inline constexpr std::uint32_t kNoticeSlots = 16;                            // notices showing at once, in all
+inline constexpr std::uint32_t kNoticeSlots = 24;                            // notices showing at once, in all
 inline constexpr std::uint32_t kNoticesPerMod = GRACEUI_NOTICES_PER_MOD;      // a mod's
-inline constexpr std::uint32_t kNoticesOwn = 8;                               // GraceUI's own (owner 0)
+inline constexpr std::uint32_t kNoticesOwn = 8;                               // GraceUI's own (owner 0), kept for it
+inline constexpr std::uint32_t kNoticesMods = kNoticeSlots - kNoticesOwn;     // every mod's together (0.2.108)
 inline constexpr std::uint32_t kNoticeTextBytes = GRACEUI_NOTICE_TEXT_MAX;
 
 struct Notice {
@@ -37,6 +38,12 @@ struct NoticeList {
   Notice items[kNoticeSlots]{};
 };
 
+// The notices to draw at `now_ms`, at most `max`: GraceUI's own first, then the mods', each oldest first, so that no
+// mod's notices can hide GraceUI's (the controls taken back, a suspension, a second copy). `order` receives indices
+// into `list.items`; answers how many (the map review's sequel, GraceUI 0.2.108).
+std::uint32_t notices_to_draw(const NoticeList& list, std::int64_t now_ms, std::uint32_t* order,
+                              std::uint32_t max) noexcept;
+
 struct NoticeIn {
   std::uint32_t owner = 0;
   std::uint32_t key = 0;
@@ -49,7 +56,8 @@ enum class Posted : std::uint8_t {
   shown = 0,      // a new notice
   replaced = 1,   // the key's notice, in its place, with the new text, tone and duration
   withdrawn = 2,  // the key's notice is gone (or was not showing)
-  full = 3,       // the owner has its notices showing already, or all kNoticeSlots are taken
+  full = 3,       // the owner has its notices showing already, or every slot it may take is taken (mods share
+                  // kNoticesMods; GraceUI's own kNoticesOwn are kept for it)
   invalid = 4,    // a text that is not a notice's text (text.h), an empty one without a key, or an unknown tone
 };
 
