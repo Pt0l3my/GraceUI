@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "anticheat.h"
+#include "display.h"
 #include "steam.h"
 #include "counters.h"
 #include "draw.h"
@@ -508,6 +509,19 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.paper_white_nits = static_cast<std::uint32_t>(std::lround(hdr.paper_white));
   out.hdr_composites = state::hdr_composites.load(std::memory_order_relaxed);
   out.buffer_format = draw::buffer_format_now();
+  const display::Snapshot shown = display::read();  // the back buffer's size, for U4's budget (D338)
+  out.buffer_width = shown.width;
+  out.buffer_height = shown.height;
+  // Asked of Steam until it answers, then kept (it never waits: "not yet" while a mod's call is in Steam).
+  static constinit std::atomic<std::uint32_t> deck_answer{GRACEUI_TEST_DECK_UNKNOWN};
+  if (deck_answer.load(std::memory_order_relaxed) == GRACEUI_TEST_DECK_UNKNOWN) {
+    const steam::Deck deck = steam::on_steam_deck();
+    deck_answer.store(deck == steam::Deck::not_yet ? GRACEUI_TEST_DECK_UNKNOWN
+                      : deck == steam::Deck::no    ? GRACEUI_TEST_DECK_NO
+                                                   : GRACEUI_TEST_DECK_YES,
+                      std::memory_order_relaxed);
+  }
+  out.steam_deck = deck_answer.load(std::memory_order_relaxed);
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();
@@ -526,23 +540,40 @@ void test_reset_counters() noexcept {
   counters::allocations.store(0, std::memory_order_relaxed);
   counters::frees.store(0, std::memory_order_relaxed);
   counters::cost_count.store(0, std::memory_order_release);
+  counters::menu_cost_count.store(0, std::memory_order_release);
   for (std::atomic<std::uint64_t>& count : counters::input_cost_count) {
     count.store(0, std::memory_order_release);
   }
   counters::char_count.store(0, std::memory_order_release);
 }
 
-std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
-  const std::uint64_t count = counters::cost_count.load(std::memory_order_acquire);
+namespace {
+
+// The newest of a ring of frame costs, oldest first: as many as the caller has room for.
+std::uint32_t copy_costs(const std::atomic<std::uint64_t>& counted, const std::atomic<std::uint32_t>* total,
+                         const std::atomic<std::uint32_t>* submit, GraceUiTestFrameCost* out,
+                         std::uint32_t capacity) noexcept {
+  const std::uint64_t count = counted.load(std::memory_order_acquire);
   const std::uint64_t kept = count < counters::kCostSamples ? count : counters::kCostSamples;
   const std::uint64_t wanted = kept < capacity ? kept : capacity;
   for (std::uint64_t i = 0; i < wanted; ++i) {
     const std::uint64_t slot = (count - wanted + i) % counters::kCostSamples;
-    // SAFETY: i < wanted <= capacity, the caller's count of elements at `out`.
-    out[i].total_ns = counters::costs_total_ns[slot].load(std::memory_order_relaxed);
-    out[i].submit_ns = counters::costs_submit_ns[slot].load(std::memory_order_relaxed);
+    // SAFETY: i < wanted <= capacity, the caller's count of elements at `out`; slot < kCostSamples, each ring's size.
+    out[i].total_ns = total[slot].load(std::memory_order_relaxed);
+    out[i].submit_ns = submit[slot].load(std::memory_order_relaxed);
   }
   return static_cast<std::uint32_t>(wanted);
+}
+
+}  // namespace
+
+std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
+  return copy_costs(counters::cost_count, counters::costs_total_ns, counters::costs_submit_ns, out, capacity);
+}
+
+std::uint32_t test_copy_menu_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
+  return copy_costs(counters::menu_cost_count, counters::menu_costs_total_ns, counters::menu_costs_submit_ns, out,
+                    capacity);
 }
 
 namespace {

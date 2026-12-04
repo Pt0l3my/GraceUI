@@ -2558,3 +2558,15 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   README, add run C after B (no launcher change: it uses any run's launch). `report.py`'s new rule needs nothing of the
   package. Nothing else to change.
 - **No change to the test build, the observer, the protocol or the ABI** (1.26, 1.14).
+
+## 144. U4 judged in game: the menu's frames' cost apart (2026-12-04, D338; GraceUI 0.2.117)
+
+- **What changed.** The test build keeps the cost of the frames that drew GraceUI's menu apart from the others
+  (`GraceUI_Test_GetMenuFrameCosts`), and its state names the back buffer's size and whether Steam says this is a Steam
+  Deck. The observer writes `menu_cost_frames`, `menu_own_p50_us`, `menu_own_p99_us`, `buffer_size` and `steam_deck` on
+  each state line, and `report.py`'s optional `menu_cost` judges U4: GraceUI's own work at p99 with the menu drawn,
+  within 800 us, or 1500 us on a Steam Deck. Step 3 of A0 to A4 now keeps the menu open, untouched, for 20 s.
+- **For EldenNet.** At the next spike package: carry 0.2.117's test build and `grace-spike.dll` together (an older
+  observer ignores the new export; a newer observer beside an older test build leaves `menu_cost` unmeasured), and the
+  README as it is. If your own README repeats GraceUI's steps, A0 to A4's step 3 gains the 20 s. Nothing else.
+- **No change to the protocol or the ABI** (1.26, 1.14); the test build's state grows at its end.

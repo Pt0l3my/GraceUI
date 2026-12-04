@@ -37,6 +37,11 @@ FRAME_STEPS = {1: "a Present through GraceUI's detour", 2: "the game's swap chai
                8: "the atlas's upload submitted", 9: "the atlas on the GPU", 10: "GraceUI's first frame submitted",
                11: "the game's Present returned after it"}
 ATLAS_LIMIT = 4096  # DESIGN §3.16: within 4096 x 4096 at 4K or 150%
+# U4 (DESIGN §1.4, D338): the menu open, GraceUI's own work on the present thread at p99, on a PC and on a Steam Deck;
+# judged over a state line's newest frames that drew the menu, once it holds this many.
+MENU_BUDGET_US = 800
+DECK_BUDGET_US = 1500
+MENU_FRAMES_LEAST = 300
 RECEIVED_SLACK = 2  # characters typed as a test ends, discarded with its holder before its panel took them (D176)
 HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu", "folder_notice")
 # DXGI's formats a game's swap chain may have (D322), by their numbers.
@@ -182,6 +187,7 @@ def s0e_rules(spike, header, states, hand):
         rules.append(rule("beside_standin", NOT_MEASURED, "the stand-in was not loaded", optional=True))
     rules.append(hand_rule("steam_overlay", hand, f"the Steam overlay {header.get('steam_overlay', 'absent')}",
                            optional=True))
+    rules.append(menu_cost_rule(states))
     rules.append(hand_rule("hdr_menu", hand, "with the game's HDR on, the menu and notices read as in SDR, neither "
                            "glaring nor washed out", optional=True))
     rules.append(hand_rule("folder_notice", hand, "with NOTICE.txt renamed (run C, U9, D335), GraceUI's notice and its "
@@ -276,6 +282,29 @@ def personal_in(text):
         for kind in kinds:
             found.setdefault(kind, []).append(number)
     return found
+
+
+def menu_cost_rule(states):
+    """U4 with the menu open (D338): the worst p99 of GraceUI's own work over the frames that drew the menu, on the
+    state lines that hold at least MENU_FRAMES_LEAST of them, within 800 us, or 1500 us on a Steam Deck. Optional: a run
+    whose menu was not open long enough (step 3 keeps it open for 20 s), or a test build before 0.2.117, leaves it
+    unmeasured."""
+    measured = [s for s in states if s.get("menu_cost_frames", 0) >= MENU_FRAMES_LEAST]
+    if not measured:
+        most = max((s.get("menu_cost_frames", 0) for s in states), default=0)
+        why = ("no state line holds the menu's frames (a test build before 0.2.117)"
+               if not any("menu_cost_frames" in s for s in states)
+               else f"at most {most} frames drew the menu; {MENU_FRAMES_LEAST} are needed")
+        return rule("menu_cost", NOT_MEASURED, why, optional=True)
+    worst = max(measured, key=lambda s: s.get("menu_own_p99_us", 0))
+    deck = any(s.get("steam_deck") == "yes" for s in states)
+    budget = DECK_BUDGET_US if deck else MENU_BUDGET_US
+    size = worst.get("buffer_size", [0, 0])
+    p99 = worst.get("menu_own_p99_us", 0)
+    return rule("menu_cost", PASSED if p99 <= budget else FAILED,
+                f"GraceUI's own work with the menu drawn: p99 {p99} us, p50 {worst.get('menu_own_p50_us', 0)} us, over "
+                f"{worst.get('menu_cost_frames', 0)} frames at {size[0]}x{size[1]}"
+                f"{' on a Steam Deck' if deck else ''} (budget {budget} us, U4)", optional=True)
 
 
 def privacy_rule(folder):

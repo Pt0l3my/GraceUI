@@ -262,6 +262,32 @@ class Reader(unittest.TestCase):
         for text in ("Placeholder", "192.168", "example.org"):
             self.assertNotIn(text, rule["detail"])  # never repeated
 
+    def test_the_menus_frame_cost_is_judged_once_enough_frames_drew_it(self):  # U4, D338
+        def run(name, *states):
+            return report.judge(self.write(name, [header("s0e", eldennet_at_find="present"), *states]), {})
+        fast = dict(menu_cost_frames=600, menu_own_p50_us=210, menu_own_p99_us=640, buffer_size=[2560, 1440],
+                    steam_deck="no")
+        verdict = run("a1", state(consumers=2, menu_cost_frames=0, buffer_size=[2560, 1440], steam_deck="no"),
+                      state(consumers=2, **fast))
+        rule = {r["rule"]: r for r in verdict["rules"]}["menu_cost"]
+        self.assertEqual(rule["result"], "passed")
+        self.assertIn("p99 640 us", rule["detail"])
+        self.assertIn("2560x1440", rule["detail"])
+        slow = dict(fast, menu_own_p99_us=950)
+        self.assertEqual(self.results(run("a2", state(consumers=2, **fast), state(consumers=2, **slow)))["menu_cost"],
+                         "failed")  # the worst line is judged
+        deck = dict(slow, buffer_size=[1280, 800], steam_deck="yes")
+        self.assertEqual(self.results(run("a3", state(consumers=2, **deck)))["menu_cost"], "passed")  # 1500 us there
+
+    def test_a_menu_open_too_briefly_leaves_its_cost_unmeasured_and_the_run_whole(self):  # U4, D338
+        lines = [header("s0e", eldennet_at_find="present"),
+                 state(consumers=2, menu_cost_frames=120, menu_own_p99_us=99999)]
+        verdict = report.judge(self.write("a1", lines), {})
+        rule = {r["rule"]: r for r in verdict["rules"]}["menu_cost"]
+        self.assertEqual(rule["result"], "not_measured")
+        self.assertTrue(rule["optional"])
+        self.assertIn("at most 120 frames", rule["detail"])
+
     def test_run_cs_answer_on_the_half_copied_folder_is_an_optional_row(self):  # U9, D335
         lines = [header("s0e", eldennet_at_find="present"), state(consumers=2), state(consumers=2)]
         self.assertEqual(self.results(report.judge(self.write("c-1", lines), {"folder_notice": True}))["folder_notice"],

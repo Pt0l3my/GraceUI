@@ -120,7 +120,15 @@ typedef struct GraceUiTestState {
   uint32_t paper_white_nits;      /* the nits sRGB white is composited at: 80 outside HDR */
   uint32_t buffer_format;         /* the bound swap chain's DXGI_FORMAT, 0 before a bind (0.2.99; reserved in 0.2.97) */
   uint64_t hdr_composites;        /* frames composited from GraceUI's own frame into the back buffer */
+  /* Appended for U4's budget in game (D338): */
+  uint32_t buffer_width;          /* the bound swap chain's back buffer, 0 before a bind */
+  uint32_t buffer_height;
+  uint32_t steam_deck;            /* GRACEUI_TEST_DECK_*: whether Steam (or its SteamDeck variable) says so */
+  uint32_t reserved3;
 } GraceUiTestState;
+
+/* Whether GraceUI runs on a Steam Deck (D338), as GraceUI's Steam check answers: unknown while it cannot ask. */
+enum { GRACEUI_TEST_DECK_UNKNOWN = 0, GRACEUI_TEST_DECK_NO = 1, GRACEUI_TEST_DECK_YES = 2 };
 
 /* What Present's first bytes held when GraceUI installed its hook (D86's cue that another hook was there first). */
 enum { GRACEUI_TEST_PROLOGUE_UNKNOWN = 0, GRACEUI_TEST_PROLOGUE_PLAIN = 1, GRACEUI_TEST_PROLOGUE_JUMP = 2 };
@@ -144,6 +152,9 @@ typedef struct GraceUiTestFrameCost {
 
 /* Copies up to `capacity` of the newest frames' costs, oldest first; answers how many. */
 GRACEUI_API uint32_t GraceUI_Test_GetFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);
+/* The same, of the frames that drew the menu, open or fading (D338): U4's menu-open budget, apart from closed frames.
+ * GraceUI_Test_ResetCounters resets these too. */
+GRACEUI_API uint32_t GraceUI_Test_GetMenuFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);
 /* Copies log line `index` (0 the oldest kept) into `out`, NUL-terminated; answers its length, or 0 past the last. */
 GRACEUI_API uint32_t GraceUI_Test_GetLogLine(uint32_t index, char* out, uint32_t capacity);
 /* Copies installed hook `index` (install order) into `out` as D102's list names it, with " in <DLL>" for one of

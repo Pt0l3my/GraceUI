@@ -37,7 +37,9 @@ In the game:
 
 1. At the title screen, check that GraceUI's notice "GraceUI spike: recording" and EldenNet's banner both show.
 2. Load a save.
-3. Press F5: GraceUI's menu opens. Look round it for a few seconds, then press F5 again to close it.
+3. Press F5: GraceUI's menu opens. Look round it for a few seconds, then leave it open, without touching anything, for
+   20 seconds (GraceUI 0.2.117 and later measure its frames' cost while it is open, U4), and press F5 again to close
+   it.
 4. Press F11: EldenNet's view opens. Press F11 again to close it.
 5. If the Steam overlay shows in this game (Shift+Tab), open it and close it again, and note whether GraceUI's notice
    is still drawn afterwards.
@@ -100,22 +102,25 @@ We read the reports with `python3 -I tools/grace-spike/report.py <the spikes fol
 scanned for anything personal (U8; `nothing_personal`): a path, a user's folder, an e-mail address, a SteamID, a key or
 a network address that is not loopback's, in the report, `graceui-log.txt` or `graceui-faults.txt`, fails the run, named
 by its kind, file and line and never by its text; a run with no `graceui-log.txt` beside it leaves the rule unmeasured,
-never incomplete. A run passes when every rule it needs passes, is incomplete when one is not measured, and fails
-otherwise; a row "if you have one" never makes a run incomplete. Until EldenNet's recording can measure movement (once
-EldenNet's start is ready, S10.1.m; R1 is retired, O106), the movement row is your answer. Since GraceUI 0.2.24 (D220)
-each state line also says how far GraceUI's start got (`init_step`), and a run whose hooks never went in names that step
-in its hooks row. Since GraceUI 0.2.27 (D230) each state line also says how far GraceUI's first frames got
-(`frame_step`, 1 to 11: a Present through GraceUI's detour, the swap chain bound, the queue found, the atlas asked,
-baked, the renderer's objects made, Dear ImGui's backends begun, the atlas's upload submitted, the atlas on the GPU,
-GraceUI's first frame submitted, the game's Present returned after it), the observer writes a state line at once
-whenever that step changes, and a run that drew nothing names the step in its drawing row. The observer also copies
-GraceUI's own log lines into `graceui-log.txt` beside the report, never into it (the report keeps to numbers and its own
-words): it is GraceUI's text, with no path and no name in it, so read it before you send it if you like. To place a
-crash more closely, set `GRACE_SPIKE_STATE_MS=200` in the run's environment (200 to 60000 ms between state lines; 5000
-by default). Since GraceUI 0.2.28 (D231) the observer also records faults, never handling one: a `fault` line in the
-report for each access violation, illegal instruction, the heap's corruption or the like, with the faulting thread's
-frames as fixed words and offsets, and `graceui-faults.txt` beside it with the modules' file names; a run that fell has
-its last fault there. The game's own routine faults show up too, once each: `report.py` lists them and judges none.
+never incomplete. With the menu open in step 3 (GraceUI 0.2.117 and later, D338), `menu_cost` judges GraceUI's own work
+on the present thread at p99 over the frames that drew the menu, once 300 have: within 800 us, or 1500 us on a Steam
+Deck (U4); a run whose menu was open too briefly leaves it unmeasured, never incomplete. A run passes when every rule it
+needs passes, is incomplete when one is not measured, and fails otherwise; a row "if you have one" never makes a run
+incomplete. Until EldenNet's recording can measure movement (once EldenNet's start is ready, S10.1.m; R1 is retired,
+O106), the movement row is your answer. Since GraceUI 0.2.24 (D220) each state line also says how far GraceUI's start
+got (`init_step`), and a run whose hooks never went in names that step in its hooks row. Since GraceUI 0.2.27 (D230)
+each state line also says how far GraceUI's first frames got (`frame_step`, 1 to 11: a Present through GraceUI's detour,
+the swap chain bound, the queue found, the atlas asked, baked, the renderer's objects made, Dear ImGui's backends begun,
+the atlas's upload submitted, the atlas on the GPU, GraceUI's first frame submitted, the game's Present returned after
+it), the observer writes a state line at once whenever that step changes, and a run that drew nothing names the step in
+its drawing row. The observer also copies GraceUI's own log lines into `graceui-log.txt` beside the report, never into
+it (the report keeps to numbers and its own words): it is GraceUI's text, with no path and no name in it, so read it
+before you send it if you like. To place a crash more closely, set `GRACE_SPIKE_STATE_MS=200` in the run's environment
+(200 to 60000 ms between state lines; 5000 by default). Since GraceUI 0.2.28 (D231) the observer also records faults,
+never handling one: a `fault` line in the report for each access violation, illegal instruction, the heap's corruption
+or the like, with the faulting thread's frames as fixed words and offsets, and `graceui-faults.txt` beside it with the
+modules' file names; a run that fell has its last fault there. The game's own routine faults show up too, once each:
+`report.py` lists them and judges none.
 
 Since GraceUI 0.2.32 (D235) a test build guards its own heap blocks: every block graceui.dll's own code makes has
 guard bytes before and after it and is kept a while after its free, and each is checked when freed, when it leaves
@@ -156,7 +161,7 @@ in CI: U1 by EldenNet's goldens, U5 by the server suite, U6 by the structure gol
 |---|---|---|
 | U2, no input leak | Run B: the typing test's counts, the W held across F5, B twice on a pad; `free_downs` on every state line | Proton and the Steam Deck, as rows of their own |
 | U3, every exit path closes cleanly | Run B's F5 and B; the harness's close matrix under Wine (D240) | Esc, the player's exit (the menu key twice within 2 s, Esc held 1 s) and Alt+Tab with each holder, in game |
-| U4, frame cost | Every state line's `own_p50_us` and `own_p99_us` over the newest 600 frames, recorded, not judged | A step that keeps the menu open long enough to fill those frames, at 1440p and on the Steam Deck, and a rule over it |
+| U4, frame cost | `menu_cost` (D338): with the menu open (step 3 of A0 to A4), GraceUI's own work at p99 over the frames that drew it, within 800 us, or 1500 us on a Steam Deck; every state line's `own_p99_us` over all frames, recorded | The same at 1440p and on a Steam Deck; with the menu closed, EldenNet's panels within 1.0 ms all together |
 | U7, legible | A1's HDR step, by hand (`hdr_menu`) | The same on a Steam Deck's screen |
 | U8, nothing personal leaves | `nothing_personal` on every run | The browser view's titles and URLs with EldenNet's pages, which EldenNet's own checks read |
 | U9, a mismatched GraceUI is explained | Run C, the half-copied folder; the harness's ABI, copies and folder scenarios | A patch dropped over the bundled copy and an older copy, with EldenNet's launcher (D88) |

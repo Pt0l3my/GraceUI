@@ -666,6 +666,7 @@ struct Counters {
   GetInput input = nullptr;
   GetMenu menu = nullptr;
   GetCosts costs = nullptr;
+  GetCosts menu_costs = nullptr;  // since 0.2.117 (D338): the frames that drew the menu, as init_step
   GetSetting setting = nullptr;
 
   bool bind(HMODULE module) {
@@ -673,6 +674,7 @@ struct Counters {
     input = export_of<GetInput>(module, "GraceUI_Test_GetInput");
     menu = export_of<GetMenu>(module, "GraceUI_Test_GetMenu");
     costs = export_of<GetCosts>(module, "GraceUI_Test_GetFrameCosts");
+    menu_costs = export_of<GetCosts>(module, "GraceUI_Test_GetMenuFrameCosts");
     setting = export_of<GetSetting>(module, "GraceUI_Test_GetSetting");
     init_step = export_of<GetStep>(module, "GraceUI_Test_InitStep");
     frame_step = export_of<GetStep>(module, "GraceUI_Test_FrameStep");
@@ -724,10 +726,11 @@ std::uint64_t percentile_us(std::vector<std::uint32_t>& ns, unsigned percent) {
   return ns[at] / 1000;
 }
 
-// The newest frames' cost (up to 600): GraceUI's own work (the detour less the runtime's submission) and the whole.
-CostSummary costs_of(const Counters& counters) {
+// The newest frames' cost (up to 600): GraceUI's own work (the detour less the runtime's submission) and the whole; of
+// every frame, or of those that drew the menu (D338).
+CostSummary costs_of(Counters::GetCosts read) {
   std::array<GraceUiTestFrameCost, 600> samples{};
-  const std::uint32_t got = counters.costs(samples.data(), static_cast<std::uint32_t>(samples.size()));
+  const std::uint32_t got = read != nullptr ? read(samples.data(), static_cast<std::uint32_t>(samples.size())) : 0;
   std::vector<std::uint32_t> own;
   std::vector<std::uint32_t> whole;
   for (std::uint32_t i = 0; i < got; ++i) {
@@ -809,7 +812,8 @@ void write_state(const Report& report, const Counters& counters) {
   const GraceUiTestState s = counters.read_state();
   const GraceUiTestInput in = counters.read_input();
   const GraceUiTestMenu menu = counters.read_menu();
-  const CostSummary cost = costs_of(counters);
+  const CostSummary cost = costs_of(counters.costs);
+  const CostSummary menu_cost = costs_of(counters.menu_costs);
   std::uint64_t standin_presents = 0;
   const char* standin = standin_word(standin_presents);
   DWORD handles = 0;
@@ -890,6 +894,17 @@ void write_state(const Report& report, const Counters& counters) {
       .num("own_p50_us", cost.own_p50_us)
       .num("own_p99_us", cost.own_p99_us)
       .num("detour_p99_us", cost.detour_p99_us);
+  if (counters.menu_costs != nullptr) {
+    // D338: U4's menu-open budget, over the newest frames that drew the menu, with the back buffer's size and whether
+    // Steam says this is a Steam Deck, whose budget is its own.
+    line.num("menu_cost_frames", menu_cost.frames)
+        .num("menu_own_p50_us", menu_cost.own_p50_us)
+        .num("menu_own_p99_us", menu_cost.own_p99_us)
+        .nums("buffer_size", {s.buffer_width, s.buffer_height})
+        .word("steam_deck", s.steam_deck == GRACEUI_TEST_DECK_YES  ? "yes"
+                            : s.steam_deck == GRACEUI_TEST_DECK_NO ? "no"
+                                                                   : "unknown");
+  }
   if (counters.heap_guard != nullptr) {
     GraceUiTestHeapGuard guard{};
     guard.size = sizeof guard;
