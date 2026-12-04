@@ -125,6 +125,9 @@ typedef struct GraceUiTestState {
   uint32_t buffer_height;
   uint32_t steam_deck;            /* GRACEUI_TEST_DECK_*: whether Steam (or its SteamDeck variable) says so */
   uint32_t reserved3;
+  /* Appended for §8's first frames after F5 (D342), since the counters' reset: */
+  uint32_t menu_openings;         /* times the menu began to be drawn (a frame drawing it after one that did not) */
+  uint32_t menu_opening_max_us;   /* GraceUI's own work at its worst over the first five frames of each opening */
 } GraceUiTestState;
 
 /* Whether GraceUI runs on a Steam Deck (D338), as GraceUI's Steam check answers: unknown while it cannot ask. */

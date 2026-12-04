@@ -4752,6 +4752,15 @@ void run_menu(const std::wstring& dll) {
         "menu closes counted",
         "the menu's closes by way out: by Esc %u so far, by F5 %u, by danger %u; a panel's by either %u (D339)",
         escaped.menu_closes[GRACEUI_TEST_CLOSED_RELEASED], key_closes, danger_closes, panel_closes);
+  // §8's first frames after F5 (D342): the two openings above (after Esc, and after the menu key) counted, the opening
+  // F5 refused under danger not, and the worst of their first frames measured (printed: Mesa's renderer shares the
+  // present thread's cores, so the budget is judged in game).
+  const GraceUiTestState opened = grace.state();
+  const std::uint32_t openings = opened.menu_openings - alloc_before.menu_openings;
+  check(openings == 2 && opened.menu_opening_max_us > 0, "menu's openings counted",
+        "%u openings since step 5 began (the danger's F5 opened nothing); the worst of their first five frames: "
+        "GraceUI's own work %u us (budget in game: 1200 us, 1.5 times the menu's, §8)",
+        openings, opened.menu_opening_max_us);
 
   // The fades: Esc's close drawn fading out after input went back, and then not at all; F5's open fading in to whole;
   // F5's close fading out; danger's close at once. Then Reduce motion on (Enter on its row): Esc's close and F5's open

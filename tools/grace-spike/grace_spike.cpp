@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cwchar>
 #include <string_view>
 #include <cstdint>
@@ -921,6 +922,11 @@ void write_state(const Report& report, const Counters& counters) {
     line.num("panel_cost_frames", panel_cost.frames)
         .num("panel_own_p50_us", panel_cost.own_p50_us)
         .num("panel_own_p99_us", panel_cost.own_p99_us);
+  }
+  if (s.size >= offsetof(GraceUiTestState, menu_opening_max_us) + sizeof s.menu_opening_max_us) {
+    // D342: §8's first frames after F5: how many times the menu opened, and GraceUI's own work at its worst over the
+    // first five frames of each (a test build before 0.2.121 has a shorter state, and the line leaves them out).
+    line.num("menu_openings", s.menu_openings).num("menu_opening_max_us", s.menu_opening_max_us);
   }
   if (counters.heap_guard != nullptr) {
     GraceUiTestHeapGuard guard{};

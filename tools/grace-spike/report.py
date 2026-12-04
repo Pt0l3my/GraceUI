@@ -42,6 +42,8 @@ ATLAS_LIMIT = 4096  # DESIGN §3.16: within 4096 x 4096 at 4K or 150%
 MENU_BUDGET_US = 800
 DECK_BUDGET_US = 1500
 MENU_FRAMES_LEAST = 300
+# §8's first frames after F5 (D342): no frame of an opening over 1.5 times the menu's budget, on a PC or a Steam Deck.
+OPENING_FACTOR = 1.5
 # U4 with the menu closed (D340): GraceUI's own work at p99 over the frames that drew a mod's panel, all together.
 PANEL_BUDGET_US = 1000
 RECEIVED_SLACK = 2  # characters typed as a test ends, discarded with its holder before its panel took them (D176)
@@ -191,6 +193,7 @@ def s0e_rules(spike, header, states, hand):
                            optional=True))
     rules.append(menu_cost_rule(states))
     rules.append(panel_cost_rule(states))
+    rules.append(menu_opening_rule(states))
     rules.append(hand_rule("hdr_menu", hand, "with the game's HDR on, the menu and notices read as in SDR, neither "
                            "glaring nor washed out", optional=True))
     rules.append(hand_rule("folder_notice", hand, "with NOTICE.txt renamed (run C, U9, D335), GraceUI's notice and its "
@@ -235,6 +238,7 @@ def s4_rules(header, states, typings, hand):
     rules.append(hand_rule("proton", hand, "Proton", optional=True))
     rules.append(exit_paths_rule(header, states))
     rules.append(panel_cost_rule(states))
+    rules.append(menu_opening_rule(states))
     return rules
 
 
@@ -338,6 +342,24 @@ def menu_cost_rule(states):
                 f"GraceUI's own work with the menu drawn: p99 {p99} us, p50 {worst.get('menu_own_p50_us', 0)} us, over "
                 f"{worst.get('menu_cost_frames', 0)} frames at {size[0]}x{size[1]}"
                 f"{' on a Steam Deck' if deck else ''} (budget {budget} us, U4)", optional=True)
+
+
+def menu_opening_rule(states):
+    """§8's first frames after F5 (D342): GraceUI's own work at its worst over the first five frames of each opening of
+    the menu, within 1.5 times the menu's budget (1200 us, or 2250 us on a Steam Deck). Optional: a run in which the
+    menu never opened, or a test build before 0.2.121, leaves it unmeasured."""
+    opened = [s for s in states if s.get("menu_openings", 0) >= 1]
+    if not opened:
+        why = ("no state line holds the menu's openings (a test build before 0.2.121)"
+               if not any("menu_openings" in s for s in states) else "the menu never opened")
+        return rule("menu_opening", NOT_MEASURED, why, optional=True)
+    worst = max(s.get("menu_opening_max_us", 0) for s in opened)
+    openings = max(s.get("menu_openings", 0) for s in opened)
+    deck = any(s.get("steam_deck") == "yes" for s in states)
+    budget = round(OPENING_FACTOR * (DECK_BUDGET_US if deck else MENU_BUDGET_US))
+    return rule("menu_opening", PASSED if worst <= budget else FAILED,
+                f"the menu's first frames after F5: GraceUI's own work at most {worst} us over {openings} openings"
+                f"{' on a Steam Deck' if deck else ''} (budget {budget} us, 1.5 times the menu's, §8)", optional=True)
 
 
 def panel_cost_rule(states):

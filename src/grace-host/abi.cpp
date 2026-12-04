@@ -522,6 +522,8 @@ void test_fill_state(GraceUiTestState& out) noexcept {
                       std::memory_order_relaxed);
   }
   out.steam_deck = deck_answer.load(std::memory_order_relaxed);
+  out.menu_openings = counters::menu_openings.load(std::memory_order_relaxed);  // D342
+  out.menu_opening_max_us = (counters::menu_opening_max_ns.load(std::memory_order_relaxed) + 500u) / 1000u;
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();
@@ -542,6 +544,8 @@ void test_reset_counters() noexcept {
   counters::cost_count.store(0, std::memory_order_release);
   counters::menu_cost_count.store(0, std::memory_order_release);
   counters::panel_cost_count.store(0, std::memory_order_release);
+  counters::menu_openings.store(0, std::memory_order_relaxed);
+  counters::menu_opening_max_ns.store(0, std::memory_order_relaxed);
   for (std::atomic<std::uint64_t>& count : counters::input_cost_count) {
     count.store(0, std::memory_order_release);
   }
