@@ -13,7 +13,8 @@ Node 22.18 or later. Install only from the lockfile, with install scripts off (`
 cd web
 npm ci --ignore-scripts
 npm audit
-npm run build                            # dist/: index.html and content-hashed scripts and styles
+npm run fonts -- ../build-linux/bin/fonts   # src/fonts/: the faces, from GraceUI's fonts folder as a build has it
+npm run build                            # dist/: index.html and content-hashed scripts, styles and faces
 python3 -I ../tools/web/licences.py      # the installed tree's licences; writes dist/licences.txt
 npm run typecheck                        # tsc --strict over src/
 npm test                                 # the logic tests (node:test)
@@ -66,6 +67,12 @@ against `tools/grace-dev/tests/golden/demo-structure.txt` (`web_space_structure`
   shared with the tests' fake host), and the WebSocket transport (ticket by `POST /api/ticket`, socket at `/ws`, hello
   first; its paths are options, for `grace-serve` and `grace-dev`).
 - `src/ui/`: the frame (rail, top bar, page), the settings row and its controls, the components, and the keyboard map.
+- `src/faces.ts` and `tools/fonts.ts` (D341): the page's own faces. `tools/fonts.ts` reads GraceUI's fonts folder (the
+  publishers' files a build downloads and checks, `cmake/fonts.cmake`), subsets each face to the in-game atlas's
+  ranges with HarfBuzz's subsetter (harfbuzzjs's WebAssembly module, which imports nothing) and writes it as WOFF2
+  (`tools/woff2.ts`, our own, with Node's Brotli) into `src/fonts/`, never committed, with each family's OFL beside it.
+  The build hashes them into `assets/`; the page loads every face before it first draws. Without them (a tree whose
+  fonts were not made) the page draws in its stacks' fallbacks, and the bundle's budget test fails.
 - `tests/unit/`: logic tests, including the parity goldens that `grace_view_tests` writes
   (`src/grace-view/tests/golden/rows-order.txt` and `formats.txt`). `tests/dom/`: the bundle scan, the DOM tests and
   the accessibility audit (`a11y.test.ts`, D287: every page of both spaces in both themes, each tab and every fold

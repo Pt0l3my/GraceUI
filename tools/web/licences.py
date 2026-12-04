@@ -18,6 +18,8 @@ The checks:
   6. The bundle's licence file: the packages Rollup put into dist/ (Vite's build records them in
      node_modules/.cache/graceui/bundled.json), each with its licence text from its own package; a bundled package with
      no licence file fails. GraceUI's own licence is LICENSE.txt in GraceUI's folder, which the file points to.
+  7. The faces in dist/assets/ (D341), each with its family's OFL, which tools/fonts.ts put beside the faces it made in
+     src/fonts/; a face of no known family, or one whose licence is not there, fails.
 Exit status 0 when every check passes.
 """
 import argparse
@@ -38,6 +40,11 @@ AI_CLAUSE = re.compile(r"\b(artificial intelligence|machine learning|large langu
                        r"AI[- ](?:training|models?|systems?|generated|assisted)|neural networks?)\b", re.IGNORECASE)
 EXCLUDED = re.compile(r"\bme3\b|fromsoftware-rs|fromsoftware_rs", re.IGNORECASE)
 BUNDLE_LICENCES = "licences.txt"
+# The browser view's faces (D341): each file's name begins with its family's, and its OFL is the file tools/fonts.ts
+# copies beside it from GraceUI's fonts folder.
+FONT_FAMILIES = (("Cinzel-", "Cinzel", "Cinzel-OFL.txt"), ("EBGaramond-", "EB Garamond", "EBGaramond-OFL.txt"),
+                 ("NotoSansMono-", "Noto Sans Mono", "OFL.txt"), ("NotoSans-", "Noto Sans", "OFL.txt"))
+HASHED_FACE = re.compile(r"^(?P<stem>[A-Za-z0-9_-]+)-[A-Za-z0-9_-]{8}\.woff2$")
 
 
 class Problems(list):
@@ -189,7 +196,37 @@ def bundle_licences(web, installed, problems):
             lines += ["    " + line if line else "" for line in path.read_text(encoding="utf-8").rstrip().splitlines()]
             lines.append("")
         lines.append("")
+    lines += font_licences(web, dist, problems)
     return "\n".join(lines).rstrip() + "\n"
+
+
+def font_licences(web, dist, problems):
+    """The faces' part of dist/licences.txt: each family's faces in the bundle and its OFL, in full."""
+    faces = sorted(p.name for p in (dist / "assets").glob("*.woff2")) if (dist / "assets").is_dir() else []
+    if not faces:
+        return []
+    by_licence = {}
+    for name in faces:
+        hashed = HASHED_FACE.match(name)
+        family = next((f for f in FONT_FAMILIES if hashed and hashed.group("stem").startswith(f[0])), None)
+        if family is None:
+            problems.add(f"dist/assets/{name} is a face of no family the licence file knows")
+            continue
+        by_licence.setdefault(family[2], {}).setdefault(family[1], []).append(hashed.group("stem"))
+    lines = ["Fonts", "-----", "",
+             "The faces beside this file are subsets of GraceUI's own fonts, which its fonts folder holds with",
+             "these same licences: cut by GraceUI's build to the characters its menu has, and written as WOFF2.",
+             "Each is under the SIL Open Font License 1.1, given in full below with its copyright lines.", ""]
+    for licence, families in by_licence.items():
+        path = web / "src" / "fonts" / licence
+        if not path.is_file():
+            problems.add(f"src/fonts/{licence}, the licence of {', '.join(families)}, is missing: run tools/fonts.ts")
+            continue
+        title = " and ".join(families) + " (" + ", ".join(sorted(s for stems in families.values() for s in stems)) + ")"
+        lines += [title, "-" * len(title), ""]
+        lines += ["    " + line if line else "" for line in path.read_text(encoding="utf-8").rstrip().splitlines()]
+        lines += ["", ""]
+    return lines
 
 
 def run(argv, web=WEB):

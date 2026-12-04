@@ -7,6 +7,8 @@ interface ImportMetaEnv {
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;
+  // Vite's glob import, for the faces tools/fonts.ts writes into src/fonts/ (D341): each file's served URL, by path.
+  glob<T>(pattern: string, options: { query: "?url"; import: "default"; eager: true }): Record<string, T>;
 }
 declare const __GRACEUI_BUNDLE__: string;
 declare module "*.css" {}
