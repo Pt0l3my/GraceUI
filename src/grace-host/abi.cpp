@@ -514,11 +514,11 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.buffer_height = shown.height;
   // Asked of Steam until it answers, then kept (it never waits: "not yet" while a mod's call is in Steam).
   static constinit std::atomic<std::uint32_t> deck_answer{GRACEUI_TEST_DECK_UNKNOWN};
-  if (deck_answer.load(std::memory_order_relaxed) == GRACEUI_TEST_DECK_UNKNOWN) {
+  if (deck_answer.load(std::memory_order_relaxed) == static_cast<std::uint32_t>(GRACEUI_TEST_DECK_UNKNOWN)) {
     const steam::Deck deck = steam::on_steam_deck();
-    deck_answer.store(deck == steam::Deck::not_yet ? GRACEUI_TEST_DECK_UNKNOWN
-                      : deck == steam::Deck::no    ? GRACEUI_TEST_DECK_NO
-                                                   : GRACEUI_TEST_DECK_YES,
+    deck_answer.store(static_cast<std::uint32_t>(deck == steam::Deck::not_yet ? GRACEUI_TEST_DECK_UNKNOWN
+                                                 : deck == steam::Deck::no    ? GRACEUI_TEST_DECK_NO
+                                                                              : GRACEUI_TEST_DECK_YES),
                       std::memory_order_relaxed);
   }
   out.steam_deck = deck_answer.load(std::memory_order_relaxed);
