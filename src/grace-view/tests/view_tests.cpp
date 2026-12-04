@@ -3047,6 +3047,87 @@ TEST_CASE("a document in game: its blocks drawn, a link to a listed guide a stop
   CHECK(view.chosen() == "oil");
 }
 
+namespace {
+
+// The text items of `list` whose words lie in `whole`, in drawing order, with their left edge.
+std::vector<std::pair<std::string, float>> pieces_of(const DisplayList& list, std::string_view whole) {
+  std::vector<std::pair<std::string, float>> out;
+  for (const Item& item : list.items) {
+    if (item.shape == Shape::text) {
+      std::string words(std::string_view(list.text).substr(item.text_first, item.text_size));
+      if (words.size() > 3 && whole.find(words) != std::string_view::npos) {
+        out.emplace_back(std::move(words), item.rect.x);
+      }
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a document's code in game: each line wrapped to the block, what follows a break drawn in, nothing cut, a tab "
+          "four spaces; only the lines in view drawn (D332)") {
+  PageView view = loaded("demo", "demo.handbook");
+  view.set_topic("lantern.guides", kGuides);
+  std::string prompt = "You are the keeper of the north light.";
+  for (int i = 0; i < 12; ++i) {
+    prompt += " Trim the wick at every bell and log each trim in the book kept by the door.";
+  }
+  const std::string word(140, 'w');  // a word wider than the block: broken between its characters
+  const std::string code = "system:\n" + prompt + "\n\tindented " + word;
+  view.set_topic("lantern.guide/lighting", Json::object({{"title", "Payload"},
+                                                          {"blocks", Json::array({Json::object({{"code", code}})})}}));
+  DisplayList list;
+  view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list);
+  const auto lines = pieces_of(list, prompt);
+  REQUIRE(lines.size() >= 4);  // a 900-character line, wrapped
+  std::string joined;
+  for (const auto& [words, x] : lines) {
+    joined += words;
+    CHECK(words.find("\u2026") == std::string::npos);  // nothing cut with an ellipsis
+  }
+  CHECK(joined == prompt);  // every character, in order: the spaces at a break stay on the line before it
+  for (std::size_t i = 1; i < lines.size(); ++i) {
+    CHECK(lines[i].second > lines[0].second);  // drawn in: no wrapped line passes for a line of its own
+  }
+  const auto tabbed = pieces_of(list, "    indented " + word);
+  REQUIRE(tabbed.size() >= 2);
+  CHECK(tabbed[0].first.rfind("    indented", 0) == 0);  // the tab as four spaces
+  CHECK(tabbed[0].second < tabbed[1].second);
+
+  // A block longer than the page: the lines below it are not drawn until it is scrolled to.
+  std::string many;
+  for (int i = 0; i < 400; ++i) {
+    many += "line " + std::to_string(i) + " of the keeper's log\n";
+  }
+  view.set_topic("lantern.guide/lighting", Json::object({{"title", "Log"},
+                                                          {"blocks", Json::array({Json::object({{"code", many}})})}}));
+  view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list);
+  const std::string dump = list.dump();
+  CHECK(dump.find("\"line 0 of the keeper's log\"") != std::string::npos);
+  CHECK(dump.find("\"line 399 of the keeper's log\"") == std::string::npos);
+}
+
+TEST_CASE("a report preview's code field in game: its lines wrapped as a document's code is, nothing cut (D332)") {
+  PageView view = loaded("demo", "demo.log");
+  std::string trace = "at lantern::wick::trim";
+  for (int i = 0; i < 10; ++i) {
+    trace += " (called from the bell's handler, once for each of the night's bells, in order)";
+  }
+  view.set_topic("lantern.report", Json::parse(R"({"parts": [{"id": "trace", "label": "Trace", "optional": false,
+    "fields": [{"label": "Where", "value": )" + Json(trace).dump() + R"(, "code": true}]}]})"));
+  DisplayList list;
+  view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list);
+  const auto lines = pieces_of(list, trace);
+  REQUIRE(lines.size() >= 3);
+  std::string joined;
+  for (const auto& [words, x] : lines) {
+    joined += words;
+  }
+  CHECK(joined == trace);
+  CHECK(lines[1].second > lines[0].second);
+}
+
 TEST_CASE("a link to a heading in game: brought to the top; one the document lacks leaves it at its top, and is not kept (D251)") {
   // A long guide: its heading far down the page.
   const auto guide = [](bool with_heading) {

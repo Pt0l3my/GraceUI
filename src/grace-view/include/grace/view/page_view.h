@@ -581,6 +581,23 @@ class PageView {
   };
   std::vector<DocLink> doc_links_;  // the document's links, by their focus stops' index (D251)
   std::string doc_heading_;         // a followed link's heading, scrolled to once its document is laid out
+  // A document's code blocks wrapped to their width (D332), in the document's order, kept while their text, the width,
+  // the scale and the fonts stay, so that a 16 KiB block is not wrapped again at every layout; one document's alone.
+  struct CodeWrap {
+    struct Line {
+      std::size_t begin = 0;
+      std::size_t end = 0;
+      bool continued = false;  // the rest of the line before it, drawn indented
+    };
+    std::size_t hash = 0;
+    float width = 0;
+    float scale = 0;
+    std::uint32_t generation = 0;
+    std::string text;  // the block's text, its tabs as four spaces and controls as spaces (TextField's)
+    std::vector<Line> lines;
+  };
+  std::string code_wraps_topic_;
+  std::vector<CodeWrap> code_wraps_;
   std::string search_query_;
   std::vector<SearchHit> search_hits_;
   std::vector<SearchOther> search_others_;

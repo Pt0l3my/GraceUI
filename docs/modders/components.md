@@ -72,7 +72,7 @@ grace-dev take it.
 A report preview shows what a report would hold before the player sends or saves it (1.12):
 
 - Each part has an `id`, a `label` and its `fields`: `{label, value, code}`, `code` drawn in the mono face with its
-  lines kept.
+  lines kept, each wrapped to the column as a document's code is (GraceUI 0.2.111, D332).
 - A part may be `optional`. Its switch sends the block's `command` with `{id, on}`, and the space publishes whether it
   is `included`.
 - The block's `share` offers Copy, Save or both (1.19).
@@ -87,7 +87,7 @@ A report preview shows what a report would hold before the player sends or saves
 | Block | Its body |
 |---|---|
 | `editor` | A document of fields on a state topic, or a family's member on a master page: edited in the view, saved through the space's commands, a draft beside it (1.7, D217) |
-| `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251) |
+| `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251); a code block's lines wrap to the block in both views, what follows a break drawn two characters in, nothing cut or scrolled sideways (GraceUI 0.2.111, D332) |
 | `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights (1.24, D300); in game from one texture GraceUI composes from the same tiles and lights by the heights, composed again for each new revision the player opens it at (0.2.84, D301 to D303), and drawn on the same relief in 3D, to drag, turn, tilt and zoom by mouse, keys or pad, with nothing uploaded at a change of view (0.2.85, D305); its layers drawn on the land in both views, with a legend, tooltips, a detail for an item chosen, a timeline and new things (1.25, D307 to D312), every mark in game with its icon and glow (0.2.89, D313), the glow at the level a setting of the space's names (1.26, D314) |
 
 ## Not drawn yet

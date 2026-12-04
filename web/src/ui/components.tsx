@@ -25,6 +25,7 @@ import { shareOf } from "../model/share.ts";
 import { MapView } from "./map-view.tsx";
 import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
+import { CodeBlock } from "./code.tsx";
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
@@ -656,7 +657,7 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
                   <div class="kv__row" key={i}>
                     <dt class="kv__label">{text(f.label)}</dt>
                     <dd class="kv__value">
-                      {f.code === true ? <pre class="doc__code"><code>{text(f.value) ?? ""}</code></pre> : text(f.value)}
+                      {f.code === true ? <CodeBlock text={text(f.value) ?? ""} /> : text(f.value)}
                     </dd>
                   </div>
                 ))}

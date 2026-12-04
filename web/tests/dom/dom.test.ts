@@ -1117,6 +1117,45 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a document's code: each line wrapped to the block, what follows a break drawn in, never scrolled sideways, " +
+       "its text whole (D332)", async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "records", "demo.handbook");
+      await page.locator("article.doc").waitFor();
+      let prompt = "You are the keeper of the north light.";
+      for (let i = 0; i < 12; ++i) {
+        prompt += " Trim the wick at every bell and log each trim in the book kept by the door.";
+      }
+      const code = `system:\n${prompt}\n\tindented ${"w".repeat(140)}`;
+      host.push("demo", "lantern.guide/lighting", { title: "Payload", blocks: [{ code }] });
+      await page.waitForFunction(() => document.querySelector(".doc__title")?.textContent === "Payload");
+      const block = page.locator(".doc__code");
+      assert.equal(await block.textContent(), code);  // read and copied as the text itself
+      const fits = await block.evaluate((e) => e.scrollWidth <= e.clientWidth);
+      assert.equal(fits, true);  // wrapped, not scrolled sideways
+      // The long line's boxes: more than one, and every one after the first starts further in.
+      const lefts = await page.locator(".doc__code-line").nth(1).evaluate((e) => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const tops = new Map<number, number>();
+        for (const r of range.getClientRects()) {
+          if (r.width > 0 && !tops.has(Math.round(r.top))) {
+            tops.set(Math.round(r.top), r.left);
+          }
+        }
+        return [...tops.values()];
+      });
+      assert.ok(lefts.length > 2, `${lefts.length} lines`);
+      for (const left of lefts.slice(1)) {
+        assert.ok(left > lefts[0], `a continuation at ${left}, the line at ${lefts[0]}`);
+      }
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a report preview: each part's fields, a code field's lines, a left-out part dimmed, a switch sends (D251)", async () => {
     const { page, close } = await fresh();
     try {
