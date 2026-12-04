@@ -700,10 +700,10 @@ void test_fill_input(GraceUiTestInput& out) noexcept {
   out.last_close_reason = static_cast<std::uint32_t>(last.why);
   out.closes = static_cast<std::uint32_t>(input::capture().closes());
   for (std::uint32_t way = 0; way < 10; ++way) {  // D339: the close matrix as the game's run has walked it
-    const auto why = static_cast<input::Closed>(way);
-    out.menu_closes[way] = input::capture().closes_by(input::Kind::menu, why);
-    out.panel_closes[way] = input::capture().closes_by(input::Kind::panel, why);
-    out.modal_closes[way] = input::capture().closes_by(input::Kind::modal, why);
+    const auto why = static_cast<grace::input::Closed>(way);
+    out.menu_closes[way] = input::capture().closes_by(grace::input::Kind::menu, why);
+    out.panel_closes[way] = input::capture().closes_by(grace::input::Kind::panel, why);
+    out.modal_closes[way] = input::capture().closes_by(grace::input::Kind::modal, why);
   }
   out.notices = input::capture().notices();
   out.window_filter = input::window_filtered() ? 1u : 0u;
