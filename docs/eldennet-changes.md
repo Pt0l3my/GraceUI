@@ -2459,3 +2459,33 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   atlas now counts a glyph larger than a cell as the cells its box takes. What to do: register TrueType faces, as
   EldenNet's are; nothing else. Every OFL font GraceUI ships, and 162 other TrueType fonts, pass.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 136. A table's row drawer draws a family's member (2026-12-04, D330; protocol 1.27, GraceUI 0.2.109)
+
+Asked by EldenNet for AI › Requests (its O183 to O187, proposal 0007): each model call's payload, sent and received,
+shown to every player under its row in both views, with no gate and no ribbon.
+
+- **Page data.** The Requests table names `drawer_family = "calls.payload"` (or EldenNet's own family id), a family
+  of EldenNet's space (`family = true`, and `private = true` since it holds a model's and a player's words, D274).
+  Each row's `id` is its member key (a-z, 0-9, '.', '_', '-'; the whole member id at most 64 bytes); a row with such
+  an id has a drawer even with no drawer columns. Opening it watches `calls.payload/<row id>`, closing it lets it go;
+  one drawer is open a table, so a view watches at most one payload at a time. Publish a member only while it is
+  watched (D215), as for a master list.
+- **The member's body.** `{"parts": [...]}`, or `{"gone": "<words>"}` for a call older than the ones EldenNet keeps.
+  A part: `label` (1 to 64 characters), `folded` (open by default), and one of `fields` (1 to 16 `{label, value}`, a
+  value at most 1024 characters: the sampling, the finish reason), `text` (at most 64 KiB, line breaks kept: a
+  message block) or `runs` (1 to 512 spans, at most 64 KiB together: the answer as it arrived). A run is `{text}` or
+  `{text, mark, note}`, `mark` `muted` (a Recall line) or `struck` (a removal of the speech pipeline), its `note`
+  EldenNet's words, 1 to 64 characters ("Recall line", "Removed: stage direction"). The runs joined are the answer
+  whole. At most 32 parts are drawn. So: each message block a part, folded; the sampling a fields part; the answer a
+  runs part, open.
+- **What GraceUI draws.** "Loading…" until the member comes; then each part's header to open or fold it, its fields,
+  its text wrapped, its marked runs led by their notes in brackets and drawn muted or struck through. In game a long
+  text is read in steps of ten lines with keys or a pad. A broken part shows its label and "This part cannot be
+  shown."; `build.py`'s lint, `check:space` and grace-dev name the rule. GraceUI never logs, searches or keeps a
+  member (PV3); keys, base URLs, server messages and paths stay EldenNet's to leave out (its PV rules).
+- **Versions.** Page data that uses `drawer_family` is minor 27: a GraceUI before 0.2.109 refuses it at registration
+  by its minor (D264), naming 0.2.109, rather than by any check of the field itself; `build.py` refuses the field
+  under a lower `--minor`. What to do: require 0.2.109 and
+  pin it; replace slice 13's Developer-only "Recall line" drawer column with the member.
+- **The protocol is 1.27; the ABI is unchanged** (1.14).

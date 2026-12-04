@@ -51,7 +51,9 @@ with 1 if the server cannot start (a port another program holds: choose another 
   defaults each run, and grace-dev does nothing with their values (a new `dashboard.port` does not move it).
 - **Fixture states.** A state topic watched is published with its body from `topics.json` (revision 1, rising with
   each change); a stream watched, with its rows from the oldest held. A topic with no fixture publishes nothing
-  (absence is silent), and grace-dev says so once.
+  (absence is silent), and grace-dev says so once. A row drawer's member (D330) is published as it is, and grace-dev
+  says once each rule it breaks, as the views would show it: a part left out for want of a label, or a part shown as
+  "This part cannot be shown.", with the rule.
 - **Commands.** `dashboard.disconnect` is answered ok, then the server renews its session (every browser disconnected,
   as in game); `menu.close` is refused `not_now`, as there is no menu here; a space's own command follows its
   scenario's reaction, or is answered ok with nothing changed. Each command is answered once.

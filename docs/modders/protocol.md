@@ -34,8 +34,9 @@ most 64.
   page. There is no diffing or patching (§6.1).
 - **A stream** is a bounded ring of rows with rising sequence numbers, only appended to: activity, events, a log. Its
   `ring` is the rows kept for a view that comes later.
-- **A family** (1.5, D215) is a set of state topics, `<id>/<key>`, such as one for each row of a master list. Each
-  member is watched and published on its own, never the family itself.
+- **A family** (1.5, D215) is a set of state topics, `<id>/<key>`, such as one for each row of a master list, or
+  each row of a table whose drawer names it (1.27, D330). Each member is watched and published on its own, never the
+  family itself.
 - **`pc_only`** (1.20, D264): GraceUI refuses a paired device's watch of the topic, or of a member of a family so
   marked, with `not_now` and "Only on the PC the game runs on."; the space never hears of the watch.
 - **`private`** (1.21, D274): the topic holds a player's or a model's words. The lint keeps it to the blocks that draw

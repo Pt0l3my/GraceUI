@@ -56,6 +56,44 @@ On the block:
 - `filter_bar`: filters, a sort and a search over the rows the view holds, never sent to the space (1.11).
 - `page`: rows read a page at a time from a command of the space's, with Show more (1.14). See
   [The protocol](protocol.md#rows-a-page-at-a-time-114).
+- `drawer_family`: a family of the space's own whose member `<family>/<row id>` the row's drawer draws under its
+  columns (1.27, D330). See [A row drawer's member](#a-row-drawers-member-127).
+
+#### A row drawer's member (1.27)
+
+For what is too long for a cell: a model call's whole payload, a letter, a record. A table names a `drawer_family`, a
+family of the space's (`family = true`; mark it `private` if it holds a player's or a model's words). Each row whose
+`id` is a member key (a-z, 0-9, '.', '_', '-'; the whole member id at most 64 bytes) gets a drawer even with no
+drawer columns. Opening it watches `<family>/<row id>`; closing it, or opening another row's, lets it go. One drawer
+is open in a table, so a view watches at most one member a table. GraceUI never logs, searches, titles or keeps a
+member; it holds it only while its drawer is open (PV3).
+
+The member's body is `{"parts": [...]}`, or `{"gone": "<your words>"}` for a row older than the ones you keep (1 to
+256 characters, shown muted). Each part has a `label` (1 to 64 characters), `folded` (optional; open by default) and
+exactly one of:
+
+| Content | What it is | Limits |
+|---|---|---|
+| `fields` | Short `{label, value}` lines, such as a call's sampling | 1 to 16; a label 1 to 64 characters, a value at most 1024 |
+| `text` | One long text, wrapped, its line breaks kept | at most 64 KiB |
+| `runs` | A text in spans: `{text}`, or `{text, mark, note}` with `mark` `muted` or `struck` and a `note` of 1 to 64 characters, your words ("Recall line", "Removed: stage direction") | 1 to 512, at most 64 KiB together |
+
+The runs, joined in order, are the text, so it reads whole with its cuts seen. A marked run is led by its note in
+brackets and drawn muted (still 4.5:1) or muted and struck through, so that no mark is told by colour or a line alone.
+Runs carry no offsets, which would differ between the views' encodings.
+
+Both views draw "Loading…" until the member comes, then each part as a header (its label and a triangle) that Enter,
+the pad's A or a click opens or folds; a fold the reader changes lasts while that drawer stays open. An empty `parts`
+says "Nothing to show." At most 32 parts are drawn. A part without a label is left out; a part that breaks one of the
+rules above shows its label and "This part cannot be shown." `build.py`'s lint names the rule a fixture's member
+breaks, and so do `check:space`, which lists each member in its dump, and grace-dev, as it publishes one.
+
+Page data that names a `drawer_family` is minor 27 or later (GraceUI 0.2.109): the lint refuses it with a lower
+`--minor`, so that an older GraceUI refuses the pages rather than drawing the drawers without their members (D264).
+
+In game a text is read in steps of about ten lines, each a focus stop, so that keys and a pad can read a long answer
+through and the page follows; the wheel and the right stick scroll as ever, and only the lines in view are drawn. Esc
+on a part or a step closes the drawer and puts focus back on its row.
 
 How tall a row is belongs to the player, not the page data:
 - Rows are comfortable by default: 44 px in the browser and 48 in game.

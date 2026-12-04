@@ -11,6 +11,7 @@
 
 #include "grace/pages/settings_store.h"
 #include "grace/serve/files.h"
+#include "grace/view/parts.h"
 #include "island.h"
 #include "json_text.h"
 
@@ -224,6 +225,7 @@ struct DevHost::Live {
   std::map<std::string, StreamTopic, std::less<>> streams;
   std::set<std::string, std::less<>> watched;
   std::set<std::string, std::less<>> said;  // topics watched with nothing to publish, and failures, each said once
+  std::set<std::string, std::less<>> drawer_families;  // the families a table's row drawer names (D330)
   // The scenario's place.
   std::size_t next_step = 0;
   Clock::time_point pass_start{};
@@ -239,6 +241,27 @@ struct DevHost::Live {
         member.body = it.value();
         member.fixture = it.value();
         member.has_body = member.has_fixture = true;
+      }
+    }
+    const auto drawers = [this](const std::vector<protocol::PageSection>& sections) {
+      const auto take = [this](const std::vector<protocol::PageBlock>& blocks) {
+        for (const protocol::PageBlock& block : blocks) {
+          if (block.drawer_family) {
+            drawer_families.insert(*block.drawer_family);
+          }
+        }
+      };
+      for (const protocol::PageSection& section : sections) {
+        take(section.blocks);
+        if (section.advanced) {
+          take(*section.advanced);
+        }
+      }
+    };
+    for (const protocol::Page& page : data.pages.pages) {
+      drawers(page.sections.value_or(std::vector<protocol::PageSection>{}));
+      for (const protocol::PageTab& tab : page.tabs.value_or(std::vector<protocol::PageTab>{})) {
+        drawers(tab.sections);
       }
     }
     for (const protocol::TopicInfo& topic : data.pages.topics) {
@@ -314,11 +337,42 @@ struct DevHost::Live {
       say_once("empty " + id, Out::info, id + " is watched, but has no fixture state: it publishes nothing");
       return;
     }
+    check_member(id, topic.body);
     protocol::State state;
     state.topic = id;
     state.rev = topic.rev;
     state.body = topic.body;
     publish(protocol::Message{std::move(state)}, id);
+  }
+
+  // A row drawer's member (D330), as both views would take it: each rule it breaks, said once.
+  void check_member(const std::string& id, const Json& body) {
+    const std::size_t slash = id.find('/');
+    if (slash == std::string::npos || drawer_families.count(std::string_view(id).substr(0, slash)) == 0) {
+      return;
+    }
+    const view::DrawerMember member = view::parse_member(body);
+    if (member.state == view::DrawerMember::State::invalid) {
+      say_once("member " + id, Out::warning,
+               id + ": not a row drawer's member: {\"parts\": [...]} or {\"gone\": \"<1 to 256 characters>\"}");
+      return;
+    }
+    if (member.state != view::DrawerMember::State::parts) {
+      return;
+    }
+    const std::size_t given = body.contains("parts") ? body["parts"].size() : 0;
+    if (given > member.parts.size()) {
+      say_once("member left " + id, Out::warning,
+               id + ": " + std::to_string(given - member.parts.size()) + " part(s) left out: a part has a label of " +
+                   "1 to 64 characters, and at most " + std::to_string(view::kPartsMax) + " are drawn");
+    }
+    for (std::size_t i = 0; i < member.parts.size(); ++i) {
+      const view::DrawerPart& part = member.parts[i];
+      if (part.kind == view::DrawerPart::Kind::invalid) {
+        say_once("member " + id + "/" + std::to_string(i), Out::warning,
+                 id + ", part \"" + part.label + "\": " + part.fault + " (shown as \"This part cannot be shown.\")");
+      }
+    }
   }
 
   // Rows from `first` (an index into the topic's rows) to its end, in batches.

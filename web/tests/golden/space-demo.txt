@@ -1,4 +1,8 @@
 # demo: the browser view at increment 0.2, by GraceUI's space check (D265)
+drawer members of lantern.record: 3
+  k1: The harbour master's orders (text, folded); Oil drawn (fields); The keeper's report (text)
+  k2: The keeper's report (text)
+  k3: gone: This record is older than the twenty the store keeps.
 == this PC's browser
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
 rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench, demo.map

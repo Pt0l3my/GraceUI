@@ -338,6 +338,37 @@ TEST_CASE("a topic with no fixture publishes nothing (absence is silent), and gr
   CHECK(dev->said_within("tidepool: pool.status is watched, but has no fixture state: it publishes nothing", 1s));
 }
 
+TEST_CASE("a row drawer's member that breaks a rule is published as it is, and grace-dev names each rule once (D330)") {
+  TempFolder folder;  // the demo space, its record k2 broken
+  const std::filesystem::path demo = test::tests_folder() / ".." / ".." / ".." / "fixtures" / "demo";
+  for (const char* name : {"pages.json", "settings.json"}) {
+    folder.write(name, test::read_text(demo / name));
+  }
+  folder.write("topics.json", R"({"lantern.record/k1": {"parts": [{"label": "Fine", "text": "Lit at dusk."}]},
+    "lantern.record/k2": {"parts": [{"text": "no label"}, {"label": "Odd", "runs": [{"text": "a", "mark": "bold",
+    "note": "Loud"}]}]}, "lantern.record/k3": {"text": "loose"}})");
+  HostOptions options;
+  options.spaces = {SpaceSource{{}, folder.path}};
+  auto dev = serve(options);
+  View view(dev->port());
+  view.sub("demo", "lantern.record/k1");
+  REQUIRE(view.state("lantern.record/k1").has_value());
+  view.sub("demo", "lantern.record/k2");
+  const std::optional<Json> k2 = view.state("lantern.record/k2");
+  REQUIRE(k2.has_value());
+  CHECK((*k2)["body"]["parts"].size() == 2);  // as the space wrote it: the views decide what to show
+  CHECK(dev->said_within("demo: lantern.record/k2: 1 part(s) left out: a part has a label of 1 to 64 characters, "
+                         "and at most 32 are drawn", 1s));
+  CHECK(dev->said_within("demo: lantern.record/k2, part \"Odd\": a run's mark is muted or struck, with a note of 1 to "
+                         "64 characters (shown as \"This part cannot be shown.\")", 1s));
+  view.sub("demo", "lantern.record/k3");
+  CHECK(dev->said_within("demo: lantern.record/k3: not a row drawer's member: {\"parts\": [...]} or {\"gone\": "
+                         "\"<1 to 256 characters>\"}", 1s));
+  for (const std::string& line : dev->said()) {
+    CHECK(line.find("lantern.record/k1") == std::string::npos);  // nothing said of a member that keeps the rules
+  }
+}
+
 TEST_CASE("an author's space folder: its fixtures, its scripted steps near their times, and its reaction's refusal") {
   HostOptions options;
   options.spaces = {SpaceSource{{}, test::tests_folder() / "tidepool"}};

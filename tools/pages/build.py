@@ -736,6 +736,10 @@ def lint(space_pages, description, fixtures, known_spaces):
                         failures.append(f"{bwhere}: drawer_family belongs to a table block (D330)")
                     elif block["drawer_family"] not in families:
                         failures.append(f"{bwhere}: drawer_family names a family the space declares (D330, D215)")
+                    if space_pages.get("minor", 0) < 27:
+                        # Below 27 a GraceUI before 0.2.109 takes the pages and draws the drawers without members.
+                        failures.append(f"{bwhere}: drawer_family needs page data of minor 27 or later (GraceUI "
+                                        "0.2.109), so that an older GraceUI refuses the pages (D330, D264)")
                 if kind == "component" and block.get("component") == "wizard_steps":
                     failures.append(f"{bwhere}: a flow's steps are drawn from its tabs, by its flow; wizard_steps is "
                                     "no block of its own (D278)")

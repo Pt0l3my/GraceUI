@@ -180,7 +180,7 @@ more than the menu can draw (0.2.92, D316).
 |---|---|
 | `settings` | `keys`: the rows of settings homed on this page; each setting appears on exactly one settings block, on its home page (rule 4) |
 | `shortcuts` | `keys`: rows of settings homed elsewhere, editable in place, each with a "Lives in" link to its home |
-| `component` | A `component` bound to a `topic`, with its `props`; a table's `row_actions`, `row_secret`, `filter_bar` and `page` source ([Components](components.md)) |
+| `component` | A `component` bound to a `topic`, with its `props`; a table's `row_actions`, `row_secret`, `filter_bar`, `page` source and `drawer_family` ([Components](components.md)) |
 | `form` | A small form: a `command`, one to four `fields` (each an id, a label and its most bytes; `prose` for several lines) and a `submit` label |
 | `editor` | A document on a state topic, edited field by field, with its own save, check, reset, restore and draft commands (1.7) |
 | `upload` | A file command's drop zone in the browser: its `command`, a `submit` label and an `accept` hint (1.9) |

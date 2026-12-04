@@ -5,10 +5,11 @@
 // and a paired device, and for each switch a page is shown with, it prints what the view shows: the rail (each
 // category with the icon it draws, by its name), and each
 // page as its text reads (its gate first, then the page behind it), in both themes for the contrast check; and each
-// flow (D278) as the player meets it, a load whose state says start landing on it, step by step. It fails,
-// naming each, on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a
+// flow (D278) as the player meets it, a load whose state says start landing on it, step by step. First it lists the
+// row drawers' members in the fixtures (D330), each by its parts' labels, kinds and folds or its gone words. It fails,
+// naming each, on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1, a
 // finding of the browser view's accessibility audit (D287: names, roles and their states, references, landmarks,
-// headings, 32 px targets) on each page and step as it first shows. The
+// headings, 32 px targets) on each page and step as it first shows, or a member's part that breaks a rule. The
 // printed dump is a consumer's golden: --golden <file> compares with it and --update writes it. Nothing it prints names
 // the folder or any path (PV3).
 //
@@ -26,6 +27,7 @@ import type { FakeHost } from "../tests/support/fake-host.ts";
 import { DIST, accessibilityProblems, launch, lowContrast, openPage, violations } from "../tests/support/browser.ts";
 import { startHost } from "../tests/support/fake-host.ts";
 import { withinIncrement, withShown } from "../src/model/layout.ts";
+import { MAX_PARTS, parseMember } from "../src/model/parts.ts";
 import { space as builtin } from "../tests/support/fixtures.ts";
 
 interface Options {
@@ -94,6 +96,57 @@ function load(folder: string): FixtureSpaceData {
     data.paged = paged as { [command: string]: PagedFixture };
   }
   return data;
+}
+
+/** The row drawers' members in the fixtures (1.27, D330): each family a table's drawer names, each member's parts or
+ *  words, and every rule a member breaks, as both views would leave a part out or show it as "This part cannot be
+ *  shown." */
+function members(data: FixtureSpaceData, problems: string[]): string[] {
+  const families = new Set<string>();
+  for (const page of data.pages.pages) {
+    const sections = [...(page.sections ?? []), ...(page.tabs ?? []).flatMap((t) => t.sections)];
+    for (const section of sections) {
+      for (const block of [...section.blocks, ...(section.advanced ?? [])]) {
+        if (block.drawer_family !== undefined) {
+          families.add(block.drawer_family);
+        }
+      }
+    }
+  }
+  const out: string[] = [];
+  for (const family of [...families].sort()) {
+    const prefix = `${family}/`;
+    const keys = Object.keys(data.topics ?? {}).filter((k) => k.startsWith(prefix)).sort();
+    out.push(`drawer members of ${family}: ${keys.length === 0 ? "none in the fixtures" : keys.length}`);
+    for (const key of keys) {
+      const body = data.topics?.[key];
+      const member = parseMember(body as JsonObject);
+      const where = `member ${key}`;
+      if (member.state === "invalid") {
+        problems.push(`${where}: a member is {"parts": [...]} or {"gone": "<1 to 256 characters>"}`);
+        out.push(`  ${key.slice(prefix.length)}: not a member`);
+        continue;
+      }
+      if (member.state === "gone") {
+        out.push(`  ${key.slice(prefix.length)}: gone: ${member.gone}`);
+        continue;
+      }
+      const listed = (body as { parts?: unknown }).parts;
+      const given = Array.isArray(listed) ? listed.length : 0;
+      if (given > member.parts.length) {
+        problems.push(`${where}: ${given - member.parts.length} part(s) left out: a part has a label of 1 to 64 ` +
+                      `characters, and at most ${MAX_PARTS} are drawn`);
+      }
+      for (const part of member.parts) {
+        if (part.kind === "invalid") {
+          problems.push(`${where}, part "${part.label}": ${part.fault}`);
+        }
+      }
+      out.push(`  ${key.slice(prefix.length)}: ${member.parts.map((p) =>
+        `${p.label} (${p.kind}${p.folded ? ", folded" : ""})`).join("; ") || "nothing to show"}`);
+    }
+  }
+  return out;
 }
 
 /** The space's data with one switch's default turned the other way: the view as the player who flips it sees it. */
@@ -339,6 +392,7 @@ async function main(): Promise<number> {
   const browser = await launch();
   const problems: string[] = [];
   const dump: string[] = [`# ${id}: the browser view at increment ${opts.increment}, by GraceUI's space check (D265)`];
+  dump.push(...members(data, problems));
   try {
     dump.push(...await view(browser, data, "browser", "this PC's browser", problems));
     dump.push(...await view(browser, data, "device", "a paired device", problems));

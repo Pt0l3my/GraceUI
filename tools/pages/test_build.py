@@ -940,6 +940,14 @@ class DrawerMember(unittest.TestCase):
         self.assertEqual(found, ["demo: fixture lantern.season/winter: part 'Both': a part has one of fields, text or "
                                  "runs (D330)"])
 
+    def test_page_data_of_minor_27_or_later(self):
+        sp, desc, fx = demo()
+        sp["minor"] = 26  # an older GraceUI would take the pages and draw the drawers without their members
+        self.expect("drawer_family needs page data of minor 27 or later (GraceUI 0.2.109), so that an older GraceUI "
+                    "refuses the pages (D330, D264)", sp, desc, fx)
+        sp["minor"] = 27
+        self.assertFalse([f for f in failures(sp, desc, fx) if "minor 27" in f])
+
     def test_a_pc_only_family_from_a_page_a_device_sees(self):
         sp, desc, fx = demo()
         self.roster(sp)["drawer_family"] = "lantern.season"
