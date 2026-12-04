@@ -2459,3 +2459,18 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   atlas now counts a glyph larger than a cell as the cells its box takes. What to do: register TrueType faces, as
   EldenNet's are; nothing else. Every OFL font GraceUI ships, and 162 other TrueType fonts, pass.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 137. The page lint refuses what arrived after the page data's minor (2026-12-04, D331; GraceUI 0.2.110)
+
+(§136 and GraceUI 0.2.109 belong to the held drawer member, D330, never on main.)
+
+- **What changed.** `tools/pages/build.py` now refuses any field, block kind or component that arrived after the
+  page data's `minor`, naming each with the minor it needs. An older GraceUI ignores a field it does not know, so page
+  data that names a floor below one of its fields lost that field there without a word. `protocol.toml` names each
+  page-data field's minor with `since`.
+- **EldenNet's page data.** EldenNet's current `src/en-overlay/pages/pages.json` and `settings.json` (minor 22,
+  checked on design/v1-proposal and feat/engine as they stood today) use nothing newer than 1.22, and pass.
+- **What to do.** Nothing, while EldenNet's own converter writes the page data. If it raises its floor or uses a
+  newer field, a run of GraceUI's lint over its page data catches a minor named too low. Or, once it builds with
+  GraceUI's `build.py --build ... --minor N`, the lint runs at every build.
+- **No change to the protocol or the ABI** (1.26, 1.14).
