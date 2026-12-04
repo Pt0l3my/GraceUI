@@ -2531,3 +2531,17 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   the release has it, or nothing is checked. A spike package whose `GraceUI\` folder is a test build with a
   `graceui.toml` of its own is checked against it: repack from the build's `GraceUI\` folder whole.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 142. The structure golden with what the spaces published (2026-12-04, D336; GraceUI 0.2.115)
+
+- **What changed.** U6 for pages with data: `grace_view_tests` writes `structure-published.txt` over GraceUI's own and
+  the demo's fixtures, and the browser view's DOM test must match it line for line. Every focus stop on published data
+  now has its words in both views: a table row's control named by its row ("Dismiss: Ada Marsh"), with its switch's On
+  or Off, a row secret's status or a drawer's closed; a master list's row by its first two columns, the chosen one
+  selected; Show more; a document's links; a report's parts, Copy and Save; a map's legend and timeline; an editor's
+  buttons, notes, fields and list items. The browser view marks each with grace-view's name (`data-focus`), and
+  `structure_dump` takes a space's topics and paged rows (`StructureData`).
+- **For EldenNet.** Nothing to change. `grace-dev --structure` and the space check's `--structure` (D334) still compare a
+  space folder with nothing published; your pages with their data stay in your own goldens (G20). If you want the
+  published walk over your space folder's `topics.json` and `paged.json`, say so and it can follow as an option of both.
+- **No change to the protocol or the ABI** (1.26, 1.14).
