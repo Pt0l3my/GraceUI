@@ -793,6 +793,7 @@ struct GraceUi {
   decltype(&GraceUI_Test_GetState) get_state = nullptr;
   decltype(&GraceUI_Test_ResetCounters) reset_counters = nullptr;
   decltype(&GraceUI_Test_GetFrameCosts) frame_costs = nullptr;
+  decltype(&GraceUI_Test_GetMenuFrameCosts) menu_frame_costs = nullptr;  // D338
   decltype(&GraceUI_Test_GetLogLine) log_line = nullptr;
   decltype(&GraceUI_Test_GetHookName) hook_name = nullptr;
   decltype(&GraceUI_Test_GetHookLead) get_hook_lead = nullptr;
@@ -846,6 +847,7 @@ struct GraceUi {
     get_state = function_of<decltype(get_state)>(module, "GraceUI_Test_GetState");
     reset_counters = function_of<decltype(reset_counters)>(module, "GraceUI_Test_ResetCounters");
     frame_costs = function_of<decltype(frame_costs)>(module, "GraceUI_Test_GetFrameCosts");
+    menu_frame_costs = function_of<decltype(menu_frame_costs)>(module, "GraceUI_Test_GetMenuFrameCosts");
     log_line = function_of<decltype(log_line)>(module, "GraceUI_Test_GetLogLine");
     hook_name = function_of<decltype(hook_name)>(module, "GraceUI_Test_GetHookName");
     get_hook_lead = function_of<decltype(get_hook_lead)>(module, "GraceUI_Test_GetHookLead");
@@ -888,7 +890,8 @@ struct GraceUi {
            init_step != nullptr &&
            panel_published != nullptr && set_first_request_delay != nullptr && turn_off_render != nullptr && set_atlas_limit != nullptr &&
            version != nullptr && request_api != nullptr && set_panel != nullptr && get_state != nullptr &&
-           reset_counters != nullptr && frame_costs != nullptr && log_line != nullptr && hook_name != nullptr &&
+           reset_counters != nullptr && frame_costs != nullptr && menu_frame_costs != nullptr && log_line != nullptr &&
+           hook_name != nullptr &&
            request_input != nullptr && release_input != nullptr && set_world != nullptr && set_caret != nullptr &&
            set_code_page != nullptr && pad != nullptr && pad_read != nullptr && get_input != nullptr && get_chars != nullptr && input_costs != nullptr &&
            set_anti_cheat_names != nullptr && set_steam_module != nullptr && get_notice != nullptr &&
@@ -1162,6 +1165,12 @@ struct Costs {
   Spread submit;
   Spread own;
 };
+
+// How many frames since the counters' reset drew the menu (D338), as the spike's observer reads them.
+std::uint32_t menu_frames(const GraceUi& grace) {
+  std::vector<GraceUiTestFrameCost> samples(4096);
+  return grace.menu_frame_costs(samples.data(), static_cast<std::uint32_t>(samples.size()));
+}
 
 Costs frame_costs(const GraceUi& grace) {
   std::vector<GraceUiTestFrameCost> samples(4096);
@@ -4442,6 +4451,22 @@ void run_menu(const std::wstring& dll) {
         "scale (1080 / 1080 x ui.scale's default 1.25)",
         warm.atlas_width, warm.atlas_height, faces.faces, faces.baked_scale);
 
+  // 0. The menu closed: frames add to the frame costs alone, none to the menu's (D338); the state names the back
+  // buffer's size and that this is no Steam Deck (no Steam here, and no SteamDeck variable).
+  grace.reset_counters();
+  for (int i = 0; i < 30; ++i) {
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(5);
+  }
+  const std::uint32_t closed_menu_frames = menu_frames(grace);
+  const std::uint32_t closed_frames = frame_costs(grace).count;
+  const GraceUiTestState sized = grace.state();
+  check(closed_menu_frames == 0 && closed_frames > 0 && sized.buffer_width == 1920 && sized.buffer_height == 1080 &&
+            sized.steam_deck == GRACEUI_TEST_DECK_NO,
+        "menu's frames apart",
+        "the menu closed: %u frames' costs, %u of them the menu's; the back buffer %ux%u, Steam Deck %u (1 is no)",
+        closed_frames, closed_menu_frames, sized.buffer_width, sized.buffer_height, sized.steam_deck);
+
   // 1. F5 opens the menu: the menu holds input (GraceUI's, owner 0), its first list is laid out on GraceUI's thread and
   // drawn; the Menu page, focus on its first control; the press never reaches the game.
   g_seen = Seen{};
@@ -4611,6 +4636,11 @@ void run_menu(const std::wstring& dll) {
   game.resize(640, 360);
   menu = menu_after(game, grace, grace.menu().lists);
   const CostWindows compact = cost_windows(grace, 1000.0, [&] { frames(game, 120); });
+  const std::uint32_t open_menu_frames = menu_frames(grace);
+  const std::uint32_t open_frames = frame_costs(grace).count;
+  check(open_frames > 0 && open_menu_frames == open_frames, "menu's frames counted",
+        "the menu open: %u frames' costs, %u of them the menu's, as the spike's observer reads them (D338)",
+        open_frames, open_menu_frames);
   check(compact.best().costs.own.p99_us <= 1000.0 && compact.allocations() == 0 && full.allocations() == 0 &&
             compact.every([](const CostWindow& run) { return run.after.frames_drawn > run.before.frames_drawn; }),
         "menu frame cost",
@@ -4691,6 +4721,20 @@ void run_menu(const std::wstring& dll) {
         reason_name(escaped.last_close_reason), reopened_on.c_str(), reason_name(by_key.last_close_reason),
         reason_name(by_danger.last_close_reason), why_not.c_str(), notices_before,
         g_seen.key_down[VK_F5] + g_seen.key_up[VK_F5] + g_seen.key_down[VK_ESCAPE] + g_seen.key_up[VK_ESCAPE]);
+  // Each counted by its holder's kind and its way out, as the spike's observer reads them for run B (U3, D339).
+  const std::uint32_t key_closes =
+      by_key.menu_closes[GRACEUI_TEST_CLOSED_MENU_KEY] - escaped.menu_closes[GRACEUI_TEST_CLOSED_MENU_KEY];
+  const std::uint32_t danger_closes =
+      by_danger.menu_closes[GRACEUI_TEST_CLOSED_DANGER] - by_key.menu_closes[GRACEUI_TEST_CLOSED_DANGER];
+  const std::uint32_t panel_closes = by_danger.panel_closes[GRACEUI_TEST_CLOSED_MENU_KEY] +
+                                     by_danger.panel_closes[GRACEUI_TEST_CLOSED_DANGER] -
+                                     escaped.panel_closes[GRACEUI_TEST_CLOSED_MENU_KEY] -
+                                     escaped.panel_closes[GRACEUI_TEST_CLOSED_DANGER];
+  check(escaped.menu_closes[GRACEUI_TEST_CLOSED_RELEASED] >= 1 && key_closes == 1 && danger_closes == 1 &&
+            panel_closes == 0,
+        "menu closes counted",
+        "the menu's closes by way out: by Esc %u so far, by F5 %u, by danger %u; a panel's by either %u (D339)",
+        escaped.menu_closes[GRACEUI_TEST_CLOSED_RELEASED], key_closes, danger_closes, panel_closes);
 
   // The fades: Esc's close drawn fading out after input went back, and then not at all; F5's open fading in to whole;
   // F5's close fading out; danger's close at once. Then Reduce motion on (Enter on its row): Esc's close and F5's open

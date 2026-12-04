@@ -37,6 +37,11 @@ FRAME_STEPS = {1: "a Present through GraceUI's detour", 2: "the game's swap chai
                8: "the atlas's upload submitted", 9: "the atlas on the GPU", 10: "GraceUI's first frame submitted",
                11: "the game's Present returned after it"}
 ATLAS_LIMIT = 4096  # DESIGN §3.16: within 4096 x 4096 at 4K or 150%
+# U4 (DESIGN §1.4, D338): the menu open, GraceUI's own work on the present thread at p99, on a PC and on a Steam Deck;
+# judged over a state line's newest frames that drew the menu, once it holds this many.
+MENU_BUDGET_US = 800
+DECK_BUDGET_US = 1500
+MENU_FRAMES_LEAST = 300
 RECEIVED_SLACK = 2  # characters typed as a test ends, discarded with its holder before its panel took them (D176)
 HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu", "folder_notice")
 # DXGI's formats a game's swap chain may have (D322), by their numbers.
@@ -182,6 +187,7 @@ def s0e_rules(spike, header, states, hand):
         rules.append(rule("beside_standin", NOT_MEASURED, "the stand-in was not loaded", optional=True))
     rules.append(hand_rule("steam_overlay", hand, f"the Steam overlay {header.get('steam_overlay', 'absent')}",
                            optional=True))
+    rules.append(menu_cost_rule(states))
     rules.append(hand_rule("hdr_menu", hand, "with the game's HDR on, the menu and notices read as in SDR, neither "
                            "glaring nor washed out", optional=True))
     rules.append(hand_rule("folder_notice", hand, "with NOTICE.txt renamed (run C, U9, D335), GraceUI's notice and its "
@@ -224,6 +230,7 @@ def s4_rules(header, states, typings, hand):
         rules.append(rule("atlas_150", NOT_MEASURED, "ui.scale never reached 1.5", optional=True))
     rules.append(hand_rule("steam_keyboard", hand, "the Steam floating keyboard", optional=True))
     rules.append(hand_rule("proton", hand, "Proton", optional=True))
+    rules.append(exit_paths_rule(header, states))
     return rules
 
 
@@ -276,6 +283,57 @@ def personal_in(text):
         for kind in kinds:
             found.setdefault(kind, []).append(number)
     return found
+
+
+# The ways out in the order the observer writes each kind's closes (GRACEUI_TEST_CLOSED_* from 1, D339).
+WAYS_OUT = ("released", "menu_key", "danger", "loading", "focus_lost", "no_render", "fault", "player", "page_key")
+
+
+def exit_paths_rule(header, states):
+    """U3 in game (D339): run B's step 8 closes the menu by its key and by Esc twice, lets an Alt+Tab end its hold while
+    it stays open (D233: the close routine runs, reason focus_lost, and the menu takes input again on the return), and
+    ends the typing test by the player's exit twice (the menu key twice within 2 s, then Escape held 1 s); nothing a
+    holder takes reaches the game meanwhile. Optional: a run without the step, or a test build before 0.2.118, leaves it
+    unmeasured, as does a run without the Alt+Tab, unless on a Steam Deck, which has none."""
+    if tuple(header.get("graceui", [0, 0, 0])) < (0, 2, 118) or not states or "menu_closes" not in states[-1]:
+        return rule("exit_paths", NOT_MEASURED, "no close counts (a test build before 0.2.118)", optional=True)
+    last = states[-1]
+    menu = dict(zip(WAYS_OUT, last.get("menu_closes", [])))
+    panel = dict(zip(WAYS_OUT, last.get("panel_closes", [])))
+    passed = last.get("passed", [0] * 5)[0]
+    deck = any(s.get("steam_deck") == "yes" for s in states)
+    detail = (f"the menu closed {menu.get('menu_key', 0)} times by its key, {menu.get('released', 0)} by Esc, and let "
+              f"go {menu.get('focus_lost', 0)} times at an Alt+Tab; the typing test ended {panel.get('player', 0)} "
+              f"times by the player's exit; {passed} presses reached the game while a holder held")
+    if menu.get("menu_key", 0) == 0 and menu.get("released", 0) == 0 and panel.get("player", 0) == 0:
+        return rule("exit_paths", NOT_MEASURED, f"step 8 not done: {detail}", optional=True)
+    ok = menu.get("menu_key", 0) >= 1 and menu.get("released", 0) >= 1 and panel.get("player", 0) >= 2 and passed == 0
+    if ok and menu.get("focus_lost", 0) == 0 and not deck:
+        return rule("exit_paths", NOT_MEASURED, f"step 8's Alt+Tab not done: {detail}", optional=True)
+    return rule("exit_paths", PASSED if ok else FAILED, detail, optional=True)
+
+
+def menu_cost_rule(states):
+    """U4 with the menu open (D338): the worst p99 of GraceUI's own work over the frames that drew the menu, on the
+    state lines that hold at least MENU_FRAMES_LEAST of them, within 800 us, or 1500 us on a Steam Deck. Optional: a run
+    whose menu was not open long enough (step 3 keeps it open for 20 s), or a test build before 0.2.117, leaves it
+    unmeasured."""
+    measured = [s for s in states if s.get("menu_cost_frames", 0) >= MENU_FRAMES_LEAST]
+    if not measured:
+        most = max((s.get("menu_cost_frames", 0) for s in states), default=0)
+        why = ("no state line holds the menu's frames (a test build before 0.2.117)"
+               if not any("menu_cost_frames" in s for s in states)
+               else f"at most {most} frames drew the menu; {MENU_FRAMES_LEAST} are needed")
+        return rule("menu_cost", NOT_MEASURED, why, optional=True)
+    worst = max(measured, key=lambda s: s.get("menu_own_p99_us", 0))
+    deck = any(s.get("steam_deck") == "yes" for s in states)
+    budget = DECK_BUDGET_US if deck else MENU_BUDGET_US
+    size = worst.get("buffer_size", [0, 0])
+    p99 = worst.get("menu_own_p99_us", 0)
+    return rule("menu_cost", PASSED if p99 <= budget else FAILED,
+                f"GraceUI's own work with the menu drawn: p99 {p99} us, p50 {worst.get('menu_own_p50_us', 0)} us, over "
+                f"{worst.get('menu_cost_frames', 0)} frames at {size[0]}x{size[1]}"
+                f"{' on a Steam Deck' if deck else ''} (budget {budget} us, U4)", optional=True)
 
 
 def privacy_rule(folder):

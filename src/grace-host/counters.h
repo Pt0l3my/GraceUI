@@ -43,11 +43,22 @@ inline std::uint32_t clamp_ns(std::uint64_t ns) noexcept {
   return ns > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<std::uint32_t>(ns);
 }
 
-inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns) noexcept {
+// D338: the same, of the frames that drew the menu (open, or fading in or out), for U4's menu-open budget in game: a
+// spike's state lines read these, where the ring above mixes the menu open and closed.
+inline constinit std::atomic<std::uint32_t> menu_costs_total_ns[kCostSamples]{};
+inline constinit std::atomic<std::uint32_t> menu_costs_submit_ns[kCostSamples]{};
+inline constinit std::atomic<std::uint64_t> menu_cost_count{0};
+inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, bool menu) noexcept {
   const std::uint64_t n = cost_count.load(std::memory_order_relaxed);
   costs_total_ns[n % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
   costs_submit_ns[n % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
   cost_count.store(n + 1, std::memory_order_release);
+  if (menu) {
+    const std::uint64_t m = menu_cost_count.load(std::memory_order_relaxed);
+    menu_costs_total_ns[m % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
+    menu_costs_submit_ns[m % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
+    menu_cost_count.store(m + 1, std::memory_order_release);
+  }
 }
 
 // The input half's own work per call, in nanoseconds, by kind (GRACEUI_TEST_COST_*): the window procedure's filter
