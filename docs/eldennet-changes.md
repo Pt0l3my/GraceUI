@@ -2616,3 +2616,13 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **For EldenNet.** At the next spike package, carry 0.2.121's test build and `grace-spike.dll` together, as before.
   Nothing else.
 - **No change to the protocol or the ABI** (1.26, 1.14); the test build's state grows at its end.
+
+## 149. The cursor read at the grant (2026-12-04, D343; GraceUI 0.2.122)
+
+- **What changed.** At a new holder of the mouse (the menu, or your chat box or F11 view when they take the mouse),
+  GraceUI reads where the cursor is on the thread that asked for input, just after the grant, rather than in the
+  holder's first frame on the present thread. Under Wine and Proton those calls cost up to a millisecond each; the
+  menu's first frame after F5 fell from about 1.5 ms to under 0.9 ms in the harness.
+- **For EldenNet.** Nothing to change: `request_input` answers as before, and your holder's pointer starts where the
+  cursor is, as before. If you call `request_input` on your own thread, that thread now makes the two cursor calls.
+- **No change to the protocol or the ABI** (1.26, 1.14).
