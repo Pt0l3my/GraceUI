@@ -13,7 +13,7 @@ segment gold.hi        42, 132    4x4    r1 w2 ^
 segment gold.hi        38, 132    4x4    r1 w2 v
 segment gold.hi        38, 128    4x4    r1 w2 ^
 fill    ground.well   132,  12  420x42   r3
-text    ink.faint     147,  18   61x30   glyphs 6 "Search"
+text    ink.faint     147,  18  253x30   glyphs 22 "Search pages and settings"
 text    ink.faint    1141,  18   91x30   glyphs 7 "F5  Close"
 line    rule           84,  66 1196x1   
 text    ink.hi        132, 103   95x54   clip1 glyphs 4 "Menu"

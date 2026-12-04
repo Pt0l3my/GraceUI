@@ -9,7 +9,8 @@ import { GreyedContext, useSession } from "./context.ts";
 import { Warning } from "./icons.tsx";
 import { domId } from "./view-state.ts";
 
-export function FormBlock({ space, block }: { space: string; block: PageBlock }) {
+/** A form (D195); `stop` is its name among grace-view's focus stops ("<section>/<block>", U6). */
+export function FormBlock({ space, block, stop }: { space: string; block: PageBlock; stop: string }) {
   const session = useSession();
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
@@ -45,8 +46,8 @@ export function FormBlock({ space, block }: { space: string; block: PageBlock })
       {fields.map((f) => {
         const id = domId("form", space, command, f.id);
         return (
-          <div class="row form__row" key={f.id}>
-            <div class="row__text"><label class="row__label" for={id}>{f.label}</label></div>
+          <div class="row form__row" key={f.id} data-focus={`field:${stop}/${f.id}`}>
+            <div class="row__text"><label class="row__label" for={id} data-focus-label="">{f.label}</label></div>
             <div class="row__control">
               {f.prose === true
                 ? (  // several lines (D251), as the editor's prose fields are
@@ -71,6 +72,7 @@ export function FormBlock({ space, block }: { space: string; block: PageBlock })
       })}
       <div class="form__actions">
         <button type="submit" class="button button--primary" aria-disabled={busy || inert || undefined}
+                data-focus={`submit:${stop}`}
                 data-form={command}>{block.submit}</button>
       </div>
       {refusal !== null && <p class="row__refusal" role="alert"><Warning /> {refusal}</p>}

@@ -431,6 +431,27 @@ class PageView {
   std::string format(std::string_view key, const protocol::Json& value) const;
   // A row's availability badge in §4.7's words, or empty: none for live, and "later" replaces the control instead.
   std::string availability_badge(const protocol::Setting& setting) const;
+  // A setting's effect timing as the row writes it faint (§4.7): empty for one that takes effect at once.
+  static std::string_view effect_words(protocol::SettingEffect effect) noexcept;
+
+  // The structure both views must show (§9.3, U6, D333): what the parity golden holds, one element a line. An element
+  // is named as focused() names it, or for the frame "rail:category:<id>", "rail:page:<id>", "search", "top:live",
+  // "top:scope" and "top:quick"; its label is its words as drawn; its value what it shows (a setting's value as
+  // formatted, a header switch's On or Off, a section's chip, a filter's choice); its state, words from a closed set:
+  // "selected" (the tab or rail page open), "open" (the rail's open category), "closed" (a section or Advanced folded),
+  // "unknown" (a header switch before its state), and on a setting's row "changed", "locked", "badge: <words>",
+  // "nothing to choose" (a picker with no choices yet), "effect: <words>" and "lives in: <page>".
+  struct Element {
+    std::string name;
+    std::string label;
+    std::string value;
+    std::vector<std::string> state;
+  };
+  // The open page's focus stops, in focus order, as the last rebuild left them.
+  std::vector<Element> structure() const;
+  // The frame: the open space's categories on the rail, in order, the open one's pages under it, then the top bar's
+  // stops in focus order. Other spaces' links and the switcher are each view's own (§3.13) and are left out.
+  std::vector<Element> frame() const;
 
  private:
   enum class FocusKind : std::uint8_t { action, tab, section, advanced, setting, shortcut, related, cell, row_action,
@@ -843,6 +864,8 @@ class PageView {
   static constexpr std::size_t kTopLive = 1000;
   static constexpr std::size_t kTopQuick = 1001;
   static constexpr std::size_t kQuickRow = 2000;
+  // The search field's words while empty, as the browser's (U6, D333).
+  static constexpr const char* kSearchWords = "Search pages and settings";
   std::vector<std::size_t> top_stops() const;
   // A page's master list (D215): its name in focus ids (its topic, or for a list read a page at a time its page's id
   // and ".list"), its topic as watched (none for such a list), and its rows' body, wherever they come from (D254).

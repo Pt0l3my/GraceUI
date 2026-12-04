@@ -2486,3 +2486,19 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   EldenNet's side: the member and its caps stay as they are (code blocks of at most 15 KiB, the member within 60 KiB).
   A line of a code block is no longer cut, so drop anything that worked around the ellipsis, if anything did.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 139. One structure golden for both views (2026-12-04, D333; GraceUI 0.2.112)
+
+- **What changed.** U6 (§9.3): `grace_view_tests` writes `src/grace-view/tests/golden/structure.txt`, every page of
+  GraceUI's and the demo's spaces with nothing published, each focus stop's name, label, value and state, and the
+  frame (the rail's categories and pages, the top bar's stops); the browser view's DOM test reads the same from its
+  elements (`data-focus`, `data-focus-label`, `data-focus-value`) and must equal it. Four differences it found are
+  fixed: a setting's row in game now writes its effect timing ("At the next launch") after its badge, as the browser's
+  did; the browser's Quick switches follow the open page's space, as in game, so none show on GraceUI's own pages; in
+  game a table or master list read a page at a time shows its filter bar before its first page, as the browser did;
+  and the search field reads "Search pages and settings" in both views.
+- **For EldenNet.** Nothing to change. A setting with `effect` other than `now` now shows its timing in game: check
+  that the words fit beside the label on EldenNet's rows (they are faint, after any badge, and stop at the control).
+  EldenNet's own pages get no structure golden from this; `check:space` could write one over a space folder later, if
+  wanted.
+- **No change to the protocol or the ABI** (1.26, 1.14).

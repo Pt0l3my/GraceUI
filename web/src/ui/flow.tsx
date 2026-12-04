@@ -101,19 +101,21 @@ export function FlowButtons({ space, page, step, body, inert }: {
       ) : null}
       <div class="flow-foot__buttons">
         {step > 0 && (
-          <button type="button" class="button button--secondary" data-flow-go="back" aria-disabled={off || undefined}
+          <button type="button" class="button button--secondary" data-flow-go="back" data-focus="flow:back"
+                  aria-disabled={off || undefined}
                   onClick={() => void go("back")}>
             {label("back", "Back")}
           </button>
         )}
         <span class="flow-foot__gap" />
         {flowOptional(page, step) && (
-          <button type="button" class="button button--secondary" data-flow-go="skip" aria-disabled={off || undefined}
+          <button type="button" class="button button--secondary" data-flow-go="skip" data-focus="flow:skip"
+                  aria-disabled={off || undefined}
                   onClick={() => void go("skip")}>
             {label("skip", "Skip")}
           </button>
         )}
-        <button type="button" class="button button--primary" data-flow-go={forward}
+        <button type="button" class="button button--primary" data-flow-go={forward} data-focus={`flow:${forward}`}
                 aria-disabled={off || blocked !== null || undefined}
                 aria-describedby={refusal !== null || blocked !== null ? noteId : undefined}
                 onClick={() => void go(forward)}>

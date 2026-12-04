@@ -39,7 +39,7 @@ segment ink.faint      26,1030    0x10   r1 w2 ^
 segment ink.faint      33,1032    0x10   w2 v
 text    ink.mute       54,1024   60x24   glyphs 7 "Records"
 fill    ground.well   272,   8  280x28   r2
-text    ink.faint     282,  12   40x20   glyphs 6 "Search"
+text    ink.faint     282,  12  169x20   glyphs 22 "Search pages and settings"
 text    ink.faint    1827,  12   61x20   glyphs 7 "F5  Close"
 fill    ground.well  1685,   8  118x28   r2
 text    ink.body     1697,  12   94x20   glyphs 13 "Quick switches"
@@ -70,6 +70,7 @@ fill    gold         1584, 342  154x4    r2 clip1
 circle  gold.hi      1731, 337   14x14   clip1
 line    rule          292, 368 1560x1    clip1
 text    ink.hi        292, 381   90x22   clip1 glyphs 11 "Flame colour"
+text    ink.faint     394, 383  135x20   clip1 glyphs 17 "From the next moment"
 stroke  edge         1572, 377  280x30   r2 w1 clip1
 fill    ground.3     1573, 378   91x28   r2 clip1
 text    gold.hi      1602, 382   34x20   clip1 glyphs 5 "Amber"

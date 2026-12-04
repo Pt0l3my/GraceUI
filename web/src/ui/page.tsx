@@ -77,9 +77,10 @@ function HeaderSwitch({ space, action, inert, onRefusal }: {
   };
   return (
     <button type="button" role="switch" class="button button--secondary header-switch" data-action={action.id}
-            aria-checked={on ?? false} aria-disabled={inert || on === null || undefined}
+            data-focus={`action:${action.id}`} aria-checked={on ?? false}
+            aria-disabled={inert || on === null || undefined}
             onClick={() => void flip()}>
-      <span>{action.label}</span>
+      <span data-focus-label="">{action.label}</span>
       {on === null
         ? <span class="header-switch__unknown">Not known yet</span>
         : <span class="switch header-switch__switch" aria-hidden="true"><span class="switch__knob" /></span>}
@@ -99,13 +100,18 @@ function TagMark({ tag }: { tag: Page["tag"] }) {
   );
 }
 
-function Blocks({ space, blocks }: { space: string; blocks: PageBlock[] }) {
+/** A section's blocks; `stops` names a form's focus stops as grace-view's (its section's id, and "a" in Advanced). */
+function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; stops: string }) {
   return (
     <>
       {blocks.map((block, i) => block.kind === "component"
         ? <div class="block block--component" key={`c${i}`}><ComponentBlock space={space} block={block} /></div>
         : block.kind === "form"
-        ? <div class="block block--form" key={`f${i}`}><FormBlock space={space} block={block} /></div>
+        ? (
+          <div class="block block--form" key={`f${i}`}>
+            <FormBlock space={space} block={block} stop={`${stops}${i}`} />
+          </div>
+        )
         : block.kind === "editor"
         ? <div class="block block--editor" key={`e${i}`}><EditorBlockView space={space} block={block} /></div>
         : block.kind === "upload"
@@ -178,10 +184,11 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
       <div class="card__headrow">
         <h2 class="card__head">
           <button type="button" id={headId} class="card__toggle" aria-expanded={!collapsed}
+                  data-focus={`section:${section.id}`}
                   aria-controls={collapsed ? undefined : bodyId} onClick={() => toggleSection(space, page.id, section)}>
             <span class="card__name">
-              <span class="eyebrow">{section.title}</span>
-              {section.chip !== undefined && <span class="card__chip">{section.chip}</span>}
+              <span class="eyebrow" data-focus-label="">{section.title}</span>
+              {section.chip !== undefined && <span class="card__chip" data-focus-value="">{section.chip}</span>}
             </span>
             <Chevron open={!collapsed} />
           </button>
@@ -190,6 +197,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
           <div class="card__extras">
             {actions.map((action) => (
               <button type="button" key={action.id} data-section-action={action.id}
+                      data-focus={`section-action:${section.id}/${action.id}`}
                       class={`button button--small button--${action.tone === "destructive" ? "danger" : action.tone}`}
                       aria-disabled={inert || undefined}
                       onClick={() => (inert ? undefined
@@ -212,16 +220,17 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
       {section.description !== undefined && <p class="card__desc">{section.description}</p>}
       {!collapsed && (
         <div class="card__body" id={bodyId}>
-          <Blocks space={space} blocks={section.blocks} />
+          <Blocks space={space} blocks={section.blocks} stops={`${section.id}/`} />
           {hasAdvanced && (
             <div class="advanced">
               <button type="button" class="advanced__toggle" aria-expanded={advOpen}
+                      data-focus={`advanced:${section.id}`}
                       aria-controls={advOpen ? advBody : undefined} onClick={() => toggleAdvanced(advId)}>
                 Advanced <Chevron open={advOpen} />
               </button>
               {advOpen && (
                 <div id={advBody} class="advanced__body">
-                  <Blocks space={space} blocks={section.advanced ?? []} />
+                  <Blocks space={space} blocks={section.advanced ?? []} stops={`${section.id}/a`} />
                 </div>
               )}
             </div>
@@ -250,13 +259,13 @@ function RelatedCard({ space, page }: { space: string; page: Page }) {
       <ul class="related">
         {links.map(({ link, to, target }) => (
           <li key={link}>
-            <button type="button" class="related__row" data-related={link}
+            <button type="button" class="related__row" data-related={link} data-focus={`related:${link}`}
                     onClick={() => {
                       if (session.open(to.space, to.page)) {
                         focusHeading();
                       }
                     }}>
-              <span class="related__name">{target.name}</span>
+              <span class="related__name" data-focus-label="">{target.name}</span>
               <span class="related__desc">{target.description}</span>
               <Arrow />
             </button>
@@ -375,7 +384,8 @@ function MasterList({ space, page, master, body, current, paged }: {
       <h2 class="master__label">{master.label}</h2>
       {master.filter_bar && (all.length > 0 || paged !== null) && (
         <FilterBar spec={master.filter_bar} rows={all.map((r) => r.row)} state={bar.state} shown={rows.length}
-                   set={bar.set} label={master.label} own={paged !== null ? own : undefined} />
+                   set={bar.set} label={master.label} own={paged !== null ? own : undefined}
+                   name={`master:${master.topic ?? `${page.id}.list`}`} />
       )}
       {paged !== null && <PagingTop paged={paged} />}
       {all.length === 0
@@ -555,7 +565,7 @@ export function PageView() {
                 <HeaderSwitch key={action.id} space={space} action={action} inert={pageWords !== null}
                               onRefusal={(text) => setNotice({ page: page.id, text })} />
               ) : (
-                <button type="button" key={action.id} data-action={action.id}
+                <button type="button" key={action.id} data-action={action.id} data-focus={`action:${action.id}`}
                         class={`button button--${action.tone === "destructive" ? "danger" : action.tone}`}
                         aria-disabled={pageWords !== null || undefined}
                         onClick={() => (pageWords !== null ? undefined
@@ -591,6 +601,7 @@ export function PageView() {
         <div class="tabs" role="tablist" aria-label={page.name}>
           {tabs.map((tab, i) => (
             <button type="button" role="tab" key={tab.id} id={domId("tab", space, page.id, tab.id)} class="tab"
+                    data-focus={`tab:${tab.id}`}
                     aria-selected={i === route.tab} aria-controls={panelId} tabIndex={i === route.tab ? 0 : -1}
                     onClick={() => session.setTab(i)}
                     onKeyDown={(e) => {

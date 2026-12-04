@@ -15,7 +15,7 @@ import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor,
 import { Chevron, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
 import { ConfirmDialog } from "./modal.tsx";
-import { FilterBar, useFilterBar } from "./filter-bar.tsx";
+import { FilterBar, barName, useFilterBar } from "./filter-bar.tsx";
 import { LivePage, countHeld, holdsNow, liveMode, released } from "./live.ts";
 import type { Paged } from "./paged.tsx";
 import { PagingFoot, PagingTop, pagedKey, pagedWords, useOwnChoices, usePaged } from "./paged.tsx";
@@ -109,8 +109,9 @@ function StatTiles({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
 // How long a live feed's new row stays new: its tint held, then faded (§3.10's row.tint and row.fade, D325).
 const ROW_NEW_MS = 1000 + 300;
 
-function Feed({ rows, next, newestFirst, live, empty, barKey, spec }: {
+function Feed({ rows, next, newestFirst, live, empty, barKey, spec, barTag }: {
   rows: JsonObject[]; next?: number; newestFirst: boolean; live: boolean; empty: JSX.Element; barKey?: string;
+  barTag: string;
   spec?: PageBlock["filter_bar"];
 }) {
   // Each row's seq: the rows held run without a gap up to the next one expected (protocol 1.1).
@@ -140,7 +141,8 @@ function Feed({ rows, next, newestFirst, live, empty, barKey, spec }: {
   const shown = bar.order.map((i) => lines[i]!);
   const ordered = newestFirst ? [...shown].reverse() : shown;
   const strip = spec
-    ? <FilterBar spec={spec} rows={lines} state={bar.state} shown={shown.length} set={bar.set} label="" />
+    ? <FilterBar spec={spec} rows={lines} state={bar.state} shown={shown.length} set={bar.set} label=""
+                 name={barTag} />
     : null;
   if (lines.length === 0) {
     return strip !== null ? <>{strip}{empty}</> : empty;  // the bar with no rows yet too, as in game (D262)
@@ -352,7 +354,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     }
     return (  // its bar stays, for the space filters: a choice that leaves no row can be changed back
       <>
-        {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={0} set={bar.set} label="" own={own} />}
+        {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={0} set={bar.set} label="" own={own}
+                            name={barName(block)} />}
         <PagingTop paged={paged} />
         {empty}
       </>
@@ -410,7 +413,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   return (
     <>
       {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={bar.order.length} set={bar.set} label=""
-                          own={own} />}
+                          own={own} name={barName(block)} />}
       {paged && <PagingTop paged={paged} />}
       {bar.order.length > 0 && <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
         <thead>
@@ -852,12 +855,12 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
     }
     case "live_feed":
       return <Feed rows={data?.kind === "rows" ? data.rows : []} next={data?.kind === "rows" ? data.next : undefined}
-                   newestFirst live empty={empty}
+                   newestFirst live empty={empty} barTag={barName(block)}
                    barKey={`${space}/${topic ?? ""}`} spec={block.filter_bar} />;
     case "log_tail":  // D187: newest first if the page says so
       return <Feed rows={data?.kind === "rows" ? data.rows : []} newestFirst={props.newest_first === true} live={false}
                    empty={data?.kind === "rows" ? <Empty own={typeof props.empty === "string" ? props.empty : null} /> : empty}
-                   barKey={`${space}/${topic ?? ""}`} spec={block.filter_bar} />;
+                   barKey={`${space}/${topic ?? ""}`} spec={block.filter_bar} barTag={barName(block)} />;
     case "key_value_list":
       return body ? <KeyValues body={body} empty={empty} /> : empty;
     case "table":

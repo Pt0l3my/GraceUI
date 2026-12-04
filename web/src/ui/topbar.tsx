@@ -49,6 +49,7 @@ function Search() {
       <SearchGlass />
       <label class="visually-hidden" for="search">Search every page and setting</label>
       <input id="search" class="search__field" type="text" role="combobox" autocomplete="off" spellcheck={false}
+             data-focus="search"
              placeholder="Search pages and settings" value={query} aria-expanded={showing && results.length > 0}
              aria-controls={showing && results.length > 0 ? "search-results" : undefined} aria-autocomplete="list"
              aria-activedescendant={showing && results[active] ? `search-result-${active}` : undefined}
@@ -191,11 +192,13 @@ function LiveUpdates() {
   const count = heldNew.value;
   const words = LIVE_WORDS[mode] + (mode !== "live" && count > 0 ? ` \u00B7 ${count} new` : "");
   return (
-    <button type="button" class="topbar__control" data-live={mode}
+    <button type="button" class="topbar__control" data-live={mode} data-focus="top:live"
             aria-label={`Live updates: ${words}. Press for the next.`}
             onClick={() => setLiveMode(nextLiveMode(mode))}>
       <Clock />
-      <span class="topbar__value">Updates: {words}</span>
+      <span class="topbar__value">
+        <span data-focus-label="">Updates</span>: <span data-focus-value="">{words}</span>
+      </span>
     </button>
   );
 }
@@ -212,8 +215,8 @@ function ScopeChooser() {
     return null;
   }
   return (
-    <label class="topbar__control topbar__scope">
-      <span class="topbar__label">{scope.label}</span>
+    <label class="topbar__control topbar__scope" data-focus="top:scope">
+      <span class="topbar__label" data-focus-label="">{scope.label}</span>
       <select class="topbar__select" value={scope.id} data-scope=""
               onChange={(e) => chooseScope(route.space, (e.currentTarget as HTMLSelectElement).value)}>
         {scope.choices.map((c) => <option value={c.id} key={c.id}>{c.label}</option>)}
@@ -293,11 +296,11 @@ function QuickRow({ space, q, pages, done }: { space: string; q: QuickSwitch; pa
   );
 }
 
-/** Quick switches (G45, D252), where the space in view has some: a panel under its button. Esc, the button again or a
- * press outside closes it, focus going back to the button. */
+/** Quick switches (G45, D252), where the open page's space has some, as in game (its top bar, U6, D333): a panel under
+ * its button. Esc, the button again or a press outside closes it, focus going back to the button. */
 function QuickSwitches() {
   const session = useSession();
-  const space = session.railSpace.value;
+  const space = session.route.value?.space;
   const pages = space ? session.space(space)?.pages.value : undefined;
   const quick = pages?.quick ?? [];
   const [open, setOpen] = useState(false);
@@ -326,10 +329,11 @@ function QuickSwitches() {
   };
   return (
     <div class="quick">
-      <button ref={button} type="button" class="topbar__control" aria-expanded={open} aria-controls={open ? "quick-switches" : undefined}
+      <button ref={button} type="button" class="topbar__control" data-focus="top:quick" aria-expanded={open}
+              aria-controls={open ? "quick-switches" : undefined}
               onClick={() => setOpen(!open)}>
         <Power />
-        <span class="topbar__value">Quick switches</span>
+        <span class="topbar__value" data-focus-label="">Quick switches</span>
       </button>
       {open && (
         <div ref={panel} id="quick-switches" class="quick__panel" role="dialog" aria-label="Quick switches"
