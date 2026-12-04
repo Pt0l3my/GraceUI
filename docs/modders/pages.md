@@ -243,8 +243,10 @@ The page tool compiles a mod's `space.toml` as it does GraceUI's own spaces, aft
 | `--header FILE` | Also writes a C header (C89 or C++, any compiler) with both documents as arrays of ASCII JSON, `<ID>_PAGES` and `<ID>_SETTINGS`, with `<ID>_PAGES_LENGTH` and `<ID>_SETTINGS_LENGTH`: `<ID>` is the space's id in capitals, every other character an underscore, after `SPACE_` if it starts with a digit. That is what the mod hands `register_pages` |
 | `--check` | Writes nothing, and fails if an output is not what the source builds: for a mod's CI, where the outputs are committed |
 
-The lint checks a space against the GraceUI the tool comes with. A space whose floor is older can be linted by the
-floor's own tool as well, for a component or a field newer than the floor.
+The lint checks a space against the GraceUI the tool comes with, and against the floor its `--minor` names: since
+GraceUI 0.2.110 it refuses a field, a block's kind or a component that arrived after that minor, naming each with the
+minor it needs (D331). An older GraceUI ignores a field it does not know, so without this a page would lose it there
+without a word: a category's icon on a floor of 1.21, say, or a filter bar on a stream on 1.15.
 
 `examples/hello-space` runs it at its build: its `CMakeLists.txt` writes the space folder and the header into the build
 tree from `space/space.toml`, with `--minor 22` for its floor, GraceUI 0.2.70.

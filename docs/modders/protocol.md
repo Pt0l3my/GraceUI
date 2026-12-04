@@ -23,7 +23,9 @@ traffic carries `space`, the space's id (D81). A space meets six kinds:
 A minor adds optional fields, topics, commands or capabilities and never removes or changes one; unknown fields are
 ignored on both sides (§6.4). A space's page data names in `minor` the protocol minor its components need: the minor of
 the GraceUI it names as its floor, not the newest. GraceUI refuses page data above its own minor, naming both minors in
-its log and in one notice (D264).
+its log and in one notice (D264). Each field the page data and the settings description gained after 1.0 names in
+`protocol.toml` the minor it arrived in (`since`), and the page lint refuses one newer than the page data's minor
+(D331).
 
 ## Topics
 

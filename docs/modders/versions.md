@@ -55,7 +55,8 @@ own loader, which starts nothing until a mod asks (§2.7). It is never unloaded,
   from 1.12 (a mod that declares no map is asked for none). A mod that uses no map may stay on 1.11's headers.
 - **Page data.** A space's page data names in `minor` the protocol minor of the GraceUI it names as its floor, not the
   newest. GraceUI refuses page data above its own minor, in its log and in one notice of its own, "‹Mod› needs a newer
-  GraceUI for its pages: page data for protocol 1.21; this GraceUI reads up to 1.20." (D264).
+  GraceUI for its pages: page data for protocol 1.21; this GraceUI reads up to 1.20." (D264). The page lint refuses a
+  field newer than that minor, which an older GraceUI would ignore (GraceUI 0.2.110, D331).
 
 `hello-panel` names its floor, the caps it uses, and checks the one it cannot go without:
 

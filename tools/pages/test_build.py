@@ -905,6 +905,55 @@ def header_arrays(text):
     return arrays
 
 
+class MinorFloor(unittest.TestCase):
+    """D331: an older GraceUI ignores a field it does not know, so the lint refuses one newer than the page data's minor
+    (--minor, D264), each named once, where first met, the newest first."""
+
+    def found(self, sp, desc, fx):
+        return [f for f in failures(sp, desc, fx) if "(D331, D264)" in f]
+
+    def test_the_demo_at_its_minor_and_below(self):
+        sp, desc, fx = demo()
+        self.assertEqual(self.found(sp, desc, fx), [])
+        sp["minor"] = 23
+        self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.map].sections[isle].blocks[1].component: component = \"map\" arrived in protocol 1.24, "
+            "after this page data's minor 23; build with --minor 24 or more, or leave it out, so that an older GraceUI "
+            "refuses the pages rather than lose it (D331, D264)",
+            "demo: maps: maps arrived in protocol 1.24, after this page data's minor 23; build with --minor 24 or more, "
+            "or leave it out, so that an older GraceUI refuses the pages rather than lose it (D331, D264)"])
+
+    def test_a_field_within_a_newer_one_is_not_named_again(self):
+        sp, desc, fx = demo()
+        sp["minor"] = 2
+        found = "\n".join(self.found(sp, desc, fx))
+        self.assertIn("sections[roster].actions: actions arrived in protocol 1.3", found)
+        self.assertNotIn("confirm_after_ms", found)  # within the section's actions, of 1.3
+
+    def test_what_a_field_alone_does_not_say(self):
+        sp, desc, fx = demo()
+        sp["minor"] = 15
+        self.assertIn("demo: pages[demo.log].sections[log].blocks[1].filter_bar: filter_bar on a stream arrived in "
+                      "protocol 1.16", "\n".join(self.found(sp, desc, fx)))
+        sp["minor"] = 11
+        self.assertIn("demo: pages[demo.log].sections[report].blocks[1].command: a report preview's command arrived "
+                      "in protocol 1.12", "\n".join(self.found(sp, desc, fx)))
+        sp, desc, fx = demo()
+        sp["minor"] = 17
+        roster = page(sp, "demo.keepers")["sections"][0]["blocks"][0]
+        roster["filter_bar"]["filters"][0]["choices"] = [{"value": "North light", "label": "The north light"}]
+        self.assertIn("demo: pages[demo.keepers].sections[roster].blocks[1].filter_bar.filters: a filter's own "
+                      "choices on a bar not read a page at a time arrived in protocol 1.18",
+                      "\n".join(self.found(sp, desc, fx)))
+
+    def test_the_settings_too(self):
+        sp, desc, fx = demo()
+        sp["minor"] = 7
+        desc["settings"][0]["sensitive"] = True
+        self.assertIn("demo: settings.settings[1].sensitive: sensitive arrived in protocol 1.8",
+                      "\n".join(self.found(sp, desc, fx)))
+
+
 class BuildOne(unittest.TestCase):  # D283: --build, a mod's space compiled
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
@@ -938,8 +987,13 @@ class BuildOne(unittest.TestCase):  # D283: --build, a mod's space compiled
     def test_the_minor_named(self):
         out = self.dir / "space"
         base = ["--build", str(EXAMPLE / "space.toml"), "--out", str(out)]
-        self.assertEqual(run_quietly(base + ["--minor", "21"])[0], 0)
-        self.assertEqual(json.loads((out / "pages.json").read_text(encoding="utf-8"))["minor"], 21)
+        self.assertEqual(run_quietly(base + ["--minor", "22"])[0], 0)
+        self.assertEqual(json.loads((out / "pages.json").read_text(encoding="utf-8"))["minor"], 22)
+        # Its category's icon arrived in 1.22: below, an older GraceUI would take the pages and lose it (D331).
+        status, printed = run_quietly(base + ["--minor", "21"])
+        self.assertEqual(status, 1)
+        self.assertIn("categories[hello].icon: icon arrived in protocol 1.22, after this page data's minor 21; build "
+                      "with --minor 22 or more", printed)
         newest = SCHEMA["protocol"]["minor"]
         for minor in (newest + 1, -1):
             status, printed = run_quietly(base + ["--minor", str(minor)])

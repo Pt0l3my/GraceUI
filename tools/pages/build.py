@@ -1188,13 +1188,49 @@ def lint_pc_only(space, space_pages, description, failures):
                             "no paired device changes it (D264)")
 
 
+def lint_minor(schema, space_pages, description):
+    """What the page data and the settings description use that arrived after the page data's minor (D331, D264).
+    GraceUI refuses page data of a minor above its own, but an older GraceUI ignores a field it does not know: a space
+    whose --minor names an older floor than one of its fields would lose that field there without a word."""
+    minor = space_pages["minor"]
+    found = protocol.newer_than(schema, space_pages, "type.space_pages", minor)
+    found += [(f"settings.{where}", what, since)
+              for where, what, since in protocol.newer_than(schema, description, "type.settings_description", minor)]
+    # Three a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
+    # filter bar on a stream (1.16, D257) and a report preview's command (1.12, D251).
+    streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}
+    for page in space_pages["pages"]:
+        sections = page.get("sections", []) + [s for t in page.get("tabs", []) for s in t["sections"]]
+        bars = [(f"pages[{page['id']}].master", page["master"])] if "master" in page else []
+        for section in sections:
+            for i, block in enumerate(section["blocks"] + section.get("advanced", [])):
+                where = f"pages[{page['id']}].sections[{section['id']}].blocks[{i + 1}]"
+                bars.append((where, block))
+                if "filter_bar" in block and block.get("topic") in streams:
+                    found.append((f"{where}.filter_bar", "filter_bar on a stream", 16))
+                if block.get("component") == "report_preview" and "command" in block:
+                    found.append((f"{where}.command", "a report preview's command", 12))
+        for where, holder in bars:
+            if "page" not in holder and any("choices" in f for f in holder.get("filter_bar", {}).get("filters", [])):
+                found.append((f"{where}.filter_bar.filters", "a filter's own choices on a bar not read a page at a "
+                                                              "time", 18))
+    failures, said = [], set()
+    for where, what, since in sorted(found, key=lambda f: -f[2]):
+        if since > minor and what not in said:
+            said.add(what)
+            failures.append(f"{space_pages['space']}: {where}: {what} arrived in protocol 1.{since}, after this page "
+                            f"data's minor {minor}; build with --minor {since} or more, or leave it out, so that an older "
+                            "GraceUI refuses the pages rather than lose it (D331, D264)")
+    return failures
+
+
 def check(schema, space_pages, description, fixtures, known_spaces):
     failures = [f"{space_pages['space']}: pages: {e}" for e in protocol.validate(schema, space_pages, "type.space_pages")]
     failures += [f"{space_pages['space']}: settings: {e}"
                  for e in protocol.validate(schema, description, "type.settings_description")]
     if failures:
         return failures  # the lint reads the documents' shape: fix it first
-    return lint(space_pages, description, fixtures, known_spaces)
+    return lint(space_pages, description, fixtures, known_spaces) + lint_minor(schema, space_pages, description)
 
 
 # ---- Outputs.
