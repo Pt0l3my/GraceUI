@@ -96,6 +96,11 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     add_test(NAME grace_dev_cli_dump COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
       "-DARGS=--dump|demo|demo.overview|--size|800x600" -DSTATUS=0
       -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/demo-overview-800x600.txt -P ${_gu_dev_cli})
+    # Every page's structure as the game's menu shows it (D334): the golden the browser view's check:space
+    # --structure must equal too (web_space_structure).
+    add_test(NAME grace_dev_cli_structure COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
+      "-DARGS=--structure|demo|--increment|0.2" -DSTATUS=0
+      -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/demo-structure.txt -P ${_gu_dev_cli})
     add_test(NAME grace_dev_cli_bad_space COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
       "-DARGS=--space-dir|${CMAKE_CURRENT_SOURCE_DIR}/tests/bad-space" -DSTATUS=2
       "-DMATCH=the space folder 'bad-space': pages\\.json: pages\\[0\\]\\.help\\.steps: not a list" -P ${_gu_dev_cli})

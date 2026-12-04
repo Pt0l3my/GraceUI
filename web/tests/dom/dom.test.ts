@@ -16,7 +16,7 @@ import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { DIST, launch, lowContrast, openFromRail, openPage, unfoldAll, violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
-import { readStructure, structureLine } from "../support/structure.ts";
+import { walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
 const built = existsSync(join(DIST, "index.html"));
@@ -247,24 +247,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
               await page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
             }
           }
-          ours.push(`== ${v.space} ${v.page.id}${v.tabs.length > 0 ? `#${v.tabs[t]}` : ""}`);
-          const first = new Map<string, string[]>();
-          let now = await readStructure(page, v.space);
-          const frame = now.frame;
-          const note = () => now.page.forEach((e) => {
-            if (!first.has(e.name)) {
-              first.set(e.name, e.state);
-            }
-          });
-          note();
-          const closed = "main [data-focus][aria-expanded=false]";
-          for (let guard = 0; guard < 40 && (await page.locator(closed).count()) > 0; ++guard) {
-            await page.locator(closed).first().click();
-            now = await readStructure(page, v.space);
-            note();
-          }
-          ours.push(...frame.filter((e) => !browserOnly.has(e.name)).map((e) => structureLine(e)));
-          ours.push(...now.page.map((e) => structureLine(e, first.get(e.name) ?? e.state)));
+          const where = `${v.space} ${v.page.id}${v.tabs.length > 0 ? `#${v.tabs[t]}` : ""}`;
+          ours.push(...await walkStructure(page, v.space, where, browserOnly));
         }
       }
       assert.deepEqual(ours, goldenLines("structure.txt"));

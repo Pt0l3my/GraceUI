@@ -15,6 +15,7 @@
 
 #include "cli.h"
 #include "dump.h"
+#include "grace/view/structure.h"
 #include "host.h"
 #include "json_text.h"
 
@@ -51,33 +52,35 @@ int failed(std::string_view why, int status = 2) {
   return status;
 }
 
-int run_dump(const grace::dev::Cli& cli) {
-  grace::dev::SpaceData space;
-  std::string why;
-  bool found = false;
+// The space --dump or --structure names: a built-in one, or a --space-dir folder's. False with `why` if none is.
+bool named_space(const grace::dev::Cli& cli, grace::dev::SpaceData& space, std::string& why) {
   for (const std::string& id : grace::dev::builtin_ids()) {
     if (id == cli.dump_space) {
-      if (!grace::dev::load_builtin(id, space, why)) {
-        return failed(why);
-      }
-      found = true;
+      return grace::dev::load_builtin(id, space, why);
     }
   }
   for (const grace::dev::SpaceSource& source : cli.host.spaces) {
     grace::dev::SpaceData folder;
-    if (found || source.folder.empty()) {
+    if (source.folder.empty()) {
       continue;
     }
     if (!grace::dev::load_folder(source.folder, folder, why)) {
-      return failed(why);
+      return false;
     }
     if (folder.id == cli.dump_space) {
       space = std::move(folder);
-      found = true;
+      return true;
     }
   }
-  if (!found) {
-    return failed("--dump: there is no space " + cli.dump_space + " (a built-in one, or a --space-dir folder's)");
+  why = "there is no space " + cli.dump_space + " (a built-in one, or a --space-dir folder's)";
+  return false;
+}
+
+int run_dump(const grace::dev::Cli& cli) {
+  grace::dev::SpaceData space;
+  std::string why;
+  if (!named_space(cli, space, why)) {
+    return failed("--dump: " + why);
   }
   grace::dev::DumpResult result;
   if (!grace::dev::dump_page(space, cli.dump, result, why)) {
@@ -86,6 +89,23 @@ int run_dump(const grace::dev::Cli& cli) {
   std::fwrite(result.text.data(), 1, result.text.size(), stdout);
   std::fflush(stdout);
   return result.passes ? 0 : 1;
+}
+
+// Every page's structure as the game's menu shows it, nothing published (§9.3, U6, D334): the lines check:space
+// --structure writes from the browser view, to compare.
+int run_structure(const grace::dev::Cli& cli) {
+  grace::dev::SpaceData space;
+  std::string why;
+  if (!named_space(cli, space, why)) {
+    return failed("--structure: " + why);
+  }
+  std::string text;
+  if (!grace::view::structure_dump(space.pages, space.settings, cli.host.increment, text, why)) {
+    return failed("--structure: " + space.origin + ": " + why);
+  }
+  std::fwrite(text.data(), 1, text.size(), stdout);
+  std::fflush(stdout);
+  return 0;
 }
 
 #ifdef _WIN32
@@ -153,6 +173,9 @@ int run(const std::vector<std::string>& args) {
   }
   if (cli.mode == grace::dev::Cli::Mode::dump) {
     return run_dump(cli);
+  }
+  if (cli.mode == grace::dev::Cli::Mode::structure) {
+    return run_structure(cli);
   }
 #ifndef _WIN32
   // Ctrl+C and SIGTERM are taken by sigtimedwait below, never by a handler: blocked here, before any thread starts, so

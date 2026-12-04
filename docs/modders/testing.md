@@ -1,7 +1,8 @@
 # Testing a mod
 
-GraceUI gives a mod's author four ways to test it before the game: the page tool for its pages, the space check and
-grace-dev for its pages as the two views draw them, and the mock of the ABI for its own code. GraceUI's harness tests
+GraceUI gives a mod's author five ways to test it before the game: the page tool for its pages, the space check and
+grace-dev for its pages as the two views draw them, the two together for whether the views agree on them, and the mock
+of the ABI for its own code. GraceUI's harness tests
 GraceUI itself, and the example mods with it, on Windows.
 
 | Tool | What it tests | Where |
@@ -9,6 +10,7 @@ GraceUI itself, and the example mods with it, on Windows.
 | The page tool | A space's `space.toml` against the page lint, compiled into its page data ([Compiling a mod's space](pages.md#compiling-a-mods-space)) | `tools/pages/build.py --lint`, `--build` |
 | The space check | A space folder as the browser view draws it, dumped for a golden of the mod's own | `npm run -s check:space` in `web/` |
 | grace-dev | A space folder served to a browser on loopback, a scenario of states and answers played, a page's in-game layout dumped | `tools/grace-dev/` |
+| The views' agreement | Every page's structure in the game's menu and in the browser view, with nothing published: each control's name, label, value and state, in order, the rail and the top bar (U6, D334) | `grace-dev --structure SPACE --space-dir DIR > s.txt`, then `npm run -s check:space -- DIR --structure --golden s.txt` |
 | The mock of the ABI | The mod's own code: its connect, its frames, its answers, its hotkeys and notices (D285) | `src/graceui-mock/` |
 
 ## The mock of the ABI

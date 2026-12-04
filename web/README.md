@@ -30,6 +30,7 @@ Other commands:
 npm run dev                              # the dev page at http://127.0.0.1:5173, playing the fixtures
 npm run screenshots -- <folder>          # the review shots, from dist/ (1920 × 1080 at device scale 2)
 npm run -s check:space -- <space folder> [--increment X.Y] [--golden <file>] [--update]   # a space in the real browser view (D265)
+npm run -s check:space -- <space folder> --structure --golden <file>   # both views agree on it (D334)
 python3 -I ../tools/web/licences.py --check
 ```
 
@@ -46,6 +47,12 @@ over the demo space (`web_space_check`, its golden `tests/golden/space-demo.txt`
 sent nothing for 1.2 s (its subscriptions go a batch a second, so a page watching many topics sends them over several
 seconds), then once its text has held still for 400 ms; the dump goes whole through a pipe, the process ending only
 once it has been handed on (D269).
+
+With `--structure` (D334, §9.3) it prints instead every page's structure as the browser view shows it with nothing
+published (each focus stop's name, label, value and state, the rail and the top bar first: `tests/support/structure.ts`),
+the lines `grace-dev --structure` writes from the in-game view; `--golden` over grace-dev's output then checks that the
+two views agree on the space's pages, and names the first line where they differ. CTest runs it over the demo space
+against `tools/grace-dev/tests/golden/demo-structure.txt` (`web_space_structure`), which grace-dev must equal too.
 
 ## What is where
 

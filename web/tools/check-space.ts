@@ -15,7 +15,11 @@
 // The space is welcomed at increment 0.2 unless --increment says another, as grace-dev's --increment does: a page of a
 // later increment is absent, as in the menu (D173).
 //
-//   npm run -s check:space -- <space folder> [--increment X.Y] [--golden <file>] [--update]
+// With --structure it prints instead every page's structure as the browser view shows it with nothing published
+// (§9.3, U6, D334): the lines grace-dev --structure writes from the game's menu, so that --golden over grace-dev's
+// output checks that the two views agree on the space's pages.
+//
+//   npm run -s check:space -- <space folder> [--increment X.Y] [--structure] [--golden <file>] [--update]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -27,20 +31,23 @@ import { DIST, accessibilityProblems, launch, lowContrast, openPage, violations 
 import { startHost } from "../tests/support/fake-host.ts";
 import { withinIncrement, withShown } from "../src/model/layout.ts";
 import { space as builtin } from "../tests/support/fixtures.ts";
+import { openFromRail } from "../tests/support/browser.ts";
+import { walkStructure } from "../tests/support/structure.ts";
 
 interface Options {
   folder: string;
   golden?: string;
   update: boolean;
   increment: string;
+  structure: boolean;
 }
 
 /** A version's major and minor, such as 0.2, as grace-dev takes it. */
 const INCREMENT = /^\d{1,7}\.\d{1,7}$/;
-const USAGE = "usage: check:space -- <space folder> [--increment X.Y] [--golden <file>] [--update]";
+const USAGE = "usage: check:space -- <space folder> [--increment X.Y] [--structure] [--golden <file>] [--update]";
 
 function options(argv: string[]): Options {
-  const out: Options = { folder: "", update: false, increment: "0.2" };
+  const out: Options = { folder: "", update: false, increment: "0.2", structure: false };
   for (let i = 0; i < argv.length; ++i) {
     const arg = argv[i]!;
     if (arg === "--golden") {
@@ -53,6 +60,8 @@ function options(argv: string[]): Options {
       out.increment = increment;
     } else if (arg === "--update") {
       out.update = true;
+    } else if (arg === "--structure") {
+      out.structure = true;
     } else if (out.folder === "") {
       out.folder = arg;
     } else {
@@ -327,6 +336,61 @@ async function view(browser: PwBrowser, data: FixtureSpaceData, as: "browser" | 
   return out;
 }
 
+/** Every page's structure as the browser view shows it, nothing published but a flow's step (§9.3, U6, D334), in the
+ * space's page order: the lines grace-dev --structure writes from the game's menu. A flow is met as the player meets
+ * it, a load whose state says start landing on it, then each step as the space would publish it. */
+async function structure(browser: PwBrowser, data: FixtureSpaceData): Promise<string[]> {
+  const space = data.pages.space;
+  const empty: FixtureSpaceData = { ...data, topics: {}, paged: {} };
+  const defaults = Object.fromEntries(data.settings.settings.map((s) => [s.key, s.default]));
+  const present = new Set(withShown(withinIncrement(data.pages, data.increment ?? "0.2"), defaults).pages
+    .map((p) => p.id));
+  const browserOnly = new Set(data.pages.pages.filter((p) => p.browser_only === true).map((p) => `rail:page:${p.id}`));
+  const out: string[] = [];
+  const host = await startHost(DIST, [builtin("graceui"), empty]);
+  const opened = await openPage(browser, host);
+  try {
+    for (const p of data.pages.pages) {
+      if (p.browser_only === true || !present.has(p.id)) {
+        continue;  // the rail's alone (D258), or absent at the increment or with its switch at its default
+      }
+      const tabs = (p.tabs ?? []).map((t) => t.id);
+      if (p.flow !== undefined) {
+        const topic = p.flow.topic;
+        const asking: FixtureSpaceData = { ...empty, topics: { [topic]: { start: true } } };
+        const flowHost = await startHost(DIST, [builtin("graceui"), asking]);
+        const flow = await openPage(browser, flowHost);
+        try {
+          await flow.page.locator(`main.page[data-page="${p.id}"]`).waitFor({ timeout: 10000 });
+          for (const step of tabs) {
+            flowHost.push(space, topic, { step });
+            await flow.page.locator(`.flow-step.is-current[data-step="${step}"]`).waitFor({ timeout: 5000 });
+            out.push(...await walkStructure(flow.page, space, `${space} ${p.id}#${step}`, browserOnly));
+          }
+        } finally {
+          await flow.close();
+          await flowHost.close();
+        }
+        continue;
+      }
+      for (let t = 0; t < Math.max(tabs.length, 1); ++t) {
+        await openFromRail(opened.page, p.category, p.id);
+        const tab = opened.page.locator("[role=tab]").nth(t);
+        if (tabs.length > 0 && (await tab.count()) > 0) {
+          await tab.click();
+          await opened.page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
+        }
+        out.push(...await walkStructure(opened.page, space, `${space} ${p.id}${tabs.length > 0 ? `#${tabs[t]}` : ""}`,
+                                        browserOnly));
+      }
+    }
+  } finally {
+    await opened.close();
+    await host.close();
+  }
+  return out;
+}
+
 async function main(): Promise<number> {
   const opts = options(process.argv.slice(2));
   if (!existsSync(join(DIST, "index.html"))) {
@@ -338,12 +402,17 @@ async function main(): Promise<number> {
   const switches = [...new Set(data.pages.pages.map((p) => p.shown_with).filter((k): k is string => k !== undefined))];
   const browser = await launch();
   const problems: string[] = [];
-  const dump: string[] = [`# ${id}: the browser view at increment ${opts.increment}, by GraceUI's space check (D265)`];
+  const dump: string[] = opts.structure ? []
+    : [`# ${id}: the browser view at increment ${opts.increment}, by GraceUI's space check (D265)`];
   try {
-    dump.push(...await view(browser, data, "browser", "this PC's browser", problems));
-    dump.push(...await view(browser, data, "device", "a paired device", problems));
-    dump.push(...await flows(browser, data, problems));
-    for (const key of switches) {
+    if (opts.structure) {
+      dump.push(...await structure(browser, data));
+    } else {
+      dump.push(...await view(browser, data, "browser", "this PC's browser", problems));
+      dump.push(...await view(browser, data, "device", "a paired device", problems));
+      dump.push(...await flows(browser, data, problems));
+    }
+    for (const key of opts.structure ? [] : switches) {
       const setting = data.settings.settings.find((s) => s.key === key);
       const now = setting?.default === true ? "off" : "on";
       dump.push(...await view(browser, flipped(data, key), "browser", `this PC's browser, ${key} ${now}`, problems));
@@ -358,6 +427,16 @@ async function main(): Promise<number> {
       writeFileSync(opts.golden, text);
     } else if (!existsSync(opts.golden) || readFileSync(opts.golden, "utf8") !== text) {
       problems.push("the dump differs from its golden (run with --update to accept it)");
+      if (existsSync(opts.golden)) {
+        // Where it first differs, so that a structure golden written by grace-dev says which element the views
+        // disagree on (D334).
+        const want = readFileSync(opts.golden, "utf8").split("\n");
+        const got = text.split("\n");
+        const at = want.findIndex((line, i) => line !== got[i]);
+        const n = at >= 0 ? at : want.length;
+        problems.push(`first difference at line ${n + 1}: the golden has ${JSON.stringify(want[n] ?? "(its end)")}, ` +
+                      `the view ${JSON.stringify(got[n] ?? "(its end)")}`);
+      }
       failed = true;
     }
   }

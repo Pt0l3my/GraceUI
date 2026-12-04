@@ -73,6 +73,7 @@ std::string_view usage() noexcept {
          "  grace-dev [--space ID]... [--space-dir DIR]... [--scenario FILE]... [--no-scenario]\n"
          "            [--speed X] [--loop] [--port N] [--web DIR] [--increment X.Y]\n"
          "  grace-dev --dump SPACE PAGE --size WxH [--scale S] [--theme grace|clear] [--space-dir DIR]...\n"
+         "  grace-dev --structure SPACE [--increment X.Y] [--space-dir DIR]...\n"
          "\n"
          "  --space ID         a built-in space: graceui or demo (with none given, both)\n"
          "  --space-dir DIR    an author's space: pages.json, settings.json, and topics.json and scenario.json if any\n"
@@ -88,6 +89,8 @@ std::string_view usage() noexcept {
          "  --size WxH         the display's size for --dump\n"
          "  --scale S          GraceUI's ui.scale for --dump, from 0.75 to 1.5 (default GraceUI's, 1.25)\n"
          "  --theme T          grace or clear, for --dump (default grace)\n"
+         "  --structure SPACE  print every page's structure as the game's menu shows it, nothing published, to\n"
+         "                     compare with the browser view's (check:space --structure), and exit (§9.3, U6)\n"
          "\n"
          "Stop it with Ctrl+C. It never prints a setting's value, a cookie or a ticket.\n";
 }
@@ -97,6 +100,7 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
   out.dump.ui_scale = default_ui_scale();
   bool serving_only = false;
   bool dump_only = false;
+  bool increment_set = false;
   bool sized = false;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string& flag = args[i];
@@ -173,7 +177,7 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
         why = "--increment is a version's major and minor, such as 0.2";
         return false;
       }
-      serving_only = true;
+      increment_set = true;
     } else if (flag == "--dump") {
       if (!value(2)) {
         return false;
@@ -181,6 +185,12 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       out.mode = Cli::Mode::dump;
       out.dump_space = args[++i];
       out.dump.page = args[++i];
+    } else if (flag == "--structure") {
+      if (!value()) {
+        return false;
+      }
+      out.mode = Cli::Mode::structure;
+      out.dump_space = args[++i];
     } else if (flag == "--size") {
       if (!value()) {
         return false;
@@ -220,8 +230,15 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       return false;
     }
   }
+  if (out.mode == Cli::Mode::structure) {
+    if (serving_only || dump_only) {
+      why = "--structure takes --increment and --space-dir alone";
+      return false;
+    }
+    return true;
+  }
   if (out.mode == Cli::Mode::dump) {
-    if (serving_only) {
+    if (serving_only || increment_set) {
       why = "--dump takes --size, --scale, --theme and --space-dir alone";
       return false;
     }

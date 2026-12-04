@@ -41,5 +41,12 @@ if(GU_NODE AND EXISTS ${GU_WEB}/node_modules/vite/package.json AND EXISTS ${GU_W
     add_test(NAME web_space_check COMMAND ${GU_NODE} tools/check-space.ts ${CMAKE_SOURCE_DIR}/fixtures/demo
              --golden tests/golden/space-demo.txt WORKING_DIRECTORY ${GU_WEB})
     set_tests_properties(web_space_check PROPERTIES FIXTURES_REQUIRED web_dist TIMEOUT 600 RESOURCE_LOCK web_dist)
+    # The same folder's structure as the browser view shows it (§9.3, U6, D334): the golden grace-dev --structure
+    # writes and must equal too (grace_dev_cli_structure), so that the two views agree on a consumer's pages.
+    add_test(NAME web_space_structure COMMAND ${GU_NODE} tools/check-space.ts ${CMAKE_SOURCE_DIR}/fixtures/demo
+             --increment 0.2 --structure --golden ${CMAKE_SOURCE_DIR}/tools/grace-dev/tests/golden/demo-structure.txt
+             WORKING_DIRECTORY ${GU_WEB})
+    set_tests_properties(web_space_structure PROPERTIES FIXTURES_REQUIRED web_dist TIMEOUT 600
+                         RESOURCE_LOCK web_dist)
   endif()
 endif()

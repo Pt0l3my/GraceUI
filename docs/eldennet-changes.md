@@ -2502,3 +2502,17 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   EldenNet's own pages get no structure golden from this; `check:space` could write one over a space folder later, if
   wanted.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 140. The structure check over any space folder (2026-12-04, D334; GraceUI 0.2.113)
+
+- **What changed.** The walk behind §139's golden is `grace-view`'s `structure_dump` now, and both tools take a space
+  folder: `grace-dev --structure eldennet --space-dir <folder> --increment X.Y` prints how the game's menu shows every
+  page with nothing published, and `npm run -s check:space -- <folder> --increment X.Y --structure --golden <that
+  file>` (in GraceUI's `web/`) fails where the browser view differs, naming the first line.
+- **Run over EldenNet's pages.** `src/en-overlay/pages/` at `feat/engine`'s 382820f (19 pages, minor 22): the two views
+  agree line for line at increments 0.2 (16 page states) and 1.0 (19): 426 lines, among them 24 settings, 44 sections,
+  its form and its filters. Nothing to fix on either side.
+- **For EldenNet.** Nothing to change. If you want U6 in your own CI, the two commands above over your space folder are
+  the whole check; grace-dev's output can be your golden. It needs no fixtures (nothing published), so it adds no file
+  of EldenNet's content.
+- **No change to the protocol or the ABI** (1.26, 1.14).

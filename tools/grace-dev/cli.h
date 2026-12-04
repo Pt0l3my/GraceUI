@@ -13,10 +13,10 @@
 namespace grace::dev {
 
 struct Cli {
-  enum class Mode : std::uint8_t { serve, dump, help };
+  enum class Mode : std::uint8_t { serve, dump, structure, help };
   Mode mode = Mode::serve;
   HostOptions host;
-  std::string dump_space;  // --dump SPACE PAGE: a built-in space's id, or a --space-dir folder's
+  std::string dump_space;  // --dump SPACE PAGE, or --structure SPACE: a built-in space's id, or a --space-dir folder's
   DumpRequest dump;
 };
 
