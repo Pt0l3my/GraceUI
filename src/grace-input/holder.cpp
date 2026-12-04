@@ -135,6 +135,11 @@ Holder Capture::close(Closed why, std::int64_t now_ms, std::uint32_t generation)
     // reader that sees the holder gone also sees the count that makes it mask what is held (invariant 8).
     closed_at_.store(now_ms, std::memory_order_relaxed);
     last_close_.store(pack_close(current, why), std::memory_order_relaxed);
+    const auto kind = static_cast<std::size_t>(current.kind);
+    const auto way = static_cast<std::size_t>(why);
+    if (kind < kKinds && way < kWays) {
+      closes_by_[kind][way].fetch_add(1, std::memory_order_relaxed);  // D339
+    }
     closes_.fetch_add(1, std::memory_order_release);
     Holder ended = current;
     ended.phase = Phase::none;

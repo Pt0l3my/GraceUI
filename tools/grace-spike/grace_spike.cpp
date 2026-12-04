@@ -873,6 +873,13 @@ void write_state(const Report& report, const Counters& counters) {
       .nums("window_focus", {in.foreground, in.active, in.has_focus, in.focus_gained, in.focus_lost, in.app_active,
                              in.app_inactive})
       .nums("free_downs", {in.free_dinput_keys, in.free_dinput_buttons, in.free_window_keys, in.free_window_buttons})
+      // D339: each holder kind's closes by way out, GRACEUI_TEST_CLOSED_*'s order from released (1) to page_key (9).
+      .nums("menu_closes", {in.menu_closes[1], in.menu_closes[2], in.menu_closes[3], in.menu_closes[4],
+                            in.menu_closes[5], in.menu_closes[6], in.menu_closes[7], in.menu_closes[8],
+                            in.menu_closes[9]})
+      .nums("panel_closes", {in.panel_closes[1], in.panel_closes[2], in.panel_closes[3], in.panel_closes[4],
+                             in.panel_closes[5], in.panel_closes[6], in.panel_closes[7], in.panel_closes[8],
+                             in.panel_closes[9]})
       // D239: the input detours' longest calls (us: window, DirectInput, XInput) and their calls over 2 ms and 8 ms;
       // the longest gaps between a thread's DirectInput reads (ms: keyboard, mouse) and those over 100 ms; the guard's
       // longest time inside a detour (us).

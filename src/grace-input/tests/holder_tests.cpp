@@ -99,11 +99,22 @@ TEST_CASE("the one close routine, from every exit path") {
       CHECK(capture.last_close().why == why);
       CHECK(capture.last_close().holder.generation == granted.holder.generation);
       CHECK(capture.closes() == ++closes);
+      CHECK(capture.closes_by(kind, why) == 1);  // counted by its kind and its way out (D339)
       // A second close of the same holder does nothing: one close per holder, whoever asks first.
       CHECK_FALSE(capture.close(Closed::fault, kStart + 6).holds());
       CHECK(capture.closes() == closes);
       CHECK(capture.last_close().why == why);
     }
+    // Every way out once for this kind, and nothing for the others; the fault the second closes asked for, once.
+    for (const Kind other : {Kind::menu, Kind::panel, Kind::modal}) {
+      for (const Closed why : paths) {
+        CAPTURE(static_cast<int>(other));
+        CAPTURE(static_cast<int>(why));
+        CHECK(capture.closes_by(other, why) == (other == kind ? 1u : 0u));
+      }
+    }
+    CHECK(capture.closes_by(kind, Closed::none) == 0);
+    CHECK(capture.closes_by(static_cast<Kind>(9), Closed::released) == 0);  // out of range: none
   }
 }
 

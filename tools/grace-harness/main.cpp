@@ -4721,6 +4721,20 @@ void run_menu(const std::wstring& dll) {
         reason_name(escaped.last_close_reason), reopened_on.c_str(), reason_name(by_key.last_close_reason),
         reason_name(by_danger.last_close_reason), why_not.c_str(), notices_before,
         g_seen.key_down[VK_F5] + g_seen.key_up[VK_F5] + g_seen.key_down[VK_ESCAPE] + g_seen.key_up[VK_ESCAPE]);
+  // Each counted by its holder's kind and its way out, as the spike's observer reads them for run B (U3, D339).
+  const std::uint32_t key_closes =
+      by_key.menu_closes[GRACEUI_TEST_CLOSED_MENU_KEY] - escaped.menu_closes[GRACEUI_TEST_CLOSED_MENU_KEY];
+  const std::uint32_t danger_closes =
+      by_danger.menu_closes[GRACEUI_TEST_CLOSED_DANGER] - by_key.menu_closes[GRACEUI_TEST_CLOSED_DANGER];
+  const std::uint32_t panel_closes = by_danger.panel_closes[GRACEUI_TEST_CLOSED_MENU_KEY] +
+                                     by_danger.panel_closes[GRACEUI_TEST_CLOSED_DANGER] -
+                                     escaped.panel_closes[GRACEUI_TEST_CLOSED_MENU_KEY] -
+                                     escaped.panel_closes[GRACEUI_TEST_CLOSED_DANGER];
+  check(escaped.menu_closes[GRACEUI_TEST_CLOSED_RELEASED] >= 1 && key_closes == 1 && danger_closes == 1 &&
+            panel_closes == 0,
+        "menu closes counted",
+        "the menu's closes by way out: by Esc %u so far, by F5 %u, by danger %u; a panel's by either %u (D339)",
+        escaped.menu_closes[GRACEUI_TEST_CLOSED_RELEASED], key_closes, danger_closes, panel_closes);
 
   // The fades: Esc's close drawn fading out after input went back, and then not at all; F5's open fading in to whole;
   // F5's close fading out; danger's close at once. Then Reduce motion on (Enter on its row): Esc's close and F5's open

@@ -262,6 +262,29 @@ class Reader(unittest.TestCase):
         for text in ("Placeholder", "192.168", "example.org"):
             self.assertNotIn(text, rule["detail"])  # never repeated
 
+    def test_run_bs_ways_out_are_judged_from_the_close_counts(self):  # U3, D339
+        def run(name, menu, panel, passed=0, version=(0, 2, 118)):
+            lines = [header("s4", graceui=list(version)), state(),
+                     typing(), state(menu_closes=menu, panel_closes=panel, passed=[passed, 0, 0, 0, 0])]
+            return {r["rule"]: r for r in report.judge(self.write(name, lines), {})["rules"]}["exit_paths"]
+        walked = run("b1", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0])
+        self.assertEqual(walked["result"], "passed")
+        self.assertIn("2 times by its key, 1 by Esc, and let go 1 times at an Alt+Tab", walked["detail"])
+        self.assertEqual(run("b2", [0, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0])["result"],
+                         "failed")  # Esc never closed it
+        self.assertEqual(run("b3", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0], passed=1)["result"],
+                         "failed")  # a press reached the game
+        self.assertEqual(run("b6", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 1, 0])["result"],
+                         "failed")  # one of the player's two exits did not end the typing test
+        no_alt_tab = run("b7", [1, 2, 0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0])
+        self.assertEqual(no_alt_tab["result"], "not_measured")
+        self.assertIn("Alt+Tab not done", no_alt_tab["detail"])
+        skipped = run("b4", [0] * 9, [1, 0, 0, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(skipped["result"], "not_measured")
+        self.assertTrue(skipped["optional"])
+        older = run("b5", [0] * 9, [0] * 9, version=(0, 2, 117))
+        self.assertEqual(older["result"], "not_measured")
+
     def test_the_menus_frame_cost_is_judged_once_enough_frames_drew_it(self):  # U4, D338
         def run(name, *states):
             return report.judge(self.write(name, [header("s0e", eldennet_at_find="present"), *states]), {})

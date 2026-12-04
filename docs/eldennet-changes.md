@@ -2570,3 +2570,15 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   observer ignores the new export; a newer observer beside an older test build leaves `menu_cost` unmeasured), and the
   README as it is. If your own README repeats GraceUI's steps, A0 to A4's step 3 gains the 20 s. Nothing else.
 - **No change to the protocol or the ABI** (1.26, 1.14); the test build's state grows at its end.
+
+## 145. U3 judged in game: each holder's closes by its way out (2026-12-04, D339; GraceUI 0.2.118)
+
+- **What changed.** The test build counts each close of an input holder by its kind (the menu, a panel, a modal) and its
+  way out, and its input report appends the three arrays. The observer writes `menu_closes` and `panel_closes` on each
+  state line, and `report.py`'s optional `exit_paths` judges run B's new step 8: the menu closed by F5 and by Esc twice,
+  an Alt+Tab that lets go of input while the menu stays open, and the typing test ended twice by the player's exit (F5
+  twice within 2 s, then Esc held 1 s), with no press reaching the game. Run B's quit moves to step 9.
+- **For EldenNet.** At the next spike package: carry 0.2.118's test build and `grace-spike.dll` together, as for
+  0.2.117, and the README as it is. If your own README repeats GraceUI's run B, add step 8. EldenNet's F11 view and chat box are
+  panels like the typing test, so their closes are counted too, but no rule reads them yet; say if you want one.
+- **No change to the protocol or the ABI** (1.26, 1.14); the test build's input report grows at its end.

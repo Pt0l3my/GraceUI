@@ -147,12 +147,21 @@ class Capture {
   std::int64_t granted_at() const noexcept { return granted_at_.load(std::memory_order_relaxed); }
   std::int64_t last_render() const noexcept { return last_render_.load(std::memory_order_relaxed); }
   LastClose last_close() const noexcept;
+  // How many holders of a kind each way out has ended (D339): the in-game spikes' record of the close matrix (U3).
+  std::uint32_t closes_by(Kind kind, Closed why) const noexcept {
+    const auto k = static_cast<std::size_t>(kind);
+    const auto w = static_cast<std::size_t>(why);
+    return k < kKinds && w < kWays ? closes_by_[k][w].load(std::memory_order_relaxed) : 0;
+  }
   std::uint32_t notices() const noexcept { return notices_.load(std::memory_order_relaxed); }
+  static constexpr std::size_t kKinds = 4;  // none, menu, panel, modal
+  static constexpr std::size_t kWays = 10;  // Closed's values
 
  private:
   std::atomic<std::uint64_t> state_{0};
   std::atomic<std::uint64_t> closes_{0};
   std::atomic<std::uint64_t> last_close_{0};
+  std::atomic<std::uint32_t> closes_by_[kKinds][kWays]{};
   std::atomic<std::int64_t> closed_at_{0};
   std::atomic<std::int64_t> granted_at_{0};
   std::atomic<std::int64_t> last_render_{0};

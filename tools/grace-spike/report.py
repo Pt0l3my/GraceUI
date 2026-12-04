@@ -230,6 +230,7 @@ def s4_rules(header, states, typings, hand):
         rules.append(rule("atlas_150", NOT_MEASURED, "ui.scale never reached 1.5", optional=True))
     rules.append(hand_rule("steam_keyboard", hand, "the Steam floating keyboard", optional=True))
     rules.append(hand_rule("proton", hand, "Proton", optional=True))
+    rules.append(exit_paths_rule(header, states))
     return rules
 
 
@@ -282,6 +283,34 @@ def personal_in(text):
         for kind in kinds:
             found.setdefault(kind, []).append(number)
     return found
+
+
+# The ways out in the order the observer writes each kind's closes (GRACEUI_TEST_CLOSED_* from 1, D339).
+WAYS_OUT = ("released", "menu_key", "danger", "loading", "focus_lost", "no_render", "fault", "player", "page_key")
+
+
+def exit_paths_rule(header, states):
+    """U3 in game (D339): run B's step 8 closes the menu by its key and by Esc twice, lets an Alt+Tab end its hold while
+    it stays open (D233: the close routine runs, reason focus_lost, and the menu takes input again on the return), and
+    ends the typing test by the player's exit twice (the menu key twice within 2 s, then Escape held 1 s); nothing a
+    holder takes reaches the game meanwhile. Optional: a run without the step, or a test build before 0.2.118, leaves it
+    unmeasured, as does a run without the Alt+Tab, unless on a Steam Deck, which has none."""
+    if tuple(header.get("graceui", [0, 0, 0])) < (0, 2, 118) or not states or "menu_closes" not in states[-1]:
+        return rule("exit_paths", NOT_MEASURED, "no close counts (a test build before 0.2.118)", optional=True)
+    last = states[-1]
+    menu = dict(zip(WAYS_OUT, last.get("menu_closes", [])))
+    panel = dict(zip(WAYS_OUT, last.get("panel_closes", [])))
+    passed = last.get("passed", [0] * 5)[0]
+    deck = any(s.get("steam_deck") == "yes" for s in states)
+    detail = (f"the menu closed {menu.get('menu_key', 0)} times by its key, {menu.get('released', 0)} by Esc, and let "
+              f"go {menu.get('focus_lost', 0)} times at an Alt+Tab; the typing test ended {panel.get('player', 0)} "
+              f"times by the player's exit; {passed} presses reached the game while a holder held")
+    if menu.get("menu_key", 0) == 0 and menu.get("released", 0) == 0 and panel.get("player", 0) == 0:
+        return rule("exit_paths", NOT_MEASURED, f"step 8 not done: {detail}", optional=True)
+    ok = menu.get("menu_key", 0) >= 1 and menu.get("released", 0) >= 1 and panel.get("player", 0) >= 2 and passed == 0
+    if ok and menu.get("focus_lost", 0) == 0 and not deck:
+        return rule("exit_paths", NOT_MEASURED, f"step 8's Alt+Tab not done: {detail}", optional=True)
+    return rule("exit_paths", PASSED if ok else FAILED, detail, optional=True)
 
 
 def menu_cost_rule(states):
