@@ -71,6 +71,14 @@ class Consumers {
   // The connected mod's number for `handle`, or 0: a handle from before a disconnect never names the slot's next mod.
   std::uint32_t owner_of(GraceUiConsumer handle) const noexcept;
 
+  // A call of the handle's mod into one of the ABI's slots begins: its number while it is connected, the call counted
+  // until end_call, or 0 (not counted). The host's disconnect waits for its mod's counted calls before its clean-up, so
+  // that no call on another thread adds anything (a world-state claim, a notice, a texture, a panel, a hook) after the
+  // clean-up took the mod's away (the ABI review, GraceUI 0.2.108).
+  std::uint32_t begin_call(GraceUiConsumer handle) noexcept;
+  void end_call(GraceUiConsumer handle) noexcept;  // only for a handle whose begin_call counted
+  std::uint32_t calls_of(std::uint32_t owner) const noexcept;
+
   // The `index`-th mod connected, in the order of their slots; false past the last.
   bool info(std::uint32_t index, ConsumerInfo& out) const noexcept;
   // The mod numbered `owner`; false if none is connected under it.
@@ -82,6 +90,7 @@ class Consumers {
   struct Slot {
     bool connected = false;
     bool leaving = false;  // disconnected, its clean-up not done yet: not free
+    std::uint32_t calls = 0;  // its mod's calls under way (begin_call), this generation's
     std::uint32_t generation = 0;  // connects in this slot so far: a handle carries it
     ConsumerInfo info{};
   };

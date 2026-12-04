@@ -34,6 +34,20 @@ namespace abi1 {
 bool has_cap(std::string_view name) noexcept;
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept;
 GraceUiStatus disconnect(GraceUiConsumer consumer) noexcept;
+
+// One of a mod's calls into a slot, for its whole length (the ABI table holds one in every slot but connect, disconnect
+// and has_cap): counted while its mod is connected, so that the mod's disconnect on another thread waits for it before
+// its clean-up (the ABI review, GraceUI 0.2.108). A call from a handle that names nobody is not counted.
+class Call {
+ public:
+  explicit Call(GraceUiConsumer consumer) noexcept;
+  ~Call();
+  Call(const Call&) = delete;
+  Call& operator=(const Call&) = delete;
+
+ private:
+  GraceUiConsumer counted_ = 0;
+};
 GraceUiStatus notice(GraceUiConsumer consumer, std::uint32_t tone, std::uint32_t key, std::uint32_t duration_ms,
                      std::string_view text) noexcept;
 // One line of a mod's in GraceUI's log (ABI 1.14, D323): its id and level before its text, within its budget.

@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -232,4 +233,69 @@ TEST_CASE("a slot being left is given to nobody until its clean-up is done") {
   const ConnectResult after = consumers->connect(request("late-mod"), kGraceUi, Inactive::none);
   CHECK(after.status == GRACEUI_OK);
   CHECK(after.owner == owner);
+}
+
+TEST_CASE("a mod's calls are counted while it is connected, and a stale handle's never (the ABI review, 0.2.108)") {
+  auto consumers = std::make_unique<Consumers>();
+  const ConnectResult first = consumers->connect(request("counted-mod"), kGraceUi, Inactive::none);
+  REQUIRE(first.status == GRACEUI_OK);
+  CHECK(consumers->begin_call(first.handle) == first.owner);
+  CHECK(consumers->begin_call(first.handle) == first.owner);
+  CHECK(consumers->calls_of(first.owner) == 2);
+  consumers->end_call(first.handle);
+  CHECK(consumers->calls_of(first.owner) == 1);
+  // Disconnected: no new call is counted, but the one under way still is, until it ends.
+  std::uint32_t owner = 0;
+  REQUIRE(consumers->disconnect(first.handle, owner) == GRACEUI_OK);
+  CHECK(consumers->begin_call(first.handle) == 0);
+  CHECK(consumers->calls_of(owner) == 1);
+  consumers->end_call(first.handle);
+  CHECK(consumers->calls_of(owner) == 0);
+  consumers->end_call(first.handle);  // never below none
+  CHECK(consumers->calls_of(owner) == 0);
+  // The slot's next mod starts afresh, and the old handle's late end touches nothing of its.
+  consumers->left(owner);
+  const ConnectResult second = consumers->connect(request("next-mod"), kGraceUi, Inactive::none);
+  REQUIRE(second.status == GRACEUI_OK);
+  REQUIRE(second.owner == owner);
+  CHECK(consumers->begin_call(second.handle) == second.owner);
+  consumers->end_call(first.handle);
+  CHECK(consumers->calls_of(second.owner) == 1);
+  CHECK(consumers->begin_call(0) == 0);
+  CHECK(consumers->begin_call(0xFFu) == 0);
+}
+
+TEST_CASE("calls on many threads against a disconnect: every counted call is seen until it ends") {
+  auto consumers = std::make_unique<Consumers>();
+  const ConnectResult mod = consumers->connect(request("busy-mod"), kGraceUi, Inactive::none);
+  REQUIRE(mod.status == GRACEUI_OK);
+  std::atomic<bool> stop{false};
+  std::atomic<int> after{0};  // calls counted that began after the disconnect returned
+  std::atomic<bool> disconnected{false};
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 4; ++t) {
+    threads.emplace_back([&] {
+      while (!stop.load()) {
+        const bool before = disconnected.load();
+        if (consumers->begin_call(mod.handle) != 0) {
+          after += before ? 1 : 0;
+          consumers->end_call(mod.handle);
+        }
+      }
+    });
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  std::uint32_t owner = 0;
+  REQUIRE(consumers->disconnect(mod.handle, owner) == GRACEUI_OK);
+  disconnected = true;
+  while (consumers->calls_of(owner) != 0) {
+    std::this_thread::yield();  // what the host's disconnect does, bounded there
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  CHECK(consumers->calls_of(owner) == 0);
+  stop = true;
+  for (std::thread& thread : threads) {
+    thread.join();
+  }
+  CHECK(after.load() == 0);
 }

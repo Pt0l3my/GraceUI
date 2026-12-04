@@ -395,6 +395,17 @@ void Registry::sweep() noexcept {
       free_vector(texture.pixels);  // the present thread copied them before it moved the slot to uploading
     }
     if (state == TextureState::released) {
+      if (texture.failed.exchange(false, std::memory_order_acquire)) {
+        // Never drawn: what it held of the budgets comes back. retire_owner skips a released slot, so the session's
+        // bytes are always given back here; its mod's book only while it is still that mod's.
+        const std::uint64_t bytes = std::uint64_t{texture.width} * texture.height * 4;
+        bytes_ -= bytes_ >= bytes ? bytes : bytes_;
+        OwnerBook& entry = books_[(texture.owner & 0xFFu) % kMaxConsumers];
+        if (entry.owner == texture.owner && !texture.retire.load(std::memory_order_relaxed)) {
+          entry.textures -= entry.textures > 0 ? 1 : 0;
+          entry.bytes -= entry.bytes >= bytes ? bytes : entry.bytes;
+        }
+      }
       texture.owner = 0;
       texture.retire.store(false, std::memory_order_relaxed);
       texture.state.store(TextureState::free, std::memory_order_release);
@@ -427,6 +438,11 @@ void Registry::ready(std::uint32_t slot) noexcept {
 }
 
 void Registry::released(std::uint32_t slot) noexcept {
+  textures_[slot].state.store(TextureState::released, std::memory_order_release);
+}
+
+void Registry::upload_failed(std::uint32_t slot) noexcept {
+  textures_[slot].failed.store(true, std::memory_order_relaxed);
   textures_[slot].state.store(TextureState::released, std::memory_order_release);
 }
 

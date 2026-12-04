@@ -77,7 +77,7 @@ TEST_CASE("a timed notice goes when its time is up; an untimed one stays") {
   CHECK(restarted->live(kNow + 1900) == 0);
 }
 
-TEST_CASE("bounds: GRACEUI_NOTICES_PER_MOD a mod, eight of GraceUI's own, sixteen in all") {
+TEST_CASE("bounds: GRACEUI_NOTICES_PER_MOD a mod, sixteen for the mods together, eight kept for GraceUI's own") {
   auto notices = std::make_unique<Notices>();
   for (std::uint32_t i = 1; i < kNoticesPerMod; ++i) {
     CHECK(notices->post(notice(1, "One of mod 1's"), kNow) == Posted::shown);
@@ -94,17 +94,41 @@ TEST_CASE("bounds: GRACEUI_NOTICES_PER_MOD a mod, eight of GraceUI's own, sixtee
   CHECK(timed->post(notice(3, "Waits for room"), kNow + 50) == Posted::full);
   CHECK(timed->post(notice(3, "Room now"), kNow + 100) == Posted::shown);
 
+  // Mod 1's 4 showing; mods 2, 3 and 4 fill the mods' sixteen, and a fifth mod finds them full.
+  for (std::uint32_t mod = 2; mod <= 4; ++mod) {
+    for (std::uint32_t i = 0; i < kNoticesPerMod; ++i) {
+      CHECK(notices->post(notice(mod, "A mod's"), kNow) == Posted::shown);
+    }
+  }
+  CHECK(notices->post(notice(5, "No room"), kNow) == Posted::full);
+  // GraceUI's own eight are kept for it, whatever the mods hold.
   for (std::uint32_t i = 0; i < kNoticesOwn; ++i) {
     CHECK(notices->post(notice(0, "GraceUI's own"), kNow) == Posted::shown);
   }
   CHECK(notices->post(notice(0, "GraceUI's ninth"), kNow) == Posted::full);
-  // 4 + 8 = 12 showing; four more mods' notices fill the sixteen.
-  CHECK(notices->post(notice(2, "a"), kNow) == Posted::shown);
-  CHECK(notices->post(notice(2, "b"), kNow) == Posted::shown);
-  CHECK(notices->post(notice(3, "c"), kNow) == Posted::shown);
-  CHECK(notices->post(notice(3, "d"), kNow) == Posted::shown);
-  CHECK(notices->post(notice(4, "e"), kNow) == Posted::full);
   CHECK(notices->live(kNow) == kNoticeSlots);
+}
+
+TEST_CASE("the notices drawn: GraceUI's own first, then the mods', each oldest first, live ones only") {
+  auto notices = std::make_unique<Notices>();
+  for (std::uint32_t mod = 1; mod <= 2; ++mod) {
+    for (std::uint32_t i = 0; i < kNoticesPerMod; ++i) {
+      CHECK(notices->post(notice(mod, mod == 1 ? "first mod" : "second mod"), kNow) == Posted::shown);
+    }
+  }
+  CHECK(notices->post(notice(0, "Take the controls back", 0, 0), kNow + 1) == Posted::shown);
+  CHECK(notices->post(notice(0, "Gone soon", 0, 10), kNow + 1) == Posted::shown);
+  const NoticeList& list = notices->read();
+  std::uint32_t order[5] = {};
+  REQUIRE(notices_to_draw(list, kNow + 5, order, 5) == 5);
+  CHECK(text_of(list.items[order[0]]) == "Take the controls back");
+  CHECK(text_of(list.items[order[1]]) == "Gone soon");
+  CHECK(text_of(list.items[order[2]]) == "first mod");  // the oldest mod's next
+  // Expired: left out, and the next mod's notice takes its place.
+  REQUIRE(notices_to_draw(list, kNow + 20, order, 5) == 5);
+  CHECK(text_of(list.items[order[0]]) == "Take the controls back");
+  CHECK(text_of(list.items[order[1]]) == "first mod");
+  CHECK(notices_to_draw(list, kNow + 20, order, 0) == 0);
 }
 
 TEST_CASE("invalid notices are refused, and change nothing") {

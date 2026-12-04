@@ -2442,3 +2442,20 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **In game**, with a pad, the moving map's footer now names X for the whole map, the button that does it, where it
   named the keyboard's R.
 - **What to do.** Nothing. No change to the protocol or the ABI (1.26, 1.14).
+
+## 135. The ABI's review fixes (2026-12-04, D329; GraceUI 0.2.108)
+
+- **Notices.** Of the 24 notices that show at once, 8 are now kept for GraceUI's own; the mods share the other 16, each
+  at most its 4 (`GRACEUI_NOTICES_PER_MOD`). GraceUI's own are drawn first. A mod's `notice` may answer
+  `GRACEUI_FULL` sooner when many mods post at once; EldenNet already treats full as "not now".
+- **Disconnect.** `disconnect` now waits, for at most a second, for EldenNet's calls still running on its other
+  threads to return, so that nothing a late call registers is left behind. What to do: nothing, if EldenNet stops
+  its own threads' calls before it disconnects, as its shutdown does; never disconnect from a thread one of those
+  calls is waiting on.
+- **A failed texture upload** now goes back to EldenNet's texture budget at the next sweep.
+- **Faces.** `register_face` now checks the font file deep, for everything stb_truetype will read, before the atlas
+  bakes it: TrueType outlines only (a CFF-flavoured OpenType face is refused), its tables, character map and every
+  glyph within bounds. A face that fails answers `GRACEUI_REFUSED`, and GraceUI's log says why. A face's room in the
+  atlas now counts a glyph larger than a cell as the cells its box takes. What to do: register TrueType faces, as
+  EldenNet's are; nothing else. Every OFL font GraceUI ships, and 162 other TrueType fonts, pass.
+- **No change to the protocol or the ABI** (1.26, 1.14).

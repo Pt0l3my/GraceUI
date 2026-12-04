@@ -168,8 +168,9 @@ Cap `notices`. A notice is a short text GraceUI draws above everything else, the
 - **Keys.** Key 0 is a new notice each time. A notice under one of the mod's own keys replaces the one showing under
   it in place, with its new text, tone and duration; an empty text under that key withdraws it.
 - **Text.** 1 to 512 bytes of UTF-8 with no control character but the line feed.
-- **Room.** 4 of a mod's at once (`GRACEUI_NOTICES_PER_MOD`), 16 in all, GraceUI's own among them: past either,
-  `notice` answers `GRACEUI_FULL`. They are shown oldest first, and a mod's go when it disconnects.
+- **Room.** 4 of a mod's at once (`GRACEUI_NOTICES_PER_MOD`), and 16 for every mod's together; GraceUI's own 8 are
+  kept for it (0.2.108, D329). Past either, `notice` answers `GRACEUI_FULL`. GraceUI's own are shown first, then the
+  mods', each oldest first, and a mod's go when it disconnects.
 - **Quiet.** A mod whose notices the player has turned off on GraceUI › Installed mods gets `GRACEUI_OK` as before;
   its notice is kept on that page instead of drawn over the game, and quieting it withdraws what it shows (D181).
 - **Notice-only mode.** `notice` stays callable after `connect` answered `GRACEUI_INACTIVE` with

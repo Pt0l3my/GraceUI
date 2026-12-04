@@ -927,7 +927,7 @@ std::uint32_t record_textures() {
     registry.uploading(slot);  // its pixels are copied (or will never be): a mod's thread may free them
     if (!ok) {
       log_line("a mod's texture of %ux%u could not be made on the GPU: it is not drawn", pixels.width, pixels.height);
-      registry.released(slot);
+      registry.upload_failed(slot);  // its budget given back (0.2.108)
       continue;
     }
     ++recorded;
@@ -1569,12 +1569,11 @@ void draw_notices(const grace::abi::NoticeList& notices, std::int64_t now_ms) {
   const float x1 = display_width - kNoticeMargin;
   const float x0 = x1 - width;
   float y = kNoticeMargin;
-  std::uint32_t drawn = 0;
-  for (std::uint32_t i = 0; i < notices.count && drawn < kNoticesDrawn && y < static_cast<float>(g.height); ++i) {
-    const grace::abi::Notice& notice = notices.items[i];
-    if (!notice.live_at(now_ms)) {
-      continue;
-    }
+  // GraceUI's own first, then the mods', each oldest first: no mod's notices hide GraceUI's (0.2.108).
+  std::uint32_t order[kNoticesDrawn];
+  const std::uint32_t shown = grace::abi::notices_to_draw(notices, now_ms, order, kNoticesDrawn);
+  for (std::uint32_t n = 0; n < shown && y < static_cast<float>(g.height); ++n) {
+    const grace::abi::Notice& notice = notices.items[order[n]];
     const std::uint32_t tone = notice.tone <= GRACEUI_TONE_DANGER ? notice.tone : GRACEUI_TONE_NORMAL;
     const float icon = tone == GRACEUI_TONE_NORMAL ? 0.0f : kNoticeIcon + kNoticeIconGap;
     const float text_x = x0 + kNoticeAccent + kNoticePadX + icon;
@@ -1595,7 +1594,6 @@ void draw_notices(const grace::abi::NoticeList& notices, std::int64_t now_ms) {
                     opaque(kInkHigh), lines[line].begin, lines[line].end);
     }
     y = y1 + kNoticeGap;
-    ++drawn;
   }
 }
 

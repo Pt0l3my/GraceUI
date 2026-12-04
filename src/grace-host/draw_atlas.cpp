@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "grace/abi/font_check.h"
 #include "grace/abi/registry.h"
 #include "grace/tokens.h"
 #include "grace/view/map_sprites.h"
@@ -288,9 +289,10 @@ void load_menu_fonts(const std::vector<wchar_t>& folder_path, DWORD folder) {
     path.insert(path.end(), name.begin(), name.end());
     path.push_back(L'\0');
     auto* data = new std::vector<unsigned char>();
-    if (!read_font_file(path.data(), *data) || !grace::abi::valid_font(data->data(), data->size())) {
+    if (!read_font_file(path.data(), *data) || grace::abi::font_fault(data->data(), data->size()) != nullptr) {
       delete data;
-      log_line("%s is missing or not a font: the menu draws its roles in Noto Sans Regular", kMenuNames[i]);
+      log_line("%s is missing or not a font stb_truetype can read safely (D329): the menu draws its roles in Noto Sans "
+               "Regular", kMenuNames[i]);
       continue;
     }
     g_menu_data[i] = data;
@@ -313,9 +315,10 @@ void load_own_fonts() noexcept {
     load_menu_fonts(path, folder);
     path.insert(path.end(), std::begin(kNoticeFile), std::end(kNoticeFile));  // with its terminating NUL
     auto* data = new std::vector<unsigned char>();
-    if (!read_font_file(path.data(), *data) || !grace::abi::valid_font(data->data(), data->size())) {
+    if (!read_font_file(path.data(), *data) || grace::abi::font_fault(data->data(), data->size()) != nullptr) {
       delete data;
-      log_line("%s is missing or not a font: notices use Dear ImGui's own font", kNoticeFileName);
+      log_line("%s is missing or not a font stb_truetype can read safely (D329): notices use Dear ImGui's own font",
+               kNoticeFileName);
       return;
     }
     g_notice_data = data;

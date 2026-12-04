@@ -62,3 +62,4 @@ configure_file(${GU_NOTO_DIR}/fonts/LICENSE ${CMAKE_BINARY_DIR}/bin/fonts/OFL.tx
 configure_file(${GU_NOTO_DIR}/fonts/NotoSansMono/unhinted/ttf/NotoSansMono-Regular.ttf
   ${CMAKE_BINARY_DIR}/bin/hello-panel/NotoSansMono-Regular.ttf COPYONLY)
 configure_file(${GU_NOTO_DIR}/fonts/LICENSE ${CMAKE_BINARY_DIR}/bin/hello-panel/OFL.txt COPYONLY)
+set(GU_FONTS_DIR ${CMAKE_BINARY_DIR}/bin/fonts)  # GraceUI's own faces, as its folder holds them

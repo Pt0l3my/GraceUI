@@ -90,7 +90,7 @@ struct FaceData {
 };
 
 // A font file GraceUI hands to its rasteriser: an sfnt (TrueType or OpenType) whose table directory lies within it and
-// names the tables a face needs.
+// names the tables a face needs. The first step of font_fault (font_check.h), which every face meets since 0.2.108.
 bool valid_font(const unsigned char* data, std::uint64_t length) noexcept;
 
 // A face's code-point ranges: 1 to kFaceRangesMax pairs, each first <= last, within 0x20 to 0x10FFFF and not into the
@@ -103,12 +103,13 @@ const std::uint32_t* default_ranges() noexcept;
 // The code points of `ranges` (pairs then 0, Dear ImGui's form; null for default_ranges()) to which the font's character
 // map gives a glyph: the subtable Dear ImGui's rasteriser (stb_truetype) reads, the last for platform 0 or for platform
 // 3 with encoding 1 or 10, in its formats 0, 4, 6, 12 or 13. A code point a font lacks is not baked, so it takes no
-// room. Every code point of the ranges if the map is missing, cut short or in another format (an upper bound).
+// room. Every code point of the ranges if the map is missing, cut short or in another format (an upper bound). Since
+// 0.2.108 a face's room is counted by face_cells (font_check.h), which also weighs each glyph's box (D329).
 std::uint64_t mapped_code_points(const unsigned char* data, std::uint64_t length, const std::uint32_t* ranges) noexcept;
 
-// A face's estimated room in the shared atlas, in pixels: each of `glyphs` (and the fallback and ellipsis glyphs Dear
-// ImGui adds) as a box of (2 * pixel_height + 2) by (pixel_height + 2), its bitmap oversampled twice across (D117) and
-// padded; a glyph is seldom wider than the line is high, so this is an upper bound for most faces.
+// A face's estimated room in the shared atlas, in pixels: each of `glyphs` (cells, face_cells; and the fallback and
+// ellipsis glyphs Dear ImGui adds) as a box of (2 * pixel_height + 2) by (pixel_height + 2), its bitmap oversampled
+// twice across (D117) and padded; a glyph larger than that counts the cells its box takes (D329).
 std::uint64_t face_area(std::uint64_t glyphs, float pixel_height) noexcept;
 
 class Registry {
@@ -141,6 +142,9 @@ class Registry {
   void uploading(std::uint32_t slot) noexcept;                  // claimed to uploading
   void ready(std::uint32_t slot) noexcept;                      // uploading to ready
   void released(std::uint32_t slot) noexcept;                   // its GPU objects released
+  // Its upload failed on the GPU: released as above, and its count and bytes go back to its mod's budget and the
+  // session's at the next sweep, never under lock_ here on the present thread (the ABI review, GraceUI 0.2.108).
+  void upload_failed(std::uint32_t slot) noexcept;
   // The slot of a texture id that is ready to draw, or kMaxTextures.
   std::uint32_t drawable(std::uint64_t id) const noexcept;
 
@@ -183,6 +187,7 @@ class Registry {
   struct TextureSlot {
     std::atomic<TextureState> state{TextureState::free};
     std::atomic<bool> retire{false};
+    std::atomic<bool> failed{false};  // its upload failed: its budget is given back by the sweep that frees it
     std::atomic<std::uint32_t> generation{0};
     GraceUiConsumer owner = 0;  // written while writing, read by mods' threads under lock_
     std::uint32_t width = 0;

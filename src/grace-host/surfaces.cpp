@@ -15,6 +15,7 @@
 #include "draw.h"
 #include "draw_atlas.h"
 #include "grace/abi/drawlist.h"
+#include "grace/abi/font_check.h"
 #include "grace/abi/panels.h"
 #include "grace/abi/present.h"
 #include "grace/abi/registry.h"
@@ -217,11 +218,18 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool s
     if (range_count != 0) {
       ranges.back() = 0;  // Dear ImGui's form: the pairs, then 0
     }
-    // Its room in the shared atlas: the glyphs its font has in its ranges, at its size (D139 as amended): the bake can
-    // then never ask Dear ImGui for more than its largest texture holds.
-    const std::uint64_t glyphs =
-        grace::abi::mapped_code_points(data.data(), data.size(), range_count == 0 ? nullptr : ranges.data());
-    if (registry.reserve_area(slot, grace::abi::face_area(glyphs, pixel_height), eldennet) !=
+    // Everything of the file that stb_truetype will read, before the atlas's bake gives it to it (D329).
+    if (const char* fault = grace::abi::font_fault(data.data(), data.size())) {
+      registry.abort_face(slot);
+      const std::string why = std::string("a font stb_truetype could not read safely: ") + fault;
+      refused("register_face", why.c_str());
+      return GRACEUI_REFUSED;
+    }
+    // Its room in the shared atlas: the cells its glyphs in its ranges take at its size (D139 as amended, D329): the
+    // bake can then never ask Dear ImGui for more than its largest texture holds.
+    const std::uint64_t cells = grace::abi::face_cells(data.data(), data.size(),
+                                                       range_count == 0 ? nullptr : ranges.data(), pixel_height);
+    if (registry.reserve_area(slot, grace::abi::face_area(cells, pixel_height), eldennet) !=
         grace::abi::Registered::ok) {
       registry.abort_face(slot);
       refused("register_face", "a face larger than the room left in the shared atlas (its glyphs at its size)");

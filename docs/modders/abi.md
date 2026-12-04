@@ -269,7 +269,8 @@ layer, D76).
 | `text`, `text_length` | 1 to 512 bytes of UTF-8 (`GRACEUI_NOTICE_TEXT_MAX`); empty, with a key, to withdraw |
 
 `notice(consumer, &notice)` answers `GRACEUI_OK`; `GRACEUI_REFUSED` for a text that is not UTF-8, too long, or empty
-without a key; `GRACEUI_FULL` with 4 of the mod's notices showing (`GRACEUI_NOTICES_PER_MOD`). It stays callable in the
+without a key; `GRACEUI_FULL` with 4 of the mod's notices showing (`GRACEUI_NOTICES_PER_MOD`), or the 16 the mods share
+all taken (GraceUI's own 8 are kept for it, since 0.2.108). It stays callable in the
 anti-cheat's notice-only mode, after `connect` answered `GRACEUI_INACTIVE` with `GRACEUI_INACTIVE_ANTI_CHEAT` (D88).
 
 ### Panels, textures and faces

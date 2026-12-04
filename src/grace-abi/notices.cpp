@@ -23,6 +23,20 @@ void write_text(Notice& notice, std::string_view text) noexcept {
 
 }  // namespace
 
+std::uint32_t notices_to_draw(const NoticeList& list, std::int64_t now_ms, std::uint32_t* order,
+                              std::uint32_t max) noexcept {
+  std::uint32_t count = 0;
+  for (const bool own : {true, false}) {
+    for (std::uint32_t i = 0; i < list.count && i < kNoticeSlots && count < max; ++i) {
+      const Notice& notice = list.items[i];
+      if ((notice.owner == 0) == own && notice.live_at(now_ms)) {
+        order[count++] = i;
+      }
+    }
+  }
+  return count;
+}
+
 Posted Notices::post(const NoticeIn& in, std::int64_t now_ms) noexcept {
   const bool withdraw = in.text.empty();
   if ((withdraw && in.key == 0) || (!withdraw && !valid_notice_text(in.text)) || in.tone > GRACEUI_TONE_DANGER) {
@@ -31,8 +45,10 @@ Posted Notices::post(const NoticeIn& in, std::int64_t now_ms) noexcept {
   const SpinGuard guard(lock_);
   prune(now_ms);
   std::uint32_t owned = 0;
+  std::uint32_t mods = 0;  // every mod's notices showing: they share kNoticesMods, GraceUI's own keep the rest
   for (std::uint32_t i = 0; i < master_.count; ++i) {
     Notice& notice = master_.items[i];
+    mods += notice.owner != 0 ? 1u : 0u;
     if (notice.owner != in.owner) {
       continue;
     }
@@ -53,7 +69,8 @@ Posted Notices::post(const NoticeIn& in, std::int64_t now_ms) noexcept {
   if (withdraw) {
     return Posted::withdrawn;  // nothing showing under that key: nothing to do
   }
-  if (owned >= (in.owner == 0 ? kNoticesOwn : kNoticesPerMod) || master_.count >= kNoticeSlots) {
+  if (owned >= (in.owner == 0 ? kNoticesOwn : kNoticesPerMod) || master_.count >= kNoticeSlots ||
+      (in.owner != 0 && mods >= kNoticesMods)) {
     return Posted::full;
   }
   Notice& notice = master_.items[master_.count++];
