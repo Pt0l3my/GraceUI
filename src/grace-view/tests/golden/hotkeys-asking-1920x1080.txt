@@ -20,7 +20,7 @@ text    ink.mute       68, 263  118x25   glyphs 13 "Installed mods"
 text    ink.mute       68, 303   25x25   glyphs 3 "Log"
 text    ink.mute       68, 343   42x25   glyphs 5 "About"
 fill    ground.well   340,  10  350x35   r3
-text    ink.faint     353,  15   51x25   glyphs 6 "Search"
+text    ink.faint     353,  15  211x25   glyphs 22 "Search pages and settings"
 text    ink.faint    1804,  15   76x25   glyphs 7 "F5  Close"
 line    rule          300,  55 1620x1   
 text    ink.hi        340,  86  139x45   clip1 glyphs 7 "Hotkeys"

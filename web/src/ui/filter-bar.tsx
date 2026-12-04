@@ -4,7 +4,7 @@
 // one. Done here on the rows already published: nothing is sent to the space, stored or put in the address; on a table
 // read a page at a time the space does it, and its choices go with each page asked for (D254).
 import type { JSX } from "preact";
-import type { Json } from "../protocol.ts";
+import type { Json, PageBlock } from "../protocol.ts";
 import { FRESH, choices, narrowed, visible } from "../model/filter.ts";
 import type { FilterBarSpec, FilterState } from "../model/filter.ts";
 import { filters, setFilter } from "./view-state.ts";
@@ -18,10 +18,25 @@ export function useFilterBar(key: string, spec: FilterBarSpec | undefined, rows:
   return { state, order, set: (next) => setFilter(key, next) };
 }
 
+/** A bar's name as grace-view names its controls' focus stops (U6, D333): its table's topic and field, or a table read
+ * a page at a time by its command and view; a master list's is "master:" and its list's. */
+export function barName(block: PageBlock): string {
+  if (block.page !== undefined) {
+    const args = block.page.args;
+    const view = typeof args === "object" && args !== null && !Array.isArray(args) && typeof args.view === "string"
+      ? args.view : "";
+    return `page.${block.page.command}${view !== "" ? `.${view}` : ""}`;
+  }
+  const field = typeof block.props?.field === "string" ? block.props.field : "";
+  return `${block.topic ?? ""}${field !== "" ? `#${field}` : ""}`;
+}
+
 /** The bar itself, its count line while a filter or the search holds, and nothing when no row is published. */
-export function FilterBar({ spec, rows, state, shown, set, label, own }: {
+export function FilterBar({ spec, rows, state, shown, set, label, own, name }: {
   spec: FilterBarSpec; rows: readonly Json[]; state: FilterState; shown: number; set: (state: FilterState) => void;
   label: string;
+  /** Its name in the parity golden (barName). */
+  name: string;
   /** On a table read a page at a time (D254): each filter's own choices (null: its rows'), and no count line, for
    * the space filters and says how many in all. */
   own?: ({ value: string; label: string }[] | null)[];
@@ -52,8 +67,8 @@ export function FilterBar({ spec, rows, state, shown, set, label, own }: {
             values.push({ value: now, label: now });  // the player's own choice, kept though no row has it now
           }
           return (
-            <label class="filter-bar__part" key={`f${i}`}>
-              <span class="filter-bar__label">{f.label}</span>
+            <label class="filter-bar__part" key={`f${i}`} data-focus={`filter:${name}/f${i}`}>
+              <span class="filter-bar__label" data-focus-label="">{f.label}</span>
               <select class="field filter-bar__select" value={now ?? ""} data-filter={f.column}
                       onChange={(e) => choose(i, (e.currentTarget as HTMLSelectElement).value)}>
                 <option value="">All</option>
@@ -64,8 +79,8 @@ export function FilterBar({ spec, rows, state, shown, set, label, own }: {
         })}
         {sorts.length > 0 && (
           <span class="filter-bar__part">
-            <label class="filter-bar__part">
-              <span class="filter-bar__label">Sort</span>
+            <label class="filter-bar__part" data-focus={`filter:${name}/sort`}>
+              <span class="filter-bar__label" data-focus-label="">Sort</span>
               <select class="field filter-bar__select" value={String(state.sort)} data-sort=""
                       onChange={(e) => set({ ...state, sort: Number((e.currentTarget as HTMLSelectElement).value),
                                              reversed: false })}>
@@ -73,6 +88,7 @@ export function FilterBar({ spec, rows, state, shown, set, label, own }: {
               </select>
             </label>
             <button type="button" class="button button--small button--secondary filter-bar__direction"
+                    data-focus={`filter:${name}/dir`}
                     data-direction={descending ? "descending" : "ascending"}
                     aria-label={descending ? "Descending: reverse it" : "Ascending: reverse it"}
                     onClick={() => set({ ...state, reversed: !state.reversed })}>
@@ -82,6 +98,7 @@ export function FilterBar({ spec, rows, state, shown, set, label, own }: {
         )}
         {spec.search && (
           <input type="search" class="field filter-bar__search" value={state.search} placeholder={spec.search.label}
+                 data-focus={`filter:${name}/search`}
                  aria-label={spec.search.label} spellcheck={false} autocomplete="off" maxLength={64}
                  onInput={(e) => set({ ...state, search: (e.currentTarget as HTMLInputElement).value })} />
         )}
@@ -91,6 +108,7 @@ export function FilterBar({ spec, rows, state, shown, set, label, own }: {
         <p class="filter-bar__none" aria-live="polite">
           Nothing matches these filters.{" "}
           <button type="button" class="button button--small button--secondary" data-clear-filters=""
+                  data-focus={`filter:${name}/clear`}
                   onClick={() => set({ ...state, chosen: [], search: "" })}>Clear filters</button>
         </p>
       )}

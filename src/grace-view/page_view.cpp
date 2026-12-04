@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -2071,19 +2072,35 @@ const Json* PageView::table_of(const protocol::PageBlock& block) const {
 
 // ---- Filter bars (G43, D250): done here on the rows the space published, never sent to it.
 
+namespace {
+// A bar's rows before any come: made once, never freed.
+const Json* no_rows() {
+  static const Json* const rows = new Json(Json::array());
+  return rows;
+}
+}  // namespace
+
 PageView::Bar PageView::bar_of_table(const protocol::PageBlock& block) const {
   Bar out;
   if (block.filter_bar && is_stream(block)) {
     // A stream's bar (D257): over the rows the menu holds of it; drawn with none yet too (D262), so that a page's
     // focus does not depend on whether another view already watched the stream.
     const Json* body = drawn(block).body;
-    static const Json* const no_rows = new Json(Json::array());  // made once, never freed
     out.key = cell_base(block);
     out.bar = &*block.filter_bar;
-    out.rows = body != nullptr && body->contains("rows") && (*body)["rows"].is_array() ? &(*body)["rows"] : no_rows;
+    out.rows = body != nullptr && body->contains("rows") && (*body)["rows"].is_array() ? &(*body)["rows"] : no_rows();
     return out;
   }
   const Json* table = block.filter_bar ? table_of(block) : nullptr;
+  if (table == nullptr && block.filter_bar && block.page && block.kind == protocol::BlockKind::component &&
+      block.component == protocol::Component::table) {
+    // A table read a page at a time keeps its bar before its first page too, as a stream's (D262, D333): the
+    // space filters, and a page's focus does not wait on the space's answer.
+    out.key = cell_base(block);
+    out.bar = &*block.filter_bar;
+    out.rows = no_rows();
+    return out;
+  }
   if (table == nullptr || ((*table)["rows"].empty() && !block.page)) {
     return out;  // (a table read a page at a time keeps its bar with no rows: its filters chose none, D254)
   }
@@ -2100,13 +2117,14 @@ PageView::Bar PageView::bar_of_master() const {
     return out;
   }
   const Json* body = master_body();
-  if (body == nullptr || !body->is_object() || !body->contains("rows") || !(*body)["rows"].is_array() ||
-      ((*body)["rows"].empty() && !m->page)) {
-    return out;  // (a list read a page at a time keeps its bar with no rows: its filters chose none, D254)
+  const bool listed = body != nullptr && body->is_object() && body->contains("rows") && (*body)["rows"].is_array();
+  if (!m->page && (!listed || (*body)["rows"].empty())) {
+    return out;
   }
+  // A list read a page at a time keeps its bar with no rows, and before its first page (D254, D333).
   out.key = "master:" + master_name(*m);
   out.bar = &*m->filter_bar;
-  out.rows = &(*body)["rows"];
+  out.rows = listed ? &(*body)["rows"] : no_rows();
   return out;
 }
 
@@ -2664,6 +2682,10 @@ void PageView::rebuild() {
         }
         if (is_stream(block)) {
           push_bar(bar_of_table(block), &block);  // a stream's filter bar (D257): its rows themselves take no focus
+          continue;
+        }
+        if (block.page && table_of(block) == nullptr) {
+          push_bar(bar_of_table(block), &block);  // its bar before its first page (D333)
           continue;
         }
         if (const Json* table = table_of(block); table != nullptr) {
@@ -3299,6 +3321,195 @@ std::string PageView::availability_badge(const Setting& st) const {
     return off ? "Off because " + (needed != nullptr ? needed->label : key) + " is off" : std::string();
   }
   return a == "inert" ? "No effect in this version" : std::string();
+}
+
+std::string_view PageView::effect_words(protocol::SettingEffect effect) noexcept {
+  switch (effect) {
+    case protocol::SettingEffect::next_moment: return "From the next moment";
+    case protocol::SettingEffect::next_request: return "From the next request";
+    case protocol::SettingEffect::next_launch: return "At the next launch";
+    case protocol::SettingEffect::now: break;
+  }
+  return {};
+}
+
+std::vector<PageView::Element> PageView::structure() const {
+  std::vector<Element> out;
+  const protocol::Page& page = current();
+  for (std::size_t i = 0; i < focus_.size(); ++i) {
+    const Focus& f = focus_[i];
+    Element e{name_of(Scope::page, i), {}, {}, {}};
+    switch (f.kind) {
+      case FocusKind::action: {
+        const protocol::PageAction& act = (*page.actions)[f.index];
+        e.label = act.label;
+        if (act.state) {  // a header switch (D256)
+          const std::optional<bool> on = header_state(act);
+          e.value = on ? (*on ? "On" : "Off") : "";
+          if (!on) {
+            e.state.emplace_back("unknown");
+          }
+        }
+        break;
+      }
+      case FocusKind::tab:
+        e.label = (*page.tabs)[f.index].name;
+        if (f.index == tab_) {
+          e.state.emplace_back("selected");
+        }
+        break;
+      case FocusKind::section: {
+        const protocol::PageSection& section = sections()[f.index];
+        e.label = section.title;
+        e.value = section.chip.value_or("");
+        if (collapsed_.count(page.id + "/" + section.id) != 0) {
+          e.state.emplace_back("closed");
+        }
+        break;
+      }
+      case FocusKind::section_action:
+        e.label = (*sections()[f.index].actions)[f.sub].label;
+        break;
+      case FocusKind::advanced:
+        e.label = "Advanced";
+        if (advanced_open_.count(page.id + "/" + sections()[f.index].id) == 0) {
+          e.state.emplace_back("closed");
+        }
+        break;
+      case FocusKind::setting:
+      case FocusKind::shortcut: {
+        const Setting& st = settings_[f.index];
+        e.label = st.label;
+        e.value = st.availability == "later" ? std::string("Later version") : format(st.key, value(st.key));
+        const bool shortcut = f.kind == FocusKind::shortcut;
+        const Json& v = value(st.key);
+        if (!shortcut && (changed_known_ ? changed_.count(st.key) != 0 : v != st.default_)) {
+          e.state.emplace_back("changed");
+        }
+        if (st.locked || greyed(st) || st.availability == "later") {
+          e.state.emplace_back("locked");
+        }
+        if (!shortcut) {
+          if (const std::string badge = availability_badge(st); !badge.empty()) {
+            e.state.push_back("badge: " + badge);
+          }
+          bool published = false;
+          if (st.type == SettingType::text && st.choices_from && st.availability != "later" &&
+              live_choices(st, published).empty()) {
+            e.state.emplace_back("nothing to choose");  // a picker with none yet (D193)
+          }
+          if (const std::string_view words = effect_words(st.effect); !words.empty()) {
+            e.state.push_back("effect: " + std::string(words));
+          }
+        } else {
+          for (const protocol::Page& p : pages_.pages) {
+            if (p.id == st.home) {
+              e.state.push_back("lives in: " + p.name);
+            }
+          }
+        }
+        break;
+      }
+      case FocusKind::related:
+        for (const protocol::Page& p : pages_.pages) {
+          if (p.id == f.id) {
+            e.label = p.name;
+          }
+        }
+        break;
+      case FocusKind::filter: {
+        const Bar bar = bar_of(f);
+        if (!bar) {
+          break;
+        }
+        const auto state = filters_.find(bar.key);
+        const FilterState none;
+        const FilterState& st = state != filters_.end() ? state->second : none;
+        const std::string part = f.id.substr(f.id.rfind('/') + 1);
+        if (part.size() > 1 && part[0] == 'f' && std::isdigit(static_cast<unsigned char>(part[1])) != 0) {
+          const std::size_t n = static_cast<std::size_t>(std::stoul(part.substr(1)));
+          e.label = (*bar.bar->filters)[n].label;
+          e.value = "All";
+          if (n < st.chosen.size() && st.chosen[n]) {
+            e.value = *st.chosen[n];
+            for (const auto& [choice, words] : bar_choices(bar, n)) {
+              e.value = choice == *st.chosen[n] ? words : e.value;
+            }
+          }
+        } else if (part == "sort") {
+          e.label = "Sort";
+          e.value = (*bar.bar->sort)[std::min(st.sort, bar.bar->sort->size() - 1)].label;
+        } else if (part == "dir") {
+          e.label = "Direction";  // an arrow up or down, as the browser's
+          e.value = descending(*bar.bar, st) ? "Descending" : "Ascending";
+        } else if (part == "search") {
+          e.label = bar.bar->search->label;
+          e.value = st.search;
+        } else if (part == "clear") {
+          e.label = "Clear filters";
+        }
+        break;
+      }
+      case FocusKind::form_field:
+        e.label = (*f.block->fields)[f.index].label;
+        e.value = form_value(f.id);
+        break;
+      case FocusKind::form_submit:
+        e.label = f.block->submit.value_or("Send");
+        break;
+      case FocusKind::flow:
+        e.label = f.id == "back"   ? std::string("Back")
+                  : f.id == "skip" ? std::string("Skip")
+                  : f.id == "next" ? std::string("Next")
+                                   : page.flow->done.value_or("Done");
+        break;
+      default:
+        break;  // a stop on published data: its name alone, until the golden holds a published state
+    }
+    out.push_back(std::move(e));
+  }
+  return out;
+}
+
+std::vector<PageView::Element> PageView::frame() const {
+  std::vector<Element> out;
+  for (const RailEntry& entry : rail_) {
+    if (entry.category()) {
+      const protocol::Category& category = pages_.categories[entry.index];
+      Element e{"rail:category:" + category.id, category.name, {}, {}};
+      if (category.id == current().category) {
+        e.state.emplace_back("open");
+      }
+      out.push_back(std::move(e));
+    } else if (entry.own_page()) {
+      const protocol::Page& p = pages_.pages[entry.index];
+      Element e{"rail:page:" + p.id, p.name, {}, {}};
+      if (entry.index == page_) {
+        e.state.emplace_back("selected");
+      }
+      out.push_back(std::move(e));
+    }
+  }
+  for (const std::size_t stop : top_stops()) {
+    Element e{name_of(Scope::top, stop), {}, {}, {}};
+    if (stop == kTopSearch) {
+      e.label = kSearchWords;
+      e.value = search_query_;
+    } else if (stop == kTopLive) {
+      e.label = "Updates";
+      e.value = live_mode_ == LiveMode::live ? "Live" : live_mode_ == LiveMode::every_5s ? "Every 5 s" : "Paused";
+    } else if (stop == kTopScope && pages_.scope) {
+      e.label = pages_.scope->label;
+      const std::string id = scope_id();
+      for (const ScopeChoice& choice : scope_choices()) {
+        e.value = choice.id == id ? choice.label : e.value;
+      }
+    } else if (stop == kTopQuick) {
+      e.label = "Quick switches";
+    }
+    out.push_back(std::move(e));
+  }
+  return out;
 }
 
 void PageView::restore(std::string_view key, const Json& value) {
@@ -6301,7 +6512,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       draw_field(search, search_query_, Colour::ink_hi, true, 255, TypeRole::ui_sm);  // its field (§4.3, G38 (a))
     } else {
       c.fill(search, Colour::ground_well, std::round(tokens::radius::control * s));
-      c.text(search_query_.empty() ? std::string_view("Search") : std::string_view(search_query_), TypeRole::ui_sm,
+      c.text(search_query_.empty() ? std::string_view(kSearchWords) : std::string_view(search_query_), TypeRole::ui_sm,
              search.x + std::round(10 * s), search.y + std::round((search.h - line_height(TypeRole::ui_sm, s)) / 2),
              search.w - std::round(20 * s), search_query_.empty() ? Colour::ink_faint : Colour::ink_body);
     }
@@ -8328,7 +8539,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const Json* table = table_of(block);
             const Paged* paged = block.page ? paged_of(cell_base(block)) : nullptr;
             if (table == nullptr) {
-              // A table read a page at a time asks for its first page (D254); any other, its words until it has rows.
+              // A table read a page at a time asks for its first page (D254), its bar above it (D333); any other, its
+              // words until it has rows.
+              if (const Bar table_bar = bar_of_table(block); table_bar) {
+                y = draw_bar(table_bar, x0 + card_pad, y + std::round(4 * s), content_w - 2 * card_pad);
+              }
               one_line(block.page && (paged == nullptr || paged->loading) ? std::string("Loading\u2026") : none,
                        Colour::ink_mute);
               continue;
@@ -8765,16 +8980,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float label_w = c.text(st.label, TypeRole::ui, row.x, label_y,
                                          row.w - control_w - std::round(24 * s) - (shortcut ? link_w + std::round(24 * s) : 0),
                                          Colour::ink_hi, alpha);
+            // Faint words after the label, one after another as the browser's row line has them: what an inherit
+            // resolves to, the availability badge, and on a setting's own row its effect timing (§4.7, D333).
+            float after = row.x + label_w + std::round(12 * s);
+            const float line_end = row.right() - control_w - std::round(36 * s);
+            const auto faint = [&](std::string_view words, std::uint8_t a) {
+              if (after < line_end) {
+                after += c.text(words, TypeRole::ui_sm, after, label_y + std::round(2 * s), line_end - after,
+                                Colour::ink_faint, a) +
+                         std::round(12 * s);
+              }
+            };
             const auto inherited = inherited_.find(key);
             if (st.type == SettingType::tri_state && v == "inherit" && inherited != inherited_.end()) {
               // What the chain resolves to, faint, with its source (D163).
-              const std::string from = (inherited->second.on ? "On, from " : "Off, from ") + inherited->second.source;
-              c.text(from, TypeRole::ui_sm, row.x + label_w + std::round(12 * s), label_y + std::round(2 * s),
-                     row.w - control_w - label_w - std::round(48 * s), Colour::ink_faint, alpha);
+              faint((inherited->second.on ? "On, from " : "Off, from ") + inherited->second.source, alpha);
             }
             if (const std::string badge = availability_badge(st); !badge.empty()) {
-              c.text(badge, TypeRole::ui_sm, row.x + label_w + std::round(12 * s), label_y + std::round(2 * s),
-                     row.w - control_w - label_w - std::round(48 * s), Colour::ink_faint);
+              faint(badge, 255);
+            }
+            if (const std::string_view effect = effect_words(st.effect); !shortcut && !effect.empty()) {
+              faint(effect, alpha);
             }
             float line_y = y + row_h - std::round(8 * s);
             if (focused_row) {

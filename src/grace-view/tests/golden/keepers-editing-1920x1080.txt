@@ -39,7 +39,7 @@ segment ink.faint      26,1030    0x10   r1 w2 ^
 segment ink.faint      33,1032    0x10   w2 v
 text    ink.mute       54,1024   60x24   glyphs 7 "Records"
 fill    ground.well   272,   8  280x28   r2
-text    ink.faint     282,  12   40x20   glyphs 6 "Search"
+text    ink.faint     282,  12  169x20   glyphs 22 "Search pages and settings"
 text    ink.faint    1827,  12   61x20   glyphs 7 "F5  Close"
 fill    ground.well  1685,   8  118x28   r2
 text    ink.body     1697,  12   94x20   glyphs 13 "Quick switches"
@@ -135,6 +135,7 @@ stroke  edge         1739, 860   85x28   r2 w1 clip1
 text    ink.hi       1751, 864   61x20   clip1 glyphs 8 "Order oil"
 line    rule          292, 901 1560x1    clip1
 text    ink.hi        292, 914   22x22   clip1 glyphs 3 "Oil"
+text    ink.faint     326, 916  135x20   clip1 glyphs 17 "From the next moment"
 fill    ground.well  1572, 911  280x28   r2 clip1
 stroke  edge         1572, 911  280x28   r2 w1 clip1
 text    ink.body     1582, 915   54x20   clip1 glyphs 8 "rapeseed"

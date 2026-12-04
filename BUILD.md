@@ -298,7 +298,9 @@ them anew with `GRACE_UPDATE_GOLDEN=1 build-linux/bin/grace_view_tests` and read
 changes colours and nothing else, the shapes' vertices and fringes, hairlines on whole pixels, and that a second frame
 allocates nothing. Two more goldens there are the browser view's parity references (D166): `rows-order.txt`, every
 page's rows in grace-view's focus order, and `formats.txt`, every setting's formatted value and each press's command;
-the web view's tests compare against both.
+the web view's tests compare against both. A third, `structure.txt` (D333, §9.3), holds every page's structure and the
+frame with nothing published: each focus stop's name, label, value and state, in focus order, the rail and the top
+bar first; the browser view's DOM test reads each page from its own elements and must match it line for line.
 
 ## The browser view
 

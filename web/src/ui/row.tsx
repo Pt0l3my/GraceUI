@@ -491,10 +491,10 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
     const inert = s.locked || s.availability === "later" || greyed;
     return (
       <div ref={row} class={inert ? "row row--shortcut row--locked" : "row row--shortcut"}
-           data-row={`${rowKind}:${settingKey}`} data-space={space}>
+           data-row={`${rowKind}:${settingKey}`} data-focus={`${rowKind}:${settingKey}`} data-space={space}>
         <div class="row__text">
           <div class="row__line">
-            <span id={labelId} class="row__label">{s.label}</span>
+            <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>
             {home && (
               <button type="button" class="lives-in" aria-describedby={labelId}
                       onClick={() => revealSetting(session, space, settingKey)}>
@@ -535,7 +535,8 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
     classes.push("row--refused");
   }
   return (
-    <div ref={row} class={classes.join(" ")} data-row={`${rowKind}:${settingKey}`} data-space={space}
+    <div ref={row} class={classes.join(" ")} data-row={`${rowKind}:${settingKey}`}
+         data-focus={`${rowKind}:${settingKey}`} data-space={space}
          onFocusOut={(e) => {
            if (foundHere && !row.current?.contains(e.relatedTarget as Node | null)) {
              found.value = null;
@@ -544,7 +545,7 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
       <div class="row__text">
         <div class="row__line">
           {changed && <span class="row__changed" title="Changed from its default"><Lozenge filled /></span>}
-          <span id={labelId} class="row__label">{s.label}</span>
+          <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>
           {changed && <span class="visually-hidden">(changed from its default)</span>}
           {inherited && (
             <span class="row__inherited">

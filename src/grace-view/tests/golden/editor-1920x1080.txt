@@ -42,7 +42,7 @@ text    ink.mute       54, 966   61x20   glyphs 9 "Lightings"
 text    ink.mute       54, 998   54x20   glyphs 8 "Handbook"
 text    ink.mute       54,1030   54x20   glyphs 7 "The isle"
 fill    ground.well   272,   8  280x28   r2
-text    ink.faint     282,  12   40x20   glyphs 6 "Search"
+text    ink.faint     282,  12  169x20   glyphs 22 "Search pages and settings"
 text    ink.faint    1827,  12   61x20   glyphs 7 "F5  Close"
 fill    ground.well  1685,   8  118x28   r2
 text    ink.body     1697,  12   94x20   glyphs 13 "Quick switches"

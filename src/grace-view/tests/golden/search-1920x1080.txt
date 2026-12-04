@@ -135,6 +135,7 @@ stroke  edge         1739, 860   85x28   r2 w1 clip1
 text    ink.hi       1751, 864   61x20   clip1 glyphs 8 "Order oil"
 line    rule          292, 901 1560x1    clip1
 text    ink.hi        292, 914   22x22   clip1 glyphs 3 "Oil"
+text    ink.faint     326, 916  135x20   clip1 glyphs 17 "From the next moment"
 fill    ground.well  1572, 911  280x28   r2 clip1
 stroke  edge         1572, 911  280x28   r2 w1 clip1
 text    ink.body     1582, 915   54x20   clip1 glyphs 8 "rapeseed"

@@ -104,7 +104,7 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
     }
   };
   return (
-    <div ref={tree} role="tree" class={withIcons ? "tree tree--icons" : "tree"} aria-label={label}>
+    <div ref={tree} role="tree" class={withIcons ? "tree tree--icons" : "tree"} aria-label={label} data-space={space}>
       {items.map((item, i) => {
         const isCurrentPage = item.key === current;
         const isCurrentCategory = item.kind === "category" && route?.space === space &&
@@ -164,7 +164,9 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
             {item.kind === "category" && withIcons && (
               <span class="tree__icon">{item.category.icon && <CategoryIcon icon={item.category.icon} />}</span>
             )}
-            <span class="tree__label">{item.kind === "category" ? item.category.name : item.page?.name}</span>
+            <span class="tree__label" data-focus-label="">
+              {item.kind === "category" ? item.category.name : item.page?.name}
+            </span>
             {item.page?.tag && <span class="tag" title="Arrives in a later version">
               {item.page.tag === "wip" ? "WIP" : "Later"}
             </span>}

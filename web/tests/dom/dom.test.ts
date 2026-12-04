@@ -16,6 +16,7 @@ import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { DIST, launch, lowContrast, openFromRail, openPage, unfoldAll, violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
+import { readStructure, structureLine } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
 const built = existsSync(join(DIST, "index.html"));
@@ -214,6 +215,59 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         }
       }
       assert.deepEqual(ours.map((l) => l.trimEnd()), golden.map((l) => l.trimEnd()));
+    } finally {
+      await close();
+    }
+  });
+
+  test("each page's structure and the frame as grace-view's (the structure golden, §9.3, U6, D333)", async () => {
+    // Nothing published, as grace_view_tests writes it: every page of both spaces, each tab or a flow's step, its frame
+    // and its elements, each element's state as it first showed, every section and Advanced then opened one by one.
+    const { page, close } = await fresh(everyPage().map((s) => ({ ...s, topics: {}, paged: {} })));
+    const browserOnly = new Set(builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only === true)
+      .map((p) => `rail:page:${p.id}`)));  // the rail's alone (D258)
+    try {
+      const ours: string[] = [];
+      const visits = builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only !== true).map((p) => ({
+        space: s.pages.space, page: p, tabs: (p.tabs ?? []).map((t) => t.id),
+      })));
+      for (const v of visits) {
+        const flow = v.page.flow !== undefined;
+        for (let t = 0; t < Math.max(v.tabs.length, 1); ++t) {
+          if (flow) {
+            if (t === 0) {
+              await openFlow(page, host);
+            }
+            await stepTo(page, host, v.tabs[t]!);
+          } else {
+            await openFromRail(page, v.page.category, v.page.id);
+            const tab = page.locator("[role=tab]").nth(t);
+            if (v.tabs.length > 0 && (await tab.count()) > 0) {
+              await tab.click();
+              await page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
+            }
+          }
+          ours.push(`== ${v.space} ${v.page.id}${v.tabs.length > 0 ? `#${v.tabs[t]}` : ""}`);
+          const first = new Map<string, string[]>();
+          let now = await readStructure(page, v.space);
+          const frame = now.frame;
+          const note = () => now.page.forEach((e) => {
+            if (!first.has(e.name)) {
+              first.set(e.name, e.state);
+            }
+          });
+          note();
+          const closed = "main [data-focus][aria-expanded=false]";
+          for (let guard = 0; guard < 40 && (await page.locator(closed).count()) > 0; ++guard) {
+            await page.locator(closed).first().click();
+            now = await readStructure(page, v.space);
+            note();
+          }
+          ours.push(...frame.filter((e) => !browserOnly.has(e.name)).map((e) => structureLine(e)));
+          ours.push(...now.page.map((e) => structureLine(e, first.get(e.name) ?? e.state)));
+        }
+      }
+      assert.deepEqual(ours, goldenLines("structure.txt"));
     } finally {
       await close();
     }
