@@ -2474,3 +2474,15 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   newer field, a run of GraceUI's lint over its page data catches a minor named too low. Or, once it builds with
   GraceUI's `build.py --build ... --minor N`, the lint runs at every build.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 138. Code wraps to its block in both views (2026-12-04, D332; GraceUI 0.2.111)
+
+- **What changed.** A `document`'s code block, and a report preview's code field, now wrap each line to the block in
+  both views. A break falls after a space, or between characters in a word too long for the line, and what follows a
+  break is drawn two characters in. In game such a line used to end in an ellipsis at the block's edge (WHY§883); in
+  the browser it scrolled sideways. A tab is four spaces in game and keeps its stop of four in the browser. In game
+  only the lines in view are drawn, and a block's wrap is kept between layouts.
+- **AI › Payloads.** A prompt's long lines and the whole answer can now be read in game. Nothing to change on
+  EldenNet's side: the member and its caps stay as they are (code blocks of at most 15 KiB, the member within 60 KiB).
+  A line of a code block is no longer cut, so drop anything that worked around the ellipsis, if anything did.
+- **No change to the protocol or the ABI** (1.26, 1.14).
