@@ -599,6 +599,7 @@ class PageView {
   struct DocLink {
     std::string doc;
     std::string heading;
+    std::string text;  // its words, as drawn (U6)
   };
   std::vector<DocLink> doc_links_;  // the document's links, by their focus stops' index (D251)
   std::string doc_heading_;         // a followed link's heading, scrolled to once its document is laid out
@@ -949,6 +950,7 @@ class PageView {
   static constexpr std::size_t kTopScope = 1002;
   std::string master_topic() const;
   const protocol::Json* master_body() const;
+  void structure_editor(const Focus& f, Element& e) const;  // an editor's stop in structure() (U6, D336)
   bool has_quick() const noexcept { return pages_.quick && !pages_.quick->empty(); }
   Action quick_input(const Input& in);
   // Whether a held direction's repeat acts where focus is (D270): along the list focus is in (the rail, the top bar's

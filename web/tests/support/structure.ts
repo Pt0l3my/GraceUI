@@ -1,9 +1,10 @@
 // The structure golden's elements as the browser view's DOM shows them (§9.3, U6, D333, D334): grace-view writes
 // src/grace-view/tests/golden/structure.txt, and grace-dev --structure any space's, from its structure_dump(); these
 // are the same lines read from the page. An element is one the view marks with `data-focus` (named as grace-view's
-// focused() names it) or a rail item of the open space; its label is the text of its `data-focus-label` part (else an
-// input's placeholder, else its own text), its value its `data-focus-value` part or its control's, and its state the
-// closed set of words grace-view uses.
+// focused() names it) or a rail item of the open space; its label is its `data-focus-named` words (a control named by
+// its row or its field, as its aria-label is, D336), else the text of its `data-focus-label` part, else an input's
+// placeholder, else its own text; its value its `data-focus-value` part or its control's (a switch's or a pressed
+// button's On or Off, a range's words, a select's choice); and its state the closed set of words grace-view uses.
 import type { PwPage } from "./browser.ts";
 
 export interface Stop {
@@ -57,7 +58,9 @@ export async function readStructure(page: PwPage, space: string): Promise<{ fram
       const labelPart = el.querySelector("[data-focus-label]");
       const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
       const direction = el.getAttribute("data-direction");  // a sort's arrow, which grace-view names in words
-      const label = labelPart ? words(labelPart)
+      const named = el.getAttribute("data-focus-named");
+      const label = named !== null ? named
+        : labelPart ? words(labelPart)
         : field ? field.placeholder
         : direction !== null ? "Direction" : words(el);
       let value = "";
@@ -71,6 +74,14 @@ export async function readStructure(page: PwPage, space: string): Promise<{ fram
         value = rowValue(el);
       } else if (el.classList.contains("header-switch")) {
         value = unknown ? "" : el.getAttribute("aria-checked") === "true" ? "On" : "Off";
+      } else if (el.getAttribute("role") === "switch") {
+        value = el.getAttribute("aria-checked") === "true" ? "On" : "Off";
+      } else if (el.hasAttribute("aria-pressed")) {
+        value = el.getAttribute("aria-pressed") === "true" ? "On" : "Off";  // a map's legend entry
+      } else if (el.hasAttribute("aria-valuetext")) {
+        value = el.getAttribute("aria-valuetext") ?? "";  // a map's timeline
+      } else if (el instanceof HTMLSelectElement) {
+        value = words(el.selectedOptions[0] ?? null);
       } else if (field) {
         value = field.value;
       } else {
@@ -143,13 +154,34 @@ export function structureLine(e: Stop, state: string[] = e.state): string {
   return `${e.name}\t${e.label}\t${e.value}\t${state.join("; ")}`;
 }
 
+/** The page's elements once they hold still: read every 100 ms until four reads in a row agree. Given `activity`, the
+ * frames the page has sent its host so far, also until it has sent nothing for 1.2 s, as the space check waits: its
+ * subscriptions go a batch a second (D203), and a master list's chosen row asks for its detail after its list has come,
+ * so what a space publishes can still be on its way after a quiet 400 ms (at most 15 s). */
+async function settled(page: PwPage, space: string, activity?: () => number): Promise<{ frame: Stop[]; page: Stop[] }> {
+  let last = JSON.stringify(await readStructure(page, space));
+  let same = 1;
+  let sent = activity?.() ?? 0;
+  let quiet = 0;
+  for (let waited = 0; waited < 15000 && (same < 4 || (activity !== undefined && quiet < 1200)); waited += 100) {
+    await page.waitForTimeout(100);
+    const now = JSON.stringify(await readStructure(page, space));
+    same = now === last ? same + 1 : 1;
+    last = now;
+    const at = activity?.() ?? 0;
+    quiet = at === sent ? quiet + 100 : 0;
+    sent = at;
+  }
+  return JSON.parse(last) as { frame: Stop[]; page: Stop[] };
+}
+
 /** One block of the structure dump for the page now shown: its heading, the frame (a browser-only page's rail entry
  * left out, the rail's alone, D258), then its elements, each with its state as it first showed, every folded section
  * and Advanced then opened one by one, as grace-view's walk opens them. */
 export async function walkStructure(page: PwPage, space: string, where: string,
-                                    browserOnly: ReadonlySet<string>): Promise<string[]> {
+                                    browserOnly: ReadonlySet<string>, activity?: () => number): Promise<string[]> {
   const first = new Map<string, string[]>();
-  let now = await readStructure(page, space);
+  let now = await settled(page, space, activity);
   const frame = now.frame;
   const note = () => now.page.forEach((e) => {
     if (!first.has(e.name)) {
@@ -157,10 +189,19 @@ export async function walkStructure(page: PwPage, space: string, where: string,
     }
   });
   note();
-  const closed = "main [data-focus][aria-expanded=false]";
-  for (let guard = 0; guard < 200 && (await page.locator(closed).count()) > 0; ++guard) {
-    await page.locator(closed).first().click();
-    now = await readStructure(page, space);
+  // Each closed element opened once, in the page's order: a row's drawer closes the one open before (D256), as the
+  // walk in game opens each as it reaches it.
+  const opened = new Set<string>();
+  for (let guard = 0; guard < 200; ++guard) {
+    const names = await page.locator("main [data-focus][aria-expanded=false]").evaluateAll(
+      (els) => els.map((el) => el.getAttribute("data-focus") ?? ""));
+    const next = names.find((name) => !opened.has(name));
+    if (next === undefined) {
+      break;
+    }
+    opened.add(next);
+    await page.locator(`main [data-focus="${next.replace(/["\\]/g, "\\$&")}"]`).first().click();
+    now = await settled(page, space, activity);
     note();
   }
   return [

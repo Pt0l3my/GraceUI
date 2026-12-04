@@ -22,7 +22,13 @@ function headingId(space: string, page: string, doc: string, heading: string): s
   return domId("doc", space, page, doc, heading.toLowerCase());
 }
 
-function Spans({ spans, space, page, keys }: { spans: Span[]; space: string; page: string; keys: readonly string[] }) {
+/** A document's links in reading order, each named as grace-view names its focus stop: "link:<topic>/<n>" (U6, D336).
+ * One a drawing of the document, counted as its spans are drawn. */
+interface LinkCount { topic: string; n: number }
+
+function Spans({ spans, space, page, keys, links }: {
+  spans: Span[]; space: string; page: string; keys: readonly string[]; links: LinkCount;
+}) {
   return (
     <>
       {spans.map((s, i) => {
@@ -36,6 +42,7 @@ function Spans({ spans, space, page, keys }: { spans: Span[]; space: string; pag
           const doc = s.doc;
           return (
             <a key={i} href="#" class="doc__link" data-doc={doc} data-heading={s.heading}
+               data-focus={`link:${links.topic}/${links.n++}`}
                onClick={(e) => {
                  e.preventDefault();
                  wanted.value = { doc: `${space}/${page}/${doc}`,
@@ -54,20 +61,24 @@ function Spans({ spans, space, page, keys }: { spans: Span[]; space: string; pag
   );
 }
 
-function Block({ b, space, page, doc, keys }: { b: DocBlock; space: string; page: string; doc: string;
-                                                keys: readonly string[] }): JSX.Element {
+function Block({ b, space, page, doc, keys, links }: { b: DocBlock; space: string; page: string; doc: string;
+                                                       keys: readonly string[]; links: LinkCount }): JSX.Element {
   switch (b.kind) {
     case "heading":
       return b.level === 2
         ? <h3 class="doc__h2" id={headingId(space, page, doc, b.text)}>{b.text}</h3>
         : <h4 class="doc__h3" id={headingId(space, page, doc, b.text)}>{b.text}</h4>;
     case "paragraph":
-      return <p class="doc__p"><Spans spans={b.spans} space={space} page={page} keys={keys} /></p>;
+      return <p class="doc__p"><Spans spans={b.spans} space={space} page={page} keys={keys} links={links} /></p>;
     case "note":
-      return <aside class="doc__note"><p><Spans spans={b.spans} space={space} page={page} keys={keys} /></p></aside>;
+      return (
+        <aside class="doc__note">
+          <p><Spans spans={b.spans} space={space} page={page} keys={keys} links={links} /></p>
+        </aside>
+      );
     case "list": {
       const items = b.items.map((item, i) => (
-        <li key={i}><Spans spans={item} space={space} page={page} keys={keys} /></li>
+        <li key={i}><Spans spans={item} space={space} page={page} keys={keys} links={links} /></li>
       ));
       return b.ordered ? <ol class="doc__list">{items}</ol> : <ul class="doc__list">{items}</ul>;
     }
@@ -110,10 +121,12 @@ export function DocumentBlock({ space, block }: { space: string; block: PageBloc
   if (view.error !== undefined) {
     return <p class="empty__line">Nothing to show.</p>;
   }
+  const links: LinkCount = { topic: topic ?? "", n: 0 };
   return (
     <article class="doc" aria-label={view.title || undefined}>
       {view.title !== "" && <h2 class="doc__title">{view.title}</h2>}
-      {view.blocks.map((b, i) => <Block key={i} b={b} space={space} page={page} doc={doc} keys={master?.keys ?? []} />)}
+      {view.blocks.map((b, i) => <Block key={i} b={b} space={space} page={page} doc={doc} keys={master?.keys ?? []}
+                                        links={links} />)}
     </article>
   );
 }
