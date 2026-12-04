@@ -233,6 +233,51 @@ class Reader(unittest.TestCase):
         with self.assertRaises(report.ReportError):
             report.read_lines(path)
 
+    def test_a_clean_log_beside_the_report_passes_nothing_personal(self):  # U8
+        path = self.write("s0e-1", [header("s0e_alone"), state(), state()])
+        (path.parent / report.LOG).write_text(
+            "GraceUI: serving the browser view on http://127.0.0.1:41234/\n"
+            "GraceUI: fonts/Cinzel-Bold.ttf does not match graceui.toml (D335)\n"
+            "GraceUI: Dear ImGui 1.93.0, GraceUI 0.2.114, the back buffer's format 87\n", encoding="utf-8")
+        (path.parent / report.FAULTS).write_text("graceui.dll\neldenring.exe\n", encoding="utf-8")
+        rules = {r["rule"]: r for r in report.judge(path, {})["rules"]}
+        self.assertEqual(rules["nothing_personal"]["result"], "passed")
+        self.assertFalse(rules["nothing_personal"]["optional"])
+
+    def test_anything_personal_in_a_runs_files_fails_it_by_kind_and_line_never_by_its_text(self):  # U8
+        path = self.write("s0e-1", [header("s0e_alone"), state(), state()])
+        folder = "D" + ":\\Games\\" + "Placeholder"  # invented, built in parts
+        (path.parent / report.LOG).write_text(
+            "GraceUI: started\n"
+            f"GraceUI: opened {folder}\\graceui.toml\n"
+            "GraceUI: paired with " + "192." + "168.40.7" + "\n"
+            "GraceUI: someone" + "@" + "example.org asked\n", encoding="utf-8")
+        verdict = report.judge(path, {})
+        rule = {r["rule"]: r for r in verdict["rules"]}["nothing_personal"]
+        self.assertEqual(rule["result"], "failed")
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertIn(f"a path in {report.LOG} (line 2)", rule["detail"])
+        self.assertIn(f"a network address in {report.LOG} (line 3)", rule["detail"])
+        self.assertIn(f"an e-mail address in {report.LOG} (line 4)", rule["detail"])
+        for text in ("Placeholder", "192.168", "example.org"):
+            self.assertNotIn(text, rule["detail"])  # never repeated
+
+    def test_run_cs_answer_on_the_half_copied_folder_is_an_optional_row(self):  # U9, D335
+        lines = [header("s0e", eldennet_at_find="present"), state(consumers=2), state(consumers=2)]
+        self.assertEqual(self.results(report.judge(self.write("c-1", lines), {"folder_notice": True}))["folder_notice"],
+                         "passed")
+        verdict = report.judge(self.write("c-2", lines), {"folder_notice": False})
+        self.assertEqual(self.results(verdict)["folder_notice"], "failed")
+        self.assertEqual(verdict["verdict"], "failed")
+
+    def test_a_run_with_no_log_leaves_nothing_personal_unmeasured_and_the_run_whole(self):  # U8
+        path = self.write("s0e-1", [header("s0e_alone"), state(), state()])
+        verdict = report.judge(path, {})
+        rule = {r["rule"]: r for r in verdict["rules"]}["nothing_personal"]
+        self.assertEqual(rule["result"], "not_measured")
+        self.assertTrue(rule["optional"])
+        self.assertNotEqual(verdict["verdict"], "incomplete")
+
     def test_the_command_line_finds_reports_in_folders_and_exits_1_on_a_failure(self):
         self.write("s4-1", [header("s4"), state(), typing(passed=[0, 0, 2, 0, 0]), state()])
         self.write("s0e-1", [header("s0e", eldennet_at_find="present"), state(consumers=2), state()])

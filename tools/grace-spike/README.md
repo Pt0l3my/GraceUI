@@ -73,6 +73,19 @@ With EldenNet, injected early.
 
 If you have them, the Steam floating keyboard and Proton are rows of their own: tell us what happened.
 
+### C: GraceUI's folder, half-copied (U9; about 3 minutes; if you like)
+
+With any run's launch (A1's will do), after the others, as GraceUI 0.2.114 and later check their own folder (D335).
+
+1. In the package's `GraceUI` folder, rename `NOTICE.txt` to `NOTICE.old`.
+2. Start the run. At the title screen GraceUI's own notice must say "GraceUI's folder is damaged or half-copied:
+   NOTICE.txt does not match its graceui.toml, so GraceUI does not use it. Install GraceUI again." (it names the file
+   by its name in the folder, never a path).
+3. Load a save, press F5 and open GraceUI › Compatibility: the folder's line must say failed, with the same words, and
+   EldenNet's line its ABI minor and the GraceUI it asks for. Close the menu and quit.
+4. Rename `NOTICE.old` back to `NOTICE.txt`. Start the run once more: no notice about the folder, and the folder's line
+   says passed.
+
 ## After the runs
 
 Send the files in `%APPDATA%\EldenNet\spikes\` as EldenNet's README says, with your answers to:
@@ -80,25 +93,29 @@ Send the files in `%APPDATA%\EldenNet\spikes\` as EldenNet's README says, with y
 - Did the Tarnished stay still during the typing test (run B)? (yes or no; the camera may turn if you moved the mouse)
 - If the Steam overlay showed: was GraceUI still drawing after it closed? (yes or no)
 - If you did A1's HDR step: did the menu read well with the game's HDR on? (yes or no)
+- If you did run C: did the notice and the Compatibility page say what step 2 and step 3 say? (yes or no)
 
 We read the reports with `python3 -I tools/grace-spike/report.py <the spikes folder> --by-hand movement=yes` (and
-`steam_overlay=`, `steam_keyboard=`, `proton=`, `hdr_menu=` as you answer). A run passes when every rule it needs passes, is
-incomplete when one is not measured, and fails otherwise; a row "if you have one" never makes a run incomplete. Until
-EldenNet's recording can measure movement (once EldenNet's start is ready, S10.1.m; R1 is retired, O106), the
-movement row is your answer. Since GraceUI 0.2.24 (D220) each state line also says how far GraceUI's start got
-(`init_step`), and a run whose hooks never went in names that step in its hooks row. Since GraceUI 0.2.27 (D230) each
-state line also says how far GraceUI's first frames got (`frame_step`, 1 to 11: a Present through GraceUI's detour,
-the swap chain bound, the queue found, the atlas asked, baked, the renderer's objects made, Dear ImGui's backends
-begun, the atlas's upload submitted, the atlas on the GPU, GraceUI's first frame submitted, the game's Present returned
-after it), the observer writes a state line at once whenever that step changes, and a run that drew nothing names the
-step in its drawing row. The observer also copies GraceUI's own log lines into `graceui-log.txt` beside the report,
-never into it (the report keeps to numbers and its own words): it is GraceUI's text, with no path and no name in it,
-so read it before you send it if you like. To place a crash more closely, set `GRACE_SPIKE_STATE_MS=200` in the run's
-environment (200 to 60000 ms between state lines; 5000 by default). Since GraceUI 0.2.28 (D231) the observer also
-records faults, never handling one: a `fault` line in the report for each access violation, illegal instruction, the
-heap's corruption or the like, with the faulting thread's frames as fixed words and offsets, and `graceui-faults.txt` beside it with the
-modules' file names; a run that fell has its last fault there. The game's own routine faults show up too, once each:
-`report.py` lists them and judges none.
+`steam_overlay=`, `steam_keyboard=`, `proton=`, `hdr_menu=`, `folder_notice=` as you answer). Every run's files are also
+scanned for anything personal (U8; `nothing_personal`): a path, a user's folder, an e-mail address, a SteamID, a key or
+a network address that is not loopback's, in the report, `graceui-log.txt` or `graceui-faults.txt`, fails the run, named
+by its kind, file and line and never by its text; a run with no `graceui-log.txt` beside it leaves the rule unmeasured,
+never incomplete. A run passes when every rule it needs passes, is incomplete when one is not measured, and fails
+otherwise; a row "if you have one" never makes a run incomplete. Until EldenNet's recording can measure movement (once
+EldenNet's start is ready, S10.1.m; R1 is retired, O106), the movement row is your answer. Since GraceUI 0.2.24 (D220)
+each state line also says how far GraceUI's start got (`init_step`), and a run whose hooks never went in names that step
+in its hooks row. Since GraceUI 0.2.27 (D230) each state line also says how far GraceUI's first frames got
+(`frame_step`, 1 to 11: a Present through GraceUI's detour, the swap chain bound, the queue found, the atlas asked,
+baked, the renderer's objects made, Dear ImGui's backends begun, the atlas's upload submitted, the atlas on the GPU,
+GraceUI's first frame submitted, the game's Present returned after it), the observer writes a state line at once
+whenever that step changes, and a run that drew nothing names the step in its drawing row. The observer also copies
+GraceUI's own log lines into `graceui-log.txt` beside the report, never into it (the report keeps to numbers and its own
+words): it is GraceUI's text, with no path and no name in it, so read it before you send it if you like. To place a
+crash more closely, set `GRACE_SPIKE_STATE_MS=200` in the run's environment (200 to 60000 ms between state lines; 5000
+by default). Since GraceUI 0.2.28 (D231) the observer also records faults, never handling one: a `fault` line in the
+report for each access violation, illegal instruction, the heap's corruption or the like, with the faulting thread's
+frames as fixed words and offsets, and `graceui-faults.txt` beside it with the modules' file names; a run that fell has
+its last fault there. The game's own routine faults show up too, once each: `report.py` lists them and judges none.
 
 Since GraceUI 0.2.32 (D235) a test build guards its own heap blocks: every block graceui.dll's own code makes has
 guard bytes before and after it and is kept a while after its free, and each is checked when freed, when it leaves
@@ -129,3 +146,18 @@ display's colour space as Windows reports it (`display`), and the path GraceUI d
 HDR10, D321), and the observer writes a line at once whenever the format or the path changes. The report's `buffers`
 row lists them in order, judging nothing; GraceUI's log names the format at the first Present and after each
 ResizeBuffers.
+
+## What the runs answer of GraceUI's success criteria
+
+DESIGN §1.4's criteria that only the game can answer, and where each stands with these runs (the others are answered
+in CI: U1 by EldenNet's goldens, U5 by the server suite, U6 by the structure goldens, U7 by the contrast check).
+
+| Criterion | Answered by | Still needs |
+|---|---|---|
+| U2, no input leak | Run B: the typing test's counts, the W held across F5, B twice on a pad; `free_downs` on every state line | Proton and the Steam Deck, as rows of their own |
+| U3, every exit path closes cleanly | Run B's F5 and B; the harness's close matrix under Wine (D240) | Esc, the player's exit (the menu key twice within 2 s, Esc held 1 s) and Alt+Tab with each holder, in game |
+| U4, frame cost | Every state line's `own_p50_us` and `own_p99_us` over the newest 600 frames, recorded, not judged | A step that keeps the menu open long enough to fill those frames, at 1440p and on the Steam Deck, and a rule over it |
+| U7, legible | A1's HDR step, by hand (`hdr_menu`) | The same on a Steam Deck's screen |
+| U8, nothing personal leaves | `nothing_personal` on every run | The browser view's titles and URLs with EldenNet's pages, which EldenNet's own checks read |
+| U9, a mismatched GraceUI is explained | Run C, the half-copied folder; the harness's ABI, copies and folder scenarios | A patch dropped over the bundled copy and an older copy, with EldenNet's launcher (D88) |
+
