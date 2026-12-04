@@ -2462,6 +2462,9 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 
 ## 136. A table's row drawer draws a family's member (2026-12-04, D330; protocol 1.27, GraceUI 0.2.109)
 
+*Held, 2026-12-04: EldenNet withdrew the request before the merge and shows payloads on a page of its own, on master
+and detail (D215). Nothing here applies unless EldenNet asks for it again.*
+
 Asked by EldenNet for AI › Requests (its O183 to O187, proposal 0007): each model call's payload, sent and received,
 shown to every player under its row in both views, with no gate and no ribbon.
 
