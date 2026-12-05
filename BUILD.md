@@ -196,7 +196,10 @@ None failed.
 A mod's log line (D323) has a fuzzer of its own beside them, `grace_mod_log_fuzz`: its first byte picks the level, its
 second the room for the line (0 to 255 bytes), and the rest is the text. A made line must end within its room, be UTF-8
 with no control character and start with the mod's id and its level's word; a refused one must be so for the rule's
-own reason. Its seeds are in `src/grace-abi/fuzz/corpus/mod-log/` (a plain line, control characters, a cut, a refusal):
+own reason. Since D348 it also runs the log's two scrubs (`names_a_path`, `names_something_personal`) over the text,
+its cut and the made line, which must read nothing outside them, and a plain line made whole must scrub as its text
+does (2.6 million runs in 10 minutes when added, none failed). Its seeds are in `src/grace-abi/fuzz/corpus/mod-log/`
+(a plain line, control characters, a cut, a refusal):
 
 ```sh
 cmake --build build-linux-fuzz --target grace_mod_log_fuzz
