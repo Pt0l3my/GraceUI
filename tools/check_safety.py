@@ -84,7 +84,7 @@ PURE_MODULES = {"src/grace-input/": ("grace_input",), "src/grace-abi/": ("grace_
                 "src/grace-tokens/": ("grace_tokens",), "src/grace-protocol/": ("grace_protocol",),
                 "src/grace-serve/": ("grace_serve_core",), "src/grace-pages/": ("grace_pages",),
                 "src/grace-view/": ("grace_view",), "src/grace-draw/": ("grace_draw",),
-                "src/grace-guard/": ("grace_guard",)}
+                "src/grace-guard/": ("grace_guard",), "src/grace-desktop/": ("grace_desktop",)}
 # What a pure module may link: nlohmann/json, header-only, for grace-protocol (D159); and other pure modules, for the
 # in-game views (D162) and a space's settings store (D167).
 PURE_MAY_LINK = {"grace_protocol": ("gu_nlohmann_json",), "grace_pages": ("grace_protocol",),
