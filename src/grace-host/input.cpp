@@ -94,9 +94,11 @@ constinit std::atomic<std::uint32_t> g_test_world{0};
 constinit std::atomic<bool> g_off{false};
 constinit std::atomic<std::uint32_t> g_last_granted{0};
 
-// The cursor's confinement before a holder took the mouse (§5.2), put back at the close. Set only after the cursor is
-// confined, so that a close that finds it unset leaves the granting thread to undo its own confinement.
+// The cursor's confinement before a holder took the mouse (§5.2), put back once no holder takes it. GraceUI's own
+// thread alone confines and frees it (follow_cursor, G46 §3.5), in the order the holders came and went, so that two
+// holders' grants and closes on two threads never interleave their confinements (D352's P2).
 constinit std::atomic<bool> g_clipped{false};
+constinit std::atomic<bool> g_reclip{false};  // the window moved or resized while the cursor was confined
 constinit std::atomic<std::int32_t> g_saved_clip[4]{};
 // The cursor where a grant found it, in client pixels, read by the thread that asked for input (the window's thread at
 // the menu key, a mod's own thread for its request), so that the holder's first frame starts its pointer there with no
@@ -636,7 +638,22 @@ void set_client_size(std::int32_t width, std::int32_t height) noexcept {
 
 void window_moved() noexcept {
   if (g_clipped.load(std::memory_order_acquire) && g_capture.holder().takes(grace::input::want_mouse)) {
+    g_reclip.store(true, std::memory_order_release);
+    hooks::wake();  // GraceUI's thread confines it to the window's new place
+  }
+}
+
+void follow_cursor() noexcept {
+  const Holder now = g_capture.holder();
+  const bool wanted = now.phase == Phase::active && now.takes(grace::input::want_mouse);
+  const bool clipped = g_clipped.load(std::memory_order_acquire);
+  if (wanted && !clipped) {
+    confine_cursor(true);
+    g_reclip.store(false, std::memory_order_relaxed);
+  } else if (wanted && g_reclip.exchange(false, std::memory_order_acq_rel)) {
     confine_cursor(false);
+  } else if (!wanted && clipped) {
+    restore_cursor();
   }
 }
 
@@ -694,19 +711,10 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
       g_last_granted.exchange(answer.holder.generation, std::memory_order_acq_rel) != answer.holder.generation) {
     log_line("%s holds input", kind_name(answer.holder.kind));
     if ((answer.holder.wants & grace::input::want_mouse) != 0) {
-      const bool confined = confine_cursor(true);
-      if (confined) {
-        // The holder may have ended between its grant and the confinement (focus loss, on the window's thread), and
-        // that close found nothing to put back: the confinement is undone here. g_clipped is stored above, the holder
-        // read below, and closed() fences between its close and its own look at g_clipped: one of the two undoes it.
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        const Holder now = g_capture.holder();
-        if (now.phase != Phase::active || now.generation != answer.holder.generation) {
-          restore_cursor();
-        }
-      }
-      // Here, on the asking thread, not in the holder's first frame, and after the confinement (D343, D346).
-      note_grant_cursor(answer.holder.generation, confined);
+      hooks::wake();  // GraceUI's thread confines the cursor (follow_cursor, G46 §3.5)
+      // Here, on the asking thread, not in the holder's first frame (D343, D346): inside the client area, where the
+      // confinement that follows leaves it.
+      note_grant_cursor(answer.holder.generation, true);
     }
   }
   return answer;
@@ -742,15 +750,12 @@ void closed(const Holder& holder) noexcept {
   if (!holder.holds()) {
     return;  // nobody was closed here
   }
-  std::atomic_thread_fence(std::memory_order_seq_cst);  // the close above, g_clipped below (request() pairs with it)
-  restore_cursor();
+  hooks::wake();  // GraceUI's thread frees the cursor (follow_cursor, G46 §3.5)
   const grace::input::LastClose last = g_capture.last_close();
   log_line("%s no longer holds input: %s", kind_name(holder.kind),
            last.holder.generation == holder.generation ? closed_name(last.why) : "closed");
-  if (holder.kind == Kind::menu || steam::keyboard_open()) {
-    hooks::wake();  // the menu's part of the close routine runs on GraceUI's thread: it stops watching mods' topics,
-                    // and a Steam keyboard opened for the holder closes there (D276)
-  }
+  // The menu's part of the close routine runs on GraceUI's thread, woken above: it stops watching mods' topics, its
+  // desktop's windows close (G46), and a Steam keyboard opened for the holder closes there (D276).
   if (grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire); mail != nullptr) {
     // Its mod hears why, after its other events (D176): the reason recorded for this holder, else released.
     const auto why = last.holder.generation == holder.generation ? last.why : grace::input::Closed::released;

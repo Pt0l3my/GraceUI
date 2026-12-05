@@ -935,6 +935,7 @@ void move_filter() noexcept {
     draw_alloc::check_heap_when_due();
 #endif
     log_drain();
+    input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
     draw::serve_present();  // the mods whose on_present callbacks the present thread suspended (D259)
     move_filter();

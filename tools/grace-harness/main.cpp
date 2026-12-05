@@ -391,6 +391,12 @@ std::wstring settings_file_of(const std::wstring& dll) {
   return (slash == std::wstring::npos ? std::wstring() : dll.substr(0, slash + 1)) + L"user\\settings.json";
 }
 
+// The windows' remembered places beside it: user\windows.toml (G46, proposal 0019 §6).
+std::wstring windows_file_of(const std::wstring& dll) {
+  const std::size_t slash = dll.find_last_of(L"\\/");
+  return (slash == std::wstring::npos ? std::wstring() : dll.substr(0, slash + 1)) + L"user\\windows.toml";
+}
+
 void pump_messages() {
   MSG message;
   if (g_ansi) {
@@ -817,6 +823,8 @@ struct GraceUi {
   decltype(&GraceUI_Test_GetSetting) get_setting = nullptr;
   decltype(&GraceUI_Test_GetTopic) get_topic = nullptr;
   decltype(&GraceUI_Test_GetMenuBounds) get_menu_bounds = nullptr;
+  decltype(&GraceUI_Test_GetDesktop) get_desktop = nullptr;  // G46
+  decltype(&GraceUI_Test_GetWindow) get_window = nullptr;
   decltype(&GraceUI_Test_SetAntiCheatRecheck) set_anti_cheat_recheck = nullptr;
   decltype(&GraceUI_Test_MenuShows) menu_shows = nullptr;
   decltype(&GraceUI_Test_MenuPage) menu_page = nullptr;
@@ -830,6 +838,7 @@ struct GraceUi {
   bool load(const std::wstring& path) {
     if (!g_keep_settings) {  // every scenario starts from GraceUI's defaults, unless it reads what another kept (D179)
       DeleteFileW(settings_file_of(path).c_str());
+      DeleteFileW(windows_file_of(path).c_str());  // and with no window's place remembered (G46)
     }
     module = LoadLibraryW(path.c_str());
     return module != nullptr && bind();
@@ -878,6 +887,8 @@ struct GraceUi {
     get_setting = function_of<decltype(get_setting)>(module, "GraceUI_Test_GetSetting");
     get_topic = function_of<decltype(get_topic)>(module, "GraceUI_Test_GetTopic");
     get_menu_bounds = function_of<decltype(get_menu_bounds)>(module, "GraceUI_Test_GetMenuBounds");
+    get_desktop = function_of<decltype(get_desktop)>(module, "GraceUI_Test_GetDesktop");
+    get_window = function_of<decltype(get_window)>(module, "GraceUI_Test_GetWindow");
     set_anti_cheat_recheck = function_of<decltype(set_anti_cheat_recheck)>(module, "GraceUI_Test_SetAntiCheatRecheck");
     menu_shows = function_of<decltype(menu_shows)>(module, "GraceUI_Test_MenuShows");
     menu_page = function_of<decltype(menu_page)>(module, "GraceUI_Test_MenuPage");
@@ -889,6 +900,7 @@ struct GraceUi {
     set_network_addresses = function_of<decltype(set_network_addresses)>(module, "GraceUI_Test_SetNetworkAddresses");
     return pad_state != nullptr && get_hook_lead != nullptr && get_server != nullptr && get_heap_guard != nullptr && heap_guard_probe != nullptr && get_pairing_code != nullptr && set_network_addresses != nullptr && get_menu != nullptr && get_setting != nullptr && get_topic != nullptr &&
            get_menu_bounds != nullptr && set_anti_cheat_recheck != nullptr && menu_shows != nullptr && menu_page != nullptr &&
+           get_desktop != nullptr && get_window != nullptr &&
            init_step != nullptr &&
            panel_published != nullptr && set_first_request_delay != nullptr && turn_off_render != nullptr && set_atlas_limit != nullptr &&
            version != nullptr && request_api != nullptr && set_panel != nullptr && get_state != nullptr &&
@@ -963,6 +975,15 @@ struct GraceUi {
     out.size = sizeof out;
     if (get_heap_guard(&out) == 0) {
       fatal("GraceUI_Test_GetHeapGuard refused");
+    }
+    return out;
+  }
+
+  GraceUiTestDesktop desktop() const {
+    GraceUiTestDesktop out{};
+    out.size = sizeof out;
+    if (get_desktop(&out) == 0) {
+      fatal("GraceUI_Test_GetDesktop refused");
     }
     return out;
   }
@@ -6092,6 +6113,381 @@ void run_menu_map(const std::wstring& dll) {
         on_isle ? "yes" : "NO", found ? "yes" : "NO", lamp ? "yes" : "NO", detail ? "shown" : "NOT SHOWN",
         walk_ended ? "yes" : "NO", seen_commands.size(), seen.dump().c_str());
   grace.print_log();
+}
+
+// ---- GraceUI's desktop (G46, proposal 0019): two mods' windows inside GraceUI's area, over the menu. Each window's
+// content is one solid quad of its mod's; GraceUI draws its frame. Opened with open_window, focused by a click, moved
+// by its title bar, closed by Escape and by its close button, cycled with View and RB, and closed with the whole
+// desktop by F5 and by danger; each change told to its mod as GRACEUI_EVENT_WINDOW, and its keys and clicks to it
+// alone.
+void run_desktop(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  // The back buffer's pixels (where GraceUI places windows) as the window's client area's, where the mouse is posted.
+  RECT client{};
+  GetClientRect(window, &client);
+  const float to_x = client.right > 0 ? static_cast<float>(client.right) / 1920.0f : 1.0f;
+  const float to_y = client.bottom > 0 ? static_cast<float>(client.bottom) / 1080.0f : 1.0f;
+  const auto mouse = [&](UINT message, float x, float y, WPARAM wparam = 0) {
+    post_mouse(window, message, x * to_x, y * to_y, wparam);
+  };
+  constexpr Colour kOne{200, 60, 160};
+  constexpr Colour kTwo{60, 170, 220};
+  const char* caps = "panels textures hotkeys holder-events windows";
+  const Connected one_mod = connect(table, request_for("desk-one", GRACEUI_VERSION_PACK(0, 1, 0), "Desk one", caps));
+  const Connected two_mod = connect(table, request_for("desk-two", GRACEUI_VERSION_PACK(0, 1, 0), "Desk two", caps));
+  HarnessMod one{table, one_mod.answer.consumer, 0};
+  HarnessMod two{table, two_mod.answer.consumer, 0};
+  const std::uint32_t white[16] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                   0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                   0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+  const GraceUiStatus white_one = one.texture(4, 4, white, one.white);
+  const GraceUiStatus white_two = two.texture(4, 4, white, two.white);
+  const auto window_desc = [](const char* key, std::uint32_t flags, float w, float h, std::uint32_t anchor, float x,
+                              float y) {
+    GraceUiWindowDesc desc{};
+    desc.size = sizeof desc;
+    desc.flags = flags;
+    desc.key = key;
+    desc.key_length = std::strlen(key);
+    desc.width = w;
+    desc.height = h;
+    desc.anchor = anchor;
+    desc.x = x;
+    desc.y = y;
+    return desc;
+  };
+  GraceUiWindowDesc lamps = window_desc("lamps", GRACEUI_WINDOW_RESIZABLE, 400, 300, GRACEUI_ANCHOR_CENTRE, 0, 0);
+  GraceUiWindowDesc ledger =
+      window_desc("ledger", GRACEUI_WINDOW_TAKES_ESCAPE, 300, 200, GRACEUI_ANCHOR_TOP_LEFT, 60, 60);
+  std::uint64_t first = 0;
+  std::uint64_t second = 0;
+  const GraceUiStatus made_one = table->create_window(one.me, &lamps, &first);
+  const GraceUiStatus made_two = table->create_window(two.me, &ledger, &second);
+  std::uint64_t again = 0;
+  const GraceUiStatus same_key = table->create_window(one.me, &lamps, &again);
+  GraceUiConnectRequest older = request_for("desk-old", GRACEUI_VERSION_PACK(0, 1, 0), "Desk old", caps);
+  older.abi_minor = 15;
+  const Connected old_mod = connect(table, older);
+  const GraceUiStatus old_window = table->create_window(old_mod.answer.consumer, &lamps, &again);
+  const GraceUiStatus shown = table->show_panel(one.me, first);
+  GraceUiInputRequest held{};
+  held.size = sizeof held;
+  held.kind = GRACEUI_HOLDER_PANEL;
+  held.wants = 7;
+  held.panel = first;
+  GraceUiInputAnswer held_answer{};
+  held_answer.size = sizeof held_answer;
+  const GraceUiStatus held_status = table->request_input(one.me, &held, &held_answer);
+  const GraceUiStatus drawn_one = one.quad(first, 400, 300, kOne);
+  const GraceUiStatus drawn_two = two.quad(second, 300, 200, kTwo);
+  check(white_one == GRACEUI_OK && white_two == GRACEUI_OK && made_one == GRACEUI_OK && made_two == GRACEUI_OK &&
+            same_key == GRACEUI_REFUSED && old_window == GRACEUI_REFUSED && shown == GRACEUI_REFUSED &&
+            held_status == GRACEUI_REFUSED && drawn_one == GRACEUI_OK && drawn_two == GRACEUI_OK &&
+            grace.desktop().open == 0,
+        "desktop: windows made", "two mods' windows: %s, %s (closed: %u open); the same key again %s, a mod built for "
+        "1.15 %s; show_panel %s, request_input %s; their lists %s, %s",
+        status_name(made_one), status_name(made_two), grace.desktop().open, status_name(same_key),
+        status_name(old_window), status_name(shown), status_name(held_status), status_name(drawn_one),
+        status_name(drawn_two));
+
+  // A window's events, polled with an event of ABI 1.16's size.
+  const auto next = [&](GraceUiConsumer me) {
+    GraceUiEvent event{};
+    event.size = sizeof event;
+    if (table->poll(me, &event) != GRACEUI_OK) {
+      event.kind = GRACEUI_EVENT_NONE;
+    }
+    return event;
+  };
+  const auto drain = [&](GraceUiConsumer me) {
+    std::vector<GraceUiEvent> out;
+    for (int i = 0; i < 64; ++i) {
+      const GraceUiEvent event = next(me);
+      if (event.kind == GRACEUI_EVENT_NONE) {
+        break;
+      }
+      out.push_back(event);
+    }
+    return out;
+  };
+  const auto describe_events = [](const std::vector<GraceUiEvent>& events) {
+    std::string text;
+    for (const GraceUiEvent& e : events) {
+      char part[96];
+      if (e.kind == GRACEUI_EVENT_WINDOW) {
+        static const char* const kWhat[] = {"?", "opened", "closed", "focused", "unfocused", "resized"};
+        static const char* const kWhy[] = {"", "(button)", "(escape)", "(desktop)", "(danger)", "(mod)"};
+        const bool closed = e.window_event == GRACEUI_WINDOW_CLOSED && e.window_why <= 5;
+        std::snprintf(part, sizeof part, "%s%s", e.window_event <= 5 ? kWhat[e.window_event] : "?",
+                      closed ? kWhy[e.window_why] : "");
+      } else {
+        std::snprintf(part, sizeof part, "kind %u", e.kind);
+      }
+      text += text.empty() ? "" : " ";
+      text += part;
+    }
+    return text.empty() ? std::string("none") : text;
+  };
+  const auto window_events = [&](GraceUiConsumer me) {
+    frames(game, 4);
+    std::vector<GraceUiEvent> out;
+    for (int i = 0; i < 20; ++i) {
+      for (const GraceUiEvent& e : drain(me)) {
+        out.push_back(e);
+      }
+      if (!out.empty()) {
+        frames(game, 2);
+        for (const GraceUiEvent& e : drain(me)) {
+          out.push_back(e);
+        }
+        break;
+      }
+      frames(game, 1);
+    }
+    return out;
+  };
+  const auto has = [](const std::vector<GraceUiEvent>& events, std::uint32_t what, std::uint32_t why = 0) {
+    for (const GraceUiEvent& e : events) {
+      if (e.kind == GRACEUI_EVENT_WINDOW && e.window_event == what && (why == 0 || e.window_why == why)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const auto where = [&](std::uint64_t panel) {
+    std::array<float, 8> out{};
+    grace.get_window(panel, out.data());
+    return out;
+  };
+  const auto open = [&](const HarnessMod& mod, std::uint64_t panel) {
+    GraceUiInputAnswer answer{};
+    answer.size = sizeof answer;
+    table->open_window(mod.me, panel, &answer);
+    return answer;
+  };
+
+  // 1. open_window: the desktop opens (the menu's holder) with the window in front; opened with its size, focused.
+  const GraceUiInputAnswer opened_one = open(one, first);
+  const std::vector<GraceUiEvent> one_opened = window_events(one.me);
+  GraceUiEvent opened_event{};
+  for (const GraceUiEvent& e : one_opened) {
+    if (e.kind == GRACEUI_EVENT_WINDOW && e.window_event == GRACEUI_WINDOW_OPENED) {
+      opened_event = e;
+    }
+  }
+  GraceUiTestDesktop desk = grace.desktop();
+  const GraceUiTestMenu menu_open = grace.menu();
+  const std::array<float, 8> at_one = where(first);
+  Frame frame = game.frame_and_read(kBaseline, PresentWith::present);
+  std::string why;
+  const UINT cx = static_cast<UINT>(at_one[4] + at_one[6] / 2);
+  const UINT cy = static_cast<UINT>(at_one[5] + at_one[7] / 2);
+  // Away from the Grace pointer, which starts at the display's centre.
+  const bool content_drawn = pixel_is(frame, static_cast<UINT>(at_one[4] + 30),
+                                      static_cast<UINT>(at_one[5] + at_one[7] - 30), kOne, "its content", why, 12);
+  const bool frame_drawn = !close_to(frame.at(static_cast<UINT>(at_one[0] + 60), static_cast<UINT>(at_one[1] + 8)),
+                                     kOne, 30);
+  check(opened_one.answer == GRACEUI_INPUT_GRANTED && has(one_opened, GRACEUI_WINDOW_OPENED) &&
+            has(one_opened, GRACEUI_WINDOW_FOCUSED) && opened_event.window_width == 400 &&
+            opened_event.window_height == 300 &&
+            menu_open.open == 1 && desk.open == 1 && desk.focus == first && content_drawn && frame_drawn,
+        "desktop: open_window", "answer %s; its events %s (%.0fx%.0f); the menu %s; %u window(s) open, focus %s; at "
+        "%.0f,%.0f %.0fx%.0f, its content at %.0f,%.0f %.0fx%.0f%s; its title bar GraceUI's: %s",
+        answer_name(opened_one.answer), describe_events(one_opened).c_str(), opened_event.window_width,
+        opened_event.window_height, menu_open.open == 1 ? "open" : "CLOSED",
+        desk.open, desk.focus == first ? "the window" : "NOT IT", at_one[0], at_one[1], at_one[2], at_one[3],
+        at_one[4], at_one[5], at_one[6], at_one[7], why.c_str(), frame_drawn ? "yes" : "NO");
+
+  // 2. The second mod's window joins it, in front, with the focus; the first hears unfocused.
+  const GraceUiInputAnswer opened_two = open(two, second);
+  const std::vector<GraceUiEvent> two_opened = window_events(two.me);
+  const std::vector<GraceUiEvent> one_unfocused = window_events(one.me);
+  desk = grace.desktop();
+  const std::array<float, 8> at_two = where(second);
+  check(opened_two.answer == GRACEUI_INPUT_GRANTED && has(two_opened, GRACEUI_WINDOW_OPENED) &&
+            has(two_opened, GRACEUI_WINDOW_FOCUSED) && has(one_unfocused, GRACEUI_WINDOW_UNFOCUSED) &&
+            desk.open == 2 && desk.focus == second && desk.front == second,
+        "desktop: a second mod's window", "answer %s; its events %s; the first's %s; %u open, focus and front the "
+        "second's: %s, %s; at %.0f,%.0f",
+        answer_name(opened_two.answer), describe_events(two_opened).c_str(), describe_events(one_unfocused).c_str(),
+        desk.open, desk.focus == second ? "yes" : "NO", desk.front == second ? "yes" : "NO", at_two[4], at_two[5]);
+
+  // 3. A click in the first's content: it takes the focus, comes to the front, and its mod gets the press, in its
+  // content's pixels.
+  mouse(WM_MOUSEMOVE, static_cast<float>(cx), static_cast<float>(cy));
+  frames(game, 2);
+  mouse(WM_LBUTTONDOWN, static_cast<float>(cx), static_cast<float>(cy), MK_LBUTTON);
+  mouse(WM_LBUTTONUP, static_cast<float>(cx), static_cast<float>(cy));
+  const std::vector<GraceUiEvent> clicked = window_events(one.me);
+  const std::vector<GraceUiEvent> two_lost = window_events(two.me);
+  bool pressed = false;
+  float press_x = -1;
+  float press_y = -1;
+  for (const GraceUiEvent& e : clicked) {
+    if (e.kind == GRACEUI_EVENT_POINTER && e.button_event != 0 && e.pressed != 0 && e.panel_id == first) {
+      pressed = true;
+      press_x = e.x;
+      press_y = e.y;
+    }
+  }
+  desk = grace.desktop();
+  check(pressed && std::fabs(press_x - at_one[6] / 2) <= 2 && std::fabs(press_y - at_one[7] / 2) <= 2 &&
+            has(clicked, GRACEUI_WINDOW_FOCUSED) && has(two_lost, GRACEUI_WINDOW_UNFOCUSED) && desk.focus == first &&
+            desk.front == first,
+        "desktop: a click focuses", "the first's events %s; its press %s at %.0f,%.0f in its content; the second's %s; "
+        "focus and front the first's: %s, %s",
+        describe_events(clicked).c_str(), pressed ? "came" : "MISSING", press_x, press_y,
+        describe_events(two_lost).c_str(), desk.focus == first ? "yes" : "NO", desk.front == first ? "yes" : "NO");
+
+  // 4. A key while it has the focus: its mod's alone, with the window's id; the menu takes nothing.
+  const std::uint32_t inputs_before = grace.menu().inputs;
+  press(window, 'K', 0x25);
+  const std::vector<GraceUiEvent> keyed = window_events(one.me);
+  const std::vector<GraceUiEvent> two_keys = drain(two.me);
+  bool key_down = false;
+  for (const GraceUiEvent& e : keyed) {
+    key_down = key_down || (e.kind == GRACEUI_EVENT_KEY && e.key == 'K' && e.pressed != 0 && e.panel_id == first);
+  }
+  check(key_down && two_keys.empty() && grace.menu().inputs == inputs_before, "desktop: keys to the focused window",
+        "K: the first's events %s, a press %s; the second's %s; the menu's inputs %u then %u",
+        describe_events(keyed).c_str(), key_down ? "yes" : "NO", describe_events(two_keys).c_str(), inputs_before,
+        grace.menu().inputs);
+
+  // 5. Its title bar dragged: it moves, whole, and its place is kept for the next opening.
+  const float tx = at_one[0] + 60;
+  const float ty = at_one[1] + 10;
+  mouse(WM_MOUSEMOVE, tx, ty);
+  frames(game, 2);
+  mouse(WM_LBUTTONDOWN, tx, ty, MK_LBUTTON);
+  frames(game, 2);
+  mouse(WM_MOUSEMOVE, tx + 100, ty + 50, MK_LBUTTON);
+  frames(game, 2);
+  mouse(WM_LBUTTONUP, tx + 100, ty + 50);
+  frames(game, 6);
+  const std::array<float, 8> moved = where(first);
+  desk = grace.desktop();
+  frame = game.frame_and_read(kBaseline, PresentWith::present);
+  why.clear();
+  const bool moved_drawn = pixel_is(frame, static_cast<UINT>(moved[4] + 30),
+                                    static_cast<UINT>(moved[5] + moved[7] - 30), kOne, "moved", why, 12);
+  check(std::fabs(moved[4] - at_one[4] - 100) <= 1 && std::fabs(moved[5] - at_one[5] - 50) <= 1 && desk.places >= 1 &&
+            moved_drawn,
+        "desktop: a title bar dragged", "content from %.0f,%.0f to %.0f,%.0f; places kept %u%s", at_one[4], at_one[5],
+        moved[4], moved[5], desk.places, why.c_str());
+
+  // 6. Escape on the first, which does not take it: it closes, told why; the second takes the focus. Escape on the
+  // second, which takes it: its mod's key.
+  drain(one.me);
+  drain(two.me);
+  press(window, VK_ESCAPE, 0x01);
+  const std::vector<GraceUiEvent> escaped = window_events(one.me);
+  const std::vector<GraceUiEvent> two_focused = window_events(two.me);
+  press(window, VK_ESCAPE, 0x01);
+  const std::vector<GraceUiEvent> two_escape = window_events(two.me);
+  bool escape_key = false;
+  for (const GraceUiEvent& e : two_escape) {
+    escape_key = escape_key || (e.kind == GRACEUI_EVENT_KEY && e.key == VK_ESCAPE && e.panel_id == second);
+  }
+  desk = grace.desktop();
+  check(has(escaped, GRACEUI_WINDOW_CLOSED, GRACEUI_WINDOW_BY_ESCAPE) && has(two_focused, GRACEUI_WINDOW_FOCUSED) &&
+            escape_key && desk.open == 1 && desk.focus == second && grace.menu().open == 1,
+        "desktop: Escape", "the first's events %s; the second's %s, then %s (its key %s); %u open, the menu %s",
+        describe_events(escaped).c_str(), describe_events(two_focused).c_str(), describe_events(two_escape).c_str(),
+        escape_key ? "yes" : "NO", desk.open, grace.menu().open == 1 ? "open" : "CLOSED");
+
+  // 7. The second's close button: it closes, told why; the menu stays open, with nothing over it.
+  const std::array<float, 8> at_second = where(second);
+  const float bx = at_second[0] + at_second[2] - 12;
+  const float by = at_second[1] + 12;
+  mouse(WM_MOUSEMOVE, bx, by);
+  frames(game, 2);
+  mouse(WM_LBUTTONDOWN, bx, by, MK_LBUTTON);
+  mouse(WM_LBUTTONUP, bx, by);
+  const std::vector<GraceUiEvent> buttoned = window_events(two.me);
+  desk = grace.desktop();
+  check(has(buttoned, GRACEUI_WINDOW_CLOSED, GRACEUI_WINDOW_BY_CLOSE_BUTTON) && desk.open == 0 &&
+            grace.menu().open == 1,
+        "desktop: the close button", "at %.0f,%.0f: the second's events %s; %u open; the menu %s", bx, by,
+        describe_events(buttoned).c_str(), desk.open, grace.menu().open == 1 ? "open" : "CLOSED");
+
+  // 8. Opened again: where the player left it.
+  open(one, first);
+  window_events(one.me);
+  const std::array<float, 8> reopened = where(first);
+  check(std::fabs(reopened[4] - moved[4]) <= 1 && std::fabs(reopened[5] - moved[5]) <= 1,
+        "desktop: its place remembered", "reopened at %.0f,%.0f, left at %.0f,%.0f", reopened[4], reopened[5],
+        moved[4], moved[5]);
+
+  // 9. View with RB: the focus cycles to the menu, then back to the window; the pad's buttons go to the window's mod.
+  const auto pad_chord = [&](std::uint32_t buttons) {
+    grace.pad_state(0, XINPUT_GAMEPAD_BACK, 0, 0, 0, 0, 0, 0);
+    frames(game, 2);
+    grace.pad_state(0, XINPUT_GAMEPAD_BACK | buttons, 0, 0, 0, 0, 0, 0);
+    frames(game, 2);
+    grace.pad_state(0, 0, 0, 0, 0, 0, 0, 0);
+    frames(game, 4);
+  };
+  frames(game, 2);
+  grace.pad_state(0, 0, 0, 0, 0, 0, 0, 0);
+  frames(game, 2);
+  pad_chord(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+  const GraceUiTestDesktop cycled = grace.desktop();
+  pad_chord(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+  const GraceUiTestDesktop back = grace.desktop();
+  drain(one.me);
+  grace.pad_state(0, XINPUT_GAMEPAD_A, 0, 0, 0, 0, 0, 0);
+  frames(game, 2);
+  grace.pad_state(0, 0, 0, 0, 0, 0, 0, 0);
+  const std::vector<GraceUiEvent> pad_events = window_events(one.me);
+  bool pad_a = false;
+  for (const GraceUiEvent& e : pad_events) {
+    pad_a = pad_a || (e.kind == GRACEUI_EVENT_PAD && e.button == XINPUT_GAMEPAD_A && e.panel_id == first);
+  }
+  check(cycled.focused == 0 && back.focus == first && pad_a, "desktop: the pad",
+        "View and RB: the focus on %s, then on %s; A: the window's events %s (A %s)",
+        cycled.focused == 0 ? "the menu" : "A WINDOW", back.focus == first ? "the window" : "NOT IT",
+        describe_events(pad_events).c_str(), pad_a ? "yes" : "NO");
+
+  // 10. F5 closes the whole desktop: the window closes, told why; danger likewise, after open_window opens it again.
+  press(window, VK_F5, kScanF5);
+  const std::vector<GraceUiEvent> by_f5 = window_events(one.me);
+  const GraceUiTestDesktop after_f5 = grace.desktop();
+  const bool menu_closed = grace.menu().open == 0;
+  open(one, first);
+  window_events(one.me);
+  grace.set_world(GRACEUI_TEST_WORLD_DANGER);
+  const std::vector<GraceUiEvent> by_danger = window_events(one.me);
+  const GraceUiInputAnswer in_danger = open(one, first);
+  grace.set_world(0);
+  frames(game, 4);
+  check(has(by_f5, GRACEUI_WINDOW_CLOSED, GRACEUI_WINDOW_BY_DESKTOP) && after_f5.open == 0 && menu_closed &&
+            has(by_danger, GRACEUI_WINDOW_CLOSED, GRACEUI_WINDOW_BY_DANGER) &&
+            in_danger.answer == GRACEUI_INPUT_NOT_NOW && in_danger.why == GRACEUI_NOT_NOW_DANGER,
+        "desktop: closed whole", "F5: %s, %u open, the menu %s; danger: %s; open_window in danger %s",
+        describe_events(by_f5).c_str(), after_f5.open, menu_closed ? "closed" : "OPEN",
+        describe_events(by_danger).c_str(), answer_name(in_danger.answer));
+
+  // 11. A mod gone: its window leaves the desktop, and the desktop stays usable.
+  open(one, first);
+  open(two, second);
+  frames(game, 4);
+  const GraceUiTestDesktop both = grace.desktop();
+  table->disconnect(two.me);
+  frames(game, 4);
+  const GraceUiTestDesktop after_gone = grace.desktop();
+  press(window, VK_F5, kScanF5);
+  frames(game, 4);
+  check(both.open == 2 && after_gone.open == 1 && after_gone.focus == first && grace.desktop().open == 0,
+        "desktop: a mod gone", "%u open, then %u after its disconnect (focus the first's: %s); F5 closed it: %u open",
+        both.open, after_gone.open, after_gone.focus == first ? "yes" : "NO", grace.desktop().open);
 }
 
 void run_menu_space(const std::wstring& dll) {
@@ -12971,6 +13367,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-map") {
     std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
     run_menu_map(dll);
+  } else if (scenario == L"desktop") {
+    std::printf("-- scenario: two mods' windows in GraceUI's desktop (G46)\n");
+    run_desktop(dll);
   } else if (scenario == L"menu-space") {
     std::printf("-- scenario: the in-game menu on mods' spaces, with GraceUI's at the rail's foot (D171)\n");
     run_menu_space(dll);
@@ -13101,7 +13500,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"menu-map", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"menu-map", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

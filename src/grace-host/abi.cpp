@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "anticheat.h"
+#include "desktop.h"
 #include "display.h"
 #include "steam.h"
 #include "counters.h"
@@ -445,6 +446,27 @@ std::uint64_t test_log_count() noexcept { return log_count(); }
 std::uint32_t test_menu_bounds(const char* name, float* out) noexcept {
   float values[8] = {};
   if (out == nullptr || !menu::test_bounds(name, values)) {
+    return 0;
+  }
+  std::copy(std::begin(values), std::end(values), out);
+  return 1;
+}
+
+void test_fill_desktop(GraceUiTestDesktop& out) noexcept {
+  desk::TestView view;
+  desk::test_view(view);
+  out.open = view.open;
+  out.focused = view.focused;
+  out.layout = view.layout;
+  out.focus = view.focus;
+  out.front = view.front;
+  std::copy(std::begin(view.area), std::end(view.area), std::begin(out.area));
+  out.places = view.places;
+}
+
+std::uint32_t test_window(std::uint64_t panel, float* out) noexcept {
+  float values[8] = {};
+  if (out == nullptr || !desk::test_window(panel, values)) {
     return 0;
   }
   std::copy(std::begin(values), std::end(values), out);

@@ -195,6 +195,8 @@ void test_fill_menu(GraceUiTestMenu& out) noexcept;
 std::uint32_t test_copy_setting(const char* key, char* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_copy_topic(const char* topic, char* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_menu_bounds(const char* name, float* out) noexcept;
+void test_fill_desktop(GraceUiTestDesktop& out) noexcept;           // GraceUI's desktop (G46)
+std::uint32_t test_window(std::uint64_t panel, float* out) noexcept;  // a window's frame and content
 std::uint32_t test_menu_shows(const char* text) noexcept;
 std::uint32_t test_menu_page(const char* space, const char* page) noexcept;  // D269: 1 present, 0 absent, 2 none
 void test_set_recheck_ms(std::uint32_t ms) noexcept;

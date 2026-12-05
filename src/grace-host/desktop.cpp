@@ -21,6 +21,7 @@
 #include <string>
 #include <system_error>
 
+#include "display.h"
 #include "draw_atlas.h"
 #include "grace/abi/consumers.h"
 #include "grace/abi/spin.h"
@@ -136,6 +137,22 @@ std::uint32_t window_event_of(Event::Kind kind) noexcept {
     case Event::Kind::moved: break;
   }
   return 0;
+}
+
+// The display as the swap chain gives it, known from its binding, before the menu or any frame has drawn: a window
+// opened by a mod's thread at once is placed in the area as it is (§2.2). Under the lock.
+void follow_display(State& s) noexcept {
+  const display::Snapshot now = display::read();
+  const float width = static_cast<float>(now.width);
+  const float height = static_cast<float>(now.height);
+  const float scale = now.scale > 0.0f ? now.scale : 1.0f;
+  if (width >= 1.0f && height >= 1.0f && (width != s.width || height != s.height || scale != s.scale)) {
+    s.width = width;
+    s.height = height;
+    s.scale = scale;
+    s.desktop.set_display(width, height, scale);
+    s.dirty = true;
+  }
 }
 
 // The open desktop's holder changed under the lock: windows of an earlier one close first (it closed while GraceUI's
@@ -388,6 +405,11 @@ bool add(std::uint16_t owner, GraceUiConsumer token, std::string_view mod_id,
     std::memcpy(mod.id.data(), mod_id.data(), mod.id_length);
   }
   g_lock.unlock();
+  if (added) {
+    if (grace::input::HolderMail* mail = input::holder_mail(); mail != nullptr) {
+      mail->open_box(owner, token);  // its windows' events reach its poll from now, whatever holder is active
+    }
+  }
   return added;
 }
 
@@ -395,6 +417,7 @@ void open(std::uint16_t owner, std::uint64_t panel, std::uint32_t generation) no
   State& s = state();
   g_lock.lock();
   follow_generation(s, generation, Why::desktop_closed);
+  follow_display(s);
   grace::desktop::Placed placed;
   const std::size_t slot = s.desktop.slot_of(owner, panel);
   if (slot < kMaxWindows && !s.desktop.is_open(owner, panel) && owner < s.mods.size()) {
@@ -489,14 +512,7 @@ bool serve(const Wake& wake) noexcept {
   }
   // The display and the layout.
   const Rect menu_before = s.menu;
-  if (wake.width > 0 && wake.height > 0 &&
-      (wake.width != s.width || wake.height != s.height || wake.scale != s.scale)) {
-    s.width = wake.width;
-    s.height = wake.height;
-    s.scale = wake.scale;
-    s.desktop.set_display(wake.width, wake.height, wake.scale);
-    s.dirty = true;
-  }
+  follow_display(s);
   if (wake.layout != s.desktop.layout()) {
     if (wake.layout == Layout::windowed) {
       if (grace::desktop::Place area; s.places.area(area)) {

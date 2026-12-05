@@ -1605,10 +1605,6 @@ bool serve_desktop(const State& m, const grace::input::Holder& holder) {
   wake.generation = holder.generation;
   wake.away = !wake.open && input::menu_away();
   wake.closed = input::capture().last_close().why;
-  const std::uint32_t height = g_height.load(std::memory_order_relaxed);
-  wake.width = static_cast<float>(g_width.load(std::memory_order_relaxed));
-  wake.height = static_cast<float>(height);
-  wake.scale = static_cast<float>(height) / 1080.0f * static_cast<float>(m.ui_scale);  // the menu's, §3.13
   wake.layout = m.layout;
   wake.fonts = atlas::menu_fonts(m.plain);
   wake.palette = m.clear ? &grace::tokens::kClear.colour : &grace::tokens::kGrace.colour;

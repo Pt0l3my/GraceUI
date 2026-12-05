@@ -46,15 +46,13 @@ struct Wake {
   std::uint32_t generation = 0;    // ... that holder's
   bool away = false;               // let go at an Alt+Tab, kept for the focus's return (G40)
   grace::input::Closed closed = grace::input::Closed::none;  // why it closed, while it is not open
-  float width = 0;                 // the display, in its pixels
-  float height = 0;
-  float scale = 1;                 // the menu's effective scale (§3.13)
   grace::desktop::Layout layout = grace::desktop::Layout::full;  // ui.menu.layout
   const grace::view::Fonts* fonts = nullptr;
   const grace::tokens::Palette* palette = nullptr;
   bool redraw = false;             // the theme or the faces changed: every frame is drawn again
 };
-// Each wake, before the menu's input is taken: the desktop follows the holder and the display, its events go to the
+// Each wake, before the menu's input is taken: the desktop follows the holder and the display (its size and the menu's
+// effective scale, as the swap chain and GraceUI's settings give them, display.h), its events go to the
 // mods, its windows' panels are placed and its frames drawn, and the snapshot is published. True if the menu's place
 // changed, so that the menu lays itself out again.
 bool serve(const Wake& wake) noexcept;
