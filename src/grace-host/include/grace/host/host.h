@@ -75,6 +75,9 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool s
 GraceUiStatus glyph_table(GraceUiConsumer consumer, std::uint32_t face_id, GraceUiGlyphTable& out) noexcept;
 
 GraceUiStatus create_panel(GraceUiConsumer consumer, const grace::abi::PanelDesc& desc, std::uint64_t& id) noexcept;
+// The mod's panel moved or resized in place (ABI 1.15, D350): its layer and flags as at create_panel.
+GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
+                               const grace::abi::PanelDesc& desc) noexcept;
 GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool visible) noexcept;
 
 // A draw list's counts as the mod gives them, checked against the bounds before anything is copied.

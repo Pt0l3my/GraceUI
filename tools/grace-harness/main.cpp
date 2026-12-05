@@ -3674,6 +3674,48 @@ void run_panels(const std::wstring& dll) {
   game.resize(640, 360);
   check(followed, "anchors", "after ResizeBuffers to 800x450: %s; nothing left where it was", resize_why.c_str());
 
+  // 5b. A panel moved and resized in place (ABI 1.15, D350): the corner's hud panel goes to the top left at (500, 250),
+  // 40 by 20, smaller than its 50-by-30 list, which is drawn there clipped to it until a new one comes; its id, its
+  // shown state and the mod's sixteen panels stay. Another layer, a size of 0 and a panel not the mod's are refused.
+  const GraceUiTestState before_move = grace.state();
+  GraceUiPanelDesc moved{};
+  moved.size = sizeof moved;
+  moved.layer = GRACEUI_LAYER_HUD;
+  moved.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+  moved.x = 500;
+  moved.y = 250;
+  moved.width = 40;
+  moved.height = 20;
+  const bool covers_bounds = GRACEUI_API1_COVERS(table, set_panel_bounds) &&
+                             table->has_cap(GRACEUI_CAP_PANEL_BOUNDS, std::strlen(GRACEUI_CAP_PANEL_BOUNDS)) == 1;
+  const GraceUiStatus move_status = covers_bounds ? table->set_panel_bounds(mod.me, corner, &moved) : GRACEUI_NOT_YET;
+  GraceUiPanelDesc other_layer = moved;
+  other_layer.layer = GRACEUI_LAYER_MODAL;
+  GraceUiPanelDesc no_size = moved;
+  no_size.width = 0;
+  const GraceUiStatus layer_status = covers_bounds ? table->set_panel_bounds(mod.me, corner, &other_layer) : 0;
+  const GraceUiStatus size_status = covers_bounds ? table->set_panel_bounds(mod.me, corner, &no_size) : 0;
+  const GraceUiStatus stranger_status = covers_bounds ? table->set_panel_bounds(mod.me, corner + 256, &moved) : 0;
+  frame = game.frame_and_read(kPanelsColour, PresentWith::present);
+  for (int i = 0; i < 5 && !close_to(frame.at(510, 255), kCorner, 3); ++i) {
+    frame = game.frame_and_read(kPanelsColour, PresentWith::present);
+  }
+  std::string move_why;
+  bool moved_ok = pixel_is(frame, 510, 255, kCorner, "at its new place", move_why);
+  moved_ok = pixel_is(frame, 538, 268, kCorner, "to its new corner", move_why) && moved_ok;
+  moved_ok = !close_to(frame.at(545, 255), kCorner, 3) && !close_to(frame.at(510, 275), kCorner, 3) &&
+             !close_to(frame.at(605, 335), kCorner, 3) && moved_ok;
+  const GraceUiTestState after_move = grace.state();
+  check(covers_bounds && move_status == GRACEUI_OK && layer_status == GRACEUI_REFUSED &&
+            size_status == GRACEUI_REFUSED && stranger_status == GRACEUI_REFUSED && moved_ok &&
+            after_move.panels == before_move.panels && after_move.panels_shown == before_move.panels_shown,
+        "panel moved",
+        "set_panel_bounds %s (cap %s): %s; its list clipped to 40x20, nothing past it or where it was; another "
+        "layer %s, a size of 0 %s, a panel not the mod's %s; panels %u then %u, shown %u then %u",
+        status_name(move_status), covers_bounds ? "named" : "MISSING", move_why.c_str(), status_name(layer_status),
+        status_name(size_status), status_name(stranger_status), before_move.panels, after_move.panels,
+        before_move.panels_shown, after_move.panels_shown);
+
   // 6. The checker's refusals through submit (each a unit test too): the panel keeps its last list, and the mod's
   // refusals are logged once.
   // What the refusals may not move: the hud panel's own count of lists published. (The session's count does not serve:

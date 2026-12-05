@@ -280,6 +280,24 @@ GraceUiStatus create_panel(GraceUiConsumer consumer, const grace::abi::PanelDesc
   }
 }
 
+GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
+                               const grace::abi::PanelDesc& desc) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  if (admitted(consumer, status) == 0) {
+    return status;
+  }
+  switch (session::panels().set_bounds(consumer, panel, desc)) {
+    case grace::abi::PanelResult::ok: return GRACEUI_OK;
+    case grace::abi::PanelResult::unknown:
+      refused("set_panel_bounds", "a panel that is not the mod's");
+      return GRACEUI_REFUSED;
+    default:
+      refused("set_panel_bounds", "bounds that are not finite or 1 to 16384 pixels, an unknown anchor, or a layer or "
+                                  "flags other than the panel's own");
+      return GRACEUI_REFUSED;
+  }
+}
+
 GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool visible) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   if (admitted(consumer, status) == 0) {

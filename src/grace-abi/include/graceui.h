@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 14u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 15u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -60,7 +60,7 @@ extern "C" {
                                  and resumed (GraceUI 0.2.72, D280); 12: a map's tiles, asked of the space and answered
                                  by it (GraceUI 0.2.83, D298); 13: a page key, a hotkey that opens a page of the mod's
                                  space (GraceUI 0.2.87, D306); 14: a mod's lines in GraceUI's log (GraceUI 0.2.100,
-                                 D323) */
+                                 D323); 15: a panel moved or resized in place (GraceUI 0.2.126, D350) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -176,6 +176,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_TILES "tiles"     /* GRACEUI_EVENT_TILE, answer_tile: since 0.2.83, ABI 1.12 (D298) */
 #define GRACEUI_CAP_PAGE_KEYS "page-keys" /* GraceUiHotkeyDesc.opens: since 0.2.87, ABI 1.13 (D306) */
 #define GRACEUI_CAP_LOG "log"         /* log: since 0.2.100, ABI 1.14 (D323) */
+#define GRACEUI_CAP_PANEL_BOUNDS "panel-bounds" /* set_panel_bounds: since 0.2.126, ABI 1.15 (D350) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -819,7 +820,8 @@ typedef struct GraceUiApi1 {
   GraceUiStatus (*register_face)(GraceUiConsumer consumer, const GraceUiFaceDesc* face, uint32_t* face_id);
   /* A face's glyphs in the shared atlas: GRACEUI_OK, _NOT_READY before warm-up, or _REFUSED for an unknown face. */
   GraceUiStatus (*glyph_table)(GraceUiConsumer consumer, uint32_t face_id, GraceUiGlyphTable* table);
-  /* A panel, hidden: GRACEUI_OK with its id, _REFUSED or _FULL (GRACEUI_PANELS_PER_MOD). */
+  /* A panel, hidden: GRACEUI_OK with its id, _REFUSED or _FULL (GRACEUI_PANELS_PER_MOD). A panel is never freed while
+   * its mod is connected: move or resize it with set_panel_bounds (ABI 1.15) rather than make another. */
   GraceUiStatus (*create_panel)(GraceUiConsumer consumer, const GraceUiPanelDesc* panel, uint64_t* panel_id);
   /* The panel's next draw list (above): GRACEUI_OK or _REFUSED. The mod's first submit closes its registration
    * window. */
@@ -918,6 +920,18 @@ typedef struct GraceUiApi1 {
    * answered within GRACEUI_TILE_DEADLINE_MS, and its view had none for now). Since GraceUI 0.2.83
    * (GRACEUI_CAP_TILES). */
   GraceUiStatus (*answer_tile)(GraceUiConsumer consumer, uint64_t reply, const GraceUiTile* tile);
+
+  /* ---- ABI 1.15 (GraceUI 0.2.126, D350). */
+
+  /* Moves or resizes the mod's panel in place: `bounds`'s anchor, x, y, width and height, as create_panel takes them;
+   * its layer and flags must be the panel's own, which a panel keeps for its life. Its id, whether it is shown, its
+   * newest list and any holder it has all stay; from GraceUI's next frame the panel is drawn there, a list made for the
+   * old size clipped to the new, until the mod submits one for it (a list is checked against the panel's size when it
+   * is submitted). It takes none of the mod's room, so a mod follows each GRACEUI_EVENT_DISPLAY with its panels' new
+   * bounds rather than new panels. From any of the mod's threads, never from a present callback; it never waits on the
+   * game. GRACEUI_OK; _REFUSED (a panel that is not the mod's, bounds create_panel would refuse, or another layer or
+   * flags). Since GraceUI 0.2.126 (GRACEUI_CAP_PANEL_BOUNDS). */
+  GraceUiStatus (*set_panel_bounds)(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPanelDesc* bounds);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

@@ -41,9 +41,12 @@ panel that is not the mod's. Hiding the panel that holds input ends its holder (
 disconnects.
 
 A panel's bounds are in the display's pixels. A mod sizes its content by its content scale, (H / 1080) × `ui_scale` /
-`ui_scale_default`, from `connect`'s answer and `GRACEUI_EVENT_DISPLAY` (ABI 1.2; [connect](abi.md#connect)). The
-scale can change at any time, so a mod follows the event and never keeps `connect`'s answer alone. On a Steam Deck's
-first run, GraceUI raises the Menu size to 1.35 once Steam says it is a Deck (0.2.79, D289). A mod that connected
+`ui_scale_default`, from `connect`'s answer and `GRACEUI_EVENT_DISPLAY` (ABI 1.2; [connect](abi.md#connect)). The scale
+can change at any time, so a mod follows the event and never keeps `connect`'s answer alone. When the display or the
+scale changes, a mod gives its panels their new bounds with `set_panel_bounds` (ABI 1.15, D350) and submits lists for
+them; it never makes a new set, since a mod has 16 panels and none is freed while it is connected. With a GraceUI before
+0.2.126, which lacks the slot, a mod keeps its panels' first bounds and lays its content out within them. On a Steam
+Deck's first run, GraceUI raises the Menu size to 1.35 once Steam says it is a Deck (0.2.79, D289). A mod that connected
 before then hears it as one more `GRACEUI_EVENT_DISPLAY`.
 
 `hello-panel` makes its panel and shows it:

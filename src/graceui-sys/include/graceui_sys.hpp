@@ -111,6 +111,14 @@ class Api {
   GraceUiStatus hide_panel(GraceUiConsumer consumer, std::uint64_t panel) const noexcept {
     return GRACEUI_API1_COVERS(table_, hide_panel) ? table_->hide_panel(consumer, panel) : GRACEUI_NOT_YET;
   }
+  // ABI 1.15 (D350): the panel moved or resized in place, its layer and flags its own; GRACEUI_NOT_YET before it.
+  GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
+                                 const GraceUiPanelDesc& bounds) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, set_panel_bounds) || !has_cap(GRACEUI_CAP_PANEL_BOUNDS)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->set_panel_bounds(consumer, panel, &bounds);
+  }
 
   // ---- Input (D77) and the world-state providers (D78).
   GraceUiStatus request_input(GraceUiConsumer consumer, const GraceUiInputRequest& request,

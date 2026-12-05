@@ -236,9 +236,9 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 232); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 240); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
-                               (D280); answer_tile in 1.12 (D298) */
+                               (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -270,6 +270,7 @@ GU_AT(GraceUiApi1, set_on_present, 200);
 GU_AT(GraceUiApi1, pad_keyboard, 208);
 GU_AT(GraceUiApi1, set_hotkey_enabled, 216);
 GU_AT(GraceUiApi1, answer_tile, 224);
+GU_AT(GraceUiApi1, set_panel_bounds, 232);
 
 GU_SIZE(GraceUiTile, 24); /* ABI 1.12 (D298) */
 GU_AT(GraceUiTile, size, 0);
@@ -313,8 +314,8 @@ GU_AT(GraceUiPresentHook, user, 24);
 
 /* The numbers a mod compiles in. */
 /* 1.13 brought a page key's field in GraceUiHotkeyDesc and no new slot (D306); 1.14 the log slot's working, with its
- * cap and no new slot (D323). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 14u, "ABI 1.14");
+ * cap and no new slot (D323); 1.15 set_panel_bounds, the table's 27th slot (D350). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 15u, "ABI 1.15");
 GU_ASSERT(GRACEUI_LOG_INFO == 0u && GRACEUI_LOG_WARNING == 1u && GRACEUI_LOG_ERROR == 2u, "log's levels (D323)");
 GU_ASSERT(GRACEUI_EVENT_TILE == 12u && GRACEUI_TILE_BYTES == 1u && GRACEUI_TILE_NONE == 2u && GRACEUI_TILE_STALE == 3u,
           "a tile's event and answers (D298)");
