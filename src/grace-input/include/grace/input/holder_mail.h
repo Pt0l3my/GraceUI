@@ -21,7 +21,7 @@
 namespace grace::input {
 
 // GRACEUI_EVENT_*'s values for a holder's kinds.
-enum class MailKind : std::uint8_t { none = 0, key = 5, character = 6, pointer = 7, ended = 8, pad = 9 };
+enum class MailKind : std::uint8_t { none = 0, key = 5, character = 6, pointer = 7, ended = 8, pad = 9, window = 13 };
 
 struct Mail {
   MailKind kind = MailKind::none;
@@ -39,6 +39,13 @@ struct Mail {
   float y = 0.0f;
   float wheel_x = 0.0f;           // notches
   float wheel_y = 0.0f;
+  // A window's (G46, ABI 1.16): the window it is for, 0 for a holder's. Its key, character, pointer and pad events, and
+  // what happened to it (kind window: GRACEUI_WINDOW_* in window_event, why it closed, its content's new size).
+  std::uint64_t panel = 0;
+  std::uint32_t window_event = 0;
+  std::uint32_t window_why = 0;
+  float width = 0.0f;
+  float height = 0.0f;
 };
 
 inline constexpr std::uint32_t kMailPerHolder = 256;
@@ -56,6 +63,12 @@ class HolderMail {
   // on its connection `token`. Its box is emptied first if it held another connection's mail.
   void enable(std::uint16_t owner, std::uint64_t token, std::uint32_t generation);
 
+  // The mod's thread, when it makes its first window (G46, ABI 1.16): its box takes its windows' events from now,
+  // whatever holder is active (the desktop's). A box another connection held is emptied first.
+  void open_box(std::uint16_t owner, std::uint64_t token);
+  // GraceUI's thread: an event for one of mod `owner`'s windows (mail.panel set), on its connection `token`; dropped if
+  // the box is another connection's or none was opened.
+  void post_window(std::uint16_t owner, std::uint64_t token, const Mail& mail) noexcept;
   // Whether the holder `generation` asked for its events, and whether any holder now has.
   bool active(std::uint32_t generation) const noexcept;
   bool any() const noexcept;
@@ -96,6 +109,7 @@ class HolderMail {
     return (std::uint64_t{owner} << 32) | generation;
   }
   Box* box_of(std::uint16_t owner) const noexcept;
+  Box& prepare(std::uint16_t owner, std::uint64_t token);
   bool pop(Box& box, Mail& out);
 
   std::array<std::atomic<Box*>, kMailBoxes> boxes_{};
