@@ -71,6 +71,9 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept;
 // The present thread: whether the menu's list was drawn in its last frame, open or fading out (D271), so that the next
 // frame is built and sees the menu close, and draws its fade out.
 bool drawing() noexcept;
+// ... and the generation of the holder whose list it was, 0 for none: a new one is a new opening, even one made while
+// the last fades out (D342, D346).
+std::uint32_t drawing_generation() noexcept;
 // The present thread, for the test build: a frame was drawn with a page's body fading in (D272).
 void body_faded() noexcept;
 // ... with something just opened fading in, or a live feed's new rows' tint fading out (D325).

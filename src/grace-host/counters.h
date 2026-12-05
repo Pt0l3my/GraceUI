@@ -55,24 +55,25 @@ inline constinit std::atomic<std::uint32_t> panel_costs_submit_ns[kCostSamples]{
 inline constinit std::atomic<std::uint64_t> panel_cost_count{0};
 inline constinit std::atomic<bool> frame_drew_panels{false};
 // D342: §8's first frames after F5, within 1.5 x the menu's budget: how many times the menu began to be drawn (a frame
-// that drew it after one that did not), and GraceUI's own work at its worst over the first kOpeningFrames frames of
-// each. opening_left and menu_last_frame are the present thread's alone.
+// that drew a list of a holder's other than the last frame's: a reopen while the last holder's list fades out counts,
+// D346), and GraceUI's own work at its worst over the first kOpeningFrames frames of each. `menu` is the generation of
+// the holder whose list the frame drew, 0 for none. opening_left and menu_last_generation are the present thread's.
 inline constexpr std::uint32_t kOpeningFrames = 5;
 inline constinit std::atomic<std::uint32_t> menu_openings{0};
 inline constinit std::atomic<std::uint32_t> menu_opening_max_ns{0};
 inline constinit std::uint32_t opening_left = 0;
-inline constinit bool menu_last_frame = false;
-inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, bool menu, bool panels) noexcept {
+inline constinit std::uint32_t menu_last_generation = 0;
+inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, std::uint32_t menu, bool panels) noexcept {
   const std::uint64_t n = cost_count.load(std::memory_order_relaxed);
   costs_total_ns[n % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
   costs_submit_ns[n % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
   cost_count.store(n + 1, std::memory_order_release);
-  if (menu) {
+  if (menu != 0) {
     const std::uint64_t m = menu_cost_count.load(std::memory_order_relaxed);
     menu_costs_total_ns[m % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
     menu_costs_submit_ns[m % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
     menu_cost_count.store(m + 1, std::memory_order_release);
-    if (!menu_last_frame) {
+    if (menu != menu_last_generation) {
       opening_left = kOpeningFrames;
       menu_openings.fetch_add(1, std::memory_order_relaxed);
     }
@@ -89,7 +90,7 @@ inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, bool me
     panel_costs_submit_ns[m % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
     panel_cost_count.store(m + 1, std::memory_order_release);
   }
-  menu_last_frame = menu;
+  menu_last_generation = menu;
 }
 
 // The input half's own work per call, in nanoseconds, by kind (GRACEUI_TEST_COST_*): the window procedure's filter

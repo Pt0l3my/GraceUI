@@ -175,19 +175,29 @@ bool confine_cursor(bool first) noexcept {
   return true;
 }
 
-// Notes where the cursor is for the holder just granted (D343); a cursor that cannot be read is noted as none.
-void note_grant_cursor(std::uint32_t generation) noexcept {
+// Notes where the cursor is for the holder just granted (D343), after its confinement: a confined cursor is noted
+// inside the client area, where the clip leaves it. A cursor that cannot be read leaves the note as it was, and an
+// older holder's note never replaces a newer one's (two threads may each note a grant of their own, D346).
+void note_grant_cursor(std::uint32_t generation, bool confined) noexcept {
   const HWND target = g_window.load(std::memory_order_acquire);
   POINT cursor{};
   if (target == nullptr || !GetCursorPos(&cursor) || !ScreenToClient(target, &cursor)) {
-    g_grant_cursor.store(0, std::memory_order_release);
     return;
+  }
+  RECT client{};
+  if (confined && GetClientRect(target, &client) && client.right > 0 && client.bottom > 0) {
+    cursor.x = std::clamp<LONG>(cursor.x, 0, client.right - 1);
+    cursor.y = std::clamp<LONG>(cursor.y, 0, client.bottom - 1);
   }
   const auto bits = [](LONG value) {
     return std::uint64_t{static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp<LONG>(value, -32768, 32767)))};
   };
-  g_grant_cursor.store((std::uint64_t{generation} << 32) | (bits(cursor.x) << 16) | bits(cursor.y),
-                       std::memory_order_release);
+  const std::uint64_t note = (std::uint64_t{generation} << 32) | (bits(cursor.x) << 16) | bits(cursor.y);
+  std::uint64_t seen = g_grant_cursor.load(std::memory_order_relaxed);
+  // Generations count up and wrap, so newer is a positive difference.
+  while (static_cast<std::int32_t>(static_cast<std::uint32_t>(seen >> 32) - generation) <= 0 &&
+         !g_grant_cursor.compare_exchange_weak(seen, note, std::memory_order_release, std::memory_order_relaxed)) {
+  }
 }
 
 void restore_cursor() noexcept {
@@ -683,17 +693,19 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
       g_last_granted.exchange(answer.holder.generation, std::memory_order_acq_rel) != answer.holder.generation) {
     log_line("%s holds input", kind_name(answer.holder.kind));
     if ((answer.holder.wants & grace::input::want_mouse) != 0) {
-      note_grant_cursor(answer.holder.generation);  // here, on the asking thread, not in the holder's first frame
-    }
-    if ((answer.holder.wants & grace::input::want_mouse) != 0 && confine_cursor(true)) {
-      // The holder may have ended between its grant and the confinement (focus loss, on the window's thread), and that
-      // close found nothing to put back: the confinement is undone here. g_clipped is stored above, the holder read
-      // below, and closed() fences between its close and its own look at g_clipped: one of the two undoes it.
-      std::atomic_thread_fence(std::memory_order_seq_cst);
-      const Holder now = g_capture.holder();
-      if (now.phase != Phase::active || now.generation != answer.holder.generation) {
-        restore_cursor();
+      const bool confined = confine_cursor(true);
+      if (confined) {
+        // The holder may have ended between its grant and the confinement (focus loss, on the window's thread), and
+        // that close found nothing to put back: the confinement is undone here. g_clipped is stored above, the holder
+        // read below, and closed() fences between its close and its own look at g_clipped: one of the two undoes it.
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        const Holder now = g_capture.holder();
+        if (now.phase != Phase::active || now.generation != answer.holder.generation) {
+          restore_cursor();
+        }
       }
+      // Here, on the asking thread, not in the holder's first frame, and after the confinement (D343, D346).
+      note_grant_cursor(answer.holder.generation, confined);
     }
   }
   return answer;

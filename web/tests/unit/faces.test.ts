@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
-import { FACES, RANGES, unicodeRange, woff2Name } from "../../src/faces.ts";
+import { FACES, RANGES, loadFaces, unicodeRange, woff2Name } from "../../src/faces.ts";
 import { base128, readSfnt, writeWoff2 } from "../../tools/woff2.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -130,4 +130,32 @@ test("every face is one of GraceUI's fonts folder's, made once (cmake/fonts.cmak
     assert.ok(shipped.has(face.file), `${face.file} is not in GraceUI's fonts folder`);
   }
   assert.equal(new Set(FACES.map(woff2Name)).size, FACES.length);
+});
+
+test("a face the browser turns away, at once or at its load, is left out and the rest still load (D346)", async () => {
+  const added: string[] = [];
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const before = { FontFace: scope.FontFace, document: scope.document };
+  let made = 0;
+  scope.FontFace = class {
+    constructor(family: string) {
+      made += 1;
+      if (made === 1) {
+        throw new SyntaxError("refused at once");
+      }
+      this.family = family;
+    }
+    family: string;
+    load() { return made === 2 ? Promise.reject(new Error("refused at load")) : Promise.resolve(this); }
+  };
+  scope.document = { fonts: { add: (face: { family: string }) => { added.push(face.family); } } };
+  try {
+    const urls = Object.fromEntries(FACES.map((face) => [woff2Name(face), `/fonts/${woff2Name(face)}`]));
+    await loadFaces(urls, 50);
+    assert.equal(made, FACES.length);
+    assert.equal(added.length, FACES.length - 1);  // the one refused at once is never added
+  } finally {
+    scope.FontFace = before.FontFace;
+    scope.document = before.document;
+  }
 });

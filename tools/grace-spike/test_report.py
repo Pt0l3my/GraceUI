@@ -238,7 +238,10 @@ class Reader(unittest.TestCase):
         (path.parent / report.LOG).write_text(
             "GraceUI: serving the browser view on http://127.0.0.1:41234/\n"
             "GraceUI: fonts/Cinzel-Bold.ttf does not match graceui.toml (D335)\n"
-            "GraceUI: Dear ImGui 1.93.0, GraceUI 0.2.114, the back buffer's format 87\n", encoding="utf-8")
+            "GraceUI: Dear ImGui 1.93.0, GraceUI 0.2.114, the back buffer's format 87\n"
+            "GraceUI: serving on http://[::1]:41234/ at 12:34:56; grace::host::input took it\n"
+            "GraceUI: a library v1.2.3.4, version " + "10.20." + "30.40\n",  # in parts: D346, none is an address
+            encoding="utf-8")
         (path.parent / report.FAULTS).write_text("graceui.dll\neldenring.exe\n", encoding="utf-8")
         rules = {r["rule"]: r for r in report.judge(path, {})["rules"]}
         self.assertEqual(rules["nothing_personal"]["result"], "passed")
@@ -262,10 +265,20 @@ class Reader(unittest.TestCase):
         for text in ("Placeholder", "192.168", "example.org"):
             self.assertNotIn(text, rule["detail"])  # never repeated
 
+    def test_an_ipv6_address_in_a_runs_files_fails_it_too(self):  # U8, D346
+        path = self.write("s0e-6", [header("s0e_alone"), state(), state()])
+        (path.parent / report.LOG).write_text(
+            "GraceUI: started\n"
+            "GraceUI: paired with [" + "2001:" + "db8:4:2::17" + "]\n", encoding="utf-8")  # invented, in parts
+        rule = {r["rule"]: r for r in report.judge(path, {})["rules"]}["nothing_personal"]
+        self.assertEqual(rule["result"], "failed")
+        self.assertIn(f"a network address in {report.LOG} (line 2)", rule["detail"])
+        self.assertNotIn("db8", rule["detail"])
+
     def test_run_bs_ways_out_are_judged_from_the_close_counts(self):  # U3, D339
-        def run(name, menu, panel, passed=0, version=(0, 2, 118)):
+        def run(name, menu, panel, passed=0, version=(0, 2, 118), counts=None):
             lines = [header("s4", graceui=list(version)), state(),
-                     typing(), state(menu_closes=menu, panel_closes=panel, passed=[passed, 0, 0, 0, 0])]
+                     typing(), state(menu_closes=menu, panel_closes=panel, passed=counts or [passed, 0, 0, 0, 0])]
             return {r["rule"]: r for r in report.judge(self.write(name, lines), {})["rules"]}["exit_paths"]
         walked = run("b1", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0])
         self.assertEqual(walked["result"], "passed")
@@ -274,6 +287,12 @@ class Reader(unittest.TestCase):
                          "failed")  # Esc never closed it
         self.assertEqual(run("b3", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0], passed=1)["result"],
                          "failed")  # a press reached the game
+        # Characters, the mouse and raw input reaching the game fail it too (D346).
+        for i, leaked in enumerate(([0, 0, 1, 0, 0], [0, 0, 0, 1, 0], [0, 0, 0, 0, 1])):
+            self.assertEqual(run(f"b8{i}", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0],
+                                 counts=leaked)["result"], "failed", leaked)
+        self.assertEqual(run("b9", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0],
+                             counts=[0, 4, 0, 0, 0])["result"], "passed")  # releases of the game's own presses
         self.assertEqual(run("b6", [1, 2, 0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 1, 0])["result"],
                          "failed")  # one of the player's two exits did not end the typing test
         no_alt_tab = run("b7", [1, 2, 0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 2, 0])
@@ -303,8 +322,8 @@ class Reader(unittest.TestCase):
         self.assertEqual(self.results(run("a3", state(consumers=2, **deck)))["menu_cost"], "passed")  # 1500 us there
 
     def test_the_menus_first_frames_after_f5_are_judged(self):  # §8, D342
-        def run(name, *states):
-            lines = [header("s0e", eldennet_at_find="present"), *states]
+        def run(name, *states, version=(0, 2, 121)):
+            lines = [header("s0e", eldennet_at_find="present", graceui=list(version)), *states]
             return {r["rule"]: r for r in report.judge(self.write(name, lines), {})["rules"]}["menu_opening"]
         rule = run("a1", state(consumers=2, menu_openings=1, menu_opening_max_us=700, steam_deck="no"),
                    state(consumers=2, menu_openings=3, menu_opening_max_us=1100, steam_deck="no"))
@@ -316,6 +335,10 @@ class Reader(unittest.TestCase):
         never = run("a4", state(consumers=2, menu_openings=0, menu_opening_max_us=0))
         self.assertEqual((never["result"], never["detail"]), ("not_measured", "the menu never opened"))
         self.assertEqual(run("a5", state(consumers=2))["result"], "not_measured")  # before 0.2.121
+        # An older build's state lines carry the fields as 0 (its filled state is shorter, D346): the header tells.
+        older = run("a6", state(consumers=2, menu_openings=0, menu_opening_max_us=0), version=(0, 2, 120))
+        self.assertEqual(older["result"], "not_measured")
+        self.assertIn("before 0.2.121", older["detail"])
 
     def test_the_panels_frame_cost_is_judged_with_the_menu_closed(self):  # U4, D340
         def run(name, kind, *states):

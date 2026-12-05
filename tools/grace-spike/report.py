@@ -65,6 +65,11 @@ PERSONAL = (
                          re.IGNORECASE)),
 )
 ADDRESS = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
+# An IPv6 address's shape (D346): two to seven colons between groups of up to four hex digits, with a digit in it, so
+# that a C++ name such as "grace::host" or a time such as 12:34:56 is no candidate (the parse turns those away too).
+ADDRESS6 = re.compile(r"(?<![0-9A-Za-z:])((?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![0-9A-Za-z:])")
+# Four numbers after "v" or "version" are a version, not an address (a library's "v1.2.3.4").
+VERSION_BEFORE = re.compile(r"(?:\bv|\bversion[\s:=]*)$", re.IGNORECASE)
 
 PASSED, FAILED, NOT_MEASURED = "passed", "failed", "not_measured"
 
@@ -193,7 +198,7 @@ def s0e_rules(spike, header, states, hand):
                            optional=True))
     rules.append(menu_cost_rule(states))
     rules.append(panel_cost_rule(states))
-    rules.append(menu_opening_rule(states))
+    rules.append(menu_opening_rule(header, states))
     rules.append(hand_rule("hdr_menu", hand, "with the game's HDR on, the menu and notices read as in SDR, neither "
                            "glaring nor washed out", optional=True))
     rules.append(hand_rule("folder_notice", hand, "with NOTICE.txt renamed (run C, U9, D335), GraceUI's notice and its "
@@ -238,7 +243,7 @@ def s4_rules(header, states, typings, hand):
     rules.append(hand_rule("proton", hand, "Proton", optional=True))
     rules.append(exit_paths_rule(header, states))
     rules.append(panel_cost_rule(states))
-    rules.append(menu_opening_rule(states))
+    rules.append(menu_opening_rule(header, states))
     return rules
 
 
@@ -276,21 +281,39 @@ def hand_rule(name, hand, what, optional=False):
 
 def personal_in(text):
     """Each kind of personal datum in a text, with the lines it is on (1-based): a path, a user's folder, an e-mail
-    address, a SteamID, a key, or an IPv4 address that is not loopback's or the unspecified one."""
+    address, a SteamID, a key, or an IPv4 or IPv6 address that is not loopback's or the unspecified one."""
     found = {}
     for number, words in enumerate(text.splitlines(), start=1):
         kinds = [kind for kind, shape in PERSONAL if shape.search(words)]
-        for candidate in ADDRESS.findall(words):
-            try:
-                address = ipaddress.IPv4Address(candidate)
-            except ValueError:
-                continue  # not an address: a number with four parts over 255
-            if not address.is_loopback and not address.is_unspecified:
-                kinds.append("a network address")
-                break
+        if network_address_in(words):
+            kinds.append("a network address")
         for kind in kinds:
             found.setdefault(kind, []).append(number)
     return found
+
+
+def network_address_in(words):
+    """Whether a line holds an IPv4 or IPv6 address other than loopback's or the unspecified one (D346: IPv6 too, and
+    a version's four numbers are not an address)."""
+    for match in ADDRESS.finditer(words):
+        if VERSION_BEFORE.search(words[max(0, match.start() - 12):match.start()]):
+            continue
+        try:
+            address = ipaddress.IPv4Address(match.group(1))
+        except ValueError:
+            continue  # not an address: a number with four parts over 255
+        if not address.is_loopback and not address.is_unspecified:
+            return True
+    for candidate in ADDRESS6.findall(words):
+        if not any(c.isdigit() for c in candidate):
+            continue
+        try:
+            address = ipaddress.IPv6Address(candidate)
+        except ValueError:
+            continue
+        if not address.is_loopback and not address.is_unspecified:
+            return True
+    return False
 
 
 # The ways out in the order the observer writes each kind's closes (GRACEUI_TEST_CLOSED_* from 1, D339).
@@ -308,11 +331,15 @@ def exit_paths_rule(header, states):
     last = states[-1]
     menu = dict(zip(WAYS_OUT, last.get("menu_closes", [])))
     panel = dict(zip(WAYS_OUT, last.get("panel_closes", [])))
-    passed = last.get("passed", [0] * 5)[0]
+    # What a holder takes and the game must not see (D346): presses, characters, mouse and raw input; releases of
+    # presses the game saw begin are its own, as nothing_passed counts them.
+    counts = last.get("passed", [0] * 5)
+    passed = counts[0] + counts[2] + counts[3] + counts[4]
     deck = any(s.get("steam_deck") == "yes" for s in states)
     detail = (f"the menu closed {menu.get('menu_key', 0)} times by its key, {menu.get('released', 0)} by Esc, and let "
               f"go {menu.get('focus_lost', 0)} times at an Alt+Tab; the typing test ended {panel.get('player', 0)} "
-              f"times by the player's exit; {passed} presses reached the game while a holder held")
+              f"times by the player's exit; {passed} inputs reached the game while a holder held ({counts[0]} "
+              f"presses, {counts[2]} characters, {counts[3]} mouse, {counts[4]} raw)")
     if menu.get("menu_key", 0) == 0 and menu.get("released", 0) == 0 and panel.get("player", 0) == 0:
         return rule("exit_paths", NOT_MEASURED, f"step 8 not done: {detail}", optional=True)
     ok = menu.get("menu_key", 0) >= 1 and menu.get("released", 0) >= 1 and panel.get("player", 0) >= 2 and passed == 0
@@ -344,15 +371,17 @@ def menu_cost_rule(states):
                 f"{' on a Steam Deck' if deck else ''} (budget {budget} us, U4)", optional=True)
 
 
-def menu_opening_rule(states):
+def menu_opening_rule(header, states):
     """§8's first frames after F5 (D342): GraceUI's own work at its worst over the first five frames of each opening of
     the menu, within 1.5 times the menu's budget (1200 us, or 2250 us on a Steam Deck). Optional: a run in which the
-    menu never opened, or a test build before 0.2.121, leaves it unmeasured."""
+    menu never opened, or a test build before 0.2.121, leaves it unmeasured. The version is the header's: an older
+    build's state lines carry the two fields as 0 (D346)."""
+    if tuple(header.get("graceui", [0, 0, 0])) < (0, 2, 121) or not any("menu_openings" in s for s in states):
+        return rule("menu_opening", NOT_MEASURED, "no count of the menu's openings (a test build before 0.2.121)",
+                    optional=True)
     opened = [s for s in states if s.get("menu_openings", 0) >= 1]
     if not opened:
-        why = ("no state line holds the menu's openings (a test build before 0.2.121)"
-               if not any("menu_openings" in s for s in states) else "the menu never opened")
-        return rule("menu_opening", NOT_MEASURED, why, optional=True)
+        return rule("menu_opening", NOT_MEASURED, "the menu never opened", optional=True)
     worst = max(s.get("menu_opening_max_us", 0) for s in opened)
     openings = max(s.get("menu_openings", 0) for s in opened)
     deck = any(s.get("steam_deck") == "yes" for s in states)
