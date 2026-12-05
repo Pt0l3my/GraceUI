@@ -263,6 +263,28 @@ build-linux-fuzz/bin/grace_map_layers_fuzz -max_total_time=600 -max_len=65536 <a
 Its first run, on 2026-11-29 at GraceUI 0.2.93: 32,987 runs in 601 s, about 55 a second, coverage from 18,425 edges to
 19,008 and a corpus of 801, none failing, refused or past a mod's bounds.
 
+### Campaigns
+
+Every fuzzer above, run together on one checkout, each for the same time, two at a time, from its committed seeds and
+the last campaign's corpus, with AddressSanitizer and UBSan. On 2026-12-05, at GraceUI 0.2.125, 600 s each, none
+failing and none leaking:
+
+| Fuzzer | Runs |
+|---|---|
+| `grace_manifest_fuzz` | 3,263,953 |
+| `grace_drawlist_fuzz` | 2,668,624 |
+| `grace_mod_log_fuzz` | 2,173,357 |
+| `grace_frame_fuzz` | 1,635,054 |
+| `grace_head_fuzz` | 1,493,355 |
+| `grace_font_fuzz` | 1,380,089 |
+| `grace_ws_frame_fuzz` | 829,862 |
+| `grace_font_stb_fuzz` | 144,444 |
+| `grace_registration_fuzz` | 22,562 |
+| `grace_map_layers_fuzz` | 22,355 |
+
+The last two lay out every page or layer of each input, so their runs are few; their corpora carry over between
+campaigns, so each starts where the last ended.
+
 ## The page descriptions
 
 GraceUI's built-in spaces, its own and the demo space, are `src/grace-pages/spaces/<id>/space.toml` (D160).
