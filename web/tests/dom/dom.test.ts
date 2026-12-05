@@ -160,6 +160,56 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("§8's browser budgets: first paint within 1 s, and a page switch within 100 ms at the median (D344)",
+       async (t) => {
+    const { page, problems, close } = await fresh();
+    try {
+      // First paint on loopback, the faces loaded before it (D341): Chromium's first contentful paint.
+      const firstPaint = await page.evaluate(() =>
+        performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? -1);
+      assert.ok(firstPaint > 0 && firstPaint <= 1000, `first contentful paint at ${firstPaint} ms (budget 1000 ms)`);
+      // Every page of both spaces, opened from the rail: from the click to the frame after its page is drawn.
+      const categories = await page.locator("[data-rail^='category:']").evaluateAll((els) =>
+        [...new Set(els.map((e) => e.getAttribute("data-rail") ?? ""))]);
+      const times: number[] = [];
+      for (const category of categories) {
+        await page.locator(`[data-rail="${category}"]`).first().click();
+        const pages = await page.locator("[data-rail^='page:']").evaluateAll((els) =>
+          els.map((e) => (e.getAttribute("data-rail") ?? "").slice("page:".length)));
+        for (const pageId of pages) {
+          times.push(await page.evaluate(async (id) => {
+            const item = document.querySelector(`[data-rail="page:${id}"]`) as HTMLElement | null;
+            if (item === null) {
+              return -1;
+            }
+            const start = performance.now();
+            item.click();
+            return new Promise<number>((resolve) => {
+              const drawn = () => {
+                if (document.querySelector(`main.page[data-page="${id}"]`)) {
+                  requestAnimationFrame(() => resolve(performance.now() - start));
+                } else {
+                  requestAnimationFrame(drawn);
+                }
+              };
+              drawn();
+            });
+          }, pageId));
+        }
+      }
+      const measured = times.filter((t) => t >= 0).sort((a, b) => a - b);
+      const median = measured[Math.floor(measured.length / 2)] ?? Infinity;
+      t.diagnostic(`first paint ${firstPaint.toFixed(0)} ms; page switches: median ${median.toFixed(0)} ms, slowest ` +
+        `${measured.at(-1)?.toFixed(0)} ms, over ${measured.length}`);
+      assert.ok(measured.length >= 10, `${measured.length} page switches measured`);
+      assert.ok(median <= 100, `page switches: median ${median.toFixed(0)} ms over ${measured.length} ` +
+        `(budget 100 ms); slowest ${measured.at(-1)?.toFixed(0)} ms`);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("Table rows: compact rows are 36 px tall in every space's tables, comfortable ones 44 (§3.6, D290)", async () => {
     const { page, close } = await fresh();
     try {
