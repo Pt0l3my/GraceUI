@@ -798,6 +798,32 @@ GraceUiStatus set_hotkey_enabled(GraceUiConsumer consumer, std::uint32_t hotkey_
 
 constexpr std::uint32_t kTile112 = 24;  // GraceUiTile as ABI 1.12 first gave it
 
+GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel_id,
+                               const GraceUiPanelDesc* bounds) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_panel_bounds");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    GraceUiPanelDesc in{};
+    if (!read_in(bounds, kPanel10, in)) {
+      return refused_argument(consumer, "set_panel_bounds", "bounds that are null or below their first size");
+    }
+    grace::abi::PanelDesc desc;
+    desc.layer = in.layer;
+    desc.anchor = in.anchor;
+    desc.flags = in.flags;
+    desc.x = in.x;
+    desc.y = in.y;
+    desc.width = in.width;
+    desc.height = in.height;
+    return grace::host::abi1::set_panel_bounds(consumer, panel_id, desc);
+  } catch (...) {
+    grace::host::abi1::fault("set_panel_bounds");
+    return GRACEUI_FAULT;
+  }
+}
+
 GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, const GraceUiTile* tile) noexcept {
   try {
     if (grace::host::abi1::in_present_callback()) {
@@ -856,6 +882,7 @@ constinit const GraceUiApi1 kTable = {
     &pad_keyboard,
     &set_hotkey_enabled,
     &answer_tile,
+    &set_panel_bounds,
 };
 
 }  // namespace

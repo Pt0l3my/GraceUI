@@ -288,6 +288,13 @@ hidden until it is shown.
   its registration window.
 - **`show_panel(consumer, panel_id)`** and **`hide_panel(consumer, panel_id)`**. Hiding a panel that holds input ends
   its holder.
+- **`set_panel_bounds(consumer, panel_id, &bounds)`** (1.15, cap `panel-bounds`, D350): the panel moved or resized in
+  place, from `bounds`' `anchor`, `x`, `y`, `width` and `height`; its `layer` and `flags` must be the panel's own. Its
+  id, whether it is shown, its last list and any holder it has stay, and it takes none of the mod's 16. From the next
+  frame the panel is drawn there, a list made for the old size clipped to the new until the mod submits one for it.
+  `GRACEUI_OK` or `GRACEUI_REFUSED` (not the mod's panel, bounds `create_panel` would refuse, or another layer or
+  flags). A panel is never freed while its mod is connected, so a mod that follows `GRACEUI_EVENT_DISPLAY` moves and
+  resizes its panels with this rather than making new ones.
 
 A draw list is in Dear ImGui's default `ImDrawVert` layout (position, texture coordinate, colour as bytes R, G, B, A),
 with 16-bit indices relative to each command's own vertex range and commands that each name a clip rectangle within

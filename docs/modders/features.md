@@ -63,6 +63,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.12 | 0.2.83 | D298 | `tiles` | `GRACEUI_EVENT_TILE` and `answer_tile`: a map's tiles asked of the space and answered by it |
 | 1.13 | 0.2.87 | D306 | `page-keys` | A page key: a hotkey that opens a page of the mod's space, its second press the game's |
 | 1.14 | 0.2.100 | D323 | `log` | `log`: a mod's lines in GraceUI's log, under its id, within a budget |
+| 1.15 | 0.2.126 | D350 | `panel-bounds` | `set_panel_bounds`: a panel moved or resized in place, for a new display size or Menu size |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

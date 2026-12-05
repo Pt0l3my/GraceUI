@@ -637,6 +637,59 @@ TEST_CASE("input: GraceUI's checks, one holder, and every way it ends") {
   CHECK(graceui_mock_api()->pad_keyboard(me, &keyboard) == GRACEUI_REFUSED);  // it does not hold input
 }
 
+TEST_CASE("set_panel_bounds (ABI 1.15, D350): a panel moved or resized in place, its layer and flags its own") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  CHECK(GRACEUI_API1_COVERS(api, set_panel_bounds));
+  CHECK(api->has_cap(GRACEUI_CAP_PANEL_BOUNDS, std::strlen(GRACEUI_CAP_PANEL_BOUNDS)) == 1);
+  const GraceUiConsumer me = connect("bounds-mod").answer.consumer;
+  const std::uint64_t panel = make_panel(me);
+  REQUIRE(api->show_panel(me, panel) == GRACEUI_OK);
+  GraceUiPanelDesc bounds{};
+  bounds.size = sizeof bounds;
+  bounds.layer = GRACEUI_LAYER_PANEL;
+  bounds.flags = GRACEUI_PANEL_TAKES_INPUT;
+  bounds.anchor = GRACEUI_ANCHOR_BOTTOM;
+  bounds.y = 40;
+  bounds.width = 1280;
+  bounds.height = 200;
+  CHECK(api->set_panel_bounds(me, panel, &bounds) == GRACEUI_OK);
+  GraceUiPanelDesc now{};
+  REQUIRE(graceui_mock_panel_bounds(panel, &now) == 1);
+  CHECK(now.anchor == GRACEUI_ANCHOR_BOTTOM);
+  CHECK(now.width == 1280);
+  CHECK(now.height == 200);
+  CHECK(graceui_mock_panel_shown(panel) == 1);  // still shown, the same panel
+  // As many moves as the mod likes, and none takes a panel of its sixteen.
+  for (int i = 0; i < 40; ++i) {
+    bounds.width = 100.0f + static_cast<float>(i);
+    CHECK(api->set_panel_bounds(me, panel, &bounds) == GRACEUI_OK);
+  }
+  for (std::uint32_t i = 1; i < GRACEUI_PANELS_PER_MOD; ++i) {
+    make_panel(me);
+  }
+  // Refused: another layer or flags, bad bounds, a null, a panel that is not the mod's.
+  GraceUiPanelDesc other = bounds;
+  other.layer = GRACEUI_LAYER_MODAL;
+  CHECK(api->set_panel_bounds(me, panel, &other) == GRACEUI_REFUSED);
+  other = bounds;
+  other.flags = 0;
+  CHECK(api->set_panel_bounds(me, panel, &other) == GRACEUI_REFUSED);
+  other = bounds;
+  other.width = 0;
+  CHECK(api->set_panel_bounds(me, panel, &other) == GRACEUI_REFUSED);
+  CHECK(api->set_panel_bounds(me, panel, nullptr) == GRACEUI_REFUSED);
+  const GraceUiConsumer them = connect("other-mod").answer.consumer;
+  CHECK(api->set_panel_bounds(them, panel, &bounds) == GRACEUI_REFUSED);
+  REQUIRE(graceui_mock_panel_bounds(panel, &now) == 1);
+  CHECK(now.width == 139);  // the last move that was taken
+  CHECK(graceui_mock_count(GRACEUI_MOCK_SET_PANEL_BOUNDS) == 46);
+  // An older table has no such slot.
+  graceui_mock_set_minor(14);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_panel_bounds));
+  CHECK(api->has_cap(GRACEUI_CAP_PANEL_BOUNDS, std::strlen(GRACEUI_CAP_PANEL_BOUNDS)) == 0);
+}
+
 TEST_CASE("fail_next: the slot's next call alone; wake_event has no event") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

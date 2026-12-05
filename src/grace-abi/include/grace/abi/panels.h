@@ -70,6 +70,10 @@ class Panels {
   // Mods' threads. `owner` is the mod's handle (consumers.h): a panel answers only to the handle that made it.
   PanelResult create(GraceUiConsumer owner, const PanelDesc& desc, std::uint64_t& id) noexcept;
   PanelResult set_visible(GraceUiConsumer owner, std::uint64_t id, bool visible) noexcept;
+  // Moves or resizes `owner`'s panel in place (ABI 1.15, D350): `desc`'s anchor, x, y, width and height; its layer and
+  // flags must be the panel's own (invalid otherwise, as for bounds create() would refuse). Its id, its lists, whether
+  // it is shown and its holder stay; the present thread draws it there from its next frame, its list clipped to it.
+  PanelResult set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc) noexcept;
   // The panel's description and its slot, if `owner` made it.
   PanelResult find(GraceUiConsumer owner, std::uint64_t id, PanelDesc& desc, std::uint32_t& index) const noexcept;
   // Whether the panel is `owner`'s and shown, read under the lock that set_visible() and remove_owner() write under: a
@@ -85,8 +89,9 @@ class Panels {
   std::uint32_t count() const noexcept;    // panels that exist
   std::uint32_t visible() const noexcept;  // ... and are shown
 
-  // The present thread: a consistent view of slot `index` (false if it holds no panel, or one being made or removed
-  // at this moment, which is skipped for this frame).
+  // The present thread: a consistent view of slot `index` (false if it holds no panel, or one being made, moved or
+  // removed at this moment, which is skipped for this frame; a read that meets a write is tried again a few times,
+  // never waiting on a lock, so that a panel being moved is seldom missed, D350).
   bool view(std::uint32_t index, PanelView& out) const noexcept;
 
  private:

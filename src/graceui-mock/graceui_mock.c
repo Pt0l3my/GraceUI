@@ -137,7 +137,7 @@ static const struct {
     {GRACEUI_CAP_DISPLAY, 2},         {GRACEUI_CAP_PAD_CHORDS, 3},      {GRACEUI_CAP_HOTKEY_BINDINGS, 4},
     {GRACEUI_CAP_HOTKEY_BY, 7},       {GRACEUI_CAP_ON_PRESENT, 8},      {GRACEUI_CAP_PLAIN_TEXT, 9},
     {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
-    {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},
+    {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -147,6 +147,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 26), GRACEUI_VERSION_PACK(0, 2, 38), GRACEUI_VERSION_PACK(0, 2, 52),
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
+    GRACEUI_VERSION_PACK(0, 2, 126),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -666,17 +667,23 @@ static MockPanel* panel_of(GraceUiConsumer consumer, uint64_t panel_id) {
              : NULL;
 }
 
+/* A panel's description as GraceUI takes it (grace-abi's valid_panel): a known layer, anchor and flags, finite offsets,
+ * a size of 1 to 16384 pixels. */
+static int panel_desc_valid(const GraceUiPanelDesc* panel) {
+  return panel != NULL && fits(panel->size, sizeof(GraceUiPanelDesc)) &&
+         (panel->layer == GRACEUI_LAYER_HUD || panel->layer == GRACEUI_LAYER_PANEL ||
+          panel->layer == GRACEUI_LAYER_MODAL) &&
+         panel->anchor <= GRACEUI_ANCHOR_BOTTOM_RIGHT && (panel->flags & ~(uint32_t)GRACEUI_PANEL_TAKES_INPUT) == 0 &&
+         panel->width >= 1.0f && panel->height >= 1.0f && panel->width <= 16384.0f && panel->height <= 16384.0f &&
+         panel->x == panel->x && panel->y == panel->y;
+}
+
 static GraceUiStatus mock_create_panel(GraceUiConsumer consumer, const GraceUiPanelDesc* panel, uint64_t* panel_id) {
   MockMod* mod;
   uint64_t id = 0;
   GraceUiStatus status = gate(GRACEUI_MOCK_CREATE_PANEL, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
-    if (panel == NULL || panel_id == NULL || !fits(panel->size, sizeof(GraceUiPanelDesc)) ||
-        (panel->layer != GRACEUI_LAYER_HUD && panel->layer != GRACEUI_LAYER_PANEL &&
-         panel->layer != GRACEUI_LAYER_MODAL) ||
-        panel->anchor > GRACEUI_ANCHOR_BOTTOM_RIGHT || (panel->flags & ~(uint32_t)GRACEUI_PANEL_TAKES_INPUT) != 0 ||
-        !(panel->width >= 1.0f) || !(panel->height >= 1.0f) || panel->width > 16384.0f ||
-        panel->height > 16384.0f || !(panel->x == panel->x) || !(panel->y == panel->y)) {
+    if (panel_id == NULL || !panel_desc_valid(panel)) {
       status = GRACEUI_REFUSED;
     } else if (mod->panels == GRACEUI_PANELS_PER_MOD || g.panel_count == MOCK_PANEL_IDS) {
       status = GRACEUI_FULL;
@@ -700,6 +707,28 @@ static GraceUiStatus mock_create_panel(GraceUiConsumer consumer, const GraceUiPa
     }
   }
   return record(GRACEUI_MOCK_CREATE_PANEL, status, consumer, id, 0, NULL, 0);
+}
+
+/* set_panel_bounds (ABI 1.15, D350): the mod's panel moved or resized in place, its layer and flags its own. */
+static GraceUiStatus mock_set_panel_bounds(GraceUiConsumer consumer, uint64_t panel_id,
+                                           const GraceUiPanelDesc* bounds) {
+  MockMod* mod;
+  MockPanel* panel;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_PANEL_BOUNDS, consumer, &mod, 0);
+  if (status == GRACEUI_OK) {
+    panel = panel_of(consumer, panel_id);
+    if (panel == NULL || !panel_desc_valid(bounds) || bounds->layer != panel->desc.layer ||
+        bounds->flags != panel->desc.flags) {
+      status = GRACEUI_REFUSED;
+    } else {
+      panel->desc.anchor = bounds->anchor;
+      panel->desc.x = bounds->x;
+      panel->desc.y = bounds->y;
+      panel->desc.width = bounds->width;
+      panel->desc.height = bounds->height;
+    }
+  }
+  return record(GRACEUI_MOCK_SET_PANEL_BOUNDS, status, consumer, panel_id, 0, NULL, 0);
 }
 
 /* A list's shape against GraceUI's bounds (D76, grace-abi's list_shape_fits): the mock checks no vertex, index or
@@ -1147,6 +1176,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor <= 9) return (uint32_t)offsetof(GraceUiApi1, pad_keyboard);
   if (minor == 10) return (uint32_t)offsetof(GraceUiApi1, set_hotkey_enabled);
   if (minor == 11) return (uint32_t)offsetof(GraceUiApi1, answer_tile);
+  if (minor <= 14) return (uint32_t)offsetof(GraceUiApi1, set_panel_bounds);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -1200,6 +1230,7 @@ static void build_table(void) {
   if (g.minor >= 10) t->pad_keyboard = mock_pad_keyboard;
   if (g.minor >= 11) t->set_hotkey_enabled = mock_set_hotkey_enabled;
   if (g.minor >= 12) t->answer_tile = mock_answer_tile;
+  if (g.minor >= 15) t->set_panel_bounds = mock_set_panel_bounds;
 }
 
 /* ---- The mock's own calls. */
@@ -1495,6 +1526,14 @@ GraceUiConsumer graceui_mock_input_holder(void) {
 
 uint32_t graceui_mock_panel_shown(uint64_t panel_id) {
   return panel_id >= 1 && panel_id <= g.panel_count ? g.panels[panel_id - 1].shown : 0;
+}
+
+int graceui_mock_panel_bounds(uint64_t panel_id, GraceUiPanelDesc* bounds) {
+  if (bounds == NULL || panel_id < 1 || panel_id > g.panel_count || g.panels[panel_id - 1].owner == 0) {
+    return 0;
+  }
+  *bounds = g.panels[panel_id - 1].desc;
+  return 1;
 }
 
 uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id) {

@@ -60,7 +60,8 @@ extern "C" {
 #define GRACEUI_MOCK_PAD_KEYBOARD 25u       /* ABI 1.10 */
 #define GRACEUI_MOCK_SET_HOTKEY_ENABLED 26u /* ABI 1.11 */
 #define GRACEUI_MOCK_ANSWER_TILE 27u        /* ABI 1.12 */
-#define GRACEUI_MOCK_SLOTS 28u
+#define GRACEUI_MOCK_SET_PANEL_BOUNDS 28u   /* ABI 1.15 */
+#define GRACEUI_MOCK_SLOTS 29u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -169,6 +170,9 @@ const char* graceui_mock_answer_to(uint64_t reply);       /* the result frame th
 int graceui_mock_tile_answer(uint64_t reply, uint32_t* status, const uint8_t** bytes, uint64_t* length);
 GraceUiConsumer graceui_mock_input_holder(void);          /* the handle holding input, 0 if none */
 uint32_t graceui_mock_panel_shown(uint64_t panel_id);     /* 1 if the panel is shown, 0 if hidden or unknown */
+/* The panel's bounds now, as create_panel or set_panel_bounds (ABI 1.15, D350) last gave them: 1 with them, 0 for an
+ * unknown panel. */
+int graceui_mock_panel_bounds(uint64_t panel_id, GraceUiPanelDesc* bounds);
 uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id); /* 1 if enabled (as registered), 0 if paused or unknown */
 const char* graceui_mock_hotkey_opens(uint32_t hotkey_id); /* a page key's page (ABI 1.13, D306), else "" */
 

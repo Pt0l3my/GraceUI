@@ -206,3 +206,82 @@ TEST_CASE("shown: the mod's own panel, shown and alive, read under the panels' l
   CHECK_FALSE(panels->shown(kModA, a));  // gone with its mod
   CHECK_FALSE(panels->shown(kModA, 0));
 }
+
+TEST_CASE("set_bounds: a panel moved or resized in place, its id, shown state and lists kept (ABI 1.15, D350)") {
+  auto panels = std::make_unique<Panels>();
+  std::uint64_t id = 0;
+  REQUIRE(panels->create(kModA, desc(), id) == PanelResult::ok);
+  REQUIRE(panels->set_visible(kModA, id, true) == PanelResult::ok);
+  const PanelDesc corner = desc(GRACEUI_ANCHOR_BOTTOM_RIGHT, 4.0f, 6.0f, 640.0f, 360.0f);
+  CHECK(panels->set_bounds(kModA, id, corner) == PanelResult::ok);
+  PanelDesc now;
+  std::uint32_t index = 0;
+  REQUIRE(panels->find(kModA, id, now, index) == PanelResult::ok);
+  CHECK(now.anchor == GRACEUI_ANCHOR_BOTTOM_RIGHT);
+  CHECK(now.x == 4.0f);
+  CHECK(now.y == 6.0f);
+  CHECK(now.width == 640.0f);
+  CHECK(now.height == 360.0f);
+  PanelView view;
+  REQUIRE(panels->view(index, view));
+  CHECK(view.id == id);  // the same panel: its id, and shown as it was
+  CHECK(view.visible);
+  CHECK(view.desc.width == 640.0f);
+  // Another mod's panel, an unknown one, bad bounds, and a different layer or flags are refused, the panel unchanged.
+  CHECK(panels->set_bounds(kModB, id, desc()) == PanelResult::unknown);
+  CHECK(panels->set_bounds(kModA, id + 256, desc()) == PanelResult::unknown);
+  CHECK(panels->set_bounds(kModA, id, desc(GRACEUI_ANCHOR_TOP_LEFT, 0.0f, 0.0f, 0.0f, 10.0f)) == PanelResult::invalid);
+  CHECK(panels->set_bounds(kModA, id, desc(GRACEUI_ANCHOR_TOP_LEFT, 0.0f, 0.0f, 20000.0f, 10.0f)) ==
+        PanelResult::invalid);
+  PanelDesc modal = desc();
+  modal.layer = GRACEUI_LAYER_MODAL;
+  CHECK(panels->set_bounds(kModA, id, modal) == PanelResult::invalid);
+  PanelDesc takes = desc();
+  takes.flags = GRACEUI_PANEL_TAKES_INPUT;
+  CHECK(panels->set_bounds(kModA, id, takes) == PanelResult::invalid);
+  REQUIRE(panels->find(kModA, id, now, index) == PanelResult::ok);
+  CHECK(now.width == 640.0f);
+  // Moving panels takes none of the mod's room: as many moves as it likes, and its sixteen still to make.
+  for (int i = 0; i < 100; ++i) {
+    const PanelDesc wider = desc(GRACEUI_ANCHOR_TOP_LEFT, 1.0f, 1.0f, 10.0f + static_cast<float>(i), 10.0f);
+    CHECK(panels->set_bounds(kModA, id, wider) == PanelResult::ok);
+  }
+  CHECK(panels->count() == 1);
+  // A panel gone with its mod takes no move.
+  panels->remove_owner(kModA);
+  CHECK(panels->set_bounds(kModA, id, desc()) == PanelResult::unknown);
+}
+
+TEST_CASE("the present thread's view while a mod's thread moves a panel: consistent, and seldom missed (D350)") {
+  auto panels = std::make_unique<Panels>();
+  std::uint64_t id = 0;
+  REQUIRE(panels->create(kModA, desc(GRACEUI_ANCHOR_TOP_LEFT, 1.0f, 1.0f, 1.0f, 1.0f), id) == PanelResult::ok);
+  std::uint32_t index = 0;
+  PanelDesc unused;
+  REQUIRE(panels->find(kModA, id, unused, index) == PanelResult::ok);
+  std::atomic<bool> stop{false};
+  std::thread writer([&] {
+    for (std::uint32_t n = 1; !stop.load(std::memory_order_relaxed); ++n) {
+      const float side = static_cast<float>(1 + n % 1000);
+      panels->set_bounds(kModA, id, desc(GRACEUI_ANCHOR_TOP_LEFT, side, side, side, side));
+    }
+  });
+  std::uint64_t seen = 0;
+  std::uint64_t missed = 0;
+  for (int round = 0; round < 200000; ++round) {
+    PanelView view;
+    if (panels->view(index, view)) {
+      ++seen;
+      CHECK(view.id == id);
+      CHECK(view.desc.x == view.desc.width);  // never one move's place with another's size
+      CHECK(view.desc.y == view.desc.height);
+      CHECK(view.desc.x == view.desc.y);
+    } else {
+      ++missed;
+    }
+  }
+  stop.store(true);
+  writer.join();
+  CHECK(seen > 0);
+  MESSAGE("views: " << seen << " consistent, " << missed << " missed while the panel moved without pause");
+}

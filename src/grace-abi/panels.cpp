@@ -96,6 +96,32 @@ PanelResult Panels::set_visible(GraceUiConsumer owner, std::uint64_t id, bool vi
   return PanelResult::ok;
 }
 
+PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc) noexcept {
+  if (owner == 0 || !valid_panel(desc)) {
+    return PanelResult::invalid;
+  }
+  const SpinGuard guard(lock_);
+  const std::uint32_t index = slot_of(id);
+  if (index == kMaxPanels || slots_[index].owner.load(std::memory_order_relaxed) != owner) {
+    return PanelResult::unknown;
+  }
+  Slot& slot = slots_[index];
+  if (slot.layer.load(std::memory_order_relaxed) != desc.layer ||
+      slot.flags.load(std::memory_order_relaxed) != desc.flags) {
+    return PanelResult::invalid;  // a panel's layer and its taking input are fixed at its making (D76, D77)
+  }
+  // Written as create() writes, under the slot's sequence: a reader that meets it reads again or skips the frame.
+  slot.sequence.fetch_add(1, std::memory_order_acq_rel);
+  std::atomic_thread_fence(std::memory_order_release);
+  slot.anchor.store(desc.anchor, std::memory_order_relaxed);
+  slot.x.store(desc.x, std::memory_order_relaxed);
+  slot.y.store(desc.y, std::memory_order_relaxed);
+  slot.width.store(desc.width, std::memory_order_relaxed);
+  slot.height.store(desc.height, std::memory_order_relaxed);
+  slot.sequence.fetch_add(1, std::memory_order_release);
+  return PanelResult::ok;
+}
+
 PanelResult Panels::find(GraceUiConsumer owner, std::uint64_t id, PanelDesc& desc, std::uint32_t& index) const noexcept {
   const SpinGuard guard(lock_);
   index = slot_of(id);
@@ -164,22 +190,33 @@ bool Panels::view(std::uint32_t index, PanelView& out) const noexcept {
     return false;
   }
   const Slot& slot = slots_[index];
-  const std::uint32_t before = slot.sequence.load(std::memory_order_acquire);
-  if ((before & 1u) != 0 || !slot.alive.load(std::memory_order_relaxed)) {
-    return false;
+  // A few tries, never a wait: a writer holds the slot for a handful of stores, and one preempted mid-write costs the
+  // panel this frame alone (D350).
+  constexpr int kTries = 3;
+  for (int attempt = 0; attempt < kTries; ++attempt) {
+    const std::uint32_t before = slot.sequence.load(std::memory_order_acquire);
+    if ((before & 1u) != 0) {
+      continue;
+    }
+    if (!slot.alive.load(std::memory_order_relaxed)) {
+      return false;
+    }
+    out.owner = slot.owner.load(std::memory_order_relaxed);
+    out.id = panel_id(index, slot.generation.load(std::memory_order_relaxed));
+    out.desc.layer = slot.layer.load(std::memory_order_relaxed);
+    out.desc.anchor = slot.anchor.load(std::memory_order_relaxed);
+    out.desc.flags = slot.flags.load(std::memory_order_relaxed);
+    out.desc.x = slot.x.load(std::memory_order_relaxed);
+    out.desc.y = slot.y.load(std::memory_order_relaxed);
+    out.desc.width = slot.width.load(std::memory_order_relaxed);
+    out.desc.height = slot.height.load(std::memory_order_relaxed);
+    out.visible = slot.visible.load(std::memory_order_acquire);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (slot.sequence.load(std::memory_order_relaxed) == before) {
+      return true;
+    }
   }
-  out.owner = slot.owner.load(std::memory_order_relaxed);
-  out.id = panel_id(index, slot.generation.load(std::memory_order_relaxed));
-  out.desc.layer = slot.layer.load(std::memory_order_relaxed);
-  out.desc.anchor = slot.anchor.load(std::memory_order_relaxed);
-  out.desc.flags = slot.flags.load(std::memory_order_relaxed);
-  out.desc.x = slot.x.load(std::memory_order_relaxed);
-  out.desc.y = slot.y.load(std::memory_order_relaxed);
-  out.desc.width = slot.width.load(std::memory_order_relaxed);
-  out.desc.height = slot.height.load(std::memory_order_relaxed);
-  out.visible = slot.visible.load(std::memory_order_acquire);
-  std::atomic_thread_fence(std::memory_order_acquire);
-  return slot.sequence.load(std::memory_order_relaxed) == before;
+  return false;
 }
 
 }  // namespace grace::abi
