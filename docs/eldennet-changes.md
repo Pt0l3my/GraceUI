@@ -2647,3 +2647,14 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **For EldenNet.** Nothing to change. A spike package built with 0.2.124's test build and observer gives the
   corrected `exit_paths` and `menu_opening` verdicts; older packages read as before.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 152. The browser view's fourth security review (2026-12-05, D348; GraceUI 0.2.125)
+
+- **What changed.** GraceUI's log file and its Log page leave out a line that seems to name a network address other
+  than loopback's, an e-mail address, a SteamID or a key, as they already left out one that names a path. The server
+  and the host read `graceui.toml` by one rule: a name outside `web/` that breaks the naming rule makes both refuse the
+  list. The spike report's privacy scan also finds an IPv4 address followed by a full stop.
+- **For EldenNet.** Nothing to change. Lines EldenNet writes through the log slot (D323) that hold any of those
+  shapes are now replaced in the file and on the Log page by one saying a line was left out; EldenNet's own lines name
+  none by its PV rules. A launcher that writes `graceui.toml` keeps to the release tool's names.
+- **No change to the protocol or the ABI** (1.26, 1.14).
