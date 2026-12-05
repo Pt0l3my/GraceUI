@@ -90,9 +90,11 @@ PURE_MODULES = {"src/grace-input/": ("grace_input",), "src/grace-abi/": ("grace_
 PURE_MAY_LINK = {"grace_protocol": ("gu_nlohmann_json",), "grace_pages": ("grace_protocol",),
                  "grace_view": ("grace_protocol", "grace_tokens"),
                  "grace_draw": ("grace_view", "grace_tokens", "grace_abi_rules")}
-# grace-serve's I/O (grace_serve, S11.2.i): beside its pure core, and not pure itself.
+# grace-serve's I/O (grace_serve, S11.2.i): beside its pure core, and not pure itself; and the fuzzer of graceui.toml's
+# two readers, which are the I/O's (D348), built against grace_serve with no Win32 of its own.
 IMPURE_PARTS = ("src/grace-serve/io/", "src/grace-serve/include/grace/serve/server.h",
-                "src/grace-serve/include/grace/serve/space.h", "src/grace-serve/include/grace/serve/files.h")
+                "src/grace-serve/include/grace/serve/space.h", "src/grace-serve/include/grace/serve/files.h",
+                "src/grace-serve/fuzz/manifest_fuzz.cpp")
 SERVE_IO_HEADERS = re.compile(r'#\s*include\s*[<"](?:[^">]*/)?(?:platform|internal|engine)\.h[">]|'
                               r'#\s*include\s*[<"]grace/serve/(?:server|space|files)\.h[">]')
 IMPURE_INCLUDE = re.compile(
