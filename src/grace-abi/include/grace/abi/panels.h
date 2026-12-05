@@ -17,6 +17,10 @@ inline constexpr std::uint32_t kMaxPanels = GRACEUI_PANELS_MAX;        // in all
 inline constexpr std::uint32_t kPanelsPerMod = GRACEUI_PANELS_PER_MOD;  // a mod's (EST)
 inline constexpr float kPanelSideMax = 16384.0f;                        // a panel's width, height and offsets
 
+// GraceUI's own mark on a window's panel (G46, ABI 1.16): never one of a mod's flags, which valid_panel() refuses. A
+// window lives in GraceUI's desktop and is drawn there, above the menu, never in its layer; the host alone shows it,
+// hides it and places it, through the `window` paths below.
+inline constexpr std::uint32_t kPanelWindow = 0x80000000u;
 // The layers in drawing order (D76): hud < panel < (GraceUI's menu) < modal < (notices).
 enum class Layer : std::uint32_t { hud = GRACEUI_LAYER_HUD, panel = GRACEUI_LAYER_PANEL, modal = GRACEUI_LAYER_MODAL };
 
@@ -68,12 +72,15 @@ class Panels {
   Panels& operator=(const Panels&) = delete;
 
   // Mods' threads. `owner` is the mod's handle (consumers.h): a panel answers only to the handle that made it.
-  PanelResult create(GraceUiConsumer owner, const PanelDesc& desc, std::uint64_t& id) noexcept;
+  // With `window`, a window's panel (G46): its flags as given, and kPanelWindow.
+  PanelResult create(GraceUiConsumer owner, const PanelDesc& desc, std::uint64_t& id, bool window = false) noexcept;
   PanelResult set_visible(GraceUiConsumer owner, std::uint64_t id, bool visible) noexcept;
   // Moves or resizes `owner`'s panel in place (ABI 1.15, D350): `desc`'s anchor, x, y, width and height; its layer and
   // flags must be the panel's own (invalid otherwise, as for bounds create() would refuse). Its id, its lists, whether
   // it is shown and its holder stay; the present thread draws it there from its next frame, its list clipped to it.
-  PanelResult set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc) noexcept;
+  // With `window`, the host places a window's panel (its flags as given, and kPanelWindow); a mod's set_panel_bounds,
+  // without it, never matches a window's flags.
+  PanelResult set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc, bool window = false) noexcept;
   // The panel's description and its slot, if `owner` made it.
   PanelResult find(GraceUiConsumer owner, std::uint64_t id, PanelDesc& desc, std::uint32_t& index) const noexcept;
   // Whether the panel is `owner`'s and shown, read under the lock that set_visible() and remove_owner() write under: a

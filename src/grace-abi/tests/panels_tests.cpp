@@ -285,3 +285,32 @@ TEST_CASE("the present thread's view while a mod's thread moves a panel: consist
   CHECK(seen > 0);
   MESSAGE("views: " << seen << " consistent, " << missed << " missed while the panel moved without pause");
 }
+
+TEST_CASE("a window's panel carries GraceUI's mark, which no mod's flags or bounds can give or match (G46)") {
+  grace::abi::Panels panels;
+  grace::abi::PanelDesc desc;
+  desc.layer = GRACEUI_LAYER_PANEL;
+  desc.flags = GRACEUI_PANEL_TAKES_INPUT;
+  desc.width = 400;
+  desc.height = 300;
+  grace::abi::PanelDesc marked = desc;
+  marked.flags |= grace::abi::kPanelWindow;
+  std::uint64_t id = 0;
+  CHECK(panels.create(7, marked, id) == grace::abi::PanelResult::invalid);  // a mod cannot ask for it
+  REQUIRE(panels.create(7, desc, id, true) == grace::abi::PanelResult::ok);
+  grace::abi::PanelDesc found;
+  std::uint32_t index = 0;
+  REQUIRE(panels.find(7, id, found, index) == grace::abi::PanelResult::ok);
+  CHECK(found.flags == (GRACEUI_PANEL_TAKES_INPUT | grace::abi::kPanelWindow));
+  grace::abi::PanelDesc moved = desc;
+  moved.x = 50;
+  CHECK(panels.set_bounds(7, id, moved) == grace::abi::PanelResult::invalid);  // a mod's set_panel_bounds
+  CHECK(panels.set_bounds(7, id, moved, true) == grace::abi::PanelResult::ok);  // the host's placing
+  grace::abi::PanelView view;
+  REQUIRE(panels.view(index, view));
+  CHECK(view.desc.x == 50);
+  CHECK((view.desc.flags & grace::abi::kPanelWindow) != 0);
+  std::uint64_t plain = 0;
+  REQUIRE(panels.create(7, desc, plain) == grace::abi::PanelResult::ok);
+  CHECK(panels.set_bounds(7, plain, moved, true) == grace::abi::PanelResult::invalid);  // not a window
+}
