@@ -2626,3 +2626,11 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **For EldenNet.** Nothing to change: `request_input` answers as before, and your holder's pointer starts where the
   cursor is, as before. If you call `request_input` on your own thread, that thread now makes the two cursor calls.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 150. The idle server sleeps (2026-12-05, D345; GraceUI 0.2.123)
+
+- **What changed.** grace-serve's I/O thread no longer wakes every second while nothing is due. With no connection, no
+  live upload ticket and the home network off, it waits for a socket or its wake alone. `ServerStats` gains `wakes`.
+- **For EldenNet.** Nothing to change. Your launcher, which hosts grace-serve outside the game (G29), gets the same
+  quiet server when no page is open; `ServerStats::wakes` is there if your own tests want it.
+- **No change to the protocol or the ABI** (1.26, 1.14).

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <memory>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -199,4 +200,17 @@ TEST_CASE("a test host's free port: the system's choice on 127.0.0.1, within the
   std::uint16_t again = 0;
   REQUIRE(free_loopback_port(again));
   CHECK(again != port);  // the held one is not offered again
+}
+
+TEST_CASE("an idle server sleeps: no connection, no ticket, the home network off, and no wake for 1.5 s (§8, D345)") {
+  Fixture fixture;
+  REQUIRE(fixture.demo->wait_for([&] { return fixture.server.stats().files_ready; }));
+  std::this_thread::sleep_for(200ms);  // whatever the start and the files' check woke it for has passed
+  const std::size_t before = fixture.server.stats().wakes;
+  std::this_thread::sleep_for(1500ms);
+  CHECK(fixture.server.stats().wakes == before);
+  // A connection wakes it at once, and its timers keep it waking while it is open.
+  Client client;
+  REQUIRE(client.connect(fixture.port));
+  REQUIRE(fixture.demo->wait_for([&] { return fixture.server.stats().wakes > before; }));
 }
