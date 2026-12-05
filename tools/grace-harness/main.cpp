@@ -3674,6 +3674,53 @@ void run_panels(const std::wstring& dll) {
   game.resize(640, 360);
   check(followed, "anchors", "after ResizeBuffers to 800x450: %s; nothing left where it was", resize_why.c_str());
 
+  // 5a. The example follows the display (D351). At 2160 lines its content scale is 2 (at 360 and 450 its scale is held
+  // at 1, its design size): it moves and resizes its one panel with set_panel_bounds, to (80, 240), 480 by 240, and
+  // lays out at its design size with io.DisplayFramebufferScale at 2, which graceui_imgui.hpp applies to every vertex
+  // and clip. Its ground reaches where only the doubled panel reaches, its checker's squares are 16 pixels, and both
+  // lines of text are drawn; back at 360 lines it returns to its design bounds. It makes no panel on the way.
+  const GraceUiTestState before_scale = grace.state();
+  const UINT dx = HELLO_PANEL_X * 2;
+  const UINT dy = HELLO_PANEL_Y * 2;
+  game.resize(640, 2160);
+  frame = game.frame_and_read(kPanelsColour, PresentWith::present);
+  for (int i = 0; i < 100 && !close_to(frame.at(dx + 470, dy + 230), kHelloGround, 3); ++i) {
+    Sleep(10);  // the example's own thread polls the display's event every 10 ms
+    frame = game.frame_and_read(kPanelsColour, PresentWith::present);
+  }
+  std::string scale_why;
+  bool doubled = pixel_is(frame, dx + 470, dy + 230, kHelloGround, "the ground at twice its size", scale_why);
+  doubled = pixel_is(frame, dx + 400, dy + 200, kHelloGround, "its ground", scale_why) && doubled;
+  doubled = !close_to(frame.at(dx + 484, dy + 120), kHelloGround, 3) &&
+            !close_to(frame.at(dx + 240, dy + 244), kHelloGround, 3) && doubled;  // nothing past its new bounds
+  doubled = pixel_is(frame, dx + 2 * (HELLO_CHECKER_X + 4), dy + 2 * (HELLO_CHECKER_Y + 4), kCheckerA,
+                     "its checker's first square", scale_why) && doubled;
+  doubled = pixel_is(frame, dx + 2 * (HELLO_CHECKER_X + 12), dy + 2 * (HELLO_CHECKER_Y + 4), kCheckerB, "the second",
+                     scale_why) && doubled;
+  doubled = pixel_is(frame, dx + 2 * (HELLO_CHECKER_X + 12), dy + 2 * (HELLO_CHECKER_Y + 12), kCheckerA,
+                     "the one below it", scale_why) && doubled;
+  const int doubled_own_ink = count_near(frame, dx + 2 * HELLO_TEXT_X, dy + 2 * HELLO_TEXT_Y, dx + 280,
+                                         dy + 2 * HELLO_TEXT_Y + 32, Colour{255, 255, 255}, 30);
+  const int doubled_shared_ink = count_near(frame, dx + 2 * HELLO_GLYPHS_X, dy + 2 * HELLO_GLYPHS_Y, dx + 470,
+                                            dy + 2 * HELLO_GLYPHS_Y + 44, kHelloGold, 40);
+  game.resize(640, 360);
+  frame = game.frame_and_read(kPanelsColour, PresentWith::present);
+  for (int i = 0; i < 100 && close_to(frame.at(300, 300), kHelloGround, 3); ++i) {
+    Sleep(10);
+    frame = game.frame_and_read(kPanelsColour, PresentWith::present);
+  }
+  bool returned = pixel_is(frame, hx + 200, hy + 100, kHelloGround, "back at its design size", scale_why);
+  returned = !close_to(frame.at(300, 300), kHelloGround, 3) && returned;  // the doubled panel's, not the design one's
+  const GraceUiTestState after_scale = grace.state();
+  check(doubled && doubled_own_ink >= 20 && doubled_shared_ink >= 20 && returned &&
+            after_scale.panels == before_scale.panels && after_scale.panels_shown == before_scale.panels_shown,
+        "example follows the display",
+        "at 640x2160 hello-panel's panel at twice its design size, then back at 640x360 at it: %s; nothing past its "
+        "bounds %s, nothing left at twice its size %s; its own font's ink %d pixels, its shared-atlas line's %d gold; "
+        "panels made %u then %u",
+        scale_why.c_str(), doubled ? "yes" : "NO", returned ? "yes" : "NO", doubled_own_ink, doubled_shared_ink,
+        before_scale.panels, after_scale.panels);
+
   // 5b. A panel moved and resized in place (ABI 1.15, D350): the corner's hud panel goes to the top left at (500, 250),
   // 40 by 20, smaller than its 50-by-30 list, which is drawn there clipped to it until a new one comes; its id, its
   // shown state and the mod's sixteen panels stay. Another layer, a size of 0 and a panel not the mod's are refused.

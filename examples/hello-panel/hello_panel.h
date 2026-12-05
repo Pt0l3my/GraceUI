@@ -9,7 +9,9 @@
 #define HELLO_PANEL_ID "hello-panel"
 #define HELLO_PANEL_NAME "Hello panel"
 
-/* Its panel: on the panel layer, its top-left corner this far from the display's (GRACEUI_ANCHOR_TOP_LEFT). */
+/* Its panel: on the panel layer, its top-left corner this far from the display's (GRACEUI_ANCHOR_TOP_LEFT). Every size
+ * and place in this file is at its design size; the panel and what it draws are that times its scale, GraceUI's content
+ * scale from GRACEUI_EVENT_DISPLAY but never below 1, since its own font is a 13-pixel bitmap (D351). */
 #define HELLO_PANEL_X 40
 #define HELLO_PANEL_Y 120
 #define HELLO_PANEL_WIDTH 240
