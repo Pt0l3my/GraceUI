@@ -74,6 +74,49 @@ class Manifest(unittest.TestCase):
         with self.assertRaisesRegex(manifest.ManifestError, "no graceui.dll"):
             manifest.write(self.folder, "2026-11-20")
 
+    def test_refuses_what_grace_serve_would_refuse(self):  # D348, D349
+        for bad, why in [("web/face.woff", "a type the server does not serve"), ("web/README", "does not serve"),
+                         ("web/api/x.js", "api/ path"), ("api", "api/ path")]:
+            with self.subTest(name=bad):
+                path = self.folder / bad
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"")
+                with self.assertRaisesRegex(manifest.ManifestError, why):
+                    manifest.write(self.folder, "2026-11-20")
+                path.unlink()
+        manifest.check_served([("web/a.js", manifest.MAX_WEB_FILE), ("fonts/big.ttf", manifest.MAX_WEB_TOTAL + 1)])
+        with self.assertRaisesRegex(manifest.ManifestError, "for one web file"):
+            manifest.check_served([("web/a.js", manifest.MAX_WEB_FILE + 1)])
+        with self.assertRaisesRegex(manifest.ManifestError, "in all"):
+            manifest.check_served([(f"web/{i}.js", manifest.MAX_WEB_FILE) for i in range(5)])
+        with self.assertRaisesRegex(manifest.ManifestError, "more than"):
+            manifest.check_served([(f"f{i}.txt", 1) for i in range(manifest.MAX_FILES + 1)])
+        # check reads a list by the same rules.
+        manifest.write(self.folder, "2026-11-20")
+        text = (self.folder / manifest.NAME).read_text(encoding="utf-8")
+        (self.folder / manifest.NAME).write_text(text.replace('"web/index.html"', '"web/index.htm"'), encoding="utf-8")
+        with self.assertRaisesRegex(manifest.ManifestError, "does not serve"):
+            manifest.check(self.folder)
+
+    def test_the_rules_are_grace_serves_own(self):  # D349: read from the C++, so that the two never part
+        header = (manifest.ROOT / "src/grace-serve/include/grace/serve/files.h").read_text(encoding="utf-8")
+        source = (manifest.ROOT / "src/grace-serve/io/files.cpp").read_text(encoding="utf-8")
+
+        def constant(name):
+            found = re.search(rf"{name} = (?:std::uint64_t\{{(\d+)\}} << (\d+)|(\d+));", header)
+            self.assertIsNotNone(found, name)
+            return int(found[1]) << int(found[2]) if found[1] else int(found[3])
+
+        self.assertEqual(constant("kMaxManifest"), manifest.MAX_MANIFEST)
+        self.assertEqual(constant("kMaxListedFiles"), manifest.MAX_FILES)
+        self.assertEqual(constant("kMaxWebName"), manifest.MAX_NAME)
+        self.assertEqual(constant("kMaxWebFile"), manifest.MAX_WEB_FILE)
+        self.assertEqual(constant("kMaxWebTotal"), manifest.MAX_WEB_TOTAL)
+        table = source[source.index("static constexpr Type kTypes[]"):]
+        table = table[:table.index("};")]
+        self.assertEqual(sorted(re.findall(r'\{"([a-z0-9]+)", "', table)), sorted(manifest.SERVED_TYPES))
+        self.assertIn('name == "api" || name.starts_with("api/")', source)
+
     def test_refuses_a_link(self):
         (self.folder / "web/link.js").symlink_to(self.folder / "LICENSE.txt")
         with self.assertRaisesRegex(manifest.ManifestError, "not a plain file"):

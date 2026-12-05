@@ -37,6 +37,13 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 MAX_NAME = 255
 MAX_FILES = 512
+# grace-serve's own limits and served types (src/grace-serve/include/grace/serve/files.h, io/files.cpp's
+# content_type_of): since D348 the server and the host refuse a whole list over one name or file they would not take,
+# so a release never carries one (D349). test_manifest.py reads them from the C++ and fails when the two part.
+MAX_MANIFEST = 65536
+MAX_WEB_FILE = 16 << 20
+MAX_WEB_TOTAL = 64 << 20
+SERVED_TYPES = ("html", "js", "mjs", "css", "json", "map", "txt", "svg", "png", "webp", "ico", "woff2")
 
 
 class ManifestError(Exception):
@@ -76,6 +83,29 @@ def check_name(name):
         if not SEGMENT.fullmatch(segment):
             raise ManifestError(f"{name}: a name a release may not carry (segments of A-Z a-z 0-9 and -._~, "
                                 "none starting with '.')")
+    served = name[len("web/"):] if name.startswith("web/") else name
+    if served == "api" or served.startswith("api/"):
+        raise ManifestError(f"{name}: a name a release may not carry (the server's own api/ path)")
+
+
+def check_served(files):
+    """The list as grace-serve takes it (D348, D349): its web files of a type the server serves, each within 16 MiB and
+    all within 64 MiB, and at most MAX_FILES entries. `files` holds (name, size, ...)."""
+    if len(files) > MAX_FILES:
+        raise ManifestError(f"{len(files)} files, more than {MAX_FILES}")
+    total = 0
+    for name, size, *_ in files:
+        if not name.startswith("web/"):
+            continue
+        last = name.rsplit("/", 1)[-1]
+        extension = last.rsplit(".", 1)[-1] if "." in last[1:] else ""
+        if extension not in SERVED_TYPES:
+            raise ManifestError(f"{name}: a type the server does not serve ({', '.join(SERVED_TYPES)})")
+        if size > MAX_WEB_FILE:
+            raise ManifestError(f"{name}: {size} bytes, more than the server takes for one web file ({MAX_WEB_FILE})")
+        total += size
+        if total > MAX_WEB_TOTAL:
+            raise ManifestError(f"the web files come to more than the server takes in all ({MAX_WEB_TOTAL} bytes)")
 
 
 def listing(folder):
@@ -99,8 +129,7 @@ def listing(folder):
             data = path.read_bytes()
             out.append((name, len(data), hashlib.sha256(data).hexdigest()))
     out.sort()
-    if len(out) > MAX_FILES:
-        raise ManifestError(f"{len(out)} files, more than {MAX_FILES}")
+    check_served(out)
     return out
 
 
@@ -137,6 +166,8 @@ def write(folder, released):
         raise ManifestError("the folder holds no graceui.dll")
     protocol, caps = protocol_version()
     text = render(graceui_version(), abi_version(), protocol, caps, released, files)
+    if len(text.encode("utf-8")) > MAX_MANIFEST:
+        raise ManifestError(f"{NAME} would be more than the {MAX_MANIFEST} bytes grace-serve reads")
     (folder / NAME).write_text(text, encoding="utf-8", newline="\n")
     return text
 
@@ -155,6 +186,7 @@ def read(folder):
         if set(entry) != {"size", "sha256"} or not isinstance(entry["size"], int) \
                 or not isinstance(entry["sha256"], str) or not HEX64.fullmatch(entry["sha256"]):
             raise ManifestError(f"{NAME}: {name}: wants exactly size and a lowercase SHA-256")
+    check_served([(name, entry["size"]) for name, entry in manifest["files"].items()])
     return manifest
 
 

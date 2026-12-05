@@ -2658,3 +2658,13 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   shapes are now replaced in the file and on the Log page by one saying a line was left out; EldenNet's own lines name
   none by its PV rules. A launcher that writes `graceui.toml` keeps to the release tool's names.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 153. The release tool writes no list grace-serve refuses (2026-12-05, D349; tools only, after GraceUI 0.2.125)
+
+- **What changed.** `tools/release/manifest.py` now refuses, when it writes `graceui.toml` and when it checks one, what
+  grace-serve refuses since D348. That covers a web file of a type the server does not serve, one over 16 MiB or all of
+  them over 64 MiB, a name `api` or under `api/`, and a list over 64 KiB.
+- **For EldenNet.** Your release job and launcher, if they run `manifest.py check` from GraceUI's tag, now fail early on
+  such a folder instead of shipping one the game would refuse. GraceUI's own release folder passes as it is. Nothing to
+  change unless you add files of your own to GraceUI's folder, which no release should.
+- **No change to the protocol, the ABI or graceui.dll.**
