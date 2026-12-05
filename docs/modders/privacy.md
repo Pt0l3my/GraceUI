@@ -104,7 +104,11 @@ output in release builds, and no analytics (PV3).
   and sends no file name (1.9; [File commands](protocol.md#file-commands-19)).
 - **The `log` slot** (1.14, [Log](abi.md#log)) writes a mod's line into GraceUI's log, which a player may send with a
   report: a line names nothing personal, no key, path, user or machine name, and no player's or model's words (PV3).
-  GraceUI leaves out of its file a line that seems to name a place on the player's PC, as it does its own.
+  GraceUI leaves out of its file, and of its Log page, a line that seems to name a place on the player's PC, as it
+  does its own; since 0.2.125 also one that seems to name a network address other than loopback's, an e-mail address,
+  a SteamID or a key (D348). Four numbers joined by dots count as an address unless "v" or "version" stands just before
+  them, so write a version as "v1.2.3.4" or "version 1.2.3.4". The scrub is a last net, not a licence: write nothing
+  personal in the first place.
 
 ## The clipboard
 

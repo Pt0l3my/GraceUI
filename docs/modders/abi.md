@@ -374,7 +374,7 @@ Any of the mod's threads may call it, but not the present thread's callbacks; it
 inactive it answers `GRACEUI_INACTIVE`, in the anti-cheat's notice-only mode too, where `notice` alone is callable
 (D88). A line that seems to name a place on the player's PC is left out of the file, as GraceUI's own are; since
 0.2.125 so is one that seems to name a network address other than loopback's, an e-mail address, a SteamID or a key
-(D348).
+(D348): write a four-part version as "v1.2.3.4", which is not taken for an address.
 
 ### on_present
 
