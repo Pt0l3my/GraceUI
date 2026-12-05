@@ -20,8 +20,11 @@ namespace grace::host {
 
 inline constexpr std::uint32_t kLogLineBytes = 160;
 using LogText = std::array<char, kLogLineBytes>;
+// The room for a line's text after "GraceUI: ", its NUL included (149 bytes of text): a line made to fit it is never
+// cut again (D352).
+inline constexpr std::uint32_t kLogTextBytes = kLogLineBytes - 10;
 
-// Writes one line, formatted as printf does, cut to fit kLogLineBytes.
+// Writes one line, formatted as printf does, cut to fit kLogTextBytes, never inside a UTF-8 character.
 void log_line(const char* format, ...) noexcept GRACE_PRINTF_LIKE;
 
 // Copies line `index` (0 the oldest still kept) into `out`, NUL-terminated; answers false past the newest, or if the

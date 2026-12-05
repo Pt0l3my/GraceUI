@@ -476,8 +476,9 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
                              "flags that do not suit it");
     return GRACEUI_REFUSED;
   }
-  grace::abi::PanelView view;
-  if (!panels.view(index, view) || !view.visible) {
+  // Under the panels' lock, on the mod's thread: view() is the present thread's, which never waits and misses a panel
+  // that another of the mod's threads is moving at that moment (D350, D352).
+  if (!panels.shown(consumer, panel)) {
     out.answer = GRACEUI_INPUT_NOT_NOW;
     out.why = GRACEUI_NOT_NOW_NOT_READY;  // a hidden view cannot be shown holding input
     return GRACEUI_OK;

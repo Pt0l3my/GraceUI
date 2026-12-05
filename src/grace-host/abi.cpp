@@ -546,6 +546,7 @@ void test_reset_counters() noexcept {
   counters::panel_cost_count.store(0, std::memory_order_release);
   counters::menu_openings.store(0, std::memory_order_relaxed);
   counters::menu_opening_max_ns.store(0, std::memory_order_relaxed);
+  counters::reset_asked.fetch_add(1, std::memory_order_release);  // the present thread clears them again (D352)
   for (std::atomic<std::uint64_t>& count : counters::input_cost_count) {
     count.store(0, std::memory_order_release);
   }

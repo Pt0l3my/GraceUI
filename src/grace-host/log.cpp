@@ -130,13 +130,30 @@ void to_file(std::string_view text) noexcept {
 void log_line(const char* format, ...) noexcept {
   LogText text{};
   constexpr std::size_t prefix = sizeof kPrefix - 1;
+  static_assert(prefix + kLogTextBytes + 1 == kLogLineBytes, "the text's room is the line's after the prefix");
   std::memcpy(text.data(), kPrefix, prefix);
   va_list args;
   va_start(args, format);
-  const int written = std::vsnprintf(text.data() + prefix, text.size() - prefix - 1, format, args);
+  const int written = std::vsnprintf(text.data() + prefix, kLogTextBytes, format, args);
   va_end(args);
   if (written < 0) {
     return;
+  }
+  if (static_cast<std::size_t>(written) >= kLogTextBytes) {
+    // Cut: a character the cut split is left out whole (D352).
+    const std::size_t end = prefix + kLogTextBytes - 1;
+    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(text[i]); };
+    std::size_t lead = end;
+    while (lead > prefix && (byte(lead - 1) & 0xC0u) == 0x80u) {
+      --lead;
+    }
+    if (lead > prefix) {
+      const unsigned char first = byte(lead - 1);
+      const std::size_t need = first >= 0xF0u ? 4 : first >= 0xE0u ? 3 : first >= 0xC0u ? 2 : 1;
+      if (end - (lead - 1) < need) {
+        text[lead - 1] = '\0';
+      }
+    }
   }
   const std::uint64_t number = g_next.fetch_add(1, std::memory_order_relaxed);
   Line& line = g_lines[number % kLines];

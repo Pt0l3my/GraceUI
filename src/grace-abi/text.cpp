@@ -71,10 +71,12 @@ bool version_before(std::string_view text, std::size_t at) noexcept {
 }
 
 // Four numbers of up to 255 joined by dots, not inside a longer run of numbers and dots (a sentence's full stop may
-// follow), and neither loopback's (127.x.x.x) nor the unspecified 0.0.0.0, nor a version.
+// follow, and an ellipsis or a lone dot may come before: "...192.0.2.17", D352), and neither loopback's (127.x.x.x) nor
+// the unspecified 0.0.0.0, nor a version.
 bool names_an_ipv4(std::string_view text) noexcept {
   for (std::size_t at = 0; at < text.size(); ++at) {
-    if (!digit(text[at]) || (at > 0 && (digit(text[at - 1]) || text[at - 1] == '.'))) {
+    if (!digit(text[at]) || (at > 0 && digit(text[at - 1])) ||
+        (at > 1 && text[at - 1] == '.' && digit(text[at - 2]))) {
       continue;
     }
     unsigned parts[4] = {};
@@ -177,9 +179,20 @@ bool ipv6_address(std::string_view text, bool& special) noexcept {
   return true;
 }
 
+// Whether `run` has a digit in it and reads as an IPv6 address other than loopback's or the unspecified one.
+bool an_ipv6_address(std::string_view run) noexcept {
+  bool has_digit = false;
+  for (const char c : run) {
+    has_digit = has_digit || digit(c);
+  }
+  bool special = false;
+  return has_digit && ipv6_address(run, special) && !special;
+}
+
 // A run of hex digits and colons standing alone (no letter, digit or colon either side), with a digit in it, that
 // reads as an IPv6 address other than loopback's or the unspecified one: a C++ name ("grace::host") or a time
-// ("12:34:56") is none.
+// ("12:34:56") is none. A label and one colon may come before it ("IP:", "host:", "ipv6:"): the run after the run's
+// first lone colon is tried too (D352).
 bool names_an_ipv6(std::string_view text) noexcept {
   std::size_t at = 0;
   while (at < text.size()) {
@@ -188,14 +201,18 @@ bool names_an_ipv6(std::string_view text) noexcept {
       continue;
     }
     std::size_t end = at;
-    bool has_digit = false;
     while (end < text.size() && (hex_value(text[end]) >= 0 || text[end] == ':')) {
-      has_digit = has_digit || digit(text[end]);
       ++end;
     }
-    const bool alone = (at == 0 || !alnum(text[at - 1])) && (end == text.size() || !alnum(text[end]));
-    bool special = false;
-    if (alone && has_digit && ipv6_address(text.substr(at, end - at), special) && !special) {
+    const bool right_alone = end == text.size() || !alnum(text[end]);
+    if (right_alone && (at == 0 || !alnum(text[at - 1])) && an_ipv6_address(text.substr(at, end - at))) {
+      return true;
+    }
+    const std::size_t found = text.substr(at, end - at).find(':');  // within the run: one walk over the text
+    const std::size_t colon = found == std::string_view::npos ? std::string_view::npos : at + found;
+    if (right_alone && colon != std::string_view::npos && colon + 1 < end && text[colon + 1] != ':' &&
+        (colon == at || text[colon - 1] != ':') &&
+        an_ipv6_address(text.substr(colon + 1, end - colon - 1))) {
       return true;
     }
     at = end;
@@ -224,8 +241,23 @@ bool names_an_email(std::string_view text) noexcept {
   return false;
 }
 
-// A SteamID: 7656119 and ten more digits, not inside a longer number.
+// A SteamID: 7656119 and ten more digits, not inside a longer number; or in its older forms (D352), "STEAM_" with a
+// universe of 0 to 5, a colon, 0 or 1, a colon and a number, and "[U:1:" and a number.
 bool names_a_steam_id(std::string_view text) noexcept {
+  for (std::size_t at = 0; at + 6 <= text.size(); ++at) {
+    const auto is = [&](std::size_t i, char c) { return i < text.size() && text[i] == c; };
+    const auto between = [&](std::size_t i, char low, char high) {
+      return i < text.size() && text[i] >= low && text[i] <= high;
+    };
+    if ((at == 0 || !word_char(text[at - 1])) && starts_with_word(text, at, "steam_") && between(at + 6, '0', '5') &&
+        is(at + 7, ':') && between(at + 8, '0', '1') && is(at + 9, ':') && between(at + 10, '0', '9')) {
+      return true;
+    }
+    if (is(at, '[') && (is(at + 1, 'U') || is(at + 1, 'u')) && is(at + 2, ':') && is(at + 3, '1') && is(at + 4, ':') &&
+        between(at + 5, '0', '9')) {
+      return true;
+    }
+  }
   constexpr std::string_view kStart = "7656119";
   for (std::size_t at = text.find(kStart); at != std::string_view::npos; at = text.find(kStart, at + 1)) {
     const std::size_t end = at + 17;
@@ -243,8 +275,30 @@ bool names_a_steam_id(std::string_view text) noexcept {
   return false;
 }
 
-// A key: "sk-" and sixteen or more of its characters, "Bearer" and a token of sixteen or more, or "api key", "api_key",
-// "api-key" or "apikey" with a colon or an equals sign and eight or more characters, each at the start of a word.
+// Whether a key's name ends just before `end`: "api key" with a space, "_" or "-" between its words or none, "token",
+// "secret" or "password", in any case, after any prefix ("OPENAI_API_KEY", "x-api-key", "client_secret").
+bool key_name_ends_at(std::string_view text, std::size_t end) noexcept {
+  const auto ends_with = [&](std::size_t stop, std::string_view word) {
+    return stop >= word.size() && starts_with_word(text, stop - word.size(), word);
+  };
+  if (ends_with(end, "token") || ends_with(end, "secret") || ends_with(end, "password")) {
+    return true;
+  }
+  if (!ends_with(end, "key")) {
+    return false;
+  }
+  const std::size_t stop = end - 3;
+  return ends_with(stop, "api") || (stop > 0 && (text[stop - 1] == ' ' || text[stop - 1] == '_' ||
+                                                 text[stop - 1] == '-') &&
+                                    ends_with(stop - 1, "api"));
+}
+
+// A key (D348, widened by D352): at the start of a word, a provider's shape ("sk-" and sixteen or more of its
+// characters, as OpenAI's, Anthropic's, OpenRouter's and DeepSeek's are; "gsk_", "xai-", "hf_", "ghp_" or "github_pat_"
+// and twenty or more letters and digits; "AIza" and thirty or more) or "Bearer" and a token of sixteen or more; or a
+// key's name (key_name_ends_at), its closing quote if any, a colon or an equals sign, and a value of eight or more
+// characters, quoted or not: "API key: ...", {"api_key":"..."}, OPENAI_API_KEY=... . One walk: a run already measured
+// from an "sk-" is not measured again from a later one inside it.
 bool names_a_key(std::string_view text) noexcept {
   const auto run = [&](std::size_t from, auto&& in) {
     std::size_t n = 0;
@@ -253,41 +307,58 @@ bool names_a_key(std::string_view text) noexcept {
     }
     return n;
   };
+  const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+  const auto quote = [](char c) { return c == '"' || c == '\''; };
+  const auto prefixed = [&](std::size_t at, std::string_view prefix, std::size_t least) {
+    return text.substr(at, prefix.size()) == prefix && run(at + prefix.size(), alnum) >= least;
+  };
+  std::size_t measured_to = 0;
   for (std::size_t at = 0; at < text.size(); ++at) {
-    if (at > 0 && word_char(text[at - 1])) {
+    if (at == 0 || !word_char(text[at - 1])) {
+      if (at >= measured_to && starts_with_word(text, at, "sk-")) {
+        const std::size_t n = run(at + 3, [](char c) { return word_char(c) || c == '-'; });
+        if (n >= 16) {
+          return true;
+        }
+        measured_to = at + 3 + n;
+      }
+      if (prefixed(at, "gsk_", 20) || prefixed(at, "xai-", 20) || prefixed(at, "hf_", 20) ||
+          prefixed(at, "ghp_", 20) || prefixed(at, "github_pat_", 20) ||
+          (text.substr(at, 4) == "AIza" && run(at + 4, [](char c) { return word_char(c) || c == '-'; }) >= 30)) {
+        return true;
+      }
+      if (starts_with_word(text, at, "bearer")) {
+        const std::size_t spaces = run(at + 6, blank);
+        const auto token = [](char c) {
+          return alnum(c) || c == '.' || c == '_' || c == '~' || c == '+' || c == '/' || c == '-';
+        };
+        if (spaces > 0 && run(at + 6 + spaces, token) >= 16) {
+          return true;
+        }
+      }
+    }
+    if (at == 0 || word_char(text[at]) || text[at] == '-' || !key_name_ends_at(text, at)) {
       continue;
     }
-    if (starts_with_word(text, at, "sk-") &&
-        run(at + 3, [](char c) { return word_char(c) || c == '-'; }) >= 16) {
-      return true;
-    }
-    if (starts_with_word(text, at, "bearer")) {
-      const std::size_t spaces = run(at + 6, [](char c) { return c == ' ' || c == '\t'; });
-      const auto token = [](char c) {
-        return alnum(c) || c == '.' || c == '_' || c == '~' || c == '+' || c == '/' || c == '-';
-      };
-      if (spaces > 0 && run(at + 6 + spaces, token) >= 16) {
-        return true;
-      }
-    }
-    if (starts_with_word(text, at, "api")) {
-      std::size_t i = at + 3;
-      if (i < text.size() && (text[i] == '_' || text[i] == '-')) {
-        ++i;
-      }
-      if (!starts_with_word(text, i, "key")) {
-        continue;
-      }
-      i += 3;
-      i += run(i, [](char c) { return c == ' ' || c == '\t'; });
-      if (i >= text.size() || (text[i] != ':' && text[i] != '=')) {
-        continue;
-      }
+    std::size_t i = at;
+    if (quote(text[i])) {
       ++i;
-      i += run(i, [](char c) { return c == ' ' || c == '\t'; });
-      if (run(i, [](char c) { return c != ' ' && c != '\t' && c != '\n'; }) >= 8) {
-        return true;
-      }
+    }
+    i += run(i, blank);
+    if (i >= text.size() || (text[i] != ':' && text[i] != '=')) {
+      continue;
+    }
+    ++i;
+    i += run(i, blank);
+    if (i < text.size() && quote(text[i])) {
+      ++i;
+    }
+    const auto value = [](char c) {
+      return c != ' ' && c != '\t' && c != '\n' && c != '"' && c != '\'' && c != ',' && c != ';' && c != '}' &&
+             c != ')' && c != ']';
+    };
+    if (run(i, value) >= 8) {
+      return true;
     }
   }
   return false;

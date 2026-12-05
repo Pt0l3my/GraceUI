@@ -168,3 +168,42 @@ TEST_CASE("a log line that seems to name an address, a SteamID or a key is caugh
   CHECK_FALSE(has("task-abcdefghijklmnopqrst, bearer of news, the api key is set"));
   CHECK_FALSE(has(""));
 }
+
+TEST_CASE("the scrubs catch the forms a review found them missing (D352)") {
+  using grace::abi::names_something_personal;
+  const auto has = [](const std::string& text) { return names_something_personal(text); };
+  const std::string value = std::string("abcd1234") + "efgh5678";
+  const std::string letters = std::string("abcdefghij") + "klmnopqrstuvwx";
+  // A key's name in its common forms: a space, a quoted JSON name, a prefix, and token, secret and password.
+  CHECK(has("the " + std::string("API") + " key: " + value));
+  CHECK(has("settings {\"" + std::string("api_") + "key\":\"" + value + "\", \"model\":\"x\"}"));
+  CHECK(has(std::string("OPENAI_") + "API_KEY=" + value));
+  CHECK(has("header " + std::string("x-api") + "-key: " + value));
+  CHECK(has(std::string("client_") + "secret = '" + value + "'"));
+  CHECK(has(std::string("access_") + "token=" + value));
+  CHECK(has(std::string("Pass") + "word: " + value));
+  // Providers' own shapes, with no name before them.
+  CHECK(has("key " + std::string("gsk") + "_" + letters));
+  CHECK(has("key " + std::string("xai") + "-" + letters));
+  CHECK(has("key " + std::string("hf") + "_" + letters));
+  CHECK(has("key " + std::string("ghp") + "_" + letters));
+  CHECK(has("key " + std::string("AI") + "za" + letters + letters));
+  // An IPv6 address after a label and one colon; an IPv4 address after an ellipsis.
+  CHECK(has("relay " + std::string("IP:") + "2001:db8::17"));
+  CHECK(has("relay " + std::string("host:") + "2001:db8::17"));
+  CHECK(has("relay " + std::string("ipv6:") + "2001:db8:4:2::17 now"));
+  CHECK(has("connecting..." + std::string("192.") + "0.2.17 now"));
+  CHECK(has("connecting." + std::string("192.") + "0.2.17"));
+  // SteamIDs in their older forms.
+  CHECK(has("player " + std::string("STEAM_") + "1:0:12345678"));
+  CHECK(has("player " + std::string("[U:") + "1:12345678]"));
+  // Still none of these.
+  CHECK_FALSE(has("the API key is set; api_key=(none); hotkey: F5; max_tokens=4096; tokens: 1234"));
+  CHECK_FALSE(has("a token was dropped, the secretary: abcdefghij, a monkey: abcdefghijk"));
+  CHECK_FALSE(has("at 12:34:56, id:12:34, grace::host::input, ratio 3:2"));
+  CHECK_FALSE(has("1.2.3.4.5 is no address; v1.2.3.4 is a version; STEAM_ alone; [U:1:] alone"));
+  CHECK_FALSE(has("gsk_short, xai-short, hf_short, AIzaShort"));
+  // "sk-" and sixteen of its characters is a key; fifteen is not.
+  CHECK(has("key " + std::string("sk") + "-" + letters.substr(0, 16)));
+  CHECK_FALSE(has("key " + std::string("sk") + "-" + letters.substr(0, 15)));
+}
