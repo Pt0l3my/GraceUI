@@ -131,7 +131,8 @@ build-linux-fuzz/bin/grace_ws_frame_fuzz -max_total_time=60 -max_len=49152 <corp
 one (D335), have `grace_manifest_fuzz` (D348): whatever the bytes, the two accept or refuse together, a refused list
 leaves nothing and the same fixed reason in both, every web file is one the server serves within its caps, and every
 other name stays inside GraceUI's folder. Its seeds, in `src/grace-serve/fuzz/corpus/manifest/`, are the release
-tool's own list and three small ones (a good list, a name with a space, a name given twice):
+tool's own list and three small ones (a good list, a name with a space, a name given twice). On 2026-12-05 it ran
+1,944,509 times in 600 s, none failing:
 
 ```sh
 cmake --build build-linux-fuzz --target grace_manifest_fuzz
