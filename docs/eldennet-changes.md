@@ -2668,3 +2668,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   such a folder instead of shipping one the game would refuse. GraceUI's own release folder passes as it is. Nothing to
   change unless you add files of your own to GraceUI's folder, which no release should.
 - **No change to the protocol, the ABI or graceui.dll.**
+
+## 154. A panel moved or resized in place (2026-12-05, D350; GraceUI 0.2.126, ABI 1.15)
+
+- **What changed.** A new slot, `set_panel_bounds(consumer, panel_id, &bounds)` (cap `panel-bounds`), moves or
+  resizes one of the mod's panels in place: anchor, `x`, `y`, `width` and `height`. Its layer and flags must be the
+  panel's own. The panel keeps its id, its shown state, its last list (drawn clipped to the new bounds until you submit
+  one) and any holder, and the move takes none of the mod's 16 panels. The C++ wrapper `graceui_sys.hpp` and the C mock
+  have it.
+- **For EldenNet.** This fixes the review's first point. `Surfaces::panels` and the choice panel (`chat.cpp`) can now
+  keep one set of panels for the session. At each `GRACEUI_EVENT_DISPLAY` or change of the Menu size, call
+  `set_panel_bounds` with the new `surfaces::*_panel` bounds and submit new lists, instead of making new panels. Keep
+  the current path as the fallback where `has_cap("panel-bounds")` is false (a GraceUI before 0.2.126).
+- **ABI 1.15**, appended: the table grows to 240 bytes. Protocol 1.26 is unchanged.
