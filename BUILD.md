@@ -379,7 +379,9 @@ python3 -I tools/check_safety.py --exports build-cl-rel/bin/graceui.dll
   `NOTICE.txt` and the `graceui.toml` that lists them, each with its size and SHA-256, as `Game\GraceUI\` is installed;
   the web app and the fonts join it once they are built. `tools/release/manifest.py` writes the file (from
   CMakeLists.txt's version, `graceui.h`'s ABI minor and `protocol.toml`'s version and caps) and checks one
-  (`python3 -I tools/release/manifest.py check FOLDER`, which names every missing, extra or changed file); its date is
+  (`python3 -I tools/release/manifest.py check FOLDER`, which names every missing, extra or changed file, and refuses a
+  list grace-serve would refuse: a web file of a type it does not serve or over its caps, a name under `api/`, D349);
+  its date is
   `SOURCE_DATE_EPOCH`'s, else today's. A test build lays out its folder the same way, test exports and all, for a
   consumer's own tests to install from; it is never a release.
 
