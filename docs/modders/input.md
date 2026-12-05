@@ -33,6 +33,12 @@ mod needs it (D176).
 `release_input(consumer)` gives input back if the mod holds it, and answers `GRACEUI_OK` either way. Hiding the panel
 that holds input ends the holder too.
 
+A request granted with `GRACEUI_WANT_MOUSE` also reads where the cursor is, on the thread that called
+`request_input`, just after the grant, so that the holder's pointer starts there without a call into the system in a
+frame (D343). Those are two calls into Windows: quick on Windows, up to a millisecond each under Wine and Proton (a
+Steam Deck). Call `request_input` from a thread of the mod's own, as every slot but the page data's is called, and
+never from a thread whose frame time matters to the mod.
+
 While a mod holds input, the menu key shows "‹Mod› has the controls" and opens nothing (§5.1), and hotkeys stand aside
 (D77).
 
