@@ -36,4 +36,11 @@ std::size_t utf8_tail_start(std::string_view text, std::size_t room) noexcept;
 // which a player may send in a report.
 bool names_a_path(std::string_view text) noexcept;
 
+// A line that seems to name anything else personal (PV3, PV6, PV7; D348, after the fourth security review): an IPv4 or
+// IPv6 address other than loopback's or the unspecified one (four numbers just after "v" or "version" are a version),
+// an e-mail address, a SteamID or a key, the shapes the spike report's scan finds (D337, D346). GraceUI's log file and
+// its Log page leave such a line out, as they leave out one that names a path: a mod's own lines may hold one (D323).
+// It allocates nothing, so that any thread may log.
+bool names_something_personal(std::string_view text) noexcept;
+
 }  // namespace grace::abi

@@ -372,7 +372,9 @@ writes one line into GraceUI's log, `<the mod's id> <info|warning|error>: <text>
 
 Any of the mod's threads may call it, but not the present thread's callbacks; it never waits. While GraceUI is
 inactive it answers `GRACEUI_INACTIVE`, in the anti-cheat's notice-only mode too, where `notice` alone is callable
-(D88). A line that seems to name a place on the player's PC is left out of the file, as GraceUI's own are.
+(D88). A line that seems to name a place on the player's PC is left out of the file, as GraceUI's own are; since
+0.2.125 so is one that seems to name a network address other than loopback's, an e-mail address, a SteamID or a key
+(D348).
 
 ### on_present
 

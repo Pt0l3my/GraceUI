@@ -64,7 +64,8 @@ PERSONAL = (
     ("a key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\bapi[_-]?key\s*[:=]\s*\S{8,}",
                          re.IGNORECASE)),
 )
-ADDRESS = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
+# Not inside a longer run of numbers and dots, though a sentence's full stop may follow (D348).
+ADDRESS = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?!\d|\.\d)")
 # An IPv6 address's shape (D346): two to seven colons between groups of up to four hex digits, with a digit in it, so
 # that a C++ name such as "grace::host" or a time such as 12:34:56 is no candidate (the parse turns those away too).
 ADDRESS6 = re.compile(r"(?<![0-9A-Za-z:])((?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![0-9A-Za-z:])")

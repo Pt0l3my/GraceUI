@@ -737,10 +737,12 @@ void refresh_log(grace::spaces::OwnSpace& own) {
     if (line.starts_with(log_prefix())) {
       line.remove_prefix(log_prefix().size());
     }
-    rows.push_back({{"time", time},
-                    {"line", grace::abi::names_a_path(line) ? std::string("a line that named a place on this PC was "
-                                                                          "left out")
-                                                            : std::string(line)}});
+    // Left out as the log file leaves it out (D282, D348).
+    const char* left_out = grace::abi::names_a_path(line) ? "a line that named a place on this PC was left out"
+                           : grace::abi::names_something_personal(line)
+                               ? "a line that named an address, a SteamID or a key was left out"
+                               : nullptr;
+    rows.push_back({{"time", time}, {"line", left_out != nullptr ? std::string(left_out) : std::string(line)}});
   }
   own.append_rows("graceui.log", std::move(rows));
 #if defined(GRACEUI_TEST_EXPORTS)

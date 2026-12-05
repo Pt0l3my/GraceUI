@@ -16,7 +16,8 @@ Since GraceUI 0.2.74 the same lines go to a file too (D84, D282): `Game\GraceUI\
 `graceui-previous.log`, the session before, kept for a report about a session that ended badly. If the previous file cannot be replaced (an editor holding it open), this session's lines follow the last session's in `graceui.log`, after a line that says so: no session's log is lost. The file is opened at
 GraceUI's first line of the session, the one before moved aside then, and holds at most 1 MiB (EST): past it, one line
 says so and later lines go to the debugger alone. A line that seems to name a place on the player's PC (a drive, a
-share, a home folder) is left out of the file, and a line says one was. The files stay in `user\` across GraceUI's
+share, a home folder), or since 0.2.125 a network address other than loopback's, an e-mail address, a SteamID or a key
+(D348), is left out of the file, and a line says one was. The files stay in `user\` across GraceUI's
 updates, and are in no release.
 
 Since GraceUI 0.2.105 the same lines are on GraceUI › Log too, in game and in the browser on this PC (never on a paired

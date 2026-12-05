@@ -345,7 +345,7 @@ description = "What GraceUI and the mods that use it have logged this session, n
 increment = "0.2"
 related = ["graceui.mods", "graceui.compatibility"]
 help.purpose = "Read what GraceUI and its mods have written to GraceUI's log, without opening its file."
-help.steps = ["Read the newest lines at the top.", "Find a mod's lines by its id, or a word, in the search.", "Quote the lines when you report a problem; they name no place on this PC."]
+help.steps = ["Read the newest lines at the top.", "Find a mod's lines by its id, or a word, in the search.", "Quote the lines when you report a problem: any line that named a place on this PC, an address or a key is left out."]
 pc_only = true
 
 [[page.sections]]

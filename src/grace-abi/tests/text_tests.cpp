@@ -140,3 +140,31 @@ TEST_CASE("a log line that seems to name a place on the player's machine is caug
   CHECK_FALSE(names_a_path("x:"));
   CHECK_FALSE(names_a_path(""));
 }
+
+TEST_CASE("a log line that seems to name an address, a SteamID or a key is caught too (PV3, PV6, PV7, D348)") {
+  using grace::abi::names_something_personal;
+  const auto has = [](const std::string& text) { return names_something_personal(text); };
+  // Invented values, built in parts.
+  CHECK(has("paired with " + std::string("192.") + "168.40.7"));
+  CHECK(has("paired with " + std::string("10.") + "1.2.3."));  // a sentence's full stop after it
+  CHECK(has("from [" + std::string("2001:") + "db8:4:2::17]:8642"));
+  CHECK(has("from " + std::string("fe80") + "::1c:2d"));
+  CHECK(has("asked by someone" + std::string("@") + "example.org today"));
+  CHECK(has("player " + std::string("7656119") + "8000000001"));
+  CHECK(has("key " + std::string("sk") + "-abcdefghijklmnop1234"));
+  CHECK(has("Authorization: " + std::string("Bearer") + " abcdefghijklmnop.qrst"));
+  CHECK(has("the " + std::string("api_") + "key = abcd1234efgh"));
+  CHECK(has("the " + std::string("API") + "-KEY: abcd1234efgh"));
+  // GraceUI's own lines, and what only looks like one of them.
+  CHECK_FALSE(has("serving the browser view on http://127.0.0.1:41234/"));
+  CHECK_FALSE(has("listening on [::1]:41234 and 0.0.0.0 never"));
+  CHECK_FALSE(has("GraceUI 0.2.124 started (ABI 1.14); Dear ImGui 1.93.0"));
+  CHECK_FALSE(has("a library v1.2.3.4, version " + std::string("10.20.") + "30.40, Version: 1.2.3.4"));
+  CHECK_FALSE(has("1.2.3.4.5 is no address, nor 300.1.1.1, nor 1.2.3.4567"));
+  CHECK_FALSE(has("grace::host::input took it at 12:34:56; ratio 3:2"));
+  CHECK_FALSE(has("add::face and cafe::bead hold no digit"));
+  CHECK_FALSE(has("someone@localhost, an @ alone, a@b.c"));
+  CHECK_FALSE(has("76561198000000001234 is too long a number"));
+  CHECK_FALSE(has("task-abcdefghijklmnopqrst, bearer of news, the api key is set"));
+  CHECK_FALSE(has(""));
+}
