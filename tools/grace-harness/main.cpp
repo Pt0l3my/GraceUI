@@ -3699,8 +3699,10 @@ void run_panels(const std::wstring& dll) {
                      scale_why) && doubled;
   doubled = pixel_is(frame, dx + 2 * (HELLO_CHECKER_X + 12), dy + 2 * (HELLO_CHECKER_Y + 12), kCheckerA,
                      "the one below it", scale_why) && doubled;
+  // Its bitmap font's 1-texel strokes, doubled through the sampler's blend: a stroke's middle within 80 of white (its
+  // ground is 215 from it).
   const int doubled_own_ink = count_near(frame, dx + 2 * HELLO_TEXT_X, dy + 2 * HELLO_TEXT_Y, dx + 280,
-                                         dy + 2 * HELLO_TEXT_Y + 32, Colour{255, 255, 255}, 30);
+                                         dy + 2 * HELLO_TEXT_Y + 32, Colour{255, 255, 255}, 80);
   const int doubled_shared_ink = count_near(frame, dx + 2 * HELLO_GLYPHS_X, dy + 2 * HELLO_GLYPHS_Y, dx + 470,
                                             dy + 2 * HELLO_GLYPHS_Y + 44, kHelloGold, 40);
   game.resize(640, 360);
@@ -3712,7 +3714,7 @@ void run_panels(const std::wstring& dll) {
   bool returned = pixel_is(frame, hx + 200, hy + 100, kHelloGround, "back at its design size", scale_why);
   returned = !close_to(frame.at(300, 300), kHelloGround, 3) && returned;  // the doubled panel's, not the design one's
   const GraceUiTestState after_scale = grace.state();
-  check(doubled && doubled_own_ink >= 20 && doubled_shared_ink >= 20 && returned &&
+  check(doubled && doubled_own_ink >= 40 && doubled_shared_ink >= 20 && returned &&
             after_scale.panels == before_scale.panels && after_scale.panels_shown == before_scale.panels_shown,
         "example follows the display",
         "at 640x2160 hello-panel's panel at twice its design size, then back at 640x360 at it: %s; nothing past its "
