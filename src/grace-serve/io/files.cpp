@@ -366,11 +366,13 @@ bool parse_lines(std::string_view text, std::vector<ListedFile>& out, std::strin
         return refuse(why, number, "a file without exactly its size and sha256");
       }
       if (!key.starts_with("web/")) {
-        // graceui.dll, the fonts and the notices: never served; the host checks them (D335).
+        // graceui.dll, the fonts and the notices: never served; the host checks them (D335). Their names follow the
+        // same rule for the server as for the host, so that a list the host cannot check serves nothing either, and
+        // its notice ("no web file is served") holds (D348).
+        if (!valid_web_name(key)) {
+          return refuse(why, number, "a file's name the list does not take");
+        }
         if (others != nullptr) {
-          if (!valid_web_name(key)) {
-            return refuse(why, number, "a file's name the list does not take");
-          }
           file.name = key;
           others->push_back(std::move(file));
         }

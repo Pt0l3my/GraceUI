@@ -92,8 +92,9 @@ void open_file() noexcept {
   }
 }
 
-// One line to the file, as the debugger has it: a line that seems to name a place on the player's machine is left out,
-// and said to be (PV3); the file's bound reached, it says so once and takes no more.
+// One line to the file, as the debugger has it: a line that seems to name a place on the player's machine, or an
+// address, a SteamID or a key (D348), is left out, and said to be (PV3); the file's bound reached, it says so once and
+// takes no more.
 void to_file(std::string_view text) noexcept {
   if (g_file_state == FileState::unopened) {
     open_file();
@@ -104,6 +105,10 @@ void to_file(std::string_view text) noexcept {
   char scrubbed[96];
   if (grace::abi::names_a_path(text)) {
     std::snprintf(scrubbed, sizeof scrubbed, "%sa line that named a place on this PC was left out\n", kPrefix);
+    text = scrubbed;
+  } else if (grace::abi::names_something_personal(text)) {
+    std::snprintf(scrubbed, sizeof scrubbed, "%sa line that named an address, a SteamID or a key was left out\n",
+                  kPrefix);
     text = scrubbed;
   }
   char full[96];

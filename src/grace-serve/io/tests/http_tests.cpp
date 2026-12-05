@@ -359,14 +359,20 @@ TEST_CASE("graceui.toml's other files, for the host's check of its folder (D335)
   CHECK(files[2].name == "graceui.dll");
   CHECK(files[2].size == 4841984);
   CHECK(files[2].sha256[0] == 0xBB);
-  // A list the server refuses is refused here too, and a name that leaves the folder or hides is refused.
+  // A list the server refuses is refused here too, and a name that leaves the folder or hides is refused; and the
+  // server refuses whatever the host refuses, so that the two never read one list two ways (D348).
+  std::vector<ListedFile> served;
   for (const std::string& bad : {"[files]\n" + entry("graceui.dll") + entry("graceui.dll"),
                                  "[files]\n" + entry("../graceui.dll"), "[files]\n" + entry("fonts/.hidden.ttf"),
-                                 "[files]\n" + entry("fonts//a.ttf"), "[files]\n" + entry("web/run.exe")}) {
+                                 "[files]\n" + entry("fonts//a.ttf"), "[files]\n" + entry("web/run.exe"),
+                                 "[files]\n" + entry("fonts/A Face.ttf") + entry("web/index.html"),
+                                 "[files]\n" + entry("api") + entry("web/index.html")}) {
     CAPTURE(bad);
     CHECK_FALSE(parse_manifest_files(bad, files, why));
     CHECK(files.empty());
     CHECK(why.starts_with("graceui.toml"));
+    CHECK_FALSE(parse_manifest(bad, served, why));
+    CHECK(served.empty());
   }
   // The release tool's own list: its web files are the server's, its others the host's.
   std::ifstream file(std::string(GRACE_FIXTURES) + "/release/graceui.toml", std::ios::binary);

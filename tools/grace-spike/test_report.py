@@ -269,10 +269,11 @@ class Reader(unittest.TestCase):
         path = self.write("s0e-6", [header("s0e_alone"), state(), state()])
         (path.parent / report.LOG).write_text(
             "GraceUI: started\n"
-            "GraceUI: paired with [" + "2001:" + "db8:4:2::17" + "]\n", encoding="utf-8")  # invented, in parts
+            "GraceUI: paired with [" + "2001:" + "db8:4:2::17" + "]\n"  # invented, in parts
+            "GraceUI: and with " + "10." + "1.2.3.\n", encoding="utf-8")  # a full stop after it (D348)
         rule = {r["rule"]: r for r in report.judge(path, {})["rules"]}["nothing_personal"]
         self.assertEqual(rule["result"], "failed")
-        self.assertIn(f"a network address in {report.LOG} (line 2)", rule["detail"])
+        self.assertIn(f"a network address in {report.LOG} (line 2, 3)", rule["detail"])
         self.assertNotIn("db8", rule["detail"])
 
     def test_run_bs_ways_out_are_judged_from_the_close_counts(self):  # U3, D339

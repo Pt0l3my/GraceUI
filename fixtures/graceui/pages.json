@@ -337,7 +337,7 @@
         "steps": [
           "Read the newest lines at the top.",
           "Find a mod's lines by its id, or a word, in the search.",
-          "Quote the lines when you report a problem; they name no place on this PC."
+          "Quote the lines when you report a problem: any line that named a place on this PC, an address or a key is left out."
         ]
       },
       "related": [

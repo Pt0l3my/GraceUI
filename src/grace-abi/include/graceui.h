@@ -748,7 +748,8 @@ typedef struct GraceUiWorldState {
 
 /* ---- log (cap "log", ABI 1.14, D323). One line in GraceUI's log, "<the mod's id> <info|warning|error>: <text>": the
  * debugger's output and GraceUI\user\graceui.log, which a player may send with a report, so a text holds nothing
- * personal (PV3); a line that seems to name a place on the player's PC is left out of the file, as GraceUI's own are.
+ * personal (PV3); a line that seems to name a place on the player's PC, a network address other than loopback's, an
+ * e-mail address, a SteamID or a key (D348) is left out of the file and the Log page, as GraceUI's own are.
  * The text is UTF-8 of 1 to 4096 bytes, its control characters made spaces, cut with an ellipsis to fit one of
  * GraceUI's lines (160 bytes with its id and level); copied before the call returns. Any thread of the mod's but the
  * present thread's callbacks; it never waits. GRACEUI_OK; _REFUSED for a level not below, or a text empty, longer or
