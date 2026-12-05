@@ -1989,8 +1989,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator("main[data-page='demo.map']").waitFor();
       const canvas = page.locator("canvas.map__canvas");
       await page.waitForFunction(() => document.querySelector(".map__status")?.textContent?.startsWith("Facing"));
-      // The legend: every published layer, bottom to top; the walk hidden, as its setting opens it (D307).
-      await page.locator(".map__key").first().waitFor();
+      // The legend: every published layer, bottom to top; the walk hidden, as its setting opens it (D307). Its rows
+      // come as the layers' topics do, so the check waits for all four.
+      await page.waitForFunction(() => document.querySelectorAll(".map__key").length === 4);
       assert.deepEqual(await page.locator(".map__key").evaluateAll((els) => els.map((e) =>
         [e.textContent, e.getAttribute("aria-pressed")])),
       [["The harbour", "true"], ["The keepers' walk", "false"], ["Lanterns", "true"], ["Names", "true"]]);
