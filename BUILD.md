@@ -127,6 +127,17 @@ build-linux-fuzz/bin/grace_ws_frame_fuzz -max_total_time=60 -max_len=49152 <corp
 
 `-len_control=0` reaches the caps sooner. On 2026-11-20 they ran 384,505 and 395,309 times in 60 s, none failing.
 
+`graceui.toml`'s two readers, the server's for its web files and the host's for the files it checks before it loads
+one (D335), have `grace_manifest_fuzz` (D348): whatever the bytes, the two accept or refuse together, a refused list
+leaves nothing and the same fixed reason in both, every web file is one the server serves within its caps, and every
+other name stays inside GraceUI's folder. Its seeds, in `src/grace-serve/fuzz/corpus/manifest/`, are the release
+tool's own list and three small ones (a good list, a name with a space, a name given twice):
+
+```sh
+cmake --build build-linux-fuzz --target grace_manifest_fuzz
+build-linux-fuzz/bin/grace_manifest_fuzz -max_total_time=60 -max_len=8192 <corpus> src/grace-serve/fuzz/corpus/manifest
+```
+
 `grace_spaces_tests` (D169) take a mod's space across the ABI end to end through the real server: registration's checks, sub, state, cmd, answer once, a buffer too small, the 10 s deadline, a disconnect, and GraceUI's own space's settings shared by both views; CTest runs them on Linux (TSan included), and the Windows test builds build `bin/grace_spaces_tests.exe` for Wine.
 
 `grace_serve_io_tests` is the server security suite (§9.1, D161): 35 cases over real loopback sockets with GraceUI's own
