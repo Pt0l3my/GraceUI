@@ -3,6 +3,7 @@
 // a point falls on, drags and resizes, closes, Escape, the pad's cycle, nudge and virtual pointer, and the events.
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -532,4 +533,34 @@ TEST_CASE("the events keep their newest when the host has not taken them") {
   const std::vector<Event> events = drain(d);
   CHECK(events.size() == 256);
   CHECK(events.back().kind == Event::Kind::closed);
+}
+
+TEST_CASE("Reset window positions puts open windows and the area back where they first opened") {
+  Desktop d = full_hd();
+  d.set_layout(Layout::windowed);
+  WindowSpec s = spec(1, 7, "lamps");
+  s.resizable = true;
+  REQUIRE(d.add(s));
+  REQUIRE(d.open(1, 7, grace::desktop::Placed{true, 20, 30, 500, 350}));
+  const std::size_t w = front(d);
+  const Rect first_area = d.area();
+  d.set_area(Rect{10, 10, 1000, 700});
+  drain(d);
+  CHECK_FALSE(same(d.client(w), Rect{0, 0, 0, 0}));
+  CHECK(d.client(w).w == 500);
+  d.reset_places();
+  CHECK(same(d.area(), first_area));
+  CHECK(d.client(w).w == 400);
+  CHECK(d.client(w).h == 300);
+  const Rect c = d.area_content();
+  CHECK(d.client(w).x == doctest::Approx(c.x + std::round((c.w - 402) / 2) + 1));
+  const std::vector<Event> events = drain(d);
+  REQUIRE(events.size() == 3);
+  CHECK(events[0].kind == Event::Kind::moved);
+  CHECK(events[0].owner == 0);  // the area's
+  CHECK(events[1].kind == Event::Kind::resized);
+  CHECK(events[1].width == 400);
+  CHECK(events[2].kind == Event::Kind::moved);
+  CHECK(events[2].owner == 1);
+  CHECK(d.takes_escape(w) == false);
 }

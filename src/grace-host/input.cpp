@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <utility>
 
 #include "counters.h"
@@ -862,6 +863,102 @@ void reserve_imgui_queues() noexcept {
   ImGui::GetIO().InputQueueCharacters.reserve(kImGuiReserve);
 }
 
+namespace {
+
+// The pad's pointer (G46, proposal 0019 §4.2): with ui.pad.virtual_mouse on, while the desktop (the menu's holder)
+// holds input, the left stick moves the Grace pointer as the mouse's own motion does (D232), A is its left button, X
+// its right, and the right stick its wheel. View held is the desktop's own chords' (menu.cpp): the pointer stays still.
+// The present thread's alone.
+struct PadPointer {
+  std::uint32_t generation = 0;
+  std::uint16_t buttons = 0;
+  std::int64_t at_ms = 0;
+  float wheel = 0.0f;  // notches not yet given
+};
+constinit PadPointer g_pad_pointer{};
+
+constexpr float kPadPointerSpeed = 1400.0f;  // pixels a second at 1080 lines, the stick held fully over (EST)
+constexpr float kPadWheelSpeed = 12.0f;      // notches a second, the right stick held fully over (EST)
+
+// A stick's travel past its dead zone, squared for a fine start, signed: -1 to 1.
+float stick_travel(std::int16_t value) noexcept {
+  const float v = std::clamp(static_cast<float>(value) / 32767.0f, -1.0f, 1.0f);
+  const float a = std::fabs(v);
+  if (a <= 0.25f) {
+    return 0.0f;
+  }
+  const float t = (a - 0.25f) / 0.75f;
+  return std::copysign(t * t, v);
+}
+
+void pad_pointer(ImGuiIO& io, const Holder& holder, std::uint32_t width, std::uint32_t height) noexcept {
+  grace::input::HolderPad view;
+  if (!g_pads.holder_view(holder.generation, view)) {
+    return;
+  }
+  const grace::input::Pad& pad = view.pad;
+  const std::int64_t now = now_ms();
+  PadPointer& p = g_pad_pointer;
+  if (p.generation != holder.generation) {
+    p = PadPointer{holder.generation, pad.buttons, now, 0.0f};  // what is held at the opening does nothing (§5.2)
+    return;
+  }
+  const float seconds = static_cast<float>(std::clamp<std::int64_t>(now - p.at_ms, 0, 100)) / 1000.0f;
+  p.at_ms = now;
+  const std::uint16_t before = p.buttons;
+  p.buttons = pad.buttons;
+  if ((pad.buttons & 0x0020u) != 0) {  // View
+    return;  // View held: the desktop's chords
+  }
+  const std::int32_t client_width = g_client_width.load(std::memory_order_relaxed);
+  const std::int32_t client_height = g_client_height.load(std::memory_order_relaxed);
+  if (client_width <= 0 || client_height <= 0) {
+    return;
+  }
+  const float speed = kPadPointerSpeed * static_cast<float>(client_height) / 1080.0f * seconds;
+  const float dx = stick_travel(pad.left_x) * speed;
+  const float dy = -stick_travel(pad.left_y) * speed;  // the stick's up is the display's up
+  const auto give = [&](const HolderEvent& event) {
+    feed(io, event, width, height);
+    to_menu(event, width, height);
+  };
+  if (dx != 0.0f || dy != 0.0f) {
+    g_fed.cursor_pending = false;
+    g_motion_x = std::clamp(g_motion_x + dx, 0.0f, static_cast<float>(client_width - 1));
+    g_motion_y = std::clamp(g_motion_y + dy, 0.0f, static_cast<float>(client_height - 1));
+    HolderEvent motion;
+    motion.type = HolderEvent::Type::mouse_move;
+    motion.a = static_cast<std::int32_t>(g_motion_x);
+    motion.b = static_cast<std::int32_t>(g_motion_y);
+    motion.generation = holder.generation;
+    give(motion);
+  }
+  constexpr std::uint16_t kButtons[2] = {0x1000, 0x4000};  // A the left button, X the right
+  for (std::uint8_t button = 0; button < 2; ++button) {
+    const std::uint16_t mask = kButtons[button];
+    if (((pad.buttons ^ before) & mask) != 0) {
+      HolderEvent click;
+      click.type = HolderEvent::Type::mouse_button;
+      click.key = button;
+      click.down = (pad.buttons & mask) != 0 ? 1 : 0;
+      click.generation = holder.generation;
+      give(click);
+    }
+  }
+  p.wheel += stick_travel(pad.right_y) * kPadWheelSpeed * seconds;  // up: away from the player, as a wheel's notch
+  if (std::fabs(p.wheel) >= 1.0f) {
+    const float notches = std::trunc(p.wheel);
+    p.wheel -= notches;
+    HolderEvent wheel;
+    wheel.type = HolderEvent::Type::wheel;
+    wheel.a = static_cast<std::int32_t>(notches * WHEEL_DELTA);
+    wheel.generation = holder.generation;
+    give(wheel);
+  }
+}
+
+}  // namespace
+
 void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
   g_buffer_width.store(width, std::memory_order_relaxed);
   g_buffer_height.store(height, std::memory_order_relaxed);
@@ -981,6 +1078,11 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
         mail->post(mail_of(motion));  // a mod's holder learns its pointer's place as from a window's move (D176)
       }
     }
+  }
+  if (menu_holds(holder) && menu::virtual_mouse()) {
+    pad_pointer(io, holder, width, height);  // the pad's pointer over the desktop (G46)
+  } else {
+    g_pad_pointer.generation = 0;
   }
   if (holder.takes(grace::input::want_pad)) {
     feed_pad(io, holder.generation);

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "anticheat.h"
+#include "desktop.h"
 #include "display.h"
 #include "draw_atlas.h"
 #include "folder.h"
@@ -992,11 +993,22 @@ grace::pages::Outcome forget_device(const protocol::Cmd& command) {
   return out;
 }
 
+// desktop.reset_places, from either view (G46, proposal 0019 §6): every window's remembered place forgotten, and the
+// open ones, with the windowed menu, put back where they first opened.
+grace::pages::Outcome reset_places() {
+  desk::reset_places();
+  hooks::wake();  // GraceUI's thread places them and keeps the file
+  grace::pages::Outcome out;
+  out.ok = true;
+  return out;
+}
+
 // GraceUI's own commands past its settings (invariant 3): one entry point each.
 grace::pages::Outcome own_command(const protocol::Cmd& command) {
   grace::pages::Outcome out =
       command.name.rfind("hotkeys.", 0) == 0   ? hotkeys_command(command)
       : command.name == "dashboard.forget_device" ? forget_device(command)
+      : command.name == "desktop.reset_places"    ? reset_places()
       : command.name == "dashboard.pair"
           // The menu answers it in game; a browser never shows a code (D66).
           ? refusal(protocol::ErrorCode::not_now,

@@ -557,7 +557,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent* event) noexcept {
     // ABI 1.2 (D180): one of 1.2's size takes the display's event too.
     const GraceUiStatus status =
         grace::host::abi1::poll(consumer, out, protocol, event_size >= kEvent11, event_size >= kEvent12,
-                                event_size >= kEvent16);
+                                event_size >= kEvent16, event_size >= kEvent116);
     if (status == GRACEUI_OK || status == GRACEUI_FULL) {
       write_out(event, event_size, out);
     }

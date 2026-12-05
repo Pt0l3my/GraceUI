@@ -168,6 +168,16 @@ class Desktop {
   std::uint32_t owner(std::size_t slot) const noexcept { return windows_[slot].owner; }
   std::uint64_t id(std::size_t slot) const noexcept { return windows_[slot].id; }
   bool resizable(std::size_t slot) const noexcept { return windows_[slot].resizable; }
+  // Whether slot `slot` (below kMaxWindows) holds a window, and whether it is open: the host's walk over them all.
+  bool used(std::size_t slot) const noexcept { return windows_[slot].used; }
+  bool open_at(std::size_t slot) const noexcept { return windows_[slot].used && windows_[slot].open; }
+  // The window's slot, kMaxWindows if it has none.
+  std::size_t slot_of(std::uint32_t owner, std::uint64_t id) const noexcept { return find(owner, id); }
+  bool takes_escape(std::size_t slot) const noexcept { return windows_[slot].takes_escape; }
+  // GraceUI › Menu's Reset window positions (proposal 0019 §6): every open window back at its mod's first place and
+  // size (resized when that is another size), and the windowed area at its first; each one's moved event follows, for
+  // the host to keep.
+  void reset_places() noexcept;
   // The windowed area's title bar and grip.
   Rect area_title_box() const noexcept;
   Rect area_grip_box() const noexcept;

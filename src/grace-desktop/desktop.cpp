@@ -734,6 +734,26 @@ void Desktop::cycle(int step) noexcept {
   focus(target);
 }
 
+void Desktop::reset_places() noexcept {
+  if (layout_ == Layout::windowed) {
+    area_ = first_area();
+    area_set_ = true;
+    clamp_area();
+    Window area_marker;
+    emit(Event::Kind::moved, area_marker);
+  }
+  for (std::size_t i = 0; i < order_count_; ++i) {
+    Window& w = windows_[order_[i]];
+    const float old_w = w.w;
+    const float old_h = w.h;
+    w.w = w.first_w;
+    w.h = w.first_h;
+    place_first(w);
+    settle(w, old_w, old_h);
+    emit(Event::Kind::moved, w);
+  }
+}
+
 void Desktop::nudge(float stick_x, float stick_y, float ms) noexcept {
   const float dt = std::isfinite(ms) ? std::clamp(ms, 0.0f, 100.0f) / 1000 : 0;
   const float dx = std::round(travel(stick_x) * kNudgeSpeed * scale_ * dt);

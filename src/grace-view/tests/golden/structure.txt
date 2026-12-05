@@ -21,6 +21,10 @@ section:screen	Screen
 setting:ui.hdr	HDR	Automatic	
 setting:ui.paper_white_nits	HDR paper white	203 nits	
 setting:ui.menu.backdrop	Backdrop	Automatic	
+section:windows	Windows		
+section-action:windows/reset-windows	Reset window positions		
+setting:ui.menu.layout	Layout in game	Full screen	
+setting:ui.pad.virtual_mouse	Pad pointer	Off	
 related:graceui.hotkeys	Hotkeys		
 related:graceui.browser	Browser view		
 == graceui graceui.hotkeys

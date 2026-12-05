@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "desktop.h"
 #include "draw.h"
 #include "draw_atlas.h"
 #include "grace/abi/drawlist.h"
@@ -69,6 +70,18 @@ struct MenuInput {
   bool paste = false;
   bool pad = false;  // the present thread's, from the pad: the key hints follow it (D242)
   bool repeat = false;  // a held key's or direction's repeat (D270)
+  // The desktop's (G46): not the menu's own input but a window's or the desktop's, routed on GraceUI's thread.
+  enum class Window : std::uint8_t { none, key, character, pad, cycle, nudge };
+  Window window = Window::none;
+  std::uint32_t vk = 0;          // key: its virtual key, down or up
+  bool down = false;
+  std::uint16_t buttons = 0;     // pad: the buttons now and before, of pad `user`
+  std::uint16_t before = 0;
+  std::uint8_t user = 0;
+  std::int8_t step = 0;          // cycle: +1 the next, -1 the previous
+  float stick_x = 0.0f;          // nudge: the left stick, -1 to 1 each way (y down), held for `ms`
+  float stick_y = 0.0f;
+  float ms = 0.0f;
 };
 
 // Whether the menu's view waits for a key to capture (D209): set on GraceUI's thread after each input, read by the
@@ -108,6 +121,7 @@ constinit std::atomic<float> g_paper_white{grace::view::kPaperWhiteDefault};
 constinit std::atomic<float> g_ui_scale{0.0f};  // ui.scale as the store holds it, for the next bake's scale; 0 unread
 constinit std::atomic<int> g_plain_text{-1};     // ui.menu.plain_text as the store holds it (D267): 1, 0, or -1 unread
 constinit std::atomic<bool> g_reduce_motion{false};  // ui.menu.reduce_motion as the store holds it: no fades (D271)
+constinit std::atomic<bool> g_virtual_mouse{false};  // ui.pad.virtual_mouse: the pad moves a pointer (G46, §4.2)
 // The present thread's fades, for the test build (D271): frames drawn fading in, and fading out after a close; the
 // last frame's alpha, in thousandths.
 constinit std::atomic<std::uint32_t> g_fade_in_frames{0};
@@ -142,8 +156,13 @@ struct PadSeen {
   std::int64_t scroll_next = 0;   // when its next step is due (GetTickCount64)
   std::uint8_t repeat = 0;        // the direction that repeats while held, the last pressed (D270); 0, none
   std::int64_t repeat_next = 0;   // when its next repeat is due
+  bool view_chorded = false;      // View, held, took part in a desktop chord: its release hides no hints (G46)
+  std::int64_t at_ms = 0;         // this look's time, for the nudge's steps
 };
 constinit PadSeen g_pad_seen{};
+constexpr std::uint16_t kPadView = 0x0020;
+constexpr std::uint16_t kPadLb = 0x0100;
+constexpr std::uint16_t kPadRb = 0x0200;
 
 constexpr float kStickPress = 16384.0f;  // half the left stick's travel: a press of the d-pad (EST)
 constexpr float kStickFull = 29490.0f;   // nine tenths of a stick's travel: a stick's faster steps (EST)
@@ -212,6 +231,8 @@ struct State {
   std::string shown_page;          // the space and page the last list showed ("space\npage")
   std::uint64_t page_serial = 0;   // counted up at each change of them: the present thread fades the body in (D272)
   double ui_scale = 1.0;
+  grace::desktop::Layout layout = grace::desktop::Layout::full;  // ui.menu.layout (G46)
+  grace::desktop::Rect place{};  // the menu's place on the display as last laid out: the desktop's area's content
   bool plain = false;  // ui.menu.plain_text: the serif and display roles in Noto Sans (§3.4, D267)
   bool clear = false;  // ui.menu.theme is Grace Clear
   bool compact = false;  // ui.menu.table_rows is compact: every space's tables (D290)
@@ -708,8 +729,11 @@ void follow_settings(State& m) {
     g_clear_theme.store(store.held("ui.menu.theme") == "clear", std::memory_order_relaxed);
     g_plain_text.store(store.held("ui.menu.plain_text") == true ? 1 : 0, std::memory_order_relaxed);
     g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
+    g_virtual_mouse.store(store.held("ui.pad.virtual_mouse") == true, std::memory_order_relaxed);
     follow_screen(store);
     m.backdrop = backdrop_of(store);
+    m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
+                                                          : grace::desktop::Layout::full;  // G46
     m.followed = revision;
   } catch (...) {
     // GraceUI's own space not loaded yet: followed at a later wake
@@ -727,6 +751,9 @@ void take_effects(State& m) {
   m.plain = store.held("ui.menu.plain_text") == true;
   g_plain_text.store(m.plain ? 1 : 0, std::memory_order_relaxed);
   g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
+  g_virtual_mouse.store(store.held("ui.pad.virtual_mouse") == true, std::memory_order_relaxed);
+  m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
+                                                        : grace::desktop::Layout::full;  // the desktop's area (G46)
   m.compact = store.held("ui.menu.table_rows") == "compact";
   follow_screen(store);
   m.backdrop = backdrop_of(store);
@@ -979,9 +1006,27 @@ void put_on_clipboard(const std::string& utf8) noexcept {
   CloseClipboard();
 }
 
+// The desktop's input (G46): a focused window's key, character or pad, or the pad's cycle and nudge. The desktop routes
+// it (desktop.h); what it draws differently is published after the wake's input.
+void take_window(const MenuInput& in) {
+  using Window = MenuInput::Window;
+  switch (in.window) {
+    case Window::key: desk::key(in.vk, in.down, in.repeat, in.modifiers); break;
+    case Window::character: desk::character(in.character); break;
+    case Window::pad: desk::pad(in.user, in.buttons, in.before); break;
+    case Window::cycle: desk::cycle(in.step); break;
+    case Window::nudge: desk::nudge(in.stick_x, in.stick_y, in.ms); break;
+    case Window::none: break;
+  }
+}
+
 void take(State& m, const MenuInput& in, bool& dirty) {
   if (in.generation != m.generation) {
     return;  // pressed for an earlier holder
+  }
+  if (in.window != MenuInput::Window::none) {
+    take_window(in);
+    return;
   }
   m.moved = true;  // the player acts: no flow lands on them now (D278)
   grace::view::PageView& view = active_view(m);
@@ -1029,10 +1074,19 @@ void take(State& m, const MenuInput& in, bool& dirty) {
   g_editing.store(active_view(m).editing(), std::memory_order_release);
 }
 
-void take_pointer(State& m, const MenuPointer& in, bool& dirty) {
-  if (in.generation != m.generation) {
+void take_pointer(State& m, const MenuPointer& routed, bool& dirty) {
+  if (routed.generation != m.generation) {
     return;  // for an earlier holder
   }
+  // The desktop first (G46): a window's, its frame's, or the menu's, in the menu's own pixels.
+  const desk::ToMenu to = desk::pointer(routed.pointer);
+  using PointerKind = grace::view::Pointer::Kind;
+  if (!to.menu || ((to.pointer.kind == PointerKind::press || to.pointer.kind == PointerKind::release) &&
+                   to.pointer.button > 1)) {
+    return;  // not the menu's, or a button the menu has no use for
+  }
+  MenuPointer in = routed;
+  in.pointer = to.pointer;
   if (in.pointer.kind != grace::view::Pointer::Kind::leave) {
     m.focus_shown = false;  // the mouse: the ring goes, the focus stays (G42)
     m.pad_mode = false;     // and the key hints are the keyboard's (D242)
@@ -1086,8 +1140,8 @@ bool follow_keyboard(State& m) {
   }
   m.keyboard_wanted = false;
   m.keyboard_asked = true;
-  auto x = static_cast<std::int32_t>(box.x);
-  auto y = static_cast<std::int32_t>(box.y);
+  auto x = static_cast<std::int32_t>(box.x + m.place.x);  // the view's pixels are the desktop's area's (G46)
+  auto y = static_cast<std::int32_t>(box.y + m.place.y);
   auto w = static_cast<std::int32_t>(box.w);
   auto h = static_cast<std::int32_t>(box.h);
   input::buffer_to_client(x, y, w, h);
@@ -1126,7 +1180,13 @@ void publish(State& m) {
     active_view(m).forget_feeds();  // another page or space: what its live feeds hold is not new (D325)
   }
   active_view(m).set_pad_keyboard(m.pad_keyboard);  // a pad's A types a slider's value where Steam can (D326)
-  const grace::view::Viewport viewport{static_cast<float>(m.width), static_cast<float>(m.height), scale};
+  // The menu lays out in the desktop's area (G46): the windowed area's content, or the whole display.
+  grace::desktop::Rect place = desk::menu_rect();
+  if (place.w < 1.0f || place.h < 1.0f) {
+    place = grace::desktop::Rect{0.0f, 0.0f, static_cast<float>(m.width), static_cast<float>(m.height)};
+  }
+  m.place = place;
+  const grace::view::Viewport viewport{place.w, place.h, scale};
   active_view(m).layout(viewport, *fonts, m.list);
   if (follow_keyboard(m)) {  // the field's box as just laid out, before the list is published (D275)
     active_view(m).layout(viewport, *fonts, m.list);  // ... or the entry dropped, with no keyboard for it (D326)
@@ -1138,7 +1198,7 @@ void publish(State& m) {
   const grace::tokens::Palette& palette = m.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour;
   lists->writer_lock().lock();
   grace::abi::DrawListData& out = lists->back();
-  const grace::draw::Stats stats = grace::draw::tessellate(m.list, palette, atlas, out);
+  const grace::draw::Stats stats = grace::draw::tessellate(m.list, palette, atlas, out, place.x, place.y);
   out.serial = ++m.serial;
   out.panel_generation = m.generation;  // drawn only for this holder
   if (std::string page = m.spaces[m.active]->id + "\n" + std::string(active_view(m).page()); page != m.shown_page) {
@@ -1174,7 +1234,7 @@ void publish(State& m) {
 #endif
   // The IME's composition window at the edited field's caret, in the back buffer's pixels (§5.6, D57); none otherwise.
   if (const grace::view::Rect caret = active_view(m).caret(); caret.w > 0) {
-    input::set_caret(static_cast<std::int32_t>(caret.x), static_cast<std::int32_t>(caret.y),
+    input::set_caret(static_cast<std::int32_t>(caret.x + place.x), static_cast<std::int32_t>(caret.y + place.y),
                      static_cast<std::int32_t>(caret.h));
   } else {
     input::set_caret(0, 0, 0);
@@ -1537,6 +1597,24 @@ bool open_page_key(State& m, std::uint32_t id) {
   return false;
 }
 
+// The desktop's wake (G46): it follows the holder, the display and the menu's look, places its windows and mails their
+// events. True if the menu's place changed.
+bool serve_desktop(const State& m, const grace::input::Holder& holder) {
+  desk::Wake wake;
+  wake.open = ours(holder);
+  wake.generation = holder.generation;
+  wake.away = !wake.open && input::menu_away();
+  wake.closed = input::capture().last_close().why;
+  const std::uint32_t height = g_height.load(std::memory_order_relaxed);
+  wake.width = static_cast<float>(g_width.load(std::memory_order_relaxed));
+  wake.height = static_cast<float>(height);
+  wake.scale = static_cast<float>(height) / 1080.0f * static_cast<float>(m.ui_scale);  // the menu's, §3.13
+  wake.layout = m.layout;
+  wake.fonts = atlas::menu_fonts(m.plain);
+  wake.palette = m.clear ? &grace::tokens::kClear.colour : &grace::tokens::kGrace.colour;
+  return desk::serve(wake);
+}
+
 void serve_menu() {
   if (g_lists.load(std::memory_order_acquire) == nullptr) {
     g_lists.store(new grace::abi::DrawListBuffers(), std::memory_order_release);
@@ -1551,6 +1629,7 @@ void serve_menu() {
     sync_spaces(m);  // a mod's space came or went, open or not
   }
   arm_page_keys(m);  // a page key's page came or went, open or not (D306)
+  const bool desk_moved = serve_desktop(m, holder);  // the desktop's windows, open or not (G46)
   if (!ours(holder)) {
     g_page_key.store(0, std::memory_order_release);   // a page key's opening that did not last is not kept for the next
     input::messages().set_shown_page_key(0);         // and no page key closes a menu that is not open
@@ -1580,7 +1659,7 @@ void serve_menu() {
     take_effects(m);
     sync_spaces(m);
   }
-  bool dirty = false;
+  bool dirty = desk_moved;
   // The time, for Live updates' Every 5 s (D252): given before this wake's topics, which a view may then hold.
   const std::int64_t now = input::now_ms();
   for (const auto& space : m.spaces) {
@@ -1633,6 +1712,9 @@ void serve_menu() {
   MenuPointer pointer;
   for (int i = 0; i < 64 && g_pointer.pop(pointer); ++i) {
     take_pointer(m, pointer, dirty);
+  }
+  if (serve_desktop(m, holder)) {  // what the input changed of the desktop: drawn, placed and told now
+    dirty = true;
   }
   if (!m.landed && !m.moved && now - m.opened_ms <= kLandWithinMs) {
     // A flow whose state says start (D278): this opening lands on it, once a session, before the page's topics are
@@ -1693,23 +1775,37 @@ void push_pad(Key key, std::uint32_t generation, bool& any, bool repeat = false)
   any = g_pad.push(in) || any;
 }
 
-// The present thread: the holder's pad, its new presses as the menu's inputs (§5.4).
+void push_window(MenuInput in, std::uint32_t generation, bool& any) noexcept {
+  in.generation = generation;
+  in.pad = true;
+  any = g_pad.push(in) || any;
+}
+
+// The present thread: the holder's pad, its new presses as the menu's inputs (§5.4); and the desktop's (G46, §4.1):
+// View held with RB or LB cycles the menu and the windows, View held with the left stick moves the focused window (or
+// the windowed area), View alone hides the hints when it is let go; a focused window's mod gets the pad's buttons.
 void pad_inputs(std::uint32_t generation) noexcept {
   grace::input::HolderPad view;
   if (!input::pads().holder_view(generation, view)) {
     return;
   }
   const grace::input::Pad& pad = view.pad;
+  // The pad's pointer (G46, §4.2): the left stick, A, X and the right stick are the pointer's (input.cpp); the d-pad
+  // still moves the focus.
+  const bool pointer = g_virtual_mouse.load(std::memory_order_relaxed);
   // The four directions: the d-pad's, and the left stick's past half its travel, as the d-pad (§5.4).
-  const auto directions = static_cast<std::uint8_t>((pad.buttons & 0x000F) | (pad.left_y > kStickPress ? 1 : 0) |
-                                                    (pad.left_y < -kStickPress ? 2 : 0) |
-                                                    (pad.left_x < -kStickPress ? 4 : 0) |
-                                                    (pad.left_x > kStickPress ? 8 : 0));
+  const auto directions = static_cast<std::uint8_t>(
+      (pad.buttons & 0x000F) |
+      (pointer ? 0 : (pad.left_y > kStickPress ? 1 : 0) | (pad.left_y < -kStickPress ? 2 : 0) |
+                         (pad.left_x < -kStickPress ? 4 : 0) | (pad.left_x > kStickPress ? 8 : 0)));
   PadSeen now{generation, pad.buttons, pad.left_trigger > grace::input::kTriggerThreshold,
               pad.right_trigger > grace::input::kTriggerThreshold, directions};
   // The right stick scrolls the page (§5.4, D242): a step when it is pushed, then, held, one every 90 ms after 250 (45 ms
   // past nine tenths of its travel), as a key repeats.
-  now.scroll = static_cast<std::int8_t>(pad.right_y > kStickPress ? 1 : pad.right_y < -kStickPress ? -1 : 0);
+  now.scroll = static_cast<std::int8_t>(pointer               ? 0
+                                        : pad.right_y > kStickPress  ? 1
+                                        : pad.right_y < -kStickPress ? -1
+                                                                     : 0);
   const PadSeen before = g_pad_seen;
   const bool first = before.generation != generation;
   const std::int64_t at = input::now_ms();
@@ -1750,6 +1846,27 @@ void pad_inputs(std::uint32_t generation) noexcept {
       now.repeat_next = at + (fast ? kRepeatFastMs : kRepeatEveryMs);
     }
   }
+  // The desktop's View chords (G46, §4.1): RB or LB pressed while View is held cycles; the left stick past its dead
+  // zone while View is held moves. View let go with neither hides or shows the hints (D242), as its press did before.
+  const bool view_held = (now.buttons & kPadView) != 0;
+  const bool view_was = (before.buttons & kPadView) != 0;
+  now.view_chorded = view_held && view_was && before.view_chorded;
+  now.at_ms = at;
+  int cycle_step = 0;
+  float nudge_x = 0.0f;
+  float nudge_y = 0.0f;
+  if (view_held && !first) {
+    const auto chord_pressed = static_cast<std::uint16_t>(now.buttons & ~before.buttons);
+    cycle_step = (chord_pressed & kPadRb) != 0 ? 1 : (chord_pressed & kPadLb) != 0 ? -1 : 0;
+    nudge_x = std::clamp(static_cast<float>(pad.left_x) / 32767.0f, -1.0f, 1.0f);
+    nudge_y = std::clamp(-static_cast<float>(pad.left_y) / 32767.0f, -1.0f, 1.0f);  // the display's y runs down
+    if (std::fabs(nudge_x) <= 0.25f && std::fabs(nudge_y) <= 0.25f) {
+      nudge_x = nudge_y = 0.0f;
+    }
+    if (cycle_step != 0 || nudge_x != 0.0f || nudge_y != 0.0f) {
+      now.view_chorded = true;
+    }
+  }
   g_pad_seen = now;
   if (first) {
     return;  // the first look for this holder: what is held now does nothing until it is released
@@ -1763,18 +1880,57 @@ void pad_inputs(std::uint32_t generation) noexcept {
   static constexpr Map kButtons[] = {
       {0x1000, Key::activate},     {0x2000, Key::back},    {0x0100, Key::previous_tab},
       {0x0200, Key::next_tab},     {0x4000, Key::reset},   {0x8000, Key::search},   // Y (D242)
-      {0x0020, Key::toggle_hints},  // View: the key hints off and on (D242)
       {0x0010, Key::quick},         // Start: the space's Quick switches (D252); like B, it never reaches the game
       {0x0080, Key::find},          // the right stick's press: a moving map's items (D312)
   };
   bool any = false;
+  if (view_held || view_was) {
+    if (cycle_step != 0) {
+      MenuInput in;
+      in.window = MenuInput::Window::cycle;
+      in.step = static_cast<std::int8_t>(cycle_step);
+      push_window(in, generation, any);
+    }
+    if (nudge_x != 0.0f || nudge_y != 0.0f) {
+      MenuInput in;
+      in.window = MenuInput::Window::nudge;
+      in.stick_x = nudge_x;
+      in.stick_y = nudge_y;
+      in.ms = static_cast<float>(std::clamp<std::int64_t>(at - before.at_ms, 0, 100));
+      push_window(in, generation, any);
+    }
+    if (!view_held && !before.view_chorded) {
+      push_pad(Key::toggle_hints, generation, any);  // View alone: the key hints off and on (D242)
+    }
+    if (any) {
+      hooks::wake();
+    }
+    return;  // while View is held, the pad is the desktop's chords' alone
+  }
+  if (desk::window_focused()) {
+    // A window has the focus: the pad's buttons are its mod's (§4.1), each change as it comes; A and X are the pad
+    // pointer's buttons while it is on.
+    const std::uint16_t mine = pointer ? static_cast<std::uint16_t>(~0x5000u) : static_cast<std::uint16_t>(0xFFFFu);
+    if ((now.buttons & mine) != (before.buttons & mine)) {
+      MenuInput in;
+      in.window = MenuInput::Window::pad;
+      in.buttons = static_cast<std::uint16_t>(now.buttons & mine);
+      in.before = static_cast<std::uint16_t>(before.buttons & mine);
+      in.user = view.index;
+      push_window(in, generation, any);
+    }
+    if (any) {
+      hooks::wake();
+    }
+    return;
+  }
   for (std::size_t i = 0; i < 4; ++i) {
     if ((pressed_directions & (1u << i)) != 0) {
       push_pad(kDirections[i], generation, any);
     }
   }
   for (const Map& map : kButtons) {
-    if ((pressed & map.mask) != 0) {
+    if ((pressed & map.mask) != 0 && !(pointer && (map.mask & 0x5000) != 0)) {  // A and X: the pointer's, if on
       push_pad(map.key, generation, any);
     }
   }
@@ -1891,6 +2047,31 @@ void pointer(std::uint8_t kind, float x, float y, float wheel, std::uint32_t gen
   if (g_pointer.push(in)) {
     hooks::wake();
   }
+}
+
+bool window_key(std::uint32_t vk, bool down, bool repeat, std::uint8_t modifiers) noexcept {
+  MenuInput in;
+  in.window = MenuInput::Window::key;
+  in.generation = input::capture().holder().generation;
+  in.vk = vk;
+  in.down = down;
+  in.repeat = repeat;
+  in.modifiers = modifiers;
+  if (g_keys.push(in)) {
+    hooks::wake();
+  }
+  return true;
+}
+
+bool window_character(char32_t code_point) noexcept {
+  MenuInput in;
+  in.window = MenuInput::Window::character;
+  in.generation = input::capture().holder().generation;
+  in.character = code_point;
+  if (g_keys.push(in)) {
+    hooks::wake();
+  }
+  return true;
 }
 
 namespace {
@@ -2316,6 +2497,10 @@ std::uint32_t timer_wait_ms() noexcept {
 
 bool open_now() noexcept { return ours(input::capture().holder()); }
 
+bool ready() noexcept { return !g_off.load(std::memory_order_acquire) && atlas::menu_fonts() != nullptr; }
+
+bool virtual_mouse() noexcept { return g_virtual_mouse.load(std::memory_order_relaxed); }
+
 void serve() noexcept {
   if (g_off.load(std::memory_order_acquire)) {
     drain();
@@ -2415,8 +2600,10 @@ bool test_bounds(const char* name, float (&out)[8]) noexcept {
   if (g_state != nullptr) {
     for (const auto& [named, b] : g_state->bounds) {
       if (!found && named == name) {
-        const float values[8] = {b.row.x,     b.row.y,     b.row.w,     b.row.h,
-                                 b.control.x, b.control.y, b.control.w, b.control.h};
+        const float dx = g_state->place.x;  // in the display's pixels: the menu's place added (G46)
+        const float dy = g_state->place.y;
+        const float values[8] = {b.row.x + dx,     b.row.y + dy, b.row.w,     b.row.h,
+                                 b.control.x + dx, b.control.y + dy, b.control.w, b.control.h};
         std::copy(std::begin(values), std::end(values), std::begin(out));
         found = true;
       }

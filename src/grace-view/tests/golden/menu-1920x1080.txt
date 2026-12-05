@@ -25,7 +25,7 @@ text    ink.faint     353,  15  211x25   glyphs 22 "Search pages and settings"
 text    ink.faint    1804,  15   76x25   glyphs 7 "F5  Close"
 line    rule          300,  55 1620x1   
 text    ink.hi        340,  86   80x45   clip1 glyphs 4 "Menu"
-text    ink.mute      340, 136  776x25   clip1 glyphs 75 "How the menu looks: its size, its theme, its motion, its type, its tables' rows and its HDR."
+text    ink.mute      340, 136  886x25   clip1 glyphs 86 "How the menu looks: its size, its theme, its motion, its type, its tables' rows, its HDR and its windows."
 line    rule.strong   340, 176 1540x1    clip1
 diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x215  r5 clip1
@@ -90,17 +90,35 @@ fill    ground.3     1506, 918  115x36   r3 clip1
 text    gold.hi      1526, 924   76x25   clip1 glyphs 9 "Automatic"
 text    ink.mute     1655, 924   51x25   clip1 glyphs 6 "Dimmed"
 text    ink.mute     1771, 924   51x25   clip1 glyphs 6 "Opaque"
-fill    ground.2      340,1001 1540x175  r5 clip1
-stroke  rule          340,1001 1540x175  r5 w1 clip1
-text    gold          365,1021   67x20   clip1 glyphs 7 "Related"
-line    rule          365,1051 1490x1    clip1
-text    ink.hi        380,1065   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      862,1066  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-text    gold         1820,1065    9x28   clip1 glyphs 1 "→"
-line    rule          365,1106 1490x1    clip1
-text    ink.hi        380,1120  112x28   clip1 glyphs 11 "Browser view"
-text    ink.mute      862,1121  937x25   clip1 glyphs 90 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
-text    gold         1820,1120    9x28   clip1 glyphs 1 "→"
+fill    ground.2      340,1001 1540x233  r5 clip1
+stroke  rule          340,1001 1540x233  r5 w1 clip1
+text    gold          365,1030   67x20   clip1 glyphs 7 "Windows"
+text    ink.faint    1842,1028    8x25   clip1 glyphs 1 "-"
+stroke  edge         1604,1023  216x35   r3 w1 clip1
+text    ink.hi       1619,1028  186x25   clip1 glyphs 20 "Reset window positions"
+text    ink.mute      365,1064 1114x25   clip1 glyphs 106 "In game, mods open their windows inside the menu, over its pages: click one to bring it to the front, drag its title bar to move it."
+line    rule          365,1099 1490x1    clip1
+text    ink.hi        365,1115  131x28   clip1 glyphs 12 "Layout in game"
+stroke  edge         1505,1110  350x38   r3 w1 clip1
+fill    ground.3     1506,1111  173x36   r3 clip1
+text    gold.hi      1546,1117   93x25   clip1 glyphs 10 "Full screen"
+text    ink.mute     1734,1117   68x25   clip1 glyphs 8 "Windowed"
+line    rule          365,1159 1490x1    clip1
+text    ink.hi        365,1175  103x28   clip1 glyphs 10 "Pad pointer"
+fill    ground.well  1805,1175   50x28   r14 clip1
+stroke  edge         1805,1175   50x28   r14 w1 clip1
+circle  ink.mute     1809,1179   20x20   clip1
+fill    ground.2      340,1254 1540x175  r5 clip1
+stroke  rule          340,1254 1540x175  r5 w1 clip1
+text    gold          365,1274   67x20   clip1 glyphs 7 "Related"
+line    rule          365,1304 1490x1    clip1
+text    ink.hi        380,1318   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute      862,1319  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+text    gold         1820,1318    9x28   clip1 glyphs 1 "→"
+line    rule          365,1359 1490x1    clip1
+text    ink.hi        380,1373  112x28   clip1 glyphs 11 "Browser view"
+text    ink.mute      862,1374  937x25   clip1 glyphs 90 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
+text    gold         1820,1373    9x28   clip1 glyphs 1 "→"
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   55x28   r3
 stroke  edge          340,1044   55x28   r3 w1
