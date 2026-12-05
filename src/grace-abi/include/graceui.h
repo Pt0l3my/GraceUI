@@ -178,7 +178,8 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_PAGE_KEYS "page-keys" /* GraceUiHotkeyDesc.opens: since 0.2.87, ABI 1.13 (D306) */
 #define GRACEUI_CAP_LOG "log"         /* log: since 0.2.100, ABI 1.14 (D323) */
 #define GRACEUI_CAP_PANEL_BOUNDS "panel-bounds" /* set_panel_bounds: since 0.2.126, ABI 1.15 (D350) */
-#define GRACEUI_CAP_WINDOWS "windows" /* create_window, open_window and the window events: since 0.2.129, ABI 1.16 (G46) */
+#define GRACEUI_CAP_WINDOWS "windows" /* create_window, open_window and the window events: since 0.2.129, ABI 1.16
+                                         (G46) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;

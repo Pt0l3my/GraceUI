@@ -298,8 +298,8 @@ GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
   }
 }
 
-// Windows (ABI 1.16, G46): not yet, until the desktop is built in the host (proposal 0019 §8 b); the cap "windows" is not
-// named until then.
+// Windows (ABI 1.16, G46): not yet, until the desktop is built in the host (proposal 0019 §8 b); the cap "windows" is
+// not named until then.
 GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::WindowSpec&, std::uint64_t&) noexcept {
   return not_yet(consumer);
 }
