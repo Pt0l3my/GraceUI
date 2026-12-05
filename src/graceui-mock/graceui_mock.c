@@ -667,15 +667,20 @@ static MockPanel* panel_of(GraceUiConsumer consumer, uint64_t panel_id) {
              : NULL;
 }
 
-/* A panel's description as GraceUI takes it (grace-abi's valid_panel): a known layer, anchor and flags, finite offsets,
- * a size of 1 to 16384 pixels. */
+/* An offset as GraceUI takes it: finite (x - x is NaN for an infinity and for NaN), within 16384 pixels either way. */
+static int panel_offset_valid(float value) {
+  return value - value == 0.0f && value >= -16384.0f && value <= 16384.0f;
+}
+
+/* A panel's description as GraceUI takes it (grace-abi's valid_panel): a known layer, anchor and flags, finite offsets
+ * within 16384 pixels (D352), a size of 1 to 16384 pixels. */
 static int panel_desc_valid(const GraceUiPanelDesc* panel) {
   return panel != NULL && fits(panel->size, sizeof(GraceUiPanelDesc)) &&
          (panel->layer == GRACEUI_LAYER_HUD || panel->layer == GRACEUI_LAYER_PANEL ||
           panel->layer == GRACEUI_LAYER_MODAL) &&
          panel->anchor <= GRACEUI_ANCHOR_BOTTOM_RIGHT && (panel->flags & ~(uint32_t)GRACEUI_PANEL_TAKES_INPUT) == 0 &&
          panel->width >= 1.0f && panel->height >= 1.0f && panel->width <= 16384.0f && panel->height <= 16384.0f &&
-         panel->x == panel->x && panel->y == panel->y;
+         panel_offset_valid(panel->x) && panel_offset_valid(panel->y);
 }
 
 static GraceUiStatus mock_create_panel(GraceUiConsumer consumer, const GraceUiPanelDesc* panel, uint64_t* panel_id) {

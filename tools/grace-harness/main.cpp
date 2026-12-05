@@ -3120,18 +3120,34 @@ void run_abi(const std::wstring& dll) {
     frames(game, 2);
     const bool dropped_said = grace.logged("abi-waiting: 10 of its log lines were dropped") &&
                               grace.logged("abi-waiting error: after the burst");
+    // D352: a line is judged whole before it is cut, so an address that the cut would split ("someone@example.o...")
+    // is left out; and a cut line keeps its mark, the line made to the room GraceUI's log keeps.
+    const std::string split = std::string(110, 'x') + " someone" + "@" + "example.org";
+    const std::string plain(200, 'y');
+    const GraceUiStatus split_status = table->log(me, GRACEUI_LOG_INFO, split.c_str(), split.size());
+    const GraceUiStatus plain_status = table->log(me, GRACEUI_LOG_INFO, plain.c_str(), plain.size());
+    frames(game, 2);
+    Sleep(50);
+    frames(game, 2);
+    const bool split_left_out = grace.logged("abi-waiting: a line that named a place on this PC, an address, a "
+                                             "SteamID or a key was left out") &&
+                                !grace.logged("someone@");
+    const bool cut_marked = grace.logged((std::string(20, 'y') + "\xE2\x80\xA6").c_str());
     check(cap && info == GRACEUI_OK && two == GRACEUI_OK && refused_level == GRACEUI_REFUSED &&
               refused_utf8 == GRACEUI_REFUSED && refused_long == GRACEUI_REFUSED && refused_null == GRACEUI_REFUSED &&
               refused_empty == GRACEUI_REFUSED && written && paged && passed == 30 && full == 10 &&
-              later == GRACEUI_OK && dropped_said,
+              later == GRACEUI_OK && dropped_said && split_status == GRACEUI_OK && plain_status == GRACEUI_OK &&
+              split_left_out && cut_marked,
           "log",
           "cap %s; two lines %s, %s, %s in GraceUI's log and %s on its Log page; refused: a level of 3 %s, not UTF-8 "
-          "%s, 4097 bytes %s, null %s, empty %s; a burst of 40: %d passed, %d full; a second later %s, the drop %s",
+          "%s, 4097 bytes %s, null %s, empty %s; a burst of 40: %d passed, %d full; a second later %s, the drop %s; "
+          "an address split by the cut %s (%s); a long line %s (%s)",
           cap ? "named" : "NOT NAMED", status_name(info), status_name(two), written ? "both" : "NOT",
           paged ? "both" : "NOT",
           status_name(refused_level), status_name(refused_utf8), status_name(refused_long), status_name(refused_null),
           status_name(refused_empty), passed, full, status_name(later),
-          dropped_said ? "said, and the line written" : "NOT SAID");
+          dropped_said ? "said, and the line written" : "NOT SAID", split_left_out ? "left out" : "NOT LEFT OUT",
+          status_name(split_status), cut_marked ? "cut with its mark" : "NOT MARKED", status_name(plain_status));
   }
 
   // 8. Notices: replaced in place by key, withdrawn by an empty text, timed, bounded, and refused when they should be.

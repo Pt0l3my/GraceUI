@@ -2695,3 +2695,18 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   of EldenNet's contexts sets `DisplayFramebufferScale` to something other than (1, 1) today, its lists are now drawn
   at that scale. `examples/hello-panel` shows the whole path.
 - **ABI and protocol** unchanged (ABI 1.15, protocol 1.26); the header is the mod's side.
+
+## 156. The in-game review's fixes (2026-12-05, D352; GraceUI 0.2.128)
+
+- **The `log` slot** judges a mod's whole text before cutting it to one line. A text that seems to name a place on the
+  PC, an address, an e-mail address, a SteamID or a key is replaced by one line saying so, in the debugger's output
+  too. A key is now also known by its name: "API key:", `api_key`, a quoted JSON name, `OPENAI_API_KEY=`, and names
+  ending in `token`, `secret` or `password`, followed by a value of 8 or more characters. The common providers' key
+  shapes count too (`gsk_`, `xai-`, `hf_`, `ghp_`, `AIza`, besides `sk-`). A cut line now keeps its ellipsis.
+- **For EldenNet.** Check that no ordinary line of EldenNet's ends a name in `token`, `secret` or `password` followed by
+  `:` or `=` and 8 or more characters: such a line is now left out of GraceUI's log. `max_tokens=4096` and
+  `tokens: 1234` still pass. A line that does name a key should not be written at all (PV3).
+- **`request_input`** no longer answers `not_now` for a shown panel that another of the mod's threads is moving with
+  `set_panel_bounds` at that moment.
+- **The C mock** refuses panel offsets the host refuses: infinite, or beyond ±16384 pixels.
+- ABI 1.15 and protocol 1.26 are unchanged.

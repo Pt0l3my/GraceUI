@@ -63,7 +63,21 @@ inline constinit std::atomic<std::uint32_t> menu_openings{0};
 inline constinit std::atomic<std::uint32_t> menu_opening_max_ns{0};
 inline constinit std::uint32_t opening_left = 0;
 inline constinit std::uint32_t menu_last_generation = 0;
+// A reset the harness's thread asks for (test_reset_counters), done by the present thread at its next record_cost, so
+// that only the present thread writes the rings' counts and the openings' state: a frame being recorded as the reset
+// is asked is cleared with the rest, and an opening's frames before it are not credited after it (D352).
+inline constinit std::atomic<std::uint32_t> reset_asked{0};
+inline constinit std::uint32_t reset_done = 0;
 inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, std::uint32_t menu, bool panels) noexcept {
+  if (const std::uint32_t asked = reset_asked.load(std::memory_order_acquire); asked != reset_done) {
+    reset_done = asked;
+    cost_count.store(0, std::memory_order_release);
+    menu_cost_count.store(0, std::memory_order_release);
+    panel_cost_count.store(0, std::memory_order_release);
+    menu_openings.store(0, std::memory_order_relaxed);
+    menu_opening_max_ns.store(0, std::memory_order_relaxed);
+    opening_left = 0;
+  }
   const std::uint64_t n = cost_count.load(std::memory_order_relaxed);
   costs_total_ns[n % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
   costs_submit_ns[n % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);

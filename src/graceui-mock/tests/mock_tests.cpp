@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -678,12 +679,18 @@ TEST_CASE("set_panel_bounds (ABI 1.15, D350): a panel moved or resized in place,
   other = bounds;
   other.width = 0;
   CHECK(api->set_panel_bounds(me, panel, &other) == GRACEUI_REFUSED);
+  other = bounds;
+  other.x = 16385.0f;  // offsets as the host takes them: finite, within 16384 either way (D352)
+  CHECK(api->set_panel_bounds(me, panel, &other) == GRACEUI_REFUSED);
+  other = bounds;
+  other.y = -std::numeric_limits<float>::infinity();
+  CHECK(api->set_panel_bounds(me, panel, &other) == GRACEUI_REFUSED);
   CHECK(api->set_panel_bounds(me, panel, nullptr) == GRACEUI_REFUSED);
   const GraceUiConsumer them = connect("other-mod").answer.consumer;
   CHECK(api->set_panel_bounds(them, panel, &bounds) == GRACEUI_REFUSED);
   REQUIRE(graceui_mock_panel_bounds(panel, &now) == 1);
   CHECK(now.width == 139);  // the last move that was taken
-  CHECK(graceui_mock_count(GRACEUI_MOCK_SET_PANEL_BOUNDS) == 46);
+  CHECK(graceui_mock_count(GRACEUI_MOCK_SET_PANEL_BOUNDS) == 48);
   // An older table has no such slot.
   graceui_mock_set_minor(14);
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_panel_bounds));

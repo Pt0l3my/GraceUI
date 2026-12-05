@@ -430,7 +430,7 @@ GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, std::string_vie
   if (!session::consumers().info_of(owner, info)) {
     return GRACEUI_NOT_CONNECTED;
   }
-  char line[kLogLineBytes];
+  char line[kLogTextBytes];  // as log_line keeps it, so that the cut's mark stays (D352)
   std::size_t length = 0;
   switch (grace::abi::mod_log_line(info.id, level, text, line, sizeof line, length)) {
     case grace::abi::ModLogCheck::ok: break;
@@ -448,6 +448,12 @@ GraceUiStatus log(GraceUiConsumer consumer, std::uint32_t level, std::string_vie
   if (taken.dropped_before != 0) {
     log_line("%s: %u of its log lines were dropped, past its budget of 32 at once and then 8 a second", info.id,
              taken.dropped_before);
+  }
+  // Judged on the whole text, before it is cut to one line: a value the cut would split matches no shape (D352).
+  // Allocation-free walks over at most 4096 bytes, on the mod's own thread.
+  if (grace::abi::names_a_path(text) || grace::abi::names_something_personal(text)) {
+    log_line("%s: a line that named a place on this PC, an address, a SteamID or a key was left out", info.id);
+    return GRACEUI_OK;
   }
   log_line("%s", line);
   return GRACEUI_OK;

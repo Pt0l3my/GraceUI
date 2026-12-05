@@ -107,8 +107,10 @@ output in release builds, and no analytics (PV3).
   GraceUI leaves out of its file, and of its Log page, a line that seems to name a place on the player's PC, as it
   does its own; since 0.2.125 also one that seems to name a network address other than loopback's, an e-mail address,
   a SteamID or a key (D348). Four numbers joined by dots count as an address unless "v" or "version" stands just before
-  them, so write a version as "v1.2.3.4" or "version 1.2.3.4". The scrub is a last net, not a licence: write nothing
-  personal in the first place.
+  them, so write a version as "v1.2.3.4" or "version 1.2.3.4". Since 0.2.128 (D352) the whole text is judged before it
+  is cut to a line, the line is left out of the debugger's output too, and a value named `token`, `secret` or
+  `password`, or as an API key in any of its usual spellings, counts as a key. The scrub is a last net, not a licence:
+  write nothing personal in the first place.
 
 ## The clipboard
 
