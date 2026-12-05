@@ -484,10 +484,11 @@ constexpr std::uint32_t kEvent11 = 104;      // with a holder's fields, ABI 1.1 
 constexpr std::uint32_t kEvent12 = 136;      // with the display's fields, ABI 1.2 (D180)
 constexpr std::uint32_t kEvent16 = 160;      // with a file's fields, ABI 1.6 (D226)
 constexpr std::uint32_t kEvent19 = 168;      // with Plain text, ABI 1.9 (D268)
+constexpr std::uint32_t kEvent116 = 192;     // with a window's fields, ABI 1.16 (G46)
 constexpr std::uint32_t kSpaceDesc02 = 64;   // GraceUiSpaceDesc as GraceUI 0.2 first gave it
 constexpr std::uint32_t kCaret11 = 32;       // GraceUiCaret as ABI 1.1 first gave it
 constexpr std::uint64_t kPagesMax = 1u << 20;  // a space's page data or settings description: 1 MiB (EST)
-static_assert(sizeof(GraceUiEvent) == kEvent19 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
+static_assert(sizeof(GraceUiEvent) == kEvent116 && kEvent19 < kEvent116 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
               sizeof(GraceUiCaret) == kCaret11);
 
 GraceUiStatus register_hotkey(GraceUiConsumer consumer, const GraceUiHotkeyDesc* hotkey,
@@ -824,6 +825,75 @@ GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel_id,
   }
 }
 
+// ---- ABI 1.16 (G46): windows in GraceUI's desktop.
+constexpr std::uint32_t kWindow116 = 80;  // GraceUiWindowDesc as ABI 1.16 first gave it
+static_assert(sizeof(GraceUiWindowDesc) == kWindow116);
+constexpr std::uint32_t kWindowFlags = GRACEUI_WINDOW_RESIZABLE | GRACEUI_WINDOW_TAKES_ESCAPE;
+
+GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc* window,
+                            std::uint64_t* panel_id) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("create_window");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    GraceUiWindowDesc in{};
+    if (panel_id == nullptr || !read_in(window, kWindow116, in)) {
+      return refused_argument(consumer, "create_window", "a window or an id that is null or below its first size");
+    }
+    if ((in.flags & ~kWindowFlags) != 0 || in.reserved != 0 || in.title_length > grace::desktop::kTitleBytes ||
+        (in.title_length != 0 && in.title == nullptr) || in.key == nullptr || in.key_length == 0 ||
+        in.key_length > grace::desktop::kKeyBytes) {
+      return refused_argument(consumer, "create_window", "a window whose flags, title or key are not valid");
+    }
+    grace::desktop::WindowSpec spec;
+    spec.title = std::string_view(in.title != nullptr ? in.title : "", static_cast<std::size_t>(in.title_length));
+    spec.key = std::string_view(in.key, static_cast<std::size_t>(in.key_length));
+    spec.width = in.width;
+    spec.height = in.height;
+    spec.min_w = in.min_width;
+    spec.min_h = in.min_height;
+    spec.max_w = in.max_width;
+    spec.max_h = in.max_height;
+    spec.anchor = in.anchor;
+    spec.x = in.x;
+    spec.y = in.y;
+    spec.resizable = (in.flags & GRACEUI_WINDOW_RESIZABLE) != 0;
+    spec.takes_escape = (in.flags & GRACEUI_WINDOW_TAKES_ESCAPE) != 0;
+    std::uint64_t id = 0;
+    const GraceUiStatus status = grace::host::abi1::create_window(consumer, spec, id);
+    if (status == GRACEUI_OK) {
+      *panel_id = id;  // SAFETY: checked not null above
+    }
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("create_window");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel_id, GraceUiInputAnswer* answer) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("open_window");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    std::uint32_t answer_size = 0;
+    if (!can_write(answer, kInputAnswer10, answer_size)) {
+      return refused_argument(consumer, "open_window", "an answer that is null or below its first size");
+    }
+    GraceUiInputAnswer result{};
+    const GraceUiStatus status = grace::host::abi1::open_window(consumer, panel_id, result);
+    if (status == GRACEUI_OK) {
+      write_out(answer, answer_size, result);
+    }
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("open_window");
+    return GRACEUI_FAULT;
+  }
+}
+
 GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, const GraceUiTile* tile) noexcept {
   try {
     if (grace::host::abi1::in_present_callback()) {
@@ -883,6 +953,8 @@ constinit const GraceUiApi1 kTable = {
     &set_hotkey_enabled,
     &answer_tile,
     &set_panel_bounds,
+    &create_window,
+    &open_window,
 };
 
 }  // namespace

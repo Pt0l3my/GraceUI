@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 15u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 16u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -60,7 +60,8 @@ extern "C" {
                                  and resumed (GraceUI 0.2.72, D280); 12: a map's tiles, asked of the space and answered
                                  by it (GraceUI 0.2.83, D298); 13: a page key, a hotkey that opens a page of the mod's
                                  space (GraceUI 0.2.87, D306); 14: a mod's lines in GraceUI's log (GraceUI 0.2.100,
-                                 D323); 15: a panel moved or resized in place (GraceUI 0.2.126, D350) */
+                                 D323); 15: a panel moved or resized in place (GraceUI 0.2.126, D350); 16: windows in
+                                 GraceUI's desktop (GraceUI 0.2.129, G46) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -177,6 +178,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_PAGE_KEYS "page-keys" /* GraceUiHotkeyDesc.opens: since 0.2.87, ABI 1.13 (D306) */
 #define GRACEUI_CAP_LOG "log"         /* log: since 0.2.100, ABI 1.14 (D323) */
 #define GRACEUI_CAP_PANEL_BOUNDS "panel-bounds" /* set_panel_bounds: since 0.2.126, ABI 1.15 (D350) */
+#define GRACEUI_CAP_WINDOWS "windows" /* create_window, open_window and the window events: since 0.2.129, ABI 1.16 (G46) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -466,6 +468,32 @@ typedef struct GraceUiInputRequest {
   uint32_t reserved2; /* 0 */
 } GraceUiInputRequest;
 
+/* ---- Windows (ABI 1.16, G46): a mod's window lives inside GraceUI's area, the desktop, never on the game's screen.
+ * GraceUI draws its frame (a title bar with its title and a close button, a border, and a grip if it is resizable); the
+ * mod draws its content, submitting lists for the content's size. While any window is open the desktop holds input,
+ * and the player clicks, drags and resizes windows, and moves between them, as on a desktop. */
+#define GRACEUI_WINDOW_RESIZABLE 1u     /* the player may resize it, between its least and greatest sizes */
+#define GRACEUI_WINDOW_TAKES_ESCAPE 2u  /* Escape goes to it; without, Escape closes it */
+
+typedef struct GraceUiWindowDesc {
+  uint32_t size;
+  uint32_t flags;          /* GRACEUI_WINDOW_*, or 0 */
+  const char* title;       /* its title bar's words: at most 64 bytes of UTF-8, or none for the mod's name */
+  uint64_t title_length;
+  const char* key;         /* its name, for the place the player leaves it in: 1 to 64 bytes of a-z 0-9 . _ - */
+  uint64_t key_length;
+  float width;             /* its content's first size, in the display's pixels (at the mod's content scale) */
+  float height;
+  float min_width;         /* 0: its first size, or for a resizable window a little less */
+  float min_height;
+  float max_width;         /* 0: no greatest but the area (a window that is not resizable keeps its first size) */
+  float max_height;
+  uint32_t anchor;         /* GRACEUI_ANCHOR_*: its first place within GraceUI's area, as a panel's on the display */
+  float x;
+  float y;
+  uint32_t reserved;       /* 0 */
+} GraceUiWindowDesc;
+
 typedef struct GraceUiInputAnswer {
   uint32_t size;         /* set by the caller to sizeof(GraceUiInputAnswer) */
   uint32_t answer;       /* GRACEUI_INPUT_* */
@@ -598,6 +626,8 @@ typedef struct GraceUiHotkeyDesc {
 #define GRACEUI_EVENT_HOTKEY_CHANGED 11u /* the player changed a hotkey's key or pad chord (hotkey_id): describe_hotkey
                                             gives it as it is now */
 /* From ABI 1.12 (D298), to a mod connected with ABI minor 12 or more whose space declares maps: */
+/* From ABI 1.16 (G46), to a mod that polls with an event of 1.16's size: */
+#define GRACEUI_EVENT_WINDOW 13u /* something happened to one of the mod's windows (panel_id): window_event says what */
 #define GRACEUI_EVENT_TILE 12u /* a view wants one of the space's map tiles: `frame` holds {"v":1,"t":"tile","space",
                                   "map","kind":"image" or "height","rev","level","x","y"}, `reply` the handle
                                   answer_tile takes (below) */
@@ -672,7 +702,28 @@ typedef struct GraceUiEvent {
    * without has_cap("plain-text") leaves it as the mod set it. */
   uint32_t plain_text;
   uint32_t reserved19;  /* 0 */
+  /* From ABI 1.16 (G46): a window's. With GRACEUI_EVENT_WINDOW, and with the key, character, pointer and pad events of
+   * a window (the pointer in its content's pixels), the window; 0 for a holder's events. An event smaller than this
+   * never gets a window's events, and its mod can make no window. */
+  uint64_t panel_id;
+  uint32_t window_event;  /* GRACEUI_EVENT_WINDOW: GRACEUI_WINDOW_* */
+  uint32_t window_why;    /* with GRACEUI_WINDOW_CLOSED: GRACEUI_WINDOW_BY_* */
+  float window_width;     /* opened and resized: its content's size now, in the display's pixels */
+  float window_height;
 } GraceUiEvent;
+
+/* What happened to a window (GraceUiEvent.window_event, ABI 1.16). */
+#define GRACEUI_WINDOW_OPENED 1u
+#define GRACEUI_WINDOW_CLOSED 2u
+#define GRACEUI_WINDOW_FOCUSED 3u   /* its keys and pad come to it from now */
+#define GRACEUI_WINDOW_UNFOCUSED 4u
+#define GRACEUI_WINDOW_RESIZED 5u   /* submit lists for its new size */
+/* Why it closed (window_why). */
+#define GRACEUI_WINDOW_BY_CLOSE_BUTTON 1u
+#define GRACEUI_WINDOW_BY_ESCAPE 2u
+#define GRACEUI_WINDOW_BY_DESKTOP 3u /* the player closed GraceUI's desktop, or it closed for them (their exit) */
+#define GRACEUI_WINDOW_BY_DANGER 4u
+#define GRACEUI_WINDOW_BY_MOD 5u     /* hide_panel */
 
 /* ---- A space (D75, D81, D169): the mod's pages, topics and commands, as the bridge protocol's frames (§6). The same
  * JSON frames as the browser's WebSocket cross the ABI, so a space has one code path for both views. GraceUI routes and
@@ -934,6 +985,20 @@ typedef struct GraceUiApi1 {
    * game. GRACEUI_OK; _REFUSED (a panel that is not the mod's, bounds create_panel would refuse, or another layer or
    * flags). Since GraceUI 0.2.126 (GRACEUI_CAP_PANEL_BOUNDS). */
   GraceUiStatus (*set_panel_bounds)(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPanelDesc* bounds);
+
+  /* ---- ABI 1.16 (GraceUI 0.2.129, G46). */
+
+  /* Makes a window, closed: GRACEUI_OK with its panel id; _REFUSED (a description that is not valid, a key the mod
+   * already gave another window, or a mod whose poll would not hold a window's events: one built before ABI 1.16);
+   * _FULL (GRACEUI_PANELS_PER_MOD, or the session's). submit, set_on_present, set_caret, set_panel_bounds (within
+   * GraceUI's area) and hide_panel (which closes it) take its id as a panel's; show_panel and request_input refuse it.
+   * Since GraceUI 0.2.129 (GRACEUI_CAP_WINDOWS). */
+  GraceUiStatus (*create_window)(GraceUiConsumer consumer, const GraceUiWindowDesc* window, uint64_t* panel_id);
+  /* Opens the mod's window at the front of GraceUI's desktop, with the keyboard and the pad, opening the desktop if it
+   * is closed: answered at once, as request_input is: granted; refused naming the holder (an in-game panel holds
+   * input); or not now with why (danger, loading, the game's menu, GraceUI not ready). GRACEUI_OK with the answer;
+   * _REFUSED for a panel that is not one of the mod's windows. Since GraceUI 0.2.129 (GRACEUI_CAP_WINDOWS). */
+  GraceUiStatus (*open_window)(GraceUiConsumer consumer, uint64_t panel_id, GraceUiInputAnswer* answer);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

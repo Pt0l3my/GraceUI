@@ -181,8 +181,8 @@ GU_AT(GraceUiHotkeyDesc, name_length, 40);
 GU_AT(GraceUiHotkeyDesc, opens, 48);
 GU_AT(GraceUiHotkeyDesc, opens_length, 56);
 
-GU_SIZE(GraceUiEvent, 168); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
-                               file in 1.6 (D226); Plain text in 1.9 (D268) */
+GU_SIZE(GraceUiEvent, 192); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
+                               file in 1.6 (D226); Plain text in 1.9 (D268); a window's in 1.16 (G46) */
 GU_AT(GraceUiEvent, size, 0);
 GU_AT(GraceUiEvent, kind, 4);
 GU_AT(GraceUiEvent, hotkey_id, 8);
@@ -218,6 +218,11 @@ GU_AT(GraceUiEvent, file_capacity, 144);
 GU_AT(GraceUiEvent, file_length, 152);
 GU_AT(GraceUiEvent, plain_text, 160);
 GU_AT(GraceUiEvent, reserved19, 164);
+GU_AT(GraceUiEvent, panel_id, 168);
+GU_AT(GraceUiEvent, window_event, 176);
+GU_AT(GraceUiEvent, window_why, 180);
+GU_AT(GraceUiEvent, window_width, 184);
+GU_AT(GraceUiEvent, window_height, 188);
 
 GU_SIZE(GraceUiSpaceDesc, 64);
 GU_AT(GraceUiSpaceDesc, size, 0);
@@ -236,9 +241,10 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 240); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 256); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
-                               (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350) */
+                               (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
+                               open_window in 1.16 (G46) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -271,6 +277,26 @@ GU_AT(GraceUiApi1, pad_keyboard, 208);
 GU_AT(GraceUiApi1, set_hotkey_enabled, 216);
 GU_AT(GraceUiApi1, answer_tile, 224);
 GU_AT(GraceUiApi1, set_panel_bounds, 232);
+GU_AT(GraceUiApi1, create_window, 240);
+GU_AT(GraceUiApi1, open_window, 248);
+
+GU_SIZE(GraceUiWindowDesc, 80); /* ABI 1.16 (G46) */
+GU_AT(GraceUiWindowDesc, size, 0);
+GU_AT(GraceUiWindowDesc, flags, 4);
+GU_AT(GraceUiWindowDesc, title, 8);
+GU_AT(GraceUiWindowDesc, title_length, 16);
+GU_AT(GraceUiWindowDesc, key, 24);
+GU_AT(GraceUiWindowDesc, key_length, 32);
+GU_AT(GraceUiWindowDesc, width, 40);
+GU_AT(GraceUiWindowDesc, height, 44);
+GU_AT(GraceUiWindowDesc, min_width, 48);
+GU_AT(GraceUiWindowDesc, min_height, 52);
+GU_AT(GraceUiWindowDesc, max_width, 56);
+GU_AT(GraceUiWindowDesc, max_height, 60);
+GU_AT(GraceUiWindowDesc, anchor, 64);
+GU_AT(GraceUiWindowDesc, x, 68);
+GU_AT(GraceUiWindowDesc, y, 72);
+GU_AT(GraceUiWindowDesc, reserved, 76);
 
 GU_SIZE(GraceUiTile, 24); /* ABI 1.12 (D298) */
 GU_AT(GraceUiTile, size, 0);
@@ -314,8 +340,13 @@ GU_AT(GraceUiPresentHook, user, 24);
 
 /* The numbers a mod compiles in. */
 /* 1.13 brought a page key's field in GraceUiHotkeyDesc and no new slot (D306); 1.14 the log slot's working, with its
- * cap and no new slot (D323); 1.15 set_panel_bounds, the table's 27th slot (D350). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 15u, "ABI 1.15");
+ * cap and no new slot (D323); 1.15 set_panel_bounds, the table's 27th slot (D350); 1.16 create_window and
+ * open_window, the 28th and 29th, and a window's fields in GraceUiEvent (G46). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 16u, "ABI 1.16");
+GU_ASSERT(GRACEUI_EVENT_WINDOW == 13u && GRACEUI_WINDOW_OPENED == 1u && GRACEUI_WINDOW_RESIZED == 5u &&
+              GRACEUI_WINDOW_BY_CLOSE_BUTTON == 1u && GRACEUI_WINDOW_BY_MOD == 5u && GRACEUI_WINDOW_RESIZABLE == 1u &&
+              GRACEUI_WINDOW_TAKES_ESCAPE == 2u,
+          "the window events' and flags' values (G46)");
 GU_ASSERT(GRACEUI_LOG_INFO == 0u && GRACEUI_LOG_WARNING == 1u && GRACEUI_LOG_ERROR == 2u, "log's levels (D323)");
 GU_ASSERT(GRACEUI_EVENT_TILE == 12u && GRACEUI_TILE_BYTES == 1u && GRACEUI_TILE_NONE == 2u && GRACEUI_TILE_STALE == 3u,
           "a tile's event and answers (D298)");

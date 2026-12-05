@@ -147,7 +147,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 26), GRACEUI_VERSION_PACK(0, 2, 38), GRACEUI_VERSION_PACK(0, 2, 52),
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
-    GRACEUI_VERSION_PACK(0, 2, 126),
+    GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -1173,6 +1173,30 @@ static GraceUiStatus mock_set_hotkey_enabled(GraceUiConsumer consumer, uint32_t 
 
 /* ---- The table, cut to a minor's size; the caps a minor's GraceUI names. */
 
+/* create_window and open_window (ABI 1.16, G46): not yet, as graceui.dll answers until its desktop is built; the cap
+ * "windows" is not named. */
+static GraceUiStatus mock_create_window(GraceUiConsumer consumer, const GraceUiWindowDesc* window,
+                                        uint64_t* panel_id) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_CREATE_WINDOW, consumer, &mod, 0);
+  (void)window;
+  (void)panel_id;
+  if (status == GRACEUI_OK) {
+    status = GRACEUI_NOT_YET;
+  }
+  return record(GRACEUI_MOCK_CREATE_WINDOW, status, consumer, 0, 0, NULL, 0);
+}
+
+static GraceUiStatus mock_open_window(GraceUiConsumer consumer, uint64_t panel_id, GraceUiInputAnswer* answer) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_OPEN_WINDOW, consumer, &mod, 0);
+  (void)answer;
+  if (status == GRACEUI_OK) {
+    status = GRACEUI_NOT_YET;
+  }
+  return record(GRACEUI_MOCK_OPEN_WINDOW, status, consumer, panel_id, 0, NULL, 0);
+}
+
 static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 0) return (uint32_t)offsetof(GraceUiApi1, set_caret);
   if (minor <= 3) return (uint32_t)offsetof(GraceUiApi1, describe_hotkey);
@@ -1182,6 +1206,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 10) return (uint32_t)offsetof(GraceUiApi1, set_hotkey_enabled);
   if (minor == 11) return (uint32_t)offsetof(GraceUiApi1, answer_tile);
   if (minor <= 14) return (uint32_t)offsetof(GraceUiApi1, set_panel_bounds);
+  if (minor == 15) return (uint32_t)offsetof(GraceUiApi1, create_window);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -1236,6 +1261,10 @@ static void build_table(void) {
   if (g.minor >= 11) t->set_hotkey_enabled = mock_set_hotkey_enabled;
   if (g.minor >= 12) t->answer_tile = mock_answer_tile;
   if (g.minor >= 15) t->set_panel_bounds = mock_set_panel_bounds;
+  if (g.minor >= 16) {
+    t->create_window = mock_create_window;
+    t->open_window = mock_open_window;
+  }
 }
 
 /* ---- The mock's own calls. */
