@@ -6488,6 +6488,48 @@ void run_desktop(const std::wstring& dll) {
   check(both.open == 2 && after_gone.open == 1 && after_gone.focus == first && grace.desktop().open == 0,
         "desktop: a mod gone", "%u open, then %u after its disconnect (focus the first's: %s); F5 closed it: %u open",
         both.open, after_gone.open, after_gone.focus == first ? "yes" : "NO", grace.desktop().open);
+
+  // 12. Windowed (ui.menu.layout, set on GraceUI › Menu's own row): the menu lays out in a frame of 80 % of the display,
+  // centred, the game seen around it with no scrim; a window opened then lies inside the frame; full screen again.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  for (int i = 0; i < 20 && std::string_view(menu.focused) != "setting:ui.menu.layout"; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string layout_row(menu.focused);
+  press(window, VK_RIGHT, 0x4D);
+  menu = menu_after(game, grace, menu.lists);
+  frames(game, 4);
+  const std::string windowed_setting = grace.setting("ui.menu.layout");
+  const GraceUiTestDesktop windowed = grace.desktop();
+  frame = game.frame_and_read(kBaseline, PresentWith::present);
+  const bool game_beside = close_to(frame.at(40, 540), kBaseline, 3) && close_to(frame.at(960, 30), kBaseline, 3);
+  const bool menu_inside = !close_to(frame.at(960, 540), kBaseline, 3);
+  open(one, first);
+  window_events(one.me);
+  const std::array<float, 8> inside = where(first);
+  const bool within = inside[0] >= windowed.area[0] && inside[1] >= windowed.area[1] &&
+                      inside[0] + inside[2] <= windowed.area[0] + windowed.area[2] + 0.5f &&
+                      inside[1] + inside[3] <= windowed.area[1] + windowed.area[3] + 0.5f;
+  check(layout_row == "setting:ui.menu.layout" && windowed_setting == "\"windowed\"" && windowed.layout == 1 &&
+            windowed.area[0] > 150 && windowed.area[2] < 1600 && game_beside && menu_inside && within,
+        "desktop: windowed", "the row %s; ui.menu.layout %s; the menu in %.0f,%.0f %.0fx%.0f; the game beside it %s, "
+        "the menu drawn inside %s; a window opened inside it at %.0f,%.0f %.0fx%.0f: %s",
+        layout_row.c_str(), windowed_setting.c_str(), windowed.area[0], windowed.area[1], windowed.area[2],
+        windowed.area[3], game_beside ? "yes" : "NO", menu_inside ? "yes" : "NO", inside[0], inside[1], inside[2],
+        inside[3], within ? "yes" : "NO");
+  table->hide_panel(one.me, first);  // the mod closes its own window: the menu has the keys again
+  window_events(one.me);
+  press(window, VK_LEFT, 0x4B);
+  menu = menu_after(game, grace, menu.lists);
+  frames(game, 4);
+  const GraceUiTestDesktop full = grace.desktop();
+  check(grace.setting("ui.menu.layout") == "\"full\"" && full.layout == 0 && full.area[0] == 0 && full.area[2] == 1920,
+        "desktop: full screen again", "ui.menu.layout %s; the menu in %.0f,%.0f %.0fx%.0f",
+        grace.setting("ui.menu.layout").c_str(), full.area[0], full.area[1], full.area[2], full.area[3]);
+  press(window, VK_F5, kScanF5);
+  frames(game, 4);
 }
 
 void run_menu_space(const std::wstring& dll) {
