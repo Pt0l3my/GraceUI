@@ -14,7 +14,7 @@ HolderMail::Box* HolderMail::box_of(std::uint16_t owner) const noexcept {
   return box != nullptr && box->owner.load(std::memory_order_acquire) == owner ? box : nullptr;
 }
 
-void HolderMail::enable(std::uint16_t owner, std::uint64_t token, std::uint32_t generation) {
+HolderMail::Box& HolderMail::prepare(std::uint16_t owner, std::uint64_t token) {
   std::atomic<Box*>& slot = boxes_[owner % kMailBoxes];
   Box* box = slot.load(std::memory_order_acquire);
   if (box == nullptr) {
@@ -37,7 +37,29 @@ void HolderMail::enable(std::uint16_t owner, std::uint64_t token, std::uint32_t 
     box->owner.store(owner, std::memory_order_release);
     box->token.store(token, std::memory_order_release);
   }
+  return *box;
+}
+
+void HolderMail::enable(std::uint16_t owner, std::uint64_t token, std::uint32_t generation) {
+  prepare(owner, token);
   active_.store(pack(owner, generation), std::memory_order_release);
+}
+
+void HolderMail::open_box(std::uint16_t owner, std::uint64_t token) { prepare(owner, token); }
+
+void HolderMail::post_window(std::uint16_t owner, std::uint64_t token, const Mail& mail) noexcept {
+  if (mail.panel == 0) {
+    return;
+  }
+  Box* box = box_of(owner);
+  if (box == nullptr || box->token.load(std::memory_order_acquire) != token ||
+      box->owner.load(std::memory_order_acquire) != owner) {
+    return;
+  }
+  box->ring.push(mail);  // full: the newest dropped and counted
+  if (const Notify notify = notify_.load(std::memory_order_acquire); notify != nullptr) {
+    notify(owner);
+  }
 }
 
 bool HolderMail::active(std::uint32_t generation) const noexcept {
@@ -139,8 +161,8 @@ bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::
   }
   Mail mail;
   while (pop(*box, mail)) {
-    if (mail.kind != MailKind::ended && mail.generation != current) {
-      continue;  // a holder that has ended: its events are gone, its end comes
+    if (mail.kind != MailKind::ended && mail.panel == 0 && mail.generation != current) {
+      continue;  // a holder that has ended: its events are gone, its end comes (a window's are kept: G46)
     }
     const auto is_move = [](const Mail& m) {
       return m.kind == MailKind::pointer && m.button_event == 0 && m.wheel_x == 0.0f && m.wheel_y == 0.0f;
@@ -148,7 +170,7 @@ bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::
     if (is_move(mail)) {
       Mail later;
       while (box->ring.pop(later)) {
-        if (is_move(later) && later.generation == mail.generation) {
+        if (is_move(later) && later.generation == mail.generation && later.panel == mail.panel) {
           mail = later;  // only the newest position
           continue;
         }

@@ -61,7 +61,9 @@ extern "C" {
 #define GRACEUI_MOCK_SET_HOTKEY_ENABLED 26u /* ABI 1.11 */
 #define GRACEUI_MOCK_ANSWER_TILE 27u        /* ABI 1.12 */
 #define GRACEUI_MOCK_SET_PANEL_BOUNDS 28u   /* ABI 1.15 */
-#define GRACEUI_MOCK_SLOTS 29u
+#define GRACEUI_MOCK_CREATE_WINDOW 29u      /* ABI 1.16 */
+#define GRACEUI_MOCK_OPEN_WINDOW 30u        /* ABI 1.16 */
+#define GRACEUI_MOCK_SLOTS 31u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that

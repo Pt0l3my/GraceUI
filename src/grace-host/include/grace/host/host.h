@@ -11,6 +11,7 @@
 #include "grace/abi/drawlist.h"
 #include "grace/abi/panels.h"
 #include "grace/abi/present.h"
+#include "grace/desktop/desktop.h"
 #include "graceui.h"
 
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -79,6 +80,11 @@ GraceUiStatus create_panel(GraceUiConsumer consumer, const grace::abi::PanelDesc
 GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
                                const grace::abi::PanelDesc& desc) noexcept;
 GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool visible) noexcept;
+// A window of the mod's, made closed (ABI 1.16, G46): its spec as the mod gave it, its title and key read during the
+// call; and opened in GraceUI's desktop, answered at once as request_input is.
+GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::WindowSpec& spec,
+                            std::uint64_t& id) noexcept;
+GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUiInputAnswer& out) noexcept;
 
 // A draw list's counts as the mod gives them, checked against the bounds before anything is copied.
 struct ListShape {

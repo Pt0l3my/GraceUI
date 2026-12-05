@@ -47,7 +47,7 @@ std::uint32_t Panels::slot_of(std::uint64_t id) const noexcept {
   return static_cast<std::uint32_t>(index - 1);
 }
 
-PanelResult Panels::create(GraceUiConsumer owner, const PanelDesc& desc, std::uint64_t& id) noexcept {
+PanelResult Panels::create(GraceUiConsumer owner, const PanelDesc& desc, std::uint64_t& id, bool window) noexcept {
   if (owner == 0 || !valid_panel(desc)) {
     return PanelResult::invalid;
   }
@@ -74,7 +74,7 @@ PanelResult Panels::create(GraceUiConsumer owner, const PanelDesc& desc, std::ui
   slot.owner.store(owner, std::memory_order_relaxed);
   slot.layer.store(desc.layer, std::memory_order_relaxed);
   slot.anchor.store(desc.anchor, std::memory_order_relaxed);
-  slot.flags.store(desc.flags, std::memory_order_relaxed);
+  slot.flags.store(desc.flags | (window ? kPanelWindow : 0u), std::memory_order_relaxed);
   slot.x.store(desc.x, std::memory_order_relaxed);
   slot.y.store(desc.y, std::memory_order_relaxed);
   slot.width.store(desc.width, std::memory_order_relaxed);
@@ -96,7 +96,7 @@ PanelResult Panels::set_visible(GraceUiConsumer owner, std::uint64_t id, bool vi
   return PanelResult::ok;
 }
 
-PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc) noexcept {
+PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc, bool window) noexcept {
   if (owner == 0 || !valid_panel(desc)) {
     return PanelResult::invalid;
   }
@@ -107,7 +107,7 @@ PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const Pa
   }
   Slot& slot = slots_[index];
   if (slot.layer.load(std::memory_order_relaxed) != desc.layer ||
-      slot.flags.load(std::memory_order_relaxed) != desc.flags) {
+      slot.flags.load(std::memory_order_relaxed) != (desc.flags | (window ? kPanelWindow : 0u))) {
     return PanelResult::invalid;  // a panel's layer and its taking input are fixed at its making (D76, D77)
   }
   // Written as create() writes, under the slot's sequence: a reader that meets it reads again or skips the frame.

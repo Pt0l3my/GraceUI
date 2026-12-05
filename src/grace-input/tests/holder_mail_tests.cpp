@@ -241,3 +241,41 @@ TEST_CASE("each event kept, and the end, tells the host whose it is, for the mod
   mail.end(5, 1);  // its end was posted already
   CHECK(g_notified.load() == 2);
 }
+
+TEST_CASE("a window's events reach its mod whatever holder is active, and its moves are kept apart (G46)") {
+  HolderMail mail;
+  Mail lost = move(0, 1.0f);
+  lost.panel = 0x101;
+  mail.post_window(kOwner, kToken, lost);  // no box opened yet: dropped
+  CHECK(drain(mail).empty());
+  mail.open_box(kOwner, kToken);
+  mail.enable(9, 5, 40);  // another mod (the desktop, say) holds input
+  Mail opened;
+  opened.kind = MailKind::window;
+  opened.panel = 0x101;
+  opened.window_event = 1;
+  opened.width = 400;
+  mail.post_window(kOwner, kToken, opened);
+  for (float x : {1.0f, 2.0f}) {
+    Mail m = move(0, x);
+    m.panel = 0x101;
+    mail.post_window(kOwner, kToken, m);
+  }
+  Mail other = move(0, 7.0f);
+  other.panel = 0x202;
+  mail.post_window(kOwner, kToken, other);
+  Mail last = move(0, 3.0f);
+  last.panel = 0x101;
+  mail.post_window(kOwner, kToken, last);
+  Mail no_panel = key(0, 65);
+  mail.post_window(kOwner, kToken, no_panel);  // a window's event names its window
+  mail.post_window(kOwner, kToken + 1, opened);  // another connection's
+  const std::vector<Mail> got = drain(mail);
+  REQUIRE(got.size() == 4);
+  CHECK(got[0].kind == MailKind::window);
+  CHECK(got[0].width == 400);
+  CHECK(got[1].panel == 0x101);
+  CHECK(got[1].x == 2.0f);  // its two moves as one, the newest
+  CHECK(got[2].panel == 0x202);  // another window's move is not merged into it
+  CHECK(got[3].x == 3.0f);
+}
