@@ -2296,6 +2296,8 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
 
 bool drawing() noexcept { return g_fade.drawn; }
 
+std::uint32_t drawing_generation() noexcept { return g_fade.drawn ? g_fade.generation : 0; }
+
 void body_faded() noexcept { g_body_fade_frames.fetch_add(1, std::memory_order_relaxed); }
 
 void reveal_faded() noexcept { g_reveal_fade_frames.fetch_add(1, std::memory_order_relaxed); }

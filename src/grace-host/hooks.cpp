@@ -569,7 +569,7 @@ void record_cost([[maybe_unused]] std::int64_t own_ticks, [[maybe_unused]] std::
     return value > 0 ? static_cast<std::uint64_t>(value) : 0;
   };
   // The menu's frames apart too (D338), and the panels' with the menu not drawn (D340).
-  counters::record_cost(ns(own_ticks), ns(submit_ticks), menu::drawing(),
+  counters::record_cost(ns(own_ticks), ns(submit_ticks), menu::drawing_generation(),
                         counters::frame_drew_panels.exchange(false, std::memory_order_relaxed));
 #endif
 }

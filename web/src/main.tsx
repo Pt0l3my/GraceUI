@@ -26,8 +26,9 @@ const faceUrls = Object.fromEntries(Object.entries(builtFaces)
 
 const root = document.getElementById("app");
 if (root) {
-  // The page draws once its faces are in, so that nothing is laid out in a fallback face first (§3.4).
-  void Promise.all([transport(), loadFaces(faceUrls)]).then(([make]) => {
+  // The page draws once its faces are in, so that nothing is laid out in a fallback face first (§3.4); faces that fail
+  // never keep it from drawing (D346).
+  void Promise.all([transport(), loadFaces(faceUrls).catch(() => undefined)]).then(([make]) => {
     const session = new Session({ transport: make });
     render(<App session={session} />, root);
     void session.start();

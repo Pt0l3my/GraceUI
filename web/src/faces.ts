@@ -51,11 +51,17 @@ export async function loadFaces(urls: Readonly<Record<string, string>>, waitMs =
     if (url === undefined) {
       continue;
     }
-    const font = new FontFace(face.family, `url("${url}") format("woff2")`, {
-      weight: face.weight, style: face.style, display: "swap", unicodeRange: unicodeRange(),
-    });
-    document.fonts.add(font);
-    loads.push(font.load().catch(() => undefined));
+    // A face the browser turns away, at once or at its load, is left out: the page draws in the next face of its stack
+    // (D346), never not at all.
+    try {
+      const font = new FontFace(face.family, `url("${url}") format("woff2")`, {
+        weight: face.weight, style: face.style, display: "swap", unicodeRange: unicodeRange(),
+      });
+      document.fonts.add(font);
+      loads.push(font.load().catch(() => undefined));
+    } catch {
+      continue;
+    }
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); });

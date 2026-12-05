@@ -923,11 +923,10 @@ void write_state(const Report& report, const Counters& counters) {
         .num("panel_own_p50_us", panel_cost.own_p50_us)
         .num("panel_own_p99_us", panel_cost.own_p99_us);
   }
-  if (s.size >= offsetof(GraceUiTestState, menu_opening_max_us) + sizeof s.menu_opening_max_us) {
-    // D342: §8's first frames after F5: how many times the menu opened, and GraceUI's own work at its worst over the
-    // first five frames of each (a test build before 0.2.121 has a shorter state, and the line leaves them out).
-    line.num("menu_openings", s.menu_openings).num("menu_opening_max_us", s.menu_opening_max_us);
-  }
+  // D342: §8's first frames after F5: how many times the menu opened, and GraceUI's own work at its worst over the
+  // first five frames of each. A test build before 0.2.121 fills a shorter state and leaves them 0, and gives back the
+  // size this one asked with (D320), so the reader tells the two apart by the header's version (D346).
+  line.num("menu_openings", s.menu_openings).num("menu_opening_max_us", s.menu_opening_max_us);
   if (counters.heap_guard != nullptr) {
     GraceUiTestHeapGuard guard{};
     guard.size = sizeof guard;
