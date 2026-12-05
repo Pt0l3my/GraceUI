@@ -2634,3 +2634,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **For EldenNet.** Nothing to change. Your launcher, which hosts grace-serve outside the game (G29), gets the same
   quiet server when no page is open; `ServerStats::wakes` is there if your own tests want it.
 - **No change to the protocol or the ABI** (1.26, 1.14).
+
+## 151. An independent review's findings, fixed (2026-12-05, D346; GraceUI 0.2.124)
+
+- **What changed.** A mouse holder's starting cursor is read after its confinement and never overwritten by an older
+  grant's note (D343). The test build counts an opening of the menu by the holder whose list a frame draws, so a
+  reopen during the fade out counts (D342). The spike observer writes `menu_openings` and `menu_opening_max_us` on
+  every state line, and `report.py` tells a build before 0.2.121 by the header's version. Run B's `exit_paths` fails on
+  characters, mouse and raw input reaching the game, not only presses, as `nothing_passed` does. The browser view draws
+  even when the browser refuses a face. The report's privacy scan finds IPv6 addresses and no longer takes a version's
+  four numbers for one.
+- **For EldenNet.** Nothing to change. A spike package built with 0.2.124's test build and observer gives the
+  corrected `exit_paths` and `menu_opening` verdicts; older packages read as before.
+- **No change to the protocol or the ABI** (1.26, 1.14).
