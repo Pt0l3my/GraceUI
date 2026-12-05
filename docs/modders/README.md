@@ -46,7 +46,8 @@ The code in this guide is the example mods' own, or the ABI mock's tests'. Each 
 - **The example mods** (`examples/`), each with invented content:
   - `hello-notice` (C): finds GraceUI, connects and shows one notice; with GraceUI absent or too old its UI is simply
     off.
-  - `hello-panel` (C++): a panel drawn with Dear ImGui's core, headless, with no backend and no hook.
+  - `hello-panel` (C++): a panel drawn with Dear ImGui's core, headless, with no backend and no hook, that follows
+    the display's size and the Menu size.
   - `hello-debug-view` (C++): a banner notice replaced in place, and a view toggled by a hotkey of GraceUI's, drawn by
     its own headless Dear ImGui.
   - `hello-space` (C++): a space of its own, in game and in the browser: its page compiled from its `space.toml` at

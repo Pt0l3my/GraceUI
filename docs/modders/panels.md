@@ -49,21 +49,44 @@ them; it never makes a new set, since a mod has 16 panels and none is freed whil
 Deck's first run, GraceUI raises the Menu size to 1.35 once Steam says it is a Deck (0.2.79, D289). A mod that connected
 before then hears it as one more `GRACEUI_EVENT_DISPLAY`.
 
-`hello-panel` makes its panel and shows it:
+`hello-panel` (0.2.127, D351) is its design size times its scale: the content scale, but never below 1, since its own
+font is a 13-pixel bitmap that would no longer read. Its bounds at a scale:
 
 <!-- snippet: examples/hello-panel/hello_panel.cpp -->
 
-    GraceUiPanelDesc panel_desc{};
-    panel_desc.size = sizeof panel_desc;
-    panel_desc.layer = GRACEUI_LAYER_PANEL;
-    panel_desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
-    panel_desc.x = HELLO_PANEL_X;
-    panel_desc.y = HELLO_PANEL_Y;
-    panel_desc.width = kWidth;
-    panel_desc.height = kHeight;
+    GraceUiPanelDesc bounds_at(float scale) {
+      GraceUiPanelDesc desc{};
+      desc.size = sizeof desc;
+      desc.layer = GRACEUI_LAYER_PANEL;
+      desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+      desc.x = HELLO_PANEL_X * scale;
+      desc.y = HELLO_PANEL_Y * scale;
+      desc.width = kWidth * scale;
+      desc.height = kHeight * scale;
+      return desc;
+    }
+
+It makes its panel at its design size and shows it:
+
+<!-- snippet: examples/hello-panel/hello_panel.cpp -->
+
+    float scale = 1.0f;
     std::uint64_t panel = 0;
-    if (api.create_panel(me, panel_desc, panel) != GRACEUI_OK || api.show_panel(me, panel) != GRACEUI_OK) {
+    if (api.create_panel(me, bounds_at(scale), panel) != GRACEUI_OK || api.show_panel(me, panel) != GRACEUI_OK) {
       return 0;
+    }
+
+and, before each frame, takes its events: at each `GRACEUI_EVENT_DISPLAY` it moves and resizes the same panel, before
+it submits a list made for the new size, since a list is checked against the panel's size:
+
+<!-- snippet: examples/hello-panel/hello_panel.cpp -->
+
+    GraceUiEvent event{};
+    while (api.poll(me, event) == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE) {
+      const float wanted = event.kind == GRACEUI_EVENT_DISPLAY ? scale_of(event) : scale;
+      if (wanted != scale && api.set_panel_bounds(me, panel, bounds_at(wanted)) == GRACEUI_OK) {
+        scale = wanted;
+      }
     }
 
 ## A draw list
@@ -201,13 +224,17 @@ or let it include it.
 |---|---|---|
 | `graceui::imgui::prepare(io)` | Once, after `ImGui::CreateContext()` | Sets `ImGuiBackendFlags_RendererHasVtxOffset` (GraceUI draws each command with its vertex offset), turns off Dear ImGui's own cursor (GraceUI's host draws the Grace pointer for a holder that takes the mouse) and its ini and log files |
 | `graceui::imgui::register_atlas(api, me, io)` | Once, in the registration window, after the fonts are added | Bakes the font atlas once and registers it as one of the mod's textures, then tells Dear ImGui the atlas is on the GPU, so it never asks for an update during play (invariant 11). The texture's id, or 0 if GraceUI refused it |
-| `DrawList::build(draw_data, width, height, atlas_generation)` | Each frame, after `ImGui::Render()` | Appends every `ImDrawList` of the frame into one GraceUI list, each command keeping its vertex offset, its clip rectangle moved into the panel's pixels and held within them. Commands with a user callback are left out: GraceUI draws vertices only. A frame past ABI 1's bounds builds nothing and answers false: skip that frame |
+| `DrawList::build(draw_data, width, height, atlas_generation)` | Each frame, after `ImGui::Render()` | Appends every `ImDrawList` of the frame into one GraceUI list, each command keeping its vertex offset; every vertex and clip rectangle put in the panel's pixels as Dear ImGui's own renderers put them in a window's, (p − `DisplayPos`) × `FramebufferScale` (0.2.127, D351), and each clip held within the panel. Commands with a user callback are left out: GraceUI draws vertices only. A frame past ABI 1's bounds builds nothing and answers false: skip that frame |
 | `DrawList::view()` | Each submit | The list as `submit` takes it, valid until the next `build()` or `clear()` |
-| `graceui::imgui::feed(io, event)` | For each holder event polled, before `ImGui::NewFrame()` (ABI 1.1) | The holder's keys, characters, pointer and pad as the context's input ([Input and focus](input.md#the-holders-events)) |
+| `graceui::imgui::feed(io, event)` | For each holder event polled, before `ImGui::NewFrame()` (ABI 1.1) | The holder's keys, characters, pointer and pad as the context's input, the pointer divided by `io.DisplayFramebufferScale` into the layout's units ([Input and focus](input.md#the-holders-events)) |
 
-A frame is built in the panel's own pixels: `io.DisplaySize` is the panel's width and height. A texture of the mod's own
-is drawn by its id as Dear ImGui's `ImTextureID`, and glyphs of the shared atlas under `glyph_table`'s `atlas`, as
-`hello-panel` does with `ImGui::Image(ImTextureRef(checker), ...)` and `PushTexture(ImTextureRef(glyphs->atlas))`.
+A frame is laid out at the mod's design size, `io.DisplaySize`, and drawn at its scale, `io.DisplayFramebufferScale`:
+their product is the panel's width and height in pixels. A mod at scale 1 leaves the scale at Dear ImGui's default,
+(1, 1). With an atlas baked once, Dear ImGui draws its glyphs at that scale and bakes none again, so text drawn at
+more than 1 is softer; a mod that wants sharp text at its scale lays out with fonts baked for it, such as a
+`GRACEUI_FACE_SCALED` face of the shared atlas. A texture of the mod's own is drawn by its id as Dear ImGui's
+`ImTextureID`, and glyphs of the shared atlas under `glyph_table`'s `atlas`, as `hello-panel` does with
+`ImGui::Image(ImTextureRef(checker), ...)` and `PushTexture(ImTextureRef(glyphs->atlas))`.
 
 `hello-panel` (`examples/hello-panel/hello_panel.cpp`) sets up its Dear ImGui:
 
@@ -222,12 +249,13 @@ is drawn by its id as Dear ImGui's `ImTextureID`, and glyphs of the shared atlas
       return 0;
     }
 
-begins each frame in the panel's pixels:
+begins each frame at its design size and its scale:
 
 <!-- snippet: examples/hello-panel/hello_panel.cpp -->
 
     ImGuiIO& io = ImGui::GetIO();
-    io.DisplaySize = ImVec2(kWidth, kHeight);  // the panel's own pixels: GraceUI puts it where its anchor says
+    io.DisplaySize = ImVec2(kWidth, kHeight);  // laid out at its design size: GraceUI puts it where its anchor says
+    io.DisplayFramebufferScale = ImVec2(scale, scale);  // and drawn at its scale, in the panel's own pixels
     io.DeltaTime = 0.01f;
     ImGui::NewFrame();
 
@@ -235,9 +263,9 @@ ends it with one list of GraceUI's:
 
 <!-- snippet: examples/hello-panel/hello_panel.cpp -->
 
-    frame.build(*ImGui::GetDrawData(), kWidth, kHeight, glyphs != nullptr ? glyphs->generation : 0);
+    frame.build(*ImGui::GetDrawData(), kWidth * scale, kHeight * scale, glyphs != nullptr ? glyphs->generation : 0);
 
-and submits a frame every 10 ms, from its own thread:
+and submits a frame every 10 ms, from its own thread, after the events above:
 
 <!-- snippet: examples/hello-panel/hello_panel.cpp -->
 
@@ -249,7 +277,10 @@ and submits a frame every 10 ms, from its own thread:
       if (face != 0 && !have_glyphs) {
         have_glyphs = api.glyph_table(me, face, glyphs) == GRACEUI_OK;  // GRACEUI_NOT_READY until warm-up
       }
-      build(frame, checker_id, have_glyphs ? &glyphs : nullptr);
+
+<!-- snippet: examples/hello-panel/hello_panel.cpp -->
+
+      build(frame, scale, checker_id, have_glyphs ? &glyphs : nullptr);
       if (api.submit(me, panel, frame.view()) == GRACEUI_NOT_CONNECTED) {
         return 0;
       }

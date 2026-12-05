@@ -11,11 +11,15 @@
 //     graceui_imgui.hpp (D156): each ImDrawList's vertices and indices appended, each command keeping its vertex offset,
 //     clip rectangles in the panel's own pixels. Once the atlas is baked, a line laid out from the shared atlas's glyph
 //     table joins it.
+//   - Its scale followed (D351): at each GRACEUI_EVENT_DISPLAY, its panel moved and resized in place with
+//     set_panel_bounds (ABI 1.15, D350), never a new one, and its frames laid out at its design size with
+//     io.DisplayFramebufferScale at that scale, which graceui_imgui.hpp applies.
 //
 // tools/grace-harness loads it and reads what it drew back from the game's frame (hello_panel.h).
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -92,10 +96,30 @@ const GraceUiGlyph* glyph_of(const GraceUiGlyphTable& table, std::uint32_t c) {
   return found != last && found->code_point == c ? found : nullptr;
 }
 
+// Its panel's bounds at `scale`: its design place and size, that many times over.
+GraceUiPanelDesc bounds_at(float scale) {
+  GraceUiPanelDesc desc{};
+  desc.size = sizeof desc;
+  desc.layer = GRACEUI_LAYER_PANEL;
+  desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+  desc.x = HELLO_PANEL_X * scale;
+  desc.y = HELLO_PANEL_Y * scale;
+  desc.width = kWidth * scale;
+  desc.height = kHeight * scale;
+  return desc;
+}
+
+// Its scale from a display event: the content scale, (H / 1080) x ui_scale / ui_scale_default, but never below its
+// design size, where its bitmap font would no longer read.
+float scale_of(const GraceUiEvent& display) {
+  return std::isfinite(display.content_scale) ? std::max(display.content_scale, 1.0f) : 1.0f;
+}
+
 // One frame of its own Dear ImGui, then its draw data as one list of GraceUI's.
-void build(graceui::imgui::DrawList& frame, std::uint64_t checker, const GraceUiGlyphTable* glyphs) {
+void build(graceui::imgui::DrawList& frame, float scale, std::uint64_t checker, const GraceUiGlyphTable* glyphs) {
   ImGuiIO& io = ImGui::GetIO();
-  io.DisplaySize = ImVec2(kWidth, kHeight);  // the panel's own pixels: GraceUI puts it where its anchor says
+  io.DisplaySize = ImVec2(kWidth, kHeight);  // laid out at its design size: GraceUI puts it where its anchor says
+  io.DisplayFramebufferScale = ImVec2(scale, scale);  // and drawn at its scale, in the panel's own pixels
   io.DeltaTime = 0.01f;
   ImGui::NewFrame();
   ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
@@ -138,7 +162,7 @@ void build(graceui::imgui::DrawList& frame, std::uint64_t checker, const GraceUi
   ImGui::PopStyleColor();
   ImGui::Render();
 
-  frame.build(*ImGui::GetDrawData(), kWidth, kHeight, glyphs != nullptr ? glyphs->generation : 0);
+  frame.build(*ImGui::GetDrawData(), kWidth * scale, kHeight * scale, glyphs != nullptr ? glyphs->generation : 0);
 }
 
 DWORD WINAPI hello_worker(LPVOID) {
@@ -192,17 +216,10 @@ DWORD WINAPI hello_worker(LPVOID) {
   }
   const std::uint64_t checker_id = register_rgba(api, me, HELLO_CHECKER_SIZE, HELLO_CHECKER_SIZE, checker.data());
 
-  // Its panel, shown.
-  GraceUiPanelDesc panel_desc{};
-  panel_desc.size = sizeof panel_desc;
-  panel_desc.layer = GRACEUI_LAYER_PANEL;
-  panel_desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
-  panel_desc.x = HELLO_PANEL_X;
-  panel_desc.y = HELLO_PANEL_Y;
-  panel_desc.width = kWidth;
-  panel_desc.height = kHeight;
+  // Its panel, shown, at its design size until GraceUI says the display's.
+  float scale = 1.0f;
   std::uint64_t panel = 0;
-  if (api.create_panel(me, panel_desc, panel) != GRACEUI_OK || api.show_panel(me, panel) != GRACEUI_OK) {
+  if (api.create_panel(me, bounds_at(scale), panel) != GRACEUI_OK || api.show_panel(me, panel) != GRACEUI_OK) {
     return 0;
   }
 
@@ -214,7 +231,17 @@ DWORD WINAPI hello_worker(LPVOID) {
     if (face != 0 && !have_glyphs) {
       have_glyphs = api.glyph_table(me, face, glyphs) == GRACEUI_OK;  // GRACEUI_NOT_READY until warm-up
     }
-    build(frame, checker_id, have_glyphs ? &glyphs : nullptr);
+    // The display: once after warm-up, then at each change of its size or the Menu size. The panel takes its new
+    // bounds before a list made for them is submitted, since a list is checked against the panel's size. A GraceUI
+    // before 0.2.126 lacks set_panel_bounds: the panel keeps its first bounds and its content stays at design size.
+    GraceUiEvent event{};
+    while (api.poll(me, event) == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE) {
+      const float wanted = event.kind == GRACEUI_EVENT_DISPLAY ? scale_of(event) : scale;
+      if (wanted != scale && api.set_panel_bounds(me, panel, bounds_at(wanted)) == GRACEUI_OK) {
+        scale = wanted;
+      }
+    }
+    build(frame, scale, checker_id, have_glyphs ? &glyphs : nullptr);
     if (api.submit(me, panel, frame.view()) == GRACEUI_NOT_CONNECTED) {
       return 0;
     }

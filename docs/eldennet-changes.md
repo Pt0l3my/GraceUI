@@ -2681,3 +2681,17 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   `set_panel_bounds` with the new `surfaces::*_panel` bounds and submit new lists, instead of making new panels. Keep
   the current path as the fallback where `has_cap("panel-bounds")` is false (a GraceUI before 0.2.126).
 - **ABI 1.15**, appended: the table grows to 240 bytes. Protocol 1.26 is unchanged.
+
+## 155. A mod's Dear ImGui drawn at its scale (2026-12-05, D351; GraceUI 0.2.127)
+
+- **What changed.** `graceui_imgui.hpp`'s `DrawList::build` now puts every vertex and clip rectangle in the panel's
+  pixels as Dear ImGui's own renderers do, (p − `DisplayPos`) × `FramebufferScale`. Before, it copied vertices as laid
+  out and moved only the clips by `DisplayPos`. `feed` divides the pointer by `io.DisplayFramebufferScale`. With
+  Dear ImGui's defaults (`DisplayPos` (0, 0) in a headless context, `DisplayFramebufferScale` (1, 1)) nothing changes:
+  `build` still copies the vertices as they are.
+- **For EldenNet.** Nothing is required. The F11 view and any panel on `graceui_imgui.hpp` can now follow the content
+  scale. Lay out at the design size (`io.DisplaySize`), set `io.DisplayFramebufferScale` to the scale, pass the
+  panel's pixel size to `build`, and give the panel its bounds with `set_panel_bounds` (§154) before submitting. If any
+  of EldenNet's contexts sets `DisplayFramebufferScale` to something other than (1, 1) today, its lists are now drawn
+  at that scale. `examples/hello-panel` shows the whole path.
+- **ABI and protocol** unchanged (ABI 1.15, protocol 1.26); the header is the mod's side.
