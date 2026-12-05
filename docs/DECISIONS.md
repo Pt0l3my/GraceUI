@@ -1212,3 +1212,7 @@ UI within its own area. The desktop/browser version will be full window size onl
 but let's provide a setting to use virtual mouse for the stick ok the controller."; "Remember per window
 (Recommended)"; and, asked to confirm: "Yes, windows inside GraceUI's area (Recommended)" and "Stay on the game screen
 (Recommended)".
+
+*Built (2026-12-05).* GraceUI 0.2.129, ABI 1.16: the four parts of proposal 0019 §8, settled as D353 to D357 in
+DESIGN §13. Not built in it: a window's restart test across sessions in the harness (its places are kept and read, and
+the unit tests read them back; the harness reopens a window where it was left within a session).

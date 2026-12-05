@@ -156,7 +156,10 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
     and EldenNet's hook targets against the published list).
 17. **Honest focus.** One input holder at a time; `request_input` is answered at once: `granted`, `refused` naming the
     holder, or `not_now` with the reason; nothing deposes the holder or queues behind it; the player's exit (a second
-    menu-key press within 2 s, or Escape held 1 s) is never captured (D77; the input tests across holders).
+    menu-key press within 2 s, or Escape held 1 s) is never captured (D77; the input tests across holders). GraceUI's
+    desktop counts as one holder, the menu's: `open_window` is answered at once as `request_input` is, and inside the
+    desktop only the player moves the focus between the menu and the windows (G46, 2026-12-05; D353 to D357; the
+    desktop scenario).
 18. **One copy.** `Game\GraceUI\` is the only copy: a second one loaded from another folder idles behind the
     per-process mutex, answers every request with null and is named in one notice; mods require GraceUI and never
     carry a private copy (D72, D83; the two-copies tests).

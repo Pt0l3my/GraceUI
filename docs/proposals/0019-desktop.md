@@ -1,6 +1,7 @@
 # Proposal 0019: The GraceUI desktop, with mods' windows inside GraceUI's area (G46)
 
-**Status: decided by the owner on 2026-12-05 (G46), its details settled here; to be built in four parts (§8). It
+**Status: decided by the owner on 2026-12-05 (G46), its details settled here; built in GraceUI 0.2.129 (ABI 1.16, D353
+to D357 in DESIGN §13). It
 replaces invariant 17's one holder for windows: while the desktop is open it is the one holder, and inside it the player
 moves between windows with the mouse or the pad, as on a desktop.**
 
@@ -69,8 +70,8 @@ Asked to settle the rest, the owner chose (2026-12-05, the question dialog):
    - A press of a mouse button on a window (its title bar or its content) brings it to the front and focuses it. On
      its content, the press also goes to the mod.
    - Moving the pointer and turning the wheel go to the window under the pointer, focused or not.
-   - Dragging a title bar moves its window, kept so that its whole title bar stays inside GraceUI's area. Dragging a
-     resizable window's grip resizes it.
+   - Dragging a title bar moves its window, kept wholly inside GraceUI's area (as built, D354; first written as its
+     title bar alone). Dragging a resizable window's grip resizes it.
    - A mod never moves the focus. Only the player's click, the pad's cycle (§4) or the player's own `open_window`
      (their key for the mod's window) does.
 4. **Closing.**
