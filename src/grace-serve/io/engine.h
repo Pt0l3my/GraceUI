@@ -341,6 +341,7 @@ class Engine {
   std::atomic<bool> files_ready_{false};
   std::atomic<bool> files_ok_{false};
   std::atomic<std::size_t> stat_faults_{0};
+  std::atomic<std::size_t> stat_wakes_{0};  // D345
   std::atomic<std::size_t> stat_network_{0};
   std::atomic<std::size_t> stat_tiles_asked_{0};
   std::atomic<std::size_t> stat_tiles_cached_{0};

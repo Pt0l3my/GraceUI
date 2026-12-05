@@ -305,6 +305,7 @@ ServerStats Engine::stats() const noexcept {
   stats.tiles_refused = stat_tiles_refused_.load();
   stats.tile_cache_bytes = stat_tile_bytes_.load();
   stats.tile_cache_entries = stat_tile_entries_.load();
+  stats.wakes = stat_wakes_.load();
   return stats;
 }
 
@@ -385,7 +386,17 @@ void Engine::loop() {
     take_hashes(now);     // the worker's checked uploads (G28)
     expire_uploads(now);  // and tickets not used in time
     follow_addresses(now);
-    Clock::time_point next = now + std::chrono::seconds(1);
+    // Nothing due, nothing to wake for: every other source of work (a space's output, the worker's files and hashes,
+    // a stop, a setting) signals the wake, and sockets wake the poll (§8, D345). Page-load tickets expire when used.
+    Clock::time_point next = Clock::time_point::max();
+    for (const UploadTicket& ticket : uploads_) {
+      if (ticket.live) {
+        next = std::min(next, ticket.issued + config_.timings.upload_ticket);
+      }
+    }
+    if (network_wanted_) {
+      next = std::min(next, next_address_check_);  // the PC's addresses, followed every 10 s while it listens (G9)
+    }
     std::size_t http = 0;
     std::size_t network_http = 0;
     bool free_slot = false;
@@ -440,9 +451,14 @@ void Engine::loop() {
       owners[count] = &c;
       serials[count++] = c.serial;
     }
-    const auto wait = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
-    const int timeout = static_cast<int>(std::clamp<long long>(wait, 0, 1000));
-    if (!io::poll_all(std::span(items.data(), count), timeout)) {
+    int timeout = -1;  // until a socket or the wake: nothing is due
+    if (next != Clock::time_point::max()) {
+      const auto wait = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
+      timeout = static_cast<int>(std::clamp<long long>(wait, 0, 60'000));
+    }
+    const bool polled = io::poll_all(std::span(items.data(), count), timeout);
+    stat_wakes_.fetch_add(1, std::memory_order_relaxed);
+    if (!polled) {
       log(LogLevel::error, "The browser view is off for this session: waiting on its sockets failed.");
       faulted_ = true;
       break;

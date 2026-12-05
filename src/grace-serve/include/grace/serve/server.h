@@ -155,6 +155,9 @@ struct ServerStats {
   std::size_t tiles_refused = 0;     // answered 404, 503 or refused by a check
   std::size_t tile_cache_bytes = 0;  // held in the cache now
   std::size_t tile_cache_entries = 0;  // and its entries, a none's included
+  // §8 (D345): the times the I/O thread woke from its wait. With nothing due (no connection, no live upload ticket,
+  // the home network off) it waits for a socket or a wake and does no other work.
+  std::size_t wakes = 0;
 };
 
 namespace detail {
