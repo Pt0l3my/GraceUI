@@ -1198,11 +1198,11 @@ whether windows' places are kept (per window; reset every session); and whether 
 box go into the desktop. **Recommended:** while a window is open; the menu a window like the rest; a button cycles; kept
 per window; in-game panels stay on the game screen.
 
-**Decision (2026-12-05).** GraceUI's area, its menu with the rail and pages, is the desktop, full screen or windowed by a
-setting; mods' windows open inside it, on top of the menu, and are clicked, dragged and resized there; the browser view
-stays full window. The windows have the controls while one is open. A pad cycles windows by a button by default, with a
-setting for a virtual mouse on the stick. Places are kept per window. In-game panels stay on the game screen and take
-the controls alone as today. The details are settled in proposal 0019, to be built in four parts.
+**Decision (2026-12-05).** GraceUI's area, its menu with the rail and pages, is the desktop, full screen or windowed by
+a setting; mods' windows open inside it, on top of the menu, and are clicked, dragged and resized there; the browser
+view stays full window. The windows have the controls while one is open. A pad cycles windows by a button by default,
+with a setting for a virtual mouse on the stick. Places are kept per window. In-game panels stay on the game screen and
+take the controls alone as today. The details are settled in proposal 0019, to be built in four parts.
 
 **Owner's words.** "Just make the UI global one that opens UI windows within. If two or more mods are open, then this
 way thw user can click wherever he wants, just like how Windows (Microsoft) works with apps and index windows open, the
