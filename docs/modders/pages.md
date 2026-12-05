@@ -5,6 +5,12 @@ pages draw, the commands they send, and its settings. GraceUI draws the same dat
 own components, so a mod writes no HTML, no script and no stylesheet (D81). This part describes that data. Every
 component is described in [Components](components.md).
 
+GraceUI draws every word of a mod's pages in its own faces in both views (Cinzel, EB Garamond, Noto Sans and Noto
+Sans Mono, §3.4): baked into its atlas in game, and loaded by the browser view from GraceUI's own server, subset to the
+same characters (D341). Those characters are Latin, Latin-1, Latin Extended-A and General Punctuation, the four arrows
+and the replacement character; any other is drawn as the replacement character in game, and in the browser's own
+fallback font in the browser view. Words outside those ranges wait for localisation, which grows them in both views.
+
 GraceUI's own built-in spaces are written as TOML, `src/grace-pages/spaces/<id>/space.toml`, and compiled by
 `tools/pages/build.py`. The same file format is checked for any space by the page lint:
 
