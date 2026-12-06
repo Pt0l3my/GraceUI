@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // scene.ts: a graph's full look in the browser (proposal 0020 §2.5; the owner's words through Engine's K34), on
-// WebGL2, with our own shaders and no library. Drawn only when asked (a change of view, data or state), never in a loop:
-// every light is still (invariant 14). In order:
+// WebGL2, with our own shaders and no library. Drawn only when asked (a change of view, data or state), never in a
+// loop: every light is still (invariant 14). In order:
 //   1. the backdrop: the graph's ground, a soft field of light behind the cluster, darker to the edges;
 //   2. the floor beneath the time axis: faint rings and the axis's tick lines, fading out, under the cluster's soft
 //      shadows;

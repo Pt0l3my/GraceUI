@@ -23,12 +23,13 @@ export interface GraphExtent {
 
 /** The view that shows the whole graph: a little from the side and above, so that its depth reads. */
 export function graphHome(extent: GraphExtent, aspect: number): GraphOrbit {
-  const halfX = extent.length / 2 + extent.radius + 1.5;
-  const halfY = extent.radius + 1.5;
+  const halfX = extent.length / 2 + extent.radius * 0.6 + 0.8;
+  const halfY = extent.radius + 1.2;
   const tanY = Math.tan(GRAPH_FOV_Y / 2);
   const tanX = tanY * Math.max(aspect, 0.2);
-  const distance = Math.max(halfX / tanX, halfY / tanY, 6) + extent.radius;
-  return { target: [0, 0, 0], distance, yaw: HOME_YAW, pitch: HOME_PITCH };
+  const distance = Math.max(halfX / tanX, halfY / tanY, 5) + extent.radius * 0.6;
+  // A little below the axis, so that the floor beneath it shows too.
+  return { target: [0, -extent.radius * 0.3, 0], distance, yaw: HOME_YAW, pitch: HOME_PITCH };
 }
 
 export function eyeOfGraph(o: GraphOrbit): Vec3 {

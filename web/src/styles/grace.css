@@ -2729,3 +2729,192 @@ button.lives-in, button.link, button.quick__home {
   font-size: var(--type-ui-sm-size);
   margin-left: var(--space-8);
 }
+
+/* A graph (proposal 0020): its scene on one canvas, its labels and the axis's words on a canvas over it, both drawn
+   only when something changes; its legend, play-time range, detail and buttons below, as a map's are. */
+.graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.graph__stage {
+  position: relative;
+}
+
+.graph__canvas {
+  display: block;
+  width: 100%;
+  height: clamp(360px, 66vh, 820px);
+  border: var(--size-edge-width) solid var(--rule-strong);
+  border-radius: var(--radius-card);
+  background: var(--graph-ground);
+  touch-action: none;
+  cursor: grab;
+}
+
+.graph__canvas:active {
+  cursor: grabbing;
+}
+
+.graph__canvas:focus-visible {
+  outline: var(--size-focus-width) solid var(--gold-hi);
+  outline-offset: var(--size-focus-offset);
+}
+
+.graph__overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border-radius: var(--radius-card);
+  font-family: var(--stack-sans);
+  font-size: var(--type-ui-sm-size);
+}
+
+.graph__help, .graph__problem {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  max-width: 72ch;
+}
+
+.graph__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.graph__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 32px;
+  padding: 0 var(--space-12);
+  background: var(--ground-2);
+  color: var(--ink-body);
+  border: var(--size-edge-width) solid var(--edge);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--type-ui-sm-size);
+  cursor: pointer;
+  transition: color var(--dur-state), background-color var(--dur-state);
+}
+
+.graph__key[aria-pressed="false"] {
+  color: var(--ink-faint);
+  background: var(--ground-1);
+}
+
+.graph__key:hover {
+  background: var(--ground-3);
+}
+
+.graph__key:focus-visible {
+  outline: var(--size-focus-width) solid var(--gold-hi);
+  outline-offset: var(--size-focus-offset);
+}
+
+.graph__swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--graph-plate);
+  border: 2px solid currentColor;
+}
+
+.graph__key--tone1 .graph__swatch { color: var(--graph-tone-1); }
+.graph__key--tone2 .graph__swatch { color: var(--graph-tone-2); }
+.graph__key--tone3 .graph__swatch { color: var(--graph-tone-3); }
+.graph__key--tone4 .graph__swatch { color: var(--graph-tone-4); }
+.graph__key--tone5 .graph__swatch { color: var(--graph-tone-5); }
+.graph__key--tone6 .graph__swatch { color: var(--graph-tone-6); }
+.graph__key[aria-pressed="false"] .graph__swatch { opacity: 0.45; }
+
+.graph__count {
+  color: var(--ink-faint);
+}
+
+.graph__range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  max-width: 96ch;
+}
+
+.graph__range-label, .graph__range-words {
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+  white-space: nowrap;
+}
+
+.graph__range-input {
+  flex: 1;
+  min-width: 140px;
+  height: 32px;  /* a target of 32 px at least (§3.12) */
+  margin: 0;
+  accent-color: var(--gold);
+}
+
+.graph__detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  max-width: 72ch;
+  padding: var(--space-12) var(--space-16);
+  background: var(--ground-2);
+  border: var(--size-edge-width) solid var(--rule-strong);
+  border-radius: var(--radius-card);
+}
+
+.graph__detail-title {
+  margin: 0;
+  color: var(--ink-hi);
+  font-family: var(--stack-serif);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+}
+
+.graph__detail-facts, .graph__detail-kind {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+}
+
+.graph__detail-tip {
+  margin: 0;
+  color: var(--ink-body);
+}
+
+.graph__detail-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph__detail-links li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+.graph__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.graph__status {
+  color: var(--ink-faint);
+  font-size: var(--type-ui-sm-size);
+  margin-left: var(--space-8);
+}

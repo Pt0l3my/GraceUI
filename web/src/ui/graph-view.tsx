@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: MIT
+// graph-view.tsx: a graph in the browser view (proposal 0020): a space's things and their links in 3D, with play time
+// along one axis, in the full look (scene.ts) or the plain one (overlay.ts's drawPlain; GraceUI › Menu › Graphs, and
+// wherever WebGL2 is missing). The mouse turns (drag), pans (right button or Shift) and zooms (wheel); a click or Enter
+// opens a node's detail. The keys walk the nodes: ← and → in time, ↑ and ↓ along the focused node's links. The legend
+// and the play-time range narrow what is drawn; the space is never told. Drawn only when something changes: nothing
+// moves on its own (invariant 14). Only what the space sent is drawn or counted (invariant 2).
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { layoutGraph } from "../graph/layout.ts";
+import { readGraphBody, type GraphBody, type GraphInfo } from "../graph/body.ts";
+import { GraphScene, graphColours, type GraphColours, type SceneLink, type SceneNode } from "../graph/scene.ts";
+import { axisTicks, drawLabels, drawPlain, onScreen, pick, placeLabels, placeTicks, tickWords, type OnScreen } from
+  "../graph/overlay.ts";
+import { clampGraphOrbit, graphHome, graphMatrices, panned, turned, zoomed, type GraphOrbit } from "../graph/orbit.ts";
+import { project } from "../map/camera.ts";
+import { playTime } from "../map/layers.ts";
+import type { Json } from "../protocol.ts";
+
+const TURN = Math.PI / 12;
+const ZOOM = 1.25;
+const LABELS = 14;
+
+export interface GraphViewProps {
+  space: string;
+  info: GraphInfo;
+  body: Json | undefined;
+  glow?: number;          // 1 full, 0.5 soft, 0 off (D314)
+  plain?: boolean;        // GraceUI › Menu › Graphs: Plain
+  onOpenRow?: (row: string) => void;
+}
+
+export function GraphView({ space, info, body, glow = 1, plain = false, onOpenRow }: GraphViewProps) {
+  const graph: GraphBody = useMemo(() => readGraphBody(info, body), [info, body]);
+  const kindIndex = useMemo(() => new Map(info.kinds.map((k, i) => [k.id, i])), [info]);
+  const layout = useMemo(() => layoutGraph(info.kinds.map((k) => k.id), graph.nodes, graph.links), [info, graph]);
+  // The nodes as the layout placed them (its order: time, kind, id), and the links between them.
+  const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
+  const nodes = useMemo(() => layout.nodes.map((p) => byId.get(p.id)!), [layout, byId]);
+  const index = useMemo(() => new Map(layout.nodes.map((p, i) => [p.id, i])), [layout]);
+  const threads = useMemo(() => new Set(info.links.filter((l) => l.style === "thread").map((l) => l.id)), [info]);
+  const scene: { nodes: SceneNode[]; links: SceneLink[] } = useMemo(() => ({
+    nodes: layout.nodes.map((p, i) => {
+      const k = kindIndex.get(nodes[i]!.kind) ?? 0;
+      return { x: p.x, y: p.y, z: p.z, size: p.size, tone: k, icon: info.kinds[k]?.icon ?? "spark" };
+    }),
+    links: graph.links.map((l) => ({ a: index.get(l.from)!, b: index.get(l.to)!, thread: threads.has(l.kind) })),
+  }), [layout, nodes, graph, index, kindIndex, info, threads]);
+  const neighbours = useMemo(() => {
+    const out: number[][] = scene.nodes.map(() => []);
+    for (const l of scene.links) {
+      out[l.a]!.push(l.b);
+      out[l.b]!.push(l.a);
+    }
+    return out.map((list) => [...new Set(list)].sort((a, b) => a - b));
+  }, [scene]);
+
+  // The legend's and the range's choices, for the moment, the space never told.
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set(info.kinds.filter((k) => !k.shown).map((k) => k.id)));
+  const first = layout.axis[0]?.[0] ?? 0;
+  const last = layout.axis[layout.axis.length - 1]?.[0] ?? 0;
+  const [range, setRange] = useState<[number | null, number | null]>([null, null]);
+  const from = range[0] ?? first;
+  const to = range[1] ?? last;
+  const shown = useMemo(() => nodes.map((n) => !hidden.has(n.kind) && n.t >= from && n.t <= to),
+                        [nodes, hidden, from, to]);
+  const [focus, setFocus] = useState(-1);
+  const [hover, setHover] = useState(-1);
+  const [detail, setDetail] = useState(-1);
+  const [anchor, setAnchor] = useState<{ node: number; at: number } | null>(null);
+  const [status, setStatus] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const sceneRef = useRef<GraphScene | null>(null);
+  const coloursRef = useRef<GraphColours | null>(null);
+  const orbitRef = useRef<GraphOrbit | null>(null);
+  const sizeRef = useRef<[number, number, number]>([0, 0, 1]);
+  const atRef = useRef<OnScreen[]>([]);
+  const frameRef = useRef<number | null>(null);
+  const [full, setFull] = useState(!plain);
+  const live = useRef({ focus, hover, shown, glow, full });
+  live.current = { focus, hover, shown, glow, full: full && !plain };
+  // What the next frame draws, read when it is drawn, never from an earlier render's closure.
+  const data = useRef({ scene, layout, nodes, neighbours });
+  data.current = { scene, layout, nodes, neighbours };
+  const helpId = `graph-help-${space}-${info.id}`.replace(/[^A-Za-z0-9-]/g, "_");
+  const extent = { length: layout.length, radius: layout.radius };
+
+  const draw = (): void => {
+    if (frameRef.current !== null) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = null;
+      const o = orbitRef.current;
+      const colours = coloursRef.current;
+      const overlay = overlayRef.current;
+      const [w, h, ratio] = sizeRef.current;
+      if (o === null || colours === null || overlay === null || w === 0 || h === 0) return;
+      const { scene, layout, nodes, neighbours } = data.current;
+      const extent = { length: layout.length, radius: layout.radius };
+      const m = graphMatrices(o, w / h, extent);
+      const st = live.current;
+      const at = onScreen(scene.nodes, m.vp, m.proj, w, h);
+      atRef.current = at;
+      const ctx = overlay.getContext("2d");
+      if (ctx === null) return;
+      const ticks = axisTicks(layout.axis);
+      const floorY = -(layout.radius + 1.6);
+      if (st.full && sceneRef.current !== null) {
+        sceneRef.current.draw(m, o.distance, Math.round(w * ratio), Math.round(h * ratio),
+                              { shown: st.shown, focus: st.focus, hover: st.hover, glow: st.glow },
+                              { xs: ticks.map((t) => t.x) });
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+      } else {
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        drawPlain(ctx, scene.nodes, scene.links, at, st.shown, colours, st.focus, st.hover, w, h);
+      }
+      const font = `${getComputedStyle(overlay).fontSize || "13px"} ${getComputedStyle(overlay).fontFamily}`;
+      ctx.font = font;
+      const measure = (text: string): number => ctx.measureText(text).width;
+      const tickPlates = placeTicks(ticks.flatMap((t) => {
+        const p = project(m.vp, [t.x, floorY, 0]);
+        if (p.w <= 0) return [];
+        return [{ x: (p.x * 0.5 + 0.5) * w, y: (0.5 - p.y * 0.5) * h, text: tickWords(t.t) }];
+      }), w, h, measure);
+      const wanted = [st.focus, st.hover, ...(st.focus >= 0 ? neighbours[st.focus] ?? [] : [])];
+      const placed = placeLabels(at, st.shown, nodes.map((n) => n.label), wanted, LABELS, w, h, measure, tickPlates);
+      drawLabels(ctx, placed, tickPlates, colours, font, st.focus);
+    });
+  };
+
+  // The canvases' size, the scene and the first view, once the element is laid out.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const overlay = overlayRef.current;
+    if (canvas === null || overlay === null) return;
+    const read = (name: string): string => getComputedStyle(canvas).getPropertyValue(name);
+    coloursRef.current = graphColours(read);
+    if (!plain) {
+      try {
+        sceneRef.current = new GraphScene(canvas, coloursRef.current);
+        setFull(true);
+      } catch {
+        sceneRef.current = null;
+        setFull(false);
+      }
+    }
+    const fit = (): void => {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      sizeRef.current = [w, h, ratio];
+      for (const c of [canvas, overlay]) {
+        c.width = Math.round(w * ratio);
+        c.height = Math.round(h * ratio);
+      }
+      if (orbitRef.current === null && w > 0 && h > 0) {
+        orbitRef.current = graphHome(extent, w / h);
+      }
+      draw();
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(canvas);
+    const lost = (): void => setProblem("The graph's drawing was lost; open the page again to draw it.");
+    canvas.addEventListener("webglcontextlost", lost);
+    return () => {
+      canvas.removeEventListener("webglcontextlost", lost);
+      observer.disconnect();
+      sceneRef.current?.dispose();
+      sceneRef.current = null;
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    };
+  }, [plain]);
+
+  // A new body: the scene takes it, the view keeps its place unless nothing was drawn before.
+  useEffect(() => {
+    sceneRef.current?.setData(scene.nodes, scene.links, extent);
+    const [w, h] = sizeRef.current;
+    if (orbitRef.current === null && w > 0 && h > 0) orbitRef.current = graphHome(extent, w / h);
+    if (focus >= scene.nodes.length) setFocus(-1);
+    if (detail >= scene.nodes.length) setDetail(-1);
+    draw();
+  }, [scene]);
+  useEffect(() => draw(), [focus, hover, shown, glow, full]);
+
+  const move = (next: GraphOrbit): void => {
+    orbitRef.current = clampGraphOrbit(next, extent);
+    draw();
+  };
+
+  const describeNode = (i: number): string => {
+    const n = nodes[i];
+    if (n === undefined) return "";
+    const kind = info.kinds[kindIndex.get(n.kind) ?? 0]?.name ?? n.kind;
+    const links = neighbours[i]?.filter((j) => shown[j]).length ?? 0;
+    return `${n.label}, ${kind}, ${playTime(n.t)} of play, ${links === 1 ? "1 link" : `${links} links`}`;
+  };
+
+  // The focus moves to a node, brought into view if it is off the screen (a jump, never a glide: invariant 14).
+  const focusOn = (i: number, keepAnchor = false): void => {
+    setFocus(i);
+    if (!keepAnchor) setAnchor(null);
+    setStatus(i >= 0 ? describeNode(i) : "");
+    const p = atRef.current[i];
+    const [w, h] = sizeRef.current;
+    const o = orbitRef.current;
+    const n = scene.nodes[i];
+    if (p !== undefined && o !== null && n !== undefined &&
+        (!p.front || p.x < w * 0.08 || p.x > w * 0.92 || p.y < h * 0.08 || p.y > h * 0.92)) {
+      move({ ...o, target: [n.x, n.y, n.z] });
+    }
+  };
+
+  const open = (i: number): void => {
+    const n = nodes[i];
+    if (n === undefined) return;
+    if (n.row !== undefined && onOpenRow !== undefined) {
+      onOpenRow(n.row);
+      return;
+    }
+    setDetail(i);
+  };
+
+  const shownOrder = (): number[] => nodes.map((_, i) => i).filter((i) => shown[i]);
+
+  const onKey = (e: KeyboardEvent): void => {
+    const o = orbitRef.current;
+    if (o === null) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const order = shownOrder();
+      if (order.length === 0) return;
+      e.preventDefault();
+      const at = order.indexOf(focus);
+      const next = at < 0 ? (e.key === "ArrowRight" ? order[0]! : order[order.length - 1]!)
+        : order[Math.min(order.length - 1, Math.max(0, at + (e.key === "ArrowRight" ? 1 : -1)))]!;
+      focusOn(next);
+      return;
+    }
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && focus >= 0) {
+      e.preventDefault();
+      const base = anchor?.node ?? focus;
+      const list = (neighbours[base] ?? []).filter((j) => shown[j]);
+      if (list.length === 0) {
+        setStatus(`${nodes[focus]?.label ?? ""}: no links shown`);
+        return;
+      }
+      const at = anchor === null ? (e.key === "ArrowDown" ? 0 : list.length - 1)
+        : (anchor.at + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+      setAnchor({ node: base, at });
+      focusOn(list[at]!, true);
+      return;
+    }
+    if (e.key === "Enter" && focus >= 0) {
+      e.preventDefault();
+      open(focus);
+      return;
+    }
+    if (e.key === "Escape" && (detail >= 0 || focus >= 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (detail >= 0) setDetail(-1);
+      else focusOn(-1);
+      return;
+    }
+    let next: GraphOrbit | null = null;
+    switch (e.key) {
+      case "+": case "=": next = zoomed(o, ZOOM); break;
+      case "-": case "_": next = zoomed(o, 1 / ZOOM); break;
+      case "q": case "Q": next = { ...o, yaw: o.yaw - TURN }; break;
+      case "e": case "E": next = { ...o, yaw: o.yaw + TURN }; break;
+      case "PageUp": next = { ...o, pitch: o.pitch + TURN }; break;
+      case "PageDown": next = { ...o, pitch: o.pitch - TURN }; break;
+      case "Home": {
+        const [w, h] = sizeRef.current;
+        next = graphHome(extent, w / Math.max(h, 1));
+        break;
+      }
+      default: return;
+    }
+    e.preventDefault();
+    move(next);
+  };
+
+  // The pointer: a drag turns; with the right button or Shift held it pans; the wheel zooms; a click chooses.
+  const drag = useRef<{ id: number; x: number; y: number; pan: boolean; moved: number } | null>(null);
+  const pointIn = (e: PointerEvent): { x: number; y: number } => {
+    const r = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const onPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 && e.button !== 2) return;
+    (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, moved: 0 };
+  };
+  const onPointerMove = (e: PointerEvent): void => {
+    const d = drag.current;
+    const o = orbitRef.current;
+    if (d === null) {
+      const p = pointIn(e);
+      const i = pick(atRef.current, shown, p.x, p.y);
+      if (i !== hover) setHover(i);
+      return;
+    }
+    if (d.id !== e.pointerId || o === null) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    d.moved += Math.abs(dx) + Math.abs(dy);
+    const [w, h] = sizeRef.current;
+    move(d.pan ? panned(o, dx, dy, h) : turned(o, dx, dy, w));
+  };
+  const onPointerUp = (e: PointerEvent): void => {
+    const d = drag.current;
+    if (d?.id !== e.pointerId) return;
+    drag.current = null;
+    if (d.moved < 4 && e.type === "pointerup" && e.button === 0) {
+      const p = pointIn(e);
+      const i = pick(atRef.current, shown, p.x, p.y);
+      if (i >= 0) {
+        focusOn(i);
+        open(i);
+      }
+    }
+  };
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return;
+    const wheel = (e: WheelEvent): void => {
+      const o = orbitRef.current;
+      if (o === null) return;
+      e.preventDefault();
+      move(zoomed(o, Math.exp(-e.deltaY * 0.0015)));
+    };
+    canvas.addEventListener("wheel", wheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", wheel);
+  }, [layout]);
+
+  const toggle = (id: string): void => {
+    const next = new Set(hidden);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setHidden(next);
+    if (focus >= 0 && next.has(nodes[focus]?.kind ?? "")) focusOn(-1);
+  };
+
+  // Each kind's count within the play-time range, shown or not: what the legend would add (what the space sent).
+  const counts = info.kinds.map((k) => nodes.filter((n) => n.kind === k.id && n.t >= from && n.t <= to).length);
+  const summary = info.kinds.map((k, i) => `${counts[i]} ${k.name}`).join(", ");
+  const d = nodes[detail];
+  const title = info.name;
+
+  return (
+    <div class="graph" role="group" aria-label={title}>
+      {problem !== null && <p class="graph__problem">{problem}</p>}
+      <div class="graph__stage">
+        <canvas ref={canvasRef} class="graph__canvas" tabIndex={0} data-focus={`graph:${info.id}`}
+                data-focus-named="" aria-label={`${title}, a 3D graph: ${summary}`} aria-describedby={helpId}
+                onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+                onPointerLeave={() => { if (drag.current === null) setHover(-1); }}
+                onContextMenu={(e) => e.preventDefault()} />
+        <canvas ref={overlayRef} class="graph__overlay" aria-hidden="true" />
+      </div>
+      <p id={helpId} class="graph__help">
+        Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused
+        graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and −
+        zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+      </p>
+      <div class="graph__legend" role="group" aria-label="Shown in the graph">
+        {info.kinds.map((k, i) => (
+          <button type="button" key={k.id} class={`graph__key graph__key--tone${(i % 6) + 1}`}
+                  aria-pressed={!hidden.has(k.id)} data-kind={k.id} data-focus={`graph-kind:${info.id}/${k.id}`}
+                  onClick={() => toggle(k.id)}>
+            <span class="graph__swatch" aria-hidden="true" />{k.name}
+            <span class="graph__count">{counts[i]}</span>
+          </button>
+        ))}
+      </div>
+      {layout.axis.length > 1 && (
+        <div class="graph__range" role="group" aria-label={info.time}>
+          <label class="graph__range-label" for={`${helpId}-from`}>From</label>
+          <input id={`${helpId}-from`} type="range" class="graph__range-input" min={first} max={last} step={1}
+                 value={from} aria-valuetext={playTime(from)} data-focus={`graph-from:${info.id}`}
+                 data-focus-named="From"
+                 onInput={(e) => {
+                   const v = Math.min(Number((e.currentTarget as HTMLInputElement).value), to);
+                   setRange([v <= first ? null : v, range[1]]);
+                 }} />
+          <label class="graph__range-label" for={`${helpId}-to`}>to</label>
+          <input id={`${helpId}-to`} type="range" class="graph__range-input" min={first} max={last} step={1}
+                 value={to} aria-valuetext={playTime(to)} data-focus={`graph-to:${info.id}`} data-focus-named="To"
+                 onInput={(e) => {
+                   const v = Math.max(Number((e.currentTarget as HTMLInputElement).value), from);
+                   setRange([range[0], v >= last ? null : v]);
+                 }} />
+          <span class="graph__range-words">{`${tickWords(from)} to ${playTime(to)} of play`}</span>
+        </div>
+      )}
+      {d !== undefined && (
+        <section class="graph__detail" aria-label={d.label}>
+          <h3 class="graph__detail-title">{d.label}</h3>
+          <p class="graph__detail-facts">
+            {`${info.kinds[kindIndex.get(d.kind) ?? 0]?.name ?? d.kind} · ${playTime(d.t)} of play`}
+          </p>
+          {d.tip !== undefined && <p class="graph__detail-tip">{d.tip}</p>}
+          {(neighbours[detail] ?? []).filter((j) => shown[j]).length > 0 && (
+            <ul class="graph__detail-links">
+              {(neighbours[detail] ?? []).filter((j) => shown[j]).map((j) => (
+                <li key={nodes[j]!.id}>
+                  <button type="button" class="link" onClick={() => { focusOn(j); setDetail(j); }}>
+                    {nodes[j]!.label}
+                  </button>
+                  <span class="graph__detail-kind">{info.kinds[kindIndex.get(nodes[j]!.kind) ?? 0]?.name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" class="button" onClick={() => setDetail(-1)}>Close</button>
+        </section>
+      )}
+      <div class="graph__bar">
+        <button type="button" class="button" onClick={() => orbitRef.current && move(zoomed(orbitRef.current, ZOOM))}>
+          Zoom in
+        </button>
+        <button type="button" class="button"
+                onClick={() => orbitRef.current && move(zoomed(orbitRef.current, 1 / ZOOM))}>Zoom out</button>
+        <button type="button" class="button"
+                onClick={() => orbitRef.current && move({ ...orbitRef.current, yaw: orbitRef.current.yaw - TURN })}>
+          Turn left
+        </button>
+        <button type="button" class="button"
+                onClick={() => orbitRef.current && move({ ...orbitRef.current, yaw: orbitRef.current.yaw + TURN })}>
+          Turn right
+        </button>
+        <button type="button" class="button" onClick={() => {
+          const [w, h] = sizeRef.current;
+          move(graphHome(extent, w / Math.max(h, 1)));
+        }}>Whole graph</button>
+        <span class="graph__status" role="status">{status}</span>
+      </div>
+    </div>
+  );
+}
