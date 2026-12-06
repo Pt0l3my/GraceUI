@@ -6115,6 +6115,167 @@ void run_menu_map(const std::wstring& dll) {
   grace.print_log();
 }
 
+// ---- The graph in game (D362): the demo space's keepers' year, published once the menu watches it, drawn from the
+// atlas's lit bodies within its share of the list, its stops the browser's; explored with the keys: → through it in
+// time, Enter on a place opening its lamp below the graph, as a map's item does (D312).
+void run_menu_graph(const std::wstring& dll) {
+  using grace::protocol::Json;
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &desc);
+
+  // An invented year: its first things as the demo's fixture has them, then forty nights at the harbour, each linked to
+  // the one before and to the place, so that the graph has depth, links and a thread.
+  Json year = Json::parse(R"({"nodes": [
+    {"id": "place-00", "kind": "place", "label": "North light", "t": 0, "group": "north"},
+    {"id": "person-00", "kind": "person", "label": "Orla Venn", "t": 120, "group": "north", "tip": "Met at North light"},
+    {"id": "talk-00", "kind": "talk", "label": "A lamp lit", "t": 200, "group": "north"},
+    {"id": "place-01", "kind": "place", "label": "Harbour wall", "t": 300, "group": "harbour", "detail": "harbour-mouth"},
+    {"id": "story-00", "kind": "story", "label": "The long dark", "t": 400}],
+    "links": [{"from": "person-00", "to": "place-00", "kind": "met"}, {"from": "place-01", "to": "story-00", "kind": "at"}]
+  })");
+  for (int i = 0; i < 40; ++i) {
+    const std::string id = "night-" + std::to_string(i);
+    year["nodes"].push_back(Json::object({{"id", id}, {"kind", "event"}, {"label", "Night " + std::to_string(i + 1)},
+                                          {"t", 600 + i * 300}, {"group", i % 3 == 0 ? "north" : "harbour"}}));
+    year["links"].push_back(Json::object({{"from", id}, {"to", i % 3 == 0 ? "place-00" : "place-01"}, {"kind", "at"}}));
+    if (i > 0) {
+      year["links"].push_back(Json::object({{"from", "night-" + std::to_string(i - 1)}, {"to", id}, {"kind", "then"}}));
+    }
+  }
+  const Json lamp = Json::parse(R"({"facts": {"items": [{"label": "Glass", "value": "Green, for the harbour mouth"}]}})");
+  std::uint64_t state_rev = 0;
+  bool watched = false;
+  const auto publish = [&](const std::string& topic, const Json& body) {
+    const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":")" + topic + R"(","rev":)" +
+                              std::to_string(++state_rev) + R"(,"body":)" + body.dump() + "}";
+    table->publish(demo.answer.consumer, frame.data(), frame.size());
+  };
+  const auto serve_mod = [&] {
+    for (int i = 0; i < 64; ++i) {
+      const SpaceEvent e = poll_space(table, demo.answer.consumer);
+      if (e.status != GRACEUI_OK || e.kind == GRACEUI_EVENT_NONE) {
+        return;
+      }
+      if (e.kind == GRACEUI_EVENT_WATCHED) {
+        const Json f = Json::parse(e.frame, nullptr, false);
+        const std::string topic = f.is_object() && f.contains("topic") && f["topic"].is_string()
+                                      ? f["topic"].get<std::string>() : std::string();
+        if (topic == "lantern.year") {
+          watched = true;
+          publish(topic, year);
+        } else if (topic == "lantern.lamp/harbour-mouth") {
+          publish(topic, lamp);
+        }
+      }
+      if (e.kind == GRACEUI_EVENT_COMMAND) {
+        const std::string ok = R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})";
+        table->answer(demo.answer.consumer, e.reply, ok.data(), ok.size());
+      }
+    }
+  };
+  const auto shows_soon = [&](const char* words) {
+    for (int i = 0; i < 150 && grace.menu_shows(words) == 0; ++i) {
+      serve_mod();
+      frames(game, 1);
+      Sleep(20);
+    }
+    return grace.menu_shows(words) != 0;
+  };
+  const auto logged = [&](std::string_view words) {
+    char line[200];
+    for (std::uint32_t i = 0; grace.log_line(i, line, sizeof line) > 0; ++i) {
+      if (std::string_view(line).find(words) != std::string_view::npos) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 1. F5 opens the menu on the demo space; the rail is walked to Records' last page, The year.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  press(window, VK_ESCAPE, kScanEscape);  // to the rail
+  menu = menu_after(game, grace, menu.lists);
+  for (int i = 0; i < 40 && std::string_view(menu.focused) != "rail:demo.year"; ++i) {
+    if (std::string_view(menu.focused) == "rail:records") {
+      press(window, VK_RETURN, 0x1C);
+      menu = menu_after(game, grace, menu.lists);
+      if (std::string_view(menu.focused).rfind("rail:", 0) != 0) {
+        press(window, VK_ESCAPE, kScanEscape);
+        menu = menu_after(game, grace, menu.lists);
+      }
+      continue;
+    }
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+    serve_mod();
+  }
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  // 2. Watched and published: its stops come, the graph first.
+  for (int i = 0; i < 300 && !watched; ++i) {
+    serve_mod();
+    frames(game, 1);
+    Sleep(10);
+  }
+  const bool legend = shows_soon("Talks");
+  for (int i = 0; i < 30 && std::string_view(menu.focused) != "graph:year"; ++i) {
+    press(window, VK_UP, 0x48);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  for (int i = 0; i < 30 && std::string_view(menu.focused) != "graph:year"; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string on_graph = menu.focused;
+  const bool offered = shows_soon("Explore the graph");
+  check(registered == GRACEUI_OK && std::string_view(menu.page) == "demo.year" && watched && legend &&
+            on_graph == "graph:year" && offered && !logged("no room for the map's marks"),
+        "graph: drawn in game once published, its stops the browser's (D362)",
+        "the demo space: %s; page %s; the year watched and published %s; its legend %s; focus on %s; Enter's hint %s; "
+        "the atlas %s", status_name(registered), menu.page, watched ? "yes" : "NO", legend ? "drawn" : "NOT DRAWN",
+        on_graph.c_str(), offered ? "shown" : "NOT SHOWN",
+        logged("no room for the map's marks") ? "HAD NO ROOM FOR THE SPRITES" : "held its sprites");
+  // 3. Enter explores it; → three times: North light, Orla Venn, then (the talks hidden) the Harbour wall; Enter opens
+  // its lamp below the graph. The list stays within the menu's reach and the menu stays on.
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  const bool exploring = shows_soon("Along links");
+  for (int i = 0; i < 3; ++i) {
+    press(window, VK_RIGHT, 0x4D);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const bool walked = shows_soon("Harbour wall, Places, 5 min of play");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-graph-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  const bool lamp_shown = shows_soon("Green, for the harbour mouth");
+  frames(game, 4);
+  const GraceUiTestMenu drawn = grace.menu();
+  check(exploring && walked && lamp_shown && drawn.off == 0 && drawn.vertices > 2000 && drawn.vertices < 65536 &&
+            std::string_view(drawn.focused) == "graph:year",
+        "graph: explored with the keys, a place's lamp opened below it (D362)",
+        "exploring %s; → to the Harbour wall %s; its lamp %s; the menu %s; the last list %u vertices, laid out in %u us; "
+        "focus %s",
+        exploring ? "began" : "DID NOT BEGIN", walked ? "said so" : "NOT SAID", lamp_shown ? "shown" : "NOT SHOWN",
+        drawn.off == 0 ? "on" : "TURNED OFF", drawn.vertices, drawn.layout_us, drawn.focused);
+  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_F5, kScanF5);
+  frames(game, 2);
+}
+
 // ---- GraceUI's desktop (G46, proposal 0019): two mods' windows inside GraceUI's area, over the menu. Each window's
 // content is one solid quad of its mod's; GraceUI draws its frame. Opened with open_window, focused by a click, moved
 // by its title bar, closed by Escape and by its close button, cycled with View and RB, and closed with the whole
@@ -13657,6 +13818,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-map") {
     std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
     run_menu_map(dll);
+  } else if (scenario == L"menu-graph") {
+    std::printf("-- scenario: the graph in game, drawn and explored (D362)\n");
+    run_menu_graph(dll);
   } else if (scenario == L"desktop") {
     std::printf("-- scenario: two mods' windows in GraceUI's desktop (G46)\n");
     run_desktop(dll);
@@ -13793,7 +13957,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

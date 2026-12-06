@@ -1,12 +1,12 @@
 # Proposal 0020: A graph component, for a journey drawn in 3D
 
 **Status: settled as D361, and its browser half built as GraceUI 0.2.131 (protocol 1.28) on 2026-12-06, as EldenNet's
-K26 asked ("build the browser half first"); the game's half is 0.2.132. Put to EldenNet's session on 2026-12-06 (GR12).
-EldenNet's need is the owner's O210 (2026-12-06), asked of GraceUI in Engine's K26. GraceUI's side is settled here,
-under the owner's instruction of 2026-11-24 to carry on without asking, unless §8 turns up a choice that is the
-owner's. Changed in the build (dated 2026-12-06): a node's `row` became `detail`, opening the member of the graph's
-`detail_family`, as a map item's detail does (§2.1, §2.3, §2.6); `time` is the axis's words as a string; a body is at
-most 384 KiB as JSON (§2.3).**
+K26 asked ("build the browser half first"); the game's half built as GraceUI 0.2.132 (D362) the same day. Put to
+EldenNet's session on 2026-12-06 (GR12). EldenNet's need is the owner's O210 (2026-12-06), asked of GraceUI in Engine's
+K26. GraceUI's side is settled here, under the owner's instruction of 2026-11-24 to carry on without asking, unless §8
+turns up a choice that is the owner's. Changed in the build (dated 2026-12-06): a node's `row` became `detail`, opening
+the member of the graph's `detail_family`, as a map item's detail does (§2.1, §2.3, §2.6); `time` is the axis's words as
+a string; a body is at most 384 KiB as JSON (§2.3).**
 
 ## 1. The need
 

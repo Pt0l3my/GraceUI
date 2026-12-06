@@ -174,8 +174,13 @@ On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the
 `detail` below the graph, or else a card beside it with its kind, time, tip and links), Escape lets it go, + and −
 zoom, Q and E turn, Page Up and Page Down tilt, and Home shows it whole. The legend shows or hides a kind for the moment
 and a range narrows the play time; neither is sent to the space. The player's setting GraceUI › Menu › Graphs chooses
-the full look or a plain one, flat discs and lines, for a weaker PC. In game, 0.2.131 shows the section's title and
-"Shown in the browser view." until the menu's own half (0.2.132).
+the full look or a plain one, flat discs and lines, for a weaker PC.
+
+**In game** (0.2.132, D362) the same graph from the same data: Enter (A) explores it, ← → and ↑ ↓ (the d-pad) walk it,
+Enter opens, Esc (B) steps back, Q E (LB RB) turn, Shift+↑ ↓ and the right stick tilt, Page Up and Page Down (the
+triggers) zoom, R (X) shows it whole; the legend's kinds and the range's two ends are stops of their own. A graph far
+larger than the menu can draw is drawn coarser, its farthest nodes as discs, then left out, the focus and its links
+first.
 
 ## `[[category]]`
 
