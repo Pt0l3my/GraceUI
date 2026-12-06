@@ -7432,6 +7432,70 @@ void run_spike(const std::wstring& dll, bool tools_first) {
           "mouse %s; the holder after: %u",
           held ? "took" : "DID NOT TAKE", typing.dump().c_str(), g_seen.chars,
           mouse_to_game ? "the game's" : "NOT THE GAME'S", grace.input().holder_kind);
+
+    // 4. The window test (G46): F8 opens the observer's window in GraceUI's desktop, in front. Its button pressed, its
+    // title bar dragged, its corner dragged, then Escape: its line counts each, says why it closed, and finds that it
+    // stayed inside GraceUI's area and that nothing reached the game while it was open.
+    RECT client{};
+    GetClientRect(window, &client);
+    const float to_x = client.right > 0 ? static_cast<float>(client.right) / static_cast<float>(game.width()) : 1.0f;
+    const float to_y = client.bottom > 0 ? static_cast<float>(client.bottom) / static_cast<float>(game.height()) : 1.0f;
+    const auto mouse = [&](UINT message, float x, float y, WPARAM wparam = 0) {
+      post_mouse(window, message, x * to_x, y * to_y, wparam);
+      frames(game, 2);
+      Sleep(80);  // the observer draws its window about 30 times a second, on its own thread
+    };
+    const auto drag = [&](float x, float y, float dx, float dy) {
+      mouse(WM_MOUSEMOVE, x, y);
+      mouse(WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+      mouse(WM_MOUSEMOVE, x + dx, y + dy, MK_LBUTTON);
+      mouse(WM_LBUTTONUP, x + dx, y + dy);
+    };
+    const std::vector<Json> ready = lines_of(read_report(path), "window_ready");
+    press(window, VK_F8, 0x42);
+    GraceUiTestDesktop desk = grace.desktop();
+    for (int i = 0; i < 150 && desk.open == 0; ++i) {
+      frames(game, 1);
+      Sleep(20);
+      desk = grace.desktop();
+    }
+    std::array<float, 8> at{};
+    grace.get_window(desk.front, at.data());
+    const float bx = at[4] + GRACE_SPIKE_WINDOW_BUTTON_X;
+    const float by = at[5] + GRACE_SPIKE_WINDOW_BUTTON_Y;
+    mouse(WM_MOUSEMOVE, bx, by);
+    mouse(WM_LBUTTONDOWN, bx, by, MK_LBUTTON);
+    mouse(WM_LBUTTONUP, bx, by);
+    drag(at[0] + 60, at[1] + 10, 40, 20);
+    std::array<float, 8> moved{};
+    grace.get_window(desk.front, moved.data());
+    drag(moved[0] + moved[2] - 6, moved[1] + moved[3] - 6, 30, 20);
+    press(window, VK_ESCAPE, 0x01);
+    std::vector<Json> windowed;
+    for (int i = 0; i < 300 && windowed.empty(); ++i) {
+      frames(game, 1);
+      Sleep(20);
+      windowed = lines_of(read_report(path), "window");
+    }
+    press(window, VK_F5, kScanF5);  // the menu, left open behind the window, closed
+    frames(game, 4);
+    const Json line = windowed.empty() ? Json::object() : windowed.front();
+    const Json ready_line = ready.empty() ? Json::object() : ready.front();
+    const Json window_passed = line.value("passed", Json::array());
+    const Json window_got = line.value("received", Json::array());
+    const Json size = line.value("size", Json::array());
+    const bool nothing_passed = window_passed.size() == 5 && window_passed[0] == 0 && window_passed[2] == 0 &&
+                                window_passed[3] == 0 && window_passed[4] == 0;
+    check(header["windows"] == "yes" && ready_line["hotkey"] == "bound" && ready_line["window"] == "made" &&
+              desk.open == 1 && windowed.size() == 1 && line["end"] == "escape" && number(line, "moves") >= 1 &&
+              number(line, "resizes") >= 1 && number(line, "clicks") == 1 && window_got.size() == 3 &&
+              window_got[0] >= 1 && number(line, "outside") == 0 && nothing_passed && size.size() == 2 &&
+              size[0] >= GRACE_SPIKE_WINDOW_WIDTH + 20 && line["layout"] == "full" && number(line, "places") >= 1 &&
+              grace.desktop().open == 0 && grace.menu().open == 0,
+          "spike: the window test",
+          "the header's windows %s, ready %s; F8: %u window(s) open, at %.0f,%.0f %.0fx%.0f; its line: %s",
+          header.value("windows", std::string("?")).c_str(), ready_line.dump().c_str(), desk.open, at[0], at[1],
+          at[2], at[3], line.dump().c_str());
   }
   grace.print_log();
 }

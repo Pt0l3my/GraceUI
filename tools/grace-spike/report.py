@@ -47,7 +47,9 @@ OPENING_FACTOR = 1.5
 # U4 with the menu closed (D340): GraceUI's own work at p99 over the frames that drew a mod's panel, all together.
 PANEL_BUDGET_US = 1000
 RECEIVED_SLACK = 2  # characters typed as a test ends, discarded with its holder before its panel took them (D176)
-HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu", "folder_notice")
+HAND_RULES = ("movement", "steam_overlay", "steam_keyboard", "proton", "hdr_menu", "folder_notice", "window_pad")
+# The window test's ways out (G46): by its own X or by Escape, the ones the player is asked to try.
+WINDOW_CLOSES = ("close_button", "escape")
 # DXGI's formats a game's swap chain may have (D322), by their numbers.
 FORMATS = {28: "R8G8B8A8_UNORM", 87: "B8G8R8A8_UNORM", 24: "R10G10B10A2_UNORM", 10: "R16G16B16A16_FLOAT"}
 
@@ -207,7 +209,7 @@ def s0e_rules(spike, header, states, hand):
     return rules
 
 
-def s4_rules(header, states, typings, hand):
+def s4_rules(header, states, typings, hand, windows=()):
     rules = []
     full = [t for t in typings if t.get("end") == "released" and t.get("held_ms", 0) >= TYPING_MS]
     if full:
@@ -245,6 +247,52 @@ def s4_rules(header, states, typings, hand):
     rules.append(exit_paths_rule(header, states))
     rules.append(panel_cost_rule(states))
     rules.append(menu_opening_rule(header, states))
+    rules += window_rules(header, windows, hand)
+    return rules
+
+
+def window_rules(header, windows, hand):
+    """The window test (G46, from GraceUI 0.2.129): the observer's window in GraceUI's desktop, opened on F8 in run B.
+    It passes once the player has moved it, resized it, pressed its button and closed it by its X or Escape, with
+    nothing reaching the game while it was open and the window always inside GraceUI's area; either of those last two
+    failing fails it. A test build without windows does not measure it, and it then never makes a run incomplete. The
+    windowed layout and the pad are optional; the pad is judged by hand."""
+    if header.get("windows") != "yes":
+        return [rule("window_test", NOT_MEASURED, "a test build without windows (before GraceUI 0.2.129)",
+                     optional=True)]
+    rules = []
+    if not windows:
+        rules.append(rule("window_test", NOT_MEASURED, "no window test (F8 in run B)"))
+    else:
+        passed = [sum(w.get("passed", [0] * 5)[i] for w in windows) for i in range(5)]
+        leaked = passed[0] + passed[2] + passed[3] + passed[4]
+        outside = sum(w.get("outside", 0) for w in windows)
+        moves = sum(w.get("moves", 0) for w in windows)
+        resizes = sum(w.get("resizes", 0) for w in windows)
+        clicks = sum(w.get("clicks", 0) for w in windows)
+        presses = sum(w.get("received", [0, 0, 0])[0] for w in windows)
+        ends = [w.get("end", "none") for w in windows]
+        detail = (f"{len(windows)} opening(s): moved at {moves} look(s), resized {resizes} time(s), its button pressed "
+                  f"{clicks} time(s) ({presses} pointer presses in it), closed by {', '.join(ends)}; while it was open "
+                  f"{passed[0]} presses, {passed[2]} characters, {passed[3]} mouse and {passed[4]} raw input passed to "
+                  f"the game; outside GraceUI's area at {outside} look(s)")
+        missing = [what for what, done in (("moved", moves > 0), ("resized", resizes > 0),
+                                           ("its button pressed", clicks > 0),
+                                           ("closed by its X or Escape", any(e in WINDOW_CLOSES for e in ends)))
+                   if not done]
+        if leaked > 0 or outside > 0:
+            rules.append(rule("window_test", FAILED, detail))
+        elif missing:
+            rules.append(rule("window_test", NOT_MEASURED, f"{detail}; not yet: {', '.join(missing)}"))
+        else:
+            rules.append(rule("window_test", PASSED, detail))
+    windowed = [w for w in windows if w.get("windowed_seen") == "yes"]
+    rules.append(rule("window_windowed", PASSED if windowed else NOT_MEASURED,
+                      f"the window open in the windowed menu (Layout in game: Windowed) in {len(windowed)} opening(s)",
+                      optional=True))
+    rules.append(hand_rule("window_pad", hand, "with a pad, View with RB or LB moved the focus between the menu and "
+                           "the window, and with Pad pointer on the left stick moved the pointer and A pressed the "
+                           "window's button", optional=True))
     return rules
 
 
@@ -448,7 +496,7 @@ def judge(path, hand):
     if spike in ("s0e", "s0e_alone"):
         rules += s0e_rules(spike, header, states, hand)
     elif spike == "s4":
-        rules += s4_rules(header, states, of(lines, "typing"), hand)
+        rules += s4_rules(header, states, of(lines, "typing"), hand, of(lines, "window"))
     rules.append(privacy_rule(path.parent))
     results = [r["result"] for r in rules]
     needed = [r["result"] for r in rules if not r["optional"]]

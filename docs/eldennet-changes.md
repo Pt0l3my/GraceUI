@@ -2734,3 +2734,16 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   §156 left open is gone. Nothing changes for a mod.
 - **View on a pad** now hides or shows the menu's hints when it is let go, not pressed, so that View held with RB or LB
   (the desktop's cycle) never toggles them.
+
+## 158. The spike observer's window test (2026-12-06, D358; GraceUI's tools, the test build unchanged at 0.2.129)
+
+- **What changed.** GraceUI's observer, `grace-spike.dll`, opens a window test on F8 when the test build has windows
+  (0.2.129 and later): a window in GraceUI's desktop that the player moves, resizes, presses and closes. Its notice now
+  reads "GraceUI spike: recording. F9 opens the typing test, F8 the window test." At each close the report gets a
+  `window` line (numbers and fixed words only), and `report.py` judges it: `window_test` (needed with such a build),
+  `window_windowed` and `window_pad` (optional, the last by hand). `tools/grace-spike/README.md` gives run B a step 9
+  for it, with a pad part.
+- **For EldenNet.** Nothing in EldenNet's code. The next spike package carries `grace-spike.dll` and `report.py` from
+  GraceUI's main at or after this change, with a 0.2.129 or later test build; its README's run B points to GraceUI's
+  step 9, and the owner's answers may add `window_pad=` when they have a pad. EldenNet binds nothing to F8 today; if a
+  later hotkey of EldenNet's takes it, the player moves one of them on GraceUI's Hotkeys page.
