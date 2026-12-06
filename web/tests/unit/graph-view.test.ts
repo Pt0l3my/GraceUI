@@ -3,7 +3,7 @@
 // and within the canvas, its axis's ticks in play time, and the node under a point the nearest.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LABEL_MAX, MAX_NODES, readGraphBody, readGraphInfo } from "../../src/graph/body.ts";
+import { LABEL_MAX, MAX_NODES, graphParts, readGraphBody, readGraphInfo } from "../../src/graph/body.ts";
 import { axisTicks, pick, placeLabels, placeTicks, tickWords, type OnScreen } from "../../src/graph/overlay.ts";
 
 const info = readGraphInfo({
@@ -41,6 +41,33 @@ test("a body's nodes and links: what is not whole is left out, never guessed at"
   const many = { nodes: Array.from({ length: MAX_NODES + 10 }, (_, i) => ({ id: `n${i}`, kind: "event", label: "E",
     t: i })), links: [] };
   assert.equal(readGraphBody(info, many).nodes.length, MAX_NODES);
+});
+
+// The same cases as grace-view's graph_scene_tests.cpp, "a body in parts".
+test("a body in parts (D364): the parts' first, in order, then the topic's own; each id once; links across", () => {
+  const year = readGraphInfo({ id: "year", name: "Y", family: "year.part", detail_family: "lantern.lamp",
+    kinds: [{ id: "event", name: "Events", icon: "spark" }], links: [{ id: "then", name: "Then", style: "thread" }] })!;
+  assert.equal(year.family, "year.part");
+  const topic = { parts: ["spring", "Bad Key", "summer", "spring", "autumn"],
+    nodes: [{ id: "c", kind: "event", label: "C", t: 30 }, { id: "a", kind: "event", label: "A again", t: 31 }],
+    links: [{ from: "b", to: "c", kind: "then" }, { from: "c", to: "z", kind: "then" }] };
+  assert.deepEqual(graphParts(year, topic), ["year.part/spring", "year.part/summer", "year.part/autumn"]);
+  assert.deepEqual(graphParts(info, topic), []);  // no family: no parts
+  const spring = { nodes: [{ id: "a", kind: "event", label: "A", t: 10 }], links: [] };
+  const summer = { nodes: [{ id: "b", kind: "event", label: "B", t: 20 }],
+    links: [{ from: "a", to: "b", kind: "then" }], parts: ["deeper"] };  // a part's own parts are not read
+  const body = readGraphBody(year, topic, [spring, summer, undefined]);  // autumn not yet published
+  assert.deepEqual(body.nodes.map((n) => [n.id, n.label]), [["a", "A"], ["b", "B"], ["c", "C"]]);
+  assert.deepEqual(body.links.map((l) => `${l.from}>${l.to}`), ["a>b", "b>c"]);
+  // The limits counted across them all.
+  const half = (from: number) => ({ nodes: Array.from({ length: MAX_NODES / 2 + 5 }, (_, i) => ({ id: `n${from + i}`,
+    kind: "event", label: "E", t: from + i })), links: [] });
+  assert.equal(readGraphBody(year, { nodes: [{ id: "own", kind: "event", label: "O", t: 1 }], links: [] },
+    [half(0), half(MAX_NODES)]).nodes.length, MAX_NODES);
+  assert.equal(graphParts(year, { parts: Array.from({ length: 70 }, (_, i) => `p${i}`) }).length, 64);
+  // A family that is its detail family is no family.
+  const same = { id: "y", family: "f", detail_family: "f", kinds: [{ id: "e", name: "E", icon: "spark" }] };
+  assert.equal(readGraphInfo(same)!.family, null);
 });
 
 const point = (x: number, y: number, depth: number, r = 10): OnScreen => ({ x, y, depth, r, front: true });

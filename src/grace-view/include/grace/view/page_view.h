@@ -708,13 +708,17 @@ class PageView {
     std::string family;
     std::string key;
     std::string item;
+    std::string scope;  // the scope in view when it was chosen: another scope's page lets it go (D365)
   };
   std::map<std::string, MapChoice, std::less<>> map_chosen_;
+  const MapChoice* map_choice() const;  // the open page's chosen item, if it belongs to the scope in view
   // A graph block in game (D362), by the graph's id: its body read and laid out once a publish, its camera, the kinds
   // the player has hidden and the play-time range for the moment, the node focused, its card, and the node whose links
   // ↑ and ↓ walk with the place reached on them; and what the last frame drew, kept for the pointer and the next frame.
   struct GraphState {
+    std::string topic;  // the topic it was read from: on a scoped page, the scope's member (D365)
     std::uint64_t serial = ~std::uint64_t{0};
+    std::vector<std::uint64_t> part_serials;  // each member its parts name, 0 while unpublished (D364)
     GraphBody body;
     GraphLayout layout;
     std::vector<std::size_t> node_of;  // the layout's node → its body's
@@ -740,6 +744,8 @@ class PageView {
     Rect frame{};
   };
   std::map<std::string, GraphState, std::less<>> graph_state_;
+  std::vector<std::string_view> graph_keys_;  // a graph's part keys, reused each frame (D364)
+  std::string graph_member_;                  // <family>/<key>, reused likewise
   std::string moving_graph_;
   std::string dragging_graph_;
   bool panning_graph_ = false;

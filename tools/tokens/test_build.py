@@ -188,7 +188,7 @@ class Seeded(unittest.TestCase):
 
 
 class Icons(unittest.TestCase):
-    """The line icons (D277): drawn from tokens/icons.toml, checked against protocol 1.22's names."""
+    """The line icons (D277): drawn from tokens/icons.toml, checked against the protocol's names."""
 
     PROTOCOL = '[enums.icon]\nvalues = ["home", "ring"]\n'
 
@@ -221,7 +221,7 @@ class Icons(unittest.TestCase):
                                                          "rings = [[9, 9, 9]]\n")[1][0])
         self.assertIn("two points or more", self.load("[icon.home]\nlines = [[2, 9]]\n[icon.ring]\n"
                                                       "rings = [[9, 9, 2]]\n")[1][0])
-        self.assertIn("not protocol 1.22's", self.load("[icon.ring]\nrings = [[9, 9, 2]]\n[icon.home]\n"
+        self.assertIn("not the protocol's", self.load("[icon.ring]\nrings = [[9, 9, 2]]\n[icon.home]\n"
                                                        "lines = [[2, 9, 9, 9]]\n")[1][0])
 
     def test_numbers_for_cpp_have_a_point(self):

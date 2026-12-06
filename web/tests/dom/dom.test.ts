@@ -2096,7 +2096,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("the year's graph: drawn, its legend, the keys' walk, a node's card, a place's lamp (D361)", async () => {
+  test("the year's graph: drawn, its legend, the keys' walk, a node's card, a place's lamp, another season (D361, "
+       + "D365)", async () => {
     const { page, problems, close } = await fresh();
     try {
       await page.locator(".rail__foot [data-rail='category:records']").click();
@@ -2153,6 +2154,21 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       });
       assert.ok((await page.locator(".graph__range-words").textContent())?.startsWith("1 h 00 min to "));
       assert.notEqual(await page.locator(".graph__key[data-kind='event'] .graph__count").textContent(), "34");
+      // Another season (D365): its own year, the legend and range begun afresh, the lamp chosen in winter let go.
+      const scope = page.locator("select[data-scope]");
+      assert.equal(await scope.inputValue(), "winter");
+      await scope.selectOption("autumn");
+      const autumn = "The keepers' year, a 3D graph: 1 Events, 1 People, 0 Stories, 2 Places, 0 Talks";
+      await page.waitForFunction((words) => document.querySelector("canvas.graph__canvas[data-graph='year']")
+        ?.getAttribute("aria-label") === words, autumn);
+      assert.equal(await page.locator(".graph__key[data-kind='talk']").getAttribute("aria-pressed"), "false");
+      assert.equal(await page.locator("text=Green, for the harbour mouth").count(), 0);
+      assert.equal(await status(), "");
+      // Back to winter: its year as it opens, nothing chosen.
+      await scope.selectOption("winter");
+      await page.waitForFunction(() => document.querySelector("canvas.graph__canvas[data-graph='year']")
+        ?.getAttribute("aria-label")?.includes("34 Events") === true);
+      assert.equal(await page.locator("text=Green, for the harbour mouth").count(), 0);
       assert.deepEqual(problems, []);
     } finally {
       await close();

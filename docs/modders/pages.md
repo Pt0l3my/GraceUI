@@ -29,7 +29,7 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 | `[space]` | The space's id and name, its commands and their kinds, its quick switches and its scope |
 | `[[topic]]` | Each topic its pages draw: a state (one body, replaced) or a stream (rows, appended) |
 | `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24), its layers (1.25) and its glow level (1.26) |
-| `[[graph]]` | The graphs its pages draw, each with its kinds of node and of link, its time axis's words and its detail family (1.28) |
+| `[[graph]]` | The graphs its pages draw, each with its kinds of node and of link, its time axis's words, its detail family (1.28) and its family of parts (1.29) |
 | `[[category]]` | The rail's categories, in order, and the pages each lists |
 | `[[setting]]` | Every setting, with its one home page ([The settings description](settings.md)) |
 | `[[page]]` | Each page, with its tabs or sections, under `[[page.tabs]]`, `[[page.sections]]` and `[[page.actions]]` |
@@ -150,13 +150,17 @@ invented year of the lantern keepers, on its page The year.
 |---|---|
 | `id` | 1 to 32 of a-z, 0-9, `.`, `_` and `-`, unique in the space; at most 4 graphs |
 | `name` | The graph's name, for its legend and its canvas's label |
-| `kinds` | The kinds of node, 1 to 16, in order, the first nearest the time axis: each `{id, name, icon, shown}`, `icon` one of the category icons (D277) and `shown = false` to keep that kind out of the drawing until the player adds it in the legend |
+| `kinds` | The kinds of node, 1 to 16, in order, the first nearest the time axis: each `{id, name, icon, shown}`, `icon` one of GraceUI's line icons (D277; since 1.29 also `person`, `pin`, `swords`, `candle`, `flame` and `broken`, D363) and `shown = false` to keep that kind out of the drawing until the player adds it in the legend |
 | `links` | The kinds of link, 1 to 8: each `{id, name, style}`, `style` `line` (the default) or `thread`, drawn heavier and in gold, for the order things came in |
 | `time` | The time axis's words, 1 to 32 characters ("Play time" if none) |
 | `detail_family` | A family of the space's own: a node's `detail` opens that family's member `<family>/<detail>` in the page's sections below the graph, as a map item's detail does (D312) |
+| `family` | 1.29 (D364): a state family of the space's own, not its `detail_family`, whose members are the body's parts (below) |
 
 The block names the graph and is bound to a state topic of the space's own: `{ kind = "component", component =
-"graph", topic = "lantern.year", props = { graph = "year" } }`. Its body is `{nodes, links}`:
+"graph", topic = "lantern.year", props = { graph = "year" } }`. On a scoped page (1.29, D365) the topic may be a family
+of the space's own: the block draws the scope's member, `<family>/<scope>`, a graph for each scope, as GraceUI's demo
+draws a year for each season (`lantern.year/winter`, `lantern.year/autumn`); another scope's graph begins afresh, its
+camera, focus, legend and range as it opens, and a thing chosen in it is let go. Its body is `{nodes, links}`:
 
 - a **node**: `id` (1 to 64 of a-z, 0-9, `.`, `_`, `/` and `-`, once, and the same from one publish to the next, so
   that the focus and the view keep their place), `kind` (one declared), `label` (one line, at most 64 characters),
@@ -164,10 +168,21 @@ The block names the graph and is bound to a state topic of the space's own: `{ k
   a region would), `detail` (a member of the detail family) and `tip` (one line, at most 160 characters);
 - a **link**: `{from, to, kind}`, between two nodes of the body, of a declared link kind.
 
-At most 4096 nodes and 16384 links, and at most 384 KiB as JSON: a topic reaches a tab as one frame, and GraceUI
-closes a tab whose queue passes 512 KiB. A node of a kind not declared, and a link to a node the body does not hold,
-are left out, never guessed at, and the lint names both in your fixtures. Send only what the player has reached: the
-legend counts what you send, and nothing else (invariant 2).
+At most 4096 nodes and 16384 links, and each body at most 256 KiB as JSON: a topic reaches a view as one frame, and
+no frame to a page passes 256 KiB (§6.8 of the design; 1.28's guide said 384 KiB, which no frame could carry, D364).
+A node of a kind not declared, and a link to a node the body does not hold, are left out, never guessed at, and the
+lint names both in your fixtures. Send only what the player has reached: the legend counts what you send, and nothing
+else (invariant 2).
+
+**A long graph in parts** (1.29, D364), as a map's trail is sent (D308). Declare `family` on the graph, and let the
+topic's body name `parts`, at most 64 keys of 1 to 32 of a-z, 0-9, `.`, `_` and `-`: `{parts = ["s1", "s2"], nodes,
+links}`. Each part is the member `<family>/<key>`, whose body is `{nodes, links}`, published when a view watches it, as
+any family's member is. A view reads the parts in the order named and then the topic's own; a node id it has seen before
+is left out, a link may join nodes of two bodies, and the limits count across them all. Keep the older parts closed and
+the newest stretch in the topic's own body: a change then sends only the topic. When the topic's own grows large,
+publish a new part with its things first, then the topic naming it with its own body emptied. A view draws the graph
+once every part it names has come, laid out whole, and while a part newly named is on its way it keeps the graph it last
+drew whole, so the player never sees it jump. GraceUI's demo sends its year's spring as `lantern.year_part/spring`.
 
 **Pointer and keys.** A drag turns the graph, a drag with the right button or Shift held moves it, and the wheel zooms.
 On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the links of the one chosen, Enter opens it (its
@@ -189,7 +204,7 @@ first.
 | `id`, `name` | The category's id and its name on the rail |
 | `pages` | Its pages, in order; every page of the rail is in exactly the category it names (rule 2) |
 | `foot` | At the rail's foot, under a rule, after every other category (1.10) |
-| `icon` | Its line icon, one of GraceUI's own: home, spark, voice, people, map, history, sliders, pulse, tools, gear, grace, lamp, book, chat, cube, shield (1.22). Give one to every category or to none. Under 1100 px of menu width the rail shows only these marks, in both views, and a category without an icon shows its name's first letter |
+| `icon` | Its line icon, one of GraceUI's own: home, spark, voice, people, map, history, sliders, pulse, tools, gear, grace, lamp, book, chat, cube, shield (1.22); person, pin, swords, candle, flame, broken (1.29, D363). Give one to every category or to none. Under 1100 px of menu width the rail shows only these marks, in both views, and a category without an icon shows its name's first letter |
 
 ## `[[page]]`
 

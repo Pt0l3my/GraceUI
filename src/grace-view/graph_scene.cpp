@@ -42,50 +42,101 @@ const protocol::Json* member(const protocol::Json& o, const char* name) {
 
 }  // namespace
 
-GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json& body) {
+const std::string* graph_family(const protocol::GraphInfo& info) {
+  if (!info.family || !graph_id(*info.family) || (info.detail_family && *info.detail_family == *info.family)) {
+    return nullptr;
+  }
+  return &*info.family;
+}
+
+void graph_part_keys(const protocol::GraphInfo& info, const protocol::Json& body, std::vector<std::string_view>& out) {
+  out.clear();
+  const protocol::Json* parts = body.is_object() ? member(body, "parts") : nullptr;
+  if (graph_family(info) == nullptr || parts == nullptr || !parts->is_array()) {
+    return;
+  }
+  for (const protocol::Json& key : *parts) {
+    if (out.size() == kGraphMaxParts) {
+      break;
+    }
+    if (!key.is_string()) {
+      continue;
+    }
+    const std::string& k = key.get_ref<const std::string&>();
+    const bool form = !k.empty() && k.size() <= 32 && std::all_of(k.begin(), k.end(), [](char ch) {
+      return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-';
+    });
+    if (form && std::find(out.begin(), out.end(), std::string_view(k)) == out.end()) {
+      out.emplace_back(k);
+    }
+  }
+}
+
+GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json& body,
+                          std::span<const protocol::Json* const> parts) {
   GraphBody out;
   if (!body.is_object()) {
     return out;
   }
-  std::vector<GraphNode> raw;
-  std::vector<GraphNodeIn> in;
-  if (const protocol::Json* nodes = member(body, "nodes"); nodes != nullptr && nodes->is_array()) {
-    const std::size_t n = std::min(nodes->size(), kGraphMaxNodes);
-    for (std::size_t i = 0; i < n; ++i) {
-      const protocol::Json& v = (*nodes)[i];
-      if (!v.is_object()) {
-        continue;
-      }
-      GraphNode node;
-      const protocol::Json* id = member(v, "id");
-      const protocol::Json* kind = member(v, "kind");
-      const protocol::Json* t = member(v, "t");
-      const protocol::Json* label = member(v, "label");
-      if (label == nullptr || !one_line(*label, kGraphLabelMax, node.label) || id == nullptr || !id->is_string() ||
-          kind == nullptr || !kind->is_string() || t == nullptr || !t->is_number()) {
-        continue;
-      }
-      node.id = id->get<std::string>();
-      node.kind = kind->get<std::string>();
-      node.t = t->get<double>();
-      if (const protocol::Json* group = member(v, "group"); group != nullptr) {
-        if (!group->is_string()) {
-          continue;
-        }
-        node.group = group->get<std::string>();
-        node.has_group = true;
-      }
-      if (const protocol::Json* detail = member(v, "detail");
-          info.detail_family && detail != nullptr && detail->is_string() && graph_id(detail->get<std::string>())) {
-        node.detail = detail->get<std::string>();
-      }
-      if (const protocol::Json* tip = member(v, "tip"); tip != nullptr) {
-        one_line(*tip, kGraphTipMax, node.tip);
-      }
-      in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group});
-      raw.push_back(std::move(node));
+  // The parts' bodies in their order, then the topic's own (D364).
+  std::vector<const protocol::Json*> bodies;
+  for (const protocol::Json* part : parts) {
+    if (part != nullptr && part->is_object()) {
+      bodies.push_back(part);
     }
   }
+  bodies.push_back(&body);
+  const auto each = [&](const char* name, std::size_t most, const auto& take) {
+    std::size_t seen = 0;
+    for (const protocol::Json* b : bodies) {
+      const protocol::Json* list = member(*b, name);
+      if (list == nullptr || !list->is_array()) {
+        continue;
+      }
+      for (const protocol::Json& v : *list) {
+        if (seen == most) {
+          return;  // the limits counted across them all
+        }
+        ++seen;
+        take(v);
+      }
+    }
+  };
+  std::vector<GraphNode> raw;
+  std::vector<GraphNodeIn> in;
+  each("nodes", kGraphMaxNodes, [&](const protocol::Json& v) {
+    if (!v.is_object()) {
+      return;
+    }
+    GraphNode node;
+    const protocol::Json* id = member(v, "id");
+    const protocol::Json* kind = member(v, "kind");
+    const protocol::Json* t = member(v, "t");
+    const protocol::Json* label = member(v, "label");
+    if (label == nullptr || !one_line(*label, kGraphLabelMax, node.label) || id == nullptr || !id->is_string() ||
+        kind == nullptr || !kind->is_string() || t == nullptr || !t->is_number()) {
+      return;
+    }
+    node.id = id->get<std::string>();
+    node.kind = kind->get<std::string>();
+    node.t = t->get<double>();
+    if (const protocol::Json* group = member(v, "group"); group != nullptr) {
+      if (!group->is_string()) {
+        return;
+      }
+      node.group = group->get<std::string>();
+      node.has_group = true;
+    }
+    if (const protocol::Json* detail = member(v, "detail");
+        info.detail_family && detail != nullptr && detail->is_string() && graph_id(detail->get<std::string>())) {
+      node.detail = detail->get<std::string>();
+    }
+    if (const protocol::Json* tip = member(v, "tip"); tip != nullptr) {
+      one_line(*tip, kGraphTipMax, node.tip);
+    }
+    in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group});
+    raw.push_back(std::move(node));
+  });
   // The same nodes the layout takes (graph_accepted), each the first of its id.
   std::vector<std::string> kinds;
   for (const protocol::GraphKind& k : info.kinds) {
@@ -104,27 +155,23 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
   for (const protocol::GraphLinkKind& l : info.links) {
     link_kinds.insert(l.id);
   }
-  if (const protocol::Json* links = member(body, "links"); links != nullptr && links->is_array()) {
-    const std::size_t n = std::min(links->size(), kGraphMaxLinks);
-    for (std::size_t i = 0; i < n; ++i) {
-      const protocol::Json& v = (*links)[i];
-      if (!v.is_object()) {
-        continue;
-      }
-      const protocol::Json* from = member(v, "from");
-      const protocol::Json* to = member(v, "to");
-      const protocol::Json* kind = member(v, "kind");
-      if (from == nullptr || !from->is_string() || to == nullptr || !to->is_string() || kind == nullptr ||
-          !kind->is_string()) {
-        continue;
-      }
-      GraphLink link{from->get<std::string>(), to->get<std::string>(), kind->get<std::string>()};
-      if (kept.count(link.from) != 0 && kept.count(link.to) != 0 && link.from != link.to &&
-          link_kinds.count(link.kind) != 0) {
-        out.links.push_back(std::move(link));
-      }
+  each("links", kGraphMaxLinks, [&](const protocol::Json& v) {
+    if (!v.is_object()) {
+      return;
     }
-  }
+    const protocol::Json* from = member(v, "from");
+    const protocol::Json* to = member(v, "to");
+    const protocol::Json* kind = member(v, "kind");
+    if (from == nullptr || !from->is_string() || to == nullptr || !to->is_string() || kind == nullptr ||
+        !kind->is_string()) {
+      return;
+    }
+    GraphLink link{from->get<std::string>(), to->get<std::string>(), kind->get<std::string>()};
+    if (kept.count(link.from) != 0 && kept.count(link.to) != 0 && link.from != link.to &&
+        link_kinds.count(link.kind) != 0) {
+      out.links.push_back(std::move(link));
+    }
+  });
   return out;
 }
 

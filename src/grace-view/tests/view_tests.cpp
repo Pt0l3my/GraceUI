@@ -5551,6 +5551,118 @@ TEST_CASE("the graph in game: nothing until published, then its stops, its walk 
   CHECK(from == "11 min of play");
 }
 
+TEST_CASE("a graph in parts in game: its parts watched once named, drawn once whole, the last whole kept while a "
+          "new part comes (D364)") {
+  PageView view = loaded("demo", "demo.year");
+  std::ifstream file(std::string(GRACE_FIXTURES) + "/demo/topics.json");
+  REQUIRE(file);
+  std::stringstream text;
+  text << file.rdbuf();
+  const Json fixtures = Json::parse(text.str());
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto value = [&](std::string_view name) {
+    std::string out;
+    for (const PageView::Element& e : view.structure()) {
+      out = e.name == name ? e.value : out;
+    }
+    return out;
+  };
+  const auto watches = [&](std::string_view topic) {
+    const std::vector<std::string> topics = view.component_topics();
+    return std::find(topics.begin(), topics.end(), topic) != topics.end();
+  };
+  // The season in view, winter (D365); then winter's year alone, naming spring: spring watched, nothing drawn until it
+  // comes (invariant 2), no stop.
+  view.set_topic("lantern.seasons", fixtures["lantern.seasons"]);
+  CHECK(watches("lantern.year/winter"));
+  CHECK_FALSE(watches("lantern.year_part/spring"));
+  view.set_topic("lantern.year/winter", fixtures["lantern.year/winter"]);
+  lay();
+  CHECK(watches("lantern.year_part/spring"));
+  CHECK(value("graph:year").empty());
+  bool any = false;
+  for (const PageView::Element& e : view.structure()) {
+    any = any || e.name.starts_with("graph");
+  }
+  CHECK_FALSE(any);
+  // Spring comes: drawn whole, spring's things first in time, the topic's own after, links across the two.
+  view.set_topic("lantern.year_part/spring", fixtures["lantern.year_part/spring"]);
+  lay();
+  CHECK(value("graph-from:year") == "0 s of play");
+  CHECK(value("graph-to:year") == "3 h 41 min of play");
+  // A new part named: the graph last drawn whole stays until it comes, then the year reaches further.
+  Json topic = fixtures["lantern.year/winter"];
+  topic["parts"] = Json::array({"spring", "summer"});
+  view.set_topic("lantern.year/winter", topic);
+  lay();
+  CHECK(watches("lantern.year_part/summer"));
+  CHECK(value("graph-to:year") == "3 h 41 min of play");
+  view.set_topic("lantern.year_part/summer", Json::parse(R"({"nodes": [
+    {"id": "event-late", "kind": "event", "label": "The last lamp of summer", "t": 18000, "group": "tower"}],
+    "links": [{"from": "place-08", "to": "event-late", "kind": "at"}]})"));
+  lay();
+  CHECK(value("graph-to:year") == "5 h 00 min of play");
+  // Summer no longer named: read again without it, and no longer watched.
+  view.set_topic("lantern.year/winter", fixtures["lantern.year/winter"]);
+  lay();
+  CHECK(value("graph-to:year") == "3 h 41 min of play");
+  CHECK_FALSE(watches("lantern.year_part/summer"));
+}
+
+TEST_CASE("a scoped graph in game: the scope's member drawn, begun afresh at another scope, its chosen thing let go "
+          "(D365)") {
+  PageView view = loaded("demo", "demo.year");
+  with_fixture_topics(view, "demo");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto has_words = [&](std::string_view words) { return list.text.find(words) != std::string::npos; };
+  const auto value = [&](std::string_view name) {
+    std::string out;
+    for (const PageView::Element& e : view.structure()) {
+      out = e.name == name ? e.value : out;
+    }
+    return out;
+  };
+  lay();
+  CHECK(view.scope_id() == "winter");
+  CHECK(has(view.component_topics(), "lantern.year/winter"));
+  CHECK(value("graph-to:year") == "3 h 41 min of play");
+  // Winter's Harbour wall chosen: its lamp below the graph; and the legend's talks added for the moment.
+  REQUIRE(move_to(view, "graph:year"));
+  press(view, Key::activate);
+  for (int i = 0; i < 3; ++i) {
+    press(view, Key::right);
+  }
+  REQUIRE(view.graph_status("year").starts_with("Harbour wall, Places, 5 min of play, "));
+  press(view, Key::activate);
+  lay();
+  CHECK(has_words("Green, for the harbour mouth"));
+  press(view, Key::back);
+  press(view, Key::back);
+  // Autumn, from the top bar: autumn's year, its own range, nothing chosen, the exploring and focus begun afresh.
+  press(view, Key::search);
+  view.edit(EditInput{EditKey::escape});
+  for (int i = 0; i < 8 && view.focused() != "top:scope"; ++i) {
+    press(view, Key::right);
+  }
+  REQUIRE(view.focused() == "top:scope");
+  press(view, Key::activate);
+  CHECK(view.scope_id() == "autumn");
+  lay();
+  CHECK(has(view.component_topics(), "lantern.year/autumn"));
+  CHECK_FALSE(has(view.component_topics(), "lantern.year/winter"));
+  CHECK(value("graph-to:year") == "25 min of play");
+  CHECK_FALSE(has_words("Green, for the harbour mouth"));  // winter's choice is not autumn's
+  CHECK(view.graph_status("year").empty());
+  // Back to winter: its year again, as it opens.
+  press(view, Key::activate);
+  CHECK(view.scope_id() == "winter");
+  lay();
+  CHECK(value("graph-to:year") == "3 h 41 min of play");
+  CHECK_FALSE(has_words("Green, for the harbour mouth"));
+}
+
 TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its share of vertices; plain, discs and "
           "lines (D362)") {
   PageView view = loaded("demo", "demo.year");

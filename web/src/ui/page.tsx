@@ -469,6 +469,8 @@ export function PageView() {
   useEffect(() => dropDrafts(), [route?.space, page?.id]);  // a draft lives while its page is open (D217)
   useEffect(() => setNotice(null), [route?.space, page?.id]);  // a header action's refusal stays with its visit (D278)
   useEffect(() => release(), [route?.space, page?.id]);  // another page: what was held is drawn (D252)
+  // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
+  useEffect(() => setMapChosen({ at: "", chosen: null }), [scopeIn]);
   useEffect(() => {
     if (route && page && master && current !== null) {
       if (current === wanted) {
@@ -532,7 +534,9 @@ export function PageView() {
   // A graph's chosen node, the same way (D361).
   ...pageBlocks.filter((b) => b.component === "graph" && typeof b.props?.graph === "string")
     .flatMap((b) => pages?.graphs?.find((g) => g.id === b.props?.graph)?.detail_family ?? [])];
-  const choiceAt = `${space}/${page.id}`;
+  // A choice belongs to its page and, on a scoped page, to the scope in view: another journey's graph or map holds
+  // other things, so a change of scope lets it go (D365).
+  const choiceAt = `${space}/${page.id}/${scopeIn ?? ""}`;
   const mapChoice: MapChoice | null = mapFamilies.length === 0 ? null : {
     families: mapFamilies, chosen: mapChosen.at === choiceAt ? mapChosen.chosen : null,
     choose: (chosen) => setMapChosen({ at: choiceAt, chosen }),

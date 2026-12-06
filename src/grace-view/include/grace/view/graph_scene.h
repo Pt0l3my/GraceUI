@@ -9,7 +9,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "grace/protocol/messages.h"
@@ -23,6 +25,7 @@ inline constexpr std::size_t kGraphMaxNodes = 4096;
 inline constexpr std::size_t kGraphMaxLinks = 16384;
 inline constexpr std::size_t kGraphLabelMax = 64;   // characters
 inline constexpr std::size_t kGraphTipMax = 160;
+inline constexpr std::size_t kGraphMaxParts = 64;   // the members a body's parts name (D364)
 inline constexpr float kGraphNodeRadius = 0.3f;     // a node's body at size 1, in the world's units
 inline constexpr float kGraphFovY = 0.698131701f;   // 40°, as the browser's
 inline constexpr float kGraphPitchLimit = 1.396263402f;  // 80°: up stays up
@@ -54,7 +57,20 @@ struct GraphBody {
 // declared, of a bad id, label or time is left out, and so is a link to a node not kept, a link to itself or of a kind
 // not declared; a detail only where the graph has a detail family, and only of an id's form. Nothing is guessed at
 // (invariant 2).
-GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json& body);
+//
+// `parts` are the bodies of the members the topic's body names as its parts (D364), in their order (one not yet
+// published, null): their nodes and links come first, then the topic's own, an id seen before left out and the limits
+// counted across them all; a link may join nodes of two bodies. As the browser's readGraphBody with its parts.
+GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json& body,
+                          std::span<const protocol::Json* const> parts = {});
+
+// The graph's family of parts (D364): its `family`, an id's form and not its detail family; else none.
+const std::string* graph_family(const protocol::GraphInfo& info);
+
+// The keys a graph's topic body names as its parts (D364), in its order: each of 1 to 32 of a-z, 0-9, '.', '_' and
+// '-', once, at most 64; none for a graph without a family. `out` is cleared and refilled, views into `body`, so that a
+// frame's check of the parts allocates nothing once it has grown (invariant 10). As the browser's graphParts.
+void graph_part_keys(const protocol::GraphInfo& info, const protocol::Json& body, std::vector<std::string_view>& out);
 
 // The camera.
 struct GraphOrbit {

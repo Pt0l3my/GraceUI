@@ -209,8 +209,17 @@ bool check_graphs(const protocol::SpacePages& pages, std::string& why) {
         return false;
       }
     }
+    if (g.family) {  // its body's parts (D364), members of a family of their own
+      const protocol::TopicInfo* t = topic_of(*g.family);
+      if (t == nullptr || !t->family.value_or(false) || t->private_.value_or(false) ||
+          t->shape != protocol::TopicShape::state || (g.detail_family && *g.detail_family == *g.family)) {
+        why = where + ": its family of parts is a state family topic of the space's, not private, other than its "
+                      "detail family (D364)";
+        return false;
+      }
+    }
   }
-  const auto blocks_ok = [&](const std::vector<protocol::PageSection>& sections) {
+  const auto blocks_ok = [&](const protocol::Page& page, const std::vector<protocol::PageSection>& sections) {
     for (const protocol::PageSection& section : sections) {
       std::vector<const protocol::PageBlock*> all;  // pointers into the section itself, never into a copy
       for (const protocol::PageBlock& b : section.blocks) {
@@ -232,10 +241,21 @@ bool check_graphs(const protocol::SpacePages& pages, std::string& why) {
           why = "a graph block names one of the space's graphs in props.graph (D361)";
           return false;
         }
+        // Its topic a state topic of the space's own; on a scoped page a family of its own too, whose scope's member
+        // it draws (D365), but neither the master's detail nor the graph's own families.
         const protocol::TopicInfo* t = b->topic ? topic_of(*b->topic) : nullptr;
-        if (t == nullptr || t->shape != protocol::TopicShape::state || t->family.value_or(false) ||
+        const protocol::GraphInfo* g = nullptr;
+        for (const protocol::GraphInfo& each : pages.graphs ? *pages.graphs : kNone) {
+          g = each.id == named->get<std::string>() ? &each : g;
+        }
+        const bool family = t != nullptr && t->family.value_or(false);
+        const bool scoped_family = family && page.scoped.value_or(false) &&
+                                   (!page.master || page.master->detail != t->id) && g != nullptr &&
+                                   g->family != t->id && g->detail_family != t->id;
+        if (t == nullptr || t->shape != protocol::TopicShape::state || (family && !scoped_family) ||
             t->private_.value_or(false) || t->id == "settings" || t->id == "space.state") {
-          why = "a graph block's topic is a state topic of the space's own, neither a family nor private (D361)";
+          why = "a graph block's topic is a state topic of the space's own, neither a family nor private, or on a "
+                "scoped page a family whose scope's member it draws (D361, D365)";
           return false;
         }
       }
@@ -243,12 +263,12 @@ bool check_graphs(const protocol::SpacePages& pages, std::string& why) {
     return true;
   };
   for (const protocol::Page& p : pages.pages) {
-    if (p.sections && !blocks_ok(*p.sections)) {
+    if (p.sections && !blocks_ok(p, *p.sections)) {
       return false;
     }
     if (p.tabs) {
       for (const protocol::PageTab& tab : *p.tabs) {
-        if (!blocks_ok(tab.sections)) {
+        if (!blocks_ok(p, tab.sections)) {
           return false;
         }
       }

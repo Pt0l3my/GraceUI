@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 28;
-inline constexpr std::string_view kProtocolVersion = "1.28";
+inline constexpr std::uint32_t kProtocolMinor = 29;
+inline constexpr std::string_view kProtocolVersion = "1.29";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -124,6 +124,12 @@ enum class Icon : std::uint8_t {
   chat,
   cube,
   shield,
+  person,
+  pin,
+  swords,
+  candle,
+  flame,
+  broken,
 };
 std::string_view to_string(Icon value) noexcept;
 bool from_string(std::string_view text, Icon& out) noexcept;
@@ -712,7 +718,7 @@ struct GraphLinkKind {
 bool decode(const Json& in, GraphLinkKind& out, const std::string& path, DecodeError& e);
 Json encode(const GraphLinkKind& in);
 
-// A graph a space's pages may draw (1.28, D361, proposal 0020): its topic's body {nodes, links}, laid out by GraceUI alone, the same in both views, with play time along one axis.
+// A graph a space's pages may draw (1.28, D361, proposal 0020): its topic's body {nodes, links, parts}, laid out by GraceUI alone, the same in both views, with play time along one axis.
 struct GraphInfo {
   std::string id{};
   std::string name{};
@@ -720,6 +726,7 @@ struct GraphInfo {
   std::vector<GraphLinkKind> links{};
   std::optional<std::string> time{};
   std::optional<std::string> detail_family{};
+  std::optional<std::string> family{};
   bool operator==(const GraphInfo&) const = default;
 };
 bool decode(const Json& in, GraphInfo& out, const std::string& path, DecodeError& e);

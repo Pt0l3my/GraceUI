@@ -2075,9 +2075,22 @@ std::vector<std::string> PageView::component_topics() const {
   const auto add = [&](const std::vector<protocol::PageBlock>& blocks) {
     for (const protocol::PageBlock& block : blocks) {
       if (block.kind == protocol::BlockKind::component && block.topic && block.component && drawn_in_game(*block.component)) {
-        if (const std::string topic = topic_of(block); !topic.empty() &&
-                                                       std::find(out.begin(), out.end(), topic) == out.end()) {
+        const std::string topic = topic_of(block);
+        if (!topic.empty() && std::find(out.begin(), out.end(), topic) == out.end()) {
           out.push_back(topic);
+        }
+        // A graph's parts (D364): the members its body names, once it has come, as a map's trail's (D308); on a
+        // scoped page its body is the scope's member's (D365).
+        const protocol::GraphInfo* info = *block.component == protocol::Component::graph
+                                              ? graph_info(prop_text(block, "graph")) : nullptr;
+        const auto body = info != nullptr && !topic.empty() ? topics_.find(topic) : topics_.end();
+        if (const std::string* family = info != nullptr ? graph_family(*info) : nullptr;
+            family != nullptr && body != topics_.end()) {
+          std::vector<std::string_view> keys;
+          graph_part_keys(*info, body->second, keys);
+          for (const std::string_view key : keys) {
+            want(*family + "/" + std::string(key));
+          }
         }
       }
       if (block.kind == protocol::BlockKind::document && block.topic) {
@@ -2601,6 +2614,11 @@ Action PageView::follow(const RailLink& link) const {
 
 void PageView::rebuild() {
   using Kind = RailEntry::Kind;
+  // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
+  if (const auto at = map_chosen_.find(current().id);
+      at != map_chosen_.end() && current().scoped.value_or(false) && at->second.scope != scope_id()) {
+    map_chosen_.erase(at);
+  }
   rail_.clear();
   if (!context_.switcher.empty()) {
     rail_.push_back({Kind::switcher, 0});
@@ -3932,9 +3950,8 @@ std::string PageView::topic_of(const protocol::PageBlock& block) const {
   if (const std::vector<std::string> families = map_detail_families();
       std::find(families.begin(), families.end(), *block.topic) != families.end()) {
     // A family a map's layer names for its items' detail draws the chosen item's member (D312), as a master's does.
-    const auto at = map_chosen_.find(current().id);
-    return at != map_chosen_.end() && at->second.family == *block.topic ? *block.topic + "/" + at->second.key
-                                                                         : std::string();
+    const MapChoice* at = map_choice();
+    return at != nullptr && at->family == *block.topic ? *block.topic + "/" + at->key : std::string();
   }
   const bool scoped = current().scoped.value_or(false);
   const protocol::PageMaster* m = master();
@@ -10983,7 +11000,7 @@ bool PageView::map_detail_waiting(const protocol::PageSection& section) const {
   if (families.empty()) {
     return false;
   }
-  const auto chosen = map_chosen_.find(current().id);
+  const MapChoice* chosen = map_choice();
   bool any = false;
   for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
     if (blocks == nullptr) {
@@ -10993,7 +11010,7 @@ bool PageView::map_detail_waiting(const protocol::PageSection& section) const {
       if (!block.topic || std::find(families.begin(), families.end(), *block.topic) == families.end()) {
         return false;  // a block of its own: the section is drawn
       }
-      if (chosen != map_chosen_.end() && chosen->second.family == *block.topic) {
+      if (chosen != nullptr && chosen->family == *block.topic) {
         return false;  // its family's item is chosen
       }
       any = true;
@@ -11015,7 +11032,8 @@ void PageView::map_choose(const std::string& map, const MapLayerState& st, int i
   }
   for (const protocol::MapLayer& declared : info->layers.value_or(std::vector<protocol::MapLayer>{})) {
     if (declared.id == layer.id && declared.detail_family) {
-      map_chosen_[current().id] = MapChoice{*declared.detail_family, item.detail, layer.id + "/" + item.id};
+      map_chosen_[current().id] = MapChoice{*declared.detail_family, item.detail, layer.id + "/" + item.id,
+                                            scope_id()};
       rebuild();  // its detail's sections are stops now, and their member is watched
       return;
     }
@@ -11112,9 +11130,17 @@ std::string PageView::map_walk_item(std::string_view map) const {
   return st == map_layer_state_.end() || !st->second.walking ? std::string() : st->second.walk;
 }
 
-std::string PageView::map_chosen_item() const {
+const PageView::MapChoice* PageView::map_choice() const {
   const auto at = map_chosen_.find(current().id);
-  return at == map_chosen_.end() ? std::string() : at->second.item;
+  if (at == map_chosen_.end() || (current().scoped.value_or(false) && at->second.scope != scope_id())) {
+    return nullptr;  // none, or chosen in another scope's graph or map (D365)
+  }
+  return &at->second;
+}
+
+std::string PageView::map_chosen_item() const {
+  const MapChoice* at = map_choice();
+  return at == nullptr ? std::string() : at->item;
 }
 
 void PageView::structure_editor(const Focus& f, Element& e) const {
@@ -11216,18 +11242,60 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
   if (info == nullptr || !block.topic) {
     return nullptr;
   }
-  const auto body = topics_.find(*block.topic);
+  // Its topic, or on a scoped page the scope's member of its family (D365): another scope's member is another graph,
+  // its camera, focus, legend and range begun afresh, as the browser's.
+  const std::string topic = topic_of(block);
+  if (const auto was = graph_state_.find(graph); was != graph_state_.end() && was->second.topic != topic) {
+    if (moving_graph_ == graph) {
+      moving_graph_.clear();
+    }
+    graph_state_.erase(was);
+  }
+  const auto body = topic.empty() ? topics_.end() : topics_.find(topic);
   if (body == topics_.end()) {
     return nullptr;  // nothing published: nothing drawn, no stop (invariant 2)
   }
-  GraphState& st = graph_state_[graph];
-  const auto serial = topic_serials_.find(*block.topic);
-  const std::uint64_t now = serial == topic_serials_.end() ? 0 : serial->second;
-  if (st.serial == now) {
-    return &st;
+  const auto serial_of = [&](std::string_view topic) -> std::uint64_t {
+    if (topics_.find(topic) == topics_.end()) {
+      return 0;  // not published, or no longer
+    }
+    const auto serial = topic_serials_.find(topic);
+    return serial == topic_serials_.end() ? 0 : serial->second;
+  };
+  // Its parts (D364), checked each frame without allocating once grown (invariant 10): read again when the topic or
+  // one of the members its body names changes. It is laid out whole: drawn once every member named has come, and
+  // while one newly named is on its way, the graph last read whole stays, as the browser's.
+  const std::string* family = graph_family(*info);
+  graph_part_keys(*info, body->second, graph_keys_);
+  const auto known = graph_state_.find(graph);
+  const bool read_once = known != graph_state_.end() && known->second.serial != ~std::uint64_t{0};
+  const std::uint64_t now = serial_of(topic);
+  bool same = read_once && known->second.serial == now && known->second.part_serials.size() == graph_keys_.size();
+  bool all = true;
+  for (std::size_t i = 0; i < graph_keys_.size(); ++i) {
+    graph_member_.assign(*family).append("/").append(graph_keys_[i]);
+    const std::uint64_t part = serial_of(graph_member_);
+    all = all && part != 0;
+    same = same && known->second.part_serials[i] == part;
   }
+  if (same || (!all && read_once)) {
+    return &known->second;
+  }
+  if (!all) {
+    return nullptr;  // not yet whole, and nothing read before: nothing drawn, no stop (invariant 2)
+  }
+  GraphState& st = graph_state_[graph];
+  st.topic = topic;
   st.serial = now;
-  st.body = read_graph_body(*info, body->second);
+  st.part_serials.clear();
+  std::vector<const protocol::Json*> parts;
+  for (const std::string_view key : graph_keys_) {
+    graph_member_.assign(*family).append("/").append(key);
+    const auto member = topics_.find(graph_member_);
+    parts.push_back(member == topics_.end() ? nullptr : &member->second);
+    st.part_serials.push_back(serial_of(graph_member_));
+  }
+  st.body = read_graph_body(*info, body->second, parts);
   std::vector<std::string> kinds;
   for (const protocol::GraphKind& k : info->kinds) {
     kinds.push_back(k.id);
@@ -11350,7 +11418,7 @@ void PageView::graph_open(const std::string& graph, const protocol::GraphInfo& i
   if (!n.detail.empty() && info.detail_family) {
     // Its detail family's member, drawn by the page's sections below the graph, as a map's item's (D312).
     st.card = -1;
-    map_chosen_[current().id] = MapChoice{*info.detail_family, n.detail, "graph:" + graph + "/" + n.id};
+    map_chosen_[current().id] = MapChoice{*info.detail_family, n.detail, "graph:" + graph + "/" + n.id, scope_id()};
     rebuild();
     return;
   }
