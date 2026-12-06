@@ -6141,17 +6141,23 @@ void run_menu_graph(const std::wstring& dll) {
   // harbour, each linked to the one before and to the place, so that the graph has depth, links and a thread.
   const Json first = Json::parse(R"({"nodes": [
     {"id": "place-00", "kind": "place", "label": "North light", "t": 0, "group": "north"},
-    {"id": "person-00", "kind": "person", "label": "Orla Venn", "t": 120, "group": "north", "tip": "Met at North light"},
+    {"id": "person-00", "kind": "person", "label": "Orla Venn", "t": 120, "group": "north", "tip": "Met at North light",
+     "chain": "keeper.orla"},
     {"id": "talk-00", "kind": "talk", "label": "A lamp lit", "t": 200, "group": "north"},
     {"id": "place-01", "kind": "place", "label": "Harbour wall", "t": 300, "group": "harbour", "detail": "harbour-mouth"},
     {"id": "story-00", "kind": "story", "label": "The long dark", "t": 400}],
     "links": [{"from": "person-00", "to": "place-00", "kind": "met"}, {"from": "place-01", "to": "story-00", "kind": "at"}]
   })");
-  Json year = Json::parse(R"({"parts": ["first"], "nodes": [], "links": []})");
+  // Orla Venn's chain (1.30, proposal 0021): her meeting, then the nights at the North light, a strand of their own.
+  Json year = Json::parse(R"({"parts": ["first"], "nodes": [], "links": [],
+    "chains": [{"id": "keeper.orla", "title": "Orla Venn", "kind": "person"}]})");
   for (int i = 0; i < 40; ++i) {
     const std::string id = "night-" + std::to_string(i);
     year["nodes"].push_back(Json::object({{"id", id}, {"kind", "event"}, {"label", "Night " + std::to_string(i + 1)},
                                           {"t", 600 + i * 300}, {"group", i % 3 == 0 ? "north" : "harbour"}}));
+    if (i % 3 == 0) {
+      year["nodes"].back()["chain"] = "keeper.orla";
+    }
     year["links"].push_back(Json::object({{"from", id}, {"to", i % 3 == 0 ? "place-00" : "place-01"}, {"kind", "at"}}));
     if (i > 0) {
       year["links"].push_back(Json::object({{"from", "night-" + std::to_string(i - 1)}, {"to", id}, {"kind", "then"}}));
@@ -6288,6 +6294,33 @@ void run_menu_graph(const std::wstring& dll) {
         "focus %s",
         exploring ? "began" : "DID NOT BEGIN", walked ? "said so" : "NOT SAID", lamp_shown ? "shown" : "NOT SHOWN",
         drawn.off == 0 ? "on" : "TURNED OFF", drawn.vertices, drawn.layout_us, drawn.focused);
+  // 3b. Its chains (1.30, proposal 0021): Esc twice ends the exploring; ↓ is the first keeper's row; → lights its first
+  // step, Enter frames the chain, the others falling back; the row drawn within the list's bound. Then back to the
+  // graph, exploring again, for the long journey.
+  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_ESCAPE, kScanEscape);
+  menu = menu_after(game, grace, menu.lists);
+  press(window, VK_DOWN, 0x50);
+  menu = menu_after(game, grace, menu.lists);
+  const std::string on_row = menu.focused;
+  const bool row_hint = shows_soon("Show the chain, then open the step");
+  press(window, VK_RIGHT, 0x4D);
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  frames(game, 4);
+  const GraceUiTestMenu framed = grace.menu();
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-graph-chains-1920x1080.bmp");
+  check(on_row == "graph-chain:year/keeper.orla" && row_hint && framed.off == 0 && framed.vertices <= 13107,
+        "graph: a keeper's chain, its row's first step lit and the chain framed (1.30, proposal 0021)",
+        "focus %s; the row's hint %s; the menu %s; the list %u vertices of 13,107", on_row.c_str(),
+        row_hint ? "shown" : "NOT SHOWN", framed.off == 0 ? "on" : "TURNED OFF", framed.vertices);
+  press(window, VK_ESCAPE, kScanEscape);
+  for (int i = 0; i < 30 && std::string_view(menu.focused) != "graph:year"; ++i) {
+    press(window, VK_UP, 0x48);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
   // 4. The long journey (K43): the topic republished naming 11 parts, each watched and published once named; the
   // graph drawn whole once all have come, within its share of the list, and its layout's cost on GraceUI's thread.
   Json journey = Json::parse(R"({"parts": [], "nodes": [], "links": []})");

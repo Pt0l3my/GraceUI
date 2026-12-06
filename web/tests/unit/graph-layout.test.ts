@@ -5,12 +5,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { GOLDEN, RING, STEP, layoutGraph, type LayoutLink, type LayoutNode } from "../../src/graph/layout.ts";
+import { GOLDEN, RING, STEP, chainSteps, layoutGraph, type LayoutLink, type LayoutNode }
+  from "../../src/graph/layout.ts";
 
 const doc = JSON.parse(readFileSync(fileURLToPath(new URL("../../../fixtures/graph-cases.json", import.meta.url)),
   "utf8")) as { cases: { name: string; kinds: string[]; nodes: LayoutNode[]; links: LayoutLink[];
     expect: { length: number; radius: number; axis: [number, number][]; nodes: [string, number, number, number,
-      number][] } }[] };
+      number][]; chains?: string[] } }[] };
 
 const near = (a: number, b: number) => Math.abs(a - b) < 2e-6;
 
@@ -22,6 +23,7 @@ test("every shared case gives its expected places, as grace-view's layout does",
     assert.ok(near(l.radius, c.expect.radius), c.name);
     assert.deepEqual(l.axis.map(([t]) => t), c.expect.axis.map(([t]) => t), c.name);
     assert.deepEqual(l.nodes.map((n) => n.id), c.expect.nodes.map(([id]) => id), c.name);
+    assert.deepEqual(l.chains, c.expect.chains ?? [], c.name);
     l.nodes.forEach((n, i) => {
       const [, x, y, z, size] = c.expect.nodes[i]!;
       assert.ok(near(n.x, x) && near(n.y, y) && near(n.z, z) && near(n.size, size), `${c.name}: ${n.id}`);
@@ -56,4 +58,18 @@ test("nothing left out is drawn or counted: an unknown kind, a bad id, a broken 
     { id: "No", kind: "event", t: 1 }, { id: "y", kind: "event", t: 0.5 }], [{ from: "ok", to: "x" }]);
   assert.deepEqual(l.nodes.map((n) => n.id), ["ok"]);
   assert.equal(l.nodes[0]!.size, 1);  // its one link was to a node left out
+});
+
+// The same case as grace-view's graph_layout_tests.cpp, "each chain's steps".
+test("each chain's steps (1.30): in the strands' order, each by time, then id; a node of no chain in none", () => {
+  const nodes: LayoutNode[] = [
+    { id: "b2", kind: "event", t: 50, chain: "c.b" }, { id: "a1", kind: "person", t: 10, chain: "c.a" },
+    { id: "a3", kind: "event", t: 30, chain: "c.a" }, { id: "a2", kind: "place", t: 30, chain: "c.a" },
+    { id: "b1", kind: "person", t: 20, chain: "c.b" }, { id: "loose", kind: "event", t: 25 },
+  ];
+  const l = layoutGraph(["event", "person", "place"], nodes, []);
+  assert.deepEqual(l.chains, ["c.a", "c.b"]);
+  const placed = l.nodes.map((p) => nodes.find((n) => n.id === p.id)!);
+  const steps = chainSteps(l.chains, placed);
+  assert.deepEqual(steps.map((s) => s.map((i) => placed[i]!.id)), [["a1", "a2", "a3"], ["b1", "b2"]]);
 });

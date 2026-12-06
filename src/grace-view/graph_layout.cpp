@@ -36,7 +36,7 @@ std::vector<GraphNodeIn> graph_accepted(const std::vector<std::string>& kinds, c
   for (const GraphNodeIn& n : nodes) {
     const bool whole = std::isfinite(n.t) && n.t == std::floor(n.t) && n.t >= 0 && n.t <= kMaxSafe;
     if (!graph_id(n.id) || declared.count(n.kind) == 0 || !whole || (n.has_group && !graph_id(n.group)) ||
-        seen.count(n.id) != 0) {
+        (n.has_chain && !graph_id(n.chain)) || seen.count(n.id) != 0) {
       continue;
     }
     seen.insert(n.id);
@@ -93,6 +93,14 @@ GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vecto
       group_of.emplace(n.group, group_of.size());
     }
   }
+  // Each chain's strand, in the order the chains first appear (1.30).
+  std::unordered_map<std::string, std::size_t> chain_of;
+  for (const GraphNodeIn& n : sorted) {
+    if (n.has_chain && chain_of.count(n.chain) == 0) {
+      chain_of.emplace(n.chain, chain_of.size());
+      out.chains.push_back(n.chain);
+    }
+  }
   // Each node's links, at both ends; a link to a node left out, or to itself, counts for neither.
   std::set<std::string> ids;
   for (const GraphNodeIn& n : sorted) {
@@ -105,7 +113,7 @@ GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vecto
       ++degree[l.to];
     }
   }
-  // Place each, parting the close ones of one cell (group and kind).
+  // Place each, parting the close ones of one cell (group and kind, or chain).
   struct Run {
     double start = 0;
     int count = 0;
@@ -114,12 +122,15 @@ GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vecto
   const double turn = golden();
   for (const GraphNodeIn& n : sorted) {
     const std::size_t k = kind_of.at(n.kind);
-    const double r = kGraphRing * static_cast<double>(k + 1);
+    const double c = n.has_chain ? static_cast<double>(chain_of.at(n.chain)) : -1;
+    const double r = c >= 0 ? kGraphRing * std::sqrt(c + 1) : kGraphRing * static_cast<double>(k + 1);
     out.radius = std::max(out.radius, r);
     const double x = x_of.at(n.t);
-    const double theta = n.has_group ? static_cast<double>(group_of.at(n.group)) * turn
-                                     : static_cast<double>(k) * turn + std::numbers::pi;
-    const std::string cell = (n.has_group ? n.group : std::string()) + std::string(1, '\0') + n.kind;
+    const double theta = c >= 0          ? c * turn
+                         : n.has_group ? static_cast<double>(group_of.at(n.group)) * turn
+                                       : static_cast<double>(k) * turn + std::numbers::pi;
+    const std::string cell = c >= 0 ? std::string(1, '\1') + n.chain
+                                    : (n.has_group ? n.group : std::string()) + std::string(1, '\0') + n.kind;
     int count = 0;
     const auto run = runs.find(cell);
     if (run != runs.end() && x - run->second.start < kGraphNear) {
@@ -136,6 +147,31 @@ GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vecto
                                     1 + 0.15 * std::min(std::log2(1 + links_of), 4.0)});
   }
   out.length = length;
+  return out;
+}
+
+std::vector<std::vector<std::size_t>> graph_chain_steps(const GraphLayout& layout,
+                                                        const std::vector<std::string>& chain_of,
+                                                        const std::vector<double>& t_of) {
+  std::unordered_map<std::string, std::size_t> at;
+  for (std::size_t c = 0; c < layout.chains.size(); ++c) {
+    at.emplace(layout.chains[c], c);
+  }
+  std::vector<std::vector<std::size_t>> out(layout.chains.size());
+  for (std::size_t i = 0; i < layout.nodes.size() && i < chain_of.size() && i < t_of.size(); ++i) {
+    const auto c = chain_of[i].empty() ? at.end() : at.find(chain_of[i]);
+    if (c != at.end()) {
+      out[c->second].push_back(i);
+    }
+  }
+  for (std::vector<std::size_t>& steps : out) {
+    std::stable_sort(steps.begin(), steps.end(), [&](std::size_t a, std::size_t b) {
+      if (t_of[a] != t_of[b]) {
+        return t_of[a] < t_of[b];
+      }
+      return layout.nodes[a].id < layout.nodes[b].id;
+    });
+  }
   return out;
 }
 

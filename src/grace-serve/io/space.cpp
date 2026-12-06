@@ -204,8 +204,9 @@ bool check_graphs(const protocol::SpacePages& pages, std::string& why) {
     }
     if (g.detail_family) {
       const protocol::TopicInfo* t = topic_of(*g.detail_family);
-      if (t == nullptr || !t->family.value_or(false) || t->private_.value_or(false)) {
-        why = where + ": its detail family is a family topic of the space's, not private (D361)";
+      if (t == nullptr || !t->family.value_or(false)) {
+        why = where + ": its detail family is a family topic of the space's (D361); a private one from 1.30, its words "
+                      "drawn in its blocks alone (D274, proposal 0021)";
         return false;
       }
     }

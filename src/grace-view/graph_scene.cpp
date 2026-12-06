@@ -102,6 +102,34 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
       }
     }
   };
+  // The chains, before the nodes that name them (1.30).
+  std::unordered_set<std::string> declared_kinds;
+  for (const protocol::GraphKind& k : info.kinds) {
+    declared_kinds.insert(k.id);
+  }
+  std::unordered_set<std::string> chain_ids;
+  each("chains", kGraphMaxChains, [&](const protocol::Json& v) {
+    if (!v.is_object()) {
+      return;
+    }
+    GraphChain chain;
+    const protocol::Json* id = member(v, "id");
+    const protocol::Json* title = member(v, "title");
+    const protocol::Json* kind = member(v, "kind");
+    if (id == nullptr || !id->is_string() || !graph_id(id->get<std::string>()) || title == nullptr ||
+        !one_line(*title, kGraphTitleMax, chain.title) || kind == nullptr || !kind->is_string() ||
+        declared_kinds.count(kind->get<std::string>()) == 0 || chain_ids.count(id->get<std::string>()) != 0) {
+      return;
+    }
+    chain.id = id->get<std::string>();
+    chain.kind = kind->get<std::string>();
+    if (const protocol::Json* detail = member(v, "detail");
+        info.detail_family && detail != nullptr && detail->is_string() && graph_id(detail->get<std::string>())) {
+      chain.detail = detail->get<std::string>();
+    }
+    chain_ids.insert(chain.id);
+    out.chains.push_back(std::move(chain));
+  });
   std::vector<GraphNode> raw;
   std::vector<GraphNodeIn> in;
   each("nodes", kGraphMaxNodes, [&](const protocol::Json& v) {
@@ -127,6 +155,13 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
       node.group = group->get<std::string>();
       node.has_group = true;
     }
+    if (const protocol::Json* chain = member(v, "chain"); chain != nullptr) {
+      if (!chain->is_string()) {
+        return;
+      }
+      node.chain = chain->get<std::string>();
+      node.has_chain = true;
+    }
     if (const protocol::Json* detail = member(v, "detail");
         info.detail_family && detail != nullptr && detail->is_string() && graph_id(detail->get<std::string>())) {
       node.detail = detail->get<std::string>();
@@ -134,7 +169,7 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
     if (const protocol::Json* tip = member(v, "tip"); tip != nullptr) {
       one_line(*tip, kGraphTipMax, node.tip);
     }
-    in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group});
+    in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group, node.chain, node.has_chain});
     raw.push_back(std::move(node));
   });
   // The same nodes the layout takes (graph_accepted), each the first of its id.
@@ -149,6 +184,10 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
   std::unordered_set<std::string> kept;
   for (const GraphNodeIn& a : graph_accepted(kinds, in)) {
     out.nodes.push_back(raw[first.at(a.id)]);
+    if (out.nodes.back().has_chain && chain_ids.count(out.nodes.back().chain) == 0) {
+      out.nodes.back().chain.clear();  // a chain no body holds: the node kept, on no strand
+      out.nodes.back().has_chain = false;
+    }
     kept.insert(a.id);
   }
   std::unordered_set<std::string> link_kinds;
@@ -213,6 +252,30 @@ GraphOrbit graph_panned(const GraphOrbit& o, float dx, float dy, float height) n
   GraphOrbit out = o;
   out.target = {t[0] - (right[0] * dx - up[0] * dy) * per_pixel, t[1] + up[1] * dy * per_pixel,
                 t[2] - (right[2] * dx - up[2] * dy) * per_pixel};
+  return out;
+}
+
+GraphOrbit graph_fit(const GraphOrbit& o, std::span<const m4::Vec3> points, float aspect) noexcept {
+  if (points.empty()) {
+    return o;
+  }
+  m4::Vec3 lo{points[0]};
+  m4::Vec3 hi{points[0]};
+  for (const m4::Vec3& p : points) {
+    for (std::size_t k = 0; k < 3; ++k) {
+      lo[k] = std::min(lo[k], p[k]);
+      hi[k] = std::max(hi[k], p[k]);
+    }
+  }
+  const m4::Vec3 target{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+  float r = 0;
+  for (const m4::Vec3& p : points) {
+    r = std::max(r, std::hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]));
+  }
+  const float tan = std::tan(kGraphFovY / 2) * std::min(1.0f, std::max(aspect, 0.2f));
+  GraphOrbit out = o;
+  out.target = target;
+  out.distance = std::max((r + 1) / tan, 3.0f);
   return out;
 }
 

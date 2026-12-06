@@ -476,7 +476,8 @@ class PageView {
                                         graph,       // a graph block (D362): Enter begins exploring it
                                         graph_kind,  // a graph's legend entry: Enter shows or hides its kind
                                         graph_from,  // a graph's play-time range, its start: ← → step it
-                                        graph_to };  // and its end
+                                        graph_to,    // and its end
+                                        graph_chain };  // a chain's row (1.30): ← → its steps, Enter frames, opens
   struct Focus {
     FocusKind kind;
     std::string id;     // an action's, tab's or section's id, a setting's key, a related page, a cell's topic/key, a
@@ -724,7 +725,15 @@ class PageView {
     std::vector<std::size_t> node_of;  // the layout's node → its body's
     std::vector<std::size_t> kind_of;  // the layout's node → its kind's place in the graph's declaration
     std::vector<GraphLinkAt> links;    // between the layout's nodes
-    std::vector<std::vector<std::size_t>> neighbours;
+    std::vector<std::vector<std::size_t>> neighbours;  // each once, in order, as the browser's
+    std::vector<std::vector<std::size_t>> steps;       // each chain's steps, its strand's order (1.30)
+    std::string framed;  // the chain the player framed (proposal 0021 §2.5): the others fall back; empty for none
+    struct StepHit {
+      Rect r;
+      int node = -1;
+      std::size_t chain = 0;
+    };
+    std::vector<StepHit> step_hits;  // where the rows drew their steps, for a click
     GraphOrbit orbit;
     bool placed = false;
     std::set<std::string, std::less<>> hidden;
@@ -756,6 +765,10 @@ class PageView {
   void graph_shown(const protocol::GraphInfo& info, GraphState& st) const;
   void graph_focus_on(const protocol::GraphInfo& info, GraphState& st, int node, bool keep_anchor);
   void graph_open(const std::string& graph, const protocol::GraphInfo& info, GraphState& st, int node);
+  // A chain framed (proposal 0021 §2.5): its shown steps fill the view at once, its first lit unless one of its steps
+  // is; empty lets the framing go.
+  void graph_frame(const protocol::GraphInfo& info, GraphState& st, const std::string& chain);
+  static std::vector<std::size_t> graph_row(const GraphState& st, std::size_t chain);  // a chain's shown steps
   bool graph_key(const Input& in);
   bool graph_pointer(const Pointer& in);
   // A layer topic's items as last read, kept while its body is unchanged (by the serial set_topic gives it).

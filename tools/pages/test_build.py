@@ -593,7 +593,8 @@ class Seeded(unittest.TestCase):
         broken(lambda sp, fx: nodes(fx)[0].update(label="x" * 65), "its label is one line of 1 to 64")
         broken(lambda sp, fx: nodes(fx)[0].update(t=1.5), "its t is a whole number of seconds")
         broken(lambda sp, fx: nodes(fx)[1].update(id=nodes(fx)[0]["id"]), "its id is of a-z")
-        broken(lambda sp, fx: nodes(fx)[0].update(colour="gold"), "a node is {id, kind, label, t, group, detail, tip}")
+        broken(lambda sp, fx: nodes(fx)[0].update(colour="gold"),
+               "a node is {id, kind, label, t, group, chain, detail, tip}")
         broken(lambda sp, fx: links(fx)[0].update(to="nowhere"),
                "a link is {from, to, kind} between two of its graph's nodes")
         broken(lambda sp, fx: links(fx)[0].update(kind="loves"),
@@ -613,7 +614,7 @@ class Seeded(unittest.TestCase):
         broken(lambda sp, fx: fx.pop("lantern.year_part/spring"),
                "fixture lantern.year_part/spring: a part of graph topic lantern.year/winter is {nodes, links}")
         broken(lambda sp, fx: spring(fx).update(parts=["summer"]),
-               "fixture lantern.year_part/spring: a graph's body is {nodes, links}")
+               "fixture lantern.year_part/spring: a graph's body is {nodes, links, chains}")
         broken(lambda sp, fx: fx["lantern.year/winter"].update(parts=["spring", "spring"]), "at most 64 distinct keys")
         broken(lambda sp, fx: fx["lantern.year/winter"].update(parts=["Spring"]), "at most 64 distinct keys")
         # A scoped graph (D365): its topic a family on a scoped page, each member's fixture checked; autumn's too.
@@ -630,6 +631,31 @@ class Seeded(unittest.TestCase):
                "at most 4096 nodes and 16384 links, counted across its parts")
         # A node's detail only where its graph has a detail family.
         broken(lambda sp, fx: graph(sp).pop("detail_family"), "its detail names a member of its graph's detail family")
+        # Its chains (1.30, proposal 0021): the keepers', declared in the topic's own body, the spring's steps naming
+        # them across the part; each whole, and every node's chain one of them.
+        chains = lambda fx: fx["lantern.year/winter"]["chains"]  # noqa: E731
+        self.assertEqual(len(chains(fx)), 12)
+        self.assertTrue(any("chain" in n for n in spring(fx)["nodes"]))
+        broken(lambda sp, fx: chains(fx)[0].update(kind="weather"), "its kind is one of its graph's kinds (proposal")
+        broken(lambda sp, fx: chains(fx)[0].update(title="x" * 81), "its title is one line of 1 to 80 characters")
+        broken(lambda sp, fx: chains(fx)[1].update(id=chains(fx)[0]["id"]), "once in its graph (proposal 0021)")
+        broken(lambda sp, fx: chains(fx)[0].update(colour="gold"), "a chain is {id, title, kind, detail}")
+        broken(lambda sp, fx: chains(fx)[0].update(detail="Not An Id"), "its detail names a member of its graph's")
+        broken(lambda sp, fx: spring(fx)["nodes"][-1].update(chain="keeper.nobody"),
+               "its chain is one of its graph's chains")
+        broken(lambda sp, fx: chains(fx).extend({"id": f"bulk-{i}", "title": "B", "kind": "event"} for i in range(250)),
+               "a graph holds at most 256 chains")
+        broken(lambda sp, fx: fx["lantern.year/winter"].update(chains={"a": 1}), "a graph's body is {nodes, links, "
+                                                                                  "chains}")
+        # Chains below 1.30 are named, so that an older GraceUI refuses the pages rather than lose them.
+        broken(lambda sp, fx: sp.update(minor=29), "a graph's chains arrived in protocol 1.30")
+        # A private detail family (1.30, proposal 0021 §2.6): allowed, its words in its blocks alone; named below 1.30.
+        sp, desc, fx = demo()
+        sp["topics"][[t["id"] for t in sp["topics"]].index("lantern.lamp")]["private"] = True
+        self.assertFalse(any("detail family" in f for f in failures(sp, desc, fx)), failures(sp, desc, fx))
+        sp["minor"] = 29
+        self.assertTrue(any("a graph's private detail family arrived in protocol 1.30" in f
+                            for f in failures(sp, desc, fx)))
         # A graph page draws only from 1.28.
         sp, desc, fx = demo()
         sp["minor"] = 27

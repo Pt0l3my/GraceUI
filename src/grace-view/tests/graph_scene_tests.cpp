@@ -82,6 +82,43 @@ TEST_CASE("a graph's body is read whole or left out, as the browser reads it (D3
 }
 
 // The same cases as web/tests/unit/graph-view.test.ts, "a body in parts".
+TEST_CASE("chains (1.30): whole or left out, the first of an id, across the parts; a node's chain let go if none "
+          "holds it") {
+  const grace::protocol::GraphInfo year = info_of(true);
+  const Json part = Json::parse(R"({"chains": [{"id": "c.orla", "title": "Orla Venn", "kind": "person",
+                                                "detail": "orla"}],
+    "nodes": [{"id": "orla", "kind": "person", "label": "Orla Venn", "t": 60, "chain": "c.orla"}], "links": []})");
+  Json topic = Json::parse(R"({"chains": [
+      {"id": "c.orla", "title": "Again", "kind": "person"},
+      {"id": "c.foes", "title": "Great foes felled", "kind": "event"},
+      {"id": "c.bad", "title": "Two\nlines", "kind": "event"},
+      {"id": "c.odd", "title": "Weather", "kind": "weather"},
+      {"id": "Bad Id", "title": "Bad", "kind": "event"}],
+    "nodes": [
+      {"id": "m1", "kind": "event", "label": "A lamp lit", "t": 300, "chain": "c.orla"},
+      {"id": "m2", "kind": "event", "label": "The tide", "t": 400, "chain": "c.none"},
+      {"id": "m3", "kind": "event", "label": "Odd", "t": 500, "chain": 7},
+      {"id": "m4", "kind": "event", "label": "A foe felled", "t": 900, "chain": "c.foes"}],
+    "links": []})");
+  topic["chains"].push_back(Json{{"id", "c.long"}, {"title", std::string(81, 'x')}, {"kind", "event"}});
+  const std::vector<const Json*> parts{&part};
+  const GraphBody read = read_graph_body(year, topic, parts);
+  REQUIRE(read.chains.size() == 2);
+  CHECK(read.chains[0].id == "c.orla");
+  CHECK(read.chains[0].title == "Orla Venn");  // the part's stands
+  CHECK(read.chains[0].kind == "person");
+  CHECK(read.chains[0].detail == "orla");
+  CHECK(read.chains[1].id == "c.foes");
+  CHECK(read.chains[1].detail.empty());
+  REQUIRE(read.nodes.size() == 4);
+  CHECK((read.nodes[0].id == "orla" && read.nodes[0].chain == "c.orla" && read.nodes[0].has_chain));
+  CHECK((read.nodes[1].id == "m1" && read.nodes[1].chain == "c.orla"));
+  CHECK((read.nodes[2].id == "m2" && !read.nodes[2].has_chain && read.nodes[2].chain.empty()));  // kept, let go
+  CHECK((read.nodes[3].id == "m4" && read.nodes[3].chain == "c.foes"));  // m3's chain is no string: left out
+  // A detail only where the graph has a detail family.
+  CHECK(read_graph_body(info_of(false), part).chains[0].detail.empty());
+}
+
 TEST_CASE("a body in parts (D364): the parts' first, in order, then the topic's own; each id once; links across") {
   grace::protocol::GraphInfo year = info_of(true);
   year.links = {{"then", "Then", grace::protocol::GraphLinkStyle::thread}};

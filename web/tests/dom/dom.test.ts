@@ -2096,6 +2096,66 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a graph's chains (1.30, proposal 0021): a row each, its steps lit in turn, the chain framed, a step "
+       + "opened", async () => {
+    const { page, problems, close } = await fresh();
+    try {
+      await page.locator(".rail__foot [data-rail='category:records']").click();
+      await page.locator(".rail__foot [data-rail='page:demo.year']").click();
+      await page.locator("main[data-page='demo.year']").waitFor();
+      await page.locator("canvas.graph__canvas[data-graph='year']").waitFor();
+      // A row a keeper, in the order of their first steps, as grace-view's; its title and its count of shown steps.
+      const titles = page.locator(".graph__chain-title");
+      assert.equal(await titles.count(), 12);
+      const orla = page.locator(".graph__chain-title[data-chain='keeper.person-00']");
+      assert.equal(await orla.getAttribute("aria-pressed"), "false");
+      assert.match((await orla.textContent()) ?? "", /^Orla Venn\d+ steps$/);
+      const steps = page.locator(".graph__chain:has([data-chain='keeper.person-00']) .graph__step");
+      assert.ok(await steps.count() > 1);
+      assert.equal(await steps.first().locator(".graph__step-n").textContent(), "1");
+      // → on its title lights its first step, in the row and the graph's status.
+      const status = () => page.locator(".graph__status").textContent();
+      await orla.focus();
+      await page.keyboard.press("ArrowRight");
+      const first = await steps.first().locator(".graph__step-label").textContent();
+      assert.equal(await steps.first().getAttribute("aria-current"), "true");
+      assert.ok((await status())?.startsWith(`${first},`), await status() ?? "");
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await steps.nth(1).getAttribute("aria-current"), "true");
+      await page.keyboard.press("ArrowLeft");
+      assert.equal(await steps.first().getAttribute("aria-current"), "true");
+      // Enter frames the chain (pressed); again, with one of its steps lit, opens that step.
+      await page.keyboard.press("Enter");
+      assert.equal(await orla.getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator(".graph__chain--framed").count(), 1);
+      await page.keyboard.press("Enter");
+      await page.locator(".graph__detail").waitFor();
+      assert.equal(await page.locator(".graph__detail").getAttribute("aria-label"), first);
+      // Escape closes the card first, then lets the framing go.
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".graph__detail").count(), 0);
+      assert.equal(await orla.getAttribute("aria-pressed"), "true");
+      await page.keyboard.press("Escape");
+      assert.equal(await orla.getAttribute("aria-pressed"), "false");
+      // A click on a step lights and opens it; a click on another row's title frames that chain alone.
+      await steps.nth(1).click();
+      const second = await steps.nth(1).locator(".graph__step-label").textContent();
+      assert.equal(await steps.nth(1).getAttribute("aria-current"), "true");
+      await page.locator(".graph__detail").waitFor();
+      assert.equal(await page.locator(".graph__detail").getAttribute("aria-label"), second);
+      await titles.nth(1).click();
+      assert.equal(await titles.nth(1).getAttribute("aria-pressed"), "true");
+      assert.equal(await orla.getAttribute("aria-pressed"), "false");
+      // The legend's kinds rule the rows too: the talks, hidden at first, join them when shown.
+      const before = await steps.count();
+      await page.locator(".graph__key[data-kind='talk']").click();
+      assert.ok(await steps.count() > before);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("the year's graph: drawn, its legend, the keys' walk, a node's card, a place's lamp, another season (D361, "
        + "D365)", async () => {
     const { page, problems, close } = await fresh();

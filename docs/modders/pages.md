@@ -153,7 +153,7 @@ invented year of the lantern keepers, on its page The year.
 | `kinds` | The kinds of node, 1 to 16, in order, the first nearest the time axis: each `{id, name, icon, shown}`, `icon` one of GraceUI's line icons (D277; since 1.29 also `person`, `pin`, `swords`, `candle`, `flame` and `broken`, D363) and `shown = false` to keep that kind out of the drawing until the player adds it in the legend |
 | `links` | The kinds of link, 1 to 8: each `{id, name, style}`, `style` `line` (the default) or `thread`, drawn heavier and in gold, for the order things came in |
 | `time` | The time axis's words, 1 to 32 characters ("Play time" if none) |
-| `detail_family` | A family of the space's own: a node's `detail` opens that family's member `<family>/<detail>` in the page's sections below the graph, as a map item's detail does (D312) |
+| `detail_family` | A family of the space's own: a node's `detail` opens that family's member `<family>/<detail>` in the page's sections below the graph, as a map item's detail does (D312); private from 1.30, for a step's words (D274, D368) |
 | `family` | 1.29 (D364): a state family of the space's own, not its `detail_family`, whose members are the body's parts (below) |
 
 The block names the graph and is bound to a state topic of the space's own: `{ kind = "component", component =
@@ -187,6 +187,16 @@ them, however many there are (D366). A part republished under its key is read ag
 stays chosen by its id. In game a journey of a few thousand things is drawn to its end, far things as dots and each
 thread one line (D367); keep a part to a few hundred things. GraceUI's demo sends its year's spring as
 `lantern.year_part/spring`.
+
+**Chains** (1.30, D368, proposal 0021), for a journey read as an order rather than a web. The body may hold `chains`, at
+most 256 across its bodies, each `{id, title, kind, detail}` (`kind` one of the graph's kinds, for its tone; `detail` a
+member of the detail family); a node names its chain with `chain`. A chain's steps are its nodes in order of `t`, then
+`id`, on one strand along play time, the strands apart across the axis; the strand is implied, so send no link for it,
+only the few links between chains that tell something. Below the view each chain has a row: its title, then its steps
+numbered, wrapped to the width. A row is one stop: ← and → light its steps, Enter frames the chain (the others fall
+back) and then opens the step lit; a click on a step opens it. A step's details are its `detail`, fetched when it is
+opened: with a private detail family (from 1.30) they may hold an NPC's and the player's words, which stay in their
+blocks. Build with `--minor 30`; the lint names chains below it. GraceUI's demo gives each keeper of its year a chain.
 
 **Pointer and keys.** A drag turns the graph, a drag with the right button or Shift held moves it, and the wheel zooms.
 On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the links of the one chosen, Enter opens it (its

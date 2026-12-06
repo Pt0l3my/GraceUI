@@ -6,12 +6,13 @@
 // and the play-time range narrow what is drawn; the space is never told. Drawn only when something changes: nothing
 // moves on its own (invariant 14). Only what the space sent is drawn or counted (invariant 2).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { layoutGraph } from "../graph/layout.ts";
+import { chainSteps, layoutGraph } from "../graph/layout.ts";
 import { readGraphBody, type GraphBody, type GraphInfo } from "../graph/body.ts";
 import { GraphScene, graphColours, type GraphColours, type SceneLink, type SceneNode } from "../graph/scene.ts";
 import { axisTicks, drawLabels, drawPlain, onScreen, pick, placeLabels, placeTicks, tickWords, type OnScreen } from
   "../graph/overlay.ts";
-import { clampGraphOrbit, graphHome, graphMatrices, panned, turned, zoomed, type GraphOrbit } from "../graph/orbit.ts";
+import { clampGraphOrbit, graphFit, graphHome, graphMatrices, panned, turned, zoomed, type GraphOrbit }
+  from "../graph/orbit.ts";
 import { project } from "../map/camera.ts";
 import { playTime } from "../map/layers.ts";
 import type { Json } from "../protocol.ts";
@@ -43,13 +44,20 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   const nodes = useMemo(() => layout.nodes.map((p) => byId.get(p.id)!), [layout, byId]);
   const index = useMemo(() => new Map(layout.nodes.map((p, i) => [p.id, i])), [layout]);
   const threads = useMemo(() => new Set(info.links.filter((l) => l.style === "thread").map((l) => l.id)), [info]);
+  // The chains in the order of their strands, each with its steps (1.30, proposal 0021): a strand is a thread through
+  // its steps in order, drawn as the journey's order is, in gold.
+  const chainOf = useMemo(() => new Map(graph.chains.map((c) => [c.id, c])), [graph]);
+  const steps = useMemo(() => chainSteps(layout.chains, nodes), [layout, nodes]);
   const scene: { nodes: SceneNode[]; links: SceneLink[] } = useMemo(() => ({
     nodes: layout.nodes.map((p, i) => {
       const k = kindIndex.get(nodes[i]!.kind) ?? 0;
       return { x: p.x, y: p.y, z: p.z, size: p.size, tone: k, icon: info.kinds[k]?.icon ?? "spark" };
     }),
-    links: graph.links.map((l) => ({ a: index.get(l.from)!, b: index.get(l.to)!, thread: threads.has(l.kind) })),
-  }), [layout, nodes, graph, index, kindIndex, info, threads]);
+    links: [
+      ...graph.links.map((l) => ({ a: index.get(l.from)!, b: index.get(l.to)!, thread: threads.has(l.kind) })),
+      ...steps.flatMap((s) => s.slice(1).map((b, j) => ({ a: s[j]!, b, thread: true }))),
+    ],
+  }), [layout, nodes, graph, index, kindIndex, info, threads, steps]);
   const neighbours = useMemo(() => {
     const out: number[][] = scene.nodes.map(() => []);
     for (const l of scene.links) {
@@ -89,6 +97,13 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   };
   const [status, setStatus] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // The chain the player framed (1.30, proposal 0021 §2.5): the others fall back while it is.
+  const [framed, setFramed] = useState<string | null>(null);
+  const rows = useMemo(() => layout.chains.flatMap((id, c) => {
+    const chain = chainOf.get(id);
+    return chain === undefined ? [] : [{ chain, steps: steps[c] ?? [] }];
+  }), [layout, chainOf, steps]);
+  const faint = useMemo(() => framed === null ? undefined : nodes.map((n) => n.chain !== framed), [framed, nodes]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -99,8 +114,8 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   const atRef = useRef<OnScreen[]>([]);
   const frameRef = useRef<number | null>(null);
   const [full, setFull] = useState(!plain);
-  const live = useRef({ focus, hover, shown, glow, full });
-  live.current = { focus, hover, shown, glow, full: full && !plain };
+  const live = useRef({ focus, hover, shown, faint, glow, full });
+  live.current = { focus, hover, shown, faint, glow, full: full && !plain };
   // What the next frame draws, read when it is drawn, never from an earlier render's closure.
   const data = useRef({ scene, layout, nodes, neighbours });
   data.current = { scene, layout, nodes, neighbours };
@@ -128,13 +143,13 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
       const floorY = -(layout.radius + 1.6);
       if (st.full && sceneRef.current !== null) {
         sceneRef.current.draw(m, o.distance, Math.round(w * ratio), Math.round(h * ratio),
-                              { shown: st.shown, focus: st.focus, hover: st.hover, glow: st.glow },
+                              { shown: st.shown, faint: st.faint, focus: st.focus, hover: st.hover, glow: st.glow },
                               { xs: ticks.map((t) => t.x) });
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, w, h);
       } else {
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        drawPlain(ctx, scene.nodes, scene.links, at, st.shown, colours, st.focus, st.hover, w, h);
+        drawPlain(ctx, scene.nodes, scene.links, at, st.shown, colours, st.focus, st.hover, w, h, st.faint);
       }
       const font = `${getComputedStyle(overlay).fontSize || "13px"} ${getComputedStyle(overlay).fontFamily}`;
       ctx.font = font;
@@ -206,9 +221,20 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
     }
     if (detailId !== null && detail < 0) setDetailId(null);
     if (anchorAt !== null && anchor === null) setAnchorAt(null);
+    if (framed !== null && !layout.chains.includes(framed)) setFramed(null);  // a chain gone lets go its framing
     draw();
   }, [scene]);
-  useEffect(() => draw(), [focus, hover, shown, glow, full]);
+  useEffect(() => draw(), [focus, hover, shown, faint, glow, full]);
+  // The lit step's row in view, as a step chosen in the graph brings its row (proposal 0021 §2.5).
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const id = focus >= 0 ? nodes[focus]?.id : undefined;
+    if (id === undefined || nodes[focus]?.chain === undefined) return;
+    const step = rootRef.current?.querySelector(`[data-step="${CSS.escape(id)}"]`);
+    if (step instanceof HTMLElement && typeof step.scrollIntoView === "function") {
+      step.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [focus]);
 
   const move = (next: GraphOrbit): void => {
     orbitRef.current = clampGraphOrbit(next, extent);
@@ -235,6 +261,46 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
     if (p !== undefined && o !== null && n !== undefined &&
         (!p.front || p.x < w * 0.08 || p.x > w * 0.92 || p.y < h * 0.08 || p.y > h * 0.92)) {
       move({ ...o, target: [n.x, n.y, n.z] });
+    }
+  };
+
+  // A chain framed: its shown steps fill the view at once (a jump, never a glide: invariant 14), its first lit unless
+  // one of its steps is; the others fall back. Null lets the framing go.
+  const frame = (id: string | null): void => {
+    setFramed(id);
+    const c = id === null ? -1 : layout.chains.indexOf(id);
+    const s = c < 0 ? [] : (steps[c] ?? []).filter((i) => shown[i]);
+    if (s.length === 0) return;
+    if (!s.includes(focus)) focusOn(s[0]!);
+    const o = orbitRef.current;
+    const [w, h] = sizeRef.current;
+    if (o !== null) {
+      move(graphFit(o, s.map((i) => [scene.nodes[i]!.x, scene.nodes[i]!.y, scene.nodes[i]!.z]), w / Math.max(h, 1)));
+    }
+  };
+
+  // A row's title is its stop (proposal 0021 §2.8): ← and → light its steps in turn, Enter frames the chain and, once
+  // framed with one of its steps lit, opens that step; Escape lets the framing go.
+  const onRowKey = (e: KeyboardEvent, id: string, s: number[]): void => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (s.length === 0) return;
+      e.preventDefault();
+      const at = s.indexOf(focus);
+      const next = at < 0 ? (e.key === "ArrowRight" ? 0 : s.length - 1)
+        : Math.min(s.length - 1, Math.max(0, at + (e.key === "ArrowRight" ? 1 : -1)));
+      focusOn(s[next]!);
+      return;
+    }
+    if (e.key === "Enter" && framed === id && s.includes(focus)) {
+      e.preventDefault();
+      open(focus);
+      return;
+    }
+    if (e.key === "Escape" && (framed !== null || detail >= 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (detail >= 0) setDetail(-1);  // the step's card first, then the framing, as the game's
+      else frame(null);
     }
   };
 
@@ -283,11 +349,12 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
       open(focus);
       return;
     }
-    if (e.key === "Escape" && (detail >= 0 || focus >= 0)) {
+    if (e.key === "Escape" && (detail >= 0 || focus >= 0 || framed !== null)) {
       e.preventDefault();
       e.stopPropagation();
       if (detail >= 0) setDetail(-1);
-      else focusOn(-1);
+      else if (focus >= 0) focusOn(-1);
+      else frame(null);
       return;
     }
     let next: GraphOrbit | null = null;
@@ -380,7 +447,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   void chosen;
 
   return (
-    <div class="graph" role="group" aria-label={title}>
+    <div class="graph" role="group" aria-label={title} ref={rootRef}>
       {problem !== null && <p class="graph__problem">{problem}</p>}
       <div class="graph__stage">
         {/* Its stops are the game's menu's too (D362): the graph, each kind of the legend and the range's two ends, in
@@ -399,6 +466,47 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
         graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and −
         zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
       </p>
+      {rows.some(({ steps: s }) => s.some((i) => shown[i])) && (
+        <div class="graph__chains" role="group" aria-label="Chains">
+          {rows.map(({ chain, steps: all }) => {
+            const s = all.filter((i) => shown[i]);
+            if (s.length === 0) return null;
+            const tone = ((kindIndex.get(chain.kind) ?? 0) % 6) + 1;
+            return (
+              <div key={chain.id} class={`graph__chain${framed === chain.id ? " graph__chain--framed" : ""}`}>
+                <button type="button" class={`graph__chain-title graph__key--tone${tone}`}
+                        aria-pressed={framed === chain.id} data-chain={chain.id}
+                        data-focus={`graph-chain:${info.id}/${chain.id}`}
+                        onClick={() => frame(framed === chain.id ? null : chain.id)}
+                        onKeyDown={(e) => onRowKey(e, chain.id, s)}>
+                  <span class="graph__swatch" aria-hidden="true" />
+                  <span data-focus-label="">{chain.title}</span>
+                  <span class="graph__count">{s.length === 1 ? "1 step" : `${s.length} steps`}</span>
+                </button>
+                <ol class="graph__steps" aria-label={`The steps of ${chain.title}`}>
+                  {s.map((i) => {
+                    const n = nodes[i]!;
+                    const k = ((kindIndex.get(n.kind) ?? 0) % 6) + 1;
+                    const lit = i === focus ? " graph__step--lit" : i === hover ? " graph__step--hover" : "";
+                    return (
+                      <li key={n.id}>
+                        <button type="button" tabIndex={-1} class={`graph__step graph__key--tone${k}${lit}`}
+                                data-step={n.id} aria-current={i === focus ? "true" : undefined}
+                                onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}
+                                onClick={() => { focusOn(i); open(i); }}>
+                          <span class="graph__step-n">{all.indexOf(i) + 1}</span>
+                          <span class="graph__swatch" aria-hidden="true" />
+                          <span class="graph__step-label">{n.label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div class="graph__legend" role="group" aria-label="Shown in the graph">
         {info.kinds.map((k, i) => (
           <button type="button" key={k.id} class={`graph__key graph__key--tone${(i % 6) + 1}`}

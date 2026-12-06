@@ -38,7 +38,7 @@ test("a body's nodes and links: what is not whole is left out, never guessed at"
   assert.deepEqual(body.nodes.map((n) => n.id), ["a", "b"]);
   assert.equal(body.nodes[1]!.detail, "k1");
   assert.deepEqual(body.links, [{ from: "a", to: "b", kind: "part" }]);
-  assert.deepEqual(readGraphBody(info, undefined), { nodes: [], links: [] });
+  assert.deepEqual(readGraphBody(info, undefined), { nodes: [], links: [], chains: [] });
   const many = { nodes: Array.from({ length: MAX_NODES + 10 }, (_, i) => ({ id: `n${i}`, kind: "event", label: "E",
     t: i })), links: [] };
   assert.equal(readGraphBody(info, many).nodes.length, MAX_NODES);
@@ -69,6 +69,38 @@ test("a body in parts (D364): the parts' first, in order, then the topic's own; 
   // A family that is its detail family is no family.
   const same = { id: "y", family: "f", detail_family: "f", kinds: [{ id: "e", name: "E", icon: "spark" }] };
   assert.equal(readGraphInfo(same)!.family, null);
+});
+
+// The same cases as grace-view's graph_scene_tests.cpp, "chains".
+test("chains (1.30): whole or left out, the first of an id, across the parts; a node's chain let go if none "
+     + "holds it", () => {
+  const part = { chains: [{ id: "c.orla", title: "Orla Venn", kind: "person", detail: "orla" }],
+    nodes: [{ id: "orla", kind: "person", label: "Orla Venn", t: 60, chain: "c.orla" }], links: [] };
+  const topic = {
+    chains: [
+      { id: "c.orla", title: "Again", kind: "person" },                 // an id twice: the part's stands
+      { id: "c.foes", title: "Great foes felled", kind: "event" },
+      { id: "c.bad", title: "Two\nlines", kind: "event" },               // not one line
+      { id: "c.long", title: "x".repeat(81), kind: "event" },           // too long a title
+      { id: "c.odd", title: "Weather", kind: "weather" },               // a kind not declared
+      { id: "Bad Id", title: "Bad", kind: "event" },
+    ],
+    nodes: [
+      { id: "m1", kind: "event", label: "A lamp lit", t: 300, chain: "c.orla" },
+      { id: "m2", kind: "event", label: "The tide", t: 400, chain: "c.none" },  // no chain holds it: kept, let go
+      { id: "m3", kind: "event", label: "Odd", t: 500, chain: 7 },              // not a string: left out
+      { id: "m4", kind: "event", label: "A foe felled", t: 900, chain: "c.foes" },
+    ],
+    links: [],
+  };
+  const body = readGraphBody(info, topic, [part]);
+  assert.deepEqual(body.chains, [{ id: "c.orla", title: "Orla Venn", kind: "person", detail: "orla" },
+                                 { id: "c.foes", title: "Great foes felled", kind: "event" }]);
+  assert.deepEqual(body.nodes.map((n) => [n.id, n.chain ?? null]),
+    [["orla", "c.orla"], ["m1", "c.orla"], ["m2", null], ["m4", "c.foes"]]);
+  // A detail only where the graph has a detail family.
+  const bare = readGraphInfo({ id: "bare", kinds: [{ id: "person", name: "People", icon: "person" }] })!;
+  assert.equal(readGraphBody(bare, part).chains[0]!.detail, undefined);
 });
 
 const point = (x: number, y: number, depth: number, r = 10): OnScreen => ({ x, y, depth, r, front: true });

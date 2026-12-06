@@ -32,6 +32,30 @@ export function graphHome(extent: GraphExtent, aspect: number): GraphOrbit {
   return { target: [0, -extent.radius * 0.3, 0], distance, yaw: HOME_YAW, pitch: HOME_PITCH };
 }
 
+/**
+ * The view that frames some points (a chain's steps, proposal 0021 §2.5): its yaw and pitch kept, its target their
+ * middle, its distance the one that holds them all with a body's margin, at least 3; the same points, the same view, a
+ * jump on the player's press and never a glide (invariant 14). As grace-view's graph_fit.
+ */
+export function graphFit(o: GraphOrbit, points: readonly Vec3[], aspect: number): GraphOrbit {
+  if (points.length === 0) return o;
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    for (let k = 0; k < 3; ++k) {
+      lo[k] = Math.min(lo[k]!, p[k]!);
+      hi[k] = Math.max(hi[k]!, p[k]!);
+    }
+  }
+  const target: Vec3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  let r = 0;
+  for (const p of points) {
+    r = Math.max(r, Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]));
+  }
+  const tan = Math.tan(GRAPH_FOV_Y / 2) * Math.min(1, Math.max(aspect, 0.2));
+  return { ...o, target, distance: Math.max((r + 1) / tan, 3) };
+}
+
 export function eyeOfGraph(o: GraphOrbit): Vec3 {
   const c = Math.cos(o.pitch);
   return [o.target[0] + o.distance * c * Math.sin(o.yaw), o.target[1] + o.distance * Math.sin(o.pitch),
