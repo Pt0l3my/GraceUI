@@ -594,7 +594,7 @@ class Seeded(unittest.TestCase):
         broken(lambda sp, fx: nodes(fx)[0].update(t=1.5), "its t is a whole number of seconds")
         broken(lambda sp, fx: nodes(fx)[1].update(id=nodes(fx)[0]["id"]), "its id is of a-z")
         broken(lambda sp, fx: nodes(fx)[0].update(colour="gold"),
-               "a node is {id, kind, label, t, group, chain, detail, tip}")
+               "a node is {id, kind, label, t, group, chain, detail, tip, image}")
         broken(lambda sp, fx: links(fx)[0].update(to="nowhere"),
                "a link is {from, to, kind} between two of its graph's nodes")
         broken(lambda sp, fx: links(fx)[0].update(kind="loves"),
@@ -649,6 +649,16 @@ class Seeded(unittest.TestCase):
                                                                                   "chains}")
         # Chains below 1.30 are named, so that an older GraceUI refuses the pages rather than lose them.
         broken(lambda sp, fx: sp.update(minor=29), "a graph's chains arrived in protocol 1.30")
+        # A node's image (1.31, proposal 0021 §3.4): a picture key, D369's rule; named below 1.31.
+        broken(lambda sp, fx: nodes(fx)[0].update(image="Year.s1"), "its image is a picture key")
+        broken(lambda sp, fx: nodes(fx)[0].update(image="con.s1"), "its image is a picture key")
+        broken(lambda sp, fx: nodes(fx)[0].update(image=["year.s1"]), "its image is a picture key")
+        broken(lambda sp, fx: (nodes(fx)[0].update(image="year.s1"), sp.update(minor=30)),
+               "a node's image arrived in protocol 1.31")
+        sp, desc, fx = demo()
+        nodes(fx)[0]["image"] = "year.s1"
+        spring(fx)["nodes"][0]["image"] = "year.con"  # a device's name after the first '.' is a key's
+        self.assertFalse(any("image" in f for f in failures(sp, desc, fx)), failures(sp, desc, fx))
         # A private detail family (1.30, proposal 0021 §2.6): allowed, its words in its blocks alone; named below 1.30.
         sp, desc, fx = demo()
         sp["topics"][[t["id"] for t in sp["topics"]].index("lantern.lamp")]["private"] = True
@@ -660,6 +670,14 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         sp["minor"] = 27
         self.assertTrue(any("graph" in f and "28" in f for f in failures(sp, desc, fx)))
+
+    def test_a_documents_quotation(self):  # D372
+        sp, desc, fx = demo()
+        fx["lantern.guide/oil"]["blocks"].append({"quote": "Trim the wick before the bell.", "by": "Orla Venn"})
+        self.assertFalse(any("quotation" in f for f in failures(sp, desc, fx)), failures(sp, desc, fx))
+        sp["minor"] = 30
+        self.assertTrue(any("fixture lantern.guide/oil: a document's quotation arrived in protocol 1.31" in f
+                            for f in failures(sp, desc, fx)), failures(sp, desc, fx))
 
     def test_a_maps_layers(self):  # D307 to D310
         sp, desc, fx = demo()

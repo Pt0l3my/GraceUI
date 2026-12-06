@@ -1776,6 +1776,37 @@ button.lives-in, button.link, button.quick__home {
   margin: 0;
 }
 
+/* A quotation (1.31, D372): set in from the column, in the serif's italic, its speaker after it in the small sans. */
+.doc__quote {
+  margin: 0 0 var(--space-12) var(--space-24);
+}
+
+.doc__quote blockquote {
+  margin: 0;
+  font-family: var(--stack-serif);
+  font-size: var(--type-quote-size);
+  line-height: var(--type-quote-line);
+  font-weight: var(--type-quote-weight);
+  font-style: var(--type-quote-style);
+  color: var(--ink-body);
+}
+
+.doc__quote p {
+  margin: 0;
+}
+
+/* Plain text draws it in Noto Sans, which ships no italic: upright, as the game's menu draws it (D267). */
+[data-plain-text] .doc__quote blockquote {
+  font-style: normal;
+}
+
+.doc__quote figcaption {
+  margin-top: var(--space-4);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-mute);
+}
+
 .doc__code {
   margin: 0 0 var(--space-12);
   padding: var(--space-8) var(--space-12);

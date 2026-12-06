@@ -44,6 +44,7 @@ struct GraphNode {
   bool has_chain = false;
   std::string detail;  // a member of the graph's detail family, or empty
   std::string tip;
+  std::string image;   // a picture key of its space's (1.31), or empty: its face, where the picture is there
 };
 
 // A chain (1.30, proposal 0021 §2.1): its steps are the nodes naming it, in order of time, then id.

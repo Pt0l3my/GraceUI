@@ -24,11 +24,12 @@ struct DocSpan {
 };
 
 struct DocBlock {
-  enum class Kind : std::uint8_t { heading, paragraph, list, note, code, table };
+  enum class Kind : std::uint8_t { heading, paragraph, list, note, code, table, quote };
   Kind kind = Kind::paragraph;
   int level = 2;                              // a heading's
-  std::string text;                           // a heading's or a code block's
-  std::vector<DocSpan> spans;                 // a paragraph's or a note's
+  std::string text;                           // a heading's, a code block's or a quotation's
+  std::string by;                             // a quotation's speaker, or empty (1.31)
+  std::vector<DocSpan> spans;                 // a paragraph's or a note's; a quotation's words as one plain span
   bool ordered = false;                       // a list's
   std::vector<std::vector<DocSpan>> items;    // a list's
   std::vector<std::string> column_ids;        // a table's
@@ -51,6 +52,7 @@ inline constexpr std::size_t kDocMaxCode = 16 * 1024;  // bytes
 inline constexpr std::size_t kDocMaxItems = 100;
 inline constexpr std::size_t kDocMaxColumns = 8;
 inline constexpr std::size_t kDocMaxRows = 200;
+inline constexpr std::size_t kDocMaxBy = 64;  // a quotation's speaker, one line (1.31)
 
 DocumentView parse_document(const protocol::Json& body);
 

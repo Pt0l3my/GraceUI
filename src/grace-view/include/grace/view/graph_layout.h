@@ -56,6 +56,10 @@ inline constexpr double kGraphPart = 0.8;
 // Whether an id or a group has the protocol's form: [a-z0-9._/-]{1,64}.
 bool graph_id(const std::string& id);
 
+// Whether a node's image is a picture key (1.31; grace-pictures' valid_key, D369): 1 to 64 of a-z, 0-9, '.', '_' and
+// '-', and not a name Windows keeps for a device (con, prn, aux, nul, com0 to com9, lpt0 to lpt9) before its first '.'.
+bool picture_key(const std::string& key);
+
 // The nodes a layout takes, in their given order: of a declared kind, an id of the protocol's form, a whole play time
 // of 0 or more, a group of the id's form if any; the first of an id twice.
 std::vector<GraphNodeIn> graph_accepted(const std::vector<std::string>& kinds, const std::vector<GraphNodeIn>& nodes);

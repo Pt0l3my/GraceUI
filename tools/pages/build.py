@@ -815,6 +815,14 @@ def lint(space_pages, description, fixtures, known_spaces):
                     ("start" in body and not isinstance(body["start"], bool)):
                 failures.append(f"{space}: fixture {p['flow']['topic']}: a flow's state names its own steps, its "
                                 "blocked words at most 160 characters and start a boolean (D278)")
+        # A document's quotation (1.31, D372): named below 1.31, as a node's image is, so that an older GraceUI
+        # refuses the pages rather than leave the words out.
+        quoted = sorted(k for k, v in fixtures.items() if isinstance(v, dict) and isinstance(v.get("blocks"), list)
+                        and any(isinstance(b, dict) and "quote" in b for b in v["blocks"]))
+        if quoted and space_pages.get("minor", 0) < 31:
+            failures.append(f"{space}: fixture {quoted[0]}: a document's quotation arrived in protocol 1.31, after "
+                            f"this page data's minor {space_pages.get('minor', 0)}; build with --minor 31 or more "
+                            "(D331, D372)")
     lint_maps(space, space_pages, topics, families, fixtures, failures, settings, commands)
     lint_graphs(space, space_pages, topics, families, fixtures, failures)
     lint_pc_only(space, space_pages, description, failures)
@@ -887,6 +895,15 @@ def lint_maps(space, space_pages, topics, families, fixtures, failures, settings
 
 
 GRAPH_NODE_ID = re.compile(r"^[a-z0-9._/-]{1,64}$")
+PICTURE_KEY = re.compile(r"^[a-z0-9._-]{1,64}$")
+WINDOWS_DEVICE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])$")
+
+
+def picture_key(key):
+    """A picture key of a space's (1.31; grace-pictures' valid_key, D369): 1 to 64 of a-z, 0-9, '.', '_' and '-', and
+    not a name Windows keeps for a device before its first '.'."""
+    return isinstance(key, str) and PICTURE_KEY.match(key) is not None and \
+        WINDOWS_DEVICE.match(key.split(".", 1)[0]) is None
 GRAPH_LIMITS = {"nodes": 4096, "links": 16384, "label": 64, "tip": 160, "detail": 64, "parts": 64, "chains": 256,
                 "title": 80}
 # A topic reaches a view as one frame, at most 256 KiB to a page (§6.8, protocol::frame_limit): so is each body of a
@@ -956,6 +973,13 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
                                         f"after this page data's minor {space_pages.get('minor', 0)}; build with "
                                         "--minor 30 or more, so that an older GraceUI refuses the pages rather than "
                                         "draw the journey without its chains (D331, proposal 0021)")
+                    pictured = [n for n, b in graph_bodies(tid, body, family, fixtures)
+                                if isinstance(b.get("nodes"), list) and
+                                any(isinstance(x, dict) and "image" in x for x in b["nodes"])]
+                    if pictured and space_pages.get("minor", 0) < 31:
+                        failures.append(f"{space}: fixture {pictured[0]}: a node's image arrived in protocol 1.31, "
+                                        f"after this page data's minor {space_pages.get('minor', 0)}; build with "
+                                        "--minor 31 or more (D331, proposal 0021 §3.4)")
 
 
 def graph_bodies(tid, body, family, fixtures):
@@ -1050,9 +1074,12 @@ def graph_node_problems(nodes, ids, kinds, details, chains=frozenset()):
     out = []
     for i, n in enumerate(nodes):
         what = f"node {n.get('id', i + 1) if isinstance(n, dict) else i + 1}"
-        if not isinstance(n, dict) or set(n) - {"id", "kind", "label", "t", "group", "chain", "detail", "tip"}:
-            out.append(f"{what}: a node is {{id, kind, label, t, group, chain, detail, tip}}")
+        if not isinstance(n, dict) or set(n) - {"id", "kind", "label", "t", "group", "chain", "detail", "tip", "image"}:
+            out.append(f"{what}: a node is {{id, kind, label, t, group, chain, detail, tip, image}}")
             continue
+        if "image" in n and not picture_key(n["image"]):
+            out.append(f"{what}: its image is a picture key: 1 to 64 of a-z, 0-9, '.', '_' and '-', not a device's "
+                       "name before its first '.' (1.31, D369)")
         if "chain" in n and n["chain"] not in chains:
             out.append(f"{what}: its chain is one of its graph's chains (proposal 0021)")
         nid, label, t = n.get("id"), n.get("label"), n.get("t")

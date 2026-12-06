@@ -43,16 +43,16 @@ constexpr char kNoticeFileName[] = "fonts\\NotoSans-Regular.ttf";  // as logged:
 // The menu's files (§3.4, D167), by family and weight; Cinzel publishes no static 500 or 600, so Regular and Bold serve.
 enum MenuFile : std::uint8_t {
   noto_regular, noto_semibold, noto_mono, cinzel_regular, cinzel_bold, garamond_regular, garamond_medium,
-  garamond_semibold, kMenuFiles
+  garamond_semibold, garamond_italic, kMenuFiles
 };
 constexpr const wchar_t* kMenuPaths[kMenuFiles] = {
     L"fonts\\NotoSans-Regular.ttf",    L"fonts\\NotoSans-SemiBold.ttf",   L"fonts\\NotoSansMono-Regular.ttf",
     L"fonts\\Cinzel-Regular.ttf",      L"fonts\\Cinzel-Bold.ttf",         L"fonts\\EBGaramond-Regular.ttf",
-    L"fonts\\EBGaramond-Medium.ttf",   L"fonts\\EBGaramond-SemiBold.ttf"};
+    L"fonts\\EBGaramond-Medium.ttf",   L"fonts\\EBGaramond-SemiBold.ttf", L"fonts\\EBGaramond-Italic.ttf"};
 constexpr const char* kMenuNames[kMenuFiles] = {  // as logged: relative to GraceUI's folder (PV5)
     "fonts\\NotoSans-Regular.ttf",    "fonts\\NotoSans-SemiBold.ttf",   "fonts\\NotoSansMono-Regular.ttf",
     "fonts\\Cinzel-Regular.ttf",      "fonts\\Cinzel-Bold.ttf",         "fonts\\EBGaramond-Regular.ttf",
-    "fonts\\EBGaramond-Medium.ttf",   "fonts\\EBGaramond-SemiBold.ttf"};
+    "fonts\\EBGaramond-Medium.ttf",   "fonts\\EBGaramond-SemiBold.ttf", "fonts\\EBGaramond-Italic.ttf"};
 
 // Whether a role is drawn in a serif or display face, which Plain text draws in Noto Sans instead (§3.4, D267).
 bool serif_role(const grace::tokens::Type& type) noexcept {
@@ -72,7 +72,11 @@ MenuFile file_of(const grace::tokens::Type& type) noexcept {
   using grace::tokens::Font;
   switch (type.font) {
     case Font::display: return type.weight >= 600 ? cinzel_bold : cinzel_regular;
-    case Font::serif: return type.weight >= 600 ? garamond_semibold : type.weight >= 500 ? garamond_medium : garamond_regular;
+    case Font::serif:
+      if (type.italic) {
+        return garamond_italic;  // a quotation's (1.31, D372); the tokens give the serif alone an italic
+      }
+      return type.weight >= 600 ? garamond_semibold : type.weight >= 500 ? garamond_medium : garamond_regular;
     case Font::sans: return type.weight >= 600 ? noto_semibold : noto_regular;
     case Font::mono: return noto_mono;
   }

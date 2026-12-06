@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // document.ts: a document block's body (G44, D251), checked and put in one shape: its title and its blocks (headings,
-// paragraphs, lists, notes, code, plain tables), each paragraph a list of spans (plain, strong, code, or a link to
-// another document of the family, perhaps to one of its headings; never a URL). Pure. grace-view's document.cpp does
+// paragraphs, lists, notes, code, plain tables, and since 1.31 quotations), each paragraph a list of spans (plain,
+// strong, code, or a link to another document of the family, perhaps to one of its headings; never a URL).
+// Pure. grace-view's document.cpp does
 // the same, and both run fixtures/document-cases.json. A block that breaks a rule is left out; a document over 64 KiB
 // is not drawn at all.
 import type { Json, JsonObject } from "../protocol.ts";
@@ -14,6 +15,7 @@ export type DocBlock =
   | { kind: "list"; ordered: boolean; items: Span[][] }
   | { kind: "note"; spans: Span[] }
   | { kind: "code"; text: string }
+  | { kind: "quote"; text: string; by?: string }  // 1.31 (D372): words set apart in the italic, never searched
   | { kind: "table"; columns: { id: string; label: string }[]; rows: string[][] };
 export interface DocumentView { title: string; blocks: DocBlock[]; error?: "too_large" | "not_a_document" }
 
@@ -25,6 +27,7 @@ export const MAX_CODE = 16 * 1024;  // bytes
 export const MAX_ITEMS = 100;
 export const MAX_COLUMNS = 8;
 export const MAX_ROWS = 200;
+export const MAX_BY = 64;           // a quotation's speaker, one line (1.31)
 
 const DOC_ID = /^[a-z0-9._-]{1,64}$/;
 const encoder = new TextEncoder();
@@ -77,7 +80,7 @@ function blockOf(b: Json): DocBlock | null {
   if (!isObject(b)) {
     return null;
   }
-  const kinds = ["heading", "paragraph", "list", "note", "code", "table"].filter((k) => k in b);
+  const kinds = ["heading", "paragraph", "list", "note", "code", "table", "quote"].filter((k) => k in b);
   if (kinds.length !== 1) {
     return null;
   }
@@ -110,6 +113,17 @@ function blockOf(b: Json): DocBlock | null {
     case "code":
       return typeof b.code === "string" && b.code !== "" && encoder.encode(b.code).length <= MAX_CODE
         ? { kind: "code", text: b.code } : null;
+    case "quote": {
+      // Plain words (1.31, D372), at most MAX_TEXT characters; its speaker, when given, one line of at most MAX_BY.
+      if (typeof b.quote !== "string" || b.quote === "" || chars(b.quote) > MAX_TEXT) {
+        return null;
+      }
+      if (b.by === undefined) {
+        return { kind: "quote", text: b.quote };
+      }
+      return typeof b.by === "string" && b.by !== "" && chars(b.by) <= MAX_BY && !/[\r\n]/.test(b.by)
+        ? { kind: "quote", text: b.quote, by: b.by } : null;
+    }
     case "table": {
       const t = b.table;
       if (!isObject(t) || !Array.isArray(t.columns) || !Array.isArray(t.rows) || t.columns.length === 0 ||

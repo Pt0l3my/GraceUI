@@ -169,6 +169,10 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
     if (const protocol::Json* tip = member(v, "tip"); tip != nullptr) {
       one_line(*tip, kGraphTipMax, node.tip);
     }
+    if (const protocol::Json* image = member(v, "image");
+        image != nullptr && image->is_string() && picture_key(image->get<std::string>())) {
+      node.image = image->get<std::string>();  // a key that is not one is let go: the node keeps its body
+    }
     in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group, node.chain, node.has_chain});
     raw.push_back(std::move(node));
   });

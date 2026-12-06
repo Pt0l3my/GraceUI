@@ -92,7 +92,8 @@ std::optional<DocBlock> block_of(const Json& b) {
   if (!b.is_object()) {
     return std::nullopt;
   }
-  static constexpr std::array<const char*, 6> kKinds = {"heading", "paragraph", "list", "note", "code", "table"};
+  static constexpr std::array<const char*, 7> kKinds = {"heading", "paragraph", "list", "note", "code", "table",
+                                                         "quote"};
   int found = -1;
   for (std::size_t k = 0; k < kKinds.size(); ++k) {
     if (b.contains(kKinds[k])) {
@@ -140,6 +141,26 @@ std::optional<DocBlock> block_of(const Json& b) {
           return std::nullopt;
         }
         out.items.push_back(std::move(*spans));
+      }
+      return out;
+    }
+    case 6: {
+      // A quotation (1.31, D372): plain words, at most kDocMaxText characters, and its speaker, one line, if given.
+      const Json& quote = b["quote"];
+      if (!quote.is_string() || quote.get_ref<const std::string&>().empty() ||
+          chars(quote.get<std::string>()) > kDocMaxText) {
+        return std::nullopt;
+      }
+      out.kind = DocBlock::Kind::quote;
+      out.text = quote.get<std::string>();
+      out.spans.push_back(DocSpan{out.text, DocSpan::Style::plain, {}, {}});  // one plain span, wrapped as a paragraph
+      if (b.contains("by")) {
+        const Json& by = b["by"];
+        if (!by.is_string() || by.get_ref<const std::string&>().empty() || chars(by.get<std::string>()) > kDocMaxBy ||
+            by.get_ref<const std::string&>().find_first_of("\r\n") != std::string::npos) {
+          return std::nullopt;
+        }
+        out.by = by.get<std::string>();
       }
       return out;
     }
@@ -254,6 +275,12 @@ Json document_json(const DocumentView& doc) {
       }
       case DocBlock::Kind::code:
         j = Json::object({{"kind", "code"}, {"text", b.text}});
+        break;
+      case DocBlock::Kind::quote:
+        j = Json::object({{"kind", "quote"}, {"text", b.text}});
+        if (!b.by.empty()) {
+          j["by"] = b.by;
+        }
         break;
       case DocBlock::Kind::table: {
         Json columns = Json::array();

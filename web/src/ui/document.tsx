@@ -84,6 +84,14 @@ function Block({ b, space, page, doc, keys, links }: { b: DocBlock; space: strin
     }
     case "code":
       return <CodeBlock text={b.text} />;
+    case "quote":
+      // A quotation (1.31, D372): set in, in the body's italic, its speaker after it; never searched.
+      return (
+        <figure class="doc__quote">
+          <blockquote><p>{b.text}</p></blockquote>
+          {b.by !== undefined && <figcaption>{"\u2014 "}{b.by}</figcaption>}
+        </figure>
+      );
     case "table":
       return (
         <table class="table doc__table">

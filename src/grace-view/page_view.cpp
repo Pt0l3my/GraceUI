@@ -8705,6 +8705,19 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   y += h + std::round(6 * s) + gap;
                   break;
                 }
+                case DocBlock::Kind::quote: {
+                  // A quotation (1.31, D372): set in from the column, in the body's italic, its speaker after it.
+                  const float in = std::round(24 * s);
+                  y += std::round(4 * s);
+                  y += flow(b.spans, bx + in, bw - in, TypeRole::quote);
+                  if (!b.by.empty()) {
+                    c.text("\u2014 " + b.by, TypeRole::ui_sm, bx + in, y + std::round(2 * s), bw - in,
+                           Colour::ink_mute);
+                    y += line_height(TypeRole::ui_sm, s) + std::round(2 * s);
+                  }
+                  y += std::round(4 * s) + gap;
+                  break;
+                }
                 case DocBlock::Kind::list:
                   for (std::size_t i = 0; i < b.items.size(); ++i) {
                     const std::string mark = b.ordered ? std::to_string(i + 1) + "." : "•";
