@@ -219,8 +219,9 @@ struct Cursor {
   }
   // A line through `points` (D316), `width` wide, its older points fainter with `fade` (from a third of `alpha` to
   // whole along it), a point with `lift` starting a new run.
+  // With `shade`, each point's alpha is scaled by its own (a graph's thread in its fog, D367), not by a fade.
   void polyline(const MapScreenPoint* points, std::uint32_t count, float width, Colour c, std::uint8_t alpha,
-                bool fade) {
+                bool fade, const float* shade = nullptr) {
     if (count < 2) {
       return;
     }
@@ -237,7 +238,9 @@ struct Cursor {
     float y1 = y0;
     for (std::uint32_t k = 0; k < count; ++k) {
       const MapScreenPoint& p = points[k];
-      const float a = fade ? (90.0f + 165.0f * static_cast<float>(k) / static_cast<float>(count - 1)) / 255.0f : 1.0f;
+      const float a = shade != nullptr ? shade[k]
+                      : fade   ? (90.0f + 165.0f * static_cast<float>(k) / static_cast<float>(count - 1)) / 255.0f
+                               : 1.0f;
       out.mesh_vertices.push_back(MeshVertex{p.x, p.y, a, p.lift ? 1.0f : 0.0f});
       x0 = std::min(x0, p.x);
       y0 = std::min(y0, p.y);
@@ -7635,7 +7638,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       graph_shown(info, st);
       const GraphProjection proj = graph_projection(st.orbit, extent, frame);
       graph_on_screen(proj, st.layout, st.at);
-      graph_plan(st.at, st.shown, st.links, st.focus, kGraphVertices, st.plan);
+      graph_plan(st.at, st.shown, st.links, st.focus, kGraphVertices, st.plan, std::max(2.0f, 3 * s));
       c.fill(frame, Colour::graph_ground);
       const Rect& outer = out.clips[c.clip];
       const float cx0 = std::max(frame.x, outer.x);
@@ -7734,7 +7737,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         for (const std::size_t i : st.plan.order) {
           const GraphPlaced& n = st.layout.nodes[i];
           const GraphProjection::Point p = proj.project(static_cast<float>(n.x), floor_y, static_cast<float>(n.z));
-          if (p.front && st.plan.node[i] == 2) {
+          if (p.front && st.plan.node[i] == GraphLook::whole) {
             const float height = static_cast<float>(n.y) - floor_y;
             const float r = kGraphNodeRadius * static_cast<float>(n.size) * proj.focal / p.depth * (1.3f + height * 0.1f);
             c.sprite(sprites->orbs[r > 14 * s ? 1 : 0][static_cast<std::size_t>(GraphOrb::glow)], sprites->texture,
@@ -7742,17 +7745,38 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           }
         }
       }
-      // The links: a glow and a core of light, threads in gold; the focus's lit, the rest dimmed while one is focused.
+      // The links: a glow and a core of light, threads in gold; the focus's full, the thread full while none is focused,
+      // and the rest faint, so that a dense web of people's links stays a quiet ground (D366, the browser's linkAlpha).
+      // Each thread one line through its drawn nodes in order, in its fog (D367); the focus's links over it.
+      if (!st.plan.thread.empty()) {
+        const float dim = st.focus < 0 ? 1.0f : 0.35f;
+        std::vector<MapScreenPoint> line(st.plan.thread.size());
+        std::vector<float> shade(st.plan.thread.size());
+        for (std::size_t j = 0; j < st.plan.thread.size(); ++j) {
+          const GraphOnScreen& p = st.at[st.plan.thread[j]];
+          line[j] = MapScreenPoint{p.x, p.y, st.plan.thread_lift[j] != 0};
+          shade[j] = full ? clear_of_fog(p.depth) : 1.0f;
+        }
+        const auto n = static_cast<std::uint32_t>(line.size());
+        if (!full) {
+          c.polyline(line.data(), n, std::round(2.5f * s * 2) / 2, Colour::graph_tone_1, alpha_of(255 * dim), false);
+        } else {
+          if (st.plan.thread_glow) {
+            c.polyline(line.data(), n, 7.0f * s, Colour::gold, alpha_of(60 * dim), false, shade.data());
+          }
+          c.polyline(line.data(), n, 2.4f * s, Colour::gold_hi, alpha_of(215 * dim), false, shade.data());
+        }
+      }
       for (std::size_t k = 0; k < st.links.size(); ++k) {
         const std::uint8_t look = st.plan.link[k];
         if (look == 0) {
           continue;
         }
         const GraphLinkAt& l = st.links[k];
-        const GraphOnScreen& a = st.at[l.a];
-        const GraphOnScreen& b = st.at[l.b];
+        const GraphOnScreen& a = st.at[st.plan.as[l.a]];
+        const GraphOnScreen& b = st.at[st.plan.as[l.b]];
         const bool lit = st.focus >= 0 && (static_cast<int>(l.a) == st.focus || static_cast<int>(l.b) == st.focus);
-        const float dim = st.focus >= 0 && !lit ? 0.35f : 1.0f;
+        const float dim = lit || (l.thread && st.focus < 0) ? 1.0f : 0.35f;
         const float clear = clear_of_fog((a.depth + b.depth) / 2);
         const MapScreenPoint line[2] = {{a.x, a.y, false}, {b.x, b.y, false}};
         if (!full) {
@@ -7781,7 +7805,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const auto sprite = [&](GraphOrb which, float extent, Colour colour, float alpha) {
             c.sprite(orb[static_cast<std::size_t>(which)], sprites->texture, p.x, p.y, extent, colour, alpha_of(alpha));
           };
-          if (st.plan.node[i] == 2) {
+          if (st.plan.node[i] == GraphLook::whole) {
             sprite(GraphOrb::glow, r * (focused ? 2.6f : 2.0f), tone, (focused ? 150 : 85) * clear);
             sprite(GraphOrb::body, r, Colour::graph_ground, 255);
             sprite(GraphOrb::body, r, tone, 105 * clear + 20);
@@ -7794,14 +7818,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               c.sprite(sprites->icons[isize][static_cast<std::size_t>(icon)], sprites->texture, p.x, p.y + 0.5f * s,
                        r * 0.6f, Colour::graph_ground, alpha_of(185 * clear));
             }
-          } else {
+          } else if (st.plan.node[i] == GraphLook::disc) {
             sprite(GraphOrb::body, r, tone, 140 * clear + 40);
             sprite(GraphOrb::lit, r, tone, 255 * clear);
+          } else {
+            sprite(GraphOrb::body, r, tone, 200 * clear + 40);  // a far dot, one sprite (D367)
           }
+        } else if (st.plan.node[i] == GraphLook::dot) {
+          c.circle(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, tone);
         } else {
           c.circle(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, Colour::graph_plate);
           c.stroke(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, tone, (focused ? 3.0f : 1.75f) * s, r);
-          if (st.plan.node[i] == 2 && r >= 8 * s) {
+          if (st.plan.node[i] == GraphLook::whole && r >= 8 * s) {
             c.icon(icon, p.x - r * 0.575f, p.y - r * 0.575f, r * 1.15f, tone);
           }
         }
@@ -7841,7 +7869,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       st.widths.resize(st.layout.nodes.size());
       for (std::size_t i = 0; i < st.layout.nodes.size(); ++i) {
-        st.widths[i] = st.plan.node[i] != 0
+        st.widths[i] = st.plan.node[i] != GraphLook::none
                            ? std::ceil(c.width(st.body.nodes[st.node_of[i]].label, TypeRole::ui_sm)) + 2 * pad
                            : 0;
       }
@@ -7854,7 +7882,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       std::vector<bool> drawn(st.layout.nodes.size());
       for (std::size_t i = 0; i < drawn.size(); ++i) {
-        drawn[i] = st.plan.node[i] != 0;
+        drawn[i] = st.plan.node[i] != GraphLook::none;
       }
       graph_place_labels(st.at, drawn, st.widths, wanted, 14, frame, plate_h, std::round(4 * s), taken, st.labels);
       for (const GraphLabel& label : st.labels) {
@@ -11286,6 +11314,14 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
   }
   GraphState& st = graph_state_[graph];
   st.topic = topic;
+  // The focus, the open card and the walk's anchor follow their things by id across a new body (D366): a journey that
+  // grows, or whose oldest moments fall out, moves the layout's order under them.
+  const auto id_at = [&](int i) {
+    return i >= 0 && static_cast<std::size_t>(i) < st.layout.nodes.size() ? st.layout.nodes[i].id : std::string();
+  };
+  const std::string focus_id = id_at(st.focus);
+  const std::string card_id = id_at(st.card);
+  const std::string anchor_id = id_at(st.anchor);
   st.serial = now;
   st.part_serials.clear();
   std::vector<const protocol::Json*> parts;
@@ -11349,17 +11385,18 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
     }
     st.hidden_set = true;
   }
-  const int count = static_cast<int>(st.layout.nodes.size());
-  if (st.focus >= count) {
-    st.focus = -1;
-    st.said.clear();
+  const auto now_at = [&](const std::string& id) {
+    const auto at = id.empty() ? placed_at.end() : placed_at.find(id);
+    return at == placed_at.end() ? -1 : static_cast<int>(at->second);
+  };
+  st.focus = now_at(focus_id);
+  st.card = now_at(card_id);
+  st.anchor = now_at(anchor_id);
+  if (st.anchor < 0) {
+    st.anchor_at = -1;
   }
-  if (st.card >= count) {
-    st.card = -1;
-  }
-  if (st.anchor >= count) {
-    st.anchor = -1;
-  }
+  graph_shown(*info, st);
+  st.said = graph_said(*info, st, st.focus);  // its words for what it is now: its links may have changed
   return &st;
 }
 
@@ -11377,15 +11414,9 @@ void PageView::graph_shown(const protocol::GraphInfo& info, GraphState& st) cons
   }
 }
 
-void PageView::graph_focus_on(const protocol::GraphInfo& info, GraphState& st, int node, bool keep_anchor) {
-  st.focus = node;
-  if (!keep_anchor) {
-    st.anchor = -1;
-    st.anchor_at = -1;
-  }
-  st.said.clear();
+std::string PageView::graph_said(const protocol::GraphInfo& info, const GraphState& st, int node) {
   if (node < 0 || static_cast<std::size_t>(node) >= st.layout.nodes.size()) {
-    return;
+    return {};
   }
   const auto i = static_cast<std::size_t>(node);
   const GraphNode& n = st.body.nodes[st.node_of[i]];
@@ -11394,8 +11425,21 @@ void PageView::graph_focus_on(const protocol::GraphInfo& info, GraphState& st, i
     links += j < st.shown.size() && st.shown[j] ? 1 : 0;
   }
   // As the browser's: "‹label›, ‹kind›, ‹time› of play, ‹n› links".
-  st.said = n.label + ", " + info.kinds[st.kind_of[i]].name + ", " + play_words(n.t) + ", " +
-            (links == 1 ? std::string("1 link") : std::to_string(links) + " links");
+  return n.label + ", " + info.kinds[st.kind_of[i]].name + ", " + play_words(n.t) + ", " +
+         (links == 1 ? std::string("1 link") : std::to_string(links) + " links");
+}
+
+void PageView::graph_focus_on(const protocol::GraphInfo& info, GraphState& st, int node, bool keep_anchor) {
+  st.focus = node;
+  if (!keep_anchor) {
+    st.anchor = -1;
+    st.anchor_at = -1;
+  }
+  st.said = graph_said(info, st, node);
+  if (node < 0 || static_cast<std::size_t>(node) >= st.layout.nodes.size()) {
+    return;
+  }
+  const auto i = static_cast<std::size_t>(node);
   // Brought into view, at once, where it is off the frame (a jump, never a glide: invariant 14).
   if (i < st.at.size() && st.frame.w > 0) {
     const GraphOnScreen& p = st.at[i];

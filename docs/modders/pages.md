@@ -182,7 +182,11 @@ is left out, a link may join nodes of two bodies, and the limits count across th
 the newest stretch in the topic's own body: a change then sends only the topic. When the topic's own grows large,
 publish a new part with its things first, then the topic naming it with its own body emptied. A view draws the graph
 once every part it names has come, laid out whole, and while a part newly named is on its way it keeps the graph it last
-drew whole, so the player never sees it jump. GraceUI's demo sends its year's spring as `lantern.year_part/spring`.
+drew whole, so the player never sees it jump. A tab watches every part at once; the server sends them as the tab reads
+them, however many there are (D366). A part republished under its key is read again, and the thing the player chose
+stays chosen by its id. In game a journey of a few thousand things is drawn to its end, far things as dots and each
+thread one line (D367); keep a part to a few hundred things. GraceUI's demo sends its year's spring as
+`lantern.year_part/spring`.
 
 **Pointer and keys.** A drag turns the graph, a drag with the right button or Shift held moves it, and the wheel zooms.
 On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the links of the one chosen, Enter opens it (its

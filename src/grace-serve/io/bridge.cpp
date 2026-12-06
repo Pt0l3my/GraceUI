@@ -214,11 +214,21 @@ void Engine::send_states(Connection& c, Clock::time_point now) {
         (sub.sent && now - sub.sent_at < config_.timings.state_interval)) {
       continue;
     }
+    // A paired device never gets a report preview's shared text (D263): its own frame, where the state has one.
+    const std::shared_ptr<const std::string>& frame =
+        c.network && cache.device_frame != nullptr ? cache.device_frame : cache.frame;
+    if (frame != nullptr && c.queued > 0 && c.queued + frame->size() > config_.send_queue / 2) {
+      // A burst (a graph's parts, D364): the rest waits until the tab has read what is queued, rather than the queue
+      // passing its limit and the tab being closed for it (D366). The newest of each is sent then.
+      if (c.held_since == Clock::time_point::max()) {
+        c.held_since = now;
+      }
+      return;
+    }
     sub.sent = true;
     sub.sent_rev = cache.rev;
     sub.sent_at = now;
-    // A paired device never gets a report preview's shared text (D263): its own frame, where the state has one.
-    enqueue(c, c.network && cache.device_frame != nullptr ? cache.device_frame : cache.frame);
+    enqueue(c, frame);
   }
 }
 

@@ -68,10 +68,25 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   const to = range[1] ?? last;
   const shown = useMemo(() => nodes.map((n) => !hidden.has(n.kind) && n.t >= from && n.t <= to),
                         [nodes, hidden, from, to]);
-  const [focus, setFocus] = useState(-1);
+  // The focus, the open card and the walk's anchor are held by their nodes' ids, and their places read from the body
+  // drawn (D366): a journey that grows, or a part republished, moves the layout's order under them, and a key pressed
+  // in the render that takes a new body still reaches the node the player chose.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [hover, setHover] = useState(-1);
-  const [detail, setDetail] = useState(-1);
-  const [anchor, setAnchor] = useState<{ node: number; at: number } | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [anchorAt, setAnchorAt] = useState<{ node: string; at: number } | null>(null);
+  const placeOf = (id: string | null): number => (id === null ? -1 : index.get(id) ?? -1);
+  const idOf = (i: number): string | null => (i >= 0 ? nodes[i]?.id ?? null : null);
+  const focus = placeOf(focusId);
+  const detail = placeOf(detailId);
+  const anchor = anchorAt !== null && index.has(anchorAt.node) ? { node: index.get(anchorAt.node)!, at: anchorAt.at }
+    : null;
+  const setFocus = (i: number): void => setFocusId(idOf(i));
+  const setDetail = (i: number): void => setDetailId(idOf(i));
+  const setAnchor = (a: { node: number; at: number } | null): void => {
+    const id = a === null ? null : idOf(a.node);
+    setAnchorAt(a === null || id === null ? null : { node: id, at: a.at });
+  };
   const [status, setStatus] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -179,13 +194,18 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
     };
   }, [plain]);
 
-  // A new body: the scene takes it, the view keeps its place unless nothing was drawn before.
+  // A new body: the scene takes it, the view keeps its place unless nothing was drawn before. What the player chose
+  // stays chosen by its id; a node gone lets it go, and the status line says the focus afresh (D366).
   useEffect(() => {
     sceneRef.current?.setData(scene.nodes, scene.links, extent);
     const [w, h] = sizeRef.current;
     if (orbitRef.current === null && w > 0 && h > 0) orbitRef.current = graphHome(extent, w / h);
-    if (focus >= scene.nodes.length) setFocus(-1);
-    if (detail >= scene.nodes.length) setDetail(-1);
+    if (focusId !== null) {
+      if (focus < 0) setFocusId(null);
+      setStatus(focus >= 0 ? describeNode(focus) : "");
+    }
+    if (detailId !== null && detail < 0) setDetailId(null);
+    if (anchorAt !== null && anchor === null) setAnchorAt(null);
     draw();
   }, [scene]);
   useEffect(() => draw(), [focus, hover, shown, glow, full]);

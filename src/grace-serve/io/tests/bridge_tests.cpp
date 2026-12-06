@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <set>
 #include <string>
 
 #include "../internal.h"
@@ -658,6 +659,86 @@ TEST_CASE("a tab that never reads is closed, not buffered for") {
     logged = logged || line.find("stopped reading") != std::string::npos;
   }
   CHECK(logged);
+}
+
+// A graph's parts (D364) are a burst of states, each one frame: published together, they may pass a tab's queue, which
+// once closed the tab. They wait for the tab to read what is queued instead (D366).
+TEST_CASE("a burst of states larger than a tab's queue reaches a tab that reads it, and closes one that reads none") {
+  Fixture::Options options;
+  options.send_queue = 128 * 1024;
+  options.timings.state_interval = 1ms;
+  options.timings.write = 600ms;
+  const std::string filler(40 * 1024, 'x');
+  const auto burst = [&](Fixture& fixture, std::uint64_t rev) {
+    for (int k = 0; k < 12; ++k) {
+      grace::protocol::State part;
+      part.topic = "lantern.year_part/p" + std::to_string(k);
+      part.rev = rev;
+      part.body = Json{{"nodes", Json::array()}, {"links", Json::array()}, {"pad", filler}};
+      fixture.demo->port->publish(grace::protocol::Message{part});
+    }
+  };
+  const auto subscribe = [&](Fixture& fixture, WsClient& ws) {
+    for (int k = 0; k < 12; ++k) {
+      ws.send_json(sub("demo", "lantern.year_part/p" + std::to_string(k)));
+    }
+    return fixture.demo->wait_for([&] {
+      return has(fixture.demo->watched(), "lantern.year_part/p11") &&
+             has(fixture.demo->watched(), "lantern.year_part/p0");
+    });
+  };
+  {
+    // 12 parts of 40 KiB, 480 KiB at once, through a queue of 128 KiB: every one comes, the tab stays open.
+    Fixture fixture(options);
+    WsClient ws;
+    REQUIRE(ws.join(fixture.port, fixture.cookie(), fixture.ticket(fixture.cookie())));
+    REQUIRE(subscribe(fixture, ws));
+    burst(fixture, 2);
+    std::set<std::string> came;
+    for (int i = 0; i < 64 && came.size() < 12; ++i) {
+      const std::optional<Json> state = ws.next_of("state", 3s);
+      if (!state.has_value()) {
+        break;
+      }
+      came.insert((*state)["topic"].get<std::string>());
+    }
+    CHECK(came.size() == 12);
+    CHECK(fixture.server.stats().websockets == 1);
+    // And again, the newest of each.
+    burst(fixture, 3);
+    std::size_t again = 0;
+    for (int i = 0; i < 64 && again < 12; ++i) {
+      const std::optional<Json> state = ws.next_of("state", 3s);
+      if (!state.has_value()) {
+        break;
+      }
+      again += (*state)["rev"] == 3 ? 1 : 0;
+    }
+    CHECK(again == 12);
+    CHECK(fixture.server.stats().websockets == 1);
+  }
+  {
+    // A tab that reads none of it, its receive buffer small: the states wait, then it is closed after timings.write.
+    Fixture fixture(options);
+    const std::string cookie = fixture.cookie();
+    WsClient ws;
+    REQUIRE(ws.open(fixture.port, cookie, "", 4096) == 101);
+    REQUIRE(ws.send_json(hello_with(fixture.ticket(cookie))));
+    REQUIRE(ws.next_of("welcome").has_value());
+    REQUIRE(subscribe(fixture, ws));
+    bool closed = false;
+    for (std::uint64_t rev = 2; rev < 200 && !closed; ++rev) {
+      burst(fixture, rev);
+      std::this_thread::sleep_for(25ms);
+      closed = fixture.server.stats().websockets == 0;
+    }
+    CHECK(closed);
+    bool logged = false;
+    for (const std::string& line : fixture.logs()) {
+      logged = logged || line.find("stopped reading") != std::string::npos;
+    }
+    CHECK(logged);
+  }
 }
 
 TEST_CASE("dashboard.disconnect: the space's answer, then a new cookie and every connection closed") {

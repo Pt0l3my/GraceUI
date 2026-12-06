@@ -282,9 +282,10 @@ int graph_pick(const std::vector<GraphOnScreen>& at, const std::vector<bool>& sh
 }
 
 void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& shown,
-                const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out) {
+                const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out, float cell) {
   const std::size_t n = at.size();
-  out.node.assign(n, 0);
+  out.node.assign(n, GraphLook::none);
+  out.as.assign(n, kGraphNoNode);
   out.link.assign(links.size(), 0);
   out.order.clear();
   out.vertices = 0;
@@ -308,6 +309,7 @@ void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& s
     std::stable_sort(claim.begin() + std::min<std::ptrdiff_t>(1, static_cast<std::ptrdiff_t>(claim.size())),
                      claim.end(), [&](std::size_t a, std::size_t b) { return at[a].depth < at[b].depth; });
   }
+  const std::size_t own = claim.size();  // the focus and its neighbours: each drawn as itself
   std::vector<std::size_t> rest;
   for (std::size_t i = 0; i < n; ++i) {
     if (visible(i) && claimed[i] == 0) {
@@ -316,49 +318,219 @@ void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& s
   }
   std::stable_sort(rest.begin(), rest.end(), [&](std::size_t a, std::size_t b) { return at[a].depth < at[b].depth; });
   claim.insert(claim.end(), rest.begin(), rest.end());
-  // The nodes keep a little over half the share; what they leave goes to the links.
+  // The nodes that stand for themselves; a small one whose cell a nearer one holds is drawn as that one. The dots may
+  // take three fifths of the nodes' share (a little over half the page's); while more would be needed, the cells are
+  // made twice as large, three times at most, and only then are the farthest left out.
   const std::uint32_t for_nodes = budget / 20 * 11;
-  for (const std::size_t i : claim) {
-    if (out.vertices + kGraphWholeNode <= for_nodes) {
-      out.node[i] = 2;
-      out.vertices += kGraphWholeNode;
-    } else if (out.vertices + kGraphDiscNode <= for_nodes) {
-      out.node[i] = 1;
-      out.vertices += kGraphDiscNode;
+  const std::uint32_t for_dots = for_nodes / 5 * 3;
+  std::vector<std::size_t> kept;
+  std::unordered_map<std::uint64_t, std::size_t> cells;
+  const auto merge = [&](float side) {
+    kept.clear();
+    cells.clear();
+    const auto cell_of = [&](const GraphOnScreen& p) {
+      const auto cx = static_cast<std::int64_t>(std::floor(p.x / side));
+      const auto cy = static_cast<std::int64_t>(std::floor(p.y / side));
+      return (static_cast<std::uint64_t>(cx) << 32) ^ (static_cast<std::uint64_t>(cy) & 0xFFFFFFFFu);
+    };
+    for (std::size_t k = 0; k < claim.size(); ++k) {
+      const std::size_t i = claim[k];
+      if (side > 0 && std::isfinite(at[i].x) && std::isfinite(at[i].y) && std::abs(at[i].x) < 1e6f &&
+          std::abs(at[i].y) < 1e6f) {
+        const auto [it, fresh] = cells.try_emplace(cell_of(at[i]), i);
+        if (!fresh && k >= own && at[i].r <= side) {
+          out.as[i] = it->second;
+          continue;
+        }
+      }
+      out.as[i] = i;
+      kept.push_back(i);
     }
-  }
-  // The links' claim: the focus's, then the threads, then the nearest, between two drawn nodes.
-  std::vector<std::size_t> lclaim;
-  for (std::size_t k = 0; k < links.size(); ++k) {
-    const GraphLinkAt& l = links[k];
-    if (l.a < n && l.b < n && out.node[l.a] != 0 && out.node[l.b] != 0) {
-      lclaim.push_back(k);
-    }
-  }
-  const auto rank = [&](std::size_t k) {
-    const GraphLinkAt& l = links[k];
-    const bool lit = focus >= 0 && (l.a == static_cast<std::size_t>(focus) || l.b == static_cast<std::size_t>(focus));
-    return lit ? 0 : l.thread ? 1 : 2;
   };
-  std::stable_sort(lclaim.begin(), lclaim.end(), [&](std::size_t x, std::size_t y) {
-    const int rx = rank(x);
-    const int ry = rank(y);
-    if (rx != ry) {
-      return rx < ry;
-    }
-    return at[links[x].a].depth + at[links[x].b].depth < at[links[y].a].depth + at[links[y].b].depth;
-  });
-  for (const std::size_t k : lclaim) {
-    if (out.vertices + kGraphGlowLink <= budget) {
-      out.link[k] = 2;
-      out.vertices += kGraphGlowLink;
-    } else if (out.vertices + kGraphCoreLink <= budget) {
-      out.link[k] = 1;
-      out.vertices += kGraphCoreLink;
+  float side = cell;
+  merge(side);
+  for (int coarser = 0; side > 0 && coarser < 3 && kept.size() * kGraphDotNode > for_dots; ++coarser) {
+    side *= 2;
+    merge(side);
+  }
+  out.cell = side;
+  // Every kept node a dot, the nearest first, while the dots' part allows; then what the nodes' share leaves makes the
+  // nearest whole, then lit discs. What the nodes leave goes to the links.
+  const std::size_t fit = std::min<std::size_t>(kept.size(), for_dots / kGraphDotNode);
+  for (std::size_t k = 0; k < fit; ++k) {
+    out.node[kept[k]] = GraphLook::dot;
+    out.vertices += kGraphDotNode;
+  }
+  for (std::size_t k = 0; k < fit; ++k) {
+    if (out.vertices + (kGraphWholeNode - kGraphDotNode) <= for_nodes) {
+      out.node[kept[k]] = GraphLook::whole;
+      out.vertices += kGraphWholeNode - kGraphDotNode;
+    } else if (out.vertices + (kGraphDiscNode - kGraphDotNode) <= for_nodes) {
+      out.node[kept[k]] = GraphLook::disc;
+      out.vertices += kGraphDiscNode - kGraphDotNode;
+    } else {
+      break;
     }
   }
   for (std::size_t i = 0; i < n; ++i) {
-    if (out.node[i] != 0) {
+    if (out.as[i] != kGraphNoNode && out.node[out.as[i]] == GraphLook::none) {
+      out.as[i] = kGraphNoNode;
+    }
+  }
+  // The links between two drawn nodes, a pair once: the focus's first, each a line of its own; then the threads, each
+  // one line through its drawn nodes in order (four vertices a point, D316's polyline), thinned while it would overrun
+  // the share; then the rest, the nearest first, each a line of its own. Each its core first, so that a long thread is
+  // drawn to its end; then what is left gives the focus's, the threads' and the rest's their glow, in that order.
+  const auto lit = [&](const GraphLinkAt& l) {
+    return focus >= 0 && (l.a == static_cast<std::size_t>(focus) || l.b == static_cast<std::size_t>(focus));
+  };
+  const auto drawable = [&](const GraphLinkAt& l) {
+    return l.a < n && l.b < n && out.as[l.a] != kGraphNoNode && out.as[l.b] != kGraphNoNode &&
+           out.as[l.a] != out.as[l.b];
+  };
+  std::unordered_set<std::uint64_t> pairs;
+  const auto first_of_pair = [&](const GraphLinkAt& l) {
+    const std::size_t a = std::min(out.as[l.a], out.as[l.b]);
+    const std::size_t b = std::max(out.as[l.a], out.as[l.b]);
+    return pairs.insert((static_cast<std::uint64_t>(a) << 32) ^ static_cast<std::uint64_t>(b)).second;
+  };
+  std::vector<std::size_t> lit_cores;
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (drawable(links[k]) && lit(links[k]) && out.vertices + kGraphCoreLink <= budget && first_of_pair(links[k])) {
+      out.link[k] = 1;
+      out.vertices += kGraphCoreLink;
+      lit_cores.push_back(k);
+    }
+  }
+  // The threads: chains of thread links, from to to, each link once; a node not drawn breaks its run, and one drawn as
+  // the point before is that point.
+  out.thread.clear();
+  out.thread_lift.clear();
+  out.thread_glow = false;
+  std::vector<std::size_t> next_of(n, kGraphNoNode);
+  std::vector<std::uint8_t> entered(n, 0);
+  const auto threaded = [&](const GraphLinkAt& l) { return l.thread && l.a < n && l.b < n; };
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (threaded(links[k])) {
+      if (next_of[links[k].a] == kGraphNoNode) {
+        next_of[links[k].a] = k;
+      }
+      entered[links[k].b] = 1;
+    }
+  }
+  std::vector<std::uint8_t> used(links.size(), 0);
+  const auto walk = [&](std::size_t k) {
+    std::size_t last = kGraphNoNode;
+    std::size_t run = out.thread.size();
+    const auto close = [&] {
+      if (out.thread.size() - run < 2) {
+        out.thread.resize(run);
+        out.thread_lift.resize(run);
+      }
+      run = out.thread.size();
+      last = kGraphNoNode;
+    };
+    const auto point = [&](std::size_t node) {
+      const std::size_t d = out.as[node];
+      if (d == kGraphNoNode) {
+        close();
+      } else if (d != last) {
+        out.thread_lift.push_back(last == kGraphNoNode ? 1 : 0);
+        out.thread.push_back(d);
+        last = d;
+      }
+    };
+    point(links[k].a);
+    for (; k != kGraphNoNode && used[k] == 0; k = next_of[links[k].b]) {
+      used[k] = 1;
+      if (drawable(links[k])) {
+        first_of_pair(links[k]);
+      }
+      point(links[k].b);
+    }
+    close();
+  };
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (threaded(links[k]) && used[k] == 0 && (entered[links[k].a] == 0 || next_of[links[k].a] != k)) {
+      walk(k);  // a chain's start, or a branch
+    }
+  }
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (threaded(links[k]) && used[k] == 0) {
+      walk(k);  // a ring
+    }
+  }
+  // Thinned while it would overrun what is left: each run's ends kept and every second point between, at most four
+  // times; past that the farthest runs, in their order, are left out.
+  const auto left = [&] { return budget > out.vertices ? budget - out.vertices : 0u; };
+  for (int coarser = 0; coarser < 4 && out.thread.size() * kGraphThreadPoint > left(); ++coarser) {
+    std::size_t w = 0;
+    for (std::size_t r = 0; r < out.thread.size();) {
+      std::size_t e = r + 1;
+      while (e < out.thread.size() && out.thread_lift[e] == 0) {
+        ++e;
+      }
+      const std::size_t start = w;
+      for (std::size_t j = r; j < e; ++j) {
+        if ((j == r || j + 1 == e || (j - r) % 2 == 0) && (w == start || out.thread[w - 1] != out.thread[j])) {
+          out.thread[w] = out.thread[j];
+          out.thread_lift[w] = w == start ? 1 : 0;
+          ++w;
+        }
+      }
+      w = w - start < 2 ? start : w;  // no run of one point
+      r = e;
+    }
+    out.thread.resize(w);
+    out.thread_lift.resize(w);
+  }
+  if (out.thread.size() * kGraphThreadPoint > left()) {
+    std::size_t keep = left() / kGraphThreadPoint;
+    while (keep > 0 && out.thread_lift[keep - 1] == 1) {
+      --keep;  // no run of one point
+    }
+    out.thread.resize(keep);
+    out.thread_lift.resize(keep);
+  }
+  out.vertices += static_cast<std::uint32_t>(out.thread.size()) * kGraphThreadPoint;
+  // The rest, the nearest first.
+  std::vector<std::size_t> lclaim;
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (drawable(links[k]) && !lit(links[k]) && !links[k].thread) {
+      lclaim.push_back(k);
+    }
+  }
+  const auto depth = [&](std::size_t k) { return at[out.as[links[k].a]].depth + at[out.as[links[k].b]].depth; };
+  std::stable_sort(lclaim.begin(), lclaim.end(), [&](std::size_t x, std::size_t y) { return depth(x) < depth(y); });
+  std::vector<std::size_t> cores;
+  for (const std::size_t k : lclaim) {
+    if (out.vertices + kGraphCoreLink > budget) {
+      break;
+    }
+    if (first_of_pair(links[k])) {
+      out.link[k] = 1;
+      out.vertices += kGraphCoreLink;
+      cores.push_back(k);
+    }
+  }
+  // Their glow.
+  const auto glow = [&](const std::vector<std::size_t>& some) {
+    for (const std::size_t k : some) {
+      if (out.vertices + (kGraphGlowLink - kGraphCoreLink) > budget) {
+        return;
+      }
+      out.link[k] = 2;
+      out.vertices += kGraphGlowLink - kGraphCoreLink;
+    }
+  };
+  glow(lit_cores);
+  if (!out.thread.empty() && out.vertices + out.thread.size() * kGraphThreadPoint <= budget) {
+    out.thread_glow = true;
+    out.vertices += static_cast<std::uint32_t>(out.thread.size()) * kGraphThreadPoint;
+  }
+  glow(cores);
+  for (std::size_t i = 0; i < n; ++i) {
+    if (out.node[i] != GraphLook::none) {
       out.order.push_back(i);
     }
   }

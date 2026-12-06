@@ -2124,6 +2124,20 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok((await status())?.startsWith("North light, Places,"), await status() ?? "");
       await page.keyboard.press("ArrowRight");
       assert.ok((await status())?.startsWith("Orla Venn, People,"), await status() ?? "");
+      // The focus follows its thing by id across a new body (D366): spring's first falls out, Orla Venn stays focused.
+      const spring = builtinSpaces().find((sp) => sp.pages.space === "demo")!.topics["lantern.year_part/spring"] as
+        { nodes: { id: string }[]; links: { from: string; to: string }[] };
+      host.push("demo", "lantern.year_part/spring", {
+        nodes: spring.nodes.filter((n) => n.id !== "place-00"),
+        links: spring.links.filter((l) => l.from !== "place-00" && l.to !== "place-00"),
+      } as never);
+      await page.waitForFunction(() => document.querySelector("canvas.graph__canvas[data-graph='year']")
+        ?.getAttribute("aria-label")?.includes("11 Places") === true);
+      assert.ok((await status())?.startsWith("Orla Venn, People,"), await status() ?? "");
+      host.push("demo", "lantern.year_part/spring", spring as never);
+      await page.waitForFunction(() => document.querySelector("canvas.graph__canvas[data-graph='year']")
+        ?.getAttribute("aria-label")?.includes("12 Places") === true);
+      assert.ok((await status())?.startsWith("Orla Venn, People,"), await status() ?? "");
       await page.keyboard.press("Enter");
       await page.locator(".graph__detail[aria-label='Orla Venn']").waitFor();
       assert.equal(await page.locator(".graph__detail-tip").textContent(), "Met at North light");

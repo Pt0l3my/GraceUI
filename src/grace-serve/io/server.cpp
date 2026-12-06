@@ -62,6 +62,7 @@ void Connection::clear() noexcept {
   final_send = false;
   queue.clear();
   queued = 0;
+  held_since = Clock::time_point::max();
   spaces.clear();
   subs.clear();
   tile_port.reset();
@@ -400,6 +401,7 @@ void Engine::loop() {
     std::size_t http = 0;
     std::size_t network_http = 0;
     bool free_slot = false;
+    bool closed_by_timer = false;  // the counts below are taken after the poll: a turn more, at once, to take them
     for (const auto& slot : pool_) {
       Connection& c = *slot;
       if (c.phase != Connection::Phase::idle) {
@@ -408,6 +410,7 @@ void Engine::loop() {
         } catch (...) {
           fault(c);
         }
+        closed_by_timer = closed_by_timer || c.phase == Connection::Phase::idle;
       }
       if (c.phase == Connection::Phase::idle) {
         free_slot = true;
@@ -452,6 +455,9 @@ void Engine::loop() {
       serials[count++] = c.serial;
     }
     int timeout = -1;  // until a socket or the wake: nothing is due
+    if (closed_by_timer) {
+      next = now;
+    }
     if (next != Clock::time_point::max()) {
       const auto wait = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
       timeout = static_cast<int>(std::clamp<long long>(wait, 0, 60'000));
@@ -708,6 +714,13 @@ void Engine::timers(Connection& c, Clock::time_point now) {
       }
       return;
     case Phase::open:
+      if (c.held_since != Clock::time_point::max() && now - c.held_since >= config_.timings.write) {
+        // States have waited this long and the tab has read none of its queue: it is closed, not buffered for
+        // (item 22, D366).
+        log(LogLevel::info, "A browser tab stopped reading its WebSocket, which was closed.");
+        drop(c);
+        return;
+      }
       if (now >= c.next_ping) {
         if (c.pings_out >= 2) {
           close_socket(c, std::nullopt, 1001, now);  // two pings unanswered (§6.3)
@@ -731,6 +744,11 @@ Clock::time_point Engine::next_timer(const Connection& c, Clock::time_point now)
     return c.deadline;
   }
   Clock::time_point next = c.next_ping;
+  if (c.held_since != Clock::time_point::max()) {
+    // States wait for the queue to drain: the socket's being writable wakes the loop, or this, to close a tab that
+    // reads nothing (D366). No timer for the states themselves, which would only spin.
+    return std::min(next, c.held_since + config_.timings.write);
+  }
   for (const Subscription& sub : c.subs) {
     if (sub.stream) {
       continue;
@@ -829,6 +847,9 @@ void Engine::writable(Connection& c, Clock::time_point now) {
     std::size_t sent = 0;
     const io::Io result =
         io::transmit(c.socket, std::span(bytes.data() + front.offset, bytes.size() - front.offset), sent);
+    if (sent > 0 && c.held_since != Clock::time_point::max()) {
+      c.held_since = now;  // the tab reads: states waiting are kept waiting, not counted against it (D366)
+    }
     if (result == io::Io::would_block) {
       return;
     }
@@ -842,6 +863,7 @@ void Engine::writable(Connection& c, Clock::time_point now) {
       c.queue.pop_front();
     }
   }
+  c.held_since = Clock::time_point::max();  // the queue drained: what waits goes in the next pass (D366)
   if (c.final_send) {
     begin_drain(c, now);
   }
