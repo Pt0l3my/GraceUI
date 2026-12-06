@@ -85,6 +85,10 @@ GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool vis
 GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::WindowSpec& spec,
                             std::uint64_t& id) noexcept;
 GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUiInputAnswer& out) noexcept;
+// A capture of the game's frame (ABI 1.17, D369): the request as the mod gave it, its key read during the call; and the
+// mod's pictures under a prefix forgotten.
+GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& request, std::uint64_t& ticket) noexcept;
+GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std::uint64_t length) noexcept;
 
 // A draw list's counts as the mod gives them, checked against the bounds before anything is copied.
 struct ListShape {
@@ -130,8 +134,9 @@ GraceUiStatus refused_in_callback(const char* slot) noexcept;
 // ABI 1.6's, D226), a file command's file goes into out.file (out.file_capacity bytes) beside its frame, and FULL sets
 // out.file_length to its size too; without it, GraceUI answers a file command not_now and the mod never sees it. With
 // `windows` (the mod's event is ABI 1.16's, G46), its windows' events come with its holder's; without it, none does.
+// With `pictures` (ABI 1.17's, D369), its captures' ends come too.
 GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, bool holder, bool display,
-                   bool files, bool windows = false) noexcept;
+                   bool files, bool windows = false, bool pictures = false) noexcept;
 // connect's display fields (ABI 1.2, D180): ui.scale, its default and the back buffer's size as they stand.
 void display_at_connect(GraceUiConnectAnswer& out) noexcept;
 // The caret of the mod's field in its panel (D176), for the IME.

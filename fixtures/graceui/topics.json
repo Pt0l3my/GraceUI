@@ -46,6 +46,17 @@
       {"id": "quiet-camp", "mod": "Quiet Camp", "version": "2.1.0", "uses": "Notices, hotkeys", "notices": "Quiet"}
     ]
   },
+  "graceui.pictures": {
+    "columns": [
+      {"id": "mod", "label": "Mod"},
+      {"id": "kept", "label": "Kept", "numeric": true},
+      {"id": "pictures", "label": "Pictures", "switch": {"command": "mods.pictures", "key": "id", "on": "On", "off": "Off"}}
+    ],
+    "rows": [
+      {"id": "demo", "mod": "Demo space", "kept": "24 · 3.1 MiB", "pictures": "On"},
+      {"id": "quiet-camp", "mod": "Quiet Camp", "kept": "3 · 0.4 MiB", "pictures": "Off"}
+    ]
+  },
   "graceui.notices": {
     "columns": [
       {"id": "mod", "label": "Mod"},

@@ -24,7 +24,7 @@ text    ink.faint     353,  15  211x25   glyphs 22 "Search pages and settings"
 text    ink.faint    1804,  15   76x25   glyphs 7 "F5  Close"
 line    rule          300,  55 1620x1   
 text    ink.hi        340,  86  278x45   clip1 glyphs 13 "Installed mods"
-text    ink.mute      340, 136  759x25   clip1 glyphs 76 "Every mod connected to GraceUI this session, what each uses, and whether its notices show."
+text    ink.mute      340, 136 1004x25   clip1 glyphs 100 "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take pictures."
 line    rule.strong   340, 176 1540x1    clip1
 diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x228  r5 clip1
@@ -59,13 +59,19 @@ text    ink.mute      862, 537   51x25   clip1 glyphs 6 "Notice"
 line    rule          365, 567 1490x1    clip1
 text    ink.hi        365, 583   94x28   clip1 glyphs 9 "Quiet Camp"
 text    ink.body      862, 585  202x25   clip1 glyphs 21 "Firewood is running low."
-fill    ground.2      340, 662 1540x120  r5 clip1
-stroke  rule          340, 662 1540x120  r5 w1 clip1
-text    gold          365, 682   67x20   clip1 glyphs 7 "Related"
-line    rule          365, 712 1490x1    clip1
-text    ink.hi        380, 726   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      862, 727  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-text    gold         1820, 726    9x28   clip1 glyphs 1 "→"
+fill    ground.2      340, 662 1540x155  r5 clip1
+stroke  rule          340, 662 1540x155  r5 w1 clip1
+text    gold          365, 682   77x20   clip1 glyphs 8 "Pictures"
+text    ink.faint    1842, 682    8x25   clip1 glyphs 1 "-"
+text    ink.mute      365, 707 1443x25   clip1 glyphs 140 "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
+text    ink.mute      365, 757  135x25   clip1 glyphs 14 "Nothing to show."
+fill    ground.2      340, 837 1540x120  r5 clip1
+stroke  rule          340, 837 1540x120  r5 w1 clip1
+text    gold          365, 857   67x20   clip1 glyphs 7 "Related"
+line    rule          365, 887 1490x1    clip1
+text    ink.hi        380, 901   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute      862, 902  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+text    gold         1820, 901    9x28   clip1 glyphs 1 "→"
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   60x28   r3
 stroke  edge          340,1044   60x28   r3 w1

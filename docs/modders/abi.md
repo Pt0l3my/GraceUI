@@ -415,6 +415,18 @@ field of the mod's that holds input, or with a null keyboard closes the one Grac
 
 [Input and focus](input.md#steams-floating-keyboard) holds the rules.
 
+### Pictures
+
+- **`capture(consumer, &request, &ticket)`** (1.17, cap `pictures`, D369): a picture of the game's frame, or a crop of
+  it, taken at a later frame before GraceUI's own overlay draws and kept in GraceUI's store under the request's key.
+  `GRACEUI_OK` with its ticket; `GRACEUI_BUSY` (three of the mod's waiting, in flight or ended and not yet polled);
+  `GRACEUI_REFUSED` (a key or a crop GraceUI does not take, a mod built before 1.17, or its pictures at 256 MiB). Its
+  end comes to `poll` as `GRACEUI_EVENT_CAPTURED`, with `ticket`, `capture_status` and the picture's size.
+- **`forget_pictures(consumer, prefix, length)`** (1.17): the mod's pictures under the prefix deleted at once, its
+  waiting captures under it ended `GRACEUI_CAPTURE_FAILED`. `GRACEUI_OK` or `GRACEUI_REFUSED`.
+
+Both are in [Pictures of the game's screen](pictures.md).
+
 ### Map tiles
 
 Cap `tiles` (1.12, D295 to D299). A space whose page data declares maps ([The space and its pages](pages.md#map))
@@ -474,3 +486,4 @@ something, and every view asks again. GraceUI keeps tiles in memory alone, never
 | `GRACEUI_TOO_LATE` | 10 | Past its time: a texture after the mod's registration window, a face after warm-up |
 | `GRACEUI_UNBOUND` | 11 | `register_hotkey`: registered, with its id, but its default is taken or it has none; it fires nothing until the player binds it (D164) |
 | `GRACEUI_UNAVAILABLE` | 12 | `pad_keyboard`: no Steam floating keyboard to show now (1.10, D276) |
+| `GRACEUI_BUSY` | 13 | `capture`: three of the mod's captures waiting, in flight or not yet polled; poll first (1.17, D369) |

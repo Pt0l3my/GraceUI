@@ -89,6 +89,9 @@ cell:graceui.mods/demo	Notices: Demo space	On
 cell:graceui.mods/tide-charts	Notices: Tide Charts	On	
 cell:graceui.mods/quiet-camp	Notices: Quiet Camp	Off	
 section:quiet-notices	Quiet notices		
+section:pictures	Pictures		
+cell:graceui.pictures/demo	Pictures: Demo space	On	
+cell:graceui.pictures/quiet-camp	Pictures: Quiet Camp	Off	
 related:graceui.compatibility	Compatibility		
 related:graceui.hotkeys	Hotkeys		
 == graceui graceui.compatibility

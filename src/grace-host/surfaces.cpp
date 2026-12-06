@@ -15,6 +15,7 @@
 #include "display.h"
 #include "draw.h"
 #include "draw_atlas.h"
+#include "draw_capture.h"
 #include "grace/abi/drawlist.h"
 #include "grace/abi/font_check.h"
 #include "grace/abi/panels.h"
@@ -427,6 +428,55 @@ GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUi
   }
   desk::open(static_cast<std::uint16_t>(owner), panel, generation);
   return GRACEUI_OK;
+}
+
+// ---- Pictures (ABI 1.17, D369): draw_capture.cpp's service, for a mod built for 1.17, whose poll holds their ends.
+
+GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& request, std::uint64_t& ticket) noexcept {
+  ticket = 0;
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info) || info.abi_minor < 17) {
+    refused("capture", "a mod built for an ABI before 1.17, whose events cannot carry a capture's end");
+    return GRACEUI_REFUSED;
+  }
+  if ((request.flags & ~GRACEUI_CAPTURE_CROP) != 0 || request.key == nullptr || request.key_length == 0 ||
+      request.key_length > grace::pictures::kKeyMax) {
+    refused("capture", "a request whose flags or key are not valid");
+    return GRACEUI_REFUSED;
+  }
+  const std::string_view key(request.key, static_cast<std::size_t>(request.key_length));
+  grace::pictures::Crop crop{request.crop_x, request.crop_y, request.crop_w, request.crop_h};
+  const bool cropped = (request.flags & GRACEUI_CAPTURE_CROP) != 0;
+  status = capture::ask(consumer, owner, info.id, key, cropped ? &crop : nullptr, ticket);
+  if (status == GRACEUI_REFUSED) {
+    refused("capture", "a key or a crop that is not valid, or the mod's pictures at their 256 MiB");
+  }
+  return status;
+}
+
+GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std::uint64_t length) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info) || (prefix == nullptr && length != 0) ||
+      length > grace::pictures::kKeyMax) {
+    refused("forget_pictures", "a prefix that is null with a length, or longer than a key");
+    return GRACEUI_REFUSED;
+  }
+  status = capture::forget(consumer, owner, info.id,
+                           std::string_view(prefix != nullptr ? prefix : "", static_cast<std::size_t>(length)));
+  if (status == GRACEUI_REFUSED) {
+    refused("forget_pictures", "a prefix of characters a key does not take");
+  }
+  return status;
 }
 
 GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool visible) noexcept {
@@ -969,7 +1019,7 @@ static_assert(grace::input::kByKey == GRACEUI_HOTKEY_BY_KEY && grace::input::kBy
               "grace-input says what pressed a hotkey in ABI 1.7's own bits (D243)");
 
 GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, bool holder, bool display_ok,
-                   bool files, bool windows) noexcept {
+                   bool files, bool windows, bool pictures) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted(consumer, status);
   if (owner == 0) {
@@ -1008,6 +1058,15 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
     out.hotkey_id = press.id;
     out.count = press.count;
     out.hotkey_by = press.by;  // ABI 1.7 (D243): written to an event of 1.2's size or more, as the display's fields
+    return GRACEUI_OK;
+  }
+  // A capture's end (ABI 1.17, D369), to an event that holds it.
+  if (capture::Result ended; pictures && capture::take(consumer, owner, ended)) {
+    out.kind = GRACEUI_EVENT_CAPTURED;
+    out.ticket = ended.ticket;
+    out.capture_status = ended.status;
+    out.picture_width = ended.width;
+    out.picture_height = ended.height;
     return GRACEUI_OK;
   }
   // The player changed one of its hotkeys (D210): to a mod built for ABI 1.4 or later, which knows the kind.
@@ -1194,6 +1253,7 @@ void forget(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
   // The panels, under their lock, then the holder: a request_input of the mod's on another thread either sees
   // its panel gone after its grant (and ends its own holder) or was granted before this reads the holder.
   desk::forget(static_cast<std::uint16_t>(owner));  // its windows leave the desktop, untold (G46)
+  capture::forget_mod(consumer, owner);  // its captures waiting are dropped, one in flight not kept (D369)
   session::panels().remove_owner(consumer);
   const grace::input::Holder holder = input::capture().holder();
   if (holder.holds() && holder.owner == owner && holder.kind != grace::input::Kind::menu) {

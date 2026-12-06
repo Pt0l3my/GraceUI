@@ -63,7 +63,9 @@ extern "C" {
 #define GRACEUI_MOCK_SET_PANEL_BOUNDS 28u   /* ABI 1.15 */
 #define GRACEUI_MOCK_CREATE_WINDOW 29u      /* ABI 1.16 */
 #define GRACEUI_MOCK_OPEN_WINDOW 30u        /* ABI 1.16 */
-#define GRACEUI_MOCK_SLOTS 31u
+#define GRACEUI_MOCK_CAPTURE 31u            /* ABI 1.17 */
+#define GRACEUI_MOCK_FORGET_PICTURES 32u    /* ABI 1.17 */
+#define GRACEUI_MOCK_SLOTS 33u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -219,6 +221,24 @@ void graceui_mock_close_desktop(uint32_t why);
 uint32_t graceui_mock_desktop_open(void);  /* 1 while the desktop is open */
 /* Window `panel_id`'s state: 1 with it, 0 for a panel that is not a window. */
 int graceui_mock_window(uint64_t panel_id, GraceUiMockWindow* out);
+
+/* ---- Pictures (ABI 1.17, D369). capture checks the request as GraceUI does (its flags, its key, its crop; a mod built
+ * before ABI 1.17 refused) and keeps it waiting, answering a ticket, or GRACEUI_BUSY when three of the mod's are
+ * waiting or ended and not yet polled; nothing is taken until the test ends it. forget_pictures deletes the mod's
+ * pictures under its prefix from the mock's store and ends its waiting captures under it as failed. A capture's end
+ * goes to a poll whose event is ABI 1.17's size, never a smaller one. */
+
+/* The test ends capture `ticket` as GraceUI would, at a later frame: with GRACEUI_CAPTURE_OK its key's picture is in
+ * the mod's store (replacing the key's), of `width` by `height`; with GRACEUI_CAPTURE_OVERLAID, _FAILED or _OFF it is
+ * not. Its mod hears GRACEUI_EVENT_CAPTURED. Answers 1 if it was waiting. */
+int graceui_mock_end_capture(uint64_t ticket, uint32_t status, uint32_t width, uint32_t height);
+/* The captures of `consumer`'s waiting, oldest first: their tickets into `out`, at most `capacity`; answers how many
+ * wait. */
+uint32_t graceui_mock_captures_waiting(GraceUiConsumer consumer, uint64_t* out, uint32_t capacity);
+/* 1 if `consumer`'s store holds a picture under `key`. */
+int graceui_mock_has_picture(GraceUiConsumer consumer, const char* key);
+/* How many pictures `consumer`'s store holds. */
+uint32_t graceui_mock_pictures(GraceUiConsumer consumer);
 
 #ifdef __cplusplus
 }

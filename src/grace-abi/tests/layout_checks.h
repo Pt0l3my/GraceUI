@@ -181,8 +181,9 @@ GU_AT(GraceUiHotkeyDesc, name_length, 40);
 GU_AT(GraceUiHotkeyDesc, opens, 48);
 GU_AT(GraceUiHotkeyDesc, opens_length, 56);
 
-GU_SIZE(GraceUiEvent, 192); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
-                               file in 1.6 (D226); Plain text in 1.9 (D268); a window's in 1.16 (G46) */
+GU_SIZE(GraceUiEvent, 216); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
+                               file in 1.6 (D226); Plain text in 1.9 (D268); a window's in 1.16 (G46); a capture's
+                               end in 1.17 (D369) */
 GU_AT(GraceUiEvent, size, 0);
 GU_AT(GraceUiEvent, kind, 4);
 GU_AT(GraceUiEvent, hotkey_id, 8);
@@ -223,6 +224,11 @@ GU_AT(GraceUiEvent, window_event, 176);
 GU_AT(GraceUiEvent, window_why, 180);
 GU_AT(GraceUiEvent, window_width, 184);
 GU_AT(GraceUiEvent, window_height, 188);
+GU_AT(GraceUiEvent, ticket, 192);
+GU_AT(GraceUiEvent, capture_status, 200);
+GU_AT(GraceUiEvent, picture_width, 204);
+GU_AT(GraceUiEvent, picture_height, 208);
+GU_AT(GraceUiEvent, reserved117, 212);
 
 GU_SIZE(GraceUiSpaceDesc, 64);
 GU_AT(GraceUiSpaceDesc, size, 0);
@@ -241,10 +247,10 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 256); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 272); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
                                (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
-                               open_window in 1.16 (G46) */
+                               open_window in 1.16 (G46); capture and forget_pictures in 1.17 (D369) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -279,6 +285,18 @@ GU_AT(GraceUiApi1, answer_tile, 224);
 GU_AT(GraceUiApi1, set_panel_bounds, 232);
 GU_AT(GraceUiApi1, create_window, 240);
 GU_AT(GraceUiApi1, open_window, 248);
+GU_AT(GraceUiApi1, capture, 256);
+GU_AT(GraceUiApi1, forget_pictures, 264);
+
+GU_SIZE(GraceUiCaptureRequest, 40); /* ABI 1.17 (D369) */
+GU_AT(GraceUiCaptureRequest, size, 0);
+GU_AT(GraceUiCaptureRequest, flags, 4);
+GU_AT(GraceUiCaptureRequest, crop_x, 8);
+GU_AT(GraceUiCaptureRequest, crop_y, 12);
+GU_AT(GraceUiCaptureRequest, crop_w, 16);
+GU_AT(GraceUiCaptureRequest, crop_h, 20);
+GU_AT(GraceUiCaptureRequest, key, 24);
+GU_AT(GraceUiCaptureRequest, key_length, 32);
 
 GU_SIZE(GraceUiWindowDesc, 80); /* ABI 1.16 (G46) */
 GU_AT(GraceUiWindowDesc, size, 0);
@@ -341,8 +359,13 @@ GU_AT(GraceUiPresentHook, user, 24);
 /* The numbers a mod compiles in. */
 /* 1.13 brought a page key's field in GraceUiHotkeyDesc and no new slot (D306); 1.14 the log slot's working, with its
  * cap and no new slot (D323); 1.15 set_panel_bounds, the table's 27th slot (D350); 1.16 create_window and
- * open_window, the 28th and 29th, and a window's fields in GraceUiEvent (G46). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 16u, "ABI 1.16");
+ * open_window, the 28th and 29th, and a window's fields in GraceUiEvent (G46); 1.17 capture and forget_pictures, the
+ * 30th and 31st, and a capture's end in GraceUiEvent (D369). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 17u, "ABI 1.17");
+GU_ASSERT(GRACEUI_EVENT_CAPTURED == 14u && GRACEUI_CAPTURE_OK == 1u && GRACEUI_CAPTURE_OVERLAID == 2u &&
+              GRACEUI_CAPTURE_FAILED == 3u && GRACEUI_CAPTURE_OFF == 4u && GRACEUI_CAPTURE_CROP == 1u &&
+              GRACEUI_BUSY == 13u,
+          "the capture's event, ends, flag and status (D369)");
 GU_ASSERT(GRACEUI_EVENT_WINDOW == 13u && GRACEUI_WINDOW_OPENED == 1u && GRACEUI_WINDOW_RESIZED == 5u &&
               GRACEUI_WINDOW_BY_CLOSE_BUTTON == 1u && GRACEUI_WINDOW_BY_MOD == 5u && GRACEUI_WINDOW_RESIZABLE == 1u &&
               GRACEUI_WINDOW_TAKES_ESCAPE == 2u,

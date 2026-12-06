@@ -485,10 +485,11 @@ constexpr std::uint32_t kEvent12 = 136;      // with the display's fields, ABI 1
 constexpr std::uint32_t kEvent16 = 160;      // with a file's fields, ABI 1.6 (D226)
 constexpr std::uint32_t kEvent19 = 168;      // with Plain text, ABI 1.9 (D268)
 constexpr std::uint32_t kEvent116 = 192;     // with a window's fields, ABI 1.16 (G46)
+constexpr std::uint32_t kEvent117 = 216;     // with a capture's end, ABI 1.17 (D369)
 constexpr std::uint32_t kSpaceDesc02 = 64;   // GraceUiSpaceDesc as GraceUI 0.2 first gave it
 constexpr std::uint32_t kCaret11 = 32;       // GraceUiCaret as ABI 1.1 first gave it
 constexpr std::uint64_t kPagesMax = 1u << 20;  // a space's page data or settings description: 1 MiB (EST)
-static_assert(sizeof(GraceUiEvent) == kEvent116 && kEvent19 < kEvent116 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
+static_assert(sizeof(GraceUiEvent) == kEvent117 && kEvent116 < kEvent117 && kEvent19 < kEvent116 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
               sizeof(GraceUiCaret) == kCaret11);
 
 GraceUiStatus register_hotkey(GraceUiConsumer consumer, const GraceUiHotkeyDesc* hotkey,
@@ -557,7 +558,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent* event) noexcept {
     // ABI 1.2 (D180): one of 1.2's size takes the display's event too.
     const GraceUiStatus status =
         grace::host::abi1::poll(consumer, out, protocol, event_size >= kEvent11, event_size >= kEvent12,
-                                event_size >= kEvent16, event_size >= kEvent116);
+                                event_size >= kEvent16, event_size >= kEvent116, event_size >= kEvent117);
     if (status == GRACEUI_OK || status == GRACEUI_FULL) {
       write_out(event, event_size, out);
     }
@@ -894,6 +895,43 @@ GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel_id, Grac
   }
 }
 
+// ---- ABI 1.17 (D369): pictures.
+constexpr std::uint32_t kCapture117 = 40;  // GraceUiCaptureRequest as ABI 1.17 first gave it
+static_assert(sizeof(GraceUiCaptureRequest) == kCapture117);
+
+GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest* request, std::uint64_t* ticket) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("capture");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    GraceUiCaptureRequest in{};
+    if (ticket == nullptr || !read_in(request, kCapture117, in)) {
+      return refused_argument(consumer, "capture", "a request or a ticket that is null or below its first size");
+    }
+    std::uint64_t made = 0;
+    const GraceUiStatus status = grace::host::abi1::capture(consumer, in, made);
+    *ticket = made;  // SAFETY: checked not null above; 0 unless GRACEUI_OK
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("capture");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std::uint64_t prefix_length) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("forget_pictures");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    return grace::host::abi1::forget_pictures(consumer, prefix, prefix_length);
+  } catch (...) {
+    grace::host::abi1::fault("forget_pictures");
+    return GRACEUI_FAULT;
+  }
+}
+
 GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, const GraceUiTile* tile) noexcept {
   try {
     if (grace::host::abi1::in_present_callback()) {
@@ -955,6 +993,8 @@ constinit const GraceUiApi1 kTable = {
     &set_panel_bounds,
     &create_window,
     &open_window,
+    &capture,
+    &forget_pictures,
 };
 
 }  // namespace

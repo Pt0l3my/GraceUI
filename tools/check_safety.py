@@ -84,12 +84,14 @@ PURE_MODULES = {"src/grace-input/": ("grace_input",), "src/grace-abi/": ("grace_
                 "src/grace-tokens/": ("grace_tokens",), "src/grace-protocol/": ("grace_protocol",),
                 "src/grace-serve/": ("grace_serve_core",), "src/grace-pages/": ("grace_pages",),
                 "src/grace-view/": ("grace_view",), "src/grace-draw/": ("grace_draw",),
-                "src/grace-guard/": ("grace_guard",), "src/grace-desktop/": ("grace_desktop",)}
-# What a pure module may link: nlohmann/json, header-only, for grace-protocol (D159); and other pure modules, for the
-# in-game views (D162) and a space's settings store (D167).
+                "src/grace-guard/": ("grace_guard",), "src/grace-desktop/": ("grace_desktop",),
+                "src/grace-pictures/": ("grace_pictures",)}
+# What a pure module may link: nlohmann/json, header-only, for grace-protocol (D159); stb_image_write, for
+# grace-pictures' JPEG (D369); and other pure modules, for the in-game views (D162) and a space's settings store (D167).
 PURE_MAY_LINK = {"grace_protocol": ("gu_nlohmann_json",), "grace_pages": ("grace_protocol",),
                  "grace_view": ("grace_protocol", "grace_tokens"),
-                 "grace_draw": ("grace_view", "grace_tokens", "grace_abi_rules")}
+                 "grace_draw": ("grace_view", "grace_tokens", "grace_abi_rules"),
+                 "grace_pictures": ("gu_stb_image_write",)}
 # grace-serve's I/O (grace_serve, S11.2.i): beside its pure core, and not pure itself; and the fuzzer of graceui.toml's
 # two readers, which are the I/O's (D348), built against grace_serve with no Win32 of its own.
 IMPURE_PARTS = ("src/grace-serve/io/", "src/grace-serve/include/grace/serve/server.h",

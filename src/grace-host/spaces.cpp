@@ -25,6 +25,7 @@
 #include "desktop.h"
 #include "display.h"
 #include "draw_atlas.h"
+#include "draw_capture.h"
 #include "folder.h"
 #include "grace/abi/spin.h"
 #include "grace/abi/text.h"
@@ -49,6 +50,8 @@ constinit grace::serve::Server* g_server = nullptr;
 constinit std::atomic<bool> g_start_failed{false};
 constinit std::uint64_t g_kept_revision = 1;  // the own space's revision last written to user\settings.json (GraceUI's thread)
 constinit std::uint64_t g_kept_quiet = 1;     // the quiet mods' revision last written there (D181)
+constinit std::uint64_t g_kept_pictures = 1;  // the mods with pictures off: the revision last written there (D369),
+                                              // from the switch's first, so that no file is written unasked
 constinit std::uint64_t g_kept_bindings = 0;  // the kept hotkey bindings' revision last written there (D208)
 constinit bool g_menu_key_applied = false;    // GraceUI's thread: hotkeys.menu applied once, at the start
 constinit bool g_keep_failed = false;
@@ -323,6 +326,18 @@ void restore_saved(grace::spaces::OwnSpace& own) {
     log_line("GraceUI's settings: %u mods' notices kept quiet", static_cast<unsigned>(taken));
   }
   g_kept_quiet = session::quiet().ids_revision();
+  // The mods whose pictures the player turned off (D369): ids only, each as connect would take it.
+  if (const auto found = file.find("pictures_off"); found != file.end() && found->is_array()) {
+    std::vector<std::string> ids;
+    for (const protocol::Json& id : *found) {
+      if (id.is_string() && grace::abi::valid_id(id.get_ref<const std::string&>())) {
+        ids.push_back(id.get<std::string>());
+      }
+    }
+    const std::size_t taken = capture::restore_off(ids);
+    log_line("GraceUI's settings: %u mods' pictures kept off", static_cast<unsigned>(taken));
+  }
+  g_kept_pictures = capture::off_revision();
   // The player's hotkey bindings (D208): ids, key names and chords only, each checked as the Hotkeys page would.
   if (const auto found = file.find("hotkey_bindings"); found != file.end() && found->is_array()) {
     std::size_t taken = 0;
@@ -512,6 +527,34 @@ protocol::Json mods_body() {
             {{"id", "notices"},
              {"label", "Notices"},
              {"switch", {{"command", "mods.notices"}, {"key", "id"}, {"on", "Shown"}, {"off", "Quiet"}}}}}},
+          {"rows", std::move(rows)}};
+}
+
+// The Mods page's Pictures (D369): each connected mod that has asked for a capture this session, or whose pictures the
+// player turned off, with what it keeps in GraceUI's store (its pictures' count and size) and its switch. No key, no
+// picture and no path: what a mod captured shows on its own pages alone.
+protocol::Json pictures_body() {
+  protocol::Json rows = protocol::Json::array();
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; session::consumers().info(i, info); ++i) {
+    const bool off = capture::off(info.id);
+    if (!off && !capture::asked(info.id)) {
+      continue;
+    }
+    std::uint64_t count = 0;
+    std::uint64_t bytes = 0;
+    capture::kept(info.id, count, bytes);
+    char kept[48];
+    std::snprintf(kept, sizeof kept, "%llu · %.1f MiB", static_cast<unsigned long long>(count),
+                  static_cast<double>(bytes) / (1024.0 * 1024.0));
+    rows.push_back({{"id", info.id}, {"mod", info.name}, {"kept", kept}, {"pictures", off ? "Off" : "On"}});
+  }
+  return {{"columns",
+           {{{"id", "mod"}, {"label", "Mod"}},
+            {{"id", "kept"}, {"label", "Kept"}, {"numeric", true}},
+            {{"id", "pictures"},
+             {"label", "Pictures"},
+             {"switch", {{"command", "mods.pictures"}, {"key", "id"}, {"on", "On"}, {"off", "Off"}}}}}},
           {"rows", std::move(rows)}};
 }
 
@@ -759,6 +802,7 @@ void refresh_log(grace::spaces::OwnSpace& own) {
 void refresh_topics(grace::spaces::OwnSpace& own) {
   for (const auto& [topic, body] : {std::pair<const char*, protocol::Json>{"graceui.mods", mods_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.notices", notices_body()},
+                                    std::pair<const char*, protocol::Json>{"graceui.pictures", pictures_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.hotkeys", hotkeys_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.about", about_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.compatibility",
@@ -776,6 +820,42 @@ void refresh_topics(grace::spaces::OwnSpace& own) {
       own.set_state(topic, body);
     }
   }
+}
+
+// mods.pictures, from either view (D369): {"id": a connected mod's id, "on": whether it may take pictures and they
+// show}. Off, its captures are told GRACEUI_CAPTURE_OFF and its pictures are not shown, though kept.
+grace::pages::Outcome mods_pictures(const protocol::Cmd& command) {
+  grace::pages::Outcome out;
+  const protocol::Json& args = command.args;
+  if (!args.is_object() || !args.contains("id") || !args["id"].is_string() || !args.contains("on") ||
+      !args["on"].is_boolean()) {
+    out.error = protocol::ErrorCode::bad_message;
+    return out;
+  }
+  const std::string& id = args["id"].get_ref<const std::string&>();
+  bool connected = false;
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; !connected && session::consumers().info(i, info); ++i) {
+    connected = id == info.id;
+  }
+  if (!connected) {
+    out.error = protocol::ErrorCode::invalid_value;
+    out.detail = "That mod is not connected now.";
+    return out;
+  }
+  const bool off = !args["on"].get<bool>();
+  if (!capture::set_off(id, off)) {
+    out.error = protocol::ErrorCode::invalid_value;
+    out.detail = "Too many mods have their pictures off already.";
+    return out;
+  }
+  log_line("%s's pictures are %s", info.id, off ? "off: its captures are refused and its pictures not shown" : "on");
+  if (grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire); own != nullptr) {
+    refresh_topics(*own);
+  }
+  keep_own_settings();
+  out.ok = true;
+  return out;
 }
 
 // mods.notices, from either view (D181): {"id": a connected mod's id, "on": whether its notices show}.
@@ -1009,6 +1089,7 @@ grace::pages::Outcome own_command(const protocol::Cmd& command) {
       command.name.rfind("hotkeys.", 0) == 0   ? hotkeys_command(command)
       : command.name == "dashboard.forget_device" ? forget_device(command)
       : command.name == "desktop.reset_places"    ? reset_places()
+      : command.name == "mods.pictures"           ? mods_pictures(command)
       : command.name == "dashboard.pair"
           // The menu answers it in game; a browser never shows a code (D66).
           ? refusal(protocol::ErrorCode::not_now,
@@ -1137,11 +1218,13 @@ void check_deck(grace::spaces::OwnSpace& own) {
 void keep_own_settings() noexcept {
   grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire);
   if (own == nullptr || (own->revision() == g_kept_revision && session::quiet().ids_revision() == g_kept_quiet &&
-                         input::kept_bindings().revision() == g_kept_bindings)) {
+                         input::kept_bindings().revision() == g_kept_bindings &&
+                         capture::off_revision() == g_kept_pictures)) {
     return;
   }
   g_kept_revision = own->revision();
   g_kept_quiet = session::quiet().ids_revision();
+  g_kept_pictures = capture::off_revision();
   g_kept_bindings = input::kept_bindings().revision();
   try {
     std::filesystem::path path;
@@ -1157,6 +1240,9 @@ void keep_own_settings() noexcept {
       protocol::Json file = {{"graceui_settings", 1}, {"values", own->saved_settings()}};
       if (const std::vector<std::string> quiet = session::quiet().ids(); !quiet.empty()) {
         file["quiet_mods"] = quiet;  // the mods whose notices the player quieted (D181)
+      }
+      if (const std::vector<std::string> off = capture::off_ids(); !off.empty()) {
+        file["pictures_off"] = off;  // the mods whose pictures the player turned off (D369)
       }
       static grace::input::KeptBindings::Entry kept[grace::input::kKeptBindings];  // GraceUI's thread alone
       if (const std::size_t count = input::kept_bindings().all(kept, grace::input::kKeptBindings); count != 0) {

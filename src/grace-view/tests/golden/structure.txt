@@ -75,6 +75,7 @@ rail:page:graceui.about	About
 search	Search pages and settings		
 section:mods	Connected mods		
 section:quiet-notices	Quiet notices		
+section:pictures	Pictures		
 related:graceui.compatibility	Compatibility		
 related:graceui.hotkeys	Hotkeys		
 == graceui graceui.compatibility
