@@ -300,6 +300,130 @@ page demo.year:
   The keepers' year in 3D: who they met, where, and what happened, in the order it came.
   THE YEAR
   Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Orla Venn
+  3 steps
+  1
+  Orla Venn
+  3
+  A keeper's oath
+  4
+  Lights on the road
+  Hale Corrin
+  4 steps
+  1
+  Hale Corrin
+  2
+  A storm over the wall
+  3
+  A gift of oil
+  4
+  A bell heard
+  Mira Fenn
+  5 steps
+  1
+  A storm over the wall
+  2
+  A gift of oil
+  3
+  A bell heard
+  4
+  Mira Fenn
+  5
+  A trade at the toll
+  Ada Marsh
+  5 steps
+  1
+  A long talk
+  2
+  Ada Marsh
+  3
+  A fight at the weir
+  4
+  A lamp gone dark
+  5
+  A fall from the steps
+  Edda Lowe
+  5 steps
+  1
+  A gift of oil
+  2
+  A bell heard
+  3
+  A trade at the toll
+  4
+  A wick trimmed
+  5
+  Edda Lowe
+  Rook Pellam
+  4 steps
+  1
+  Rook Pellam
+  2
+  A lamp lit
+  3
+  A long talk
+  4
+  A fight at the weir
+  Wren Ashby
+  2 steps
+  4
+  Wren Ashby
+  5
+  The drowned bell
+  Bram Holt
+  5 steps
+  1
+  Bram Holt
+  2
+  A wick trimmed
+  3
+  A storm over the wall
+  4
+  A gift of oil
+  5
+  A bell heard
+  Sabine Orr
+  5 steps
+  1
+  A bell heard
+  2
+  A trade at the toll
+  3
+  A wick trimmed
+  4
+  Sabine Orr
+  5
+  A storm over the wall
+  Ivo Tarn
+  5 steps
+  1
+  A lamp gone dark
+  2
+  A fall from the steps
+  3
+  Ivo Tarn
+  4
+  A lamp lit
+  5
+  A long talk
+  Tamsin Reed
+  5 steps
+  1
+  A trade at the toll
+  2
+  Tamsin Reed
+  3
+  A wick trimmed
+  4
+  A storm over the wall
+  5
+  A gift of oil
+  Cass Dunmore
+  2 steps
+  2
+  Cass Dunmore
+  3
+  The eel-catcher's debt
   Events
   34
   People
@@ -599,6 +723,130 @@ page demo.year:
   The keepers' year in 3D: who they met, where, and what happened, in the order it came.
   THE YEAR
   Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Orla Venn
+  3 steps
+  1
+  Orla Venn
+  3
+  A keeper's oath
+  4
+  Lights on the road
+  Hale Corrin
+  4 steps
+  1
+  Hale Corrin
+  2
+  A storm over the wall
+  3
+  A gift of oil
+  4
+  A bell heard
+  Mira Fenn
+  5 steps
+  1
+  A storm over the wall
+  2
+  A gift of oil
+  3
+  A bell heard
+  4
+  Mira Fenn
+  5
+  A trade at the toll
+  Ada Marsh
+  5 steps
+  1
+  A long talk
+  2
+  Ada Marsh
+  3
+  A fight at the weir
+  4
+  A lamp gone dark
+  5
+  A fall from the steps
+  Edda Lowe
+  5 steps
+  1
+  A gift of oil
+  2
+  A bell heard
+  3
+  A trade at the toll
+  4
+  A wick trimmed
+  5
+  Edda Lowe
+  Rook Pellam
+  4 steps
+  1
+  Rook Pellam
+  2
+  A lamp lit
+  3
+  A long talk
+  4
+  A fight at the weir
+  Wren Ashby
+  2 steps
+  4
+  Wren Ashby
+  5
+  The drowned bell
+  Bram Holt
+  5 steps
+  1
+  Bram Holt
+  2
+  A wick trimmed
+  3
+  A storm over the wall
+  4
+  A gift of oil
+  5
+  A bell heard
+  Sabine Orr
+  5 steps
+  1
+  A bell heard
+  2
+  A trade at the toll
+  3
+  A wick trimmed
+  4
+  Sabine Orr
+  5
+  A storm over the wall
+  Ivo Tarn
+  5 steps
+  1
+  A lamp gone dark
+  2
+  A fall from the steps
+  3
+  Ivo Tarn
+  4
+  A lamp lit
+  5
+  A long talk
+  Tamsin Reed
+  5 steps
+  1
+  A trade at the toll
+  2
+  Tamsin Reed
+  3
+  A wick trimmed
+  4
+  A storm over the wall
+  5
+  A gift of oil
+  Cass Dunmore
+  2 steps
+  2
+  Cass Dunmore
+  3
+  The eel-catcher's debt
   Events
   34
   People
@@ -1004,6 +1252,130 @@ page demo.year:
   The keepers' year in 3D: who they met, where, and what happened, in the order it came.
   THE YEAR
   Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Orla Venn
+  3 steps
+  1
+  Orla Venn
+  3
+  A keeper's oath
+  4
+  Lights on the road
+  Hale Corrin
+  4 steps
+  1
+  Hale Corrin
+  2
+  A storm over the wall
+  3
+  A gift of oil
+  4
+  A bell heard
+  Mira Fenn
+  5 steps
+  1
+  A storm over the wall
+  2
+  A gift of oil
+  3
+  A bell heard
+  4
+  Mira Fenn
+  5
+  A trade at the toll
+  Ada Marsh
+  5 steps
+  1
+  A long talk
+  2
+  Ada Marsh
+  3
+  A fight at the weir
+  4
+  A lamp gone dark
+  5
+  A fall from the steps
+  Edda Lowe
+  5 steps
+  1
+  A gift of oil
+  2
+  A bell heard
+  3
+  A trade at the toll
+  4
+  A wick trimmed
+  5
+  Edda Lowe
+  Rook Pellam
+  4 steps
+  1
+  Rook Pellam
+  2
+  A lamp lit
+  3
+  A long talk
+  4
+  A fight at the weir
+  Wren Ashby
+  2 steps
+  4
+  Wren Ashby
+  5
+  The drowned bell
+  Bram Holt
+  5 steps
+  1
+  Bram Holt
+  2
+  A wick trimmed
+  3
+  A storm over the wall
+  4
+  A gift of oil
+  5
+  A bell heard
+  Sabine Orr
+  5 steps
+  1
+  A bell heard
+  2
+  A trade at the toll
+  3
+  A wick trimmed
+  4
+  Sabine Orr
+  5
+  A storm over the wall
+  Ivo Tarn
+  5 steps
+  1
+  A lamp gone dark
+  2
+  A fall from the steps
+  3
+  Ivo Tarn
+  4
+  A lamp lit
+  5
+  A long talk
+  Tamsin Reed
+  5 steps
+  1
+  A trade at the toll
+  2
+  Tamsin Reed
+  3
+  A wick trimmed
+  4
+  A storm over the wall
+  5
+  A gift of oil
+  Cass Dunmore
+  2 steps
+  2
+  Cass Dunmore
+  3
+  The eel-catcher's debt
   Events
   34
   People
