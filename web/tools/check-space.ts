@@ -24,7 +24,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import type { JsonObject, SettingsDescription, SpacePages } from "../src/protocol.ts";
-import type { FixtureSpaceData, PagedFixture } from "../src/transport/fixture-space.ts";
+import type { FixtureSpaceData } from "../src/transport/fixture-space.ts";
 import type { PwBrowser, PwPage } from "../tests/support/browser.ts";
 import type { FakeHost } from "../tests/support/fake-host.ts";
 import { DIST, accessibilityProblems, launch, lowContrast, openPage, violations } from "../tests/support/browser.ts";
@@ -33,6 +33,7 @@ import { withinIncrement, withShown } from "../src/model/layout.ts";
 import { space as builtin } from "../tests/support/fixtures.ts";
 import { openFromRail } from "../tests/support/browser.ts";
 import { walkStructure } from "../tests/support/structure.ts";
+import { load } from "./space-folder.ts";
 
 interface Options {
   folder: string;
@@ -72,37 +73,6 @@ function options(argv: string[]): Options {
     throw new Error(USAGE);
   }
   return out;
-}
-
-function readJson(folder: string, name: string, needed: boolean): unknown {
-  const file = join(folder, name);
-  if (!existsSync(file)) {
-    if (needed) {
-      throw new Error(`the space folder has no ${name}`);
-    }
-    return undefined;
-  }
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as unknown;
-  } catch (error) {
-    throw new Error(`${name} is not JSON: ${(error as Error).message}`);
-  }
-}
-
-function load(folder: string): FixtureSpaceData {
-  const data: FixtureSpaceData = {
-    pages: readJson(folder, "pages.json", true) as SpacePages,
-    settings: readJson(folder, "settings.json", true) as SettingsDescription,
-  };
-  const topics = readJson(folder, "topics.json", false);
-  if (topics !== undefined) {
-    data.topics = topics as FixtureSpaceData["topics"];
-  }
-  const paged = readJson(folder, "paged.json", false);
-  if (paged !== undefined) {
-    data.paged = paged as { [command: string]: PagedFixture };
-  }
-  return data;
 }
 
 /** The space's data with one switch's default turned the other way: the view as the player who flips it sees it. */

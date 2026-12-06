@@ -2,7 +2,8 @@
 // The release bundle's scan (DESIGN §7.2 items 10 and 15, §7.5, §9.2; invariant 6): dist/ holds index.html and
 // content-hashed scripts and styles, and the licence file; no source map; no inline script, style or style attribute;
 // no remote URL anywhere but in the licence texts (and the three XML namespace names Preact writes elements with,
-// which are names, never fetched); no eval or new Function; and nothing of the dev page or the fixtures.
+// which are names, never fetched); no eval or new Function; and nothing of the dev page, the fixtures or a showcase
+// build (D359).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -51,6 +52,7 @@ test("the release bundle: hashed files, no map, no inline code, no remote URL, n
     assert.doesNotMatch(text, /\bnew\s+Function\s*\(/, `${name}: new Function`);
     assert.doesNotMatch(text, /sourceMappingURL/, `${name}: a source map reference`);
     assert.doesNotMatch(text, /lantern|The lighthouse|fixtures\//i, `${name}: the dev page's fixtures`);
+    assert.doesNotMatch(text, /graceui-showcase/, `${name}: a showcase build's code (D359)`);
     assert.doesNotMatch(text, /\/\/# sourceURL|import\(\s*["'`]https?:/, `${name}: a remote import`);
   }
 });

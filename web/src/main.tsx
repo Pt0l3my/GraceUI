@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // main.tsx: the browser view's entry. The release bundle reaches the game through the WebSocket transport, on this
-// page's own origin alone (invariant 6); the dev server plays the fixtures instead, and that branch is not built into a
-// release.
+// page's own origin alone (invariant 6); the dev server plays the fixtures instead, and a showcase build one space
+// folder's (D359): neither branch is built into a release.
 import "./tokens.css";
 import "./styles/grace.css";
 import { render } from "preact";
@@ -15,6 +15,10 @@ async function transport(): Promise<() => Transport> {
   if (import.meta.env.DEV) {
     const dev = await import("./dev/fixtures.ts");
     return dev.devTransport;
+  }
+  if (__GRACEUI_SHOWCASE__) {
+    const showcase = await import("./showcase/transport.ts");
+    return showcase.showcaseTransport;
   }
   return () => new WebSocketTransport({ bundle: __GRACEUI_BUNDLE__ });
 }
