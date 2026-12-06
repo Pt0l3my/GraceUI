@@ -236,6 +236,7 @@ struct State {
   bool plain = false;  // ui.menu.plain_text: the serif and display roles in Noto Sans (§3.4, D267)
   bool clear = false;  // ui.menu.theme is Grace Clear
   bool compact = false;  // ui.menu.table_rows is compact: every space's tables (D290)
+  bool plain_graphs = false;  // ui.menu.graphs is plain: every space's graphs (D362)
   grace::view::Backdrop backdrop = grace::view::Backdrop::automatic;  // ui.menu.backdrop (D26)
   bool hdr = false;  // the present thread composites in HDR (D321), as the last layout saw it
   std::vector<std::unique_ptr<SpaceView>> spaces;  // the mods' first, in the order they registered, GraceUI's last
@@ -755,6 +756,7 @@ void take_effects(State& m) {
   m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
                                                         : grace::desktop::Layout::full;  // the desktop's area (G46)
   m.compact = store.held("ui.menu.table_rows") == "compact";
+  m.plain_graphs = store.held("ui.menu.graphs") == "plain";
   follow_screen(store);
   m.backdrop = backdrop_of(store);
   own_view(m).view.set_values(store.values());
@@ -1171,6 +1173,7 @@ void publish(State& m) {
   active_view(m).set_focus_shown(m.focus_shown);  // the menu's, whichever space's view is drawn (G42)
   active_view(m).set_pad_mode(m.pad_mode);        // likewise the last device used, and View's toggle (D242)
   active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
+  active_view(m).set_plain_graphs(m.plain_graphs);  // and Graphs, full or plain (D362)
   grace::view::HdrChoice drawn;
   drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)
   active_view(m).set_opaque_backdrop(grace::view::opaque_backdrop(m.backdrop, drawn));

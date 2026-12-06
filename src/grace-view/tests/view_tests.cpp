@@ -5461,3 +5461,146 @@ TEST_CASE("a slider's typed entry from a pad, where Steam's keyboard can show: A
   REQUIRE(text.editing());
   CHECK_FALSE(text.edit_number());
 }
+
+TEST_CASE("the graph in game: nothing until published, then its stops, its walk in time and along links, a node's "
+          "card and a place's detail (D362)") {
+  PageView view = loaded("demo", "demo.year");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto has = [&](std::string_view words) { return list.text.find(words) != std::string::npos; };
+  const auto to = [&](std::string_view name) {  // up, then down, as the page's focus may be past it
+    for (int i = 0; i < 64 && view.focused() != name; ++i) {
+      press(view, Key::up);
+    }
+    return view.focused() == name || down_to(view, name);
+  };
+  // Not published: nothing of it, no stop (invariant 2).
+  lay();
+  CHECK_FALSE(to("graph:year"));
+  with_fixture_topics(view, "demo");
+  lay();
+  // Its stops: the graph, its legend's five kinds (the talks off at first), and its range's two ends, as the browser's.
+  REQUIRE(to("graph:year"));
+  const std::vector<PageView::Element> stops = view.structure();
+  std::vector<std::string> names;
+  for (const PageView::Element& e : stops) {
+    if (e.name.starts_with("graph")) {
+      names.push_back(e.name + "\t" + e.label + "\t" + e.value);
+    }
+  }
+  CHECK(names == std::vector<std::string>{"graph:year\t\t", "graph-kind:year/event\tEvents\tOn",
+                                          "graph-kind:year/person\tPeople\tOn", "graph-kind:year/story\tStories\tOn",
+                                          "graph-kind:year/place\tPlaces\tOn", "graph-kind:year/talk\tTalks\tOff",
+                                          "graph-from:year\tFrom\t0 s of play",
+                                          "graph-to:year\tTo\t3 h 41 min of play"});
+  CHECK_FALSE(has("The lamp chosen"));  // no place chosen yet: its detail's section waits (D312)
+  // Enter explores it: → through the shown things in time, the talks skipped.
+  lay();
+  CHECK(has("Explore the graph"));
+  press(view, Key::activate);
+  CHECK(view.exploring_graph() == "year");
+  press(view, Key::right);
+  CHECK(view.graph_status("year").starts_with("North light, Places, 0 s of play, "));
+  press(view, Key::right);
+  CHECK(view.graph_status("year").starts_with("Orla Venn, People, 2 min of play, "));
+  CHECK(view.focused() == "graph:year");  // the keys walked the graph, not focus
+  // Enter on a node with no detail: its card, with its tip and what it is linked to; Esc closes it.
+  press(view, Key::activate);
+  lay();
+  CHECK(has("Met at North light"));
+  CHECK(has("Linked to "));
+  press(view, Key::back);
+  lay();
+  CHECK_FALSE(has("Met at North light"));
+  // ↓ walks the focused node's links.
+  press(view, Key::down);
+  CHECK_FALSE(view.graph_status("year").starts_with("Orla Venn,"));
+  // Esc lets the focus go; → begins again; the third shown is a place with a lamp, whose detail Enter opens.
+  press(view, Key::back);
+  CHECK(view.graph_status("year").empty());
+  for (int i = 0; i < 3; ++i) {
+    press(view, Key::right);
+  }
+  CHECK(view.graph_status("year").starts_with("Harbour wall, Places, 5 min of play, "));
+  press(view, Key::activate);
+  lay();
+  CHECK(has("The lamp chosen"));
+  CHECK(has("Green, for the harbour mouth"));
+  // The camera's keys turn, tilt and zoom it; Esc twice lets the focus go and ends the exploring, focus kept.
+  press(view, Key::next_tab);
+  press(view, Key::next_page);
+  press(view, Key::back);
+  press(view, Key::back);
+  CHECK(view.exploring_graph().empty());
+  CHECK(view.focused() == "graph:year");
+  // The legend: Enter adds the talks for the moment; the space is told nothing.
+  REQUIRE(to("graph-kind:year/talk"));
+  CHECK(view.input(Input{Key::activate}).kind == Action::Kind::none);
+  bool talks_on = false;
+  for (const PageView::Element& e : view.structure()) {
+    talks_on = talks_on || (e.name == "graph-kind:year/talk" && e.value == "On");
+  }
+  CHECK(talks_on);
+  // The range's start, a twentieth of the span a press.
+  REQUIRE(to("graph-from:year"));
+  press(view, Key::right);
+  std::string from;
+  for (const PageView::Element& e : view.structure()) {
+    from = e.name == "graph-from:year" ? e.value : from;
+  }
+  CHECK(from == "11 min of play");
+}
+
+TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its share of vertices; plain, discs and "
+          "lines (D362)") {
+  PageView view = loaded("demo", "demo.year");
+  with_fixture_topics(view, "demo");
+  MapSprites sprites;
+  sprites.texture = test::kAtlas;
+  for (std::size_t size = 0; size < kGraphOrbSizes; ++size) {
+    for (std::size_t o = 0; o < kGraphOrbs; ++o) {
+      sprites.orbs[size][o] = MapSpriteUv{Rect{0.2f * static_cast<float>(size) + 0.02f * static_cast<float>(o), 0.7f,
+                                               0.02f, 0.02f},
+                                          30, 28};
+    }
+    for (std::size_t d = 0; d < kMapDiscs; ++d) {
+      sprites.discs[size][d] = MapSpriteUv{Rect{0.01f * static_cast<float>(d), 0.5f, 0.01f, 0.01f}, 12, 11};
+    }
+  }
+  for (std::size_t size = 0; size < kMapSizes; ++size) {
+    for (std::size_t i = 0; i < kMapIcons; ++i) {
+      sprites.icons[size][i] = MapSpriteUv{Rect{0.005f * static_cast<float>(i), 0.6f, 0.005f, 0.01f}, 8, 7};
+    }
+  }
+  Fonts fonts = test::fonts();
+  fonts.map_sprites = &sprites;
+  const auto count = [](const DisplayList& list, Shape shape) {
+    return std::count_if(list.items.begin(), list.items.end(), [&](const Item& item) { return item.shape == shape; });
+  };
+  DisplayList full;
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, full);
+  // Each shown node's body, light, rim and highlight at least, its glow and its shadow; links and floor as lines.
+  CHECK(count(full, Shape::sprite) > 4 * 60);
+  CHECK(count(full, Shape::polyline) > 100);
+  CHECK(full.text.find("Start") != std::string::npos);  // the axis's first tick, on its plate
+  view.set_plain_graphs(true);
+  DisplayList plain;
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, plain);
+  CHECK(count(plain, Shape::sprite) == 0);  // no lit bodies, no glow, no motes
+  CHECK(count(plain, Shape::circle) >= 60);
+  // A graph far larger than its share: coarser before anything is left out, and the share kept.
+  Json big = Json::object({{"nodes", Json::array()}, {"links", Json::array()}});
+  for (int i = 0; i < 1500; ++i) {
+    big["nodes"].push_back(Json::object({{"id", "n" + std::to_string(i)}, {"kind", "event"},
+                                         {"label", "Thing " + std::to_string(i)}, {"t", i * 10}}));
+    if (i > 0) {
+      big["links"].push_back(Json::object({{"from", "n" + std::to_string(i - 1)}, {"to", "n" + std::to_string(i)},
+                                           {"kind", "then"}}));
+    }
+  }
+  view.set_plain_graphs(false);
+  view.set_topic("lantern.year", big);
+  DisplayList many;
+  view.layout(Viewport{1920, 1080, 1.0f}, fonts, many);
+  CHECK(count(many, Shape::sprite) < static_cast<std::ptrdiff_t>(kGraphVertices / 4 + 200));
+}

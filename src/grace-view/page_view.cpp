@@ -1362,6 +1362,22 @@ std::optional<std::string> row_name(const Json& table, const Json& row) {
 }
 
 // A timeline's time as both views write it (D309): "1 h 05 min of play", "12 min of play" or "40 s of play".
+// A play time on a graph's axis, as the browser's playTime: "2 h 05 min", "40 min" or "30 s".
+std::string graph_time_words(double at) {
+  char said[40];
+  const auto secs = static_cast<long long>(at);
+  const long long hours = secs / 3600;
+  const long long mins = (secs % 3600) / 60;
+  if (hours > 0) {
+    std::snprintf(said, sizeof said, "%lld h %02lld min", hours, mins);
+  } else if (mins > 0) {
+    std::snprintf(said, sizeof said, "%lld min", mins);
+  } else {
+    std::snprintf(said, sizeof said, "%lld s", secs);
+  }
+  return said;
+}
+
 std::string play_words(double at) {
   char said[48];
   const auto secs = static_cast<long long>(at);
@@ -1514,6 +1530,7 @@ bool PageView::drawn_in_game(protocol::Component component) {
     case protocol::Component::live_feed:       // the streams, their newest rows (D257)
     case protocol::Component::log_tail:
     case protocol::Component::map:  // from a texture the host composes (D301, D303)
+    case protocol::Component::graph:  // its nodes as lit sprites of the atlas, its links as lines (D362)
       return true;
     default:
       return false;  // anything newer: the browser view's for now
@@ -2737,6 +2754,23 @@ void PageView::rebuild() {
           }
           continue;
         }
+        if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::graph) {
+          // A graph (D362): one stop once its topic is published (invariant 2), then its legend's kinds and, where its
+          // nodes span more than one time, its range's two ends, as the browser's.
+          const std::string id = prop_text(block, "graph");
+          const protocol::GraphInfo* info = graph_info(id);
+          if (GraphState* st = info != nullptr ? graph_read(id, block) : nullptr; st != nullptr) {
+            focus_.push_back({FocusKind::graph, id, 0, &block});
+            for (std::size_t k = 0; k < info->kinds.size(); ++k) {
+              focus_.push_back({FocusKind::graph_kind, id + "/" + info->kinds[k].id, k, &block});
+            }
+            if (st->layout.axis.size() > 1) {
+              focus_.push_back({FocusKind::graph_from, id, 0, &block});
+              focus_.push_back({FocusKind::graph_to, id, 1, &block});
+            }
+          }
+          continue;
+        }
         if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::report_preview &&
             (block.command || block.share)) {
           if (block.command) {
@@ -2951,8 +2985,8 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
   static constexpr const char* kKind[] = {"action", "tab", "section", "advanced", "setting", "shortcut", "related",
                                           "cell", "row", "section-action", "field", "submit", "secret", "item", "editor",
                                           "filter", "link", "part", "paging", "drawer", "share", "flow", "map",
-                                          "map-layer", "map-time"};
-  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::map_time) + 1, "a name for every focus kind");
+                                          "map-layer", "map-time", "graph", "graph-kind", "graph-from", "graph-to"};
+  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::graph_to) + 1, "a name for every focus kind");
   const Focus& f = focus_[index];
   return std::string(kKind[static_cast<int>(f.kind)]) + ":" + f.id;
 }
@@ -3636,6 +3670,27 @@ std::vector<PageView::Element> PageView::structure() const {
         }
         break;
       }
+      case FocusKind::graph_kind: {
+        const std::string graph = f.id.substr(0, f.id.find('/'));
+        if (const protocol::GraphInfo* info = graph_info(graph); info != nullptr && f.index < info->kinds.size()) {
+          e.label = info->kinds[f.index].name;
+          const auto st = graph_state_.find(graph);
+          e.value = st != graph_state_.end() && st->second.hidden.count(info->kinds[f.index].id) != 0 ? "Off" : "On";
+        }
+        break;
+      }
+      case FocusKind::graph_from:
+      case FocusKind::graph_to: {
+        e.label = f.kind == FocusKind::graph_from ? "From" : "To";
+        const auto st = graph_state_.find(f.id);
+        if (st != graph_state_.end() && !st->second.layout.axis.empty()) {
+          const GraphState& g = st->second;
+          const double t = f.kind == FocusKind::graph_from ? (g.from < 0 ? g.layout.axis.front().first : g.from)
+                                                           : (g.to < 0 ? g.layout.axis.back().first : g.to);
+          e.value = play_words(t);
+        }
+        break;
+      }
       case FocusKind::map_time: {
         e.label = "Up to";
         const auto st = map_layer_state_.find(f.id);
@@ -4032,6 +4087,9 @@ Action PageView::input(const Input& in) {
   if (map_key(in)) {
     return {};  // a map's own keys while it moves, or Enter beginning to (D303)
   }
+  if (graph_key(in)) {
+    return {};  // a graph's own keys while it is explored, or Enter beginning to (D362)
+  }
   if (in.key == Key::scroll_up || in.key == Key::scroll_down) {
     // The right stick (§5.4): a step of the page, as a third of the wheel's notch; the page stays where it is left
     // until a key moves focus, as after the wheel.
@@ -4067,6 +4125,11 @@ Action PageView::input(const Input& in) {
         focus_[page_focus_].id == moving_map_)) {
     moving_map_.clear();  // focus went elsewhere (a search, the rail): the map no longer moves
   }
+  if (!moving_graph_.empty() &&
+      !(scope_ == Scope::page && page_focus_ < focus_.size() && focus_[page_focus_].kind == FocusKind::graph &&
+        focus_[page_focus_].id == moving_graph_)) {
+    moving_graph_.clear();  // and a graph is no longer explored (D362)
+  }
   if (!in.repeat) {
     repeat_stays_ = region() == from;
   } else if (!(region() == from)) {
@@ -4093,6 +4156,9 @@ Action PageView::pointer(const Pointer& in) {
   }
   if (map_pointer(in)) {
     return {};  // a map dragged or zoomed by the wheel (D303)
+  }
+  if (graph_pointer(in)) {
+    return {};  // a graph turned, moved, zoomed or a node chosen (D362)
   }
   if (in.kind == Pointer::Kind::press) {
     master_focus_pending_ = false;
@@ -5100,6 +5166,8 @@ void PageView::cancel_confirmation() noexcept {
   confirming_.clear();
   moving_map_.clear();  // and a map's moving ends, its place kept (D303)
   dragging_map_.clear();
+  moving_graph_.clear();  // a graph's exploring too, its view and focus kept (D362)
+  dragging_graph_.clear();
   scope_choice_.clear();  // the scope's current one again at the next open (D254)
   paged_.clear();         // and pages asked for afresh
   drawer_open_.clear();
@@ -6082,6 +6150,10 @@ Action PageView::input_body(const Input& in) {
         case FocusKind::map:
         case FocusKind::map_layer:
         case FocusKind::map_time:
+        case FocusKind::graph:
+        case FocusKind::graph_kind:
+        case FocusKind::graph_from:
+        case FocusKind::graph_to:
           return {};  // handled in input, before here: Enter begins moving it (D303), shows or hides a layer (D312)
         case FocusKind::row_action:
           return row_action(f);
@@ -7528,6 +7600,373 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       return y_at;
     };
 
+    // A graph (D362), as the browser draws it (proposal 0020 §2.5), from sprites of the shared atlas and lines: a field
+    // of light behind, a floor of rings with the axis's ticks and the bodies' shadows, links as lines of light, threads
+    // in gold, bodies lit from the upper left with a rim, a glow and the kind's icon engraved, still motes, fog with
+    // distance, and labels on plates; the plain look (ui.menu.graphs) flat discs and lines. Within its share of the
+    // page's vertices (graph_plan); nothing moves on its own (invariant 14).
+    const auto draw_graph = [&](const std::string& id, const protocol::GraphInfo& info, GraphState& st, float x,
+                                float top, float w) {
+      const float fh = std::round(std::max(160 * s, std::min(w * 0.62f, H * 0.6f)));
+      const Rect frame{x, top + std::round(8 * s), w, fh};
+      st.frame = frame;
+      const GraphExtent extent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)};
+      if (!st.placed) {
+        st.orbit = graph_home(extent, frame.w / std::max(frame.h, 1.0f));
+        st.placed = true;
+      }
+      graph_shown(info, st);
+      const GraphProjection proj = graph_projection(st.orbit, extent, frame);
+      graph_on_screen(proj, st.layout, st.at);
+      graph_plan(st.at, st.shown, st.links, st.focus, kGraphVertices, st.plan);
+      c.fill(frame, Colour::graph_ground);
+      const Rect& outer = out.clips[c.clip];
+      const float cx0 = std::max(frame.x, outer.x);
+      const float cy0 = std::max(frame.y, outer.y);
+      const float cx1 = std::min(frame.right(), outer.right());
+      const float cy1 = std::min(frame.bottom(), outer.bottom());
+      const std::uint16_t page_clip = c.clip;
+      if (cx1 > cx0 && cy1 > cy0 && out.clips.size() < 0xFFFF) {
+        out.clips.push_back(Rect{cx0, cy0, cx1 - cx0, cy1 - cy0});
+        c.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
+      }
+      const MapSprites* sprites = c.fonts.map_sprites;
+      const bool full = !plain_graphs_ && sprites != nullptr && sprites->texture != 0;
+      const float R = extent.radius;
+      const float L = extent.length;
+      const float fog_near = st.orbit.distance - (R + 2);
+      const float fog_far = st.orbit.distance + (R + 2) * 3 + L / 2;
+      const auto clear_of_fog = [&](float depth) {
+        const float k = std::clamp((depth - fog_near) / std::max(fog_far - fog_near, 1e-3f), 0.0f, 1.0f) * 0.82f;
+        return 1 - k;
+      };
+      const auto alpha_of = [](float a) { return static_cast<std::uint8_t>(std::clamp(a, 0.0f, 255.0f)); };
+      const auto tone_of = [](std::size_t k) {
+        return static_cast<Colour>(static_cast<int>(Colour::graph_tone_1) + static_cast<int>(k % 6));
+      };
+      const float mid_x = frame.x + frame.w / 2;
+      const float mid_y = frame.y + frame.h / 2;
+      // The field of light behind it all.
+      if (full) {
+        c.sprite(sprites->orbs[1][static_cast<std::size_t>(GraphOrb::glow)], sprites->texture, mid_x,
+                 mid_y - frame.h * 0.08f, frame.w * 0.55f, Colour::graph_field);
+      }
+      // The floor: six rings, the axis and its ticks, under the graph; a run starts again past a point behind the eye.
+      const float floor_y = -(R + 1.6f);
+      const float hx = L / 2 + R * 2.6f + 4;
+      const float hz = R * 2.6f + 4;
+      MapScreenPoint ring[41];
+      for (int k = 1; k <= 6; ++k) {
+        const float rr = static_cast<float>(k) / 7;
+        const float t = std::clamp((rr - 0.55f) / 0.45f, 0.0f, 1.0f);
+        const float edge = 1 - t * t * (3 - 2 * t);
+        std::uint32_t n = 0;
+        bool lift = false;
+        for (int i = 0; i <= 40; ++i) {
+          const float a = static_cast<float>(i) * 6.28318531f / 40;
+          const GraphProjection::Point p = proj.project(hx * rr * std::cos(a), floor_y, hz * rr * std::sin(a));
+          if (!p.front) {
+            lift = true;
+            continue;
+          }
+          ring[n++] = MapScreenPoint{p.x, p.y, lift && n > 0};
+          lift = false;
+        }
+        c.polyline(ring, n, std::max(1.0f, std::round(s)), Colour::graph_floor, alpha_of(200 * edge), false);
+      }
+      const std::vector<GraphTick> ticks = graph_axis_ticks(st.layout.axis, 8);
+      {
+        const GraphProjection::Point a = proj.project(-hx * 0.9f, floor_y, 0);
+        const GraphProjection::Point b = proj.project(hx * 0.9f, floor_y, 0);
+        if (a.front && b.front) {
+          const MapScreenPoint axis[2] = {{a.x, a.y, false}, {b.x, b.y, false}};
+          c.polyline(axis, 2, std::max(1.0f, std::round(1.5f * s)), Colour::graph_floor, 230, false);
+        }
+        for (const GraphTick& t : ticks) {
+          const GraphProjection::Point p = proj.project(static_cast<float>(t.x), floor_y, -1.2f);
+          const GraphProjection::Point q = proj.project(static_cast<float>(t.x), floor_y, 1.2f);
+          if (p.front && q.front) {
+            const MapScreenPoint tick[2] = {{p.x, p.y, false}, {q.x, q.y, false}};
+            c.polyline(tick, 2, std::max(1.0f, std::round(s)), Colour::graph_floor, 230, false);
+          }
+        }
+      }
+      // Still motes of light, at places a hash gives, the same every time.
+      if (full) {
+        const auto hash = [](std::uint32_t i, std::uint32_t salt) {
+          std::uint32_t h = i * 374761393u + salt * 668265263u;
+          h = (h ^ (h >> 13)) * 1274126177u;
+          h ^= h >> 16;
+          return static_cast<float>(h) / 4294967296.0f;
+        };
+        const float mx = L / 2 + R * 3 + 6;
+        const float my = R * 2.4f + 4;
+        const float mz = R * 3.5f + 6;
+        for (std::uint32_t i = 0; i < 40; ++i) {
+          const GraphProjection::Point p =
+              proj.project((hash(i, 1) * 2 - 1) * mx, (hash(i, 2) * 2 - 1) * my, (hash(i, 3) * 2 - 1) * mz);
+          if (p.front) {
+            const float size = std::clamp((1.2f + hash(i, 4) * 2.4f) * proj.focal / p.depth * 0.04f, 1.0f, 4.5f) * s;
+            c.sprite(sprites->orbs[0][static_cast<std::size_t>(GraphOrb::glow)], sprites->texture, p.x, p.y, size,
+                     Colour::graph_mote, alpha_of(150 * clear_of_fog(p.depth)));
+          }
+        }
+      }
+      // The bodies' shadows on the floor, softer the higher the body.
+      if (full) {
+        for (const std::size_t i : st.plan.order) {
+          const GraphPlaced& n = st.layout.nodes[i];
+          const GraphProjection::Point p = proj.project(static_cast<float>(n.x), floor_y, static_cast<float>(n.z));
+          if (p.front && st.plan.node[i] == 2) {
+            const float height = static_cast<float>(n.y) - floor_y;
+            const float r = kGraphNodeRadius * static_cast<float>(n.size) * proj.focal / p.depth * (1.3f + height * 0.1f);
+            c.sprite(sprites->orbs[r > 14 * s ? 1 : 0][static_cast<std::size_t>(GraphOrb::glow)], sprites->texture,
+                     p.x, p.y, r * 2, Colour::shadow, alpha_of(150 / (1 + height * 0.25f)));
+          }
+        }
+      }
+      // The links: a glow and a core of light, threads in gold; the focus's lit, the rest dimmed while one is focused.
+      for (std::size_t k = 0; k < st.links.size(); ++k) {
+        const std::uint8_t look = st.plan.link[k];
+        if (look == 0) {
+          continue;
+        }
+        const GraphLinkAt& l = st.links[k];
+        const GraphOnScreen& a = st.at[l.a];
+        const GraphOnScreen& b = st.at[l.b];
+        const bool lit = st.focus >= 0 && (static_cast<int>(l.a) == st.focus || static_cast<int>(l.b) == st.focus);
+        const float dim = st.focus >= 0 && !lit ? 0.35f : 1.0f;
+        const float clear = clear_of_fog((a.depth + b.depth) / 2);
+        const MapScreenPoint line[2] = {{a.x, a.y, false}, {b.x, b.y, false}};
+        if (!full) {
+          c.polyline(line, 2, std::round((l.thread ? 2.5f : 1.25f) * s * 2) / 2,
+                     l.thread ? Colour::graph_tone_1 : Colour::graph_link, alpha_of(255 * dim), false);
+          continue;
+        }
+        if (look == 2) {
+          c.polyline(line, 2, (l.thread ? 7.0f : 5.0f) * s, l.thread ? Colour::gold : Colour::graph_glow,
+                     alpha_of((lit ? 110 : 60) * dim * clear), false);
+        }
+        c.polyline(line, 2, (l.thread ? 2.4f : 1.5f) * s, l.thread ? Colour::gold_hi : Colour::graph_link,
+                   alpha_of((lit ? 255 : 215) * dim * clear), false);
+      }
+      // The bodies, the farthest first.
+      for (const std::size_t i : st.plan.order) {
+        const GraphOnScreen& p = st.at[i];
+        const float r = std::max(p.r, 3 * s);
+        const Colour tone = tone_of(st.kind_of[i]);
+        const bool focused = static_cast<int>(i) == st.focus;
+        const float clear = clear_of_fog(p.depth);
+        const protocol::Icon icon = info.kinds[st.kind_of[i]].icon;
+        if (full) {
+          const std::size_t size = r > 14 * s ? 1 : 0;
+          const auto& orb = sprites->orbs[size];
+          const auto sprite = [&](GraphOrb which, float extent, Colour colour, float alpha) {
+            c.sprite(orb[static_cast<std::size_t>(which)], sprites->texture, p.x, p.y, extent, colour, alpha_of(alpha));
+          };
+          if (st.plan.node[i] == 2) {
+            sprite(GraphOrb::glow, r * (focused ? 2.6f : 2.0f), tone, (focused ? 150 : 85) * clear);
+            sprite(GraphOrb::body, r, Colour::graph_ground, 255);
+            sprite(GraphOrb::body, r, tone, 105 * clear + 20);
+            sprite(GraphOrb::lit, r, tone, 255 * clear);
+            sprite(GraphOrb::rim, r, Colour::graph_fill, 210 * clear);
+            sprite(GraphOrb::spec, r, Colour::ink_hi, 200 * clear);
+            if (r >= 7 * s) {
+              // The kind's icon, engraved: dark in the face.
+              const std::size_t isize = r > 18 * s ? 2 : r > 11 * s ? 1 : 0;
+              c.sprite(sprites->icons[isize][static_cast<std::size_t>(icon)], sprites->texture, p.x, p.y + 0.5f * s,
+                       r * 0.6f, Colour::graph_ground, alpha_of(185 * clear));
+            }
+          } else {
+            sprite(GraphOrb::body, r, tone, 140 * clear + 40);
+            sprite(GraphOrb::lit, r, tone, 255 * clear);
+          }
+        } else {
+          c.circle(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, Colour::graph_plate);
+          c.stroke(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, tone, (focused ? 3.0f : 1.75f) * s, r);
+          if (st.plan.node[i] == 2 && r >= 8 * s) {
+            c.icon(icon, p.x - r * 0.575f, p.y - r * 0.575f, r * 1.15f, tone);
+          }
+        }
+        if (focused) {
+          const float fr = r + 4 * s;
+          c.stroke(Rect{p.x - fr, p.y - fr, 2 * fr, 2 * fr}, Colour::gold_hi, 2 * s, fr);
+        }
+      }
+      // The axis's play times, then the labels, each on its plate: the focus's, its neighbours', then the nearest.
+      const float plate_h = std::round(20 * s);
+      const float pad = std::round(6 * s);
+      const float th = line_height(TypeRole::ui_sm, s);
+      std::vector<Rect> taken;
+      for (const GraphTick& t : ticks) {
+        const GraphProjection::Point p = proj.project(static_cast<float>(t.x), floor_y, 1.6f);
+        if (!p.front) {
+          continue;
+        }
+        const std::string words = t.t == 0 ? std::string("Start") : graph_time_words(t.t);
+        const float tw = c.width(words, TypeRole::ui_sm) + 2 * pad;
+        const Rect plate{std::round(p.x - tw / 2), std::round(p.y + 6 * s), tw, plate_h};
+        if (plate.x < frame.x + 2 || plate.right() > frame.right() - 2 || plate.y < frame.y + 2 ||
+            plate.bottom() > frame.bottom() - 2) {
+          continue;
+        }
+        bool clear = true;
+        for (const Rect& q : taken) {
+          clear = clear && !(plate.x < q.right() + 6 * s && q.x < plate.right() + 6 * s && plate.y < q.bottom() &&
+                             q.y < plate.bottom());
+        }
+        if (!clear) {
+          continue;
+        }
+        taken.push_back(plate);
+        c.fill(plate, Colour::graph_plate, std::round(4 * s));
+        c.text(words, TypeRole::ui_sm, plate.x + pad, plate.y + (plate_h - th) / 2, tw, Colour::graph_label);
+      }
+      st.widths.resize(st.layout.nodes.size());
+      for (std::size_t i = 0; i < st.layout.nodes.size(); ++i) {
+        st.widths[i] = st.plan.node[i] != 0
+                           ? std::ceil(c.width(st.body.nodes[st.node_of[i]].label, TypeRole::ui_sm)) + 2 * pad
+                           : 0;
+      }
+      std::vector<int> wanted;
+      if (st.focus >= 0) {
+        wanted.push_back(st.focus);
+        for (const std::size_t j : st.neighbours[static_cast<std::size_t>(st.focus)]) {
+          wanted.push_back(static_cast<int>(j));
+        }
+      }
+      std::vector<bool> drawn(st.layout.nodes.size());
+      for (std::size_t i = 0; i < drawn.size(); ++i) {
+        drawn[i] = st.plan.node[i] != 0;
+      }
+      graph_place_labels(st.at, drawn, st.widths, wanted, 14, frame, plate_h, std::round(4 * s), taken, st.labels);
+      for (const GraphLabel& label : st.labels) {
+        c.fill(label.plate, Colour::graph_plate, std::round(4 * s));
+        if (static_cast<int>(label.node) == st.focus) {
+          c.stroke(label.plate, Colour::gold_hi, std::max(1.0f, std::round(s)), std::round(4 * s));
+        }
+        c.text(st.body.nodes[st.node_of[label.node]].label, TypeRole::ui_sm, label.plate.x + pad,
+               label.plate.y + (plate_h - th) / 2, label.plate.w, Colour::graph_label);
+      }
+      c.clip = page_clip;
+      c.stroke(frame, Colour::rule, std::max(1.0f, std::round(s)));
+      hit(frame, Scope::page, focus_index(FocusKind::graph, id));
+      if (page_focus(FocusKind::graph, id)) {
+        c.focused(frame);
+      }
+      float y_at = frame.bottom() + std::round(6 * s);
+      // The status line: the focused node in words, as the browser's.
+      if (!st.said.empty()) {
+        c.text(st.said, TypeRole::ui_sm, x, y_at, w, Colour::ink_mute);
+      }
+      y_at += std::round(th) + std::round(6 * s);
+      // A node's card, where it has no detail of its own: its kind and time, its tip and what it is linked to.
+      if (st.card >= 0 && static_cast<std::size_t>(st.card) < st.layout.nodes.size()) {
+        const auto ci = static_cast<std::size_t>(st.card);
+        const GraphNode& n = st.body.nodes[st.node_of[ci]];
+        const float cp = std::round(12 * s);
+        const float card_top = y_at;
+        std::vector<std::string> lines;
+        lines.push_back(info.kinds[st.kind_of[ci]].name + " \xc2\xb7 " + play_words(n.t));
+        if (!n.tip.empty()) {
+          lines.push_back(n.tip);
+        }
+        std::string linked;
+        std::size_t named = 0;
+        for (const std::size_t j : st.neighbours[ci]) {
+          if (st.shown[j] && named < 8) {
+            linked += (named == 0 ? "Linked to " : ", ") + st.body.nodes[st.node_of[j]].label;
+            ++named;
+          }
+        }
+        if (!linked.empty()) {
+          lines.push_back(linked + ".");
+        }
+        const float title_h = std::round(line_height(TypeRole::title, s));
+        const float card_h = cp * 2 + title_h + static_cast<float>(lines.size()) * std::round(th + 4 * s);
+        c.fill(Rect{x, card_top, w, card_h}, Colour::ground_2, std::round(4 * s));
+        c.stroke(Rect{x, card_top, w, card_h}, Colour::edge, std::max(1.0f, std::round(s)), std::round(4 * s));
+        float ly = card_top + cp;
+        c.text(n.label, TypeRole::title, x + cp, ly, w - 2 * cp, Colour::ink_hi);
+        ly += title_h;
+        for (const std::string& line : lines) {
+          c.text(line, TypeRole::ui_sm, x + cp, ly, w - 2 * cp, Colour::ink_body);
+          ly += std::round(th + 4 * s);
+        }
+        y_at = card_top + card_h + std::round(10 * s);
+      }
+      // The legend: each kind with its count within the range, shown or hidden for the moment.
+      const float h = std::round((pad_mode_ ? 44.0f : 32.0f) * s);
+      const float gap = std::round(8 * s);
+      const float sw = std::round(14 * s);
+      const double first = st.layout.axis.empty() ? 0 : st.layout.axis.front().first;
+      const double last = st.layout.axis.empty() ? 0 : st.layout.axis.back().first;
+      const double from = st.from < 0 ? first : st.from;
+      const double to = st.to < 0 ? last : st.to;
+      float lx = x;
+      for (std::size_t k = 0; k < info.kinds.size(); ++k) {
+        const protocol::GraphKind& kind = info.kinds[k];
+        std::size_t count = 0;
+        for (const GraphNode& n : st.body.nodes) {
+          count += n.kind == kind.id && n.t >= from && n.t <= to ? 1 : 0;
+        }
+        const std::string number = std::to_string(count);
+        const float ew = std::round(12 * s) + sw + gap + c.width(kind.name, TypeRole::ui_sm) + gap +
+                         c.width(number, TypeRole::ui_sm) + std::round(12 * s);
+        if (lx > x && lx + ew > x + w) {
+          lx = x;
+          y_at += h + gap;
+        }
+        const Rect r{lx, y_at, std::min(ew, w), h};
+        const bool on = st.hidden.count(kind.id) == 0;
+        c.fill(r, on ? Colour::ground_2 : Colour::ground_1, std::round(2 * s));
+        c.stroke(r, Colour::edge, std::max(1.0f, std::round(s)), std::round(2 * s));
+        const Rect swatch{r.x + std::round(12 * s), r.y + (h - sw) / 2, sw, sw};
+        c.circle(swatch, tone_of(k), on ? 255 : 115);
+        const float name_x = swatch.right() + gap;
+        const float name_w = c.width(kind.name, TypeRole::ui_sm);
+        c.text(kind.name, TypeRole::ui_sm, name_x, r.y + (h - th) / 2, name_w + 1, on ? Colour::ink_body : Colour::ink_faint);
+        c.text(number, TypeRole::ui_sm, name_x + name_w + gap, r.y + (h - th) / 2, r.right() - name_x - name_w - gap,
+               Colour::ink_mute);
+        const std::string stop = id + "/" + kind.id;
+        hit(r, Scope::page, focus_index(FocusKind::graph_kind, stop));
+        if (page_focus(FocusKind::graph_kind, stop)) {
+          c.focused(r);
+        }
+        lx += r.w + gap;
+      }
+      y_at += h + std::round(10 * s);
+      // The play-time range: its start and its end, each a track of its own, as the browser's two handles.
+      if (st.layout.axis.size() > 1) {
+        const float lw = c.width("From", TypeRole::ui_sm);
+        const float ww = c.width("88 h 88 min of play", TypeRole::ui_sm);
+        for (int end = 0; end < 2; ++end) {
+          const std::string label = end == 0 ? "From" : "To";
+          const double at = end == 0 ? from : to;
+          c.text(label, TypeRole::ui_sm, x, y_at + (h - th) / 2, lw + 1, Colour::ink_mute);
+          const Rect track{x + lw + gap, y_at, std::max(40 * s, w - lw - ww - 3 * gap), h};
+          const float k = last > first ? static_cast<float>((at - first) / (last - first)) : 1.0f;
+          const float bar = std::round(4 * s);
+          c.fill(Rect{track.x, track.y + (h - bar) / 2, track.w, bar}, Colour::ground_well, bar / 2);
+          const float k0 = last > first ? static_cast<float>((from - first) / (last - first)) : 0.0f;
+          const float k1 = last > first ? static_cast<float>((to - first) / (last - first)) : 1.0f;
+          c.fill(Rect{track.x + track.w * k0, track.y + (h - bar) / 2, track.w * (k1 - k0), bar}, Colour::gold, bar / 2);
+          const float knob = std::round(14 * s);
+          c.circle(Rect{track.x + track.w * k - knob / 2, track.y + (h - knob) / 2, knob, knob}, Colour::gold_hi);
+          c.text(play_words(at), TypeRole::ui_sm, track.right() + gap, y_at + (h - th) / 2, ww + gap,
+                 Colour::ink_mute);
+          const FocusKind which = end == 0 ? FocusKind::graph_from : FocusKind::graph_to;
+          hit(track, Scope::page, focus_index(which, id));
+          if (page_focus(which, id)) {
+            c.focused(track);
+          }
+          y_at += h + std::round(6 * s);
+        }
+        y_at += std::round(4 * s);
+      }
+      return y_at;
+    };
+
     // Sections: cards of rows.
     const float card_pad = std::round(20 * s);
     const float control_w = std::round(size::settings_control * s);
@@ -8238,6 +8677,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const float h = draw_wrapped((*props)["text"].get<std::string>(), TypeRole::ui, inner_x,
                                              y + std::round(10 * s), inner_w, Colour::ink_body);
                 y += row_h + std::max(0.0f, h - std::round(line_height(TypeRole::ui, s)));
+              }
+              continue;
+            }
+            if (block.component == protocol::Component::graph) {
+              // A graph (D362): nothing until its topic is published (invariant 2).
+              const std::string id = prop_text(block, "graph");
+              const protocol::GraphInfo* info = graph_info(id);
+              if (GraphState* st = info != nullptr ? graph_read(id, block) : nullptr; st != nullptr) {
+                y = draw_graph(id, *info, *st, inner_x, y, inner_w);
               }
               continue;
             }
@@ -9586,6 +10034,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                           "F  Find    Enter  Done"
                         : "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
                           "Enter  Done";
+      } else if (f.kind == FocusKind::graph) {
+        // A graph (D362): while it is explored, the arrows walk its nodes in time and along links; on a pad the bumpers
+        // turn it, the right stick tilts it and the triggers zoom, as on a map.
+        hints = moving_graph_ != f.id ? "Enter  Explore the graph    Esc  Back"
+                : pad_mode_ ? "← →  In time    ↑ ↓  Along links    A  Open    LB RB  Turn    RS  Tilt    LT RT  Zoom    "
+                              "X  Whole graph    B  Back"
+                            : "← →  In time    ↑ ↓  Along links    Enter  Open    Q E  Turn    Shift+↑ ↓  Tilt    "
+                              "PgUp PgDn  Zoom    R  Whole graph    Esc  Back";
+      } else if (f.kind == FocusKind::graph_kind) {
+        hints = "Enter  Show or hide    Esc  Back";
+      } else if (f.kind == FocusKind::graph_from || f.kind == FocusKind::graph_to) {
+        hints = "← →  Earlier or later    Esc  Back";
       } else if (f.kind == FocusKind::map_layer) {
         hints = "Enter  Show or hide    Esc  Back";
       } else if (f.kind == FocusKind::map_time) {
@@ -10724,6 +11184,437 @@ void PageView::structure_editor(const Focus& f, Element& e) const {
   } else {
     e.value = v.is_string() ? v.get<std::string>() : std::string();
   }
+}
+
+}  // namespace grace::view
+
+// ---- A graph in game (D362): its body read and laid out at a publish, its keys and its pointer, as the browser's.
+
+namespace {
+
+constexpr float kGraphTurn = 0.261799388f;  // π / 12, as the browser's
+constexpr float kGraphZoom = 1.25f;
+
+}  // namespace
+
+namespace grace::view {
+
+const protocol::GraphInfo* PageView::graph_info(std::string_view graph) const {
+  if (!pages_.graphs) {
+    return nullptr;
+  }
+  for (const protocol::GraphInfo& info : *pages_.graphs) {
+    if (info.id == graph) {
+      return &info;
+    }
+  }
+  return nullptr;
+}
+
+PageView::GraphState* PageView::graph_read(const std::string& graph, const protocol::PageBlock& block) {
+  const protocol::GraphInfo* info = graph_info(graph);
+  if (info == nullptr || !block.topic) {
+    return nullptr;
+  }
+  const auto body = topics_.find(*block.topic);
+  if (body == topics_.end()) {
+    return nullptr;  // nothing published: nothing drawn, no stop (invariant 2)
+  }
+  GraphState& st = graph_state_[graph];
+  const auto serial = topic_serials_.find(*block.topic);
+  const std::uint64_t now = serial == topic_serials_.end() ? 0 : serial->second;
+  if (st.serial == now) {
+    return &st;
+  }
+  st.serial = now;
+  st.body = read_graph_body(*info, body->second);
+  std::vector<std::string> kinds;
+  for (const protocol::GraphKind& k : info->kinds) {
+    kinds.push_back(k.id);
+  }
+  std::vector<GraphNodeIn> in;
+  in.reserve(st.body.nodes.size());
+  for (const GraphNode& n : st.body.nodes) {
+    in.push_back(GraphNodeIn{n.id, n.kind, n.t, n.group, n.has_group});
+  }
+  std::vector<GraphLinkIn> links_in;
+  links_in.reserve(st.body.links.size());
+  for (const GraphLink& l : st.body.links) {
+    links_in.push_back(GraphLinkIn{l.from, l.to});
+  }
+  st.layout = layout_graph(kinds, in, links_in);
+  std::map<std::string, std::size_t, std::less<>> body_of;
+  for (std::size_t i = 0; i < st.body.nodes.size(); ++i) {
+    body_of.emplace(st.body.nodes[i].id, i);
+  }
+  std::map<std::string, std::size_t, std::less<>> placed_at;
+  st.node_of.assign(st.layout.nodes.size(), 0);
+  st.kind_of.assign(st.layout.nodes.size(), 0);
+  for (std::size_t i = 0; i < st.layout.nodes.size(); ++i) {
+    const std::size_t b = body_of.at(st.layout.nodes[i].id);
+    st.node_of[i] = b;
+    placed_at.emplace(st.layout.nodes[i].id, i);
+    for (std::size_t k = 0; k < info->kinds.size(); ++k) {
+      if (info->kinds[k].id == st.body.nodes[b].kind) {
+        st.kind_of[i] = k;
+      }
+    }
+  }
+  st.links.clear();
+  st.neighbours.assign(st.layout.nodes.size(), {});
+  for (const GraphLink& l : st.body.links) {
+    bool thread = false;
+    for (const protocol::GraphLinkKind& k : info->links) {
+      thread = thread || (k.id == l.kind && k.style == protocol::GraphLinkStyle::thread);
+    }
+    const std::size_t a = placed_at.at(l.from);
+    const std::size_t b = placed_at.at(l.to);
+    st.links.push_back(GraphLinkAt{a, b, thread});
+    st.neighbours[a].push_back(b);
+    st.neighbours[b].push_back(a);
+  }
+  if (!st.hidden_set) {
+    for (const protocol::GraphKind& k : info->kinds) {
+      if (k.shown == false) {
+        st.hidden.insert(k.id);  // out of the drawing until the player adds it in the legend
+      }
+    }
+    st.hidden_set = true;
+  }
+  const int count = static_cast<int>(st.layout.nodes.size());
+  if (st.focus >= count) {
+    st.focus = -1;
+    st.said.clear();
+  }
+  if (st.card >= count) {
+    st.card = -1;
+  }
+  if (st.anchor >= count) {
+    st.anchor = -1;
+  }
+  return &st;
+}
+
+void PageView::graph_shown(const protocol::GraphInfo& info, GraphState& st) const {
+  const std::size_t n = st.layout.nodes.size();
+  st.shown.assign(n, true);
+  if (st.layout.axis.empty()) {
+    return;
+  }
+  const double from = st.from < 0 ? st.layout.axis.front().first : st.from;
+  const double to = st.to < 0 ? st.layout.axis.back().first : st.to;
+  for (std::size_t i = 0; i < n; ++i) {
+    const GraphNode& node = st.body.nodes[st.node_of[i]];
+    st.shown[i] = st.hidden.count(info.kinds[st.kind_of[i]].id) == 0 && node.t >= from && node.t <= to;
+  }
+}
+
+void PageView::graph_focus_on(const protocol::GraphInfo& info, GraphState& st, int node, bool keep_anchor) {
+  st.focus = node;
+  if (!keep_anchor) {
+    st.anchor = -1;
+    st.anchor_at = -1;
+  }
+  st.said.clear();
+  if (node < 0 || static_cast<std::size_t>(node) >= st.layout.nodes.size()) {
+    return;
+  }
+  const auto i = static_cast<std::size_t>(node);
+  const GraphNode& n = st.body.nodes[st.node_of[i]];
+  std::size_t links = 0;
+  for (const std::size_t j : st.neighbours[i]) {
+    links += j < st.shown.size() && st.shown[j] ? 1 : 0;
+  }
+  // As the browser's: "‹label›, ‹kind›, ‹time› of play, ‹n› links".
+  st.said = n.label + ", " + info.kinds[st.kind_of[i]].name + ", " + play_words(n.t) + ", " +
+            (links == 1 ? std::string("1 link") : std::to_string(links) + " links");
+  // Brought into view, at once, where it is off the frame (a jump, never a glide: invariant 14).
+  if (i < st.at.size() && st.frame.w > 0) {
+    const GraphOnScreen& p = st.at[i];
+    const Rect& f = st.frame;
+    if (!p.front || p.x < f.x + f.w * 0.08f || p.x > f.x + f.w * 0.92f || p.y < f.y + f.h * 0.08f ||
+        p.y > f.y + f.h * 0.92f) {
+      const GraphPlaced& at = st.layout.nodes[i];
+      st.orbit.target = {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)};
+      st.orbit = graph_clamp(st.orbit, GraphExtent{static_cast<float>(st.layout.length),
+                                                   static_cast<float>(st.layout.radius)});
+    }
+  }
+}
+
+void PageView::graph_open(const std::string& graph, const protocol::GraphInfo& info, GraphState& st, int node) {
+  if (node < 0 || static_cast<std::size_t>(node) >= st.layout.nodes.size()) {
+    return;
+  }
+  const GraphNode& n = st.body.nodes[st.node_of[static_cast<std::size_t>(node)]];
+  if (!n.detail.empty() && info.detail_family) {
+    // Its detail family's member, drawn by the page's sections below the graph, as a map's item's (D312).
+    st.card = -1;
+    map_chosen_[current().id] = MapChoice{*info.detail_family, n.detail, "graph:" + graph + "/" + n.id};
+    rebuild();
+    return;
+  }
+  st.card = node;  // its card: its kind, time, tip and links
+}
+
+std::string PageView::graph_status(std::string_view graph) const {
+  const auto st = graph_state_.find(graph);
+  return st == graph_state_.end() ? std::string() : st->second.said;
+}
+
+bool PageView::graph_key(const Input& in) {
+  if (scope_ == Scope::page && page_focus_ < focus_.size() && !editing() && !capture_open()) {
+    const Focus& f = focus_[page_focus_];
+    if (f.kind == FocusKind::graph_kind && in.key == Key::activate) {
+      if (!in.repeat) {
+        // Shown or hidden for the moment; the space is not told, as the browser's legend.
+        const std::size_t slash = f.id.find('/');  // a graph's id has none
+        const std::string graph = f.id.substr(0, slash);
+        const std::string kind = f.id.substr(slash + 1);
+        GraphState& st = graph_state_[graph];
+        if (st.hidden.erase(kind) == 0) {
+          st.hidden.insert(kind);
+        }
+        if (const protocol::GraphInfo* info = graph_info(graph); info != nullptr) {
+          graph_shown(*info, st);
+          if (st.focus >= 0 && !st.shown[static_cast<std::size_t>(st.focus)]) {
+            graph_focus_on(*info, st, -1, false);
+          }
+          if (st.card >= 0 && !st.shown[static_cast<std::size_t>(st.card)]) {
+            st.card = -1;
+          }
+        }
+      }
+      return true;
+    }
+    if ((f.kind == FocusKind::graph_from || f.kind == FocusKind::graph_to) &&
+        (in.key == Key::left || in.key == Key::right)) {
+      // A twentieth of the span a press, the start never past the end nor the end before the start; at the axis's
+      // own end it follows the graph again as it grows.
+      GraphState& st = graph_state_[f.id];
+      if (st.layout.axis.size() < 2) {
+        return true;
+      }
+      const double first = st.layout.axis.front().first;
+      const double last = st.layout.axis.back().first;
+      const double step = std::max(1.0, std::round((last - first) / 20));
+      const double from = st.from < 0 ? first : st.from;
+      const double to = st.to < 0 ? last : st.to;
+      const double by = in.key == Key::right ? step : -step;
+      if (f.kind == FocusKind::graph_from) {
+        const double t = std::clamp(from + by, first, to);
+        st.from = t <= first ? -1 : t;
+      } else {
+        const double t = std::clamp(to + by, from, last);
+        st.to = t >= last ? -1 : t;
+      }
+      if (const protocol::GraphInfo* info = graph_info(f.id); info != nullptr) {
+        graph_shown(*info, st);
+        if (st.focus >= 0 && !st.shown[static_cast<std::size_t>(st.focus)]) {
+          graph_focus_on(*info, st, -1, false);
+        }
+      }
+      return true;
+    }
+  }
+  if (moving_graph_.empty()) {
+    // Enter or A on a graph begins exploring it.
+    if (in.key != Key::activate || in.repeat || editing() || capture_open() || scope_ != Scope::page ||
+        page_focus_ >= focus_.size() || focus_[page_focus_].kind != FocusKind::graph) {
+      return false;
+    }
+    moving_graph_ = focus_[page_focus_].id;
+    return true;
+  }
+  const protocol::GraphInfo* info = graph_info(moving_graph_);
+  const auto found = graph_state_.find(moving_graph_);
+  if (info == nullptr || found == graph_state_.end()) {
+    if ((in.key == Key::activate || in.key == Key::back) && !in.repeat) {
+      moving_graph_.clear();
+    }
+    return in.key != Key::search && in.key != Key::quick && in.key != Key::toggle_hints;
+  }
+  GraphState& st = found->second;
+  graph_shown(*info, st);
+  const GraphExtent extent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)};
+  GraphOrbit& o = st.orbit;
+  switch (in.key) {
+    case Key::left:
+    case Key::right: {
+      // Through the shown nodes in time (the layout's order: time, kind, id).
+      std::vector<int> order;
+      for (std::size_t i = 0; i < st.shown.size(); ++i) {
+        if (st.shown[i]) {
+          order.push_back(static_cast<int>(i));
+        }
+      }
+      if (order.empty()) {
+        return true;
+      }
+      const auto at = std::find(order.begin(), order.end(), st.focus);
+      int next = 0;
+      if (at == order.end()) {
+        next = in.key == Key::right ? order.front() : order.back();
+      } else {
+        const auto k = static_cast<long>(at - order.begin()) + (in.key == Key::right ? 1 : -1);
+        next = order[static_cast<std::size_t>(std::clamp<long>(k, 0, static_cast<long>(order.size()) - 1))];
+      }
+      graph_focus_on(*info, st, next, false);
+      return true;
+    }
+    case Key::up:
+    case Key::down: {
+      if (in.shift) {
+        o.pitch += in.key == Key::up ? kGraphTurn : -kGraphTurn;  // tilt, as the map's Shift with the arrows
+        break;
+      }
+      if (st.focus < 0) {
+        return true;
+      }
+      // Along the links of the node the walk began from, round and round.
+      const std::size_t base = static_cast<std::size_t>(st.anchor >= 0 ? st.anchor : st.focus);
+      std::vector<int> list;
+      for (const std::size_t j : st.neighbours[base]) {
+        if (st.shown[j]) {
+          list.push_back(static_cast<int>(j));
+        }
+      }
+      if (list.empty()) {
+        st.said = st.body.nodes[st.node_of[static_cast<std::size_t>(st.focus)]].label + ": no links shown";
+        return true;
+      }
+      const int n = static_cast<int>(list.size());
+      const int at = st.anchor < 0 ? (in.key == Key::down ? 0 : n - 1)
+                                   : ((st.anchor_at + (in.key == Key::down ? 1 : -1)) % n + n) % n;
+      st.anchor = static_cast<int>(base);
+      st.anchor_at = at;
+      graph_focus_on(*info, st, list[static_cast<std::size_t>(at)], true);
+      return true;
+    }
+    case Key::activate:
+      if (!in.repeat) {
+        if (st.focus >= 0) {
+          graph_open(moving_graph_, *info, st, st.focus);
+        } else {
+          moving_graph_.clear();  // done: focus stays on the graph, its view kept
+        }
+      }
+      return true;
+    case Key::back:
+      if (!in.repeat) {
+        if (st.card >= 0) {
+          st.card = -1;
+        } else if (st.focus >= 0) {
+          graph_focus_on(*info, st, -1, false);
+        } else {
+          moving_graph_.clear();
+        }
+      }
+      return true;
+    // The right stick tilts: up to look from higher, down from lower.
+    case Key::scroll_up: o.pitch += kGraphTurn / 2; break;
+    case Key::scroll_down: o.pitch -= kGraphTurn / 2; break;
+    // Q and E (LB and RB) turn it round the vertical.
+    case Key::previous_tab: o.yaw -= kGraphTurn; break;
+    case Key::next_tab: o.yaw += kGraphTurn; break;
+    // Page Down (RT) nearer, Page Up (LT) farther, as a map's.
+    case Key::previous_page: o = graph_zoomed(o, 1 / kGraphZoom); break;
+    case Key::next_page: o = graph_zoomed(o, kGraphZoom); break;
+    case Key::reset:
+      if (st.frame.h > 0) {
+        o = graph_home(extent, st.frame.w / st.frame.h);  // the whole graph
+      }
+      return true;
+    default:
+      return false;  // search, the quick switches, the hints: as ever
+  }
+  o = graph_clamp(o, extent);
+  return true;
+}
+
+bool PageView::graph_pointer(const Pointer& in) {
+  const auto graph_at = [&](float x, float y) -> std::string {
+    for (const auto& [id, st] : graph_state_) {
+      if (st.frame.w > 0 && x >= st.frame.x && x < st.frame.right() && y >= st.frame.y && y < st.frame.bottom()) {
+        return id;
+      }
+    }
+    return {};
+  };
+  switch (in.kind) {
+    case Pointer::Kind::press: {
+      const std::string id = graph_at(in.x, in.y);
+      if (id.empty() || editing() || capture_open()) {
+        return false;
+      }
+      dragging_graph_ = id;
+      panning_graph_ = in.button != 0;
+      drag_x_ = in.x;
+      drag_y_ = in.y;
+      press_x_ = in.x;
+      press_y_ = in.y;
+      for (std::size_t i = 0; i < focus_.size(); ++i) {
+        if (focus_[i].kind == FocusKind::graph && focus_[i].id == id) {
+          scope_ = Scope::page;
+          page_focus_ = i;
+        }
+      }
+      return true;
+    }
+    case Pointer::Kind::move: {
+      if (dragging_graph_.empty()) {
+        return false;
+      }
+      const auto found = graph_state_.find(dragging_graph_);
+      if (found != graph_state_.end()) {
+        GraphState& st = found->second;
+        const GraphExtent extent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)};
+        // A drag turns it; with the right button it moves, the point under the pointer staying under it.
+        st.orbit = panning_graph_ ? graph_panned(st.orbit, in.x - drag_x_, in.y - drag_y_, st.frame.h)
+                                  : graph_turned(st.orbit, in.x - drag_x_, in.y - drag_y_, st.frame.w);
+        st.orbit = graph_clamp(st.orbit, extent);
+      }
+      drag_x_ = in.x;
+      drag_y_ = in.y;
+      return true;
+    }
+    case Pointer::Kind::release: {
+      if (dragging_graph_.empty()) {
+        return false;
+      }
+      const std::string id = dragging_graph_;
+      const bool panned = panning_graph_;
+      dragging_graph_.clear();
+      panning_graph_ = false;
+      const auto found = graph_state_.find(id);
+      const protocol::GraphInfo* info = graph_info(id);
+      if (!panned && found != graph_state_.end() && info != nullptr && std::hypot(in.x - press_x_, in.y - press_y_) < 4) {
+        // A click, not a drag: the node under it is focused and opened, as in the browser.
+        GraphState& st = found->second;
+        const int i = graph_pick(st.at, st.shown, in.x, in.y, std::round(7 * scale_));
+        if (i >= 0) {
+          graph_focus_on(*info, st, i, false);
+          graph_open(id, *info, st, i);
+        }
+      }
+      return true;
+    }
+    case Pointer::Kind::wheel: {
+      const std::string id = graph_at(in.x, in.y);
+      if (id.empty() || in.wheel == 0) {
+        return false;
+      }
+      GraphState& st = graph_state_[id];
+      st.orbit = graph_clamp(graph_zoomed(st.orbit, std::pow(kGraphZoom, std::clamp(in.wheel, -4.0f, 4.0f))),
+                             GraphExtent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)});
+      return true;
+    }
+    case Pointer::Kind::leave:
+      dragging_graph_.clear();
+      panning_graph_ = false;
+      return false;
+  }
+  return false;
 }
 
 }  // namespace grace::view
