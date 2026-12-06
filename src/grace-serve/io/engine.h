@@ -99,6 +99,9 @@ struct Connection {
   bool final_send = false;  // the session is closed: shut down once the queue is sent
   std::deque<Chunk> queue;
   std::size_t queued = 0;
+  // Since when a state has waited for the queue to drain (D366): a burst of states is sent as the tab reads it, and a
+  // tab that reads nothing of it for timings.write is closed. max: none waits.
+  Clock::time_point held_since = Clock::time_point::max();
   std::vector<std::shared_ptr<PortState>> spaces;  // the spaces welcome named (invariant 3)
   std::vector<Subscription> subs;
   double tokens = 0;  // messages it may still send (§6.8: 20 a second), counted before parsing (item 22)

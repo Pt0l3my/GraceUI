@@ -48,6 +48,8 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.29 | 0.2.133 | D363 | Six line icons for a graph's kinds: `person`, `pin`, `swords`, `candle`, `flame`, `broken` |
 | 1.29 | 0.2.133 | D364 | A graph's `family` and its body's `parts`, members drawn before the topic's own; each body at most 256 KiB |
 | 1.29 | 0.2.133 | D365 | A graph on a scoped page from a family, the scope's member drawn, begun afresh at another scope |
+| 1.29 | 0.2.134 | D366 | A burst of a graph's parts sent as a tab reads it; the chosen node kept by its id when a part changes; links faint until hovered or chosen |
+| 1.29 | 0.2.134 | D367 | A long graph drawn to its end in game: far nodes as dots, one a few pixels, each thread one line |
 
 ## The C ABI
 

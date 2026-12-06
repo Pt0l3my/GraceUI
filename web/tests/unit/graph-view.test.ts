@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LABEL_MAX, MAX_NODES, graphParts, readGraphBody, readGraphInfo } from "../../src/graph/body.ts";
 import { axisTicks, pick, placeLabels, placeTicks, tickWords, type OnScreen } from "../../src/graph/overlay.ts";
+import { linkAlpha } from "../../src/graph/scene.ts";
 
 const info = readGraphInfo({
   id: "year", name: "The keepers' year", time: "Play time", detail_family: "lantern.lamp",
@@ -112,4 +113,14 @@ test("the node under a point: the nearest the eye where bodies overlap; a hidden
   assert.equal(pick(at, [true, false, true], 102, 100), 0);
   assert.equal(pick(at, [true, true, true], 305, 303), 2);  // a small body still a 14 px target
   assert.equal(pick(at, [true, true, true], 500, 50), -1);
+});
+
+test("links at rest (D366): the lead's full, the thread full while none is led to, every other faint", () => {
+  const people = { a: 0, b: 1, thread: false };
+  const thread = { a: 1, b: 2, thread: true };
+  assert.equal(linkAlpha(people, -1), 0.35);  // nothing focused or hovered: the web of people's links faint
+  assert.equal(linkAlpha(thread, -1), 1);     // and the thread of time whole
+  assert.equal(linkAlpha(people, 0), 1);      // a node led to: its links full
+  assert.equal(linkAlpha(thread, 0), 0.35);   // the thread, not its, faint
+  assert.equal(linkAlpha(thread, 2), 1);
 });

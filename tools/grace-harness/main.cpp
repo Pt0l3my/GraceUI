@@ -40,6 +40,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -6160,6 +6161,10 @@ void run_menu_graph(const std::wstring& dll) {
   std::uint64_t state_rev = 0;
   bool watched = false;
   bool part_watched = false;
+  // A long journey, as EldenNet's figures for 120 hours of play have it (K43): 60 people and 2,030 moments, 2,090
+  // nodes and 4,059 links, its moments in 11 closed parts and the newest run in the topic with the people.
+  std::map<std::string, Json> long_parts;
+  int long_watched = 0;
   const auto publish = [&](const std::string& topic, const Json& body) {
     const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":")" + topic + R"(","rev":)" +
                               std::to_string(++state_rev) + R"(,"body":)" + body.dump() + "}";
@@ -6183,6 +6188,9 @@ void run_menu_graph(const std::wstring& dll) {
         } else if (topic == "lantern.year_part/first") {  // named by the year's body: watched once it came (D364)
           part_watched = true;
           publish(topic, first);
+        } else if (const auto at = long_parts.find(topic); at != long_parts.end()) {
+          ++long_watched;
+          publish(topic, at->second);
         } else if (topic == "lantern.lamp/harbour-mouth") {
           publish(topic, lamp);
         }
@@ -6280,6 +6288,62 @@ void run_menu_graph(const std::wstring& dll) {
         "focus %s",
         exploring ? "began" : "DID NOT BEGIN", walked ? "said so" : "NOT SAID", lamp_shown ? "shown" : "NOT SHOWN",
         drawn.off == 0 ? "on" : "TURNED OFF", drawn.vertices, drawn.layout_us, drawn.focused);
+  // 4. The long journey (K43): the topic republished naming 11 parts, each watched and published once named; the
+  // graph drawn whole once all have come, within its share of the list, and its layout's cost on GraceUI's thread.
+  Json journey = Json::parse(R"({"parts": [], "nodes": [], "links": []})");
+  const char* kinds[] = {"event", "event", "story", "event", "place", "talk"};
+  constexpr int kMoments = 2030;
+  constexpr int kPerPart = 185;
+  for (int p = 0; p < 60; ++p) {
+    journey["nodes"].push_back(Json::object({{"id", "p" + std::to_string(p)}, {"kind", "person"},
+                                             {"label", "Keeper " + std::to_string(p + 1)}, {"t", p * 7000},
+                                             {"group", "g" + std::to_string(p % 8)}}));
+  }
+  for (int m = 0; m < kMoments; ++m) {
+    const int part = m / kPerPart;
+    Json& into = part < 11 ? long_parts["lantern.year_part/s" + std::to_string(part)] : journey;
+    if (!into.contains("nodes")) {
+      into = Json::parse(R"({"nodes": [], "links": []})");
+    }
+    const std::string id = "m" + std::to_string(m);
+    into["nodes"].push_back(Json::object({{"id", id}, {"kind", kinds[m % 6]}, {"label", "Moment " + std::to_string(m)},
+                                          {"t", 300 + m * 212}, {"group", "g" + std::to_string((m / 40) % 8)},
+                                          {"tip", "A moment of the long journey"}}));
+    into["links"].push_back(Json::object({{"from", id}, {"to", "p" + std::to_string((m * 7) % 60)}, {"kind", "part"}}));
+    if (m > 0) {
+      into["links"].push_back(Json::object({{"from", "m" + std::to_string(m - 1)}, {"to", id}, {"kind", "then"}}));
+    }
+  }
+  std::size_t largest = 0;
+  for (int k = 0; k < 11; ++k) {
+    journey["parts"].push_back("s" + std::to_string(k));
+    largest = std::max(largest, long_parts["lantern.year_part/s" + std::to_string(k)].dump().size());
+  }
+  publish("lantern.year/winter", journey);
+  for (int i = 0; i < 300 && long_watched < 11; ++i) {
+    serve_mod();
+    frames(game, 1);
+    Sleep(10);
+  }
+  for (int i = 0; i < 10; ++i) {
+    serve_mod();
+    frames(game, 1);
+  }
+  press(window, 'R', 0x13);  // the whole journey in view: the camera stays where the player left it otherwise
+  frames(game, 4);
+  const GraceUiTestMenu long_drawn = grace.menu();
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-graph-long-1920x1080.bmp");
+  std::uint32_t slowest = 0;
+  for (int i = 0; i < 8; ++i) {  // the menu lays out again each frame it draws: its cost, the worst of eight
+    frames(game, 1);
+    slowest = std::max(slowest, grace.menu().layout_us);
+  }
+  check(long_watched == 11 && long_drawn.off == 0 && long_drawn.vertices <= 13107 && slowest < 20000,
+        "graph: a long journey in 11 parts, each watched once named, drawn to its end within a mod's bound for a "
+        "list (K43, D364, D367)",
+        "parts watched and published %d of 11 (the largest %zu bytes); the menu %s; the list %u vertices of 13,107; its "
+        "layout and tessellation %u us at worst of eight frames", long_watched, largest,
+        long_drawn.off == 0 ? "on" : "TURNED OFF", long_drawn.vertices, slowest);
   press(window, VK_ESCAPE, kScanEscape);
   press(window, VK_ESCAPE, kScanEscape);
   press(window, VK_F5, kScanF5);

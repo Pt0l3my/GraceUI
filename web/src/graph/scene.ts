@@ -436,6 +436,16 @@ export interface Ticks {
   xs: number[];  // where the axis's ticks fall
 }
 
+/**
+ * A link's strength (D366): the links of the node led to (focused, else hovered) full, the thread of time full while
+ * none is, and every other link faint, so that a dense web of people's links stays a quiet ground until asked for.
+ * The game's menu draws by the same rule.
+ */
+export function linkAlpha(l: { a: number; b: number; thread: boolean }, lead: number): number {
+  if (lead >= 0 && (l.a === lead || l.b === lead)) return 1;
+  return l.thread && lead < 0 ? 1 : 0.35;
+}
+
 export class GraphScene {
   private readonly gl: WebGL2RenderingContext;
   private readonly backdrop: WebGLProgram;
@@ -668,10 +678,11 @@ export class GraphScene {
       if (a === undefined || b === undefined || state.shown[l.a] === false || state.shown[l.b] === false) {
         continue;
       }
-      const lit = state.focus >= 0 && (l.a === state.focus || l.b === state.focus);
-      const faded = state.focus >= 0 && !lit;
+      // The lead's links full, the thread full while none is led to, the rest faint (D366, linkAlpha).
+      const lead = state.focus >= 0 ? state.focus : state.hover;
+      const lit = lead >= 0 && (l.a === lead || l.b === lead);
       linkData.set([a.x, a.y, a.z, b.x, b.y, b.z, l.thread ? 0.085 : 0.042, l.thread ? 0.9 : lit ? 0.75 : 0.25,
-                    faded ? 0.3 : 1, l.thread ? 1 : 0], linkCount * LSTRIDE);
+                    linkAlpha(l, lead), l.thread ? 1 : 0], linkCount * LSTRIDE);
       ++linkCount;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.linkBuf);

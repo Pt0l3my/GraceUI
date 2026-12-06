@@ -128,29 +128,46 @@ void graph_on_screen(const GraphProjection& p, const GraphLayout& layout, std::v
 // none. As the browser's pick.
 int graph_pick(const std::vector<GraphOnScreen>& at, const std::vector<bool>& shown, float x, float y, float reach);
 
-// What the menu draws of a graph within its share of a page's vertices (D76's 13,107 a submission, as a map's layers
-// keep to theirs, D312): the nodes in order of their claim (the focus, its neighbours, then the nearest), each whole
-// (its body, light, rim, glow, shadow and icon) while the share allows, then as a lit disc, then not at all; the links
-// between two drawn nodes likewise, the focus's and the threads first, with their glow or as a core alone. Nothing is
-// torn: what is drawn is drawn whole, coarser before it is left out.
-inline constexpr std::uint32_t kGraphVertices = 9000;
+// What the menu draws of a graph within its share of a page's vertices (6,000 of D76's 13,107 a submission, the rest
+// the page's own, as a map's layers keep to theirs, D312), in order of the nodes' claim (the focus, its neighbours,
+// then the nearest). A node of the rest whose middle falls in a cell of `cell` pixels where a nearer drawn node's middle
+// falls, and which is no larger than the cell, is drawn as that node: it would cover the same few pixels, and its links
+// go there (D367). Every node drawn is a dot at least (one sprite), within three fifths of the nodes' share, the cells
+// made twice as large, three times at most, while more would be needed; what the share leaves makes the nearest whole
+// (its body, light, rim, glow, shadow and icon), then lit discs. The links between two drawn nodes, each pair once: the
+// focus's, then each thread as one line through its drawn nodes in order (four vertices a point, thinned while it
+// would overrun), then the nearest; each its core first, then their glow while the share allows. Nothing is torn: what
+// is drawn is drawn whole, coarser before it is left out, so that a journey of thousands of moments is drawn to its
+// end.
+inline constexpr std::uint32_t kGraphVertices = 6000;
 inline constexpr std::uint32_t kGraphWholeNode = 32;  // eight sprites of four vertices
 inline constexpr std::uint32_t kGraphDiscNode = 8;
+inline constexpr std::uint32_t kGraphDotNode = 4;
 inline constexpr std::uint32_t kGraphGlowLink = 16;   // two strips of two points, four vertices a point
 inline constexpr std::uint32_t kGraphCoreLink = 8;
+inline constexpr std::uint32_t kGraphThreadPoint = 4;  // a thread's point, its core; its glow as much again
+inline constexpr std::size_t kGraphNoNode = static_cast<std::size_t>(-1);
+enum class GraphLook : std::uint8_t { none, dot, disc, whole };
 struct GraphLinkAt {
   std::size_t a = 0;
   std::size_t b = 0;
   bool thread = false;
 };
 struct GraphPlan {
-  std::vector<std::uint8_t> node;  // 0: not drawn; 1: a lit disc; 2: whole
-  std::vector<std::uint8_t> link;  // 0: not drawn; 1: its core; 2: its core and its glow
+  std::vector<GraphLook> node;
+  std::vector<std::size_t> as;     // the drawn node each node is drawn as: itself, a nearer one, or kGraphNoNode
+  std::vector<std::uint8_t> link;  // 0: not drawn (or drawn in a thread); 1: its core; 2: its core and its glow, between
+                                   // its ends' `as`
+  std::vector<std::size_t> thread;        // the threads' drawn nodes in order, one line, runs one after another
+  std::vector<std::uint8_t> thread_lift;  // 1 where a run starts
+  bool thread_glow = false;
   std::vector<std::size_t> order;  // the drawn nodes, the farthest first
   std::uint32_t vertices = 0;
+  float cell = 0;                  // the cell's side the nodes were merged at, in pixels
 };
 void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& shown,
-                const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out);
+                const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out,
+                float cell = 0);
 
 // The labels to draw, as the browser's placeLabels: the wanted ones first, in their order, then the nearest shown
 // nodes, up to `max`; each on a plate below its body, left out where it would overlap one placed or a rectangle

@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "grace/protocol/codec.h"
@@ -195,23 +197,29 @@ TEST_CASE("a graph's drawing keeps to its share of vertices: the focus and its o
   GraphPlan plan;
   // Room for everything: every node whole, every link with its glow, drawn the farthest first.
   graph_plan(at, shown, links, -1, kGraphVertices, plan);
-  CHECK(std::count(plan.node.begin(), plan.node.end(), 2) == 10);
-  CHECK(std::count(plan.link.begin(), plan.link.end(), 2) == 10);
+  CHECK(std::count(plan.node.begin(), plan.node.end(), GraphLook::whole) == 10);
+  CHECK(std::count(plan.link.begin(), plan.link.end(), 2) == 9);
+  // The thread 8–9 one line from its first to its last, with its glow (D367), not a link of its own.
+  CHECK(plan.link[9] == 0);
+  CHECK(plan.thread == std::vector<std::size_t>{8, 9});
+  CHECK(plan.thread_lift == std::vector<std::uint8_t>{1, 0});
+  CHECK(plan.thread_glow);
   CHECK(plan.order.front() == 0);
   CHECK(plan.order.back() == 9);
-  CHECK(plan.vertices == 10 * kGraphWholeNode + 10 * kGraphGlowLink);
+  CHECK(plan.vertices == 10 * kGraphWholeNode + 9 * kGraphGlowLink + 2 * 2 * kGraphThreadPoint);
   // A small share: the nearest are whole, then discs; the focus's links before the others.
   graph_plan(at, shown, links, 0, 400, plan);
-  CHECK(plan.node[0] == 2);  // the focus, though the farthest
+  CHECK(plan.node[0] == GraphLook::whole);  // the focus, though the farthest
   CHECK(plan.vertices <= 400);
   std::size_t whole = 0;
-  std::size_t discs = 0;
-  for (const std::uint8_t look : plan.node) {
-    whole += look == 2 ? 1 : 0;
-    discs += look == 1 ? 1 : 0;
+  std::size_t coarser = 0;
+  for (const GraphLook look : plan.node) {
+    whole += look == GraphLook::whole ? 1 : 0;
+    coarser += look == GraphLook::disc || look == GraphLook::dot ? 1 : 0;
   }
   CHECK(whole >= 1);
-  CHECK(discs >= 1);  // coarser before anything is left out
+  CHECK(coarser >= 1);  // coarser before anything is left out
+  CHECK(std::count(plan.node.begin(), plan.node.end(), GraphLook::none) == 0);  // ten dots fit in any share
   for (std::size_t i = 1; i < 10; ++i) {
     for (std::size_t j = 1; j < 10; ++j) {
       if (plan.node[i] < plan.node[j]) {
@@ -221,8 +229,8 @@ TEST_CASE("a graph's drawing keeps to its share of vertices: the focus and its o
   }
   for (std::size_t k = 0; k < links.size(); ++k) {
     if (plan.link[k] != 0) {
-      CHECK(plan.node[links[k].a] != 0);
-      CHECK(plan.node[links[k].b] != 0);
+      CHECK(plan.node[links[k].a] != GraphLook::none);
+      CHECK(plan.node[links[k].b] != GraphLook::none);
     }
   }
   // A hidden node or one behind the eye is never drawn, nor its links.
@@ -230,14 +238,87 @@ TEST_CASE("a graph's drawing keeps to its share of vertices: the focus and its o
   some[3] = false;
   at[4].front = false;
   graph_plan(at, some, links, -1, kGraphVertices, plan);
-  CHECK(plan.node[3] == 0);
-  CHECK(plan.node[4] == 0);
+  CHECK(plan.node[3] == GraphLook::none);
+  CHECK(plan.node[4] == GraphLook::none);
+  CHECK(plan.as[3] == kGraphNoNode);
   CHECK(plan.link[2] == 0);
   CHECK(plan.link[3] == 0);
   // The pick: the nearest the eye under the point, within the reach.
   CHECK(graph_pick(at, shown, 100, 52, 7) == 5);
   CHECK(graph_pick(at, shown, 100, 70, 7) == -1);
   CHECK(graph_pick(at, some, 60, 50, 7) == -1);  // node 3 is hidden
+}
+
+TEST_CASE("a long journey is drawn to its end within the share: far nodes as dots, one per few pixels (D367)") {
+  // 2,090 nodes along an axis going away from the eye, their size falling with depth, as a journey of 120 hours seen
+  // whole: the far ones crowd into a few pixels. A thread through them in order, and a link from each to one of 60.
+  std::vector<GraphOnScreen> at;
+  for (int k = 0; k < 2090; ++k) {
+    const float depth = 10.0f + static_cast<float>(k) * 0.2f;
+    const float lane = static_cast<float>((k * 37) % 11) - 5.0f;
+    at.push_back(GraphOnScreen{960 + 6000 * (1 - 10 / depth) / 10 + lane * 400 / depth, 540 + lane * 300 / depth,
+                               depth, 80 / depth, true});
+  }
+  const std::vector<bool> shown(at.size(), true);
+  std::vector<GraphLinkAt> links;
+  for (std::size_t k = 1; k < at.size(); ++k) {
+    links.push_back({k - 1, k, true});
+    links.push_back({k, k % 60, false});
+  }
+  GraphPlan plan;
+  const float cell = 3;
+  graph_plan(at, shown, links, -1, kGraphVertices, plan, cell);
+  CHECK(plan.vertices <= kGraphVertices);
+  std::size_t drawn = 0;
+  for (std::size_t i = 0; i < at.size(); ++i) {
+    // Every node is drawn, or drawn as a nearer one whose middle is in its cell.
+    REQUIRE(plan.as[i] != kGraphNoNode);
+    const std::size_t j = plan.as[i];
+    CHECK(plan.node[j] != GraphLook::none);
+    if (j == i) {
+      ++drawn;
+    } else {
+      CHECK(at[j].depth <= at[i].depth);
+      CHECK(std::floor(at[j].x / plan.cell) == std::floor(at[i].x / plan.cell));
+      CHECK(std::floor(at[j].y / plan.cell) == std::floor(at[i].y / plan.cell));
+    }
+  }
+  CHECK(drawn < at.size());  // the far crowd stands in for itself once a cell
+  CHECK(plan.cell >= cell);
+  CHECK(plan.cell <= cell * 8);  // made larger three times at most
+  CHECK(plan.node[0] == GraphLook::whole);  // the nearest whole
+  CHECK(plan.node[plan.order.front()] == GraphLook::dot);  // the farthest a dot
+  // The thread one line through drawn nodes from the first moment to the last, never twice the same point in a row.
+  REQUIRE(plan.thread.size() >= 2);
+  CHECK(plan.thread.front() == plan.as[0]);
+  CHECK(plan.thread.back() == plan.as[at.size() - 1]);
+  CHECK(std::count(plan.thread_lift.begin(), plan.thread_lift.end(), 1) == 1);
+  for (std::size_t j = 0; j < plan.thread.size(); ++j) {
+    CHECK(plan.node[plan.thread[j]] != GraphLook::none);
+    if (j > 0) {
+      CHECK(plan.thread[j] != plan.thread[j - 1]);
+    }
+  }
+  // Every other link drawn joins two drawn nodes, a pair once, and none of them is the thread's.
+  std::set<std::pair<std::size_t, std::size_t>> pairs;
+  std::size_t others = 0;
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (plan.link[k] == 0) {
+      continue;
+    }
+    const std::size_t a = plan.as[links[k].a];
+    const std::size_t b = plan.as[links[k].b];
+    CHECK(!links[k].thread);
+    CHECK(a != b);
+    CHECK(pairs.insert({std::min(a, b), std::max(a, b)}).second);
+    ++others;
+  }
+  CHECK(others > 0);
+  // Without a cell nothing is merged, and the share keeps the nearest.
+  graph_plan(at, shown, links, -1, kGraphVertices, plan);
+  CHECK(plan.vertices <= kGraphVertices);
+  CHECK(plan.as[0] == 0);
+  CHECK(plan.as[at.size() - 1] == kGraphNoNode);
 }
 
 TEST_CASE("a graph's labels: the wanted first, then the nearest, never two overlapping or off the frame") {

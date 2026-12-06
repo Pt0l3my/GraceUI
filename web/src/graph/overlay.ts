@@ -7,7 +7,7 @@
 import { project, type Mat4 } from "../map/camera.ts";
 import { playTime } from "../map/layers.ts";
 import { ICONS, ICON_SIZE, ICON_STROKE } from "../icons.ts";
-import { NODE_RADIUS, type GraphColours, type SceneLink, type SceneNode } from "./scene.ts";
+import { NODE_RADIUS, linkAlpha, type GraphColours, type SceneLink, type SceneNode } from "./scene.ts";
 
 export interface OnScreen {
   x: number;
@@ -206,9 +206,9 @@ export function drawPlain(ctx: CanvasRenderingContext2D, nodes: readonly SceneNo
     if (a === undefined || b === undefined || !a.front || !b.front || shown[l.a] === false || shown[l.b] === false) {
       continue;
     }
-    const lit = focus >= 0 && (l.a === focus || l.b === focus);
+    const lead = focus >= 0 ? focus : hover;
     ctx.strokeStyle = l.thread ? colours.toneCss[0]! : css(colours.link);
-    ctx.globalAlpha = focus >= 0 && !lit ? 0.35 : 1;
+    ctx.globalAlpha = linkAlpha(l, lead);
     ctx.lineWidth = l.thread ? 2.5 : 1.25;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);

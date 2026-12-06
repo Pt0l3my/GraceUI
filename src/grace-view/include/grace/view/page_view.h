@@ -750,6 +750,7 @@ class PageView {
   std::string dragging_graph_;
   bool panning_graph_ = false;
   const protocol::GraphInfo* graph_info(std::string_view graph) const;
+  static std::string graph_said(const protocol::GraphInfo& info, const GraphState& st, int node);
   // The graph's state with its body read again if its topic has been published since; null without its declaration.
   GraphState* graph_read(const std::string& graph, const protocol::PageBlock& block);
   void graph_shown(const protocol::GraphInfo& info, GraphState& st) const;

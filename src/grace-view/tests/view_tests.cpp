@@ -5591,6 +5591,45 @@ TEST_CASE("a graph in parts in game: its parts watched once named, drawn once wh
   lay();
   CHECK(value("graph-from:year") == "0 s of play");
   CHECK(value("graph-to:year") == "3 h 41 min of play");
+  // A part republished under its key, changed (EldenNet's oldest stretch as its earliest moments fall out): read again,
+  // as any member is (K43).
+  Json spring = fixtures["lantern.year_part/spring"];
+  for (Json& node : spring["nodes"]) {
+    if (node["id"] == "place-00") {
+      node["t"] = 60;
+    }
+  }
+  view.set_topic("lantern.year_part/spring", spring);
+  lay();
+  CHECK(value("graph-from:year") == "1 min of play");
+  view.set_topic("lantern.year_part/spring", fixtures["lantern.year_part/spring"]);
+  lay();
+  CHECK(value("graph-from:year") == "0 s of play");
+  // The focus follows its thing by id across a new body (D366): Orla Venn, the second in time, stays focused when the
+  // first falls out of the part, the layout's order moving under it.
+  REQUIRE(move_to(view, "graph:year"));
+  press(view, Key::activate);
+  press(view, Key::right);
+  press(view, Key::right);
+  REQUIRE(view.graph_status("year").starts_with("Orla Venn, People, "));
+  Json fallen = fixtures["lantern.year_part/spring"];
+  Json kept = Json::array();
+  for (const Json& node : fallen["nodes"]) {
+    if (node["id"] != "place-00") {
+      kept.push_back(node);
+    }
+  }
+  fallen["nodes"] = kept;
+  view.set_topic("lantern.year_part/spring", fallen);
+  lay();
+  CHECK(view.graph_status("year").starts_with("Orla Venn, People, "));
+  press(view, Key::right);  // and the walk goes on from it
+  CHECK_FALSE(view.graph_status("year").starts_with("Orla Venn, "));
+  CHECK_FALSE(view.graph_status("year").starts_with("North light, "));
+  press(view, Key::back);
+  press(view, Key::back);
+  view.set_topic("lantern.year_part/spring", fixtures["lantern.year_part/spring"]);
+  lay();
   // A new part named: the graph last drawn whole stays until it comes, then the year reaches further.
   Json topic = fixtures["lantern.year/winter"];
   topic["parts"] = Json::array({"spring", "summer"});
