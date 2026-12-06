@@ -1183,3 +1183,36 @@ their formats.
 **Built, the second step** (2026-11-24) in GraceUI 0.2.47, protocol 1.14 (DESIGN D254): a space's scope and its
 scoped pages, and tables and master lists read a page at a time, in the formats EldenNet's session answered (proposal
 0014 §7).
+
+## G46
+
+**The GraceUI desktop: mods' windows inside GraceUI's area** · *Asked and decided by the owner 2026-12-05
+([proposal 0019](proposals/0019-desktop.md))*
+
+**Question.** One input holder at a time (invariant 17, D77) let only one mod's panel, or the menu, have the controls,
+and a mod's panel and the menu could not be used side by side. Offered instead of a fix to the cursor's confinement race
+(D352), the owner asked for "the UI global one that opens UI windows within". Asked to settle the rest: when the windows
+have the controls (while a window is open; a key to toggle; a key held); whether the menu is a window among others or
+stays full screen behind them; how a pad moves between windows (a button cycles them; a virtual mouse on the stick);
+whether windows' places are kept (per window; reset every session); and whether in-game panels such as EldenNet's chat
+box go into the desktop. **Recommended:** while a window is open; the menu a window like the rest; a button cycles; kept
+per window; in-game panels stay on the game screen.
+
+**Decision (2026-12-05).** GraceUI's area, its menu with the rail and pages, is the desktop, full screen or windowed by
+a setting; mods' windows open inside it, on top of the menu, and are clicked, dragged and resized there; the browser
+view stays full window. The windows have the controls while one is open. A pad cycles windows by a button by default,
+with a setting for a virtual mouse on the stick. Places are kept per window. In-game panels stay on the game screen and
+take the controls alone as today. The details are settled in proposal 0019, to be built in four parts.
+
+**Owner's words.** "Just make the UI global one that opens UI windows within. If two or more mods are open, then this
+way thw user can click wherever he wants, just like how Windows (Microsoft) works with apps and index windows open, the
+usee can click within any window area to interact or drag." Then, in the question dialog: "While a window is open
+(Recommended)"; "Users will have option to use fullscreen or winowed UI, but regardless GraceUI will work as a desktop
+UI within its own area. The desktop/browser version will be full window size only."; "Button cycles option by default,
+but let's provide a setting to use virtual mouse for the stick ok the controller."; "Remember per window
+(Recommended)"; and, asked to confirm: "Yes, windows inside GraceUI's area (Recommended)" and "Stay on the game screen
+(Recommended)".
+
+*Built (2026-12-05).* GraceUI 0.2.129, ABI 1.16: the four parts of proposal 0019 §8, settled as D353 to D357 in
+DESIGN §13. Not built in it: a window's restart test across sessions in the harness (its places are kept and read, and
+the unit tests read them back; the harness reopens a window where it was left within a session).
