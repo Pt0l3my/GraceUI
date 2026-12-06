@@ -442,8 +442,11 @@ python3 -I tools/check_safety.py --exports build-cl-test/bin/graceui.dll --test
 unset TMPDIR    # Wine 9.0's wineserver aborts at start with TMPDIR set ("free(): invalid pointer"): see below
 export WINEPREFIX=<a prefix of its own> WINEDEBUG=-all LC_ALL=C.UTF-8
 wine64 reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d vulkan /f    # once per prefix: see below
-xvfb-run -a -s "-screen 0 1280x720x24" wine64 build-cl-test/bin/grace-harness.exe
+xvfb-run -a -s "-screen 0 1920x1080x24" wine64 build-cl-test/bin/grace-harness.exe
 ```
+
+The virtual screen must be at least 1920 by 1080: scenarios such as menu-mouse and desktop draw the menu at that size
+(D338) and click where it lies, so on a smaller screen their clicks fall outside it and they fail (Engine's WHY§1082).
 
 A run fails with "no window" when a Wine server is still running for the prefix from an earlier `xvfb-run`. That
 server stays bound to a display that has gone, so the harness can't open its window. Stop it before every run with
@@ -691,7 +694,7 @@ cmake -S . -B build-mingw-test -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.c
   -DGRACEUI_TEST_EXPORTS=ON
 cmake --build build-mingw-test
 unset TMPDIR    # as for the test build above
-WINEPREFIX=<dir> WINEDEBUG=-all xvfb-run -a -s "-screen 0 1280x720x24" wine64 build-mingw-test/bin/grace-harness.exe
+WINEPREFIX=<dir> WINEDEBUG=-all xvfb-run -a -s "-screen 0 1920x1080x24" wine64 build-mingw-test/bin/grace-harness.exe
 ```
 
 It links its runtime statically, so neither binary needs a MinGW DLL. Its harness passes the same checks.
