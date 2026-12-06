@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -66,6 +67,7 @@ struct Loaded {
   std::vector<serve::MemoryFile> web_files;        // or these, from memory
   std::vector<std::string> web_skipped;            // a plain folder's files that grace-serve would not serve
   std::uint16_t port = 0;
+  std::map<std::string, std::filesystem::path> folders;  // an author's space by its id: its folder (pictures, D370)
 };
 
 // Every space, scenario and web file of `options`, checked: false with `why` naming what failed.

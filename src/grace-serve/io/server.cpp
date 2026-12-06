@@ -161,7 +161,11 @@ StartResult Engine::start() {
     std::lock_guard lock(worker_mutex_);
     hash_jobs_.clear();
     hash_done_.clear();
+    picture_jobs_.clear();
+    picture_done_.clear();
   }
+  pictures_reading_ = 0;
+  stat_pictures_reading_.store(0);
   network_listener_ = Listener{};
   network_listener_.network = true;
   network_listener_.port = config_.port;
@@ -304,6 +308,10 @@ ServerStats Engine::stats() const noexcept {
   stats.tiles_sent = stat_tiles_sent_.load();
   stats.tiles_none = stat_tiles_none_.load();
   stats.tiles_refused = stat_tiles_refused_.load();
+  stats.pictures_sent = stat_pictures_sent_.load();
+  stats.pictures_none = stat_pictures_none_.load();
+  stats.pictures_refused = stat_pictures_refused_.load();
+  stats.pictures_reading = stat_pictures_reading_.load();
   stats.tile_cache_bytes = stat_tile_bytes_.load();
   stats.tile_cache_entries = stat_tile_entries_.load();
   stats.wakes = stat_wakes_.load();
@@ -326,10 +334,34 @@ void Engine::worker_main() noexcept {
     // Then each upload's SHA-256 (§7.2 item 18, §7.6), off the I/O thread, until the server stops.
     std::unique_lock lock(worker_mutex_);
     while (true) {
-      worker_wake_.wait(lock, [this] { return worker_stop_ || !hash_jobs_.empty(); });
+      worker_wake_.wait(lock, [this] { return worker_stop_ || !hash_jobs_.empty() || !picture_jobs_.empty(); });
       if (worker_stop_) {
         hash_jobs_.clear();
+        picture_jobs_.clear();
         break;
+      }
+      if (hash_jobs_.empty()) {
+        // A picture (D370): the host's reader, outside the lock; what it throws or oversizes is none.
+        PictureJob job = std::move(picture_jobs_.front());
+        picture_jobs_.pop_front();
+        lock.unlock();
+        std::shared_ptr<const std::string> bytes;
+        if (config_.pictures) {
+          try {
+            std::string read;
+            if (config_.pictures(job.space, job.key, read) && !read.empty() && read.size() <= kMaxPictureBytes) {
+              bytes = std::make_shared<const std::string>(std::move(read));
+            }
+          } catch (...) {
+            bytes.reset();
+          }
+        }
+        lock.lock();
+        picture_done_.push_back(PictureDone{job.serial, std::move(bytes)});
+        lock.unlock();
+        wake_.signal();
+        lock.lock();
+        continue;
       }
       HashJob job = std::move(hash_jobs_.front());
       hash_jobs_.pop_front();
@@ -385,6 +417,7 @@ void Engine::loop() {
     take_hub(now);
     take_files(now);
     take_hashes(now);     // the worker's checked uploads (G28)
+    take_pictures(now);   // and its pictures read (D370)
     expire_uploads(now);  // and tickets not used in time
     follow_addresses(now);
     // Nothing due, nothing to wake for: every other source of work (a space's output, the worker's files and hashes,
@@ -698,6 +731,7 @@ void Engine::timers(Connection& c, Clock::time_point now) {
     case Phase::draining:
     case Phase::upload:   // an upload's body within its time; dropped, its session hears so (G28)
     case Phase::hashing:
+    case Phase::picture:  // a picture's read within its time; its late bytes are let go (D370)
       if (now >= c.deadline) {
         drop(c);  // no answer to a head that never ended (D111), or a drain past its bound (item 24)
       }
@@ -812,6 +846,7 @@ void Engine::readable(Connection& c, Clock::time_point now) {
       return;
     case Phase::hashing:   // anything past the file is not read into it
     case Phase::tile:      // nothing more is read while its space answers
+    case Phase::picture:   // nor while the worker reads its picture
     case Phase::draining:  // read and dropped, until the peer's end
     case Phase::files:
     case Phase::respond:
@@ -932,6 +967,10 @@ void Engine::route(Connection& c, std::string_view after, Clock::time_point now)
   const RequestHead& head = c.parser.head();
   if (head.path.starts_with(kTileRoutePrefix)) {
     tile_get(c, now);  // D299: a space's tile, under every check of an API call
+    return;
+  }
+  if (head.path.starts_with(kPictureRoutePrefix)) {
+    picture_get(c, now);  // D370: a mod's picture, this PC's alone, under the same checks
     return;
   }
   if (head.path == kUploadRoute) {
@@ -1240,7 +1279,10 @@ void Engine::route_network(Connection& c, std::string_view after, Clock::time_po
     return;
   }
   // A paired device: this PC's routes, its cookie for credential; never the session cookie, never an upload.
-  if (head.path.starts_with(kTileRoutePrefix)) {
+  if (head.path.starts_with(kPictureRoutePrefix)) {
+    stat_pictures_refused_.fetch_add(1);
+    respond_status(c, 404, kNotFound, false, now);  // a picture is this PC's alone (D370, proposal 0021 §3.4)
+  } else if (head.path.starts_with(kTileRoutePrefix)) {
     tile_get(c, now);  // D299: never a map kept to this PC
   } else if (head.path == kSocketRoute) {
     upgrade(c, after.size(), now);

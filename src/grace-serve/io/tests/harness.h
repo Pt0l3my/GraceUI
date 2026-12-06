@@ -90,6 +90,7 @@ struct Fixture {
     std::vector<std::array<std::uint8_t, 4>> network;
     std::function<void()> paired_wake;
     std::size_t tile_cache_entries = kTileCacheEntries;
+    std::function<bool(std::string_view, std::string_view, std::string&)> pictures;  // D370's reader
   };
   Fixture();
   explicit Fixture(Options options);

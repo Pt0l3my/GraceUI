@@ -55,6 +55,11 @@ bool asked(std::string_view id) noexcept;
 // What the mod `id` keeps in GraceUI's store, as far as GraceUI has read it: its pictures and their bytes.
 void kept(std::string_view id, std::uint64_t& count, std::uint64_t& bytes) noexcept;
 
+// ---- The browser view's picture route (D370), on the server's worker: the JPEG the mod `id` keeps under `key`, at
+// most 1 MiB, into `out`; false for none (no such picture, a bad name, or the player turned the mod's pictures off).
+// Read with delete sharing, so that a forget or a new picture under the key meanwhile is never refused.
+bool read_picture(std::string_view id, std::string_view key, std::string& out) noexcept;
+
 // ---- The present thread: whether a capture waits on a frame (a cheap check, each frame); then, before GraceUI's frame
 // is built, with the bound swap chain's current back buffer, its format and size, the present queue, and how its texels
 // are read. Never waits; makes nothing.

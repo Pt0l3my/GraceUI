@@ -63,6 +63,7 @@ struct Connection {
     upload,    // reading an upload's body into its file, within timings.upload of its head (G28)
     hashing,   // the worker checks the upload's SHA-256; then the file goes to its space, or is let go
     tile,      // a tile's GET waiting for its space's answer, within timings.tile (D298, D299)
+    picture,   // a picture's GET waiting for the worker's read, within timings.write (D370)
   };
 
   explicit Connection(const HeadRules& rules) noexcept : parser(rules) {}
@@ -171,6 +172,9 @@ class Engine {
   void upload_post(Connection& c, std::string_view after, Clock::time_point now);
   void upload_bytes(Connection& c, std::string_view data, Clock::time_point now);
   void take_hashes(Clock::time_point now);
+  // The picture route (pictures.cpp; D370): a GET checked and its read handed to the worker; the reads taken back.
+  void picture_get(Connection& c, Clock::time_point now);
+  void take_pictures(Clock::time_point now);
   void expire_uploads(Clock::time_point now);
   void release_uploads(const Connection& c) noexcept;
   // Tells the session that asked, by its command's id, that its upload did not reach the space; frees the slot.
@@ -281,6 +285,19 @@ class Engine {
   };
   std::deque<HashJob> hash_jobs_;    // under worker_mutex_: the worker's (§7.6)
   std::deque<HashDone> hash_done_;   // under worker_mutex_: the I/O thread's
+  // A picture's read (D370), off the I/O thread: the host's reader on the worker, its bytes or none back.
+  struct PictureJob {
+    std::uint64_t serial = 0;  // the GET's connection
+    std::string space;
+    std::string key;
+  };
+  struct PictureDone {
+    std::uint64_t serial = 0;
+    std::shared_ptr<const std::string> bytes;  // null: none
+  };
+  std::deque<PictureJob> picture_jobs_;    // under worker_mutex_: the worker's
+  std::deque<PictureDone> picture_done_;   // under worker_mutex_: the I/O thread's
+  std::size_t pictures_reading_ = 0;       // the I/O thread's: asked of the worker and not yet taken back
   // An upload's ticket (G28): bound to the session that asked (its WebSocket), the space, the command and its args, and
   // the file's size and SHA-256; used once, within timings.upload_ticket.
   struct UploadTicket {
@@ -351,6 +368,10 @@ class Engine {
   std::atomic<std::size_t> stat_tiles_sent_{0};
   std::atomic<std::size_t> stat_tiles_none_{0};
   std::atomic<std::size_t> stat_tiles_refused_{0};
+  std::atomic<std::size_t> stat_pictures_sent_{0};
+  std::atomic<std::size_t> stat_pictures_none_{0};
+  std::atomic<std::size_t> stat_pictures_refused_{0};
+  std::atomic<std::size_t> stat_pictures_reading_{0};  // pictures_reading_, for stats()
   std::atomic<std::size_t> stat_tile_bytes_{0};
   std::atomic<std::size_t> stat_tile_entries_{0};
   std::atomic<std::size_t> stat_devices_{0};
