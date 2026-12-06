@@ -2710,3 +2710,27 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   `set_panel_bounds` at that moment.
 - **The C mock** refuses panel offsets the host refuses: infinite, or beyond ±16384 pixels.
 - ABI 1.15 and protocol 1.26 are unchanged.
+
+## 157. Windows in GraceUI's desktop (2026-12-05, G46, D353 to D357; GraceUI 0.2.129)
+
+- **What changed.** GraceUI's area, its menu, is now a desktop: mods' windows open inside it, over the menu, and the
+  player clicks, drags, resizes and closes them as on a computer's desktop. The menu is full screen (the default) or
+  windowed, by **Layout in game** on GraceUI › Menu; **Pad pointer** there lets the left stick move the Grace pointer.
+  The desktop is one input holder, the menu's: while it is open no in-game panel takes input, and `request_input`
+  is refused naming GraceUI, as while the menu is open today.
+- **ABI 1.16**, appended: `create_window` and `open_window` (the table grows to 256 bytes); `GraceUiEvent` grows to 192
+  bytes (`panel_id`, `window_event`, `window_why`, `window_width`, `window_height`) with a new kind,
+  `GRACEUI_EVENT_WINDOW`; cap `windows`. A window's events reach only a poll whose event is 1.16's size. Protocol 1.26
+  is unchanged.
+- **For EldenNet.** Nothing is required: the chat box, the choices and the subtitles stay in-game panels on the game
+  screen (G46), and work as before. Two things to know:
+  - While the player has GraceUI's desktop open, a panel's `request_input` is refused naming "graceui" (it was
+    already, while the menu was open), and so is an `open_window` while an in-game panel holds input.
+  - The F11 view may become a window, if Engine wants it: made once with `create_window` (a key such as `debug-view`,
+    resizable), opened on F11 with `open_window`, its events fed to its context by their `panel_id`
+    (`graceui_imgui.hpp` takes them). The player could then keep it open beside GraceUI's pages and EldenNet's own,
+    move it, and find it where they left it. `examples/hello-windows` shows the whole path. This is Engine's call.
+- **The cursor** is now confined and freed by GraceUI's own thread alone, in the order holders came and went: the race
+  §156 left open is gone. Nothing changes for a mod.
+- **View on a pad** now hides or shows the menu's hints when it is let go, not pressed, so that View held with RB or LB
+  (the desktop's cycle) never toggles them.
