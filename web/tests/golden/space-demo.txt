@@ -72,11 +72,11 @@ page demo.keepers:
   DETAILS
   KEEPER POST WARD WORD
   ACTIONS
-  Orla Venn North light
+  Orla Venn HEAD KEEPER North light
   Set
   Save
   Dismiss
-  Tamsin Reed Harbour wall
+  Tamsin Reed APPRENTICE Harbour wall
   Missing
   Save
   Dismiss
@@ -368,11 +368,11 @@ page demo.keepers:
   DETAILS
   KEEPER POST WARD WORD
   ACTIONS
-  Orla Venn North light
+  Orla Venn HEAD KEEPER North light
   Set
   Save
   Dismiss
-  Tamsin Reed Harbour wall
+  Tamsin Reed APPRENTICE Harbour wall
   Missing
   Save
   Dismiss
@@ -742,11 +742,11 @@ page demo.keepers:
   DETAILS
   KEEPER POST WARD WORD
   ACTIONS
-  Orla Venn North light
+  Orla Venn HEAD KEEPER North light
   Set
   Save
   Dismiss
-  Tamsin Reed Harbour wall
+  Tamsin Reed APPRENTICE Harbour wall
   Missing
   Save
   Dismiss

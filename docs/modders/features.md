@@ -42,6 +42,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.24 | 0.2.83 | D295 to D300 | A space's maps and the `map` block: land in relief in the browser, from tiles the space answers |
 | 1.25 | 0.2.88 | D307 to D312 | A map's layers (marks, lines, areas, labels) from the space's topics, with tooltips, a detail, a timeline and new things, in both views |
 | 1.26 | 0.2.90 | D314 | A map's glow level, full, soft or off, from a setting of the space's |
+| 1.27 | 0.2.130 | D360 | A table column's `tag`: a member of the row drawn as a chip after the cell's words, in both views |
 
 ## The C ABI
 

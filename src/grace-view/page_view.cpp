@@ -1313,6 +1313,30 @@ std::string cell_words(const Json& row, const std::string& column) {
   return found->is_number() ? found->dump() : std::string();
 }
 
+// A cell's tag (protocol 1.27, D360): the row's member the column's `tag` names, its words cut to 24 characters (the
+// 24th an ellipsis when cut), as web/src/model/tag.ts cuts them; none when the column names none or the row holds
+// none, so that nothing is drawn (invariant 2).
+std::string tag_words(const Json& row, const Json& column) {
+  if (!row.is_object() || !column.is_object() || !column.contains("tag") || !column["tag"].is_string()) {
+    return {};
+  }
+  std::string words = cell_words(row, column["tag"].get<std::string>());
+  std::size_t chars = 0;
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    if ((static_cast<unsigned char>(words[i]) & 0xC0) != 0x80 && ++chars == 24) {
+      std::size_t end = i + 1;
+      while (end < words.size() && (static_cast<unsigned char>(words[end]) & 0xC0) == 0x80) {
+        ++end;
+      }
+      if (end < words.size()) {
+        return words.substr(0, i) + "\u2026";  // its first 23, then the ellipsis
+      }
+      break;
+    }
+  }
+  return words;
+}
+
 // A row's name, as the browser view names its controls by it (web/src/ui/components.tsx): the words of the table's
 // first column that is not only in the drawer, not a switch and not numeric; none if the row holds no string or number
 // there (U6, D336).
@@ -8700,12 +8724,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             std::vector<std::string> text_labels;  // each text column's label, for the header line (D260)
             std::vector<bool> text_numeric;        // ... and whether it is numeric: right-aligned in its slot
             std::vector<std::pair<std::string, std::string>> drawer_columns;  // shown in an open row's drawer (D256)
+            std::map<std::string, const Json*> column_of;  // each column by its id, for its tag (protocol 1.27, D360)
             std::string switch_column;
             std::string secret_label;  // a row secret's column (D194): its status in words, edited in the browser
             const Json* sw = nullptr;
             for (const Json& column : (*table)["columns"]) {
               if (!column.is_object() || !column.contains("id") || !column["id"].is_string()) {
                 continue;
+              }
+              if (switch_of(column) == nullptr && !(block.row_secret && column["id"] == block.row_secret->column)) {
+                column_of.emplace(column["id"].get<std::string>(), &column);  // a switch's or a secret's: no tag
               }
               if (const Json* found = switch_of(column); found != nullptr && sw == nullptr) {
                 sw = found;
@@ -8848,11 +8876,45 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 x += slot_ws[k];
               }
             }
-            // Its words in its slot, a numeric column's right-aligned; too long, cut with an ellipsis (place_text's).
-            const auto slot_text = [&](const std::string& words, std::size_t k, float sx, float ty, float w, Colour ink) {
-              const float tw = c.width(words, TypeRole::ui_sm);
-              const float tx = k < text_numeric.size() && text_numeric[k] && tw < w ? sx + w - tw : sx;
-              c.text(words, TypeRole::ui_sm, tx, ty, w, ink);
+            // A cell's tag (protocol 1.27, D360), by its column's id: none for a column with no `tag`, or a row
+            // without it.
+            const auto tag_of = [&](const Json& line, const std::string& column) {
+              const auto found = column_of.find(column);
+              return found == column_of.end() ? std::string() : tag_words(line, *found->second);
+            };
+            // Words in `w` from `x` (right-aligned if asked), then a tag as a chip after them, as the browser's `.tag`:
+            // the eyebrow's face in a ruled box, 8 px after the words, which are cut first when the room is short; a
+            // chip that cannot fit is left out, the words then having the whole room.
+            const float edge = std::round(tokens::kGrace.size.edge_width * s);
+            const auto chip_width = [&](const std::string& tag) {
+              return tag.empty() ? 0.0f : c.width(tag, TypeRole::eyebrow) + std::round(8 * s) + 2 * edge;
+            };
+            const auto tagged_text = [&](const std::string& words, const std::string& tag, TypeRole role, float x,
+                                         float ty, float w, Colour ink, bool right) {
+              const float gap = std::round(8 * s);
+              const float chip_w = chip_width(tag);
+              const bool chip = chip_w > 0 && chip_w + (words.empty() ? 0.0f : gap) <= w;
+              const float room = chip ? w - chip_w - (words.empty() ? 0.0f : gap) : w;
+              const float tw = words.empty() ? 0.0f : std::min(c.width(words, role), room);
+              const float total = tw + (chip ? chip_w + (words.empty() ? 0.0f : gap) : 0.0f);
+              const float tx = right && total < w ? x + w - total : x;
+              if (!words.empty()) {
+                c.text(words, role, tx, ty, room, ink);
+              }
+              if (chip) {
+                const float ch = std::round(line_height(TypeRole::eyebrow, s) + 2 * s);
+                const Rect box{tx + tw + (words.empty() ? 0.0f : gap), ty + std::round((line_height(role, s) - ch) / 2),
+                               chip_w, ch};
+                c.stroke(box, Colour::edge, edge, std::round(tokens::radius::control * s));
+                c.text(tag, TypeRole::eyebrow, box.x + edge + std::round(4 * s), box.y + std::round(1 * s),
+                       chip_w, Colour::ink_mute);
+              }
+            };
+            // Its words in its slot, a numeric column's right-aligned; too long, cut with an ellipsis (place_text's);
+            // its tag after them, if it has one.
+            const auto slot_text = [&](const std::string& words, std::size_t k, float sx, float ty, float w, Colour ink,
+                                       const std::string& tag = std::string()) {
+              tagged_text(words, tag, TypeRole::ui_sm, sx, ty, w, ink, k < text_numeric.size() && text_numeric[k]);
             };
             if (slotted && std::any_of(text_labels.begin(), text_labels.end(), [](const std::string& l) { return !l.empty(); })) {
               const float hy = y + std::round(6 * s);
@@ -8912,7 +8974,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 cells[k] = std::move(words);
               }
               const float label_y = y + std::round((table_row_h - line_height(TypeRole::ui, s)) / 2);
-              c.text(label, TypeRole::ui, row.x + mark_w, label_y, row.w / 3 - std::round(12 * s) - mark_w, Colour::ink_hi);
+              tagged_text(label, text_columns.empty() ? std::string() : tag_of(line, text_columns[0]), TypeRole::ui,
+                          row.x + mark_w, label_y, row.w / 3 - std::round(12 * s) - mark_w, Colour::ink_hi, false);
               // Its row actions (D192), right-aligned, the last at the row's end; a switch, if any, before them.
               float right = row.right();
               std::string row_refusal_id;
@@ -8989,7 +9052,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   const float sx = slot_xs[k - 1];
                   const float w = std::min(slot_ws[k - 1] - std::round(12 * s), limit - sx);
                   if (!cells[k].empty() && w > 0) {
-                    slot_text(cells[k], k, sx, cell_y, w, Colour::ink_body);
+                    slot_text(cells[k], k, sx, cell_y, w, Colour::ink_body, tag_of(line, text_columns[k]));
                   }
                 }
               } else {
@@ -9040,6 +9103,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   c.text(column_label, TypeRole::ui_sm, dx, y, dw, Colour::ink_faint);
                   y += lh;
                   std::string_view rest = value;
+                  std::string last_run;  // its last line, for its tag after it (D360)
                   while (true) {
                     const std::size_t nl = rest.find('\n');
                     const std::string_view one = rest.substr(0, nl);
@@ -9061,9 +9125,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                     c.text(run, TypeRole::ui_sm, dx, y, dw, Colour::ink_body);
                     y += lh;
                     if (nl == std::string_view::npos) {
+                      last_run = std::move(run);
                       break;
                     }
                     rest = rest.substr(nl + 1);
+                  }
+                  // Its tag (D360) after its last line, or on a line of its own where that line has no room for it.
+                  if (const std::string tag = tag_of(line, column_id); !tag.empty()) {
+                    const float run_w = c.width(last_run, TypeRole::ui_sm) + std::round(8 * s);
+                    if (run_w + chip_width(tag) <= dw) {
+                      tagged_text("", tag, TypeRole::ui_sm, dx + run_w, y - lh, dw - run_w, Colour::ink_body, false);
+                    } else {
+                      tagged_text("", tag, TypeRole::ui_sm, dx, y, dw, Colour::ink_body, false);
+                      y += lh;
+                    }
                   }
                   y += std::round(8 * s);
                 }

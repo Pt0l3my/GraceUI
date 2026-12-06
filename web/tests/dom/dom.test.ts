@@ -1413,8 +1413,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const { page, close } = await fresh();
     try {
       await openFromRail(page, "lanterns", "demo.keepers");
-      // The roster's first cell is its drawer's mark (D256), its second the keeper's name.
-      const names = async () => page.locator(".table tbody tr:not(.table__drawer) td:nth-child(2)").allTextContents();
+      // The roster's first cell is its drawer's mark (D256), its second the keeper's name, then their tag (D360).
+      const names = async () => page.locator(".table tbody tr:not(.table__drawer) td:nth-child(2)")
+        .evaluateAll((cells) => cells.map((c) => c.firstChild?.textContent ?? ""));
       await page.locator(".filter-bar select[data-filter='post']").waitFor();
       // Time kept, longest first: the space's own order here. The Post filter offers All and the posts the rows hold.
       assert.deepEqual(await names(), ["Orla Venn", "Tamsin Reed", "Ada Marsh"]);
@@ -1566,6 +1567,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator("[data-drawer='k1']").waitFor();
       assert.equal(await page.locator(".table th", { hasText: "Notes" }).count(), 0);
       assert.equal(await page.locator(".drawer").count(), 0);
+      // Each keeper's standing as a tag after their name (protocol 1.27, D360); Ada Marsh, with none, has no chip.
+      assert.deepEqual(await page.locator(".table td .tag--cell").allTextContents(), ["Head keeper", "Apprentice"]);
+      assert.equal(await page.locator(".table tr", { hasText: "Ada Marsh" }).locator(".tag").count(), 0);
       await page.locator("[data-drawer='k1']").click();
       assert.equal(await page.locator("[data-drawer='k1']").getAttribute("aria-expanded"), "true");
       assert.match((await page.locator(".drawer__value").first().textContent()) ?? "", /Keeps the north light/);

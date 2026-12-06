@@ -4301,6 +4301,64 @@ TEST_CASE("a filter's own choices on a bar its view filters: in their order and 
   CHECK(why.find("a state topic's nowhere else") != std::string::npos);
 }
 
+TEST_CASE("a cell's tag (protocol 1.27, D360): a chip after its words, cut to 24 characters, silent without it") {
+  const auto keepers = [](const char* third) {
+    return Json::parse(std::string(R"({"columns": [{"id": "name", "label": "Keeper", "tag": "standing"},
+      {"id": "post", "label": "Post", "tag": "since"},
+      {"id": "notes", "label": "Notes", "drawer": true, "tag": "mood"}],
+      "rows": [{"id": "k1", "name": "Orla Venn", "standing": "Head keeper", "post": "North light", "since": 1990,
+                "notes": "Keeps the north light.", "mood": "Steady"},
+               {"id": "k2", "name": "Tamsin Reed", "standing": "An apprentice of the harbour wall, still",
+                "post": "Harbour wall"},
+               {"id": "k3", "name": "Ada Marsh", "post": "Store room")") + third + "}]}");
+  };
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", keepers(R"(, "standing": "")"));
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  // The first column's tag after its words, on its line, in the eyebrow's face.
+  const Item* name = item_with(list, "Orla Venn");
+  const Item* chip = item_with(list, "Head keeper");
+  REQUIRE(name != nullptr);
+  REQUIRE(chip != nullptr);
+  CHECK(chip->rect.x > name->rect.x + 40);
+  CHECK(std::abs((chip->rect.y + chip->rect.h / 2) - (name->rect.y + name->rect.h / 2)) < 8);
+  CHECK(chip->colour == grace::tokens::Colour::ink_mute);
+  // A slotted cell's tag after its words, a number's as its words; a long one cut to 24 characters, the last an
+  // ellipsis.
+  const Item* post = item_with(list, "North light");
+  const Item* since = item_with(list, "1990");
+  REQUIRE(post != nullptr);
+  REQUIRE(since != nullptr);
+  CHECK(since->rect.x > post->rect.x);
+  CHECK(item_with(list, "An apprentice of the ha…") != nullptr);
+  CHECK(item_with(list, "An apprentice of the harbour wall, still") == nullptr);
+  // An empty member draws what no member draws: nothing (invariant 2).
+  DisplayList without;
+  PageView bare = loaded("demo", "demo.keepers");
+  bare.set_topic("lantern.keepers", keepers(""));
+  bare.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), without);
+  CHECK(without.items.size() == list.items.size());
+  // In the drawer, the tag after the value's last line.
+  REQUIRE(move_to(view, "drawer:lantern.keepers/k1"));
+  press(view, Key::activate);
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Item* value = item_with(list, "Keeps the north light.");
+  const Item* mood = item_with(list, "Steady");
+  REQUIRE(value != nullptr);
+  REQUIRE(mood != nullptr);
+  CHECK(mood->rect.x > value->rect.x + 40);
+  CHECK(std::abs((mood->rect.y + mood->rect.h / 2) - (value->rect.y + value->rect.h / 2)) < 8);
+  // A first column too narrow for its words and the chip keeps its words whole and leaves the chip out (on a narrow
+  // window, its other columns moved into the drawer, D327).
+  PageView narrow = loaded("demo", "demo.keepers");
+  narrow.set_topic("lantern.keepers", keepers(""));
+  narrow.layout(Viewport{480, 720, 1.0f}, test::fonts(), list);
+  CHECK(item_with(list, "Orla Venn") != nullptr);
+  CHECK(item_with(list, "Head keeper") == nullptr);
+  CHECK(item_with(list, "1990") == nullptr);
+}
+
 TEST_CASE("a row whose drawer columns are all empty has no mark and no focus stop; its columns still line up (D262)") {
   PageView view = loaded("demo", "demo.keepers");
   view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},

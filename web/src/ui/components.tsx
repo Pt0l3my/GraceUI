@@ -26,6 +26,7 @@ import { MapView } from "./map-view.tsx";
 import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 import { CodeBlock } from "./code.tsx";
+import { tagWords } from "../model/tag.ts";
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
@@ -471,7 +472,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                   );
                 }
                 if (sw === null) {
-                  return <td key={id} class={c.numeric === true ? "num" : undefined}>{text(r[id])}</td>;
+                  const tag = tagWords(r, c);  // its tag after its text, as a chip (protocol 1.27, D360)
+                  return (
+                    <td key={id} class={c.numeric === true ? "num" : undefined}>
+                      {text(r[id])}{tag !== null && <>{" "}<span class="tag tag--cell">{tag}</span></>}
+                    </td>
+                  );
                 }
                 const word = text(r[id]);
                 const on = word === sw.on;
@@ -530,7 +536,11 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                       .map((c) => (
                         <div class="drawer__part" key={text(c.id)}>
                           <dt class="drawer__label">{text(c.label)}</dt>
-                          <dd class="drawer__value">{text(r[text(c.id) ?? ""])}</dd>
+                          <dd class="drawer__value">
+                            {text(r[text(c.id) ?? ""])}
+                            {switchOf(c) === null && tagWords(r, c) !== null
+                              && <>{" "}<span class="tag tag--cell">{tagWords(r, c)}</span></>}
+                          </dd>
                         </div>
                       ))}
                   </dl>
