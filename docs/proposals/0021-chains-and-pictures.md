@@ -7,7 +7,12 @@ owner's own answer, recorded as G47. Part A (§2) is protocol 1.30; part B (§3)
 built as GraceUI 0.2.135 on 2026-12-06 (D368). Changed in the build: a strand is drawn as a thread, in gold as the
 journey's order is, not in its kind's tone (§2.3); a row's title is its one stop, Enter framing the chain and then,
 with one of its steps lit, opening that step, and Escape closing a card before the framing (§2.5, §2.8); a row in game
-is not cut at 64 steps but wraps whole, as in the browser (§2.9).**
+is not cut at 64 steps but wraps whole, as in the browser (§2.9). Part B's first half (§3.1 to §3.3, §3.6) built as
+GraceUI 0.2.136 on 2026-12-06 (D369). Changed in the build: a capture's objects are made on GraceUI's thread for the
+frame the present thread describes, and its copy, pass and readback go in a list of the capture's own, submitted before
+GraceUI's frame whether or not GraceUI draws (§3.2); `GRACEUI_BUSY` is a new status, 13; the request's key is also no
+Windows device's name; the Pictures switch is a section of its own on Installed mods, with what each mod keeps, for a
+table in game takes one switch column (§3.6).**
 
 ## 1. The need
 

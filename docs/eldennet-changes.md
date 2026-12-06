@@ -2893,3 +2893,29 @@ past one frame. Your K39 is built too: the scoped graph.
   memories kept from it; a folded run is one node, named by its first talk with the tip "N talks", whose detail lists
   its talks. The lint names chains and a private detail family below 1.30. GraceUI's demo gives each keeper of its year
   a chain (`lantern.year/winter`).
+
+## 166. Pictures of the game's screen (2026-12-06, D369; GraceUI 0.2.136, ABI 1.17)
+
+- **Your K47, and the owner's O213 and K52**: proposal 0021's part B, its first half. Picture nodes in the graph and
+  their routes (protocol 1.31, with G47's batch in game) come next, in 0.2.137.
+- **What changed: the capture service** (D369, ABI 1.17, cap `pictures`). `capture(consumer, &request, &ticket)` asks
+  for a picture of the game's frame, or a crop of it (`GRACEUI_CAPTURE_CROP`, the crop in fractions of the frame, at
+  least a sixteenth each way), under a key of 1 to 64 of `a-z 0-9 . _ -`. It answers at once: `GRACEUI_OK` with a ticket,
+  `GRACEUI_BUSY` (a new status, 13: three of the mod's waiting, in flight or ended and not yet polled), or
+  `GRACEUI_REFUSED`. GraceUI takes it at a later frame, before its own overlay draws (no menu, panel, notice, chat box
+  or window in it), and the end comes to `poll` as `GRACEUI_EVENT_CAPTURED` (14) in an event of 1.17's size (216
+  bytes): `ticket`, `capture_status` (ok, overlaid, failed or off) and, taken, the picture's size (512 on its longer
+  side at most). `forget_pictures(consumer, prefix, length)` deletes the mod's pictures under the prefix at once.
+- **Where they are kept.** `Game\GraceUI\user\pictures\eldennet\<key>.jpg` and `<key>.thumb`, GraceUI's store, not
+  EldenNet's folder: EldenNet reads none of them back. A mod's pictures are held to 256 MiB; past that `capture` is
+  refused until it forgets some. On an HDR screen the picture is mapped to SDR at the player's paper white.
+- **The player's switch.** GraceUI › Installed mods gains a Pictures section: each mod that asked for a picture this
+  session, what it keeps, and a switch, on by default (the owner's word in K52). Off, captures end `off` and the
+  pictures are not shown, though kept.
+- **For EldenNet.** Build to ABI 1.17 where you take pictures (your connect's `abi_minor` 17, and an event of 1.17's
+  size in your poll). Ask a capture when a step's event happens, with the speaking character's box as the crop where
+  you have it, keyed by journey and step (`j3.s41`); keep the ticket with the step until its end comes, and treat
+  `overlaid`, `failed` and `off` as a step without a picture. Forget a journey's pictures by its prefix (`j3.`) when
+  the journey is forgotten. Name the key in the step's node as `image` once protocol 1.31 is out (0.2.137); until
+  then the pictures are kept and not shown. The C mock keeps a capture waiting until a test ends it
+  (`graceui_mock_end_capture`).

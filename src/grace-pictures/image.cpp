@@ -337,9 +337,9 @@ float3 rolled(float3 lin) {
   return lin * (f / m);
 }
 
-uint3 span_of(uint at, uint size, uint out) {
-  uint first = at * size / out;
-  uint last = max(first + 1, (at + 1) * size / out);
+uint3 span_of(uint at, uint size, uint wide) {
+  uint first = at * size / wide;
+  uint last = max(first + 1, (at + 1) * size / wide);
   return uint3(first, last, min(last - first, 16u));
 }
 

@@ -21,6 +21,7 @@ own example mods, and they grow by minors that only add. This guide is written a
 | [Panels and your own Dear ImGui](panels.md) | Draw lists, their checks and budgets; Dear ImGui's core without a backend | Written |
 | [Input and focus](input.md) | The input holder, hotkeys and pad chords, the closing press, Steam's floating keyboard | Written |
 | [Windows in GraceUI's desktop](windows.md) | A mod's windows inside GraceUI's area: made, opened, focused, closed; their events | Written |
+| [Pictures of the game's screen](pictures.md) | Captures of the game's frame kept in GraceUI's store: asked, ended, forgotten; the player's switch | Written |
 | [Threads and budgets](threads.md) | Which calls go on which thread; the present thread's budget | Written |
 | [Secrets, privacy and spoilers](privacy.md) | What a view may see; secrets write-only; projections only | Written |
 | [Versions and distribution](versions.md) | One copy in `Game\GraceUI\`; requiring a version; what a mod ships | Written |

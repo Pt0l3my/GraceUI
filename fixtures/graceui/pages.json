@@ -279,12 +279,13 @@
       "id": "graceui.mods",
       "category": "graceui",
       "name": "Installed mods",
-      "description": "Every mod connected to GraceUI this session, what each uses, and whether its notices show.",
+      "description": "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take pictures.",
       "help": {
-        "purpose": "See which mods drew through GraceUI this session, and quiet one whose notices you do not want over the game.",
+        "purpose": "See which mods drew through GraceUI this session, quiet one whose notices you do not want over the game, and stop one taking pictures.",
         "steps": [
           "Find a mod by its name.",
           "Turn its notices off to keep them here instead of over the game; GraceUI's own notices always show.",
+          "Turn its pictures off to stop it capturing the game's screen; the pictures it took stay on this PC, unshown, until the mod forgets them.",
           "A mod that is not listed did not connect; its own log says why."
         ]
       },
@@ -314,6 +315,21 @@
               "kind": "component",
               "component": "table",
               "topic": "graceui.notices"
+            }
+          ]
+        },
+        {
+          "id": "pictures",
+          "title": "Pictures",
+          "description": "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them.",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "table",
+              "topic": "graceui.pictures",
+              "props": {
+                "empty": "No mod has taken a picture this session."
+              }
             }
           ]
         }
@@ -451,6 +467,10 @@
       "shape": "state"
     },
     {
+      "id": "graceui.pictures",
+      "shape": "state"
+    },
+    {
       "id": "graceui.devices",
       "shape": "state"
     },
@@ -477,6 +497,7 @@
     "dashboard.pair",
     "dashboard.forget_device",
     "mods.notices",
+    "mods.pictures",
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",
@@ -488,6 +509,7 @@
     "dashboard.pair",
     "dashboard.forget_device",
     "mods.notices",
+    "mods.pictures",
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",

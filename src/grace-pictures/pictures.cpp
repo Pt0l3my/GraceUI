@@ -89,15 +89,19 @@ Size picture_size(std::uint32_t w, std::uint32_t h) noexcept {
   return {w == longer ? kPictureSide : scaled(w), h == longer ? kPictureSide : scaled(h)};
 }
 
-Ask Queue::ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket) {
+std::uint32_t Queue::count_of(std::uint64_t mod) const noexcept {
+  const auto waiting = static_cast<std::uint32_t>(
+      std::count_if(waiting_.begin(), waiting_.end(), [&](const Job& job) { return job.mod == mod; }));
+  return waiting + (flight_.ticket != 0 && flight_.mod == mod ? 1u : 0u);
+}
+
+Ask Queue::ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket,
+               std::uint32_t unread) {
   ticket = 0;
   if (!valid_key(key) || (crop != nullptr && !valid_crop(*crop))) {
     return Ask::refused;
   }
-  const auto waiting = static_cast<std::uint32_t>(
-      std::count_if(waiting_.begin(), waiting_.end(), [&](const Job& job) { return job.mod == mod; }));
-  const bool flying = flight_.ticket != 0 && flight_.mod == mod;
-  if (waiting + (flying ? 1u : 0u) >= kWaitingMax + 1) {
+  if (count_of(mod) + unread >= kWaitingMax + 1) {
     return Ask::busy;
   }
   Job job;
@@ -127,6 +131,20 @@ bool Queue::finish(std::uint64_t ticket) noexcept {
   }
   flight_ = Job{};
   return true;
+}
+
+std::vector<std::uint64_t> Queue::drop_prefix(std::uint64_t mod, std::string_view prefix) {
+  std::vector<std::uint64_t> dropped;
+  const auto matches = [&](const Job& job) {
+    return job.mod == mod && std::string_view(job.key).substr(0, prefix.size()) == prefix;
+  };
+  for (const Job& job : waiting_) {
+    if (matches(job)) {
+      dropped.push_back(job.ticket);
+    }
+  }
+  waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), matches), waiting_.end());
+  return dropped;
 }
 
 void Queue::drop_mod(std::uint64_t mod) {

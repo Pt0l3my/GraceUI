@@ -53,6 +53,7 @@
 #include "display.h"
 #include "draw_alloc.h"
 #include "draw_atlas.h"
+#include "draw_capture.h"
 #include "grace/abi/panels.h"
 #include "grace/abi/present.h"
 #include "grace/abi/registry.h"
@@ -2396,6 +2397,23 @@ void render() {
     }
     if ((g.format_pending || g.hdr_pending) && !rebuild(wanted)) {
       return;
+    }
+  }
+  // A mod's capture (D369): its frame described, or its copy recorded and submitted, before GraceUI's frame is built,
+  // so that no menu, panel, notice or chat box of GraceUI's is in it, whether or not GraceUI draws this frame.
+  if (capture::wanted() && g.width != 0 && g.height != 0) {
+    if (const BackBuffer* shown = back_buffer(g.swap_chain->GetCurrentBackBufferIndex()); shown != nullptr) {
+      grace::pictures::Source source = grace::pictures::Source::srgb;
+      float white = grace::view::kSrgbWhite;
+      if (g.hdr.path == grace::view::HdrPath::scrgb || g.format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+        source = grace::pictures::Source::scrgb;  // a float buffer is linear, whatever the path
+        white = g.hdr.path == grace::view::HdrPath::scrgb ? g.hdr.paper_white : grace::view::kSrgbWhite;
+      } else if (g.hdr.path == grace::view::HdrPath::hdr10) {
+        source = grace::pictures::Source::hdr10;
+        white = g.hdr.paper_white;
+      }
+      capture::record(g.device, g.queue, shown->resource, g.format, g.width, g.height, source,
+                      grace::pictures::source_factor(source, white));
     }
   }
   if (!g.primed) {

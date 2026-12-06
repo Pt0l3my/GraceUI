@@ -52,6 +52,7 @@
 
 #include "client.h"  // the server suite's test client: the "pages" scenario is a browser too
 #include "grace/pages/builtin.h"
+#include "grace/pictures/image.h"     // a picture's thumbnail read back, and the capture pass's arithmetic (D369)
 #include "grace/protocol/messages.h"  // kProtocolMinor: page data for a newer GraceUI (D264)
 #include "grace/serve/codec.h"
 #include "grace/tokens.h"  // the HDR scenario's grounds (D321)
@@ -157,6 +158,12 @@ bool close_to(std::uint32_t pixel, Colour c, int tolerance) {
   return std::abs(channel(pixel, 0) - c.r) <= tolerance && std::abs(channel(pixel, 8) - c.g) <= tolerance &&
          std::abs(channel(pixel, 16) - c.b) <= tolerance;
 }
+
+// A rectangle of a frame cleared to a colour of its own (the pictures' scenario, D369).
+struct Patch {
+  D3D12_RECT rect;
+  Colour colour;
+};
 
 struct Frame {
   UINT width = 0;
@@ -587,8 +594,9 @@ class Game {
     wait_for(fence_, fence_value_);
   }
 
-  // One frame of the game's: clear the current back buffer, then present it. Answers the presented buffer's index.
-  UINT frame(Colour clear, PresentWith with) {
+  // One frame of the game's: clear the current back buffer (and `patch`, if given, to its own colour), then present it.
+  // Answers the presented buffer's index.
+  UINT frame(Colour clear, PresentWith with, const Patch* patch = nullptr) {
     if (recentre_) {
       POINT centre{static_cast<LONG>(width_ / 2), static_cast<LONG>(height_ / 2)};
       ClientToScreen(window_, &centre);
@@ -603,6 +611,10 @@ class Game {
     rtv.ptr += static_cast<SIZE_T>(index) * rtv_increment_;
     const float colour[4] = {clear.r / 255.0f, clear.g / 255.0f, clear.b / 255.0f, 1.0f};
     list_->ClearRenderTargetView(rtv, colour, 0, nullptr);
+    if (patch != nullptr) {
+      const float second[4] = {patch->colour.r / 255.0f, patch->colour.g / 255.0f, patch->colour.b / 255.0f, 1.0f};
+      list_->ClearRenderTargetView(rtv, second, 1, &patch->rect);
+    }
     transition(buffers_[index], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     require(list_->Close(), "Close");
     ID3D12CommandList* lists[] = {list_};
@@ -734,6 +746,7 @@ class Game {
     recentre_ = true;
   }
   ID3D12Device* device() const { return device_; }
+  IDXGISwapChain3* swap_chain() const { return swap_chain_; }
 
  private:
   static constexpr UINT64 kReadbackBytes = 1920ull * 1088 * 8;  // a 1920 x 1080 frame of 8-byte pixels, rows aligned
@@ -8748,6 +8761,414 @@ void run_hdr(const std::wstring& dll, bool automatic) {
   DeleteFileW(file.c_str());
 }
 
+// ---- A mod's pictures (ABI 1.17, D369; proposal 0021 §3): captures of the game's frame, kept in GraceUI's store. On a
+// 1600 by 600 frame of one colour: the whole frame, then a crop holding a patch of another colour; with the menu open,
+// a picture without it; the busy and refused answers; forget by prefix; a hook laid over Present after GraceUI's,
+// which makes a capture `overlaid`; the Pictures switch on the Mods page, from the menu; and the float and 10-bit
+// buffers of the HDR path, whose pictures are what grace-pictures' arithmetic makes of the frame's texels.
+
+std::wstring pictures_folder_of(const std::wstring& dll, const char* id) {
+  const std::size_t slash = dll.find_last_of(L"\\/");
+  std::wstring out = (slash == std::wstring::npos ? std::wstring() : dll.substr(0, slash + 1)) + L"user\\pictures\\";
+  for (const char* c = id; *c != '\0'; ++c) {
+    out.push_back(static_cast<wchar_t>(*c));
+  }
+  return out;
+}
+
+std::wstring picture_file(const std::wstring& folder, const char* key, const wchar_t* ending) {
+  std::wstring out = folder + L"\\";
+  for (const char* c = key; *c != '\0'; ++c) {
+    out.push_back(static_cast<wchar_t>(*c));
+  }
+  return out + ending;
+}
+
+bool file_there(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+GraceUiStatus ask_capture(const GraceUiApi1* table, GraceUiConsumer me, const char* key,
+                          const grace::pictures::Crop* crop, std::uint64_t& ticket) {
+  GraceUiCaptureRequest request{};
+  request.size = sizeof request;
+  request.key = key;
+  request.key_length = std::strlen(key);
+  if (crop != nullptr) {
+    request.flags = GRACEUI_CAPTURE_CROP;
+    request.crop_x = crop->x;
+    request.crop_y = crop->y;
+    request.crop_w = crop->w;
+    request.crop_h = crop->h;
+  }
+  ticket = 0;
+  return table->capture(me, &request, &ticket);
+}
+
+// The mod's captures' ends, polled while the game presents `clear` (and `patch`), until `count` have come or 600
+// frames have passed; with `present` false, the game presents nothing meanwhile (a hook is laid over Present).
+std::vector<GraceUiEvent> capture_ends(Game& game, const GraceUiApi1* table, GraceUiConsumer me, std::size_t count,
+                                       Colour clear, const Patch* patch = nullptr, bool present = true) {
+  std::vector<GraceUiEvent> ends;
+  char buffer[4096];
+  for (int i = 0; i < 600 && ends.size() < count; ++i) {
+    for (int polls = 0; polls < 64; ++polls) {
+      GraceUiEvent event{};
+      event.size = sizeof event;
+      event.frame = buffer;
+      event.frame_capacity = sizeof buffer;
+      if (table->poll(me, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+        break;
+      }
+      if (event.kind == GRACEUI_EVENT_CAPTURED) {
+        ends.push_back(event);
+      }
+    }
+    if (present) {
+      game.frame(clear, PresentWith::present, patch);
+    } else {
+      pump_messages();
+    }
+    Sleep(5);
+  }
+  return ends;
+}
+
+// The thumbnail of `key` read back; how many of its pixels are not within `tolerance` of `want`, in `misses` (all of
+// them when it cannot be read).
+bool thumb_of(const std::wstring& folder, const char* key, Colour want, int tolerance, std::size_t& misses,
+              std::string& seen) {
+  const std::vector<unsigned char> bytes = read_file(picture_file(folder, key, L".thumb"));
+  grace::pictures::Image thumb;
+  misses = grace::pictures::kThumbSide * grace::pictures::kThumbSide;
+  if (!grace::pictures::decode_thumb(bytes.data(), bytes.size(), thumb)) {
+    seen = "NOT READ";
+    return false;
+  }
+  misses = 0;
+  for (std::size_t i = 0; i < thumb.rgb.size(); i += 3) {
+    const bool close = std::abs(thumb.rgb[i] - want.r) <= tolerance && std::abs(thumb.rgb[i + 1] - want.g) <= tolerance &&
+                      std::abs(thumb.rgb[i + 2] - want.b) <= tolerance;
+    misses += close ? 0 : 1;
+  }
+  const std::size_t middle = (static_cast<std::size_t>(48) * grace::pictures::kThumbSide + 48) * 3;
+  char text[48];
+  std::snprintf(text, sizeof text, "%u,%u,%u", thumb.rgb[middle], thumb.rgb[middle + 1], thumb.rgb[middle + 2]);
+  seen = text;
+  return true;
+}
+
+bool jpeg_there(const std::wstring& folder, const char* key) {
+  const std::vector<unsigned char> bytes = read_file(picture_file(folder, key, L".jpg"));
+  return bytes.size() > 100 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[bytes.size() - 2] == 0xFF &&
+         bytes[bytes.size() - 1] == 0xD9;
+}
+
+// What the capture pass makes of a frame cleared to `c` (as the harness clears: c / 255 per channel, a 10-bit buffer
+// holding the nearest of 1023 steps), by grace-pictures' own arithmetic.
+Colour expected_picture(Colour c, grace::pictures::Source source, float paper_white, bool ten_bits) {
+  const auto stored = [&](std::uint8_t v) {
+    const float f = static_cast<float>(v) / 255.0f;
+    return ten_bits ? std::round(f * 1023.0f) / 1023.0f : f;
+  };
+  const grace::pictures::Rgb out = grace::pictures::picture_of(grace::pictures::decoded(
+      {stored(c.r), stored(c.g), stored(c.b)}, source, grace::pictures::source_factor(source, paper_white)));
+  const auto byte = [](float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+  return {byte(out.r), byte(out.g), byte(out.b)};
+}
+
+// The Pictures table's row for mod `id`: its switch's word, or "" without a row.
+std::string pictures_word(const grace::protocol::Json& body, const char* id, std::string* kept = nullptr) {
+  if (!body.is_object() || !body.contains("rows") || !body["rows"].is_array()) {
+    return {};
+  }
+  for (const grace::protocol::Json& row : body["rows"]) {
+    if (row.value("id", std::string()) == id) {
+      if (kept != nullptr) {
+        *kept = row.value("kept", std::string());
+      }
+      return row.value("pictures", std::string());
+    }
+  }
+  return {};
+}
+
+void run_pictures(const std::wstring& dll) {
+  using grace::protocol::Json;
+  namespace pic = grace::pictures;
+  g_keep_settings = true;
+  const std::wstring file = settings_file_of(dll);
+  CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
+  const HANDLE out =
+      CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const std::string kept_text = "{\"values\": {\"ui.hdr\": \"on\", \"ui.paper_white_nits\": 160}}";
+  DWORD written = 0;
+  if (out != INVALID_HANDLE_VALUE) {
+    WriteFile(out, kept_text.data(), static_cast<DWORD>(kept_text.size()), &written, nullptr);
+    CloseHandle(out);
+  }
+  const std::wstring folder = pictures_folder_of(dll, "picture-taker");
+  std::error_code ignored;
+  std::filesystem::remove_all(folder, ignored);
+
+  constexpr Colour kA{200, 90, 40};
+  constexpr Colour kB{40, 160, 120};
+  Game game(false, 1600, 600);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr || !GRACEUI_API1_COVERS(table, forget_pictures)) {
+    fatal("no table, or one without ABI 1.17's slots");
+  }
+  const Connected taker =
+      connect(table, request_for("picture-taker", GRACEUI_VERSION_PACK(0, 2, 136), "Picture Taker", "pictures"));
+  GraceUiConnectRequest older_request = request_for("older-mod", GRACEUI_VERSION_PACK(0, 2, 129), "Older Mod", "");
+  older_request.abi_minor = 16;
+  const Connected older = connect(table, older_request);
+  const GraceUiConsumer me = taker.answer.consumer;
+  start_host(game, grace);
+  until_atlas(game, grace);
+  for (int i = 0; i < 5; ++i) {
+    game.frame(kA, PresentWith::present);
+  }
+
+  // 1. The whole frame: 512 by 192, its JPEG and its thumbnail in the store, every thumbnail pixel the frame's colour.
+  std::uint64_t whole = 0;
+  const GraceUiStatus asked = ask_capture(table, me, "s1.whole", nullptr, whole);
+  const std::vector<GraceUiEvent> first = capture_ends(game, table, me, 1, kA);
+  std::size_t misses = 0;
+  std::string seen;
+  const bool read_whole = thumb_of(folder, "s1.whole", kA, 2, misses, seen);
+  const Json shown = own_topic(game, grace, "graceui.pictures",
+                               [](const Json& b) { return pictures_word(b, "picture-taker") == "On"; });
+  std::string kept;
+  const std::string word = pictures_word(shown, "picture-taker", &kept);
+  check(taker.status == GRACEUI_OK && asked == GRACEUI_OK && whole != 0 && first.size() == 1 &&
+            first[0].ticket == whole && first[0].capture_status == GRACEUI_CAPTURE_OK &&
+            first[0].picture_width == 512 && first[0].picture_height == 192 && jpeg_there(folder, "s1.whole") &&
+            read_whole && misses == 0 && word == "On" && kept.rfind("1 · ", 0) == 0,
+        "pictures: the whole frame",
+        "asked %u (ticket %llu); %zu ends (status %u, %ux%u); JPEG %s; thumbnail %s, %zu pixels off %u,%u,%u; the "
+        "Pictures row %s, kept %s",
+        asked, static_cast<unsigned long long>(whole), first.size(),
+        first.empty() ? 0u : first[0].capture_status, first.empty() ? 0u : first[0].picture_width,
+        first.empty() ? 0u : first[0].picture_height, jpeg_there(folder, "s1.whole") ? "written" : "MISSING",
+        seen.c_str(), misses, kA.r, kA.g, kA.b, word.c_str(), kept.c_str());
+
+  // 2. A crop holding a patch of another colour: the right half, 800 by 600, is a picture of 512 by 384, all of it B.
+  const Patch half{{800, 0, 1600, 600}, kB};
+  const pic::Crop right{0.5f, 0.0f, 0.5f, 1.0f};
+  std::uint64_t cropped = 0;
+  const GraceUiStatus asked_crop = ask_capture(table, me, "s1.crop", &right, cropped);
+  const std::vector<GraceUiEvent> second = capture_ends(game, table, me, 1, kA, &half);
+  const bool read_crop = thumb_of(folder, "s1.crop", kB, 2, misses, seen);
+  check(asked_crop == GRACEUI_OK && second.size() == 1 && second[0].capture_status == GRACEUI_CAPTURE_OK &&
+            second[0].picture_width == 512 && second[0].picture_height == 384 && read_crop && misses == 0,
+        "pictures: a crop", "asked %u; %zu ends (status %u, %ux%u); thumbnail %s, %zu pixels off %u,%u,%u",
+        asked_crop, second.size(), second.empty() ? 0u : second[0].capture_status,
+        second.empty() ? 0u : second[0].picture_width, second.empty() ? 0u : second[0].picture_height, seen.c_str(),
+        misses, kB.r, kB.g, kB.b);
+
+  // 3. With the menu open over the middle of the frame, the picture is the game's alone: taken before GraceUI draws.
+  press(window, VK_F5, kScanF5);
+  const GraceUiTestMenu opened = menu_after(game, grace, 0);
+  const Frame drawn = game.frame_and_read(kA, PresentWith::present);
+  const bool menu_drawn = !close_to(drawn.at(800, 300), kA, 4);
+  std::uint64_t under = 0;
+  const GraceUiStatus asked_under = ask_capture(table, me, "s1.menu", nullptr, under);
+  const std::vector<GraceUiEvent> third = capture_ends(game, table, me, 1, kA);
+  const bool read_under = thumb_of(folder, "s1.menu", kA, 2, misses, seen);
+  check(opened.open == 1 && menu_drawn && asked_under == GRACEUI_OK && third.size() == 1 &&
+            third[0].capture_status == GRACEUI_CAPTURE_OK && read_under && misses == 0,
+        "pictures: before GraceUI's frame",
+        "menu open %u, drawn over the frame's middle %s; asked %u; %zu ends (status %u); thumbnail %s, %zu pixels "
+        "off the frame's colour",
+        opened.open, menu_drawn ? "yes" : "NO", asked_under, third.size(),
+        third.empty() ? 0u : third[0].capture_status, seen.c_str(), misses);
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, opened.lists);
+
+  // 4. Answered at once: three of the mod's at a time, then busy; a bad key, a thin crop, a null ticket refused; a mod
+  // built before ABI 1.17 refused.
+  std::uint64_t t1 = 0;
+  std::uint64_t t2 = 0;
+  std::uint64_t t3 = 0;
+  std::uint64_t t4 = 0;
+  std::uint64_t bad = 0;
+  const GraceUiStatus a1 = ask_capture(table, me, "s2.a", nullptr, t1);
+  const GraceUiStatus a2 = ask_capture(table, me, "s2.b", nullptr, t2);
+  const GraceUiStatus a3 = ask_capture(table, me, "s2.c", nullptr, t3);
+  const GraceUiStatus a4 = ask_capture(table, me, "s2.d", nullptr, t4);
+  const GraceUiStatus upper = ask_capture(table, me, "Bad", nullptr, bad);
+  const GraceUiStatus device = ask_capture(table, me, "nul.x", nullptr, bad);
+  const pic::Crop thin{0.0f, 0.0f, 0.01f, 1.0f};
+  const GraceUiStatus slim = ask_capture(table, me, "s2.thin", &thin, bad);
+  GraceUiCaptureRequest no_ticket{};
+  no_ticket.size = sizeof no_ticket;
+  no_ticket.key = "s2.e";
+  no_ticket.key_length = 4;
+  const GraceUiStatus nothing = table->capture(me, &no_ticket, nullptr);
+  const GraceUiStatus old_mod = ask_capture(table, older.answer.consumer, "o.a", nullptr, bad);
+  const std::vector<GraceUiEvent> three = capture_ends(game, table, me, 3, kA);
+  const bool three_ok = three.size() == 3 && std::all_of(three.begin(), three.end(), [](const GraceUiEvent& e) {
+                          return e.capture_status == GRACEUI_CAPTURE_OK;
+                        });
+  check(a1 == GRACEUI_OK && a2 == GRACEUI_OK && a3 == GRACEUI_OK && a4 == GRACEUI_BUSY && t4 == 0 &&
+            upper == GRACEUI_REFUSED && device == GRACEUI_REFUSED && slim == GRACEUI_REFUSED &&
+            nothing == GRACEUI_REFUSED && older.status == GRACEUI_OK && old_mod == GRACEUI_REFUSED && three_ok,
+        "pictures: answered at once",
+        "three asked %u %u %u, the fourth %u; a capital %u, a device's name %u, a thin crop %u, no ticket %u, a mod "
+        "of ABI 1.16 %u; %zu ends, all taken %s",
+        a1, a2, a3, a4, upper, device, slim, nothing, old_mod, three.size(), three_ok ? "yes" : "NO");
+
+  // 5. Forget by prefix: s1.'s three pictures go at once, s2.'s stay; a prefix of a capital is refused.
+  const GraceUiStatus forgot = table->forget_pictures(me, "s1.", 3);
+  const GraceUiStatus forgot_bad = table->forget_pictures(me, "S", 1);
+  const bool s1_gone = !file_there(picture_file(folder, "s1.whole", L".jpg")) &&
+                       !file_there(picture_file(folder, "s1.crop", L".thumb")) &&
+                       !file_there(picture_file(folder, "s1.menu", L".jpg"));
+  const bool s2_stay = jpeg_there(folder, "s2.a") && jpeg_there(folder, "s2.c") &&
+                       file_there(picture_file(folder, "s2.b", L".thumb"));
+  const Json after_forget = own_topic(game, grace, "graceui.pictures", [](const Json& b) {
+    std::string k;
+    pictures_word(b, "picture-taker", &k);
+    return k.rfind("3 · ", 0) == 0;
+  });
+  std::string kept_after;
+  pictures_word(after_forget, "picture-taker", &kept_after);
+  check(forgot == GRACEUI_OK && forgot_bad == GRACEUI_REFUSED && s1_gone && s2_stay && kept_after.rfind("3 · ", 0) == 0,
+        "pictures: forget by prefix", "forget s1. %u, S %u; s1.'s files gone %s, s2.'s kept %s; kept %s", forgot,
+        forgot_bad, s1_gone ? "yes" : "NO", s2_stay ? "yes" : "NO", kept_after.c_str());
+
+  // 6. A hook laid over Present after GraceUI's, as an overlay installed later would be: the capture is overlaid and
+  // nothing is kept; taken off, the next capture is taken. Nothing presents while the jump is laid.
+  {
+    void** vtable = *reinterpret_cast<void***>(game.swap_chain());
+    void* const present = vtable[8];  // IDXGISwapChain::Present
+    std::uint8_t jump[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};  // mov rax, imm64; jmp rax
+    const auto detour = reinterpret_cast<std::uintptr_t>(&layered_get_state);  // never called: nothing presents
+    std::memcpy(jump + 2, &detour, sizeof detour);
+    std::uint8_t saved[12] = {};
+    const bool laid = write_code(present, jump, sizeof jump, saved);
+    std::uint64_t over = 0;
+    const GraceUiStatus asked_over = ask_capture(table, me, "s3.over", nullptr, over);
+    const std::vector<GraceUiEvent> overlaid = capture_ends(game, table, me, 1, kA, nullptr, false);
+    const bool restored = laid && write_code(present, saved, sizeof saved, nullptr);
+    std::uint64_t again = 0;
+    const GraceUiStatus asked_again = ask_capture(table, me, "s3.again", nullptr, again);
+    const std::vector<GraceUiEvent> taken = capture_ends(game, table, me, 1, kA);
+    check(laid && restored && asked_over == GRACEUI_OK && overlaid.size() == 1 &&
+              overlaid[0].capture_status == GRACEUI_CAPTURE_OVERLAID &&
+              !file_there(picture_file(folder, "s3.over", L".jpg")) && asked_again == GRACEUI_OK &&
+              taken.size() == 1 && taken[0].capture_status == GRACEUI_CAPTURE_OK && jpeg_there(folder, "s3.again"),
+          "pictures: a hook over Present",
+          "a jump laid over Present %s; asked %u, %zu ends (status %u), nothing kept %s; taken off %s, the next %u, "
+          "status %u",
+          laid ? "yes" : "NO", asked_over, overlaid.size(), overlaid.empty() ? 0u : overlaid[0].capture_status,
+          file_there(picture_file(folder, "s3.over", L".jpg")) ? "NO" : "yes", restored ? "yes" : "NO", asked_again,
+          taken.empty() ? 0u : taken[0].capture_status);
+  }
+
+  // 7. The Pictures switch, from the menu: off, the mod's captures are told off and nothing is taken; kept between
+  // sessions; on again from the menu.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  for (int i = 0; i < 4 && std::string_view(menu.page) != "graceui.mods"; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string want = "cell:graceui.pictures/picture-taker";
+  for (int i = 0; i < 12 && menu.focused != want; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string focused_on = menu.focused;
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  const Json off_body = own_topic(game, grace, "graceui.pictures",
+                                  [](const Json& b) { return pictures_word(b, "picture-taker") == "Off"; });
+  Json kept_file;
+  for (int i = 0; i < 150; ++i) {
+    kept_file = kept_settings(dll);
+    if (kept_file.is_object() && kept_file.value("pictures_off", Json()) == Json::array({"picture-taker"})) {
+      break;
+    }
+    frames(game, 1);
+    Sleep(20);
+  }
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, menu.lists);
+  std::uint64_t refused_off = 0;
+  const GraceUiStatus asked_off = ask_capture(table, me, "s4.off", nullptr, refused_off);
+  const std::vector<GraceUiEvent> off_end = capture_ends(game, table, me, 1, kA);
+  check(focused_on == want && pictures_word(off_body, "picture-taker") == "Off" &&
+            kept_file.value("pictures_off", Json()) == Json::array({"picture-taker"}) && asked_off == GRACEUI_OK &&
+            off_end.size() == 1 && off_end[0].capture_status == GRACEUI_CAPTURE_OFF &&
+            !file_there(picture_file(folder, "s4.off", L".jpg")) && grace.logged("picture-taker's pictures are off"),
+        "pictures: the switch, from the menu",
+        "focus on %s; the row %s; kept %s; asked %u, %zu ends (status %u)", focused_on.c_str(),
+        pictures_word(off_body, "picture-taker").c_str(), kept_file.value("pictures_off", Json()).dump().c_str(),
+        asked_off, off_end.size(), off_end.empty() ? 0u : off_end[0].capture_status);
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, menu.lists);
+  for (int i = 0; i < 4 && std::string_view(menu.page) != "graceui.mods"; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  for (int i = 0; i < 12 && menu.focused != want; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  const Json on_body = own_topic(game, grace, "graceui.pictures",
+                                 [](const Json& b) { return pictures_word(b, "picture-taker") == "On"; });
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, menu.lists);
+  check(pictures_word(on_body, "picture-taker") == "On", "pictures: the switch on again", "the row %s",
+        pictures_word(on_body, "picture-taker").c_str());
+
+  // 8. The HDR path's buffers (ui.hdr on, paper white 160): a float buffer's linear light and a 10-bit buffer's PQ,
+  // each mapped to the picture's sRGB as grace-pictures' arithmetic says.
+  struct Wide {
+    DXGI_FORMAT format;
+    std::uint32_t path;
+    pic::Source source;
+    bool ten_bits;
+    const char* name;
+    const char* key;
+  };
+  constexpr Colour kLight{140, 128, 110};
+  for (const Wide& wide : {Wide{DXGI_FORMAT_R16G16B16A16_FLOAT, GRACEUI_TEST_HDR_SCRGB, pic::Source::scrgb, false,
+                                "pictures: a float buffer (scRGB)", "s5.float"},
+                           Wide{DXGI_FORMAT_R10G10B10A2_UNORM, GRACEUI_TEST_HDR_HDR10, pic::Source::hdr10, true,
+                                "pictures: a 10-bit buffer (HDR10)", "s5.ten"}}) {
+    const HRESULT reformatted = game.reformat(wide.format);
+    std::uint32_t path = 0;
+    for (int i = 0; i < 100 && path != wide.path; ++i) {
+      game.frame(kLight, PresentWith::present);
+      path = grace.state().hdr_path;
+      Sleep(10);
+    }
+    std::uint64_t ticket = 0;
+    const GraceUiStatus asked_wide = ask_capture(table, me, wide.key, nullptr, ticket);
+    const std::vector<GraceUiEvent> ends = capture_ends(game, table, me, 1, kLight);
+    const Colour want_colour = expected_picture(kLight, wide.source, 160.0f, wide.ten_bits);
+    const bool read_wide = thumb_of(folder, wide.key, want_colour, 3, misses, seen);
+    check(SUCCEEDED(reformatted) && path == wide.path && asked_wide == GRACEUI_OK && ends.size() == 1 &&
+              ends[0].capture_status == GRACEUI_CAPTURE_OK && read_wide && misses == 0,
+          wide.name, "reformatted %s, path %u; asked %u, %zu ends (status %u); thumbnail %s, %zu pixels off %u,%u,%u",
+          SUCCEEDED(reformatted) ? "yes" : "NO", path, asked_wide, ends.size(),
+          ends.empty() ? 0u : ends[0].capture_status, seen.c_str(), misses, want_colour.r, want_colour.g,
+          want_colour.b);
+  }
+  game.reformat(DXGI_FORMAT_R8G8B8A8_UNORM);
+  frames(game, 3);
+  std::filesystem::remove_all(folder, ignored);
+}
+
 // ---- A first run on a Steam Deck (G6, D289): with no settings file, GraceUI asks the Steam library the game loaded whether
 // this is a Deck, at each wake until Steam is started, and on one sets the Menu size to 1.35, kept for the next session;
 // where the library is not there, Steam's SteamDeck=1 in the environment says so; a run that found a settings file asks
@@ -13922,6 +14343,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"hdr-auto") {
     std::printf("-- scenario: the HDR path on auto, float buffers drawn as on their display (D324)\n");
     run_hdr(dll, true);
+  } else if (scenario == L"pictures") {
+    std::printf("-- scenario: a mod's pictures, captures of the game's frame (D369)\n");
+    run_pictures(dll);
   } else if (scenario == L"menu-map") {
     std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
     run_menu_map(dll);
@@ -14064,7 +14488,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

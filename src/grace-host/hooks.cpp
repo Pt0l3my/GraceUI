@@ -29,6 +29,7 @@
 #include "draw.h"
 #include "draw_alloc.h"
 #include "draw_atlas.h"
+#include "draw_capture.h"
 #include "folder.h"
 #include "hooks_input.h"
 #include "hooks_vtable.h"
@@ -927,7 +928,10 @@ void move_filter() noexcept {
 #endif
       // While the menu waits on a deadline of the open page's (D274), until then.
       const DWORD timer = menu::wants_timer() ? menu::timer_wait_ms() : 1000;
-      WaitForSingleObject(g_wake, spaces::wants_timer() || menu::wants_timer() ? timer : idle);
+      // A capture under way (D369): every 16 ms, to follow its phases and its fence.
+      WaitForSingleObject(g_wake, capture::busy() ? 16
+                                  : spaces::wants_timer() || menu::wants_timer() ? timer
+                                                                                 : idle);
     } else {
       Sleep(50);
     }
@@ -938,6 +942,7 @@ void move_filter() noexcept {
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
     draw::serve_present();  // the mods whose on_present callbacks the present thread suspended (D259)
+    capture::serve();       // the mods' pictures: their objects made, their pixels read and written (D369)
     move_filter();
     spaces::serve();  // the spaces and the browser view's server (D169), before the menu reads GraceUI's settings
     menu::serve();    // the menu's layout and commands (D167)
@@ -998,18 +1003,6 @@ void wake() noexcept {
     SetEvent(g_wake);
   }
 }
-
-#if defined(GRACEUI_TEST_EXPORTS)
-bool installed_hook(std::uint32_t index, const char*& name, const char*& module) noexcept {
-  if (index >= static_cast<std::uint32_t>(g_installed_count.load(std::memory_order_acquire))) {
-    return false;
-  }
-  name = name_of(g_installed[index].name);
-  module = g_installed[index].module;
-  return true;
-}
-
-std::uint32_t present_prologue() noexcept { return g_present_prologue.load(std::memory_order_relaxed); }
 
 namespace {
 
@@ -1078,6 +1071,45 @@ std::uintptr_t follow(std::uintptr_t at, std::uintptr_t detour, std::uint32_t& j
   }
   return at;
 }
+
+}  // namespace
+
+// Whether Present and Present1 still lead to this copy's detours, as installed (proposal 0021 §3.2, D369): a hook put
+// on either after GraceUI's runs before it, and may have drawn into the frame a capture would take. On GraceUI's own
+// thread, at each capture; it reads code, as MinHook does, and never waits on the game.
+bool present_leads_here() noexcept {
+  const int count = g_installed_count.load(std::memory_order_acquire);
+  bool seen = false;
+  for (int i = 0; i < count; ++i) {
+    const Hook& hook = g_installed[i];
+    if (hook.name != HookName::present && hook.name != HookName::present1) {
+      continue;
+    }
+    std::uint32_t jumps = 0;
+    bool here = false;
+    // SAFETY: the hook's target and detour as numbers: code addresses MinHook was given, read for their jumps only.
+    follow(reinterpret_cast<std::uintptr_t>(hook.target), reinterpret_cast<std::uintptr_t>(hook.detour), jumps, here);
+    if (!here) {
+      return false;
+    }
+    seen = true;
+  }
+  return seen;
+}
+
+#if defined(GRACEUI_TEST_EXPORTS)
+bool installed_hook(std::uint32_t index, const char*& name, const char*& module) noexcept {
+  if (index >= static_cast<std::uint32_t>(g_installed_count.load(std::memory_order_acquire))) {
+    return false;
+  }
+  name = name_of(g_installed[index].name);
+  module = g_installed[index].module;
+  return true;
+}
+
+std::uint32_t present_prologue() noexcept { return g_present_prologue.load(std::memory_order_relaxed); }
+
+namespace {
 
 // The module that holds `at`, answered as its handle, with its base name, UTF-8, in `out`; 0 and "" if no module does
 // (memory of no image, or none at all).

@@ -197,3 +197,30 @@ TEST_CASE("a store past 256 MiB is full until some are forgotten") {
   s.forget("b");
   CHECK_FALSE(s.full());
 }
+
+TEST_CASE("results not yet told count against the mod's three") {
+  Queue q;
+  std::uint64_t t = 0;
+  CHECK(q.ask(4, "a", nullptr, t, 2) == Ask::ok);
+  CHECK(q.count_of(4) == 1);
+  CHECK(q.ask(4, "b", nullptr, t, 2) == Ask::busy);
+  CHECK(q.ask(4, "b", nullptr, t, 1) == Ask::ok);
+}
+
+TEST_CASE("forget drops the waiting captures under its prefix, and names them") {
+  Queue q;
+  std::uint64_t t1 = 0;
+  std::uint64_t t2 = 0;
+  std::uint64_t t3 = 0;
+  REQUIRE(q.ask(1, "j3.s1", nullptr, t1) == Ask::ok);
+  REQUIRE(q.ask(1, "j3.s2", nullptr, t2) == Ask::ok);
+  REQUIRE(q.ask(1, "j4.s1", nullptr, t3) == Ask::ok);
+  std::uint64_t other = 0;
+  REQUIRE(q.ask(2, "j3.s9", nullptr, other) == Ask::ok);
+  const auto dropped = q.drop_prefix(1, "j3.");
+  REQUIRE(dropped.size() == 2);
+  CHECK(dropped[0] == t1);
+  CHECK(dropped[1] == t2);
+  CHECK(q.waiting() == 2);  // j4.s1, and the other mod's
+  CHECK(q.drop_prefix(1, "").size() == 1);
+}

@@ -7,12 +7,12 @@ id = "graceui"
 name = "GraceUI"
 settings_schema = 1
 commands = ["settings.set", "settings.reset", "menu.close", "dashboard.disconnect", "dashboard.pair",
-            "dashboard.forget_device", "mods.notices", "hotkeys.key", "hotkeys.chord", "hotkeys.reset",
+            "dashboard.forget_device", "mods.notices", "mods.pictures", "hotkeys.key", "hotkeys.chord", "hotkeys.reset",
             "hotkeys.reset_all", "desktop.reset_places"]
-# Never from a paired device on the home network (G9, §7.2 item 16): the browser view's own controls, the hotkeys and
-# whose notices show stay this PC's (D221's review).
-sensitive_commands = ["dashboard.disconnect", "dashboard.pair", "dashboard.forget_device", "mods.notices", "hotkeys.key",
-                      "hotkeys.chord", "hotkeys.reset", "hotkeys.reset_all"]
+# Never from a paired device on the home network (G9, §7.2 item 16): the browser view's own controls, the hotkeys,
+# whose notices show and who may take pictures stay this PC's (D221's review, D369).
+sensitive_commands = ["dashboard.disconnect", "dashboard.pair", "dashboard.forget_device", "mods.notices", "mods.pictures",
+                      "hotkeys.key", "hotkeys.chord", "hotkeys.reset", "hotkeys.reset_all"]
 
 [[topic]]
 id = "settings"
@@ -32,6 +32,10 @@ shape = "state"
 
 [[topic]]
 id = "graceui.notices"
+shape = "state"
+
+[[topic]]
+id = "graceui.pictures"
 shape = "state"
 
 [[topic]]
@@ -349,11 +353,11 @@ actions = [{ id = "pair", label = "Pair a device", command = "dashboard.pair", t
 id = "graceui.mods"
 category = "graceui"
 name = "Installed mods"
-description = "Every mod connected to GraceUI this session, what each uses, and whether its notices show."
+description = "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take pictures."
 increment = "0.2"
 related = ["graceui.compatibility", "graceui.hotkeys"]
-help.purpose = "See which mods drew through GraceUI this session, and quiet one whose notices you do not want over the game."
-help.steps = ["Find a mod by its name.", "Turn its notices off to keep them here instead of over the game; GraceUI's own notices always show.", "A mod that is not listed did not connect; its own log says why."]
+help.purpose = "See which mods drew through GraceUI this session, quiet one whose notices you do not want over the game, and stop one taking pictures."
+help.steps = ["Find a mod by its name.", "Turn its notices off to keep them here instead of over the game; GraceUI's own notices always show.", "Turn its pictures off to stop it capturing the game's screen; the pictures it took stay on this PC, unshown, until the mod forgets them.", "A mod that is not listed did not connect; its own log says why."]
 
 [[page.sections]]
 id = "mods"
@@ -365,6 +369,12 @@ id = "quiet-notices"
 title = "Quiet notices"
 description = "What the mods with their notices off have said this session, newest first."
 blocks = [{ kind = "component", component = "table", topic = "graceui.notices" }]
+
+[[page.sections]]
+id = "pictures"
+title = "Pictures"
+description = "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
+blocks = [{ kind = "component", component = "table", topic = "graceui.pictures", props = { empty = "No mod has taken a picture this session." } }]
 
 [[page]]
 id = "graceui.compatibility"

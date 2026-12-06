@@ -76,9 +76,14 @@ struct Job {
 
 class Queue {
  public:
-  // A mod's ask: ok with a ticket (from 1, never reused in the session); busy when the mod has one in flight and two
-  // waiting, or three waiting; refused for a key or a crop that is not valid (null: the whole frame).
-  Ask ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket);
+  // A mod's ask: ok with a ticket (from 1, never reused in the session); busy when the mod's captures in flight,
+  // waiting and ended but not yet told (`unread`, the host's) are three; refused for a key or a crop that is not valid
+  // (null: the whole frame).
+  Ask ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket, std::uint32_t unread = 0);
+  // A mod's captures waiting or in flight.
+  [[nodiscard]] std::uint32_t count_of(std::uint64_t mod) const noexcept;
+  // The waiting captures whose keys start with `prefix`, dropped, their tickets answered (forget_pictures).
+  std::vector<std::uint64_t> drop_prefix(std::uint64_t mod, std::string_view prefix);
   // The next capture to take, once none is in flight: the oldest waiting, of any mod; false if none waits or one is in
   // flight.
   bool start(Job& out);

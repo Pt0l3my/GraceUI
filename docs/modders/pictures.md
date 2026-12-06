@@ -1,0 +1,92 @@
+# Pictures of the game's screen
+
+From GraceUI 0.2.136 (ABI 1.17, cap `pictures`), a mod may ask GraceUI to take a picture of the game's frame, or a
+crop of it, when something happens that its pages will want to show later (D369,
+[proposal 0021](../proposals/0021-chains-and-pictures.md) §3). EldenNet takes one at a step of a journey, with the
+speaking character's box as the crop.
+
+GraceUI takes the picture itself, from the frame the game presents, before GraceUI's own overlay draws: no menu,
+panel, notice, chat box or window of any mod's is in it. It keeps the picture in its own store, on this PC only,
+and never sends it anywhere.
+
+## Asking
+
+```c
+GraceUiCaptureRequest request = {sizeof request};
+request.flags = GRACEUI_CAPTURE_CROP;  /* or 0: the whole frame */
+request.crop_x = 0.25f;                /* the crop's top left, 0 to 1 of the frame */
+request.crop_y = 0.10f;
+request.crop_w = 0.50f;                /* its size: at least 1/16 of the frame each way, inside it */
+request.crop_h = 0.60f;
+request.key = "j3.s41";                /* 1 to 64 of a-z, 0-9, '.', '_' and '-' */
+request.key_length = 6;
+uint64_t ticket = 0;
+GraceUiStatus status = api->capture(me, &request, &ticket);
+```
+
+`capture` answers at once, from any of the mod's threads (never from a present callback):
+
+| Answer | Means |
+|---|---|
+| `GRACEUI_OK` | Asked: `ticket` names it (from 1, never reused in the session). Its end comes to `poll` |
+| `GRACEUI_BUSY` | Three of the mod's captures are waiting, in flight or ended and not yet polled: poll first |
+| `GRACEUI_REFUSED` | A bad key or crop; a mod built before ABI 1.17 (its event cannot hold the end); its pictures at 256 MiB |
+| `GRACEUI_INACTIVE` | GraceUI is inactive this session (an anti-cheat, D88) |
+
+A key is the picture's name, and a key captured again replaces its picture. Name keys so that a prefix gathers what
+belongs together: EldenNet keys a journey's steps `j3.s41`, `j3.s42`, and forgets the journey by `j3.`. A key may
+not be one of Windows's device names (`con`, `nul`, `com1` and the like) before its first `.`.
+
+GraceUI takes one capture at a time, at a later frame: usually within a few frames of the ask. The picture is the
+frame at that moment, not the moment of the ask; ask when the thing to show is on the screen and will stay a little.
+
+## The end
+
+The end comes through `poll` with an event of ABI 1.17's size (`sizeof(GraceUiEvent)`, 216 bytes), as
+`GRACEUI_EVENT_CAPTURED`:
+
+| `capture_status` | Means |
+|---|---|
+| `GRACEUI_CAPTURE_OK` | Taken and kept under its key; `picture_width` and `picture_height` give its size (512 on its longer side at most) |
+| `GRACEUI_CAPTURE_OVERLAID` | Not taken: another program's hook on Present runs before GraceUI's and may have drawn into the frame |
+| `GRACEUI_CAPTURE_FAILED` | Not taken: the frame changed size or format, the device was lost, the files could not be written, or the key was forgotten meanwhile |
+| `GRACEUI_CAPTURE_OFF` | Not taken: the player turned the mod's pictures off on GraceUI › Installed mods |
+
+`OVERLAID` is rare: the Steam overlay hooks Present before GraceUI loads, so GraceUI's capture runs first and the
+overlay's toasts are never in a picture. A program that hooks Present later (a recorder, a frame counter) makes
+every capture overlaid while it runs; a page then shows the step without its picture.
+
+## Forgetting
+
+```c
+api->forget_pictures(me, "j3.", 3);  /* every picture whose key starts with "j3."; "" and 0 for all of them */
+```
+
+The files are gone when it returns. Captures of the mod's still waiting under the prefix are dropped, each ending
+`GRACEUI_CAPTURE_FAILED`, and one in flight under it is not kept. Forget what the player forgets: a picture is the
+player's own, and a mod keeps none it no longer shows.
+
+## What GraceUI keeps
+
+`Game\GraceUI\user\pictures\<mod id>\<key>.jpg`, the picture, mapped to SDR on an HDR screen as the player would
+see it at their paper white; and `<key>.thumb` beside it, 96 by 96 pixels of its middle in a format of GraceUI's own,
+which the game's menu reads with no decoder. A mod's pictures are held to 256 MiB; past that, `capture` is refused
+until it forgets some. The mod's own folder holds none of them, and a mod reads none of them back: it names them in
+its pages, and GraceUI shows them.
+
+A mod's pictures are shown on this PC's views alone: never to a device paired at home, never in a log, a report or a
+bug report.
+
+## The player's switch
+
+GraceUI › Installed mods lists, under Pictures, each mod that has asked for a picture, with what it keeps and a
+switch, on by default. Off, the mod's captures end `GRACEUI_CAPTURE_OFF` and its pictures are not shown, though kept
+until it forgets them. The switch is kept between sessions. A mod whose pictures are off says so in its own words
+where the player would miss them, and goes on without them.
+
+## Testing
+
+The mock of the ABI ([Testing a mod](testing.md)) checks a request as GraceUI does and keeps it waiting until the test
+ends it with `graceui_mock_end_capture(ticket, status, width, height)`; `graceui_mock_captures_waiting`,
+`graceui_mock_has_picture` and `graceui_mock_pictures` read what it holds. The mock takes no picture and writes no
+file.

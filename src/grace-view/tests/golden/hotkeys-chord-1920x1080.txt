@@ -86,7 +86,7 @@ text    ink.mute      862, 724  886x25   clip1 glyphs 86 "How the menu looks: it
 text    gold         1820, 723    9x28   clip1 glyphs 1 "→"
 line    rule          365, 764 1490x1    clip1
 text    ink.hi        380, 778  131x28   clip1 glyphs 13 "Installed mods"
-text    ink.mute      862, 779  759x25   clip1 glyphs 76 "Every mod connected to GraceUI this session, what each uses, and whether its notices show."
+text    ink.mute      862, 779  937x25   clip1 glyphs 92 "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take pictures."
 text    gold         1820, 778    9x28   clip1 glyphs 1 "→"
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   53x28   r3
