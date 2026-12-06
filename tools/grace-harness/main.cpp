@@ -10004,11 +10004,12 @@ void run_menu_pad(const std::wstring& dll) {
         slider.c_str(), pad_steps, pad_scale, after_release, stick_steps, stick_scale,
         grace.setting("ui.scale").c_str());
   // ↓ held: along the page's stops to its last (its last Related link); ↑ held: back up them to its first (the Look
-  // section's label). B to the rail, then → held: its press goes into the page, its repeats do not step the slider
-  // there. On the theme, → held turns it once: one change of the stored value while it is held, not one in two.
-  hold(XINPUT_GAMEPAD_DPAD_DOWN, 0, 1500);
+  // section's label). Each hold is long enough for every stop the page has (about 30 in 3 s) and then some, so that the
+  // focus waits at the end. B to the rail, then → held: its press goes into the page, its repeats do not step the
+  // slider there. On the theme, → held turns it once: one change of the stored value while it is held, not one in two.
+  hold(XINPUT_GAMEPAD_DPAD_DOWN, 0, 3000);
   const std::string bottom(menu.focused);
-  hold(XINPUT_GAMEPAD_DPAD_UP, 0, 1500);
+  hold(XINPUT_GAMEPAD_DPAD_UP, 0, 3000);
   const std::string top(menu.focused);
   for (int i = 0; i < 8 && std::string_view(menu.focused) != "setting:ui.scale"; ++i) {
     pad_menu(XINPUT_GAMEPAD_DPAD_DOWN);
@@ -10029,7 +10030,7 @@ void run_menu_pad(const std::wstring& dll) {
             entered == "setting:ui.scale" && entered_scale == "1.25" && theme_row == "setting:ui.menu.theme" &&
             theme == "\"clear\"" && theme_changes == 1 && grace.setting("ui.menu.theme") == "\"grace\"",
         "menu by pad: a held direction moves along, and no further",
-        "↓ held 1.5 s: focus on %s; ↑ held: %s; B: %s, then → held 1 s: %s, Menu size %s; → held on %s: the theme %s, "
+        "↓ held 3 s: focus on %s; ↑ held: %s; B: %s, then → held 1 s: %s, Menu size %s; → held on %s: the theme %s, "
         "changed %d time(s) while held (reset to %s)",
         bottom.c_str(), top.c_str(), on_rail.c_str(), entered.c_str(), entered_scale.c_str(), theme_row.c_str(),
         theme.c_str(), theme_changes, grace.setting("ui.menu.theme").c_str());
