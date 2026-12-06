@@ -38,6 +38,14 @@ def typing(**keys):
     return line("typing", **base)
 
 
+def window(**keys):
+    base = {"held_ms": 30000, "layout": "full", "windowed_seen": "no", "end": "escape", "moves": 12, "resizes": 3,
+            "size": [520, 260], "outside": 0, "focus": [2, 1], "received": [4, 1, 0], "clicks": 2,
+            "passed": [0, 1, 0, 0, 0], "places": 1}
+    base.update(keys)
+    return line("window", **base)
+
+
 class Reader(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -89,6 +97,30 @@ class Reader(unittest.TestCase):
         self.assertEqual(result(**{**heard, "imgui_chars": 100}), "failed")  # feed lost them
         self.assertEqual(result(**{**heard, "end_event": "none"}), "failed")
         self.assertEqual(result(**{**heard, "received": [0, 0, 0, 0], "chars": 0}), "not_measured")
+
+    def test_the_window_test_is_judged_from_a_build_with_windows(self):
+        def judged(*windows, **keys):
+            path = self.write(f"s4-{len(list(self.root.iterdir())) + 1}",
+                              [header("s4", **keys), state(), typing(), *windows, state()])
+            verdict = report.judge(path, {"movement": True})
+            return self.results(verdict), verdict["verdict"]
+        results, verdict = judged()  # a test build before 0.2.129: optional, the run still passes
+        self.assertEqual((results["window_test"], verdict), ("not_measured", "passed"))
+        self.assertNotIn("window_windowed", results)
+        results, verdict = judged(windows="yes")  # windows, and no test: the run is incomplete
+        self.assertEqual((results["window_test"], verdict), ("not_measured", "incomplete"))
+        results, verdict = judged(window(), windows="yes")
+        self.assertEqual((results["window_test"], verdict), ("passed", "passed"))
+        self.assertEqual(results["window_windowed"], "not_measured")  # optional
+        self.assertEqual(results["window_pad"], "not_measured")  # optional, by hand
+        results, _ = judged(window(end="desktop"), window(moves=0, resizes=0, end="close_button"), windows="yes")
+        self.assertEqual(results["window_test"], "passed")  # what each opening did, together
+        self.assertEqual(judged(window(clicks=0), windows="yes")[0]["window_test"], "not_measured")
+        self.assertEqual(judged(window(end="desktop"), windows="yes")[0]["window_test"], "not_measured")
+        self.assertEqual(judged(window(passed=[0, 0, 0, 2, 0]), windows="yes"), ({**results, "window_test": "failed"},
+                                                                               "failed"))
+        self.assertEqual(judged(window(outside=1), windows="yes")[0]["window_test"], "failed")
+        self.assertEqual(judged(window(windowed_seen="yes"), windows="yes")[0]["window_windowed"], "passed")
 
     def test_s0e_with_eldennet_and_the_stand_in_passes(self):
         lines = [header("s0e", standin="patched"),

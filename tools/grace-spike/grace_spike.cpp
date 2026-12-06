@@ -10,6 +10,11 @@
 //     EldenNet's chat box (its O113), so that the owner's checks match it. From GraceUI 0.2.1 it asks for its
 //     holder's events (D176) and feeds them to its own Dear ImGui (graceui::imgui::feed), whose field shows what is
 //     typed, on screen only; the report counts what the panel received, beside what GraceUI's own Dear ImGui counted.
+//   - From GraceUI 0.2.129 (G46), on F8 it opens a window test: a resizable window in GraceUI's desktop, drawn by a
+//     second headless Dear ImGui context over the typing test's atlas, with a button. The player moves it, resizes it,
+//     presses its button (the mouse, or the pad's pointer) and closes it; at its close the report counts what it saw:
+//     its moves and resizes, its focus, the presses it received, why it closed, whether it stayed inside GraceUI's
+//     area, and what reached the game while it was open.
 //   - Every 5 s it reads the test build's counters and writes one line of its report, graceui-spike.jsonl in that
 //     folder: JSON Lines, kind "graceui_spike", schema 1, in a closed vocabulary (numbers, fixed words and our own
 //     labels; no path, no name, nothing typed), each line stamped with QueryPerformanceCounter in milliseconds, the
@@ -22,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <atomic>
 #include <cstddef>
 #include <cwchar>
@@ -670,6 +676,10 @@ struct Counters {
   GetCosts menu_costs = nullptr;  // since 0.2.117 (D338): the frames that drew the menu, as init_step
   GetCosts panel_costs = nullptr;  // since 0.2.119 (D340): the frames that drew a panel with the menu not drawn
   GetSetting setting = nullptr;
+  using GetDesktop = std::uint32_t (*)(GraceUiTestDesktop*);
+  using GetWindow = std::uint32_t (*)(std::uint64_t, float*);
+  GetDesktop desktop = nullptr;  // since 0.2.129 (G46): the desktop and where a window is drawn, as init_step
+  GetWindow window = nullptr;
 
   bool bind(HMODULE module) {
     state = export_of<GetState>(module, "GraceUI_Test_GetState");
@@ -684,6 +694,8 @@ struct Counters {
     log_count = export_of<GetCount>(module, "GraceUI_Test_LogCount");
     log_number = export_of<GetNumbered>(module, "GraceUI_Test_GetLogNumber");
     heap_guard = export_of<GetHeapGuard>(module, "GraceUI_Test_GetHeapGuard");
+    desktop = export_of<GetDesktop>(module, "GraceUI_Test_GetDesktop");
+    window = export_of<GetWindow>(module, "GraceUI_Test_GetWindow");
     return state != nullptr && input != nullptr && menu != nullptr && costs != nullptr && setting != nullptr;
   }
   GraceUiTestState read_state() const {
@@ -702,6 +714,14 @@ struct Counters {
     GraceUiTestMenu out{};
     out.size = sizeof out;
     menu(&out);
+    return out;
+  }
+  GraceUiTestDesktop read_desktop() const {
+    GraceUiTestDesktop out{};
+    out.size = sizeof out;
+    if (desktop != nullptr) {
+      desktop(&out);
+    }
     return out;
   }
   std::uint32_t ui_scale_x100() const {
@@ -1035,6 +1055,157 @@ void write_typing(const Report& report, const Counters& counters, const Typing& 
   report.write(line);
 }
 
+// ---- The window test (G46): a window in GraceUI's desktop, its content drawn by a second headless Dear ImGui context
+// over the typing test's atlas. What it counts covers one opening, from the grant to its close.
+
+struct WindowTest {
+  std::uint64_t panel = 0;
+  ImGuiContext* context = nullptr;
+  graceui::imgui::DrawList list;
+  bool open = false;
+  float width = GRACE_SPIKE_WINDOW_WIDTH;  // its content's size, as GraceUI last told it
+  float height = GRACE_SPIKE_WINDOW_HEIGHT;
+  std::int64_t opened = 0;
+  GraceUiTestInput base{};
+  std::uint32_t layout = 0;    // the desktop's at the opening: 0 full screen, 1 windowed
+  bool windowed_seen = false;  // the windowed layout at any look while it was open
+  float at_x = -1.0f;          // its content's place at the last look
+  float at_y = -1.0f;
+  std::uint32_t moves = 0;      // looks at which its place had changed
+  std::uint32_t outside = 0;    // looks at which its frame was not wholly inside GraceUI's area
+  std::uint32_t resizes = 0;    // GRACEUI_WINDOW_RESIZED
+  std::uint32_t focused = 0;    // GRACEUI_WINDOW_FOCUSED
+  std::uint32_t unfocused = 0;  // GRACEUI_WINDOW_UNFOCUSED
+  std::uint32_t presses = 0;    // pointer presses in its content: the mouse's, or the pad pointer's A
+  std::uint32_t keys = 0;       // key presses while it had the focus
+  std::uint32_t pads = 0;       // the pad's button presses while it had the focus
+  std::uint32_t clicks = 0;     // its button's clicks, as its Dear ImGui saw them
+  std::uint32_t why = 0;        // GRACEUI_WINDOW_CLOSED's why; 0 before it came
+};
+
+// Its counts begun afresh at an opening; its panel, context, list and size kept.
+void begin_window(WindowTest& w, const Counters& counters) {
+  const GraceUiTestDesktop desk = counters.read_desktop();
+  w.open = true;
+  w.opened = now_ms();
+  w.base = counters.read_input();
+  w.layout = desk.layout;
+  w.windowed_seen = desk.layout == 1;
+  w.at_x = -1.0f;
+  w.at_y = -1.0f;
+  w.moves = w.outside = w.resizes = w.focused = w.unfocused = 0;
+  w.presses = w.keys = w.pads = w.clicks = w.why = 0;
+}
+
+// One frame of its content, in its content's pixels: the button first, at Dear ImGui's padding (grace_spike.h).
+void build_window(WindowTest& w) {
+  ImGuiContext* const before = ImGui::GetCurrentContext();
+  ImGui::SetCurrentContext(w.context);
+  ImGuiIO& io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(w.width, w.height);
+  io.DeltaTime = 1.0f / 30.0f;
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+  ImGui::SetNextWindowSize(ImVec2(w.width, w.height));
+  ImGui::Begin("grace-spike-window", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+  if (ImGui::Button("Press me")) {
+    ++w.clicks;
+  }
+  ImGui::SameLine();
+  ImGui::Text("Presses counted: %u", w.clicks);
+  ImGui::Separator();
+  ImGui::TextWrapped("Window test: drag the title bar to move this window, and its bottom-right corner to resize it. "
+                     "Press the button, then close the window with its X or Escape.");
+  ImGui::TextWrapped("With a pad: View with RB or LB moves the focus between the menu and this window. With Pad "
+                     "pointer on (GraceUI > Menu), the left stick moves the pointer and A presses.");
+  ImGui::Text("Size: %.0f x %.0f", w.width, w.height);
+  ImGui::End();
+  ImGui::Render();
+  w.list.build(*ImGui::GetDrawData(), w.width, w.height);
+  ImGui::SetCurrentContext(before);
+}
+
+// One of its events: counted, and fed to its own Dear ImGui.
+void take_window(WindowTest& w, const GraceUiEvent& event) {
+  switch (event.kind) {
+    case GRACEUI_EVENT_WINDOW:
+      switch (event.window_event) {
+        case GRACEUI_WINDOW_OPENED:
+        case GRACEUI_WINDOW_RESIZED:
+          w.resizes += event.window_event == GRACEUI_WINDOW_RESIZED ? 1u : 0u;
+          w.width = event.window_width;
+          w.height = event.window_height;
+          break;
+        case GRACEUI_WINDOW_FOCUSED: ++w.focused; break;
+        case GRACEUI_WINDOW_UNFOCUSED: ++w.unfocused; break;
+        case GRACEUI_WINDOW_CLOSED: w.why = event.window_why; break;
+        default: break;
+      }
+      break;
+    case GRACEUI_EVENT_POINTER: w.presses += event.button_event != 0 && event.pressed != 0 ? 1u : 0u; break;
+    case GRACEUI_EVENT_KEY: w.keys += event.pressed != 0 && event.repeat == 0 ? 1u : 0u; break;
+    case GRACEUI_EVENT_PAD: w.pads += event.pressed != 0 ? 1u : 0u; break;
+    default: break;
+  }
+  ImGuiContext* const before = ImGui::GetCurrentContext();
+  ImGui::SetCurrentContext(w.context);
+  graceui::imgui::feed(ImGui::GetIO(), event);
+  ImGui::SetCurrentContext(before);
+}
+
+// Where it is drawn now, against GraceUI's area: a move counted when its place changed since the last look.
+void look_at_window(WindowTest& w, const Counters& counters) {
+  float at[8] = {};
+  if (counters.window == nullptr || counters.window(w.panel, at) == 0) {
+    return;
+  }
+  const GraceUiTestDesktop desk = counters.read_desktop();
+  w.windowed_seen = w.windowed_seen || desk.layout == 1;
+  const bool inside = at[0] >= desk.area[0] - 1.0f && at[1] >= desk.area[1] - 1.0f &&
+                      at[0] + at[2] <= desk.area[0] + desk.area[2] + 1.0f &&
+                      at[1] + at[3] <= desk.area[1] + desk.area[3] + 1.0f;
+  w.outside += inside ? 0u : 1u;
+  if (w.at_x >= 0.0f && (std::fabs(at[4] - w.at_x) >= 0.5f || std::fabs(at[5] - w.at_y) >= 0.5f)) {
+    ++w.moves;
+  }
+  w.at_x = at[4];
+  w.at_y = at[5];
+}
+
+const char* window_why_word(std::uint32_t why) {
+  switch (why) {
+    case GRACEUI_WINDOW_BY_CLOSE_BUTTON: return "close_button";
+    case GRACEUI_WINDOW_BY_ESCAPE: return "escape";
+    case GRACEUI_WINDOW_BY_DESKTOP: return "desktop";
+    case GRACEUI_WINDOW_BY_DANGER: return "danger";
+    case GRACEUI_WINDOW_BY_MOD: return "mod";
+    default: return "none";
+  }
+}
+
+void write_window(const Report& report, const Counters& counters, const WindowTest& w) {
+  const GraceUiTestInput in = counters.read_input();
+  const GraceUiTestInput& b = w.base;
+  Line line("window");
+  line.num("held_ms", static_cast<std::uint64_t>(now_ms() - w.opened))
+      .word("layout", w.layout == 1 ? "windowed" : "full")
+      .word("windowed_seen", w.windowed_seen ? "yes" : "no")
+      .word("end", window_why_word(w.why))
+      .num("moves", w.moves)
+      .num("resizes", w.resizes)
+      .nums("size", {static_cast<std::uint64_t>(w.width + 0.5f), static_cast<std::uint64_t>(w.height + 0.5f)})
+      .num("outside", w.outside)
+      .nums("focus", {w.focused, w.unfocused})
+      .nums("received", {w.presses, w.keys, w.pads})
+      .num("clicks", w.clicks)
+      .nums("passed", {delta(in.passed_presses, b.passed_presses), delta(in.passed_releases, b.passed_releases),
+                       delta(in.passed_characters, b.passed_characters), delta(in.passed_mouse, b.passed_mouse),
+                       delta(in.passed_raw, b.passed_raw)})
+      .num("places", counters.read_desktop().places);
+  report.write(line);
+}
+
 DWORD WINAPI spike_worker(LPVOID) {
   wchar_t folder[MAX_PATH] = {};
   const DWORD length = GetEnvironmentVariableW(GRACE_SPIKE_DIR_VARIABLE, folder, MAX_PATH);
@@ -1068,7 +1239,7 @@ DWORD WINAPI spike_worker(LPVOID) {
   mod.name = GRACE_SPIKE_NAME;
   mod.version = GRACEUI_VERSION_PACK(1, 0, 0);
   mod.floor = GRACEUI_VERSION_PACK(0, 2, 0);
-  mod.caps = "notices panels input hotkeys holder-events";
+  mod.caps = "notices panels input hotkeys holder-events windows";
   GraceUiConnectAnswer answer{};
   const GraceUiStatus connected = api ? api.connect(mod, answer) : GRACEUI_REFUSED;
   const bool test_build = api && counters.bind(found.module);
@@ -1088,6 +1259,7 @@ DWORD WINAPI spike_worker(LPVOID) {
       .word("steam_overlay", GetModuleHandleW(L"GameOverlayRenderer64.dll") != nullptr ? "loaded" : "absent")
       .word("standin", standin_word(standin_presents))
       .word("connect", api ? connect_word(connected) : "absent")
+      .word("windows", api && api.has_cap(GRACEUI_CAP_WINDOWS) ? "yes" : "no")
       .num("typing_ms", typing_ms)
       .num("state_ms", state_ms);
   report.write(header);
@@ -1102,12 +1274,25 @@ DWORD WINAPI spike_worker(LPVOID) {
   std::uint64_t panel = 0;
   graceui::imgui::DrawList list;
   bool can_type = false;
+  // The window test (G46): its hotkey, its window, and its own Dear ImGui over the typing test's atlas.
+  const bool windows = drawing && api.has_cap(GRACEUI_CAP_WINDOWS);
+  std::uint32_t window_hotkey = 0;
+  WindowTest window_test;
+  bool can_window = false;
   if (drawing) {
-    api.notice(me, GRACE_SPIKE_BANNER, GRACEUI_TONE_NORMAL, GRACE_SPIKE_BANNER_KEY, 0);
+    api.notice(me, windows ? GRACE_SPIKE_BANNER_WINDOWS : GRACE_SPIKE_BANNER, GRACEUI_TONE_NORMAL,
+               GRACE_SPIKE_BANNER_KEY, 0);
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     graceui::imgui::prepare(io);
     io.Fonts->AddFontDefaultBitmap();
+    if (windows) {
+      ImGuiContext* const typing_context = ImGui::GetCurrentContext();
+      window_test.context = ImGui::CreateContext(io.Fonts);  // the typing test's atlas, registered once below
+      ImGui::SetCurrentContext(window_test.context);
+      graceui::imgui::prepare(ImGui::GetIO());
+      ImGui::SetCurrentContext(typing_context);
+    }
     GraceUiPanelDesc desc{};
     desc.size = sizeof desc;
     desc.layer = GRACEUI_LAYER_PANEL;
@@ -1117,12 +1302,39 @@ DWORD WINAPI spike_worker(LPVOID) {
     desc.height = GRACE_SPIKE_HEIGHT;
     const GraceUiStatus bound = api.register_hotkey(me, GRACE_SPIKE_ACTION, "Open the typing test", GRACE_SPIKE_KEY,
                                                     0, hotkey);
-    can_type = graceui::imgui::register_atlas(api, me, io) != 0 && api.create_panel(me, desc, panel) == GRACEUI_OK &&
+    const bool atlas = graceui::imgui::register_atlas(api, me, io) != 0;
+    can_type = atlas && api.create_panel(me, desc, panel) == GRACEUI_OK &&
                (bound == GRACEUI_OK || bound == GRACEUI_UNBOUND);
     report.write(Line("typing_ready").word("hotkey", bound == GRACEUI_OK        ? "bound"
                                                      : bound == GRACEUI_UNBOUND ? "unbound"
                                                                                 : "refused")
                                      .word("panel", can_type ? "made" : "refused"));
+    if (windows) {
+      const GraceUiStatus window_bound = api.register_hotkey(me, GRACE_SPIKE_WINDOW_ACTION, "Open the window test",
+                                                             GRACE_SPIKE_WINDOW_KEY, 0, window_hotkey);
+      GraceUiWindowDesc window_desc{};
+      window_desc.size = sizeof window_desc;
+      window_desc.flags = GRACEUI_WINDOW_RESIZABLE;
+      window_desc.title = GRACE_SPIKE_WINDOW_TITLE;
+      window_desc.title_length = sizeof GRACE_SPIKE_WINDOW_TITLE - 1;
+      window_desc.key = GRACE_SPIKE_WINDOW_KEYNAME;
+      window_desc.key_length = sizeof GRACE_SPIKE_WINDOW_KEYNAME - 1;
+      window_desc.width = GRACE_SPIKE_WINDOW_WIDTH;
+      window_desc.height = GRACE_SPIKE_WINDOW_HEIGHT;
+      window_desc.min_width = 320;
+      window_desc.min_height = 180;
+      window_desc.anchor = GRACEUI_ANCHOR_CENTRE;
+      const bool made = atlas && api.create_window(me, window_desc, window_test.panel) == GRACEUI_OK;
+      if (made) {
+        build_window(window_test);  // its first list before it can open, so that it never shows empty
+        api.submit(me, window_test.panel, window_test.list.view());
+      }
+      can_window = made && (window_bound == GRACEUI_OK || window_bound == GRACEUI_UNBOUND);
+      report.write(Line("window_ready").word("hotkey", window_bound == GRACEUI_OK        ? "bound"
+                                                       : window_bound == GRACEUI_UNBOUND ? "unbound"
+                                                                                         : "refused")
+                                       .word("window", made ? "made" : "refused"));
+    }
   }
 
   LogCopy log_copy;
@@ -1136,6 +1348,26 @@ DWORD WINAPI spike_worker(LPVOID) {
   for (;;) {
     GraceUiEvent event{};
     while (drawing && api.poll(me, event) == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE) {
+      if (event.panel_id != 0 && event.panel_id == window_test.panel) {
+        take_window(window_test, event);  // the window's own: never the typing test's
+        if (event.kind == GRACEUI_EVENT_WINDOW && event.window_event == GRACEUI_WINDOW_CLOSED && window_test.open) {
+          write_window(report, counters, window_test);
+          window_test.open = false;
+        }
+        continue;
+      }
+      if (event.kind == GRACEUI_EVENT_HOTKEY && event.hotkey_id == window_hotkey && can_window) {
+        // Opened in front with the focus, the desktop with it; already open, brought there. Counted from its opening.
+        GraceUiInputAnswer opened{};
+        api.open_window(me, window_test.panel, opened);
+        if (opened.answer == GRACEUI_INPUT_GRANTED && !window_test.open) {
+          begin_window(window_test, counters);
+        } else if (opened.answer != GRACEUI_INPUT_GRANTED) {
+          report.write(Line("window_refused").word("answer", opened.answer == GRACEUI_INPUT_REFUSED ? "refused"
+                                                                                                   : "not_now"));
+        }
+        continue;
+      }
       if (typing.on) {
         take(typing, event);
       }
@@ -1200,6 +1432,13 @@ DWORD WINAPI spike_worker(LPVOID) {
         }
       }
     }
+    if (window_test.open) {
+      look_at_window(window_test, counters);
+      build_window(window_test);
+      if (!window_test.list.empty()) {
+        api.submit(me, window_test.panel, window_test.list.view());
+      }
+    }
     log_copy.copy(counters);
     if (now_ms() - modules_read >= 500) {
       refresh_modules();  // the table the fault recorder reads, twice a second (D231)
@@ -1218,7 +1457,7 @@ DWORD WINAPI spike_worker(LPVOID) {
       last_path = buffers.hdr_path;
       next_state = now_ms() + state_ms;
     }
-    Sleep(typing.on ? 33 : 50);  // while it types, a frame of its own about 30 times a second
+    Sleep(typing.on || window_test.open ? 33 : 50);  // while a test is open, a frame of its own about 30 times a second
   }
 }
 

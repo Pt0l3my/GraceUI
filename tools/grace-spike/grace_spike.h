@@ -13,10 +13,21 @@
 #define GRACE_SPIKE_DIR_VARIABLE L"ELDENNET_SPIKE_DIR" /* EldenNet's launcher names the run's folder; unset, nothing */
 #define GRACE_SPIKE_BANNER_KEY 1
 #define GRACE_SPIKE_BANNER "GraceUI spike: recording. F9 opens the typing test."
+#define GRACE_SPIKE_BANNER_WINDOWS "GraceUI spike: recording. F9 opens the typing test, F8 the window test."
 #define GRACE_SPIKE_TYPING_MS 60000u /* the typing test's length; GRACE_SPIKE_TYPING_MS in the environment shortens it */
 #define GRACE_SPIKE_STATE_MS 5000u   /* between two state lines; GRACE_SPIKE_STATE_MS in the environment changes it */
 #define GRACE_SPIKE_WIDTH 560
 #define GRACE_SPIKE_HEIGHT 150
+/* The window test (G46, from GraceUI 0.2.129): a window in GraceUI's desktop, opened on F8. */
+#define GRACE_SPIKE_WINDOW_ACTION "window-test"
+#define GRACE_SPIKE_WINDOW_KEY 0x77 /* F8 */
+#define GRACE_SPIKE_WINDOW_KEYNAME "window-test" /* its remembered place's key */
+#define GRACE_SPIKE_WINDOW_TITLE "GraceUI spike: window test"
+#define GRACE_SPIKE_WINDOW_WIDTH 460
+#define GRACE_SPIKE_WINDOW_HEIGHT 230
+/* Its button, first in its content at Dear ImGui's padding: a point inside it, in the content's pixels. */
+#define GRACE_SPIKE_WINDOW_BUTTON_X 24
+#define GRACE_SPIKE_WINDOW_BUTTON_Y 16
 #define GRACE_STANDIN_FILE L"grace-standin.dll"
 
 #endif /* GRACE_SPIKE_H */
