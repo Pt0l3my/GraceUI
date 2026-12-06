@@ -16,6 +16,7 @@ import { clampGraphOrbit, graphFit, graphHome, graphMatrices, panned, turned, zo
 import { project } from "../map/camera.ts";
 import { playTime } from "../map/layers.ts";
 import type { Json } from "../protocol.ts";
+import { PictureLoader, drawFace } from "../graph/pictures.ts";
 
 const TURN = Math.PI / 12;
 const ZOOM = 1.25;
@@ -30,11 +31,12 @@ export interface GraphViewProps {
   glow?: number;          // 1 full, 0.5 soft, 0 off (D314)
   plain?: boolean;        // GraceUI › Menu › Graphs: Plain
   chosen?: string | null; // the node whose detail the page draws below the graph (D361), by its id
+  pictures?: boolean;     // nodes' pictures may be fetched (1.31, D370): this PC's own page, never a paired device's
   onOpenDetail?: (node: string, detail: string) => void;
 }
 
 export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain = false, chosen = null,
-                           onOpenDetail }: GraphViewProps) {
+                           pictures = false, onOpenDetail }: GraphViewProps) {
   // Read again only when the topic or one of its parts changes: each body is its own object until republished.
   const graph: GraphBody = useMemo(() => readGraphBody(info, body, parts), [info, body, ...parts]);
   const kindIndex = useMemo(() => new Map(info.kinds.map((k, i) => [k.id, i])), [info]);
@@ -119,6 +121,26 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   // What the next frame draws, read when it is drawn, never from an earlier render's closure.
   const data = useRef({ scene, layout, nodes, neighbours });
   data.current = { scene, layout, nodes, neighbours };
+  // The nodes' pictures (1.31, D370): loaded once each for the view's life, the faces drawn and the rows painted as
+  // each comes; a node whose picture never comes keeps its body.
+  const loaderRef = useRef<PictureLoader | null>(null);
+  const drawRef = useRef<() => void>(() => {});
+  const [, setPicturesCome] = useState(0);
+  useEffect(() => {
+    if (!pictures) return undefined;
+    const loader = new PictureLoader(space, () => {
+      setPicturesCome((n) => n + 1);
+      drawRef.current();
+    });
+    loaderRef.current = loader;
+    return () => {
+      loader.stop();
+      loaderRef.current = null;
+    };
+  }, [space, pictures]);
+  useEffect(() => {
+    loaderRef.current?.want(nodes.flatMap((n) => n.image !== undefined ? [n.image] : []));
+  }, [nodes, pictures]);
   const helpId = `graph-help-${space}-${info.id}`.replace(/[^A-Za-z0-9-]/g, "_");
   const extent = { length: layout.length, radius: layout.radius };
 
@@ -151,6 +173,8 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         drawPlain(ctx, scene.nodes, scene.links, at, st.shown, colours, st.focus, st.hover, w, h, st.faint);
       }
+      const loader = loaderRef.current;
+      if (loader !== null) drawFaces(ctx, at, st.shown, nodes, loader, st.faint);
       const font = `${getComputedStyle(overlay).fontSize || "13px"} ${getComputedStyle(overlay).fontFamily}`;
       ctx.font = font;
       const measure = (text: string): number => ctx.measureText(text).width;
@@ -164,6 +188,8 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
       drawLabels(ctx, placed, tickPlates, colours, font, st.focus);
     });
   };
+
+  drawRef.current = draw;
 
   // The canvases' size, the scene and the first view, once the element is laid out.
   useEffect(() => {
@@ -495,7 +521,11 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
                                 onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}
                                 onClick={() => { focusOn(i); open(i); }}>
                           <span class="graph__step-n">{all.indexOf(i) + 1}</span>
-                          <span class="graph__swatch" aria-hidden="true" />
+                          {(() => {
+                            const picture = n.image !== undefined ? loaderRef.current?.get(n.image) ?? null : null;
+                            return picture !== null ? <StepPicture image={picture} />
+                              : <span class="graph__swatch" aria-hidden="true" />;
+                          })()}
                           <span class="graph__step-label">{n.label}</span>
                         </button>
                       </li>
@@ -582,4 +612,51 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
       </div>
     </div>
   );
+}
+
+/**
+ * The nodes' pictures as their faces (1.31, D370; proposal 0021 §3.7): each a disc inside its body's rim, drawn far to
+ * near over the scene, faint with the rest of a framed chain's others; a body smaller than 5 px keeps its glow alone,
+ * and a face whose middle a nearer body covers is not drawn, so that a picture never shows through what is in front.
+ */
+function drawFaces(ctx: CanvasRenderingContext2D, at: readonly OnScreen[], shown: readonly boolean[],
+                   nodes: readonly { image?: string }[], loader: PictureLoader,
+                   faint: readonly boolean[] | undefined): void {
+  const faces: number[] = [];
+  nodes.forEach((n, i) => {
+    const p = at[i];
+    if (n.image !== undefined && p !== undefined && p.front && shown[i] !== false && p.r >= 5 &&
+        loader.get(n.image) !== null) {
+      faces.push(i);
+    }
+  });
+  if (faces.length === 0) return;
+  faces.sort((a, b) => at[b]!.depth - at[a]!.depth);
+  for (const i of faces) {
+    const p = at[i]!;
+    const hidden = at.some((q, j) => j !== i && q.front && shown[j] !== false && q.depth < p.depth &&
+                                     (q.x - p.x) ** 2 + (q.y - p.y) ** 2 < (q.r * 0.9) ** 2);
+    if (!hidden) {
+      drawFace(ctx, loader.get(nodes[i]!.image!)!, p.x, p.y, p.r * 0.78, faint?.[i] === true ? 0.35 : 1);
+    }
+  }
+}
+
+/** A row step's picture (proposal 0021 §3.7): a small square with rounded corners, painted from the loaded picture. */
+function StepPicture({ image }: { image: HTMLImageElement }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext("2d") ?? null;
+    if (canvas === null || ctx === null) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const side = Math.round(canvas.clientWidth * ratio) || 48;
+    canvas.width = side;
+    canvas.height = side;
+    const s = Math.min(image.naturalWidth, image.naturalHeight);
+    if (s > 0) {
+      ctx.drawImage(image, (image.naturalWidth - s) / 2, (image.naturalHeight - s) / 2, s, s, 0, 0, side, side);
+    }
+  }, [image]);
+  return <canvas ref={ref} class="graph__step-picture" aria-hidden="true" />;
 }

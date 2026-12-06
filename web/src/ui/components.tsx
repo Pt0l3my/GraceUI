@@ -893,7 +893,10 @@ function GraphBlock({ space, block, body, topic }: { space: string; block: PageB
   const chosen = choice?.chosen ?? null;
   // Keyed by its topic: on a scoped page another scope's member is another graph, its camera, focus, legend and range
   // begun afresh (D365).
+  // Pictures on this PC's own page alone (D370): a paired device asks for none, as the server would give none.
+  const pictures = session.welcome.value?.view !== "device";
   return <GraphView key={topic} space={space} info={info} body={shown.body} parts={shown.parts} plain={plain}
+                    pictures={pictures}
                     chosen={chosen !== null && chosen.item.startsWith(`graph:${info.id}/`)
                       ? chosen.item.slice(`graph:${info.id}/`.length) : null}
                     onOpenDetail={(node, detail) => {

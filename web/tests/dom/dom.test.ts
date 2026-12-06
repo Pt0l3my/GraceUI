@@ -1239,6 +1239,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-key")), "oil");
       assert.equal(await page.locator(".doc table.doc__table tbody tr").count(), 3);
       assert.match((await page.locator(".doc__code").textContent()) ?? "", /12 jars\n/);
+      // A quotation (1.31, D372): its words in a blockquote, the one it is by in the caption below them.
+      assert.equal(await page.locator(".doc figure.doc__quote blockquote p").textContent(),
+                   "A cold store keeps oil sweet through a long winter.");
+      assert.equal(await page.locator(".doc__quote figcaption").textContent(),
+                   "— Orla Venn, keeper of the North light");
       await page.locator(".master__row[data-key='storms']").click();
       await page.waitForFunction(() => document.querySelector(".doc__title")?.textContent === "Keeping a lamp in a storm");
       // A guide the list does not hold: its link is plain words.
@@ -2107,6 +2112,13 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // A row a keeper, in the order of their first steps, as grace-view's; its title and its count of shown steps.
       const titles = page.locator(".graph__chain-title");
       assert.equal(await titles.count(), 12);
+      // The nodes' pictures (1.31, D370): asked for of the page's own origin, each once, and a step's drawn in its row.
+      for (let i = 0; i < 100 && !host.pictures.includes("/api/picture/demo/spring.event-01"); ++i) {
+        await page.waitForTimeout(50);
+      }
+      assert.ok(host.pictures.includes("/api/picture/demo/spring.event-01"), host.pictures.join(" "));
+      assert.equal(new Set(host.pictures).size, host.pictures.length, host.pictures.join(" "));
+      await page.locator(".graph__chain:has([data-chain='keeper.person-07']) .graph__step-picture").first().waitFor();
       const orla = page.locator(".graph__chain-title[data-chain='keeper.person-00']");
       assert.equal(await orla.getAttribute("aria-pressed"), "false");
       assert.match((await orla.textContent()) ?? "", /^Orla Venn\d+ steps$/);

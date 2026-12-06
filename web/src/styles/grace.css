@@ -3028,6 +3028,14 @@ button.lives-in, button.link, button.quick__home {
   cursor: pointer;
 }
 
+/* A step's picture (1.31, D370): a small square with rounded corners, in place of its kind's swatch. */
+.graph__step-picture {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--radius-control);
+}
+
 .graph__step--hover {
   background: var(--ground-2);
 }
