@@ -1130,7 +1130,7 @@ statement in the rail (principle 8 and §4.2.1 of EldenNet's PAGES).
 - **Two views.** In the browser: WebGL2 with a still bloom glow, zoom and pan, tooltips, the timeline and the 3D relief,
   with tiles from the loopback server (invariants 4 and 6). In game: the map panel from vertex lists (invariant 10), the
   glow as one halo sprite baked into the atlas at load, and the map's texture composed at start from the tiles for the
-  pieces held, then composed and uploaded once more each time a piece is gained (G26 (a), invariant 11's one
+  pieces held, then composed and uploaded once more each time a piece is gained (G26 (a), invariant 11's first
   exception; at most 2048 × 2048 RGBA, 16 MB, unless measured otherwise), drawn on the land's 3D relief, which the
   player drags, turns, tilts and zooms with no upload (D305). Danger closes it as it closes every view (invariant 9).
 - **The map key** (G25 (a)). A setting, off by default. With it on, GraceUI catches the map key and opens its map, the
@@ -2022,6 +2022,7 @@ in the entry with its date, and a later decision amends an earlier one by a note
 | [G44](DECISIONS.md#g44) | Should GraceUI add documents, a multi-line form field and the report preview? | Recommended: all three, in one protocol minor after the filter bar's, in the formats EldenNet agreed | Decided 2026-11-24: as recommended (proposal 0013; built in 0.2.44, D251) |
 | [G45](DECISIONS.md#g45) | Should a space declare the top bar's Quick switches, Live updates and a scope such as the Journey, and should a table read its rows a page at a time? | Recommended: all four, in two protocol minors: Quick switches and Live updates first (EldenNet's 0.2 pages), the scope and paged tables next (its 0.3 History) | Decided 2026-11-24: as recommended (proposal 0014); quick switches and live updates built in 0.2.45 (D252), the scope and tables read a page at a time in 0.2.47 (D254) |
 | [G46](DECISIONS.md#g46) | Should GraceUI be a desktop in which mods' windows open, clicked and dragged as on Windows, rather than one holder at a time? | Recommended: while a window is open it has the controls; the menu a window like the rest; a pad button cycles windows; places kept per window; in-game panels stay on the game screen | Decided 2026-12-05: GraceUI's area (its menu) is the desktop, full screen or windowed by a setting, with mods' windows inside it; a pad button cycles windows, with a virtual mouse as a setting; places kept; in-game panels unchanged (proposal 0019) |
+| [G47](DECISIONS.md#g47) | In game, how does a graph show its steps' pictures, when invariant 11 allows no upload after load? | Recommended (by EldenNet's session): a batch when the page opens, within a budget, an exception beside the map's G26 | Decided 2026-12-06: (a), one texture of 2048 by 1024 (the newest 210 pictures at 96 pixels), uploaded once when the page opens and again only after a picture changed, counted (proposal 0021 §3.5) |
 
 ---
 
