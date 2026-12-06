@@ -167,8 +167,13 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
 ## Working rules
 
 - Work on a topic branch (`design/`, `feat/`, `fix/`, `docs/`, `test/`, `chore/`), never directly on `main` unless
-  the owner asks. Commit and push checked work to the topic branch after the privacy sweep passes; open a pull
-  request only when asked.
+  the owner asks. Commit and push checked work to the topic branch after the privacy sweep passes.
+- Open the pull request into `main` and merge it yourself, without waiting for the owner, at a verified milestone
+  only (its full run passed, the sweep clean), never per commit: the owner's GitHub use is near its limit, so few
+  pull requests and few merges; the mirror of the design documents to `design/v1` goes with a milestone too (owner,
+  2026-12-06: "yeah go for the auto PR and merges", relayed by the Engine session, as the owner had asked of this one,
+  "keep handling github PR and merges"). The body follows the repository's template if it has one and ends with the
+  Claude Code line alone. Tell the Engine session what went into `main`, with the pull request and its head.
 - Ask the owner, with a recommendation, about anything the design leaves open. Add each question to
   [docs/DECISIONS.md](docs/DECISIONS.md) as a new entry marked Open, with the next free G-number, its options and the
   recommendation, and to the index in DESIGN §12 ("Decisions for the owner"). Record the answer in the entry with its
