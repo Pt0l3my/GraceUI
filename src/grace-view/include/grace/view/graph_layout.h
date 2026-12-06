@@ -45,10 +45,10 @@ struct GraphLayout {
   double radius = 0;
 };
 
-inline constexpr double kGraphStep = 6;
-inline constexpr double kGraphRing = 1.2;
-inline constexpr double kGraphNear = 0.6;
-inline constexpr double kGraphPart = 0.5;
+inline constexpr double kGraphStep = 2.4;
+inline constexpr double kGraphRing = 2;
+inline constexpr double kGraphNear = 0.75;
+inline constexpr double kGraphPart = 0.8;
 
 // Whether an id or a group has the protocol's form: [a-z0-9._/-]{1,64}.
 bool graph_id(const std::string& id);

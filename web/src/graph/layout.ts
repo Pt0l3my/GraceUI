@@ -14,10 +14,10 @@
 // - A node's size grows with its links, so that a hub reads as one.
 // Nothing here is random, and nothing moves once it is computed (invariant 14).
 
-export const STEP = 6;
-export const RING = 1.2;
-export const NEAR = 0.6;
-export const PART = 0.5;
+export const STEP = 2.4;
+export const RING = 2;
+export const NEAR = 0.75;
+export const PART = 0.8;
 export const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 export const ID = /^[a-z0-9._/-]{1,64}$/;
 
