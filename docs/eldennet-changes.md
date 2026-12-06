@@ -2792,3 +2792,14 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   what the player has reached. GraceUI's demo space has a worked example (`year`, the page The year, its fixture
   `lantern.year`), and check:space and the lint check yours. Proposal 0020 §8's questions stay open: details beyond the
   people, your size estimate, kinds and icons, groups, and the range against a timeline.
+
+## 162. The journey graph in game (2026-12-06, D362; GraceUI 0.2.132, no protocol change)
+
+- **What changed.** The game's menu draws a `graph` block from the same page data as the browser, laid out the same:
+  lit bodies with their kind's icon, links and threads of light over a floor of rings, with the browser's legend,
+  range, walk, card and detail. Enter (A) explores it; the arrows (d-pad) walk it in time and along links; Enter opens
+  a node; Esc (B) steps back; LB RB turn, the right stick tilts, the triggers zoom. Its stops are the browser's in the
+  structure both views share. A graph larger than the menu's share of vertices is drawn coarser before anything is
+  left out, the focus and its links first.
+- **For EldenNet.** Nothing to change: the journey graph's page data at `minor = 28` draws in both views. Pin 0.2.132
+  for the game's half; GraceUI's own Graphs setting (Full or Plain) now applies in game too.
