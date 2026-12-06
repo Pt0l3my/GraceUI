@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // body.ts: a graph's declaration and its topic's body (proposal 0020 §2.1 to §2.3), read as the browser view draws
 // them. What is not whole is left out, never guessed at: a node of a kind not declared, a node with a bad id or time,
-// a link to a node the body does not hold. Nothing is drawn or counted that was not sent (invariant 2).
+// a link to a node the body does not hold. Nothing is drawn or counted that was not sent (invariant 2). A body may name
+// parts, members of the graph's family drawn before its own (D364), as a map's trail does (D308).
 import type { Json } from "../protocol.ts";
 import { ID, accepted } from "./layout.ts";
 
@@ -9,6 +10,8 @@ export const MAX_NODES = 4096;
 export const MAX_LINKS = 16384;
 export const LABEL_MAX = 64;
 export const TIP_MAX = 160;
+export const MAX_PARTS = 64;  // the members a body's parts name (D364)
+const PART_KEY = /^[a-z0-9._-]{1,32}$/;
 
 export interface GraphKind {
   id: string;
@@ -30,6 +33,7 @@ export interface GraphInfo {
   links: GraphLinkKind[];
   time: string;                 // the time axis's words
   detailFamily: string | null;  // a node's detail is this family's member <node.detail> (D361)
+  family: string | null;        // the body's parts are this family's members <family>/<key> (D364)
 }
 
 export interface GraphNode {
@@ -89,16 +93,46 @@ export function readGraphInfo(v: Json | undefined): GraphInfo | null {
   }
   const time = typeof v.time === "string" && v.time.length > 0 ? v.time : "Play time";
   const detailFamily = typeof v.detail_family === "string" && ID.test(v.detail_family) ? v.detail_family : null;
-  return { id: v.id, name: typeof v.name === "string" ? v.name : v.id, kinds, links, time, detailFamily };
+  const family = typeof v.family === "string" && ID.test(v.family) && v.family !== detailFamily ? v.family : null;
+  return { id: v.id, name: typeof v.name === "string" ? v.name : v.id, kinds, links, time, detailFamily, family };
 }
 
-/** A body's nodes and links, those whole and within the limits; the rest left out. */
-export function readGraphBody(info: GraphInfo, body: Json | undefined): GraphBody {
+/**
+ * The members a graph's topic body names as its parts (D364), in its order: `<family>/<key>` for each key of 1 to 32
+ * of a-z, 0-9, '.', '_' and '-', once, at most 64; none for a graph without a family.
+ */
+export function graphParts(info: GraphInfo, body: Json | undefined): string[] {
+  const out: string[] = [];
+  if (info.family === null || !isObject(body) || !Array.isArray(body.parts)) {
+    return out;
+  }
+  for (const key of body.parts) {
+    if (out.length === MAX_PARTS) break;
+    const member = typeof key === "string" && PART_KEY.test(key) ? `${info.family}/${key}` : null;
+    if (member !== null && !out.includes(member)) out.push(member);
+  }
+  return out;
+}
+
+/** One body's list, or none. */
+function listOf(body: Json | undefined, name: "nodes" | "links"): Json[] {
+  return isObject(body) && Array.isArray(body[name]) ? body[name] : [];
+}
+
+/**
+ * A body's nodes and links, those whole and within the limits; the rest left out. `parts` are the bodies of the
+ * members its parts name, in their order (one not yet published, undefined): their nodes and links come first, then
+ * the topic's own, an id seen before left out and the limits counted across them all (D364); a link may join nodes of
+ * two bodies.
+ */
+export function readGraphBody(info: GraphInfo, body: Json | undefined,
+                              parts: readonly (Json | undefined)[] = []): GraphBody {
   if (!isObject(body)) {
     return { nodes: [], links: [] };
   }
+  const bodies = [...parts, body];
   const raw: GraphNode[] = [];
-  for (const n of Array.isArray(body.nodes) ? body.nodes.slice(0, MAX_NODES) : []) {
+  for (const n of bodies.flatMap((b) => listOf(b, "nodes")).slice(0, MAX_NODES)) {
     if (!isObject(n)) continue;
     const label = words(n.label, LABEL_MAX);
     if (label === null || typeof n.id !== "string" || typeof n.kind !== "string" || typeof n.t !== "number") continue;
@@ -116,7 +150,7 @@ export function readGraphBody(info: GraphInfo, body: Json | undefined): GraphBod
   const kept = new Set(nodes.map((n) => n.id));
   const linkKinds = new Set(info.links.map((l) => l.id));
   const links: GraphLink[] = [];
-  for (const l of Array.isArray(body.links) ? body.links.slice(0, MAX_LINKS) : []) {
+  for (const l of bodies.flatMap((b) => listOf(b, "links")).slice(0, MAX_LINKS)) {
     if (isObject(l) && typeof l.from === "string" && typeof l.to === "string" && typeof l.kind === "string" &&
         kept.has(l.from) && kept.has(l.to) && l.from !== l.to && linkKinds.has(l.kind)) {
       links.push({ from: l.from, to: l.to, kind: l.kind });

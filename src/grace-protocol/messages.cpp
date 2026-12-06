@@ -126,13 +126,13 @@ bool from_string(std::string_view text, CommandView& out) noexcept {
 }
 
 std::string_view to_string(Icon value) noexcept {
-  static constexpr std::array<std::string_view, 16> kNames = {"home", "spark", "voice", "people", "map", "history", "sliders", "pulse", "tools", "gear", "grace", "lamp", "book", "chat", "cube", "shield"};
+  static constexpr std::array<std::string_view, 22> kNames = {"home", "spark", "voice", "people", "map", "history", "sliders", "pulse", "tools", "gear", "grace", "lamp", "book", "chat", "cube", "shield", "person", "pin", "swords", "candle", "flame", "broken"};
   const auto index = static_cast<std::size_t>(value);
   return index < kNames.size() ? kNames[index] : std::string_view("");
 }
 
 bool from_string(std::string_view text, Icon& out) noexcept {
-  static constexpr std::array<std::string_view, 16> kNames = {"home", "spark", "voice", "people", "map", "history", "sliders", "pulse", "tools", "gear", "grace", "lamp", "book", "chat", "cube", "shield"};
+  static constexpr std::array<std::string_view, 22> kNames = {"home", "spark", "voice", "people", "map", "history", "sliders", "pulse", "tools", "gear", "grace", "lamp", "book", "chat", "cube", "shield", "person", "pin", "swords", "candle", "flame", "broken"};
   for (std::size_t i = 0; i < kNames.size(); ++i) {
     if (kNames[i] == text) {
       out = static_cast<Icon>(i);
@@ -2997,6 +2997,15 @@ bool decode(const Json& in, GraphInfo& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "family", false, path, e)) {
+    const std::string p = path.empty() ? std::string("family") : path + ".family";
+    out.family.emplace();
+    if (!read_id(*v, *out.family, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -3011,6 +3020,9 @@ Json encode(const GraphInfo& in) {
   }
   if (in.detail_family) {
     out["detail_family"] = Json(*in.detail_family);
+  }
+  if (in.family) {
+    out["family"] = Json(*in.family);
   }
   return out;
 }

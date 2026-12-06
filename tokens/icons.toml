@@ -1,15 +1,16 @@
-# tokens/icons.toml: the Grace theme's line icons for the rail's categories (DESIGN §3.8, §3.15; D277). Our own
-# geometry, drawn by both views from this one file (tools/tokens/build.py writes src/grace-tokens/include/grace/icons.h
-# and web/src/icons.ts), so that they cannot drift: an 18-unit square, a 1.5-unit stroke, round ends and joins.
+# tokens/icons.toml: the Grace theme's line icons for the rail's categories and a graph's kinds (DESIGN §3.8, §3.15;
+# D277, D363). Our own geometry, drawn by both views from this one file (tools/tokens/build.py writes
+# src/grace-tokens/include/grace/icons.h and web/src/icons.ts), so that they cannot drift: an 18-unit square, a
+# 1.5-unit stroke, round ends and joins.
 #
 # Each icon is a list of strokes on the 18-unit grid, y downward:
 #   lines = [[x0, y0, x1, y1, ...], ...]   a polyline through its points (two or more)
 #   rings = [[cx, cy, r], ...]             a circle's outline
 #   arcs  = [[cx, cy, r, from, to], ...]   part of one, in degrees: 0 at the right, clockwise on the display; drawn as
 #                                          lines of at most 15 degrees each
-# Every point stays within 1.5 and 16.5, so that the stroke falls inside the square. The names are protocol 1.22's
-# `icon` values for a category (src/grace-protocol/protocol.toml's enums.icon), the same set in the same order. Generic
-# marks of ours, none traced from a game's icons; the grace mark is GraceUI's own lozenge.
+# Every point stays within 1.5 and 16.5, so that the stroke falls inside the square. The names are the protocol's
+# `icon` values (src/grace-protocol/protocol.toml's enums.icon: 1.22's, then 1.29's six), the same set in the same
+# order. Generic marks of ours, none traced from a game's icons; the grace mark is GraceUI's own lozenge.
 
 stroke = 1.5
 size = 18
@@ -71,3 +72,27 @@ lines = [[9, 2, 15.5, 5.5, 15.5, 12.5, 9, 16, 2.5, 12.5, 2.5, 5.5, 9, 2], [2.5, 
 
 [icon.shield]
 lines = [[9, 2, 15, 4.5, 15, 9, 9, 16, 3, 9, 3, 4.5, 9, 2]]
+
+# Six for a graph's kinds (protocol 1.29, D363): one figure, a pin, crossed swords, a candle, a flame, a broken blade.
+[icon.person]
+rings = [[9, 5.5, 3]]
+arcs = [[9, 16, 5.5, 180, 360]]
+
+[icon.pin]
+lines = [[5.1, 9.3, 9, 16, 12.9, 9.3]]
+rings = [[9, 7, 1.6]]
+arcs = [[9, 7, 4.5, 150, 390]]
+
+[icon.swords]
+lines = [[3, 3, 12.5, 12.5], [11, 14, 14, 11], [13.3, 13.3, 15.5, 15.5],
+         [15, 3, 5.5, 12.5], [4, 11, 7, 14], [4.7, 13.3, 2.5, 15.5]]
+
+[icon.candle]
+lines = [[6.5, 8.5, 6.5, 16, 11.5, 16, 11.5, 8.5, 6.5, 8.5], [9, 8.5, 9, 7], [9, 2, 10.5, 4.5, 9, 6, 7.5, 4.5, 9, 2]]
+
+[icon.flame]
+lines = [[9, 2, 13, 7.5, 13.5, 11.5, 12, 14.5, 9, 16, 6, 14.5, 4.5, 11.5, 5, 7.5, 9, 2],
+         [9, 9, 10.5, 12, 9, 14, 7.5, 12, 9, 9]]
+
+[icon.broken]
+lines = [[2.5, 15.5, 4.5, 13.5], [3, 11.5, 6.5, 15], [4.5, 13.5, 8, 10, 8.8, 10.6], [9.6, 7.4, 10.4, 8, 15.5, 2.5]]

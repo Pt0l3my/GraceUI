@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 28,
+  "minor": 29,
   "categories": [
     {
       "id": "lanterns",
@@ -753,7 +753,8 @@
             }
           ]
         }
-      ]
+      ],
+      "scoped": true
     },
     {
       "id": "demo.lightings",
@@ -1166,7 +1167,13 @@
     },
     {
       "id": "lantern.year",
-      "shape": "state"
+      "shape": "state",
+      "family": true
+    },
+    {
+      "id": "lantern.year_part",
+      "shape": "state",
+      "family": true
     }
   ],
   "commands": [
@@ -1313,7 +1320,7 @@
         {
           "id": "person",
           "name": "People",
-          "icon": "people"
+          "icon": "person"
         },
         {
           "id": "story",
@@ -1323,7 +1330,7 @@
         {
           "id": "place",
           "name": "Places",
-          "icon": "map"
+          "icon": "pin"
         },
         {
           "id": "talk",
@@ -1352,7 +1359,8 @@
         }
       ],
       "time": "Play time",
-      "detail_family": "lantern.lamp"
+      "detail_family": "lantern.lamp",
+      "family": "lantern.year_part"
     }
   ]
 }

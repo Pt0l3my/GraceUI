@@ -55,10 +55,11 @@ are checked against the protocol's schema as grace-protocol's decoders check the
      map's revision topic.
  11. Graphs (D361): at most 4, ids of 1 to 32 of a-z, 0-9, '.', '_' and '-', unique; 1 to 16 kinds and 1 to 8 link
      kinds, each id once and named in 1 to 32 characters; the time axis's words 1 to 32 characters; a detail family
-     a family of the space's own. A graph block's props name one of the space's graphs and nothing else, and its topic
-     is a state topic of the space's own. In the fixtures, every node and link is whole (an id once, a declared kind,
-     a one-line label of at most 64 characters, a whole t of 0 or more), at most 4096 nodes and 16384 links, and the
-     body at most 384 KiB as JSON.
+     a family of the space's own; a family of parts (D364) another. A graph block's props name one of the space's
+     graphs and nothing else, and its topic is a state topic of the space's own. In the fixtures, every node and link
+     is whole (an id once across the body and its parts, a declared kind, a one-line label of at most 64 characters, a
+     whole t of 0 or more), at most 4096 nodes and 16384 links counted across its parts, at most 64 parts, and each
+     body, the topic's and each part's, at most 256 KiB as JSON (one frame, §6.8).
 Exit status 0 when every space passes (and, with --check, nothing has drifted).
 """
 import argparse
@@ -727,13 +728,21 @@ def lint(space_pages, description, fixtures, known_spaces):
                     elif "map" in props:
                         failures.append(f"{bwhere}: props.map is on a map block alone (D296)")
                     if component == "graph":
-                        # A graph block (D361): its graph one of the space's, its topic a state topic of its own.
-                        if not isinstance(props.get("graph"), str) or props.get("graph") not in graphs:
+                        # A graph block (D361): its graph one of the space's, its topic a state topic of its own; on a
+                        # scoped page a family of its own too, whose scope's member it draws (D365), as a master's
+                        # list may be (D254), but neither the master's detail nor the graph's own families.
+                        named = graphs.get(props.get("graph")) if isinstance(props.get("graph"), str) else None
+                        if named is None:
                             failures.append(f"{bwhere}: a graph block names one of the space's graphs in props.graph "
                                             "(D361)")
-                        if not own_state(topic, topics, families):
+                        scoped_family = p.get("scoped") and topic in families and \
+                            topics[topic]["shape"] == "state" and not topics[topic].get("private") and \
+                            (master is None or topic != master.get("detail")) and \
+                            topic not in ((named or {}).get("family"), (named or {}).get("detail_family"))
+                        if not own_state(topic, topics, families) and not scoped_family:
                             failures.append(f"{bwhere}: a graph block's topic is a state topic of the space's own, "
-                                            "neither a family nor private (D361)")
+                                            "neither a family nor private, or on a scoped page a family whose scope's "
+                                            "member it draws (D361, D365)")
                         if set(props) - {"graph"}:
                             failures.append(f"{bwhere}: a graph block's props are its graph alone (D361)")
                     elif "graph" in props:
@@ -878,17 +887,18 @@ def lint_maps(space, space_pages, topics, families, fixtures, failures, settings
 
 
 GRAPH_NODE_ID = re.compile(r"^[a-z0-9._/-]{1,64}$")
-GRAPH_LIMITS = {"nodes": 4096, "links": 16384, "label": 64, "tip": 160, "detail": 64}
-# A topic reaches a tab as one frame, and grace-serve closes a tab whose send queue passes 512 KiB (DESIGN §7.2 item
-# 22): a graph's body keeps a quarter of that free for the frames around it (D361).
-GRAPH_BODY_BYTES = 384 * 1024
+GRAPH_LIMITS = {"nodes": 4096, "links": 16384, "label": 64, "tip": 160, "detail": 64, "parts": 64}
+# A topic reaches a view as one frame, at most 256 KiB to a page (§6.8, protocol::frame_limit): so is each body of a
+# graph's, its topic's and each part's (D364, correcting D361's 384 KiB, which no frame could carry).
+GRAPH_BODY_BYTES = 256 * 1024
 
 
 def lint_graphs(space, space_pages, topics, families, fixtures, failures):
-    """11. A space's graphs (D361, proposal 0020): their ids, kinds and link kinds, their detail family; and in the
-    fixtures, each graph block's body {nodes, links} whole: every node of a declared kind, an id of the protocol's form
-    once, a label of one line, a whole play time; every link between two of its nodes, of a declared kind. A view
-    leaves out what is not whole; the lint names it, so that a space's author sees it."""
+    """11. A space's graphs (D361, proposal 0020): their ids, kinds and link kinds, their detail family and family of
+    parts (D364); and in the fixtures, each graph block's body {nodes, links, parts} and its parts whole: every node of
+    a declared kind, an id of the protocol's form once, a label of one line, a whole play time; every link between two
+    of its nodes, of a declared kind. A view leaves out what is not whole; the lint names it, so that a space's author
+    sees it."""
     seen = set()
     drawn = {}
     for p in space_pages.get("pages", []):
@@ -920,30 +930,76 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
                             "(D361)")
         if "time" in g and not 1 <= len(g["time"]) <= 32:
             failures.append(f"{where}: its time axis's words are 1 to 32 characters (D361)")
-        family = g.get("detail_family")
-        if family is not None and (family not in families or topics.get(family, {}).get("private")):
-            failures.append(f"{where}: its detail family {family} is a family topic of the space's, not private (D361)")
-        for tid in sorted(t for t in drawn.get(gid, set()) if isinstance(t, str)):
-            body = fixtures.get(tid) if fixtures is not None else None
-            if isinstance(body, dict):
-                for problem in graph_body_problems(body, set(kinds), set(links), family is not None):
-                    failures.append(f"{space}: fixture {tid}: {problem} (D361)")
+        detail = g.get("detail_family")
+        if detail is not None and (detail not in families or topics.get(detail, {}).get("private")):
+            failures.append(f"{where}: its detail family {detail} is a family topic of the space's, not private (D361)")
+        family = g.get("family")
+        if family is not None and (family not in families or topics.get(family, {}).get("private") or
+                                   family == detail):
+            failures.append(f"{where}: its family of parts {family} is a family topic of the space's, not private, "
+                            "other than its detail family (D364)")
+        for drawn_topic in sorted(t for t in drawn.get(gid, set()) if isinstance(t, str)):
+            # A scoped graph's topic is a family (D365): each of its members in the fixtures, `<family>/<scope>`.
+            names = [drawn_topic] if drawn_topic not in families else \
+                sorted(k for k in (fixtures or {}) if k.startswith(drawn_topic + "/"))
+            for tid in names:
+                body = fixtures.get(tid) if fixtures is not None else None
+                if isinstance(body, dict):
+                    for name, problem in graph_body_problems(tid, body, family, fixtures, set(kinds), set(links),
+                                                             detail is not None):
+                        failures.append(f"{space}: fixture {name}: {problem}")
 
 
-def graph_body_problems(body, kinds, links, details):
-    """What is not whole in a graph's body, in words; nothing for a whole one."""
+def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
+    """What is not whole in a graph's body, as (fixture, words): its topic's body {nodes, links, parts}, and each
+    member <family>/<key> its parts name, {nodes, links}, read as both views read them (D364): the parts in the order
+    named, then the topic's own, every node id once across them all and every link between two of their nodes. Nothing
+    for a whole one."""
     out = []
-    nodes = body.get("nodes", [])
-    edges = body.get("links", [])
-    if set(body) - {"nodes", "links"} or not isinstance(nodes, list) or not isinstance(edges, list):
-        return ["a graph's body is {nodes, links}, two lists"]
-    if len(nodes) > GRAPH_LIMITS["nodes"] or len(edges) > GRAPH_LIMITS["links"]:
-        out.append(f"a graph holds at most {GRAPH_LIMITS['nodes']} nodes and {GRAPH_LIMITS['links']} links")
-    size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-    if size > GRAPH_BODY_BYTES:
-        out.append(f"a graph's body is at most {GRAPH_BODY_BYTES // 1024} KiB as JSON ({size // 1024} KiB here), "
-                   "under a tab's send queue (D361)")
-    ids = set()
+    bodies = [(tid, body)]
+    parts = body.get("parts")
+    if parts is not None:
+        if family is None or not isinstance(parts, list) or len(parts) > GRAPH_LIMITS["parts"] or \
+                any(not isinstance(k, str) or not MAP_ID.match(k) for k in parts) or len(set(parts)) != len(parts):
+            out.append((tid, "parts are a graph's with a family, at most 64 distinct keys of 1 to 32 of a-z, 0-9, "
+                             "'.', '_' and '-' (D364)"))
+            parts = []
+        for key in parts:
+            member = (fixtures or {}).get(f"{family}/{key}")
+            if not isinstance(member, dict):
+                out.append((f"{family}/{key}", f"a part of graph topic {tid} is {{nodes, links}} (D364)"))
+            else:
+                bodies.insert(len(bodies) - 1, (f"{family}/{key}", member))
+    ids, count, edges_in = set(), 0, []
+    for name, part in bodies:
+        nodes = part.get("nodes", [])
+        edges = part.get("links", [])
+        if set(part) - ({"nodes", "links", "parts"} if name == tid else {"nodes", "links"}) or \
+                not isinstance(nodes, list) or not isinstance(edges, list):
+            out.append((name, "a graph's body is {nodes, links}, two lists, and {parts} on its topic's (D361, D364)"))
+            continue
+        size = len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        if size > GRAPH_BODY_BYTES:
+            out.append((name, f"a graph's body is at most {GRAPH_BODY_BYTES // 1024} KiB as JSON ({size // 1024} KiB "
+                              "here), one frame to a view; more goes in parts (§6.8, D364)"))
+        count += len(nodes)
+        edges_in.extend((name, i, l) for i, l in enumerate(edges))
+        for problem in graph_node_problems(nodes, ids, kinds, details):
+            out.append((name, f"{problem} (D361)"))
+    if count > GRAPH_LIMITS["nodes"] or len(edges_in) > GRAPH_LIMITS["links"]:
+        out.append((tid, f"a graph holds at most {GRAPH_LIMITS['nodes']} nodes and {GRAPH_LIMITS['links']} links, "
+                         "counted across its parts (D361, D364)"))
+    for name, i, l in edges_in:
+        if not isinstance(l, dict) or set(l) != {"from", "to", "kind"} or l.get("from") not in ids or \
+                l.get("to") not in ids or l.get("from") == l.get("to") or l.get("kind") not in links:
+            out.append((name, f"link {i + 1}: a link is {{from, to, kind}} between two of its graph's nodes, of one "
+                              "of its link kinds (D361)"))
+    return out
+
+
+def graph_node_problems(nodes, ids, kinds, details):
+    """What is not whole in one body's nodes, in words; `ids` gathers their ids across the graph's bodies."""
+    out = []
     for i, n in enumerate(nodes):
         what = f"node {n.get('id', i + 1) if isinstance(n, dict) else i + 1}"
         if not isinstance(n, dict) or set(n) - {"id", "kind", "label", "t", "group", "detail", "tip"}:
@@ -951,7 +1007,7 @@ def graph_body_problems(body, kinds, links, details):
             continue
         nid, label, t = n.get("id"), n.get("label"), n.get("t")
         if not isinstance(nid, str) or not GRAPH_NODE_ID.match(nid) or nid in ids:
-            out.append(f"{what}: its id is of a-z, 0-9, '.', '_', '/' and '-', 1 to 64, and once")
+            out.append(f"{what}: its id is of a-z, 0-9, '.', '_', '/' and '-', 1 to 64, and once in its graph")
         ids.add(nid)
         if n.get("kind") not in kinds:
             out.append(f"{what}: its kind is one of its graph's kinds")
@@ -967,10 +1023,6 @@ def graph_body_problems(body, kinds, links, details):
         if "detail" in n and (not details or not isinstance(n["detail"], str) or
                               not GRAPH_NODE_ID.match(n["detail"])):
             out.append(f"{what}: its detail names a member of its graph's detail family, of an id's form")
-    for i, l in enumerate(edges):
-        if not isinstance(l, dict) or set(l) != {"from", "to", "kind"} or l.get("from") not in ids or \
-                l.get("to") not in ids or l.get("from") == l.get("to") or l.get("kind") not in links:
-            out.append(f"link {i + 1}: a link is {{from, to, kind}} between two of its nodes, of one of its link kinds")
     return out
 
 

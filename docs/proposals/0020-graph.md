@@ -6,7 +6,11 @@ EldenNet's session on 2026-12-06 (GR12). EldenNet's need is the owner's O210 (20
 K26. GraceUI's side is settled here, under the owner's instruction of 2026-11-24 to carry on without asking, unless §8
 turns up a choice that is the owner's. Changed in the build (dated 2026-12-06): a node's `row` became `detail`, opening
 the member of the graph's `detail_family`, as a map item's detail does (§2.1, §2.3, §2.6); `time` is the axis's words as
-a string; a body is at most 384 KiB as JSON (§2.3).**
+a string; a body is at most 384 KiB as JSON (§2.3). Later (2026-12-06, D364, GraceUI 0.2.133, protocol 1.29, after
+§8's answers in Engine's K37): 384 KiB was past the 256 KiB a frame to a page may carry, so each body is held to
+256 KiB, and a long graph comes in parts, members of its `family` the body names, as a map's trail does (D308); six
+line icons were added for EldenNet's kinds (D363); and §2.2's scoped graph is built: on a scoped page the block's
+topic may be a family, the scope's member drawn (D365, Engine's K39).**
 
 ## 1. The need
 

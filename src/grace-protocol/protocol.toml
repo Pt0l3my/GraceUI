@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 28 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 29 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -48,6 +48,8 @@ protocol = { major = 1, minor = 28 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.26: a map's glow level, from a setting of the space's (D314)
                                      # 1.27: a table column's tag, a chip after a cell's text (D360)
                                      # 1.28: a space's graphs, and the graph component that draws one (D361)
+                                     # 1.29: six line icons for a graph's kinds (D363), and a graph's body in parts,
+                                     # members of its family (D364)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -89,7 +91,8 @@ values = ["game", "browser", "device"]
 # A category's icon (1.22, D277): one of GraceUI's own line icons, tokens/icons.toml, the same names in the same order.
 [enums.icon]
 values = ["home", "spark", "voice", "people", "map", "history", "sliders", "pulse", "tools", "gear", "grace", "lamp",
-          "book", "chat", "cube", "shield"]
+          "book", "chat", "cube", "shield", "person", "pin", "swords", "candle", "flame", "broken"]
+since = { person = 29, pin = 29, swords = 29, candle = 29, flame = 29, broken = 29 }  # D363; the others are 1.22's
 
 # A map layer's kind and its tone among the map's tokens (1.25, D307).
 [enums.map_layer_kind]
@@ -516,7 +519,7 @@ fields = [
 ]
 
 [types.graph_info]
-doc = "A graph a space's pages may draw (1.28, D361, proposal 0020): its topic's body {nodes, links}, laid out by GraceUI alone, the same in both views, with play time along one axis"
+doc = "A graph a space's pages may draw (1.28, D361, proposal 0020): its topic's body {nodes, links, parts}, laid out by GraceUI alone, the same in both views, with play time along one axis"
 fields = [
   { name = "id", type = "id", since = 28 },  # 1 to 32 of a-z, 0-9, '.', '_' and '-' (the lint)
   { name = "name", type = "string", max = 64, since = 28 },  # the graph's name, as its legend and the view say it
@@ -524,6 +527,7 @@ fields = [
   { name = "links", type = "list.type.graph_link_kind", max = 8, since = 28 },  # its links' kinds, 1 to 8
   { name = "time", type = "string", max = 32, optional = true, since = 28 },  # the time axis's words; "Play time" without
   { name = "detail_family", type = "id", optional = true, since = 28 },  # a node's detail is this family's member <node.detail>
+  { name = "family", type = "id", optional = true, since = 29 },  # D364: members {nodes, links} the topic's parts name
 ]
 
 [types.graph_kind]

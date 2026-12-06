@@ -1143,7 +1143,7 @@ TEST_CASE("a space with maps needs a mod built for ABI 1.12 (D298)") {
   CHECK(registry.add(kMod, "demo", older, why) == Status::ok);
 }
 
-TEST_CASE("a space's graphs are checked at registration: declared whole, each block naming one (D361)") {
+TEST_CASE("a space's graphs are checked at registration: declared whole, each block naming one (D361, D364, D365)") {
   const std::string settings = demo_settings();
   const std::string pages = demo_pages();
   const auto refused = [&](const std::string& from, const std::string& to, const std::string& words) {
@@ -1165,8 +1165,17 @@ TEST_CASE("a space's graphs are checked at registration: declared whole, each bl
           "a graph block's topic is a state topic");
   refused(R"("time":"Play time","detail_family":"lantern.lamp")",  // the graph's, not the isle's layer's
           R"("time":"Play time","detail_family":"lantern.status")", "its detail family");
+  // Its family of parts (D364): a state family of the space's, not private, other than its detail family.
+  refused(R"("family":"lantern.year_part")", R"("family":"lantern.status")", "its family of parts");
+  refused(R"("family":"lantern.year_part")", R"("family":"lantern.lamp")", "other than its detail family");
+  refused(R"("family":"lantern.year_part")", R"("family":"lantern.nowhere")", "its family of parts");
+  // A family topic, the scope's member drawn (D365): on a scoped page alone, and never one of the graph's own families.
+  refused(R"("props":{"field":"facts"}}]}],"scoped":true},{"id":"demo.lightings")",
+          R"("props":{"field":"facts"}}]}]},{"id":"demo.lightings")", "or on a scoped page a family");
+  refused(R"("component":"graph","topic":"lantern.year")", R"("component":"graph","topic":"lantern.year_part")",
+          "or on a scoped page a family");
   refused(R"({"id":"met","name":"Met at"})", R"({"id":"then","name":"Met at"})", "its link kinds are 1 to 8");
-  refused(R"({"id":"person","name":"People","icon":"people"})", R"({"id":"event","name":"People","icon":"people"})",
+  refused(R"({"id":"person","name":"People","icon":"person"})", R"({"id":"event","name":"People","icon":"person"})",
           "its kinds are 1 to 16");
   refused(R"("graphs":[{"id":"year")", R"("graphs":[{"id":"year/one")", "its id is 1 to 32");
 }

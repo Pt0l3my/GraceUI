@@ -28,7 +28,7 @@ import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 import { CodeBlock } from "./code.tsx";
 import { tagWords } from "../model/tag.ts";
 import { GraphView } from "./graph-view.tsx";
-import { readGraphInfo } from "../graph/body.ts";
+import { graphParts, readGraphInfo } from "../graph/body.ts";
 import { GRACEUI_SPACE } from "../model/session.ts";
 
 function text(value: Json | undefined): string | null {
@@ -859,20 +859,41 @@ function MapBlock({ space, block, body }: { space: string; block: PageBlock; bod
 }
 
 /** A graph block (D361): its graph as the space declares it, drawn once its topic is published (invariant 2); a node
- * with a detail opens its family's member below the graph, as a map's chosen item does (D307). */
-function GraphBlock({ space, block, body }: { space: string; block: PageBlock; body: JsonObject | undefined }) {
+ * with a detail opens its family's member below the graph, as a map's chosen item does (D307). The members its body's
+ * parts name are watched once named, the older kept as they are, and drawn before the topic's own (D364): the graph is
+ * drawn once every one of them has come, laid out whole, and while a part newly named is on its way the graph last
+ * drawn whole stays. */
+function GraphBlock({ space, block, body, topic }: { space: string; block: PageBlock; body: JsonObject | undefined;
+                                                    topic: string | undefined }) {
   const session = useSession();
   const choice = useContext(MapChoiceContext);
   const id = typeof block.props?.graph === "string" ? block.props.graph : undefined;
   const declared = session.space(space)?.pages.value?.graphs?.find((g) => g.id === id);
   const info = useMemo(() => (declared !== undefined ? readGraphInfo(declared as unknown as Json) : null),
                        [declared]);
-  if (info === null || body === undefined) {
+  const partTopics = info !== null ? graphParts(info, body) : [];
+  const members = useTopics(space, partTopics);
+  const parts = partTopics.map((t) => stateBody(members.get(t)));
+  const whole = useRef<{ topic: string | undefined; body: JsonObject; parts: (JsonObject | undefined)[] } | null>(null);
+  if (body === undefined || whole.current?.topic !== topic) {
+    whole.current = null;  // unpublished, or another scope's member: nothing of the one before drawn (invariant 2)
+  }
+  if (body === undefined) {
+    // nothing to draw
+  } else if (parts.every((p) => p !== undefined) &&
+             (whole.current?.body !== body || whole.current.parts.some((p, i) => p !== parts[i]) ||
+              whole.current.parts.length !== parts.length)) {
+    whole.current = { topic, body, parts };
+  }
+  const shown = whole.current;
+  if (info === null || shown === null) {
     return null;
   }
   const plain = session.stored(GRACEUI_SPACE, "ui.menu.graphs") === "plain";  // GraceUI › Menu › Graphs
   const chosen = choice?.chosen ?? null;
-  return <GraphView space={space} info={info} body={body} plain={plain}
+  // Keyed by its topic: on a scoped page another scope's member is another graph, its camera, focus, legend and range
+  // begun afresh (D365).
+  return <GraphView key={topic} space={space} info={info} body={shown.body} parts={shown.parts} plain={plain}
                     chosen={chosen !== null && chosen.item.startsWith(`graph:${info.id}/`)
                       ? chosen.item.slice(`graph:${info.id}/`.length) : null}
                     onOpenDetail={(node, detail) => {
@@ -931,7 +952,7 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
     case "map":
       return <MapBlock space={space} block={block} body={whole} />;
     case "graph":
-      return <GraphBlock space={space} block={block} body={whole} />;
+      return <GraphBlock space={space} block={block} body={whole} topic={topic} />;
     default:
       return <p class="empty__line">Not shown in this version of the browser view.</p>;
   }

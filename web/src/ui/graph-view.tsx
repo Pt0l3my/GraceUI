@@ -19,19 +19,23 @@ import type { Json } from "../protocol.ts";
 const TURN = Math.PI / 12;
 const ZOOM = 1.25;
 const LABELS = 14;
+const NO_PARTS: readonly (Json | undefined)[] = [];
 
 export interface GraphViewProps {
   space: string;
   info: GraphInfo;
   body: Json | undefined;
+  parts?: readonly (Json | undefined)[];  // the bodies of the members its parts name, in their order (D364)
   glow?: number;          // 1 full, 0.5 soft, 0 off (D314)
   plain?: boolean;        // GraceUI › Menu › Graphs: Plain
   chosen?: string | null; // the node whose detail the page draws below the graph (D361), by its id
   onOpenDetail?: (node: string, detail: string) => void;
 }
 
-export function GraphView({ space, info, body, glow = 1, plain = false, chosen = null, onOpenDetail }: GraphViewProps) {
-  const graph: GraphBody = useMemo(() => readGraphBody(info, body), [info, body]);
+export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain = false, chosen = null,
+                           onOpenDetail }: GraphViewProps) {
+  // Read again only when the topic or one of its parts changes: each body is its own object until republished.
+  const graph: GraphBody = useMemo(() => readGraphBody(info, body, parts), [info, body, ...parts]);
   const kindIndex = useMemo(() => new Map(info.kinds.map((k, i) => [k.id, i])), [info]);
   const layout = useMemo(() => layoutGraph(info.kinds.map((k) => k.id), graph.nodes, graph.links), [info, graph]);
   // The nodes as the layout placed them (its order: time, kind, id), and the links between them.

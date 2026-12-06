@@ -6117,7 +6117,9 @@ void run_menu_map(const std::wstring& dll) {
 
 // ---- The graph in game (D362): the demo space's keepers' year, published once the menu watches it, drawn from the
 // atlas's lit bodies within its share of the list, its stops the browser's; explored with the keys: → through it in
-// time, Enter on a place opening its lamp below the graph, as a map's item does (D312).
+// time, Enter on a place opening its lamp below the graph, as a map's item does (D312). Its body in two (D364): the
+// first things a part the topic names, watched and published once named, the nights the topic's own, linked across;
+// its topic the season's member, the page being scoped (D365).
 void run_menu_graph(const std::wstring& dll) {
   using grace::protocol::Json;
   Game game(false, 1920, 1080);
@@ -6134,9 +6136,9 @@ void run_menu_graph(const std::wstring& dll) {
   const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
   const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &desc);
 
-  // An invented year: its first things as the demo's fixture has them, then forty nights at the harbour, each linked to
-  // the one before and to the place, so that the graph has depth, links and a thread.
-  Json year = Json::parse(R"({"nodes": [
+  // An invented year: its first things as the demo's fixture has them, a part of their own, then forty nights at the
+  // harbour, each linked to the one before and to the place, so that the graph has depth, links and a thread.
+  const Json first = Json::parse(R"({"nodes": [
     {"id": "place-00", "kind": "place", "label": "North light", "t": 0, "group": "north"},
     {"id": "person-00", "kind": "person", "label": "Orla Venn", "t": 120, "group": "north", "tip": "Met at North light"},
     {"id": "talk-00", "kind": "talk", "label": "A lamp lit", "t": 200, "group": "north"},
@@ -6144,6 +6146,7 @@ void run_menu_graph(const std::wstring& dll) {
     {"id": "story-00", "kind": "story", "label": "The long dark", "t": 400}],
     "links": [{"from": "person-00", "to": "place-00", "kind": "met"}, {"from": "place-01", "to": "story-00", "kind": "at"}]
   })");
+  Json year = Json::parse(R"({"parts": ["first"], "nodes": [], "links": []})");
   for (int i = 0; i < 40; ++i) {
     const std::string id = "night-" + std::to_string(i);
     year["nodes"].push_back(Json::object({{"id", id}, {"kind", "event"}, {"label", "Night " + std::to_string(i + 1)},
@@ -6156,6 +6159,7 @@ void run_menu_graph(const std::wstring& dll) {
   const Json lamp = Json::parse(R"({"facts": {"items": [{"label": "Glass", "value": "Green, for the harbour mouth"}]}})");
   std::uint64_t state_rev = 0;
   bool watched = false;
+  bool part_watched = false;
   const auto publish = [&](const std::string& topic, const Json& body) {
     const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":")" + topic + R"(","rev":)" +
                               std::to_string(++state_rev) + R"(,"body":)" + body.dump() + "}";
@@ -6171,9 +6175,14 @@ void run_menu_graph(const std::wstring& dll) {
         const Json f = Json::parse(e.frame, nullptr, false);
         const std::string topic = f.is_object() && f.contains("topic") && f["topic"].is_string()
                                       ? f["topic"].get<std::string>() : std::string();
-        if (topic == "lantern.year") {
+        if (topic == "lantern.seasons") {  // the page is scoped (D365): the season first, then its year
+          publish(topic, Json::parse(R"({"choices": [{"id": "winter", "label": "This winter"}], "current": "winter"})"));
+        } else if (topic == "lantern.year/winter") {
           watched = true;
           publish(topic, year);
+        } else if (topic == "lantern.year_part/first") {  // named by the year's body: watched once it came (D364)
+          part_watched = true;
+          publish(topic, first);
         } else if (topic == "lantern.lamp/harbour-mouth") {
           publish(topic, lamp);
         }
@@ -6240,11 +6249,12 @@ void run_menu_graph(const std::wstring& dll) {
   }
   const std::string on_graph = menu.focused;
   const bool offered = shows_soon("Explore the graph");
-  check(registered == GRACEUI_OK && std::string_view(menu.page) == "demo.year" && watched && legend &&
-            on_graph == "graph:year" && offered && !logged("no room for the map's marks"),
-        "graph: drawn in game once published, its stops the browser's (D362)",
-        "the demo space: %s; page %s; the year watched and published %s; its legend %s; focus on %s; Enter's hint %s; "
-        "the atlas %s", status_name(registered), menu.page, watched ? "yes" : "NO", legend ? "drawn" : "NOT DRAWN",
+  check(registered == GRACEUI_OK && std::string_view(menu.page) == "demo.year" && watched && part_watched &&
+            legend && on_graph == "graph:year" && offered && !logged("no room for the map's marks"),
+        "graph: drawn in game once published, its part watched once named, its stops the browser's (D362, D364)",
+        "the demo space: %s; page %s; the year watched and published %s; its part %s; its legend %s; focus on %s; "
+        "Enter's hint %s; the atlas %s", status_name(registered), menu.page, watched ? "yes" : "NO",
+        part_watched ? "watched and published" : "NOT WATCHED", legend ? "drawn" : "NOT DRAWN",
         on_graph.c_str(), offered ? "shown" : "NOT SHOWN",
         logged("no room for the map's marks") ? "HAD NO ROOM FOR THE SPRITES" : "held its sprites");
   // 3. Enter explores it; → three times: North light, Orla Venn, then (the talks hidden) the Harbour wall; Enter opens

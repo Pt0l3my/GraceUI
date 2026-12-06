@@ -45,6 +45,9 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.27 | 0.2.130 | D360 | A table column's `tag`: a member of the row drawn as a chip after the cell's words, in both views |
 | 1.28 | 0.2.131 | D361 | `graphs` and the `graph` component: things and their links in 3D, play time along one axis, in the browser view; in game from 0.2.132 |
 | 1.28 | 0.2.132 | D362 | The graph in the game's menu: lit bodies from the atlas, the browser's stops and walk, keys, pad and mouse |
+| 1.29 | 0.2.133 | D363 | Six line icons for a graph's kinds: `person`, `pin`, `swords`, `candle`, `flame`, `broken` |
+| 1.29 | 0.2.133 | D364 | A graph's `family` and its body's `parts`, members drawn before the topic's own; each body at most 256 KiB |
+| 1.29 | 0.2.133 | D365 | A graph on a scoped page from a family, the scope's member drawn, begun afresh at another scope |
 
 ## The C ABI
 

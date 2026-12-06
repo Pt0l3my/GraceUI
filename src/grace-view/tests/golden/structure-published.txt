@@ -404,6 +404,7 @@ rail:page:demo.handbook	Handbook
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		selected
 search	Search pages and settings		
+top:scope	Season	This winter	
 top:quick	Quick switches		
 section:year	The year		
 graph:year			

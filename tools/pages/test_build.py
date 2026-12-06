@@ -576,6 +576,9 @@ class Seeded(unittest.TestCase):
         broken(lambda sp, fx: graph(sp).update(links=[]), "its link kinds are 1 to 8")
         broken(lambda sp, fx: graph(sp).update(time=""), "its time axis's words are 1 to 32 characters")
         broken(lambda sp, fx: graph(sp).update(detail_family="lantern.status"), "its detail family lantern.status")
+        # Its family of parts (D364): a family of the space's, not its detail family.
+        broken(lambda sp, fx: graph(sp).update(family="lantern.status"), "its family of parts lantern.status")
+        broken(lambda sp, fx: graph(sp).update(family="lantern.lamp"), "other than its detail family")
         # The block: its graph one of the space's, its topic a state topic of its own, its props its graph alone.
         block = lambda sp: page(sp, "demo.year")["sections"][0]["blocks"][0]  # noqa: E731
         broken(lambda sp, fx: block(sp)["props"].update(graph="decade"), "a graph block names one of the space's")
@@ -584,19 +587,47 @@ class Seeded(unittest.TestCase):
         broken(lambda sp, fx: page(sp, "demo.lamps")["tabs"][0]["sections"][0]["blocks"][0].update(
             props={"graph": "year"}), "props.graph is on a graph block alone")
         # The fixture's body: every node whole and of a declared kind, every link between two of its nodes.
-        nodes = lambda fx: fx["lantern.year"]["nodes"]  # noqa: E731
-        links = lambda fx: fx["lantern.year"]["links"]  # noqa: E731
+        nodes = lambda fx: fx["lantern.year/winter"]["nodes"]  # noqa: E731
+        links = lambda fx: fx["lantern.year/winter"]["links"]  # noqa: E731
         broken(lambda sp, fx: nodes(fx)[0].update(kind="weather"), "its kind is one of its graph's kinds")
         broken(lambda sp, fx: nodes(fx)[0].update(label="x" * 65), "its label is one line of 1 to 64")
         broken(lambda sp, fx: nodes(fx)[0].update(t=1.5), "its t is a whole number of seconds")
         broken(lambda sp, fx: nodes(fx)[1].update(id=nodes(fx)[0]["id"]), "its id is of a-z")
         broken(lambda sp, fx: nodes(fx)[0].update(colour="gold"), "a node is {id, kind, label, t, group, detail, tip}")
-        broken(lambda sp, fx: links(fx)[0].update(to="nowhere"), "a link is {from, to, kind} between two of its nodes")
-        broken(lambda sp, fx: links(fx)[0].update(kind="loves"), "a link is {from, to, kind} between two of its nodes")
-        # The whole body within a quarter less than a tab's send queue: 4000 nodes of long tips are not.
+        broken(lambda sp, fx: links(fx)[0].update(to="nowhere"),
+               "a link is {from, to, kind} between two of its graph's nodes")
+        broken(lambda sp, fx: links(fx)[0].update(kind="loves"),
+               "a link is {from, to, kind} between two of its graph's nodes")
+        # Each body one frame to a view (§6.8, D364): 1100 nodes of long tips are not.
         broken(lambda sp, fx: nodes(fx).extend({"id": f"bulk-{i}", "kind": "event", "label": "x" * 64, "t": i,
-                                                "tip": "y" * 160} for i in range(1600)),
-               "a graph's body is at most 384 KiB as JSON")
+                                                "tip": "y" * 160} for i in range(1100)),
+               "fixture lantern.year/winter: a graph's body is at most 256 KiB as JSON")
+        # Its parts (D364): spring, drawn first; a part's link may join a node of another, and an id is once in all.
+        spring = lambda fx: fx["lantern.year_part/spring"]  # noqa: E731
+        self.assertEqual(fx["lantern.year/winter"]["parts"], ["spring"])
+        self.assertTrue(any(l["from"] in {n["id"] for n in spring(fx)["nodes"]} for l in links(fx)))
+        broken(lambda sp, fx: spring(fx)["nodes"].append(dict(nodes(fx)[0])),
+               f"fixture lantern.year/winter: node {nodes(fx)[0]['id']}: its id is of a-z")
+        broken(lambda sp, fx: spring(fx)["links"][0].update(to="nowhere"),
+               "fixture lantern.year_part/spring: link 1: a link is {from, to, kind} between two of its graph's nodes")
+        broken(lambda sp, fx: fx.pop("lantern.year_part/spring"),
+               "fixture lantern.year_part/spring: a part of graph topic lantern.year/winter is {nodes, links}")
+        broken(lambda sp, fx: spring(fx).update(parts=["summer"]),
+               "fixture lantern.year_part/spring: a graph's body is {nodes, links}")
+        broken(lambda sp, fx: fx["lantern.year/winter"].update(parts=["spring", "spring"]), "at most 64 distinct keys")
+        broken(lambda sp, fx: fx["lantern.year/winter"].update(parts=["Spring"]), "at most 64 distinct keys")
+        # A scoped graph (D365): its topic a family on a scoped page, each member's fixture checked; autumn's too.
+        broken(lambda sp, fx: fx["lantern.year/autumn"]["nodes"][0].update(kind="weather"),
+               "fixture lantern.year/autumn: node place-00: its kind is one of its graph's kinds")
+        broken(lambda sp, fx: page(sp, "demo.year").pop("scoped"), "a graph block's topic is a state topic")
+        broken(lambda sp, fx: sp["topics"][[t["id"] for t in sp["topics"]].index("lantern.year")].update(private=True),
+               "a graph block's topic is a state topic")
+        broken(lambda sp, fx: block(sp).update(topic="lantern.year_part"), "a graph block's topic is a state topic")
+        broken(lambda sp, fx: graph(sp).pop("family"), "parts are a graph's with a family")
+        bulk = lambda fx: range(4100 - len(nodes(fx)) - len(spring(fx)["nodes"]))  # noqa: E731
+        broken(lambda sp, fx: spring(fx)["nodes"].extend({"id": f"bulk-{i}", "kind": "event", "label": "x", "t": i}
+                                                          for i in bulk(fx)),
+               "at most 4096 nodes and 16384 links, counted across its parts")
         # A node's detail only where its graph has a detail family.
         broken(lambda sp, fx: graph(sp).pop("detail_family"), "its detail names a member of its graph's detail family")
         # A graph page draws only from 1.28.

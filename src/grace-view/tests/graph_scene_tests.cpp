@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "grace/protocol/codec.h"
@@ -20,7 +21,7 @@ grace::protocol::GraphInfo info_of(bool detail) {
   info.id = "year";
   info.name = "The year";
   info.kinds = {{"event", "Events", grace::protocol::Icon::spark, std::nullopt},
-                {"person", "People", grace::protocol::Icon::people, std::nullopt}};
+                {"person", "People", grace::protocol::Icon::person, std::nullopt}};
   info.links = {{"met", "Met", std::nullopt}};
   if (detail) {
     info.detail_family = "lantern.lamp";
@@ -76,6 +77,59 @@ TEST_CASE("a graph's body is read whole or left out, as the browser reads it (D3
   one["nodes"][0]["label"] = long_label + "e";
   CHECK(read_graph_body(info_of(false), one).nodes.empty());
   CHECK(read_graph_body(info_of(false), Json::array()).nodes.empty());
+}
+
+// The same cases as web/tests/unit/graph-view.test.ts, "a body in parts".
+TEST_CASE("a body in parts (D364): the parts' first, in order, then the topic's own; each id once; links across") {
+  grace::protocol::GraphInfo year = info_of(true);
+  year.links = {{"then", "Then", grace::protocol::GraphLinkStyle::thread}};
+  year.family = "year.part";
+  REQUIRE(graph_family(year) != nullptr);
+  const Json topic = Json::parse(R"({"parts": ["spring", "Bad Key", "summer", "spring", "autumn"],
+    "nodes": [{"id": "c", "kind": "event", "label": "C", "t": 30},
+              {"id": "a", "kind": "event", "label": "A again", "t": 31}],
+    "links": [{"from": "b", "to": "c", "kind": "then"}, {"from": "c", "to": "z", "kind": "then"}]})");
+  std::vector<std::string_view> keys;
+  graph_part_keys(year, topic, keys);
+  CHECK(keys == std::vector<std::string_view>{"spring", "summer", "autumn"});
+  graph_part_keys(info_of(true), topic, keys);
+  CHECK(keys.empty());  // no family: no parts
+  const Json spring = Json::parse(R"({"nodes": [{"id": "a", "kind": "event", "label": "A", "t": 10}], "links": []})");
+  const Json summer = Json::parse(R"({"nodes": [{"id": "b", "kind": "event", "label": "B", "t": 20}],
+    "links": [{"from": "a", "to": "b", "kind": "then"}], "parts": ["deeper"]})");  // a part's own parts are not read
+  const std::vector<const Json*> parts{&spring, &summer, nullptr};  // autumn not yet published
+  const GraphBody read = read_graph_body(year, topic, parts);
+  REQUIRE(read.nodes.size() == 3);
+  CHECK(read.nodes[0].id == "a");
+  CHECK(read.nodes[0].label == "A");
+  CHECK(read.nodes[1].id == "b");
+  CHECK(read.nodes[2].id == "c");
+  REQUIRE(read.links.size() == 2);
+  CHECK((read.links[0].from == "a" && read.links[0].to == "b"));
+  CHECK((read.links[1].from == "b" && read.links[1].to == "c"));
+  // The limits counted across them all.
+  const auto half = [](int from) {
+    Json out = Json::parse(R"({"nodes": [], "links": []})");
+    for (int i = 0; i < static_cast<int>(kGraphMaxNodes / 2) + 5; ++i) {
+      out["nodes"].push_back(Json{{"id", "n" + std::to_string(from + i)}, {"kind", "event"}, {"label", "E"},
+                                  {"t", from + i}});
+    }
+    return out;
+  };
+  const Json first = half(0);
+  const Json second = half(static_cast<int>(kGraphMaxNodes));
+  const std::vector<const Json*> halves{&first, &second};
+  const Json own = Json::parse(R"({"nodes": [{"id": "own", "kind": "event", "label": "O", "t": 1}], "links": []})");
+  CHECK(read_graph_body(year, own, halves).nodes.size() == kGraphMaxNodes);
+  Json many = Json::parse(R"({"parts": []})");
+  for (int i = 0; i < 70; ++i) {
+    many["parts"].push_back("p" + std::to_string(i));
+  }
+  graph_part_keys(year, many, keys);
+  CHECK(keys.size() == kGraphMaxParts);
+  // A family that is its detail family is no family.
+  year.family = year.detail_family;
+  CHECK(graph_family(year) == nullptr);
 }
 
 TEST_CASE("a graph's camera opens, moves and projects as the browser's (D362)") {
