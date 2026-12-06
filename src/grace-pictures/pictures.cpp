@@ -173,6 +173,16 @@ std::vector<std::string> Store::forget(std::string_view prefix) {
   return gone;
 }
 
+bool Store::drop(std::string_view key) noexcept {
+  const auto found = sizes_.find(key);
+  if (found == sizes_.end()) {
+    return false;
+  }
+  bytes_ -= found->second;
+  sizes_.erase(found);
+  return true;
+}
+
 bool Store::has(std::string_view key) const { return sizes_.find(key) != sizes_.end(); }
 
 }  // namespace grace::pictures

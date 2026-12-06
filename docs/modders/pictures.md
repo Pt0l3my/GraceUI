@@ -30,7 +30,7 @@ GraceUiStatus status = api->capture(me, &request, &ticket);
 |---|---|
 | `GRACEUI_OK` | Asked: `ticket` names it (from 1, never reused in the session). Its end comes to `poll` |
 | `GRACEUI_BUSY` | Three of the mod's captures are waiting, in flight or ended and not yet polled: poll first |
-| `GRACEUI_REFUSED` | A bad key or crop; a mod built before ABI 1.17 (its event cannot hold the end); its pictures at 256 MiB |
+| `GRACEUI_REFUSED` | A bad key or crop; a mod built before ABI 1.17 (its event cannot hold the end); its pictures at 256 MiB; a mod whose id is one of Windows's device names before its first `.`, which names no folder |
 | `GRACEUI_INACTIVE` | GraceUI is inactive this session (an anti-cheat, D88) |
 
 A key is the picture's name, and a key captured again replaces its picture. Name keys so that a prefix gathers what

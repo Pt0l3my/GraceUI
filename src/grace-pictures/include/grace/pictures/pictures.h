@@ -110,6 +110,8 @@ class Store {
   // The keys starting with `prefix` (all of them for an empty one), let go of and answered in their order, so that the
   // host deletes their files.
   std::vector<std::string> forget(std::string_view prefix);
+  // One key alone let go of, whatever keys it is a prefix of: its files could not be written whole. False if not held.
+  bool drop(std::string_view key) noexcept;
   [[nodiscard]] bool has(std::string_view key) const;
   [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
   [[nodiscard]] std::size_t count() const noexcept { return sizes_.size(); }

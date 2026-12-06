@@ -100,6 +100,7 @@ struct Gpu {
   ID3D12GraphicsCommandList* list = nullptr;
   ID3D12Fence* fence = nullptr;
   D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+  std::uint64_t total = 0;  // the readback's bytes, as GetCopyableFootprints counts them (the last row unpadded)
   DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;  // the frame's it was made for
   std::uint32_t frame_width = 0;
   std::uint32_t frame_height = 0;
@@ -150,6 +151,7 @@ struct Mods {
   std::string flight_id;
   std::uint32_t flight_owner = 0;
   bool flight_kept = false;
+  bool flight_gone = false;  // its mod disconnected (forget_mod): its end is told to nobody
 };
 
 constinit SRWLOCK g_lock = SRWLOCK_INIT;
@@ -189,7 +191,8 @@ pic::Store read_store(std::string_view id) {
   }
   std::map<std::string, std::uint64_t, std::less<>> sizes;
   for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-    if (!it->is_regular_file(error)) {
+    std::error_code entry;  // an entry's own: one gone mid-scan is skipped, never counted as 2^64 - 1 bytes
+    if (!it->is_regular_file(entry)) {
       continue;
     }
     // A name of ASCII alone can be a key's; any other is not GraceUI's.
@@ -210,7 +213,10 @@ pic::Store read_store(std::string_view id) {
       continue;  // a part being written, or not GraceUI's
     }
     if (pic::valid_key(key)) {
-      sizes[std::string(key)] += it->file_size(error);
+      const std::uintmax_t size = it->file_size(entry);
+      if (!entry) {
+        sizes[std::string(key)] += size;
+      }
     }
   }
   for (const auto& [key, bytes] : sizes) {
@@ -233,25 +239,27 @@ void ensure_store(std::string_view id) {
   mods().stores.emplace(std::string(id), std::move(store));
 }
 
-bool write_file(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes) {
-  std::filesystem::path part = path;
-  part += L".part";
+// A file's bytes written whole to `part`, closed; false, and no part left, if they could not be.
+bool write_part(const std::filesystem::path& part, const std::vector<std::uint8_t>& bytes) {
+  bool written = false;
   {
     std::ofstream out(part, std::ios::binary | std::ios::trunc);
     // SAFETY: the bytes as the char a stream writes; read within the call.
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!out) {
-      std::error_code ignored;
-      std::filesystem::remove(part, ignored);
-      return false;
-    }
+    out.close();
+    written = !out.fail();
   }
-  if (MoveFileExW(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+  if (!written) {
     std::error_code ignored;
     std::filesystem::remove(part, ignored);
-    return false;
   }
-  return true;
+  return written;
+}
+
+// A part moved over its file. No write-through: a picture lost to a crash is a step without its picture, and GraceUI's
+// thread does not wait on the disk for it.
+bool move_into(const std::filesystem::path& part, const std::filesystem::path& path) noexcept {
+  return MoveFileExW(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
 void delete_files(std::string_view id, const std::vector<std::string>& keys) {
@@ -280,33 +288,35 @@ void tell_locked(std::uint32_t owner, GraceUiConsumer consumer, const Result& re
   m.ends[owner].push_back(result);
 }
 
-// The capture in flight has ended: told to its mod if it is still there, and the queue's next may start.
-void end_flight(std::uint32_t status, std::uint32_t width = 0, std::uint32_t height = 0) {
+// The capture in flight has ended: told to its mod if it is still there, and the queue's next may start. Never throws,
+// so that the queue always moves on.
+void end_flight(std::uint32_t status, std::uint32_t width = 0, std::uint32_t height = 0) noexcept {
   std::uint32_t owner = 0;
-  GraceUiConsumer consumer = 0;
-  {
-    const Locked locked;
-    owner = mods().flight_owner;
-    consumer = mods().queue.flight().mod;
-  }
-  // Told only if its mod is still connected (asked outside g_lock: no other lock is taken inside it).
-  const bool told = owner != 0 && session::consumers().owner_of(consumer) == owner;
   {
     const Locked locked;
     Mods& m = mods();
     const std::uint64_t ticket = m.queue.flight().ticket;
-    if (told && m.queue.flight().mod == consumer) {
+    const GraceUiConsumer consumer = m.queue.flight().mod;
+    // Told only while its mod is connected: forget_mod marks the flight of a mod that went, under this lock, so that a
+    // newcomer given its number is never told, nor loses, another's ends.
+    if (ticket != 0 && m.flight_owner != 0 && !m.flight_gone) {
       // A picture forgotten while it was taken is told as failed: it was not kept.
       const std::uint32_t said = status == GRACEUI_CAPTURE_OK && !m.flight_kept ? GRACEUI_CAPTURE_FAILED : status;
-      tell_locked(owner, consumer, Result{ticket, said, said == GRACEUI_CAPTURE_OK ? width : 0,
-                                          said == GRACEUI_CAPTURE_OK ? height : 0});
+      try {
+        tell_locked(m.flight_owner, consumer, Result{ticket, said, said == GRACEUI_CAPTURE_OK ? width : 0,
+                                                     said == GRACEUI_CAPTURE_OK ? height : 0});
+        owner = m.flight_owner;
+      } catch (...) {
+        // An allocation failed: this end goes untold, and the queue moves on all the same.
+      }
     }
     m.queue.finish(ticket);
     m.flight_id.clear();
     m.flight_owner = 0;
     m.flight_kept = false;
+    m.flight_gone = false;
   }
-  if (told) {
+  if (owner != 0) {
     wake::signal(owner);
   }
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -494,6 +504,7 @@ bool make_gpu(Gpu& gpu, const Frame& frame, const pic::Job& job) noexcept {
   const D3D12_RESOURCE_DESC target_desc = gpu.target->GetDesc();
   UINT64 total = 0;
   device->GetCopyableFootprints(&target_desc, 0, 1, 0, &gpu.footprint, nullptr, nullptr, &total);
+  gpu.total = total;
   D3D12_HEAP_PROPERTIES readback_heap{};
   readback_heap.Type = D3D12_HEAP_TYPE_READBACK;
   D3D12_RESOURCE_DESC buffer{};
@@ -549,6 +560,7 @@ void start_next() {
         return;
       }
       m.flight_kept = true;  // until its mod goes, or forgets its key (forget_mod, forget)
+      m.flight_gone = false;
       m.flight_owner = 0;
       m.flight_id.clear();
     }
@@ -608,6 +620,15 @@ void arm() {
 }
 
 // The picture, from the readback, kept: its files written and its store's room counted. False if not written.
+// A capture given up with its objects perhaps still in the GPU's hands: let go of when the device was removed (it runs
+// no more work, and GraceUI lets a removed device go, L3, so the game can make a new one); kept for the session else.
+void give_up(Gpu& gpu) noexcept {
+  if (gpu.device != nullptr && gpu.device->GetDeviceRemovedReason() != S_OK) {
+    release_gpu(gpu);
+  }
+  g_gpu = Gpu{};
+}
+
 bool keep(const pic::Image& picture) {
   std::string id;
   std::string key;
@@ -628,12 +649,33 @@ bool keep(const pic::Image& picture) {
     return false;
   }
   std::filesystem::create_directories(folder, error);
-  if (error || !write_file(folder / std::filesystem::path(key + ".jpg"), jpeg) ||
-      !write_file(folder / std::filesystem::path(key + ".thumb"), thumb)) {
+  const std::filesystem::path jpg = folder / std::filesystem::path(key + ".jpg");
+  const std::filesystem::path small = folder / std::filesystem::path(key + ".thumb");
+  std::filesystem::path jpg_part = jpg;
+  jpg_part += L".part";
+  std::filesystem::path small_part = small;
+  small_part += L".part";
+  std::error_code ignored;
+  // Both parts written before either is moved: a key's two files are its new picture's, or its earlier one's, or gone
+  // with the key from the store, never a picture with another's thumbnail.
+  if (error || !write_part(jpg_part, jpeg) || !write_part(small_part, thumb) || !move_into(jpg_part, jpg)) {
+    std::filesystem::remove(jpg_part, ignored);
+    std::filesystem::remove(small_part, ignored);
     log_line("a picture of %s's could not be written to GraceUI's store", id.c_str());
     return false;
   }
   ensure_store(id);
+  if (!move_into(small_part, small)) {
+    std::filesystem::remove(small_part, ignored);
+    std::filesystem::remove(jpg, ignored);
+    std::filesystem::remove(small, ignored);
+    {
+      const Locked locked;
+      mods().stores[id].drop(key);  // the earlier picture's files went with it
+    }
+    log_line("a picture of %s's could not be written to GraceUI's store", id.c_str());
+    return false;
+  }
   const Locked locked;
   Mods& m = mods();
   if (!m.flight_kept) {
@@ -649,8 +691,8 @@ void finish_taken() {
   Gpu& gpu = g_gpu;
   if (gpu.fence->GetCompletedValue() < 1) {
     if (GetTickCount64() - g_since > kFenceMs) {
-      // The GPU never finished it: its objects may still be in use, so they are never let go.
-      g_gpu = Gpu{};
+      // The GPU never finished it: its objects may still be in use, so they are let go of only with a removed device.
+      give_up(gpu);
       g_phase.store(kIdle, std::memory_order_release);
       log_line("a capture's work on the GPU did not finish within 10 s: it was given up");
       end_flight(GRACEUI_CAPTURE_FAILED);
@@ -660,8 +702,7 @@ void finish_taken() {
   const bool removed = gpu.device->GetDeviceRemovedReason() != S_OK;
   pic::Image picture;
   void* mapped = nullptr;
-  const D3D12_RANGE range{0, static_cast<SIZE_T>(gpu.footprint.Offset + std::uint64_t{gpu.footprint.Footprint.RowPitch} *
-                                                                           gpu.size.h)};
+  const D3D12_RANGE range{0, static_cast<SIZE_T>(gpu.total)};
   if (!removed && SUCCEEDED(gpu.readback->Map(0, &range, &mapped)) && mapped != nullptr) {
     const auto* rows = static_cast<const std::uint8_t*>(mapped) + gpu.footprint.Offset;
     picture = pic::from_rgba_rows(rows, gpu.footprint.Footprint.RowPitch, gpu.size.w, gpu.size.h);
@@ -703,7 +744,7 @@ void serve_once() {
       end_flight(GRACEUI_CAPTURE_FAILED);
       return;
     case kLost:
-      g_gpu = Gpu{};  // submitted with no fence to tell its end: never let go
+      give_up(g_gpu);  // submitted with no fence to tell its end: let go of only with a removed device
       g_phase.store(kIdle, std::memory_order_release);
       end_flight(GRACEUI_CAPTURE_FAILED);
       return;
@@ -797,7 +838,9 @@ GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id,
                   const pic::Crop* crop, std::uint64_t& ticket) noexcept {
   ticket = 0;
   try {
-    if (owner == 0 || owner > GRACEUI_MODS_MAX || id == nullptr || !pic::valid_key(key)) {
+    // A mod id of a name Windows keeps for a device before its first '.' (con, nul, com1) names no folder: a key's
+    // rule, which ids otherwise keep, refuses it.
+    if (owner == 0 || owner > GRACEUI_MODS_MAX || id == nullptr || !pic::valid_key(id) || !pic::valid_key(key)) {
       return GRACEUI_REFUSED;
     }
     ensure_store(id);
@@ -824,7 +867,8 @@ GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id,
 
 GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::string_view prefix) noexcept {
   try {
-    if (owner == 0 || owner > GRACEUI_MODS_MAX || id == nullptr || !pic::valid_prefix(prefix)) {
+    if (owner == 0 || owner > GRACEUI_MODS_MAX || id == nullptr || !pic::valid_key(id) ||
+        !pic::valid_prefix(prefix)) {
       return GRACEUI_REFUSED;
     }
     ensure_store(id);
@@ -842,8 +886,10 @@ GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* 
       for (const std::uint64_t ticket : dropped) {
         tell_locked(owner, consumer, Result{ticket, GRACEUI_CAPTURE_FAILED, 0, 0});
       }
+      // Under the lock, so that a capture of a key forgotten here, asked from another thread meanwhile, is never kept
+      // and then deleted (keep counts it under this lock too).
+      delete_files(id, gone);
     }
-    delete_files(id, gone);
     if (!dropped.empty()) {
       wake::signal(owner);
     }
@@ -872,8 +918,9 @@ void forget_mod(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
     const Locked locked;
     Mods& m = mods();
     m.queue.drop_mod(consumer);
-    if (m.queue.flight().mod == consumer) {
+    if (m.queue.in_flight() && m.queue.flight().mod == consumer) {
       m.flight_kept = false;
+      m.flight_gone = true;
     }
     if (owner != 0 && owner <= GRACEUI_MODS_MAX && m.ends_of[owner] == consumer) {
       m.ends[owner].clear();
@@ -997,6 +1044,18 @@ void serve() noexcept {
     }
   } catch (...) {
     log_line("a capture failed: an exception in GraceUI's thread");
+    // A flight left with its phase idle (an allocation failed while it was kept or started) is ended, so that the
+    // queue moves on rather than answering the mod busy for the session. Only this thread starts or ends one.
+    if (g_phase.load(std::memory_order_acquire) == kIdle) {
+      bool left = false;
+      {
+        const Locked locked;
+        left = mods().queue.in_flight();
+      }
+      if (left) {
+        end_flight(GRACEUI_CAPTURE_FAILED);
+      }
+    }
   }
 }
 

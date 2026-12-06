@@ -188,6 +188,18 @@ TEST_CASE("a store counts its bytes, replaces a key's, and forgets by prefix") {
   CHECK(s.count() == 0);
 }
 
+TEST_CASE("a store drops one key alone, not the keys it is a prefix of") {
+  Store s;
+  s.put("j3.s4", 10);
+  s.put("j3.s41", 20);
+  CHECK(s.drop("j3.s4"));
+  CHECK_FALSE(s.has("j3.s4"));
+  CHECK(s.has("j3.s41"));
+  CHECK(s.bytes() == 20);
+  CHECK_FALSE(s.drop("j3.s4"));
+  CHECK(s.count() == 1);
+}
+
 TEST_CASE("a store past 256 MiB is full until some are forgotten") {
   Store s;
   s.put("a", grace::pictures::kStoreLimit - 1);
