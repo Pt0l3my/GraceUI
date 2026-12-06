@@ -2763,3 +2763,15 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **For EldenNet.** The interactive showcase (S7.7.b) can be built from the space folder `en_pages_browser` already
   assembles, with no renderer of EldenNet's own: run the command from GraceUI's `web/` after `npm ci --ignore-scripts`
   (and `npm run fonts`, for the faces), with `--check`, then publish the folder. Nothing in EldenNet's code changes.
+
+## 160. A table column's tag (2026-12-06, D360; GraceUI 0.2.130, protocol 1.27)
+
+- **What changed.** A table column may name in `tag` another member of the row. Each row that holds it, as words or a
+  number and not empty, shows it as a chip after the cell's words, in game and in the browser, cut to 24 characters
+  (the 24th an ellipsis). A row without it shows nothing more and keeps no room for it. In a row's drawer the chip
+  follows the value. In game, a name too narrow for its words and the chip keeps its words and leaves the chip out. A
+  switch's and a row secret's column take none. It is a field of the topic's body, as `numeric` and `drawer` are: no
+  page lint applies, and a GraceUI older than 0.2.130 leaves it out without a word.
+- **For EldenNet** (K25, option 2): set `tag: "tag"` on the roster's Name column, and keep `tag` as a `drawer: true`
+  column so that a filter can name it; option 1's Tag column can go once EldenNet pins 0.2.130. The row's name in a
+  row action's label ("Dismiss: ‹name›") stays the first column's words alone, without the tag.

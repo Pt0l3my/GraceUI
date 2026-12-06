@@ -3,7 +3,8 @@
     "columns": [
       {
         "id": "name",
-        "label": "Keeper"
+        "label": "Keeper",
+        "tag": "standing"
       },
       {
         "id": "post",
@@ -23,6 +24,7 @@
       {
         "id": "k1",
         "name": "Orla Venn",
+        "standing": "Head keeper",
         "post": "North light",
         "ward": "set",
         "kept_days": 40,
@@ -31,6 +33,7 @@
       {
         "id": "k2",
         "name": "Tamsin Reed",
+        "standing": "Apprentice",
         "post": "Harbour wall",
         "ward": "",
         "kept_days": 12,
