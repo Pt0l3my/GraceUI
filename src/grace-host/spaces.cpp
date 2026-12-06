@@ -50,7 +50,8 @@ constinit grace::serve::Server* g_server = nullptr;
 constinit std::atomic<bool> g_start_failed{false};
 constinit std::uint64_t g_kept_revision = 1;  // the own space's revision last written to user\settings.json (GraceUI's thread)
 constinit std::uint64_t g_kept_quiet = 1;     // the quiet mods' revision last written there (D181)
-constinit std::uint64_t g_kept_pictures = 0;  // the mods with pictures off: the revision last written there (D369)
+constinit std::uint64_t g_kept_pictures = 1;  // the mods with pictures off: the revision last written there (D369),
+                                              // from the switch's first, so that no file is written unasked
 constinit std::uint64_t g_kept_bindings = 0;  // the kept hotkey bindings' revision last written there (D208)
 constinit bool g_menu_key_applied = false;    // GraceUI's thread: hotkeys.menu applied once, at the start
 constinit bool g_keep_failed = false;

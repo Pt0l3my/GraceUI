@@ -650,25 +650,25 @@ bool keep(const pic::Image& picture) {
   }
   std::filesystem::create_directories(folder, error);
   const std::filesystem::path jpg = folder / std::filesystem::path(key + ".jpg");
-  const std::filesystem::path small = folder / std::filesystem::path(key + ".thumb");
+  const std::filesystem::path thumb_file = folder / std::filesystem::path(key + ".thumb");
   std::filesystem::path jpg_part = jpg;
   jpg_part += L".part";
-  std::filesystem::path small_part = small;
-  small_part += L".part";
+  std::filesystem::path thumb_part = thumb_file;
+  thumb_part += L".part";
   std::error_code ignored;
   // Both parts written before either is moved: a key's two files are its new picture's, or its earlier one's, or gone
   // with the key from the store, never a picture with another's thumbnail.
-  if (error || !write_part(jpg_part, jpeg) || !write_part(small_part, thumb) || !move_into(jpg_part, jpg)) {
+  if (error || !write_part(jpg_part, jpeg) || !write_part(thumb_part, thumb) || !move_into(jpg_part, jpg)) {
     std::filesystem::remove(jpg_part, ignored);
-    std::filesystem::remove(small_part, ignored);
+    std::filesystem::remove(thumb_part, ignored);
     log_line("a picture of %s's could not be written to GraceUI's store", id.c_str());
     return false;
   }
   ensure_store(id);
-  if (!move_into(small_part, small)) {
-    std::filesystem::remove(small_part, ignored);
+  if (!move_into(thumb_part, thumb_file)) {
+    std::filesystem::remove(thumb_part, ignored);
     std::filesystem::remove(jpg, ignored);
-    std::filesystem::remove(small, ignored);
+    std::filesystem::remove(thumb_file, ignored);
     {
       const Locked locked;
       mods().stores[id].drop(key);  // the earlier picture's files went with it
