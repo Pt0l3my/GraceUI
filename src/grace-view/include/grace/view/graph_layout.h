@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// graph_layout.h: a graph's layout (proposal 0020 §2.4), from its body alone and the same in both views. Pure. The
+// browser view's web/src/graph/layout.ts is the reference, and fixtures/graph-cases.json holds both to the same
+// numbers: time along x, each distinct play time in order with its gap compressed by its square root, the axis
+// STEP × √(times − 1) long and centred; round the axis each group a direction the golden angle apart in the order the
+// groups first appear, a node with no group its kind's direction half a turn round, and each kind a radius of its own,
+// the first declared nearest; close nodes of one group and kind parted round the axis; a node's size grows with its
+// links.
+// Nothing random, and nothing that moves once computed (invariant 14). It is computed when a body arrives, never on the
+// present thread's frame (invariant 10).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace grace::view {
+
+struct GraphNodeIn {
+  std::string id;
+  std::string kind;
+  double t = 0;  // play time in whole seconds; anything else leaves the node out
+  std::string group;
+  bool has_group = false;
+};
+
+struct GraphLinkIn {
+  std::string from;
+  std::string to;
+};
+
+struct GraphPlaced {
+  std::string id;
+  double x = 0;
+  double y = 0;
+  double z = 0;
+  double size = 1;
+};
+
+struct GraphLayout {
+  std::vector<GraphPlaced> nodes;               // in order of time, then kind, then id
+  std::vector<std::pair<double, double>> axis;  // each distinct play time and its x, for the axis's ticks
+  double length = 0;
+  double radius = 0;
+};
+
+inline constexpr double kGraphStep = 6;
+inline constexpr double kGraphRing = 1.2;
+inline constexpr double kGraphNear = 0.6;
+inline constexpr double kGraphPart = 0.5;
+
+// Whether an id or a group has the protocol's form: [a-z0-9._/-]{1,64}.
+bool graph_id(const std::string& id);
+
+// The nodes a layout takes, in their given order: of a declared kind, an id of the protocol's form, a whole play time
+// of 0 or more, a group of the id's form if any; the first of an id twice.
+std::vector<GraphNodeIn> graph_accepted(const std::vector<std::string>& kinds, const std::vector<GraphNodeIn>& nodes);
+
+GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vector<GraphNodeIn>& nodes,
+                         const std::vector<GraphLinkIn>& links);
+
+}  // namespace grace::view
