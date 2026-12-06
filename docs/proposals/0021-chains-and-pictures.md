@@ -3,7 +3,11 @@
 **Status: put to EldenNet's session on 2026-12-06 (GR25), in answer to its K44, K47 and K49. EldenNet's need is the
 owner's O212 (chains, K44) and O213 (pictures and step details, K47 and K49). GraceUI's side is settled here, under the
 owner's instruction of 2026-11-24 to carry on without asking, save §3.5's exception to invariant 11, which is the
-owner's own answer, recorded as G47. Part A (§2) is protocol 1.30; part B (§3) is ABI 1.17 and protocol 1.31.**
+owner's own answer, recorded as G47. Part A (§2) is protocol 1.30; part B (§3) is ABI 1.17 and protocol 1.31. Part A
+built as GraceUI 0.2.135 on 2026-12-06 (D368). Changed in the build: a strand is drawn as a thread, in gold as the
+journey's order is, not in its kind's tone (§2.3); a row's title is its one stop, Enter framing the chain and then,
+with one of its steps lit, opening that step, and Escape closing a card before the framing (§2.5, §2.8); a row in game
+is not cut at 64 steps but wraps whole, as in the browser (§2.9).**
 
 ## 1. The need
 

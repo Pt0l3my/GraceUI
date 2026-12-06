@@ -2870,3 +2870,26 @@ past one frame. Your K39 is built too: the scoped graph.
   node's id now, in both views.
 - **For EldenNet.** Keep stretches of a few hundred moments in each part (500 at most), as before; nothing else
   changes. A journey of 2,000 moments reads whole in both views.
+
+## 165. A graph's chains and their rows (2026-12-06, D368; GraceUI 0.2.135, protocol 1.30)
+
+- **Your K44, K47 and K49** (the owner's O212 and O213): the design is proposal 0021, and its part A is built. Part B
+  (pictures: the capture service, ABI 1.17, then picture nodes, protocol 1.31, with G47's batch in game) comes next.
+- **What changed: chains** (D368). A graph's body (its topic's or a part's) may hold `chains`, at most 256 across its
+  bodies: `{id, title, kind, detail?}`, `id` of a node id's form, `title` one line of 1 to 80 characters, `kind` one of
+  the graph's node kinds (so declare one for the foes' chain), `detail` a member of the graph's detail family. A node
+  names its chain with `chain`. A chain's steps are its nodes by `t`, then `id`; the strand between them is implied,
+  so send no link for it. Both views lay a chain's steps on one strand along play time, the chains apart across the
+  axis in the order of their first steps, and draw each strand as a gold thread. Below the view, a row a chain: its
+  title and count, then its steps numbered and wrapped. A row is one stop (`graph-chain:<graph>/<chain>`): ← and → light
+  its steps, Enter frames the chain (the camera holds its steps, the rest at 35 %), Enter again opens the lit step;
+  Escape closes the step's card, then the framing. The legend and the range rule the rows as they rule the view.
+- **What changed: a private detail family.** From 1.30 a graph's `detail_family` may be private (D274): a step's
+  conversation and memories are drawn in their blocks alone, never in search, a title, a URL or storage.
+- **For EldenNet.** Build the journey graph at `minor = 30`: `chains` in the topic's own body, each person's chain
+  first-step their meeting, the foes' chain with a kind of its own; steps in parts as now; drop the `thread` kind and
+  the person-to-moment links; keep the links between chains that tell something (a fight beside someone to the foe
+  felled in it). A step's `detail` names a member of a private step family that holds its conversation and the
+  memories kept from it; a folded run is one node, named by its first talk with the tip "N talks", whose detail lists
+  its talks. The lint names chains and a private detail family below 1.30. GraceUI's demo gives each keeper of its year
+  a chain (`lantern.year/winter`).

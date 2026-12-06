@@ -50,6 +50,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.29 | 0.2.133 | D365 | A graph on a scoped page from a family, the scope's member drawn, begun afresh at another scope |
 | 1.29 | 0.2.134 | D366 | A burst of a graph's parts sent as a tab reads it; the chosen node kept by its id when a part changes; links faint until hovered or chosen |
 | 1.29 | 0.2.134 | D367 | A long graph drawn to its end in game: far nodes as dots, one a few pixels, each thread one line |
+| 1.30 | 0.2.135 | D368 | A graph's `chains`: each a strand of its steps with a row below the graph, framed on a press; a private `detail_family` |
 
 ## The C ABI
 
