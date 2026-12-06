@@ -1216,3 +1216,24 @@ but let's provide a setting to use virtual mouse for the stick ok the controller
 *Built (2026-12-05).* GraceUI 0.2.129, ABI 1.16: the four parts of proposal 0019 §8, settled as D353 to D357 in
 DESIGN §13. Not built in it: a window's restart test across sessions in the harness (its places are kept and read, and
 the unit tests read them back; the harness reopens a window where it was left within a session).
+
+## G47
+
+**Pictures in a graph, in game: a batch when the page opens** · *Asked by EldenNet's session for the owner (K47) and
+decided by the owner 2026-12-06, as recommended, relayed by EldenNet's session (K49)
+([proposal 0021](proposals/0021-chains-and-pictures.md) §3.5)*
+
+**Question.** The owner asked that a journey's steps show pictures rather than spheres (EldenNet's O213). In the browser
+a picture is an image from GraceUI's own server; in game it must be a texture, and invariant 11 allows no upload after
+load but the map's (G26). **(a) A batch when the page opens**: the thumbnails of the pictures a graph names are
+composed into one texture and uploaded once when its page opens, within a budget, a second exception to invariant 11
+beside G26's, counted as G26's is (recommended by EldenNet's session). **(b) Pictures in the browser only**; in game
+the lit bodies as now.
+
+**Decision (2026-12-06).** (a). GraceUI sets the budget (proposal 0021 §3.5): one texture of 2048 by 1024 pixels
+(8 MiB), the newest 210 pictures the graph's nodes name at 96 by 96 pixels each, composed on GraceUI's thread from
+their thumbnails and uploaded by the map's path, once when the page opens and again only at a later opening after a
+picture it shows has changed; the upload counter counts each. Nodes past the 210 keep their lit bodies in game; the
+browser shows every picture. Invariant 11 gains this exception.
+
+**Owner's words** (relayed in K49). "Batch when page opens".
