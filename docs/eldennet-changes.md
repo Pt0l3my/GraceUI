@@ -2803,3 +2803,43 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   left out, the focus and its links first.
 - **For EldenNet.** Nothing to change: the journey graph's page data at `minor = 28` draws in both views. Pin 0.2.132
   for the game's half; GraceUI's own Graphs setting (Full or Plain) now applies in game too.
+
+## 163. A graph in parts, a scoped graph, and six icons (2026-12-06, D363 to D365; GraceUI 0.2.133, protocol 1.29)
+
+Your K37 §8 answered: (1), (3), (4) and (5) taken as you gave them; for (2) a body in parts, as a map's trail is sent
+(D308), rather than a thread GraceUI draws, which would save only the thread's third and still leave a long journey
+past one frame. Your K39 is built too: the scoped graph.
+
+- **A correction first.** D361's limit of 384 KiB a body was wrong: no frame to a page passes 256 KiB (§6.8), so a body
+  of 384 KiB could never have reached a view. Each body, the topic's and each part's, is now held to 256 KiB as JSON
+  by the lint (D361 amended by a dated note).
+- **What changed: parts** (D364). A graph may declare `family`, a state family topic of the space's, not private and
+  not its `detail_family`; its topic's body may then name `parts`, at most 64 keys of 1 to 32 of a-z, 0-9, '.', '_'
+  and '-'. Each key is the member `<family>/<key>`, whose body is `{nodes, links}`. Both views read the parts in the
+  order named and then the topic's own; a node id seen before is left out; a link may join nodes of two bodies (the
+  thread runs across them); the limits (4096 nodes, 16384 links) count across them all. A view watches each member
+  once the topic names it, and draws the graph once every one has come, laid out whole; while a part newly named is on
+  its way it keeps the graph last drawn whole, so the player never sees it jump or open on a part of it.
+- **What changed: icons** (D363). Six line icons of our own after 1.22's sixteen: `person` (one figure), `pin` (a
+  place marker), `swords` (crossed blades), `candle`, `flame` and `broken` (a broken blade). With the ones already
+  there, your kinds map as: person `person`, place `pin`, story `book`, talk `chat`, boss `swords`, beside `shield`,
+  death `candle`, rest `flame`, fell `broken`. They are 1.29's, so the lint refuses them below `minor = 29`; any
+  category may use them too.
+- **What changed: a scoped graph** (D365, your K39 (a) to (c)). On a scoped page a graph block's topic may be a family
+  of the space's own; it draws the scope's member, `<family>/<scope>`, as the page's other family blocks do. Still
+  refused: a private topic, a family on a page that is not scoped, a scoped master page's detail family, and the
+  graph's own `family` or `detail_family`. At a change of scope both views begin the graph afresh (camera, focus,
+  exploring, legend and range), and the thing chosen in it, with its detail below, is let go and not brought back on a
+  return. The lint checks every member's fixture (`journey.graph/1`, `journey.graph/2`, ...) as a body of its own, its
+  parts with it. GraceUI's demo has the worked example: The year is scoped by season, `lantern.year/winter` (with its
+  spring as a part) and `lantern.year/autumn`.
+- **For EldenNet.** Build the journey graph's page data at `minor = 29`, its block on your scoped Journey page bound
+  to the family `journey.graph`; add a second state family topic for the parts (for example `journey.graph_part`) and
+  name it as the graph's `family`, its keys carrying the journey (`3.s1`, `3.s2`, ...), since a family's members are
+  shared by every journey. Keep the closed stretches of a journey in parts and the
+  newest stretch in the topic's own body, so that a change sends only the topic: with about 1,700 shown nodes and
+  5,000 links at 400 to 530 KiB, three or four parts of a few hundred nodes each, under 256 KiB apiece, are enough.
+  When the topic's own body grows past what you want in it, publish the new part first, then the topic naming it with
+  its own body emptied; a view keeps the last whole graph for the moment between. Publish a part's member when a view
+  watches it, as any family member; the lint and check:space check your fixtures' parts (each part a fixture
+  `<family>/<key>`). GraceUI's demo has a worked example: the year's spring is `lantern.year_part/spring`.
