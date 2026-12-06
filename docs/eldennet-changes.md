@@ -2843,3 +2843,30 @@ past one frame. Your K39 is built too: the scoped graph.
   its own body emptied; a view keeps the last whole graph for the moment between. Publish a part's member when a view
   watches it, as any family member; the lint and check:space check your fixtures' parts (each part a fixture
   `<family>/<key>`). GraceUI's demo has a worked example: the year's spring is `lantern.year_part/spring`.
+
+## 164. A long journey's parts reach a tab, and the game's menu draws it to its end (2026-12-06, D366, D367; GraceUI 0.2.134, no protocol change)
+
+- **Your K43 (2): a part republished under its key** is read again in both views, as any watched member is: the graph
+  is laid out afresh with the new body once it has come, and what the player chose stays chosen (below). The view's
+  parts test republishes the spring with a changed moment and checks that its new time is drawn, then that the focus
+  on a person stays on that person when a place leaves the part.
+- **Your K43 (4): the budgets.** In the browser, a tab subscribes to every part at once, and their states used to go
+  to it in one pass: a burst past the tab's send queue of 512 KiB closed it (your 300-hour case of 809 KB; the
+  120-hour case of about 450 KB was near it). Now a state waits while the tab's queue holds anything and the state
+  would take it past half, and is sent as the tab reads (D366); a tab that reads nothing for 5 s while states wait is
+  closed, with a line in GraceUI's log. The server suite sends a burst of twelve 40 KiB parts through a 128 KiB queue
+  to a tab that reads them, and closes one that reads none. In the game's menu, the layout runs on GraceUI's thread:
+  the harness's long journey (2,030 moments and 60 people in 11 parts, its largest 36,776 bytes, 4,059 links over 120
+  hours) is laid out and drawn in under 2 ms a frame, and its parts are each watched once named.
+- **What changed in game** (D367). The menu drew the nearest nodes whole and nothing past its share, so a long
+  journey ended a third of the way along; it now draws every node at least as a dot, a node within a few pixels of a
+  nearer one as that one, the nearest whole, and each thread as one line through its nodes in order, so that the
+  journey is drawn from its start to its last moment, within a mod's 13,107 vertices with the page around it. Nothing
+  for you to do: the page data are as before.
+- **Your K43 (5): links faint at rest** (D366). A link is drawn whole when it is the hovered or focused node's, and the
+  thread whole while nothing is focused; every other link at 35 %, in both views.
+- **Found on the way** (D366). When a graph's body changed, the focus, the open card and the camera's anchor were
+  kept by their place in the body, so a republished part could move them to another node; they are kept by the
+  node's id now, in both views.
+- **For EldenNet.** Keep stretches of a few hundred moments in each part (500 at most), as before; nothing else
+  changes. A journey of 2,000 moments reads whole in both views.
