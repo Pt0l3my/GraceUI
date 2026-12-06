@@ -55,6 +55,22 @@ name = "Grace"
 "map.label" = "#EFE7D2"     # its names on the land
 "map.area.fill" = { mix = "map.area", alpha = 0.20 }  # inside an area; never text
 "map.glow" = { mix = "gold.hi", alpha = 0.30 }        # the still halo under a mark or a line (G22 (a))
+"graph.ground" = "#0D0B09"   # a graph's space, behind everything (proposal 0020 §2.5); never text
+"graph.field" = "#2B2419"    # the still field of light behind its cluster
+"graph.floor" = { mix = "gold", alpha = 0.16 }   # the floor's rings and the time axis's lines
+"graph.key" = "#FFE6B8"      # the warm key light on its bodies and tubes
+"graph.fill" = "#7FA3C2"     # the cool fill light
+"graph.link" = "#8F8470"     # a plain link's tube
+"graph.glow" = { mix = "gold.hi", alpha = 0.32 }  # the still halo round a body, and a thread's core
+"graph.mote" = { mix = "gold.hi", alpha = 0.45 }  # the still motes of light at their depths
+"graph.plate" = "#100E0B"    # under a label, so that it reads on whatever glows behind it (invariant 13)
+"graph.label" = "#EFE7D2"    # a node's label and the time axis's words, on their plates
+"graph.tone.1" = "#E8CB7E"   # the kinds' tones (§2.5), by the order a space declares its kinds: rims and legend marks
+"graph.tone.2" = "#A9C6DA"
+"graph.tone.3" = "#E0A86A"
+"graph.tone.4" = "#A7C59B"
+"graph.tone.5" = "#D9A29A"
+"graph.tone.6" = "#BBAAD9"
 
 [variant.grace.size]
 "edge.width" = 1            # a control's border
@@ -87,9 +103,14 @@ text_min = 4.5
 edges = ["edge"]
 edge_min = 3.0
 pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"], ["map.mark", "map.halo"], ["map.thread", "map.halo"],
-         ["map.area", "map.halo"], ["map.label", "map.halo"]]  # a layer's words in any tone, on their halo (D311)
+         ["map.area", "map.halo"], ["map.label", "map.halo"],  # a layer's words in any tone, on their halo (D311)
+         ["graph.label", "graph.plate"], ["graph.tone.1", "graph.plate"], ["graph.tone.2", "graph.plate"],
+         ["graph.tone.3", "graph.plate"], ["graph.tone.4", "graph.plate"], ["graph.tone.5", "graph.plate"],
+         ["graph.tone.6", "graph.plate"], ["graph.label", "graph.ground"]]  # a graph's words on their plates (0020)
 never_text = ["rot.edge", "gold.deep", "ink.off", "rule", "rule.strong", "tint.hover", "tint.select", "map.sea",
-              "map.low", "map.high", "map.peak", "map.contour", "map.halo", "map.area.fill", "map.glow"]
+              "map.low", "map.high", "map.peak", "map.contour", "map.halo", "map.area.fill", "map.glow",
+              "graph.ground", "graph.field", "graph.floor", "graph.key", "graph.fill", "graph.link", "graph.glow",
+              "graph.mote", "graph.plate"]
 
 # ---- Fonts (§3.4): families by role; the files are fetched pinned with their OFL.txt (cmake/fonts.cmake).
 

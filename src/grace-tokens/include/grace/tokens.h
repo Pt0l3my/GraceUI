@@ -69,6 +69,22 @@ struct Palette {
   Rgba map_label;
   Rgba map_area_fill;
   Rgba map_glow;
+  Rgba graph_ground;
+  Rgba graph_field;
+  Rgba graph_floor;
+  Rgba graph_key;
+  Rgba graph_fill;
+  Rgba graph_link;
+  Rgba graph_glow;
+  Rgba graph_mote;
+  Rgba graph_plate;
+  Rgba graph_label;
+  Rgba graph_tone_1;
+  Rgba graph_tone_2;
+  Rgba graph_tone_3;
+  Rgba graph_tone_4;
+  Rgba graph_tone_5;
+  Rgba graph_tone_6;
 };
 
 struct Sizes {
@@ -129,6 +145,22 @@ inline constexpr Variant kGrace{
         Rgba{239, 231, 210, 255},  // map.label
         Rgba{169, 198, 218, 51},  // map.area.fill
         Rgba{227, 197, 121, 77},  // map.glow
+        Rgba{13, 11, 9, 255},  // graph.ground
+        Rgba{43, 36, 25, 255},  // graph.field
+        Rgba{201, 166, 90, 41},  // graph.floor
+        Rgba{255, 230, 184, 255},  // graph.key
+        Rgba{127, 163, 194, 255},  // graph.fill
+        Rgba{143, 132, 112, 255},  // graph.link
+        Rgba{227, 197, 121, 82},  // graph.glow
+        Rgba{227, 197, 121, 115},  // graph.mote
+        Rgba{16, 14, 11, 255},  // graph.plate
+        Rgba{239, 231, 210, 255},  // graph.label
+        Rgba{232, 203, 126, 255},  // graph.tone.1
+        Rgba{169, 198, 218, 255},  // graph.tone.2
+        Rgba{224, 168, 106, 255},  // graph.tone.3
+        Rgba{167, 197, 155, 255},  // graph.tone.4
+        Rgba{217, 162, 154, 255},  // graph.tone.5
+        Rgba{187, 170, 217, 255},  // graph.tone.6
     },
     {1.0f, 2.0f, 2.0f},
 };
@@ -177,6 +209,22 @@ inline constexpr Variant kClear{
         Rgba{239, 231, 210, 255},  // map.label
         Rgba{169, 198, 218, 51},  // map.area.fill
         Rgba{227, 197, 121, 77},  // map.glow
+        Rgba{13, 11, 9, 255},  // graph.ground
+        Rgba{43, 36, 25, 255},  // graph.field
+        Rgba{201, 166, 90, 41},  // graph.floor
+        Rgba{255, 230, 184, 255},  // graph.key
+        Rgba{127, 163, 194, 255},  // graph.fill
+        Rgba{143, 132, 112, 255},  // graph.link
+        Rgba{227, 197, 121, 82},  // graph.glow
+        Rgba{227, 197, 121, 115},  // graph.mote
+        Rgba{16, 14, 11, 255},  // graph.plate
+        Rgba{239, 231, 210, 255},  // graph.label
+        Rgba{232, 203, 126, 255},  // graph.tone.1
+        Rgba{169, 198, 218, 255},  // graph.tone.2
+        Rgba{224, 168, 106, 255},  // graph.tone.3
+        Rgba{167, 197, 155, 255},  // graph.tone.4
+        Rgba{217, 162, 154, 255},  // graph.tone.5
+        Rgba{187, 170, 217, 255},  // graph.tone.6
     },
     {2.0f, 3.0f, 2.0f},
 };
@@ -224,8 +272,24 @@ enum class Colour : std::uint8_t {
   map_label,
   map_area_fill,
   map_glow,
+  graph_ground,
+  graph_field,
+  graph_floor,
+  graph_key,
+  graph_fill,
+  graph_link,
+  graph_glow,
+  graph_mote,
+  graph_plate,
+  graph_label,
+  graph_tone_1,
+  graph_tone_2,
+  graph_tone_3,
+  graph_tone_4,
+  graph_tone_5,
+  graph_tone_6,
 };
-inline constexpr int kColourCount = 41;
+inline constexpr int kColourCount = 57;
 
 constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
   switch (role) {
@@ -270,6 +334,22 @@ constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
     case Colour::map_label: return palette.map_label;
     case Colour::map_area_fill: return palette.map_area_fill;
     case Colour::map_glow: return palette.map_glow;
+    case Colour::graph_ground: return palette.graph_ground;
+    case Colour::graph_field: return palette.graph_field;
+    case Colour::graph_floor: return palette.graph_floor;
+    case Colour::graph_key: return palette.graph_key;
+    case Colour::graph_fill: return palette.graph_fill;
+    case Colour::graph_link: return palette.graph_link;
+    case Colour::graph_glow: return palette.graph_glow;
+    case Colour::graph_mote: return palette.graph_mote;
+    case Colour::graph_plate: return palette.graph_plate;
+    case Colour::graph_label: return palette.graph_label;
+    case Colour::graph_tone_1: return palette.graph_tone_1;
+    case Colour::graph_tone_2: return palette.graph_tone_2;
+    case Colour::graph_tone_3: return palette.graph_tone_3;
+    case Colour::graph_tone_4: return palette.graph_tone_4;
+    case Colour::graph_tone_5: return palette.graph_tone_5;
+    case Colour::graph_tone_6: return palette.graph_tone_6;
   }
   return Rgba{};
 }
@@ -316,6 +396,22 @@ inline constexpr const char* kColourName[] = {
     "map.label",
     "map.area.fill",
     "map.glow",
+    "graph.ground",
+    "graph.field",
+    "graph.floor",
+    "graph.key",
+    "graph.fill",
+    "graph.link",
+    "graph.glow",
+    "graph.mote",
+    "graph.plate",
+    "graph.label",
+    "graph.tone.1",
+    "graph.tone.2",
+    "graph.tone.3",
+    "graph.tone.4",
+    "graph.tone.5",
+    "graph.tone.6",
 };
 
 enum class Font : std::uint8_t {

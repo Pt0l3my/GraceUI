@@ -158,6 +158,105 @@ const MapBounds* SpaceDescription::map(std::string_view id) const noexcept {
   return nullptr;
 }
 
+bool check_graphs(const protocol::SpacePages& pages, std::string& why) {
+  const auto graph_id = [](const std::string& id, std::size_t most, bool slash) {
+    if (id.empty() || id.size() > most) {
+      return false;
+    }
+    return std::all_of(id.begin(), id.end(), [&](char ch) {
+      return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-' ||
+             (slash && ch == '/');
+    });
+  };
+  const auto topic_of = [&](const std::string& id) -> const protocol::TopicInfo* {
+    const auto t = std::find_if(pages.topics.begin(), pages.topics.end(),
+                                [&](const protocol::TopicInfo& x) { return x.id == id; });
+    return t == pages.topics.end() ? nullptr : &*t;
+  };
+  std::vector<std::string> ids;
+  static const std::vector<protocol::GraphInfo> kNone;
+  for (const protocol::GraphInfo& g : pages.graphs ? *pages.graphs : kNone) {
+    const std::string where = "graph " + g.id;
+    if (!graph_id(g.id, 32, false) || std::find(ids.begin(), ids.end(), g.id) != ids.end() || g.name.empty()) {
+      why = where + ": its id is 1 to 32 of a-z, 0-9, '.', '_' and '-', once a space, and it has a name (D361)";
+      return false;
+    }
+    ids.push_back(g.id);
+    std::vector<std::string> kinds;
+    for (const protocol::GraphKind& k : g.kinds) {
+      if (!graph_id(k.id, 64, true) || k.name.empty() || std::find(kinds.begin(), kinds.end(), k.id) != kinds.end()) {
+        why = where + ": its kinds are 1 to 16, each id of a-z, 0-9, '.', '_', '/' and '-' once, with a name (D361)";
+        return false;
+      }
+      kinds.push_back(k.id);
+    }
+    std::vector<std::string> links;
+    for (const protocol::GraphLinkKind& l : g.links) {
+      if (!graph_id(l.id, 64, true) || l.name.empty() || std::find(links.begin(), links.end(), l.id) != links.end()) {
+        why = where + ": its link kinds are 1 to 8, each id once, with a name (D361)";
+        return false;
+      }
+      links.push_back(l.id);
+    }
+    if (kinds.empty() || links.empty()) {
+      why = where + ": it has a kind of node and a kind of link at least (D361)";
+      return false;
+    }
+    if (g.detail_family) {
+      const protocol::TopicInfo* t = topic_of(*g.detail_family);
+      if (t == nullptr || !t->family.value_or(false) || t->private_.value_or(false)) {
+        why = where + ": its detail family is a family topic of the space's, not private (D361)";
+        return false;
+      }
+    }
+  }
+  const auto blocks_ok = [&](const std::vector<protocol::PageSection>& sections) {
+    for (const protocol::PageSection& section : sections) {
+      std::vector<const protocol::PageBlock*> all;  // pointers into the section itself, never into a copy
+      for (const protocol::PageBlock& b : section.blocks) {
+        all.push_back(&b);
+      }
+      if (section.advanced) {
+        for (const protocol::PageBlock& b : *section.advanced) {
+          all.push_back(&b);
+        }
+      }
+      for (const protocol::PageBlock* b : all) {
+        if (b->component != protocol::Component::graph) {
+          continue;
+        }
+        const protocol::Json* named = b->props && b->props->is_object() && b->props->contains("graph")
+                                          ? &(*b->props)["graph"] : nullptr;
+        if (named == nullptr || !named->is_string() ||
+            std::find(ids.begin(), ids.end(), named->get<std::string>()) == ids.end()) {
+          why = "a graph block names one of the space's graphs in props.graph (D361)";
+          return false;
+        }
+        const protocol::TopicInfo* t = b->topic ? topic_of(*b->topic) : nullptr;
+        if (t == nullptr || t->shape != protocol::TopicShape::state || t->family.value_or(false) ||
+            t->private_.value_or(false) || t->id == "settings" || t->id == "space.state") {
+          why = "a graph block's topic is a state topic of the space's own, neither a family nor private (D361)";
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  for (const protocol::Page& p : pages.pages) {
+    if (p.sections && !blocks_ok(*p.sections)) {
+      return false;
+    }
+    if (p.tabs) {
+      for (const protocol::PageTab& tab : *p.tabs) {
+        if (!blocks_ok(tab.sections)) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
 bool check_maps(const protocol::SpacePages& pages, std::string& why) {
   if (!pages.maps) {
     return true;

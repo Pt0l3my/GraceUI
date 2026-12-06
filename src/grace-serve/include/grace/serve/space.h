@@ -86,6 +86,12 @@ struct SpaceDescription {
 // neither a family, private, settings nor space.state, and no two maps' the same. False, with the words why, if not.
 bool check_maps(const protocol::SpacePages& pages, std::string& why);
 
+// A space's graphs as registration holds them (D361, proposal 0020): ids of 1 to 32 of a-z, 0-9, '.', '_' and '-', each
+// once; 1 to 16 kinds and 1 to 8 link kinds, each id of [a-z0-9._/-] once; a detail family a family topic of the
+// space's, not private; and every graph block naming one of them, its topic a state topic of the space's own, neither a
+// family, private, settings nor space.state. False, with the words why, if not.
+bool check_graphs(const protocol::SpacePages& pages, std::string& why);
+
 // The framework's topic that carries a space's page data to a view (D166): every space has it, answered by the server.
 inline constexpr std::string_view kPagesTopic = "pages";
 

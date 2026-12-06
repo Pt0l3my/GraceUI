@@ -1132,14 +1132,17 @@ TEST_CASE("a space's foot: its categories pinned to the rail's bottom under a ru
   const Item* lamps = text_at(open, "Lamps");
   const Item* handbook = text_at(open, "Handbook");
   const Item* isle = text_at(open, "The isle");
+  const Item* year = text_at(open, "The year");
   REQUIRE(records_open != nullptr);
   REQUIRE(lamps != nullptr);
   REQUIRE(handbook != nullptr);
   REQUIRE(isle != nullptr);
+  REQUIRE(year != nullptr);
   CHECK(records_open->rect.y < records->rect.y);
   CHECK(lamps->rect.y < handbook->rect.y);
   CHECK(handbook->rect.y < isle->rect.y);
-  CHECK(isle->rect.y > 1000);  // its last page at the bottom
+  CHECK(isle->rect.y < year->rect.y);
+  CHECK(year->rect.y > 1000);  // its last page at the bottom
   // Registration refuses a foot before a category that is not of it.
   auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
   std::reverse(pages.categories.begin(), pages.categories.end());

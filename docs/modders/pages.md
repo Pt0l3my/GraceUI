@@ -29,6 +29,7 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 | `[space]` | The space's id and name, its commands and their kinds, its quick switches and its scope |
 | `[[topic]]` | Each topic its pages draw: a state (one body, replaced) or a stream (rows, appended) |
 | `[[map]]` | The maps its pages draw, each with its levels, heights and revision topic (1.24), its layers (1.25) and its glow level (1.26) |
+| `[[graph]]` | The graphs its pages draw, each with its kinds of node and of link, its time axis's words and its detail family (1.28) |
 | `[[category]]` | The rail's categories, in order, and the pages each lists |
 | `[[setting]]` | Every setting, with its one home page ([The settings description](settings.md)) |
 | `[[page]]` | Each page, with its tabs or sections, under `[[page.tabs]]`, `[[page.sections]]` and `[[page.actions]]` |
@@ -137,6 +138,44 @@ arrows step to the next the way they point, Enter shows its detail and Escape go
 every mark is drawn with its layer's line icon and its glow, from sprites baked into the atlas at warm-up (0.2.89,
 D313), and a line as one stroke with its glow, thinned on screen and drawn coarser rather than torn when a map holds
 more than the menu can draw (0.2.92, D316).
+
+## `[[graph]]`
+
+A graph the space's pages draw with a `graph` block (1.28, D361): things and the links between them, laid out in 3D
+with play time along one axis, in the browser view. GraceUI places every node itself, from the node's time, kind and
+group alone, the same way each time; the space never sends a position. GraceUI's demo space declares one, `year`, an
+invented year of the lantern keepers, on its page The year.
+
+| Field | Meaning |
+|---|---|
+| `id` | 1 to 32 of a-z, 0-9, `.`, `_` and `-`, unique in the space; at most 4 graphs |
+| `name` | The graph's name, for its legend and its canvas's label |
+| `kinds` | The kinds of node, 1 to 16, in order, the first nearest the time axis: each `{id, name, icon, shown}`, `icon` one of the category icons (D277) and `shown = false` to keep that kind out of the drawing until the player adds it in the legend |
+| `links` | The kinds of link, 1 to 8: each `{id, name, style}`, `style` `line` (the default) or `thread`, drawn heavier and in gold, for the order things came in |
+| `time` | The time axis's words, 1 to 32 characters ("Play time" if none) |
+| `detail_family` | A family of the space's own: a node's `detail` opens that family's member `<family>/<detail>` in the page's sections below the graph, as a map item's detail does (D312) |
+
+The block names the graph and is bound to a state topic of the space's own: `{ kind = "component", component =
+"graph", topic = "lantern.year", props = { graph = "year" } }`. Its body is `{nodes, links}`:
+
+- a **node**: `id` (1 to 64 of a-z, 0-9, `.`, `_`, `/` and `-`, once, and the same from one publish to the next, so
+  that the focus and the view keep their place), `kind` (one declared), `label` (one line, at most 64 characters),
+  `t` (whole seconds of play, 0 or more), and optionally `group` (nodes of one group sit together round the axis, as
+  a region would), `detail` (a member of the detail family) and `tip` (one line, at most 160 characters);
+- a **link**: `{from, to, kind}`, between two nodes of the body, of a declared link kind.
+
+At most 4096 nodes and 16384 links, and at most 384 KiB as JSON: a topic reaches a tab as one frame, and GraceUI
+closes a tab whose queue passes 512 KiB. A node of a kind not declared, and a link to a node the body does not hold,
+are left out, never guessed at, and the lint names both in your fixtures. Send only what the player has reached: the
+legend counts what you send, and nothing else (invariant 2).
+
+**Pointer and keys.** A drag turns the graph, a drag with the right button or Shift held moves it, and the wheel zooms.
+On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the links of the one chosen, Enter opens it (its
+`detail` below the graph, or else a card beside it with its kind, time, tip and links), Escape lets it go, + and −
+zoom, Q and E turn, Page Up and Page Down tilt, and Home shows it whole. The legend shows or hides a kind for the moment
+and a range narrows the play time; neither is sent to the space. The player's setting GraceUI › Menu › Graphs chooses
+the full look or a plain one, flat discs and lines, for a weaker PC. In game, 0.2.131 shows the section's title and
+"Shown in the browser view." until the menu's own half (0.2.132).
 
 ## `[[category]]`
 
@@ -259,7 +298,7 @@ tree from `space/space.toml`, with `--minor 22` for its floor, GraceUI 0.2.70.
 
 ## The lint's rules, in short
 
-The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 10:
+The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 11:
 1. Ids are unique.
 2. The rail lists every page in its category, the foot last.
 3. A page has tabs or sections, an increment or a tag, three to five help steps, and Related links that exist.
@@ -272,6 +311,8 @@ The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 10:
 10. Maps are well formed, each with a revision topic of its own, and a map block names one, bound to its revision;
     a map's layers, now topic and seen command are the space's own, its glow a full, soft and off choice of its
     settings, and every item in the fixtures keeps its rules.
+11. Graphs are well formed, a graph block names one and draws a state topic of the space's own, its detail family is
+    the space's, and every node and link in the fixtures is whole, within the limits.
 
 A page that needs something no component offers asks GraceUI for it: only GraceUI adds a component, in both views at
 once, with the protocol minor that brings it.

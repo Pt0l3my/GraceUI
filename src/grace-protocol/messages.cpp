@@ -176,6 +176,23 @@ bool from_string(std::string_view text, MapTone& out) noexcept {
   return false;
 }
 
+std::string_view to_string(GraphLinkStyle value) noexcept {
+  static constexpr std::array<std::string_view, 2> kNames = {"line", "thread"};
+  const auto index = static_cast<std::size_t>(value);
+  return index < kNames.size() ? kNames[index] : std::string_view("");
+}
+
+bool from_string(std::string_view text, GraphLinkStyle& out) noexcept {
+  static constexpr std::array<std::string_view, 2> kNames = {"line", "thread"};
+  for (std::size_t i = 0; i < kNames.size(); ++i) {
+    if (kNames[i] == text) {
+      out = static_cast<GraphLinkStyle>(i);
+      return true;
+    }
+  }
+  return false;
+}
+
 std::string_view to_string(TopicShape value) noexcept {
   static constexpr std::array<std::string_view, 2> kNames = {"state", "stream"};
   const auto index = static_cast<std::size_t>(value);
@@ -194,13 +211,13 @@ bool from_string(std::string_view text, TopicShape& out) noexcept {
 }
 
 std::string_view to_string(Component value) noexcept {
-  static constexpr std::array<std::string_view, 18> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map"};
+  static constexpr std::array<std::string_view, 19> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map", "graph"};
   const auto index = static_cast<std::size_t>(value);
   return index < kNames.size() ? kNames[index] : std::string_view("");
 }
 
 bool from_string(std::string_view text, Component& out) noexcept {
-  static constexpr std::array<std::string_view, 18> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map"};
+  static constexpr std::array<std::string_view, 19> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map", "graph"};
   for (std::size_t i = 0; i < kNames.size(); ++i) {
     if (kNames[i] == text) {
       out = static_cast<Component>(i);
@@ -2833,6 +2850,171 @@ Json encode(const MapInfo& in) {
   return out;
 }
 
+bool decode(const Json& in, GraphKind& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "id", true, path, e)) {
+    const std::string p = path.empty() ? std::string("id") : path + ".id";
+    if (!read_id(*v, out.id, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "name", true, path, e)) {
+    const std::string p = path.empty() ? std::string("name") : path + ".name";
+    if (!read_string(*v, 32, out.name, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "icon", true, path, e)) {
+    const std::string p = path.empty() ? std::string("icon") : path + ".icon";
+    if (!read_enum(*v, out.icon, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "shown", false, path, e)) {
+    const std::string p = path.empty() ? std::string("shown") : path + ".shown";
+    out.shown.emplace();
+    if (!read_bool(*v, *out.shown, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const GraphKind& in) {
+  Json out = Json::object();
+  out["id"] = Json(in.id);
+  out["name"] = Json(in.name);
+  out["icon"] = Json(to_string(in.icon));
+  if (in.shown) {
+    out["shown"] = Json(*in.shown);
+  }
+  return out;
+}
+
+bool decode(const Json& in, GraphLinkKind& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "id", true, path, e)) {
+    const std::string p = path.empty() ? std::string("id") : path + ".id";
+    if (!read_id(*v, out.id, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "name", true, path, e)) {
+    const std::string p = path.empty() ? std::string("name") : path + ".name";
+    if (!read_string(*v, 32, out.name, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "style", false, path, e)) {
+    const std::string p = path.empty() ? std::string("style") : path + ".style";
+    out.style.emplace();
+    if (!read_enum(*v, *out.style, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const GraphLinkKind& in) {
+  Json out = Json::object();
+  out["id"] = Json(in.id);
+  out["name"] = Json(in.name);
+  if (in.style) {
+    out["style"] = Json(to_string(*in.style));
+  }
+  return out;
+}
+
+bool decode(const Json& in, GraphInfo& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "id", true, path, e)) {
+    const std::string p = path.empty() ? std::string("id") : path + ".id";
+    if (!read_id(*v, out.id, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "name", true, path, e)) {
+    const std::string p = path.empty() ? std::string("name") : path + ".name";
+    if (!read_string(*v, 64, out.name, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "kinds", true, path, e)) {
+    const std::string p = path.empty() ? std::string("kinds") : path + ".kinds";
+    if (!read_list(*v, 16, out.kinds, p, e, [&](const Json& v, GraphKind& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "links", true, path, e)) {
+    const std::string p = path.empty() ? std::string("links") : path + ".links";
+    if (!read_list(*v, 8, out.links, p, e, [&](const Json& v, GraphLinkKind& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "time", false, path, e)) {
+    const std::string p = path.empty() ? std::string("time") : path + ".time";
+    out.time.emplace();
+    if (!read_string(*v, 32, *out.time, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "detail_family", false, path, e)) {
+    const std::string p = path.empty() ? std::string("detail_family") : path + ".detail_family";
+    out.detail_family.emplace();
+    if (!read_id(*v, *out.detail_family, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const GraphInfo& in) {
+  Json out = Json::object();
+  out["id"] = Json(in.id);
+  out["name"] = Json(in.name);
+  out["kinds"] = [&] { Json a = Json::array(); for (const auto& x : in.kinds) { a.push_back(encode(x)); } return a; }();
+  out["links"] = [&] { Json a = Json::array(); for (const auto& x : in.links) { a.push_back(encode(x)); } return a; }();
+  if (in.time) {
+    out["time"] = Json(*in.time);
+  }
+  if (in.detail_family) {
+    out["detail_family"] = Json(*in.detail_family);
+  }
+  return out;
+}
+
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -2947,6 +3129,15 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "graphs", false, path, e)) {
+    const std::string p = path.empty() ? std::string("graphs") : path + ".graphs";
+    out.graphs.emplace();
+    if (!read_list(*v, 4, *out.graphs, p, e, [&](const Json& v, GraphInfo& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2976,6 +3167,9 @@ Json encode(const SpacePages& in) {
   }
   if (in.maps) {
     out["maps"] = [&] { Json a = Json::array(); for (const auto& x : *in.maps) { a.push_back(encode(x)); } return a; }();
+  }
+  if (in.graphs) {
+    out["graphs"] = [&] { Json a = Json::array(); for (const auto& x : *in.graphs) { a.push_back(encode(x)); } return a; }();
   }
   return out;
 }

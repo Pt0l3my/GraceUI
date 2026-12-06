@@ -102,7 +102,8 @@ class Seeded(unittest.TestCase):
     def test_since_a_minor_of_the_protocols(self):  # D331
         self.refused('{ name = "flow", type = "type.page_flow", optional = true, since = 23 }',
                      '{ name = "flow", type = "type.page_flow", optional = true, since = 99 }', "since is a minor")
-        self.refused('since = { map = 24 }', 'since = { atlas = 24 }', "since names a value of its")
+        self.refused('since = { map = 24, graph = 28 }', 'since = { atlas = 24, graph = 28 }',
+                     "since names a value of its")
 
 
 class Since(unittest.TestCase):

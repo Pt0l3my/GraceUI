@@ -132,6 +132,10 @@ shape = "state"
 id = "isle.now"  # the keepers' play time now, in seconds (D309): {now}
 shape = "state"
 
+[[topic]]
+id = "lantern.year"  # the keepers' year as a graph (D361): {nodes, links}
+shape = "state"
+
 # ---- The isle (D296, D300): invented land of our own, its east quarter not shown until revision 1. grace-dev and the
 # web tests answer its tiles from web/src/map/island.ts and its C++ copy.
 
@@ -152,6 +156,27 @@ now_topic = "isle.now"  # the timeline runs to it (D309)
 seen_command = "isle.seen"  # sent {map, shown_ms} when the player closes the isle they saw (D310)
 glow = "isle.glow"  # its glow level, full, soft or off (D314)
 
+# ---- The keepers' year (D361, proposal 0020): an invented year as a graph, its places with a lamp opening that lamp.
+
+[[graph]]
+id = "year"
+name = "The keepers' year"
+kinds = [  # the first nearest the axis; talks left out until the player adds them
+  { id = "event", name = "Events", icon = "spark" },
+  { id = "person", name = "People", icon = "people" },
+  { id = "story", name = "Stories", icon = "book" },
+  { id = "place", name = "Places", icon = "map" },
+  { id = "talk", name = "Talks", icon = "chat", shown = false },
+]
+links = [
+  { id = "met", name = "Met at" },
+  { id = "part", name = "Took part" },
+  { id = "at", name = "Happened at" },
+  { id = "then", name = "Then", style = "thread" },
+]
+time = "Play time"
+detail_family = "lantern.lamp"  # a place with a lamp opens it below the graph
+
 [[category]]
 id = "lanterns"
 name = "Lanterns"
@@ -161,7 +186,8 @@ icon = "lamp"  # its line icon on the rail (D277), after the category's other fi
 [[category]]
 id = "records"
 name = "Records"
-pages = ["demo.log", "demo.festival", "demo.lamps", "demo.lightings", "demo.handbook", "demo.workbench", "demo.map"]
+pages = ["demo.log", "demo.festival", "demo.lamps", "demo.lightings", "demo.handbook", "demo.workbench", "demo.map",
+         "demo.year"]
 foot = true  # at the rail's foot, under a rule (D248)
 icon = "book"
 
@@ -537,6 +563,17 @@ related = ["demo.overview"]
 help.purpose = "Look over the isle the lanterns stand on."
 help.steps = ["Drag the land to move it, and turn or tilt it with the right button held.", "Zoom with the wheel, or with + and − on the focused map.", "Press Home on the map to see the whole isle again.", "Choose a lantern on the map to see its lamp below it."]
 sections = [{ id = "isle", title = "The isle", blocks = [{ kind = "component", component = "map", topic = "isle.revision", props = { map = "isle" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }, { id = "shown", title = "When the isle opens", blocks = [{ kind = "settings", keys = ["isle.walk_shown"] }] }, { id = "glow", title = "Glow", blocks = [{ kind = "settings", keys = ["isle.glow"] }] }]
+
+[[page]]
+id = "demo.year"
+category = "records"
+name = "The year"
+description = "The keepers' year in 3D: who they met, where, and what happened, in the order it came."
+increment = "0.2"
+related = ["demo.map", "demo.keepers"]
+help.purpose = "Look over the keepers' year: its people, places, stories and events, linked as they came."
+help.steps = ["Drag the graph to turn it, with the right button held to move it, and zoom with the wheel.", "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.", "Show or hide a kind in the legend, or narrow the play time with the range.", "Choose a place with a lamp to see the lamp below the graph."]
+sections = [{ id = "year", title = "The year", blocks = [{ kind = "component", component = "graph", topic = "lantern.year", props = { graph = "year" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }]
 
 [[page]]
 id = "demo.lightings"

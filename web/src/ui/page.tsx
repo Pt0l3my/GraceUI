@@ -524,10 +524,14 @@ export function PageView() {
   const sections = sectionsOf(page, step);
   // A map's chosen item (D307): its layer's detail family's blocks draw its member; until one is chosen, a section of
   // such blocks alone is not shown, as a master page's detail waits for its row (D215).
-  const mapFamilies = sections.flatMap((s) => [...s.blocks, ...(s.advanced ?? [])])
+  const pageBlocks = sections.flatMap((s) => [...s.blocks, ...(s.advanced ?? [])]);
+  const mapFamilies = [...pageBlocks
     .filter((b) => b.component === "map" && typeof b.props?.map === "string")
     .flatMap((b) => pages?.maps?.find((m) => m.id === b.props?.map)?.layers ?? [])
-    .flatMap((l) => (l.detail_family !== undefined ? [l.detail_family] : []));
+    .flatMap((l) => (l.detail_family !== undefined ? [l.detail_family] : [])),
+  // A graph's chosen node, the same way (D361).
+  ...pageBlocks.filter((b) => b.component === "graph" && typeof b.props?.graph === "string")
+    .flatMap((b) => pages?.graphs?.find((g) => g.id === b.props?.graph)?.detail_family ?? [])];
   const choiceAt = `${space}/${page.id}`;
   const mapChoice: MapChoice | null = mapFamilies.length === 0 ? null : {
     families: mapFamilies, chosen: mapChosen.at === choiceAt ? mapChosen.chosen : null,

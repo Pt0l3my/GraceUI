@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 27;
-inline constexpr std::string_view kProtocolVersion = "1.27";
+inline constexpr std::uint32_t kProtocolMinor = 28;
+inline constexpr std::string_view kProtocolVersion = "1.28";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -146,6 +146,13 @@ enum class MapTone : std::uint8_t {
 std::string_view to_string(MapTone value) noexcept;
 bool from_string(std::string_view text, MapTone& out) noexcept;
 
+enum class GraphLinkStyle : std::uint8_t {
+  line,
+  thread,
+};
+std::string_view to_string(GraphLinkStyle value) noexcept;
+bool from_string(std::string_view text, GraphLinkStyle& out) noexcept;
+
 enum class TopicShape : std::uint8_t {
   state,
   stream,
@@ -172,6 +179,7 @@ enum class Component : std::uint8_t {
   wizard_steps,
   key_value_list,
   map,
+  graph,
 };
 std::string_view to_string(Component value) noexcept;
 bool from_string(std::string_view text, Component& out) noexcept;
@@ -683,6 +691,40 @@ struct MapInfo {
 bool decode(const Json& in, MapInfo& out, const std::string& path, DecodeError& e);
 Json encode(const MapInfo& in);
 
+// A kind of a graph's nodes (1.28, D361): its legend's words, its icon, and whether it is drawn when the graph opens.
+struct GraphKind {
+  std::string id{};
+  std::string name{};
+  Icon icon{};
+  std::optional<bool> shown{};
+  bool operator==(const GraphKind&) const = default;
+};
+bool decode(const Json& in, GraphKind& out, const std::string& path, DecodeError& e);
+Json encode(const GraphKind& in);
+
+// A kind of a graph's links (1.28, D361): its words, and whether it is drawn as a plain link or as the thread of time.
+struct GraphLinkKind {
+  std::string id{};
+  std::string name{};
+  std::optional<GraphLinkStyle> style{};
+  bool operator==(const GraphLinkKind&) const = default;
+};
+bool decode(const Json& in, GraphLinkKind& out, const std::string& path, DecodeError& e);
+Json encode(const GraphLinkKind& in);
+
+// A graph a space's pages may draw (1.28, D361, proposal 0020): its topic's body {nodes, links}, laid out by GraceUI alone, the same in both views, with play time along one axis.
+struct GraphInfo {
+  std::string id{};
+  std::string name{};
+  std::vector<GraphKind> kinds{};
+  std::vector<GraphLinkKind> links{};
+  std::optional<std::string> time{};
+  std::optional<std::string> detail_family{};
+  bool operator==(const GraphInfo&) const = default;
+};
+bool decode(const Json& in, GraphInfo& out, const std::string& path, DecodeError& e);
+Json encode(const GraphInfo& in);
+
 // A space's page data (§2.5): its rail, its pages, the topics and commands they use, and the protocol minor its components need.
 struct SpacePages {
   std::string space{};
@@ -698,6 +740,7 @@ struct SpacePages {
   std::optional<std::vector<QuickSwitch>> quick{};
   std::optional<SpaceScope> scope{};
   std::optional<std::vector<MapInfo>> maps{};
+  std::optional<std::vector<GraphInfo>> graphs{};
   bool operator==(const SpacePages&) const = default;
 };
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e);

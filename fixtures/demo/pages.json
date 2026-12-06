@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 27,
+  "minor": 28,
   "categories": [
     {
       "id": "lanterns",
@@ -23,7 +23,8 @@
         "demo.lightings",
         "demo.handbook",
         "demo.workbench",
-        "demo.map"
+        "demo.map",
+        "demo.year"
       ],
       "foot": true,
       "icon": "book"
@@ -705,6 +706,56 @@
       ]
     },
     {
+      "id": "demo.year",
+      "category": "records",
+      "name": "The year",
+      "description": "The keepers' year in 3D: who they met, where, and what happened, in the order it came.",
+      "help": {
+        "purpose": "Look over the keepers' year: its people, places, stories and events, linked as they came.",
+        "steps": [
+          "Drag the graph to turn it, with the right button held to move it, and zoom with the wheel.",
+          "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.",
+          "Show or hide a kind in the legend, or narrow the play time with the range.",
+          "Choose a place with a lamp to see the lamp below the graph."
+        ]
+      },
+      "related": [
+        "demo.map",
+        "demo.keepers"
+      ],
+      "increment": "0.2",
+      "sections": [
+        {
+          "id": "year",
+          "title": "The year",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "graph",
+              "topic": "lantern.year",
+              "props": {
+                "graph": "year"
+              }
+            }
+          ]
+        },
+        {
+          "id": "lamp",
+          "title": "The lamp chosen",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "key_value_list",
+              "topic": "lantern.lamp",
+              "props": {
+                "field": "facts"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "demo.lightings",
       "category": "records",
       "name": "Lightings",
@@ -1112,6 +1163,10 @@
     {
       "id": "isle.now",
       "shape": "state"
+    },
+    {
+      "id": "lantern.year",
+      "shape": "state"
     }
   ],
   "commands": [
@@ -1243,6 +1298,61 @@
       "now_topic": "isle.now",
       "seen_command": "isle.seen",
       "glow": "isle.glow"
+    }
+  ],
+  "graphs": [
+    {
+      "id": "year",
+      "name": "The keepers' year",
+      "kinds": [
+        {
+          "id": "event",
+          "name": "Events",
+          "icon": "spark"
+        },
+        {
+          "id": "person",
+          "name": "People",
+          "icon": "people"
+        },
+        {
+          "id": "story",
+          "name": "Stories",
+          "icon": "book"
+        },
+        {
+          "id": "place",
+          "name": "Places",
+          "icon": "map"
+        },
+        {
+          "id": "talk",
+          "name": "Talks",
+          "icon": "chat",
+          "shown": false
+        }
+      ],
+      "links": [
+        {
+          "id": "met",
+          "name": "Met at"
+        },
+        {
+          "id": "part",
+          "name": "Took part"
+        },
+        {
+          "id": "at",
+          "name": "Happened at"
+        },
+        {
+          "id": "then",
+          "name": "Then",
+          "style": "thread"
+        }
+      ],
+      "time": "Play time",
+      "detail_family": "lantern.lamp"
     }
   ]
 }

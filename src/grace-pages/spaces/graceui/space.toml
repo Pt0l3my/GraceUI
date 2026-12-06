@@ -103,6 +103,18 @@ effect = "now"
 availability = "live"
 
 [[setting]]
+key = "ui.menu.graphs"
+type = "choice"
+default = "full"
+choices = [{ value = "full", label = "Full" }, { value = "plain", label = "Plain" }]
+label = "Graphs"
+help = "Full draws a mod's graphs lit, with depth and glow. Plain draws flat discs and lines, lighter for a weaker PC."
+synonyms = ["graph", "3D", "glow", "lighter", "performance"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
 key = "ui.menu.reduce_motion"
 type = "bool"
 default = false
@@ -257,7 +269,8 @@ blocks = [{ kind = "settings", keys = ["ui.scale", "ui.menu.theme"] }]
 [[page.sections]]
 id = "comfort"
 title = "Comfort"
-blocks = [{ kind = "settings", keys = ["ui.menu.reduce_motion", "ui.menu.plain_text", "ui.menu.table_rows"] }]
+blocks = [{ kind = "settings", keys = ["ui.menu.reduce_motion", "ui.menu.plain_text", "ui.menu.table_rows",
+                                      "ui.menu.graphs"] }]
 
 [[page.sections]]
 id = "screen"

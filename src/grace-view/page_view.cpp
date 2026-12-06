@@ -10485,6 +10485,19 @@ std::vector<std::string> PageView::map_detail_families() const {
         continue;
       }
       for (const protocol::PageBlock& block : *blocks) {
+        if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::graph &&
+            pages_.graphs) {
+          // A graph's node opens its detail family's member as a map's mark does (D361); until a node is chosen,
+          // in game where the graph is the browser's for now, the detail's section waits unshown.
+          const std::string id = prop_text(block, "graph");
+          for (const protocol::GraphInfo& graph : *pages_.graphs) {
+            if (graph.id == id && graph.detail_family &&
+                std::find(out.begin(), out.end(), *graph.detail_family) == out.end()) {
+              out.push_back(*graph.detail_family);
+            }
+          }
+          continue;
+        }
         if (block.kind != protocol::BlockKind::component || block.component != protocol::Component::map) {
           continue;
         }
@@ -10503,7 +10516,7 @@ std::vector<std::string> PageView::map_detail_families() const {
 }
 
 bool PageView::map_detail_waiting(const protocol::PageSection& section) const {
-  if (!pages_.maps) {
+  if (!pages_.maps && !pages_.graphs) {
     return false;
   }
   const std::vector<std::string> families = map_detail_families();

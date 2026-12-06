@@ -142,6 +142,9 @@ Status Registry::add(std::uint64_t owner, std::string_view mod_id, const Registr
   if (!serve::check_maps(pages, why)) {
     return Status::refused;  // what the tile route holds a request to (D296, D299)
   }
+  if (!serve::check_graphs(pages, why)) {
+    return Status::refused;  // a graph's declaration and blocks whole (D361)
+  }
   if (!in.takes_tiles && pages.maps && !pages.maps->empty()) {
     why = "its maps need ABI 1.12, which asks the mod for their tiles (D298)";
     return Status::refused;
