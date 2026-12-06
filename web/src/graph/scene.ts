@@ -69,6 +69,7 @@ export interface SceneLink {
 
 export interface SceneState {
   shown: boolean[];  // per node: left out by the legend or the time range when false
+  faint?: boolean[]; // per node: outside the chain the player framed (1.30, proposal 0021 §2.5), it falls back
   focus: number;     // −1 for none
   hover: number;
   glow: number;      // 0, 0.5 or 1 (the space's glow level, D314)
@@ -621,7 +622,7 @@ export class GraphScene {
       const tone = c.tones[node.tone % c.tones.length]!;
       const cell = this.cells.get(node.icon) ?? [0, 0, 0, 0];
       const emphasis = i === state.focus ? 2 : i === state.hover ? 1 : 0;
-      const dim = state.focus >= 0 && i !== state.focus && !neighbours.has(i) ? 1 : 0;
+      const dim = (state.focus >= 0 && i !== state.focus && !neighbours.has(i)) || state.faint?.[i] === true ? 1 : 0;
       inst.set([node.x, node.y, node.z, NODE_RADIUS * node.size, tone[0], tone[1], tone[2], cell[0], cell[1], cell[2],
                 cell[3], emphasis, dim, state.shown[i] === false ? 0 : 1], o);
     });
@@ -681,8 +682,9 @@ export class GraphScene {
       // The lead's links full, the thread full while none is led to, the rest faint (D366, linkAlpha).
       const lead = state.focus >= 0 ? state.focus : state.hover;
       const lit = lead >= 0 && (l.a === lead || l.b === lead);
+      const back = state.faint?.[l.a] === true || state.faint?.[l.b] === true ? 0.35 : 1;  // outside a framed chain
       linkData.set([a.x, a.y, a.z, b.x, b.y, b.z, l.thread ? 0.085 : 0.042, l.thread ? 0.9 : lit ? 0.75 : 0.25,
-                    linkAlpha(l, lead), l.thread ? 1 : 0], linkCount * LSTRIDE);
+                    linkAlpha(l, lead) * back, l.thread ? 1 : 0], linkCount * LSTRIDE);
       ++linkCount;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.linkBuf);

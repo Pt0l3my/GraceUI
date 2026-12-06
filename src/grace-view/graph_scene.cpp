@@ -255,6 +255,30 @@ GraphOrbit graph_panned(const GraphOrbit& o, float dx, float dy, float height) n
   return out;
 }
 
+GraphOrbit graph_fit(const GraphOrbit& o, std::span<const m4::Vec3> points, float aspect) noexcept {
+  if (points.empty()) {
+    return o;
+  }
+  m4::Vec3 lo{points[0]};
+  m4::Vec3 hi{points[0]};
+  for (const m4::Vec3& p : points) {
+    for (std::size_t k = 0; k < 3; ++k) {
+      lo[k] = std::min(lo[k], p[k]);
+      hi[k] = std::max(hi[k], p[k]);
+    }
+  }
+  const m4::Vec3 target{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+  float r = 0;
+  for (const m4::Vec3& p : points) {
+    r = std::max(r, std::hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]));
+  }
+  const float tan = std::tan(kGraphFovY / 2) * std::min(1.0f, std::max(aspect, 0.2f));
+  GraphOrbit out = o;
+  out.target = target;
+  out.distance = std::max((r + 1) / tan, 3.0f);
+  return out;
+}
+
 GraphOrbit graph_zoomed(const GraphOrbit& o, float factor) noexcept {
   GraphOrbit out = o;
   out.distance = o.distance / factor;

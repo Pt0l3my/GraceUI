@@ -63,4 +63,11 @@ std::vector<GraphNodeIn> graph_accepted(const std::vector<std::string>& kinds, c
 GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vector<GraphNodeIn>& nodes,
                          const std::vector<GraphLinkIn>& links);
 
+// Each chain's steps (1.30, proposal 0021 §2.1), in the order of `layout.chains`: the places in `layout.nodes` of the
+// nodes naming it (`chain_of[i]` the chain of layout.nodes[i], empty for none; `t_of[i]` its time), in order of time,
+// then id. As the browser's chainSteps.
+std::vector<std::vector<std::size_t>> graph_chain_steps(const GraphLayout& layout,
+                                                        const std::vector<std::string>& chain_of,
+                                                        const std::vector<double>& t_of);
+
 }  // namespace grace::view

@@ -2,6 +2,7 @@
 // gives them (its expect, filled in by web/tools/graph-cases.ts), so that both views draw the same graph.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -24,8 +25,8 @@ Json read_cases() {
   return Json::parse(text.str());
 }
 
-// A node of the body as the browser's parser hands it on: an id, kind, group or chain that is not a string, or a time that is
-// not a number, leaves it out (the reference's typeof checks).
+// A node of the body as the browser's parser hands it on: an id, kind, group or chain that is not a string, or a time
+// that is not a number, leaves it out (the reference's typeof checks).
 GraphNodeIn node_of(const Json& j) {
   GraphNodeIn n;
   n.id = j.contains("id") && j["id"].is_string() ? j["id"].get<std::string>() : std::string();
@@ -113,4 +114,34 @@ TEST_CASE("a graph's layout: the same body twice gives the same places; nothing 
     CHECK(a.nodes[i].y == b.nodes[i].y);
     CHECK(a.nodes[i].z == b.nodes[i].z);
   }
+}
+
+TEST_CASE("each chain's steps (1.30): in the strands' order, each by time, then id; a node of no chain in none") {
+  const std::vector<GraphNodeIn> nodes{{"b2", "event", 50, "", false, "c.b", true},
+                                       {"a1", "person", 10, "", false, "c.a", true},
+                                       {"a3", "event", 30, "", false, "c.a", true},
+                                       {"a2", "place", 30, "", false, "c.a", true},
+                                       {"b1", "person", 20, "", false, "c.b", true},
+                                       {"loose", "event", 25, "", false, "", false}};
+  const GraphLayout l = layout_graph({"event", "person", "place"}, nodes, {});
+  CHECK(l.chains == std::vector<std::string>{"c.a", "c.b"});
+  std::vector<std::string> chain_of;
+  std::vector<double> t_of;
+  for (const GraphPlaced& p : l.nodes) {
+    const auto n = std::find_if(nodes.begin(), nodes.end(), [&](const GraphNodeIn& x) { return x.id == p.id; });
+    chain_of.push_back(n->chain);
+    t_of.push_back(n->t);
+  }
+  const auto steps = graph_chain_steps(l, chain_of, t_of);
+  REQUIRE(steps.size() == 2);
+  std::vector<std::string> a;
+  for (const std::size_t i : steps[0]) {
+    a.push_back(l.nodes[i].id);
+  }
+  std::vector<std::string> b;
+  for (const std::size_t i : steps[1]) {
+    b.push_back(l.nodes[i].id);
+  }
+  CHECK(a == std::vector<std::string>{"a1", "a2", "a3"});
+  CHECK(b == std::vector<std::string>{"b1", "b2"});
 }

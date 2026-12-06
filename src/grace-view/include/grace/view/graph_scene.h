@@ -115,6 +115,9 @@ GraphOrbit graph_turned(const GraphOrbit& o, float dx, float dy, float width) no
 GraphOrbit graph_panned(const GraphOrbit& o, float dx, float dy, float height) noexcept;
 // Zoomed by a factor, above 1 nearer.
 GraphOrbit graph_zoomed(const GraphOrbit& o, float factor) noexcept;
+// The view that frames some points (a chain's steps, proposal 0021 §2.5): its yaw and pitch kept, its target their
+// middle, its distance the one that holds them all with a body's margin, at least 3. As the browser's graphFit.
+GraphOrbit graph_fit(const GraphOrbit& o, std::span<const m4::Vec3> points, float aspect) noexcept;
 
 // The camera's projection onto a frame.
 struct GraphProjection {

@@ -195,7 +195,7 @@ function icon(ctx: CanvasRenderingContext2D, name: string, cx: number, cy: numbe
 /** The plain look: flat discs with their icons and plain lines, far first, on the graph's ground. */
 export function drawPlain(ctx: CanvasRenderingContext2D, nodes: readonly SceneNode[], links: readonly SceneLink[],
                           at: readonly OnScreen[], shown: readonly boolean[], colours: GraphColours, focus: number,
-                          hover: number, width: number, height: number): void {
+                          hover: number, width: number, height: number, faint?: readonly boolean[]): void {
   const css = (c: readonly number[]): string =>
     `rgb(${Math.round(c[0]! * 255)} ${Math.round(c[1]! * 255)} ${Math.round(c[2]! * 255)} / ${c[3] ?? 1})`;
   ctx.fillStyle = css(colours.ground);
@@ -208,7 +208,7 @@ export function drawPlain(ctx: CanvasRenderingContext2D, nodes: readonly SceneNo
     }
     const lead = focus >= 0 ? focus : hover;
     ctx.strokeStyle = l.thread ? colours.toneCss[0]! : css(colours.link);
-    ctx.globalAlpha = linkAlpha(l, lead);
+    ctx.globalAlpha = linkAlpha(l, lead) * (faint?.[l.a] === true || faint?.[l.b] === true ? 0.35 : 1);
     ctx.lineWidth = l.thread ? 2.5 : 1.25;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -222,6 +222,7 @@ export function drawPlain(ctx: CanvasRenderingContext2D, nodes: readonly SceneNo
     const p = at[i]!;
     const n = nodes[i]!;
     const r = Math.max(p.r, 5);
+    ctx.globalAlpha = faint?.[i] === true ? 0.35 : 1;  // outside a framed chain (proposal 0021 §2.5)
     ctx.fillStyle = colours.plate;
     ctx.strokeStyle = colours.toneCss[n.tone % colours.toneCss.length]!;
     ctx.lineWidth = i === focus ? 3 : i === hover ? 2.5 : 1.75;
@@ -240,4 +241,5 @@ export function drawPlain(ctx: CanvasRenderingContext2D, nodes: readonly SceneNo
       ctx.stroke();
     }
   }
+  ctx.globalAlpha = 1;
 }

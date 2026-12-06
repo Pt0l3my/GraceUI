@@ -408,6 +408,18 @@ top:scope	Season	This winter
 top:quick	Quick switches		
 section:year	The year		
 graph:year			
+graph-chain:year/keeper.person-00	Orla Venn	Off	
+graph-chain:year/keeper.person-05	Hale Corrin	Off	
+graph-chain:year/keeper.person-07	Mira Fenn	Off	
+graph-chain:year/keeper.person-02	Ada Marsh	Off	
+graph-chain:year/keeper.person-09	Edda Lowe	Off	
+graph-chain:year/keeper.person-10	Rook Pellam	Off	
+graph-chain:year/keeper.person-04	Wren Ashby	Off	
+graph-chain:year/keeper.person-03	Bram Holt	Off	
+graph-chain:year/keeper.person-11	Sabine Orr	Off	
+graph-chain:year/keeper.person-06	Ivo Tarn	Off	
+graph-chain:year/keeper.person-01	Tamsin Reed	Off	
+graph-chain:year/keeper.person-08	Cass Dunmore	Off	
 graph-kind:year/event	Events	On	
 graph-kind:year/person	People	On	
 graph-kind:year/story	Stories	On	

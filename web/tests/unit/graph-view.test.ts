@@ -72,7 +72,8 @@ test("a body in parts (D364): the parts' first, in order, then the topic's own; 
 });
 
 // The same cases as grace-view's graph_scene_tests.cpp, "chains".
-test("chains (1.30): whole or left out, the first of an id, across the parts; a node's chain let go if none holds it", () => {
+test("chains (1.30): whole or left out, the first of an id, across the parts; a node's chain let go if none "
+     + "holds it", () => {
   const part = { chains: [{ id: "c.orla", title: "Orla Venn", kind: "person", detail: "orla" }],
     nodes: [{ id: "orla", kind: "person", label: "Orla Venn", t: 60, chain: "c.orla" }], links: [] };
   const topic = {

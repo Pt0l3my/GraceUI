@@ -5488,6 +5488,14 @@ TEST_CASE("the graph in game: nothing until published, then its stops, its walk 
       names.push_back(e.name + "\t" + e.label + "\t" + e.value);
     }
   }
+  // Its chains' rows (1.30, proposal 0021): one a keeper, in the order of their first steps, none framed.
+  REQUIRE(names.size() == 20);
+  for (std::size_t i = 1; i <= 12; ++i) {
+    CHECK(names[i].starts_with("graph-chain:year/keeper.person-"));
+    CHECK(names[i].ends_with("\tOff"));
+  }
+  CHECK(names[1] == "graph-chain:year/keeper.person-00\tOrla Venn\tOff");
+  names.erase(names.begin() + 1, names.begin() + 13);
   CHECK(names == std::vector<std::string>{"graph:year\t\t", "graph-kind:year/event\tEvents\tOn",
                                           "graph-kind:year/person\tPeople\tOn", "graph-kind:year/story\tStories\tOn",
                                           "graph-kind:year/place\tPlaces\tOn", "graph-kind:year/talk\tTalks\tOff",
@@ -5549,6 +5557,58 @@ TEST_CASE("the graph in game: nothing until published, then its stops, its walk 
     from = e.name == "graph-from:year" ? e.value : from;
   }
   CHECK(from == "11 min of play");
+}
+
+TEST_CASE("a graph's chains in game: a row each, its steps lit in turn, the chain framed, then a step opened "
+          "(1.30, proposal 0021)") {
+  PageView view = loaded("demo", "demo.year");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  const auto has = [&](std::string_view words) { return list.text.find(words) != std::string::npos; };
+  const auto value = [&](std::string_view name) {
+    std::string out;
+    for (const PageView::Element& e : view.structure()) {
+      out = e.name == name ? e.value : out;
+    }
+    return out;
+  };
+  with_fixture_topics(view, "demo");
+  lay();
+  // Drawn below the graph: the keeper's row, its title and its count of shown steps (the talks hidden at first).
+  CHECK(has("Orla Venn"));
+  CHECK(has(" steps"));
+  const std::string row = "graph-chain:year/keeper.person-00";
+  REQUIRE(down_to(view, row));
+  lay();
+  CHECK(has("Show the chain, then open the step"));
+  // → lights its first shown step, and the next; the graph's status says each.
+  press(view, Key::right);
+  const std::string first = view.graph_status("year");
+  CHECK_FALSE(first.empty());
+  press(view, Key::right);
+  CHECK(view.graph_status("year") != first);
+  press(view, Key::left);
+  CHECK(view.graph_status("year") == first);
+  // Enter frames the chain: its row's value On; again, with a step of it lit, opens that step's card.
+  press(view, Key::activate);
+  CHECK(value(row) == "On");
+  CHECK(view.graph_status("year") == first);  // a step of it was lit: kept
+  press(view, Key::activate);
+  lay();
+  CHECK(has("Linked to "));
+  // Esc closes the card first, then lets the framing go, then is Escape as ever.
+  press(view, Key::back);
+  lay();
+  CHECK_FALSE(has("Linked to "));
+  CHECK(value(row) == "On");
+  press(view, Key::back);
+  CHECK(value(row) == "Off");
+  CHECK(view.focused() == row);
+  // Hiding a kind hides its steps from the rows too: a chain of people alone keeps its row.
+  REQUIRE(down_to(view, "graph-kind:year/event"));
+  press(view, Key::activate);
+  lay();
+  CHECK(value(row) == "Off");
 }
 
 TEST_CASE("a graph in parts in game: its parts watched once named, drawn once whole, the last whole kept while a "

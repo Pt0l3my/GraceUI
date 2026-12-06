@@ -2782,6 +2782,12 @@ void PageView::rebuild() {
           const protocol::GraphInfo* info = graph_info(id);
           if (GraphState* st = info != nullptr ? graph_read(id, block) : nullptr; st != nullptr) {
             focus_.push_back({FocusKind::graph, id, 0, &block});
+            // Its chains' rows (1.30, proposal 0021 §2.8): one stop each, a chain none of whose steps is shown none.
+            for (std::size_t c = 0; c < st->steps.size() && c < st->layout.chains.size(); ++c) {
+              if (!graph_row(*st, c).empty()) {
+                focus_.push_back({FocusKind::graph_chain, id + "/" + st->layout.chains[c], c, &block});
+              }
+            }
             for (std::size_t k = 0; k < info->kinds.size(); ++k) {
               focus_.push_back({FocusKind::graph_kind, id + "/" + info->kinds[k].id, k, &block});
             }
@@ -3006,8 +3012,10 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
   static constexpr const char* kKind[] = {"action", "tab", "section", "advanced", "setting", "shortcut", "related",
                                           "cell", "row", "section-action", "field", "submit", "secret", "item", "editor",
                                           "filter", "link", "part", "paging", "drawer", "share", "flow", "map",
-                                          "map-layer", "map-time", "graph", "graph-kind", "graph-from", "graph-to"};
-  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::graph_to) + 1, "a name for every focus kind");
+                                          "map-layer", "map-time", "graph", "graph-kind", "graph-from", "graph-to",
+                                          "graph-chain"};
+  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::graph_chain) + 1,
+                "a name for every focus kind");
   const Focus& f = focus_[index];
   return std::string(kKind[static_cast<int>(f.kind)]) + ":" + f.id;
 }
@@ -3697,6 +3705,21 @@ std::vector<PageView::Element> PageView::structure() const {
           e.label = info->kinds[f.index].name;
           const auto st = graph_state_.find(graph);
           e.value = st != graph_state_.end() && st->second.hidden.count(info->kinds[f.index].id) != 0 ? "Off" : "On";
+        }
+        break;
+      }
+      case FocusKind::graph_chain: {
+        // Its title, and whether it is framed, as the browser's pressed button.
+        const std::size_t slash = f.id.find('/');
+        const auto st = graph_state_.find(f.id.substr(0, slash));
+        if (st != graph_state_.end()) {
+          const std::string chain = f.id.substr(slash + 1);
+          for (const GraphChain& c : st->second.body.chains) {
+            if (c.id == chain) {
+              e.label = c.title;
+            }
+          }
+          e.value = st->second.framed == chain ? "On" : "Off";
         }
         break;
       }
@@ -6174,6 +6197,7 @@ Action PageView::input_body(const Input& in) {
         case FocusKind::graph_kind:
         case FocusKind::graph_from:
         case FocusKind::graph_to:
+        case FocusKind::graph_chain:
           return {};  // handled in input, before here: Enter begins moving it (D303), shows or hides a layer (D312)
         case FocusKind::row_action:
           return row_action(f);
@@ -7661,6 +7685,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         return 1 - k;
       };
       const auto alpha_of = [](float a) { return static_cast<std::uint8_t>(std::clamp(a, 0.0f, 255.0f)); };
+      // Outside the chain the player framed, things fall back (proposal 0021 §2.5), as the browser's dim.
+      const auto back_of = [&](std::size_t i) {
+        return !st.framed.empty() && st.body.nodes[st.node_of[i]].chain != st.framed ? 0.35f : 1.0f;
+      };
       const auto tone_of = [](std::size_t k) {
         return static_cast<Colour>(static_cast<int>(Colour::graph_tone_1) + static_cast<int>(k % 6));
       };
@@ -7755,11 +7783,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         for (std::size_t j = 0; j < st.plan.thread.size(); ++j) {
           const GraphOnScreen& p = st.at[st.plan.thread[j]];
           line[j] = MapScreenPoint{p.x, p.y, st.plan.thread_lift[j] != 0};
-          shade[j] = full ? clear_of_fog(p.depth) : 1.0f;
+          shade[j] = (full ? clear_of_fog(p.depth) : 1.0f) * back_of(st.plan.thread[j]);
         }
         const auto n = static_cast<std::uint32_t>(line.size());
         if (!full) {
-          c.polyline(line.data(), n, std::round(2.5f * s * 2) / 2, Colour::graph_tone_1, alpha_of(255 * dim), false);
+          c.polyline(line.data(), n, std::round(2.5f * s * 2) / 2, Colour::graph_tone_1, alpha_of(255 * dim), false,
+                     shade.data());
         } else {
           if (st.plan.thread_glow) {
             c.polyline(line.data(), n, 7.0f * s, Colour::gold, alpha_of(60 * dim), false, shade.data());
@@ -7776,7 +7805,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const GraphOnScreen& a = st.at[st.plan.as[l.a]];
         const GraphOnScreen& b = st.at[st.plan.as[l.b]];
         const bool lit = st.focus >= 0 && (static_cast<int>(l.a) == st.focus || static_cast<int>(l.b) == st.focus);
-        const float dim = lit || (l.thread && st.focus < 0) ? 1.0f : 0.35f;
+        const float dim = (lit || (l.thread && st.focus < 0) ? 1.0f : 0.35f) * std::min(back_of(l.a), back_of(l.b));
         const float clear = clear_of_fog((a.depth + b.depth) / 2);
         const MapScreenPoint line[2] = {{a.x, a.y, false}, {b.x, b.y, false}};
         if (!full) {
@@ -7797,7 +7826,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const float r = std::max(p.r, 3 * s);
         const Colour tone = tone_of(st.kind_of[i]);
         const bool focused = static_cast<int>(i) == st.focus;
-        const float clear = clear_of_fog(p.depth);
+        const float clear = clear_of_fog(p.depth) * back_of(i);
         const protocol::Icon icon = info.kinds[st.kind_of[i]].icon;
         if (full) {
           const std::size_t size = r > 14 * s ? 1 : 0;
@@ -7939,6 +7968,100 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           ly += std::round(th + 4 * s);
         }
         y_at = card_top + card_h + std::round(10 * s);
+      }
+      // The chains' rows (1.30, proposal 0021 §2.4), as the browser's: each its title with its kind's tone and its
+      // count of shown steps, then those steps numbered from 1 among all of its own, each its tone and its label,
+      // wrapped to the width beside the title, never scrolled sideways; the lit one (the focus) marked in gold.
+      st.step_hits.clear();
+      {
+        const float rh = std::round((pad_mode_ ? 44.0f : 32.0f) * s);
+        const float rgap = std::round(8 * s);
+        const float rpad = std::round(8 * s);
+        const float rsw = std::round(14 * s);
+        const float chip = std::round(12 * s);
+        for (std::size_t ci = 0; ci < st.steps.size() && ci < st.layout.chains.size(); ++ci) {
+          const std::vector<std::size_t> shown_steps = graph_row(st, ci);
+          if (shown_steps.empty()) {
+            continue;
+          }
+          const GraphChain* chain = nullptr;
+          for (const GraphChain& g : st.body.chains) {
+            chain = g.id == st.layout.chains[ci] ? &g : chain;
+          }
+          if (chain == nullptr) {
+            continue;
+          }
+          std::size_t kind_at = 0;
+          for (std::size_t k = 0; k < info.kinds.size(); ++k) {
+            kind_at = info.kinds[k].id == chain->kind ? k : kind_at;
+          }
+          const bool framed = st.framed == chain->id;
+          const std::string count = shown_steps.size() == 1 ? std::string("1 step")
+                                                            : std::to_string(shown_steps.size()) + " steps";
+          const float tw = chip + rsw + rgap + c.width(chain->title, TypeRole::ui_sm) + rgap +
+                           c.width(count, TypeRole::ui_sm) + chip;
+          const Rect title{x + rpad, y_at + rpad, std::min(tw, w - 2 * rpad), rh};
+          // The steps beside the title, wrapped to the row's width.
+          struct Placed {
+            Rect r;
+            std::size_t node;
+            std::string number;
+          };
+          std::vector<Placed> placed;
+          const float sx0 = std::min(title.right() + rgap, x + w - rpad);
+          float sx = sx0;
+          float sy = title.y;
+          for (const std::size_t i : shown_steps) {
+            const auto& all = st.steps[ci];
+            const std::string number = std::to_string(std::find(all.begin(), all.end(), i) - all.begin() + 1);
+            const std::string& label = st.body.nodes[st.node_of[i]].label;
+            const float ew = std::min(std::round(8 * s) + c.width(number, TypeRole::ui_sm) + std::round(4 * s) + rsw +
+                                          std::round(4 * s) + c.width(label, TypeRole::ui_sm) + std::round(8 * s),
+                                      x + w - rpad - sx0);
+            if (sx > sx0 && sx + ew > x + w - rpad) {
+              sx = sx0;
+              sy += rh + std::round(4 * s);
+            }
+            placed.push_back(Placed{Rect{sx, sy, ew, rh}, i, number});
+            sx += ew + rgap;
+          }
+          const float bottom = std::max(title.bottom(), placed.empty() ? title.bottom() : placed.back().r.bottom());
+          const Rect row{x, y_at, w, bottom + rpad - y_at};
+          c.fill(row, Colour::ground_1, std::round(2 * s));
+          c.stroke(row, framed ? Colour::gold : Colour::edge, std::max(1.0f, std::round(s)), std::round(2 * s));
+          c.fill(title, framed ? Colour::ground_3 : Colour::ground_2, std::round(2 * s));
+          c.stroke(title, Colour::edge, std::max(1.0f, std::round(s)), std::round(2 * s));
+          const Rect swatch{title.x + chip, title.y + (rh - rsw) / 2, rsw, rsw};
+          c.circle(swatch, tone_of(kind_at));
+          const float name_x = swatch.right() + rgap;
+          const float name_w = std::min(c.width(chain->title, TypeRole::ui_sm), title.right() - name_x);
+          c.text(chain->title, TypeRole::ui_sm, name_x, title.y + (rh - th) / 2, name_w + 1,
+                 framed ? Colour::ink_hi : Colour::ink_body);
+          c.text(count, TypeRole::ui_sm, name_x + name_w + rgap, title.y + (rh - th) / 2,
+                 std::max(0.0f, title.right() - name_x - name_w - rgap), Colour::ink_mute);
+          const std::string stop = id + "/" + chain->id;
+          hit(title, Scope::page, focus_index(FocusKind::graph_chain, stop));
+          for (const Placed& p : placed) {
+            const bool lit = static_cast<int>(p.node) == st.focus;
+            if (lit) {
+              c.fill(p.r, Colour::ground_3, std::round(2 * s));
+              c.stroke(p.r, Colour::gold_hi, std::max(1.0f, std::round(s)), std::round(2 * s));
+            }
+            float px = p.r.x + std::round(8 * s);
+            const float nw = c.width(p.number, TypeRole::ui_sm);
+            c.text(p.number, TypeRole::ui_sm, px, p.r.y + (rh - th) / 2, nw + 1, Colour::ink_mute);
+            px += nw + std::round(4 * s);
+            c.circle(Rect{px, p.r.y + (rh - rsw) / 2, rsw, rsw}, tone_of(st.kind_of[p.node]));
+            px += rsw + std::round(4 * s);
+            c.text(st.body.nodes[st.node_of[p.node]].label, TypeRole::ui_sm, px, p.r.y + (rh - th) / 2,
+                   std::max(0.0f, p.r.right() - px - std::round(4 * s)), lit ? Colour::ink_hi : Colour::ink_body);
+            st.step_hits.push_back(GraphState::StepHit{p.r, static_cast<int>(p.node), ci});
+          }
+          if (page_focus(FocusKind::graph_chain, stop)) {
+            c.focused(title);
+          }
+          y_at = row.bottom() + std::round(8 * s);
+        }
       }
       // The legend: each kind with its count within the range, shown or hidden for the moment.
       const float h = std::round((pad_mode_ ? 44.0f : 32.0f) * s);
@@ -10089,6 +10212,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                               "PgUp PgDn  Zoom    R  Whole graph    Esc  Back";
       } else if (f.kind == FocusKind::graph_kind) {
         hints = "Enter  Show or hide    Esc  Back";
+      } else if (f.kind == FocusKind::graph_chain) {
+        hints = pad_mode_ ? "← →  Steps    A  Show the chain, then open the step    B  Back"
+                          : "← →  Steps    Enter  Show the chain, then open the step    Esc  Back";
       } else if (f.kind == FocusKind::graph_from || f.kind == FocusKind::graph_to) {
         hints = "← →  Earlier or later    Esc  Back";
       } else if (f.kind == FocusKind::map_layer) {
@@ -11377,6 +11503,28 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
     st.neighbours[a].push_back(b);
     st.neighbours[b].push_back(a);
   }
+  // Each chain's steps, and its strand: a thread through them in order (1.30, proposal 0021), as the browser's.
+  {
+    std::vector<std::string> chain_of(st.layout.nodes.size());
+    std::vector<double> t_of(st.layout.nodes.size());
+    for (std::size_t i = 0; i < st.layout.nodes.size(); ++i) {
+      const GraphNode& n = st.body.nodes[st.node_of[i]];
+      chain_of[i] = n.has_chain ? n.chain : std::string();
+      t_of[i] = n.t;
+    }
+    st.steps = graph_chain_steps(st.layout, chain_of, t_of);
+    for (const std::vector<std::size_t>& s : st.steps) {
+      for (std::size_t k = 1; k < s.size(); ++k) {
+        st.links.push_back(GraphLinkAt{s[k - 1], s[k], true});
+        st.neighbours[s[k - 1]].push_back(s[k]);
+        st.neighbours[s[k]].push_back(s[k - 1]);
+      }
+    }
+  }
+  for (std::vector<std::size_t>& list : st.neighbours) {
+    std::sort(list.begin(), list.end());
+    list.erase(std::unique(list.begin(), list.end()), list.end());
+  }
   if (!st.hidden_set) {
     for (const protocol::GraphKind& k : info->kinds) {
       if (k.shown == false) {
@@ -11394,6 +11542,10 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
   st.anchor = now_at(anchor_id);
   if (st.anchor < 0) {
     st.anchor_at = -1;
+  }
+  if (!st.framed.empty() &&
+      std::find(st.layout.chains.begin(), st.layout.chains.end(), st.framed) == st.layout.chains.end()) {
+    st.framed.clear();  // a chain gone lets go its framing
   }
   graph_shown(*info, st);
   st.said = graph_said(*info, st, st.focus);  // its words for what it is now: its links may have changed
@@ -11469,6 +11621,41 @@ void PageView::graph_open(const std::string& graph, const protocol::GraphInfo& i
   st.card = node;  // its card: its kind, time, tip and links
 }
 
+std::vector<std::size_t> PageView::graph_row(const GraphState& st, std::size_t chain) {
+  std::vector<std::size_t> out;
+  if (chain < st.steps.size()) {
+    for (const std::size_t i : st.steps[chain]) {
+      if (i < st.shown.size() && st.shown[i]) {
+        out.push_back(i);
+      }
+    }
+  }
+  return out;
+}
+
+void PageView::graph_frame(const protocol::GraphInfo& info, GraphState& st, const std::string& chain) {
+  st.framed = chain;
+  const auto c = std::find(st.layout.chains.begin(), st.layout.chains.end(), chain);
+  if (chain.empty() || c == st.layout.chains.end()) {
+    st.framed.clear();
+    return;
+  }
+  const std::vector<std::size_t> s = graph_row(st, static_cast<std::size_t>(c - st.layout.chains.begin()));
+  if (s.empty()) {
+    return;
+  }
+  if (st.focus < 0 || std::find(s.begin(), s.end(), static_cast<std::size_t>(st.focus)) == s.end()) {
+    graph_focus_on(info, st, static_cast<int>(s.front()), false);
+  }
+  std::vector<m4::Vec3> points;
+  for (const std::size_t i : s) {
+    const GraphPlaced& p = st.layout.nodes[i];
+    points.push_back({static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+  }
+  st.orbit = graph_clamp(graph_fit(st.orbit, points, st.frame.w / std::max(st.frame.h, 1.0f)),
+                         GraphExtent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)});
+}
+
 std::string PageView::graph_status(std::string_view graph) const {
   const auto st = graph_state_.find(graph);
   return st == graph_state_.end() ? std::string() : st->second.said;
@@ -11496,6 +11683,51 @@ bool PageView::graph_key(const Input& in) {
             st.card = -1;
           }
         }
+      }
+      return true;
+    }
+    if (f.kind == FocusKind::graph_chain &&
+        (in.key == Key::left || in.key == Key::right || in.key == Key::activate || in.key == Key::back)) {
+      // A chain's row (proposal 0021 §2.8): ← and → light its shown steps in turn; Enter frames the chain, and once
+      // framed with one of its steps lit opens that step, as the browser's; Escape lets the framing go.
+      const std::size_t slash = f.id.find('/');
+      const std::string graph = f.id.substr(0, slash);
+      const std::string chain = f.id.substr(slash + 1);
+      GraphState& st = graph_state_[graph];
+      const protocol::GraphInfo* info = graph_info(graph);
+      if (in.key == Key::back && st.framed.empty() && st.card < 0) {
+        return false;  // nothing framed or open: Escape as ever
+      }
+      if (info == nullptr) {
+        return true;
+      }
+      graph_shown(*info, st);
+      const std::vector<std::size_t> s = graph_row(st, f.index);
+      const auto lit = std::find(s.begin(), s.end(), static_cast<std::size_t>(std::max(st.focus, 0)));
+      const bool in_row = st.focus >= 0 && lit != s.end();
+      if (in.key == Key::left || in.key == Key::right) {
+        if (!s.empty()) {
+          const std::size_t at = static_cast<std::size_t>(lit - s.begin());
+          const std::size_t next = !in_row ? (in.key == Key::right ? 0 : s.size() - 1)
+                                   : in.key == Key::right ? std::min(at + 1, s.size() - 1)
+                                                          : (at == 0 ? 0 : at - 1);
+          graph_focus_on(*info, st, static_cast<int>(s[next]), false);
+        }
+        return true;
+      }
+      if (in.repeat) {
+        return true;
+      }
+      if (in.key == Key::back) {
+        if (st.card >= 0) {
+          st.card = -1;  // the step's card first, then the framing
+        } else {
+          graph_frame(*info, st, {});
+        }
+      } else if (st.framed == chain && in_row) {
+        graph_open(graph, *info, st, st.focus);
+      } else {
+        graph_frame(*info, st, st.framed == chain ? std::string() : chain);
       }
       return true;
     }
@@ -11655,6 +11887,29 @@ bool PageView::graph_pointer(const Pointer& in) {
   };
   switch (in.kind) {
     case Pointer::Kind::press: {
+      // A step in a chain's row (proposal 0021 §2.4): lit and opened, its row the page's focus.
+      if (!editing() && !capture_open()) {
+        for (auto& [gid, st] : graph_state_) {
+          for (const GraphState::StepHit& hit : st.step_hits) {
+            if (in.x >= hit.r.x && in.x < hit.r.right() && in.y >= hit.r.y && in.y < hit.r.bottom()) {
+              const protocol::GraphInfo* info = graph_info(gid);
+              if (info == nullptr || hit.chain >= st.layout.chains.size()) {
+                return true;
+              }
+              const std::string stop = gid + "/" + st.layout.chains[hit.chain];
+              for (std::size_t i = 0; i < focus_.size(); ++i) {
+                if (focus_[i].kind == FocusKind::graph_chain && focus_[i].id == stop) {
+                  scope_ = Scope::page;
+                  page_focus_ = i;
+                }
+              }
+              graph_focus_on(*info, st, hit.node, false);
+              graph_open(gid, *info, st, hit.node);
+              return true;
+            }
+          }
+        }
+      }
       const std::string id = graph_at(in.x, in.y);
       if (id.empty() || editing() || capture_open()) {
         return false;

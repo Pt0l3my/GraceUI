@@ -85,6 +85,25 @@ export function accepted(kinds: readonly string[], nodes: readonly LayoutNode[])
   return out;
 }
 
+/**
+ * Each chain's steps (1.30, proposal 0021 §2.1), in the order of `chains` (the layout's, its strands'): the places in
+ * `nodes` (the layout's order) of the nodes naming it, in order of their time, then id. A chain's strand joins them in
+ * that order, and its row lists them so; grace-view's graph_chain_steps gives the same.
+ */
+export function chainSteps(chains: readonly string[], nodes: readonly { id: string; t: number; chain?: string }[]):
+    number[][] {
+  const at = new Map(chains.map((c, i) => [c, i]));
+  const out: number[][] = chains.map(() => []);
+  nodes.forEach((n, i) => {
+    const c = n.chain !== undefined ? at.get(n.chain) : undefined;
+    if (c !== undefined) out[c]!.push(i);
+  });
+  for (const steps of out) {
+    steps.sort((a, b) => nodes[a]!.t - nodes[b]!.t || (nodes[a]!.id < nodes[b]!.id ? -1 : 1));
+  }
+  return out;
+}
+
 export function layoutGraph(kinds: readonly string[], nodes: readonly LayoutNode[],
                             links: readonly LayoutLink[]): GraphLayout {
   const kindOf = new Map<string, number>();

@@ -150,4 +150,29 @@ GraphLayout layout_graph(const std::vector<std::string>& kinds, const std::vecto
   return out;
 }
 
+std::vector<std::vector<std::size_t>> graph_chain_steps(const GraphLayout& layout,
+                                                        const std::vector<std::string>& chain_of,
+                                                        const std::vector<double>& t_of) {
+  std::unordered_map<std::string, std::size_t> at;
+  for (std::size_t c = 0; c < layout.chains.size(); ++c) {
+    at.emplace(layout.chains[c], c);
+  }
+  std::vector<std::vector<std::size_t>> out(layout.chains.size());
+  for (std::size_t i = 0; i < layout.nodes.size() && i < chain_of.size() && i < t_of.size(); ++i) {
+    const auto c = chain_of[i].empty() ? at.end() : at.find(chain_of[i]);
+    if (c != at.end()) {
+      out[c->second].push_back(i);
+    }
+  }
+  for (std::vector<std::size_t>& steps : out) {
+    std::stable_sort(steps.begin(), steps.end(), [&](std::size_t a, std::size_t b) {
+      if (t_of[a] != t_of[b]) {
+        return t_of[a] < t_of[b];
+      }
+      return layout.nodes[a].id < layout.nodes[b].id;
+    });
+  }
+  return out;
+}
+
 }  // namespace grace::view
