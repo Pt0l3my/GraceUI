@@ -36,14 +36,14 @@ inline Mat4 multiply(const Mat4& a, const Mat4& b) noexcept {
   return out;
 }
 
-inline Mat4 perspective(float fov_y, float aspect, float near, float far) noexcept {
+inline Mat4 perspective(float fov_y, float aspect, float z_near, float z_far) noexcept {
   const float f = 1 / std::tan(fov_y / 2);
   Mat4 m{};
   m[0] = f / aspect;
   m[5] = f;
-  m[10] = (far + near) / (near - far);
+  m[10] = (z_far + z_near) / (z_near - z_far);
   m[11] = -1;
-  m[14] = (2 * far * near) / (near - far);
+  m[14] = (2 * z_far * z_near) / (z_near - z_far);
   return m;
 }
 

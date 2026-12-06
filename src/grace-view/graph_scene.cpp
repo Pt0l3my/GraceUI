@@ -193,10 +193,10 @@ GraphProjection graph_projection(const GraphOrbit& o, GraphExtent extent, Rect f
   const m4::Vec3 eye{o.target[0] + o.distance * cp * std::sin(o.yaw), o.target[1] + o.distance * std::sin(o.pitch),
                      o.target[2] + o.distance * cp * std::cos(o.yaw)};
   const float reach = extent.length + extent.radius * 8 + 20;
-  const float near = std::max(0.05f, o.distance * 0.01f);
-  const float far = o.distance + reach * 2;
+  const float z_near = std::max(0.05f, o.distance * 0.01f);
+  const float z_far = o.distance + reach * 2;
   const float aspect = frame.w / std::max(frame.h, 1.0f);
-  const m4::Mat4 proj = m4::perspective(kGraphFovY, aspect, near, far);
+  const m4::Mat4 proj = m4::perspective(kGraphFovY, aspect, z_near, z_far);
   GraphProjection out;
   out.vp = m4::multiply(proj, m4::look_at(eye, o.target, {0, 1, 0}));
   out.frame = frame;
