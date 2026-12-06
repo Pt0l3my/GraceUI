@@ -11,4 +11,11 @@ interface ImportMeta {
   glob<T>(pattern: string, options: { query: "?url"; import: "default"; eager: true }): Record<string, T>;
 }
 declare const __GRACEUI_BUNDLE__: string;
+// True in a showcase build alone (npm run build:showcase, D359): the release bundle has none of its branch.
+declare const __GRACEUI_SHOWCASE__: boolean;
+// A showcase build's space, read from its folder at build time.
+declare module "virtual:graceui-showcase" {
+  const data: import("./transport/fixture-space.ts").FixtureSpaceData;
+  export default data;
+}
 declare module "*.css" {}

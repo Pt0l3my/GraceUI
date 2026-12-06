@@ -2747,3 +2747,19 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
   GraceUI's main at or after this change, with a 0.2.129 or later test build; its README's run B points to GraceUI's
   step 9, and the owner's answers may add `window_pad=` when they have a pad. EldenNet binds nothing to F8 today; if a
   later hotkey of EldenNet's takes it, the player moves one of them on GraceUI's Hotkeys page.
+
+## 159. A showcase build of the browser view (2026-12-06, D359; GraceUI's tools, graceui.dll unchanged at 0.2.129)
+
+- **What changed.** `npm run -s build:showcase -- <space folder> --out <dir> [--increment X.Y] [--check]`, in
+  GraceUI's `web/`, builds the real browser view over GraceUI's own space and one space folder (the files check:space
+  takes), played in the page with invented sample data: static files with relative paths, a strict CSP of their own,
+  nothing outside the page's origin, and the bundle's licence file. `--check` opens every rail page at 1280 by 800 and
+  390 by 844 in both themes and fails on a console error, a CSP violation, an off-origin request, text under 4.5:1 or a
+  finding of the accessibility audit. What a showcase build does not do that the real view does is in GraceUI's
+  `web/README.md` ("A showcase build").
+- **The view itself**, for every build: the collapsed rail's flyout now stays inside the window, and on a narrow
+  window (a phone paired over the home network, G9) the top bar's controls and a page's actions wrap below rather than
+  running off the side.
+- **For EldenNet.** The interactive showcase (S7.7.b) can be built from the space folder `en_pages_browser` already
+  assembles, with no renderer of EldenNet's own: run the command from GraceUI's `web/` after `npm ci --ignore-scripts`
+  (and `npm run fonts`, for the faces), with `--check`, then publish the folder. Nothing in EldenNet's code changes.

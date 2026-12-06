@@ -55,5 +55,12 @@ if(GU_NODE AND EXISTS ${GU_WEB}/node_modules/vite/package.json AND EXISTS ${GU_W
              WORKING_DIRECTORY ${GU_WEB})
     set_tests_properties(web_space_structure PROPERTIES FIXTURES_REQUIRED web_dist TIMEOUT 600
                          RESOURCE_LOCK web_dist)
+    # A showcase build over the demo's fixture folder (D359), as EldenNet makes its showcase from its own, checked as a
+    # static host serves it: every page at two widths in both themes, nothing off its origin.
+    if(Python3_FOUND)
+      add_test(NAME web_showcase COMMAND ${GU_NODE} tools/build-showcase.ts ${CMAKE_SOURCE_DIR}/fixtures/demo
+               --out ${CMAKE_CURRENT_BINARY_DIR}/showcase-demo --check WORKING_DIRECTORY ${GU_WEB})
+      set_tests_properties(web_showcase PROPERTIES FIXTURES_REQUIRED web_dist TIMEOUT 600 RESOURCE_LOCK web_dist)
+    endif()
   endif()
 endif()

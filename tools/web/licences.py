@@ -5,6 +5,8 @@ D166). Python's standard library only; run it with python3 -I from anywhere, aft
 
     python3 -I tools/web/licences.py           check, then write web/dist/licences.txt if the bundle is built
     python3 -I tools/web/licences.py --check   check, and fail if web/dist/licences.txt is not what it would write
+    python3 -I tools/web/licences.py --bundle DIR --record bundled-showcase.json
+                                               the same for another build of the view: a showcase build (D359)
 
 The checks:
   1. web/.npmrc keeps installs exact and scriptless: save-exact, ignore-scripts, fund off, audit on.
@@ -157,14 +159,16 @@ def check_tree(web, problems):
     return installed
 
 
-def bundle_licences(web, installed, problems):
-    """The text of dist/licences.txt, or None when the bundle is not built."""
-    dist = web / "dist"
+def bundle_licences(web, installed, problems, dist=None, record_name="bundled.json"):
+    """The text of the bundle's licences.txt (dist/'s, or a showcase build's, D359), or None when it is not built."""
+    dist = web / "dist" if dist is None else dist
     if not (dist / "index.html").is_file():
         return None
-    record = web / "node_modules" / ".cache" / "graceui" / "bundled.json"
+    record = web / "node_modules" / ".cache" / "graceui" / record_name
     if not record.is_file() or record.stat().st_mtime + 1 < (dist / "index.html").stat().st_mtime:
-        problems.add("the bundle's package record is missing or older than dist/: run the build again (npm run build)")
+        problems.add("the bundle's package record is missing or older than dist/: run the build again (npm run build)"
+                     if dist == web / "dist" else
+                     "the bundle's package record is missing or older than the bundle: run the build again")
         return None
     bundled = json.loads(record.read_text(encoding="utf-8"))
     by_name = {name: (folder, meta) for name, folder, meta in installed}
@@ -210,7 +214,7 @@ def font_licences(web, dist, problems):
         hashed = HASHED_FACE.match(name)
         family = next((f for f in FONT_FAMILIES if hashed and hashed.group("stem").startswith(f[0])), None)
         if family is None:
-            problems.add(f"dist/assets/{name} is a face of no family the licence file knows")
+            problems.add(f"assets/{name} is a face of no family the licence file knows")
             continue
         by_licence.setdefault(family[2], {}).setdefault(family[1], []).append(hashed.group("stem"))
     lines = ["Fonts", "-----", "",
@@ -232,26 +236,30 @@ def font_licences(web, dist, problems):
 def run(argv, web=WEB):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if dist/licences.txt is not what it would write")
+    parser.add_argument("--bundle", help="another build of the view to write the licence file for (default web/dist)")
+    parser.add_argument("--record", default="bundled.json", help="that build's package record, by its file's name")
     args = parser.parse_args(argv)
     problems = Problems()
     check_config(web, problems)
     installed = check_tree(web, problems)
-    text = bundle_licences(web, installed, problems)
+    dist = web / "dist" if args.bundle is None else pathlib.Path(args.bundle)
+    text = bundle_licences(web, installed, problems, dist, args.record)
     if problems:
         for problem in problems:
             print(f"licences: {problem}", file=sys.stderr)
         return 1
-    target = web / "dist" / BUNDLE_LICENCES
+    target = dist / BUNDLE_LICENCES
+    shown = f"web/dist/{BUNDLE_LICENCES}" if args.bundle is None else f"the bundle's {BUNDLE_LICENCES}"
     if text is not None:
         if args.check:
             if not target.is_file() or target.read_text(encoding="utf-8") != text:
-                print(f"licences: web/dist/{BUNDLE_LICENCES} is not what the bundle holds: run "
+                print(f"licences: {shown} is not what the bundle holds: run "
                       "python3 -I tools/web/licences.py", file=sys.stderr)
                 return 1
         else:
             target.write_text(text, encoding="utf-8")
     print(f"licences: ok, {len(installed)} packages installed" +
-          ("" if text is None else f"; web/dist/{BUNDLE_LICENCES} " + ("checked" if args.check else "written")))
+          ("" if text is None else f"; {shown} " + ("checked" if args.check else "written")))
     return 0
 
 

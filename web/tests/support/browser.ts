@@ -60,8 +60,9 @@ export interface Recorded {
   close(): Promise<void>;
 }
 
-/** A fresh context (its own cookies) and page, recording everything the page asks for and everything it complains of. */
-export async function openPage(browser: PwBrowser, host: FakeHost,
+/** A fresh context (its own cookies) and page, recording everything the page asks for and everything it complains of;
+ * `host` is the fake host, or anything else that serves the view at an origin (a showcase build's folder, D359). */
+export async function openPage(browser: PwBrowser, host: Pick<FakeHost, "origin">,
                                viewport = { width: 1920, height: 1080 }, scale = 1): Promise<Recorded> {
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, bypassCSP: false });
   const page = await context.newPage();

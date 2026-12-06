@@ -103,6 +103,11 @@ export type Tile = { kind: "height"; samples: Int16Array } | { kind: "image"; pi
 export type Fetcher = (url: string) => Promise<{ status: number; body: ArrayBuffer }>;
 
 export const fetchTile: Fetcher = async (url) => {
+  // A showcase build (D359) is static files with no tile route behind them: every tile is "none", asked of no one, and
+  // the map is drawn in GraceUI's own styling.
+  if (typeof __GRACEUI_SHOWCASE__ !== "undefined" && __GRACEUI_SHOWCASE__) {  // undefined where Node runs the tests
+    return { status: 204, body: new ArrayBuffer(0) };
+  }
   const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
   return { status: response.status, body: response.status === 200 ? await response.arrayBuffer() : new ArrayBuffer(0) };
 };

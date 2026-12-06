@@ -32,6 +32,7 @@ npm run dev                              # the dev page at http://127.0.0.1:5173
 npm run screenshots -- <folder>          # the review shots, from dist/ (1920 × 1080 at device scale 2)
 npm run -s check:space -- <space folder> [--increment X.Y] [--golden <file>] [--update]   # a space in the real browser view (D265)
 npm run -s check:space -- <space folder> --structure --golden <file>   # both views agree on it (D334)
+npm run -s build:showcase -- <space folder> --out <dir> [--increment X.Y] [--check]   # a showcase build (D359)
 python3 -I ../tools/web/licences.py --check
 ```
 
@@ -54,6 +55,39 @@ published (each focus stop's name, label, value and state, the rail and the top 
 the lines `grace-dev --structure` writes from the in-game view; `--golden` over grace-dev's output then checks that the
 two views agree on the space's pages, and names the first line where they differ. CTest runs it over the demo space
 against `tools/grace-dev/tests/golden/demo-structure.txt` (`web_space_structure`), which grace-dev must equal too.
+
+## A showcase build (D359)
+
+`npm run -s build:showcase -- <space folder> --out <dir>` builds the real browser view (its components, styles and
+faces as a release has them) into a folder of its own, played in the page by the fixture transport over GraceUI's own
+space and the folder's (the files check:space takes). It is for a page someone clicks through in a browser with
+invented sample data, such as EldenNet's interactive showcase (its S7.7.b, G13): static files with relative paths, so
+it runs from any folder or private host; a strict CSP of its own as the page's first element (grace-serve's policy but
+`frame-ancestors`, which a meta element cannot carry); nothing requested outside the page's origin; `licences.txt`
+for what the bundle holds, written by `tools/web/licences.py --bundle`; and `showcase.txt`, which says what the folder
+is. It writes only into a new folder, an empty one or an earlier showcase build, and never into `dist/`: the release
+bundle has none of its code, and the bundle scan checks that.
+
+With `--check` it then serves the folder on loopback as a plain static host would, with none of GraceUI's headers,
+and opens every page the rail lists at 1280 by 800 and 390 by 844, in both themes. It fails, naming each, on a console
+error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a finding of the accessibility
+audit (D287). CTest runs it over the demo space (`web_showcase`). The pages' text and structure are check:space's to
+judge, over the same folder.
+
+What a showcase build does not do that the real view does:
+
+- **No space behind it.** A command is answered by the checks a space's one validating entry point makes (a known
+  command, key and value, nothing locked, a confirmation where one is asked), as the fixture transport answers it
+  (`src/transport/fixture-space.ts`), and does nothing else: a setting changes in the page alone and is back as the
+  folder has it when the page is opened again; an action answers and changes only what the fixtures model.
+- **Secrets** are kept as "set", never their value (invariant 5), as in the real view.
+- **Uploads** are checked as the fixture transport checks them, and kept nowhere.
+- **Topics and streams** show what the folder's `topics.json` holds, and nothing new arrives; a live page stays as it
+  opened.
+- **The map** draws its land in GraceUI's own styling: there is no tile route, so no tile is asked for.
+- **No pairing, no devices.** The view is this PC's browser's; the home network, pairing and a paired device's view are
+  not there, and nor is GraceUI's own state (its log, its mods, its hotkeys), which GraceUI's own space shows from its
+  fixtures.
 
 ## What is where
 

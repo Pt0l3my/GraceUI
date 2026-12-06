@@ -4,7 +4,7 @@
 // at the foot, under a rule, the space's own foot categories (D248), then GraceUI's own space. Under 1100 px of menu width it collapses to one mark a category, each opening a
 // flyout of its pages. An ARIA tree with one tab stop: ↑ ↓ move, → opens a category or enters it, ← closes it or goes
 // back to it, Enter opens (a category its first page, as grace-view does).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Category, Page } from "../protocol.ts";
 import { pageById, railOrder } from "../model/layout.ts";
 import type { SpaceView } from "../model/session.ts";
@@ -177,6 +177,9 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
   );
 }
 
+/** The room a flyout keeps from the window's top and foot, in CSS pixels (as its CSS's max-height). */
+const FLYOUT_MARGIN = 8;
+
 function RailMarks({ view, label, part = "all" }: { view: SpaceView; label: string; part?: Part }) {
   const session = useSession();
   const [flyout, setFlyout] = useState<string | null>(null);
@@ -194,6 +197,20 @@ function RailMarks({ view, label, part = "all" }: { view: SpaceView; label: stri
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
+  }, [flyout]);
+  // A flyout opens beside its category's mark, downwards; one that would run past the window's foot (the rail's lower
+  // categories on a short window) is lifted by as much, never above the window's top, before it is painted; one
+  // taller than the window scrolls within itself (its CSS). The lift goes through CSSOM, which the CSP allows (D359).
+  useLayoutEffect(() => {
+    const fly = flyout === null ? null : holder.current?.querySelector<HTMLElement>(".flyout");
+    if (!fly) {
+      return;
+    }
+    fly.style.setProperty("--flyout-lift", "0px");
+    const box = fly.getBoundingClientRect();
+    const over = box.bottom - (window.innerHeight - FLYOUT_MARGIN);
+    const lift = Math.max(0, Math.min(over, box.top - FLYOUT_MARGIN));
+    fly.style.setProperty("--flyout-lift", `${lift}px`);
   }, [flyout]);
   if (!pages) {
     return null;
