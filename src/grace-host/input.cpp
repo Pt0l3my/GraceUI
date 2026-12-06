@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <utility>
 
 #include "counters.h"
@@ -93,9 +94,11 @@ constinit std::atomic<std::uint32_t> g_test_world{0};
 constinit std::atomic<bool> g_off{false};
 constinit std::atomic<std::uint32_t> g_last_granted{0};
 
-// The cursor's confinement before a holder took the mouse (§5.2), put back at the close. Set only after the cursor is
-// confined, so that a close that finds it unset leaves the granting thread to undo its own confinement.
+// The cursor's confinement before a holder took the mouse (§5.2), put back once no holder takes it. GraceUI's own
+// thread alone confines and frees it (follow_cursor, G46 §3.5), in the order the holders came and went, so that two
+// holders' grants and closes on two threads never interleave their confinements (D352's P2).
 constinit std::atomic<bool> g_clipped{false};
+constinit std::atomic<bool> g_reclip{false};  // the window moved or resized while the cursor was confined
 constinit std::atomic<std::int32_t> g_saved_clip[4]{};
 // The cursor where a grant found it, in client pixels, read by the thread that asked for input (the window's thread at
 // the menu key, a mod's own thread for its request), so that the holder's first frame starts its pointer there with no
@@ -635,7 +638,22 @@ void set_client_size(std::int32_t width, std::int32_t height) noexcept {
 
 void window_moved() noexcept {
   if (g_clipped.load(std::memory_order_acquire) && g_capture.holder().takes(grace::input::want_mouse)) {
+    g_reclip.store(true, std::memory_order_release);
+    hooks::wake();  // GraceUI's thread confines it to the window's new place
+  }
+}
+
+void follow_cursor() noexcept {
+  const Holder now = g_capture.holder();
+  const bool wanted = now.phase == Phase::active && now.takes(grace::input::want_mouse);
+  const bool clipped = g_clipped.load(std::memory_order_acquire);
+  if (wanted && !clipped) {
+    confine_cursor(true);
+    g_reclip.store(false, std::memory_order_relaxed);
+  } else if (wanted && g_reclip.exchange(false, std::memory_order_acq_rel)) {
     confine_cursor(false);
+  } else if (!wanted && clipped) {
+    restore_cursor();
   }
 }
 
@@ -693,19 +711,10 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
       g_last_granted.exchange(answer.holder.generation, std::memory_order_acq_rel) != answer.holder.generation) {
     log_line("%s holds input", kind_name(answer.holder.kind));
     if ((answer.holder.wants & grace::input::want_mouse) != 0) {
-      const bool confined = confine_cursor(true);
-      if (confined) {
-        // The holder may have ended between its grant and the confinement (focus loss, on the window's thread), and
-        // that close found nothing to put back: the confinement is undone here. g_clipped is stored above, the holder
-        // read below, and closed() fences between its close and its own look at g_clipped: one of the two undoes it.
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        const Holder now = g_capture.holder();
-        if (now.phase != Phase::active || now.generation != answer.holder.generation) {
-          restore_cursor();
-        }
-      }
-      // Here, on the asking thread, not in the holder's first frame, and after the confinement (D343, D346).
-      note_grant_cursor(answer.holder.generation, confined);
+      hooks::wake();  // GraceUI's thread confines the cursor (follow_cursor, G46 §3.5)
+      // Here, on the asking thread, not in the holder's first frame (D343, D346): inside the client area, where the
+      // confinement that follows leaves it.
+      note_grant_cursor(answer.holder.generation, true);
     }
   }
   return answer;
@@ -741,15 +750,12 @@ void closed(const Holder& holder) noexcept {
   if (!holder.holds()) {
     return;  // nobody was closed here
   }
-  std::atomic_thread_fence(std::memory_order_seq_cst);  // the close above, g_clipped below (request() pairs with it)
-  restore_cursor();
+  hooks::wake();  // GraceUI's thread frees the cursor (follow_cursor, G46 §3.5)
   const grace::input::LastClose last = g_capture.last_close();
   log_line("%s no longer holds input: %s", kind_name(holder.kind),
            last.holder.generation == holder.generation ? closed_name(last.why) : "closed");
-  if (holder.kind == Kind::menu || steam::keyboard_open()) {
-    hooks::wake();  // the menu's part of the close routine runs on GraceUI's thread: it stops watching mods' topics,
-                    // and a Steam keyboard opened for the holder closes there (D276)
-  }
+  // The menu's part of the close routine runs on GraceUI's thread, woken above: it stops watching mods' topics, its
+  // desktop's windows close (G46), and a Steam keyboard opened for the holder closes there (D276).
   if (grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire); mail != nullptr) {
     // Its mod hears why, after its other events (D176): the reason recorded for this holder, else released.
     const auto why = last.holder.generation == holder.generation ? last.why : grace::input::Closed::released;
@@ -861,6 +867,102 @@ void reserve_imgui_queues() noexcept {
   context.InputEventsTrail.reserve(kImGuiReserve);
   ImGui::GetIO().InputQueueCharacters.reserve(kImGuiReserve);
 }
+
+namespace {
+
+// The pad's pointer (G46, proposal 0019 §4.2): with ui.pad.virtual_mouse on, while the desktop (the menu's holder)
+// holds input, the left stick moves the Grace pointer as the mouse's own motion does (D232), A is its left button, X
+// its right, and the right stick its wheel. View held is the desktop's own chords' (menu.cpp): the pointer stays still.
+// The present thread's alone.
+struct PadPointer {
+  std::uint32_t generation = 0;
+  std::uint16_t buttons = 0;
+  std::int64_t at_ms = 0;
+  float wheel = 0.0f;  // notches not yet given
+};
+constinit PadPointer g_pad_pointer{};
+
+constexpr float kPadPointerSpeed = 1400.0f;  // pixels a second at 1080 lines, the stick held fully over (EST)
+constexpr float kPadWheelSpeed = 12.0f;      // notches a second, the right stick held fully over (EST)
+
+// A stick's travel past its dead zone, squared for a fine start, signed: -1 to 1.
+float stick_travel(std::int16_t value) noexcept {
+  const float v = std::clamp(static_cast<float>(value) / 32767.0f, -1.0f, 1.0f);
+  const float a = std::fabs(v);
+  if (a <= 0.25f) {
+    return 0.0f;
+  }
+  const float t = (a - 0.25f) / 0.75f;
+  return std::copysign(t * t, v);
+}
+
+void pad_pointer(ImGuiIO& io, const Holder& holder, std::uint32_t width, std::uint32_t height) noexcept {
+  grace::input::HolderPad view;
+  if (!g_pads.holder_view(holder.generation, view)) {
+    return;
+  }
+  const grace::input::Pad& pad = view.pad;
+  const std::int64_t now = now_ms();
+  PadPointer& p = g_pad_pointer;
+  if (p.generation != holder.generation) {
+    p = PadPointer{holder.generation, pad.buttons, now, 0.0f};  // what is held at the opening does nothing (§5.2)
+    return;
+  }
+  const float seconds = static_cast<float>(std::clamp<std::int64_t>(now - p.at_ms, 0, 100)) / 1000.0f;
+  p.at_ms = now;
+  const std::uint16_t before = p.buttons;
+  p.buttons = pad.buttons;
+  if ((pad.buttons & 0x0020u) != 0) {  // View
+    return;  // View held: the desktop's chords
+  }
+  const std::int32_t client_width = g_client_width.load(std::memory_order_relaxed);
+  const std::int32_t client_height = g_client_height.load(std::memory_order_relaxed);
+  if (client_width <= 0 || client_height <= 0) {
+    return;
+  }
+  const float speed = kPadPointerSpeed * static_cast<float>(client_height) / 1080.0f * seconds;
+  const float dx = stick_travel(pad.left_x) * speed;
+  const float dy = -stick_travel(pad.left_y) * speed;  // the stick's up is the display's up
+  const auto give = [&](const HolderEvent& event) {
+    feed(io, event, width, height);
+    to_menu(event, width, height);
+  };
+  if (dx != 0.0f || dy != 0.0f) {
+    g_fed.cursor_pending = false;
+    g_motion_x = std::clamp(g_motion_x + dx, 0.0f, static_cast<float>(client_width - 1));
+    g_motion_y = std::clamp(g_motion_y + dy, 0.0f, static_cast<float>(client_height - 1));
+    HolderEvent motion;
+    motion.type = HolderEvent::Type::mouse_move;
+    motion.a = static_cast<std::int32_t>(g_motion_x);
+    motion.b = static_cast<std::int32_t>(g_motion_y);
+    motion.generation = holder.generation;
+    give(motion);
+  }
+  constexpr std::uint16_t kButtons[2] = {0x1000, 0x4000};  // A the left button, X the right
+  for (std::uint8_t button = 0; button < 2; ++button) {
+    const std::uint16_t mask = kButtons[button];
+    if (((pad.buttons ^ before) & mask) != 0) {
+      HolderEvent click;
+      click.type = HolderEvent::Type::mouse_button;
+      click.key = button;
+      click.down = (pad.buttons & mask) != 0 ? 1 : 0;
+      click.generation = holder.generation;
+      give(click);
+    }
+  }
+  p.wheel += stick_travel(pad.right_y) * kPadWheelSpeed * seconds;  // up: away from the player, as a wheel's notch
+  if (std::fabs(p.wheel) >= 1.0f) {
+    const float notches = std::trunc(p.wheel);
+    p.wheel -= notches;
+    HolderEvent wheel;
+    wheel.type = HolderEvent::Type::wheel;
+    wheel.a = static_cast<std::int32_t>(notches * WHEEL_DELTA);
+    wheel.generation = holder.generation;
+    give(wheel);
+  }
+}
+
+}  // namespace
 
 void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
   g_buffer_width.store(width, std::memory_order_relaxed);
@@ -981,6 +1083,11 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
         mail->post(mail_of(motion));  // a mod's holder learns its pointer's place as from a window's move (D176)
       }
     }
+  }
+  if (menu_holds(holder) && menu::virtual_mouse()) {
+    pad_pointer(io, holder, width, height);  // the pad's pointer over the desktop (G46)
+  } else {
+    g_pad_pointer.generation = 0;
   }
   if (holder.takes(grace::input::want_pad)) {
     feed_pad(io, holder.generation);

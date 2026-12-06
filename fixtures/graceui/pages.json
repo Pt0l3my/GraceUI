@@ -23,15 +23,15 @@
       "id": "graceui.menu",
       "category": "graceui",
       "name": "Menu",
-      "description": "How the menu looks: its size, its theme, its motion, its type, its tables' rows and its HDR.",
+      "description": "How the menu looks: its size, its theme, its motion, its type, its tables' rows, its HDR and its windows.",
       "help": {
         "purpose": "Choose how GraceUI's menu is drawn, in game and in the browser alike.",
         "steps": [
           "Set the menu's size with the slider; the menu redraws at once.",
           "Pick Grace Clear for brighter text and thicker outlines.",
-          "Turn on Reduce motion or Plain text if fades or serif type bother you.",
-          "Choose compact table rows to see more of a long table at once.",
-          "On an HDR screen, set how bright the menu's white is in game."
+          "Turn on Reduce motion or Plain text if fades or serif type bother you, and choose compact rows for long tables.",
+          "On an HDR screen, set how bright the menu's white is in game.",
+          "Under Windows, choose the menu's layout in game, and whether the pad moves a pointer over mods' windows."
         ]
       },
       "related": [
@@ -79,6 +79,29 @@
                 "ui.paper_white_nits",
                 "ui.menu.backdrop"
               ]
+            }
+          ]
+        },
+        {
+          "id": "windows",
+          "title": "Windows",
+          "description": "In game, mods open their windows inside the menu, over its pages: click one to bring it to the front, drag its title bar to move it.",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "ui.menu.layout",
+                "ui.pad.virtual_mouse"
+              ]
+            }
+          ],
+          "actions": [
+            {
+              "id": "reset-windows",
+              "label": "Reset window positions",
+              "command": "desktop.reset_places",
+              "tone": "secondary",
+              "confirm": "Every mod's window, and the windowed menu, goes back to where it first opened."
             }
           ]
         }
@@ -456,7 +479,8 @@
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",
-    "hotkeys.reset_all"
+    "hotkeys.reset_all",
+    "desktop.reset_places"
   ],
   "sensitive_commands": [
     "dashboard.disconnect",

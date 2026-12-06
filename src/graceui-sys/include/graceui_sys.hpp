@@ -119,6 +119,24 @@ class Api {
     }
     return table_->set_panel_bounds(consumer, panel, &bounds);
   }
+  // ABI 1.16 (G46): a window in GraceUI's desktop, made closed, and opened with the keyboard and the pad, answered at
+  // once as request_input is; GRACEUI_NOT_YET before it. hide_panel closes one, set_panel_bounds resizes it.
+  GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc& window,
+                              std::uint64_t& id) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, create_window) || !has_cap(GRACEUI_CAP_WINDOWS)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->create_window(consumer, &window, &id);
+  }
+  GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t window,
+                            GraceUiInputAnswer& answer) const noexcept {
+    answer = GraceUiInputAnswer{};
+    answer.size = sizeof answer;
+    if (!GRACEUI_API1_COVERS(table_, open_window) || !has_cap(GRACEUI_CAP_WINDOWS)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->open_window(consumer, window, &answer);
+  }
 
   // ---- Input (D77) and the world-state providers (D78).
   GraceUiStatus request_input(GraceUiConsumer consumer, const GraceUiInputRequest& request,

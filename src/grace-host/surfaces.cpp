@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 
+#include "desktop.h"
 #include "display.h"
 #include "draw.h"
 #include "draw_atlas.h"
@@ -27,6 +28,7 @@
 #include "hooks.h"
 #include "input.h"
 #include "log.h"
+#include "menu.h"
 #include "session.h"
 #include "spaces.h"
 #include "state.h"
@@ -115,6 +117,17 @@ void fill_holder_event(GraceUiConsumer consumer, const grace::input::Mail& mail,
   out.dropped = dropped;
   out.wheel_x = mail.wheel_x;
   out.wheel_y = mail.wheel_y;
+  if (mail.panel != 0) {
+    // A window's (ABI 1.16, G46): which window, what happened to it, and a pointer already in its content's pixels.
+    out.panel_id = mail.panel;
+    out.window_event = mail.window_event;
+    out.window_why = mail.window_why;
+    out.window_width = mail.width;
+    out.window_height = mail.height;
+    out.x = mail.x;
+    out.y = mail.y;
+    return;
+  }
   if (mail.kind != grace::input::MailKind::pointer) {
     return;
   }
@@ -280,11 +293,36 @@ GraceUiStatus create_panel(GraceUiConsumer consumer, const grace::abi::PanelDesc
   }
 }
 
+namespace {
+
+// Whether `panel` is one of the mod's windows (G46): a panel made by create_window, which GraceUI places.
+bool is_window(GraceUiConsumer consumer, std::uint64_t panel) noexcept {
+  grace::abi::PanelDesc desc;
+  std::uint32_t index = 0;
+  return session::panels().find(consumer, panel, desc, index) == grace::abi::PanelResult::ok &&
+         (desc.flags & grace::abi::kPanelWindow) != 0;
+}
+
+}  // namespace
+
 GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
                                const grace::abi::PanelDesc& desc) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  if (admitted(consumer, status) == 0) {
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
     return status;
+  }
+  if (is_window(consumer, panel)) {
+    // A window's size and first place within GraceUI's area (proposal 0019 §5.1); its layer and flags are GraceUI's.
+    grace::abi::PanelDesc bounds = desc;
+    bounds.layer = GRACEUI_LAYER_PANEL;
+    bounds.flags = 0;
+    if (!grace::abi::valid_panel(bounds) ||
+        !desk::set_bounds(static_cast<std::uint16_t>(owner), panel, bounds)) {
+      refused("set_panel_bounds", "a window's bounds that are not finite or 1 to 16384 pixels, or an unknown anchor");
+      return GRACEUI_REFUSED;
+    }
+    return GRACEUI_OK;
   }
   switch (session::panels().set_bounds(consumer, panel, desc)) {
     case grace::abi::PanelResult::ok: return GRACEUI_OK;
@@ -298,20 +336,113 @@ GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
   }
 }
 
-// Windows (ABI 1.16, G46): not yet, until the desktop is built in the host (proposal 0019 §8 b); the cap "windows" is
-// not named until then.
-GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::WindowSpec&, std::uint64_t&) noexcept {
-  return not_yet(consumer);
+// Windows (ABI 1.16, G46, proposal 0019 §5): a panel GraceUI places in its desktop, made closed, and opened with the
+// desktop's holder, the menu's.
+GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::WindowSpec& given,
+                            std::uint64_t& id) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info) || info.abi_minor < 16) {
+    refused("create_window", "a mod built for an ABI before 1.16, whose events cannot carry a window's");
+    return GRACEUI_REFUSED;
+  }
+  grace::abi::PanelDesc desc;
+  desc.layer = GRACEUI_LAYER_PANEL;
+  desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+  desc.flags = GRACEUI_PANEL_TAKES_INPUT;
+  desc.width = given.width;
+  desc.height = given.height;
+  switch (session::panels().create(consumer, desc, id, true)) {
+    case grace::abi::PanelResult::ok: break;
+    case grace::abi::PanelResult::full:
+      refused("create_window", "the mod's panels or the session's are as many as GraceUI takes");
+      return GRACEUI_FULL;
+    default:
+      refused("create_window", "a size that is not finite or 1 to 16384 pixels");
+      return GRACEUI_REFUSED;
+  }
+  grace::desktop::WindowSpec spec = given;
+  spec.owner = owner;
+  spec.id = id;
+  const std::string_view name(info.name, ::strnlen(info.name, sizeof info.name));
+  if (spec.title.empty()) {
+    spec.title = name.substr(0, grace::desktop::kTitleBytes);  // the mod's name, if it gives none (§2.2)
+  }
+  const std::string_view mod_id(info.id, ::strnlen(info.id, sizeof info.id));
+  if (!desk::add(static_cast<std::uint16_t>(owner), consumer, mod_id, spec)) {
+    session::panels().remove(consumer, id);
+    id = 0;
+    refused("create_window", "a window's spec GraceUI does not take: its key used by another of the mod's windows, "
+                             "least and greatest sizes that cross, or an unknown anchor");
+    return GRACEUI_REFUSED;
+  }
+  return GRACEUI_OK;
 }
 
-GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t, GraceUiInputAnswer&) noexcept {
-  return not_yet(consumer);
+GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUiInputAnswer& out) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (!is_window(consumer, panel)) {
+    refused("open_window", "a panel that is not one of the mod's windows");
+    return GRACEUI_REFUSED;
+  }
+  out.answer = GRACEUI_INPUT_GRANTED;
+  if (!menu::ready()) {
+    out.answer = GRACEUI_INPUT_NOT_NOW;
+    out.why = GRACEUI_NOT_NOW_NOT_READY;  // GraceUI's menu, the desktop's ground, is not ready or is off
+    return GRACEUI_OK;
+  }
+  // The desktop is the menu's holder (§3.1): open already, the window joins it; closed, it opens as F5 opens it, with
+  // the window in front, answered at once (invariant 17).
+  std::uint32_t generation = 0;
+  if (const grace::input::Holder holder = input::capture().holder();
+      holder.kind == grace::input::Kind::menu && holder.owner == 0 && holder.phase == grace::input::Phase::active) {
+    generation = holder.generation;
+  } else {
+    const grace::input::Request answer = input::request(0, grace::input::Kind::menu, grace::input::want_all);
+    out.answer = static_cast<std::uint32_t>(answer.answer);
+    switch (answer.answer) {
+      case grace::input::Answer::granted: generation = answer.holder.generation; break;
+      case grace::input::Answer::refused: {
+        out.holder_kind = static_cast<std::uint32_t>(answer.holder.kind);
+        char id[GRACEUI_ID_MAX + 1];
+        id_of(answer.holder.owner, id);
+        std::memcpy(out.holder, id, sizeof id < sizeof out.holder ? sizeof id : sizeof out.holder);
+        out.holder[sizeof out.holder - 1] = '\0';
+        return GRACEUI_OK;
+      }
+      case grace::input::Answer::not_now:
+        out.why = static_cast<std::uint32_t>(answer.why) <= GRACEUI_NOT_NOW_GAME_MENU
+                      ? static_cast<std::uint32_t>(answer.why)
+                      : GRACEUI_NOT_NOW_NOT_READY;
+        return GRACEUI_OK;
+    }
+  }
+  desk::open(static_cast<std::uint16_t>(owner), panel, generation);
+  return GRACEUI_OK;
 }
 
 GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool visible) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  if (admitted(consumer, status) == 0) {
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
     return status;
+  }
+  if (is_window(consumer, panel)) {
+    // A window opens with open_window (§5.1); hide_panel closes it, its mod told why (the mod).
+    if (visible) {
+      refused("show_panel", "a window, which opens with open_window");
+      return GRACEUI_REFUSED;
+    }
+    desk::close(static_cast<std::uint16_t>(owner), panel);
+    return GRACEUI_OK;
   }
   if (session::panels().set_visible(consumer, panel, visible) != grace::abi::PanelResult::ok) {
     refused(visible ? "show_panel" : "hide_panel", "a panel that is not the mod's");
@@ -481,9 +612,10 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   if ((kind != GRACEUI_HOLDER_PANEL && !modal) || wants == 0 || (wants & ~std::uint32_t{7}) != 0 ||
       (flags & ~std::uint32_t{GRACEUI_INPUT_EVENTS}) != 0 ||
       panels.find(consumer, panel, desc, index) != grace::abi::PanelResult::ok ||
-      (desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (desc.layer == GRACEUI_LAYER_MODAL)) {
-    refused("request_input", "a request that names no panel of the mod's that may take input, or a kind, wants or "
-                             "flags that do not suit it");
+      (desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (desc.layer == GRACEUI_LAYER_MODAL) ||
+      (desc.flags & grace::abi::kPanelWindow) != 0) {
+    refused("request_input", "a request that names no panel of the mod's that may take input (a window takes it with "
+                             "open_window), or a kind, wants or flags that do not suit it");
     return GRACEUI_REFUSED;
   }
   // Under the panels' lock, on the mod's thread: view() is the present thread's, which never waits and misses a panel
@@ -837,7 +969,7 @@ static_assert(grace::input::kByKey == GRACEUI_HOTKEY_BY_KEY && grace::input::kBy
               "grace-input says what pressed a hotkey in ABI 1.7's own bits (D243)");
 
 GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, bool holder, bool display_ok,
-                   bool files) noexcept {
+                   bool files, bool windows) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted(consumer, status);
   if (owner == 0) {
@@ -846,7 +978,10 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
   try {
     grace::input::Mail mail;
     std::uint32_t dropped = 0;
-    if (holder && input::holder_mail()->take(static_cast<std::uint16_t>(owner), consumer, mail, dropped)) {
+    while (holder && input::holder_mail()->take(static_cast<std::uint16_t>(owner), consumer, mail, dropped)) {
+      if (mail.panel != 0 && !windows) {
+        continue;  // a window's event, for an event too small to carry it (ABI 1.16): never given
+      }
       fill_holder_event(consumer, mail, dropped, out);
       return GRACEUI_OK;
     }
@@ -1058,6 +1193,7 @@ void forget(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
   }
   // The panels, under their lock, then the holder: a request_input of the mod's on another thread either sees
   // its panel gone after its grant (and ends its own holder) or was granted before this reads the holder.
+  desk::forget(static_cast<std::uint16_t>(owner));  // its windows leave the desktop, untold (G46)
   session::panels().remove_owner(consumer);
   const grace::input::Holder holder = input::capture().holder();
   if (holder.holds() && holder.owner == owner && holder.kind != grace::input::Kind::menu) {

@@ -26,6 +26,7 @@
 #include <cstring>
 
 #include "counters.h"
+#include "desktop.h"
 #include "grace/input/chars.h"
 #include "grace/input/keys.h"
 #include "hooks_vtable.h"
@@ -113,7 +114,10 @@ void push_code_points(const char32_t* points, int count, std::uint32_t generatio
   if (const grace::input::Holder holder = input::capture().holder();
       holder.kind == grace::input::Kind::menu && holder.owner == 0) {
     for (int i = 0; i < count; ++i) {
-      menu::character(points[i], g_char_repeat);  // the menu's own field, or its search (G38 (a))
+      // A focused window's mod (G46), or the menu's own field, or its search (G38 (a)).
+      if (!desk::window_focused() || !menu::window_character(points[i])) {
+        menu::character(points[i], g_char_repeat);
+      }
     }
     return;
   }
@@ -196,6 +200,11 @@ std::uint8_t modifiers_now() noexcept;
 void push_key(Key key, std::uint32_t vk, bool down, bool repeat) noexcept {
   if (const grace::input::Holder holder = input::capture().holder();
       holder.kind == grace::input::Kind::menu && holder.owner == 0) {
+    // A window of the desktop's with the focus (G46): every key, down and up, to GraceUI's thread for its mod.
+    if (desk::window_focused() &&
+        menu::window_key(vk, down, repeat, down ? modifiers_now() : static_cast<std::uint8_t>(0))) {
+      return;
+    }
     // The menu's keys go to GraceUI's thread as the page view's inputs (D167), never to Dear ImGui; its modifiers are
     // read only for its own presses.
     if (down) {

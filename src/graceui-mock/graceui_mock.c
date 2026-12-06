@@ -68,6 +68,16 @@ typedef struct MockPanel {
   GraceUiPanelDesc desc;
   uint32_t shown;
   GraceUiPresentHook hook; /* its on_present callback, if set */
+  /* A window's (ABI 1.16, G46): made by create_window, opened by open_window, in the mock's desktop. */
+  uint32_t window;
+  uint32_t window_flags;
+  char key[GRACEUI_MOCK_WINDOW_KEY_MAX + 1];
+  uint32_t open;
+  uint64_t raised; /* when it last came to the front: the focus goes to the newest open one after a close */
+  float min_width;
+  float min_height;
+  float max_width;
+  float max_height;
 } MockPanel;
 
 typedef struct MockReply {
@@ -104,6 +114,9 @@ static struct {
   char input_holder_name[40];
   GraceUiConsumer holder;
   uint64_t holder_panel;
+  uint32_t desktop;   /* GraceUI's desktop, the menu's holder, is open (G46) */
+  uint64_t focus;     /* the window with the focus, 0 for the menu */
+  uint64_t raises;
   uint32_t holder_events;
   uint32_t in_present;
   uint32_t warmed_up;
@@ -138,6 +151,7 @@ static const struct {
     {GRACEUI_CAP_HOTKEY_BY, 7},       {GRACEUI_CAP_ON_PRESENT, 8},      {GRACEUI_CAP_PLAIN_TEXT, 9},
     {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
     {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
+    {GRACEUI_CAP_WINDOWS, 16},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -304,6 +318,84 @@ static void end_holder(uint32_t why) {
   }
 }
 
+/* ---- The desktop (ABI 1.16, G46): its windows' events for their mods, as GraceUI's desktop sends them. */
+
+static MockEvent* queue_slot(GraceUiConsumer consumer);
+
+static void queue_window(const MockPanel* panel, uint64_t panel_id, uint32_t what, uint32_t why) {
+  MockEvent* slot = queue_slot(panel->owner);
+  if (slot != NULL) {
+    slot->event.kind = GRACEUI_EVENT_WINDOW;
+    slot->event.panel_id = panel_id;
+    slot->event.window_event = what;
+    slot->event.window_why = what == GRACEUI_WINDOW_CLOSED ? why : 0;
+    slot->event.window_width = what == GRACEUI_WINDOW_OPENED || what == GRACEUI_WINDOW_RESIZED ? panel->desc.width : 0;
+    slot->event.window_height =
+        what == GRACEUI_WINDOW_OPENED || what == GRACEUI_WINDOW_RESIZED ? panel->desc.height : 0;
+  }
+}
+
+/* The focus moves to window `panel_id` (0: the menu): the one that had it hears unfocused, the new one focused. */
+static void focus_window(uint64_t panel_id) {
+  if (g.focus == panel_id) {
+    return;
+  }
+  if (g.focus != 0 && g.panels[g.focus - 1].owner != 0 && g.panels[g.focus - 1].open) {
+    queue_window(&g.panels[g.focus - 1], g.focus, GRACEUI_WINDOW_UNFOCUSED, 0);
+  }
+  g.focus = panel_id;
+  if (panel_id != 0) {
+    g.panels[panel_id - 1].raised = ++g.raises;
+    queue_window(&g.panels[panel_id - 1], panel_id, GRACEUI_WINDOW_FOCUSED, 0);
+  }
+}
+
+/* The newest open window, which takes the focus after a close; 0 for none (the menu). */
+static uint64_t front_window(void) {
+  uint64_t best = 0;
+  uint32_t i;
+  for (i = 0; i < g.panel_count; ++i) {
+    if (g.panels[i].owner != 0 && g.panels[i].window && g.panels[i].open &&
+        (best == 0 || g.panels[i].raised > g.panels[best - 1].raised)) {
+      best = i + 1;
+    }
+  }
+  return best;
+}
+
+/* Window `panel_id` closes, its mod told why (`tell` 0: its mod is gone), and the focus goes to the front window. */
+static void close_window(uint64_t panel_id, uint32_t why, int tell) {
+  MockPanel* panel = &g.panels[panel_id - 1];
+  if (!panel->open) {
+    return;
+  }
+  panel->open = 0;
+  panel->shown = 0;
+  if (tell) {
+    queue_window(panel, panel_id, GRACEUI_WINDOW_CLOSED, why);
+  }
+  if (g.focus == panel_id) {
+    g.focus = 0; /* closed, not unfocused */
+    focus_window(front_window());
+  }
+}
+
+/* The desktop closes (the menu key, the player's exit, danger, loading): every window closes, each mod told why. */
+static void close_desktop(uint32_t why) {
+  uint32_t i;
+  if (!g.desktop) {
+    return;
+  }
+  g.focus = 0;
+  for (i = 0; i < g.panel_count; ++i) {
+    if (g.panels[i].owner != 0 && g.panels[i].window && g.panels[i].open) {
+      close_window(i + 1, why, 1);
+    }
+  }
+  g.focus = 0;
+  g.desktop = 0;
+}
+
 static uint32_t world_flags(void) {
   uint32_t flags = 0;
   uint32_t i;
@@ -434,6 +526,9 @@ static GraceUiStatus mock_disconnect(GraceUiConsumer consumer) {
     g.present_hooks -= mod->present_hooks;
     for (i = 0; i < g.panel_count; ++i) {
       if (g.panels[i].owner == consumer) {
+        if (g.panels[i].window) {
+          close_window(i + 1, 0, 0); /* its windows leave the desktop, untold */
+        }
         memset(&g.panels[i], 0, sizeof g.panels[i]);
       }
     }
@@ -500,7 +595,11 @@ static int class_of(uint32_t kind) {
 
 /* Whether an event the mod's poll handed can hold a kind (graceui.h's GraceUiEvent), and whether the mod is new enough
  * for it. */
-static int holds(const MockMod* mod, const GraceUiEvent* event, uint32_t kind) {
+static int holds(const MockMod* mod, const GraceUiEvent* event, const GraceUiEvent* queued) {
+  const uint32_t kind = queued->kind;
+  if (kind == GRACEUI_EVENT_WINDOW || queued->panel_id != 0) {
+    return fits(event->size, sizeof(GraceUiEvent)); /* a window's (ABI 1.16): never to a smaller event */
+  }
   switch (class_of(kind)) {
     case 0: return fits(event->size, offsetof(GraceUiEvent, display_width)); /* ABI 1.1 */
     case 1: return fits(event->size, offsetof(GraceUiEvent, file));          /* ABI 1.2 */
@@ -527,7 +626,7 @@ static GraceUiStatus mock_poll(GraceUiConsumer consumer, GraceUiEvent* event) {
     out.kind = GRACEUI_EVENT_NONE;
     for (cls = 0; cls < 4 && chosen == MOCK_QUEUE_MAX; ++cls) {
       for (i = 0; i < mod->queued; ++i) {
-        if (class_of(mod->queue[i].event.kind) == cls && holds(mod, event, mod->queue[i].event.kind)) {
+        if (class_of(mod->queue[i].event.kind) == cls && holds(mod, event, &mod->queue[i].event)) {
           chosen = i;
           break;
         }
@@ -722,8 +821,35 @@ static GraceUiStatus mock_set_panel_bounds(GraceUiConsumer consumer, uint64_t pa
   GraceUiStatus status = gate(GRACEUI_MOCK_SET_PANEL_BOUNDS, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     panel = panel_of(consumer, panel_id);
-    if (panel == NULL || !panel_desc_valid(bounds) || bounds->layer != panel->desc.layer ||
-        bounds->flags != panel->desc.flags) {
+    if (panel != NULL && panel->window) {
+      /* A window's size and first place in GraceUI's area (G46): its layer and flags are GraceUI's. */
+      GraceUiPanelDesc given;
+      if (bounds == NULL || !fits(bounds->size, sizeof(GraceUiPanelDesc))) {
+        status = GRACEUI_REFUSED;
+      } else {
+        given = *bounds;
+        given.layer = GRACEUI_LAYER_PANEL;
+        given.flags = 0;
+        if (!panel_desc_valid(&given)) {
+          status = GRACEUI_REFUSED;
+        } else {
+          const int resized = given.width != panel->desc.width || given.height != panel->desc.height;
+          panel->desc.anchor = given.anchor;
+          panel->desc.x = given.x;
+          panel->desc.y = given.y;
+          panel->desc.width = given.width;
+          panel->desc.height = given.height;
+          if ((panel->window_flags & GRACEUI_WINDOW_RESIZABLE) == 0) {
+            panel->min_width = panel->max_width = given.width; /* its new size is its only one */
+            panel->min_height = panel->max_height = given.height;
+          }
+          if (resized && panel->open) {
+            queue_window(panel, panel_id, GRACEUI_WINDOW_RESIZED, 0);
+          }
+        }
+      }
+    } else if (panel == NULL || !panel_desc_valid(bounds) || bounds->layer != panel->desc.layer ||
+               bounds->flags != panel->desc.flags) {
       status = GRACEUI_REFUSED;
     } else {
       panel->desc.anchor = bounds->anchor;
@@ -773,8 +899,10 @@ static GraceUiStatus show(uint32_t slot, GraceUiConsumer consumer, uint64_t pane
   GraceUiStatus status = gate(slot, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     MockPanel* panel = panel_of(consumer, panel_id);
-    if (panel == NULL) {
-      status = GRACEUI_REFUSED;
+    if (panel == NULL || (panel->window && shown)) {
+      status = GRACEUI_REFUSED; /* a window opens with open_window (G46) */
+    } else if (panel->window) {
+      close_window(panel_id, GRACEUI_WINDOW_BY_MOD, 1); /* hide_panel closes it, its mod told why */
     } else {
       panel->shown = shown;
       if (!shown && g.holder == consumer && g.holder_panel == panel_id) {
@@ -806,8 +934,9 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         !fits(answer->size, sizeof(GraceUiInputAnswer)) ||
         (request->kind != GRACEUI_HOLDER_PANEL && !modal) || request->wants == 0 || (request->wants & ~7u) != 0 ||
         (flags & ~(uint32_t)GRACEUI_INPUT_EVENTS) != 0 || panel == NULL ||
-        (panel->desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (panel->desc.layer == GRACEUI_LAYER_MODAL)) {
-      status = GRACEUI_REFUSED;
+        (panel->desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (panel->desc.layer == GRACEUI_LAYER_MODAL) ||
+        panel->window) {
+      status = GRACEUI_REFUSED; /* a window takes input with open_window (G46) */
     } else {
       GraceUiInputAnswer out;
       uint32_t world = world_flags();
@@ -825,6 +954,10 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         if (holder != NULL) {
           memcpy(out.holder, holder->id, strlen(holder->id) + 1);
         }
+      } else if (g.desktop) {
+        out.answer = GRACEUI_INPUT_REFUSED; /* GraceUI's desktop, the menu's holder, has it (G46) */
+        out.holder_kind = GRACEUI_HOLDER_MENU;
+        memcpy(out.holder, "graceui", 8);
       } else if (g.input_answer == GRACEUI_INPUT_REFUSED) {
         out.answer = GRACEUI_INPUT_REFUSED;
         out.holder_kind = strcmp(g.input_holder_name, "graceui") == 0 ? GRACEUI_HOLDER_MENU : GRACEUI_HOLDER_PANEL;
@@ -1002,8 +1135,10 @@ static GraceUiStatus mock_set_world_state(GraceUiConsumer consumer, const GraceU
     now = world_flags();
     if ((now & GRACEUI_WORLD_DANGER) != 0) {
       end_holder(GRACEUI_CLOSED_DANGER); /* danger closes every view at once (invariant 9) */
+      close_desktop(GRACEUI_WINDOW_BY_DANGER);
     } else if ((now & GRACEUI_WORLD_LOADING) != 0) {
       end_holder(GRACEUI_CLOSED_LOADING);
+      close_desktop(GRACEUI_WINDOW_BY_DESKTOP);
     }
   }
   return record(GRACEUI_MOCK_SET_WORLD_STATE, status, consumer, state != NULL ? state->flags : 0, 0, NULL, 0);
@@ -1173,26 +1308,149 @@ static GraceUiStatus mock_set_hotkey_enabled(GraceUiConsumer consumer, uint32_t 
 
 /* ---- The table, cut to a minor's size; the caps a minor's GraceUI names. */
 
-/* create_window and open_window (ABI 1.16, G46): not yet, as graceui.dll answers until its desktop is built; the cap
- * "windows" is not named. */
+/* create_window and open_window (ABI 1.16, G46): a window is a panel GraceUI places in its desktop, made closed. */
+
+static int window_size_valid(float value, int none) {
+  return (none && value == 0.0f) || (value >= 1.0f && value <= 16384.0f);
+}
+
+static int valid_window_key(const char* key, uint64_t length) {
+  uint64_t i;
+  if (key == NULL || length == 0 || length > GRACEUI_MOCK_WINDOW_KEY_MAX) {
+    return 0;
+  }
+  for (i = 0; i < length; ++i) {
+    const char c = key[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static GraceUiStatus mock_create_window(GraceUiConsumer consumer, const GraceUiWindowDesc* window,
                                         uint64_t* panel_id) {
   MockMod* mod;
+  uint64_t id = 0;
   GraceUiStatus status = gate(GRACEUI_MOCK_CREATE_WINDOW, consumer, &mod, 0);
-  (void)window;
-  (void)panel_id;
   if (status == GRACEUI_OK) {
-    status = GRACEUI_NOT_YET;
+    const uint32_t flags = GRACEUI_WINDOW_RESIZABLE | GRACEUI_WINDOW_TAKES_ESCAPE;
+    uint32_t i;
+    int taken = 0;
+    if (panel_id == NULL || window == NULL || !fits(window->size, sizeof(GraceUiWindowDesc)) ||
+        (window->flags & ~flags) != 0 || window->reserved != 0 || window->title_length > 64 ||
+        (window->title_length != 0 && window->title == NULL) || !valid_window_key(window->key, window->key_length) ||
+        !window_size_valid(window->width, 0) || !window_size_valid(window->height, 0) ||
+        !window_size_valid(window->min_width, 1) || !window_size_valid(window->min_height, 1) ||
+        !window_size_valid(window->max_width, 1) || !window_size_valid(window->max_height, 1) ||
+        (window->max_width != 0.0f && window->min_width > window->max_width) ||
+        (window->max_height != 0.0f && window->min_height > window->max_height) ||
+        window->anchor > GRACEUI_ANCHOR_BOTTOM_RIGHT || !panel_offset_valid(window->x) ||
+        !panel_offset_valid(window->y) || mod->abi_minor < 16) {
+      status = GRACEUI_REFUSED; /* and a mod built before ABI 1.16, whose events cannot carry a window's */
+    }
+    for (i = 0; status == GRACEUI_OK && i < g.panel_count; ++i) {
+      const MockPanel* other = &g.panels[i];
+      taken = taken || (other->owner == consumer && other->window && strlen(other->key) == window->key_length &&
+                        memcmp(other->key, window->key, (size_t)window->key_length) == 0);
+    }
+    if (taken) {
+      status = GRACEUI_REFUSED; /* two windows of a mod by one name would share a place */
+    }
+    if (status == GRACEUI_OK) {
+      GraceUiPanelDesc desc;
+      memset(&desc, 0, sizeof desc);
+      desc.size = sizeof desc;
+      desc.layer = GRACEUI_LAYER_PANEL;
+      desc.anchor = window->anchor;
+      desc.flags = GRACEUI_PANEL_TAKES_INPUT;
+      desc.x = window->x;
+      desc.y = window->y;
+      desc.width = window->width;
+      desc.height = window->height;
+      if (mod->panels == GRACEUI_PANELS_PER_MOD || g.panel_count == MOCK_PANEL_IDS) {
+        status = GRACEUI_FULL; /* a window counts against the mod's panels */
+      } else {
+        uint32_t live = 0;
+        for (i = 0; i < g.panel_count; ++i) {
+          live += g.panels[i].owner != 0;
+        }
+        if (live == GRACEUI_PANELS_MAX) {
+          status = GRACEUI_FULL;
+        } else {
+          const int resizable = (window->flags & GRACEUI_WINDOW_RESIZABLE) != 0;
+          MockPanel* made = &g.panels[g.panel_count++];
+          memset(made, 0, sizeof *made);
+          made->owner = consumer;
+          made->desc = desc;
+          made->window = 1;
+          made->window_flags = window->flags;
+          memcpy(made->key, window->key, (size_t)window->key_length);
+          const float least_w = resizable && window->width > 120.0f ? 120.0f : window->width;
+          const float least_h = resizable && window->height > 60.0f ? 60.0f : window->height;
+          made->min_width = window->min_width != 0.0f ? window->min_width : least_w;
+          made->min_height = window->min_height != 0.0f ? window->min_height : least_h;
+          made->max_width = window->max_width != 0.0f ? window->max_width : (resizable ? 16384.0f : window->width);
+          made->max_height = window->max_height != 0.0f ? window->max_height : (resizable ? 16384.0f : window->height);
+          ++mod->panels;
+          id = g.panel_count;
+          *panel_id = id;
+        }
+      }
+    }
   }
-  return record(GRACEUI_MOCK_CREATE_WINDOW, status, consumer, 0, 0, NULL, 0);
+  return record(GRACEUI_MOCK_CREATE_WINDOW, status, consumer, id, window != NULL ? window->flags : 0,
+                window != NULL && window->key != NULL ? window->key : NULL,
+                window != NULL && window->key != NULL ? within(window->key, window->key_length, 64) : 0);
 }
 
 static GraceUiStatus mock_open_window(GraceUiConsumer consumer, uint64_t panel_id, GraceUiInputAnswer* answer) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_OPEN_WINDOW, consumer, &mod, 0);
-  (void)answer;
   if (status == GRACEUI_OK) {
-    status = GRACEUI_NOT_YET;
+    MockPanel* panel = panel_of(consumer, panel_id);
+    if (panel == NULL || !panel->window || answer == NULL || !fits(answer->size, sizeof(GraceUiInputAnswer))) {
+      status = GRACEUI_REFUSED;
+    } else {
+      GraceUiInputAnswer out;
+      const uint32_t world = world_flags();
+      memset(&out, 0, sizeof out);
+      out.size = answer->size;
+      if (g.desktop) {
+        out.answer = GRACEUI_INPUT_GRANTED; /* the desktop is open: the window joins it */
+      } else if (g.holder != 0) {
+        const MockMod* holder = mod_of(g.holder);
+        out.answer = GRACEUI_INPUT_REFUSED; /* an in-game panel holds input */
+        out.holder_kind = GRACEUI_HOLDER_PANEL;
+        if (holder != NULL) {
+          memcpy(out.holder, holder->id, strlen(holder->id) + 1);
+        }
+      } else if (g.input_answer == GRACEUI_INPUT_REFUSED) {
+        out.answer = GRACEUI_INPUT_REFUSED;
+        out.holder_kind = strcmp(g.input_holder_name, "graceui") == 0 ? GRACEUI_HOLDER_MENU : GRACEUI_HOLDER_PANEL;
+        memcpy(out.holder, g.input_holder_name, sizeof out.holder);
+      } else if (g.input_answer == GRACEUI_INPUT_NOT_NOW ||
+                 (world & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING | GRACEUI_WORLD_GAME_MENU)) != 0) {
+        out.answer = GRACEUI_INPUT_NOT_NOW;
+        out.why = g.input_answer == GRACEUI_INPUT_NOT_NOW ? g.input_why
+                  : (world & GRACEUI_WORLD_DANGER) != 0   ? GRACEUI_NOT_NOW_DANGER
+                  : (world & GRACEUI_WORLD_LOADING) != 0  ? GRACEUI_NOT_NOW_LOADING
+                                                          : GRACEUI_NOT_NOW_GAME_MENU;
+      } else {
+        out.answer = GRACEUI_INPUT_GRANTED;
+        g.desktop = 1; /* the desktop opens, the menu behind the window */
+        g.focus = 0;
+      }
+      if (out.answer == GRACEUI_INPUT_GRANTED) {
+        if (!panel->open) {
+          panel->open = 1;
+          panel->shown = 1;
+          queue_window(panel, panel_id, GRACEUI_WINDOW_OPENED, 0);
+        }
+        focus_window(panel_id); /* in front, with the keyboard and the pad */
+      }
+      memcpy(answer, &out, sizeof out);
+    }
   }
   return record(GRACEUI_MOCK_OPEN_WINDOW, status, consumer, panel_id, 0, NULL, 0);
 }
@@ -1556,6 +1814,71 @@ const char* graceui_mock_answer_to(uint64_t reply) {
 
 GraceUiConsumer graceui_mock_input_holder(void) {
   return g.holder;
+}
+
+/* ---- The desktop (ABI 1.16, G46): what the player does to the mods' windows. */
+
+static MockPanel* window_of(uint64_t panel_id) {
+  return panel_id >= 1 && panel_id <= g.panel_count && g.panels[panel_id - 1].owner != 0 &&
+                 g.panels[panel_id - 1].window
+             ? &g.panels[panel_id - 1]
+             : NULL;
+}
+
+int graceui_mock_close_window(uint64_t panel_id, uint32_t why) {
+  const MockPanel* panel = window_of(panel_id);
+  if (panel == NULL || !panel->open) {
+    return 0;
+  }
+  close_window(panel_id, why, 1);
+  return 1;
+}
+
+int graceui_mock_focus_window(uint64_t panel_id) {
+  const MockPanel* panel = window_of(panel_id);
+  if (!g.desktop || (panel_id != 0 && (panel == NULL || !panel->open))) {
+    return 0;
+  }
+  focus_window(panel_id);
+  return 1;
+}
+
+int graceui_mock_resize_window(uint64_t panel_id, float width, float height) {
+  MockPanel* panel = window_of(panel_id);
+  float w;
+  float h;
+  if (panel == NULL || !panel->open || (panel->window_flags & GRACEUI_WINDOW_RESIZABLE) == 0 ||
+      !(width - width == 0.0f) || !(height - height == 0.0f)) {
+    return 0;
+  }
+  w = width < panel->min_width ? panel->min_width : width > panel->max_width ? panel->max_width : width;
+  h = height < panel->min_height ? panel->min_height : height > panel->max_height ? panel->max_height : height;
+  if (w == panel->desc.width && h == panel->desc.height) {
+    return 0;
+  }
+  panel->desc.width = w;
+  panel->desc.height = h;
+  queue_window(panel, panel_id, GRACEUI_WINDOW_RESIZED, 0);
+  return 1;
+}
+
+void graceui_mock_close_desktop(uint32_t why) {
+  ensure_ready();
+  close_desktop(why);
+}
+
+uint32_t graceui_mock_desktop_open(void) { return g.desktop; }
+
+int graceui_mock_window(uint64_t panel_id, GraceUiMockWindow* out) {
+  const MockPanel* panel = window_of(panel_id);
+  if (panel == NULL || out == NULL) {
+    return 0;
+  }
+  out->open = panel->open;
+  out->focused = g.focus == panel_id ? 1u : 0u;
+  out->width = panel->desc.width;
+  out->height = panel->desc.height;
+  return 1;
 }
 
 uint32_t graceui_mock_panel_shown(uint64_t panel_id) {

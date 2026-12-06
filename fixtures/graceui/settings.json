@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "eda4bfb1ca63ee7d"
+    "hash": "84b7c5d03f7a8a1c"
   },
   "settings": [
     {
@@ -88,6 +88,52 @@
         "animation",
         "motion",
         "fade"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.menu.layout",
+      "type": "choice",
+      "default": "full",
+      "choices": [
+        {
+          "value": "full",
+          "label": "Full screen"
+        },
+        {
+          "value": "windowed",
+          "label": "Windowed"
+        }
+      ],
+      "label": "Layout in game",
+      "help": "In game: the menu over the whole screen, or in a frame you can move and resize with the game around it. Mods' windows open inside the menu either way; the browser view always fills its window.",
+      "synonyms": [
+        "windowed",
+        "full screen",
+        "desktop",
+        "frame",
+        "windows"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.pad.virtual_mouse",
+      "type": "bool",
+      "default": false,
+      "label": "Pad pointer",
+      "help": "In game: the left stick moves a pointer over the menu and mods' windows, A clicks, X right-clicks and the right stick scrolls. Off, the pad moves from item to item, and View with RB or LB moves between windows.",
+      "synonyms": [
+        "virtual mouse",
+        "controller",
+        "gamepad",
+        "cursor",
+        "stick"
       ],
       "home": "graceui.menu",
       "effect": "now",

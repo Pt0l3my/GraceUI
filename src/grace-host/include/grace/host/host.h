@@ -128,9 +128,10 @@ GraceUiStatus refused_in_callback(const char* slot) noexcept;
 // out.frame (the mod's buffer, out.frame_capacity bytes); `out` is GraceUI's own, zeroed by the caller but for those
 // two. GRACEUI_FULL with out.frame_length the size needed when the buffer is too small. With `files` (the mod's event is
 // ABI 1.6's, D226), a file command's file goes into out.file (out.file_capacity bytes) beside its frame, and FULL sets
-// out.file_length to its size too; without it, GraceUI answers a file command not_now and the mod never sees it.
+// out.file_length to its size too; without it, GraceUI answers a file command not_now and the mod never sees it. With
+// `windows` (the mod's event is ABI 1.16's, G46), its windows' events come with its holder's; without it, none does.
 GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, bool holder, bool display,
-                   bool files) noexcept;
+                   bool files, bool windows = false) noexcept;
 // connect's display fields (ABI 1.2, D180): ui.scale, its default and the back buffer's size as they stand.
 void display_at_connect(GraceUiConnectAnswer& out) noexcept;
 // The caret of the mod's field in its panel (D176), for the IME.
@@ -194,6 +195,8 @@ void test_fill_menu(GraceUiTestMenu& out) noexcept;
 std::uint32_t test_copy_setting(const char* key, char* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_copy_topic(const char* topic, char* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_menu_bounds(const char* name, float* out) noexcept;
+void test_fill_desktop(GraceUiTestDesktop& out) noexcept;           // GraceUI's desktop (G46)
+std::uint32_t test_window(std::uint64_t panel, float* out) noexcept;  // a window's frame and content
 std::uint32_t test_menu_shows(const char* text) noexcept;
 std::uint32_t test_menu_page(const char* space, const char* page) noexcept;  // D269: 1 present, 0 absent, 2 none
 void test_set_recheck_ms(std::uint32_t ms) noexcept;

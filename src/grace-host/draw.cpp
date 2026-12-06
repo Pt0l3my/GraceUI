@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "counters.h"
+#include "desktop.h"
 #include "display.h"
 #include "draw_alloc.h"
 #include "draw_atlas.h"
@@ -140,7 +141,8 @@ static_assert(kNoticeMargin == GRACEUI_TEST_NOTICE_MARGIN && kNoticeWidth == GRA
 // use), the test panel and a holder's pointer (D178).
 constexpr int kReservedVertices = 8192;
 constexpr int kReservedIndices = 12288;
-constexpr int kFrameLists = static_cast<int>(grace::abi::kMaxPanels) + 32;  // the frame's draw lists, all layers
+// The frame's draw lists, all layers, and the desktop's frames (G46): each window's, and the windowed area's.
+constexpr int kFrameLists = static_cast<int>(grace::abi::kMaxPanels) + 32 + static_cast<int>(desk::kAreaChrome) + 1;
 
 template <class T>
 void release(T*& object) noexcept {
@@ -271,6 +273,7 @@ const char* display_word(grace::view::DisplaySpace display) noexcept {
 // Warm-up's own: one ImDrawList for each panel slot, which lends itself a panel's newest list each frame, and the
 // frame's draw data, which orders every list by layer. Made once, never freed.
 constinit ImDrawList* g_panel_lists[grace::abi::kMaxPanels] = {};
+constinit ImDrawList* g_chrome_lists[desk::kAreaChrome + 1] = {};  // the desktop's frames (G46), lent as a panel's
 constinit ImDrawList* g_menu_list = nullptr;  // the menu's (D167), lent its list as a panel's is
 constinit ImDrawData* g_frame = nullptr;
 // The menu's fade room (D271, rule 6): its vertices with their alpha scaled while it fades in or out, this thread's own,
@@ -1620,6 +1623,11 @@ void draw_test_panel() {
 struct PanelLayers {
   ImDrawList* lists[3][grace::abi::kMaxPanels];
   int counts[3];
+  // The desktop's (G46), drawn after the menu: each open window's frame, then its content, back to front; and the
+  // windowed area's frame, before the menu.
+  ImDrawList* windows[2 * grace::desktop::kMaxWindows];
+  int window_count;
+  ImDrawList* area;
 };
 
 int layer_index(std::uint32_t layer) noexcept {
@@ -1825,8 +1833,62 @@ void end_present_frame() noexcept {
   }
 }
 
+// A panel's list for this frame, lent to its ImDrawList where `rect` places it and clipped to it and the display: its
+// on_present callback's, or the newest its mod submitted. Null if nothing of it is to be drawn.
+ImDrawList* panel_list(std::uint32_t i, const grace::abi::PanelView& view, const grace::abi::Rect& rect) noexcept {
+  const float display_width = static_cast<float>(g.width);
+  const float display_height = static_cast<float>(g.height);
+  grace::abi::PresentHook* hook = session::present().hook(i, view.id);
+  grace::abi::DrawListData* drawn = nullptr;
+  if (hook != nullptr && run_hook(*hook, view, rect)) {
+    drawn = &hook->list;  // this frame's list, the callback's
+  } else {
+    grace::abi::DrawListData& data = session::panels().lists(i).read();
+    if (data.serial == 0 || data.panel_generation != static_cast<std::uint32_t>(view.id >> 8) ||
+        data.commands.empty()) {
+      return nullptr;  // nothing published yet, or a list of the slot's earlier panel
+    }
+    if (data.placed_x != rect.x0 || data.placed_y != rect.y0) {
+      // Moved where the panel lies, once: the list stays this thread's until a newer one comes.
+      const float dx = rect.x0 - data.placed_x;
+      const float dy = rect.y0 - data.placed_y;
+      for (GraceUiDrawVert& vertex : data.vertices) {
+        vertex.x += dx;
+        vertex.y += dy;
+      }
+      data.placed_x = rect.x0;
+      data.placed_y = rect.y0;
+    }
+    drawn = &data;
+  }
+  ImDrawList* list = g_panel_lists[i];
+  if (!lend(list, *drawn, rect.x0, rect.y0,
+            ImVec4(std::max(rect.x0, 0.0f), std::max(rect.y0, 0.0f), std::min(rect.x1, display_width),
+                   std::min(rect.y1, display_height)))) {
+    return nullptr;
+  }
+  return list;
+}
+
+// One of the desktop's frames (G46), as GraceUI's thread drew it for this desktop: null if it has none yet.
+ImDrawList* chrome_list(std::uint32_t index, std::uint32_t generation) noexcept {
+  grace::abi::DrawListBuffers* buffers = desk::chrome(index);
+  ImDrawList* list = g_chrome_lists[index];
+  if (buffers == nullptr || list == nullptr) {
+    return nullptr;
+  }
+  grace::abi::DrawListData& data = buffers->read();
+  if (data.serial == 0 || data.panel_generation != generation || data.commands.empty() ||
+      !lend(list, data, 0.0f, 0.0f, ImVec4(0.0f, 0.0f, static_cast<float>(g.width), static_cast<float>(g.height)))) {
+    return nullptr;
+  }
+  return list;
+}
+
 void gather_panels(PanelLayers& layers) noexcept {
   layers.counts[0] = layers.counts[1] = layers.counts[2] = 0;
+  layers.window_count = 0;
+  layers.area = nullptr;
   if (session::notice_only() || g_panel_lists[0] == nullptr) {
     return;
   }
@@ -1837,44 +1899,48 @@ void gather_panels(PanelLayers& layers) noexcept {
   present_frame_starts();
   present.begin_frame();
   g_present_open = true;
+  // The windows' panels (G46) are seen here, and drawn below where the desktop puts them, never in their layer.
+  static grace::abi::PanelView windows[grace::abi::kMaxPanels];  // this thread's alone
+  bool window_seen[grace::abi::kMaxPanels] = {};
   for (std::uint32_t i = 0; i < grace::abi::kMaxPanels; ++i) {
     grace::abi::PanelView view;
     if (!panels.view(i, view) || !view.visible) {
       continue;
     }
-    const grace::abi::Rect rect = grace::abi::place(view.desc, display_width, display_height);
-    grace::abi::PresentHook* hook = present.hook(i, view.id);
-    grace::abi::DrawListData* drawn = nullptr;
-    if (hook != nullptr && run_hook(*hook, view, rect)) {
-      drawn = &hook->list;  // this frame's list, the callback's
-    } else {
-      grace::abi::DrawListData& data = panels.lists(i).read();
-      if (data.serial == 0 || data.panel_generation != static_cast<std::uint32_t>(view.id >> 8) ||
-          data.commands.empty()) {
-        continue;  // nothing published yet, or a list of the slot's earlier panel
-      }
-      if (data.placed_x != rect.x0 || data.placed_y != rect.y0) {
-        // Moved where the panel lies, once: the list stays this thread's until a newer one comes.
-        const float dx = rect.x0 - data.placed_x;
-        const float dy = rect.y0 - data.placed_y;
-        for (GraceUiDrawVert& vertex : data.vertices) {
-          vertex.x += dx;
-          vertex.y += dy;
-        }
-        data.placed_x = rect.x0;
-        data.placed_y = rect.y0;
-      }
-      drawn = &data;
-    }
-    grace::abi::DrawListData& data = *drawn;
-    ImDrawList* list = g_panel_lists[i];
-    if (!lend(list, data, rect.x0, rect.y0,
-              ImVec4(std::max(rect.x0, 0.0f), std::max(rect.y0, 0.0f), std::min(rect.x1, display_width),
-                     std::min(rect.y1, display_height)))) {
+    if ((view.desc.flags & grace::abi::kPanelWindow) != 0) {
+      windows[i] = view;
+      window_seen[i] = true;
       continue;
     }
-    const int layer = layer_index(view.desc.layer);
-    layers.lists[layer][layers.counts[layer]++] = list;
+    if (ImDrawList* list = panel_list(i, view, grace::abi::place(view.desc, display_width, display_height));
+        list != nullptr) {
+      const int layer = layer_index(view.desc.layer);
+      layers.lists[layer][layers.counts[layer]++] = list;
+    }
+  }
+  // The desktop (G46): while the menu's holder is the one its snapshot is for, each open window's frame and content,
+  // back to front, at the place GraceUI's thread gave it; and the windowed area's frame.
+  const desk::Snapshot& snap = desk::snapshot();
+  const grace::input::Holder holder = input::capture().holder();
+  if (snap.generation == 0 || holder.generation != snap.generation || holder.kind != grace::input::Kind::menu ||
+      holder.owner != 0 || holder.phase != grace::input::Phase::active) {
+    return;
+  }
+  if (snap.windowed) {
+    layers.area = chrome_list(desk::kAreaChrome, snap.generation);
+  }
+  for (std::uint32_t n = 0; n < snap.count; ++n) {
+    const desk::Drawn& d = snap.windows[n];
+    if (ImDrawList* frame = chrome_list(d.chrome, snap.generation); frame != nullptr) {
+      layers.windows[layers.window_count++] = frame;
+    }
+    if (d.panel_slot >= grace::abi::kMaxPanels || !window_seen[d.panel_slot] || windows[d.panel_slot].id != d.panel) {
+      continue;  // not shown yet, or no longer
+    }
+    const grace::abi::Rect rect{d.x, d.y, d.x + d.w, d.y + d.h};
+    if (ImDrawList* list = panel_list(d.panel_slot, windows[d.panel_slot], rect); list != nullptr) {
+      layers.windows[layers.window_count++] = list;
+    }
   }
 }
 
@@ -1890,6 +1956,9 @@ void take_back(ImDrawList* list) noexcept {
 
 void take_back_panels() noexcept {
   for (ImDrawList* list : g_panel_lists) {
+    take_back(list);
+  }
+  for (ImDrawList* list : g_chrome_lists) {
     take_back(list);
   }
   take_back(g_menu_list);
@@ -1921,6 +1990,10 @@ void prime_frame() {
   }
   g_menu_list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
   g_menu_list->CmdBuffer.reserve(static_cast<int>(grace::abi::kDrawCommandsMax));
+  for (ImDrawList*& list : g_chrome_lists) {
+    list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
+    list->CmdBuffer.reserve(static_cast<int>(grace::abi::kDrawCommandsMax));
+  }
   g_frame = IM_NEW(ImDrawData)();
   g_frame->CmdLists.reserve(kFrameLists);
   g.qpc_last = qpc_now();
@@ -1986,8 +2059,12 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   }
   // GraceUI's menu, in GraceUI's own layer (D167): its newest list for the holder now, when the menu holds input, or
   // its last while it fades out after the player closed it, at its fade's alpha (D271).
-  if (const menu::Frame menu_frame = menu::frame(g.width, g.height);
-      menu_frame.list != nullptr && g_menu_list != nullptr) {
+  const menu::Frame menu_frame = menu::frame(g.width, g.height);
+  const bool desktop_drawn = menu_frame.list != nullptr && !menu_frame.closing;
+  if (desktop_drawn && layers.area != nullptr) {
+    add_list(layers.area);  // the windowed area's frame (G46), around the menu
+  }
+  if (menu_frame.list != nullptr && g_menu_list != nullptr) {
     const bool fading = menu_frame.alpha < 1.0f || menu_frame.body_alpha < 1.0f || menu_frame.reveal_alpha < 1.0f ||
                         menu_frame.tinting;
     const bool room = menu_frame.list->vertices.size() <= kFadeVertices;
@@ -2009,13 +2086,18 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
       add_list(g_menu_list);
     }
   }
+  if (desktop_drawn) {
+    for (int i = 0; i < layers.window_count; ++i) {
+      add_list(layers.windows[i]);  // the desktop's windows (G46), in front of the menu, back to front
+    }
+  }
   for (int i = 0; i < layers.counts[2]; ++i) {
     add_list(layers.lists[2][i]);
   }
   if (foreground_drawn) {
     add_list(foreground);
   }
-  if (layers.counts[0] + layers.counts[1] + layers.counts[2] > 0) {
+  if (layers.counts[0] + layers.counts[1] + layers.counts[2] + layers.window_count > 0) {
     state::panel_frames.fetch_add(1, std::memory_order_relaxed);
 #if defined(GRACEUI_TEST_EXPORTS)
     counters::frame_drew_panels.store(true, std::memory_order_relaxed);  // D340

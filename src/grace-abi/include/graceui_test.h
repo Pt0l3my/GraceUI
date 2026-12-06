@@ -441,6 +441,22 @@ GRACEUI_API uint32_t GraceUI_Test_GetSetting(const char* key, char* out, uint32_
  * "rail:graceui.mods"): out[0..3] its row, out[4..7] its control (x, y, width, height in the display's pixels; the
  * control is the row for an element with none). Answers 1, or 0 if it was not drawn. Safe while GraceUI is busy. */
 GRACEUI_API uint32_t GraceUI_Test_GetMenuBounds(const char* name, float* out);
+/* GraceUI's desktop (G46): its windows, their focus, and the menu's place. */
+typedef struct GraceUiTestDesktop {
+  uint32_t size;      /* set by the caller to sizeof(GraceUiTestDesktop) */
+  uint32_t open;      /* windows open */
+  uint32_t focused;   /* 1 while a window has the keyboard and the pad, 0 while the menu has */
+  uint32_t layout;    /* ui.menu.layout as the desktop follows it: 0 full screen, 1 windowed */
+  uint64_t focus;     /* the focused window's panel id, 0 for none */
+  uint64_t front;     /* the front window's, 0 for none */
+  float area[4];      /* the menu's place, the area's content: x, y, width, height in the display's pixels */
+  uint32_t places;    /* windows' places remembered (user\windows.toml) */
+  uint32_t reserved;
+} GraceUiTestDesktop;
+GRACEUI_API uint32_t GraceUI_Test_GetDesktop(GraceUiTestDesktop* out);
+/* Where window `panel` is drawn: out[0..3] its frame, out[4..7] its content (x, y, width, height in the display's
+ * pixels). Answers 1, or 0 if it is not open. */
+GRACEUI_API uint32_t GraceUI_Test_GetWindow(uint64_t panel, float* out);
 /* 1 if the menu's last layout draws `text` within one of its texts (a component's words, D184), else 0. */
 GRACEUI_API uint32_t GraceUI_Test_MenuShows(const char* text);
 /* Whether a space's page was present in the menu's last layout (D269), by the space's id and the page's: 1 present, so

@@ -9,7 +9,9 @@
 //   graceui::imgui::DrawList list;  list.build(*ImGui::GetDrawData(), width, height);  api.submit(me, panel, list.view())
 //                                                 every frame of the mod's own, on its own thread
 //   graceui::imgui::feed(io, event)               from GraceUI 0.2.1 (ABI 1.1, D176): each holder event the mod polled,
-//                                                 before its ImGui::NewFrame(), so InputText works in its panel
+//                                                 before its ImGui::NewFrame(), so InputText works in its panel; from
+//                                                 0.2.129 (ABI 1.16, G46) a window's too, to the context of the window
+//                                                 its panel_id names
 //
 // A frame is built in the panel's own pixels: io.DisplaySize is the panel's width and height, and GraceUI puts the panel
 // where its anchor says. Every ImDrawList of the frame is appended into one GraceUI list, each command keeping its vertex
@@ -166,6 +168,9 @@ inline ImGuiKey pad_key_of(std::uint32_t button) noexcept {
 // a pad's buttons as Dear ImGui's gamepad keys (a mod that wants pad navigation sets ImGuiConfigFlags_NavEnableGamepad).
 // The end of the holder clears every key and button held and moves the pointer off the panel, so nothing stays held or
 // hovered while the mod does not hold input; the mod asks again before it takes the player's input again.
+// A window's events (ABI 1.16, G46) carry its panel_id: the mod feeds each to its window's own context. Its pointer is
+// in its content's pixels; losing the focus or closing clears what was held, as a holder's end does, and closing moves
+// the pointer off it too; resized is the mod's to follow (io.DisplaySize), and answers false here.
 inline bool feed(ImGuiIO& io, const GraceUiEvent& event) noexcept {
   if (event.size < sizeof(GraceUiEvent)) {
     return false;
@@ -209,6 +214,16 @@ inline bool feed(ImGuiIO& io, const GraceUiEvent& event) noexcept {
       io.AddFocusEvent(false);  // Dear ImGui clears every key and button held at its next frame
       io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
       return true;
+    case GRACEUI_EVENT_WINDOW:
+      switch (event.window_event) {
+        case GRACEUI_WINDOW_FOCUSED: io.AddFocusEvent(true); return true;
+        case GRACEUI_WINDOW_UNFOCUSED: io.AddFocusEvent(false); return true;
+        case GRACEUI_WINDOW_CLOSED:
+          io.AddFocusEvent(false);
+          io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+          return true;
+        default: return false;  // opened and resized: the mod's own to follow
+      }
     default:
       return false;
   }

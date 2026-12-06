@@ -697,6 +697,143 @@ TEST_CASE("set_panel_bounds (ABI 1.15, D350): a panel moved or resized in place,
   CHECK(api->has_cap(GRACEUI_CAP_PANEL_BOUNDS, std::strlen(GRACEUI_CAP_PANEL_BOUNDS)) == 0);
 }
 
+namespace {
+
+GraceUiWindowDesc window_desc(const char* key, std::uint32_t flags = 0) {
+  GraceUiWindowDesc desc{};
+  desc.size = sizeof desc;
+  desc.flags = flags;
+  desc.title = "Notes";
+  desc.title_length = 5;
+  desc.key = key;
+  desc.key_length = std::strlen(key);
+  desc.width = 400;
+  desc.height = 300;
+  desc.anchor = GRACEUI_ANCHOR_CENTRE;
+  return desc;
+}
+
+GraceUiInputAnswer open_window(GraceUiConsumer me, std::uint64_t panel) {
+  GraceUiInputAnswer answer{};
+  answer.size = sizeof answer;
+  REQUIRE(graceui_mock_api()->open_window(me, panel, &answer) == GRACEUI_OK);
+  return answer;
+}
+
+}  // namespace
+
+TEST_CASE("windows (ABI 1.16, G46): made closed, opened in the desktop, focused, closed, each told to its mod") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  REQUIRE(GRACEUI_API1_COVERS(api, open_window));
+  CHECK(api->has_cap(GRACEUI_CAP_WINDOWS, std::strlen(GRACEUI_CAP_WINDOWS)) == 1);
+  const GraceUiConsumer me = connect("windows-mod").answer.consumer;
+  const GraceUiConsumer them = connect("other-windows").answer.consumer;
+  GraceUiWindowDesc desc = window_desc("notes", GRACEUI_WINDOW_RESIZABLE);
+  std::uint64_t notes = 0;
+  REQUIRE(api->create_window(me, &desc, &notes) == GRACEUI_OK);
+  CHECK(graceui_mock_panel_shown(notes) == 0);  // made closed
+  // Refused: the same key again, a key out of its alphabet, flags or a reserved field it does not know, sizes that
+  // cross, a mod built before 1.16.
+  std::uint64_t refused = 0;
+  CHECK(api->create_window(me, &desc, &refused) == GRACEUI_REFUSED);
+  GraceUiWindowDesc bad = window_desc("No Caps");
+  CHECK(api->create_window(me, &bad, &refused) == GRACEUI_REFUSED);
+  bad = window_desc("flags", 4);
+  CHECK(api->create_window(me, &bad, &refused) == GRACEUI_REFUSED);
+  bad = window_desc("reserved");
+  bad.reserved = 1;
+  CHECK(api->create_window(me, &bad, &refused) == GRACEUI_REFUSED);
+  bad = window_desc("crossed");
+  bad.min_width = 500;
+  bad.max_width = 400;
+  CHECK(api->create_window(me, &bad, &refused) == GRACEUI_REFUSED);
+  const GraceUiConsumer old = connect("older-mod", 0, 15).answer.consumer;
+  bad = window_desc("old");
+  CHECK(api->create_window(old, &bad, &refused) == GRACEUI_REFUSED);
+  // A window is not shown or held as a panel is.
+  CHECK(api->show_panel(me, notes) == GRACEUI_REFUSED);
+  GraceUiInputRequest request{};
+  request.size = sizeof request;
+  request.kind = GRACEUI_HOLDER_PANEL;
+  request.wants = 7;
+  request.panel = notes;
+  GraceUiInputAnswer held{};
+  held.size = sizeof held;
+  CHECK(api->request_input(me, &request, &held) == GRACEUI_REFUSED);
+  // Opened: the desktop opens; opened with its size, then focused.
+  CHECK(open_window(me, notes).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_desktop_open() == 1);
+  Polled event = poll(me);
+  CHECK(event.event.kind == GRACEUI_EVENT_WINDOW);
+  CHECK(event.event.panel_id == notes);
+  CHECK(event.event.window_event == GRACEUI_WINDOW_OPENED);
+  CHECK(event.event.window_width == 400);
+  CHECK(poll(me).event.window_event == GRACEUI_WINDOW_FOCUSED);
+  // A smaller event never gets a window's.
+  graceui_mock_resize_window(notes, 500, 320);
+  CHECK(poll(me, static_cast<std::uint32_t>(offsetof(GraceUiEvent, panel_id))).event.kind == GRACEUI_EVENT_NONE);
+  event = poll(me);
+  CHECK(event.event.window_event == GRACEUI_WINDOW_RESIZED);
+  CHECK(event.event.window_width == 500);
+  // Another mod's window takes the focus; a click gives it back.
+  desc = window_desc("log");
+  std::uint64_t log = 0;
+  REQUIRE(api->create_window(them, &desc, &log) == GRACEUI_OK);
+  CHECK(open_window(them, log).answer == GRACEUI_INPUT_GRANTED);  // the desktop is open: it joins it
+  CHECK(poll(me).event.window_event == GRACEUI_WINDOW_UNFOCUSED);
+  CHECK(poll(them).event.window_event == GRACEUI_WINDOW_OPENED);
+  CHECK(poll(them).event.window_event == GRACEUI_WINDOW_FOCUSED);
+  CHECK(graceui_mock_focus_window(notes) == 1);
+  CHECK(poll(them).event.window_event == GRACEUI_WINDOW_UNFOCUSED);
+  CHECK(poll(me).event.window_event == GRACEUI_WINDOW_FOCUSED);
+  // No in-game panel holds input while the desktop is open.
+  const std::uint64_t panel = make_panel(them);
+  REQUIRE(api->show_panel(them, panel) == GRACEUI_OK);
+  request.panel = panel;
+  REQUIRE(api->request_input(them, &request, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_INPUT_REFUSED);
+  CHECK(std::string(held.holder) == "graceui");
+  // Closed by its close button: the focus goes to the other window.
+  CHECK(graceui_mock_close_window(notes, GRACEUI_WINDOW_BY_CLOSE_BUTTON) == 1);
+  event = poll(me);
+  CHECK(event.event.window_event == GRACEUI_WINDOW_CLOSED);
+  CHECK(event.event.window_why == GRACEUI_WINDOW_BY_CLOSE_BUTTON);
+  CHECK(poll(them).event.window_event == GRACEUI_WINDOW_FOCUSED);
+  GraceUiMockWindow state{};
+  REQUIRE(graceui_mock_window(log, &state) == 1);
+  CHECK(state.focused == 1);
+  // hide_panel closes it, told why; danger closes the desktop.
+  CHECK(open_window(me, notes).answer == GRACEUI_INPUT_GRANTED);
+  while (poll(me).event.kind != GRACEUI_EVENT_NONE) {
+  }
+  while (poll(them).event.kind != GRACEUI_EVENT_NONE) {
+  }
+  CHECK(api->hide_panel(me, notes) == GRACEUI_OK);
+  event = poll(me);
+  CHECK(event.event.window_event == GRACEUI_WINDOW_CLOSED);
+  CHECK(event.event.window_why == GRACEUI_WINDOW_BY_MOD);
+  graceui_mock_close_desktop(GRACEUI_WINDOW_BY_DANGER);
+  while ((event = poll(them)).event.kind != GRACEUI_EVENT_NONE && event.event.window_event != GRACEUI_WINDOW_CLOSED) {
+  }
+  CHECK(event.event.window_why == GRACEUI_WINDOW_BY_DANGER);
+  CHECK(graceui_mock_desktop_open() == 0);
+  // A danger refuses the next opening; a panel's holder refuses it, naming the mod.
+  graceui_mock_set_input_answer(GRACEUI_INPUT_NOT_NOW, GRACEUI_NOT_NOW_DANGER, "");
+  CHECK(open_window(me, notes).answer == GRACEUI_INPUT_NOT_NOW);
+  graceui_mock_set_input_answer(GRACEUI_INPUT_GRANTED, 0, "");
+  REQUIRE(api->request_input(them, &request, &held) == GRACEUI_OK);
+  REQUIRE(held.answer == GRACEUI_INPUT_GRANTED);
+  const GraceUiInputAnswer blocked = open_window(me, notes);
+  CHECK(blocked.answer == GRACEUI_INPUT_REFUSED);
+  CHECK(std::string(blocked.holder) == "other-windows");
+  CHECK(api->open_window(them, notes, &held) == GRACEUI_REFUSED);  // not that mod's window
+  // An older table has neither slot nor the cap.
+  graceui_mock_set_minor(15);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), create_window));
+  CHECK(api->has_cap(GRACEUI_CAP_WINDOWS, std::strlen(GRACEUI_CAP_WINDOWS)) == 0);
+}
+
 TEST_CASE("fail_next: the slot's next call alone; wake_event has no event") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

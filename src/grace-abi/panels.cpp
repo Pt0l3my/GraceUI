@@ -169,6 +169,25 @@ std::uint32_t Panels::remove_owner(GraceUiConsumer owner) noexcept {
   return removed;
 }
 
+bool Panels::remove(GraceUiConsumer owner, std::uint64_t id) noexcept {
+  const SpinGuard guard(lock_);
+  const std::uint32_t index = slot_of(id);
+  if (index >= kMaxPanels) {
+    return false;
+  }
+  Slot& slot = slots_[index];
+  if (!slot.alive.load(std::memory_order_relaxed) || slot.owner.load(std::memory_order_relaxed) != owner) {
+    return false;
+  }
+  slot.sequence.fetch_add(1, std::memory_order_acq_rel);
+  std::atomic_thread_fence(std::memory_order_release);
+  slot.visible.store(false, std::memory_order_relaxed);
+  slot.alive.store(false, std::memory_order_relaxed);
+  slot.owner.store(0, std::memory_order_relaxed);
+  slot.sequence.fetch_add(1, std::memory_order_release);
+  return true;
+}
+
 std::uint32_t Panels::count() const noexcept {
   std::uint32_t count = 0;
   for (const Slot& slot : slots_) {

@@ -87,6 +87,8 @@ class Panels {
   // thread that granted input to the panel and then asks this, and a thread that hid or removed the panel and then
   // looks for its holder, cannot both miss each other.
   bool shown(GraceUiConsumer owner, std::uint64_t id) const noexcept;
+  // One panel of `owner`'s hidden and gone: a window the desktop then refused (G46). False if it is not `owner`'s.
+  bool remove(GraceUiConsumer owner, std::uint64_t id) noexcept;
   // Every panel of `owner` is hidden and gone (its mod disconnected); answers how many.
   std::uint32_t remove_owner(GraceUiConsumer owner) noexcept;
   // The panel's draw lists; the writer takes writer_lock() and checks the panel is still `id`'s before it publishes.

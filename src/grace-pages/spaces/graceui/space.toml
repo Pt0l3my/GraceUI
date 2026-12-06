@@ -7,7 +7,8 @@ id = "graceui"
 name = "GraceUI"
 settings_schema = 1
 commands = ["settings.set", "settings.reset", "menu.close", "dashboard.disconnect", "dashboard.pair",
-            "dashboard.forget_device", "mods.notices", "hotkeys.key", "hotkeys.chord", "hotkeys.reset", "hotkeys.reset_all"]
+            "dashboard.forget_device", "mods.notices", "hotkeys.key", "hotkeys.chord", "hotkeys.reset",
+            "hotkeys.reset_all", "desktop.reset_places"]
 # Never from a paired device on the home network (G9, §7.2 item 16): the browser view's own controls, the hotkeys and
 # whose notices show stay this PC's (D221's review).
 sensitive_commands = ["dashboard.disconnect", "dashboard.pair", "dashboard.forget_device", "mods.notices", "hotkeys.key",
@@ -108,6 +109,29 @@ default = false
 label = "Reduce motion"
 help = "Fades shorten to a moment, and nothing else moves."
 synonyms = ["animation", "motion", "fade"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "ui.menu.layout"
+type = "choice"
+default = "full"
+choices = [{ value = "full", label = "Full screen" }, { value = "windowed", label = "Windowed" }]
+label = "Layout in game"
+help = "In game: the menu over the whole screen, or in a frame you can move and resize with the game around it. Mods' windows open inside the menu either way; the browser view always fills its window."
+synonyms = ["windowed", "full screen", "desktop", "frame", "windows"]
+home = "graceui.menu"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "ui.pad.virtual_mouse"
+type = "bool"
+default = false
+label = "Pad pointer"
+help = "In game: the left stick moves a pointer over the menu and mods' windows, A clicks, X right-clicks and the right stick scrolls. Off, the pad moves from item to item, and View with RB or LB moves between windows."
+synonyms = ["virtual mouse", "controller", "gamepad", "cursor", "stick"]
 home = "graceui.menu"
 effect = "now"
 availability = "live"
@@ -219,11 +243,11 @@ sensitive = true
 id = "graceui.menu"
 category = "graceui"
 name = "Menu"
-description = "How the menu looks: its size, its theme, its motion, its type, its tables' rows and its HDR."
+description = "How the menu looks: its size, its theme, its motion, its type, its tables' rows, its HDR and its windows."
 increment = "0.2"
 related = ["graceui.hotkeys", "graceui.browser"]
 help.purpose = "Choose how GraceUI's menu is drawn, in game and in the browser alike."
-help.steps = ["Set the menu's size with the slider; the menu redraws at once.", "Pick Grace Clear for brighter text and thicker outlines.", "Turn on Reduce motion or Plain text if fades or serif type bother you.", "Choose compact table rows to see more of a long table at once.", "On an HDR screen, set how bright the menu's white is in game."]
+help.steps = ["Set the menu's size with the slider; the menu redraws at once.", "Pick Grace Clear for brighter text and thicker outlines.", "Turn on Reduce motion or Plain text if fades or serif type bother you, and choose compact rows for long tables.", "On an HDR screen, set how bright the menu's white is in game.", "Under Windows, choose the menu's layout in game, and whether the pad moves a pointer over mods' windows."]
 
 [[page.sections]]
 id = "look"
@@ -240,6 +264,13 @@ id = "screen"
 title = "Screen"
 description = "How the menu is drawn over the game, on an HDR screen and beside it."
 blocks = [{ kind = "settings", keys = ["ui.hdr", "ui.paper_white_nits", "ui.menu.backdrop"] }]
+
+[[page.sections]]
+id = "windows"
+title = "Windows"
+description = "In game, mods open their windows inside the menu, over its pages: click one to bring it to the front, drag its title bar to move it."
+blocks = [{ kind = "settings", keys = ["ui.menu.layout", "ui.pad.virtual_mouse"] }]
+actions = [{ id = "reset-windows", label = "Reset window positions", command = "desktop.reset_places", tone = "secondary", confirm = "Every mod's window, and the windowed menu, goes back to where it first opened." }]
 
 [[page]]
 id = "graceui.hotkeys"

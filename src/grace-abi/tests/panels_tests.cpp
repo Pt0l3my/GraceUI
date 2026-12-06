@@ -313,4 +313,11 @@ TEST_CASE("a window's panel carries GraceUI's mark, which no mod's flags or boun
   std::uint64_t plain = 0;
   REQUIRE(panels.create(7, desc, plain) == grace::abi::PanelResult::ok);
   CHECK(panels.set_bounds(7, plain, moved, true) == grace::abi::PanelResult::invalid);  // not a window
+  // One panel removed, the mod's other kept: a window the desktop refused after its panel was made.
+  CHECK_FALSE(panels.remove(8, id));  // not that mod's
+  CHECK(panels.remove(7, id));
+  CHECK_FALSE(panels.remove(7, id));  // gone
+  CHECK(panels.find(7, id, found, index) == grace::abi::PanelResult::unknown);
+  CHECK(panels.find(7, plain, found, index) == grace::abi::PanelResult::ok);
+  CHECK(panels.count() == 1);
 }

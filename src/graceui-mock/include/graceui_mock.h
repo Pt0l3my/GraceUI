@@ -187,6 +187,39 @@ const char* graceui_mock_hotkey_opens(uint32_t hotkey_id); /* a page key's page 
  * again. */
 uint32_t graceui_mock_present(uint64_t panel_id, const GraceUiPresentFrame* frame, GraceUiDrawList* list);
 
+/* ---- GraceUI's desktop (ABI 1.16, G46). create_window makes a panel the mock keeps as a window (closed, hidden);
+ * open_window opens the desktop if it is closed (granted unless a mod's panel holds input, or as
+ * graceui_mock_set_input_answer and a provider's danger, loading or game menu say), brings the window to the front with
+ * the focus and queues GRACEUI_EVENT_WINDOW for its mod: opened (with its content's size) the first time, then focused;
+ * the window that had the focus hears unfocused. hide_panel closes a window (why GRACEUI_WINDOW_BY_MOD), show_panel
+ * and request_input refuse one, set_panel_bounds resizes it (resized, if open), and a provider's danger or loading
+ * closes the desktop. A window's events go to a poll whose event is ABI 1.16's size, never a smaller one. */
+
+#define GRACEUI_MOCK_WINDOW_KEY_MAX 64u
+
+typedef struct GraceUiMockWindow {
+  uint32_t open;     /* 1 while open */
+  uint32_t focused;  /* 1 while it has the keyboard and the pad */
+  float width;       /* its content's size now */
+  float height;
+} GraceUiMockWindow;
+
+/* The player closes window `panel_id`: its close button (GRACEUI_WINDOW_BY_CLOSE_BUTTON) or Escape (_ESCAPE). Its mod
+ * hears closed with why, and the window that last had the focus takes it. Answers 1 if it was open. */
+int graceui_mock_close_window(uint64_t panel_id, uint32_t why);
+/* The player clicks window `panel_id`, or the menu's ground (0): it takes the focus. Answers 1 if the desktop is open
+ * and the window open. */
+int graceui_mock_focus_window(uint64_t panel_id);
+/* The player drags a resizable window's grip: its content's new size, held between its least and greatest; its mod
+ * hears resized. Answers 1 if the size changed. */
+int graceui_mock_resize_window(uint64_t panel_id, float width, float height);
+/* The desktop closes: the menu key or the player's exit (GRACEUI_WINDOW_BY_DESKTOP), or danger (_DANGER). Every open
+ * window closes, each mod told why. */
+void graceui_mock_close_desktop(uint32_t why);
+uint32_t graceui_mock_desktop_open(void);  /* 1 while the desktop is open */
+/* Window `panel_id`'s state: 1 with it, 0 for a panel that is not a window. */
+int graceui_mock_window(uint64_t panel_id, GraceUiMockWindow* out);
+
 #ifdef __cplusplus
 }
 #endif

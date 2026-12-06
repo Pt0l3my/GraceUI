@@ -20,6 +20,7 @@ own example mods, and they grow by minors that only add. This guide is written a
 | [The C ABI](abi.md) | `GraceUI_RequestApi`, `connect` and its answers, each slot | Written |
 | [Panels and your own Dear ImGui](panels.md) | Draw lists, their checks and budgets; Dear ImGui's core without a backend | Written |
 | [Input and focus](input.md) | The input holder, hotkeys and pad chords, the closing press, Steam's floating keyboard | Written |
+| [Windows in GraceUI's desktop](windows.md) | A mod's windows inside GraceUI's area: made, opened, focused, closed; their events | Written |
 | [Threads and budgets](threads.md) | Which calls go on which thread; the present thread's budget | Written |
 | [Secrets, privacy and spoilers](privacy.md) | What a view may see; secrets write-only; projections only | Written |
 | [Versions and distribution](versions.md) | One copy in `Game\GraceUI\`; requiring a version; what a mod ships | Written |
@@ -53,6 +54,8 @@ The code in this guide is the example mods' own, or the ABI mock's tests'. Each 
   - `hello-space` (C++): a space of its own, in game and in the browser: its page compiled from its `space.toml` at
     its build, its topics built only while watched, its settings and commands checked by its one entry point and
     answered, and its thread waiting on GraceUI's wake event.
+  - `hello-windows` (C++): two windows in GraceUI's desktop, opened by hotkeys of GraceUI's, each drawn by its own
+    headless Dear ImGui context over one shared atlas, its events fed to that context.
 
 ## Rules every mod keeps
 

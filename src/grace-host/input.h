@@ -89,7 +89,10 @@ HWND window() noexcept;
 bool window_filtered() noexcept;
 bool window_unicode() noexcept;
 void set_client_size(std::int32_t width, std::int32_t height) noexcept;
-void window_moved() noexcept;  // WM_SIZE or WM_MOVE: the cursor's confinement follows the window
+void window_moved() noexcept;
+// GraceUI's own thread, at each wake: the cursor confined to the window while a holder that takes the mouse holds, and
+// its earlier confinement put back once none does (§5.2). The one place it changes (G46 §3.5, D352's P2).
+void follow_cursor() noexcept;  // WM_SIZE or WM_MOVE: the cursor's confinement follows the window
 
 // ---- The pointer by the mouse's own motion while a holder has the mouse (D232). A game that turns its camera by the
 // mouse puts the system cursor back at its centre (SetCursorPos, ClipCursor) whatever holds input, so the cursor's

@@ -47,6 +47,11 @@ bool key_down(std::uint32_t vk, grace::input::Key code, bool shift, bool ctrl, b
 // `repeat`: a held key's auto-repeat, which types only into the field its key went down in (D270).
 void character(char32_t code_point, bool repeat = false) noexcept;
 
+// The window procedure, while a window of the desktop's has the focus (G46): a key, down or up, with the Ctrl, Shift
+// and Alt held at a press (GRACEUI_MOD_*), or a character, to GraceUI's thread for the window's mod. True: taken.
+bool window_key(std::uint32_t vk, bool down, bool repeat, std::uint8_t modifiers) noexcept;
+bool window_character(char32_t code_point) noexcept;
+
 // The present thread, for the menu holder's mouse (§5.5): a move (0), a button's press (1) or release (2), the left's
 // (`button` 0) or the right's (1, which only turns a map, D305), the wheel (3, in notches, positive away from the
 // player) or the pointer gone (4), at `x`, `y` in the display's pixels as Dear ImGui has them, so that a press lands
@@ -89,6 +94,12 @@ bool wants_timer() noexcept;
 std::uint32_t timer_wait_ms() noexcept;
 // Whether GraceUI's menu holds input now (any thread; lock-free): what an on_present callback is told (D259).
 bool open_now() noexcept;
+// Whether the menu could open now as far as it is concerned: not turned off by a fault, and its faces baked. A window's
+// open_window asks it before the desktop's holder is asked for (G46).
+bool ready() noexcept;
+// ui.pad.virtual_mouse as GraceUI's store holds it (G46, §4.2): the pad's left stick moves the Grace pointer over the
+// desktop, A is its left button and X its right, and the right stick its wheel (any thread).
+bool virtual_mouse() noexcept;
 
 #if defined(GRACEUI_TEST_EXPORTS)
 struct TestView {
