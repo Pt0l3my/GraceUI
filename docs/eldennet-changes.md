@@ -2775,3 +2775,20 @@ under its id and level, through GraceUI's own scrub: `has_cap("log")`.
 - **For EldenNet** (K25, option 2): set `tag: "tag"` on the roster's Name column, and keep `tag` as a `drawer: true`
   column so that a filter can name it; option 1's Tag column can go once EldenNet pins 0.2.130. The row's name in a
   row action's label ("Dismiss: ‹name›") stays the first column's words alone, without the tag.
+
+## 161. A graph component, the journey graph's browser half (2026-12-06, D361; GraceUI 0.2.131, protocol 1.28)
+
+- **What changed.** Page data gains `graphs` (at most 4) and the `graph` component, as proposal 0020 describes, with
+  the field names settled in the build: a node's `detail` (not `row`) opens the member `<detail_family>/<detail>` of
+  the graph's `detail_family`, a family of the space's own, in the page's sections below the graph, as a map item's
+  detail does (D312); `time` is the axis's words as a string ("Play time" if none). The body is `{nodes, links}`, at
+  most 4096 nodes, 16384 links and 384 KiB as JSON (a topic is one frame, and a tab whose queue passes 512 KiB is
+  closed). The browser draws it in 3D with the look the owner asked for in K34; the plain look is GraceUI's setting
+  Graphs. In game, until 0.2.132, the section shows its title and "Shown in the browser view.", and a section that
+  draws only the detail family waits unshown, in both views, until a node is chosen.
+- **For EldenNet.** Declare the journey graph under `[[graph]]` in your space file (kinds with their icons from the
+  category icons, link kinds, `time`, and `detail_family` for the Playthrough's detail) at `minor = 28`, put the block
+  on the Playthrough page, and publish `{nodes, links}` with node ids that stay the same between publishes and only
+  what the player has reached. GraceUI's demo space has a worked example (`year`, the page The year, its fixture
+  `lantern.year`), and check:space and the lint check yours. Proposal 0020 §8's questions stay open: details beyond the
+  people, your size estimate, kinds and icons, groups, and the range against a timeline.
