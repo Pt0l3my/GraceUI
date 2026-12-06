@@ -11339,7 +11339,7 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
   std::vector<GraphNodeIn> in;
   in.reserve(st.body.nodes.size());
   for (const GraphNode& n : st.body.nodes) {
-    in.push_back(GraphNodeIn{n.id, n.kind, n.t, n.group, n.has_group});
+    in.push_back(GraphNodeIn{n.id, n.kind, n.t, n.group, n.has_group, n.chain, n.has_chain});
   }
   std::vector<GraphLinkIn> links_in;
   links_in.reserve(st.body.links.size());

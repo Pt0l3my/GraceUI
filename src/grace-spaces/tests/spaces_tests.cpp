@@ -1165,6 +1165,17 @@ TEST_CASE("a space's graphs are checked at registration: declared whole, each bl
           "a graph block's topic is a state topic");
   refused(R"("time":"Play time","detail_family":"lantern.lamp")",  // the graph's, not the isle's layer's
           R"("time":"Play time","detail_family":"lantern.status")", "its detail family");
+  // A private detail family from 1.30 (proposal 0021 §2.6): a step's words drawn in its blocks alone (D274).
+  {
+    spaces::Registry with_private;
+    std::string changed = pages;
+    const std::string lamp = R"({"id":"lantern.lamp","shape":"state","family":true})";
+    REQUIRE(changed.find(lamp) != std::string::npos);
+    changed.replace(changed.find(lamp), lamp.size(),
+                    R"({"id":"lantern.lamp","shape":"state","family":true,"private":true})");
+    CHECK(with_private.add(kMod, "demo", demo_registration(changed, settings, spaces::kViewGame), why) == Status::ok);
+    CAPTURE(why);
+  }
   // Its family of parts (D364): a state family of the space's, not private, other than its detail family.
   refused(R"("family":"lantern.year_part")", R"("family":"lantern.status")", "its family of parts");
   refused(R"("family":"lantern.year_part")", R"("family":"lantern.lamp")", "other than its detail family");

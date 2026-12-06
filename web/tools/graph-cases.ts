@@ -30,6 +30,7 @@ export function expected(c: Case): unknown {
     radius: round(l.radius),
     axis: l.axis.map(([t, x]) => [t, round(x)]),
     nodes: l.nodes.map((n) => [n.id, round(n.x), round(n.y), round(n.z), round(n.size)]),
+    ...(l.chains.length > 0 ? { chains: l.chains } : {}),  // the strands' order (1.30), where a case has chains
   };
 }
 

@@ -11,6 +11,8 @@ export const MAX_LINKS = 16384;
 export const LABEL_MAX = 64;
 export const TIP_MAX = 160;
 export const MAX_PARTS = 64;  // the members a body's parts name (D364)
+export const MAX_CHAINS = 256;  // a body's chains, across its parts (1.30)
+export const TITLE_MAX = 80;
 const PART_KEY = /^[a-z0-9._-]{1,32}$/;
 
 export interface GraphKind {
@@ -42,8 +44,17 @@ export interface GraphNode {
   label: string;
   t: number;
   group?: string;
+  chain?: string;  // its chain's id, one the bodies hold (1.30)
   detail?: string;
   tip?: string;
+}
+
+/** A chain (1.30, proposal 0021 §2.1): its steps are the nodes naming it, in order of time, then id. */
+export interface GraphChain {
+  id: string;
+  title: string;
+  kind: string;     // one of the graph's kinds: its tone, icon and legend entry
+  detail?: string;  // a member of the graph's detail family
 }
 
 export interface GraphLink {
@@ -55,6 +66,7 @@ export interface GraphLink {
 export interface GraphBody {
   nodes: GraphNode[];
   links: GraphLink[];
+  chains: GraphChain[];  // as declared, the first of an id; a chain no node names has no strand or row
 }
 
 function isObject(v: Json | undefined): v is { [k: string]: Json } {
@@ -115,7 +127,7 @@ export function graphParts(info: GraphInfo, body: Json | undefined): string[] {
 }
 
 /** One body's list, or none. */
-function listOf(body: Json | undefined, name: "nodes" | "links"): Json[] {
+function listOf(body: Json | undefined, name: "nodes" | "links" | "chains"): Json[] {
   return isObject(body) && Array.isArray(body[name]) ? body[name] : [];
 }
 
@@ -123,14 +135,30 @@ function listOf(body: Json | undefined, name: "nodes" | "links"): Json[] {
  * A body's nodes and links, those whole and within the limits; the rest left out. `parts` are the bodies of the
  * members its parts name, in their order (one not yet published, undefined): their nodes and links come first, then
  * the topic's own, an id seen before left out and the limits counted across them all (D364); a link may join nodes of
- * two bodies.
+ * two bodies. Chains (1.30): at most 256 across the bodies, each {id, title, kind, detail?} whole, the first of an id;
+ * a node's `chain` that is not a string leaves the node out, as a bad group does, and one no chain holds is let go.
  */
 export function readGraphBody(info: GraphInfo, body: Json | undefined,
                               parts: readonly (Json | undefined)[] = []): GraphBody {
   if (!isObject(body)) {
-    return { nodes: [], links: [] };
+    return { nodes: [], links: [], chains: [] };
   }
   const bodies = [...parts, body];
+  const kindIds = new Set(info.kinds.map((k) => k.id));
+  const chains: GraphChain[] = [];
+  const chainIds = new Set<string>();
+  for (const c of bodies.flatMap((b) => listOf(b, "chains")).slice(0, MAX_CHAINS)) {
+    if (!isObject(c)) continue;
+    const title = words(c.title, TITLE_MAX);
+    if (title === null || typeof c.id !== "string" || !ID.test(c.id) || typeof c.kind !== "string" ||
+        !kindIds.has(c.kind) || chainIds.has(c.id)) {
+      continue;
+    }
+    const chain: GraphChain = { id: c.id, title, kind: c.kind };
+    if (info.detailFamily !== null && typeof c.detail === "string" && ID.test(c.detail)) chain.detail = c.detail;
+    chainIds.add(c.id);
+    chains.push(chain);
+  }
   const raw: GraphNode[] = [];
   for (const n of bodies.flatMap((b) => listOf(b, "nodes")).slice(0, MAX_NODES)) {
     if (!isObject(n)) continue;
@@ -141,12 +169,19 @@ export function readGraphBody(info: GraphInfo, body: Json | undefined,
       if (typeof n.group !== "string") continue;
       node.group = n.group;
     }
+    if (n.chain !== undefined) {
+      if (typeof n.chain !== "string") continue;
+      node.chain = n.chain;
+    }
     if (info.detailFamily !== null && typeof n.detail === "string" && ID.test(n.detail)) node.detail = n.detail;
     const tip = words(n.tip, TIP_MAX);
     if (tip !== null) node.tip = tip;
     raw.push(node);
   }
   const nodes = accepted(info.kinds.map((k) => k.id), raw) as GraphNode[];  // the same nodes the layout takes
+  for (const n of nodes) {
+    if (n.chain !== undefined && !chainIds.has(n.chain)) delete n.chain;  // kept, on no strand
+  }
   const kept = new Set(nodes.map((n) => n.id));
   const linkKinds = new Set(info.links.map((l) => l.id));
   const links: GraphLink[] = [];
@@ -156,5 +191,5 @@ export function readGraphBody(info: GraphInfo, body: Json | undefined,
       links.push({ from: l.from, to: l.to, kind: l.kind });
     }
   }
-  return { nodes, links };
+  return { nodes, links, chains };
 }

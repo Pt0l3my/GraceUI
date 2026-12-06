@@ -10,7 +10,7 @@ import { GOLDEN, RING, STEP, layoutGraph, type LayoutLink, type LayoutNode } fro
 const doc = JSON.parse(readFileSync(fileURLToPath(new URL("../../../fixtures/graph-cases.json", import.meta.url)),
   "utf8")) as { cases: { name: string; kinds: string[]; nodes: LayoutNode[]; links: LayoutLink[];
     expect: { length: number; radius: number; axis: [number, number][]; nodes: [string, number, number, number,
-      number][] } }[] };
+      number][]; chains?: string[] } }[] };
 
 const near = (a: number, b: number) => Math.abs(a - b) < 2e-6;
 
@@ -22,6 +22,7 @@ test("every shared case gives its expected places, as grace-view's layout does",
     assert.ok(near(l.radius, c.expect.radius), c.name);
     assert.deepEqual(l.axis.map(([t]) => t), c.expect.axis.map(([t]) => t), c.name);
     assert.deepEqual(l.nodes.map((n) => n.id), c.expect.nodes.map(([id]) => id), c.name);
+    assert.deepEqual(l.chains, c.expect.chains ?? [], c.name);
     l.nodes.forEach((n, i) => {
       const [, x, y, z, size] = c.expect.nodes[i]!;
       assert.ok(near(n.x, x) && near(n.y, y) && near(n.z, z) && near(n.size, size), `${c.name}: ${n.id}`);

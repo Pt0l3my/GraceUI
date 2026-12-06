@@ -11,6 +11,10 @@
 //   half a turn round. Each kind a radius of its own, the first declared nearest the axis.
 // - Nodes of one group and kind closer than NEAR along the axis are parted round it, PART apart on their circle, in
 //   the order of their time and id: the first in place, then one side, then the other.
+// - A node of a chain (1.30, proposal 0021 §2.2) sits on its chain's strand instead: each chain a direction the golden
+//   angle apart and a radius of RING × √(c + 1) for the c-th chain in the order the chains first appear (their first
+//   steps' order), so that strands spread evenly across the axis as a sunflower's seeds do, a later chain never moving
+//   an earlier one; its steps of any kind on that one strand, the close ones parted round it as a cell's are.
 // - A node's size grows with its links, so that a hub reads as one.
 // Nothing here is random, and nothing moves once it is computed (invariant 14).
 
@@ -26,6 +30,7 @@ export interface LayoutNode {
   kind: string;
   t: number;
   group?: string;
+  chain?: string;  // its chain's id (1.30): it sits on that chain's strand, its group unused
 }
 
 export interface LayoutLink {
@@ -43,6 +48,7 @@ export interface Placed {
 
 export interface GraphLayout {
   nodes: Placed[];       // in order of time, then kind, then id
+  chains: string[];      // the chains' ids in the order of their strands: of their first steps (1.30)
   axis: [number, number][];  // each distinct play time and its x, for the axis's ticks
   length: number;        // the axis's length
   radius: number;        // the outermost kind's radius
@@ -68,8 +74,9 @@ export function accepted(kinds: readonly string[], nodes: readonly LayoutNode[])
   const out: LayoutNode[] = [];
   for (const n of nodes) {
     const badGroup = n.group !== undefined && (typeof n.group !== "string" || !ID.test(n.group));
+    const badChain = n.chain !== undefined && (typeof n.chain !== "string" || !ID.test(n.chain));
     if (typeof n.id !== "string" || !ID.test(n.id) || !kindOf.has(n.kind) || !Number.isInteger(n.t) || n.t < 0 ||
-        n.t > Number.MAX_SAFE_INTEGER || badGroup || seen.has(n.id)) {
+        n.t > Number.MAX_SAFE_INTEGER || badGroup || badChain || seen.has(n.id)) {
       continue;
     }
     seen.add(n.id);
@@ -84,7 +91,7 @@ export function layoutGraph(kinds: readonly string[], nodes: readonly LayoutNode
   kinds.forEach((k, i) => { if (!kindOf.has(k)) kindOf.set(k, i); });
   const sorted = accepted(kinds, nodes).sort((a, b) => before(a, b, kindOf));
   if (sorted.length === 0) {
-    return { nodes: [], axis: [], length: 0, radius: 0 };
+    return { nodes: [], chains: [], axis: [], length: 0, radius: 0 };
   }
   // Time along x.
   const times: number[] = [];
@@ -113,6 +120,13 @@ export function layoutGraph(kinds: readonly string[], nodes: readonly LayoutNode
       groupOf.set(n.group, groupOf.size);
     }
   }
+  // Each chain's strand, in the order the chains first appear.
+  const chainOf = new Map<string, number>();
+  for (const n of sorted) {
+    if (n.chain !== undefined && !chainOf.has(n.chain)) {
+      chainOf.set(n.chain, chainOf.size);
+    }
+  }
   // Each node's links, at both ends; a link to a node left out, or to itself, counts for neither.
   const ids = new Set(sorted.map((n) => n.id));
   const degree = new Map<string, number>();
@@ -122,16 +136,17 @@ export function layoutGraph(kinds: readonly string[], nodes: readonly LayoutNode
       degree.set(l.to, (degree.get(l.to) ?? 0) + 1);
     }
   }
-  // Place each, parting the close ones of one cell (group and kind).
+  // Place each, parting the close ones of one cell (group and kind, or chain).
   const runs = new Map<string, { start: number; count: number }>();
   let radius = 0;
   const placed: Placed[] = sorted.map((n) => {
     const k = kindOf.get(n.kind)!;
-    const r = RING * (k + 1);
+    const c = n.chain !== undefined ? chainOf.get(n.chain)! : -1;
+    const r = c >= 0 ? RING * Math.sqrt(c + 1) : RING * (k + 1);
     radius = Math.max(radius, r);
     const x = xOf.get(n.t)!;
-    const theta = n.group !== undefined ? groupOf.get(n.group)! * GOLDEN : k * GOLDEN + Math.PI;
-    const cell = `${n.group ?? ""}\u0000${n.kind}`;
+    const theta = c >= 0 ? c * GOLDEN : n.group !== undefined ? groupOf.get(n.group)! * GOLDEN : k * GOLDEN + Math.PI;
+    const cell = c >= 0 ? `\u0001${n.chain}` : `${n.group ?? ""}\u0000${n.kind}`;
     const run = runs.get(cell);
     let count = 0;
     if (run !== undefined && x - run.start < NEAR) {
@@ -146,5 +161,5 @@ export function layoutGraph(kinds: readonly string[], nodes: readonly LayoutNode
     return { id: n.id, x, y: r * Math.cos(angle), z: r * Math.sin(angle),
              size: 1 + 0.15 * Math.min(Math.log2(1 + d), 4) };
   });
-  return { nodes: placed, axis, length, radius };
+  return { nodes: placed, chains: [...chainOf.keys()], axis, length, radius };
 }

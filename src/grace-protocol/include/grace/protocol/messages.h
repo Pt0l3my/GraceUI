@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 29;
-inline constexpr std::string_view kProtocolVersion = "1.29";
+inline constexpr std::uint32_t kProtocolMinor = 30;
+inline constexpr std::string_view kProtocolVersion = "1.30";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;

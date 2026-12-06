@@ -887,7 +887,8 @@ def lint_maps(space, space_pages, topics, families, fixtures, failures, settings
 
 
 GRAPH_NODE_ID = re.compile(r"^[a-z0-9._/-]{1,64}$")
-GRAPH_LIMITS = {"nodes": 4096, "links": 16384, "label": 64, "tip": 160, "detail": 64, "parts": 64}
+GRAPH_LIMITS = {"nodes": 4096, "links": 16384, "label": 64, "tip": 160, "detail": 64, "parts": 64, "chains": 256,
+                "title": 80}
 # A topic reaches a view as one frame, at most 256 KiB to a page (§6.8, protocol::frame_limit): so is each body of a
 # graph's, its topic's and each part's (D364, correcting D361's 384 KiB, which no frame could carry).
 GRAPH_BODY_BYTES = 256 * 1024
@@ -895,10 +896,11 @@ GRAPH_BODY_BYTES = 256 * 1024
 
 def lint_graphs(space, space_pages, topics, families, fixtures, failures):
     """11. A space's graphs (D361, proposal 0020): their ids, kinds and link kinds, their detail family and family of
-    parts (D364); and in the fixtures, each graph block's body {nodes, links, parts} and its parts whole: every node of
-    a declared kind, an id of the protocol's form once, a label of one line, a whole play time; every link between two
-    of its nodes, of a declared kind. A view leaves out what is not whole; the lint names it, so that a space's author
-    sees it."""
+    parts (D364); and in the fixtures, each graph block's body {nodes, links, parts, chains} and its parts whole: every
+    node of a declared kind, an id of the protocol's form once, a label of one line, a whole play time; every link
+    between two of its nodes, of a declared kind; every chain (1.30) whole and every node's chain one of them. A view
+    leaves out what is not whole; the lint names it, so that a space's author sees it. A detail family may be private
+    from 1.30 (proposal 0021 §2.6): a step's conversation is drawn in its blocks alone (D274)."""
     seen = set()
     drawn = {}
     for p in space_pages.get("pages", []):
@@ -931,8 +933,8 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
         if "time" in g and not 1 <= len(g["time"]) <= 32:
             failures.append(f"{where}: its time axis's words are 1 to 32 characters (D361)")
         detail = g.get("detail_family")
-        if detail is not None and (detail not in families or topics.get(detail, {}).get("private")):
-            failures.append(f"{where}: its detail family {detail} is a family topic of the space's, not private (D361)")
+        if detail is not None and detail not in families:
+            failures.append(f"{where}: its detail family {detail} is a family topic of the space's (D361)")
         family = g.get("family")
         if family is not None and (family not in families or topics.get(family, {}).get("private") or
                                    family == detail):
@@ -948,6 +950,20 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
                     for name, problem in graph_body_problems(tid, body, family, fixtures, set(kinds), set(links),
                                                              detail is not None):
                         failures.append(f"{space}: fixture {name}: {problem}")
+                    chained = [n for n, b in graph_bodies(tid, body, family, fixtures) if "chains" in b]
+                    if chained and space_pages.get("minor", 0) < 30:
+                        failures.append(f"{space}: fixture {chained[0]}: a graph's chains arrived in protocol 1.30, "
+                                        f"after this page data's minor {space_pages.get('minor', 0)}; build with "
+                                        "--minor 30 or more, so that an older GraceUI refuses the pages rather than "
+                                        "draw the journey without its chains (D331, proposal 0021)")
+
+
+def graph_bodies(tid, body, family, fixtures):
+    """A graph's bodies as both views read them: each part its topic names that the fixtures hold, then its own."""
+    parts = body.get("parts") if family is not None else None
+    found = [(f"{family}/{k}", (fixtures or {}).get(f"{family}/{k}")) for k in (parts if isinstance(parts, list)
+                                                                                 else []) if isinstance(k, str)]
+    return [(n, b) for n, b in found if isinstance(b, dict)] + [(tid, body)]
 
 
 def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
@@ -970,13 +986,44 @@ def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
                 out.append((f"{family}/{key}", f"a part of graph topic {tid} is {{nodes, links}} (D364)"))
             else:
                 bodies.insert(len(bodies) - 1, (f"{family}/{key}", member))
+    # The chains first, across the bodies (1.30): the nodes' `chain` names one of them.
+    chain_ids, chain_count = set(), 0
+    for name, part in bodies:
+        chains = part.get("chains", [])
+        if not isinstance(chains, list):
+            continue
+        chain_count += len(chains)
+        for i, c in enumerate(chains):
+            what = f"chain {c.get('id', i + 1) if isinstance(c, dict) else i + 1}"
+            if not isinstance(c, dict) or set(c) - {"id", "title", "kind", "detail"} or \
+                    not {"id", "title", "kind"} <= set(c):
+                out.append((name, f"{what}: a chain is {{id, title, kind, detail}} (proposal 0021)"))
+                continue
+            if not isinstance(c["id"], str) or not GRAPH_NODE_ID.match(c["id"]) or c["id"] in chain_ids:
+                out.append((name, f"{what}: its id is of a-z, 0-9, '.', '_', '/' and '-', 1 to 64, and once in its "
+                                  "graph (proposal 0021)"))
+            chain_ids.add(c["id"])
+            if not isinstance(c["title"], str) or not 1 <= len(c["title"]) <= GRAPH_LIMITS["title"] or \
+                    "\n" in c["title"]:
+                out.append((name, f"{what}: its title is one line of 1 to {GRAPH_LIMITS['title']} characters "
+                                  "(proposal 0021)"))
+            if c["kind"] not in kinds:
+                out.append((name, f"{what}: its kind is one of its graph's kinds (proposal 0021)"))
+            if "detail" in c and (not details or not isinstance(c["detail"], str) or
+                                  not GRAPH_NODE_ID.match(c["detail"])):
+                out.append((name, f"{what}: its detail names a member of its graph's detail family (proposal 0021)"))
+    if chain_count > GRAPH_LIMITS["chains"]:
+        out.append((tid, f"a graph holds at most {GRAPH_LIMITS['chains']} chains, counted across its parts "
+                         "(proposal 0021)"))
     ids, count, edges_in = set(), 0, []
     for name, part in bodies:
         nodes = part.get("nodes", [])
         edges = part.get("links", [])
-        if set(part) - ({"nodes", "links", "parts"} if name == tid else {"nodes", "links"}) or \
-                not isinstance(nodes, list) or not isinstance(edges, list):
-            out.append((name, "a graph's body is {nodes, links}, two lists, and {parts} on its topic's (D361, D364)"))
+        if set(part) - ({"nodes", "links", "parts", "chains"} if name == tid else {"nodes", "links", "chains"}) or \
+                not isinstance(nodes, list) or not isinstance(edges, list) or \
+                not isinstance(part.get("chains", []), list):
+            out.append((name, "a graph's body is {nodes, links, chains}, lists, and {parts} on its topic's (D361, "
+                              "D364, proposal 0021)"))
             continue
         size = len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         if size > GRAPH_BODY_BYTES:
@@ -984,7 +1031,7 @@ def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
                               "here), one frame to a view; more goes in parts (§6.8, D364)"))
         count += len(nodes)
         edges_in.extend((name, i, l) for i, l in enumerate(edges))
-        for problem in graph_node_problems(nodes, ids, kinds, details):
+        for problem in graph_node_problems(nodes, ids, kinds, details, chain_ids):
             out.append((name, f"{problem} (D361)"))
     if count > GRAPH_LIMITS["nodes"] or len(edges_in) > GRAPH_LIMITS["links"]:
         out.append((tid, f"a graph holds at most {GRAPH_LIMITS['nodes']} nodes and {GRAPH_LIMITS['links']} links, "
@@ -997,14 +1044,17 @@ def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
     return out
 
 
-def graph_node_problems(nodes, ids, kinds, details):
-    """What is not whole in one body's nodes, in words; `ids` gathers their ids across the graph's bodies."""
+def graph_node_problems(nodes, ids, kinds, details, chains=frozenset()):
+    """What is not whole in one body's nodes, in words; `ids` gathers their ids across the graph's bodies, and
+    `chains` holds the chains' ids across them (1.30)."""
     out = []
     for i, n in enumerate(nodes):
         what = f"node {n.get('id', i + 1) if isinstance(n, dict) else i + 1}"
-        if not isinstance(n, dict) or set(n) - {"id", "kind", "label", "t", "group", "detail", "tip"}:
-            out.append(f"{what}: a node is {{id, kind, label, t, group, detail, tip}}")
+        if not isinstance(n, dict) or set(n) - {"id", "kind", "label", "t", "group", "chain", "detail", "tip"}:
+            out.append(f"{what}: a node is {{id, kind, label, t, group, chain, detail, tip}}")
             continue
+        if "chain" in n and n["chain"] not in chains:
+            out.append(f"{what}: its chain is one of its graph's chains (proposal 0021)")
         nid, label, t = n.get("id"), n.get("label"), n.get("t")
         if not isinstance(nid, str) or not GRAPH_NODE_ID.match(nid) or nid in ids:
             out.append(f"{what}: its id is of a-z, 0-9, '.', '_', '/' and '-', 1 to 64, and once in its graph")
@@ -1372,9 +1422,14 @@ def lint_minor(schema, space_pages, description):
     found = protocol.newer_than(schema, space_pages, "type.space_pages", minor)
     found += [(f"settings.{where}", what, since)
               for where, what, since in protocol.newer_than(schema, description, "type.settings_description", minor)]
-    # Three a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
-    # filter bar on a stream (1.16, D257) and a report preview's command (1.12, D251).
+    # Four a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
+    # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251) and a graph's private detail family
+    # (1.30, proposal 0021 §2.6).
     streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}
+    private = {t["id"] for t in space_pages["topics"] if t.get("private")}
+    for g in space_pages.get("graphs", []):
+        if g.get("detail_family") in private:
+            found.append((f"graphs[{g['id']}].detail_family", "a graph's private detail family", 30))
     for page in space_pages["pages"]:
         sections = page.get("sections", []) + [s for t in page.get("tabs", []) for s in t["sections"]]
         bars = [(f"pages[{page['id']}].master", page["master"])] if "master" in page else []

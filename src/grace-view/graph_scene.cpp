@@ -102,6 +102,34 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
       }
     }
   };
+  // The chains, before the nodes that name them (1.30).
+  std::unordered_set<std::string> declared_kinds;
+  for (const protocol::GraphKind& k : info.kinds) {
+    declared_kinds.insert(k.id);
+  }
+  std::unordered_set<std::string> chain_ids;
+  each("chains", kGraphMaxChains, [&](const protocol::Json& v) {
+    if (!v.is_object()) {
+      return;
+    }
+    GraphChain chain;
+    const protocol::Json* id = member(v, "id");
+    const protocol::Json* title = member(v, "title");
+    const protocol::Json* kind = member(v, "kind");
+    if (id == nullptr || !id->is_string() || !graph_id(id->get<std::string>()) || title == nullptr ||
+        !one_line(*title, kGraphTitleMax, chain.title) || kind == nullptr || !kind->is_string() ||
+        declared_kinds.count(kind->get<std::string>()) == 0 || chain_ids.count(id->get<std::string>()) != 0) {
+      return;
+    }
+    chain.id = id->get<std::string>();
+    chain.kind = kind->get<std::string>();
+    if (const protocol::Json* detail = member(v, "detail");
+        info.detail_family && detail != nullptr && detail->is_string() && graph_id(detail->get<std::string>())) {
+      chain.detail = detail->get<std::string>();
+    }
+    chain_ids.insert(chain.id);
+    out.chains.push_back(std::move(chain));
+  });
   std::vector<GraphNode> raw;
   std::vector<GraphNodeIn> in;
   each("nodes", kGraphMaxNodes, [&](const protocol::Json& v) {
@@ -127,6 +155,13 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
       node.group = group->get<std::string>();
       node.has_group = true;
     }
+    if (const protocol::Json* chain = member(v, "chain"); chain != nullptr) {
+      if (!chain->is_string()) {
+        return;
+      }
+      node.chain = chain->get<std::string>();
+      node.has_chain = true;
+    }
     if (const protocol::Json* detail = member(v, "detail");
         info.detail_family && detail != nullptr && detail->is_string() && graph_id(detail->get<std::string>())) {
       node.detail = detail->get<std::string>();
@@ -134,7 +169,7 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
     if (const protocol::Json* tip = member(v, "tip"); tip != nullptr) {
       one_line(*tip, kGraphTipMax, node.tip);
     }
-    in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group});
+    in.push_back(GraphNodeIn{node.id, node.kind, node.t, node.group, node.has_group, node.chain, node.has_chain});
     raw.push_back(std::move(node));
   });
   // The same nodes the layout takes (graph_accepted), each the first of its id.
@@ -149,6 +184,10 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
   std::unordered_set<std::string> kept;
   for (const GraphNodeIn& a : graph_accepted(kinds, in)) {
     out.nodes.push_back(raw[first.at(a.id)]);
+    if (out.nodes.back().has_chain && chain_ids.count(out.nodes.back().chain) == 0) {
+      out.nodes.back().chain.clear();  // a chain no body holds: the node kept, on no strand
+      out.nodes.back().has_chain = false;
+    }
     kept.insert(a.id);
   }
   std::unordered_set<std::string> link_kinds;

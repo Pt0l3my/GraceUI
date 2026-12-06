@@ -23,6 +23,8 @@ struct GraphNodeIn {
   double t = 0;  // play time in whole seconds; anything else leaves the node out
   std::string group;
   bool has_group = false;
+  std::string chain;  // its chain's id (1.30, proposal 0021 §2.2): on that chain's strand, its group unused
+  bool has_chain = false;
 };
 
 struct GraphLinkIn {
@@ -40,6 +42,7 @@ struct GraphPlaced {
 
 struct GraphLayout {
   std::vector<GraphPlaced> nodes;               // in order of time, then kind, then id
+  std::vector<std::string> chains;              // the chains' ids in the order of their strands (1.30)
   std::vector<std::pair<double, double>> axis;  // each distinct play time and its x, for the axis's ticks
   double length = 0;
   double radius = 0;
