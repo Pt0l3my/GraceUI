@@ -32,6 +32,65 @@ float to_segment(float px, float py, float x0, float y0, float x1, float y1) noe
   return std::hypot(px - (x0 + t * dx), py - (y0 + t * dy));
 }
 
+// A graph's orb (D362): a sphere of radius `extent` seen from the front, lit by a key light from the upper left and the
+// viewer's side, and by a fill from the lower right at its rim; its glow, of reach `extent`, strongest at the middle.
+void orb_raster(const MapSpriteShape& shape, int side, float middle, std::span<std::uint8_t> out) {
+  const auto which = static_cast<GraphOrb>(shape.which);
+  const float r = shape.extent;
+  constexpr float kKey[3] = {-0.45f, -0.55f, 0.70f};   // normalised below
+  constexpr float kFill[3] = {0.55f, 0.65f, 0.25f};
+  const auto unit = [](const float (&v)[3], float (&o)[3]) {
+    const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    o[0] = v[0] / l;
+    o[1] = v[1] / l;
+    o[2] = v[2] / l;
+  };
+  float key[3];
+  float fill[3];
+  unit(kKey, key);
+  unit(kFill, fill);
+  const float half_raw[3] = {key[0], key[1], key[2] + 1};
+  float half[3];
+  unit(half_raw, half);
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      const float dx = static_cast<float>(x) + 0.5f - middle;
+      const float dy = static_cast<float>(y) + 0.5f - middle;
+      const float d = std::hypot(dx, dy);
+      float value = 0;
+      if (which == GraphOrb::glow) {
+        const float q = d / r;
+        const float g = std::clamp((1 - q) / 0.75f, 0.0f, 1.0f);
+        value = std::pow(g, 2.2f);
+      } else {
+        const float edge = std::clamp(0.5f - (d - r), 0.0f, 1.0f);
+        const float u = dx / r;
+        const float v = dy / r;
+        const float nz = std::sqrt(std::max(0.0f, 1 - u * u - v * v));
+        switch (which) {
+          case GraphOrb::body: value = edge; break;
+          case GraphOrb::lit: {
+            const float lambert = std::max(0.0f, u * key[0] + v * key[1] + nz * key[2]);
+            value = edge * std::pow(lambert, 1.3f);
+            break;
+          }
+          case GraphOrb::spec:
+            value = edge * std::pow(std::max(0.0f, u * half[0] + v * half[1] + nz * half[2]), 28.0f);
+            break;
+          case GraphOrb::rim: {
+            const float facing = std::max(0.0f, u * fill[0] + v * fill[1] + nz * fill[2]);
+            value = edge * std::pow(1 - nz, 2.5f) * (0.35f + 0.65f * facing);
+            break;
+          }
+          case GraphOrb::glow: break;
+        }
+      }
+      out[static_cast<std::size_t>(y) * static_cast<std::size_t>(side) + static_cast<std::size_t>(x)] =
+          static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+    }
+  }
+}
+
 }  // namespace
 
 float map_disc_radius(MapDisc disc, MapItemSize size, float scale) noexcept {
@@ -49,9 +108,13 @@ float map_disc_radius(MapDisc disc, MapItemSize size, float scale) noexcept {
 
 float map_icon_side(MapItemSize size, float scale) noexcept { return std::round(map_mark_radius(size, scale) * 1.3f); }
 
+float graph_orb_radius(std::size_t size, float scale) noexcept {
+  return std::max(4.0f, std::round((size == 0 ? 10.0f : 28.0f) * scale));
+}
+
 std::vector<MapSpriteShape> map_sprite_shapes(float scale) {
   std::vector<MapSpriteShape> out;
-  out.reserve(kMapSizes * (kMapDiscs + kMapIcons));
+  out.reserve(kMapSizes * (kMapDiscs + kMapIcons) + kGraphOrbSizes * kGraphOrbs);
   for (std::size_t size = 0; size < kMapSizes; ++size) {
     for (std::size_t disc = 0; disc < kMapDiscs; ++disc) {
       out.push_back({false, size, disc, map_disc_radius(static_cast<MapDisc>(disc), size_of(size), scale)});
@@ -60,6 +123,12 @@ std::vector<MapSpriteShape> map_sprite_shapes(float scale) {
   for (std::size_t size = 0; size < kMapSizes; ++size) {
     for (std::size_t icon = 0; icon < kMapIcons; ++icon) {
       out.push_back({true, size, icon, map_icon_side(size_of(size), scale)});
+    }
+  }
+  for (std::size_t size = 0; size < kGraphOrbSizes; ++size) {
+    const float r = graph_orb_radius(size, scale);
+    for (std::size_t orb = 0; orb < kGraphOrbs; ++orb) {
+      out.push_back({false, size, orb, static_cast<GraphOrb>(orb) == GraphOrb::glow ? 2 * r : r, true});
     }
   }
   return out;
@@ -76,6 +145,10 @@ void map_sprite_raster(const MapSpriteShape& shape, int side, std::span<std::uin
     return;
   }
   const float middle = static_cast<float>(side) / 2;
+  if (shape.orb) {
+    orb_raster(shape, side, middle, out);
+    return;
+  }
   if (!shape.icon) {
     for (int y = 0; y < side; ++y) {
       for (int x = 0; x < side; ++x) {

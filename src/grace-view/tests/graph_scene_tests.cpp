@@ -1,0 +1,204 @@
+// A graph in game (D362): its body read as the browser's readGraphBody reads it, and its camera and projection the
+// browser's own, to the numbers web/src/graph/orbit.ts and overlay.ts give for the same input.
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "grace/protocol/codec.h"
+#include "grace/view/graph_scene.h"
+
+using namespace grace::view;
+using grace::protocol::Json;
+
+namespace {
+
+grace::protocol::GraphInfo info_of(bool detail) {
+  grace::protocol::GraphInfo info;
+  info.id = "year";
+  info.name = "The year";
+  info.kinds = {{"event", "Events", grace::protocol::Icon::spark, std::nullopt},
+                {"person", "People", grace::protocol::Icon::people, std::nullopt}};
+  info.links = {{"met", "Met", std::nullopt}};
+  if (detail) {
+    info.detail_family = "lantern.lamp";
+  }
+  return info;
+}
+
+}  // namespace
+
+TEST_CASE("a graph's body is read whole or left out, as the browser reads it (D362)") {
+  const Json body = Json::parse(R"({
+    "nodes": [
+      {"id": "a", "kind": "person", "label": "Orla", "t": 0, "group": "north", "detail": "harbour", "tip": "Met"},
+      {"id": "b", "kind": "event", "label": "A lamp lit", "t": 60},
+      {"id": "c", "kind": "weather", "label": "Rain", "t": 60},
+      {"id": "d", "kind": "event", "label": "Two\nlines", "t": 60},
+      {"id": "e", "kind": "event", "label": "Half", "t": 1.5},
+      {"id": "f", "kind": "event", "label": "Grouped", "t": 2, "group": 3},
+      {"id": "a", "kind": "event", "label": "Again", "t": 5},
+      {"id": "g", "kind": "event", "label": "A tip too long", "t": 7, "tip": "Not\none line"},
+      "not a node"
+    ],
+    "links": [
+      {"from": "a", "to": "b", "kind": "met"},
+      {"from": "a", "to": "c", "kind": "met"},
+      {"from": "a", "to": "a", "kind": "met"},
+      {"from": "a", "to": "b", "kind": "loves"},
+      {"from": "b", "to": "g"}
+    ]
+  })");
+  const GraphBody read = read_graph_body(info_of(true), body);
+  REQUIRE(read.nodes.size() == 3);
+  CHECK(read.nodes[0].id == "a");
+  CHECK(read.nodes[0].label == "Orla");
+  CHECK(read.nodes[0].has_group);
+  CHECK(read.nodes[0].detail == "harbour");
+  CHECK(read.nodes[0].tip == "Met");
+  CHECK(read.nodes[1].id == "b");
+  CHECK(read.nodes[2].id == "g");
+  CHECK(read.nodes[2].tip.empty());  // a tip of two lines is left out, its node kept
+  REQUIRE(read.links.size() == 1);
+  CHECK(read.links[0].to == "b");
+  // A detail only where the graph has a detail family.
+  CHECK(read_graph_body(info_of(false), body).nodes[0].detail.empty());
+  // A label counts characters, not bytes: 64 two-byte characters are within it, 65 are not.
+  std::string long_label;
+  for (int i = 0; i < 64; ++i) {
+    long_label += "\xc3\xa9";
+  }
+  Json one = Json::parse(R"({"nodes": [{"id": "x", "kind": "event", "t": 0}], "links": []})");
+  one["nodes"][0]["label"] = long_label;
+  CHECK(read_graph_body(info_of(false), one).nodes.size() == 1);
+  one["nodes"][0]["label"] = long_label + "e";
+  CHECK(read_graph_body(info_of(false), one).nodes.empty());
+  CHECK(read_graph_body(info_of(false), Json::array()).nodes.empty());
+}
+
+TEST_CASE("a graph's camera opens, moves and projects as the browser's (D362)") {
+  const GraphExtent extent{10, 8};
+  const GraphOrbit home = graph_home(extent, 1.6f);
+  CHECK(home.target[0] == doctest::Approx(0));
+  CHECK(home.target[1] == doctest::Approx(-2.4));
+  CHECK(home.distance == doctest::Approx(30.0767922589).epsilon(1e-5));
+  CHECK(home.yaw == doctest::Approx(-0.32));
+  CHECK(home.pitch == doctest::Approx(0.3));
+  // A point of the world onto a frame of 800 by 500 at (10, 20): the browser's pixel.
+  const GraphProjection p = graph_projection(home, extent, Rect{10, 20, 800, 500});
+  const GraphProjection::Point at = p.project(1, 2, 3);
+  CHECK(at.front);
+  CHECK(at.x == doctest::Approx(459.331244168).epsilon(1e-4));
+  CHECK(at.y == doctest::Approx(179.963171337).epsilon(1e-4));
+  CHECK(at.depth == doctest::Approx(26.3565028906).epsilon(1e-4));
+  CHECK(p.focal == doctest::Approx(686.869382858).epsilon(1e-4));
+  // Turned, panned, zoomed and kept near, as the browser's.
+  const GraphOrbit moved =
+      graph_clamp(graph_zoomed(graph_panned(graph_turned(home, 120, -40, 800), 30, 15, 500), 1.25f), extent);
+  CHECK(moved.target[0] == doctest::Approx(-0.85690934).epsilon(1e-4));
+  CHECK(moved.target[1] == doctest::Approx(-1.74987338).epsilon(1e-4));
+  CHECK(moved.target[2] == doctest::Approx(-1.00006341).epsilon(1e-4));
+  CHECK(moved.distance == doctest::Approx(24.0614338).epsilon(1e-4));
+  CHECK(moved.yaw == doctest::Approx(-0.791238898).epsilon(1e-4));
+  CHECK(moved.pitch == doctest::Approx(0.142920367).epsilon(1e-4));
+  const GraphOrbit kept = graph_clamp(GraphOrbit{{999, -999, 3}, 0.1f, 7.5f, 3}, extent);
+  CHECK(kept.target[0] == doctest::Approx(47));
+  CHECK(kept.target[1] == doctest::Approx(-23.5));
+  CHECK(kept.distance == doctest::Approx(1.5));
+  CHECK(kept.yaw == doctest::Approx(1.21681469).epsilon(1e-4));
+  CHECK(kept.pitch == doctest::Approx(kGraphPitchLimit));
+  // Behind the eye: not in front, never drawn.
+  CHECK_FALSE(p.project(p.eye[0] * 2, p.eye[1] * 2, p.eye[2] * 2).front);
+}
+
+TEST_CASE("a graph's axis ticks are the browser's (D362)") {
+  const std::vector<GraphTick> ticks = graph_axis_ticks({{0, -5}, {120, -3}, {900, 1}, {4000, 5}}, 8);
+  const double expect[][2] = {{0, -5}, {600, -0.538461538}, {1200, 1.387096774}, {1800, 2.161290323},
+                              {2400, 2.935483871}, {3000, 3.709677419}, {3600, 4.483870968}};
+  REQUIRE(ticks.size() == std::size(expect));
+  for (std::size_t i = 0; i < ticks.size(); ++i) {
+    CHECK(ticks[i].t == doctest::Approx(expect[i][0]));
+    CHECK(ticks[i].x == doctest::Approx(expect[i][1]).epsilon(1e-6));
+  }
+  CHECK(graph_axis_ticks({}).empty());
+  CHECK(graph_axis_ticks({{30, 0}}).size() == 1);
+}
+
+TEST_CASE("a graph's drawing keeps to its share of vertices: the focus and its own first, coarser before left out") {
+  // Ten nodes in a row, nearer to the right; links from node 0 to each other, and a thread 8–9.
+  std::vector<GraphOnScreen> at;
+  for (int i = 0; i < 10; ++i) {
+    at.push_back(GraphOnScreen{static_cast<float>(i * 20), 50, static_cast<float>(20 - i), 6, true});
+  }
+  const std::vector<bool> shown(10, true);
+  std::vector<GraphLinkAt> links;
+  for (std::size_t i = 1; i < 10; ++i) {
+    links.push_back({0, i, false});
+  }
+  links.push_back({8, 9, true});
+  GraphPlan plan;
+  // Room for everything: every node whole, every link with its glow, drawn the farthest first.
+  graph_plan(at, shown, links, -1, kGraphVertices, plan);
+  CHECK(std::count(plan.node.begin(), plan.node.end(), 2) == 10);
+  CHECK(std::count(plan.link.begin(), plan.link.end(), 2) == 10);
+  CHECK(plan.order.front() == 0);
+  CHECK(plan.order.back() == 9);
+  CHECK(plan.vertices == 10 * kGraphWholeNode + 10 * kGraphGlowLink);
+  // A small share: the nearest are whole, then discs; the focus's links before the others.
+  graph_plan(at, shown, links, 0, 400, plan);
+  CHECK(plan.node[0] == 2);  // the focus, though the farthest
+  CHECK(plan.vertices <= 400);
+  std::size_t whole = 0;
+  std::size_t discs = 0;
+  for (const std::uint8_t look : plan.node) {
+    whole += look == 2 ? 1 : 0;
+    discs += look == 1 ? 1 : 0;
+  }
+  CHECK(whole >= 1);
+  CHECK(discs >= 1);  // coarser before anything is left out
+  for (std::size_t i = 1; i < 10; ++i) {
+    for (std::size_t j = 1; j < 10; ++j) {
+      if (plan.node[i] < plan.node[j]) {
+        CHECK(at[i].depth >= at[j].depth);  // the nearer are drawn the fuller
+      }
+    }
+  }
+  for (std::size_t k = 0; k < links.size(); ++k) {
+    if (plan.link[k] != 0) {
+      CHECK(plan.node[links[k].a] != 0);
+      CHECK(plan.node[links[k].b] != 0);
+    }
+  }
+  // A hidden node or one behind the eye is never drawn, nor its links.
+  std::vector<bool> some = shown;
+  some[3] = false;
+  at[4].front = false;
+  graph_plan(at, some, links, -1, kGraphVertices, plan);
+  CHECK(plan.node[3] == 0);
+  CHECK(plan.node[4] == 0);
+  CHECK(plan.link[2] == 0);
+  CHECK(plan.link[3] == 0);
+  // The pick: the nearest the eye under the point, within the reach.
+  CHECK(graph_pick(at, shown, 100, 52, 7) == 5);
+  CHECK(graph_pick(at, shown, 100, 70, 7) == -1);
+  CHECK(graph_pick(at, some, 60, 50, 7) == -1);  // node 3 is hidden
+}
+
+TEST_CASE("a graph's labels: the wanted first, then the nearest, never two overlapping or off the frame") {
+  std::vector<GraphOnScreen> at = {{100, 100, 5, 10, true}, {110, 100, 4, 10, true}, {300, 100, 9, 10, true},
+                                   {100, 395, 3, 10, true}};
+  const std::vector<bool> shown(4, true);
+  const std::vector<float> widths(4, 60);
+  std::vector<GraphLabel> out;
+  graph_place_labels(at, shown, widths, {2}, 12, Rect{0, 0, 400, 400}, 20, 4, {}, out);
+  REQUIRE(out.size() == 2);
+  CHECK(out[0].node == 2);  // wanted
+  CHECK(out[1].node == 1);  // the nearer of the two that overlap; node 3's would fall off the frame
+  CHECK(out[1].plate.y == 114);
+  graph_place_labels(at, shown, widths, {}, 1, Rect{0, 0, 400, 400}, 20, 4, {}, out);
+  CHECK(out.size() == 1);
+  graph_place_labels(at, shown, widths, {}, 12, Rect{0, 0, 400, 400}, 20, 4, {Rect{0, 100, 400, 40}}, out);
+  CHECK(out.empty());
+}

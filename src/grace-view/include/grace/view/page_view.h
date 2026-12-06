@@ -22,6 +22,7 @@
 #include "grace/view/document.h"
 #include "grace/view/editor.h"
 #include "grace/view/filter.h"
+#include "grace/view/graph_scene.h"
 #include "grace/view/map_overlay.h"
 #include "grace/view/map_relief.h"
 #include "grace/view/map_sprites.h"
@@ -352,6 +353,10 @@ class PageView {
   void set_map_texture(std::string_view map, const MapTexture& texture);
   // The map whose moving has begun (Enter on it), or empty.
   const std::string& moving_map() const noexcept { return moving_map_; }
+  // The graph being explored (Enter on it, D362), or empty; and a graph's status line: its focused node in words, or
+  // how its view faces.
+  const std::string& exploring_graph() const noexcept { return moving_graph_; }
+  std::string graph_status(std::string_view graph) const;
   // A map's view (D305): its orbit camera, the home view until it is first drawn; and its zoom against the whole map.
   Orbit map_view(std::string_view map) const;
   float map_zoom(std::string_view map) const;
@@ -402,6 +407,8 @@ class PageView {
   bool pad_mode() const noexcept { return pad_mode_; }
   // ui.menu.table_rows is compact (§3.6, D290): a table's rows 36 px tall, but in pad mode, which keeps them as they are.
   void set_compact_rows(bool on) noexcept { compact_rows_ = on; }
+  // ui.menu.graphs is plain (D361, D362): every space's graphs drawn as flat discs and lines, for a weaker PC.
+  void set_plain_graphs(bool on) noexcept { plain_graphs_ = on; }
   // Reduce motion (§3.10): a live feed's new rows are drawn untinted (D325).
   void set_reduce_motion(bool on) noexcept { reduce_motion_ = on; }
   // The menu opened: the rows its live feeds hold are not new (D325).
@@ -465,7 +472,11 @@ class PageView {
                                         flow,      // a flow's Back, Skip, Next or Done (D278)
                                         map,       // a map block (D303): Enter begins moving it
                                         map_layer, // a map's legend entry (D312): Enter shows or hides its layer
-                                        map_time };  // a map's timeline (D312): ← → step it
+                                        map_time,  // a map's timeline (D312): ← → step it
+                                        graph,       // a graph block (D362): Enter begins exploring it
+                                        graph_kind,  // a graph's legend entry: Enter shows or hides its kind
+                                        graph_from,  // a graph's play-time range, its start: ← → step it
+                                        graph_to };  // and its end
   struct Focus {
     FocusKind kind;
     std::string id;     // an action's, tab's or section's id, a setting's key, a related page, a cell's topic/key, a
@@ -699,6 +710,47 @@ class PageView {
     std::string item;
   };
   std::map<std::string, MapChoice, std::less<>> map_chosen_;
+  // A graph block in game (D362), by the graph's id: its body read and laid out once a publish, its camera, the kinds
+  // the player has hidden and the play-time range for the moment, the node focused, its card, and the node whose links
+  // ↑ and ↓ walk with the place reached on them; and what the last frame drew, kept for the pointer and the next frame.
+  struct GraphState {
+    std::uint64_t serial = ~std::uint64_t{0};
+    GraphBody body;
+    GraphLayout layout;
+    std::vector<std::size_t> node_of;  // the layout's node → its body's
+    std::vector<std::size_t> kind_of;  // the layout's node → its kind's place in the graph's declaration
+    std::vector<GraphLinkAt> links;    // between the layout's nodes
+    std::vector<std::vector<std::size_t>> neighbours;
+    GraphOrbit orbit;
+    bool placed = false;
+    std::set<std::string, std::less<>> hidden;
+    bool hidden_set = false;  // the kinds declared `shown: false` hidden once, at the first read
+    double from = -1;         // the range; below 0, the axis's own ends
+    double to = -1;
+    int focus = -1;
+    int card = -1;
+    int anchor = -1;
+    int anchor_at = -1;
+    std::string said;  // the status line's words for the focus, as the browser's
+    std::vector<GraphOnScreen> at;
+    std::vector<bool> shown;
+    GraphPlan plan;
+    std::vector<GraphLabel> labels;
+    std::vector<float> widths;
+    Rect frame{};
+  };
+  std::map<std::string, GraphState, std::less<>> graph_state_;
+  std::string moving_graph_;
+  std::string dragging_graph_;
+  bool panning_graph_ = false;
+  const protocol::GraphInfo* graph_info(std::string_view graph) const;
+  // The graph's state with its body read again if its topic has been published since; null without its declaration.
+  GraphState* graph_read(const std::string& graph, const protocol::PageBlock& block);
+  void graph_shown(const protocol::GraphInfo& info, GraphState& st) const;
+  void graph_focus_on(const protocol::GraphInfo& info, GraphState& st, int node, bool keep_anchor);
+  void graph_open(const std::string& graph, const protocol::GraphInfo& info, GraphState& st, int node);
+  bool graph_key(const Input& in);
+  bool graph_pointer(const Pointer& in);
   // A layer topic's items as last read, kept while its body is unchanged (by the serial set_topic gives it).
   struct MapBodyRead {
     std::uint64_t serial = 0;
@@ -847,6 +899,7 @@ class PageView {
   bool focus_shown_ = true;     // the focus ring is drawn (G42)
   bool pad_mode_ = false;       // the key hints as the pad's buttons (D242)
   bool compact_rows_ = false;   // ui.menu.table_rows is compact (D290)
+  bool plain_graphs_ = false;   // ui.menu.graphs is plain (D362)
   bool opaque_backdrop_ = false;  // the backdrop opaque: in HDR on auto, or the player's choice (D26)
   bool rail_collapsed_ = false; // the last layout's (D294)
   bool hints_shown_ = true;     // the key hints drawn (View, D242)

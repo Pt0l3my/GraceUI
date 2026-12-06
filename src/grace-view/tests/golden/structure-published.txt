@@ -406,6 +406,14 @@ rail:page:demo.year	The year		selected
 search	Search pages and settings		
 top:quick	Quick switches		
 section:year	The year		
+graph:year			
+graph-kind:year/event	Events	On	
+graph-kind:year/person	People	On	
+graph-kind:year/story	Stories	On	
+graph-kind:year/place	Places	On	
+graph-kind:year/talk	Talks	Off	
+graph-from:year	From	0 s of play	
+graph-to:year	To	3 h 41 min of play	
 related:demo.map	The isle		
 related:demo.keepers	Keepers		
 == demo demo.lightings

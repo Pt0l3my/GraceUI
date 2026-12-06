@@ -170,7 +170,9 @@ bool bake_map_sprites(ImFontAtlas* fonts, float scale) {
     }
     const grace::view::Rect uv{rect.uv0.x, rect.uv0.y, rect.uv1.x - rect.uv0.x, rect.uv1.y - rect.uv0.y};
     const grace::view::MapSpriteUv entry = grace::view::map_sprite_uv(shape, side, uv);
-    if (shape.icon) {
+    if (shape.orb) {
+      g_map_sprites->orbs[shape.size][shape.which] = entry;  // a graph's nodes (D362)
+    } else if (shape.icon) {
       g_map_sprites->icons[shape.size][shape.which] = entry;
     } else {
       g_map_sprites->discs[shape.size][shape.which] = entry;
