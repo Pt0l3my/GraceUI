@@ -1,7 +1,7 @@
 # demo: the browser view at increment 0.2, by GraceUI's space check (D265)
 == this PC's browser
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench, demo.map
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench, demo.map, demo.year
 page demo.overview:
   Overview
   Trim the wick
@@ -295,9 +295,37 @@ page demo.map:
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
+page demo.year:
+  The year
+  The keepers' year in 3D: who they met, where, and what happened, in the order it came.
+  THE YEAR
+  Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Events
+  34
+  People
+  12
+  Stories
+  4
+  Places
+  12
+  Talks
+  12
+  From
+  to
+  Start to 3 h 41 min of play
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Whole graph
+  RELATED
+  The isle
+  Where the lanterns stand: the isle, to turn, tilt and look over.
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
 == a paired device
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map, demo.year
 page demo.overview:
   Overview
   Trim the wick
@@ -566,6 +594,34 @@ page demo.map:
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
+page demo.year:
+  The year
+  The keepers' year in 3D: who they met, where, and what happened, in the order it came.
+  THE YEAR
+  Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Events
+  34
+  People
+  12
+  Stories
+  4
+  Places
+  12
+  Talks
+  12
+  From
+  to
+  Start to 3 h 41 min of play
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Whole graph
+  RELATED
+  The isle
+  Where the lanterns stand: the isle, to turn, tilt and look over.
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
 == this PC's browser, its flows
 page demo.setup#welcome:
   Set up the lantern
@@ -671,7 +727,7 @@ page demo.setup#ready:
   How the lantern burns, how often it flickers, and who keeps it.
 == this PC's browser, lantern.enabled off
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map, demo.year
 page demo.overview:
   Overview
   Trim the wick
@@ -943,3 +999,31 @@ page demo.map:
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
+page demo.year:
+  The year
+  The keepers' year in 3D: who they met, where, and what happened, in the order it came.
+  THE YEAR
+  Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Events
+  34
+  People
+  12
+  Stories
+  4
+  Places
+  12
+  Talks
+  12
+  From
+  to
+  Start to 3 h 41 min of play
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Whole graph
+  RELATED
+  The isle
+  Where the lanterns stand: the isle, to turn, tilt and look over.
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.

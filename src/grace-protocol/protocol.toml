@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 27 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 28 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -47,6 +47,7 @@ protocol = { major = 1, minor = 27 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.25: a map's layers, its time now and its seen command (D307 to D310)
                                      # 1.26: a map's glow level, from a setting of the space's (D314)
                                      # 1.27: a table column's tag, a chip after a cell's text (D360)
+                                     # 1.28: a space's graphs, and the graph component that draws one (D361)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -97,6 +98,10 @@ values = ["marks", "lines", "areas", "labels"]
 [enums.map_tone]
 values = ["mark", "thread", "area", "label"]
 
+# How a graph's link kind is drawn (1.28, D361): a plain link, or the thread of things in the order they happened.
+[enums.graph_link_style]
+values = ["line", "thread"]
+
 [enums.topic_shape]
 values = ["state", "stream"]
 
@@ -105,8 +110,8 @@ values = ["state", "stream"]
 [enums.component]
 values = ["stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement",
           "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence",
-          "action_button", "wizard_steps", "key_value_list", "map"]  # map: 1.24 (D296, D300)
-since = { map = 24 }  # the minor each later value arrived in (D331); the others are 1.0's
+          "action_button", "wizard_steps", "key_value_list", "map", "graph"]  # map: 1.24 (D296); graph: 1.28 (D361)
+since = { map = 24, graph = 28 }  # the minor each later value arrived in (D331); the others are 1.0's
 
 [enums.block_kind]
 values = ["settings", "shortcuts", "component", "form", "editor", "upload", "document"]  # upload: 1.9 (D226);
@@ -492,6 +497,7 @@ fields = [
   { name = "quick", type = "list.type.quick_switch", max = 12, optional = true, since = 13 },  # 1.13 (D252): the top bar's Quick switches
   { name = "scope", type = "type.space_scope", optional = true, since = 14 },  # 1.14 (D254): its scoped pages' chooser
   { name = "maps", type = "list.type.map_info", max = 8, optional = true, since = 24 },  # 1.24 (D296): the maps its pages draw
+  { name = "graphs", type = "list.type.graph_info", max = 4, optional = true, since = 28 },  # 1.28 (D361): its graphs
 ]
 
 [types.map_info]
@@ -507,6 +513,34 @@ fields = [
   { name = "now_topic", type = "id", optional = true, since = 25 },  # 1.25 (D309): a state topic {now}, play seconds now
   { name = "seen_command", type = "id", optional = true, since = 25 },  # 1.25 (D310): a command of its, sent {map, shown_ms}
   { name = "glow", type = "id", optional = true, since = 26 },  # 1.26 (D314): a choice setting of its: full, soft or off; full
+]
+
+[types.graph_info]
+doc = "A graph a space's pages may draw (1.28, D361, proposal 0020): its topic's body {nodes, links}, laid out by GraceUI alone, the same in both views, with play time along one axis"
+fields = [
+  { name = "id", type = "id", since = 28 },  # 1 to 32 of a-z, 0-9, '.', '_' and '-' (the lint)
+  { name = "name", type = "string", max = 64, since = 28 },  # the graph's name, as its legend and the view say it
+  { name = "kinds", type = "list.type.graph_kind", max = 16, since = 28 },  # its nodes' kinds, 1 to 16; the first nearest the axis
+  { name = "links", type = "list.type.graph_link_kind", max = 8, since = 28 },  # its links' kinds, 1 to 8
+  { name = "time", type = "string", max = 32, optional = true, since = 28 },  # the time axis's words; "Play time" without
+  { name = "detail_family", type = "id", optional = true, since = 28 },  # a node's detail is this family's member <node.detail>
+]
+
+[types.graph_kind]
+doc = "A kind of a graph's nodes (1.28, D361): its legend's words, its icon, and whether it is drawn when the graph opens"
+fields = [
+  { name = "id", type = "id", since = 28 },  # [a-z0-9._/-], 1 to 64
+  { name = "name", type = "string", max = 32, since = 28 },
+  { name = "icon", type = "enum.icon", since = 28 },  # one of GraceUI's line icons (D277), set in the node's face
+  { name = "shown", type = "bool", optional = true, since = 28 },  # false: left out until the player adds it in the legend
+]
+
+[types.graph_link_kind]
+doc = "A kind of a graph's links (1.28, D361): its words, and whether it is drawn as a plain link or as the thread of time"
+fields = [
+  { name = "id", type = "id", since = 28 },
+  { name = "name", type = "string", max = 32, since = 28 },
+  { name = "style", type = "enum.graph_link_style", optional = true, since = 28 },  # line without
 ]
 
 [types.map_layer]

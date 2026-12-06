@@ -7,7 +7,7 @@ import { LABEL_MAX, MAX_NODES, readGraphBody, readGraphInfo } from "../../src/gr
 import { axisTicks, pick, placeLabels, placeTicks, tickWords, type OnScreen } from "../../src/graph/overlay.ts";
 
 const info = readGraphInfo({
-  id: "year", name: "The keepers' year", time: { label: "Play time" },
+  id: "year", name: "The keepers' year", time: "Play time", detail_family: "lantern.lamp",
   kinds: [{ id: "event", name: "Events", icon: "spark" }, { id: "person", name: "People", icon: "people" },
           { id: "talk", name: "Talks", icon: "chat", shown: false }],
   links: [{ id: "part", name: "Took part" }, { id: "then", name: "Then", style: "thread" }],
@@ -24,7 +24,7 @@ test("a body's nodes and links: what is not whole is left out, never guessed at"
   const body = readGraphBody(info, {
     nodes: [
       { id: "a", kind: "event", label: "A lamp lit", t: 10 },
-      { id: "b", kind: "person", label: "Orla Venn", t: 5, row: "k1", tip: "Met at the North light" },
+      { id: "b", kind: "person", label: "Orla Venn", t: 5, detail: "k1", tip: "Met at the North light" },
       { id: "c", kind: "weather", label: "Fog", t: 6 },               // a kind not declared
       { id: "d", kind: "event", label: "x".repeat(LABEL_MAX + 1), t: 7 },  // too long a label
       { id: "e", kind: "event", label: "Two\nlines", t: 8 },          // not one line
@@ -35,7 +35,7 @@ test("a body's nodes and links: what is not whole is left out, never guessed at"
             { from: "a", to: "b", kind: "unknown" }, { from: "a", to: "a", kind: "part" }],
   });
   assert.deepEqual(body.nodes.map((n) => n.id), ["a", "b"]);
-  assert.equal(body.nodes[1]!.row, "k1");
+  assert.equal(body.nodes[1]!.detail, "k1");
   assert.deepEqual(body.links, [{ from: "a", to: "b", kind: "part" }]);
   assert.deepEqual(readGraphBody(info, undefined), { nodes: [], links: [] });
   const many = { nodes: Array.from({ length: MAX_NODES + 10 }, (_, i) => ({ id: `n${i}`, kind: "event", label: "E",

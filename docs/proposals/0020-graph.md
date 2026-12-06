@@ -1,9 +1,12 @@
 # Proposal 0020: A graph component, for a journey drawn in 3D
 
-**Status: put to EldenNet's session on 2026-12-06 (GR12), for its answers to §8 before anything is built on it.
+**Status: settled as D361, and its browser half built as GraceUI 0.2.131 (protocol 1.28) on 2026-12-06, as EldenNet's
+K26 asked ("build the browser half first"); the game's half is 0.2.132. Put to EldenNet's session on 2026-12-06 (GR12).
 EldenNet's need is the owner's O210 (2026-12-06), asked of GraceUI in Engine's K26. GraceUI's side is settled here,
 under the owner's instruction of 2026-11-24 to carry on without asking, unless §8 turns up a choice that is the
-owner's.**
+owner's. Changed in the build (dated 2026-12-06): a node's `row` became `detail`, opening the member of the graph's
+`detail_family`, as a map item's detail does (§2.1, §2.3, §2.6); `time` is the axis's words as a string; a body is at
+most 384 KiB as JSON (§2.3).**
 
 ## 1. The need
 
@@ -27,22 +30,23 @@ their links. What the map built is reused: its orbit camera, its legend and time
      out of the drawing until the player adds it in the legend, as O210's "a filter for the rest" asks);
    - `links`: the kinds of link, 1 to 8, each with `id`, `name` and `style`: `line` (a plain link) or `thread` (the
      order of things: drawn heavier, through its nodes in time);
-   - `time`: the time axis's words, `{label}` (EldenNet's "Play time"); the axis's ticks are GraceUI's, as hours and
-     minutes of play.
+   - `time`: the time axis's words, a string (EldenNet's "Play time"); the axis's ticks are GraceUI's, as hours and
+     minutes of play;
+   - `detail_family` (optional): a family of the space's own whose member `<family>/<node.detail>` a node opens.
 2. **A block** draws one: `{kind: "component", component: "graph", topic, props: {graph: "<id>"}}`. Its topic is a
    state topic (it may be scoped, as the Playthrough page is, D253).
 3. **The topic's body** is `{"nodes": [...], "links": [...]}`:
    - a **node**: `id` (1 to 64 bytes, unique, and the same from one publish to the next, so that focus and the camera
      keep their place); `kind` (a declared kind); `label` (at most 64 characters, one line); `t` (play time, in whole
      seconds, 0 or more); `group` (optional, 1 to 64 bytes: nodes of one group sit together, EldenNet's region);
-     `row` (optional: a key of the page's master list, `master.key`'s value, whose detail a click opens); `tip`
+     `detail` (optional: a member of the graph's `detail_family`, drawn by the page's sections below the graph); `tip`
      (optional, at most 160 characters, one line: the tooltip's second line);
    - a **link**: `from` and `to` (node ids) and `kind` (a declared link kind). A thread's links follow time: its
      nodes are drawn joined in the order of their `t`.
-   - At most 4096 nodes and 16384 links a body, and 512 KiB (§6.8's limit for a body raised for this component alone,
-     if EldenNet's estimate in §8 needs it). A link that names a node the body does not hold is dropped, and so is a
-     node of a kind not declared: nothing is drawn that was not sent whole (invariant 2), and the lint names both in a
-     space's fixtures.
+   - At most 4096 nodes and 16384 links a body, and 384 KiB as JSON (a topic reaches a tab as one frame, and
+     grace-serve closes a tab whose queue passes 512 KiB; more only if EldenNet's estimate in §8 needs it). A link
+     that names a node the body does not hold is dropped, and so is a node of a kind not declared: nothing is drawn
+     that was not sent whole (invariant 2), and the lint names both in a space's fixtures.
 4. **The layout is GraceUI's**, from the body alone, and the same in both views: one algorithm written twice, in
    `web/src/graph/layout.ts` and in grace-view, held to one file of cases (`fixtures/graph-cases.json`), as the filter
    bar's and the map layers' logic are. The space sends no positions. That keeps the PAGES rule that "positions carry
@@ -90,9 +94,9 @@ their links. What the map built is reused: its orbit camera, its legend and time
    Steam Deck's player has no keyboard):
    - the mouse drags to rotate round the time axis, the right button (or Shift with a drag) pans, the wheel zooms; on a
      touch screen, one finger rotates and two pinch;
-   - a click on a node, or Enter on the focused one, opens its detail: its `row`'s detail in the page's master-detail
-     where it has one (the Playthrough's person), else a small detail beside the graph with its label, kind, play time,
-     tip and its links' other ends, each a link that moves the focus there;
+   - a click on a node, or Enter on the focused one, opens its detail: its `detail`'s member below the graph where it
+     has one (the Playthrough's person), else a small detail beside the graph with its label, kind, play time, tip and
+     its links' other ends, each a link that moves the focus there;
    - Tab enters the graph; ← and → walk the nodes in time, ↑ and ↓ the focused node's links; Home shows the whole
      graph; + and − zoom; Q and E turn;
    - the **legend** (the kinds, each shown or hidden, those with `shown: false` hidden at first) and a **play-time
@@ -112,7 +116,7 @@ their links. What the map built is reused: its orbit camera, its legend and time
 ## 3. What a space must keep
 
 - Only reached things are sent; GraceUI draws, counts and lays out only what is sent (invariant 2).
-- Node ids stay the same between publishes; a node's `row` names a row the master list holds.
+- Node ids stay the same between publishes; a node's `detail` names a member its detail family publishes.
 - The words are the space's: labels, tips and the kinds' names. GraceUI adds only the axis's ticks.
 
 ## 4. Versions
@@ -146,8 +150,8 @@ they raise then becomes a G entry, with the pictures.
 
 ## 8. Questions for EldenNet
 
-1. Is a `row` on the person nodes enough to open the Playthrough's detail, or should places, stories and events open
-   details of their own (a `detail` like a map item's, D309)?
+1. Is a `detail` on the person nodes enough to open the Playthrough's detail, or should places, stories and events
+   open details of their own? (Built as one detail family a graph, as a map's layer has, D309.)
 2. Your estimate of a long playthrough's counts: nodes of each kind and links. Are 4096 nodes, 16384 links and 512 KiB
    enough?
 3. The kinds and their icons: people, places, stories, events, and which event kinds are `shown: false` at first?

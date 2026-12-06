@@ -141,7 +141,9 @@ test("a setting's home: its tab opened and focus asked for its row; Page Up and 
   assert.equal(session.step(1), true);
   assert.equal(session.route.value?.page, "demo.workbench");  // shown while the lantern is on (D258)
   assert.equal(session.step(1), true);
-  assert.equal(session.route.value?.page, "demo.map");  // the last in rail order (D300)
+  assert.equal(session.route.value?.page, "demo.map");
+  assert.equal(session.step(1), true);
+  assert.equal(session.route.value?.page, "demo.year");  // the last in rail order (D361)
   assert.equal(session.step(1), false);
   assert.equal(session.open("demo", "demo.nowhere"), false);
 });

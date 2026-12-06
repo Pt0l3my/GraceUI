@@ -501,7 +501,7 @@ TEST_CASE("the menu's side, with no server: the space listed, a watch, its state
   REQUIRE(listed.size() == 1);
   CHECK(listed[0].id == "demo");
   CHECK(listed[0].name == "Demo space");
-  CHECK(listed[0].pages->pages.size() == 11);  // its setup flow (D278) and the isle's map (D300) among them
+  CHECK(listed[0].pages->pages.size() == 12);  // its setup flow (D278), the isle (D300) and the year (D361)
   CHECK(listed[0].settings->settings.size() == 15);  // the isle's walk shown (D307) and its glow (D314) among them
 
   registry.game_watch("demo", "settings", true);
@@ -1141,6 +1141,34 @@ TEST_CASE("a space with maps needs a mod built for ABI 1.12 (D298)") {
   CHECK(why.find("ABI 1.12") != std::string::npos);
   older.takes_tiles = true;
   CHECK(registry.add(kMod, "demo", older, why) == Status::ok);
+}
+
+TEST_CASE("a space's graphs are checked at registration: declared whole, each block naming one (D361)") {
+  const std::string settings = demo_settings();
+  const std::string pages = demo_pages();
+  const auto refused = [&](const std::string& from, const std::string& to, const std::string& words) {
+    spaces::Registry registry;
+    std::string why;
+    std::string changed = pages;
+    REQUIRE(changed.find(from) != std::string::npos);
+    changed.replace(changed.find(from), from.size(), to);
+    CAPTURE(to);  // the change refused
+    CHECK(registry.add(kMod, "demo", demo_registration(changed, settings, spaces::kViewGame), why) == Status::refused);
+    CAPTURE(why);
+    CHECK(why.find(words) != std::string::npos);
+  };
+  spaces::Registry registry;
+  std::string why;
+  CHECK(registry.add(kMod, "demo", demo_registration(pages, settings, spaces::kViewGame), why) == Status::ok);
+  refused(R"("props":{"graph":"year"})", R"("props":{"graph":"decade"})", "names one of the space's graphs");
+  refused(R"("component":"graph","topic":"lantern.year")", R"("component":"graph","topic":"lantern.lamp")",
+          "a graph block's topic is a state topic");
+  refused(R"("time":"Play time","detail_family":"lantern.lamp")",  // the graph's, not the isle's layer's
+          R"("time":"Play time","detail_family":"lantern.status")", "its detail family");
+  refused(R"({"id":"met","name":"Met at"})", R"({"id":"then","name":"Met at"})", "its link kinds are 1 to 8");
+  refused(R"({"id":"person","name":"People","icon":"people"})", R"({"id":"event","name":"People","icon":"people"})",
+          "its kinds are 1 to 16");
+  refused(R"("graphs":[{"id":"year")", R"("graphs":[{"id":"year/one")", "its id is 1 to 32");
 }
 
 TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, answered to the menu (D302)") {

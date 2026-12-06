@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "84b7c5d03f7a8a1c"
+    "hash": "86634dcc9ab156f3"
   },
   "settings": [
     {
@@ -72,6 +72,34 @@
         "dense",
         "compact",
         "row height"
+      ],
+      "home": "graceui.menu",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.menu.graphs",
+      "type": "choice",
+      "default": "full",
+      "choices": [
+        {
+          "value": "full",
+          "label": "Full"
+        },
+        {
+          "value": "plain",
+          "label": "Plain"
+        }
+      ],
+      "label": "Graphs",
+      "help": "Full draws a mod's graphs lit, with depth and glow. Plain draws flat discs and lines, lighter for a weaker PC.",
+      "synonyms": [
+        "graph",
+        "3D",
+        "glow",
+        "lighter",
+        "performance"
       ],
       "home": "graceui.menu",
       "effect": "now",

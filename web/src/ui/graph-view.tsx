@@ -26,10 +26,11 @@ export interface GraphViewProps {
   body: Json | undefined;
   glow?: number;          // 1 full, 0.5 soft, 0 off (D314)
   plain?: boolean;        // GraceUI › Menu › Graphs: Plain
-  onOpenRow?: (row: string) => void;
+  chosen?: string | null; // the node whose detail the page draws below the graph (D361), by its id
+  onOpenDetail?: (node: string, detail: string) => void;
 }
 
-export function GraphView({ space, info, body, glow = 1, plain = false, onOpenRow }: GraphViewProps) {
+export function GraphView({ space, info, body, glow = 1, plain = false, chosen = null, onOpenDetail }: GraphViewProps) {
   const graph: GraphBody = useMemo(() => readGraphBody(info, body), [info, body]);
   const kindIndex = useMemo(() => new Map(info.kinds.map((k, i) => [k.id, i])), [info]);
   const layout = useMemo(() => layoutGraph(info.kinds.map((k) => k.id), graph.nodes, graph.links), [info, graph]);
@@ -216,8 +217,9 @@ export function GraphView({ space, info, body, glow = 1, plain = false, onOpenRo
   const open = (i: number): void => {
     const n = nodes[i];
     if (n === undefined) return;
-    if (n.row !== undefined && onOpenRow !== undefined) {
-      onOpenRow(n.row);
+    if (n.detail !== undefined && onOpenDetail !== undefined) {
+      setDetail(-1);
+      onOpenDetail(n.id, n.detail);  // its family's member, drawn by the page's blocks below the graph
       return;
     }
     setDetail(i);
@@ -351,13 +353,16 @@ export function GraphView({ space, info, body, glow = 1, plain = false, onOpenRo
   const summary = info.kinds.map((k, i) => `${counts[i]} ${k.name}`).join(", ");
   const d = nodes[detail];
   const title = info.name;
+  void chosen;
 
   return (
     <div class="graph" role="group" aria-label={title}>
       {problem !== null && <p class="graph__problem">{problem}</p>}
       <div class="graph__stage">
-        <canvas ref={canvasRef} class="graph__canvas" tabIndex={0} data-focus={`graph:${info.id}`}
-                data-focus-named="" aria-label={`${title}, a 3D graph: ${summary}`} aria-describedby={helpId}
+        {/* No data-focus on the graph's controls yet: the game's menu says "Shown in the browser view." until its own
+            half (0.2.132), so the structure both views share (U6, D333) holds none of its stops in either. */}
+        <canvas ref={canvasRef} class="graph__canvas" tabIndex={0} data-graph={info.id}
+                aria-label={`${title}, a 3D graph: ${summary}`} aria-describedby={helpId}
                 onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
                 onPointerLeave={() => { if (drag.current === null) setHover(-1); }}
@@ -372,7 +377,7 @@ export function GraphView({ space, info, body, glow = 1, plain = false, onOpenRo
       <div class="graph__legend" role="group" aria-label="Shown in the graph">
         {info.kinds.map((k, i) => (
           <button type="button" key={k.id} class={`graph__key graph__key--tone${(i % 6) + 1}`}
-                  aria-pressed={!hidden.has(k.id)} data-kind={k.id} data-focus={`graph-kind:${info.id}/${k.id}`}
+                  aria-pressed={!hidden.has(k.id)} data-kind={k.id}
                   onClick={() => toggle(k.id)}>
             <span class="graph__swatch" aria-hidden="true" />{k.name}
             <span class="graph__count">{counts[i]}</span>
@@ -383,15 +388,14 @@ export function GraphView({ space, info, body, glow = 1, plain = false, onOpenRo
         <div class="graph__range" role="group" aria-label={info.time}>
           <label class="graph__range-label" for={`${helpId}-from`}>From</label>
           <input id={`${helpId}-from`} type="range" class="graph__range-input" min={first} max={last} step={1}
-                 value={from} aria-valuetext={playTime(from)} data-focus={`graph-from:${info.id}`}
-                 data-focus-named="From"
+                 value={from} aria-valuetext={playTime(from)}
                  onInput={(e) => {
                    const v = Math.min(Number((e.currentTarget as HTMLInputElement).value), to);
                    setRange([v <= first ? null : v, range[1]]);
                  }} />
           <label class="graph__range-label" for={`${helpId}-to`}>to</label>
           <input id={`${helpId}-to`} type="range" class="graph__range-input" min={first} max={last} step={1}
-                 value={to} aria-valuetext={playTime(to)} data-focus={`graph-to:${info.id}`} data-focus-named="To"
+                 value={to} aria-valuetext={playTime(to)}
                  onInput={(e) => {
                    const v = Math.max(Number((e.currentTarget as HTMLInputElement).value), from);
                    setRange([range[0], v >= last ? null : v]);

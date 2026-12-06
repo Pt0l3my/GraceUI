@@ -558,6 +558,52 @@ class Seeded(unittest.TestCase):
         del sp["maps"]
         self.expect("a map block names one of the space's maps", sp, desc, fx)
 
+    def test_a_graph(self):  # D361, proposal 0020
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])  # the keepers' year
+        self.assertEqual([k["id"] for k in sp["graphs"][0]["kinds"]], ["event", "person", "story", "place", "talk"])
+
+        def broken(change, words):
+            sp, desc, fx = demo()
+            change(sp, fx)
+            self.expect(words, sp, desc, fx)
+
+        graph = lambda sp: sp["graphs"][0]  # noqa: E731
+        broken(lambda sp, fx: graph(sp).update(id="year/one"), "a graph's id is 1 to 32 of a-z")
+        broken(lambda sp, fx: sp["graphs"].append(copy.deepcopy(graph(sp))), "graph year twice")
+        broken(lambda sp, fx: graph(sp)["kinds"].append(dict(graph(sp)["kinds"][0])), "its kinds are 1 to 16")
+        broken(lambda sp, fx: graph(sp)["kinds"][0].update(name=""), "its kinds are 1 to 16")
+        broken(lambda sp, fx: graph(sp).update(links=[]), "its link kinds are 1 to 8")
+        broken(lambda sp, fx: graph(sp).update(time=""), "its time axis's words are 1 to 32 characters")
+        broken(lambda sp, fx: graph(sp).update(detail_family="lantern.status"), "its detail family lantern.status")
+        # The block: its graph one of the space's, its topic a state topic of its own, its props its graph alone.
+        block = lambda sp: page(sp, "demo.year")["sections"][0]["blocks"][0]  # noqa: E731
+        broken(lambda sp, fx: block(sp)["props"].update(graph="decade"), "a graph block names one of the space's")
+        broken(lambda sp, fx: block(sp).update(topic="lantern.lamp"), "a graph block's topic is a state topic")
+        broken(lambda sp, fx: block(sp)["props"].update(empty="Nothing yet."), "a graph block's props are its graph")
+        broken(lambda sp, fx: page(sp, "demo.lamps")["tabs"][0]["sections"][0]["blocks"][0].update(
+            props={"graph": "year"}), "props.graph is on a graph block alone")
+        # The fixture's body: every node whole and of a declared kind, every link between two of its nodes.
+        nodes = lambda fx: fx["lantern.year"]["nodes"]  # noqa: E731
+        links = lambda fx: fx["lantern.year"]["links"]  # noqa: E731
+        broken(lambda sp, fx: nodes(fx)[0].update(kind="weather"), "its kind is one of its graph's kinds")
+        broken(lambda sp, fx: nodes(fx)[0].update(label="x" * 65), "its label is one line of 1 to 64")
+        broken(lambda sp, fx: nodes(fx)[0].update(t=1.5), "its t is a whole number of seconds")
+        broken(lambda sp, fx: nodes(fx)[1].update(id=nodes(fx)[0]["id"]), "its id is of a-z")
+        broken(lambda sp, fx: nodes(fx)[0].update(colour="gold"), "a node is {id, kind, label, t, group, detail, tip}")
+        broken(lambda sp, fx: links(fx)[0].update(to="nowhere"), "a link is {from, to, kind} between two of its nodes")
+        broken(lambda sp, fx: links(fx)[0].update(kind="loves"), "a link is {from, to, kind} between two of its nodes")
+        # The whole body within a quarter less than a tab's send queue: 4000 nodes of long tips are not.
+        broken(lambda sp, fx: nodes(fx).extend({"id": f"bulk-{i}", "kind": "event", "label": "x" * 64, "t": i,
+                                                "tip": "y" * 160} for i in range(1600)),
+               "a graph's body is at most 384 KiB as JSON")
+        # A node's detail only where its graph has a detail family.
+        broken(lambda sp, fx: graph(sp).pop("detail_family"), "its detail names a member of its graph's detail family")
+        # A graph page draws only from 1.28.
+        sp, desc, fx = demo()
+        sp["minor"] = 27
+        self.assertTrue(any("graph" in f and "28" in f for f in failures(sp, desc, fx)))
+
     def test_a_maps_layers(self):  # D307 to D310
         sp, desc, fx = demo()
         self.assertEqual(failures(sp, desc, fx), [])
@@ -917,6 +963,11 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.year].sections[year].blocks[1].component: component = \"graph\" arrived in protocol "
+            "1.28, after this page data's minor 23; build with --minor 28 or more, or leave it out, so that an older "
+            "GraceUI refuses the pages rather than lose it (D331, D264)",
+            "demo: graphs: graphs arrived in protocol 1.28, after this page data's minor 23; build with --minor 28 or "
+            "more, or leave it out, so that an older GraceUI refuses the pages rather than lose it (D331, D264)",
             "demo: pages[demo.map].sections[isle].blocks[1].component: component = \"map\" arrived in protocol 1.24, "
             "after this page data's minor 23; build with --minor 24 or more, or leave it out, so that an older GraceUI "
             "refuses the pages rather than lose it (D331, D264)",

@@ -78,6 +78,7 @@ rail:page:demo.lamps	Lamps
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:live	Updates	Live	
 top:quick	Quick switches		
@@ -102,6 +103,7 @@ rail:page:demo.lamps	Lamps
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
 section:festival	Festival		
@@ -137,6 +139,7 @@ rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
 related:demo.overview	Overview		
@@ -150,6 +153,7 @@ rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
 related:demo.overview	Overview		
@@ -163,6 +167,7 @@ rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
 related:demo.overview	Overview		
@@ -176,6 +181,7 @@ rail:page:demo.lamps	Lamps
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		selected
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
 section:isle	The isle		
@@ -184,6 +190,21 @@ setting:isle.walk_shown	Show the keepers' walk	Off
 section:glow	Glow		
 setting:isle.glow	Glow on the map	Full	
 related:demo.overview	Overview		
+== demo demo.year
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+rail:page:demo.year	The year		selected
+search	Search pages and settings		
+top:quick	Quick switches		
+section:year	The year		
+related:demo.map	The isle		
+related:demo.keepers	Keepers		
 == demo demo.lightings
 rail:category:lanterns	Lanterns		
 rail:category:records	Records		open
@@ -193,6 +214,7 @@ rail:page:demo.lamps	Lamps
 rail:page:demo.lightings	Lightings		selected
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:live	Updates	Live	
 top:quick	Quick switches		
@@ -210,6 +232,7 @@ rail:page:demo.lamps	Lamps
 rail:page:demo.lightings	Lightings		
 rail:page:demo.handbook	Handbook		selected
 rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
 related:demo.lamps	Lamps		

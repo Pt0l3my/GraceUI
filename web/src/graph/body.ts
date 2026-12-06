@@ -28,7 +28,8 @@ export interface GraphInfo {
   name: string;
   kinds: GraphKind[];
   links: GraphLinkKind[];
-  time: string;  // the time axis's words
+  time: string;                 // the time axis's words
+  detailFamily: string | null;  // a node's detail is this family's member <node.detail> (D361)
 }
 
 export interface GraphNode {
@@ -37,7 +38,7 @@ export interface GraphNode {
   label: string;
   t: number;
   group?: string;
-  row?: string;
+  detail?: string;
   tip?: string;
 }
 
@@ -86,8 +87,9 @@ export function readGraphInfo(v: Json | undefined): GraphInfo | null {
   if (kinds.length === 0) {
     return null;
   }
-  const time = isObject(v.time) && typeof v.time.label === "string" ? v.time.label : "Play time";
-  return { id: v.id, name: typeof v.name === "string" ? v.name : v.id, kinds, links, time };
+  const time = typeof v.time === "string" && v.time.length > 0 ? v.time : "Play time";
+  const detailFamily = typeof v.detail_family === "string" && ID.test(v.detail_family) ? v.detail_family : null;
+  return { id: v.id, name: typeof v.name === "string" ? v.name : v.id, kinds, links, time, detailFamily };
 }
 
 /** A body's nodes and links, those whole and within the limits; the rest left out. */
@@ -105,7 +107,7 @@ export function readGraphBody(info: GraphInfo, body: Json | undefined): GraphBod
       if (typeof n.group !== "string") continue;
       node.group = n.group;
     }
-    if (typeof n.row === "string" && n.row.length > 0 && n.row.length <= 256) node.row = n.row;
+    if (info.detailFamily !== null && typeof n.detail === "string" && ID.test(n.detail)) node.detail = n.detail;
     const tip = words(n.tip, TIP_MAX);
     if (tip !== null) node.tip = tip;
     raw.push(node);

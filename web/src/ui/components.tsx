@@ -4,7 +4,7 @@
 // what its topic's body holds, as text: a space formats its own words (§6.1), and no string is ever markup (D81). A topic
 // with nothing published yet shows an empty state, and nothing it might hold (invariant 2). Until protocol.toml defines
 // the components' bodies, each reads the shape the demo space's fixtures give (D166).
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment } from "preact";
 import type { JSX } from "preact";
 import type { Signal } from "@preact/signals";
@@ -27,6 +27,9 @@ import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 import { CodeBlock } from "./code.tsx";
 import { tagWords } from "../model/tag.ts";
+import { GraphView } from "./graph-view.tsx";
+import { readGraphInfo } from "../graph/body.ts";
+import { GRACEUI_SPACE } from "../model/session.ts";
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
@@ -855,6 +858,30 @@ function MapBlock({ space, block, body }: { space: string; block: PageBlock; bod
                   }} />;
 }
 
+/** A graph block (D361): its graph as the space declares it, drawn once its topic is published (invariant 2); a node
+ * with a detail opens its family's member below the graph, as a map's chosen item does (D307). */
+function GraphBlock({ space, block, body }: { space: string; block: PageBlock; body: JsonObject | undefined }) {
+  const session = useSession();
+  const choice = useContext(MapChoiceContext);
+  const id = typeof block.props?.graph === "string" ? block.props.graph : undefined;
+  const declared = session.space(space)?.pages.value?.graphs?.find((g) => g.id === id);
+  const info = useMemo(() => (declared !== undefined ? readGraphInfo(declared as unknown as Json) : null),
+                       [declared]);
+  if (info === null || body === undefined) {
+    return null;
+  }
+  const plain = session.stored(GRACEUI_SPACE, "ui.menu.graphs") === "plain";  // GraceUI › Menu › Graphs
+  const chosen = choice?.chosen ?? null;
+  return <GraphView space={space} info={info} body={body} plain={plain}
+                    chosen={chosen !== null && chosen.item.startsWith(`graph:${info.id}/`)
+                      ? chosen.item.slice(`graph:${info.id}/`.length) : null}
+                    onOpenDetail={(node, detail) => {
+                      if (choice !== null && info.detailFamily !== null) {
+                        choice.choose({ family: info.detailFamily, key: detail, item: `graph:${info.id}/${node}` });
+                      }
+                    }} />;
+}
+
 /** A component block: its topic watched while it is shown, its body drawn by its kind. */
 export function ComponentBlock({ space, block }: { space: string; block: PageBlock }) {
   // A block bound to the page's master family draws the chosen row's member (D215).
@@ -903,6 +930,8 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
       return body ? <ReportPreview space={space} block={block} body={body} empty={empty} /> : empty;
     case "map":
       return <MapBlock space={space} block={block} body={whole} />;
+    case "graph":
+      return <GraphBlock space={space} block={block} body={whole} />;
     default:
       return <p class="empty__line">Not shown in this version of the browser view.</p>;
   }

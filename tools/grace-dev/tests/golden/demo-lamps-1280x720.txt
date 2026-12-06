@@ -25,23 +25,24 @@ segment ink.faint      29,  68    0x0    r1 w1 v
 segment ink.faint      29,  68    0x0    r1 w1 v
 segment ink.faint      29,  69    0x0    r1 w1 v
 text    ink.mute       45,  64   57x20   glyphs 8 "Lanterns"
-line    rule           20, 505  160x1   
-segment gold.hi        22, 517    6x1    w1 v
-segment gold.hi        28, 517    6x1    r1 w1 ^
-segment gold.hi        33, 517    0x9    r1 w1 v
-segment gold.hi        28, 526    6x1    r1 w1 ^
-segment gold.hi        22, 526    6x1    r1 w1 v
-segment gold.hi        22, 517    0x9    r1 w1 ^
-segment gold.hi        28, 518    0x9    w1 v
-text    ink.hi         45, 512   50x20   glyphs 7 "Records"
-text    ink.mute       45, 543   17x17   glyphs 3 "Log"
-text    ink.mute       45, 570   45x17   glyphs 8 "Festival"
-fill    tint.select     0, 592  200x27  
-fill    gold            0, 592    2x27  
-text    gold.hi        45, 597   28x17   glyphs 5 "Lamps"
-text    ink.mute       45, 624   51x17   glyphs 9 "Lightings"
-text    ink.mute       45, 651   45x17   glyphs 8 "Handbook"
-text    ink.mute       45, 678   45x17   glyphs 7 "The isle"
+line    rule           20, 478  160x1   
+segment gold.hi        22, 490    6x1    w1 v
+segment gold.hi        28, 490    6x1    r1 w1 ^
+segment gold.hi        33, 490    0x9    r1 w1 v
+segment gold.hi        28, 499    6x1    r1 w1 ^
+segment gold.hi        22, 499    6x1    r1 w1 v
+segment gold.hi        22, 490    0x9    r1 w1 ^
+segment gold.hi        28, 491    0x9    w1 v
+text    ink.hi         45, 485   50x20   glyphs 7 "Records"
+text    ink.mute       45, 516   17x17   glyphs 3 "Log"
+text    ink.mute       45, 543   45x17   glyphs 8 "Festival"
+fill    tint.select     0, 565  200x27  
+fill    gold            0, 565    2x27  
+text    gold.hi        45, 570   28x17   glyphs 5 "Lamps"
+text    ink.mute       45, 597   51x17   glyphs 9 "Lightings"
+text    ink.mute       45, 624   45x17   glyphs 8 "Handbook"
+text    ink.mute       45, 651   45x17   glyphs 7 "The isle"
+text    ink.mute       45, 678   45x17   glyphs 7 "The year"
 fill    ground.well   227,   7  233x24   r2
 text    ink.faint     235,  11  141x17   glyphs 22 "Search pages and settings"
 text    ink.faint    1202,  10   51x17   glyphs 7 "F5  Close"
@@ -125,4 +126,4 @@ stroke  edge          381, 696   28x18   r2 w1
 text    ink.body      386, 697   18x17   glyphs 3 "Esc"
 text    ink.faint     414, 697   22x17   glyphs 4 "Back"
 stroke  gold.hi       232, 226  340x51   r3 w2 clip1
-# 126 items, 3720 vertices, 9966 indices, 4 commands; check_draw_list: passes
+# 127 items, 3748 vertices, 10008 indices, 4 commands; check_draw_list: passes

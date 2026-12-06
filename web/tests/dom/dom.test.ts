@@ -2096,6 +2096,69 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("the year's graph: drawn, its legend, the keys' walk, a node's card, a place's lamp (D361)", async () => {
+    const { page, problems, close } = await fresh();
+    try {
+      await page.locator(".rail__foot [data-rail='category:records']").click();
+      await page.locator(".rail__foot [data-rail='page:demo.year']").click();
+      await page.locator("main[data-page='demo.year']").waitFor();
+      const canvas = page.locator("canvas.graph__canvas[data-graph='year']");
+      await canvas.waitFor();
+      assert.equal(await canvas.getAttribute("aria-label"),
+                   "The keepers' year, a 3D graph: 34 Events, 12 People, 4 Stories, 12 Places, 12 Talks");
+      // Drawn: lit bodies and links, not one flat colour.
+      await page.waitForTimeout(500);
+      const shot = await canvas.screenshot({}) as Buffer;
+      assert.ok(shot.length > 20000, `the graph's canvas looks empty (${shot.length} bytes)`);
+      // The legend: every kind the graph declares, the talks left out until the player adds them.
+      assert.deepEqual(await page.locator(".graph__key").evaluateAll((els) => els.map((e) =>
+        [e.getAttribute("data-kind"), e.getAttribute("aria-pressed")])),
+      [["event", "true"], ["person", "true"], ["story", "true"], ["place", "true"], ["talk", "false"]]);
+      // No place is chosen yet: the section that draws its lamp waits, as on the isle (D312).
+      assert.equal(await page.locator("text=The lamp chosen").count(), 0);
+      // The keys: → through the shown things in time (the talks skipped), Enter for a node's own card.
+      await canvas.focus();
+      const status = () => page.locator(".graph__status").textContent();
+      await page.keyboard.press("ArrowRight");
+      assert.ok((await status())?.startsWith("North light, Places,"), await status() ?? "");
+      await page.keyboard.press("ArrowRight");
+      assert.ok((await status())?.startsWith("Orla Venn, People,"), await status() ?? "");
+      await page.keyboard.press("Enter");
+      await page.locator(".graph__detail[aria-label='Orla Venn']").waitFor();
+      assert.equal(await page.locator(".graph__detail-tip").textContent(), "Met at North light");
+      assert.ok(await page.locator(".graph__detail-links li").count() > 0);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".graph__detail").count(), 0);
+      // ↓ walks the chosen one's links, and the next → goes on in time from where the focus is.
+      await page.keyboard.press("ArrowDown");
+      assert.ok(!(await status())?.startsWith("Orla Venn,"), await status() ?? "");
+      // Escape lets the focus go; → starts again at the first. A place with a lamp: Enter opens its member below the
+      // graph, as a map's mark does.
+      await page.keyboard.press("Escape");
+      assert.equal(await status(), "");
+      for (let i = 0; i < 3; ++i) await page.keyboard.press("ArrowRight");
+      assert.ok((await status())?.startsWith("Harbour wall, Places,"), await status() ?? "");
+      await page.keyboard.press("Enter");
+      await page.locator("text=The lamp chosen").waitFor();
+      await page.locator("text=Green, for the harbour mouth").waitFor();
+      // The legend adds the talks for the moment; the space is not told (no command).
+      const before = host.received.filter((f) => f.t === "cmd").length;
+      await page.locator(".graph__key[data-kind='talk']").click();
+      assert.equal(await page.locator(".graph__key[data-kind='talk']").getAttribute("aria-pressed"), "true");
+      assert.equal(host.received.filter((f) => f.t === "cmd").length, before);
+      // The range: from a later time, the counts are of what falls within it.
+      await page.locator(".graph__range-input").first().evaluate((el) => {
+        (el as HTMLInputElement).value = "3600";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      assert.ok((await page.locator(".graph__range-words").textContent())?.startsWith("1 h 00 min to "));
+      assert.notEqual(await page.locator(".graph__key[data-kind='event'] .graph__count").textContent(), "34");
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a map whose revision is not published shows nothing at all (invariant 2, D296)", async () => {
     const spaces = builtinSpaces().map((s) => s.pages.space !== "demo" ? s : {
       ...s, topics: Object.fromEntries(Object.entries(s.topics).filter(([k]) => k !== "isle.revision")) });
@@ -2145,7 +2208,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator(".mark__glyph").count(), 0);
       await page.locator("[data-rail='category:records']").click();
       await page.locator(".flyout").waitFor();
-      assert.equal(await page.locator(".flyout .flyout__page").count(), 7);  // Log, Festival, Lamps, Lightings, Handbook, Workbench, The isle
+      // Log, Festival, Lamps, Lightings, Handbook, Workbench, The isle, The year
+      assert.equal(await page.locator(".flyout .flyout__page").count(), 8);
       await page.waitForFunction(() => document.activeElement?.classList.contains("flyout__page") === true);
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector(".flyout") === null);
