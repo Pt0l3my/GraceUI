@@ -1031,6 +1031,46 @@ bool read_picture(std::string_view id, std::string_view key, std::string& out) n
   }
 }
 
+std::vector<std::uint64_t> stamps(std::string_view id, const std::vector<std::string>& keys) {
+  std::vector<std::uint64_t> out(keys.size(), 0);
+  if (!pic::valid_key(id) || off(id)) {
+    return out;
+  }
+  ensure_store(id);
+  const Locked locked;
+  const auto store = mods().stores.find(id);
+  if (store != mods().stores.end()) {
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+      out[i] = store->second.stamp(keys[i]);
+    }
+  }
+  return out;
+}
+
+bool read_thumb(std::string_view id, std::string_view key, pic::Image& out) noexcept {
+  out = pic::Image{};
+  try {
+    std::filesystem::path folder;
+    if (!pic::valid_key(id) || !pic::valid_key(key) || off(id) || !folder_of(id, folder)) {
+      return false;
+    }
+    const std::filesystem::path file = folder / std::filesystem::path(std::string(key) + ".thumb");
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+      return false;
+    }
+    std::vector<std::uint8_t> bytes(pic::kThumbFile + 1);  // one more, so that a longer file is seen as not whole
+    DWORD got = 0;
+    const bool read = ReadFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr) != 0;
+    CloseHandle(handle);
+    return read && pic::decode_thumb(bytes.data(), got, out);
+  } catch (...) {
+    out = pic::Image{};
+    return false;
+  }
+}
+
 // ---- The present thread.
 
 bool wanted() noexcept {

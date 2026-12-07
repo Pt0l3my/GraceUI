@@ -27,11 +27,13 @@
 #include "desktop.h"
 #include "draw.h"
 #include "draw_atlas.h"
+#include "draw_capture.h"
 #include "grace/abi/drawlist.h"
 #include "grace/abi/registry.h"
 #include "grace/draw/tessellate.h"
 #include "grace/input/devices.h"
 #include "grace/input/queue.h"
+#include "grace/pictures/image.h"
 #include "grace/pages/settings_store.h"
 #include "grace/spaces/own_space.h"
 #include "grace/spaces/registry.h"
@@ -140,6 +142,8 @@ constinit std::atomic<std::uint32_t> g_sprites_drawn{0};  // the last list's ite
 constinit std::atomic<std::uint32_t> g_reveal_fade_frames{0};  // frames drawn while something just opened faded in
 constinit std::atomic<std::uint32_t> g_tint_fade_frames{0};    // and while a new row's tint faded out (D325)
 constinit std::atomic<std::uint32_t> g_tints{0};               // the last list's new rows' tints
+constinit std::atomic<std::uint32_t> g_picture_faces{0};  // the last list's faces and rows' pictures (D371)
+constinit std::atomic<std::uint32_t> g_picture_cells{0};  // the pictures the batch the view holds has
 constinit std::atomic<std::uint32_t> g_indices{0};
 constinit std::atomic<std::uint32_t> g_commands{0};
 constinit std::atomic<float> g_scale{0.0f};
@@ -220,6 +224,25 @@ struct MapWork {
   std::shared_ptr<const grace::view::ReliefField> told_relief;
 };
 
+// A graph's pictures in game (G47, proposal 0021 §3.5, D371): when a page whose graph names pictures opens, the
+// thumbnails of the newest 210 it names are composed on this thread into one texture of 2048 by 1024 pixels and handed
+// to the draw path's picture slot, which uploads it in the textures' batch (G47's counter there); composed again only
+// at a later opening after one of their stamps moved. One graph's batch at a time, as one slot holds.
+struct PictureWork {
+  std::string space;                  // whose graph: its mod's id, which names its pictures' store
+  std::string graph;
+  std::string topic;                  // the topic its body was read from (a scope's member, D365)
+  std::vector<std::string> keys;      // composed, a cell each in order
+  std::vector<std::uint64_t> stamps;  // each key's stamp when composed
+  std::vector<bool> present;          // whether its thumbnail was read into its cell
+  std::vector<std::uint8_t> pixels;   // composed, waiting for the slot to take it
+  std::uint32_t serial = 0;           // the offer drawn, or on its way
+  bool offered = false;               // handed to the draw path, not yet drawable
+  bool drawn = false;                 // the batch of `serial` is drawable
+  bool told = false;                  // the view holds its cells
+  bool wanted = false;                // the open page wanted it at the last serve: seen again, it is no new opening
+};
+
 // GraceUI's thread's: the spaces' page views, GraceUI's settings and what was laid out last.
 struct State {
   bool loaded = false;
@@ -282,6 +305,8 @@ struct State {
   // when they stop showing (D310).
   std::map<std::string, std::int64_t> maps_shown;
   std::uint32_t map_serial = 0;
+  PictureWork pictures;  // a graph's pictures' batch (G47, D371)
+  std::uint32_t picture_serial = 0;
   std::string page;  // as the test exports read it, under its lock
   std::string focused;
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -1218,6 +1243,7 @@ void publish(State& m) {
   g_layout_us.store(micros_since(started), std::memory_order_relaxed);
   g_vertices.store(stats.vertices, std::memory_order_relaxed);
   g_tints.store(m.list.tint_count, std::memory_order_relaxed);
+  g_picture_faces.store(static_cast<std::uint32_t>(active_view(m).graph_faces_drawn()), std::memory_order_relaxed);
   g_sprites_drawn.store(static_cast<std::uint32_t>(std::count_if(
                             m.list.items.begin(), m.list.items.end(),
                             [](const grace::view::Item& item) { return item.shape == grace::view::Shape::sprite; })),
@@ -1344,6 +1370,119 @@ bool send_page_requests(State& m) {
     }
   }
   return any;
+}
+
+// A graph's pictures (G47, D371): the batch handed over once the slot is free, told to the view once drawable; the open
+// page's graph's composed at its opening (the page shown again, its scope another, the menu opened again) when its
+// pictures or their stamps are not the batch's. Answers whether the view changed.
+bool serve_pictures(State& m) {
+  namespace pic = grace::pictures;
+  PictureWork& w = m.pictures;
+  bool changed = false;
+  const auto view_of = [&](std::string_view id) -> grace::view::PageView* {
+    for (const auto& v : m.spaces) {
+      if (v->id == id) {
+        return &v->view;
+      }
+    }
+    return nullptr;
+  };
+  const auto untell = [&] {
+    if (w.told) {
+      if (grace::view::PageView* view = view_of(w.space); view != nullptr) {
+        view->set_graph_pictures(w.graph, {});
+        changed = true;
+      }
+      w.told = false;
+      g_picture_cells.store(0, std::memory_order_relaxed);
+    }
+  };
+  if (!w.space.empty() && view_of(w.space) == nullptr) {
+    w.told = false;  // its space has gone, and its view with it
+    g_picture_cells.store(0, std::memory_order_relaxed);
+    w.space.clear();
+    w.graph.clear();
+    w.keys.clear();
+    w.wanted = false;
+  }
+  const std::uint32_t drawable = draw::map_drawable(draw::kPictureSlot);
+  if (w.offered && drawable == w.serial) {
+    w.offered = false;
+    w.drawn = true;
+  } else if (w.drawn && !w.offered && drawable != w.serial) {
+    w.drawn = false;  // it went with the device: composed again at its next opening
+    untell();
+  }
+  if (!w.pixels.empty() &&
+      draw::offer_map(draw::kPictureSlot, w.pixels, pic::kBatchWidth, pic::kBatchHeight, w.serial)) {
+    w.offered = true;
+  }
+  SpaceView* space = m.open && !m.spaces.empty() ? m.spaces[m.active].get() : nullptr;
+  std::vector<grace::view::PageView::GraphPictureWant> wants;
+  if (space != nullptr && !space->own) {
+    wants = space->view.graph_picture_wants();
+  }
+  if (wants.empty() || capture::off(space->id)) {
+    if (!wants.empty() && w.space == space->id) {
+      untell();  // the player turned the mod's pictures off: its nodes keep their bodies (§3.6)
+    }
+    w.wanted = false;  // nothing of it on the open page: its next showing is an opening
+    return changed;
+  }
+  const grace::view::PageView::GraphPictureWant& want = wants.front();  // one batch, the page's first graph's
+  const bool same = w.space == space->id && w.graph == want.graph && w.topic == want.topic;
+  if (!w.wanted || !same) {
+    // An opening: composed again only if the pictures named, or one of their stamps, are not the batch's (G47).
+    std::vector<std::uint64_t> stamps = capture::stamps(space->id, want.keys);
+    const bool kept = same && w.keys == want.keys && w.stamps == stamps && (w.drawn || w.offered || !w.pixels.empty());
+    if (!kept) {
+      untell();
+      w.space = space->id;
+      w.graph = want.graph;
+      w.topic = want.topic;
+      w.keys = want.keys;
+      w.stamps = std::move(stamps);
+      w.present.assign(w.keys.size(), false);
+      w.drawn = false;
+      w.pixels.clear();
+      std::vector<std::uint8_t> batch = pic::empty_batch();
+      bool any = false;
+      for (std::size_t i = 0; i < w.keys.size() && i < pic::kBatchCells; ++i) {
+        pic::Image thumb;
+        if (w.stamps[i] != 0 && capture::read_thumb(w.space, w.keys[i], thumb) && pic::put_cell(batch, i, thumb)) {
+          w.present[i] = true;
+          any = true;
+        }
+      }
+      if (any) {
+        if (++m.picture_serial == 0) {
+          ++m.picture_serial;  // 0 is no batch drawn
+        }
+        w.serial = m.picture_serial;
+        w.pixels = std::move(batch);
+        w.offered = false;
+        if (draw::offer_map(draw::kPictureSlot, w.pixels, pic::kBatchWidth, pic::kBatchHeight, w.serial)) {
+          w.offered = true;
+        }
+      }
+    }
+  }
+  w.wanted = true;
+  if (w.drawn && !w.told) {
+    grace::view::PageView::GraphPictures pictures;
+    pictures.texture = draw::kMapTextureBase + draw::kPictureSlot;
+    for (std::size_t i = 0; i < w.keys.size(); ++i) {
+      if (i < w.present.size() && w.present[i]) {
+        const pic::CellUv uv = pic::cell_uv(i);
+        pictures.cells[w.keys[i]] = grace::view::Rect{uv.u, uv.v, uv.w, uv.h};
+      }
+    }
+    g_picture_cells.store(static_cast<std::uint32_t>(pictures.cells.size()), std::memory_order_relaxed);
+    space->view.set_graph_pictures(w.graph, std::move(pictures));
+    w.told = true;
+    changed = true;
+  }
+  return changed;
 }
 
 // The in-game map's textures (D301, D302): the space's answers put in, the drawn ones told to the view, and the open
@@ -1643,6 +1782,7 @@ void serve_menu() {
       keyboard_let_go(m);  // Steam's floating keyboard closes with the menu (D275)
       active_view(m).pointer(grace::view::Pointer{grace::view::Pointer::Kind::leave, 0, 0, 0});  // no hover, no drag
       watch(m, false);                       // a mod builds nothing the menu no longer shows
+      m.pictures.wanted = false;             // its next showing of a graph is an opening (G47, D371)
       if (!away) {
         close_view(m);
       }
@@ -1736,6 +1876,9 @@ void serve_menu() {
     dirty = true;
   }
   if (serve_maps(m, now)) {  // the in-game map: its texture composed, then drawn (D301)
+    dirty = true;
+  }
+  if (serve_pictures(m)) {  // a graph's pictures: their batch composed at the page's opening, then drawn (D371)
     dirty = true;
   }
   seen_maps(m, now, false);  // a map no longer shown is told to its space (D310)
@@ -2548,6 +2691,8 @@ void test_view(TestView& out) noexcept {
   out.reveal_fade_frames = g_reveal_fade_frames.load(std::memory_order_relaxed);
   out.tint_fade_frames = g_tint_fade_frames.load(std::memory_order_relaxed);
   out.tints = g_tints.load(std::memory_order_relaxed);
+  out.picture_faces = g_picture_faces.load(std::memory_order_relaxed);
+  out.picture_cells = g_picture_cells.load(std::memory_order_relaxed);
   g_view_lock.lock();
   if (g_state != nullptr) {
     std::snprintf(out.page, sizeof out.page, "%s", g_state->page.c_str());

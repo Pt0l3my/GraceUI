@@ -113,14 +113,22 @@ class Store {
   // One key alone let go of, whatever keys it is a prefix of: its files could not be written whole. False if not held.
   bool drop(std::string_view key) noexcept;
   [[nodiscard]] bool has(std::string_view key) const;
+  // The key's picture's stamp: a number its every put gives it anew, never one an earlier picture of the store had; 0
+  // for none. The menu's batch of a graph's pictures is composed again only when one of its stamps moved (G47, D371).
+  [[nodiscard]] std::uint64_t stamp(std::string_view key) const;
   [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
   [[nodiscard]] std::size_t count() const noexcept { return sizes_.size(); }
   // Past its 256 MiB: capture answers refused until the mod forgets some.
   [[nodiscard]] bool full() const noexcept { return bytes_ >= kStoreLimit; }
 
  private:
-  std::map<std::string, std::uint64_t, std::less<>> sizes_;
+  struct Kept {
+    std::uint64_t bytes = 0;
+    std::uint64_t stamp = 0;
+  };
+  std::map<std::string, Kept, std::less<>> sizes_;
   std::uint64_t bytes_ = 0;
+  std::uint64_t stamped_ = 0;
 };
 
 }  // namespace grace::pictures

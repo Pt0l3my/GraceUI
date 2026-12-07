@@ -134,6 +134,8 @@ struct TestView {
   std::uint32_t reveal_fade_frames;  // frames drawn while something just opened faded in (D325)
   std::uint32_t tint_fade_frames;    // and while a live feed's new rows' tint faded out
   std::uint32_t tints;               // tints in the last list published
+  std::uint32_t picture_faces;       // faces and rows' pictures the last list drew from the picture batch (D371)
+  std::uint32_t picture_cells;       // pictures the batch drawn now holds for the open page's graph
 };
 void test_view(TestView& out) noexcept;
 // A setting of GraceUI's own space as JSON text (a secret's as its status); answers its length, 0 for none.

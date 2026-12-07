@@ -5762,6 +5762,73 @@ TEST_CASE("a scoped graph in game: the scope's member drawn, begun afresh at ano
   CHECK_FALSE(has_words("Green, for the harbour mouth"));
 }
 
+TEST_CASE("a graph's pictures in game: the newest named asked for once its body is whole, worn as faces and in the "
+          "rows from the host's batch; none while plain (G47, D371)") {
+  PageView view = loaded("demo", "demo.year");
+  MapSprites sprites;
+  sprites.texture = test::kAtlas;
+  for (std::size_t size = 0; size < kGraphOrbSizes; ++size) {
+    for (std::size_t o = 0; o < kGraphOrbs; ++o) {
+      sprites.orbs[size][o] = MapSpriteUv{Rect{0.2f * static_cast<float>(size) + 0.02f * static_cast<float>(o), 0.7f,
+                                               0.02f, 0.02f},
+                                          30, 28};
+    }
+  }
+  for (std::size_t size = 0; size < kMapSizes; ++size) {
+    for (std::size_t i = 0; i < kMapIcons; ++i) {
+      sprites.icons[size][i] = MapSpriteUv{Rect{0.005f * static_cast<float>(i), 0.6f, 0.005f, 0.01f}, 8, 7};
+    }
+  }
+  Fonts fonts = test::fonts();
+  fonts.map_sprites = &sprites;
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, fonts, list); };
+  lay();
+  CHECK(view.graph_picture_wants().empty());  // nothing published: nothing asked for (invariant 2)
+  with_fixture_topics(view, "demo");
+  lay();
+  // The spring's twelve, newest first by time; each once.
+  const std::vector<PageView::GraphPictureWant> wants = view.graph_picture_wants();
+  REQUIRE(wants.size() == 1);
+  CHECK(wants[0].graph == "year");
+  REQUIRE(wants[0].keys.size() == 12);
+  CHECK(wants[0].keys.front() == "spring.event-11");
+  CHECK(wants[0].keys.back() == "spring.event-00");
+  CHECK(view.graph_faces_drawn() == 0);  // no batch yet: every node its body
+  constexpr std::uint64_t kBatch = 0x4D41500000000003ull;
+  const auto images = [&] {
+    return std::count_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::image && item.texture == kBatch && item.radius > 0;
+    });
+  };
+  PageView::GraphPictures batch;
+  batch.texture = kBatch;
+  for (std::size_t i = 0; i < wants[0].keys.size(); ++i) {
+    batch.cells[wants[0].keys[i]] = Rect{static_cast<float>(i) / 21, 0, 1.0f / 21, 0.1f};
+  }
+  view.set_graph_pictures("year", batch);
+  lay();
+  // The spring's events shown (its talks hidden at first) wear their pictures, in the graph and in their rows.
+  CHECK(view.graph_faces_drawn() > 8);
+  CHECK(static_cast<std::size_t>(images()) == view.graph_faces_drawn());
+  for (const Item& item : list.items) {
+    if (item.shape == Shape::image && item.texture == kBatch) {
+      CHECK(item.uv.w == doctest::Approx(1.0f / 21));  // each from its own cell
+    }
+  }
+  // Drawn plain, the graph wears no faces and asks for none; a batch taken away, every node its body again.
+  view.set_plain_graphs(true);
+  lay();
+  CHECK(view.graph_picture_wants().empty());
+  CHECK(view.graph_faces_drawn() == 0);
+  view.set_plain_graphs(false);
+  view.set_graph_pictures("year", {});
+  lay();
+  CHECK(view.graph_faces_drawn() == 0);
+  CHECK(images() == 0);
+  CHECK(view.graph_picture_wants().size() == 1);
+}
+
 TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its share of vertices; plain, discs and "
           "lines (D362)") {
   PageView view = loaded("demo", "demo.year");

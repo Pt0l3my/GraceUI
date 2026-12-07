@@ -162,6 +162,8 @@ int graph_pick(const std::vector<GraphOnScreen>& at, const std::vector<bool>& sh
 // is drawn is drawn whole, coarser before it is left out, so that a journey of thousands of moments is drawn to its
 // end.
 inline constexpr std::uint32_t kGraphVertices = 6000;
+// The pictures a graph wears as faces in game: one batch's cells, its newest first (G47, proposal 0021 §3.5, D371).
+inline constexpr std::size_t kGraphPictures = 210;
 inline constexpr std::uint32_t kGraphWholeNode = 32;  // eight sprites of four vertices
 inline constexpr std::uint32_t kGraphDiscNode = 8;
 inline constexpr std::uint32_t kGraphDotNode = 4;

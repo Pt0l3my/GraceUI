@@ -70,6 +70,10 @@ bool in_present_callback() noexcept;
 // kMapTextureBase plus its number, drawn once its offer has been copied, its earlier one until then.
 inline constexpr std::uint32_t kMapTextures = 3;
 inline constexpr std::uint64_t kMapTextureBase = 0x4D41500000000000ull;  // "MAP", far from mods' ids and the atlas's
+// After the maps' slots, one more on the same path: the batch of a graph's pictures (G47, D371), its texture id
+// kMapTextureBase plus kPictureSlot, its copies counted apart from the maps'.
+inline constexpr std::uint32_t kPictureSlot = kMapTextures;
+inline constexpr std::uint32_t kTextureSlots = kMapTextures + 1;
 // Hands slot `slot` a composed texture, RGBA8 `width` × `height`, taking `pixels` (left empty): false, with nothing
 // taken, while the slot's last offer has not been copied and freed yet (offer it again later).
 bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,
@@ -78,7 +82,7 @@ bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint3
 std::uint32_t map_drawable(std::uint32_t slot) noexcept;
 // Frees the pixels the present thread has copied; GraceUI's thread calls it at each serve.
 void reclaim_maps() noexcept;
-// The slots drawable now (the test build's).
+// The map slots drawable now (the test build's), the picture batch's apart.
 std::uint32_t maps_drawn() noexcept;
 // The HDR path drawn now, the display's colour space and the paper white composited at (D321; the test build's).
 struct HdrState {

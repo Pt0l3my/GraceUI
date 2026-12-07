@@ -163,6 +163,41 @@ void fill_convex(Writer& w, const std::array<Point, N>& p, int count, std::uint3
   }
 }
 
+// A picture cut to a convex polygon (a graph's node face, a row's step picture, D371): `texture` over the rectangle `r`
+// from its part `uv`, each point's place in it by where the point lies in `r`, white in `colour`'s alpha; a fringe from
+// its edge to nothing, its texels those of the edge's own (clamped to the part, so that no neighbour's colour comes in).
+template <std::size_t N>
+void fill_textured(Writer& w, const std::array<Point, N>& p, int count, const Rect& r, const Rect& uv,
+                   std::uint64_t texture, std::uint32_t colour, const Rect& clip) {
+  std::array<Point, N> n{};
+  normals(p, count, n);
+  const std::uint32_t clear = colour & 0x00FFFFFFu;
+  const auto c = static_cast<std::uint32_t>(count);
+  const std::uint32_t base = w.begin(2 * c, texture, clip);
+  const auto u_of = [&](float x) { return uv.x + std::clamp((x - r.x) / std::max(r.w, 1e-3f), 0.0f, 1.0f) * uv.w; };
+  const auto v_of = [&](float y) { return uv.y + std::clamp((y - r.y) / std::max(r.h, 1e-3f), 0.0f, 1.0f) * uv.h; };
+  for (int i = 0; i < count; ++i) {
+    const Point& q = p[static_cast<std::size_t>(i)];
+    const Point& m = n[static_cast<std::size_t>(i)];
+    const float x = q.x - m.x * kFringe * 0.5f;
+    const float y = q.y - m.y * kFringe * 0.5f;
+    w.vertex(x, y, colour, u_of(x), v_of(y));
+  }
+  for (int i = 0; i < count; ++i) {
+    const Point& q = p[static_cast<std::size_t>(i)];
+    const Point& m = n[static_cast<std::size_t>(i)];
+    w.vertex(q.x + m.x * kFringe * 0.5f, q.y + m.y * kFringe * 0.5f, clear, u_of(q.x), v_of(q.y));
+  }
+  for (std::uint32_t i = 1; i + 1 < c; ++i) {
+    w.triangle(base, base + i, base + i + 1);
+  }
+  for (std::uint32_t i = 0; i < c; ++i) {
+    const std::uint32_t j = (i + 1) % c;
+    w.triangle(base + i, base + c + i, base + c + j);
+    w.triangle(base + i, base + c + j, base + j);
+  }
+}
+
 // A closed outline `width` wide, inside the polygon's edge, with a fringe on both sides.
 template <std::size_t N>
 void stroke_convex(Writer& w, const std::array<Point, N>& p, int count, float width, std::uint32_t colour,
@@ -381,12 +416,18 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         break;
       }
       case Shape::image: {
-        // A texture of GraceUI's own (D304): one quad, white at the item's alpha, its uv the item's part of it; clipped
+        // A texture of GraceUI's own (D304): one quad, or its rounded outline with a radius (D371), white at the item's alpha, its uv the item's part of it; clipped
         // as every shape is, by the command's clip rectangle.
         if (item.texture == 0) {
           break;
         }
         const std::uint32_t white = (std::uint32_t{item.alpha} << 24) | 0x00FFFFFFu;
+        if (item.radius >= 0.5f) {
+          // Cut to its rounded rectangle, a disc where the radius is half its side (a picture's face, D371).
+          const int count = outline(r, item.radius, points);
+          fill_textured(w, points, count, r, item.uv, item.texture, white, clip);
+          break;
+        }
         const std::uint32_t base = w.begin(4, item.texture, clip);
         const float u0 = item.uv.x;
         const float v0 = item.uv.y;

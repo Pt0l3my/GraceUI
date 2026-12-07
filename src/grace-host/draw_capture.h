@@ -60,6 +60,13 @@ void kept(std::string_view id, std::uint64_t& count, std::uint64_t& bytes) noexc
 // Read with delete sharing, so that a forget or a new picture under the key meanwhile is never refused.
 bool read_picture(std::string_view id, std::string_view key, std::string& out) noexcept;
 
+// ---- The menu's batch of a graph's pictures (G47, D371), on GraceUI's thread. Each key's stamp as the mod `id`'s store
+// holds it (0 for none, or every one while the player has turned its pictures off), its store read at its first use;
+// a stamp moves at each new picture under its key, so that the batch is composed again only when one has changed.
+std::vector<std::uint64_t> stamps(std::string_view id, const std::vector<std::string>& keys);
+// The thumbnail the mod `id` keeps under `key`, read whole and checked: false for none (no such picture, a file not
+// whole, or the mod's pictures turned off). Read with delete sharing, as read_picture reads.
+bool read_thumb(std::string_view id, std::string_view key, grace::pictures::Image& out) noexcept;
 // ---- The present thread: whether a capture waits on a frame (a cheap check, each frame); then, before GraceUI's frame
 // is built, with the bound swap chain's current back buffer, its format and size, the present queue, and how its texels
 // are read. Never waits; makes nothing.
