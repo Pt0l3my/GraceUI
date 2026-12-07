@@ -444,17 +444,56 @@ GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& req
     refused("capture", "a mod built for an ABI before 1.17, whose events cannot carry a capture's end");
     return GRACEUI_REFUSED;
   }
+  const bool bytes = (request.flags & GRACEUI_CAPTURE_BYTES) != 0;
+  grace::pictures::Crop crop{request.crop_x, request.crop_y, request.crop_w, request.crop_h};
+  const bool cropped = (request.flags & GRACEUI_CAPTURE_CROP) != 0;
+  if (bytes) {
+    // For its bytes (ABI 1.18, D373): a mod built for 1.18, whose poll holds the length and which has take_capture;
+    // no key read; its longer side as asked (0, or a request too small to hold it, asks 1,280).
+    std::uint32_t side = 0;
+    const std::uint32_t asked =
+        request.size >= offsetof(GraceUiCaptureRequest, longest_side) + sizeof request.longest_side ? request.longest_side
+                                                                                                      : 0;
+    if (info.abi_minor < 18 || (request.flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_BYTES)) != 0 ||
+        !grace::pictures::bytes_side(asked, side)) {
+      refused("capture", "a bytes capture from a mod built before ABI 1.18, or whose flags or side are not valid");
+      return GRACEUI_REFUSED;
+    }
+    const GraceUiStatus status = capture::ask_bytes(consumer, owner, info.id, side, cropped ? &crop : nullptr, ticket);
+    if (status == GRACEUI_REFUSED) {
+      refused("capture", "a crop that is not valid");
+    }
+    return status;
+  }
   if ((request.flags & ~GRACEUI_CAPTURE_CROP) != 0 || request.key == nullptr || request.key_length == 0 ||
       request.key_length > grace::pictures::kKeyMax) {
     refused("capture", "a request whose flags or key are not valid");
     return GRACEUI_REFUSED;
   }
   const std::string_view key(request.key, static_cast<std::size_t>(request.key_length));
-  grace::pictures::Crop crop{request.crop_x, request.crop_y, request.crop_w, request.crop_h};
-  const bool cropped = (request.flags & GRACEUI_CAPTURE_CROP) != 0;
   status = capture::ask(consumer, owner, info.id, key, cropped ? &crop : nullptr, ticket);
   if (status == GRACEUI_REFUSED) {
     refused("capture", "a key or a crop that is not valid, or the mod's pictures at their 256 MiB");
+  }
+  return status;
+}
+
+GraceUiStatus take_capture(GraceUiConsumer consumer, std::uint64_t ticket, std::uint8_t* buffer, std::uint64_t capacity,
+                           std::uint64_t& length) noexcept {
+  length = 0;
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info) || info.abi_minor < 18) {
+    refused("take_capture", "a mod built for an ABI before 1.18, which asks for no capture's bytes");
+    return GRACEUI_REFUSED;
+  }
+  status = capture::take_bytes(consumer, info.id, ticket, buffer, capacity, length);
+  if (status == GRACEUI_REFUSED) {
+    refused("take_capture", "a ticket not the mod's, or its bytes taken already or held past their 10 s");
   }
   return status;
 }
@@ -1067,6 +1106,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
     out.capture_status = ended.status;
     out.picture_width = ended.width;
     out.picture_height = ended.height;
+    out.picture_bytes = ended.bytes;  // ABI 1.18 (D373): written only as far as the mod's event reaches
     return GRACEUI_OK;
   }
   // The player changed one of its hotkeys (D210): to a mod built for ABI 1.4 or later, which knows the kind.

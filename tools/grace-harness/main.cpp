@@ -8956,6 +8956,38 @@ bool jpeg_there(const std::wstring& folder, const char* key) {
          bytes[bytes.size() - 1] == 0xD9;
 }
 
+// A JPEG's size, from its frame header (SOF0 to SOF2), once its start and end markers are where they should be; false
+// for bytes that are not one.
+bool jpeg_size(const std::vector<std::uint8_t>& bytes, std::uint32_t& width, std::uint32_t& height) {
+  width = 0;
+  height = 0;
+  if (bytes.size() < 100 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[bytes.size() - 2] != 0xFF ||
+      bytes[bytes.size() - 1] != 0xD9) {
+    return false;
+  }
+  std::size_t at = 2;
+  while (at + 9 < bytes.size() && bytes[at] == 0xFF) {
+    const std::uint8_t marker = bytes[at + 1];
+    const std::size_t length = (static_cast<std::size_t>(bytes[at + 2]) << 8) | bytes[at + 3];
+    if (marker >= 0xC0 && marker <= 0xC2) {
+      height = (static_cast<std::uint32_t>(bytes[at + 5]) << 8) | bytes[at + 6];
+      width = (static_cast<std::uint32_t>(bytes[at + 7]) << 8) | bytes[at + 8];
+      return width != 0 && height != 0;
+    }
+    at += 2 + length;
+  }
+  return false;
+}
+
+std::size_t files_in(const std::wstring& folder) {
+  std::error_code ignored;
+  std::size_t count = 0;
+  for (std::filesystem::directory_iterator it(folder, ignored), end; !ignored && it != end; it.increment(ignored)) {
+    ++count;
+  }
+  return count;
+}
+
 // What the capture pass makes of a frame cleared to `c` (as the harness clears: c / 255 per channel, a 10-bit buffer
 // holding the nearest of 1023 steps), by grace-pictures' own arithmetic.
 Colour expected_picture(Colour c, grace::pictures::Source source, float paper_white, bool ten_bits) {
@@ -8970,7 +9002,8 @@ Colour expected_picture(Colour c, grace::pictures::Source source, float paper_wh
 }
 
 // The Pictures table's row for mod `id`: its switch's word, or "" without a row.
-std::string pictures_word(const grace::protocol::Json& body, const char* id, std::string* kept = nullptr) {
+std::string pictures_word(const grace::protocol::Json& body, const char* id, std::string* kept = nullptr,
+                          std::string* read = nullptr) {
   if (!body.is_object() || !body.contains("rows") || !body["rows"].is_array()) {
     return {};
   }
@@ -8978,6 +9011,9 @@ std::string pictures_word(const grace::protocol::Json& body, const char* id, std
     if (row.value("id", std::string()) == id) {
       if (kept != nullptr) {
         *kept = row.value("kept", std::string());
+      }
+      if (read != nullptr) {
+        *read = row.value("read", std::string());
       }
       return row.value("pictures", std::string());
     }
@@ -9064,6 +9100,92 @@ void run_pictures(const std::wstring& dll) {
         asked_crop, second.size(), second.empty() ? 0u : second[0].capture_status,
         second.empty() ? 0u : second[0].picture_width, second.empty() ? 0u : second[0].picture_height, seen.c_str(),
         misses, kB.r, kB.g, kB.b);
+
+  // 2b. For its bytes (ABI 1.18, D373): the whole frame at a longer side of 1,280, its JPEG handed to the mod and never
+  // kept; a buffer too small answers full and keeps it, a second take is refused; the Pictures row counts it read.
+  {
+    const std::size_t files_before = files_in(folder);
+    GraceUiCaptureRequest for_bytes{};
+    for_bytes.size = sizeof for_bytes;
+    for_bytes.flags = GRACEUI_CAPTURE_BYTES;
+    for_bytes.longest_side = 1280;
+    std::uint64_t ticket = 0;
+    const GraceUiStatus asked_bytes = table->capture(me, &for_bytes, &ticket);
+    const std::vector<GraceUiEvent> ends = capture_ends(game, table, me, 1, kA);
+    const std::uint64_t length = ends.empty() ? 0 : ends[0].picture_bytes;
+    std::uint8_t scrap[16] = {};
+    std::uint64_t short_length = 0;
+    const GraceUiStatus too_small = table->take_capture(me, ticket, scrap, sizeof scrap, &short_length);
+    std::vector<std::uint8_t> jpeg(static_cast<std::size_t>(length));
+    std::uint64_t taken_length = 0;
+    const GraceUiStatus taken = table->take_capture(me, ticket, jpeg.data(), jpeg.size(), &taken_length);
+    std::uint64_t twice_length = 0;
+    const GraceUiStatus twice = table->take_capture(me, ticket, jpeg.data(), jpeg.size(), &twice_length);
+    std::uint32_t jpeg_w = 0;
+    std::uint32_t jpeg_h = 0;
+    const bool is_jpeg = jpeg_size(jpeg, jpeg_w, jpeg_h);
+    const std::size_t files_after = files_in(folder);
+    const Json read_body = own_topic(game, grace, "graceui.pictures", [](const Json& b) {
+      std::string read;
+      pictures_word(b, "picture-taker", nullptr, &read);
+      return read == "1";
+    });
+    std::string kept_now;
+    std::string read_now;
+    pictures_word(read_body, "picture-taker", &kept_now, &read_now);
+    check(asked_bytes == GRACEUI_OK && ticket != 0 && ends.size() == 1 && ends[0].ticket == ticket &&
+              ends[0].capture_status == GRACEUI_CAPTURE_OK && ends[0].picture_width == 1280 &&
+              ends[0].picture_height == 480 && length > 100 && too_small == GRACEUI_FULL && short_length == length &&
+              taken == GRACEUI_OK && taken_length == length && is_jpeg && jpeg_w == 1280 && jpeg_h == 480 &&
+              twice == GRACEUI_REFUSED && files_after == files_before && read_now == "1" &&
+              kept_now.rfind("2 · ", 0) == 0,
+          "pictures: for its bytes",
+          "asked %u (ticket %llu); %zu ends (status %u, %ux%u, %llu bytes); a 16-byte buffer %u (%llu); taken %u "
+          "(%llu), a JPEG %s of %ux%u; again %u; files %zu then %zu; read %s, kept %s",
+          asked_bytes, static_cast<unsigned long long>(ticket), ends.size(), ends.empty() ? 0u : ends[0].capture_status,
+          ends.empty() ? 0u : ends[0].picture_width, ends.empty() ? 0u : ends[0].picture_height,
+          static_cast<unsigned long long>(length), too_small, static_cast<unsigned long long>(short_length), taken,
+          static_cast<unsigned long long>(taken_length), is_jpeg ? "yes" : "NO", jpeg_w, jpeg_h, twice, files_before,
+          files_after, read_now.c_str(), kept_now.c_str());
+
+    // No side given asks 1,280, never more than the crop's own (800 by 600 here); a side past 2,048 and a mod built
+    // before ABI 1.18 are refused; bytes not taken are let go after 10 s.
+    GraceUiCaptureRequest cropped_bytes{};
+    cropped_bytes.size = sizeof cropped_bytes;
+    cropped_bytes.flags = GRACEUI_CAPTURE_BYTES | GRACEUI_CAPTURE_CROP;
+    cropped_bytes.crop_x = 0.5f;
+    cropped_bytes.crop_w = 0.5f;
+    cropped_bytes.crop_h = 1.0f;
+    std::uint64_t crop_ticket = 0;
+    const GraceUiStatus asked_crop_bytes = table->capture(me, &cropped_bytes, &crop_ticket);
+    GraceUiCaptureRequest too_wide = for_bytes;
+    too_wide.longest_side = 4096;
+    std::uint64_t unused = 0;
+    const GraceUiStatus wide = table->capture(me, &too_wide, &unused);
+    const GraceUiStatus old_bytes = table->capture(older.answer.consumer, &for_bytes, &unused);
+    std::uint64_t old_length = 0;
+    const GraceUiStatus old_take = table->take_capture(older.answer.consumer, 1, scrap, sizeof scrap, &old_length);
+    const std::vector<GraceUiEvent> crop_ends = capture_ends(game, table, me, 1, kA, &half);
+    const ULONGLONG ended_at = GetTickCount64();
+    while (GetTickCount64() - ended_at < 10600) {
+      game.frame(kA, PresentWith::present);
+      Sleep(20);
+    }
+    std::uint64_t late_length = 0;
+    const GraceUiStatus late = table->take_capture(me, crop_ticket, jpeg.data(), jpeg.size(), &late_length);
+    check(asked_crop_bytes == GRACEUI_OK && crop_ends.size() == 1 &&
+              crop_ends[0].capture_status == GRACEUI_CAPTURE_OK && crop_ends[0].picture_width == 800 &&
+              crop_ends[0].picture_height == 600 && crop_ends[0].picture_bytes > 100 && wide == GRACEUI_REFUSED &&
+              old_bytes == GRACEUI_REFUSED && old_take == GRACEUI_REFUSED && late == GRACEUI_REFUSED &&
+              files_in(folder) == files_before,
+          "pictures: bytes, their side and their 10 s",
+          "a crop with no side %u, %zu ends (status %u, %ux%u, %llu bytes); a side of 4,096 %u; a mod of ABI 1.16 "
+          "%u, its take %u; after 10 s %u",
+          asked_crop_bytes, crop_ends.size(), crop_ends.empty() ? 0u : crop_ends[0].capture_status,
+          crop_ends.empty() ? 0u : crop_ends[0].picture_width, crop_ends.empty() ? 0u : crop_ends[0].picture_height,
+          static_cast<unsigned long long>(crop_ends.empty() ? 0 : crop_ends[0].picture_bytes), wide, old_bytes,
+          old_take, late);
+  }
 
   // 3. With the menu open over the middle of the frame, the picture is the game's alone: taken before GraceUI draws.
   press(window, VK_F5, kScanF5);

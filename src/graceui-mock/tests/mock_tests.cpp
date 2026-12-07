@@ -956,3 +956,78 @@ TEST_CASE("a page key (ABI 1.13, D306): its page kept, a chord or a page that is
   CHECK(register_hotkey(then, map, &plain) == GRACEUI_OK);
   CHECK(std::string(graceui_mock_hotkey_opens(plain)).empty());
 }
+
+TEST_CASE("pictures (ABI 1.17, 1.18): kept by key, or for their bytes, taken once; three at most; forget spares bytes") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  REQUIRE(GRACEUI_API1_COVERS(api, take_capture));
+  CHECK(api->has_cap(GRACEUI_CAP_PICTURE_BYTES, std::strlen(GRACEUI_CAP_PICTURE_BYTES)) == 1);
+  const GraceUiConsumer me = connect("vision-mod").answer.consumer;
+  // A kept picture: by its key, ended ok, in the store.
+  GraceUiCaptureRequest kept{};
+  kept.size = sizeof kept;
+  kept.key = "j1.s1";
+  kept.key_length = 5;
+  std::uint64_t first = 0;
+  REQUIRE(api->capture(me, &kept, &first) == GRACEUI_OK);
+  CHECK(graceui_mock_end_capture(first, GRACEUI_CAPTURE_OK, 512, 288) == 1);
+  CHECK(graceui_mock_has_picture(me, "j1.s1") == 1);
+  CHECK(poll(me).event.picture_bytes == 0);
+  // For its bytes: no key; its side checked; ended with bytes, held until taken.
+  GraceUiCaptureRequest bytes{};
+  bytes.size = sizeof bytes;
+  bytes.flags = GRACEUI_CAPTURE_BYTES;
+  bytes.longest_side = 1280;
+  std::uint64_t ticket = 0;
+  REQUIRE(api->capture(me, &bytes, &ticket) == GRACEUI_OK);
+  CHECK(graceui_mock_end_capture(ticket, GRACEUI_CAPTURE_OK, 1280, 720) == 0);  // ok ends with its bytes alone
+  const std::uint8_t jpeg[] = {0xFF, 0xD8, 'a', 'b', 'c', 0xFF, 0xD9};
+  REQUIRE(graceui_mock_end_capture_bytes(ticket, 1280, 720, jpeg, sizeof jpeg) == 1);
+  const Polled ended = poll(me);
+  CHECK(ended.event.kind == GRACEUI_EVENT_CAPTURED);
+  CHECK(ended.event.capture_status == GRACEUI_CAPTURE_OK);
+  CHECK(ended.event.picture_width == 1280);
+  CHECK(ended.event.picture_bytes == sizeof jpeg);
+  CHECK(graceui_mock_pictures(me) == 1);  // never kept in the store
+  std::uint8_t small[4] = {};
+  std::uint64_t length = 0;
+  CHECK(api->take_capture(me, ticket, small, sizeof small, &length) == GRACEUI_FULL);
+  CHECK(length == sizeof jpeg);
+  std::uint8_t whole[16] = {};
+  CHECK(api->take_capture(me, ticket, whole, sizeof whole, &length) == GRACEUI_OK);
+  CHECK(length == sizeof jpeg);
+  CHECK(std::memcmp(whole, jpeg, sizeof jpeg) == 0);
+  CHECK(api->take_capture(me, ticket, whole, sizeof whole, &length) == GRACEUI_REFUSED);  // taken once
+  CHECK(length == 0);
+  CHECK(api->take_capture(me, ticket, whole, sizeof whole, nullptr) == GRACEUI_REFUSED);
+  // Refused: a side out of 64 to 2,048, flags it does not know, a mod built before 1.18; a side of 0 asks 1,280.
+  bytes.longest_side = 32;
+  CHECK(api->capture(me, &bytes, &ticket) == GRACEUI_REFUSED);
+  bytes.longest_side = 4096;
+  CHECK(api->capture(me, &bytes, &ticket) == GRACEUI_REFUSED);
+  bytes.longest_side = 0;
+  bytes.flags = GRACEUI_CAPTURE_BYTES | 8u;
+  CHECK(api->capture(me, &bytes, &ticket) == GRACEUI_REFUSED);
+  const GraceUiConsumer old = connect("older-pictures", 0, 17).answer.consumer;
+  bytes.flags = GRACEUI_CAPTURE_BYTES;
+  CHECK(api->capture(old, &bytes, &ticket) == GRACEUI_REFUSED);
+  CHECK(api->take_capture(old, 1, whole, sizeof whole, &length) == GRACEUI_REFUSED);
+  // Held bytes count with the mod's three; a forget of all its pictures spares a bytes capture waiting; and bytes not
+  // taken are let go as GraceUI's are, after 10 s.
+  std::uint64_t a = 0;
+  std::uint64_t b = 0;
+  std::uint64_t c = 0;
+  REQUIRE(api->capture(me, &bytes, &a) == GRACEUI_OK);
+  REQUIRE(graceui_mock_end_capture_bytes(a, 1280, 720, jpeg, sizeof jpeg) == 1);
+  REQUIRE(api->capture(me, &bytes, &b) == GRACEUI_OK);
+  REQUIRE(api->capture(me, &bytes, &c) == GRACEUI_OK);
+  (void)poll(me);  // a's end read; its bytes still held
+  std::uint64_t d = 0;
+  CHECK(api->capture(me, &bytes, &d) == GRACEUI_BUSY);  // a held, b and c waiting
+  CHECK(api->forget_pictures(me, "", 0) == GRACEUI_OK);
+  CHECK(graceui_mock_pictures(me) == 0);
+  std::uint64_t waiting[4] = {};
+  CHECK(graceui_mock_captures_waiting(me, waiting, 4) == 2);  // b and c spared
+  CHECK(graceui_mock_expire_bytes() == 1);
+  CHECK(api->take_capture(me, a, whole, sizeof whole, &length) == GRACEUI_REFUSED);
+}

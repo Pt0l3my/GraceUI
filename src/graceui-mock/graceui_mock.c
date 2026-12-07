@@ -102,7 +102,17 @@ typedef struct MockCapture {
   GraceUiConsumer owner;
   uint64_t ticket;
   char key[MOCK_PICTURE_KEY_MAX + 1];
+  uint32_t bytes; /* GRACEUI_CAPTURE_BYTES (ABI 1.18, D373) */
+  uint32_t side;  /* its longer side, as asked */
 } MockCapture;
+
+/* A bytes capture's JPEG, held until its mod takes it (ABI 1.18, D373). */
+typedef struct MockHeld {
+  GraceUiConsumer owner;
+  uint64_t ticket;
+  uint8_t* bytes;
+  uint64_t length;
+} MockHeld;
 
 typedef struct MockPicture {
   GraceUiConsumer owner;
@@ -143,6 +153,8 @@ static struct {
   uint64_t next_ticket;
   MockPicture pictures[MOCK_PICTURES_MAX]; /* the store: keys alone */
   uint32_t picture_count;
+  MockHeld held[MOCK_CAPTURES_MAX]; /* bytes captures' JPEGs, until taken (ABI 1.18, D373) */
+  uint32_t held_count;
   MockHotkey hotkeys[MOCK_HOTKEY_IDS];
   uint32_t hotkey_count;
   MockPanel panels[MOCK_PANEL_IDS];
@@ -171,7 +183,7 @@ static const struct {
     {GRACEUI_CAP_HOTKEY_BY, 7},       {GRACEUI_CAP_ON_PRESENT, 8},      {GRACEUI_CAP_PLAIN_TEXT, 9},
     {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
     {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
-    {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},
+    {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},       {GRACEUI_CAP_PICTURE_BYTES, 18},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -182,6 +194,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
     GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129), GRACEUI_VERSION_PACK(0, 2, 136),
+    GRACEUI_VERSION_PACK(0, 2, 138),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -547,6 +560,16 @@ static GraceUiStatus mock_disconnect(GraceUiConsumer consumer) {
         ++i;
       }
     }
+    i = 0;
+    while (i < g.held_count) { /* its bytes not taken, let go (D373) */
+      if (g.held[i].owner == consumer) {
+        free(g.held[i].bytes);
+        memmove(&g.held[i], &g.held[i + 1], (g.held_count - i - 1) * sizeof g.held[0]);
+        --g.held_count;
+      } else {
+        ++i;
+      }
+    }
     if (mod->registered_pages) {
       --g.spaces;
     }
@@ -627,7 +650,8 @@ static int class_of(uint32_t kind) {
 static int holds(const MockMod* mod, const GraceUiEvent* event, const GraceUiEvent* queued) {
   const uint32_t kind = queued->kind;
   if (kind == GRACEUI_EVENT_CAPTURED) {
-    return fits(event->size, sizeof(GraceUiEvent)); /* a capture's end (ABI 1.17): never to a smaller event */
+    /* a capture's end (ABI 1.17): never to a smaller event; a bytes capture's length (1.18) as far as it reaches */
+    return fits(event->size, offsetof(GraceUiEvent, picture_bytes));
   }
   if (kind == GRACEUI_EVENT_WINDOW || queued->panel_id != 0) {
     return fits(event->size, offsetof(GraceUiEvent, ticket)); /* a window's (ABI 1.16): never to a smaller event */
@@ -1549,16 +1573,26 @@ static uint32_t captures_of(GraceUiConsumer consumer) {
   for (i = 0; i < g.capture_count; ++i) {
     count += g.captures[i].owner == consumer ? 1u : 0u;
   }
+  for (i = 0; i < g.held_count; ++i) {
+    count += g.held[i].owner == consumer ? 1u : 0u; /* bytes held, not yet taken (D373) */
+  }
   if (mod != NULL) {
     for (i = 0; i < mod->queued; ++i) {
-      count += mod->queue[i].event.kind == GRACEUI_EVENT_CAPTURED ? 1u : 0u;
+      if (mod->queue[i].event.kind == GRACEUI_EVENT_CAPTURED) {
+        uint32_t h;
+        int held = 0;
+        for (h = 0; h < g.held_count; ++h) {
+          held = held || (g.held[h].owner == consumer && g.held[h].ticket == mod->queue[i].event.ticket);
+        }
+        count += held ? 0u : 1u; /* an unread end whose bytes are held counts once */
+      }
     }
   }
   return count;
 }
 
 static void queue_capture_end(GraceUiConsumer consumer, uint64_t ticket, uint32_t status, uint32_t width,
-                              uint32_t height) {
+                              uint32_t height, uint64_t bytes) {
   MockEvent* slot = queue_slot(consumer);
   if (slot != NULL) {
     slot->event.kind = GRACEUI_EVENT_CAPTURED;
@@ -1566,6 +1600,7 @@ static void queue_capture_end(GraceUiConsumer consumer, uint64_t ticket, uint32_
     slot->event.capture_status = status;
     slot->event.picture_width = status == GRACEUI_CAPTURE_OK ? width : 0;
     slot->event.picture_height = status == GRACEUI_CAPTURE_OK ? height : 0;
+    slot->event.picture_bytes = status == GRACEUI_CAPTURE_OK ? bytes : 0;
   }
 }
 
@@ -1578,13 +1613,25 @@ static GraceUiStatus mock_capture(GraceUiConsumer consumer, const GraceUiCapture
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_CAPTURE, consumer, &mod, 0);
   uint64_t made = 0;
+  uint32_t side = 0;
   if (status == GRACEUI_OK && (request == NULL || ticket == NULL || !fits(request->size, sizeof *request))) {
     status = GRACEUI_REFUSED;
   }
-  if (status == GRACEUI_OK &&
-      (mod->abi_minor < 17 || (request->flags & ~GRACEUI_CAPTURE_CROP) != 0 ||
-       !valid_picture_key(request->key, request->key_length) ||
-       ((request->flags & GRACEUI_CAPTURE_CROP) != 0 && !crop_whole(request)))) {
+  if (status == GRACEUI_OK && (request->flags & GRACEUI_CAPTURE_BYTES) != 0) {
+    /* For its bytes (ABI 1.18, D373): a mod built for 1.18; no key; a side of 64 to 2,048, or 0 for 1,280. */
+    const uint32_t asked =
+        request->size >= offsetof(GraceUiCaptureRequest, longest_side) + sizeof request->longest_side
+            ? request->longest_side
+            : 0u;
+    side = asked == 0 ? 1280u : asked;
+    if (mod->abi_minor < 18 || (request->flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_BYTES)) != 0 ||
+        side < 64u || side > 2048u || ((request->flags & GRACEUI_CAPTURE_CROP) != 0 && !crop_whole(request))) {
+      status = GRACEUI_REFUSED;
+    }
+  } else if (status == GRACEUI_OK &&
+             (mod->abi_minor < 17 || (request->flags & ~GRACEUI_CAPTURE_CROP) != 0 ||
+              !valid_picture_key(request->key, request->key_length) ||
+              ((request->flags & GRACEUI_CAPTURE_CROP) != 0 && !crop_whole(request)))) {
     status = GRACEUI_REFUSED;
   }
   if (status == GRACEUI_OK && captures_of(consumer) >= 3) {
@@ -1598,16 +1645,55 @@ static GraceUiStatus mock_capture(GraceUiConsumer consumer, const GraceUiCapture
     memset(c, 0, sizeof *c);
     c->owner = consumer;
     c->ticket = made = ++g.next_ticket;
-    memcpy(c->key, request->key, (size_t)request->key_length);
-    c->key[request->key_length] = '\0';
+    if ((request->flags & GRACEUI_CAPTURE_BYTES) != 0) {
+      c->bytes = 1;
+      c->side = side;
+    } else {
+      memcpy(c->key, request->key, (size_t)request->key_length);
+      c->key[request->key_length] = '\0';
+    }
   }
   if (ticket != NULL) {
     *ticket = made;
   }
-  return record(GRACEUI_MOCK_CAPTURE, status, consumer, made, 0, request != NULL && status != GRACEUI_REFUSED
-                                                                       ? request->key
-                                                                       : NULL,
-                request != NULL && status != GRACEUI_REFUSED ? request->key_length : 0);
+  {
+    const int keyed = request != NULL && status != GRACEUI_REFUSED && (request->flags & GRACEUI_CAPTURE_BYTES) == 0;
+    return record(GRACEUI_MOCK_CAPTURE, status, consumer, made, side, keyed ? request->key : NULL,
+                  keyed ? request->key_length : 0);
+  }
+}
+
+static GraceUiStatus mock_take_capture(GraceUiConsumer consumer, uint64_t ticket, uint8_t* buffer, uint64_t capacity,
+                                       uint64_t* length) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_TAKE_CAPTURE, consumer, &mod, 0);
+  uint32_t i;
+  uint64_t size = 0;
+  if (status == GRACEUI_OK && (length == NULL || mod->abi_minor < 18)) {
+    status = GRACEUI_REFUSED;
+  }
+  if (status == GRACEUI_OK) {
+    status = GRACEUI_REFUSED; /* not held, unless found */
+    for (i = 0; i < g.held_count; ++i) {
+      if (g.held[i].owner == consumer && g.held[i].ticket == ticket) {
+        size = g.held[i].length;
+        if (buffer == NULL || capacity < size) {
+          status = GRACEUI_FULL; /* kept */
+        } else {
+          memcpy(buffer, g.held[i].bytes, (size_t)size);
+          free(g.held[i].bytes);
+          memmove(&g.held[i], &g.held[i + 1], (g.held_count - i - 1) * sizeof g.held[0]);
+          --g.held_count;
+          status = GRACEUI_OK;
+        }
+        break;
+      }
+    }
+  }
+  if (length != NULL) {
+    *length = size;
+  }
+  return record(GRACEUI_MOCK_TAKE_CAPTURE, status, consumer, ticket, 0, NULL, 0);
 }
 
 static GraceUiStatus mock_forget_pictures(GraceUiConsumer consumer, const char* prefix, uint64_t prefix_length) {
@@ -1629,9 +1715,9 @@ static GraceUiStatus mock_forget_pictures(GraceUiConsumer consumer, const char* 
     }
     i = 0;
     while (i < g.capture_count) {
-      if (g.captures[i].owner == consumer &&
+      if (g.captures[i].owner == consumer && !g.captures[i].bytes && /* a bytes capture keeps nothing (D373) */
           strncmp(g.captures[i].key, prefix != NULL ? prefix : "", (size_t)prefix_length) == 0) {
-        queue_capture_end(consumer, g.captures[i].ticket, GRACEUI_CAPTURE_FAILED, 0, 0);
+        queue_capture_end(consumer, g.captures[i].ticket, GRACEUI_CAPTURE_FAILED, 0, 0, 0);
         drop_capture(i);
       } else {
         ++i;
@@ -1639,6 +1725,44 @@ static GraceUiStatus mock_forget_pictures(GraceUiConsumer consumer, const char* 
     }
   }
   return record(GRACEUI_MOCK_FORGET_PICTURES, status, consumer, 0, 0, prefix, prefix != NULL ? prefix_length : 0);
+}
+
+int graceui_mock_end_capture_bytes(uint64_t ticket, uint32_t width, uint32_t height, const uint8_t* bytes,
+                                   uint64_t length) {
+  uint32_t i;
+  ensure_ready();
+  if (bytes == NULL || length == 0 || g.held_count == MOCK_CAPTURES_MAX) {
+    return 0;
+  }
+  for (i = 0; i < g.capture_count; ++i) {
+    if (g.captures[i].ticket == ticket && g.captures[i].bytes) {
+      const MockCapture c = g.captures[i];
+      uint8_t* copy = malloc((size_t)length);
+      if (copy == NULL) {
+        return 0;
+      }
+      memcpy(copy, bytes, (size_t)length);
+      drop_capture(i);
+      g.held[g.held_count].owner = c.owner;
+      g.held[g.held_count].ticket = ticket;
+      g.held[g.held_count].bytes = copy;
+      g.held[g.held_count].length = length;
+      ++g.held_count;
+      queue_capture_end(c.owner, ticket, GRACEUI_CAPTURE_OK, width, height, length);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+uint32_t graceui_mock_expire_bytes(void) {
+  uint32_t i;
+  const uint32_t count = g.held_count;
+  for (i = 0; i < g.held_count; ++i) {
+    free(g.held[i].bytes);
+  }
+  g.held_count = 0;
+  return count;
 }
 
 int graceui_mock_end_capture(uint64_t ticket, uint32_t status, uint32_t width, uint32_t height) {
@@ -1650,6 +1774,9 @@ int graceui_mock_end_capture(uint64_t ticket, uint32_t status, uint32_t width, u
   for (i = 0; i < g.capture_count; ++i) {
     if (g.captures[i].ticket == ticket) {
       const MockCapture c = g.captures[i];
+      if (c.bytes && status == GRACEUI_CAPTURE_OK) {
+        return 0; /* a bytes capture ends ok with its bytes: graceui_mock_end_capture_bytes */
+      }
       drop_capture(i);
       if (status == GRACEUI_CAPTURE_OK) {
         uint32_t j;
@@ -1664,7 +1791,7 @@ int graceui_mock_end_capture(uint64_t ticket, uint32_t status, uint32_t width, u
           ++g.picture_count;
         }
       }
-      queue_capture_end(c.owner, ticket, status, width, height);
+      queue_capture_end(c.owner, ticket, status, width, height, 0);
       return 1;
     }
   }
@@ -1718,6 +1845,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor <= 14) return (uint32_t)offsetof(GraceUiApi1, set_panel_bounds);
   if (minor == 15) return (uint32_t)offsetof(GraceUiApi1, create_window);
   if (minor == 16) return (uint32_t)offsetof(GraceUiApi1, capture);
+  if (minor == 17) return (uint32_t)offsetof(GraceUiApi1, take_capture);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -1776,6 +1904,7 @@ static void build_table(void) {
     t->create_window = mock_create_window;
     t->open_window = mock_open_window;
   }
+  if (g.minor >= 18) t->take_capture = mock_take_capture;
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -1799,6 +1928,9 @@ void graceui_mock_reset(void) {
   }
   for (c = 0; c < MOCK_CHUNKS_MAX && g.chunks[c] != NULL; ++c) {
     free(g.chunks[c]);
+  }
+  for (i = 0; i < g.held_count; ++i) {
+    free(g.held[i].bytes);
   }
   memset(&g, 0, sizeof g);
   g.version = default_version();

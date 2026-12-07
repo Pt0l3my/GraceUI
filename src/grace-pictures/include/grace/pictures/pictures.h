@@ -23,6 +23,10 @@ inline constexpr std::uint64_t kStoreLimit = 256ull << 20;   // a mod's pictures
 inline constexpr std::size_t kKeyMax = 64;                   // a key's length, in bytes
 inline constexpr std::uint32_t kWaitingMax = 2;              // a mod's captures waiting behind its one in flight
 inline constexpr float kCropMin = 1.0f / 16.0f;              // a crop's side, at least, of the frame's
+// A capture for its bytes (ABI 1.18, D373): handed to the mod that asked it, never kept. Its longer side, at most.
+inline constexpr std::uint32_t kBytesSideMax = 2048;
+inline constexpr std::uint32_t kBytesSideMin = 64;
+inline constexpr std::int64_t kBytesHoldMs = 10000;          // its bytes, held for the mod to take after their end
 
 // A picture's key: 1 to 64 of a-z, 0-9, '.', '_' and '-', and not a name Windows keeps for a device before its first
 // '.' (con, prn, aux, nul, com0-9, lpt0-9), for it names files of the store.
@@ -58,9 +62,9 @@ struct Size {
 // at least one pixel each way. A frame with no pixels gives none.
 Rect crop_rect(const Crop& crop, std::uint32_t width, std::uint32_t height) noexcept;
 
-// The picture's size for a crop of `w` by `h` pixels: as it is when its longer side is 512 or less, else scaled so that
-// it is 512, the other side rounded and at least 1.
-Size picture_size(std::uint32_t w, std::uint32_t h) noexcept;
+// The picture's size for a crop of `w` by `h` pixels: as it is when its longer side is `longest` or less (512 for a
+// kept picture), else scaled so that it is `longest`, the other side rounded and at least 1.
+Size picture_size(std::uint32_t w, std::uint32_t h, std::uint32_t longest = kPictureSide) noexcept;
 
 // ---- The queue (§3.1): capture answers at once, and the host takes one capture at a time, at a later frame.
 
@@ -71,8 +75,14 @@ struct Job {
   std::uint64_t mod = 0;  // the mod's handle
   Crop crop;
   bool cropped = false;
-  std::string key;
+  std::string key;               // a kept picture's; empty for bytes
+  bool bytes = false;            // for its bytes, handed to the mod and never kept (ABI 1.18, D373)
+  std::uint32_t side = kPictureSide;  // its longer side, at most
 };
+
+// A bytes capture's longer side as asked: 0 for none given (1,280, as a vision model's default), else 64 to 2,048;
+// false for any other.
+bool bytes_side(std::uint32_t asked, std::uint32_t& side) noexcept;
 
 class Queue {
  public:
@@ -80,9 +90,13 @@ class Queue {
   // waiting and ended but not yet told (`unread`, the host's) are three; refused for a key or a crop that is not valid
   // (null: the whole frame).
   Ask ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket, std::uint32_t unread = 0);
+  // A capture for its bytes (ABI 1.18, D373): no key, its longer side `side` (bytes_side's); busy and refused as
+  // ask's, `unread` counting the mod's bytes held and not yet taken too.
+  Ask ask_bytes(std::uint64_t mod, std::uint32_t side, const Crop* crop, std::uint64_t& ticket, std::uint32_t unread = 0);
   // A mod's captures waiting or in flight.
   [[nodiscard]] std::uint32_t count_of(std::uint64_t mod) const noexcept;
-  // The waiting captures whose keys start with `prefix`, dropped, their tickets answered (forget_pictures).
+  // The waiting captures whose keys start with `prefix`, dropped, their tickets answered (forget_pictures); a bytes
+  // capture keeps nothing to forget and stays.
   std::vector<std::uint64_t> drop_prefix(std::uint64_t mod, std::string_view prefix);
   // The next capture to take, once none is in flight: the oldest waiting, of any mod; false if none waits or one is in
   // flight.
@@ -99,6 +113,37 @@ class Queue {
   std::deque<Job> waiting_;
   Job flight_;
   std::uint64_t next_ticket_ = 1;
+};
+
+// ---- Bytes held for their mods (ABI 1.18, D373): a bytes capture's JPEG, from its end until the mod takes it, 10 s at
+// most, or until the mod goes. Never written anywhere; let go once taken.
+enum class Take : std::uint8_t { ok, too_small, none };
+
+class Held {
+ public:
+  // A capture's bytes, held from `now_ms` (its end's).
+  void put(std::uint64_t mod, std::uint64_t ticket, std::vector<std::uint8_t> bytes, std::int64_t now_ms);
+  // The mod's capture's bytes into `out` (`capacity` bytes): ok, `length` their size, and let go; too_small, `length`
+  // their size, and kept; none, `length` 0, for a ticket not the mod's or not held (taken, let go, or never bytes).
+  Take take(std::uint64_t mod, std::uint64_t ticket, std::uint8_t* out, std::size_t capacity, std::size_t& length);
+  // Those held past kBytesHoldMs, let go; answers how many.
+  std::size_t expire(std::int64_t now_ms);
+  // A mod gone: all its bytes let go.
+  void drop_mod(std::uint64_t mod);
+  // The mod's bytes held now.
+  [[nodiscard]] std::uint32_t count_of(std::uint64_t mod) const noexcept;
+  // Whether the mod's capture `ticket` has its bytes held: its end, if not yet told, counts once with them.
+  [[nodiscard]] bool holds(std::uint64_t mod, std::uint64_t ticket) const noexcept;
+  [[nodiscard]] std::size_t count() const noexcept { return held_.size(); }
+
+ private:
+  struct Entry {
+    std::uint64_t mod = 0;
+    std::uint64_t ticket = 0;
+    std::int64_t since_ms = 0;
+    std::vector<std::uint8_t> bytes;
+  };
+  std::vector<Entry> held_;
 };
 
 // ---- A mod's store's room (§3.3): its pictures' keys and their bytes (the JPEG and the thumbnail together).

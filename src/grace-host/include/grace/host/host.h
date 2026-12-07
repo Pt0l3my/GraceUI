@@ -89,6 +89,9 @@ GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUi
 // mod's pictures under a prefix forgotten.
 GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& request, std::uint64_t& ticket) noexcept;
 GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std::uint64_t length) noexcept;
+// A bytes capture's JPEG into the mod's buffer (ABI 1.18, D373): `length` its size whatever the answer.
+GraceUiStatus take_capture(GraceUiConsumer consumer, std::uint64_t ticket, std::uint8_t* buffer, std::uint64_t capacity,
+                           std::uint64_t& length) noexcept;
 
 // A draw list's counts as the mod gives them, checked against the bounds before anything is copied.
 struct ListShape {

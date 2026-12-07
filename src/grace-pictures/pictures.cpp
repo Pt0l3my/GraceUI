@@ -74,19 +74,31 @@ Rect crop_rect(const Crop& crop, std::uint32_t width, std::uint32_t height) noex
   return out;
 }
 
-Size picture_size(std::uint32_t w, std::uint32_t h) noexcept {
-  if (w == 0 || h == 0) {
+Size picture_size(std::uint32_t w, std::uint32_t h, std::uint32_t longest) noexcept {
+  if (w == 0 || h == 0 || longest == 0) {
     return {};
   }
   const std::uint32_t longer = std::max(w, h);
-  if (longer <= kPictureSide) {
+  if (longer <= longest) {
     return {w, h};
   }
   const auto scaled = [&](std::uint32_t side) {
-    const std::uint64_t value = (static_cast<std::uint64_t>(side) * kPictureSide + longer / 2) / longer;
+    const std::uint64_t value = (static_cast<std::uint64_t>(side) * longest + longer / 2) / longer;
     return std::max<std::uint32_t>(1, static_cast<std::uint32_t>(value));
   };
-  return {w == longer ? kPictureSide : scaled(w), h == longer ? kPictureSide : scaled(h)};
+  return {w == longer ? longest : scaled(w), h == longer ? longest : scaled(h)};
+}
+
+bool bytes_side(std::uint32_t asked, std::uint32_t& side) noexcept {
+  if (asked == 0) {
+    side = 1280;
+    return true;
+  }
+  if (asked < kBytesSideMin || asked > kBytesSideMax) {
+    return false;
+  }
+  side = asked;
+  return true;
 }
 
 std::uint32_t Queue::count_of(std::uint64_t mod) const noexcept {
@@ -115,6 +127,27 @@ Ask Queue::ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::u
   return Ask::ok;
 }
 
+Ask Queue::ask_bytes(std::uint64_t mod, std::uint32_t side, const Crop* crop, std::uint64_t& ticket,
+                     std::uint32_t unread) {
+  ticket = 0;
+  if (side < kBytesSideMin || side > kBytesSideMax || (crop != nullptr && !valid_crop(*crop))) {
+    return Ask::refused;
+  }
+  if (count_of(mod) + unread >= kWaitingMax + 1) {
+    return Ask::busy;
+  }
+  Job job;
+  job.ticket = next_ticket_++;
+  job.mod = mod;
+  job.cropped = crop != nullptr;
+  job.crop = crop != nullptr ? *crop : Crop{};
+  job.bytes = true;
+  job.side = side;
+  ticket = job.ticket;
+  waiting_.push_back(std::move(job));
+  return Ask::ok;
+}
+
 bool Queue::start(Job& out) {
   if (flight_.ticket != 0 || waiting_.empty()) {
     return false;
@@ -136,7 +169,7 @@ bool Queue::finish(std::uint64_t ticket) noexcept {
 std::vector<std::uint64_t> Queue::drop_prefix(std::uint64_t mod, std::string_view prefix) {
   std::vector<std::uint64_t> dropped;
   const auto matches = [&](const Job& job) {
-    return job.mod == mod && std::string_view(job.key).substr(0, prefix.size()) == prefix;
+    return job.mod == mod && !job.bytes && std::string_view(job.key).substr(0, prefix.size()) == prefix;
   };
   for (const Job& job : waiting_) {
     if (matches(job)) {
@@ -150,6 +183,49 @@ std::vector<std::uint64_t> Queue::drop_prefix(std::uint64_t mod, std::string_vie
 void Queue::drop_mod(std::uint64_t mod) {
   waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [&](const Job& job) { return job.mod == mod; }),
                  waiting_.end());
+}
+
+void Held::put(std::uint64_t mod, std::uint64_t ticket, std::vector<std::uint8_t> bytes, std::int64_t now_ms) {
+  held_.push_back(Entry{mod, ticket, now_ms, std::move(bytes)});
+}
+
+Take Held::take(std::uint64_t mod, std::uint64_t ticket, std::uint8_t* out, std::size_t capacity,
+                std::size_t& length) {
+  length = 0;
+  const auto found = std::find_if(held_.begin(), held_.end(),
+                                  [&](const Entry& e) { return e.mod == mod && e.ticket == ticket; });
+  if (found == held_.end()) {
+    return Take::none;
+  }
+  length = found->bytes.size();
+  if (out == nullptr || capacity < length) {
+    return Take::too_small;
+  }
+  std::copy(found->bytes.begin(), found->bytes.end(), out);
+  held_.erase(found);
+  return Take::ok;
+}
+
+std::size_t Held::expire(std::int64_t now_ms) {
+  const std::size_t before = held_.size();
+  held_.erase(std::remove_if(held_.begin(), held_.end(),
+                             [&](const Entry& e) { return now_ms - e.since_ms >= kBytesHoldMs; }),
+              held_.end());
+  return before - held_.size();
+}
+
+void Held::drop_mod(std::uint64_t mod) {
+  held_.erase(std::remove_if(held_.begin(), held_.end(), [&](const Entry& e) { return e.mod == mod; }),
+              held_.end());
+}
+
+bool Held::holds(std::uint64_t mod, std::uint64_t ticket) const noexcept {
+  return std::any_of(held_.begin(), held_.end(), [&](const Entry& e) { return e.mod == mod && e.ticket == ticket; });
+}
+
+std::uint32_t Held::count_of(std::uint64_t mod) const noexcept {
+  return static_cast<std::uint32_t>(
+      std::count_if(held_.begin(), held_.end(), [&](const Entry& e) { return e.mod == mod; }));
 }
 
 void Store::put(std::string_view key, std::uint64_t bytes) {

@@ -424,8 +424,14 @@ field of the mod's that holds input, or with a null keyboard closes the one Grac
   end comes to `poll` as `GRACEUI_EVENT_CAPTURED`, with `ticket`, `capture_status` and the picture's size.
 - **`forget_pictures(consumer, prefix, length)`** (1.17): the mod's pictures under the prefix deleted at once, its
   waiting captures under it ended `GRACEUI_CAPTURE_FAILED`. `GRACEUI_OK` or `GRACEUI_REFUSED`.
+- **`GRACEUI_CAPTURE_BYTES`** (1.18, cap `picture-bytes`, D373): `capture`'s flag for a picture handed to the mod
+  itself and never kept, its key not read, its longer side `longest_side` (64 to 2,048; 0 asks 1,280). Its end's
+  `picture_bytes` is the JPEG's length, held 10 s.
+- **`take_capture(consumer, ticket, buffer, capacity, &length)`** (1.18): the JPEG copied into the mod's buffer and let
+  go: `GRACEUI_OK`; `GRACEUI_FULL` with `length` its size for a buffer too small (kept); `GRACEUI_REFUSED` for a
+  ticket not held (taken, past its 10 s, not a bytes capture) or a null `length`.
 
-Both are in [Pictures of the game's screen](pictures.md).
+All four are in [Pictures of the game's screen](pictures.md).
 
 ### Map tiles
 
