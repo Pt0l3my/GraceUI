@@ -4601,7 +4601,8 @@ void run_menu(const std::wstring& dll) {
   }
   const GraceUiTestState warm = grace.state();
   const GraceUiTestMenu faces = grace.menu();
-  check(warm.atlas_ready == 1 && warm.faces_baked == 1 && faces.faces == 11 &&
+  check(warm.atlas_ready == 1 && warm.faces_baked == 1 &&
+            faces.faces == static_cast<std::uint32_t>(grace::tokens::kTypeCount) &&  // a face a role (12 from D372)
             std::fabs(faces.baked_scale - 1.25f) < 0.001f,
         "menu's faces",
         "the atlas, %ux%u, holds the notices' face and the menu's %u, one a type role, baked at %.2f, the effective "
