@@ -165,7 +165,8 @@ camera, focus, legend and range as it opens, and a thing chosen in it is let go.
 - a **node**: `id` (1 to 64 of a-z, 0-9, `.`, `_`, `/` and `-`, once, and the same from one publish to the next, so
   that the focus and the view keep their place), `kind` (one declared), `label` (one line, at most 64 characters),
   `t` (whole seconds of play, 0 or more), and optionally `group` (nodes of one group sit together round the axis, as
-  a region would), `detail` (a member of the detail family) and `tip` (one line, at most 160 characters);
+  a region would), `detail` (a member of the detail family), `tip` (one line, at most 160 characters) and, from
+  1.31, `image` (a picture key of your mod's, below);
 - a **link**: `{from, to, kind}`, between two nodes of the body, of a declared link kind.
 
 At most 4096 nodes and 16384 links, and each body at most 256 KiB as JSON: a topic reaches a view as one frame, and
@@ -197,6 +198,15 @@ numbered, wrapped to the width. A row is one stop: ← and → light its steps, 
 back) and then opens the step lit; a click on a step opens it. A step's details are its `detail`, fetched when it is
 opened: with a private detail family (from 1.30) they may hold an NPC's and the player's words, which stay in their
 blocks. Build with `--minor 30`; the lint names chains below it. GraceUI's demo gives each keeper of its year a chain.
+
+**Pictures** (1.31, D370, D371, proposal 0021). A node may name `image`, the key of a picture your mod captured
+([Pictures](pictures.md)): 1 to 64 of a-z, 0-9, `.`, `_` and `-`. In the browser on this PC the node wears it as its
+face, cut to a disc inside its rim, and its step shows it in its row; GraceUI fetches it from its own store on the
+page's origin. In the game's menu, when the page opens, GraceUI composes the newest 210 pictures the graph names into
+one texture, uploaded once, and again only at a later opening after one of them changed: a picture taken while the
+page shows appears at its next opening. A node whose picture is not kept, is past the 210, or belongs to a mod whose
+pictures the player turned off keeps its body; a device paired at home and a showcase build show bodies alone. Build
+with `--minor 31`; the lint names `image` below it.
 
 **Pointer and keys.** A drag turns the graph, a drag with the right button or Shift held moves it, and the wheel zooms.
 On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the links of the one chosen, Enter opens it (its

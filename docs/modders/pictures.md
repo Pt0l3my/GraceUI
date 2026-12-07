@@ -77,6 +77,13 @@ its pages, and GraceUI shows them.
 A mod's pictures are shown on this PC's views alone: never to a device paired at home, never in a log, a report or a
 bug report.
 
+## Shown in your pages
+
+Name a picture's key as a graph node's `image` (protocol 1.31, [Pages](pages.md)). The browser on this PC fetches it
+from GraceUI's store and draws it as the node's face and in its step's row. The game's menu composes the newest 210 a
+graph names into one texture when the page opens, and again only at a later opening after one of them changed (G47,
+D371). A key you have not captured, or have forgotten, shows the node's body: nothing is drawn in its place.
+
 ## The player's switch
 
 GraceUI › Installed mods lists, under Pictures, each mod that has asked for a picture, with what it keeps and a
