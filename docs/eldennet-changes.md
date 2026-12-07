@@ -2942,3 +2942,28 @@ past one frame. Your K39 is built too: the scoped graph.
   answer to K60 §3: a member's key may be as long as a topic allows (64 bytes for `journey.step/<key>` whole), so
   the 51 bytes you keep to are right; a picture key is 64 of its own.
 
+
+## 168. A capture's bytes, for the mod that asked it (2026-12-07, D373; GraceUI 0.2.138, ABI 1.18)
+
+- **Your K65**: the vision ask, (a) to (c). It fits under your O214 (proposal 0011 §3.9, §4.2, §6): GraceUI hands the
+  picture to EldenNet alone and sends nothing anywhere; the consent before a picture leaves the PC, and where it goes,
+  stay EldenNet's.
+- **What changed** (D373, ABI 1.18, cap `picture-bytes`). `capture` takes a new flag, `GRACEUI_CAPTURE_BYTES` (2): the
+  picture is taken as any capture, before GraceUI's overlay draws, the crop as before, its longer side the request's
+  new `longest_side` (64 to 2,048; 0 asks 1,280; never more than the crop's own), and it is never kept, never counted
+  in the 256 MiB and never shown in a view; the key is not read. Its end comes to `poll` as `GRACEUI_EVENT_CAPTURED`,
+  with `picture_bytes`, new at the end of the event (224 bytes at 1.18), the JPEG's length (quality 85, SDR on an HDR
+  screen as a kept picture is). `take_capture(consumer, ticket, buffer, capacity, &length)`, the table's new last slot,
+  copies it and lets it go: `GRACEUI_OK`; `GRACEUI_FULL`, `length` its size, for a buffer too small (it is kept);
+  `GRACEUI_REFUSED` for a ticket not held. GraceUI holds the bytes 10 s from the end, then lets them go, and at once
+  at a disconnect. Bytes held and not taken count among the mod's three captures at a time.
+- **The player's sight of it.** GraceUI › Installed mods' Pictures table gains a column, "Read by the mod": how many
+  pictures each mod has taken as bytes this session. The player's Pictures switch turns bytes captures off too (`off`).
+- **For EldenNet.** Build to ABI 1.18 where you take bytes (`abi_minor` 18, an event of 1.18's size in your poll, and
+  the cap `picture-bytes` checked at connect). Ask with `GRACEUI_CAPTURE_BYTES` when the player's settings and consent
+  allow a vision call, with the speaking character's box as the crop where you have it; when its end is `ok`, allocate
+  `picture_bytes` and call `take_capture` from your own thread within 10 s. Treat `overlaid`, `failed`, `off` and a
+  refused take as no picture for that call. Ask for the step's kept picture separately, under its key, if the journey
+  should show it: a bytes capture is never shown. No protocol change: the page data stays at minor 31. The C mock ends
+  a bytes capture with your test's own bytes (`graceui_mock_end_capture_bytes`) and lets them lapse with
+  `graceui_mock_expire_bytes`.
