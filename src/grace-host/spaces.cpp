@@ -536,8 +536,7 @@ protocol::Json mods_body() {
 
 // The Mods page's Pictures (D369): each connected mod that has asked for a capture this session, or whose pictures the
 // player turned off, with what it keeps in GraceUI's store (its pictures' count and size), how many it read as bytes
-// this session (D373) and its switch. No key, no
-// picture and no path: what a mod captured shows on its own pages alone.
+// this session (D373) and its switch. No key, no picture and no path: what a mod captured shows on its own pages alone.
 protocol::Json pictures_body() {
   protocol::Json rows = protocol::Json::array();
   grace::abi::ConsumerInfo info;

@@ -782,8 +782,8 @@ typedef struct GraceUiCaptureRequest {
                              "nul", before its first '.'); a key captured again replaces its picture. Not read with
                              GRACEUI_CAPTURE_BYTES */
   uint64_t key_length;
-  /* From ABI 1.18 (D373): with GRACEUI_CAPTURE_BYTES, the picture's longer side at most, 64 to 2,048 pixels; 0 asks
-   * 1,280. A request smaller than this is never a bytes capture. */
+  /* From ABI 1.18 (D373): with GRACEUI_CAPTURE_BYTES, the picture's longer side at most, 64 to 2,048 pixels; 0, or a
+   * request too small to hold it, asks 1,280. */
   uint32_t longest_side;
   uint32_t reserved118;   /* 0 */
 } GraceUiCaptureRequest;

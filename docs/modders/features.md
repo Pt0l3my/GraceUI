@@ -75,6 +75,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.15 | 0.2.126 | D350 | `panel-bounds` | `set_panel_bounds`: a panel moved or resized in place, for a new display size or Menu size |
 | 1.16 | 0.2.129 | D353 | `windows` | `create_window`, `open_window` and `GRACEUI_EVENT_WINDOW`: windows in GraceUI's desktop ([Windows](windows.md)) |
 | 1.17 | 0.2.136 | D369 | `pictures` | `capture`, `forget_pictures` and `GRACEUI_EVENT_CAPTURED`: pictures of the game's frame ([Pictures](pictures.md)) |
+| 1.18 | 0.2.138 | D373 | `picture-bytes` | `GRACEUI_CAPTURE_BYTES` and `take_capture`: a capture's JPEG handed to the mod that asked it, never kept ([Pictures](pictures.md#for-its-bytes)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

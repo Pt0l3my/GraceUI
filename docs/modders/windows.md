@@ -115,8 +115,8 @@ A mod opens its window when the player asks for it, normally on a hotkey of its 
 
 ## Its events
 
-A window's events come through `poll` with an event of ABI 1.16's size or more (192 bytes; `sizeof(GraceUiEvent)` is 216 from ABI 1.17), and each
-carries the window's `panel_id`. A smaller event never gets them.
+A window's events come through `poll` with an event of ABI 1.16's size or more (192 bytes; `sizeof(GraceUiEvent)` is
+224 from ABI 1.18), and each carries the window's `panel_id`. A smaller event never gets them.
 
 `GRACEUI_EVENT_WINDOW` says what happened to it, in `window_event`:
 
