@@ -477,6 +477,13 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
 
   ImFontAtlasBuildMain(fonts);  // static mode (D117): every glyph of every range baked now, at each face's own size
   const bool sprites = menu && bake_map_sprites(fonts, menu_scale);  // the map's marks (D313), before the tables
+  // Marks that did not fit grew the texture, which repacks every glyph into a new one and leaves the atlas marked as
+  // not built; with no texture path of the renderer's (D117) Dear ImGui would then refuse the first frame. The new
+  // texture holds every glyph and every mark, and GraceUI uploads it whole: it is built (0.2.137's italic face made the
+  // menu's atlas full enough to grow at a small display).
+  if (fonts->TexData != nullptr && fonts->TexData->Pixels != nullptr) {
+    fonts->TexIsBuilt = true;
+  }
   add_table(g_notice_font, kNoticeFace);
   for (std::uint32_t i = 0; i < mod_count; ++i) {
     add_table(mod_fonts[i], mod_ids[i]);
