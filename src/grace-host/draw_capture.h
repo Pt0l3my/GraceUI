@@ -27,6 +27,16 @@ namespace grace::host::capture {
 // id. Its end comes to the mod's poll as GRACEUI_EVENT_CAPTURED.
 GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::string_view key,
                   const grace::pictures::Crop* crop, std::uint64_t& ticket) noexcept;
+// capture with GRACEUI_CAPTURE_BYTES (ABI 1.18, D373): as ask, but no key, never kept or counted in the store, its
+// longer side `side` (64 to 2,048); its JPEG held for take_bytes from its end, 10 s at most.
+GraceUiStatus ask_bytes(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::uint32_t side,
+                        const grace::pictures::Crop* crop, std::uint64_t& ticket) noexcept;
+// take_capture: the bytes capture's JPEG into `buffer`, `length` its size, and let go (GRACEUI_OK); GRACEUI_FULL with
+// `length` and kept, for a buffer too small; GRACEUI_REFUSED for a ticket not the mod's or not held. `id` the mod's.
+GraceUiStatus take_bytes(GraceUiConsumer consumer, const char* id, std::uint64_t ticket, std::uint8_t* buffer,
+                         std::uint64_t capacity, std::uint64_t& length) noexcept;
+// The pictures the mod `id` has taken as bytes this session (the Mods page's count, D373).
+std::uint64_t bytes_read(std::string_view id) noexcept;
 // forget_pictures: the mod's pictures under `prefix` deleted, at once; its waiting captures under it dropped and told
 // GRACEUI_CAPTURE_FAILED, and one in flight under it not kept.
 GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::string_view prefix) noexcept;
@@ -36,6 +46,7 @@ struct Result {
   std::uint32_t status = 0;  // GRACEUI_CAPTURE_*
   std::uint32_t width = 0;
   std::uint32_t height = 0;
+  std::uint64_t bytes = 0;   // a bytes capture's JPEG's length, held for take_bytes (ABI 1.18, D373)
 };
 // The mod's next capture's end, for its poll: false if none is waiting.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, Result& out) noexcept;

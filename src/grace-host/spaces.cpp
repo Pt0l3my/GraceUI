@@ -535,7 +535,8 @@ protocol::Json mods_body() {
 }
 
 // The Mods page's Pictures (D369): each connected mod that has asked for a capture this session, or whose pictures the
-// player turned off, with what it keeps in GraceUI's store (its pictures' count and size) and its switch. No key, no
+// player turned off, with what it keeps in GraceUI's store (its pictures' count and size), how many it read as bytes
+// this session (D373) and its switch. No key, no
 // picture and no path: what a mod captured shows on its own pages alone.
 protocol::Json pictures_body() {
   protocol::Json rows = protocol::Json::array();
@@ -551,11 +552,17 @@ protocol::Json pictures_body() {
     char kept[48];
     std::snprintf(kept, sizeof kept, "%llu · %.1f MiB", static_cast<unsigned long long>(count),
                   static_cast<double>(bytes) / (1024.0 * 1024.0));
-    rows.push_back({{"id", info.id}, {"mod", info.name}, {"kept", kept}, {"pictures", off ? "Off" : "On"}});
+    // The pictures it took as bytes this session (D373): handed to the mod itself, to send where its own settings say.
+    rows.push_back({{"id", info.id},
+                    {"mod", info.name},
+                    {"kept", kept},
+                    {"read", std::to_string(capture::bytes_read(info.id))},
+                    {"pictures", off ? "Off" : "On"}});
   }
   return {{"columns",
            {{{"id", "mod"}, {"label", "Mod"}},
             {{"id", "kept"}, {"label", "Kept"}, {"numeric", true}},
+            {{"id", "read"}, {"label", "Read by the mod"}, {"numeric", true}},
             {{"id", "pictures"},
              {"label", "Pictures"},
              {"switch", {{"command", "mods.pictures"}, {"key", "id"}, {"on", "On"}, {"off", "Off"}}}}}},

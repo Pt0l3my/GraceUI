@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 17u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 18u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -62,7 +62,8 @@ extern "C" {
                                  space (GraceUI 0.2.87, D306); 14: a mod's lines in GraceUI's log (GraceUI 0.2.100,
                                  D323); 15: a panel moved or resized in place (GraceUI 0.2.126, D350); 16: windows in
                                  GraceUI's desktop (GraceUI 0.2.129, G46); 17: pictures, captures of the game's frame
-                                 kept in GraceUI's store (GraceUI 0.2.136, D369) */
+                                 kept in GraceUI's store (GraceUI 0.2.136, D369); 18: a capture's bytes, handed to
+                                 the mod that asked it (GraceUI 0.2.138, D373) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -185,6 +186,8 @@ typedef uint32_t GraceUiStatus;
                                          (G46) */
 #define GRACEUI_CAP_PICTURES "pictures" /* capture, forget_pictures and GRACEUI_EVENT_CAPTURED: since 0.2.136, ABI 1.17
                                            (D369) */
+#define GRACEUI_CAP_PICTURE_BYTES "picture-bytes" /* GRACEUI_CAPTURE_BYTES and take_capture: since 0.2.138, ABI
+                                                      1.18 (D373) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -725,6 +728,10 @@ typedef struct GraceUiEvent {
   uint32_t picture_width;   /* with GRACEUI_CAPTURE_OK: in pixels, 512 on its longer side at most */
   uint32_t picture_height;
   uint32_t reserved117;     /* 0 */
+  /* From ABI 1.18 (D373): with GRACEUI_CAPTURE_OK for a capture asked with GRACEUI_CAPTURE_BYTES, the JPEG's length in
+   * bytes, held for take_capture; 0 for any other end. An event smaller than this never gets a bytes capture's end, and
+   * its mod can ask for none. */
+  uint64_t picture_bytes;
 } GraceUiEvent;
 
 /* What happened to a window (GraceUiEvent.window_event, ABI 1.16). */
@@ -741,7 +748,8 @@ typedef struct GraceUiEvent {
 #define GRACEUI_WINDOW_BY_MOD 5u     /* hide_panel */
 
 /* How a capture went (GraceUiEvent.capture_status, ABI 1.17, D369). */
-#define GRACEUI_CAPTURE_OK 1u       /* taken and kept under its key, its picture and thumbnail replacing the key's */
+#define GRACEUI_CAPTURE_OK 1u       /* taken and kept under its key, its picture and thumbnail replacing the key's; for
+                                       GRACEUI_CAPTURE_BYTES, its JPEG held for take_capture, never kept (D373) */
 #define GRACEUI_CAPTURE_OVERLAID 2u /* not taken: a hook put on Present after GraceUI's leads to it, and may have drawn
                                        into the frame (an overlay of another program's); nothing is kept */
 #define GRACEUI_CAPTURE_FAILED 3u   /* not taken: the frame changed size or format, the device was lost, the objects
@@ -755,6 +763,13 @@ typedef struct GraceUiEvent {
  * this PC's views only, never sends it anywhere, and never puts one in a log or a report. A mod's pictures are held to
  * 256 MiB; the player may turn them off (GRACEUI_CAPTURE_OFF). */
 #define GRACEUI_CAPTURE_CROP 1u /* GraceUiCaptureRequest.flags: the crop is set (else the whole frame) */
+/* From ABI 1.18 (D373): the capture's JPEG is handed to the mod that asked it, for its own use (a vision model it
+ * sends it to, under its own rules and the player's consent), and is never kept in GraceUI's store, counted in its 256
+ * MiB, or shown in a view; its key is not read. Its longer side is `longest_side` (64 to 2,048; 0 asks 1,280), never
+ * more than the crop's own. Its end's picture_bytes is its length; take_capture copies it into the mod's buffer, within
+ * 10 s of the end, after which, or at a disconnect, it is let go. The player's Pictures switch turns these off too
+ * (GRACEUI_CAPTURE_OFF), and GraceUI's Mods page counts the pictures each mod has taken as bytes this session. */
+#define GRACEUI_CAPTURE_BYTES 2u
 
 typedef struct GraceUiCaptureRequest {
   uint32_t size;          /* sizeof(GraceUiCaptureRequest) */
@@ -764,8 +779,13 @@ typedef struct GraceUiCaptureRequest {
   float crop_w;           /* its size, 1/16 to 1 of the frame's; the crop inside the frame */
   float crop_h;
   const char* key;        /* the picture's name: 1 to 64 of a-z, 0-9, '.', '_' and '-' (not a device's name, such as
-                             "nul", before its first '.'); a key captured again replaces its picture */
+                             "nul", before its first '.'); a key captured again replaces its picture. Not read with
+                             GRACEUI_CAPTURE_BYTES */
   uint64_t key_length;
+  /* From ABI 1.18 (D373): with GRACEUI_CAPTURE_BYTES, the picture's longer side at most, 64 to 2,048 pixels; 0 asks
+   * 1,280. A request smaller than this is never a bytes capture. */
+  uint32_t longest_side;
+  uint32_t reserved118;   /* 0 */
 } GraceUiCaptureRequest;
 
 /* ---- A space (D75, D81, D169): the mod's pages, topics and commands, as the bridge protocol's frames (§6). The same
@@ -1057,6 +1077,15 @@ typedef struct GraceUiApi1 {
    * one in flight under it is not kept. GRACEUI_OK; _REFUSED (a prefix of other characters, or longer than a key). From
    * any of the mod's threads, never from a present callback. Since GraceUI 0.2.136 (GRACEUI_CAP_PICTURES). */
   GraceUiStatus (*forget_pictures)(GraceUiConsumer consumer, const char* prefix, uint64_t prefix_length);
+
+  /* ---- ABI 1.18 (GraceUI 0.2.138, D373). */
+
+  /* Copies a bytes capture's JPEG (GRACEUI_CAPTURE_BYTES, its end GRACEUI_CAPTURE_OK) into `buffer`, `*length` its
+   * size, and lets it go: GRACEUI_OK; _FULL, `*length` its size and nothing copied, for a buffer smaller than it (it is
+   * kept); _REFUSED for a ticket not the mod's, not held (taken, past its 10 s, or never bytes), or a null length. From
+   * any of the mod's threads, never from a present callback. Since GraceUI 0.2.138 (GRACEUI_CAP_PICTURE_BYTES). */
+  GraceUiStatus (*take_capture)(GraceUiConsumer consumer, uint64_t ticket, uint8_t* buffer, uint64_t capacity,
+                                uint64_t* length);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

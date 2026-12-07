@@ -65,7 +65,8 @@ extern "C" {
 #define GRACEUI_MOCK_OPEN_WINDOW 30u        /* ABI 1.16 */
 #define GRACEUI_MOCK_CAPTURE 31u            /* ABI 1.17 */
 #define GRACEUI_MOCK_FORGET_PICTURES 32u    /* ABI 1.17 */
-#define GRACEUI_MOCK_SLOTS 33u
+#define GRACEUI_MOCK_TAKE_CAPTURE 33u       /* ABI 1.18 */
+#define GRACEUI_MOCK_SLOTS 34u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -239,6 +240,17 @@ uint32_t graceui_mock_captures_waiting(GraceUiConsumer consumer, uint64_t* out, 
 int graceui_mock_has_picture(GraceUiConsumer consumer, const char* key);
 /* How many pictures `consumer`'s store holds. */
 uint32_t graceui_mock_pictures(GraceUiConsumer consumer);
+/* ---- A capture's bytes (ABI 1.18, D373). capture with GRACEUI_CAPTURE_BYTES checks it as GraceUI does (a mod built
+ * before ABI 1.18 refused; a side of 64 to 2,048, 0 for 1,280; no key) and keeps it waiting; the call's record holds
+ * the side as its second number. Its bytes are held from its end until the mod takes them with take_capture, or it
+ * disconnects; they count with the mod's three, as GraceUI's do. */
+/* The test ends bytes capture `ticket` with GRACEUI_CAPTURE_OK, of `width` by `height`, its JPEG `bytes` (copied) held
+ * for take_capture. Answers 1 if it was a waiting bytes capture. Its other ends go through graceui_mock_end_capture,
+ * which refuses an ok end for a bytes capture. */
+int graceui_mock_end_capture_bytes(uint64_t ticket, uint32_t width, uint32_t height, const uint8_t* bytes,
+                                   uint64_t length);
+/* Lets go every held capture's bytes, as GraceUI does 10 s after their ends; answers how many. */
+uint32_t graceui_mock_expire_bytes(void);
 
 #ifdef __cplusplus
 }

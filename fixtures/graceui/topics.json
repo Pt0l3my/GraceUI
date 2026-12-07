@@ -50,11 +50,12 @@
     "columns": [
       {"id": "mod", "label": "Mod"},
       {"id": "kept", "label": "Kept", "numeric": true},
+      {"id": "read", "label": "Read by the mod", "numeric": true},
       {"id": "pictures", "label": "Pictures", "switch": {"command": "mods.pictures", "key": "id", "on": "On", "off": "Off"}}
     ],
     "rows": [
-      {"id": "demo", "mod": "Demo space", "kept": "24 · 3.1 MiB", "pictures": "On"},
-      {"id": "quiet-camp", "mod": "Quiet Camp", "kept": "3 · 0.4 MiB", "pictures": "Off"}
+      {"id": "demo", "mod": "Demo space", "kept": "24 · 3.1 MiB", "read": "5", "pictures": "On"},
+      {"id": "quiet-camp", "mod": "Quiet Camp", "kept": "3 · 0.4 MiB", "read": "0", "pictures": "Off"}
     ]
   },
   "graceui.notices": {

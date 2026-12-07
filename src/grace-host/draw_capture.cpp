@@ -148,6 +148,8 @@ struct Mods {
   std::vector<std::string> off;  // ids whose pictures the player turned off
   std::uint64_t off_revision = 1;
   std::set<std::string, std::less<>> asked;  // ids that asked for a capture this session
+  pic::Held held;  // bytes captures' JPEGs, until their mods take them (ABI 1.18, D373)
+  std::map<std::string, std::uint64_t, std::less<>> bytes_read;  // by mod id: pictures taken as bytes this session
   // The capture in flight's mod, and whether its picture is still to be kept (not forgotten, its mod not gone).
   std::string flight_id;
   std::uint32_t flight_owner = 0;
@@ -169,6 +171,18 @@ class Locked {
   Locked(const Locked&) = delete;
   Locked& operator=(const Locked&) = delete;
 };
+
+// The mod's captures ended and not yet polled, and its bytes held (ABI 1.18, D373): a bytes capture whose end is
+// unread and whose bytes are held counts once. Under g_lock.
+std::uint32_t unread_locked(const Mods& m, std::uint32_t owner, GraceUiConsumer consumer) {
+  std::uint32_t count = m.held.count_of(consumer);
+  if (owner != 0 && owner <= GRACEUI_MODS_MAX && m.ends_of[owner] == consumer) {
+    for (const Result& end : m.ends[owner]) {
+      count += m.held.holds(consumer, end.ticket) ? 0 : 1;
+    }
+  }
+  return count;
+}
 
 // ---- The store's files: Game\GraceUI\user\pictures\<mod id>\<key>.jpg and <key>.thumb. Ids and keys are of
 // a-z, 0-9, '.', '_' and '-' (connect's and grace-pictures' checks), so that they name nothing but those files.
@@ -291,7 +305,8 @@ void tell_locked(std::uint32_t owner, GraceUiConsumer consumer, const Result& re
 
 // The capture in flight has ended: told to its mod if it is still there, and the queue's next may start. Never throws,
 // so that the queue always moves on.
-void end_flight(std::uint32_t status, std::uint32_t width = 0, std::uint32_t height = 0) noexcept {
+void end_flight(std::uint32_t status, std::uint32_t width = 0, std::uint32_t height = 0,
+                std::vector<std::uint8_t>* bytes = nullptr) noexcept {
   std::uint32_t owner = 0;
   {
     const Locked locked;
@@ -304,8 +319,14 @@ void end_flight(std::uint32_t status, std::uint32_t width = 0, std::uint32_t hei
       // A picture forgotten while it was taken is told as failed: it was not kept.
       const std::uint32_t said = status == GRACEUI_CAPTURE_OK && !m.flight_kept ? GRACEUI_CAPTURE_FAILED : status;
       try {
+        // A bytes capture's JPEG is held for its mod from its end, which says its length (ABI 1.18, D373).
+        std::uint64_t length = 0;
+        if (said == GRACEUI_CAPTURE_OK && bytes != nullptr) {
+          length = bytes->size();
+          m.held.put(consumer, ticket, std::move(*bytes), static_cast<std::int64_t>(GetTickCount64()));
+        }
         tell_locked(m.flight_owner, consumer, Result{ticket, said, said == GRACEUI_CAPTURE_OK ? width : 0,
-                                                     said == GRACEUI_CAPTURE_OK ? height : 0});
+                                                     said == GRACEUI_CAPTURE_OK ? height : 0, length});
         owner = m.flight_owner;
       } catch (...) {
         // An allocation failed: this end goes untold, and the queue moves on all the same.
@@ -490,7 +511,7 @@ bool make_gpu(Gpu& gpu, const Frame& frame, const pic::Job& job) noexcept {
     return false;
   }
   gpu.rect = pic::crop_rect(job.cropped ? job.crop : pic::Crop{}, frame.width, frame.height);
-  gpu.size = pic::picture_size(gpu.rect.w, gpu.rect.h);
+  gpu.size = pic::picture_size(gpu.rect.w, gpu.rect.h, job.bytes ? job.side : pic::kPictureSide);
   if (gpu.rect.w == 0 || gpu.size.w == 0) {
     return false;
   }
@@ -714,6 +735,24 @@ void finish_taken() {
   release_gpu(gpu);
   g_gpu = Gpu{};
   g_phase.store(kIdle, std::memory_order_release);
+  bool bytes = false;
+  {
+    const Locked locked;
+    bytes = mods().queue.flight().bytes;
+  }
+  if (bytes) {
+    // For its mod alone (ABI 1.18, D373): encoded here, held for take_capture, never written or kept.
+    std::vector<std::uint8_t> jpeg = picture.rgb.empty() ? std::vector<std::uint8_t>() : pic::encode_jpeg(picture);
+    if (jpeg.empty()) {
+      end_flight(GRACEUI_CAPTURE_FAILED);
+      return;
+    }
+#if defined(GRACEUI_TEST_EXPORTS)
+    g_taken.fetch_add(1, std::memory_order_relaxed);
+#endif
+    end_flight(GRACEUI_CAPTURE_OK, size.w, size.h, &jpeg);
+    return;
+  }
   if (picture.rgb.empty() || !keep(picture)) {
     end_flight(GRACEUI_CAPTURE_FAILED);
     return;
@@ -853,8 +892,7 @@ GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id,
       if (m.stores[id].full()) {
         return GRACEUI_REFUSED;
       }
-      const auto unread = static_cast<std::uint32_t>(m.ends_of[owner] == consumer ? m.ends[owner].size() : 0);
-      answer = m.queue.ask(consumer, key, crop, ticket, unread);
+      answer = m.queue.ask(consumer, key, crop, ticket, unread_locked(m, owner, consumer));
     }
     if (answer == pic::Ask::ok) {
       hooks::wake();  // GraceUI's thread starts it
@@ -864,6 +902,60 @@ GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id,
   } catch (...) {
     return GRACEUI_FAULT;
   }
+}
+
+GraceUiStatus ask_bytes(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::uint32_t side,
+                        const pic::Crop* crop, std::uint64_t& ticket) noexcept {
+  ticket = 0;
+  try {
+    if (owner == 0 || owner > GRACEUI_MODS_MAX || id == nullptr || !pic::valid_key(id)) {
+      return GRACEUI_REFUSED;
+    }
+    pic::Ask answer = pic::Ask::refused;
+    {
+      const Locked locked;
+      Mods& m = mods();
+      m.asked.emplace(id);  // the Mods page shows its switch from now
+      m.held.expire(static_cast<std::int64_t>(GetTickCount64()));
+      answer = m.queue.ask_bytes(consumer, side, crop, ticket, unread_locked(m, owner, consumer));
+    }
+    if (answer == pic::Ask::ok) {
+      hooks::wake();  // GraceUI's thread starts it
+      return GRACEUI_OK;
+    }
+    return answer == pic::Ask::busy ? GRACEUI_BUSY : GRACEUI_REFUSED;
+  } catch (...) {
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus take_bytes(GraceUiConsumer consumer, const char* id, std::uint64_t ticket, std::uint8_t* buffer,
+                         std::uint64_t capacity, std::uint64_t& length) noexcept {
+  length = 0;
+  try {
+    const Locked locked;
+    Mods& m = mods();
+    m.held.expire(static_cast<std::int64_t>(GetTickCount64()));  // past its 10 s, let go before it is asked for
+    std::size_t size = 0;
+    const std::size_t room = capacity > SIZE_MAX ? SIZE_MAX : static_cast<std::size_t>(capacity);
+    const pic::Take taken = m.held.take(consumer, ticket, buffer, buffer == nullptr ? 0 : room, size);
+    length = size;
+    if (taken == pic::Take::ok) {
+      if (id != nullptr) {
+        ++m.bytes_read[std::string(id)];
+      }
+      return GRACEUI_OK;
+    }
+    return taken == pic::Take::too_small ? GRACEUI_FULL : GRACEUI_REFUSED;
+  } catch (...) {
+    return GRACEUI_FAULT;
+  }
+}
+
+std::uint64_t bytes_read(std::string_view id) noexcept {
+  const Locked locked;
+  const auto found = mods().bytes_read.find(id);
+  return found == mods().bytes_read.end() ? 0 : found->second;
 }
 
 GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::string_view prefix) noexcept {
@@ -881,7 +973,8 @@ GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* 
       gone = m.stores[id].forget(prefix);
       dropped = m.queue.drop_prefix(consumer, prefix);
       const pic::Job& flight = m.queue.flight();
-      if (flight.ticket != 0 && flight.mod == consumer && std::string_view(flight.key).substr(0, prefix.size()) == prefix) {
+      if (flight.ticket != 0 && flight.mod == consumer && !flight.bytes &&
+          std::string_view(flight.key).substr(0, prefix.size()) == prefix) {
         m.flight_kept = false;  // in flight under the prefix: not kept
       }
       for (const std::uint64_t ticket : dropped) {
@@ -927,6 +1020,7 @@ void forget_mod(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
       m.ends[owner].clear();
       m.ends_of[owner] = 0;
     }
+    m.held.drop_mod(consumer);  // its bytes not taken, let go (D373)
   } catch (...) {
     // A drop allocates nothing; nothing to undo.
   }
@@ -1111,6 +1205,10 @@ void record(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* buf
 
 void serve() noexcept {
   try {
+    {
+      const Locked locked;
+      mods().held.expire(static_cast<std::int64_t>(GetTickCount64()));  // bytes not taken in 10 s, let go (D373)
+    }
     serve_once();
     if (g_phase.load(std::memory_order_acquire) == kIdle) {
       start_next();  // the next at once, after one ended

@@ -255,3 +255,59 @@ TEST_CASE("forget drops the waiting captures under its prefix, and names them") 
   CHECK(q.waiting() == 2);  // j4.s1, and the other mod's
   CHECK(q.drop_prefix(1, "").size() == 1);
 }
+
+TEST_CASE("a capture for its bytes (ABI 1.18, D373): its side checked, no key, never dropped by a forget") {
+  std::uint32_t side = 0;
+  CHECK(grace::pictures::bytes_side(0, side));
+  CHECK(side == 1280);  // none given: a vision model's default
+  CHECK(grace::pictures::bytes_side(2048, side));
+  CHECK(side == 2048);
+  CHECK_FALSE(grace::pictures::bytes_side(63, side));
+  CHECK_FALSE(grace::pictures::bytes_side(2049, side));
+  const auto size = grace::pictures::picture_size(1920, 1080, 1280);
+  CHECK(size.w == 1280);
+  CHECK(size.h == 720);
+  CHECK(grace::pictures::picture_size(800, 600, 1280).w == 800);  // never scaled up
+  Queue q;
+  std::uint64_t t = 0;
+  CHECK(q.ask_bytes(7, 1280, nullptr, t) == Ask::ok);
+  const std::uint64_t bytes_ticket = t;
+  CHECK(q.ask(7, "j3.s1", nullptr, t) == Ask::ok);
+  CHECK(q.ask_bytes(7, 1280, nullptr, t, 1) == Ask::busy);  // two waiting and one held: three
+  CHECK(q.ask_bytes(8, 40, nullptr, t) == Ask::refused);
+  grace::pictures::Crop bad;
+  bad.w = 0.01f;
+  CHECK(q.ask_bytes(8, 1280, &bad, t) == Ask::refused);
+  CHECK(q.drop_prefix(7, "").size() == 1);  // the kept picture's waiting capture alone
+  grace::pictures::Job job;
+  REQUIRE(q.start(job));
+  CHECK(job.ticket == bytes_ticket);
+  CHECK(job.bytes);
+  CHECK(job.key.empty());
+  CHECK(job.side == 1280);
+}
+
+TEST_CASE("bytes held for their mod: taken once, a buffer too small told their length, let go after 10 s") {
+  grace::pictures::Held held;
+  held.put(7, 3, std::vector<std::uint8_t>{1, 2, 3, 4}, 1000);
+  held.put(8, 4, std::vector<std::uint8_t>{9}, 1000);
+  std::uint8_t buffer[8] = {};
+  std::size_t length = 0;
+  CHECK(held.take(8, 3, buffer, sizeof buffer, length) == grace::pictures::Take::none);  // another mod's ticket
+  CHECK(held.take(7, 3, buffer, 2, length) == grace::pictures::Take::too_small);
+  CHECK(length == 4);
+  CHECK(held.count_of(7) == 1);  // kept
+  CHECK(held.holds(7, 3));
+  CHECK_FALSE(held.holds(8, 3));
+  CHECK(held.take(7, 3, buffer, sizeof buffer, length) == grace::pictures::Take::ok);
+  CHECK(length == 4);
+  CHECK(buffer[3] == 4);
+  CHECK(held.take(7, 3, buffer, sizeof buffer, length) == grace::pictures::Take::none);  // once
+  CHECK(held.expire(10999) == 0);
+  CHECK(held.expire(11000) == 1);
+  CHECK(held.count() == 0);
+  held.put(7, 5, std::vector<std::uint8_t>{1}, 0);
+  held.drop_mod(7);
+  CHECK(held.count() == 0);
+}
+
