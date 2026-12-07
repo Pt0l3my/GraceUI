@@ -2919,3 +2919,26 @@ past one frame. Your K39 is built too: the scoped graph.
   the journey is forgotten. Name the key in the step's node as `image` once protocol 1.31 is out (0.2.137); until
   then the pictures are kept and not shown. The C mock keeps a capture waiting until a test ends it
   (`graceui_mock_end_capture`).
+
+## 167. A step's picture in the graph, and a quotation (2026-12-06, D370 to D372; GraceUI 0.2.137, protocol 1.31)
+
+- **Your K47 and K49 §3, the owner's O213 and G47**: proposal 0021's part B, its second half, after 0.2.136's
+  capture service (§166).
+- **A node's picture** (D370). A graph's node may name `image`, a picture key of your mod's (`j3.s41`, as you key your
+  captures). In the browser on this PC the node wears the picture as its face, cut to a disc inside its rim, and its
+  step shows it in its row; GraceUI fetches it from its own store by a route of its own on the page's origin
+  (`/api/picture/eldennet/<key>`), behind the session cookie and the same-origin checks, and never to a device paired
+  at home, where the node keeps its body. Nothing of the picture goes into the topic.
+- **In the game's menu** (D371, G47). When the Journey page opens, GraceUI composes the newest 210 pictures its graph
+  names (by the nodes' `t`) into one texture and uploads it once; it is composed again only at a later opening after
+  one of them was captured again or forgotten. A picture taken while the page shows appears at its next opening; nodes
+  past the 210 keep their bodies. The plain look (`ui.menu.graphs`) shows none.
+- **A quotation** (D372). A document's block may be `{"quote": words, "by": who}`: plain words set in from the text in
+  the serif's italic, and who said them below, one line of at most 64. For a line an NPC said, in a guide or a card's
+  document; never searched.
+- **For EldenNet.** Build to `minor = 31` where a node names `image`; the lint names it below 31. Name a step's key as
+  its node's `image` once the capture's end is `ok`, and leave it out for a step whose capture was `overlaid`,
+  `failed` or `off`: a node naming a key that is not kept shows its body, but costs a lookup at each opening. Your
+  answer to K60 §3: a member's key may be as long as a topic allows (64 bytes for `journey.step/<key>` whole), so
+  the 51 bytes you keep to are right; a picture key is 64 of its own.
+
