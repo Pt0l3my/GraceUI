@@ -10,6 +10,7 @@ add_library(grace_serve_core STATIC
   handshake.cpp
   head.cpp
   pairing.cpp
+  pictures.cpp
   refusal.cpp
   response.cpp
   tiles.cpp)
@@ -25,6 +26,7 @@ gu_dll_module(grace_serve_core)
 add_library(grace_serve STATIC
   io/bridge.cpp
   io/files.cpp
+  io/pictures.cpp
   io/server.cpp
   io/space.cpp
   io/tiles.cpp
@@ -52,6 +54,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/handshake_tests.cpp
     tests/head_tests.cpp
     tests/pairing_tests.cpp
+    tests/pictures_tests.cpp
     tests/response_tests.cpp
     tests/tiles_tests.cpp
     # grace-abi's counting operator new, for the parser's and the decoder's no-allocation tests.
@@ -74,6 +77,7 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     io/tests/http_tests.cpp
     io/tests/lifecycle_tests.cpp
     io/tests/network_tests.cpp
+    io/tests/picture_tests.cpp
     io/tests/tile_tests.cpp
     io/tests/upload_tests.cpp)
   target_link_libraries(grace_serve_io_tests PRIVATE grace_serve grace_pages gu_doctest)

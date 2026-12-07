@@ -400,6 +400,10 @@ void test_fill_menu(GraceUiTestMenu& out) noexcept {
     out.tint_fade_frames = view.tint_fade_frames;
     out.tints = view.tints;
   }
+  if (out.size >= offsetof(GraceUiTestMenu, picture_cells) + sizeof out.picture_cells) {  // D371's
+    out.picture_faces = view.picture_faces;
+    out.picture_cells = view.picture_cells;
+  }
 }
 
 void test_fill_server(GraceUiTestServer& out) noexcept {
@@ -546,6 +550,8 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.steam_deck = deck_answer.load(std::memory_order_relaxed);
   out.menu_openings = counters::menu_openings.load(std::memory_order_relaxed);  // D342
   out.menu_opening_max_us = (counters::menu_opening_max_ns.load(std::memory_order_relaxed) + 500u) / 1000u;
+  out.picture_uploads = state::picture_uploads.load(std::memory_order_relaxed);
+  out.pictures_drawn = draw::map_drawable(draw::kPictureSlot) != 0 ? 1u : 0u;
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();

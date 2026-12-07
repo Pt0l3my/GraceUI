@@ -360,3 +360,39 @@ float4 ps_main(float4 position : SV_Position) : SV_Target {
 const unsigned kCaptureHlslLength = sizeof kCaptureHlsl - 1;
 
 }  // namespace grace::pictures
+
+namespace grace::pictures {
+
+std::vector<std::uint8_t> empty_batch() { return std::vector<std::uint8_t>(std::size_t{kBatchWidth} * kBatchHeight * 4); }
+
+bool put_cell(std::vector<std::uint8_t>& batch, std::size_t cell, const Image& thumb) {
+  if (cell >= kBatchCells || batch.size() != std::size_t{kBatchWidth} * kBatchHeight * 4 || thumb.width != kThumbSide ||
+      thumb.height != kThumbSide || thumb.rgb.size() != std::size_t{kThumbSide} * kThumbSide * 3) {
+    return false;
+  }
+  const std::size_t x0 = (cell % kBatchColumns) * kThumbSide;
+  const std::size_t y0 = (cell / kBatchColumns) * kThumbSide;
+  for (std::size_t y = 0; y < kThumbSide; ++y) {
+    std::uint8_t* row = batch.data() + ((y0 + y) * kBatchWidth + x0) * 4;
+    const std::uint8_t* from = thumb.rgb.data() + y * kThumbSide * 3;
+    for (std::size_t x = 0; x < kThumbSide; ++x) {
+      row[x * 4 + 0] = from[x * 3 + 0];
+      row[x * 4 + 1] = from[x * 3 + 1];
+      row[x * 4 + 2] = from[x * 3 + 2];
+      row[x * 4 + 3] = 255;
+    }
+  }
+  return true;
+}
+
+CellUv cell_uv(std::size_t cell) noexcept {
+  if (cell >= kBatchCells) {
+    return {};
+  }
+  const float x0 = static_cast<float>((cell % kBatchColumns) * kThumbSide) + 0.5f;
+  const float y0 = static_cast<float>((cell / kBatchColumns) * kThumbSide) + 0.5f;
+  const float side = static_cast<float>(kThumbSide) - 1.0f;
+  return CellUv{x0 / kBatchWidth, y0 / kBatchHeight, side / kBatchWidth, side / kBatchHeight};
+}
+
+}  // namespace grace::pictures

@@ -3,7 +3,7 @@
 // and within the canvas, its axis's ticks in play time, and the node under a point the nearest.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LABEL_MAX, MAX_NODES, graphParts, readGraphBody, readGraphInfo } from "../../src/graph/body.ts";
+import { LABEL_MAX, MAX_NODES, graphParts, pictureKey, readGraphBody, readGraphInfo } from "../../src/graph/body.ts";
 import { axisTicks, pick, placeLabels, placeTicks, tickWords, type OnScreen } from "../../src/graph/overlay.ts";
 import { linkAlpha } from "../../src/graph/scene.ts";
 
@@ -42,6 +42,18 @@ test("a body's nodes and links: what is not whole is left out, never guessed at"
   const many = { nodes: Array.from({ length: MAX_NODES + 10 }, (_, i) => ({ id: `n${i}`, kind: "event", label: "E",
     t: i })), links: [] };
   assert.equal(readGraphBody(info, many).nodes.length, MAX_NODES);
+});
+
+test("a node's image (1.31) is a picture key, or let go and the node kept, as the game reads it", () => {
+  const images = ["j3.s41", "J3.s41", "nul.s1", "j3/s41", 41, "j3.con", "com10"];
+  const body = readGraphBody(info, {
+    nodes: images.map((image, i) => ({ id: `n${i}`, kind: "event", label: "E", t: i, image })), links: [],
+  });
+  assert.deepEqual(body.nodes.map((n) => n.image ?? ""), ["j3.s41", "", "", "", "", "j3.con", "com10"]);
+  assert.equal(pictureKey("a".repeat(65)), false);
+  assert.equal(pictureKey("a".repeat(64)), true);
+  assert.equal(pictureKey("lpt9"), false);
+  assert.equal(pictureKey("lpt"), true);
 });
 
 // The same cases as grace-view's graph_scene_tests.cpp, "a body in parts".

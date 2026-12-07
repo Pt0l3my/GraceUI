@@ -183,14 +183,16 @@ struct Cursor {
     item.uv = s.uv;
     out.items.push_back(item);
   }
-  // A texture of GraceUI's own over `r`, from its part `uv` (D304): the in-game map.
-  void image(Rect r, std::uint64_t texture, Rect uv, std::uint8_t alpha = 255) {
+  // A texture of GraceUI's own over `r`, from its part `uv` (D304): the in-game map; with a radius, cut to a rounded
+  // rectangle, a disc at half its side (a graph's picture, D371).
+  void image(Rect r, std::uint64_t texture, Rect uv, std::uint8_t alpha = 255, float radius = 0) {
     Item item;
     item.shape = Shape::image;
     item.colour = Colour::ink_hi;
     item.alpha = alpha;
     item.clip = clip;
     item.rect = r;
+    item.radius = radius;
     item.texture = texture;
     item.uv = uv;
     out.items.push_back(item);
@@ -6416,6 +6418,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const float s = viewport.scale;
     scale_ = s;
     map_frames_.clear();  // where each map is drawn, as this layout draws it (D303)
+    graph_faces_drawn_ = 0;
     Cursor c{out, fonts, s};
     // Words wrapped to `w`, drawn from (x, y) a line under another; the height they took (D260, D261). A wrapped
     // line keeps the space it broke at; an empty text takes none.
@@ -7820,6 +7823,19 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.polyline(line, 2, (l.thread ? 2.4f : 1.5f) * s, l.thread ? Colour::gold_hi : Colour::graph_link,
                    alpha_of((lit ? 255 : 215) * dim * clear), false);
       }
+      // A node's picture in the host's batch (G47, D371): its part of the texture, or none.
+      const auto pictures = graph_pictures_.find(id);
+      const GraphPictures* batch = !plain_graphs_ && pictures != graph_pictures_.end() && pictures->second.texture != 0
+                                       ? &pictures->second
+                                       : nullptr;  // drawn plain, no faces (D362)
+      const auto face_of = [&](std::size_t i) -> const Rect* {
+        if (batch == nullptr) {
+          return nullptr;
+        }
+        const std::string& key = st.body.nodes[st.node_of[i]].image;
+        const auto cell = key.empty() ? batch->cells.end() : batch->cells.find(key);
+        return cell == batch->cells.end() ? nullptr : &cell->second;
+      };
       // The bodies, the farthest first.
       for (const std::size_t i : st.plan.order) {
         const GraphOnScreen& p = st.at[i];
@@ -7840,12 +7856,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             sprite(GraphOrb::body, r, tone, 105 * clear + 20);
             sprite(GraphOrb::lit, r, tone, 255 * clear);
             sprite(GraphOrb::rim, r, Colour::graph_fill, 210 * clear);
-            sprite(GraphOrb::spec, r, Colour::ink_hi, 200 * clear);
-            if (r >= 7 * s) {
-              // The kind's icon, engraved: dark in the face.
-              const std::size_t isize = r > 18 * s ? 2 : r > 11 * s ? 1 : 0;
-              c.sprite(sprites->icons[isize][static_cast<std::size_t>(icon)], sprites->texture, p.x, p.y + 0.5f * s,
-                       r * 0.6f, Colour::graph_ground, alpha_of(185 * clear));
+            if (const Rect* cell = r >= 5 * s ? face_of(i) : nullptr; cell != nullptr) {
+              // Its picture for a face, cut to a disc inside its rim, the body's gloss over it (proposal 0021 §3.7).
+              const float fr = r * 0.78f;
+              c.image(Rect{p.x - fr, p.y - fr, 2 * fr, 2 * fr}, batch->texture, *cell, alpha_of(255 * clear), fr);
+              sprite(GraphOrb::spec, r, Colour::ink_hi, 110 * clear);
+              ++graph_faces_drawn_;
+            } else {
+              sprite(GraphOrb::spec, r, Colour::ink_hi, 200 * clear);
+              if (r >= 7 * s) {
+                // The kind's icon, engraved: dark in the face.
+                const std::size_t isize = r > 18 * s ? 2 : r > 11 * s ? 1 : 0;
+                c.sprite(sprites->icons[isize][static_cast<std::size_t>(icon)], sprites->texture, p.x, p.y + 0.5f * s,
+                         r * 0.6f, Colour::graph_ground, alpha_of(185 * clear));
+              }
             }
           } else if (st.plan.node[i] == GraphLook::disc) {
             sprite(GraphOrb::body, r, tone, 140 * clear + 40);
@@ -7979,6 +8003,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const float rpad = std::round(8 * s);
         const float rsw = std::round(14 * s);
         const float chip = std::round(12 * s);
+        const float picture_side = std::round(22 * s);  // a step's picture, where it has one (proposal 0021 §3.7)
         for (std::size_t ci = 0; ci < st.steps.size() && ci < st.layout.chains.size(); ++ci) {
           const std::vector<std::size_t> shown_steps = graph_row(st, ci);
           if (shown_steps.empty()) {
@@ -8015,7 +8040,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const auto& all = st.steps[ci];
             const std::string number = std::to_string(std::find(all.begin(), all.end(), i) - all.begin() + 1);
             const std::string& label = st.body.nodes[st.node_of[i]].label;
-            const float ew = std::min(std::round(8 * s) + c.width(number, TypeRole::ui_sm) + std::round(4 * s) + rsw +
+            const float mark = face_of(i) != nullptr ? picture_side : rsw;
+            const float ew = std::min(std::round(8 * s) + c.width(number, TypeRole::ui_sm) + std::round(4 * s) + mark +
                                           std::round(4 * s) + c.width(label, TypeRole::ui_sm) + std::round(8 * s),
                                       x + w - rpad - sx0);
             if (sx > sx0 && sx + ew > x + w - rpad) {
@@ -8051,8 +8077,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float nw = c.width(p.number, TypeRole::ui_sm);
             c.text(p.number, TypeRole::ui_sm, px, p.r.y + (rh - th) / 2, nw + 1, Colour::ink_mute);
             px += nw + std::round(4 * s);
-            c.circle(Rect{px, p.r.y + (rh - rsw) / 2, rsw, rsw}, tone_of(st.kind_of[p.node]));
-            px += rsw + std::round(4 * s);
+            if (const Rect* cell = face_of(p.node); cell != nullptr) {
+              c.image(Rect{px, p.r.y + (rh - picture_side) / 2, picture_side, picture_side}, batch->texture, *cell,
+                      255, std::round(4 * s));
+              ++graph_faces_drawn_;
+              px += picture_side + std::round(4 * s);
+            } else {
+              c.circle(Rect{px, p.r.y + (rh - rsw) / 2, rsw, rsw}, tone_of(st.kind_of[p.node]));
+              px += rsw + std::round(4 * s);
+            }
             c.text(st.body.nodes[st.node_of[p.node]].label, TypeRole::ui_sm, px, p.r.y + (rh - th) / 2,
                    std::max(0.0f, p.r.right() - px - std::round(4 * s)), lit ? Colour::ink_hi : Colour::ink_body);
             st.step_hits.push_back(GraphState::StepHit{p.r, static_cast<int>(p.node), ci});
@@ -8703,6 +8736,19 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   const float h = flow(b.spans, bx + std::round(16 * s), bw - std::round(16 * s), TypeRole::ui);
                   c.fill(Rect{bx, top, std::max(2.0f, std::round(2 * s)), h + std::round(12 * s)}, Colour::gold);
                   y += h + std::round(6 * s) + gap;
+                  break;
+                }
+                case DocBlock::Kind::quote: {
+                  // A quotation (1.31, D372): set in from the column, in the body's italic, its speaker after it.
+                  const float in = std::round(24 * s);
+                  y += std::round(4 * s);
+                  y += flow(b.spans, bx + in, bw - in, TypeRole::quote);
+                  if (!b.by.empty()) {
+                    c.text("\u2014 " + b.by, TypeRole::ui_sm, bx + in, y + std::round(2 * s), bw - in,
+                           Colour::ink_mute);
+                    y += line_height(TypeRole::ui_sm, s) + std::round(2 * s);
+                  }
+                  y += std::round(4 * s) + gap;
                   break;
                 }
                 case DocBlock::Kind::list:
@@ -11549,7 +11595,71 @@ PageView::GraphState* PageView::graph_read(const std::string& graph, const proto
   }
   graph_shown(*info, st);
   st.said = graph_said(*info, st, st.focus);  // its words for what it is now: its links may have changed
+  // The pictures its nodes name, newest first by time (the later of two at one time first), each once, at most the
+  // 210 a batch holds (G47, D371): what the host composes when the page opens.
+  {
+    std::vector<std::size_t> named;
+    for (std::size_t i = 0; i < st.body.nodes.size(); ++i) {
+      if (!st.body.nodes[i].image.empty()) {
+        named.push_back(i);
+      }
+    }
+    std::stable_sort(named.begin(), named.end(), [&](std::size_t a, std::size_t b) {
+      const double ta = st.body.nodes[a].t;
+      const double tb = st.body.nodes[b].t;
+      return ta != tb ? ta > tb : a > b;
+    });
+    st.picture_keys.clear();
+    std::set<std::string_view> seen;
+    for (const std::size_t i : named) {
+      if (st.picture_keys.size() >= kGraphPictures) {
+        break;
+      }
+      if (seen.insert(st.body.nodes[i].image).second) {
+        st.picture_keys.push_back(st.body.nodes[i].image);
+      }
+    }
+  }
   return &st;
+}
+
+std::vector<PageView::GraphPictureWant> PageView::graph_picture_wants() const {
+  std::vector<GraphPictureWant> out;
+  if (plain_graphs_) {
+    return out;  // drawn plain, the graph wears no faces: nothing composed, nothing uploaded
+  }
+  for (const protocol::PageSection& section : sections()) {
+    for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+      if (blocks == nullptr) {
+        continue;
+      }
+      for (const protocol::PageBlock& block : *blocks) {
+        if (block.kind != protocol::BlockKind::component || block.component != protocol::Component::graph) {
+          continue;
+        }
+        const std::string id = prop_text(block, "graph");
+        const auto st = graph_state_.find(id);
+        if (id.empty() || st == graph_state_.end() || st->second.picture_keys.empty() ||
+            std::any_of(st->second.part_serials.begin(), st->second.part_serials.end(),
+                        [](std::uint64_t serial) { return serial == 0; }) ||
+            std::any_of(out.begin(), out.end(), [&](const GraphPictureWant& w) { return w.graph == id; })) {
+          continue;  // not whole, or naming no picture: nothing is composed for it
+        }
+        out.push_back(GraphPictureWant{id, st->second.topic, st->second.picture_keys});
+      }
+    }
+  }
+  return out;
+}
+
+void PageView::set_graph_pictures(std::string_view graph, GraphPictures pictures) {
+  if (pictures.texture == 0 || pictures.cells.empty()) {
+    if (const auto kept = graph_pictures_.find(graph); kept != graph_pictures_.end()) {
+      graph_pictures_.erase(kept);
+    }
+    return;
+  }
+  graph_pictures_[std::string(graph)] = std::move(pictures);
 }
 
 void PageView::graph_shown(const protocol::GraphInfo& info, GraphState& st) const {

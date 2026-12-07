@@ -200,6 +200,25 @@ TEST_CASE("a store drops one key alone, not the keys it is a prefix of") {
   CHECK(s.count() == 1);
 }
 
+TEST_CASE("a store stamps each picture anew at every put, never again a number it gave (G47)") {
+  Store s;
+  CHECK(s.stamp("j3.s1") == 0);
+  s.put("j3.s1", 10);
+  s.put("j3.s2", 10);
+  const std::uint64_t first = s.stamp("j3.s1");
+  CHECK(first != 0);
+  CHECK(s.stamp("j3.s2") != first);
+  s.put("j3.s1", 12);  // captured again: a new stamp
+  CHECK(s.stamp("j3.s1") > s.stamp("j3.s2"));
+  const std::uint64_t again = s.stamp("j3.s1");
+  s.forget("j3.s1");
+  CHECK(s.stamp("j3.s1") == 0);
+  s.put("j3.s1", 12);  // forgotten, then taken once more: never its earlier stamp
+  CHECK(s.stamp("j3.s1") > again);
+  CHECK(s.drop("j3.s2"));
+  CHECK(s.stamp("j3.s2") == 0);
+}
+
 TEST_CASE("a store past 256 MiB is full until some are forgotten") {
   Store s;
   s.put("a", grace::pictures::kStoreLimit - 1);

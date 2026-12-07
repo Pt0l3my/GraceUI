@@ -128,6 +128,9 @@ typedef struct GraceUiTestState {
   /* Appended for §8's first frames after F5 (D342), since the counters' reset: */
   uint32_t menu_openings;         /* times the menu began to be drawn (a frame drawing it after one that did not) */
   uint32_t menu_opening_max_us;   /* GraceUI's own work at its worst over the first five frames of each opening */
+  /* Appended for a graph's pictures in game (G47, D371): */
+  uint32_t picture_uploads;       /* picture batches recorded for the GPU (G47's upload counter, invariant 11) */
+  uint32_t pictures_drawn;        /* 1 while a picture batch is drawable */
 } GraceUiTestState;
 
 /* Whether GraceUI runs on a Steam Deck (D338), as GraceUI's Steam check answers: unknown while it cannot ask. */
@@ -428,6 +431,9 @@ typedef struct GraceUiTestMenu {
   uint32_t reveal_fade_frames; /* frames the present thread drew with something just opened fading in */
   uint32_t tint_fade_frames;   /* and with a live feed's new rows' tint fading out after its hold */
   uint32_t tints;              /* new rows' tints in the menu's last list (one an arrival of rows, at most 8) */
+  /* Appended for a graph's pictures in game (G47, D371): */
+  uint32_t picture_faces;      /* nodes' faces and rows' pictures the menu's last list drew from the picture batch */
+  uint32_t picture_cells;      /* pictures the batch drawn now holds for the open page's graph */
 } GraceUiTestMenu;
 
 /* Fills *out as far as out->size reaches (a caller built against an older header gets the fields it knows); answers 1,

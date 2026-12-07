@@ -211,6 +211,10 @@ def check_type(data):
         upper = entry.get("case", "none") == "upper"
         if entry.get("case", "none") not in ("none", "upper"):
             failures.append(f"type {token}: case is neither none nor upper")
+        if entry.get("style", "normal") not in ("normal", "italic"):
+            failures.append(f"type {token}: style is neither normal nor italic")
+        elif entry.get("style") == "italic" and font != "serif":
+            failures.append(f"type {token}: only the serif has an italic (EB Garamond Italic, D241)")
         if font == "display":
             floor, why = DISPLAY_MIN_PX, "display faces at 20 px or more"
         elif font == "serif":
@@ -320,6 +324,7 @@ def build_css(data, variants):
         common.append(f"  --type-{name}-weight: {entry['weight']};")
         common.append(f"  --type-{name}-tracking: {number(entry.get('tracking', 0))}em;")
         common.append(f"  --type-{name}-case: {'uppercase' if entry.get('case') == 'upper' else 'none'};")
+        common.append(f"  --type-{name}-style: {entry.get('style', 'normal')};")
     for step in data["space"]["steps"]:
         common.append(f"  --space-{step}: {step}px;")
     for token, value in data["size"].items():
@@ -430,11 +435,13 @@ def build_header(data, variants):
     out += ["};", "", "inline constexpr const char* kFontFamily[] = {"]
     out += [f'    "{family}",' for family in data["font"].values()]
     out += ["};", "", "struct Type {", "  Font font;", "  float size;", "  float line;", "  int weight;",
-            "  float tracking;  // in em", "  bool upper;", "};", "", "namespace type {"]
+            "  float tracking;  // in em", "  bool upper;", "  bool italic = false;  // the serif's italic alone",
+            "};", "", "namespace type {"]
     for token, entry in data["type"].items():
         out.append(f"inline constexpr Type {cpp_name(token)}{{Font::{entry['font']}, {cpp_float(entry['size'])}, "
                    f"{cpp_float(entry['line'])}, {entry['weight']}, {cpp_float(entry.get('tracking', 0))}, "
-                   f"{'true' if entry.get('case') == 'upper' else 'false'}}};")
+                   f"{'true' if entry.get('case') == 'upper' else 'false'}, "
+                   f"{'true' if entry.get('style') == 'italic' else 'false'}}};")
     out += ["}  // namespace type", "", "// Every type token by its role, in the order of kTypes.", "enum class TypeRole : std::uint8_t {"]
     out += [f"  {cpp_name(token)}," for token in data["type"]]
     out += ["};", f"inline constexpr int kTypeCount = {len(data['type'])};",

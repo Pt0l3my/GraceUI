@@ -57,6 +57,22 @@
      "expect": {"title": "", "blocks": [
        {"kind": "paragraph", "spans": [{"text": "See it", "style": "link", "doc": "oil"}]}
      ]}},
+    {"name": "a quotation (1.31): plain words, its speaker one line if given; what breaks a rule is left out",
+     "body": {"title": "Words kept", "blocks": [
+       {"quote": "The harbour light was lit before the bell, as it always is."},
+       {"quote": "Keep the wick trimmed and the glass clean.", "by": "Orla Venn, keeper of the North light"},
+       {"quote": "", "by": "Nobody"},
+       {"quote": "Spans are not taken.", "by": "Two\nlines"},
+       {"quote": [{"text": "a span"}]},
+       {"quote": "A speaker too long.", "by": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+       {"quote": "And a paragraph beside it.", "paragraph": "at once"},
+       {"quote": "Kept with a speaker of 64.", "by": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"}
+     ]},
+     "expect": {"title": "Words kept", "blocks": [
+       {"kind": "quote", "text": "The harbour light was lit before the bell, as it always is."},
+       {"kind": "quote", "text": "Keep the wick trimmed and the glass clean.", "by": "Orla Venn, keeper of the North light"},
+       {"kind": "quote", "text": "Kept with a speaker of 64.", "by": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"}
+     ]}},
     {"name": "not a document",
      "body": {"title": "No blocks"},
      "expect": {"title": "", "blocks": [], "error": "not_a_document"}}

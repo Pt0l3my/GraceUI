@@ -44,6 +44,7 @@
 
 #include "draw_atlas.h"
 #include "grace/abi/consumers.h"
+#include "grace/serve/pictures.h"
 #include "hooks.h"
 #include "log.h"
 #include "session.h"
@@ -995,6 +996,78 @@ void kept(std::string_view id, std::uint64_t& count, std::uint64_t& bytes) noexc
   if (const auto found = mods().stores.find(id); found != mods().stores.end()) {
     count = found->second.count();
     bytes = found->second.bytes();
+  }
+}
+
+bool read_picture(std::string_view id, std::string_view key, std::string& out) noexcept {
+  out.clear();
+  try {
+    std::filesystem::path folder;
+    if (!pic::valid_key(id) || !pic::valid_key(key) || off(id) || !folder_of(id, folder)) {
+      return false;
+    }
+    const std::filesystem::path file = folder / std::filesystem::path(std::string(key) + ".jpg");
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+      return false;
+    }
+    LARGE_INTEGER size{};
+    bool read = GetFileSizeEx(handle, &size) != 0 && size.QuadPart > 0 &&
+                static_cast<std::uint64_t>(size.QuadPart) <= grace::serve::kMaxPictureBytes;
+    if (read) {
+      out.resize(static_cast<std::size_t>(size.QuadPart));
+      DWORD got = 0;
+      read = ReadFile(handle, out.data(), static_cast<DWORD>(out.size()), &got, nullptr) != 0 && got == out.size();
+    }
+    CloseHandle(handle);
+    if (!read) {
+      out.clear();
+    }
+    return read;
+  } catch (...) {
+    out.clear();
+    return false;
+  }
+}
+
+std::vector<std::uint64_t> stamps(std::string_view id, const std::vector<std::string>& keys) {
+  std::vector<std::uint64_t> out(keys.size(), 0);
+  if (!pic::valid_key(id) || off(id)) {
+    return out;
+  }
+  ensure_store(id);
+  const Locked locked;
+  const auto store = mods().stores.find(id);
+  if (store != mods().stores.end()) {
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+      out[i] = store->second.stamp(keys[i]);
+    }
+  }
+  return out;
+}
+
+bool read_thumb(std::string_view id, std::string_view key, pic::Image& out) noexcept {
+  out = pic::Image{};
+  try {
+    std::filesystem::path folder;
+    if (!pic::valid_key(id) || !pic::valid_key(key) || off(id) || !folder_of(id, folder)) {
+      return false;
+    }
+    const std::filesystem::path file = folder / std::filesystem::path(std::string(key) + ".thumb");
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+      return false;
+    }
+    std::vector<std::uint8_t> bytes(pic::kThumbFile + 1);  // one more, so that a longer file is seen as not whole
+    DWORD got = 0;
+    const bool read = ReadFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr) != 0;
+    CloseHandle(handle);
+    return read && pic::decode_thumb(bytes.data(), got, out);
+  } catch (...) {
+    out = pic::Image{};
+    return false;
   }
 }
 

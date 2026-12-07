@@ -192,6 +192,40 @@ TEST_CASE("a square fill is one quad; a rounded one its outline with a fringe") 
   CHECK(clear == out.vertices.size() / 2);  // the fringe fades to nothing
 }
 
+TEST_CASE("a picture cut to a disc: its outline in its texture's part, its fringe fading, its own command (D371)") {
+  Item face;
+  face.shape = Shape::image;
+  face.rect = Rect{100, 100, 40, 40};
+  face.texture = 0x4D41500000000003ull;
+  face.uv = Rect{0.25f, 0.5f, 0.05f, 0.1f};
+  abi::DrawListData out;
+  draw::tessellate(one(face), tokens::kGrace.colour, kAtlas, out);
+  CHECK(out.vertices.size() == 4);  // no radius: the one quad
+  face.radius = 20;
+  draw::tessellate(one(face), tokens::kGrace.colour, kAtlas, out);
+  REQUIRE(out.commands.size() == 1);
+  CHECK(out.commands[0].texture == face.texture);
+  REQUIRE(out.vertices.size() > 8);
+  CHECK(out.vertices.size() % 2 == 0);
+  const std::size_t half = out.vertices.size() / 2;
+  for (std::size_t i = 0; i < out.vertices.size(); ++i) {
+    const GraceUiDrawVert& v = out.vertices[i];
+    CAPTURE(i);
+    CHECK(v.u >= 0.25f - 1e-6f);  // every texel read within the cell's part
+    CHECK(v.u <= 0.30f + 1e-6f);
+    CHECK(v.v >= 0.5f - 1e-6f);
+    CHECK(v.v <= 0.6f + 1e-6f);
+    CHECK((v.colour >> 24) == (i < half ? 255u : 0u));  // the body whole, the fringe to nothing
+    const float dx = v.x - 120;
+    const float dy = v.y - 120;
+    CHECK(std::sqrt(dx * dx + dy * dy) == doctest::Approx(20).epsilon(0.05));  // on the disc's edge
+  }
+  // A rounded square: its corners cut, its sides straight.
+  face.radius = 4;
+  draw::tessellate(one(face), tokens::kGrace.colour, kAtlas, out);
+  CHECK(out.vertices.size() == 2 * 4 * 3);
+}
+
 TEST_CASE("a hairline is whole pixels at any position") {
   Item line;
   line.shape = Shape::line;

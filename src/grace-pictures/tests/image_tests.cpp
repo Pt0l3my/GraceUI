@@ -218,3 +218,43 @@ TEST_CASE("the capture's HLSL is the arithmetic above") {
   CHECK(hlsl.find("16u") != std::string::npos);        // at most 16 taps a side
   CHECK(hlsl.find("0.8 + 0.2") != std::string::npos);  // the roll from 0.8
 }
+
+TEST_CASE("the menu's batch: 210 cells of 96 pixels in 2048 by 1024, filled row by row (G47)") {
+  CHECK(pic::kBatchColumns == 21);
+  CHECK(pic::kBatchRows == 10);
+  CHECK(pic::kBatchCells == 210);
+  std::vector<std::uint8_t> batch = pic::empty_batch();
+  REQUIRE(batch.size() == std::size_t{2048} * 1024 * 4);
+  pic::Image thumb;
+  thumb.width = pic::kThumbSide;
+  thumb.height = pic::kThumbSide;
+  thumb.rgb.assign(std::size_t{96} * 96 * 3, 0);
+  for (std::size_t i = 0; i < thumb.rgb.size(); i += 3) {
+    thumb.rgb[i] = 200;  // a red of our own
+    thumb.rgb[i + 1] = 30;
+    thumb.rgb[i + 2] = 60;
+  }
+  REQUIRE(pic::put_cell(batch, 22, thumb));  // the second row's second cell
+  const auto at = [&](std::size_t x, std::size_t y) { return batch.data() + (y * 2048 + x) * 4; };
+  CHECK(at(96, 96)[0] == 200);
+  CHECK(at(96, 96)[3] == 255);
+  CHECK(at(191, 191)[2] == 60);
+  CHECK(at(95, 96)[3] == 0);   // its neighbour on the left, clear
+  CHECK(at(192, 96)[3] == 0);  // and on the right
+  CHECK(at(96, 192)[3] == 0);  // and below
+  CHECK(pic::put_cell(batch, 209, thumb));  // the last
+  CHECK(at(20 * 96 + 95, 9 * 96 + 95)[0] == 200);
+  CHECK(at(2047, 0)[3] == 0);  // the 32 columns past the 21st cell, never written
+  CHECK_FALSE(pic::put_cell(batch, 210, thumb));
+  pic::Image small = thumb;
+  small.width = 48;
+  CHECK_FALSE(pic::put_cell(batch, 0, small));
+  std::vector<std::uint8_t> wrong(16);
+  CHECK_FALSE(pic::put_cell(wrong, 0, thumb));
+  const pic::CellUv uv = pic::cell_uv(22);
+  CHECK(uv.u * 2048 == doctest::Approx(96.5f));
+  CHECK(uv.v * 1024 == doctest::Approx(96.5f));
+  CHECK(uv.w * 2048 == doctest::Approx(95.0f));
+  CHECK(uv.h * 1024 == doctest::Approx(95.0f));
+  CHECK(pic::cell_uv(210).w == 0.0f);
+}

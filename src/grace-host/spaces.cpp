@@ -173,6 +173,10 @@ void start(const grace::spaces::OwnSpace& own) {
   config.folder = std::filesystem::path(folder);
   config.log = &server_log;
   config.paired_wake = [] { hooks::wake(); };  // the sheet shows the device paired, and the file keeps it (G9)
+  // A mod's pictures for this PC's pages (D370): read on the server's worker, none while the player has them off.
+  config.pictures = [](std::string_view space, std::string_view key, std::string& out) {
+    return capture::read_picture(space, key, out);
+  };
 #if defined(GRACEUI_TEST_EXPORTS)
   g_test_pairing_lock.lock();
   config.network_addresses.assign(g_test_addresses.begin(), g_test_addresses.begin() + g_test_address_count);

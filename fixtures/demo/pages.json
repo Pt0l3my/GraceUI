@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 30,
+  "minor": 31,
   "categories": [
     {
       "id": "lanterns",

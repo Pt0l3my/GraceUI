@@ -13,6 +13,7 @@
 #include "grace/serve/files.h"
 #include "island.h"
 #include "json_text.h"
+#include "pictures.h"
 
 #ifndef GRACE_DEV_VERSION
 #error "GRACE_DEV_VERSION is GraceUI's version, from CMakeLists.txt"
@@ -129,6 +130,9 @@ bool load(const HostOptions& options, Loaded& out, std::string& why) {
         why = space.origin + ": its id, " + space.id + ", is " + other.origin + "'s too";
         return false;
       }
+    }
+    if (source.builtin.empty()) {
+      out.folders[space.id] = source.folder;  // its sample pictures, pictures/<key>.jpg (D370)
     }
     out.spaces.push_back(std::move(space));
   }
@@ -735,6 +739,15 @@ bool DevHost::start(const HostOptions& options, std::string& why) {
   config.folder = loaded_.web_from_folder ? options.web : std::filesystem::path();
   config.memory_files = loaded_.web_files;
   config.timings = options.timings;
+  // Pictures (D370): an author's samples from its folder; the demo space's drawn; none for any other space.
+  config.pictures = [folders = loaded_.folders](std::string_view space, std::string_view key, std::string& out) {
+    if (const auto found = folders.find(std::string(space)); found != folders.end()) {
+      out = folder_picture(found->second, key);
+    } else if (space == "demo") {
+      out = demo_picture(key);
+    }
+    return !out.empty();
+  };
   config.log = [this](serve::LogLevel level, std::string_view line) {
     say(level == serve::LogLevel::error     ? Out::error
         : level == serve::LogLevel::warning ? Out::warning

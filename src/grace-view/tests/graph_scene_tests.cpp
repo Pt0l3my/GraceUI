@@ -82,6 +82,28 @@ TEST_CASE("a graph's body is read whole or left out, as the browser reads it (D3
 }
 
 // The same cases as web/tests/unit/graph-view.test.ts, "a body in parts".
+TEST_CASE("a node's image (1.31) is a picture key, or let go and the node kept, as the browser reads it") {
+  const Json body = Json::parse(R"({"nodes": [
+    {"id": "a", "kind": "event", "label": "Kept", "t": 0, "image": "j3.s41"},
+    {"id": "b", "kind": "event", "label": "Capital", "t": 1, "image": "J3.s41"},
+    {"id": "c", "kind": "event", "label": "A device", "t": 2, "image": "nul.s1"},
+    {"id": "d", "kind": "event", "label": "A slash", "t": 3, "image": "j3/s41"},
+    {"id": "e", "kind": "event", "label": "Not a string", "t": 4, "image": 41},
+    {"id": "f", "kind": "event", "label": "A device's name inside", "t": 5, "image": "j3.con"},
+    {"id": "g", "kind": "event", "label": "com10 is no device", "t": 6, "image": "com10"}
+  ]})");
+  const GraphBody read = read_graph_body(info_of(false), body);
+  REQUIRE(read.nodes.size() == 7);
+  const std::vector<std::string> want = {"j3.s41", "", "", "", "", "j3.con", "com10"};
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    CHECK(read.nodes[i].image == want[i]);
+  }
+  CHECK_FALSE(picture_key(std::string(65, 'a')));
+  CHECK(picture_key(std::string(64, 'a')));
+  CHECK_FALSE(picture_key("lpt9"));
+  CHECK(picture_key("lpt"));
+}
+
 TEST_CASE("chains (1.30): whole or left out, the first of an id, across the parts; a node's chain let go if none "
           "holds it") {
   const grace::protocol::GraphInfo year = info_of(true);

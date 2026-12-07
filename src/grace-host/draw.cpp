@@ -87,8 +87,9 @@ constexpr UINT kSlots = 4;  // frames GraceUI may have on the GPU at once (EST, 
 constexpr UINT kMaxBuffers = DXGI_MAX_SWAP_CHAIN_BUFFERS;
 // The shader-visible heap: the atlas, then one descriptor for each texture slot (1 + its slot), then the DX12 backend's.
 constexpr UINT kTextureDescriptors = grace::abi::kMaxTextures;
-// Then two for each of GraceUI's map textures (D304): the one drawn, and the next while it is copied.
-constexpr UINT kMapDescriptors = 2 * kMapTextures;
+// Then two for each of GraceUI's map textures (D304) and the picture batch's (D371): the one drawn, and the next while
+// it is copied.
+constexpr UINT kMapDescriptors = 2 * kTextureSlots;
 // Then GraceUI's own frame, read by the HDR composite (D321).
 constexpr UINT kFrameDescriptor = 1 + kTextureDescriptors + kMapDescriptors;
 constexpr UINT kSrvDescriptors = kFrameDescriptor + 1 + 16;
@@ -832,7 +833,7 @@ struct MapSlot {
   std::uint32_t next_width = 0;
   std::uint32_t next_height = 0;
 };
-constinit MapSlot g_maps[kMapTextures];
+constinit MapSlot g_maps[kTextureSlots];
 
 UINT map_descriptor(std::uint32_t slot, int buffer) noexcept {
   return 1 + kTextureDescriptors + 2 * slot + static_cast<UINT>(buffer);
@@ -841,7 +842,7 @@ UINT map_descriptor(std::uint32_t slot, int buffer) noexcept {
 // The offers waiting whose slot has no copy under way, recorded into the upload list; answers how many.
 std::uint32_t record_maps() {
   std::uint32_t recorded = 0;
-  for (std::uint32_t slot = 0; slot < kMapTextures; ++slot) {
+  for (std::uint32_t slot = 0; slot < kTextureSlots; ++slot) {
     MapSlot& map = g_maps[slot];
     if (map.next >= 0 || map.phase.load(std::memory_order_acquire) != 1 || map.pixels == nullptr) {
       continue;
@@ -868,7 +869,8 @@ std::uint32_t record_maps() {
     map.next_width = width;
     map.next_height = height;
     ++recorded;
-    state::map_uploads.fetch_add(1, std::memory_order_relaxed);  // G26's upload counter
+    // G26's upload counter, and G47's for the picture batch: each counted (invariant 11).
+    (slot == kPictureSlot ? state::picture_uploads : state::map_uploads).fetch_add(1, std::memory_order_relaxed);
   }
   return recorded;
 }
@@ -877,7 +879,7 @@ std::uint32_t record_maps() {
 // it; answers whether an offer waits for the next batch.
 bool update_maps() {
   bool waiting = false;
-  for (std::uint32_t slot = 0; slot < kMapTextures; ++slot) {
+  for (std::uint32_t slot = 0; slot < kTextureSlots; ++slot) {
     MapSlot& map = g_maps[slot];
     if (map.next >= 0 && map.gpu[map.next].copied_after != 0 && fence_passed(map.gpu[map.next].copied_after)) {
       release(map.gpu[map.next].upload);
@@ -1024,7 +1026,7 @@ ImTextureID texture_of(std::uint64_t id) noexcept {
   if (id == grace::abi::kAtlasTexture) {
     return static_cast<ImTextureID>(g.atlas_gpu.ptr);
   }
-  if (id >= kMapTextureBase && id < kMapTextureBase + kMapTextures) {
+  if (id >= kMapTextureBase && id < kMapTextureBase + kTextureSlots) {
     const auto slot = static_cast<std::uint32_t>(id - kMapTextureBase);
     const MapSlot& map = g_maps[slot];
     if (map.shown < 0 || map.gpu[map.shown].resource == nullptr) {
@@ -2522,7 +2524,7 @@ bool in_present_callback() noexcept { return t_in_callback; }
 
 bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,
                std::uint32_t serial) noexcept {
-  if (slot >= kMapTextures || width == 0 || height == 0 || pixels.size() != std::size_t{width} * height * 4) {
+  if (slot >= kTextureSlots || width == 0 || height == 0 || pixels.size() != std::size_t{width} * height * 4) {
     return false;
   }
   MapSlot& map = g_maps[slot];
@@ -2543,7 +2545,7 @@ bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint3
 }
 
 std::uint32_t map_drawable(std::uint32_t slot) noexcept {
-  return slot < kMapTextures ? g_maps[slot].drawable.load(std::memory_order_acquire) : 0;
+  return slot < kTextureSlots ? g_maps[slot].drawable.load(std::memory_order_acquire) : 0;
 }
 
 void reclaim_maps() noexcept {
@@ -2568,8 +2570,8 @@ HdrState hdr_state() noexcept {
 
 std::uint32_t maps_drawn() noexcept {
   std::uint32_t n = 0;
-  for (const MapSlot& map : g_maps) {
-    n += map.drawable.load(std::memory_order_acquire) != 0 ? 1 : 0;
+  for (std::uint32_t slot = 0; slot < kMapTextures; ++slot) {
+    n += g_maps[slot].drawable.load(std::memory_order_acquire) != 0 ? 1 : 0;
   }
   return n;
 }

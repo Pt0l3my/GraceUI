@@ -351,6 +351,26 @@ class PageView {
     std::shared_ptr<const ReliefField> relief;  // with ready: the land it is drawn on (MapImage::relief)
   };
   void set_map_texture(std::string_view map, const MapTexture& texture);
+  // ---- A graph's pictures in game (G47, proposal 0021 §3.5, D371). When a page with a graph whose nodes name pictures
+  // opens, the host composes the thumbnails of the newest 210 of them into one texture of its own and hands it here
+  // with each picture's part of it: a node whose picture is in it wears it as its face, cut to a disc inside its rim,
+  // and its step in a row as a small rounded square. The rest keep their bodies (invariant 2: nothing in their place).
+  struct GraphPictureWant {
+    std::string graph;              // the graph's id, in the space's page data
+    std::string topic;              // the topic its body was read from: a scope's member on a scoped page (D365)
+    std::vector<std::string> keys;  // the pictures its nodes name, newest first by time, each once, at most 210
+    bool operator==(const GraphPictureWant&) const = default;
+  };
+  // The open page's graphs whose bodies are whole (their topic and every part named published) and that name a
+  // picture, in the page's order; none while graphs are drawn plain (D362).
+  std::vector<GraphPictureWant> graph_picture_wants() const;
+  struct GraphPictures {
+    std::uint64_t texture = 0;                       // the host's texture; 0, none: every node keeps its body
+    std::map<std::string, Rect, std::less<>> cells;  // each picture's part of it, in its fractions
+  };
+  void set_graph_pictures(std::string_view graph, GraphPictures pictures);
+  // The faces and the rows' pictures the last layout drew (the test build's and the tests').
+  std::size_t graph_faces_drawn() const noexcept { return graph_faces_drawn_; }
   // The map whose moving has begun (Enter on it), or empty.
   const std::string& moving_map() const noexcept { return moving_map_; }
   // The graph being explored (Enter on it, D362), or empty; and a graph's status line: its focused node in words, or
@@ -727,6 +747,7 @@ class PageView {
     std::vector<GraphLinkAt> links;    // between the layout's nodes
     std::vector<std::vector<std::size_t>> neighbours;  // each once, in order, as the browser's
     std::vector<std::vector<std::size_t>> steps;       // each chain's steps, its strand's order (1.30)
+    std::vector<std::string> picture_keys;  // the pictures its nodes name, newest first, at most 210 (G47, D371)
     std::string framed;  // the chain the player framed (proposal 0021 §2.5): the others fall back; empty for none
     struct StepHit {
       Rect r;
@@ -755,6 +776,8 @@ class PageView {
   std::map<std::string, GraphState, std::less<>> graph_state_;
   std::vector<std::string_view> graph_keys_;  // a graph's part keys, reused each frame (D364)
   std::string graph_member_;                  // <family>/<key>, reused likewise
+  std::map<std::string, GraphPictures, std::less<>> graph_pictures_;  // by graph id (G47, D371)
+  std::size_t graph_faces_drawn_ = 0;
   std::string moving_graph_;
   std::string dragging_graph_;
   bool panning_graph_ = false;

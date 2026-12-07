@@ -566,6 +566,10 @@
         "paragraph": "Keep it cool and dark, in the store room, sealed."
       },
       {
+        "quote": "A cold store keeps oil sweet through a long winter.",
+        "by": "Orla Venn, keeper of the North light"
+      },
+      {
         "code": "store room   rapeseed  12 jars\nstore room   olive      4 jars"
       }
     ]
@@ -1142,18 +1146,18 @@
       {"id": "person-10", "kind": "person", "label": "Rook Pellam", "t": 1390, "group": "harbour", "chain": "keeper.person-10", "tip": "Met at Fish steps"},
       {"id": "story-01", "kind": "story", "label": "A keeper's oath", "t": 720, "group": "north", "chain": "keeper.person-00", "tip": "A stage seen"},
       {"id": "story-03", "kind": "story", "label": "Lights on the road", "t": 720, "group": "road", "chain": "keeper.person-00", "tip": "A stage seen"},
-      {"id": "event-00", "kind": "talk", "label": "A lamp lit", "t": 200, "group": "north", "chain": "keeper.person-00", "tip": "With Orla Venn, at North light"},
-      {"id": "event-01", "kind": "event", "label": "A storm over the wall", "t": 726, "group": "road", "chain": "keeper.person-07", "tip": "With Mira Fenn, at Toll house"},
-      {"id": "event-02", "kind": "event", "label": "A long talk", "t": 1012, "group": "north", "chain": "keeper.person-02", "tip": "With Ada Marsh, at Gull rock"},
-      {"id": "event-03", "kind": "event", "label": "A gift of oil", "t": 1298, "group": "tower", "chain": "keeper.person-09", "tip": "With Edda Lowe, at Lamp store"},
-      {"id": "event-04", "kind": "talk", "label": "A fight at the weir", "t": 1584, "group": "tower", "chain": "keeper.person-04", "tip": "With Wren Ashby, at Bell tower"},
-      {"id": "event-05", "kind": "event", "label": "A bell heard", "t": 1870, "group": "road", "chain": "keeper.person-11", "tip": "With Sabine Orr, at Mile stone"},
-      {"id": "event-06", "kind": "event", "label": "A lamp gone dark", "t": 2156, "group": "road", "chain": "keeper.person-06", "tip": "With Ivo Tarn, at Old road"},
-      {"id": "event-07", "kind": "event", "label": "A trade at the toll", "t": 2442, "group": "marsh", "chain": "keeper.person-01", "tip": "With Tamsin Reed, at Eel weir"},
-      {"id": "event-08", "kind": "talk", "label": "A fall from the steps", "t": 2728, "group": "marsh", "chain": "keeper.person-08", "tip": "With Cass Dunmore, at Reed marsh"},
-      {"id": "event-09", "kind": "event", "label": "A wick trimmed", "t": 3014, "group": "harbour", "chain": "keeper.person-03", "tip": "With Bram Holt, at Old crane"},
-      {"id": "event-10", "kind": "event", "label": "A lamp lit", "t": 3300, "group": "harbour", "chain": "keeper.person-10", "tip": "With Rook Pellam, at Fish steps"},
-      {"id": "event-11", "kind": "event", "label": "A storm over the wall", "t": 3586, "group": "harbour", "chain": "keeper.person-05", "tip": "With Hale Corrin, at Harbour wall"}
+      {"id": "event-00", "kind": "talk", "label": "A lamp lit", "t": 200, "group": "north", "chain": "keeper.person-00", "tip": "With Orla Venn, at North light", "image": "spring.event-00"},
+      {"id": "event-01", "kind": "event", "label": "A storm over the wall", "t": 726, "group": "road", "chain": "keeper.person-07", "tip": "With Mira Fenn, at Toll house", "image": "spring.event-01"},
+      {"id": "event-02", "kind": "event", "label": "A long talk", "t": 1012, "group": "north", "chain": "keeper.person-02", "tip": "With Ada Marsh, at Gull rock", "image": "spring.event-02"},
+      {"id": "event-03", "kind": "event", "label": "A gift of oil", "t": 1298, "group": "tower", "chain": "keeper.person-09", "tip": "With Edda Lowe, at Lamp store", "image": "spring.event-03"},
+      {"id": "event-04", "kind": "talk", "label": "A fight at the weir", "t": 1584, "group": "tower", "chain": "keeper.person-04", "tip": "With Wren Ashby, at Bell tower", "image": "spring.event-04"},
+      {"id": "event-05", "kind": "event", "label": "A bell heard", "t": 1870, "group": "road", "chain": "keeper.person-11", "tip": "With Sabine Orr, at Mile stone", "image": "spring.event-05"},
+      {"id": "event-06", "kind": "event", "label": "A lamp gone dark", "t": 2156, "group": "road", "chain": "keeper.person-06", "tip": "With Ivo Tarn, at Old road", "image": "spring.event-06"},
+      {"id": "event-07", "kind": "event", "label": "A trade at the toll", "t": 2442, "group": "marsh", "chain": "keeper.person-01", "tip": "With Tamsin Reed, at Eel weir", "image": "spring.event-07"},
+      {"id": "event-08", "kind": "talk", "label": "A fall from the steps", "t": 2728, "group": "marsh", "chain": "keeper.person-08", "tip": "With Cass Dunmore, at Reed marsh", "image": "spring.event-08"},
+      {"id": "event-09", "kind": "event", "label": "A wick trimmed", "t": 3014, "group": "harbour", "chain": "keeper.person-03", "tip": "With Bram Holt, at Old crane", "image": "spring.event-09"},
+      {"id": "event-10", "kind": "event", "label": "A lamp lit", "t": 3300, "group": "harbour", "chain": "keeper.person-10", "tip": "With Rook Pellam, at Fish steps", "image": "spring.event-10"},
+      {"id": "event-11", "kind": "event", "label": "A storm over the wall", "t": 3586, "group": "harbour", "chain": "keeper.person-05", "tip": "With Hale Corrin, at Harbour wall", "image": "spring.event-11"}
     ],
     "links": [
       {"from": "person-00", "to": "place-00", "kind": "met"},

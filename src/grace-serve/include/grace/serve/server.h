@@ -34,6 +34,7 @@
 
 #include "grace/serve/files.h"
 #include "grace/serve/pairing.h"
+#include "grace/serve/pictures.h"
 #include "grace/serve/space.h"
 #include "grace/serve/tiles.h"
 
@@ -118,6 +119,10 @@ struct ServerConfig {
   std::function<void()> paired_wake;
   // The tile cache's entries at most, a none's included (D299 as amended); tests set it low.
   std::size_t tile_cache_entries = kTileCacheEntries;
+  // A space's picture (D370): the bytes of the JPEG its mod keeps under `key`, read on the server's worker, at most
+  // kMaxPictureBytes; false for none (no such picture, or the player turned the mod's pictures off). Called only for a
+  // registered space and a picture key, from this PC's own pages; empty, the picture route answers 404.
+  std::function<bool(std::string_view space, std::string_view key, std::string& out)> pictures;
 };
 
 enum class StartResult : std::uint8_t {
@@ -153,6 +158,11 @@ struct ServerStats {
   std::size_t tiles_sent = 0;        // answered 200 with bytes
   std::size_t tiles_none = 0;        // answered 204: none, or timed out
   std::size_t tiles_refused = 0;     // answered 404, 503 or refused by a check
+  // The picture route (D370): counts alone, never a picture, a key or a space.
+  std::size_t pictures_sent = 0;     // answered 200 with a JPEG
+  std::size_t pictures_none = 0;     // answered 404: none kept, or the mod's pictures off
+  std::size_t pictures_refused = 0;  // refused by a check, a paired device's, or the worker busy (503)
+  std::size_t pictures_reading = 0;  // asked of the worker and not yet taken back
   std::size_t tile_cache_bytes = 0;  // held in the cache now
   std::size_t tile_cache_entries = 0;  // and its entries, a none's included
   // §8 (D345): the times the I/O thread woke from its wait. With nothing due (no connection, no live upload ticket,

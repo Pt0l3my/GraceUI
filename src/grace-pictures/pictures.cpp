@@ -155,10 +155,10 @@ void Queue::drop_mod(std::uint64_t mod) {
 void Store::put(std::string_view key, std::uint64_t bytes) {
   const auto found = sizes_.find(key);
   if (found != sizes_.end()) {
-    bytes_ -= found->second;
-    found->second = bytes;
+    bytes_ -= found->second.bytes;
+    found->second = Kept{bytes, ++stamped_};
   } else {
-    sizes_.emplace(std::string(key), bytes);
+    sizes_.emplace(std::string(key), Kept{bytes, ++stamped_});
   }
   bytes_ += bytes;
 }
@@ -166,7 +166,7 @@ void Store::put(std::string_view key, std::uint64_t bytes) {
 std::vector<std::string> Store::forget(std::string_view prefix) {
   std::vector<std::string> gone;
   for (auto at = sizes_.lower_bound(prefix); at != sizes_.end() && at->first.compare(0, prefix.size(), prefix) == 0;) {
-    bytes_ -= at->second;
+    bytes_ -= at->second.bytes;
     gone.push_back(at->first);
     at = sizes_.erase(at);
   }
@@ -178,11 +178,16 @@ bool Store::drop(std::string_view key) noexcept {
   if (found == sizes_.end()) {
     return false;
   }
-  bytes_ -= found->second;
+  bytes_ -= found->second.bytes;
   sizes_.erase(found);
   return true;
 }
 
 bool Store::has(std::string_view key) const { return sizes_.find(key) != sizes_.end(); }
+
+std::uint64_t Store::stamp(std::string_view key) const {
+  const auto found = sizes_.find(key);
+  return found == sizes_.end() ? 0 : found->second.stamp;
+}
 
 }  // namespace grace::pictures

@@ -120,7 +120,8 @@ serif = "EB Garamond"
 sans = "Noto Sans"
 mono = "Noto Sans Mono"
 
-# ---- Type scale (§3.5): CSS px at 1080p and scale 100%; tracking in em; case "none" or "upper".
+# ---- Type scale (§3.5): CSS px at 1080p and scale 100%; tracking in em; case "none" or "upper"; style "normal" or
+# "italic", the serif's alone (EB Garamond Italic, D241): a document's quotation (1.31, D372).
 
 [type]
 "display.xl" = { font = "display", size = 40, line = 44, weight = 500, tracking = 0.04 }
@@ -128,6 +129,7 @@ mono = "Noto Sans Mono"
 "display.md" = { font = "display", size = 22, line = 28, weight = 600, tracking = 0.02 }
 "title" = { font = "serif", size = 19, line = 26, weight = 600 }
 "prose" = { font = "serif", size = 17, line = 26, weight = 400 }
+"quote" = { font = "serif", size = 17, line = 26, weight = 400, style = "italic" }
 "rail" = { font = "serif", size = 17, line = 24, weight = 500 }
 "ui" = { font = "sans", size = 15, line = 22, weight = 400 }
 "ui.sm" = { font = "sans", size = 13.5, line = 20, weight = 400 }

@@ -435,20 +435,22 @@ struct Type {
   int weight;
   float tracking;  // in em
   bool upper;
+  bool italic = false;  // the serif's italic alone
 };
 
 namespace type {
-inline constexpr Type display_xl{Font::display, 40.0f, 44.0f, 500, 0.04f, false};
-inline constexpr Type display_lg{Font::display, 30.0f, 36.0f, 500, 0.03f, false};
-inline constexpr Type display_md{Font::display, 22.0f, 28.0f, 600, 0.02f, false};
-inline constexpr Type title{Font::serif, 19.0f, 26.0f, 600, 0.0f, false};
-inline constexpr Type prose{Font::serif, 17.0f, 26.0f, 400, 0.0f, false};
-inline constexpr Type rail{Font::serif, 17.0f, 24.0f, 500, 0.0f, false};
-inline constexpr Type ui{Font::sans, 15.0f, 22.0f, 400, 0.0f, false};
-inline constexpr Type ui_sm{Font::sans, 13.5f, 20.0f, 400, 0.0f, false};
-inline constexpr Type tab{Font::sans, 13.0f, 18.0f, 600, 0.1f, true};
-inline constexpr Type eyebrow{Font::sans, 12.0f, 16.0f, 600, 0.14f, true};
-inline constexpr Type num{Font::mono, 14.0f, 20.0f, 400, 0.0f, false};
+inline constexpr Type display_xl{Font::display, 40.0f, 44.0f, 500, 0.04f, false, false};
+inline constexpr Type display_lg{Font::display, 30.0f, 36.0f, 500, 0.03f, false, false};
+inline constexpr Type display_md{Font::display, 22.0f, 28.0f, 600, 0.02f, false, false};
+inline constexpr Type title{Font::serif, 19.0f, 26.0f, 600, 0.0f, false, false};
+inline constexpr Type prose{Font::serif, 17.0f, 26.0f, 400, 0.0f, false, false};
+inline constexpr Type quote{Font::serif, 17.0f, 26.0f, 400, 0.0f, false, true};
+inline constexpr Type rail{Font::serif, 17.0f, 24.0f, 500, 0.0f, false, false};
+inline constexpr Type ui{Font::sans, 15.0f, 22.0f, 400, 0.0f, false, false};
+inline constexpr Type ui_sm{Font::sans, 13.5f, 20.0f, 400, 0.0f, false, false};
+inline constexpr Type tab{Font::sans, 13.0f, 18.0f, 600, 0.1f, true, false};
+inline constexpr Type eyebrow{Font::sans, 12.0f, 16.0f, 600, 0.14f, true, false};
+inline constexpr Type num{Font::mono, 14.0f, 20.0f, 400, 0.0f, false, false};
 }  // namespace type
 
 // Every type token by its role, in the order of kTypes.
@@ -458,6 +460,7 @@ enum class TypeRole : std::uint8_t {
   display_md,
   title,
   prose,
+  quote,
   rail,
   ui,
   ui_sm,
@@ -465,9 +468,9 @@ enum class TypeRole : std::uint8_t {
   eyebrow,
   num,
 };
-inline constexpr int kTypeCount = 11;
-inline constexpr Type kTypes[] = {type::display_xl, type::display_lg, type::display_md, type::title, type::prose, type::rail, type::ui, type::ui_sm, type::tab, type::eyebrow, type::num};
-inline constexpr const char* kTypeName[] = {"display.xl", "display.lg", "display.md", "title", "prose", "rail", "ui", "ui.sm", "tab", "eyebrow", "num"};
+inline constexpr int kTypeCount = 12;
+inline constexpr Type kTypes[] = {type::display_xl, type::display_lg, type::display_md, type::title, type::prose, type::quote, type::rail, type::ui, type::ui_sm, type::tab, type::eyebrow, type::num};
+inline constexpr const char* kTypeName[] = {"display.xl", "display.lg", "display.md", "title", "prose", "quote", "rail", "ui", "ui.sm", "tab", "eyebrow", "num"};
 
 inline constexpr float kSpace[] = {2.0f, 4.0f, 8.0f, 12.0f, 16.0f, 20.0f, 24.0f, 32.0f, 40.0f, 48.0f, 64.0f};
 

@@ -4601,7 +4601,8 @@ void run_menu(const std::wstring& dll) {
   }
   const GraceUiTestState warm = grace.state();
   const GraceUiTestMenu faces = grace.menu();
-  check(warm.atlas_ready == 1 && warm.faces_baked == 1 && faces.faces == 11 &&
+  check(warm.atlas_ready == 1 && warm.faces_baked == 1 &&
+            faces.faces == static_cast<std::uint32_t>(grace::tokens::kTypeCount) &&  // a face a role (12 from D372)
             std::fabs(faces.baked_scale - 1.25f) < 0.001f,
         "menu's faces",
         "the atlas, %ux%u, holds the notices' face and the menu's %u, one a type role, baked at %.2f, the effective "
@@ -6171,6 +6172,9 @@ void run_menu_graph(const std::wstring& dll) {
     if (i % 3 == 0) {
       year["nodes"].back()["chain"] = "keeper.orla";
     }
+    if (i < 7) {
+      year["nodes"].back()["image"] = "year.n" + std::to_string(i);  // the first six captured below, the seventh never
+    }
     year["links"].push_back(Json::object({{"from", id}, {"to", i % 3 == 0 ? "place-00" : "place-01"}, {"kind", "at"}}));
     if (i > 0) {
       year["links"].push_back(Json::object({{"from", "night-" + std::to_string(i - 1)}, {"to", id}, {"kind", "then"}}));
@@ -6238,6 +6242,40 @@ void run_menu_graph(const std::wstring& dll) {
     return false;
   };
 
+  // 0. The demo mod's pictures (ABI 1.17, D369): the game's frame captured under six of the keys its nights name, one
+  // at a time, each end polled while the game presents, before the menu first opens (G47, D371).
+  const auto take_picture = [&](const char* key) {
+    GraceUiCaptureRequest request{};
+    request.size = sizeof request;
+    request.key = key;
+    request.key_length = std::strlen(key);
+    std::uint64_t ticket = 0;
+    if (table->capture(demo.answer.consumer, &request, &ticket) != GRACEUI_OK) {
+      return false;
+    }
+    char buffer[4096];
+    for (int i = 0; i < 600; ++i) {
+      for (int polls = 0; polls < 64; ++polls) {
+        GraceUiEvent event{};
+        event.size = sizeof event;
+        event.frame = buffer;
+        event.frame_capacity = sizeof buffer;
+        if (table->poll(demo.answer.consumer, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+          break;
+        }
+        if (event.kind == GRACEUI_EVENT_CAPTURED && event.ticket == ticket) {
+          return event.capture_status == GRACEUI_CAPTURE_OK;
+        }
+      }
+      frames(game, 1);
+      Sleep(5);
+    }
+    return false;
+  };
+  int captured = 0;
+  for (int i = 0; i < 6; ++i) {
+    captured += take_picture(("year.n" + std::to_string(i)).c_str()) ? 1 : 0;
+  }
   // 1. F5 opens the menu on the demo space; the rail is walked to Records' last page, The year.
   press(window, VK_F5, kScanF5);
   GraceUiTestMenu menu = menu_after(game, grace, 0);
@@ -6284,6 +6322,30 @@ void run_menu_graph(const std::wstring& dll) {
         part_watched ? "watched and published" : "NOT WATCHED", legend ? "drawn" : "NOT DRAWN",
         on_graph.c_str(), offered ? "shown" : "NOT SHOWN",
         logged("no room for the map's marks") ? "HAD NO ROOM FOR THE SPRITES" : "held its sprites");
+  // 2b. Its pictures (G47, D371): the six kept, composed into one batch at the page's opening and uploaded once,
+  // worn as faces in the graph and in Orla Venn's row; the seventh's node keeps its body.
+  const auto batch_shown = [&](std::uint32_t uploads) {
+    for (int i = 0; i < 300; ++i) {
+      const GraceUiTestState st = grace.state();
+      if (st.picture_uploads >= uploads && st.pictures_drawn == 1 && grace.menu().picture_cells == 6 &&
+          grace.menu().picture_faces > 0) {
+        return true;
+      }
+      serve_mod();
+      frames(game, 1);
+      Sleep(10);
+    }
+    return false;
+  };
+  const bool faces_shown = batch_shown(1);
+  frames(game, 4);
+  const GraceUiTestMenu faced = grace.menu();
+  const std::uint32_t first_uploads = grace.state().picture_uploads;
+  check(captured == 6 && faces_shown && first_uploads == 1 && faced.picture_cells == 6 && faced.picture_faces >= 2,
+        "graph: its nodes' pictures composed into one batch at the page's opening, uploaded once and worn as faces "
+        "(G47, D371)",
+        "captured %d of 6; the batch %s; uploads %u (want 1); its pictures %u of 6; faces and row pictures drawn %u",
+        captured, faces_shown ? "drawn" : "NOT DRAWN", first_uploads, faced.picture_cells, faced.picture_faces);
   // 3. Enter explores it; → three times: North light, Orla Venn, then (the talks hidden) the Harbour wall; Enter opens
   // its lamp below the graph. The list stays within the menu's reach and the menu stays on.
   press(window, VK_RETURN, 0x1C);
@@ -6392,6 +6454,38 @@ void run_menu_graph(const std::wstring& dll) {
         long_drawn.off == 0 ? "on" : "TURNED OFF", long_drawn.vertices, slowest);
   press(window, VK_ESCAPE, kScanEscape);
   press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_F5, kScanF5);
+  frames(game, 2);
+  // 5. The menu opened again on the year, its pictures as they were: the batch drawn serves, nothing uploaded (G47).
+  // Then one of them captured again while the menu is closed: the next opening composes and uploads it once more.
+  const auto reopen = [&] {
+    press(window, VK_F5, kScanF5);
+    for (int i = 0; i < 60 && std::string_view(grace.menu().page) != "demo.year"; ++i) {
+      serve_mod();
+      frames(game, 1);
+      Sleep(10);
+    }
+  };
+  reopen();
+  const bool again_shown = batch_shown(1);
+  for (int i = 0; i < 30; ++i) {  // time for an upload that should not come
+    serve_mod();
+    frames(game, 1);
+  }
+  const std::uint32_t again_uploads = grace.state().picture_uploads;
+  const std::string again_page = grace.menu().page;
+  press(window, VK_F5, kScanF5);
+  frames(game, 2);
+  const bool recaptured = take_picture("year.n1");
+  reopen();
+  const bool changed_shown = batch_shown(2);
+  const std::uint32_t changed_uploads = grace.state().picture_uploads;
+  check(again_page == "demo.year" && again_shown && again_uploads == 1 && recaptured && changed_shown &&
+            changed_uploads == 2,
+        "graph: its batch uploaded again only at an opening after a picture it names changed (G47, D371)",
+        "opened again on %s; its batch %s, uploads %u (want 1); a picture captured again %s; at the next opening the "
+        "batch %s, uploads %u (want 2)", again_page.c_str(), again_shown ? "drawn" : "NOT DRAWN", again_uploads,
+        recaptured ? "yes" : "NO", changed_shown ? "drawn" : "NOT DRAWN", changed_uploads);
   press(window, VK_F5, kScanF5);
   frames(game, 2);
 }

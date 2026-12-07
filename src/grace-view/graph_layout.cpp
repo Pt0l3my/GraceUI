@@ -29,6 +29,20 @@ bool graph_id(const std::string& id) {
   });
 }
 
+bool picture_key(const std::string& key) {
+  if (key.empty() || key.size() > 64 || !std::all_of(key.begin(), key.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+      })) {
+    return false;
+  }
+  const std::string stem = key.substr(0, key.find('.'));
+  if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") {
+    return false;
+  }
+  return !(stem.size() == 4 && (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) && stem[3] >= '0' &&
+           stem[3] <= '9');
+}
+
 std::vector<GraphNodeIn> graph_accepted(const std::vector<std::string>& kinds, const std::vector<GraphNodeIn>& nodes) {
   const std::set<std::string> declared(kinds.begin(), kinds.end());
   std::set<std::string> seen;

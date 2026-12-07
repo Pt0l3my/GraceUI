@@ -287,6 +287,32 @@ TEST_CASE("the code pairs once, within its time, and is void after five wrong tr
   }
 }
 
+TEST_CASE("a paired device never gets a picture, which is this PC's alone (D370)") {
+  std::atomic<int> read{0};
+  Fixture::Options options = home_options();
+  options.pictures = [&](std::string_view, std::string_view, std::string& out) {
+    read.fetch_add(1);
+    out = "picture";
+    return true;
+  };
+  Fixture f(options);
+  REQUIRE(network_on(f));
+  const std::string device = pair(f);
+  REQUIRE_FALSE(device.empty());
+  const std::string request_line = "GET /api/picture/demo/j3.s41 HTTP/1.1\r\nHost: " + home_host(f.port) +
+                                   "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: no-cors\r\n"
+                                   "Sec-Fetch-Dest: image\r\n" + device_cookie(device) + "\r\n";
+  CHECK(request_ipv4(kHome, f.port, request_line).status == 404);
+  CHECK(read.load() == 0);
+  CHECK(f.server.stats().pictures_refused == 1);
+  // This PC's own page gets it.
+  const Reply own = request(f.port, plain_get(f.port, "/api/picture/demo/j3.s41",
+                                              "Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: no-cors\r\n"
+                                              "Sec-Fetch-Dest: image\r\nCookie: en_session=" + f.cookie() + "\r\n"));
+  CHECK(own.status == 200);
+  CHECK(read.load() == 1);
+}
+
 TEST_CASE("a paired device opens the page, a ticket and a WebSocket on its listener alone (G9)") {
   Fixture f(home_options());
   REQUIRE(network_on(f));

@@ -18,6 +18,20 @@ import { FixtureSpace } from "../../src/transport/fixture-space.ts";
 import { ISLAND, islandHeightTile, islandImageTile } from "../../src/map/island.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
+// A picture of our own making (D370): a lamp at dusk, 32 by 24 pixels, as the demo's spring steps' faces.
+const PICTURE_JPEG =
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYn" +
+  "KSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo" +
+  "KCgoKCgoKCj/wAARCAAYACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUF" +
+  "BAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW" +
+  "V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi" +
+  "4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC" +
+  "AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm" +
+  "Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq" +
+  "8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDw77M3pVvTdHu9Sult7OIySHsK3fK0/wD5/rT/AL/L/jXReBtb0zw7rK3cl1ZunQ/vl4/W" +
+  "uupiWotxV2dscOm9WcLrHh+/0iYRX0JjY9PQ1n/Zm9K9Z+I3ijS/FN9HLFc2aKvOfNUZ/WuO8rT/APn+tP8Av8v+NTRxLlBOasxz" +
+  "w8U9GcJRRRWx5AUUUUAf/9k=";
+
 export const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
   "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
@@ -53,6 +67,7 @@ export interface FakeHost {
   uploads: { name: string; bytes: Buffer }[];
   /** Every tile asked for (D299), its route's path, and the isle's revision the host answers at. */
   tiles: string[];
+  pictures: string[];  // the picture route's requests (D370)
   isleRevision: number;
   /** The view welcome names from the next connection on (1.9): this PC's browser, or a paired device. */
   setView(view: "browser" | "device"): void;
@@ -161,12 +176,32 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
     res.end(body);
   };
 
-  const host_ = { tiles: [] as string[], isleRevision: 1 };
+  const host_ = { tiles: [] as string[], pictures: [] as string[], isleRevision: 1 };
   const server = createServer((req, res) => {
     const path = req.url ?? "/";
     requests.push(`${req.method} ${path}`);
     if (req.headers.host !== host) {
       answer(res, 421, "Misdirected request");
+      return;
+    }
+    const picture = /^\/api\/picture\/([a-z0-9._-]{1,64})\/([a-z0-9._-]{1,64})$/.exec(path);
+    if (req.method === "GET" && picture !== null) {
+      // The picture route as the server answers it (D370): same-origin and the cookie; the demo's spring steps have one.
+      host_.pictures.push(path);
+      const site = req.headers["sec-fetch-site"];
+      if ((req.headers.origin !== undefined && req.headers.origin !== origin) || site !== "same-origin" ||
+          !hasCookie(req)) {
+        answer(res, 403, "Forbidden", "text/plain; charset=utf-8", { "Cache-Control": "no-store" });
+        return;
+      }
+      if (picture[1] !== "demo" || !picture[2]!.startsWith("spring.")) {
+        answer(res, 404, "Not found", "text/plain; charset=utf-8", { "Cache-Control": "no-store" });
+        return;
+      }
+      const bytes = Buffer.from(PICTURE_JPEG, "base64");
+      res.writeHead(200, { ...HEADERS, "Content-Type": "image/jpeg", "Content-Length": bytes.length,
+                           "Cache-Control": "no-store" });
+      res.end(bytes);
       return;
     }
     const tile = /^\/tiles\/([a-z0-9._-]+)\/([a-z0-9._-]+)\/(image|height)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)$/
@@ -407,6 +442,7 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
   return {
     origin, requests, received, spaces, refuse, bodies, uploads,
     tiles: host_.tiles,
+    pictures: host_.pictures,
     get isleRevision() {
       return host_.isleRevision;
     },

@@ -44,6 +44,29 @@ std::vector<std::uint8_t> encode_thumb(const Image& thumb);
 // sides or its check).
 bool decode_thumb(const std::uint8_t* bytes, std::size_t length, Image& out);
 
+// ---- The menu's batch (§3.5, G47, D371): the thumbnails of the newest 210 pictures a graph names, one a cell of 96 by
+// 96 pixels, 21 a row and 10 rows, in one RGBA8 texture of 2048 by 1024 pixels (8 MiB), uploaded once at the page's
+// opening. The cells fill from the top left, row by row, in the order the pictures are named; the rest is clear.
+inline constexpr std::uint32_t kBatchWidth = 2048;
+inline constexpr std::uint32_t kBatchHeight = 1024;
+inline constexpr std::uint32_t kBatchColumns = kBatchWidth / kThumbSide;  // 21
+inline constexpr std::uint32_t kBatchRows = kBatchHeight / kThumbSide;    // 10
+inline constexpr std::size_t kBatchCells = std::size_t{kBatchColumns} * kBatchRows;  // 210
+// A batch's pixels, all clear: kBatchWidth x kBatchHeight x 4.
+std::vector<std::uint8_t> empty_batch();
+// `thumb` (96 by 96) into cell `cell` of `batch`, opaque: false, with nothing written, for a cell past the last, a
+// batch that is not kBatchWidth x kBatchHeight x 4, or a thumbnail of another size.
+bool put_cell(std::vector<std::uint8_t>& batch, std::size_t cell, const Image& thumb);
+// Cell `cell`'s part of the texture, in its fractions (u0, v0, width, height), half a texel in from each edge so that
+// a filtered read never takes its neighbour's colour; all 0 past the last cell.
+struct CellUv {
+  float u = 0;
+  float v = 0;
+  float w = 0;
+  float h = 0;
+};
+CellUv cell_uv(std::size_t cell) noexcept;
+
 // The picture's JPEG at `quality` (1 to 100), by stb_image_write; empty if it could not be made.
 inline constexpr int kJpegQuality = 85;
 std::vector<std::uint8_t> encode_jpeg(const Image& picture, int quality = kJpegQuality);

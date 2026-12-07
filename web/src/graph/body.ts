@@ -14,6 +14,16 @@ export const MAX_PARTS = 64;  // the members a body's parts name (D364)
 export const MAX_CHAINS = 256;  // a body's chains, across its parts (1.30)
 export const TITLE_MAX = 80;
 const PART_KEY = /^[a-z0-9._-]{1,32}$/;
+const PICTURE_KEY = /^[a-z0-9._-]{1,64}$/;
+const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
+
+/**
+ * A picture key of a space's (1.31, D369's rule, as grace-pictures' valid_key): 1 to 64 of a-z, 0-9, '.', '_' and '-',
+ * and not a name Windows keeps for a device before its first '.'.
+ */
+export function pictureKey(v: Json | undefined): v is string {
+  return typeof v === "string" && PICTURE_KEY.test(v) && !DEVICE.test(v.split(".", 1)[0] ?? "");
+}
 
 export interface GraphKind {
   id: string;
@@ -47,6 +57,7 @@ export interface GraphNode {
   chain?: string;  // its chain's id, one the bodies hold (1.30)
   detail?: string;
   tip?: string;
+  image?: string;  // a picture key of its space's (1.31): its face, where the picture is there to show
 }
 
 /** A chain (1.30, proposal 0021 §2.1): its steps are the nodes naming it, in order of time, then id. */
@@ -137,6 +148,7 @@ function listOf(body: Json | undefined, name: "nodes" | "links" | "chains"): Jso
  * the topic's own, an id seen before left out and the limits counted across them all (D364); a link may join nodes of
  * two bodies. Chains (1.30): at most 256 across the bodies, each {id, title, kind, detail?} whole, the first of an id;
  * a node's `chain` that is not a string leaves the node out, as a bad group does, and one no chain holds is let go.
+ * A node's `image` (1.31) is a picture key, or let go.
  */
 export function readGraphBody(info: GraphInfo, body: Json | undefined,
                               parts: readonly (Json | undefined)[] = []): GraphBody {
@@ -176,6 +188,7 @@ export function readGraphBody(info: GraphInfo, body: Json | undefined,
     if (info.detailFamily !== null && typeof n.detail === "string" && ID.test(n.detail)) node.detail = n.detail;
     const tip = words(n.tip, TIP_MAX);
     if (tip !== null) node.tip = tip;
+    if (pictureKey(n.image)) node.image = n.image;  // a key that is not one is let go: the node keeps its body
     raw.push(node);
   }
   const nodes = accepted(info.kinds.map((k) => k.id), raw) as GraphNode[];  // the same nodes the layout takes
