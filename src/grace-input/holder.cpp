@@ -2,6 +2,8 @@
 // and the close routine each take effect whole, or not at all.
 #include "grace/input/holder.h"
 
+#include <initializer_list>
+
 namespace grace::input {
 namespace {
 
@@ -66,6 +68,7 @@ Request Capture::request(std::uint16_t owner, Kind kind, std::uint8_t wants, con
     // Written before the holder exists, so that tick() never measures the new holder from an older time; a request that
     // loses the race below wrote a time no earlier than the winner's, which costs nothing.
     granted_at_.store(now_ms, std::memory_order_relaxed);
+    taken_at_.store(now_ms, std::memory_order_relaxed);
     if (state_.compare_exchange_weak(word, pack(next), std::memory_order_acq_rel, std::memory_order_acquire)) {
       return {Answer::granted, NotNow::none, next};
     }
@@ -119,6 +122,36 @@ bool Capture::release(std::uint16_t owner, std::int64_t now_ms) noexcept {
   return close(Closed::released, now_ms, current.generation).holds();
 }
 
+Holder Capture::set_wants(std::uint16_t owner, std::uint8_t wants, std::int64_t now_ms) noexcept {
+  if (wants == 0 || (wants & ~want_all) != 0) {
+    return {};
+  }
+  std::uint64_t word = state_.load(std::memory_order_acquire);
+  for (;;) {
+    const Holder current = unpack(word);
+    if (current.phase != Phase::active || current.owner != owner) {
+      return {};
+    }
+    if (current.wants == wants) {
+      return current;
+    }
+    Holder next = current;
+    next.wants = wants;
+    const auto dropped = static_cast<std::uint8_t>(current.wants & ~wants);
+    if ((wants & ~current.wants) != 0) {
+      taken_at_.store(now_ms, std::memory_order_relaxed);  // before the holder has it, as granted_at_ at a grant
+    }
+    // Counted before the holder lets the device go, as a close counts before it ends: a reader that sees the device no
+    // longer taken sees the count that makes it mask what is held (invariant 8). One that sees a count for a drop a lost
+    // swap below did not make still sees the device taken, and arms nothing until a real release.
+    count_release(dropped, now_ms);
+    if (state_.compare_exchange_weak(word, pack(next), std::memory_order_acq_rel, std::memory_order_acquire)) {
+      changes_.fetch_add(1, std::memory_order_relaxed);
+      return next;
+    }
+  }
+}
+
 Holder Capture::close(Closed why, std::int64_t now_ms, std::uint32_t generation) noexcept {
   std::uint64_t word = state_.load(std::memory_order_acquire);
   for (;;) {
@@ -140,11 +173,22 @@ Holder Capture::close(Closed why, std::int64_t now_ms, std::uint32_t generation)
     if (kind < kKinds && way < kWays) {
       closes_by_[kind][way].fetch_add(1, std::memory_order_relaxed);  // D339
     }
+    count_release(current.wants, now_ms);
     closes_.fetch_add(1, std::memory_order_release);
     Holder ended = current;
     ended.phase = Phase::none;
     state_.store(pack(ended), std::memory_order_release);
     return current;
+  }
+}
+
+void Capture::count_release(std::uint8_t devices, std::int64_t now_ms) noexcept {
+  for (const std::uint8_t device : {std::uint8_t{want_keyboard}, std::uint8_t{want_mouse}, std::uint8_t{want_pad}}) {
+    if ((devices & device) != 0) {
+      const std::size_t d = device_index(device);
+      released_at_[d].store(now_ms, std::memory_order_relaxed);
+      releases_[d].fetch_add(1, std::memory_order_release);
+    }
   }
 }
 

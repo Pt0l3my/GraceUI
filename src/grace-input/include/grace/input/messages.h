@@ -108,11 +108,12 @@ class MessageRules {
   std::atomic<Key> menu_key_{kF5};
   std::atomic<std::uint32_t> shown_page_key_{0};
   std::uint32_t followed_ = 0;  // the holder's generation the holder sets below belong to
+  std::uint8_t followed_wants_ = 0;  // what it took at the last message: a device taken back since is armed afresh
 
   KeyBits game_down_;      // pressed with the game seeing it, not yet released
   KeyBits captured_down_;  // pressed while a holder had input, not yet released: never the game's
   KeyBits holder_down_;    // pressed with the holder seeing it
-  KeyBits holder_inert_;   // down when the holder took input: nothing of it reaches the holder until released
+  KeyBits holder_inert_;   // down when the holder took input, or the keyboard back: none of it its until released
   std::uint8_t game_buttons_ = 0;
   std::uint8_t captured_buttons_ = 0;
   std::uint8_t holder_buttons_ = 0;

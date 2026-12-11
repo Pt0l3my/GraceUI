@@ -16,9 +16,9 @@
 
 namespace grace::input {
 
-// After a close, a key held at the first read is masked if it was held at the read before too (held through the
-// close), or if the close was this recent, since the closing press may not have been read yet (EST). The same window
-// after a grant marks the opening press on a pad.
+// After a close, or a holder's drop of the device (set_wants), a key held at the first read is masked if it was held at
+// the read before too (held through the close), or if the close was this recent, since the closing press may not have
+// been read yet (EST). The same window after a grant, or a device taken back, marks the opening press on a pad.
 inline constexpr std::int64_t kTransitionWindowMs = 250;
 
 // DirectInput's keyboard as c_dfDIKeyboard lays it out: 256 bytes, bit 7 set while the key is down.
@@ -51,7 +51,7 @@ class KeyboardLedger {
   AtomicKeyBits masked_;
   AtomicKeyBits shown_;  // the keys the game was shown held at the last read (D280)
   std::atomic<std::int64_t> shown_at_{0};  // ... and when
-  std::atomic<std::uint64_t> armed_for_{0};  // the close count the masks were last armed for
+  std::atomic<std::uint64_t> armed_for_{0};  // the keyboard's release count the masks were last armed for
 };
 
 // DirectInput's mouse as c_dfDIMouse or c_dfDIMouse2 lays it out: relative axes and 4 or 8 buttons.
@@ -69,8 +69,8 @@ class MouseLedger {
   MouseLedger(const MouseLedger&) = delete;
   MouseLedger& operator=(const MouseLedger&) = delete;
 
-  // While a holder takes the mouse: no movement, wheel or button. After it ends, a button held at the close stays
-  // hidden until it is released; movement reaches the game at once.
+  // While a holder takes the mouse: no movement, wheel or button. After it ends or drops the mouse, a button held then
+  // stays hidden until it is released; movement reaches the game at once.
   void filter(MouseState& state, const Capture& capture, std::int64_t now_ms) noexcept;
 
   std::uint8_t latest() const noexcept { return latest_.load(std::memory_order_acquire); }  // buttons, one bit each
@@ -127,9 +127,9 @@ class PadLedger {
   PadLedger& operator=(const PadLedger&) = delete;
 
   // Rewrites one pad's state (XInputGetState's answer for user `index`) to what the game may see: at rest while a holder
-  // takes the pad, then a held control hidden until it is released. The packet number changes at every grant and
-  // close, so that the game reads the change (EldenNet NPC §5.5), and otherwise follows the pad's own. Publishes the
-  // holder's view as well.
+  // takes the pad, then a held control hidden until it is released. The packet number changes at every grant, close
+  // and change of a holder's wants, so that the game reads the change (EldenNet NPC §5.5), and otherwise follows the
+  // pad's own. Publishes the holder's view as well.
   void filter(unsigned index, std::uint32_t& packet, Pad& pad, const Capture& capture, std::int64_t now_ms) noexcept;
 
   // XInputGetState answered that user `index` has no pad.
@@ -146,8 +146,8 @@ class PadLedger {
     std::atomic<PadControls> latest{0};
     std::atomic<PadControls> masked{0};
     std::atomic<PadControls> inert{0};
-    std::atomic<std::uint64_t> armed_for{0};    // the close count the game's masks were armed for
-    std::atomic<std::uint32_t> inert_for{0};    // the holder the opening press was marked for
+    std::atomic<std::uint64_t> armed_for{0};    // the pad's release count the game's masks were armed for
+    std::atomic<std::uint32_t> inert_for{0};    // the holder the opening press was marked for, 0 while none takes it
     std::atomic<std::uint32_t> last_packet{0};
     std::atomic<std::uint32_t> stamp{0};
     Latest<HolderPad> view;
