@@ -432,8 +432,12 @@ GraceUiStatus request_input(GraceUiConsumer consumer, const GraceUiInputRequest*
     }
     GraceUiInputAnswer result{};
     // A 1.0 request is read with flags 0: its mod hears nothing of its input, as before (D176).
-    const GraceUiStatus status =
-        grace::host::abi1::request_input(consumer, in.kind, in.wants, in.panel, in.flags, result);
+    // read_in kept the request's own size out of `in`: the pointer's start counts only from a request of 1.19's size.
+    std::uint32_t given = 0;
+    std::memcpy(&given, request, sizeof given);  // SAFETY: read_in checked the request is there and starts with its size
+    const bool start_sized = given >= sizeof(GraceUiInputRequest);
+    const GraceUiStatus status = grace::host::abi1::request_input(consumer, in.kind, in.wants, in.panel, in.flags,
+                                                                  result, start_sized, in.pointer_x, in.pointer_y);
     if (status == GRACEUI_OK) {
       write_out(answer, answer_size, result);
     }
@@ -982,6 +986,34 @@ GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, const G
   }
 }
 
+// ---- ABI 1.19's slots (D374).
+
+GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_input_wants");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    return grace::host::abi1::set_input_wants(consumer, wants);
+  } catch (...) {
+    grace::host::abi1::fault("set_input_wants");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_pointer_shape");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    return grace::host::abi1::set_pointer_shape(consumer, shape);
+  } catch (...) {
+    grace::host::abi1::fault("set_pointer_shape");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1020,6 +1052,8 @@ constinit const GraceUiApi1 kTable = {
     &capture,
     &forget_pictures,
     &take_capture,
+    &set_input_wants,
+    &set_pointer_shape,
 };
 
 }  // namespace

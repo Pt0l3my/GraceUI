@@ -688,7 +688,8 @@ GraceUiStatus refused_in_callback(const char* slot) noexcept {
 }
 
 GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::uint32_t wants, std::uint64_t panel,
-                            std::uint32_t flags, GraceUiInputAnswer& out) noexcept {
+                            std::uint32_t flags, GraceUiInputAnswer& out, bool start_sized, float pointer_x,
+                            float pointer_y) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted(consumer, status);
   if (owner == 0) {
@@ -698,13 +699,16 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   grace::abi::PanelDesc desc;
   std::uint32_t index = 0;
   const bool modal = kind == GRACEUI_HOLDER_MODAL;
+  // The pointer's start (ABI 1.19, D374) only from a request of 1.19's size, with the mouse, within the panel.
+  const std::uint32_t known = GRACEUI_INPUT_EVENTS | (start_sized ? std::uint32_t{GRACEUI_INPUT_POINTER_AT} : 0u);
+  const bool start = (flags & GRACEUI_INPUT_POINTER_AT) != 0;
   if ((kind != GRACEUI_HOLDER_PANEL && !modal) || wants == 0 || (wants & ~std::uint32_t{7}) != 0 ||
-      (flags & ~std::uint32_t{GRACEUI_INPUT_EVENTS}) != 0 ||
+      (flags & ~known) != 0 || (start && (wants & GRACEUI_WANT_MOUSE) == 0) ||
       panels.find(consumer, panel, desc, index) != grace::abi::PanelResult::ok ||
       (desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (desc.layer == GRACEUI_LAYER_MODAL) ||
-      (desc.flags & grace::abi::kPanelWindow) != 0) {
+      (desc.flags & grace::abi::kPanelWindow) != 0 || (start && !grace::abi::within(desc, pointer_x, pointer_y))) {
     refused("request_input", "a request that names no panel of the mod's that may take input (a window takes it with "
-                             "open_window), or a kind, wants or flags that do not suit it");
+                             "open_window), or a kind, wants, flags or pointer's start that do not suit it");
     return GRACEUI_REFUSED;
   }
   // Under the panels' lock, on the mod's thread: view() is the present thread's, which never waits and misses a panel
@@ -714,9 +718,18 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
     out.why = GRACEUI_NOT_NOW_NOT_READY;  // a hidden view cannot be shown holding input
     return GRACEUI_OK;
   }
+  input::PointerStart at;
+  if (start) {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    input::buffer_size(width, height);
+    const grace::abi::Rect rect = grace::abi::place(desc, static_cast<float>(width), static_cast<float>(height));
+    at.x = rect.x0 + pointer_x;
+    at.y = rect.y0 + pointer_y;
+  }
   const grace::input::Request answer =
       input::request(static_cast<std::uint16_t>(owner), modal ? grace::input::Kind::modal : grace::input::Kind::panel,
-                     static_cast<std::uint8_t>(wants));
+                     static_cast<std::uint8_t>(wants), start ? &at : nullptr);
   out.answer = static_cast<std::uint32_t>(answer.answer);
   switch (answer.answer) {
     case grace::input::Answer::granted:
@@ -762,6 +775,35 @@ GraceUiStatus release_input(GraceUiConsumer consumer) noexcept {
     return status;
   }
   input::release(static_cast<std::uint16_t>(owner));  // nothing if it does not hold input
+  return GRACEUI_OK;
+}
+
+GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (wants == 0 || (wants & ~std::uint32_t{7}) != 0) {
+    refused("set_input_wants", "wants that are 0 or name a device GraceUI does not know");
+    return GRACEUI_REFUSED;
+  }
+  // The menu's holder and GraceUI's desktop are never a mod's: only a holder of request_input's has this owner.
+  input::set_wants(static_cast<std::uint16_t>(owner), static_cast<std::uint8_t>(wants));
+  return GRACEUI_OK;  // nothing done if it holds nothing: its holder's end is in its events
+}
+
+GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (shape > GRACEUI_POINTER_RESIZE_NESW) {
+    refused("set_pointer_shape", "a shape GraceUI does not draw");
+    return GRACEUI_REFUSED;
+  }
+  input::set_pointer_shape(static_cast<std::uint16_t>(owner), shape);  // ignored but for its holder of the mouse
   return GRACEUI_OK;
 }
 

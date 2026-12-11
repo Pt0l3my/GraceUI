@@ -7933,6 +7933,187 @@ bool only_ended(const std::vector<GraceUiEvent>& events, std::uint32_t why) {
   return events.size() == 1 && events[0].kind == GRACEUI_EVENT_INPUT_ENDED && events[0].why == why;
 }
 
+// The holder's pointer (ABI 1.19, D374), as EldenNet's chat box uses it: its start in the panel, not where the system
+// cursor is; its shapes, in the Grace pointer's gold; the mouse dropped for the camera and taken back, the hold kept and
+// the pointer where it was; and what is refused.
+void run_pointer(const std::wstring& dll) {
+  Game game(false, 1920, 1080);  // the menu pointer's size: its gold edge whole
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GameInput reads;
+  reads.open(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected chat = connect(table, request_for("chat-mod", GRACEUI_VERSION_PACK(0, 2, 139), "Chat mod",
+                                                    "panels textures input holder-events pointer"));
+  const Connected other = connect(table, request_for("other-mod", GRACEUI_VERSION_PACK(0, 2, 139), "Other mod",
+                                                     "panels input pointer"));
+  HarnessMod mod{table, chat.answer.consumer, 0};
+  const std::uint32_t white_pixels[16] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+  // The box: 400 by 120, centred on the bottom edge of the 1920 by 1080 frame, so at 760,960.
+  std::uint64_t box = 0;
+  const bool made = mod.texture(4, 4, white_pixels, mod.white) == GRACEUI_OK &&
+                    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_BOTTOM, 0, 0, 400, 120, GRACEUI_PANEL_TAKES_INPUT,
+                              box) == GRACEUI_OK;
+  mod.quad(box, 400, 120, Colour{20, 18, 14});
+  table->show_panel(mod.me, box);
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const bool cap = table->has_cap(GRACEUI_CAP_POINTER, std::strlen(GRACEUI_CAP_POINTER)) != 0;
+  const bool covers = GRACEUI_API1_COVERS(table, set_pointer_shape) && table->set_input_wants != nullptr &&
+                      table->set_pointer_shape != nullptr;
+  check(made && chat.status == GRACEUI_OK && other.status == GRACEUI_OK && cap && covers &&
+            table->abi_minor >= 19u,
+        "pointer: the capability", "the box made (%s); has_cap(\"pointer\") %s; the table %u bytes, minor %u, %s",
+        made ? "yes" : "NO", cap ? "yes" : "NO", table->size, table->abi_minor, covers ? "covering both" : "NOT COVERING");
+
+  // 1. A start refused: outside the box, without the mouse, or from a request of 1.1's size; nobody holds input.
+  const auto ask = [&](std::uint32_t size, std::uint32_t wants, std::uint32_t flags, float x, float y,
+                       GraceUiInputAnswer& answer) {
+    GraceUiInputRequest request{};
+    request.size = size;
+    request.kind = GRACEUI_HOLDER_PANEL;
+    request.wants = wants;
+    request.panel = box;
+    request.flags = flags;
+    request.pointer_x = x;
+    request.pointer_y = y;
+    answer = GraceUiInputAnswer{};
+    answer.size = sizeof answer;
+    return table->request_input(mod.me, &request, &answer);
+  };
+  constexpr std::uint32_t kKeysAndMouse = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE;
+  constexpr std::uint32_t kStart = GRACEUI_INPUT_EVENTS | GRACEUI_INPUT_POINTER_AT;
+  GraceUiInputAnswer answer{};
+  const GraceUiStatus outside = ask(sizeof(GraceUiInputRequest), kKeysAndMouse, kStart, 401.0f, 60.0f, answer);
+  const GraceUiStatus no_mouse = ask(sizeof(GraceUiInputRequest), GRACEUI_WANT_KEYBOARD, kStart, 380.0f, 110.0f, answer);
+  const GraceUiStatus short_request = ask(offsetof(GraceUiInputRequest, pointer_x), kKeysAndMouse, kStart, 380.0f, 110.0f,
+                                  answer);
+  frames(game, 2);
+  check(outside == GRACEUI_REFUSED && no_mouse == GRACEUI_REFUSED && short_request == GRACEUI_REFUSED &&
+            grace.input().holder_owner == 0,
+        "pointer: a start refused", "outside the box %s, without the mouse %s, from 1.1's size %s; holder %u",
+        status_name(outside), status_name(no_mouse), status_name(short_request), grace.input().holder_owner);
+
+  // 2. Granted with its start at the input row's right end (380,110 in the box): the pointer there, not at the cursor
+  // (the cursor sits at the window's centre), the arrow drawn, the cursor confined.
+  const GraceUiStatus granted = ask(sizeof(GraceUiInputRequest), kKeysAndMouse, kStart, 380.0f, 110.0f, answer);
+  const bool started = present_until(&game, kInputColour, 2000, [&] {
+    const GraceUiTestInput at = grace.input();
+    return at.imgui_draws_cursor == 1 && at.cursor_confined == 1 && std::abs(at.imgui_mouse_x - 1140) <= 1 &&
+           std::abs(at.imgui_mouse_y - 1070) <= 1;  // within a pixel: client and buffer pixels round trip
+  });
+  const GraceUiTestInput at_start = grace.input();
+  check(granted == GRACEUI_OK && answer.answer == GRACEUI_INPUT_GRANTED && started &&
+            at_start.pointer_shape == GRACEUI_POINTER_ARROW,
+        "pointer: where it starts", "granted (%s, %u); the pointer at %d,%d (want 1140,1070), drawn %u, shape %u, "
+        "confined %u",
+        status_name(granted), answer.answer, at_start.imgui_mouse_x, at_start.imgui_mouse_y,
+        at_start.imgui_draws_cursor, at_start.pointer_shape, at_start.cursor_confined);
+
+  // 3. Each shape, drawn in the Grace pointer's gold round its hotspot; another mod's shape changes nothing.
+  std::string shapes_text;
+  bool shapes_ok = true;
+  for (const std::uint32_t shape : {GRACEUI_POINTER_TEXT, GRACEUI_POINTER_MOVE, GRACEUI_POINTER_RESIZE_NWSE,
+                                    GRACEUI_POINTER_RESIZE_NESW}) {
+    const GraceUiStatus set = table->set_pointer_shape(mod.me, shape);
+    frames(game, 2);
+    const Frame shot = game.frame_and_read(kInputColour, PresentWith::present);
+    const GraceUiTestInput now = grace.input();
+    const UINT x = static_cast<UINT>(std::clamp(now.imgui_mouse_x, 16, 1900));
+    const UINT y = static_cast<UINT>(std::clamp(now.imgui_mouse_y, 16, 1060));
+    const int gold = count_near(shot, x - 16, y - 16, x + 16, y + 16, Colour{0xE3, 0xC5, 0x79}, 24);
+    shapes_ok = shapes_ok && set == GRACEUI_OK && now.pointer_shape == shape && gold >= 12;
+    shapes_text += (shapes_text.empty() ? "" : "; ") + std::to_string(shape) + ": " + status_name(set) + ", drawn " +
+                   std::to_string(now.pointer_shape) + ", " + std::to_string(gold) + " gold";
+  }
+  const GraceUiStatus others = table->set_pointer_shape(other.answer.consumer, GRACEUI_POINTER_ARROW);
+  const GraceUiStatus unknown = table->set_pointer_shape(mod.me, 5);
+  frames(game, 2);
+  check(shapes_ok && others == GRACEUI_OK && unknown == GRACEUI_REFUSED &&
+            grace.input().pointer_shape == GRACEUI_POINTER_RESIZE_NESW,
+        "pointer: its shapes", "%s; another mod's shape %s and ignored (drawn %u); shape 5 %s", shapes_text.c_str(),
+        status_name(others), grace.input().pointer_shape, status_name(unknown));
+
+  // 4. Ctrl held: the mouse dropped. The hold kept with the keyboard; no pointer drawn, the cursor freed; the mouse's
+  // motion the game's; a key still the holder's.
+  const std::uint32_t generation = grace.input().generation;
+  const GraceUiStatus dropped = table->set_input_wants(mod.me, GRACEUI_WANT_KEYBOARD);
+  const bool freed = present_until(&game, kInputColour, 2000, [&] {
+    const GraceUiTestInput at = grace.input();
+    return at.imgui_draws_cursor == 0 && at.cursor_confined == 0;
+  });
+  reads.mouse();
+  inject_mouse(30, 20, MOUSEEVENTF_MOVE);
+  settle();
+  const DIMOUSESTATE2 camera = reads.mouse();
+  g_seen = Seen{};
+  inject_key('A', kScanA, true);
+  settle();
+  inject_key('A', kScanA, false);
+  settle();
+  frames(game, 2);
+  const GraceUiTestInput held = grace.input();
+  check(dropped == GRACEUI_OK && freed && held.holder_owner != 0 && held.generation == generation &&
+            held.holder_wants == GRACEUI_WANT_KEYBOARD && held.pointer_shape == 0xFFFFFFFFu && camera.lX != 0 &&
+            g_seen.key_down['A'] == 0,
+        "pointer: the mouse dropped",
+        "%s; the pointer %s, the cursor %s; holder %u (generation %u, was %u), wants %u; the mouse moved the game by "
+        "%ld,%ld; A's messages reaching the game: %d",
+        status_name(dropped), held.imgui_draws_cursor != 0 ? "DRAWN" : "hidden",
+        held.cursor_confined != 0 ? "CONFINED" : "free", held.holder_owner, held.generation, generation,
+        held.holder_wants, camera.lX, camera.lY, g_seen.key_down['A']);
+
+  // 5. Ctrl let go: the mouse taken back, the pointer where it was hidden and as it was shaped, the cursor confined
+  // again, and the mouse's motion no longer the game's.
+  const GraceUiStatus taken = table->set_input_wants(mod.me, kKeysAndMouse);
+  const bool back = present_until(&game, kInputColour, 2000, [&] {
+    const GraceUiTestInput at = grace.input();
+    return at.imgui_draws_cursor == 1 && at.cursor_confined == 1;
+  });
+  const GraceUiTestInput again = grace.input();
+  reads.mouse();
+  inject_mouse(30, 20, MOUSEEVENTF_MOVE);
+  settle();
+  const DIMOUSESTATE2 still = reads.mouse();
+  check(taken == GRACEUI_OK && back && again.generation == generation && std::abs(again.imgui_mouse_x - 1140) <= 1 &&
+            std::abs(again.imgui_mouse_y - 1070) <= 1 && again.pointer_shape == GRACEUI_POINTER_RESIZE_NESW && still.lX == 0 &&
+            still.lY == 0,
+        "pointer: the mouse taken back",
+        "%s; the pointer %s at %d,%d (want 1140,1070), shape %u; generation %u; the game's mouse read %ld,%ld",
+        status_name(taken), back ? "back" : "NOT BACK", again.imgui_mouse_x, again.imgui_mouse_y, again.pointer_shape,
+        again.generation, still.lX, still.lY);
+
+  // 6. What set_input_wants refuses, and what it does for a mod that holds nothing; then the release.
+  const GraceUiStatus none = table->set_input_wants(mod.me, 0);
+  const GraceUiStatus strange = table->set_input_wants(mod.me, 8);
+  const GraceUiStatus not_holder = table->set_input_wants(other.answer.consumer, GRACEUI_WANT_MOUSE);
+  frames(game, 2);
+  const std::uint32_t wants_after = grace.input().holder_wants;
+  table->release_input(mod.me);
+  const bool released = present_until(&game, kInputColour, 2000, [&] {
+    const GraceUiTestInput at = grace.input();
+    return at.holder_owner == 0 && at.imgui_draws_cursor == 0 && at.cursor_confined == 0;
+  });
+  const GraceUiStatus after = table->set_input_wants(mod.me, GRACEUI_WANT_MOUSE);
+  check(none == GRACEUI_REFUSED && strange == GRACEUI_REFUSED && not_holder == GRACEUI_OK &&
+            wants_after == kKeysAndMouse && released && after == GRACEUI_OK && grace.input().holder_owner == 0,
+        "pointer: refusals and the release",
+        "wants 0 %s, 8 %s; another mod's %s (the holder's wants %u); released %s; then %s and no holder (%u)",
+        status_name(none), status_name(strange), status_name(not_holder), wants_after, released ? "yes" : "NO",
+        status_name(after), grace.input().holder_owner);
+}
+
 void run_holder_events(const std::wstring& dll) {
   Game game(false);
   const HWND window = game.window();
@@ -14586,6 +14767,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"spike-after") {
     std::printf("-- scenario: the spike observer and the stand-in overlay, loaded after GraceUI's hooks (D175)\n");
     run_spike(dll, false);
+  } else if (scenario == L"pointer") {
+    std::printf("-- scenario: the holder's pointer: its start, the mouse dropped and taken back, its shapes (D374)\n");
+    run_pointer(dll);
   } else if (scenario == L"holder-events") {
     std::printf("-- scenario: a holder's events for its mod through ABI 1.1 (D176)\n");
     run_holder_events(dll);
@@ -14705,7 +14889,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
+            L"holder-events", L"pointer", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

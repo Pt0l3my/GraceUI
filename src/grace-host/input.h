@@ -128,8 +128,24 @@ bool caret_in_client(std::int32_t& x, std::int32_t& y, std::int32_t& height) noe
 void buffer_to_client(std::int32_t& x, std::int32_t& y, std::int32_t& w, std::int32_t& h) noexcept;
 
 // ---- The holder's side (S10.4.b's ABI; GraceUI 0.1 reaches it through test exports). Any thread.
-grace::input::Request request(std::uint16_t owner, grace::input::Kind kind, std::uint8_t wants) noexcept;
+// With `start` (ABI 1.19, D374): where the holder's pointer starts, in the back buffer's pixels, instead of where the
+// system cursor is.
+struct PointerStart {
+  float x = 0.0f;
+  float y = 0.0f;
+};
+grace::input::Request request(std::uint16_t owner, grace::input::Kind kind, std::uint8_t wants,
+                              const PointerStart* start = nullptr) noexcept;
 bool release(std::uint16_t owner) noexcept;
+// What `owner`'s holder takes, changed while it holds (set_input_wants, D374): the holder as it is now, its phase none
+// if `owner` holds nothing or `wants` is not a set of devices. The mouse dropped frees the cursor and hides the
+// pointer; taken back, the pointer shows where it was hidden.
+grace::input::Holder set_wants(std::uint16_t owner, std::uint8_t wants) noexcept;
+// The shape of `owner`'s holder's pointer (set_pointer_shape, D374), GRACEUI_POINTER_*: kept only while it holds the
+// mouse; each holder starts with the arrow. pointer_shape() answers holder `generation`'s.
+bool set_pointer_shape(std::uint16_t owner, std::uint32_t shape) noexcept;
+bool cursor_confined() noexcept;  // whether GraceUI confines the cursor now (a holder of the mouse, G46 §3.5)
+std::uint32_t pointer_shape(std::uint32_t generation) noexcept;
 // The providers' claims changed (D78): the session's World holds them, combined, and was written first. Danger or
 // loading ends the holder (invariant 9); request() reads the claims afresh, before and after its grant.
 void world_changed() noexcept;

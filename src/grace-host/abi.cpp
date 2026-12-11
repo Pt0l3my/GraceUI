@@ -755,6 +755,8 @@ void test_fill_input(GraceUiTestInput& out) noexcept {
   out.chars_seen = counters::char_count.load(std::memory_order_acquire);
   out.imgui_keys_down = counters::imgui_keys_down.load(std::memory_order_relaxed);
   out.imgui_draws_cursor = counters::imgui_draws_cursor.load(std::memory_order_relaxed);
+  out.pointer_shape = counters::pointer_shape.load(std::memory_order_relaxed);  // D374
+  out.cursor_confined = input::cursor_confined() ? 1u : 0u;
   out.imgui_mouse_x = counters::imgui_mouse_x.load(std::memory_order_relaxed);
   out.imgui_mouse_y = counters::imgui_mouse_y.load(std::memory_order_relaxed);
   out.frames_fed = counters::frames_fed.load(std::memory_order_relaxed);
