@@ -62,6 +62,18 @@ TEST_CASE("a panel's description: a known layer, anchor and flags, finite offset
   CHECK(valid_panel(desc(0, -30.0f, -40.0f)));  // a panel may hang off an edge: drawing is clipped to the display
 }
 
+TEST_CASE("a point within a panel: where a holder's pointer may start (D374)") {
+  const PanelDesc box = desc(GRACEUI_ANCHOR_BOTTOM, 0.0f, 0.0f, 883.0f, 264.0f);
+  CHECK(within(box, 0.0f, 0.0f));
+  CHECK(within(box, 861.0f, 232.0f));  // the input row's right end
+  CHECK(within(box, 883.0f, 264.0f));  // the far corner itself
+  CHECK_FALSE(within(box, -0.5f, 10.0f));
+  CHECK_FALSE(within(box, 10.0f, 264.5f));
+  CHECK_FALSE(within(box, 884.0f, 0.0f));
+  CHECK_FALSE(within(box, std::nanf(""), 10.0f));
+  CHECK_FALSE(within(box, 10.0f, std::numeric_limits<float>::infinity()));
+}
+
 TEST_CASE("a panel's place on the display, by each of the nine anchors") {
   struct Case {
     std::uint32_t anchor;

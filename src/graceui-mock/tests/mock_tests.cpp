@@ -3,12 +3,14 @@
 // logic in C tested on it end to end.
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "graceui_mock.h"
@@ -1030,4 +1032,85 @@ TEST_CASE("pictures (ABI 1.17, 1.18): kept by key, or for their bytes, taken onc
   CHECK(graceui_mock_captures_waiting(me, waiting, 4) == 2);  // b and c spared
   CHECK(graceui_mock_expire_bytes() == 1);
   CHECK(api->take_capture(me, a, whole, sizeof whole, &length) == GRACEUI_REFUSED);
+}
+
+TEST_CASE("the holder's pointer (ABI 1.19): where it starts, the mouse dropped and taken back, and its shape") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  REQUIRE(GRACEUI_API1_COVERS(api, set_pointer_shape));
+  CHECK(api->has_cap(GRACEUI_CAP_POINTER, std::strlen(GRACEUI_CAP_POINTER)) == 1);
+  const GraceUiConsumer me = connect("chat-mod").answer.consumer;
+  const std::uint64_t panel = make_panel(me);
+  REQUIRE(api->show_panel(me, panel) == GRACEUI_OK);
+  GraceUiInputRequest request{};
+  request.size = sizeof request;
+  request.kind = GRACEUI_HOLDER_PANEL;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE;
+  request.panel = panel;
+  request.flags = GRACEUI_INPUT_POINTER_AT;
+  GraceUiInputAnswer answer{};
+  answer.size = sizeof answer;
+  // Refused: outside the panel (100 by 50), not a number, without the mouse, or in a request of 1.1's size.
+  for (const auto& [x, y] : {std::pair{101.0f, 10.0f}, {10.0f, -1.0f}, {std::nanf(""), 10.0f}}) {
+    request.pointer_x = x;
+    request.pointer_y = y;
+    CHECK(api->request_input(me, &request, &answer) == GRACEUI_REFUSED);
+  }
+  request.pointer_x = 96.0f;
+  request.pointer_y = 40.0f;
+  request.wants = GRACEUI_WANT_KEYBOARD;
+  CHECK(api->request_input(me, &request, &answer) == GRACEUI_REFUSED);
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE;
+  request.size = offsetof(GraceUiInputRequest, pointer_x);
+  CHECK(api->request_input(me, &request, &answer) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_input_holder() == 0);
+  // Granted with its start: the arrow, and the mouse taken.
+  request.size = sizeof request;
+  REQUIRE(api->request_input(me, &request, &answer) == GRACEUI_OK);
+  REQUIRE(answer.answer == GRACEUI_INPUT_GRANTED);
+  std::uint32_t wants = 0;
+  std::uint32_t shape = 9;
+  float x = 0.0f;
+  float y = 0.0f;
+  REQUIRE(graceui_mock_input_pointer(&wants, &shape, &x, &y) == 1);
+  CHECK(wants == (GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE));
+  CHECK(shape == GRACEUI_POINTER_ARROW);
+  CHECK(x == 96.0f);
+  CHECK(y == 40.0f);
+  // Its shape, then Ctrl: the mouse dropped, the hold kept; a shape set meanwhile is ignored.
+  CHECK(api->set_pointer_shape(me, GRACEUI_POINTER_RESIZE_NWSE) == GRACEUI_OK);
+  CHECK(api->set_pointer_shape(me, 5) == GRACEUI_REFUSED);
+  CHECK(api->set_input_wants(me, GRACEUI_WANT_KEYBOARD) == GRACEUI_OK);
+  CHECK(api->set_pointer_shape(me, GRACEUI_POINTER_MOVE) == GRACEUI_OK);
+  REQUIRE(graceui_mock_input_pointer(&wants, &shape, nullptr, nullptr) == 1);
+  CHECK(wants == GRACEUI_WANT_KEYBOARD);
+  CHECK(shape == GRACEUI_POINTER_RESIZE_NWSE);
+  CHECK(graceui_mock_input_holder() == me);
+  // Refused wants change nothing; the mouse taken back.
+  CHECK(api->set_input_wants(me, 0) == GRACEUI_REFUSED);
+  CHECK(api->set_input_wants(me, 8) == GRACEUI_REFUSED);
+  CHECK(api->set_input_wants(me, GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE) == GRACEUI_OK);
+  REQUIRE(graceui_mock_input_pointer(&wants, nullptr, nullptr, nullptr) == 1);
+  CHECK(wants == (GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE));
+  // Another mod's calls change nothing of it; with no holder, OK and nothing done.
+  const GraceUiConsumer other = connect("other-mod").answer.consumer;
+  CHECK(api->set_input_wants(other, GRACEUI_WANT_MOUSE) == GRACEUI_OK);
+  CHECK(api->set_pointer_shape(other, GRACEUI_POINTER_TEXT) == GRACEUI_OK);
+  REQUIRE(graceui_mock_input_pointer(&wants, &shape, nullptr, nullptr) == 1);
+  CHECK(wants == (GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE));
+  CHECK(shape == GRACEUI_POINTER_RESIZE_NWSE);
+  REQUIRE(api->release_input(me) == GRACEUI_OK);
+  CHECK(graceui_mock_input_pointer(&wants, &shape, &x, &y) == 0);
+  CHECK(api->set_input_wants(me, GRACEUI_WANT_MOUSE) == GRACEUI_OK);
+  // A new grant starts with the arrow, and no start named reads -1.
+  request.flags = 0;
+  REQUIRE(api->request_input(me, &request, &answer) == GRACEUI_OK);
+  REQUIRE(graceui_mock_input_pointer(nullptr, &shape, &x, &y) == 1);
+  CHECK(shape == GRACEUI_POINTER_ARROW);
+  CHECK(x == -1.0f);
+  // A table of 1.18 has neither slot.
+  graceui_mock_reset();
+  graceui_mock_set_minor(18);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_input_wants));
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_POINTER, std::strlen(GRACEUI_CAP_POINTER)) == 0);
 }

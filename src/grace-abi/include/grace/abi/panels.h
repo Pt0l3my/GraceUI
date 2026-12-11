@@ -50,6 +50,12 @@ struct Rect {
 // leftwards for a right one, from the centre rightwards and downwards for a centred one).
 Rect place(const PanelDesc& desc, float display_width, float display_height) noexcept;
 
+// Whether x, y, in a panel's own pixels, is within it, its far edges included: where a request for input may start its
+// pointer (GRACEUI_INPUT_POINTER_AT, D374). Not a number is never within.
+constexpr bool within(const PanelDesc& desc, float x, float y) noexcept {
+  return x >= 0.0f && y >= 0.0f && x <= desc.width && y <= desc.height;
+}
+
 // A panel's id: its slot's generation above, its slot (1 to kMaxPanels) in the low byte; never 0.
 constexpr std::uint64_t panel_id(std::uint32_t index, std::uint32_t generation) noexcept {
   return (static_cast<std::uint64_t>(generation) << 8) | (index + 1);
