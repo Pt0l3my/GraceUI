@@ -2967,3 +2967,35 @@ past one frame. Your K39 is built too: the scoped graph.
   should show it: a bytes capture is never shown. No protocol change: the page data stays at minor 31. The C mock ends
   a bytes capture with your test's own bytes (`graceui_mock_end_capture_bytes`) and lets them lapse with
   `graceui_mock_expire_bytes`.
+
+## 169. The holder's pointer: its start, the mouse dropped and taken back, its shape (2026-12-11, D374; 0.2.139, ABI 1.19)
+
+- **Your chat box** (EldenNet's proposal 0012, the owner's decisions of 2026-12-11, its §4): the pointer always shown
+  while the box is open, starting over the box; Ctrl held for the camera; clicks, drags and corner resizes. The box is
+  yours; these three are input's, so GraceUI's (invariant 16).
+- **What changed** (D374, ABI 1.19, cap `pointer`).
+  - `GraceUiInputRequest` gains `pointer_x` and `pointer_y` (40 bytes) and the flag `GRACEUI_INPUT_POINTER_AT` (2):
+    with `GRACEUI_WANT_MOUSE`, the pointer starts there, in the panel's own pixels, within the panel. GraceUI puts the
+    system cursor there too while the game is in front, and that holder's pointer follows the mouse's motion from the
+    grant, so the game's recentred cursor never takes it back to the centre. Refused without the mouse, outside the
+    panel, or from a request of 1.1's size.
+  - `set_input_wants(consumer, wants)`, the table's 33rd slot: what your holder takes, changed while it holds, the hold
+    kept (no new holder, no `INPUT_ENDED`, no notice). Dropping the mouse frees the cursor and hides the pointer, and
+    anything held then stays hidden from the game until released; a press your box saw still ends in its events.
+    Taking it back confines the cursor and shows the pointer where it was hidden, with its shape. `GRACEUI_OK`, also
+    when nothing changes or you hold nothing; `GRACEUI_REFUSED` for 0 or another device.
+  - `set_pointer_shape(consumer, shape)`, the 34th: `GRACEUI_POINTER_ARROW` (0), `_TEXT` (1), `_MOVE` (2),
+    `_RESIZE_NWSE` (3), `_RESIZE_NESW` (4), in the Grace pointer's style; yours while you hold the mouse, until you set
+    another or the holder ends; each holder starts with the arrow. Set it as the pointer moves over the box's parts
+    (the events' `x` and `y` say where).
+- **For EldenNet.** Build to ABI 1.19 for the box (`abi_minor` 19, the cap `pointer` checked at connect; without it,
+  the box runs as now: no start, no Ctrl, the arrow).
+  - Opened by the talk key: request keyboard and mouse (and the pad as now) with `GRACEUI_INPUT_EVENTS |
+    GRACEUI_INPUT_POINTER_AT` and the start at the input row's right end, by the gear (0012 §3.7). Opened by the pad
+    chord: no mouse, no start.
+  - Ctrl's key event pressed: `set_input_wants` without the mouse; released: with it again. Ctrl comes to you as a key
+    while you keep the keyboard; a drag under way when Ctrl goes down ends with its button's release in your events.
+  - Shapes: the text beam over the input, the move shape while the box is dragged, NWSE over the top-left and
+    bottom-right corners and NESW over the other two, the arrow elsewhere.
+  - The C mock answers all three; `graceui_mock_input_pointer(&wants, &shape, &x, &y)` shows what your holder takes,
+    its shape and its start. No protocol change: the page data stays at minor 31.
