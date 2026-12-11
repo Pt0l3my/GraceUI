@@ -15,7 +15,8 @@ A mod asks for input with `request_input(consumer, &request, &answer)` (cap `inp
 | `kind` | `GRACEUI_HOLDER_PANEL` or `GRACEUI_HOLDER_MODAL` |
 | `wants` | `GRACEUI_WANT_KEYBOARD`, `_MOUSE` and `_PAD`, any together |
 | `panel` | The panel whose view takes the input: the mod's own, shown, made with `GRACEUI_PANEL_TAKES_INPUT`; on the modal layer for a modal, on another for a panel |
-| `flags` | `GRACEUI_INPUT_EVENTS` (ABI 1.1), or 0; an unknown flag is refused |
+| `flags` | `GRACEUI_INPUT_EVENTS` (ABI 1.1), `GRACEUI_INPUT_POINTER_AT` (ABI 1.19), or 0; an unknown flag is refused |
+| `pointer_x`, `pointer_y` | With `GRACEUI_INPUT_POINTER_AT` (ABI 1.19): where the pointer starts, in the panel's own pixels ([below](#the-holders-pointer)) |
 
 The slot answers `GRACEUI_REFUSED` for a request that names no panel of the mod's that may take input, or a kind that
 does not suit its layer. Otherwise it answers `GRACEUI_OK`, with the answer given at once:
@@ -41,6 +42,43 @@ never from a thread whose frame time matters to the mod.
 
 While a mod holds input, the menu key shows "‹Mod› has the controls" and opens nothing (§5.1), and hotkeys stand aside
 (D77).
+
+## The holder's pointer
+
+A holder that takes the mouse is shown GraceUI's pointer, the Grace pointer (D178), moved by the mouse's motion. From
+ABI 1.19 (cap `pointer`, D374) a mod shapes three things of it, as EldenNet's chat box does.
+
+**Where it starts.** Without more, the pointer starts where the system cursor is, which this game keeps at the screen's
+centre. With `GRACEUI_INPUT_POINTER_AT` and the mouse in `wants`, it starts at `pointer_x`, `pointer_y`, in the panel's
+own pixels, within the panel (its far edges included): at a chat box's input row rather than the middle of the screen.
+GraceUI also puts the system cursor there while the game's window is in front. The request must be 1.19's size (40
+bytes); an older one that names the flag is refused, as is a start without the mouse or outside the panel.
+
+**The mouse dropped and taken back.** `set_input_wants(consumer, wants)` changes what the mod's holder takes while it
+holds input, any of `GRACEUI_WANT_KEYBOARD`, `_MOUSE` and `_PAD`, one at least. The hold goes on: no new holder, no
+`GRACEUI_EVENT_INPUT_ENDED`, no "has the controls" notice. A chat box drops the mouse while Ctrl is held, so that the
+camera turns with the box open, and takes it back when Ctrl is let go:
+
+- What is dropped is the game's at once. Anything of it held at that moment stays hidden from the game until it is
+  released (invariant 8), and a press the holder saw still brings its release in the holder's events.
+- Dropping the mouse hides the pointer and frees the cursor; taking it back confines the cursor again and shows the
+  pointer where it was hidden.
+- A device taken back is the holder's from its next read; a press held then reaches the holder only once released and
+  pressed again, as at a grant.
+
+It answers `GRACEUI_OK`, also when nothing changes or the mod holds nothing (the holder's end is in its events), and
+`GRACEUI_REFUSED` for wants of 0 or another device. Ctrl comes to the holder as a key, with its modifiers, while the
+holder keeps the keyboard.
+
+**Its shape.** `set_pointer_shape(consumer, shape)` asks for `GRACEUI_POINTER_ARROW`, `_TEXT` (a text beam, over a
+field the pointer places the caret in), `_MOVE` (four arrows, for a drag that moves), `_RESIZE_NWSE` or
+`_RESIZE_NESW` (a two-headed arrow on either diagonal, for a corner's resize), each drawn in the Grace pointer's style.
+The shape is the holder's, from the next frame until the mod sets another or the holder ends; each holder starts with
+the arrow. A shape set while the mod does not hold the mouse is answered `GRACEUI_OK` and ignored, as a caret is, so a
+mod sets it as the pointer moves over its parts. Another shape is refused.
+
+The C mock answers all three and shows what the holder takes, its shape and its start
+(`graceui_mock_input_pointer`).
 
 ## How a holder ends
 

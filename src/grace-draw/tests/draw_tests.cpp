@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 #include "alloc_counter.h"
 #include "fake_face.h"
@@ -459,6 +460,89 @@ TEST_CASE("the pointer: its tip at the hotspot, its size, and an outline that ne
   CHECK(std::min(left_turns, right_turns) <= static_cast<int>(draw::kPointerArcPoints) + 1);
 }
 
+
+namespace {
+
+template <std::size_t N>
+int self_crossings(const std::array<draw::PointerPoint, N>& outline) {
+  int crossings = 0;
+  for (std::size_t i = 0; i < N; ++i) {
+    for (std::size_t j = i + 2; j < N; ++j) {
+      if (i == 0 && j == N - 1) {
+        continue;
+      }
+      crossings += segments_cross(outline[i], outline[(i + 1) % N], outline[j], outline[(j + 1) % N]) ? 1 : 0;
+    }
+  }
+  return crossings;
+}
+
+template <std::size_t N>
+float signed_area(const std::array<draw::PointerPoint, N>& outline) {
+  float twice = 0.0f;
+  for (std::size_t i = 0; i < N; ++i) {
+    twice += outline[i].x * outline[(i + 1) % N].y - outline[(i + 1) % N].x * outline[i].y;
+  }
+  return twice * 0.5f;
+}
+
+template <std::size_t N>
+bool contains(const std::array<draw::PointerPoint, N>& outline, draw::PointerPoint p) {
+  bool inside = false;
+  for (std::size_t i = 0, j = N - 1; i < N; j = i++) {
+    const draw::PointerPoint a = outline[i];
+    const draw::PointerPoint b = outline[j];
+    if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+}  // namespace
+
+TEST_CASE("the pointer's other shapes (D374): round the hotspot, simple, wound as the arrowhead, within their size") {
+  const float arrow = signed_area(draw::kPointerOutline);
+  REQUIRE(arrow != 0.0f);
+  const auto check = [&](const auto& outline, float reach, const char* name) {
+    CAPTURE(name);
+    CHECK(self_crossings(outline) == 0);
+    CHECK((signed_area(outline) > 0.0f) == (arrow > 0.0f));  // the same winding: the same fill and fringe
+    CHECK(contains(outline, draw::PointerPoint{0.0f, 0.0f}));  // the hotspot within the shape, at its middle
+    float sum_x = 0.0f;
+    float sum_y = 0.0f;
+    float far = 0.0f;
+    for (const draw::PointerPoint& p : outline) {
+      sum_x += p.x;
+      sum_y += p.y;
+      far = std::max(far, std::hypot(p.x, p.y));
+    }
+    const float count = static_cast<float>(outline.size());
+    CHECK(std::fabs(sum_x / count) < 1e-3f);  // symmetric about the hotspot
+    CHECK(std::fabs(sum_y / count) < 1e-3f);
+    CHECK(far <= reach);
+    CHECK(far > reach - 1.0f);  // the rounded tips reach nearly as far as their corners
+  };
+  check(draw::kResizeNwseOutline, draw::kResizeHalf, "resize, top left to bottom right");
+  check(draw::kResizeNeswOutline, draw::kResizeHalf, "resize, top right to bottom left");
+  check(draw::kMoveOutline, draw::kMoveHalf, "move");
+  // The diagonals: the top left and bottom right tips for one, the top right and bottom left for the other.
+  const auto tip_towards = [](const auto& outline, float dx, float dy) {
+    float best = -1e9f;
+    for (const draw::PointerPoint& p : outline) {
+      best = std::max(best, p.x * dx + p.y * dy);
+    }
+    return best;
+  };
+  CHECK(tip_towards(draw::kResizeNwseOutline, 1.0f, 1.0f) > tip_towards(draw::kResizeNwseOutline, 1.0f, -1.0f) + 5.0f);
+  CHECK(tip_towards(draw::kResizeNeswOutline, 1.0f, -1.0f) > tip_towards(draw::kResizeNeswOutline, 1.0f, 1.0f) + 5.0f);
+  // The move shape's four tips, on both axes.
+  for (const auto& [dx, dy] : {std::pair{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}}) {
+    CHECK(tip_towards(draw::kMoveOutline, dx, dy) > draw::kMoveHalf - 0.5f);
+  }
+  // Generalised rounding gives the arrowhead it always had.
+  CHECK(draw::kPointerOutline.size() == draw::kPointerCorners.size() * draw::kPointerArcPoints);
+}
 
 TEST_CASE("an item wholly outside its clip costs no vertex; one that crosses its edge is drawn (D256)") {
   Item below;

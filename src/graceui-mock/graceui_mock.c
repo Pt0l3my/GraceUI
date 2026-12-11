@@ -139,6 +139,11 @@ static struct {
   char input_holder_name[40];
   GraceUiConsumer holder;
   uint64_t holder_panel;
+  uint32_t holder_wants;   /* what it takes now: request_input's wants, then set_input_wants' (ABI 1.19) */
+  uint32_t pointer_shape;  /* set_pointer_shape's, GRACEUI_POINTER_ARROW at each grant (ABI 1.19) */
+  uint32_t pointer_at;     /* 1 if the grant named where its pointer starts (GRACEUI_INPUT_POINTER_AT) */
+  float pointer_x;
+  float pointer_y;
   uint32_t desktop;   /* GraceUI's desktop, the menu's holder, is open (G46) */
   uint64_t focus;     /* the window with the focus, 0 for the menu */
   uint64_t raises;
@@ -184,6 +189,7 @@ static const struct {
     {GRACEUI_CAP_PAD_KEYBOARD, 10},   {GRACEUI_CAP_HOTKEY_PAUSE, 11},   {GRACEUI_CAP_TILES, 12},
     {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
     {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},       {GRACEUI_CAP_PICTURE_BYTES, 18},
+    {GRACEUI_CAP_POINTER, 19},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -194,7 +200,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
     GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129), GRACEUI_VERSION_PACK(0, 2, 136),
-    GRACEUI_VERSION_PACK(0, 2, 138),
+    GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -346,6 +352,9 @@ static void end_holder(uint32_t why) {
   g.holder = 0;
   g.holder_panel = 0;
   g.holder_events = 0;
+  g.holder_wants = 0;
+  g.pointer_shape = GRACEUI_POINTER_ARROW;
+  g.pointer_at = 0;
   if (holder != 0 && events && why != 0) {
     queue_ended(holder, why);
   }
@@ -985,11 +994,18 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
   if (status == GRACEUI_OK) {
     const MockPanel* panel = request != NULL ? panel_of(consumer, request->panel) : NULL;
     int modal = request != NULL && request->kind == GRACEUI_HOLDER_MODAL;
-    flags = request != NULL && fits(request->size, sizeof(GraceUiInputRequest)) ? request->flags : 0;
+    /* ABI 1.1's flags, and 1.19's pointer start: a request smaller than 1.19's may not name it. */
+    const int sized_19 = request != NULL && fits(request->size, offsetof(GraceUiInputRequest, pointer_y) + 4);
+    const uint32_t known = GRACEUI_INPUT_EVENTS | (sized_19 ? GRACEUI_INPUT_POINTER_AT : 0u);
+    flags = request != NULL && fits(request->size, offsetof(GraceUiInputRequest, reserved2) + 4) ? request->flags : 0;
     if (request == NULL || answer == NULL || !fits(request->size, offsetof(GraceUiInputRequest, flags)) ||
         !fits(answer->size, sizeof(GraceUiInputAnswer)) ||
         (request->kind != GRACEUI_HOLDER_PANEL && !modal) || request->wants == 0 || (request->wants & ~7u) != 0 ||
-        (flags & ~(uint32_t)GRACEUI_INPUT_EVENTS) != 0 || panel == NULL ||
+        (flags & ~known) != 0 || panel == NULL ||
+        ((flags & GRACEUI_INPUT_POINTER_AT) != 0 &&
+         ((request->wants & GRACEUI_WANT_MOUSE) == 0 || !(request->pointer_x >= 0.0f) ||
+          !(request->pointer_y >= 0.0f) || request->pointer_x > panel->desc.width ||
+          request->pointer_y > panel->desc.height)) ||
         (panel->desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (panel->desc.layer == GRACEUI_LAYER_MODAL) ||
         panel->window) {
       status = GRACEUI_REFUSED; /* a window takes input with open_window (G46) */
@@ -1035,6 +1051,11 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         g.holder = consumer;
         g.holder_panel = request->panel;
         g.holder_events = (flags & GRACEUI_INPUT_EVENTS) != 0;
+        g.holder_wants = request->wants;
+        g.pointer_shape = GRACEUI_POINTER_ARROW;
+        g.pointer_at = (flags & GRACEUI_INPUT_POINTER_AT) != 0;
+        g.pointer_x = g.pointer_at ? request->pointer_x : 0.0f;
+        g.pointer_y = g.pointer_at ? request->pointer_y : 0.0f;
       }
       memcpy(answer, &out, sizeof out);
     }
@@ -1696,6 +1717,30 @@ static GraceUiStatus mock_take_capture(GraceUiConsumer consumer, uint64_t ticket
   return record(GRACEUI_MOCK_TAKE_CAPTURE, status, consumer, ticket, 0, NULL, 0);
 }
 
+static GraceUiStatus mock_set_input_wants(GraceUiConsumer consumer, uint32_t wants) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_INPUT_WANTS, consumer, &mod, 0);
+  if (status == GRACEUI_OK && (wants == 0 || (wants & ~7u) != 0)) {
+    status = GRACEUI_REFUSED;
+  }
+  if (status == GRACEUI_OK && g.holder == consumer) {
+    g.holder_wants = wants; /* none held: nothing to do, answered OK (its holder's end is in its events) */
+  }
+  return record(GRACEUI_MOCK_SET_INPUT_WANTS, status, consumer, wants, 0, NULL, 0);
+}
+
+static GraceUiStatus mock_set_pointer_shape(GraceUiConsumer consumer, uint32_t shape) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_POINTER_SHAPE, consumer, &mod, 0);
+  if (status == GRACEUI_OK && shape > GRACEUI_POINTER_RESIZE_NESW) {
+    status = GRACEUI_REFUSED;
+  }
+  if (status == GRACEUI_OK && g.holder == consumer && (g.holder_wants & GRACEUI_WANT_MOUSE) != 0) {
+    g.pointer_shape = shape; /* only the holder's, while it takes the mouse, as set_caret's */
+  }
+  return record(GRACEUI_MOCK_SET_POINTER_SHAPE, status, consumer, shape, 0, NULL, 0);
+}
+
 static GraceUiStatus mock_forget_pictures(GraceUiConsumer consumer, const char* prefix, uint64_t prefix_length) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_FORGET_PICTURES, consumer, &mod, 0);
@@ -1846,6 +1891,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 15) return (uint32_t)offsetof(GraceUiApi1, create_window);
   if (minor == 16) return (uint32_t)offsetof(GraceUiApi1, capture);
   if (minor == 17) return (uint32_t)offsetof(GraceUiApi1, take_capture);
+  if (minor == 18) return (uint32_t)offsetof(GraceUiApi1, set_input_wants);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -1905,6 +1951,10 @@ static void build_table(void) {
     t->open_window = mock_open_window;
   }
   if (g.minor >= 18) t->take_capture = mock_take_capture;
+  if (g.minor >= 19) {
+    t->set_input_wants = mock_set_input_wants;
+    t->set_pointer_shape = mock_set_pointer_shape;
+  }
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2203,6 +2253,25 @@ const char* graceui_mock_answer_to(uint64_t reply) {
 
 GraceUiConsumer graceui_mock_input_holder(void) {
   return g.holder;
+}
+
+int graceui_mock_input_pointer(uint32_t* wants, uint32_t* shape, float* x, float* y) {
+  if (g.holder == 0) {
+    return 0;
+  }
+  if (wants != NULL) {
+    *wants = g.holder_wants;
+  }
+  if (shape != NULL) {
+    *shape = g.pointer_shape;
+  }
+  if (x != NULL) {
+    *x = g.pointer_at ? g.pointer_x : -1.0f;
+  }
+  if (y != NULL) {
+    *y = g.pointer_at ? g.pointer_y : -1.0f;
+  }
+  return 1;
 }
 
 /* ---- The desktop (ABI 1.16, G46): what the player does to the mods' windows. */

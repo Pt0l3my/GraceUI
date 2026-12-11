@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 18u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 19u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -63,7 +63,8 @@ extern "C" {
                                  D323); 15: a panel moved or resized in place (GraceUI 0.2.126, D350); 16: windows in
                                  GraceUI's desktop (GraceUI 0.2.129, G46); 17: pictures, captures of the game's frame
                                  kept in GraceUI's store (GraceUI 0.2.136, D369); 18: a capture's bytes, handed to
-                                 the mod that asked it (GraceUI 0.2.138, D373) */
+                                 the mod that asked it (GraceUI 0.2.138, D373); 19: the holder's pointer: where it
+                                 starts, the mouse dropped and taken back, and its shape (GraceUI 0.2.139, D374) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -188,6 +189,8 @@ typedef uint32_t GraceUiStatus;
                                            (D369) */
 #define GRACEUI_CAP_PICTURE_BYTES "picture-bytes" /* GRACEUI_CAPTURE_BYTES and take_capture: since 0.2.138, ABI
                                                       1.18 (D373) */
+#define GRACEUI_CAP_POINTER "pointer" /* GRACEUI_INPUT_POINTER_AT, set_input_wants and set_pointer_shape: since
+                                         0.2.139, ABI 1.19 (D374) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -463,6 +466,10 @@ typedef struct GraceUiPresentHook {
  * keys, characters, pointer and pad buttons, and why its holder ended), never to another mod. Without it, as for every
  * ABI 1.0 mod, the input is taken from the game and the mod hears nothing of it. */
 #define GRACEUI_INPUT_EVENTS 1u
+/* With GRACEUI_WANT_MOUSE (ABI 1.19, D374): the pointer starts at pointer_x, pointer_y, in the panel's own pixels and
+ * within its size, rather than where the system cursor is (this game keeps it at the screen's centre). Refused without
+ * the mouse, outside the panel, or in a request smaller than 1.19's. */
+#define GRACEUI_INPUT_POINTER_AT 2u
 
 typedef struct GraceUiInputRequest {
   uint32_t size;
@@ -473,9 +480,20 @@ typedef struct GraceUiInputRequest {
                          GRACEUI_PANEL_TAKES_INPUT, on the modal layer for GRACEUI_HOLDER_MODAL and on another for
                          GRACEUI_HOLDER_PANEL */
   /* ABI 1.1 (D176): */
-  uint32_t flags;     /* GRACEUI_INPUT_EVENTS, or 0; an unknown flag is refused */
+  uint32_t flags;     /* GRACEUI_INPUT_EVENTS, GRACEUI_INPUT_POINTER_AT, or 0; an unknown flag is refused */
   uint32_t reserved2; /* 0 */
+  /* ABI 1.19 (D374): */
+  float pointer_x;    /* with GRACEUI_INPUT_POINTER_AT: where the pointer starts, from the panel's left edge */
+  float pointer_y;    /* ... and from its top */
 } GraceUiInputRequest;
+
+/* The pointer's shapes (ABI 1.19, D374), set_pointer_shape's: each in the Grace pointer's style (G31), its hotspot
+ * where the arrow's tip is, the beam's middle, or the arrows' centre. */
+#define GRACEUI_POINTER_ARROW 0u
+#define GRACEUI_POINTER_TEXT 1u        /* a text beam: over a field the pointer places the caret in */
+#define GRACEUI_POINTER_MOVE 2u        /* four arrows: a drag that moves what is under it */
+#define GRACEUI_POINTER_RESIZE_NWSE 3u /* a two-headed arrow from top left to bottom right: such a corner's resize */
+#define GRACEUI_POINTER_RESIZE_NESW 4u /* from top right to bottom left */
 
 /* ---- Windows (ABI 1.16, G46): a mod's window lives inside GraceUI's area, the desktop, never on the game's screen.
  * GraceUI draws its frame (a title bar with its title and a close button, a border, and a grip if it is resizable); the
@@ -1086,6 +1104,24 @@ typedef struct GraceUiApi1 {
    * any of the mod's threads, never from a present callback. Since GraceUI 0.2.138 (GRACEUI_CAP_PICTURE_BYTES). */
   GraceUiStatus (*take_capture)(GraceUiConsumer consumer, uint64_t ticket, uint8_t* buffer, uint64_t capacity,
                                 uint64_t* length);
+
+  /* ---- ABI 1.19 (GraceUI 0.2.139, D374). */
+
+  /* Changes what the mod's holder takes (GRACEUI_WANT_*, one or more) while it holds input from request_input, its
+   * hold kept, so that it may give the mouse to the game for a while (the camera turning while a chat box stays open)
+   * and take it back. A device dropped is the game's at once: anything of it held then stays hidden from the game until
+   * released (invariant 8), and a press the holder saw still ends in its events. Dropping the mouse hides the pointer
+   * and frees the cursor. A device taken back is the holder's from its next read, a press held then reaching the holder
+   * only once released and pressed again; the mouse taken back shows the pointer where it was hidden. GRACEUI_OK, also
+   * when nothing changes or the mod holds no input (nothing is done: its holder's end is in its events); _REFUSED
+   * (wants that are 0 or name another device, or called from inside a callback). From any of the mod's threads; it
+   * never waits on the game. Since GraceUI 0.2.139 (GRACEUI_CAP_POINTER). */
+  GraceUiStatus (*set_input_wants)(GraceUiConsumer consumer, uint32_t wants);
+  /* The shape of the pointer GraceUI draws for the mod's holder (GRACEUI_POINTER_*), from its next frame until the mod
+   * sets another or the holder ends; each holder starts with the arrow. GRACEUI_OK, also while the mod holds no input
+   * with the mouse (then ignored, as set_caret is); _REFUSED (a shape not above, or called from inside a callback).
+   * From any of the mod's threads; it never waits on the game. Since GraceUI 0.2.139 (GRACEUI_CAP_POINTER). */
+  GraceUiStatus (*set_pointer_shape)(GraceUiConsumer consumer, uint32_t shape);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

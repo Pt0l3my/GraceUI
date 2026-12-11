@@ -5,6 +5,7 @@ namespace grace::input {
 
 Holder MessageRules::follow() noexcept {
   const Holder holder = capture_->holder();
+  const std::uint8_t wants = holder.holds() ? holder.wants : 0;
   if (holder.generation != followed_) {
     // A new holder took input since the last message: whatever is down now, by any account, is its opening press.
     followed_ = holder.generation;
@@ -12,7 +13,18 @@ Holder MessageRules::follow() noexcept {
     holder_buttons_ = 0;
     holder_inert_ = game_down_ | captured_down_ | keyboard_->latest();
     holder_inert_buttons_ = static_cast<std::uint8_t>(game_buttons_ | captured_buttons_ | mouse_->latest());
+  } else if (const auto taken = static_cast<std::uint8_t>(wants & ~followed_wants_); taken != 0) {
+    // The holder took a device back (set_wants, D374): what is down now and not its own press is the game's, and none
+    // of it reaches the holder until released, as at a grant.
+    if ((taken & want_keyboard) != 0) {
+      holder_inert_ = holder_inert_ | ((game_down_ | keyboard_->latest()) & ~holder_down_);
+    }
+    if ((taken & want_mouse) != 0) {
+      holder_inert_buttons_ = static_cast<std::uint8_t>(holder_inert_buttons_ |
+                                                         ((game_buttons_ | mouse_->latest()) & ~holder_buttons_));
+    }
   }
+  followed_wants_ = wants;
   return holder;
 }
 
@@ -143,7 +155,8 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
     }
     return decision;
   }
-  decision.to_holder = capturing && (key == kNoKey || holder_down_.test(key));
+  // A press the holder saw has its release, even after it dropped the keyboard (D374).
+  decision.to_holder = key == kNoKey ? capturing : holder.holds() && holder_down_.test(key);
   if (key == kNoKey) {
     decision.route = capturing ? Route::consume : Route::game;
     return decision;
@@ -218,7 +231,7 @@ Decision MessageRules::mouse_button(unsigned button, bool down) noexcept {
     }
     return decision;
   }
-  decision.to_holder = capturing && (holder_buttons_ & bit) != 0;
+  decision.to_holder = holder.holds() && (holder_buttons_ & bit) != 0;  // its release, even after a drop (D374)
   holder_buttons_ &= clear;
   holder_inert_buttons_ &= clear;
   if ((game_buttons_ & bit) != 0) {

@@ -161,6 +161,9 @@ inline constinit std::atomic<std::uint32_t> imgui_keys_down{0};
 inline constinit std::atomic<std::int32_t> imgui_mouse_x{0};
 inline constinit std::atomic<std::int32_t> imgui_mouse_y{0};
 inline constinit std::atomic<std::uint32_t> imgui_draws_cursor{0};
+// The shape the last frame drew the holder's pointer in (GRACEUI_POINTER_*, D374), or kNoPointer.
+inline constexpr std::uint32_t kNoPointer = 0xFFFFFFFFu;
+inline constinit std::atomic<std::uint32_t> pointer_shape{kNoPointer};
 inline constinit std::atomic<std::uint64_t> frames_fed{0};
 
 inline void record_char(std::uint32_t code_point) noexcept {

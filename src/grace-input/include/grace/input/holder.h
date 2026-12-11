@@ -128,10 +128,17 @@ class Capture {
   // The holder's own release: the close routine with `released`, if `owner` holds input. Answers whether it did.
   bool release(std::uint16_t owner, std::int64_t now_ms) noexcept;
 
+  // set_input_wants (D374): the holder `owner` takes `wants` from now on without ending its hold, its generation kept.
+  // What it drops goes back to the game, anything of it held then hidden from the game until released, as at a close
+  // (invariant 8); what it takes back reaches it only once released, as at a grant. Answers the holder as it is now, or
+  // a Holder whose phase is none, nothing changed, if `owner` does not hold input (active) or `wants` is empty or names
+  // a device outside want_all.
+  Holder set_wants(std::uint16_t owner, std::uint8_t wants, std::int64_t now_ms) noexcept;
+
   // The one close routine (invariant 7): ends the holder with `why` and answers it, or answers a Holder whose phase is
   // none if nobody held input, another close got there first, or `generation` (when not 0) names an earlier holder.
-  // The devices then mask what was held at the close until it is released (invariant 8): they read closes() and
-  // last_close() at their next read.
+  // The devices then mask what was held at the close until it is released (invariant 8): they read releases() at their
+  // next read.
   Holder close(Closed why, std::int64_t now_ms, std::uint32_t generation = 0) noexcept;
 
   // The player's exit and the watchdog. menu_key() takes a fresh press of the menu key, from the window procedure.
@@ -145,6 +152,21 @@ class Capture {
   std::uint64_t closes() const noexcept { return closes_.load(std::memory_order_acquire); }
   std::int64_t closed_at() const noexcept { return closed_at_.load(std::memory_order_relaxed); }
   std::int64_t granted_at() const noexcept { return granted_at_.load(std::memory_order_relaxed); }
+  // A device's (want_keyboard, want_mouse or want_pad) every end of capture, by a close or a drop (set_wants), counted
+  // before the holder lets it go: at a change of its count the device masks what is held of it (invariant 8). Each
+  // device has its own count, so a drop and a close between two of its reads never hide each other.
+  std::uint64_t releases(std::uint8_t device) const noexcept {
+    const std::size_t d = device_index(device);
+    return d < kDevices ? releases_[d].load(std::memory_order_acquire) : 0;
+  }
+  std::int64_t released_at(std::uint8_t device) const noexcept {
+    const std::size_t d = device_index(device);
+    return d < kDevices ? released_at_[d].load(std::memory_order_relaxed) : 0;
+  }
+  // When the holder last took a device: its grant, or a set_wants that took one back.
+  std::int64_t taken_at() const noexcept { return taken_at_.load(std::memory_order_relaxed); }
+  // How many times set_wants changed a holder's wants: the pad's packet number changes with it.
+  std::uint32_t changes() const noexcept { return changes_.load(std::memory_order_relaxed); }
   std::int64_t last_render() const noexcept { return last_render_.load(std::memory_order_relaxed); }
   LastClose last_close() const noexcept;
   // How many holders of a kind each way out has ended (D339): the in-game spikes' record of the close matrix (U3).
@@ -156,14 +178,24 @@ class Capture {
   std::uint32_t notices() const noexcept { return notices_.load(std::memory_order_relaxed); }
   static constexpr std::size_t kKinds = 4;  // none, menu, panel, modal
   static constexpr std::size_t kWays = 10;  // Closed's values
+  static constexpr std::size_t kDevices = 3;  // keyboard, mouse, pad
 
  private:
+  static constexpr std::size_t device_index(std::uint8_t device) noexcept {
+    return device == want_keyboard ? 0 : device == want_mouse ? 1 : device == want_pad ? 2 : kDevices;
+  }
+  void count_release(std::uint8_t devices, std::int64_t now_ms) noexcept;
+
   std::atomic<std::uint64_t> state_{0};
   std::atomic<std::uint64_t> closes_{0};
   std::atomic<std::uint64_t> last_close_{0};
   std::atomic<std::uint32_t> closes_by_[kKinds][kWays]{};
   std::atomic<std::int64_t> closed_at_{0};
   std::atomic<std::int64_t> granted_at_{0};
+  std::atomic<std::uint64_t> releases_[kDevices]{};
+  std::atomic<std::int64_t> released_at_[kDevices]{};
+  std::atomic<std::int64_t> taken_at_{0};
+  std::atomic<std::uint32_t> changes_{0};
   std::atomic<std::int64_t> last_render_{0};
   std::atomic<std::int64_t> escape_since_[2]{};  // per Source: when Escape went down, 0 while it is up
   std::atomic<std::int64_t> notice_at_{0};

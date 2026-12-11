@@ -66,7 +66,9 @@ extern "C" {
 #define GRACEUI_MOCK_CAPTURE 31u            /* ABI 1.17 */
 #define GRACEUI_MOCK_FORGET_PICTURES 32u    /* ABI 1.17 */
 #define GRACEUI_MOCK_TAKE_CAPTURE 33u       /* ABI 1.18 */
-#define GRACEUI_MOCK_SLOTS 34u
+#define GRACEUI_MOCK_SET_INPUT_WANTS 34u    /* ABI 1.19 */
+#define GRACEUI_MOCK_SET_POINTER_SHAPE 35u  /* ABI 1.19 */
+#define GRACEUI_MOCK_SLOTS 36u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -174,6 +176,10 @@ const char* graceui_mock_answer_to(uint64_t reply);       /* the result frame th
  * mock's copy, held until graceui_mock_reset) and their length, else NULL and 0; 0 if it has not answered it. */
 int graceui_mock_tile_answer(uint64_t reply, uint32_t* status, const uint8_t** bytes, uint64_t* length);
 GraceUiConsumer graceui_mock_input_holder(void);          /* the handle holding input, 0 if none */
+/* The holder's pointer (ABI 1.19, D374): 1 with what it takes now (request_input's wants, then set_input_wants'), its
+ * pointer's shape (set_pointer_shape's, the arrow at each grant), and where its pointer started in its panel (-1 for
+ * each when the request named no GRACEUI_INPUT_POINTER_AT); 0 if no mod holds input. Any pointer may be NULL. */
+int graceui_mock_input_pointer(uint32_t* wants, uint32_t* shape, float* x, float* y);
 uint32_t graceui_mock_panel_shown(uint64_t panel_id);     /* 1 if the panel is shown, 0 if hidden or unknown */
 /* The panel's bounds now, as create_panel or set_panel_bounds (ABI 1.15, D350) last gave them: 1 with them, 0 for an
  * unknown panel. */

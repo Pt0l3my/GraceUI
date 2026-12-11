@@ -6,21 +6,20 @@
 namespace grace::input {
 namespace {
 
-// At a reader's first read after a close: what to hide from the game until it is released. Nothing if the holder that
-// ended did not take this device; otherwise what is held now and was held at the read before, or everything held now if
-// the close was within the window. Several readers may arm for one close: they arm alike, and the masks only grow.
+// At a reader's first read after a holder let this device go, by a close or a drop (set_wants): what to hide from the
+// game until it is released. What is held now and was held at the read before, or everything held now if the release
+// was within the window. Several readers may arm for one release: they arm alike, and the masks only grow.
 template <class Bits>
-bool arm_after_close(std::atomic<std::uint64_t>& armed_for, const Capture& capture, std::uint8_t want, Bits now_held,
-                     Bits before, std::int64_t now_ms, Bits& arm) noexcept {
+bool arm_after_release(std::atomic<std::uint64_t>& armed_for, const Capture& capture, std::uint8_t want,
+                       Bits now_held, Bits before, std::int64_t now_ms, Bits& arm) noexcept {
   std::uint64_t armed = armed_for.load(std::memory_order_acquire);
-  const std::uint64_t closes = capture.closes();
-  if (armed == closes) {
+  const std::uint64_t releases = capture.releases(want);
+  if (armed == releases) {
     return false;
   }
-  const LastClose last = capture.last_close();
-  const bool recent = now_ms - capture.closed_at() <= kTransitionWindowMs;
-  arm = (last.holder.wants & want) == 0 ? Bits{} : recent ? now_held : static_cast<Bits>(now_held & before);
-  armed_for.compare_exchange_strong(armed, closes, std::memory_order_acq_rel);
+  const bool recent = now_ms - capture.released_at(want) <= kTransitionWindowMs;
+  arm = recent ? now_held : static_cast<Bits>(now_held & before);
+  armed_for.compare_exchange_strong(armed, releases, std::memory_order_acq_rel);
   return true;
 }
 
@@ -52,7 +51,7 @@ void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, 
   latest_.store(real);
   const bool capturing = capture.holder().takes(want_keyboard);
   KeyBits arm;
-  if (!capturing && arm_after_close(armed_for_, capture, want_keyboard, real, before, now_ms, arm)) {
+  if (!capturing && arm_after_release(armed_for_, capture, want_keyboard, real, before, now_ms, arm)) {
     masked_.or_with(arm);
   }
   masked_.and_with(real & ~passing);  // a masked key seen up is the game's again, and a key let through is never masked
@@ -82,7 +81,7 @@ void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t
   const std::uint8_t before = latest_.exchange(real, std::memory_order_acq_rel);
   const bool capturing = capture.holder().takes(want_mouse);
   std::uint8_t arm = 0;
-  if (!capturing && arm_after_close<std::uint8_t>(armed_for_, capture, want_mouse, real, before, now_ms, arm)) {
+  if (!capturing && arm_after_release<std::uint8_t>(armed_for_, capture, want_mouse, real, before, now_ms, arm)) {
     masked_.fetch_or(arm, std::memory_order_acq_rel);
   }
   const std::uint8_t masked = static_cast<std::uint8_t>(masked_.fetch_and(real, std::memory_order_acq_rel) & real);
@@ -153,15 +152,18 @@ void PadLedger::filter(unsigned index, std::uint32_t& packet, Pad& pad, const Ca
 
   // The game's side: a control held at the close stays hidden until it is released.
   PadControls arm = 0;
-  if (!capturing && arm_after_close<PadControls>(one.armed_for, capture, want_pad, real, before, now_ms, arm)) {
+  if (!capturing && arm_after_release<PadControls>(one.armed_for, capture, want_pad, real, before, now_ms, arm)) {
     one.masked.fetch_or(arm, std::memory_order_acq_rel);
   }
   const PadControls masked = one.masked.fetch_and(real, std::memory_order_acq_rel) & real;
 
-  // The holder's side: the press held when it took the pad does nothing until it is released.
-  if (capturing) {
+  // The holder's side: the press held when it took the pad, at its grant or taken back (set_wants), does nothing until
+  // it is released.
+  if (!capturing) {
+    one.inert_for.store(0, std::memory_order_release);  // no holder's generation is 0: the next take arms afresh
+  } else {
     if (one.inert_for.load(std::memory_order_acquire) != holder.generation) {
-      const bool recent = now_ms - capture.granted_at() <= kTransitionWindowMs;
+      const bool recent = now_ms - capture.taken_at() <= kTransitionWindowMs;
       one.inert.store(recent ? real : real & before, std::memory_order_release);
       one.inert_for.store(holder.generation, std::memory_order_release);
     }
@@ -175,8 +177,8 @@ void PadLedger::filter(unsigned index, std::uint32_t& packet, Pad& pad, const Ca
     one.view.publish(view);
   }
 
-  // Every grant and every close changes the packet number the game reads.
-  packet += holder.generation + static_cast<std::uint32_t>(capture.closes());
+  // Every grant, every close and every change of a holder's wants changes the packet number the game reads.
+  packet += holder.generation + static_cast<std::uint32_t>(capture.closes()) + capture.changes();
   pad = capturing ? Pad{} : without(real_pad, masked);
 }
 

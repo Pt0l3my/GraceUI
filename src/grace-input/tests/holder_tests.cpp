@@ -367,3 +367,98 @@ TEST_CASE("no holder outlives a danger claim, whatever the threads do (ThreadSan
     REQUIRE_FALSE(capture.holder().holds());
   }
 }
+
+TEST_CASE("set_wants: the holder drops and takes back a device without ending its hold (D374)") {
+  Capture capture;
+  const Request granted = capture.request(7, Kind::panel, want_keyboard | want_mouse, kReady, kStart);
+  REQUIRE(granted.answer == Answer::granted);
+  CHECK(capture.releases(want_mouse) == 0);
+  CHECK(capture.taken_at() == kStart);
+
+  // Ctrl held: the mouse goes back to the game, the keyboard stays the holder's.
+  const Holder dropped = capture.set_wants(7, want_keyboard, kStart + 10);
+  CHECK(dropped.phase == Phase::active);
+  CHECK(dropped.generation == granted.holder.generation);  // the same hold
+  CHECK(dropped.wants == want_keyboard);
+  CHECK(capture.holder() == dropped);
+  CHECK_FALSE(capture.holder().takes(want_mouse));
+  CHECK(capture.releases(want_mouse) == 1);  // the mouse's release, counted for its masks
+  CHECK(capture.released_at(want_mouse) == kStart + 10);
+  CHECK(capture.releases(want_keyboard) == 0);  // the keyboard was never let go
+  CHECK(capture.releases(want_pad) == 0);
+  CHECK(capture.closes() == 0);
+  CHECK(capture.changes() == 1);
+  CHECK(capture.taken_at() == kStart);  // nothing taken
+
+  // Ctrl released: the mouse is the holder's again, from now.
+  const Holder taken = capture.set_wants(7, want_keyboard | want_mouse, kStart + 20);
+  CHECK(taken.wants == (want_keyboard | want_mouse));
+  CHECK(taken.generation == granted.holder.generation);
+  CHECK(capture.holder().takes(want_mouse));
+  CHECK(capture.releases(want_mouse) == 1);
+  CHECK(capture.taken_at() == kStart + 20);
+  CHECK(capture.changes() == 2);
+
+  // The same wants again change nothing; a pad it never asked for may be taken as well.
+  CHECK(capture.set_wants(7, want_keyboard | want_mouse, kStart + 30) == taken);
+  CHECK(capture.changes() == 2);
+  CHECK(capture.set_wants(7, want_all, kStart + 31).takes(want_pad));
+
+  // Its close lets go of what it holds then, each device counted once.
+  capture.set_wants(7, want_keyboard | want_pad, kStart + 40);
+  CHECK(capture.releases(want_mouse) == 2);
+  REQUIRE(capture.release(7, kStart + 50));
+  CHECK(capture.releases(want_keyboard) == 1);
+  CHECK(capture.releases(want_pad) == 1);
+  CHECK(capture.releases(want_mouse) == 2);  // dropped before the close: not let go twice
+  CHECK(capture.released_at(want_keyboard) == kStart + 50);
+  CHECK(capture.closes() == 1);
+}
+
+TEST_CASE("set_wants: refused, changing nothing, but to the holder and for a real set of devices") {
+  Capture capture;
+  CHECK_FALSE(capture.set_wants(7, want_keyboard, kStart).holds());  // nobody holds input
+  REQUIRE(capture.request(7, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+  const Holder holder = capture.holder();
+  CHECK_FALSE(capture.set_wants(9, want_keyboard, kStart + 1).holds());  // not the holder
+  CHECK_FALSE(capture.set_wants(7, 0, kStart + 1).holds());              // nothing: release_input ends a hold
+  CHECK_FALSE(capture.set_wants(7, 8, kStart + 1).holds());              // a device GraceUI does not know
+  CHECK_FALSE(capture.set_wants(7, want_mouse | 16, kStart + 1).holds());
+  CHECK(capture.holder() == holder);
+  CHECK(capture.changes() == 0);
+  for (const std::uint8_t device : {std::uint8_t{want_keyboard}, std::uint8_t{want_mouse}, std::uint8_t{want_pad}}) {
+    CHECK(capture.releases(device) == 0);
+  }
+  CHECK(capture.releases(want_all) == 0);  // not one device: no count
+  capture.close(Closed::danger, kStart + 2);
+  CHECK_FALSE(capture.set_wants(7, want_keyboard, kStart + 3).holds());  // ended: nothing to change
+  CHECK(capture.changes() == 0);
+}
+
+TEST_CASE("set_wants and the close routine on two threads: every release counted once (ThreadSanitizer)") {
+  constexpr int kRounds = 400;
+  Capture capture;
+  std::atomic<bool> stop{false};
+  std::uint64_t holders = 0;
+  std::thread changer([&] {
+    std::uint8_t wants = want_keyboard;
+    while (!stop.load(std::memory_order_acquire)) {
+      capture.set_wants(1, wants, kStart);
+      wants = wants == want_keyboard ? std::uint8_t{want_keyboard | want_mouse} : std::uint8_t{want_keyboard};
+    }
+  });
+  for (int round = 0; round < kRounds; ++round) {
+    if (capture.request(1, Kind::panel, want_keyboard | want_mouse, kReady, kStart).answer == Answer::granted) {
+      ++holders;
+    }
+    capture.close(Closed::released, kStart);
+  }
+  stop.store(true, std::memory_order_release);
+  changer.join();
+  // The keyboard is never dropped: let go once per holder, at its close. Each holder let go of the mouse at least once,
+  // by a drop or at its close (a drop whose swap was lost may count once more, which arms nothing).
+  CHECK(capture.releases(want_keyboard) == holders);
+  CHECK(capture.releases(want_mouse) >= holders);
+  CHECK(capture.closes() == holders);
+  CHECK_FALSE(capture.holder().holds());
+}

@@ -281,3 +281,57 @@ TEST_CASE("a new holder starts its own view of what is down") {
   CHECK_FALSE(world.release(kA, kVkA).to_holder);
   CHECK(world.press(kA, kVkA).to_holder);
 }
+
+TEST_CASE("a holder that drops the mouse: the mouse is the game's, and a press it saw keeps its release (D374)") {
+  World world;
+  REQUIRE(world.take(Kind::panel, want_keyboard | want_mouse).answer == Answer::granted);
+  Decision decision = world.rules.mouse_button(0, true);  // the holder's press: a drag begins
+  CHECK(decision.to_holder);
+  REQUIRE(world.capture.set_wants(1, want_keyboard, kStart + 5).holds());  // Ctrl
+  CHECK(world.rules.mouse_motion().route == Route::game);
+  CHECK(world.rules.raw_input(want_mouse).route == Route::game);
+  CHECK(world.rules.raw_input(want_keyboard).route == Route::default_proc);
+  decision = world.rules.mouse_button(0, false);
+  CHECK(decision.route == Route::consume);  // the game never saw it go down
+  CHECK(decision.to_holder);                // the holder did, so it sees it end
+  decision = world.rules.mouse_button(1, true);  // pressed while the game has the mouse
+  CHECK(decision.route == Route::game);
+  CHECK_FALSE(decision.to_holder);
+
+  REQUIRE(world.capture.set_wants(1, want_keyboard | want_mouse, kStart + 10).holds());  // Ctrl released
+  decision = world.rules.mouse_button(1, false);
+  CHECK(decision.route == Route::game);  // a release the game saw begin reaches it
+  CHECK_FALSE(decision.to_holder);
+  CHECK(world.rules.mouse_motion().to_holder);
+  decision = world.rules.mouse_button(1, true);
+  CHECK(decision.to_holder);  // a fresh press is the holder's
+}
+
+TEST_CASE("a button the game holds when the holder takes the mouse back is inert until released") {
+  World world;
+  REQUIRE(world.take(Kind::panel, want_keyboard).answer == Answer::granted);
+  CHECK(world.rules.mouse_button(0, true).route == Route::game);
+  REQUIRE(world.capture.set_wants(1, want_keyboard | want_mouse, kStart + 5).holds());
+  CHECK_FALSE(world.rules.mouse_button(0, true).to_holder);  // its repeat-less second down, as Windows may send
+  const Decision decision = world.rules.mouse_button(0, false);
+  CHECK(decision.route == Route::game);
+  CHECK_FALSE(decision.to_holder);
+  CHECK(world.rules.mouse_button(0, true).to_holder);
+}
+
+TEST_CASE("a key the holder saw keeps its release after the holder drops the keyboard; the game's starts inert") {
+  World world;
+  REQUIRE(world.take(Kind::panel, want_all).answer == Answer::granted);
+  CHECK(world.press(kA, kVkA).to_holder);
+  REQUIRE(world.capture.set_wants(1, want_mouse, kStart + 5).holds());
+  Decision decision = world.release(kA, kVkA);
+  CHECK(decision.to_holder);
+  CHECK(decision.route == Route::consume);
+  CHECK(world.press(kW, kVkW).route == Route::game);
+  REQUIRE(world.capture.set_wants(1, want_all, kStart + 10).holds());
+  CHECK_FALSE(world.repeat(kW, kVkW).to_holder);  // the game's press, still down: not the holder's
+  decision = world.release(kW, kVkW);
+  CHECK(decision.route == Route::game);
+  CHECK_FALSE(decision.to_holder);
+  CHECK(world.press(kW, kVkW).to_holder);
+}

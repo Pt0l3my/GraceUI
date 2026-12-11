@@ -433,6 +433,20 @@ field of the mod's that holds input, or with a null keyboard closes the one Grac
 
 All four are in [Pictures of the game's screen](pictures.md).
 
+### The holder's pointer
+
+- **`GRACEUI_INPUT_POINTER_AT`** (1.19, cap `pointer`, D374): `request_input`'s flag, with the mouse, for a pointer
+  that starts at the request's new `pointer_x` and `pointer_y`, in the panel's own pixels and within it. Refused
+  without the mouse, outside the panel, or from a request smaller than 1.19's (40 bytes).
+- **`set_input_wants(consumer, wants)`** (1.19): what the mod's holder takes, changed while it holds input, the hold
+  kept. `GRACEUI_OK`, also when nothing changes or the mod holds nothing; `GRACEUI_REFUSED` for wants of 0 or another
+  device.
+- **`set_pointer_shape(consumer, shape)`** (1.19): the holder's pointer drawn as `GRACEUI_POINTER_ARROW`, `_TEXT`,
+  `_MOVE`, `_RESIZE_NWSE` or `_RESIZE_NESW`. `GRACEUI_OK`, ignored but for the holder of the mouse; `GRACEUI_REFUSED`
+  for another shape.
+
+All three are in [Input and focus](input.md#the-holders-pointer).
+
 ### Map tiles
 
 Cap `tiles` (1.12, D295 to D299). A space whose page data declares maps ([The space and its pages](pages.md#map))

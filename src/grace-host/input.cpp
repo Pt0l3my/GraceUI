@@ -105,6 +105,11 @@ constinit std::atomic<std::int32_t> g_saved_clip[4]{};
 // call into the system on the present thread (D343: under Wine and Proton each such call is a round trip to the
 // server, up to a millisecond). Packed: the holder's generation in the high 32 bits, then x and y, 16 bits each.
 constinit std::atomic<std::uint64_t> g_grant_cursor{0};
+// The shape a mod's holder asked for its pointer (D374): its generation above, GRACEUI_POINTER_* below.
+constinit std::atomic<std::uint64_t> g_pointer_shape{0};
+// The holder that named where its pointer starts (D374), and whether this game has given the mouse's motion at all.
+constinit std::atomic<std::uint32_t> g_start_holder{0};
+constinit std::atomic<bool> g_motion_seen{false};
 
 // The present thread's: what it last fed Dear ImGui, and the holder's modifier keys as Dear ImGui last heard them (one
 // bit each: left and right Shift, Ctrl, Alt and the Windows keys, in that order).
@@ -178,9 +183,22 @@ bool confine_cursor(bool first) noexcept {
   return true;
 }
 
+// The grant's note (D343): where holder `generation`'s pointer starts, in client pixels. An older holder's note never
+// replaces a newer one's (two threads may each note a grant of their own, D346).
+void store_grant_note(std::uint32_t generation, POINT cursor) noexcept {
+  const auto bits = [](LONG value) {
+    return std::uint64_t{static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp<LONG>(value, -32768, 32767)))};
+  };
+  const std::uint64_t note = (std::uint64_t{generation} << 32) | (bits(cursor.x) << 16) | bits(cursor.y);
+  std::uint64_t seen = g_grant_cursor.load(std::memory_order_relaxed);
+  // Generations count up and wrap, so newer is a positive difference.
+  while (static_cast<std::int32_t>(static_cast<std::uint32_t>(seen >> 32) - generation) <= 0 &&
+         !g_grant_cursor.compare_exchange_weak(seen, note, std::memory_order_release, std::memory_order_relaxed)) {
+  }
+}
+
 // Notes where the cursor is for the holder just granted (D343), after its confinement: a confined cursor is noted
-// inside the client area, where the clip leaves it. A cursor that cannot be read leaves the note as it was, and an
-// older holder's note never replaces a newer one's (two threads may each note a grant of their own, D346).
+// inside the client area, where the clip leaves it. A cursor that cannot be read leaves the note as it was.
 void note_grant_cursor(std::uint32_t generation, bool confined) noexcept {
   const HWND target = g_window.load(std::memory_order_acquire);
   POINT cursor{};
@@ -192,14 +210,27 @@ void note_grant_cursor(std::uint32_t generation, bool confined) noexcept {
     cursor.x = std::clamp<LONG>(cursor.x, 0, client.right - 1);
     cursor.y = std::clamp<LONG>(cursor.y, 0, client.bottom - 1);
   }
-  const auto bits = [](LONG value) {
-    return std::uint64_t{static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp<LONG>(value, -32768, 32767)))};
+  store_grant_note(generation, cursor);
+}
+
+// The holder named where its pointer starts (D374), in back-buffer pixels: noted in client pixels, within the client
+// area, and the system cursor put there too while the game's window is in front, so that a game that leaves its cursor
+// free shows the pointer from the same place.
+void note_grant_point(std::uint32_t generation, float x, float y) noexcept {
+  const HWND target = g_window.load(std::memory_order_acquire);
+  const std::uint32_t buffer_width = g_buffer_width.load(std::memory_order_relaxed);
+  const std::uint32_t buffer_height = g_buffer_height.load(std::memory_order_relaxed);
+  const std::int32_t client_width = g_client_width.load(std::memory_order_relaxed);
+  const std::int32_t client_height = g_client_height.load(std::memory_order_relaxed);
+  const auto to_client = [](float value, std::uint32_t buffer, std::int32_t client) {
+    const float scaled = buffer > 0 && client > 0 ? value * static_cast<float>(client) / static_cast<float>(buffer)
+                                                  : value;
+    return static_cast<LONG>(std::lround(std::clamp(scaled, 0.0f, static_cast<float>(std::max(client, 1) - 1))));
   };
-  const std::uint64_t note = (std::uint64_t{generation} << 32) | (bits(cursor.x) << 16) | bits(cursor.y);
-  std::uint64_t seen = g_grant_cursor.load(std::memory_order_relaxed);
-  // Generations count up and wrap, so newer is a positive difference.
-  while (static_cast<std::int32_t>(static_cast<std::uint32_t>(seen >> 32) - generation) <= 0 &&
-         !g_grant_cursor.compare_exchange_weak(seen, note, std::memory_order_release, std::memory_order_relaxed)) {
+  POINT point{to_client(x, buffer_width, client_width), to_client(y, buffer_height, client_height)};
+  store_grant_note(generation, point);
+  if (target != nullptr && GetForegroundWindow() == target && ClientToScreen(target, &point)) {
+    SetCursorPos(point.x, point.y);
   }
 }
 
@@ -535,6 +566,7 @@ void relative_motion(MotionSource source, std::int32_t dx, std::int32_t dy) noex
   if (dx == 0 && dy == 0) {
     return;
   }
+  g_motion_seen.store(true, std::memory_order_relaxed);  // this game gives the mouse's motion (D374)
   const Holder holder = g_capture.holder();
   if (holder.phase != Phase::active || !holder.takes(grace::input::want_mouse)) {
     return;  // the game's motion: GraceUI counts the mouse's only while a holder has it
@@ -554,10 +586,20 @@ void relative_motion(MotionSource source, std::int32_t dx, std::int32_t dy) noex
 
 bool pointer_by_motion() noexcept {
   const Holder holder = g_capture.holder();
-  return holder.generation != 0 && g_motion_holder.load(std::memory_order_relaxed) == holder.generation;
+  if (holder.generation == 0) {
+    return false;
+  }
+  // A holder that named its pointer's start (D374) follows the motion from its grant, in a game that gives motion:
+  // the window's positions are where the game keeps its cursor (its centre), which would take the pointer from there.
+  return g_motion_holder.load(std::memory_order_relaxed) == holder.generation ||
+         (g_start_holder.load(std::memory_order_relaxed) == holder.generation &&
+          g_motion_seen.load(std::memory_order_relaxed));
 }
 
-void absolute_motion() noexcept { g_motion_holder.store(0, std::memory_order_relaxed); }
+void absolute_motion() noexcept {
+  g_motion_holder.store(0, std::memory_order_relaxed);
+  g_start_holder.store(0, std::memory_order_relaxed);
+}
 
 void push_event(HolderEvent event) noexcept {
   if (!g_events.push(event) && g_events.dropped() == 1) {
@@ -701,7 +743,7 @@ void buffer_to_client(std::int32_t& x, std::int32_t& y, std::int32_t& w, std::in
   h = to_client(h, buffer_height, client_height);
 }
 
-grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants) noexcept {
+grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants, const PointerStart* start) noexcept {
   const grace::input::Request answer = g_capture.request(owner, kind, wants, &read_conditions, nullptr, now_ms());
   if (answer.answer == grace::input::Answer::not_now) {
     closed(answer.holder);  // a holder granted, then ended at once by a claim made meanwhile (invariant 9)
@@ -713,11 +755,52 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
     if ((answer.holder.wants & grace::input::want_mouse) != 0) {
       hooks::wake();  // GraceUI's thread confines the cursor (follow_cursor, G46 §3.5)
       // Here, on the asking thread, not in the holder's first frame (D343, D346): inside the client area, where the
-      // confinement that follows leaves it.
-      note_grant_cursor(answer.holder.generation, true);
+      // confinement that follows leaves it; or where the holder asked it to start (D374).
+      if (start != nullptr) {
+        g_start_holder.store(answer.holder.generation, std::memory_order_relaxed);
+        note_grant_point(answer.holder.generation, start->x, start->y);
+      } else {
+        note_grant_cursor(answer.holder.generation, true);
+      }
     }
   }
   return answer;
+}
+
+Holder set_wants(std::uint16_t owner, std::uint8_t wants) noexcept {
+  const Holder before = g_capture.holder();
+  const Holder now = g_capture.set_wants(owner, wants, now_ms());
+  if (!now.holds() || now.generation != before.generation) {
+    return now;
+  }
+  const bool had = before.takes(grace::input::want_mouse);
+  const bool has = now.takes(grace::input::want_mouse);
+  if (has && !had) {
+    // Taken back: the pointer goes on from where it was hidden, and motion from before the drop is the game's.
+    for (std::atomic<std::int32_t>* counts : {&g_motion_raw_x, &g_motion_raw_y, &g_motion_dinput_x, &g_motion_dinput_y}) {
+      counts->store(0, std::memory_order_relaxed);
+    }
+  }
+  if (has != had) {
+    hooks::wake();  // GraceUI's thread confines or frees the cursor (follow_cursor, G46 §3.5)
+  }
+  return now;
+}
+
+bool set_pointer_shape(std::uint16_t owner, std::uint32_t shape) noexcept {
+  const Holder holder = g_capture.holder();
+  if (holder.phase != Phase::active || holder.owner != owner || !holder.takes(grace::input::want_mouse)) {
+    return false;  // only the holder's, while it holds the mouse (as the caret is the holder's, D176)
+  }
+  g_pointer_shape.store((std::uint64_t{holder.generation} << 32) | shape, std::memory_order_relaxed);
+  return true;
+}
+
+bool cursor_confined() noexcept { return g_clipped.load(std::memory_order_acquire); }
+
+std::uint32_t pointer_shape(std::uint32_t generation) noexcept {
+  const std::uint64_t word = g_pointer_shape.load(std::memory_order_relaxed);
+  return static_cast<std::uint32_t>(word >> 32) == generation ? static_cast<std::uint32_t>(word) : GRACEUI_POINTER_ARROW;
 }
 
 bool release(std::uint16_t owner) noexcept {

@@ -416,3 +416,90 @@ TEST_CASE("DirectInput keyboard: a key the game was shown before a holder took t
   CHECK(none_down(read_with(Keyboard{}, kStart + 80)));
   CHECK(none_down(read_with(Keyboard{}.down(kW), kStart + 96)));
 }
+
+TEST_CASE("DirectInput mouse: a button held when the holder drops the mouse stays hidden until released (D374)") {
+  Capture capture;
+  MouseLedger ledger;
+  REQUIRE(capture.request(1, Kind::panel, want_keyboard | want_mouse, kReady, kStart).answer == Answer::granted);
+  MouseState seen;
+  seen.button_count = 4;
+  seen.buttons[0] = 0x80;  // the holder's press, a drag of its box
+  seen.x = 9;
+  ledger.filter(seen, capture, kStart + 16);
+  CHECK(seen.x == 0);
+  CHECK(seen.buttons[0] == 0);
+
+  REQUIRE(capture.set_wants(1, want_keyboard, kStart + 20).holds());  // Ctrl: the camera's again
+  seen = MouseState{};
+  seen.button_count = 4;
+  seen.buttons[0] = 0x80;
+  seen.x = 9;
+  ledger.filter(seen, capture, kStart + 32);
+  CHECK(seen.x == 9);              // movement is the game's at once: the camera turns
+  CHECK(seen.buttons[0] == 0);     // the holder's press never reaches the game
+  seen = MouseState{};
+  seen.button_count = 4;
+  ledger.filter(seen, capture, kStart + 48);  // released
+  seen.buttons[0] = 0x80;
+  ledger.filter(seen, capture, kStart + 64);
+  CHECK(seen.buttons[0] == 0x80);  // a fresh press is the game's
+
+  REQUIRE(capture.set_wants(1, want_keyboard | want_mouse, kStart + 80).holds());  // taken back
+  seen = MouseState{};
+  seen.button_count = 4;
+  seen.x = 4;
+  seen.buttons[0] = 0x80;
+  ledger.filter(seen, capture, kStart + 96);
+  CHECK(seen.x == 0);
+  CHECK(seen.buttons[0] == 0);
+}
+
+TEST_CASE("DirectInput keyboard: a holder that drops only the mouse leaves no mask on the keyboard") {
+  Capture capture;
+  KeyboardLedger ledger;
+  REQUIRE(capture.request(1, Kind::panel, want_keyboard | want_mouse, kReady, kStart).answer == Answer::granted);
+  CHECK(none_down(read(ledger, capture, Keyboard{}.down(kW), kStart + 16)));
+  REQUIRE(capture.set_wants(1, want_keyboard, kStart + 20).holds());
+  CHECK(none_down(read(ledger, capture, Keyboard{}.down(kW), kStart + 32)));  // still the holder's
+  REQUIRE(capture.release(1, kStart + 40));
+  CHECK(none_down(read(ledger, capture, Keyboard{}.down(kW), kStart + 48)));  // held at the close: hidden
+}
+
+TEST_CASE("XInput: a changed packet at a drop and a retake, and the press held at the retake inert") {
+  Capture capture;
+  PadLedger pads;
+  REQUIRE(capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+  const std::uint32_t generation = capture.holder().generation;
+  Pad real;
+  std::uint32_t packet = 10;
+  Pad seen = real;
+  pads.filter(0, packet, seen, capture, kStart + 16);
+  const std::uint32_t held = packet;
+
+  REQUIRE(capture.set_wants(1, want_keyboard | want_mouse, kStart + 20).holds());  // the pad back to the game
+  real.buttons = kButtonA;
+  packet = 10;
+  seen = real;
+  pads.filter(0, packet, seen, capture, kStart + 3000);
+  CHECK(packet != held);              // the game reads the change
+  CHECK(seen.buttons == kButtonA);    // a press made after the drop is the game's
+  const std::uint32_t dropped = packet;
+
+  REQUIRE(capture.set_wants(1, want_all, kStart + 3010).holds());  // taken back with A still held
+  packet = 10;
+  seen = real;
+  pads.filter(0, packet, seen, capture, kStart + 3016);
+  CHECK(packet != dropped);
+  CHECK(seen == Pad{});
+  HolderPad view;
+  REQUIRE(pads.holder_view(generation, view));
+  CHECK(view.pad.buttons == 0);  // A was the game's press: nothing in the holder until released
+  real.buttons = 0;
+  seen = real;
+  pads.filter(0, packet, seen, capture, kStart + 3032);
+  real.buttons = kButtonA;
+  seen = real;
+  pads.filter(0, packet, seen, capture, kStart + 3048);
+  REQUIRE(pads.holder_view(generation, view));
+  CHECK(view.pad.buttons == kButtonA);
+}

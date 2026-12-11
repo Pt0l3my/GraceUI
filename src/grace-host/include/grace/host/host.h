@@ -107,10 +107,19 @@ using CopyList = void (*)(const void* context, grace::abi::DrawListData& out);
 GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel, const ListShape& shape, CopyList copy,
                      const void* context) noexcept;
 
-// `flags`: GRACEUI_INPUT_EVENTS, or 0 (ABI 1.1, D176); another flag is refused.
+// `flags`: GRACEUI_INPUT_EVENTS (ABI 1.1, D176) and GRACEUI_INPUT_POINTER_AT (ABI 1.19, D374), or 0; another flag is
+// refused, and so is the pointer's start from a request smaller than 1.19's (`start_sized` false). `pointer_x` and
+// `pointer_y` are its start, in the panel's own pixels.
 GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::uint32_t wants, std::uint64_t panel,
-                            std::uint32_t flags, GraceUiInputAnswer& out) noexcept;
+                            std::uint32_t flags, GraceUiInputAnswer& out, bool start_sized = false,
+                            float pointer_x = 0.0f, float pointer_y = 0.0f) noexcept;
 GraceUiStatus release_input(GraceUiConsumer consumer) noexcept;
+// What the mod's holder takes, changed while it holds (ABI 1.19, D374): OK, also when it holds nothing; REFUSED for
+// wants that are 0 or name another device.
+GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noexcept;
+// The shape of its holder's pointer (ABI 1.19, D374): OK, ignored but for its holder of the mouse; REFUSED for a
+// shape GraceUI does not draw.
+GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) noexcept;
 GraceUiStatus set_world_state(GraceUiConsumer consumer, std::uint32_t flags) noexcept;
 // A hotkey (D155): `key` a virtual key, the strings already copied; `id` set with GRACEUI_OK. With `opens`, a page
 // key (ABI 1.13, D306): its press opens the menu on that page of the mod's space.

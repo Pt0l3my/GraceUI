@@ -1552,14 +1552,35 @@ void draw_pointer(ImDrawList* list, ImVec2 at, ImGuiMouseCursor shape, float s, 
     }
     return;
   }
-  ImVec2 points[pointer::kPointerPoints];
-  for (std::size_t i = 0; i < pointer::kPointerPoints; ++i) {
-    points[i] = ImVec2(at.x + pointer::kPointerOutline[i].x * s, at.y + pointer::kPointerOutline[i].y * s);
+  // The arrowhead, or one of a holder's other shapes (D374), each an outline round its hotspot: halo, fill, edge.
+  const auto outline = [&](const auto& shape_points) {
+    constexpr std::size_t n = std::tuple_size_v<std::remove_cvref_t<decltype(shape_points)>>;
+    ImVec2 points[n];
+    for (std::size_t i = 0; i < n; ++i) {
+      points[i] = ImVec2(at.x + shape_points[i].x * s, at.y + shape_points[i].y * s);
+    }
+    constexpr int count = static_cast<int>(n);
+    list->AddPolyline(points, count, halo, pointer::kPointerHalo * s, ImDrawFlags_Closed);
+    list->AddConcavePolyFilled(points, count, fill);
+    list->AddPolyline(points, count, edge, edge_width, ImDrawFlags_Closed);
+  };
+  switch (shape) {
+    case ImGuiMouseCursor_ResizeAll: outline(pointer::kMoveOutline); break;
+    case ImGuiMouseCursor_ResizeNWSE: outline(pointer::kResizeNwseOutline); break;
+    case ImGuiMouseCursor_ResizeNESW: outline(pointer::kResizeNeswOutline); break;
+    default: outline(pointer::kPointerOutline); break;
   }
-  constexpr int count = static_cast<int>(pointer::kPointerPoints);
-  list->AddPolyline(points, count, halo, pointer::kPointerHalo * s, ImDrawFlags_Closed);
-  list->AddConcavePolyFilled(points, count, fill);
-  list->AddPolyline(points, count, edge, edge_width, ImDrawFlags_Closed);
+}
+
+// A mod's holder's shape (GRACEUI_POINTER_*, D374) as Dear ImGui names it.
+ImGuiMouseCursor cursor_of(std::uint32_t shape) noexcept {
+  switch (shape) {
+    case GRACEUI_POINTER_TEXT: return ImGuiMouseCursor_TextInput;
+    case GRACEUI_POINTER_MOVE: return ImGuiMouseCursor_ResizeAll;
+    case GRACEUI_POINTER_RESIZE_NWSE: return ImGuiMouseCursor_ResizeNWSE;
+    case GRACEUI_POINTER_RESIZE_NESW: return ImGuiMouseCursor_ResizeNESW;
+    default: return ImGuiMouseCursor_Arrow;
+  }
 }
 
 void draw_notices(const grace::abi::NoticeList& notices, std::int64_t now_ms) {
@@ -1983,7 +2004,8 @@ void prime_frame() {
     list->CmdBuffer.reserve(16);
   }
   // The pointer's shapes once, off the display: their scratch room grows here, not at their first use in play.
-  for (const ImGuiMouseCursor shape : {ImGuiMouseCursor_Arrow, ImGuiMouseCursor_TextInput}) {
+  for (const ImGuiMouseCursor shape : {ImGuiMouseCursor_Arrow, ImGuiMouseCursor_TextInput, ImGuiMouseCursor_ResizeAll,
+                                       ImGuiMouseCursor_ResizeNWSE, ImGuiMouseCursor_ResizeNESW}) {
     draw_pointer(ImGui::GetForegroundDrawList(), ImVec2(-1000.0f, -1000.0f), shape, 4.0f, true);
   }
   ImGui::Render();
@@ -2026,14 +2048,25 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   draw_test_panel();
   draw_notices(notices, now_ms);  // the foreground list: above every layer but the holder's pointer (D76)
   ImDrawList* const foreground = ImGui::GetForegroundDrawList();
+  std::uint32_t drawn = 0xFFFFFFFFu;  // none drawn (the test build's counters::kNoPointer)
   if (io.MouseDrawCursor) {
-    // The Grace pointer in Dear ImGui's place (G31, D178): the shape it asked for, and none of its own drawn.
-    const ImGuiMouseCursor shape = ImGui::GetMouseCursor();
+    // The Grace pointer in Dear ImGui's place (G31, D178): the shape it asked for, or a mod's holder's (D374), and none
+    // of Dear ImGui's own drawn.
+    const grace::input::Holder holder = input::capture().holder();
+    const bool mods = holder.kind == grace::input::Kind::panel || holder.kind == grace::input::Kind::modal;
+    const std::uint32_t asked = mods ? input::pointer_shape(holder.generation) : GRACEUI_POINTER_ARROW;
+    const ImGuiMouseCursor shape = mods ? cursor_of(asked) : ImGui::GetMouseCursor();
     ImGui::SetMouseCursor(ImGuiMouseCursor_None);
     if (shape != ImGuiMouseCursor_None && ImGui::IsMousePosValid()) {
       draw_pointer(foreground, io.MousePos, shape, menu::bake_scale(g.height), menu::clear_theme());
+      drawn = mods ? asked : shape == ImGuiMouseCursor_TextInput ? GRACEUI_POINTER_TEXT : GRACEUI_POINTER_ARROW;
     }
   }
+#if defined(GRACEUI_TEST_EXPORTS)
+  counters::pointer_shape.store(drawn, std::memory_order_relaxed);
+#else
+  (void)drawn;
+#endif
   ImGui::Render();
   const ImDrawData* own = ImGui::GetDrawData();
 
