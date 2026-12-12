@@ -731,6 +731,24 @@ std::vector<Registry::GameSpace> Registry::game_spaces() const {
   return out;
 }
 
+bool Registry::game_page(std::uint64_t owner, std::string_view page, std::string& space_id) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const Space* space = find(owner);
+  if (space == nullptr || (space->views & kViewGame) == 0 || space->pages == nullptr) {
+    return false;
+  }
+  for (const protocol::Page& candidate : space->pages->pages) {
+    if (candidate.id == page) {
+      if (candidate.browser_only.value_or(false)) {
+        return false;
+      }
+      space_id = space->id;
+      return true;
+    }
+  }
+  return false;
+}
+
 std::uint64_t Registry::spaces_revision() const noexcept {
   std::lock_guard<std::mutex> lock(mutex_);
   return spaces_revision_;

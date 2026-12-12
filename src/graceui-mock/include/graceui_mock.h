@@ -68,7 +68,8 @@ extern "C" {
 #define GRACEUI_MOCK_TAKE_CAPTURE 33u       /* ABI 1.18 */
 #define GRACEUI_MOCK_SET_INPUT_WANTS 34u    /* ABI 1.19 */
 #define GRACEUI_MOCK_SET_POINTER_SHAPE 35u  /* ABI 1.19 */
-#define GRACEUI_MOCK_SLOTS 36u
+#define GRACEUI_MOCK_OPEN_PAGE 36u          /* ABI 1.20 */
+#define GRACEUI_MOCK_SLOTS 37u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -180,6 +181,9 @@ GraceUiConsumer graceui_mock_input_holder(void);          /* the handle holding 
  * pointer's shape (set_pointer_shape's, the arrow at each grant), and where its pointer started in its panel (-1 for
  * each when the request named no GRACEUI_INPUT_POINTER_AT); 0 if no mod holds input. Any pointer may be NULL. */
 int graceui_mock_input_pointer(uint32_t* wants, uint32_t* shape, float* x, float* y);
+/* GraceUI's menu as open_page left it (ABI 1.20, D375): 1 with the page it opened on (copied into `page`, cut to
+ * `capacity`; `page` may be NULL), 0 if no open_page was granted since graceui_mock_reset. */
+int graceui_mock_menu_page(char* page, size_t capacity);
 uint32_t graceui_mock_panel_shown(uint64_t panel_id);     /* 1 if the panel is shown, 0 if hidden or unknown */
 /* The panel's bounds now, as create_panel or set_panel_bounds (ABI 1.15, D350) last gave them: 1 with them, 0 for an
  * unknown panel. */
@@ -223,7 +227,7 @@ int graceui_mock_focus_window(uint64_t panel_id);
  * hears resized. Answers 1 if the size changed. */
 int graceui_mock_resize_window(uint64_t panel_id, float width, float height);
 /* The desktop closes: the menu key or the player's exit (GRACEUI_WINDOW_BY_DESKTOP), or danger (_DANGER). Every open
- * window closes, each mod told why. */
+ * window closes, each mod told why; GraceUI's menu that open_page opened closes with it (ABI 1.20). */
 void graceui_mock_close_desktop(uint32_t why);
 uint32_t graceui_mock_desktop_open(void);  /* 1 while the desktop is open */
 /* Window `panel_id`'s state: 1 with it, 0 for a panel that is not a window. */

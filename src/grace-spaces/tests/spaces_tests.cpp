@@ -1263,3 +1263,27 @@ TEST_CASE("the in-game map's tiles: asked through the mod's poll as a view's, an
   CHECK(came[0].ticket == ticket);
   CHECK(came[0].timed_out);
 }
+
+TEST_CASE("game_page: a page of the mod's own space that the game's menu shows (open_page, D375)") {
+  spaces::Registry registry;
+  const std::string pages = demo_pages();
+  const std::string settings = demo_settings();
+  std::string why;
+  std::string space;
+  CHECK_FALSE(registry.game_page(kMod, "demo.overview", space));  // no space yet
+  SUBCASE("a space with the game's view") {
+    REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings, spaces::kViewGame | spaces::kViewBrowser),
+                         why) == Status::ok);
+    CHECK(registry.game_page(kMod, "demo.overview", space));
+    CHECK(space == "demo");
+    CHECK(registry.game_page(kMod, "demo.setup", space));
+    CHECK_FALSE(registry.game_page(kMod, "demo.workbench", space));  // browser_only: not in the game's menu
+    CHECK_FALSE(registry.game_page(kMod, "demo.nowhere", space));
+    CHECK_FALSE(registry.game_page(kMod, "", space));
+    CHECK_FALSE(registry.game_page(kMod + 1, "demo.overview", space));  // another mod's consumer has no such page
+  }
+  SUBCASE("a space for the browser alone") {
+    REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings, spaces::kViewBrowser), why) == Status::ok);
+    CHECK_FALSE(registry.game_page(kMod, "demo.overview", space));
+  }
+}

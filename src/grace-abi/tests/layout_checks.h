@@ -251,11 +251,12 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 296); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 304); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
                                (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
                                open_window in 1.16 (G46); capture and forget_pictures in 1.17 (D369); take_capture in
-                               1.18 (D373); set_input_wants and set_pointer_shape in 1.19 (D374) */
+                               1.18 (D373); set_input_wants and set_pointer_shape in 1.19 (D374); open_page in 1.20
+                               (D375) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -295,6 +296,7 @@ GU_AT(GraceUiApi1, forget_pictures, 264);
 GU_AT(GraceUiApi1, take_capture, 272);
 GU_AT(GraceUiApi1, set_input_wants, 280);
 GU_AT(GraceUiApi1, set_pointer_shape, 288);
+GU_AT(GraceUiApi1, open_page, 296);
 
 GU_SIZE(GraceUiCaptureRequest, 48); /* 40 in ABI 1.17 (D369); longest_side in 1.18 (D373) */
 GU_AT(GraceUiCaptureRequest, size, 0);
@@ -372,8 +374,10 @@ GU_AT(GraceUiPresentHook, user, 24);
  * open_window, the 28th and 29th, and a window's fields in GraceUiEvent (G46); 1.17 capture and forget_pictures, the
  * 30th and 31st, and a capture's end in GraceUiEvent (D369); 1.18 take_capture, the 32nd, a bytes capture's length
  * in GraceUiEvent and its side in GraceUiCaptureRequest (D373); 1.19 set_input_wants and set_pointer_shape, the 33rd
- * and 34th, and the pointer's start in GraceUiInputRequest (D374). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 19u, "ABI 1.19");
+ * and 34th, and the pointer's start in GraceUiInputRequest (D374); 1.20 open_page, the 35th, and a holder's end by it
+ * (D375). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 20u, "ABI 1.20");
+GU_ASSERT(GRACEUI_CLOSED_OPEN_PAGE == 10u && GRACEUI_CLOSED_PLAYER == 8u, "a holder's end by open_page (D375)");
 GU_ASSERT(GRACEUI_INPUT_POINTER_AT == 2u && GRACEUI_POINTER_ARROW == 0u && GRACEUI_POINTER_TEXT == 1u &&
               GRACEUI_POINTER_MOVE == 2u && GRACEUI_POINTER_RESIZE_NWSE == 3u && GRACEUI_POINTER_RESIZE_NESW == 4u,
           "the pointer's start flag and its shapes (D374)");

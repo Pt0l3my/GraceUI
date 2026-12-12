@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 19u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 20u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -64,7 +64,8 @@ extern "C" {
                                  GraceUI's desktop (GraceUI 0.2.129, G46); 17: pictures, captures of the game's frame
                                  kept in GraceUI's store (GraceUI 0.2.136, D369); 18: a capture's bytes, handed to
                                  the mod that asked it (GraceUI 0.2.138, D373); 19: the holder's pointer: where it
-                                 starts, the mouse dropped and taken back, and its shape (GraceUI 0.2.139, D374) */
+                                 starts, the mouse dropped and taken back, and its shape (GraceUI 0.2.139, D374); 20:
+                                 a mod's own page opened in GraceUI's menu by the mod (GraceUI 0.2.140, D375) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -191,6 +192,7 @@ typedef uint32_t GraceUiStatus;
                                                       1.18 (D373) */
 #define GRACEUI_CAP_POINTER "pointer" /* GRACEUI_INPUT_POINTER_AT, set_input_wants and set_pointer_shape: since
                                          0.2.139, ABI 1.19 (D374) */
+#define GRACEUI_CAP_OPEN_PAGE "open-page" /* open_page and GRACEUI_CLOSED_OPEN_PAGE: since 0.2.140, ABI 1.20 (D375) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -670,6 +672,8 @@ typedef struct GraceUiHotkeyDesc {
 #define GRACEUI_CLOSED_NO_RENDER 6u  /* no overlay frame for 2 s */
 #define GRACEUI_CLOSED_FAULT 7u
 #define GRACEUI_CLOSED_PLAYER 8u     /* the player's exit: Escape held 1 s, or the menu key twice */
+/* 9 is GraceUI's own (a page key closing its menu, D306), never a mod's. */
+#define GRACEUI_CLOSED_OPEN_PAGE 10u /* the mod's own open_page handed its input to GraceUI's menu (ABI 1.20, D375) */
 
 /* A pointer event's button (GRACEUI_EVENT_POINTER with button_event 1). */
 #define GRACEUI_BUTTON_LEFT 0u
@@ -1122,6 +1126,20 @@ typedef struct GraceUiApi1 {
    * with the mouse (then ignored, as set_caret is); _REFUSED (a shape not above, or called from inside a callback).
    * From any of the mod's threads; it never waits on the game. Since GraceUI 0.2.139 (GRACEUI_CAP_POINTER). */
   GraceUiStatus (*set_pointer_shape)(GraceUiConsumer consumer, uint32_t shape);
+
+  /* ---- ABI 1.20 (GraceUI 0.2.140, D375). */
+
+  /* Opens GraceUI's menu on `page` (its id, 1 to 64 bytes), a page of the mod's own space that the game's menu shows,
+   * as the page's key would (D306): answered at once, as request_input is. If the mod holds input, its holder hands it
+   * to the menu in one step, ending with GRACEUI_CLOSED_OPEN_PAGE (in its events, after its others), and a key or button
+   * held then reaches neither the game nor the menu until released (invariant 8). Granted: the menu is open on the page
+   * (a menu open already moves to it). Refused naming the holder: another mod holds input. Not now with why (danger,
+   * loading, the game's menu, GraceUI not ready): nothing is done, and the mod's holder is kept. GRACEUI_OK with the
+   * answer; _REFUSED (a page that is not one of the mod's pages in game, a space with no game view, a mod built before
+   * ABI 1.20, a null answer, or called from inside a callback); _INACTIVE. From any of the mod's threads; it never
+   * waits on the game. Since GraceUI 0.2.140 (GRACEUI_CAP_OPEN_PAGE). */
+  GraceUiStatus (*open_page)(GraceUiConsumer consumer, const char* page, uint64_t page_length,
+                             GraceUiInputAnswer* answer);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */
