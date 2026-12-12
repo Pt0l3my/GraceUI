@@ -120,6 +120,10 @@ GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noe
 // The shape of its holder's pointer (ABI 1.19, D374): OK, ignored but for its holder of the mouse; REFUSED for a
 // shape GraceUI does not draw.
 GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) noexcept;
+// GraceUI's menu opened on a page of the mod's own space (ABI 1.20, D375), the mod's holder handing its input over:
+// OK with the answer, as request_input's; REFUSED for a page that is not one of its pages in game, or a mod built
+// before 1.20.
+GraceUiStatus open_page(GraceUiConsumer consumer, std::string_view page, GraceUiInputAnswer& out) noexcept;
 GraceUiStatus set_world_state(GraceUiConsumer consumer, std::uint32_t flags) noexcept;
 // A hotkey (D155): `key` a virtual key, the strings already copied; `id` set with GRACEUI_OK. With `opens`, a page
 // key (ABI 1.13, D306): its press opens the menu on that page of the mod's space.

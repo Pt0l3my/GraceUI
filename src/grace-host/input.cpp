@@ -148,6 +148,7 @@ const char* closed_name(grace::input::Closed why) noexcept {
     case Closed::fault: return "a fault";
     case Closed::player: return "the player's exit";
     case Closed::page_key: return "a page key";
+    case Closed::open_page: return "its mod opened GraceUI's menu on a page";
     case Closed::none: break;
   }
   return "none";
@@ -743,29 +744,58 @@ void buffer_to_client(std::int32_t& x, std::int32_t& y, std::int32_t& w, std::in
   h = to_client(h, buffer_height, client_height);
 }
 
+namespace {
+
+// A grant's Win32 side, once per holder: one log line, and the cursor for a holder of the mouse.
+void note_granted(const Holder& holder, const PointerStart* start) noexcept;
+
+}  // namespace
+
 grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants, const PointerStart* start) noexcept {
   const grace::input::Request answer = g_capture.request(owner, kind, wants, &read_conditions, nullptr, now_ms());
   if (answer.answer == grace::input::Answer::not_now) {
     closed(answer.holder);  // a holder granted, then ended at once by a claim made meanwhile (invariant 9)
     return answer;
   }
-  if (answer.answer == grace::input::Answer::granted &&
-      g_last_granted.exchange(answer.holder.generation, std::memory_order_acq_rel) != answer.holder.generation) {
-    log_line("%s holds input", kind_name(answer.holder.kind));
-    if ((answer.holder.wants & grace::input::want_mouse) != 0) {
+  if (answer.answer == grace::input::Answer::granted) {
+    note_granted(answer.holder, start);
+  }
+  return answer;
+}
+
+grace::input::Request hand_to_menu(std::uint16_t owner) noexcept {
+  const grace::input::Capture::Handover handed = g_capture.hand_to_menu(owner, &read_conditions, nullptr, now_ms());
+  if (handed.ended.holds()) {
+    closed(handed.ended, grace::input::Closed::open_page);  // its mod hears why, after its other events (D176)
+  }
+  if (handed.request.answer == grace::input::Answer::not_now) {
+    closed(handed.request.holder);  // the menu granted, then ended at once by a claim made meanwhile (invariant 9)
+  } else if (handed.request.answer == grace::input::Answer::granted) {
+    note_granted(handed.request.holder, nullptr);
+  }
+  return handed.request;
+}
+
+namespace {
+
+void note_granted(const Holder& holder, const PointerStart* start) noexcept {
+  if (g_last_granted.exchange(holder.generation, std::memory_order_acq_rel) != holder.generation) {
+    log_line("%s holds input", kind_name(holder.kind));
+    if ((holder.wants & grace::input::want_mouse) != 0) {
       hooks::wake();  // GraceUI's thread confines the cursor (follow_cursor, G46 §3.5)
       // Here, on the asking thread, not in the holder's first frame (D343, D346): inside the client area, where the
       // confinement that follows leaves it; or where the holder asked it to start (D374).
       if (start != nullptr) {
-        g_start_holder.store(answer.holder.generation, std::memory_order_relaxed);
-        note_grant_point(answer.holder.generation, start->x, start->y);
+        g_start_holder.store(holder.generation, std::memory_order_relaxed);
+        note_grant_point(holder.generation, start->x, start->y);
       } else {
-        note_grant_cursor(answer.holder.generation, true);
+        note_grant_cursor(holder.generation, true);
       }
     }
   }
-  return answer;
 }
+
+}  // namespace
 
 Holder set_wants(std::uint16_t owner, std::uint8_t wants) noexcept {
   const Holder before = g_capture.holder();
@@ -829,12 +859,16 @@ void set_caret(std::int32_t x, std::int32_t y, std::int32_t height) noexcept {
   g_caret_height.store(height, std::memory_order_relaxed);
 }
 
-void closed(const Holder& holder) noexcept {
+void closed(const Holder& holder, grace::input::Closed known) noexcept {
   if (!holder.holds()) {
     return;  // nobody was closed here
   }
   hooks::wake();  // GraceUI's thread frees the cursor (follow_cursor, G46 §3.5)
-  const grace::input::LastClose last = g_capture.last_close();
+  grace::input::LastClose last = g_capture.last_close();
+  if (known != grace::input::Closed::none) {
+    last.holder = holder;  // the reason the caller knows, whatever close came after it
+    last.why = known;
+  }
   log_line("%s no longer holds input: %s", kind_name(holder.kind),
            last.holder.generation == holder.generation ? closed_name(last.why) : "closed");
   // The menu's part of the close routine runs on GraceUI's thread, woken above: it stops watching mods' topics, its

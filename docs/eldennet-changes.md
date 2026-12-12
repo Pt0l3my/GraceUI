@@ -2999,3 +2999,23 @@ past one frame. Your K39 is built too: the scoped graph.
     bottom-right corners and NESW over the other two, the arrow elsewhere.
   - The C mock answers all three; `graceui_mock_input_pointer(&wants, &shape, &x, &y)` shows what your holder takes,
     its shape and its start. No protocol change: the page data stays at minor 31.
+
+## 170. Your page opened in GraceUI's menu from a click (2026-12-12, D375; 0.2.140, ABI 1.20)
+
+- **Your gear sheet's link** (proposal 0012 §3.6, part 3d; the Engine session's K183): "Kept in Settings › Interface ›
+  Chat box" opens GraceUI's menu on `settings.interface`, the one home of the box's settings. Your shape, taken.
+- **What changed** (D375, ABI 1.20, cap `open-page`).
+  - `open_page(consumer, page, page_length, answer)`, the table's 35th slot: GraceUI's menu opened on one of your own
+    pages that the game's menu shows, as its page key would (D306), answered at once in a `GraceUiInputAnswer`:
+    granted, the menu open on the page (an open menu moves to it); refused naming the holder, when another mod holds
+    input; not now with why (danger, loading, the game's menu, GraceUI not ready), nothing done and your holder kept.
+    `GRACEUI_OK` with the answer; `GRACEUI_REFUSED` for a page not among yours in game (a `browser_only` one
+    included), a mod built before 1.20, a null answer, an id empty or over 64 bytes, or a call from inside a callback.
+  - Your box holding input: its holder hands input to the menu in one step and ends with `GRACEUI_CLOSED_OPEN_PAGE`
+    (10) in your events, after your others. Anything held then reaches neither the game nor the menu until released
+    (invariant 8), so the click's press or its release may call it.
+- **For EldenNet.** Build to ABI 1.20 for the link (`abi_minor` 20, the cap `open-page` checked at connect; without
+  it, the line is plain words). Call it at the link's click with `settings.interface`; granted, close the sheet as
+  your holder's end says; refused or not now, keep the box as it is (its holder is yours still) and, if you like, say
+  why in the box. The C mock answers it; `graceui_mock_menu_page()` shows the page it opened. No protocol change: the
+  page data stays at minor 31.

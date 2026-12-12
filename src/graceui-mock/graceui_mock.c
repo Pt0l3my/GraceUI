@@ -40,6 +40,9 @@ typedef struct MockMod {
   uint32_t abi_minor;
   char id[GRACEUI_ID_MAX + 1];
   uint32_t registered_pages;
+  uint32_t game_view;     /* its space has the game's view (open_page's check, ABI 1.20) */
+  char* pages;            /* its page data as registered, for open_page's check; freed with its queue */
+  uint64_t pages_length;
   uint32_t window_closed; /* its registration window: closed by its first submit or set_on_present */
   uint32_t textures;
   uint64_t texture_bytes;
@@ -141,6 +144,8 @@ static struct {
   uint64_t holder_panel;
   uint32_t holder_wants;   /* what it takes now: request_input's wants, then set_input_wants' (ABI 1.19) */
   uint32_t pointer_shape;  /* set_pointer_shape's, GRACEUI_POINTER_ARROW at each grant (ABI 1.19) */
+  uint32_t menu_open;      /* open_page granted (ABI 1.20): GraceUI's menu open on menu_page */
+  char menu_page[65];
   uint32_t pointer_at;     /* 1 if the grant named where its pointer starts (GRACEUI_INPUT_POINTER_AT) */
   float pointer_x;
   float pointer_y;
@@ -190,6 +195,7 @@ static const struct {
     {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
     {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},       {GRACEUI_CAP_PICTURE_BYTES, 18},
     {GRACEUI_CAP_POINTER, 19},
+    {GRACEUI_CAP_OPEN_PAGE, 20},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -200,7 +206,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 61), GRACEUI_VERSION_PACK(0, 2, 69), GRACEUI_VERSION_PACK(0, 2, 72),
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
     GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129), GRACEUI_VERSION_PACK(0, 2, 136),
-    GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139),
+    GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139), GRACEUI_VERSION_PACK(0, 2, 140),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -425,6 +431,7 @@ static void close_window(uint64_t panel_id, uint32_t why, int tell) {
 /* The desktop closes (the menu key, the player's exit, danger, loading): every window closes, each mod told why. */
 static void close_desktop(uint32_t why) {
   uint32_t i;
+  g.menu_open = 0; /* the menu, the desktop's ground, closes with it */
   if (!g.desktop) {
     return;
   }
@@ -548,6 +555,9 @@ static void drop_queue(MockMod* mod) {
     free(mod->queue[i].frame);
   }
   mod->queued = 0;
+  free(mod->pages);
+  mod->pages = NULL;
+  mod->pages_length = 0;
 }
 
 static GraceUiStatus mock_disconnect(GraceUiConsumer consumer) {
@@ -618,6 +628,12 @@ static GraceUiStatus mock_register_pages(GraceUiConsumer consumer, const GraceUi
       status = GRACEUI_FULL;
     } else {
       mod->registered_pages = 1;
+      mod->game_view = (space->views & GRACEUI_VIEW_GAME) != 0;
+      mod->pages = malloc((size_t)space->pages_length);
+      if (mod->pages != NULL) {
+        memcpy(mod->pages, space->pages, (size_t)space->pages_length);
+        mod->pages_length = space->pages_length;
+      }
       ++g.spaces;
     }
   }
@@ -1026,8 +1042,8 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         if (holder != NULL) {
           memcpy(out.holder, holder->id, strlen(holder->id) + 1);
         }
-      } else if (g.desktop) {
-        out.answer = GRACEUI_INPUT_REFUSED; /* GraceUI's desktop, the menu's holder, has it (G46) */
+      } else if (g.desktop || g.menu_open) {
+        out.answer = GRACEUI_INPUT_REFUSED; /* GraceUI's menu (or its desktop, G46) has it */
         out.holder_kind = GRACEUI_HOLDER_MENU;
         memcpy(out.holder, "graceui", 8);
       } else if (g.input_answer == GRACEUI_INPUT_REFUSED) {
@@ -1741,6 +1757,84 @@ static GraceUiStatus mock_set_pointer_shape(GraceUiConsumer consumer, uint32_t s
   return record(GRACEUI_MOCK_SET_POINTER_SHAPE, status, consumer, shape, 0, NULL, 0);
 }
 
+/* Whether `page` is an id in the mod's page data: some "id" key whose value is it. The mock does not parse the pages
+ * as GraceUI does: a category of the same id passes too, and browser_only is not weighed. */
+static int page_in(const MockMod* mod, const char* page, uint64_t length) {
+  uint64_t i;
+  if (mod->pages == NULL) {
+    return 0;
+  }
+  for (i = 0; i + 4 <= mod->pages_length; ++i) {
+    uint64_t at = i + 4;
+    if (memcmp(mod->pages + i, "\"id\"", 4) != 0) {
+      continue;
+    }
+    while (at < mod->pages_length && (mod->pages[at] == ' ' || mod->pages[at] == '\n' || mod->pages[at] == '\t' ||
+                                      mod->pages[at] == '\r')) {
+      ++at;
+    }
+    if (at >= mod->pages_length || mod->pages[at] != ':') {
+      continue;
+    }
+    ++at;
+    while (at < mod->pages_length && (mod->pages[at] == ' ' || mod->pages[at] == '\n' || mod->pages[at] == '\t' ||
+                                      mod->pages[at] == '\r')) {
+      ++at;
+    }
+    if (at + length + 2 <= mod->pages_length && mod->pages[at] == '"' && memcmp(mod->pages + at + 1, page, length) == 0 &&
+        mod->pages[at + 1 + length] == '"') {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static GraceUiStatus mock_open_page(GraceUiConsumer consumer, const char* page, uint64_t page_length,
+                                    GraceUiInputAnswer* answer) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_OPEN_PAGE, consumer, &mod, 0);
+  if (status == GRACEUI_OK && (mod->abi_minor < 20 || answer == NULL || !fits(answer->size, sizeof(GraceUiInputAnswer)) ||
+                               page == NULL || page_length == 0 || page_length > 64 || !mod->game_view ||
+                               !page_in(mod, page, page_length))) {
+    status = GRACEUI_REFUSED;
+  }
+  if (status == GRACEUI_OK) {
+    GraceUiInputAnswer out;
+    const uint32_t world = world_flags();
+    memset(&out, 0, sizeof out);
+    out.size = answer->size;
+    if (g.holder != 0 && g.holder != consumer) {
+      const MockMod* holder = mod_of(g.holder);
+      out.answer = GRACEUI_INPUT_REFUSED; /* another mod holds input: never deposed (invariant 17) */
+      out.holder_kind = GRACEUI_HOLDER_PANEL;
+      if (holder != NULL) {
+        memcpy(out.holder, holder->id, strlen(holder->id) + 1);
+      }
+    } else if (g.holder == 0 && !g.menu_open && g.input_answer == GRACEUI_INPUT_REFUSED) {
+      out.answer = GRACEUI_INPUT_REFUSED;
+      out.holder_kind = strcmp(g.input_holder_name, "graceui") == 0 ? GRACEUI_HOLDER_MENU : GRACEUI_HOLDER_PANEL;
+      memcpy(out.holder, g.input_holder_name, sizeof out.holder);
+    } else if (g.input_answer == GRACEUI_INPUT_NOT_NOW ||
+               (world & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING | GRACEUI_WORLD_GAME_MENU)) != 0) {
+      out.answer = GRACEUI_INPUT_NOT_NOW; /* nothing done: the mod's holder kept */
+      out.why = g.input_answer == GRACEUI_INPUT_NOT_NOW ? g.input_why
+                : (world & GRACEUI_WORLD_DANGER) != 0   ? GRACEUI_NOT_NOW_DANGER
+                : (world & GRACEUI_WORLD_LOADING) != 0  ? GRACEUI_NOT_NOW_LOADING
+                                                        : GRACEUI_NOT_NOW_GAME_MENU;
+    } else {
+      out.answer = GRACEUI_INPUT_GRANTED;
+      if (g.holder == consumer) {
+        end_holder(GRACEUI_CLOSED_OPEN_PAGE); /* its holder handed over, told why */
+      }
+      g.menu_open = 1;
+      memcpy(g.menu_page, page, (size_t)page_length);
+      g.menu_page[page_length] = '\0';
+    }
+    memcpy(answer, &out, answer->size < sizeof out ? answer->size : sizeof out);
+  }
+  return record(GRACEUI_MOCK_OPEN_PAGE, status, consumer, 0, 0, page, page != NULL && page_length <= 64 ? page_length : 0);
+}
+
 static GraceUiStatus mock_forget_pictures(GraceUiConsumer consumer, const char* prefix, uint64_t prefix_length) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_FORGET_PICTURES, consumer, &mod, 0);
@@ -1892,6 +1986,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 16) return (uint32_t)offsetof(GraceUiApi1, capture);
   if (minor == 17) return (uint32_t)offsetof(GraceUiApi1, take_capture);
   if (minor == 18) return (uint32_t)offsetof(GraceUiApi1, set_input_wants);
+  if (minor == 19) return (uint32_t)offsetof(GraceUiApi1, open_page);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -1955,6 +2050,7 @@ static void build_table(void) {
     t->set_input_wants = mock_set_input_wants;
     t->set_pointer_shape = mock_set_pointer_shape;
   }
+  if (g.minor >= 20) t->open_page = mock_open_page;
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2253,6 +2349,19 @@ const char* graceui_mock_answer_to(uint64_t reply) {
 
 GraceUiConsumer graceui_mock_input_holder(void) {
   return g.holder;
+}
+
+int graceui_mock_menu_page(char* page, size_t capacity) {
+  if (!g.menu_open) {
+    return 0;
+  }
+  if (page != NULL && capacity > 0) {
+    const size_t length = strlen(g.menu_page);
+    const size_t n = length < capacity - 1 ? length : capacity - 1;
+    memcpy(page, g.menu_page, n);
+    page[n] = '\0';
+  }
+  return 1;
 }
 
 int graceui_mock_input_pointer(uint32_t* wants, uint32_t* shape, float* x, float* y) {

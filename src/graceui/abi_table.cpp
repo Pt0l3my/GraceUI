@@ -1014,6 +1014,36 @@ GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) n
   }
 }
 
+// ---- ABI 1.20's slot (D375).
+
+GraceUiStatus open_page(GraceUiConsumer consumer, const char* page, std::uint64_t page_length,
+                        GraceUiInputAnswer* answer) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("open_page");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    std::uint32_t answer_size = 0;
+    if (!can_write(answer, kInputAnswer10, answer_size)) {
+      return refused_argument(consumer, "open_page", "an answer that is null or below its first size");
+    }
+    char text[64];  // a page id: 1 to 64 bytes, checked by the host
+    std::string_view page_view;
+    if (page_length == 0 || !read_text(page, page_length, text, page_view)) {
+      return refused_argument(consumer, "open_page", "a page id that is empty or longer than 64 bytes");
+    }
+    GraceUiInputAnswer result{};
+    const GraceUiStatus status = grace::host::abi1::open_page(consumer, page_view, result);
+    if (status == GRACEUI_OK) {
+      write_out(answer, answer_size, result);
+    }
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("open_page");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1054,6 +1084,7 @@ constinit const GraceUiApi1 kTable = {
     &take_capture,
     &set_input_wants,
     &set_pointer_shape,
+    &open_page,
 };
 
 }  // namespace

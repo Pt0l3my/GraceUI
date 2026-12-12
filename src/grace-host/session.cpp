@@ -284,7 +284,8 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_PLAIN_TEXT || name == GRACEUI_CAP_PAD_KEYBOARD || name == GRACEUI_CAP_HOTKEY_PAUSE ||
          name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_PAGE_KEYS || name == GRACEUI_CAP_LOG ||
          name == GRACEUI_CAP_PANEL_BOUNDS || name == GRACEUI_CAP_WINDOWS || name == GRACEUI_CAP_PICTURES ||
-         name == GRACEUI_CAP_PICTURE_BYTES || name == GRACEUI_CAP_POINTER;
+         name == GRACEUI_CAP_PICTURE_BYTES || name == GRACEUI_CAP_POINTER ||
+         name == GRACEUI_CAP_OPEN_PAGE;
 }
 
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept {

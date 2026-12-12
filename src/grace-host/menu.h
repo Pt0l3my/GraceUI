@@ -10,6 +10,7 @@
 #include "grace/view/hdr.h"
 
 #include <cstdint>
+#include <string_view>
 
 namespace grace::abi {
 struct DrawListData;
@@ -36,6 +37,9 @@ void open_requested() noexcept;
 // already open, and true; false where it cannot open (danger, loading, a game menu, another holder, GraceUI's menu off
 // or not ready), and the press is then the game's. Never a notice: the game's own map opens instead.
 bool page_key_pressed(std::uint32_t id) noexcept;
+// A mod's open_page (ABI 1.20, D375), once the menu holds input as holder `generation`: GraceUI's thread opens it on
+// the page of `space`, or moves the open menu there. A later holder takes no earlier holder's page.
+void open_page_target(std::string_view space, std::string_view page, std::uint32_t generation) noexcept;
 
 // The window procedure, for a key that went down (or repeated) while the menu holds input: true if it is one of the
 // menu's keys (§5.3), which goes to GraceUI's thread. `shift` and `ctrl` held; `repeat`, the key was already down

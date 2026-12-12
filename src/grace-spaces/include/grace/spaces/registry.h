@@ -137,6 +137,9 @@ class Registry {
   void set_owner_wake(OwnerWake wake) noexcept { owner_wake_.store(wake, std::memory_order_release); }
   // The spaces that asked for the game's view, in the order they registered.
   std::vector<GameSpace> game_spaces() const;
+  // open_page's check (D375): the space `owner` registered has the game's view and a page `page` the game's menu shows
+  // (not browser_only). Its id is written to `space_id`.
+  bool game_page(std::uint64_t owner, std::string_view page, std::string& space_id) const;
   std::uint64_t spaces_revision() const noexcept;
   void game_watch(std::string_view space, std::string_view topic, bool on);
   // The newest state of a topic the menu watches, if newer than `seen`.

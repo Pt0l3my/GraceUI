@@ -1114,3 +1114,91 @@ TEST_CASE("the holder's pointer (ABI 1.19): where it starts, the mouse dropped a
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_input_wants));
   CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_POINTER, std::strlen(GRACEUI_CAP_POINTER)) == 0);
 }
+
+TEST_CASE("open_page (ABI 1.20): GraceUI's menu on one of the mod's pages, its holder handing input over") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  REQUIRE(GRACEUI_API1_COVERS(api, open_page));
+  CHECK(api->has_cap(GRACEUI_CAP_OPEN_PAGE, std::strlen(GRACEUI_CAP_OPEN_PAGE)) == 1);
+  const GraceUiConsumer me = connect("chat-mod").answer.consumer;
+  static const char pages[] =
+      R"({"space":"chat-mod","name":"Chat","minor":0,"categories":[{"id":"settings","name":"Settings"}],)"
+      R"("pages":[{"id": "settings.interface","category":"settings","name":"Interface"}],"topics":[],"commands":[]})";
+  static const char settings[] = R"({"schema":{"number":1,"hash":"0"},"settings":[]})";
+  GraceUiSpaceDesc space{};
+  space.size = sizeof space;
+  space.views = GRACEUI_VIEW_GAME | GRACEUI_VIEW_BROWSER;
+  space.pages = pages;
+  space.pages_length = sizeof pages - 1;
+  space.settings = settings;
+  space.settings_length = sizeof settings - 1;
+  space.increment = "0.2";
+  space.increment_length = 3;
+  REQUIRE(api->register_pages(me, &space) == GRACEUI_OK);
+  GraceUiInputAnswer answer{};
+  answer.size = sizeof answer;
+  const char page[] = "settings.interface";
+  // Refused: a page not among its ids, an empty one, a null answer.
+  CHECK(api->open_page(me, "settings.nowhere", 16, &answer) == GRACEUI_REFUSED);
+  CHECK(api->open_page(me, page, 0, &answer) == GRACEUI_REFUSED);
+  CHECK(api->open_page(me, page, sizeof page - 1, nullptr) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_menu_page(nullptr, 0) == 0);
+  // Not now while danger is claimed: nothing done, the holder kept.
+  const std::uint64_t panel = make_panel(me);
+  REQUIRE(api->show_panel(me, panel) == GRACEUI_OK);
+  GraceUiInputRequest request{};
+  request.size = sizeof request;
+  request.kind = GRACEUI_HOLDER_PANEL;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE;
+  request.panel = panel;
+  request.flags = GRACEUI_INPUT_EVENTS;
+  REQUIRE(api->request_input(me, &request, &answer) == GRACEUI_OK);
+  REQUIRE(answer.answer == GRACEUI_INPUT_GRANTED);
+  graceui_mock_set_input_answer(GRACEUI_INPUT_NOT_NOW, GRACEUI_NOT_NOW_GAME_MENU, nullptr);
+  CHECK(api->open_page(me, page, sizeof page - 1, &answer) == GRACEUI_OK);
+  CHECK(answer.answer == GRACEUI_INPUT_NOT_NOW);
+  CHECK(answer.why == GRACEUI_NOT_NOW_GAME_MENU);
+  CHECK(graceui_mock_input_holder() == me);
+  graceui_mock_set_input_answer(GRACEUI_INPUT_GRANTED, 0, nullptr);
+  // Granted: its holder ends, told GRACEUI_CLOSED_OPEN_PAGE, and the menu is open on the page.
+  CHECK(api->open_page(me, page, sizeof page - 1, &answer) == GRACEUI_OK);
+  CHECK(answer.answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_input_holder() == 0);
+  char opened[65] = {};
+  REQUIRE(graceui_mock_menu_page(opened, sizeof opened) == 1);
+  CHECK(std::string(opened) == page);
+  GraceUiEvent event{};
+  event.size = sizeof event;
+  bool ended = false;
+  while (api->poll(me, &event) == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE) {
+    if (event.kind == GRACEUI_EVENT_INPUT_ENDED) {
+      ended = true;
+      CHECK(event.why == GRACEUI_CLOSED_OPEN_PAGE);
+    }
+  }
+  CHECK(ended);
+  // The menu holds input now: another mod's request is refused naming GraceUI; danger closes the menu.
+  const GraceUiConsumer other = connect("other-mod").answer.consumer;
+  const std::uint64_t other_panel = make_panel(other);
+  REQUIRE(api->show_panel(other, other_panel) == GRACEUI_OK);
+  request.panel = other_panel;
+  REQUIRE(api->request_input(other, &request, &answer) == GRACEUI_OK);
+  CHECK(answer.answer == GRACEUI_INPUT_REFUSED);
+  CHECK(std::string(answer.holder) == "graceui");
+  graceui_mock_close_desktop(GRACEUI_WINDOW_BY_DESKTOP);
+  CHECK(graceui_mock_menu_page(nullptr, 0) == 0);
+  // Another mod holding input: refused naming it.
+  REQUIRE(api->request_input(other, &request, &answer) == GRACEUI_OK);
+  REQUIRE(answer.answer == GRACEUI_INPUT_GRANTED);
+  CHECK(api->open_page(me, page, sizeof page - 1, &answer) == GRACEUI_OK);
+  CHECK(answer.answer == GRACEUI_INPUT_REFUSED);
+  CHECK(std::string(answer.holder) == "other-mod");
+  CHECK(graceui_mock_input_holder() == other);
+  // A mod built for 1.19 is refused; a table of 1.19 has no slot.
+  const GraceUiConsumer older = connect("older-mod", 0, 19).answer.consumer;
+  CHECK(api->open_page(older, page, sizeof page - 1, &answer) == GRACEUI_REFUSED);
+  graceui_mock_reset();
+  graceui_mock_set_minor(19);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), open_page));
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_OPEN_PAGE, std::strlen(GRACEUI_CAP_OPEN_PAGE)) == 0);
+}

@@ -80,6 +80,24 @@ mod sets it as the pointer moves over its parts. Another shape is refused.
 The C mock answers all three and shows what the holder takes, its shape and its start
 (`graceui_mock_input_pointer`).
 
+## Your page in GraceUI's menu
+
+`open_page(consumer, page, page_length, answer)` (1.20, cap `open-page`, D375) opens GraceUI's menu on one of your own
+pages, as that page's key would ([Hotkeys](#hotkeys)): a link in your panel to the settings it shortcuts, for one.
+`page` is the page's id, one of your space's pages that the game's menu shows (not `browser_only`). It is answered at
+once, in the `GraceUiInputAnswer` that `request_input` fills:
+
+- **Granted:** the menu is open on the page; an open menu moves to it. If you held input, your holder handed it to
+  the menu in one step and ends with `GRACEUI_CLOSED_OPEN_PAGE` in your events. A key or button held then reaches
+  neither the game nor the menu until it is released, so you may call it at a click's press or its release.
+- **Refused, naming the holder:** another mod holds input. Nothing deposes it (invariant 17).
+- **Not now, with why** (danger, loading, the game's menu, GraceUI not ready): nothing is done, and your holder keeps
+  input.
+
+`GRACEUI_OK` with the answer; `GRACEUI_REFUSED` for a page that is not one of yours in the game's menu, a mod built
+before 1.20, a null answer, or a call from inside a callback. Where `has_cap("open-page")` is 0, draw the link as
+plain words.
+
 ## How a holder ends
 
 GraceUI's one close routine ends every holder, whatever the exit: it releases capture, masks every key and button still
@@ -96,6 +114,7 @@ held until it is released, and tells the holder why (D77, invariant 7). A mod wi
 | `GRACEUI_CLOSED_NO_RENDER` | No overlay frame for 2 s |
 | `GRACEUI_CLOSED_FAULT` | A fault |
 | `GRACEUI_CLOSED_PLAYER` | The player's exit |
+| `GRACEUI_CLOSED_OPEN_PAGE` | The mod's own `open_page`: its input handed to GraceUI's menu (1.20, D375) |
 
 ### The player's exit
 
@@ -124,6 +143,12 @@ every ABI 1.0 mod, the input is taken from the game and the mod hears nothing of
 | `GRACEUI_EVENT_POINTER` | With `GRACEUI_WANT_MOUSE`: `x` and `y` in the panel's own pixels (moves coalesced to the newest); with `button_event` 1, a button's press or release (`button`, `pressed`); the wheel (`wheel_x`, `wheel_y`, in notches) |
 | `GRACEUI_EVENT_PAD` | With `GRACEUI_WANT_PAD`: a pad button's press or release (`button`, one XInput button's mask; `pressed`; `pad`, 0 to 3). No sticks or triggers |
 | `GRACEUI_EVENT_INPUT_ENDED` | The holder ended: `why`. Once, and last |
+
+The mouse is the holder's wherever the pointer is in the game's window: pointer events come outside the panel too, `x`
+and `y` still measured from the panel's top-left corner, so less than 0 or beyond its size there (a sheet of the mod's
+own beside its panel can take its clicks this way). The pad is the holder's whole: while a holder has it, GraceUI keeps
+no button for itself (its own uses, such as Y for search, are its menu's, never open then), and pad chords stand aside
+as every hotkey does.
 
 Each event carries `dropped`, the holder's events lost before it because the mod polled too slowly: 256 wait at most,
 and the newest are dropped, never reordered. When the holder ends, its events not yet polled are discarded before

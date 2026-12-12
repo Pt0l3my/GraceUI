@@ -462,3 +462,156 @@ TEST_CASE("set_wants and the close routine on two threads: every release counted
   CHECK(capture.closes() == holders);
   CHECK_FALSE(capture.holder().holds());
 }
+
+namespace {
+
+struct Claims {
+  bool danger = false;
+  bool loading = false;
+  bool game_menu = false;
+  bool ready = true;
+  mutable int reads = 0;
+  int danger_from_read = 0;  // 0: never; n: the nth read onwards reports danger
+};
+
+Conditions read_claims(const void* context) noexcept {
+  const Claims* claims = static_cast<const Claims*>(context);
+  ++claims->reads;
+  Conditions conditions;
+  conditions.ready = claims->ready;
+  conditions.danger = claims->danger || (claims->danger_from_read != 0 && claims->reads >= claims->danger_from_read);
+  conditions.loading = claims->loading;
+  conditions.game_menu = claims->game_menu;
+  return conditions;
+}
+
+}  // namespace
+
+TEST_CASE("hand_to_menu: the holder's input goes to the menu in one step, its devices masked (D375)") {
+  Capture capture;
+  Claims claims;
+  const Request granted = capture.request(3, Kind::panel, want_keyboard | want_mouse, kReady, kStart);
+  REQUIRE(granted.answer == Answer::granted);
+  const std::uint64_t keyboard = capture.releases(want_keyboard);
+  const std::uint64_t mouse = capture.releases(want_mouse);
+  const std::uint64_t pad = capture.releases(want_pad);
+  const std::uint64_t closes = capture.closes();
+  const Capture::Handover handed = capture.hand_to_menu(3, &read_claims, &claims, kStart + 40);
+  CHECK(handed.request.answer == Answer::granted);
+  CHECK(handed.request.holder.kind == Kind::menu);
+  CHECK(handed.request.holder.owner == 0);
+  CHECK(handed.request.holder.wants == want_all);
+  CHECK(handed.request.holder.generation == granted.holder.generation + 1);
+  CHECK(handed.ended == granted.holder);
+  CHECK(capture.holder() == handed.request.holder);
+  CHECK(capture.last_close().holder == granted.holder);
+  CHECK(capture.last_close().why == Closed::open_page);
+  CHECK(capture.closes_by(Kind::panel, Closed::open_page) == 1);
+  CHECK(capture.closes() == closes + 1);
+  CHECK(capture.releases(want_keyboard) == keyboard + 1);  // what was held of them is masked until released
+  CHECK(capture.releases(want_mouse) == mouse + 1);
+  CHECK(capture.releases(want_pad) == pad);  // the holder never had the pad
+  CHECK(capture.granted_at() == kStart + 40);
+  // The menu is the holder now: the mod asking again is refused, naming it.
+  CHECK(capture.request(3, Kind::panel, want_keyboard, kReady, kStart + 50).answer == Answer::refused);
+}
+
+TEST_CASE("hand_to_menu: not_now keeps the holder, whatever the reason (D375)") {
+  struct Case {
+    Claims claims;
+    NotNow why;
+  };
+  Claims danger;
+  danger.danger = true;
+  Claims loading;
+  loading.loading = true;
+  Claims game_menu;
+  game_menu.game_menu = true;
+  Claims not_ready;
+  not_ready.ready = false;
+  for (const Case& c : {Case{danger, NotNow::danger}, Case{loading, NotNow::loading},
+                        Case{game_menu, NotNow::game_menu}, Case{not_ready, NotNow::not_ready}}) {
+    Capture capture;
+    const Request granted = capture.request(4, Kind::modal, want_all, kReady, kStart);
+    REQUIRE(granted.answer == Answer::granted);
+    const Capture::Handover handed = capture.hand_to_menu(4, &read_claims, &c.claims, kStart + 10);
+    CHECK(handed.request.answer == Answer::not_now);
+    CHECK(handed.request.why == c.why);
+    CHECK_FALSE(handed.ended.holds());
+    CHECK(capture.holder() == granted.holder);  // kept, unchanged
+    CHECK(capture.closes() == 0);
+  }
+}
+
+TEST_CASE("hand_to_menu: with nothing of the caller's to hand over, the menu's own request (D375)") {
+  Claims claims;
+  SUBCASE("nobody holds input: the menu is granted") {
+    Capture capture;
+    const Capture::Handover handed = capture.hand_to_menu(5, &read_claims, &claims, kStart);
+    CHECK(handed.request.answer == Answer::granted);
+    CHECK(handed.request.holder.kind == Kind::menu);
+    CHECK_FALSE(handed.ended.holds());
+  }
+  SUBCASE("the menu holds input: granted, unchanged") {
+    Capture capture;
+    const Request menu = capture.request(0, Kind::menu, want_all, kReady, kStart);
+    const Capture::Handover handed = capture.hand_to_menu(5, &read_claims, &claims, kStart + 5);
+    CHECK(handed.request.answer == Answer::granted);
+    CHECK(handed.request.holder == menu.holder);
+    CHECK_FALSE(handed.ended.holds());
+    CHECK(capture.closes() == 0);
+  }
+  SUBCASE("another mod holds input: refused naming it, and it keeps input (invariant 17)") {
+    Capture capture;
+    const Request other = capture.request(6, Kind::panel, want_keyboard, kReady, kStart);
+    const Capture::Handover handed = capture.hand_to_menu(5, &read_claims, &claims, kStart + 5);
+    CHECK(handed.request.answer == Answer::refused);
+    CHECK(handed.request.holder == other.holder);
+    CHECK_FALSE(handed.ended.holds());
+    CHECK(capture.holder() == other.holder);
+  }
+}
+
+TEST_CASE("hand_to_menu: a danger claim made during the handover ends the menu at once (invariant 9, D375)") {
+  Capture capture;
+  Claims claims;
+  claims.danger_from_read = 2;  // the first read finds no danger; the read after the handover does
+  const Request granted = capture.request(3, Kind::panel, want_keyboard, kReady, kStart);
+  const Capture::Handover handed = capture.hand_to_menu(3, &read_claims, &claims, kStart + 20);
+  CHECK(handed.request.answer == Answer::not_now);
+  CHECK(handed.request.why == NotNow::danger);
+  CHECK(handed.ended == granted.holder);  // the mod's holder had already handed over
+  CHECK(handed.request.holder.kind == Kind::menu);  // the menu that the claim ended
+  CHECK_FALSE(capture.holder().holds());
+  CHECK(capture.last_close().why == Closed::danger);
+  CHECK(capture.closes_by(Kind::panel, Closed::open_page) == 1);
+  CHECK(capture.closes_by(Kind::menu, Closed::danger) == 1);
+}
+
+TEST_CASE("hand_to_menu and other requests on two threads: one holder at a time (ThreadSanitizer)") {
+  for (int round = 0; round < 200; ++round) {
+    Capture capture;
+    Claims claims;
+    REQUIRE(capture.request(3, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+    std::atomic<bool> go{false};
+    Capture::Handover handed;
+    Request other;
+    std::thread a([&] {
+      while (!go.load()) {
+      }
+      handed = capture.hand_to_menu(3, &read_claims, &claims, kStart + 1);
+    });
+    std::thread b([&] {
+      while (!go.load()) {
+      }
+      other = capture.request(7, Kind::modal, want_all, kReady, kStart + 1);
+    });
+    go.store(true);
+    a.join();
+    b.join();
+    // The mod's holder is never free between the two: the other request is refused, and the menu holds input.
+    CHECK(handed.request.answer == Answer::granted);
+    CHECK(other.answer == Answer::refused);
+    CHECK(capture.holder().kind == Kind::menu);
+  }
+}

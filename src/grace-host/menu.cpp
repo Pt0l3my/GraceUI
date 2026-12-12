@@ -20,6 +20,7 @@
 #include <set>
 #include <span>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@
 #include "draw_atlas.h"
 #include "draw_capture.h"
 #include "grace/abi/drawlist.h"
+#include "grace/abi/spin.h"
 #include "grace/abi/registry.h"
 #include "grace/draw/tessellate.h"
 #include "grace/input/devices.h"
@@ -112,6 +114,15 @@ struct MenuPointer {
 constinit grace::input::SpscRing<MenuPointer, 64> g_pointer;
 // A page key's press the menu opens on, for GraceUI's thread (D306).
 constinit std::atomic<std::uint32_t> g_page_key{0};
+// open_page's page (D375): a mod's page asked for menu holder `generation`, taken by GraceUI's thread.
+struct PageTarget {
+  std::uint32_t generation = 0;
+  std::string space;
+  std::string page;
+};
+constinit grace::abi::SpinLock g_target_lock;
+PageTarget* g_target = nullptr;  // under g_target_lock, made at the first open_page
+constinit std::atomic<bool> g_target_waiting{false};
 constinit std::atomic<grace::abi::DrawListBuffers*> g_lists{nullptr};  // made by GraceUI's thread, never freed
 constinit std::atomic<bool> g_off{false};
 constinit std::atomic<std::uint32_t> g_width{0};
@@ -1719,24 +1730,56 @@ std::uint32_t shown_page_key(State& m) {
 
 // A page key's press (D306): the menu on its page, focus on the page's first map once it is there (as a flow lands,
 // D278), the ring shown, as a key was pressed. A page the view cannot open leaves the menu on the space as it is.
+// The menu on a mod's page, at a page key's press or its mod's open_page: false if the page is not there now, the menu
+// then showing the space as it is.
+bool open_on(State& m, std::string_view space_id, std::string_view page) {
+  activate(m, std::string(space_id), std::string(page), From::open);
+  SpaceView& space = *m.spaces[m.active];
+  if (space.id != space_id || space.view.page() != page) {
+    return false;
+  }
+  space.view.focus_map_on_open();
+  m.moved = true;  // the player chose this page: no flow lands on them now (D278)
+  return true;
+}
+
 bool open_page_key(State& m, std::uint32_t id) {
   for (const input::PageKey& key : input::page_keys()) {
     if (key.id != id) {
       continue;
     }
-    activate(m, key.space, key.page, From::open);
-    SpaceView& space = *m.spaces[m.active];
-    if (space.id != key.space || space.view.page() != key.page) {
+    if (!open_on(m, key.space, key.page)) {
       log_line("a page key's page is not there now: the menu shows the space as it is");
       return true;
     }
-    space.view.focus_map_on_open();
-    m.moved = true;  // the player chose this page: no flow lands on them now (D278)
-    m.focus_shown = true;
+    m.focus_shown = true;  // a key's press: its ring shown (G42)
     log_line("the menu opened on a page by its page key (D306)");
     return true;
   }
   return false;
+}
+
+// open_page's page (D375), for the menu holder it was asked for: a click's, so no ring until a key is used (G42).
+bool open_target(State& m, const grace::input::Holder& holder) {
+  if (!g_target_waiting.exchange(false, std::memory_order_acq_rel)) {
+    return false;
+  }
+  PageTarget target;
+  g_target_lock.lock();
+  if (g_target != nullptr) {
+    target = std::move(*g_target);
+    *g_target = PageTarget{};
+  }
+  g_target_lock.unlock();
+  if (target.generation == 0 || target.generation != holder.generation || !ours(holder)) {
+    return false;  // asked for a menu that no longer holds input
+  }
+  if (!open_on(m, target.space, target.page)) {
+    log_line("an open_page's page is not there now: the menu shows the space as it is");
+  } else {
+    log_line("the menu opened on a page at its mod's open_page (D375)");
+  }
+  return true;
 }
 
 // The desktop's wake (G46): it follows the holder, the display and the menu's look, places its windows and mails their
@@ -1834,6 +1877,9 @@ void serve_menu() {
   }
   if (const std::uint32_t key = g_page_key.exchange(0, std::memory_order_acq_rel); key != 0 && open_page_key(m, key)) {
     dirty = true;  // a page key's press: its page (D306)
+  }
+  if (open_target(m, holder)) {
+    dirty = true;  // a mod's open_page: its page (D375)
   }
   if (take_from_spaces(m)) {
     dirty = true;
@@ -2165,6 +2211,24 @@ void open_requested() noexcept {
                                                          : "Not now: GraceUI is not drawing yet.";
     session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_NORMAL, session::kOwnNoticeMs, why);
   }
+}
+
+void open_page_target(std::string_view space, std::string_view page, std::uint32_t generation) noexcept {
+  try {
+    PageTarget target{generation, std::string(space), std::string(page)};
+    g_target_lock.lock();
+    if (g_target == nullptr) {
+      g_target = new (std::nothrow) PageTarget();
+    }
+    if (g_target != nullptr) {
+      *g_target = std::move(target);
+    }
+    g_target_lock.unlock();
+  } catch (...) {
+    return;  // no room for the page's id: the menu opens on the page it last showed
+  }
+  g_target_waiting.store(true, std::memory_order_release);
+  hooks::wake();
 }
 
 bool page_key_pressed(std::uint32_t id) noexcept {

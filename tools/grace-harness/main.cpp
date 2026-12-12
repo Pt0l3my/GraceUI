@@ -7933,6 +7933,178 @@ bool only_ended(const std::vector<GraceUiEvent>& events, std::uint32_t why) {
   return events.size() == 1 && events[0].kind == GRACEUI_EVENT_INPUT_ENDED && events[0].why == why;
 }
 
+// open_page (ABI 1.20, D375), as EldenNet's gear sheet uses it: refusals (a page not the mod's in game, a browser_only
+// one, a mod with no such space, a null answer); not now with the holder kept (a provider's game menu); granted, the
+// mod's holder handing input to the menu in one step, told GRACEUI_CLOSED_OPEN_PAGE, the menu open on the page; an
+// open menu moved to another page; another mod's holder never deposed.
+void run_open_page(const std::wstring& dll) {
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 2, 140), "The demo space",
+                                                    "panels textures input holder-events pages open-page"));
+  const Connected other = connect(table, request_for("other-mod", GRACEUI_VERSION_PACK(0, 2, 140), "Other mod",
+                                                     "panels textures input world-state open-page"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  GraceUiSpaceDesc desc{};
+  desc.size = sizeof desc;
+  desc.views = GRACEUI_VIEW_GAME | GRACEUI_VIEW_BROWSER;
+  desc.version = GRACEUI_VERSION_PACK(1, 0, 0);
+  desc.pages = space.pages.data();
+  desc.pages_length = space.pages.size();
+  desc.settings = space.settings.data();
+  desc.settings_length = space.settings.size();
+  desc.increment = "0.2";
+  desc.increment_length = 3;
+  const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &desc);
+  HarnessMod mod{table, demo.answer.consumer, 0};
+  HarnessMod rival{table, other.answer.consumer, 0};
+  const std::uint32_t white_pixels[16] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+  std::uint64_t box = 0;
+  std::uint64_t rival_box = 0;
+  const bool made = mod.texture(4, 4, white_pixels, mod.white) == GRACEUI_OK &&
+                    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_BOTTOM, 0, 0, 400, 120, GRACEUI_PANEL_TAKES_INPUT,
+                              box) == GRACEUI_OK &&
+                    rival.texture(4, 4, white_pixels, rival.white) == GRACEUI_OK &&
+                    rival.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP, 0, 0, 300, 80, GRACEUI_PANEL_TAKES_INPUT,
+                                rival_box) == GRACEUI_OK;
+  mod.quad(box, 400, 120, Colour{20, 18, 14});
+  rival.quad(rival_box, 300, 80, Colour{20, 18, 14});
+  table->show_panel(mod.me, box);
+  table->show_panel(rival.me, rival_box);
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const bool cap = table->has_cap(GRACEUI_CAP_OPEN_PAGE, std::strlen(GRACEUI_CAP_OPEN_PAGE)) != 0;
+  const bool covers = GRACEUI_API1_COVERS(table, open_page) && table->open_page != nullptr;
+  check(made && registered == GRACEUI_OK && demo.status == GRACEUI_OK && other.status == GRACEUI_OK && cap && covers &&
+            table->abi_minor >= 20u,
+        "open page: the capability", "panels made (%s), the space %s; has_cap(\"open-page\") %s; the table %u bytes, "
+        "minor %u, %s",
+        made ? "yes" : "NO", status_name(registered), cap ? "yes" : "NO", table->size, table->abi_minor,
+        covers ? "covering it" : "NOT COVERING");
+
+  const auto open = [&](GraceUiConsumer who, const char* page, GraceUiInputAnswer& answer) {
+    answer = GraceUiInputAnswer{};
+    answer.size = sizeof answer;
+    return table->open_page(who, page, std::strlen(page), &answer);
+  };
+  const auto take = [&](GraceUiConsumer who, std::uint64_t panel, GraceUiInputAnswer& answer) {
+    GraceUiInputRequest request{};
+    request.size = sizeof request;
+    request.kind = GRACEUI_HOLDER_PANEL;
+    request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE;
+    request.panel = panel;
+    request.flags = GRACEUI_INPUT_EVENTS;
+    answer = GraceUiInputAnswer{};
+    answer.size = sizeof answer;
+    return table->request_input(who, &request, &answer);
+  };
+  const auto menu_on = [&](const char* page) {
+    return present_until(&game, kInputColour, 3000, [&] {
+      const GraceUiTestMenu menu = grace.menu();
+      return menu.open == 1 && std::strcmp(menu.page, page) == 0;
+    });
+  };
+
+  // 1. Refused: a page not among the demo's, a browser_only one, an empty id, a null answer, a mod with no such space.
+  GraceUiInputAnswer answer{};
+  const GraceUiStatus nowhere = open(mod.me, "demo.nowhere", answer);
+  const GraceUiStatus browser_only = open(mod.me, "demo.workbench", answer);
+  const GraceUiStatus empty = table->open_page(mod.me, "demo.lamps", 0, &answer);
+  const GraceUiStatus null_answer = table->open_page(mod.me, "demo.lamps", 10, nullptr);
+  const GraceUiStatus not_its = open(rival.me, "demo.lamps", answer);
+  frames(game, 2);
+  check(nowhere == GRACEUI_REFUSED && browser_only == GRACEUI_REFUSED && empty == GRACEUI_REFUSED &&
+            null_answer == GRACEUI_REFUSED && not_its == GRACEUI_REFUSED && grace.menu().open == 0,
+        "open page: refusals", "a page not the demo's %s, browser_only %s, empty %s, a null answer %s, another mod's %s; "
+        "the menu open %u",
+        status_name(nowhere), status_name(browser_only), status_name(empty), status_name(null_answer),
+        status_name(not_its), grace.menu().open);
+
+  // 2. Not now while a provider claims the game's menu: nothing done, the demo's holder kept.
+  const GraceUiStatus taken = take(mod.me, box, answer);
+  const bool holds = answer.answer == GRACEUI_INPUT_GRANTED;
+  frames(game, 2);
+  poll_holder(table, mod.me);  // what the grant brought
+  const std::uint32_t generation = grace.input().generation;
+  rival.world(GRACEUI_WORLD_GAME_MENU);
+  frames(game, 2);
+  const GraceUiStatus while_menu = open(mod.me, "demo.lamps", answer);
+  const GraceUiInputAnswer not_now = answer;
+  frames(game, 2);
+  const GraceUiTestInput kept = grace.input();
+  rival.world(0);
+  frames(game, 2);
+  check(taken == GRACEUI_OK && holds && while_menu == GRACEUI_OK && not_now.answer == GRACEUI_INPUT_NOT_NOW &&
+            not_now.why == GRACEUI_NOT_NOW_GAME_MENU && kept.holder_owner != 0 && kept.generation == generation &&
+            grace.menu().open == 0,
+        "open page: not now keeps the holder", "the demo's request %s (%s); open_page %s, answer %u, why %u; the holder "
+        "%u, generation %u (was %u); the menu open %u",
+        status_name(taken), holds ? "granted" : "NOT GRANTED", status_name(while_menu), not_now.answer, not_now.why,
+        kept.holder_owner, kept.generation, generation, grace.menu().open);
+
+  // 3. Granted: the demo's holder hands input to the menu in one step, told GRACEUI_CLOSED_OPEN_PAGE; the menu open
+  // on the page, its generation the next.
+  const GraceUiStatus granted = open(mod.me, "demo.lamps", answer);
+  const GraceUiInputAnswer handed = answer;
+  const bool on_lamps = menu_on("demo.lamps");
+  const GraceUiTestInput after = grace.input();
+  const std::vector<GraceUiEvent> ended = poll_holder(table, mod.me);
+  check(granted == GRACEUI_OK && handed.answer == GRACEUI_INPUT_GRANTED && on_lamps &&
+            after.holder_kind == GRACEUI_HOLDER_MENU && after.generation == generation + 1 &&
+            after.last_close_reason == GRACEUI_CLOSED_OPEN_PAGE && only_ended(ended, GRACEUI_CLOSED_OPEN_PAGE),
+        "open page: granted, the holder handed over", "open_page %s, answer %u; the menu on \"%s\" (%s); the holder's "
+        "kind %u, generation %u (want %u), the last close's reason %u; the demo's events: %s",
+        status_name(granted), handed.answer, grace.menu().page, on_lamps ? "yes" : "NO", after.holder_kind,
+        after.generation, generation + 1, after.last_close_reason, events_text(ended).c_str());
+
+  // 4. The menu open: open_page moves it to another page, the same holder; another mod's request is refused, naming
+  // GraceUI.
+  const GraceUiStatus moved = open(mod.me, "demo.keepers", answer);
+  const std::uint32_t moved_answer = answer.answer;
+  const bool on_keepers = menu_on("demo.keepers");
+  const GraceUiStatus rival_ask = take(rival.me, rival_box, answer);
+  const GraceUiInputAnswer rival_answer = answer;
+  check(moved == GRACEUI_OK && moved_answer == GRACEUI_INPUT_GRANTED && on_keepers &&
+            grace.input().generation == generation + 1 && rival_ask == GRACEUI_OK &&
+            rival_answer.answer == GRACEUI_INPUT_REFUSED && std::strcmp(rival_answer.holder, "graceui") == 0,
+        "open page: the open menu moved", "open_page %s, answer %u; the menu on \"%s\" (%s), generation %u; another "
+        "mod's request %s, answer %u naming \"%s\"",
+        status_name(moved), moved_answer, grace.menu().page, on_keepers ? "yes" : "NO", grace.input().generation,
+        status_name(rival_ask), rival_answer.answer, rival_answer.holder);
+
+  // 5. The menu closed by its key; another mod holds input: open_page refused naming it, and it keeps input.
+  inject_key(VK_F5, kScanF5, true);
+  settle();
+  inject_key(VK_F5, kScanF5, false);
+  settle();
+  const bool closed = present_until(&game, kInputColour, 3000, [&] { return grace.menu().open == 0; });
+  const GraceUiStatus rival_takes = take(rival.me, rival_box, answer);
+  const bool rival_holds = answer.answer == GRACEUI_INPUT_GRANTED;
+  frames(game, 2);
+  const GraceUiStatus refused = open(mod.me, "demo.lamps", answer);
+  const GraceUiInputAnswer refused_answer = answer;
+  frames(game, 2);
+  const GraceUiTestInput still = grace.input();
+  check(closed && rival_takes == GRACEUI_OK && rival_holds && refused == GRACEUI_OK &&
+            refused_answer.answer == GRACEUI_INPUT_REFUSED && std::strcmp(refused_answer.holder, "other-mod") == 0 &&
+            still.holder_kind == GRACEUI_HOLDER_PANEL && grace.menu().open == 0,
+        "open page: another holder never deposed", "the menu closed (%s); the other mod's request %s (%s); open_page "
+        "%s, answer %u naming \"%s\"; the holder's kind %u, the menu open %u",
+        closed ? "yes" : "NO", status_name(rival_takes), rival_holds ? "granted" : "NOT GRANTED", status_name(refused),
+        refused_answer.answer, refused_answer.holder, still.holder_kind, grace.menu().open);
+  table->release_input(rival.me);
+}
+
 // The holder's pointer (ABI 1.19, D374), as EldenNet's chat box uses it: its start in the panel, not where the system
 // cursor is; its shapes, in the Grace pointer's gold; the mouse dropped for the camera and taken back, the hold kept and
 // the pointer where it was; and what is refused.
@@ -14770,6 +14942,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"pointer") {
     std::printf("-- scenario: the holder's pointer: its start, the mouse dropped and taken back, its shapes (D374)\n");
     run_pointer(dll);
+  } else if (scenario == L"open-page") {
+    std::printf("-- scenario: a mod opens GraceUI's menu on one of its pages, its holder handing input over (D375)\n");
+    run_open_page(dll);
   } else if (scenario == L"holder-events") {
     std::printf("-- scenario: a holder's events for its mod through ABI 1.1 (D176)\n");
     run_holder_events(dll);
@@ -14889,7 +15064,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

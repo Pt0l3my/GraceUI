@@ -137,6 +137,9 @@ struct PointerStart {
 grace::input::Request request(std::uint16_t owner, grace::input::Kind kind, std::uint8_t wants,
                               const PointerStart* start = nullptr) noexcept;
 bool release(std::uint16_t owner) noexcept;
+// open_page (D375): `owner`'s holder hands its input to the menu in one step (Capture::hand_to_menu), its mod told
+// GRACEUI_CLOSED_OPEN_PAGE; with nothing of its own to hand over, the menu's request. Answers as request() does.
+grace::input::Request hand_to_menu(std::uint16_t owner) noexcept;
 // What `owner`'s holder takes, changed while it holds (set_input_wants, D374): the holder as it is now, its phase none
 // if `owner` holds nothing or `wants` is not a set of devices. The mouse dropped frees the cursor and hides the
 // pointer; taken back, the pointer shows where it was hidden.
@@ -157,7 +160,8 @@ bool close_holder(grace::input::Closed why, std::uint32_t generation) noexcept;
 void set_caret(std::int32_t x, std::int32_t y, std::int32_t height) noexcept;  // in back-buffer pixels
 
 // ---- The close routine's Win32 side, after any close: the cursor's confinement put back, one log line.
-void closed(const grace::input::Holder& holder) noexcept;
+// With `why` given, the mod hears that reason whatever close came after (open_page's handover, D375).
+void closed(const grace::input::Holder& holder, grace::input::Closed why = grace::input::Closed::none) noexcept;
 // The player's exit and the watchdog: called on every message, input read and frame.
 void tick() noexcept;
 // A fault in the input half: input is off for the session (every detour and the filter pass through) and any holder ends.

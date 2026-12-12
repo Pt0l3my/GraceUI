@@ -430,6 +430,58 @@ GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUi
   return GRACEUI_OK;
 }
 
+// ---- open_page (ABI 1.20, D375): GraceUI's menu on one of the mod's own pages, its holder handing input over.
+
+GraceUiStatus open_page(GraceUiConsumer consumer, std::string_view page, GraceUiInputAnswer& out) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (session::notice_only()) {
+    return GRACEUI_INACTIVE;  // no menu beside an anti-cheat (D81)
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info) || info.abi_minor < 20) {
+    refused("open_page", "a mod built for an ABI before 1.20, whose events cannot carry its holder's end by it");
+    return GRACEUI_REFUSED;
+  }
+  std::string space;
+  try {
+    if (!grace::protocol::valid_id(page) || !spaces::registry().game_page(consumer, page, space)) {
+      refused("open_page", "a page that is not one of the mod's own pages in the game's menu");
+      return GRACEUI_REFUSED;
+    }
+  } catch (...) {
+    fault("open_page");
+    return GRACEUI_FAULT;
+  }
+  if (!menu::ready()) {
+    out.answer = GRACEUI_INPUT_NOT_NOW;
+    out.why = GRACEUI_NOT_NOW_NOT_READY;  // GraceUI's menu is not ready or is off: nothing done, the holder kept
+    return GRACEUI_OK;
+  }
+  // Answered at once (invariant 17): the mod's own holder hands over in one step; another holder is never deposed.
+  const grace::input::Request answer = input::hand_to_menu(static_cast<std::uint16_t>(owner));
+  out.answer = static_cast<std::uint32_t>(answer.answer);
+  switch (answer.answer) {
+    case grace::input::Answer::granted: menu::open_page_target(space, page, answer.holder.generation); break;
+    case grace::input::Answer::refused: {
+      out.holder_kind = static_cast<std::uint32_t>(answer.holder.kind);
+      char id[GRACEUI_ID_MAX + 1];
+      id_of(answer.holder.owner, id);
+      std::memcpy(out.holder, id, sizeof id < sizeof out.holder ? sizeof id : sizeof out.holder);
+      out.holder[sizeof out.holder - 1] = '\0';
+      break;
+    }
+    case grace::input::Answer::not_now:
+      out.why = static_cast<std::uint32_t>(answer.why) <= GRACEUI_NOT_NOW_GAME_MENU ? static_cast<std::uint32_t>(answer.why)
+                                                                                    : GRACEUI_NOT_NOW_NOT_READY;
+      break;
+  }
+  return GRACEUI_OK;
+}
+
 // ---- Pictures (ABI 1.17, D369): draw_capture.cpp's service, for a mod built for 1.17, whose poll holds their ends.
 
 GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& request, std::uint64_t& ticket) noexcept {
