@@ -43,6 +43,7 @@ enum class Closed : std::uint8_t {
   fault = 7,       // a fault in GraceUI's frame or in its input handling
   player = 8,      // the player's exit: a second menu-key press within 2 s, or Escape held 1 s
   page_key = 9,    // a page key pressed while the menu showed its page: the press is the game's (D306)
+  open_page = 10,  // the holder's own open_page: its input handed to GraceUI's menu, opened on its page (D375)
 };
 
 struct Holder {
@@ -135,6 +136,19 @@ class Capture {
   // a device outside want_all.
   Holder set_wants(std::uint16_t owner, std::uint8_t wants, std::int64_t now_ms) noexcept;
 
+  // open_page (D375): the holder `owner` hands its input to GraceUI's menu in one step. The holder ends with open_page,
+  // as the close routine ends it (its devices then mask what was held until it is released, invariant 8), and the menu
+  // holds input under a generation of its own, so no other request comes between the two. While the menu could not be
+  // granted, the answer is not_now with the reason and the holder is kept. With the conditions read again after the
+  // grant, as request() reads them, a claim made meanwhile ends the menu at once (not_now, its `holder` the menu that
+  // ended). If `owner` holds nothing (or is 0), this is the menu's request(): granted unchanged while the menu holds,
+  // refused naming another holder. `ended` is the holder that handed over, phase none if none did.
+  struct Handover {
+    Request request{};
+    Holder ended{};
+  };
+  Handover hand_to_menu(std::uint16_t owner, ReadConditions read, const void* context, std::int64_t now_ms) noexcept;
+
   // The one close routine (invariant 7): ends the holder with `why` and answers it, or answers a Holder whose phase is
   // none if nobody held input, another close got there first, or `generation` (when not 0) names an earlier holder.
   // The devices then mask what was held at the close until it is released (invariant 8): they read releases() at their
@@ -177,7 +191,7 @@ class Capture {
   }
   std::uint32_t notices() const noexcept { return notices_.load(std::memory_order_relaxed); }
   static constexpr std::size_t kKinds = 4;  // none, menu, panel, modal
-  static constexpr std::size_t kWays = 10;  // Closed's values
+  static constexpr std::size_t kWays = 11;  // Closed's values
   static constexpr std::size_t kDevices = 3;  // keyboard, mouse, pad
 
  private:

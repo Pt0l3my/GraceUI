@@ -108,6 +108,67 @@ Request Capture::request(std::uint16_t owner, Kind kind, std::uint8_t wants, Rea
   return ended;
 }
 
+Capture::Handover Capture::hand_to_menu(std::uint16_t owner, ReadConditions read, const void* context,
+                                        std::int64_t now_ms) noexcept {
+  Handover out;
+  std::uint64_t word = state_.load(std::memory_order_acquire);
+  for (;;) {
+    const Holder current = unpack(word);
+    if (owner == 0 || current.phase != Phase::active || current.owner != owner || current.kind == Kind::menu) {
+      out.request = request(0, Kind::menu, want_all, read, context, now_ms);  // nothing of the caller's to hand over
+      return out;
+    }
+    const Conditions conditions = read(context);
+    const NotNow why = !conditions.ready || conditions.off ? NotNow::not_ready
+                       : conditions.danger                 ? NotNow::danger
+                       : conditions.loading                ? NotNow::loading
+                       : conditions.game_menu              ? NotNow::game_menu
+                                                           : NotNow::none;
+    if (why != NotNow::none) {
+      out.request = {Answer::not_now, why, {}};  // the holder kept: the menu could not open now
+      return out;
+    }
+    Holder closing = current;
+    closing.phase = Phase::closing;
+    if (!state_.compare_exchange_weak(word, pack(closing), std::memory_order_acq_rel, std::memory_order_acquire)) {
+      continue;
+    }
+    // The close routine's part, as close() does it, the holder closing meanwhile so that no request comes between;
+    // then the menu takes over in one store, never through a holder-less word.
+    closed_at_.store(now_ms, std::memory_order_relaxed);
+    last_close_.store(pack_close(current, Closed::open_page), std::memory_order_relaxed);
+    const auto kind = static_cast<std::size_t>(current.kind);
+    if (kind < kKinds) {
+      closes_by_[kind][static_cast<std::size_t>(Closed::open_page)].fetch_add(1, std::memory_order_relaxed);
+    }
+    count_release(current.wants, now_ms);
+    closes_.fetch_add(1, std::memory_order_release);
+    Holder next;
+    next.generation = current.generation + 1;
+    next.owner = 0;
+    next.kind = Kind::menu;
+    next.wants = want_all;
+    next.phase = Phase::active;
+    granted_at_.store(now_ms, std::memory_order_relaxed);
+    taken_at_.store(now_ms, std::memory_order_relaxed);
+    state_.store(pack(next), std::memory_order_release);
+    out.ended = current;
+    out.request = {Answer::granted, NotNow::none, next};
+    break;
+  }
+  // The second read, as request()'s: a claim made between the first read and the handover ends the menu at once.
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  const Closed ends = ending(read(context));
+  if (ends != Closed::none) {
+    const Holder menu = close(ends, now_ms, out.request.holder.generation);
+    out.request = {Answer::not_now, ends == Closed::danger    ? NotNow::danger
+                                    : ends == Closed::loading ? NotNow::loading
+                                                              : NotNow::not_ready,
+                   menu};
+  }
+  return out;
+}
+
 Holder Capture::settle(ReadConditions read, const void* context, std::int64_t now_ms) noexcept {
   std::atomic_thread_fence(std::memory_order_seq_cst);  // the writer's change above, the holder's read below
   const Closed why = ending(read(context));

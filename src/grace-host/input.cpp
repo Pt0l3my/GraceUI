@@ -148,6 +148,7 @@ const char* closed_name(grace::input::Closed why) noexcept {
     case Closed::fault: return "a fault";
     case Closed::player: return "the player's exit";
     case Closed::page_key: return "a page key";
+    case Closed::open_page: return "its mod opened GraceUI's menu on a page";
     case Closed::none: break;
   }
   return "none";
