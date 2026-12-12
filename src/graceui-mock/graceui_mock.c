@@ -629,7 +629,7 @@ static GraceUiStatus mock_register_pages(GraceUiConsumer consumer, const GraceUi
     } else {
       mod->registered_pages = 1;
       mod->game_view = (space->views & GRACEUI_VIEW_GAME) != 0;
-      mod->pages = (char*)malloc((size_t)space->pages_length);
+      mod->pages = malloc((size_t)space->pages_length);
       if (mod->pages != NULL) {
         memcpy(mod->pages, space->pages, (size_t)space->pages_length);
         mod->pages_length = space->pages_length;

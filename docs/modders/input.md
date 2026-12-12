@@ -144,6 +144,12 @@ every ABI 1.0 mod, the input is taken from the game and the mod hears nothing of
 | `GRACEUI_EVENT_PAD` | With `GRACEUI_WANT_PAD`: a pad button's press or release (`button`, one XInput button's mask; `pressed`; `pad`, 0 to 3). No sticks or triggers |
 | `GRACEUI_EVENT_INPUT_ENDED` | The holder ended: `why`. Once, and last |
 
+The mouse is the holder's wherever the pointer is in the game's window: pointer events come outside the panel too, `x`
+and `y` still measured from the panel's top-left corner, so less than 0 or beyond its size there (a sheet of the mod's
+own beside its panel can take its clicks this way). The pad is the holder's whole: while a holder has it, GraceUI keeps
+no button for itself (its own uses, such as Y for search, are its menu's, never open then), and pad chords stand aside
+as every hotkey does.
+
 Each event carries `dropped`, the holder's events lost before it because the mod polled too slowly: 256 wait at most,
 and the newest are dropped, never reordered. When the holder ends, its events not yet polled are discarded before
 `GRACEUI_EVENT_INPUT_ENDED` (D176).
