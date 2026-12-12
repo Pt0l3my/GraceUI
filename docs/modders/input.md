@@ -80,6 +80,24 @@ mod sets it as the pointer moves over its parts. Another shape is refused.
 The C mock answers all three and shows what the holder takes, its shape and its start
 (`graceui_mock_input_pointer`).
 
+## Your page in GraceUI's menu
+
+`open_page(consumer, page, page_length, answer)` (1.20, cap `open-page`, D375) opens GraceUI's menu on one of your own
+pages, as that page's key would ([Hotkeys](#hotkeys)): a link in your panel to the settings it shortcuts, for one.
+`page` is the page's id, one of your space's pages that the game's menu shows (not `browser_only`). It is answered at
+once, in the `GraceUiInputAnswer` that `request_input` fills:
+
+- **Granted:** the menu is open on the page; an open menu moves to it. If you held input, your holder handed it to
+  the menu in one step and ends with `GRACEUI_CLOSED_OPEN_PAGE` in your events. A key or button held then reaches
+  neither the game nor the menu until it is released, so you may call it at a click's press or its release.
+- **Refused, naming the holder:** another mod holds input. Nothing deposes it (invariant 17).
+- **Not now, with why** (danger, loading, the game's menu, GraceUI not ready): nothing is done, and your holder keeps
+  input.
+
+`GRACEUI_OK` with the answer; `GRACEUI_REFUSED` for a page that is not one of yours in the game's menu, a mod built
+before 1.20, a null answer, or a call from inside a callback. Where `has_cap("open-page")` is 0, draw the link as
+plain words.
+
 ## How a holder ends
 
 GraceUI's one close routine ends every holder, whatever the exit: it releases capture, masks every key and button still
@@ -96,6 +114,7 @@ held until it is released, and tells the holder why (D77, invariant 7). A mod wi
 | `GRACEUI_CLOSED_NO_RENDER` | No overlay frame for 2 s |
 | `GRACEUI_CLOSED_FAULT` | A fault |
 | `GRACEUI_CLOSED_PLAYER` | The player's exit |
+| `GRACEUI_CLOSED_OPEN_PAGE` | The mod's own `open_page`: its input handed to GraceUI's menu (1.20, D375) |
 
 ### The player's exit
 

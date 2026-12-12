@@ -447,6 +447,14 @@ All four are in [Pictures of the game's screen](pictures.md).
 
 All three are in [Input and focus](input.md#the-holders-pointer).
 
+### Your page in the menu
+
+- **`open_page(consumer, page, page_length, answer)`** (1.20, cap `open-page`, D375): GraceUI's menu opened on one of
+  the mod's own pages shown in game, answered as `request_input` is (granted, refused naming the holder, or not now
+  with why). A holder of the mod's hands its input to the menu in one step and ends with `GRACEUI_CLOSED_OPEN_PAGE`.
+  `GRACEUI_OK` with the answer; `GRACEUI_REFUSED` for a page not among the mod's in game, a mod built before 1.20, or a
+  null answer. In [Input and focus](input.md#your-page-in-graceuis-menu).
+
 ### Map tiles
 
 Cap `tiles` (1.12, D295 to D299). A space whose page data declares maps ([The space and its pages](pages.md#map))
