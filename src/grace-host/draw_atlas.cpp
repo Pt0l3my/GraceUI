@@ -90,7 +90,8 @@ constexpr ImWchar kMenuRanges[] = {0x0020, 0x007E, 0x00A0, 0x00FF, 0x0100, 0x017
 constexpr ImWchar kArrowRanges[] = {0x2190, 0x2193, 0};
 
 bool has_arrows(MenuFile file) noexcept {
-  return file == noto_mono || file == garamond_regular || file == garamond_medium || file == garamond_semibold;
+  return file == noto_mono || file == garamond_regular || file == garamond_medium || file == garamond_semibold ||
+         file == garamond_italic;
 }
 
 struct Table {

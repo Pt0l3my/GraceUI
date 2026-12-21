@@ -170,6 +170,13 @@ inline constexpr std::uint32_t kGraphDotNode = 4;
 inline constexpr std::uint32_t kGraphGlowLink = 16;   // two strips of two points, four vertices a point
 inline constexpr std::uint32_t kGraphCoreLink = 8;
 inline constexpr std::uint32_t kGraphThreadPoint = 4;  // a thread's point, its core; its glow as much again
+// What a node costs drawn from the atlas's sprites, in either look; and drawn as shapes, where the bake had no room for
+// the sprites (D313): a far dot a plain square, any other a circle in a ring at their finest, without its icon (D376).
+struct GraphCosts {
+  std::uint32_t whole = kGraphWholeNode;
+  std::uint32_t disc = kGraphDiscNode;
+};
+inline constexpr GraphCosts kGraphShapeCosts{304, 304};  // a circle's 96 and a ring's 208 at the most
 inline constexpr std::size_t kGraphNoNode = static_cast<std::size_t>(-1);
 enum class GraphLook : std::uint8_t { none, dot, disc, whole };
 struct GraphLinkAt {
@@ -191,7 +198,13 @@ struct GraphPlan {
 };
 void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& shown,
                 const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out,
-                float cell = 0);
+                float cell = 0, GraphCosts costs = {});
+
+// The labels a graph draws at the most, and what a page leaves them (D376): what the longest that many may cost beyond
+// it (four vertices a character, a plate's 24) comes off the graph's share, a third of it kept.
+inline constexpr std::size_t kGraphLabels = 14;
+inline constexpr std::uint32_t kGraphLabelVertices = 1200;
+std::uint32_t graph_share(std::vector<std::uint32_t>& characters) noexcept;  // each shown node's label's; reordered
 
 // The labels to draw, as the browser's placeLabels: the wanted ones first, in their order, then the nearest shown
 // nodes, up to `max`; each on a plate below its body, left out where it would overlap one placed or a rectangle
