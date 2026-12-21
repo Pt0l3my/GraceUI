@@ -25,7 +25,7 @@ does not suit its layer. Otherwise it answers `GRACEUI_OK`, with the answer give
 |---|---|
 | `GRACEUI_INPUT_GRANTED` | The mod holds input |
 | `GRACEUI_INPUT_REFUSED` | Another holds input: `holder_kind` is its `GRACEUI_HOLDER_*`, and `holder` its mod's id, NUL-terminated (`graceui` for the menu) |
-| `GRACEUI_INPUT_NOT_NOW` | Not at this moment: `why` is `GRACEUI_NOT_NOW_NOT_READY` (the overlay cannot show the holder's view yet), `_DANGER`, `_LOADING` or `_GAME_MENU` |
+| `GRACEUI_INPUT_NOT_NOW` | Not at this moment: `why` is `GRACEUI_NOT_NOW_NOT_READY` (the overlay cannot show the holder's view yet, or, since 0.2.141, the game's window is not in front, as at an Alt+Tab), `_DANGER`, `_LOADING` or `_GAME_MENU` |
 
 There is one holder in the process at a time, and the first holder wins (D77). Nothing deposes the holder, and nothing
 queues behind it: a request refused or not now is not kept. Telling a refused mod when input is free is left for when a
@@ -92,7 +92,8 @@ once, in the `GraceUiInputAnswer` that `request_input` fills:
   neither the game nor the menu until it is released, so you may call it at a click's press or its release.
 - **Refused, naming the holder:** another mod holds input. Nothing deposes it (invariant 17).
 - **Not now, with why** (danger, loading, the game's menu, GraceUI not ready): nothing is done, and your holder keeps
-  input.
+  input. The one exception is danger or loading coming in that very step: your holder has then ended by it, as it would
+  have, and your events say so (`GRACEUI_CLOSED_DANGER` or `_LOADING`).
 
 `GRACEUI_OK` with the answer; `GRACEUI_REFUSED` for a page that is not one of yours in the game's menu, a mod built
 before 1.20, a null answer, or a call from inside a callback. Where `has_cap("open-page")` is 0, draw the link as
@@ -161,7 +162,8 @@ invariant 5). The clipboard is not GraceUI's: its chords come as keys, and Grace
 pixels from the top-left corner (`x`, `y`, `height`), so that GraceUI places the IME's composition and candidate windows
 at it (§5.6). A height of 0 clears it. Only the holder's caret counts: one set while the mod does not hold input is
 answered `GRACEUI_OK` and ignored, and the caret ends with its holder, so a mod sets it while it holds, each frame its
-field has the caret.
+field has the caret. A desktop window's caret counts while the window has the focus (since 0.2.141): set it again when
+you are told the focus is back.
 
 ## Hotkeys
 
@@ -285,6 +287,8 @@ reads the struct only as far as `name_length` and takes an ordinary hotkey.
   shown to every reader of the keyboard until it is released, never masked as a key held through a close.
 - **Pause it** with `set_hotkey_enabled`, as any hotkey; paused, its key is the game's. The player rebinds it on the
   Hotkeys page.
+- **Typed, it is a letter** (since 0.2.141): pressed in a desktop's window, in a field of the menu's being edited or
+  while a key is being chosen, a page key is that one's as any other key is; the menu neither moves nor closes for it.
 - **Keyboard only, for now**: a page key with a `pad_chord` is refused. A hold that lets the press through (proposal
   0017's) waits on a check in the game that a key unmasked mid-hold reads as a press there.
 

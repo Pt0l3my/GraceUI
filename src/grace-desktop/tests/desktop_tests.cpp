@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "grace/desktop/desktop.h"
+#include "grace/desktop/presses.h"
 
 using grace::desktop::Chrome;
 using grace::desktop::Desktop;
@@ -260,6 +261,88 @@ TEST_CASE("a press in a window's content holds the pointer until the release") {
   CHECK(d.move(800, 390).to == Route::To::nothing);  // a title bar is GraceUI's
 }
 
+TEST_CASE("what holds the pointer holds every button until the last is let go; a release goes where its press went "
+          "(D378)") {
+  Desktop d = full_hd();
+  REQUIRE(d.add(spec(1, 7, "lamps")));
+  REQUIRE(d.open(1, 7));
+  // The left button down in the window, the right pressed over the menu: the window's too, and no focus moves.
+  REQUIRE(d.press(900, 500, 0).to == Route::To::window);
+  CHECK(d.press(10, 10, 1).to == Route::To::window);
+  CHECK_FALSE(d.menu_focused());
+  CHECK(d.release(10, 10, 0).to == Route::To::window);
+  CHECK(d.move(10, 10).to == Route::To::window);  // the right is still down
+  CHECK(d.release(10, 10, 2).to == Route::To::nothing);  // a release whose press was nobody's
+  CHECK(d.release(10, 10, 1).to == Route::To::window);
+  CHECK(d.move(10, 10).to == Route::To::menu);
+  // The menu's ground the same: a button pressed over the window meanwhile is the menu's, press and release.
+  REQUIRE(d.press(10, 10, 0).to == Route::To::menu);
+  CHECK(d.press(900, 500, 1).to == Route::To::menu);
+  CHECK(d.menu_focused());
+  CHECK(d.move(900, 500).to == Route::To::menu);
+  CHECK(d.release(900, 500, 1).to == Route::To::menu);
+  CHECK(d.release(900, 500, 0).to == Route::To::menu);
+  CHECK(d.move(900, 500).to == Route::To::window);
+  // A release that never came (another application took it): the same button's next press starts afresh.
+  REQUIRE(d.press(900, 500, 0).to == Route::To::window);
+  CHECK(d.press(10, 10, 0).to == Route::To::menu);
+  CHECK(d.release(10, 10, 0).to == Route::To::menu);
+  // A title bar's drag is the left button's alone.
+  REQUIRE(d.press(800, 390, 0).to == Route::To::nothing);
+  REQUIRE(d.dragging());
+  CHECK(d.press(10, 10, 1).to == Route::To::nothing);
+  CHECK(d.dragging());
+  d.release(800, 390, 0);
+}
+
+TEST_CASE("the releases no message will bring: each once, then every hold and drag let go (D378)") {
+  Desktop d = full_hd();
+  REQUIRE(d.add(spec(1, 7, "lamps")));
+  REQUIRE(d.open(1, 7));
+  Route owed;
+  std::uint32_t button = 9;
+  CHECK_FALSE(d.next_owed(owed, button));
+  d.press(900, 500, 0);
+  d.press(900, 500, 2);
+  REQUIRE(d.next_owed(owed, button));
+  CHECK(button == 0);
+  CHECK(owed.id == 7);
+  REQUIRE(d.next_owed(owed, button));
+  CHECK(button == 2);
+  CHECK_FALSE(d.next_owed(owed, button));
+  d.let_go();
+  CHECK_FALSE(d.dragging());
+  // A window let go of in the middle of its drag keeps the place it has.
+  drain(d);
+  d.press(800, 390, 0);
+  d.move(700, 300);
+  d.let_go();
+  CHECK(drain(d).back().kind == Event::Kind::moved);
+  CHECK_FALSE(d.dragging());
+}
+
+TEST_CASE("a key's release goes to the window that saw its press, and nothing else does (D378)") {
+  using grace::desktop::Presses;
+  Presses p;
+  const Presses::Window lamps{1, 7};
+  const Presses::Window doors{2, 9};
+  p.down(0x41, lamps);
+  CHECK(p.held_by(0x41, lamps));
+  CHECK_FALSE(p.held_by(0x41, doors));  // the focus moved: its repeats are not the new window's
+  CHECK(p.up(0x41) == lamps);
+  CHECK(p.up(0x41).id == 0);  // once
+  CHECK(p.up(0x42).id == 0);  // pressed on the menu, let go with a window focused
+  // The pad's buttons, each pad's its own.
+  p.down(Presses::pad_code(1, 12), doors);
+  CHECK(p.up(Presses::pad_code(0, 12)).id == 0);
+  CHECK(p.next(0) == Presses::pad_code(1, 12));
+  CHECK(p.up(Presses::pad_code(1, 12)) == doors);
+  CHECK(p.next(0) == Presses::kCodes);
+  p.down(Presses::kCodes, lamps);  // no such code
+  CHECK(p.up(Presses::kCodes).id == 0);
+  CHECK(p.next(0) == Presses::kCodes);
+}
+
 TEST_CASE("the wheel and the pointer go to what lies under them, focused or not") {
   Desktop d = full_hd();
   WindowSpec a = spec(1, 1, "a", 200, 200);
@@ -499,7 +582,21 @@ TEST_CASE("the pad moves the focused window, or the windowed area from the menu"
   CHECK(same(d.client(front(d)), before));
   d.nudge(1, 0, 100);
   CHECK(d.client(front(d)).x == before.x + 90);
-  CHECK(drain(d).back().kind == Event::Kind::moved);
+  CHECK(drain(d).empty());  // its place is kept once the stick rests, not at each step (D378)
+  d.nudge(1, 0, 100);
+  CHECK(d.client(front(d)).x == before.x + 180);
+  d.nudge(0, 0, 0);
+  std::vector<Event> kept = drain(d);
+  REQUIRE(kept.size() == 1);
+  CHECK(kept[0].kind == Event::Kind::moved);
+  d.nudge(0, 0, 0);
+  CHECK(drain(d).empty());  // once
+  d.nudge(-1, 0, 100);
+  d.close(1, 7, grace::desktop::Why::mod);  // closed on the way: its place first
+  kept = drain(d);
+  REQUIRE(kept.size() == 2);
+  CHECK(kept[0].kind == Event::Kind::moved);
+  CHECK(kept[1].kind == Event::Kind::closed);
   d.press(10, 10, 0);  // the menu
   d.release(10, 10, 0);
   d.nudge(1, 1, 100);  // full screen: nothing to move

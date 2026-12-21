@@ -3,6 +3,7 @@
 #include "grace/desktop/desktop.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace grace::desktop {
@@ -360,10 +361,14 @@ void Desktop::close(std::uint32_t owner, std::uint64_t id, Why why) noexcept {
     return;
   }
   Window& w = windows_[slot];
+  if (nudged_ == slot) {
+    nudge_rests();
+  }
   unlink(slot);
   w.open = false;
   if (drag_ != Drag::none && drag_ != Drag::area && drag_ != Drag::area_resize && drag_slot_ == slot) {
     drag_ = Drag::none;
+    held_ = 0;
   }
   emit(Event::Kind::closed, w, why);
   if (focus_ == slot) {
@@ -380,7 +385,7 @@ void Desktop::close_all(Why why) noexcept {
     close(w.owner, w.id, why);
   }
   focus_ = kMenu;
-  drag_ = Drag::none;
+  let_go();
 }
 
 bool Desktop::set_bounds(std::uint32_t owner, std::uint64_t id, std::uint32_t anchor, float x, float y, float w,
@@ -511,36 +516,75 @@ Route Desktop::to_window(std::size_t slot, float px, float py) const noexcept {
   return r;
 }
 
+Route Desktop::to_menu(float px, float py) const noexcept {
+  Route r;
+  r.to = Route::To::menu;
+  r.x = px;
+  r.y = py;
+  return r;
+}
+
 Route Desktop::under(float px, float py) const noexcept {
   const Hit h = hit(px, py);
   if (h.part == Part::client) {
     return to_window(h.window, px, py);
   }
-  Route r;
-  if (h.part == Part::menu) {
-    r.to = Route::To::menu;
-    r.x = px;
-    r.y = py;
+  return h.part == Part::menu ? to_menu(px, py) : Route{};
+}
+
+bool Desktop::next_owed(Route& out, std::uint32_t& button) noexcept {
+  if (drag_ != Drag::client || held_ == 0) {
+    return false;
   }
-  return r;
+  button = static_cast<std::uint32_t>(std::countr_zero(held_));
+  held_ = static_cast<std::uint8_t>(held_ & (held_ - 1u));
+  out = to_window(drag_slot_, pointer_x_, pointer_y_);
+  return true;
+}
+
+void Desktop::let_go() noexcept {
+  const Drag was = drag_;
+  drag_ = Drag::none;
+  held_ = 0;
+  menu_held_ = 0;
+  if ((was == Drag::window || was == Drag::resize) && windows_[drag_slot_].open) {
+    emit(Event::Kind::moved, windows_[drag_slot_]);
+  } else if (was == Drag::area || was == Drag::area_resize) {
+    Window area_marker;
+    emit(Event::Kind::moved, area_marker);
+  }
+  nudge_rests();
 }
 
 Route Desktop::press(float px, float py, std::uint32_t button) noexcept {
   pointer_x_ = px;
   pointer_y_ = py;
   pointer_placed_ = true;
-  const Hit h = hit(px, py);
   const bool left = button == 0;
+  const auto bit = static_cast<std::uint8_t>(1u << std::min(button, 7u));
+  // Another button while something holds the pointer is that one's too; the same button again means its release was
+  // lost (another application took it), and the hold with it. A frame's drag is the left button's alone.
+  if (drag_ == Drag::client && (held_ & bit) == 0) {
+    held_ |= bit;
+    return to_window(drag_slot_, px, py);
+  }
+  if (menu_held_ != 0 && (menu_held_ & bit) == 0) {
+    menu_held_ |= bit;
+    return to_menu(px, py);
+  }
+  if (drag_ != Drag::none && drag_ != Drag::client && !left) {
+    return Route{};
+  }
+  let_go();
+  const Hit h = hit(px, py);
   Route route;
   switch (h.part) {
     case Part::none:
       return route;
     case Part::menu:
       focus(kMenu);
-      route.to = Route::To::menu;
-      route.x = px;
-      route.y = py;
-      return route;
+      menu_held_ = bit;
+      return to_menu(px, py);
     case Part::area_title:
     case Part::area_grip:
       focus(kMenu);
@@ -559,6 +603,7 @@ Route Desktop::press(float px, float py, std::uint32_t button) noexcept {
   if (h.part == Part::client) {
     drag_ = Drag::client;  // the window holds the pointer until the release, wherever it goes
     drag_slot_ = h.window;
+    held_ = bit;
     return to_window(h.window, px, py);
   }
   if (!left) {
@@ -593,6 +638,9 @@ Route Desktop::move(float px, float py) noexcept {
   pointer_placed_ = true;
   if (!std::isfinite(px) || !std::isfinite(py)) {
     return Route{};
+  }
+  if (menu_held_ != 0) {
+    return to_menu(px, py);
   }
   const Rect c = area_content();
   switch (drag_) {
@@ -643,12 +691,23 @@ Route Desktop::release(float px, float py, std::uint32_t button) noexcept {
   pointer_y_ = py;
   const Drag was = drag_;
   const std::size_t slot = drag_slot_;
+  const auto bit = static_cast<std::uint8_t>(1u << std::min(button, 7u));
+  if ((menu_held_ & bit) != 0) {
+    menu_held_ = static_cast<std::uint8_t>(menu_held_ & ~bit);
+    return to_menu(px, py);
+  }
   if (was == Drag::client) {
-    drag_ = Drag::none;
+    if ((held_ & bit) == 0) {
+      return Route{};  // its press was nobody's here
+    }
+    held_ = static_cast<std::uint8_t>(held_ & ~bit);
+    if (held_ == 0) {
+      drag_ = Drag::none;
+    }
     return to_window(slot, px, py);
   }
   if (button != 0 || was == Drag::none) {
-    return under(px, py);
+    return Route{};
   }
   drag_ = Drag::none;
   switch (was) {
@@ -758,6 +817,13 @@ void Desktop::nudge(float stick_x, float stick_y, float ms) noexcept {
   const float dt = std::isfinite(ms) ? std::clamp(ms, 0.0f, 100.0f) / 1000 : 0;
   const float dx = std::round(travel(stick_x) * kNudgeSpeed * scale_ * dt);
   const float dy = std::round(travel(stick_y) * kNudgeSpeed * scale_ * dt);
+  if (travel(stick_x) == 0 && travel(stick_y) == 0) {
+    nudge_rests();
+    return;
+  }
+  if (nudged_ != kNobody && nudged_ != focus_) {
+    nudge_rests();  // the focus moved while the stick was held: the last one's place is kept
+  }
   if (dx == 0 && dy == 0) {
     return;
   }
@@ -766,13 +832,23 @@ void Desktop::nudge(float stick_x, float stick_y, float ms) noexcept {
     w.x += dx;
     w.y += dy;
     clamp(w);
-    emit(Event::Kind::moved, w);
+    nudged_ = focus_;
   } else if (layout_ == Layout::windowed) {
     area_.x += dx;
     area_.y += dy;
     clamp_area();
+    nudged_ = kMenu;
+  }
+}
+
+void Desktop::nudge_rests() noexcept {
+  const std::size_t was = nudged_;
+  nudged_ = kNobody;
+  if (was == kMenu) {
     Window area_marker;
     emit(Event::Kind::moved, area_marker);
+  } else if (was < kMaxWindows && windows_[was].open) {
+    emit(Event::Kind::moved, windows_[was]);
   }
 }
 

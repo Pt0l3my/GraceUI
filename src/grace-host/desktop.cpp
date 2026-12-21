@@ -26,6 +26,7 @@
 #include "grace/abi/consumers.h"
 #include "grace/abi/spin.h"
 #include "grace/desktop/places.h"
+#include "grace/desktop/presses.h"
 #include "grace/draw/tessellate.h"
 #include "grace/input/holder_mail.h"
 #include "grace/view/display.h"
@@ -40,6 +41,7 @@ namespace {
 using grace::desktop::Desktop;
 using grace::desktop::Event;
 using grace::desktop::Layout;
+using grace::desktop::Presses;
 using grace::desktop::Rect;
 using grace::desktop::Route;
 using grace::desktop::Why;
@@ -71,7 +73,7 @@ struct State {
   bool dirty = true;             // a frame to draw again, or a panel to place
   bool places_read = false;
   bool places_dirty = false;
-  bool menu_drag = false;  // a press went to the menu: its moves and its release go there until the release
+  Presses presses;         // the keys and pad buttons down, by the window that saw each press (D378)
   bool over_menu = false;  // the pointer's last move went to the menu
   Rect menu{};             // the menu's place: the area's content
   float width = 0;
@@ -83,12 +85,31 @@ struct State {
 
 constinit grace::abi::SpinLock g_lock;
 
+// The desktop's lock, let go of at the end of its scope too, whatever ends it (D378).
+class Held {
+ public:
+  Held() noexcept { g_lock.lock(); }
+  ~Held() { release(); }
+  Held(const Held&) = delete;
+  Held& operator=(const Held&) = delete;
+  void release() noexcept {
+    if (held_) {
+      held_ = false;
+      g_lock.unlock();
+    }
+  }
+
+ private:
+  bool held_ = true;
+};
+
 State& state() {
   static State* const s = new State();  // never freed: GraceUI never unloads
   return *s;
 }
 
 constinit std::atomic<bool> g_window_focus{false};
+constinit std::atomic<std::uint32_t> g_focus_owner{0};
 constinit std::atomic<std::uint32_t> g_open{0};
 
 // The present thread's snapshot: a triple buffer, as a draw list's (drawlist.h).
@@ -158,7 +179,12 @@ void follow_display(State& s) noexcept {
 // The open desktop's holder changed under the lock: windows of an earlier one close first (it closed while GraceUI's
 // thread had not yet seen it), told why.
 void follow_generation(State& s, std::uint32_t generation, Why why) noexcept {
-  if (s.generation != generation) {
+  if (s.generation != generation && s.kept_away && s.desktop.open_count() > 0) {
+    // Back from an Alt+Tab, whichever thread sees it first: the windows as they were (G40, D378).
+    s.generation = generation;
+    s.kept_away = false;
+    s.dirty = true;
+  } else if (s.generation != generation) {
     if (s.desktop.open_count() > 0) {
       s.desktop.close_all(why);
     }
@@ -169,6 +195,8 @@ void follow_generation(State& s, std::uint32_t generation, Why why) noexcept {
 }
 
 void publish_focus(const State& s) noexcept {
+  std::size_t slot = kMaxWindows;
+  g_focus_owner.store(s.desktop.focused(slot) ? s.desktop.owner(slot) : 0, std::memory_order_release);
   g_window_focus.store(!s.desktop.menu_focused() && s.desktop.open_count() > 0, std::memory_order_release);
   g_open.store(static_cast<std::uint32_t>(s.desktop.open_count()), std::memory_order_release);
 }
@@ -384,7 +412,7 @@ struct PanelWork {
     bool place = false;
     Rect client{};
   };
-  std::array<Item, kMaxWindows> items{};
+  std::array<Item, 2 * kMaxWindows> items{};  // a slot's last panel hidden and its new one shown, at the most
 };
 
 constexpr std::size_t kPostsPerWake = 512;
@@ -470,16 +498,53 @@ void forget(std::uint16_t owner) noexcept {
 
 // ---- GraceUI's thread.
 
-bool serve(const Wake& wake) noexcept {
+namespace {
+
+// What the windows are owed when no message will come for it (an Alt+Tab, D378): the releases of the keys, pad buttons
+// and mouse buttons they saw pressed; and every drag let go. Under the lock; false once there is nothing more.
+bool next_owed(State& s, Post& p) noexcept {
+  for (std::size_t code = s.presses.next(0); code < Presses::kCodes; code = s.presses.next(code + 1)) {
+    const Presses::Window window = s.presses.up(code);
+    if (!s.desktop.is_open(window.owner, window.id)) {
+      continue;
+    }
+    p = window_mail(s, window.owner, window.id);
+    if (code < Presses::kKeys) {
+      p.mail.kind = grace::input::MailKind::key;
+      p.mail.key = static_cast<std::uint32_t>(code);
+    } else {
+      p.mail.kind = grace::input::MailKind::pad;
+      p.mail.button = 1u << ((code - Presses::kKeys) % 16);
+      p.mail.pad = static_cast<std::uint32_t>((code - Presses::kKeys) / 16);
+    }
+    return true;
+  }
+  Route route;
+  std::uint32_t button = 0;
+  if (s.desktop.next_owed(route, button)) {
+    p = window_mail(s, route.owner, route.id);
+    p.mail.kind = grace::input::MailKind::pointer;
+    p.mail.x = route.x;
+    p.mail.y = route.y;
+    p.mail.button_event = 1;
+    p.mail.button = button;
+    return true;
+  }
+  s.desktop.let_go();
+  return false;
+}
+
+}  // namespace
+
+bool serve(const Wake& wake) {
   State& s = state();
   if (!s.places_read) {
     s.places_read = true;  // once a session, before the first window can open on this thread's watch
     const std::string text = read_places();
-    g_lock.lock();
+    const Held held;
     if (!text.empty() && !s.places.parse(text)) {
       s.places.clear();
     }
-    g_lock.unlock();
   }
   // GraceUI's thread alone; made once and never freed, their room kept from wake to wake.
   static grace::view::DisplayList& list = *new grace::view::DisplayList();
@@ -488,17 +553,16 @@ bool serve(const Wake& wake) noexcept {
   PanelWork work;
   std::string places_text;
   bool menu_moved = false;
-  g_lock.lock();
+  Held held;
   // The holder: open, closed at an Alt+Tab (kept), or closed.
   if (wake.open) {
-    if (s.generation != wake.generation && s.kept_away && s.desktop.open_count() > 0) {
-      s.generation = wake.generation;  // back from an Alt+Tab: the windows as they were (G40)
-      s.kept_away = false;
-      s.dirty = true;
-    } else {
-      follow_generation(s, wake.generation, Why::desktop_closed);
-    }
+    follow_generation(s, wake.generation, Why::desktop_closed);
   } else if (wake.away && s.generation != 0) {
+    if (!s.kept_away) {
+      while (post_count < posts.size() && next_owed(s, posts[post_count])) {
+        ++post_count;
+      }
+    }
     s.kept_away = true;
   } else if (s.generation != 0 || s.kept_away) {
     if (s.desktop.open_count() > 0) {
@@ -506,7 +570,8 @@ bool serve(const Wake& wake) noexcept {
     }
     s.generation = 0;
     s.kept_away = false;
-    s.menu_drag = false;
+    s.presses.clear();  // their windows have closed, and were told
+    s.desktop.let_go();
     s.over_menu = false;
     s.dirty = true;
   }
@@ -637,7 +702,7 @@ bool serve(const Wake& wake) noexcept {
     }
     g_snapshots.publish();
   }
-  g_lock.unlock();
+  held.release();
   // Outside the lock: the panels (their own lock), the mail, the file.
   grace::abi::Panels& panels = session::panels();
   for (std::size_t i = 0; i < work.count; ++i) {
@@ -706,10 +771,6 @@ ToMenu pointer(const grace::view::Pointer& in) noexcept {
   }
   switch (in.kind) {
     case Kind::move: {
-      if (s.menu_drag) {
-        to_menu(Kind::move);
-        break;
-      }
       const bool dragging = s.desktop.dragging();
       const Route route = s.desktop.move(in.x, in.y);
       if (dragging) {
@@ -734,7 +795,6 @@ ToMenu pointer(const grace::view::Pointer& in) noexcept {
       s.dirty = true;
       if (route.to == Route::To::menu) {
         to_menu(Kind::press);
-        s.menu_drag = true;
         s.over_menu = true;
       } else if (route.to == Route::To::window) {
         to_window(route);
@@ -745,14 +805,11 @@ ToMenu pointer(const grace::view::Pointer& in) noexcept {
       break;
     }
     case Kind::release: {
-      if (s.menu_drag) {
-        s.menu_drag = false;
-        to_menu(Kind::release);
-        break;
-      }
       const Route route = s.desktop.release(in.x, in.y, in.button);
       s.dirty = true;
-      if (route.to == Route::To::window) {
+      if (route.to == Route::To::menu) {
+        to_menu(Kind::release);
+      } else if (route.to == Route::To::window) {
         to_window(route);
         p.mail.button_event = 1;
         p.mail.button = in.button;
@@ -789,18 +846,29 @@ bool key(std::uint32_t vk, bool down, bool repeat, std::uint32_t modifiers) noex
   bool send = false;
   g_lock.lock();
   std::size_t slot = kMaxWindows;
-  if (s.generation == 0 || s.kept_away || !s.desktop.focused(slot)) {
+  if (s.generation == 0 || s.kept_away || (down && !s.desktop.focused(slot))) {
     g_lock.unlock();
     return false;
   }
-  if (vk == VK_ESCAPE && !s.desktop.takes_escape(slot)) {
-    if (down && !repeat) {
+  Presses::Window to;
+  if (!down) {
+    to = s.presses.up(vk);  // the window that saw the press, focused or not; none, and nobody hears of it (D378)
+  } else if (vk == VK_ESCAPE && !s.desktop.takes_escape(slot)) {
+    if (!repeat) {
       s.desktop.escape();  // the focused window closes, told why; the focus goes to the window behind it, or the menu
       s.dirty = true;
       publish_focus(s);
     }
   } else {
-    p = window_mail(s, s.desktop.owner(slot), s.desktop.id(slot));
+    to = Presses::Window{s.desktop.owner(slot), s.desktop.id(slot)};
+    if (!repeat) {
+      s.presses.down(vk, to);
+    } else if (!s.presses.held_by(vk, to)) {
+      to = {};  // held since before this window had the focus
+    }
+  }
+  if (to.id != 0 && s.desktop.is_open(to.owner, to.id)) {
+    p = window_mail(s, to.owner, to.id);
     p.mail.kind = grace::input::MailKind::key;
     p.mail.key = vk;
     p.mail.pressed = down ? 1 : 0;
@@ -835,26 +903,41 @@ bool character(char32_t code_point) noexcept {
 
 void pad(std::uint32_t user, std::uint16_t buttons, std::uint16_t before) noexcept {
   State& s = state();
+  std::array<Post, 16> sent;
+  std::size_t count = 0;
   g_lock.lock();
-  std::size_t slot = kMaxWindows;
-  if (s.generation == 0 || s.kept_away || !s.desktop.focused(slot)) {
-    g_lock.unlock();
-    return;
-  }
-  const Post base = window_mail(s, s.desktop.owner(slot), s.desktop.id(slot));
-  g_lock.unlock();
-  const auto changed = static_cast<std::uint16_t>(buttons ^ before);
-  for (std::uint32_t bit = 0; bit < 16; ++bit) {
-    const auto mask = static_cast<std::uint16_t>(1u << bit);
-    if ((changed & mask) == 0 || mask == 0x0020) {
-      continue;  // View is the desktop's own: its chords, and the hints alone (§4.1)
+  if (s.generation != 0 && !s.kept_away) {
+    std::size_t slot = kMaxWindows;
+    const bool focused = s.desktop.focused(slot);
+    const auto changed = static_cast<std::uint16_t>(buttons ^ before);
+    for (std::uint32_t bit = 0; bit < 16; ++bit) {
+      const auto mask = static_cast<std::uint16_t>(1u << bit);
+      if ((changed & mask) == 0 || mask == 0x0020) {
+        continue;  // View is the desktop's own: its chords, and the hints alone (§4.1)
+      }
+      const bool pressed = (buttons & mask) != 0;
+      const std::size_t code = Presses::pad_code(user, bit);
+      Presses::Window to;
+      if (!pressed) {
+        to = s.presses.up(code);  // the window that saw the press, focused or not (D378)
+      } else if (focused) {
+        to = Presses::Window{s.desktop.owner(slot), s.desktop.id(slot)};
+        s.presses.down(code, to);
+      }
+      if (to.id == 0 || !s.desktop.is_open(to.owner, to.id)) {
+        continue;
+      }
+      Post& p = sent[count++];
+      p = window_mail(s, to.owner, to.id);
+      p.mail.kind = grace::input::MailKind::pad;
+      p.mail.button = mask;
+      p.mail.pressed = pressed ? 1 : 0;
+      p.mail.pad = user;
     }
-    Post p = base;
-    p.mail.kind = grace::input::MailKind::pad;
-    p.mail.button = mask;
-    p.mail.pressed = (buttons & mask) != 0 ? 1 : 0;
-    p.mail.pad = user;
-    post(p);
+  }
+  g_lock.unlock();
+  for (std::size_t i = 0; i < count; ++i) {
+    post(sent[i]);
   }
 }
 
@@ -891,6 +974,7 @@ void reset_places() noexcept {
 }
 
 bool window_focused() noexcept { return g_window_focus.load(std::memory_order_acquire); }
+std::uint32_t focused_owner() noexcept { return g_focus_owner.load(std::memory_order_acquire); }
 
 std::uint32_t open_count() noexcept { return g_open.load(std::memory_order_acquire); }
 

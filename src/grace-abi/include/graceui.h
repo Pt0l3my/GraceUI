@@ -459,7 +459,8 @@ typedef struct GraceUiPresentHook {
 #define GRACEUI_INPUT_REFUSED 1u  /* another holds input: the answer names it */
 #define GRACEUI_INPUT_NOT_NOW 2u  /* the answer says why */
 
-#define GRACEUI_NOT_NOW_NOT_READY 1u /* the overlay cannot show the holder's view yet */
+#define GRACEUI_NOT_NOW_NOT_READY 1u /* the overlay cannot show the holder's view yet, or (since 0.2.141) the game's
+                                         window is not in front (an Alt+Tab): ask again once it is */
 #define GRACEUI_NOT_NOW_DANGER 2u
 #define GRACEUI_NOT_NOW_LOADING 3u
 #define GRACEUI_NOT_NOW_GAME_MENU 4u
@@ -760,7 +761,7 @@ typedef struct GraceUiEvent {
 #define GRACEUI_WINDOW_OPENED 1u
 #define GRACEUI_WINDOW_CLOSED 2u
 #define GRACEUI_WINDOW_FOCUSED 3u   /* its keys and pad come to it from now */
-#define GRACEUI_WINDOW_UNFOCUSED 4u
+#define GRACEUI_WINDOW_UNFOCUSED 4u /* a key or a pad button held then: its release still comes (since 0.2.141) */
 #define GRACEUI_WINDOW_RESIZED 5u   /* submit lists for its new size */
 /* Why it closed (window_why). */
 #define GRACEUI_WINDOW_BY_CLOSE_BUTTON 1u
@@ -800,9 +801,9 @@ typedef struct GraceUiCaptureRequest {
   float crop_y;
   float crop_w;           /* its size, 1/16 to 1 of the frame's; the crop inside the frame */
   float crop_h;
-  const char* key;        /* the picture's name: 1 to 64 of a-z, 0-9, '.', '_' and '-' (not a device's name, such as
-                             "nul", before its first '.'); a key captured again replaces its picture. Not read with
-                             GRACEUI_CAPTURE_BYTES */
+  const char* key;        /* the picture's name: 1 to 64 of a-z, 0-9, '.', '_' and '-' (not "." or "..", nor a device's
+                             name, such as "nul", before its first '.'); a key captured again replaces its picture.
+                             Not read with GRACEUI_CAPTURE_BYTES */
   uint64_t key_length;
   /* From ABI 1.18 (D373): with GRACEUI_CAPTURE_BYTES, the picture's longer side at most, 64 to 2,048 pixels; 0, or a
    * request too small to hold it, asks 1,280. */
@@ -997,8 +998,9 @@ typedef struct GraceUiApi1 {
   /* Where the text caret of the mod's field is, so that GraceUI places the IME's composition and candidate windows at
    * it while the mod holds input (§5.6): GRACEUI_OK; _REFUSED (a panel not the mod's, or a caret not finite). Height 0
    * clears it. Only the holder's caret counts: one set while the mod does not hold input is answered OK and ignored,
-   * and the caret ends with its holder, so a mod sets it while it holds (each frame its field has the caret). Since
-   * GraceUI 0.2.1 (GRACEUI_CAP_HOLDER_EVENTS). */
+   * and the caret ends with its holder, so a mod sets it while it holds (each frame its field has the caret). A desktop
+   * window's counts while the window has the focus (since 0.2.141; set it again when it is told the focus is back).
+   * Since GraceUI 0.2.1 (GRACEUI_CAP_HOLDER_EVENTS). */
   GraceUiStatus (*set_caret)(GraceUiConsumer consumer, const GraceUiCaret* caret);
 
   /* ---- ABI 1.4 (GraceUI 0.2.16, D210). */
@@ -1134,9 +1136,11 @@ typedef struct GraceUiApi1 {
    * to the menu in one step, ending with GRACEUI_CLOSED_OPEN_PAGE (in its events, after its others), and a key or button
    * held then reaches neither the game nor the menu until released (invariant 8). Granted: the menu is open on the page
    * (a menu open already moves to it). Refused naming the holder: another mod holds input. Not now with why (danger,
-   * loading, the game's menu, GraceUI not ready): nothing is done, and the mod's holder is kept. GRACEUI_OK with the
-   * answer; _REFUSED (a page that is not one of the mod's pages in game, a space with no game view, a mod built before
-   * ABI 1.20, a null answer, or called from inside a callback); _INACTIVE. From any of the mod's threads; it never
+   * loading, the game's menu, GraceUI not ready): nothing is done, and the mod's holder is kept, unless danger or
+   * loading came in the very step: then the mod's holder has ended by it, as it would have, and its events say so
+   * (GRACEUI_CLOSED_DANGER or _LOADING, not _OPEN_PAGE). GRACEUI_OK with the answer; _REFUSED (a page that is not one
+   * of the mod's pages in game, a space with no game view, a mod built before ABI 1.20, a null answer, or called from
+   * inside a callback); _INACTIVE. From any of the mod's threads; it never
    * waits on the game. Since GraceUI 0.2.140 (GRACEUI_CAP_OPEN_PAGE). */
   GraceUiStatus (*open_page)(GraceUiConsumer consumer, const char* page, uint64_t page_length,
                              GraceUiInputAnswer* answer);

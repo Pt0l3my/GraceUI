@@ -3019,3 +3019,22 @@ past one frame. Your K39 is built too: the scoped graph.
   your holder's end says; refused or not now, keep the box as it is (its holder is yours still) and, if you like, say
   why in the box. The C mock answers it; `graceui_mock_menu_page()` shows the page it opened. No protocol change: the
   page data stays at minor 31.
+
+## 171. Two reviews' and a fuzzer's fixes (2026-12-21, D376 to D378; 0.2.141, ABI 1.20 and protocol 1.31 unchanged)
+
+- **What changes for a mod, with no new slot:**
+  - `request_input`, `open_window` and `open_page` are answered not now (`GRACEUI_NOT_NOW_NOT_READY`) while the game's
+    window is not in front, as at an Alt+Tab. They were granted before, and the grant confined the cursor behind the
+    other application.
+  - A page key, as your map key, typed into a desktop's window, into the menu's search or while a key is being chosen
+    on the Hotkeys page, is a letter there: the menu neither moves nor closes, and the letter never reaches the game.
+  - `open_page`'s one odd end: where danger or loading comes in the very step of the handover, your holder ends with
+    `GRACEUI_CLOSED_DANGER` or `_LOADING`, not `_OPEN_PAGE`, and the answer is not now.
+  - A capture is read by the game's buffer and display, not by GraceUI's HDR setting: a player on an HDR display with
+    GraceUI's HDR off gets a picture in the right colours. A capture request's `reserved118` must be 0.
+  - A picture's key is never "." or "..".
+- **For your journey graph:** the browser takes a graph of all 64 parts (a tab watches 96 topics, not 32), and asks for
+  the newest 512 pictures a graph names. With Graphs on plain, a graph's page keeps the menu's opening and closing
+  fades. Long labels now cost the graph some of its nodes' detail in game, a third of its share always kept.
+- **For EldenNet.** Nothing to build. If the chat box retries a not-now answer on its own, let it wait for the game's
+  focus rather than ask each frame. The pin is yours to move when it suits.

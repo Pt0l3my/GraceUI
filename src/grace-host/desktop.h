@@ -55,7 +55,8 @@ struct Wake {
 // effective scale, as the swap chain and GraceUI's settings give them, display.h), its events go to the
 // mods, its windows' panels are placed and its frames drawn, and the snapshot is published. True if the menu's place
 // changed, so that the menu lays itself out again.
-bool serve(const Wake& wake) noexcept;
+// An exception (no room, a file) leaves the desktop's lock free and is the menu's to catch, which it turns off (D378).
+bool serve(const Wake& wake);
 // The menu's place on the display: the windowed area's content, or the whole display.
 grace::desktop::Rect menu_rect() noexcept;
 
@@ -67,11 +68,13 @@ struct ToMenu {
   grace::view::Pointer pointer{};
 };
 ToMenu pointer(const grace::view::Pointer& in) noexcept;
-// A key or a character while a window has the focus: to its mod; Escape closes it unless it takes Escape. False if the
-// menu has the focus by now, and the input is then dropped.
+// A key or a character while a window has the focus: to its mod; Escape closes it unless it takes Escape. A release goes
+// to the window that saw the press, focused or not, and a repeat only to it (D378). False if it is no window's, and the
+// input is then dropped.
 bool key(std::uint32_t vk, bool down, bool repeat, std::uint32_t modifiers) noexcept;
 bool character(char32_t code_point) noexcept;
-// The pad's buttons while a window has the focus: each change to its mod.
+// The pad's buttons while a window has the focus: each press to its mod; each release to the window that saw its press,
+// whatever has the focus by then (D378).
 void pad(std::uint32_t user, std::uint16_t buttons, std::uint16_t before) noexcept;
 // View with RB or LB: the next or the previous window, the menu among them (§4.1).
 void cycle(int step) noexcept;
@@ -84,6 +87,8 @@ void reset_places() noexcept;
 // Any thread, lock-free: whether a window has the keyboard and the pad now, for the window procedure's and the present
 // thread's routing; and how many windows are open.
 bool window_focused() noexcept;
+// The mod whose window has it, or 0: whose caret counts (set_caret, D378).
+std::uint32_t focused_owner() noexcept;
 std::uint32_t open_count() noexcept;
 
 // ---- The present thread (draw.cpp).

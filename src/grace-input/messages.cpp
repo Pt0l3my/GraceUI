@@ -85,7 +85,7 @@ bool MessageRules::hotkey_key(Key key, bool down, bool repeat, const Holder& hol
 }
 
 Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bool repeat, std::int64_t now_ms,
-                           std::uint8_t modifiers) noexcept {
+                           std::uint8_t modifiers, bool typed) noexcept {
   const Holder holder = follow();
   Decision decision;
   if (key == kEscape) {
@@ -104,7 +104,7 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
   if (hotkeys_ != nullptr && key != kNoKey) {
     if (!down) {
       hotkeys_->end_pass(key);  // a press a page key let through: its release ends it (D306)
-    } else if (!repeat && holder.kind == Kind::menu && holder.phase == Phase::active) {
+    } else if (!repeat && !typed && holder.kind == Kind::menu && holder.phase == Phase::active) {
       // A page key while the menu holds input (D306): with its own page shown, the menu closes and the press is the
       // game's, the one exception to invariant 8 (G25 (a)); with another page, the menu goes to its page.
       const std::uint32_t id = hotkeys_->match(key, modifiers);

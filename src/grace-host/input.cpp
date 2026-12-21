@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "counters.h"
+#include "desktop.h"
 #include "grace/abi/spin.h"
 #include "grace/abi/world.h"
 #include "grace/input/queue.h"
@@ -78,6 +79,7 @@ constexpr std::int64_t kMotionLiveMs = 1000;  // which source to read: raw input
 // since a game that recentres its cursor sends WM_MOUSEMOVE at its centre whenever it sets it, still or not; 0 for none.
 constinit std::atomic<std::uint32_t> g_motion_holder{0};
 
+constinit std::atomic<bool> g_in_front{true};   // the game's window has the focus, as its own messages say (D378)
 constinit std::atomic<bool> g_menu_away{false};        // G40: let go at the focus's loss, kept for its return
 constinit std::atomic<std::int64_t> g_menu_return{0};  // when the focus came back while away; 0 while it has not
 constexpr std::int64_t kMenuReturnMs = 5000;           // the frames the menu waits for to take input again (EST)
@@ -265,7 +267,7 @@ std::uint32_t world_flags() noexcept {
 grace::input::Conditions read_conditions(const void*) noexcept {
   const std::uint32_t flags = world_flags();
   grace::input::Conditions conditions;
-  conditions.ready = ready();
+  conditions.ready = ready() && g_in_front.load(std::memory_order_acquire);  // nothing is granted behind another app
   conditions.danger = (flags & GRACEUI_WORLD_DANGER) != 0;
   conditions.loading = (flags & GRACEUI_WORLD_LOADING) != 0;
   conditions.game_menu = (flags & GRACEUI_WORLD_GAME_MENU) != 0;
@@ -659,6 +661,7 @@ void set_window(HWND target, bool unicode) noexcept {
   if (before != nullptr && before != target) {
     // The filter moved to the bound swap chain's window (M2): a holder's input came from the other one.
     closed(g_capture.close(grace::input::Closed::focus_lost, now_ms()));
+    set_in_front(true);  // its own messages say otherwise from now
     log_line("the window procedure's filter moved to the bound swap chain's window");
   }
   RECT client{};
@@ -712,8 +715,10 @@ std::uint32_t code_page() noexcept {
 bool caret_in_client(std::int32_t& x, std::int32_t& y, std::int32_t& height) noexcept {
   const std::int32_t caret_height = g_caret_height.load(std::memory_order_relaxed);
   const std::uint16_t caret_owner = g_caret_owner.load(std::memory_order_relaxed);
-  if (caret_height <= 0 || (caret_owner != 0 && g_capture.holder().owner != caret_owner)) {
-    return false;  // none, or a mod's that does not hold input now (D176)
+  const std::uint32_t window_owner = desk::focused_owner();
+  if (caret_height <= 0 || (window_owner != 0 ? caret_owner != window_owner
+                                              : caret_owner != 0 && g_capture.holder().owner != caret_owner)) {
+    return false;  // none, or not that of what has the keyboard: a focused window's mod (G46), or the holder (D176)
   }
   const auto to_client = [](std::int32_t value, std::uint32_t buffer, std::int32_t client) {
     return buffer > 0 && client > 0 ? static_cast<std::int32_t>(static_cast<std::int64_t>(value) * client / buffer)
@@ -766,7 +771,7 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
 grace::input::Request hand_to_menu(std::uint16_t owner) noexcept {
   const grace::input::Capture::Handover handed = g_capture.hand_to_menu(owner, &read_conditions, nullptr, now_ms());
   if (handed.ended.holds()) {
-    closed(handed.ended, grace::input::Closed::open_page);  // its mod hears why, after its other events (D176)
+    closed(handed.ended, handed.why);  // its mod hears why, after its other events (D176)
   }
   if (handed.request.answer == grace::input::Answer::not_now) {
     closed(handed.request.holder);  // the menu granted, then ended at once by a claim made meanwhile (invariant 9)
@@ -926,6 +931,8 @@ void tick() noexcept {
     menu_back_closed(again.why == grace::input::NotNow::game_menu ? "a game menu is open" : "GraceUI is not drawing");
   }
 }
+
+void set_in_front(bool in_front) noexcept { g_in_front.store(in_front, std::memory_order_release); }
 
 void set_menu_away() noexcept {
   g_menu_return.store(0, std::memory_order_relaxed);
