@@ -16,7 +16,7 @@ import { clampGraphOrbit, graphFit, graphHome, graphMatrices, panned, turned, zo
 import { project } from "../map/camera.ts";
 import { playTime } from "../map/layers.ts";
 import type { Json } from "../protocol.ts";
-import { PictureLoader, drawFace } from "../graph/pictures.ts";
+import { PictureLoader, newestPictures, drawFace } from "../graph/pictures.ts";
 
 const TURN = Math.PI / 12;
 const ZOOM = 1.25;
@@ -139,7 +139,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
     };
   }, [space, pictures]);
   useEffect(() => {
-    loaderRef.current?.want(nodes.flatMap((n) => n.image !== undefined ? [n.image] : []));
+    loaderRef.current?.want(newestPictures(nodes));
   }, [nodes, pictures]);
   const helpId = `graph-help-${space}-${info.id}`.replace(/[^A-Za-z0-9-]/g, "_");
   const extent = { length: layout.length, radius: layout.radius };

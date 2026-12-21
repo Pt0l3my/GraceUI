@@ -8,7 +8,7 @@ export const LIMITS = {
   frameFromPage: 16384,
   frameToPage: 262144,
   commandsPerSecond: 20,
-  subscriptions: 32,
+  subscriptions: 96,
   rowsPerBatch: 100,
   commandQueue: 32,
   uploadMax: 33554432,

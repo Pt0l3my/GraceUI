@@ -35,8 +35,8 @@ std::uint32_t round_to(float value, std::uint32_t limit) noexcept {
 }  // namespace
 
 bool valid_key(std::string_view key) noexcept {
-  if (key.empty() || !key_chars(key)) {
-    return false;
+  if (key.empty() || !key_chars(key) || key == "." || key == "..") {
+    return false;  // the two are a path's own names: a browser would never ask for them (D377)
   }
   return !device_name(key.substr(0, key.find('.')));
 }

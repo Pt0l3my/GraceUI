@@ -23,6 +23,7 @@ TEST_CASE("a picture's path is a space's name and a picture key, parsed strictly
            std::string("/api/picture//j3.s41"),                 // an empty space
            std::string("/api/picture/demo/j3/s41"),             // a key holds no '/'
            std::string("/api/picture/demo/J3.s41"),             // a capital
+           std::string("/api/picture/demo/."), std::string("/api/picture/demo/.."),  // a path's own names (D377)
            std::string("/api/picture/demo/nul.s1"),             // a device's name before the key's first '.'
            std::string("/api/picture/demo/com7"),
            std::string("/api/picture/lpt1/j3.s41"),             // and the space's
@@ -48,5 +49,8 @@ TEST_CASE("a picture key is grace-pictures' rule (D369)") {
   CHECK_FALSE(picture_key("con"));
   CHECK_FALSE(picture_key("aux.picture"));
   CHECK_FALSE(picture_key("a b"));
+  CHECK_FALSE(picture_key("."));
+  CHECK_FALSE(picture_key(".."));
+  CHECK(picture_key("..."));
   CHECK_FALSE(picture_key(std::string(65, 'a')));
 }

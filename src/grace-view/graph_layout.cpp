@@ -30,7 +30,7 @@ bool graph_id(const std::string& id) {
 }
 
 bool picture_key(const std::string& key) {
-  if (key.empty() || key.size() > 64 || !std::all_of(key.begin(), key.end(), [](char c) {
+  if (key.empty() || key.size() > 64 || key == "." || key == ".." || !std::all_of(key.begin(), key.end(), [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
       })) {
     return false;

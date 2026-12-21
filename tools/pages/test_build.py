@@ -659,6 +659,10 @@ class Seeded(unittest.TestCase):
         nodes(fx)[0]["image"] = "year.s1"
         spring(fx)["nodes"][0]["image"] = "year.con"  # a device's name after the first '.' is a key's
         self.assertFalse(any("image" in f for f in failures(sp, desc, fx)), failures(sp, desc, fx))
+        # The whole string is the rule's, a last newline too, and a path's own names are no keys (D377).
+        for key in ("year.s1\n", ".", ".."):
+            nodes(fx)[0]["image"] = key
+            self.assertTrue(any("image" in f for f in failures(sp, desc, fx)), key)
         # A private detail family (1.30, proposal 0021 §2.6): allowed, its words in its blocks alone; named below 1.30.
         sp, desc, fx = demo()
         sp["topics"][[t["id"] for t in sp["topics"]].index("lantern.lamp")]["private"] = True

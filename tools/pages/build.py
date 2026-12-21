@@ -229,7 +229,7 @@ def lint(space_pages, description, fixtures, known_spaces):
         if not filters and not sorts and search is None:
             failures.append(f"{where}: its filter bar has a filter, a sort option or a search (D250)")
         for f in filters:
-            if not FIELD_NAME.match(f.get("column", "")) or not f.get("label"):
+            if not FIELD_NAME.fullmatch(f.get("column", "")) or not f.get("label"):
                 failures.append(f"{where}: a filter names its column (a name) and has a label (D250)")
             # Rows read a page at a time (D254): the view holds one page, so a filter names its choices, itself or by a
             # state topic's list of them; anywhere else they come from the rows.
@@ -245,16 +245,16 @@ def lint(space_pages, description, fixtures, known_spaces):
                                        topics[source["topic"]]["shape"] != "state" or
                                        source["topic"] in ("settings", SPACE_STATE) or
                                        topics[source["topic"]].get("family") or
-                                       ("field" in source and not FIELD_NAME.match(source["field"]))):
+                                       ("field" in source and not FIELD_NAME.fullmatch(source["field"]))):
                 failures.append(f"{where}: a filter's choices_from is a state topic of the space's own, not a "
                                 "family, and a member's name (D254)")
         unique("filter on column", [f.get("column") for f in filters], where)
         for s in sorts:
-            if not FIELD_NAME.match(s.get("key", "")) or not s.get("label"):
+            if not FIELD_NAME.fullmatch(s.get("key", "")) or not s.get("label"):
                 failures.append(f"{where}: a sort option names its key (a name) and has a label (D250)")
         unique("sort on key", [s.get("key") for s in sorts], where)
         if search is not None and (not 1 <= len(search.get("columns", [])) <= 4 or not search.get("label") or
-                                   not all(FIELD_NAME.match(c) for c in search.get("columns", []))):
+                                   not all(FIELD_NAME.fullmatch(c) for c in search.get("columns", []))):
             failures.append(f"{where}: its search names one to four columns (names) and has a label (D250)")
 
     unique("page", [p["id"] for p in space_pages["pages"]], space)
@@ -361,7 +361,7 @@ def lint(space_pages, description, fixtures, known_spaces):
         if (topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE) or
                 topic in families):
             failures.append(f"{qwhere}: its state is on a state topic of the space's own, not a family (D252)")
-        if not FIELD_NAME.match(q["state"].get("field", "")):
+        if not FIELD_NAME.fullmatch(q["state"].get("field", "")):
             failures.append(f"{qwhere}: its state field is a name (a-z, 0-9, _; 1 to 32)")
         if q["home"] not in pages:
             failures.append(f"{qwhere}: its home {q['home']} is not a page of the space's (D252)")
@@ -378,7 +378,7 @@ def lint(space_pages, description, fixtures, known_spaces):
         st = scope.get("topic")
         if st not in topics or topics[st]["shape"] != "state" or st in families or st in ("settings", SPACE_STATE):
             failures.append(f"{space}: its scope is on a state topic of the space's own, not a family (D254)")
-        if "field" in scope and not FIELD_NAME.match(scope["field"]):
+        if "field" in scope and not FIELD_NAME.fullmatch(scope["field"]):
             failures.append(f"{space}: its scope's field is a name (a-z, 0-9, _; 1 to 32)")
         if not 1 <= len(scope.get("label", "")) <= 32:
             failures.append(f"{space}: its scope's label is 1 to 32 characters")
@@ -449,7 +449,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                                 "on a scoped page, whose scope names its member (D215, D254)")
             if master.get("detail") not in families:
                 failures.append(f"{where}: its master list's detail is a family the space declares (D215)")
-            if not FIELD_NAME.match(master.get("key", "")) or not master.get("label"):
+            if not FIELD_NAME.fullmatch(master.get("key", "")) or not master.get("label"):
                 failures.append(f"{where}: its master list has a key column (a name) and a label")
             if "filter_bar" in master:
                 filter_bar(master["filter_bar"], f"{where}: its master list", paged="page" in master)
@@ -524,7 +524,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                 if (topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE) or
                         topic in families):
                     failures.append(f"{swhere}: its status names a state topic of the space's own")
-                if "field" in status and not FIELD_NAME.match(status["field"]):
+                if "field" in status and not FIELD_NAME.fullmatch(status["field"]):
                     failures.append(f"{swhere}: its status field is a name (a-z, 0-9, _; 1 to 32)")
             unique("section action", [a["id"] for a in section.get("actions", [])], swhere)
             for action in section.get("actions", []):
@@ -560,7 +560,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                 if (topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE) or
                         topic in families):
                     failures.append(f"{awhere}: its state is on a state topic of the space's own, not a family (D256)")
-                if not FIELD_NAME.match(state.get("field", "")):
+                if not FIELD_NAME.fullmatch(state.get("field", "")):
                     failures.append(f"{awhere}: its state field is a name (a-z, 0-9, _; 1 to 32)")
         for section in sections:
             for block in section["blocks"] + section.get("advanced", []):
@@ -707,7 +707,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                     props = block.get("props") or {}
                     if "field" in props and (component in STREAM_COMPONENTS or topic is None or
                                              not isinstance(props["field"], str) or
-                                             not FIELD_NAME.match(props["field"])):
+                                             not FIELD_NAME.fullmatch(props["field"])):
                         failures.append(f"{bwhere}: props.field is a name (a-z, 0-9, _; 1 to 32) on a state component")
                     if "empty" in props and ((topic is None and "page" not in block) or not isinstance(props["empty"], str) or
                                              not 1 <= len(props["empty"]) <= 80):
@@ -844,7 +844,7 @@ def lint_maps(space, space_pages, topics, families, fixtures, failures, settings
     for m in space_pages.get("maps", []):
         mid = m["id"]
         where = f"{space}: map {mid}"
-        if not MAP_ID.match(mid):
+        if not MAP_ID.fullmatch(mid):
             failures.append(f"{where}: a map's id is 1 to 32 of a-z, 0-9, '.', '_' and '-' (D296)")
         if mid in seen:
             failures.append(f"{where} twice")
@@ -902,8 +902,8 @@ WINDOWS_DEVICE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])$")
 def picture_key(key):
     """A picture key of a space's (1.31; grace-pictures' valid_key, D369): 1 to 64 of a-z, 0-9, '.', '_' and '-', and
     not a name Windows keeps for a device before its first '.'."""
-    return isinstance(key, str) and PICTURE_KEY.match(key) is not None and \
-        WINDOWS_DEVICE.match(key.split(".", 1)[0]) is None
+    return isinstance(key, str) and PICTURE_KEY.fullmatch(key) is not None and key not in (".", "..") and \
+        WINDOWS_DEVICE.fullmatch(key.split(".", 1)[0]) is None
 GRAPH_LIMITS = {"nodes": 4096, "links": 16384, "label": 64, "tip": 160, "detail": 64, "parts": 64, "chains": 256,
                 "title": 80}
 # A topic reaches a view as one frame, at most 256 KiB to a page (§6.8, protocol::frame_limit): so is each body of a
@@ -928,7 +928,7 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
     for g in space_pages.get("graphs", []):
         gid = g["id"]
         where = f"{space}: graph {gid}"
-        if not MAP_ID.match(gid):
+        if not MAP_ID.fullmatch(gid):
             failures.append(f"{where}: a graph's id is 1 to 32 of a-z, 0-9, '.', '_' and '-' (D361)")
         if gid in seen:
             failures.append(f"{where} twice")
@@ -938,12 +938,12 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
         kinds = [k["id"] for k in g["kinds"]]
         links = [l["id"] for l in g["links"]]
         if not 1 <= len(kinds) <= 16 or len(set(kinds)) != len(kinds) or \
-                any(not GRAPH_NODE_ID.match(k) for k in kinds) or \
+                any(not GRAPH_NODE_ID.fullmatch(k) for k in kinds) or \
                 any(not 1 <= len(k["name"]) <= 32 for k in g["kinds"]):
             failures.append(f"{where}: its kinds are 1 to 16, each id once, of a-z, 0-9, '.', '_', '/' and '-', and a "
                             "name of 1 to 32 characters (D361)")
         if not 1 <= len(links) <= 8 or len(set(links)) != len(links) or \
-                any(not GRAPH_NODE_ID.match(l) for l in links) or \
+                any(not GRAPH_NODE_ID.fullmatch(l) for l in links) or \
                 any(not 1 <= len(l["name"]) <= 32 for l in g["links"]):
             failures.append(f"{where}: its link kinds are 1 to 8, each id once, and a name of 1 to 32 characters "
                             "(D361)")
@@ -1000,7 +1000,7 @@ def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
     parts = body.get("parts")
     if parts is not None:
         if family is None or not isinstance(parts, list) or len(parts) > GRAPH_LIMITS["parts"] or \
-                any(not isinstance(k, str) or not MAP_ID.match(k) for k in parts) or len(set(parts)) != len(parts):
+                any(not isinstance(k, str) or not MAP_ID.fullmatch(k) for k in parts) or len(set(parts)) != len(parts):
             out.append((tid, "parts are a graph's with a family, at most 64 distinct keys of 1 to 32 of a-z, 0-9, "
                              "'.', '_' and '-' (D364)"))
             parts = []
@@ -1023,7 +1023,7 @@ def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
                     not {"id", "title", "kind"} <= set(c):
                 out.append((name, f"{what}: a chain is {{id, title, kind, detail}} (proposal 0021)"))
                 continue
-            if not isinstance(c["id"], str) or not GRAPH_NODE_ID.match(c["id"]) or c["id"] in chain_ids:
+            if not isinstance(c["id"], str) or not GRAPH_NODE_ID.fullmatch(c["id"]) or c["id"] in chain_ids:
                 out.append((name, f"{what}: its id is of a-z, 0-9, '.', '_', '/' and '-', 1 to 64, and once in its "
                                   "graph (proposal 0021)"))
             chain_ids.add(c["id"])
@@ -1034,7 +1034,7 @@ def graph_body_problems(tid, body, family, fixtures, kinds, links, details):
             if c["kind"] not in kinds:
                 out.append((name, f"{what}: its kind is one of its graph's kinds (proposal 0021)"))
             if "detail" in c and (not details or not isinstance(c["detail"], str) or
-                                  not GRAPH_NODE_ID.match(c["detail"])):
+                                  not GRAPH_NODE_ID.fullmatch(c["detail"])):
                 out.append((name, f"{what}: its detail names a member of its graph's detail family (proposal 0021)"))
     if chain_count > GRAPH_LIMITS["chains"]:
         out.append((tid, f"a graph holds at most {GRAPH_LIMITS['chains']} chains, counted across its parts "
@@ -1083,7 +1083,7 @@ def graph_node_problems(nodes, ids, kinds, details, chains=frozenset()):
         if "chain" in n and n["chain"] not in chains:
             out.append(f"{what}: its chain is one of its graph's chains (proposal 0021)")
         nid, label, t = n.get("id"), n.get("label"), n.get("t")
-        if not isinstance(nid, str) or not GRAPH_NODE_ID.match(nid) or nid in ids:
+        if not isinstance(nid, str) or not GRAPH_NODE_ID.fullmatch(nid) or nid in ids:
             out.append(f"{what}: its id is of a-z, 0-9, '.', '_', '/' and '-', 1 to 64, and once in its graph")
         ids.add(nid)
         if n.get("kind") not in kinds:
@@ -1092,13 +1092,13 @@ def graph_node_problems(nodes, ids, kinds, details, chains=frozenset()):
             out.append(f"{what}: its label is one line of 1 to {GRAPH_LIMITS['label']} characters")
         if not isinstance(t, int) or isinstance(t, bool) or t < 0:
             out.append(f"{what}: its t is a whole number of seconds of play, 0 or more")
-        if "group" in n and (not isinstance(n["group"], str) or not GRAPH_NODE_ID.match(n["group"])):
+        if "group" in n and (not isinstance(n["group"], str) or not GRAPH_NODE_ID.fullmatch(n["group"])):
             out.append(f"{what}: its group is of an id's form")
         if "tip" in n and (not isinstance(n["tip"], str) or not 1 <= len(n["tip"]) <= GRAPH_LIMITS["tip"] or
                            "\n" in n["tip"]):
             out.append(f"{what}: its tip is one line of 1 to {GRAPH_LIMITS['tip']} characters")
         if "detail" in n and (not details or not isinstance(n["detail"], str) or
-                              not GRAPH_NODE_ID.match(n["detail"])):
+                              not GRAPH_NODE_ID.fullmatch(n["detail"])):
             out.append(f"{what}: its detail names a member of its graph's detail family, of an id's form")
     return out
 
@@ -1120,7 +1120,7 @@ def lint_map_layers(space, m, topics, families, fixtures, failures, settings, co
     for layer in m.get("layers", []):
         lid, kind = layer["id"], layer["kind"]
         lwhere = f"{where}, layer {lid}"
-        if not MAP_ID.match(lid):
+        if not MAP_ID.fullmatch(lid):
             failures.append(f"{lwhere}: a layer's id is 1 to 32 of a-z, 0-9, '.', '_' and '-' (D307)")
         if lid in ids:
             failures.append(f"{lwhere} twice")
@@ -1153,7 +1153,8 @@ def lint_map_layers(space, m, topics, families, fixtures, failures, settings, co
         parts = body.get("parts")
         if parts is not None:
             if family is None or not isinstance(parts, list) or len(parts) > 64 or \
-                    any(not isinstance(k, str) or not MAP_ID.match(k) for k in parts) or len(set(parts)) != len(parts):
+                    any(not isinstance(k, str) or not MAP_ID.fullmatch(k) for k in parts) or \
+                    len(set(parts)) != len(parts):
                 failures.append(f"{space}: fixture {tid}: parts are a lines layer's with a family, at most 64 "
                                 "distinct keys of 1 to 32 of a-z, 0-9, '.', '_' and '-' (D308)")
                 parts = []
@@ -1275,7 +1276,7 @@ def map_item_problems(kind, item, grid, has_detail):
     if "detail" in item:
         if not has_detail:
             out.append("a detail needs the layer's detail_family (D307)")
-        elif not isinstance(item["detail"], str) or not MAP_ID.match(item["detail"]):
+        elif not isinstance(item["detail"], str) or not MAP_ID.fullmatch(item["detail"]):
             out.append("its detail is a member's key, 1 to 32 of a-z, 0-9, '.', '_' and '-' (D307)")
     if "t" in item and (not is_number(item["t"]) or item["t"] < 0):
         out.append("its t is play seconds from 0 (D309)")

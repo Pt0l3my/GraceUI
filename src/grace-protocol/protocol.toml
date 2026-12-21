@@ -59,7 +59,7 @@ protocol = { major = 1, minor = 31 }  # 1.1 (D172): result.detail; a stream clea
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
 frame_to_page = 262144        # bytes of a frame to a page: one state payload at most 256 KiB
 commands_per_second = 20      # per connection
-subscriptions = 32            # per connection
+subscriptions = 96            # per connection: a graph's 64 parts (D364) and 32 more (D377)
 rows_per_batch = 100          # a stream batch
 command_queue = 32            # each space's
 upload_max = 33554432         # bytes of one uploaded file, 32 MiB (EST; §7.2 item 18, G28)
