@@ -19,6 +19,7 @@
 
 #include "grace/abi/drawlist.h"
 #include "grace/abi/mod_log.h"
+#include "grace/abi/text.h"
 #include "grace/host/host.h"
 #include "graceui.h"
 
