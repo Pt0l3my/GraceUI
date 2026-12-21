@@ -5864,8 +5864,24 @@ TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its sha
   view.set_plain_graphs(true);
   DisplayList plain;
   view.layout(Viewport{1920, 1080, 1.0f}, fonts, plain);
-  CHECK(count(plain, Shape::sprite) == 0);  // no lit bodies, no glow, no motes
-  CHECK(count(plain, Shape::circle) >= 60);
+  // Flat discs and icons, from the same sprites at the plan's cost (D376): no light, no glow, no rim, no motes.
+  const auto drawn_as = [&](const DisplayList& list, GraphOrb which) {
+    return std::count_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::sprite && std::any_of(sprites.orbs.begin(), sprites.orbs.end(), [&](const auto& size) {
+        return size[static_cast<std::size_t>(which)].uv == item.uv;
+      });
+    });
+  };
+  for (const GraphOrb lit : {GraphOrb::lit, GraphOrb::spec, GraphOrb::rim, GraphOrb::glow}) {
+    CHECK(drawn_as(full, lit) > 0);
+    CHECK(drawn_as(plain, lit) == 0);
+  }
+  CHECK(drawn_as(plain, GraphOrb::body) >= 2 * 60);  // a node's ring and its plate, each a disc
+  // With no room for the sprites in the bake: squares, circles and rings, none of them a sprite.
+  DisplayList shapes;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), shapes);
+  CHECK(count(shapes, Shape::sprite) == 0);
+  CHECK(count(shapes, Shape::circle) >= 5);
   // A graph far larger than its share: coarser before anything is left out, and the share kept.
   Json big = Json::object({{"nodes", Json::array()}, {"links", Json::array()}});
   for (int i = 0; i < 1500; ++i) {
