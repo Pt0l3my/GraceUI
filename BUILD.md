@@ -316,7 +316,8 @@ committed seeds alone, none failing and none leaking:
 | `grace_registration_fuzz` | 8,575 |
 
 The last two of each lay out every page or layer of each input, so their runs are few. A corpus kept from one campaign
-starts the next where the last ended; this one had none to start from and shared its processors, so its counts are lower.
+starts the next where the last ended; this one had none to start from and shared its processors, so its counts are
+lower.
 
 ## The page descriptions
 
