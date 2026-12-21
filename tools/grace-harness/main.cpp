@@ -6069,9 +6069,10 @@ void run_menu_map(const std::wstring& dll) {
   const GraceUiStatus notes_made = table->create_window(typist.answer.consumer, &notes, &notes_id);
   step(10);
   press(window, 'G', 0x22);
-  for (int i = 0; i < 100 && std::string_view(grace.menu().focused) != "map:isle"; ++i) {
-    step(1);
+  for (int i = 0; i < 100 && !(grace.menu().open == 1 && std::string_view(grace.menu().focused) == "map:isle"); ++i) {
+    step(1);  // open first: the focus it had is told while it is closed too
   }
+  const bool menu_first = grace.menu().open == 1;
   GraceUiInputAnswer notes_answer{};
   notes_answer.size = sizeof notes_answer;
   table->open_window(typist.answer.consumer, notes_id, &notes_answer);
@@ -6101,7 +6102,7 @@ void run_menu_map(const std::wstring& dll) {
   step(10);
   const GraceUiTestMenu in_search = grace.menu();
   const int typed_through = g_seen.key_down['G'] - typed_before;
-  check(notes_made == GRACEUI_OK && notes_answer.answer == GRACEUI_INPUT_GRANTED && g_told == 2 &&
+  check(notes_made == GRACEUI_OK && menu_first && notes_answer.answer == GRACEUI_INPUT_GRANTED && g_told == 2 &&
             while_typing.open == 1 && std::string_view(while_typing.page) == "demo.map" && in_search.open == 1 &&
             std::string_view(in_search.focused) == "search" && typed_through == 0,
         "map: its page key typed into a window or the search is theirs, not the menu's (D378)",
