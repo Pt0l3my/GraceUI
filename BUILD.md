@@ -263,6 +263,23 @@ build-linux-fuzz/bin/grace_map_layers_fuzz -max_total_time=600 -max_len=65536 <a
 Its first run, on 2026-11-29 at GraceUI 0.2.93: 32,987 runs in 601 s, about 55 a second, coverage from 18,425 edges to
 19,008 and a corpus of 801, none failing, refused or past a mod's bounds.
 
+A space's graph has one too (D376), `grace_graph_fuzz` in grace-draw. Its input is a JSON object of topic bodies, given
+to the demo space's graph page as a mod publishes its graph, its parts and chains and its detail family. The page is
+laid out at two sizes with the atlas's sprites, explored with the arrows and Enter, a node's card and detail opened,
+its links walked, the legend's kinds switched and the range's ends moved. A list refused is a finding, and so is one
+past the 16,384 vertices that the menu's fades have room for (`kMenuVerticesMax`). Its seeds are committed, invented:
+the demo's year, a crowd at the graph's limits, one node, the longest words, odd values.
+
+```sh
+cmake --build build-linux-fuzz --target grace_graph_fuzz
+build-linux-fuzz/bin/grace_graph_fuzz -max_total_time=600 -max_len=65536 <a corpus folder> \
+  src/grace-draw/fuzz/corpus/graph
+```
+
+Its own seeds found the first fault: the plain look of a full year took 34,840 vertices, and D376 brought it within
+the menu's. Its first run after that, on 2026-12-21 at GraceUI 0.2.141: 17,145 runs in 601 s, about 28 a second,
+coverage from 21,312 edges to 21,814 and a corpus of 614, none failing.
+
 ### Campaigns
 
 Every fuzzer above, run together on one checkout, each for the same time, two at a time, from its committed seeds and
@@ -282,8 +299,24 @@ failing and none leaking:
 | `grace_registration_fuzz` | 22,562 |
 | `grace_map_layers_fuzz` | 22,355 |
 
-The last two lay out every page or layer of each input, so their runs are few; their corpora carry over between
-campaigns, so each starts where the last ended.
+On 2026-12-21, at GraceUI 0.2.140, 600 s each, three at a time on four processors shared with other work, from the
+committed seeds alone, none failing and none leaking:
+
+| Fuzzer | Runs |
+|---|---|
+| `grace_manifest_fuzz` | 1,793,580 |
+| `grace_frame_fuzz` | 1,406,645 |
+| `grace_head_fuzz` | 895,667 |
+| `grace_mod_log_fuzz` | 814,648 |
+| `grace_drawlist_fuzz` | 792,004 |
+| `grace_font_fuzz` | 658,659 |
+| `grace_ws_frame_fuzz` | 618,804 |
+| `grace_font_stb_fuzz` | 32,111 |
+| `grace_map_layers_fuzz` | 19,892 |
+| `grace_registration_fuzz` | 8,575 |
+
+The last two of each lay out every page or layer of each input, so their runs are few. A corpus kept from one campaign
+starts the next where the last ended; this one had none to start from and shared its processors, so its counts are lower.
 
 ## The page descriptions
 
