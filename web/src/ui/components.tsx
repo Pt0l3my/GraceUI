@@ -323,7 +323,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const [fit, setFit] = useState<TableFit>(NOT_FITTED);
   const moving = columnsMoved(fit, allColumns.length, movable.length, columnMin());
   // Measured after every render, which may have drawn or taken away the mark column a moved column brings, and as its
-  // width changes: a measure asks for another render only while something is to be moved, so this ends (tableFit, D395).
+  // width changes: a measure asks for another render only while something is to be moved, so it ends (tableFit, D395).
   const measure = () => {
     const box = table?.parentElement;
     if (!table || !box) {

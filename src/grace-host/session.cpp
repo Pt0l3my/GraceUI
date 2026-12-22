@@ -396,7 +396,7 @@ GraceUiStatus notice(GraceUiConsumer consumer, std::uint32_t tone, std::uint32_t
           refused("notice", "a text that is not a notice's (UTF-8 text of 1 to 512 bytes), or an unknown tone");
           return GRACEUI_REFUSED;
         }
-        char filled[kNoticeFilledBytes];
+        char filled[session::kNoticeFilledBytes];
         session::quiet().keep(info.id, info.name, key, session::notice_words(text, filled));
         hooks::wake();  // the Mods page's list shows it
         return GRACEUI_OK;

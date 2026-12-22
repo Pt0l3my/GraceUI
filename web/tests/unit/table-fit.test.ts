@@ -51,7 +51,7 @@ test("and while it is wider than its card all the same; with none left to move i
   }
 });
 
-test("a card with no width is not measured: the page's own for a frame as a window narrows (0.2.146's freeze, D395)", () => {
+test("a card with no width is not measured: the page's own as a window narrows (0.2.146's freeze, D395)", () => {
   const measures = () => ({ fixed: 51, table: 289 });
   assert.deepEqual(settle(() => 0, 4, 3, measures), { fit: NOT_FITTED, moving: 0, draws: 1 });
   const fitted = settle(() => 700, 4, 3, (_, box) => ({ fixed: 51, table: box })).fit;

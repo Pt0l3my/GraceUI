@@ -1666,8 +1666,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("a table whose card has no width for a moment, as when a window narrows before the rail collapses, never holds " +
-       "the page's thread (D395; 0.2.146 froze)", async () => {
+  test("a table whose card has no width for a moment, as when a window narrows before the rail collapses, never " +
+       "holds the page's thread (D395; 0.2.146 froze)", async () => {
     const { page, close } = await fresh(builtinSpaces());
     let answered = true;
     try {
