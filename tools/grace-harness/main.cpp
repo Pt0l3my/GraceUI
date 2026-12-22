@@ -5892,15 +5892,12 @@ void run_menu_map(const std::wstring& dll) {
     }
     return grace.menu_shows(words) != 0;
   };
-  // Up to the map from the page's first stop (the setting under it, the page's first before the map was published),
-  // else down to it.
-  for (int i = 0; i < 20 && std::string_view(menu.focused) != "map:isle"; ++i) {
-    press(window, VK_UP, 0x48);
-    menu = menu_after(game, grace, menu.lists);
-  }
-  for (int i = 0; i < 20 && std::string_view(menu.focused) != "map:isle"; ++i) {
-    press(window, VK_DOWN, 0x50);
-    menu = menu_after(game, grace, menu.lists);
+  // Focus is on the map already: it landed there by itself as the map came (D381), with no key pressed for it.
+  menu = grace.menu();
+  for (int i = 0; i < 150 && std::string_view(menu.focused) != "map:isle"; ++i) {
+    frames(game, 1);
+    Sleep(20);
+    menu = grace.menu();
   }
   const std::string on_map = menu.focused;
   press(window, VK_RETURN, 0x1C);
@@ -6369,19 +6366,20 @@ void run_menu_graph(const std::wstring& dll) {
     Sleep(10);
   }
   const bool legend = shows_soon("Talks");
-  for (int i = 0; i < 30 && std::string_view(menu.focused) != "graph:year"; ++i) {
-    press(window, VK_UP, 0x48);
-    menu = menu_after(game, grace, menu.lists);
-  }
-  for (int i = 0; i < 30 && std::string_view(menu.focused) != "graph:year"; ++i) {
-    press(window, VK_DOWN, 0x50);
-    menu = menu_after(game, grace, menu.lists);
+  // Focus lands on it by itself as it comes (D381): no key is pressed for it.
+  menu = grace.menu();
+  for (int i = 0; i < 300 && std::string_view(menu.focused) != "graph:year"; ++i) {
+    serve_mod();
+    frames(game, 1);
+    Sleep(10);
+    menu = grace.menu();
   }
   const std::string on_graph = menu.focused;
   const bool offered = shows_soon("Explore the graph");
   check(registered == GRACEUI_OK && std::string_view(menu.page) == "demo.year" && watched && part_watched &&
             legend && on_graph == "graph:year" && offered && !logged("no room for the map's marks"),
-        "graph: drawn in game once published, its part watched once named, its stops the browser's (D362, D364)",
+        "graph: drawn in game once published, its part watched once named, focus landing on it, its stops the browser's "
+        "(D362, D364, D381)",
         "the demo space: %s; page %s; the year watched and published %s; its part %s; its legend %s; focus on %s; "
         "Enter's hint %s; the atlas %s", status_name(registered), menu.page, watched ? "yes" : "NO",
         part_watched ? "watched and published" : "NOT WATCHED", legend ? "drawn" : "NOT DRAWN",
