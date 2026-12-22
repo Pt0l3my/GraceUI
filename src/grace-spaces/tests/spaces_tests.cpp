@@ -116,6 +116,20 @@ TEST_CASE("a registration is checked: views, its own id, decodable page data, on
   REQUIRE(undecodable.find(component) != std::string::npos);
   undecodable.replace(undecodable.find(component), component.size(), "\"component\":\"a_later_widget\"");
   CHECK(registry.add(kMod, "demo", demo_registration(undecodable, settings), why) == Status::too_new);
+  // A space's topics: 128 at the most (D379), each a topic of its own.
+  const auto with_topics = [&](std::size_t count) {
+    grace::protocol::Json many = grace::protocol::Json::parse(pages);
+    for (std::size_t i = many["topics"].size(); i < count; ++i) {
+      many["topics"].push_back({{"id", "lantern.more" + std::to_string(i)}, {"shape", "state"}});
+    }
+    return many.dump();
+  };
+  {
+    spaces::Registry roomy;
+    CHECK(roomy.add(kMod, "demo", demo_registration(with_topics(128), settings), why) == Status::ok);
+  }
+  CHECK(registry.add(kMod, "demo", demo_registration(with_topics(129), settings), why) == Status::refused);
+  CHECK(why.find("topics") != std::string::npos);
   // GraceUI's own space's id is not a mod's.
   std::string own = pages;
   own.replace(own.find("\"space\":\"demo\""), 14, "\"space\":\"graceui\"");

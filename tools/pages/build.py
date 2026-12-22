@@ -30,7 +30,7 @@ are checked against the protocol's schema as grace-protocol's decoders check the
   4. Settings (invariant 12): every key on a settings block is the space's, homed on that page; every setting appears
      on exactly one settings block, on its home page; a shortcut is to a key homed elsewhere.
   5. A setting's description: its default of its type and within its bounds; min, max and step only for numbers,
-     each of at most four decimals;
+     each of at most four decimals, the default and the max on the step's grid from the min (D379);
      choices only for a choice, and its default one of them; a secret's default empty (PV3); an availability in its
      form (live, later, inert, check:<id>, version:<x.y>, requires:<key>); a later setting locked; a tri-state's
      default on, off or its third value (auto, or inherit, D163).
@@ -165,6 +165,15 @@ def lint_setting(space, s, failures):
                 failures.append(f"{where}: a number needs min, max and step")
             elif not lo <= default <= hi:
                 failures.append(f"{where}: its default {default} is outside {lo} to {hi}")
+            elif s["step"] <= 0:
+                failures.append(f"{where}: its step {s['step']} is not above 0")
+            else:
+                # The settings store takes a value on the step's grid from the least alone, and refuses a whole space
+                # whose default it would not take (D379); a slider's last stop is its most.
+                for what, x in (("default", default), ("max", hi)):
+                    steps = (x - lo) / s["step"]
+                    if abs(steps - round(steps)) > 1e-6:
+                        failures.append(f"{where}: its {what} {x} is not on its steps of {s['step']} from {lo}")
             for bound in ("min", "max", "step"):
                 # Both views round a number to four decimals at most, so a finer bound or step would leave the grid
                 # the settings store checks (D266).
@@ -1450,9 +1459,11 @@ def lint_minor(schema, space_pages, description):
     found = protocol.newer_than(schema, space_pages, "type.space_pages", minor)
     found += [(f"settings.{where}", what, since)
               for where, what, since in protocol.newer_than(schema, description, "type.settings_description", minor)]
-    # Four a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
-    # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251) and a graph's private detail family
-    # (1.30, proposal 0021 §2.6).
+    # Five a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
+    # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251), a graph's private detail family
+    # (1.30, proposal 0021 §2.6) and more than 64 topics (1.32, D379).
+    if len(space_pages["topics"]) > 64:
+        found.append(("topics", f"{len(space_pages['topics'])} topics, more than 64,", 32))
     streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}
     private = {t["id"] for t in space_pages["topics"] if t.get("private")}
     for g in space_pages.get("graphs", []):

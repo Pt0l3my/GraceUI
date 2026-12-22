@@ -205,7 +205,7 @@ object of at most 4096 bytes; `changes` is a state topic of the space's, not a f
 | An answer | 10 s; a slow command's 90 s |
 | An uploaded file | 32 MiB (`GRACEUI_UPLOAD_MAX`) |
 | An action's `confirm_after_ms` | 3000 ms; a longer one is drawn as 3000 by both views and refused by the lint |
-| A space's page data | 64 topics, 64 commands, 8 slow, 16 sensitive and 4 file commands, 16 categories, 128 pages, 12 quick switches |
+| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 16 sensitive and 4 file commands, 16 categories, 128 pages, 12 quick switches |
 | Page data and settings description | 1 MiB each at `register_pages` (EST, D169) |
 
 Limits apply per connection and per space (§6.8).

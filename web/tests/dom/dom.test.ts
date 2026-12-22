@@ -1739,6 +1739,25 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a setting with no effect in this version says that alone, not when it would come (D379)", async () => {
+    const demo = space("demo");
+    const settings = JSON.parse(JSON.stringify(demo.settings)) as typeof demo.settings;
+    const wicks = settings.settings.find((s) => s.key === "lantern.wicks");
+    assert.ok(wicks);
+    wicks.availability = "inert";
+    const { page, close } = await fresh([space("graceui"), { ...demo, settings }]);
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      await page.locator("[role=tab]", { hasText: "Timing" }).click();
+      const row = page.locator("[data-row='setting:lantern.wicks']");
+      await row.waitFor();
+      assert.equal(await row.locator(".badge--availability").textContent(), "No effect in this version");
+      assert.equal(await row.locator(".row__effect").count(), 0);
+    } finally {
+      await close();
+    }
+  });
+
   test("a report's Copy and Save: the space's text on the clipboard, a download of it, nothing sent; greyed while " +
        "blocked; neither on a paired device (D263)", async () => {
     const demo = space("demo");

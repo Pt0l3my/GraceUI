@@ -458,8 +458,9 @@ class PageView {
   std::string format(std::string_view key, const protocol::Json& value) const;
   // A row's availability badge in §4.7's words, or empty: none for live, and "later" replaces the control instead.
   std::string availability_badge(const protocol::Setting& setting) const;
-  // A setting's effect timing as the row writes it faint (§4.7): empty for one that takes effect at once.
-  static std::string_view effect_words(protocol::SettingEffect effect) noexcept;
+  // A setting's effect timing as the row writes it faint (§4.7): empty for one that takes effect at once, and for one
+  // with no effect in this version, whose badge says so (D379).
+  static std::string_view effect_words(const protocol::Setting& setting) noexcept;
 
   // The structure both views must show (§9.3, U6, D333): what the parity golden holds, one element a line. An element
   // is named as focused() names it, or for the frame "rail:category:<id>", "rail:page:<id>", "search", "top:live",

@@ -1762,6 +1762,33 @@ TEST_CASE("a picker whose default is empty offers it first, as Default (D199)") 
   CHECK(press(view, Key::left).command.args["value"] == "");  // and back to the space's default
 }
 
+TEST_CASE("a setting with no effect in this version says that alone, not when it would come (D379)") {
+  const auto& demo = test::space("demo");
+  const auto wicks = [&](bool inert) {
+    Json settings = Json::parse(demo.settings);
+    for (Json& s : settings["settings"]) {
+      if (s["key"] == "lantern.wicks" && inert) {
+        s["availability"] = "inert";
+      }
+    }
+    PageView view;
+    std::string why;
+    REQUIRE(view.load(test::decoded<grace::protocol::SpacePages>(std::string(demo.pages)),
+                      test::decoded<grace::protocol::SettingsDescription>(settings.dump()), why));
+    REQUIRE(view.open("demo.behaviour"));
+    press(view, Key::next_tab);  // Timing
+    std::vector<std::string> state;
+    for (const PageView::Element& e : view.structure()) {
+      if (e.name == "setting:lantern.wicks") {
+        state = e.state;
+      }
+    }
+    return state;
+  };
+  CHECK(wicks(false) == std::vector<std::string>{"effect: From the next request"});
+  CHECK(wicks(true) == std::vector<std::string>{"badge: No effect in this version"});
+}
+
 TEST_CASE("a row secret's Set only on a row that takes a key (D200, G38 (a))") {
   PageView view = loaded("demo", "demo.keepers");
   const auto sets = [&]() {

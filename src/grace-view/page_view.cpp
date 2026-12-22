@@ -3472,8 +3472,11 @@ std::string PageView::availability_badge(const Setting& st) const {
   return a == "inert" ? "No effect in this version" : std::string();
 }
 
-std::string_view PageView::effect_words(protocol::SettingEffect effect) noexcept {
-  switch (effect) {
+std::string_view PageView::effect_words(const Setting& setting) noexcept {
+  if (setting.availability == "inert") {
+    return {};  // no effect, so no time for one (D379)
+  }
+  switch (setting.effect) {
     case protocol::SettingEffect::next_moment: return "From the next moment";
     case protocol::SettingEffect::next_request: return "From the next request";
     case protocol::SettingEffect::next_launch: return "At the next launch";
@@ -3547,7 +3550,7 @@ std::vector<PageView::Element> PageView::structure() const {
               live_choices(st, published).empty()) {
             e.state.emplace_back("nothing to choose");  // a picker with none yet (D193)
           }
-          if (const std::string_view words = effect_words(st.effect); !words.empty()) {
+          if (const std::string_view words = effect_words(st); !words.empty()) {
             e.state.push_back("effect: " + std::string(words));
           }
         } else {
@@ -9906,7 +9909,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (const std::string badge = availability_badge(st); !badge.empty()) {
               faint(badge, 255);
             }
-            if (const std::string_view effect = effect_words(st.effect); !shortcut && !effect.empty()) {
+            if (const std::string_view effect = effect_words(st); !shortcut && !effect.empty()) {
               faint(effect, alpha);
             }
             float line_y = y + row_h - std::round(8 * s);

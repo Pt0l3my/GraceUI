@@ -3020,7 +3020,7 @@ past one frame. Your K39 is built too: the scoped graph.
   why in the box. The C mock answers it; `graceui_mock_menu_page()` shows the page it opened. No protocol change: the
   page data stays at minor 31.
 
-## 171. Two reviews' and a fuzzer's fixes (2026-12-21, D376 to D378; 0.2.141, ABI 1.20 and protocol 1.31 unchanged)
+## 171. Two reviews' and a fuzzer's fixes, and room for topics (2026-12-22, D376 to D379; 0.2.141, protocol 1.32, ABI 1.20 unchanged)
 
 - **What changes for a mod, with no new slot:**
   - `request_input`, `open_window` and `open_page` are answered not now (`GRACEUI_NOT_NOW_NOT_READY`) while the game's
@@ -3036,5 +3036,11 @@ past one frame. Your K39 is built too: the scoped graph.
 - **For your journey graph:** the browser takes a graph of all 64 parts (a tab watches 96 topics, not 32), and asks for
   the newest 512 pictures a graph names. With Graphs on plain, a graph's page keeps the menu's opening and closing
   fades. Long labels now cost the graph some of its nodes' detail in game, a third of its share always kept.
-- **For EldenNet.** Nothing to build. If the chat box retries a not-now answer on its own, let it wait for the game's
+- **Your three points (K309, D379).**
+  - A space holds 128 topics. Past 64, build its page data with `--minor 32`; the lint names it otherwise, and your
+    floor is then GraceUI 0.2.141. The model pickers' topics may stay as they are.
+  - The lint holds a number's default and its most to its steps from its least, as the DLL does, so a default of 45 on
+    steps of 10 from 0 fails in the build and no longer in the preview.
+  - An `inert` setting shows "No effect in this version" alone, in both views.
+- **For EldenNet.** Nothing else to build. If the chat box retries a not-now answer on its own, let it wait for the game's
   focus rather than ask each frame. The pin is yours to move when it suits.

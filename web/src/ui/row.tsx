@@ -523,7 +523,7 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
   const inherited = s.type === "tri_state" && shown === "inherit"
     ? session.space(space)?.settings.value?.inherited?.find((one) => one.key === settingKey) : undefined;
   const inheritedLink = inherited?.page ? parseLink(space, inherited.page) : undefined;
-  const effect = EFFECT_WORDS[s.effect];
+  const effect = s.availability === "inert" ? undefined : EFFECT_WORDS[s.effect];  // none, so no time for one (D379)
   const classes = ["row"];
   if (disabled) {
     classes.push("row--locked");
