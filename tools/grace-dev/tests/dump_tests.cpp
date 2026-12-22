@@ -9,6 +9,8 @@
 
 #include "cli.h"
 #include "dump.h"
+#include "grace/abi/drawlist.h"
+#include "grace/draw/tessellate.h"
 #include "grace/view/structure.h"
 #include "space_data.h"
 #include "support.h"
@@ -73,6 +75,29 @@ TEST_CASE("--dump draws a master's chosen row: the demo's Lamps at 1280x720, the
   CHECK(test::contains(result.text, "\"Harbour mouth\""));  // the chosen row
   CHECK(test::contains(result.text, "\"Tall\""));           // its member's flame
   CHECK_FALSE(test::contains(result.text, "Nothing to show."));
+}
+
+TEST_CASE("--dump holds a page to the menu's own room, not to a mod's (D391): a long guide at the smallest Menu size") {
+  SpaceData demo = builtin("demo");
+  grace::protocol::Json blocks = grace::protocol::Json::array();
+  for (int i = 0; i < 80; ++i) {
+    std::string words;
+    while (words.size() < 600) {
+      words += "the keeper trims the wick at dusk ";
+    }
+    blocks.push_back(grace::protocol::Json{{"paragraph", grace::protocol::Json::array({{{"text", words}}})}});
+  }
+  demo.fixtures["lantern.guide/lighting"] = grace::protocol::Json{{"title", "Lighting the lamp"}, {"blocks", blocks}};
+  DumpResult out;
+  std::string why;
+  REQUIRE_MESSAGE(dump_page(demo, DumpRequest{"demo.handbook", 1920, 1080, 0.75, false}, out, why), why);
+  const std::size_t counts = out.text.rfind(" items, ");
+  REQUIRE(counts != std::string::npos);
+  const unsigned long vertices = std::stoul(out.text.substr(counts + 8));
+  CHECK(vertices > grace::abi::kDrawVerticesMax);  // more than a mod's list may hold
+  CHECK(vertices <= grace::draw::kMenuVerticesMax);
+  CHECK(out.passes);
+  CHECK(test::contains(out.text, "check_draw_list: passes\n"));
 }
 
 TEST_CASE("--dump draws what grace-view's own goldens hold: GraceUI's Menu page at 1920x1080, its default size") {

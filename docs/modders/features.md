@@ -78,6 +78,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.18 | 0.2.138 | D373 | `picture-bytes` | `GRACEUI_CAPTURE_BYTES` and `take_capture`: a capture's JPEG handed to the mod that asked it, never kept ([Pictures](pictures.md#for-its-bytes)) |
 | 1.19 | 0.2.139 | D374 | `pointer` | `GRACEUI_INPUT_POINTER_AT`, `set_input_wants` and `set_pointer_shape`: where the holder's pointer starts, the mouse dropped and taken back, and its shape ([Input](input.md#the-holders-pointer)) |
 | 1.20 | 0.2.140 | D375 | `open-page` | `open_page` and `GRACEUI_CLOSED_OPEN_PAGE`: GraceUI's menu opened on one of the mod's own pages, its holder handing input over ([Input](input.md#your-page-in-graceuis-menu)) |
+| 1.21 | 0.2.147 | D393 | `notice-keys` | `{menu_key}` in a notice's text: the name of the key that opens GraceUI's menu, as the player set it ([Notices](abi.md#notices)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.
