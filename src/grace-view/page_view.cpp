@@ -6848,6 +6848,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float inset = std::round(tokens::kGrace.size.focus_offset * s) + std::max(1.0f, std::round(s));
       return Rect{row.x + inset, row.y, row.w - 2 * inset, row.h};
     };
+    // A tab's and a section label's: words with no box of their own, so the ring stands clear of them (D386).
+    const auto aired = [&](Rect words) {
+      const float air = std::round(8 * s);
+      return Rect{words.x - air, words.y, words.w + 2 * air, words.h};
+    };
     const float pad = std::round(size::rail_padding * s);
     float y = pad;
     if (narrow) {
@@ -7702,7 +7707,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         hit(Rect{tx, y, w, under + std::round(2 * s) - y}, Scope::page, focus_index(FocusKind::tab, tab.id));
         if (page_focus(FocusKind::tab, tab.id)) {
-          c.focused(Rect{tx, y, w, under + std::round(2 * s) - y});
+          c.focused(aired(Rect{tx, y, w, under + std::round(2 * s) - y}));
         }
         tx += w + std::round(24 * s);
       }
@@ -8516,8 +8521,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
              own_actions > 0 ? small_y : y, std::round(12 * s), Colour::ink_faint);
       hit(Rect{x0 + card_pad, y, content_w - 2 * card_pad, head_h}, Scope::page, focus_index(FocusKind::section, section.id));
       if (page_focus(FocusKind::section, section.id)) {
-        c.focused(own_actions > 0 ? Rect{x0 + card_pad, title_y, title_w + std::round(8 * s), eyebrow_h}
-                                  : Rect{x0 + card_pad, y, content_w - 2 * card_pad, eyebrow_h});
+        c.focused(aired(own_actions > 0 ? Rect{x0 + card_pad, title_y, title_w, eyebrow_h}
+                                        : Rect{x0 + card_pad, y, content_w - 2 * card_pad, eyebrow_h}));
       }
       float right = x0 + content_w - card_pad - std::round(28 * s);
       if (const auto [word, tone] = section_status(section); !word.empty()) {
