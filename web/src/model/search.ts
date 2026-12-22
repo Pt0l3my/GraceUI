@@ -2,7 +2,7 @@
 // search.ts: global search, GraceUI's part (DESIGN §4.3): page names and descriptions, and every setting's label,
 // synonyms, help and key, across every space the view shows, each result with its breadcrumb and its space. Only what a
 // space published is indexed (invariants 1 and 2). A setting grace-view's search finds (label, synonym or key) is always
-// found here too, and ranked first among settings (page_view.cpp's search).
+// found here too, and in this order: one golden, search.txt, holds both (page_view.cpp's search, D388).
 import type { Setting, SpacePages } from "../protocol.ts";
 import { categoryOf, pageById } from "./layout.ts";
 
@@ -41,7 +41,7 @@ export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS
   for (const space of spaces) {
     for (const page of space.pages.pages) {
       const category = categoryOf(space.pages, page);
-      const crumbs = category ? [category.name, page.name] : [page.name];
+      const crumbs = category && category.name !== page.name ? [category.name, page.name] : [page.name];  // once (D387)
       const rank = has(page.name, q) ? 0 : has(page.description, q) ? 3 : -1;
       if (rank >= 0) {
         results.push({ kind: "page", space: space.id, spaceName: space.name, page: page.id, label: page.name,
@@ -60,7 +60,7 @@ export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS
         continue;
       }
       const category = categoryOf(space.pages, home);
-      const crumbs = category ? [category.name, home.name, s.label] : [home.name, s.label];
+      const crumbs = category && category.name !== home.name ? [category.name, home.name, s.label] : [home.name, s.label];
       results.push({ kind: "setting", space: space.id, spaceName: space.name, page: home.id, key: s.key, label: s.label,
                      breadcrumb: crumbs, rank });
     }

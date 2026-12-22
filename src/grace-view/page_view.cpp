@@ -3891,29 +3891,47 @@ void PageView::restore(std::string_view key, const Json& value) {
 }
 
 std::vector<SearchHit> PageView::search(std::string_view query) const {
+  // The pages by name and description, and the settings by label, synonym, key and help, as the browser's search.ts finds
+  // and ranks them (D388): the golden search.txt holds the two to one list.
   std::vector<SearchHit> hits;
-  const std::string q = lower(query);
-  if (q.empty()) {
+  const std::size_t first = query.find_first_not_of(" \t\n");
+  if (first == std::string_view::npos) {
     return hits;
   }
-  for (const Setting& s : settings_) {
-    bool match = lower(s.label).find(q) != std::string::npos || s.key.find(q) != std::string::npos;
-    for (const std::string& synonym : s.synonyms.value_or(std::vector<std::string>{})) {
-      match = match || lower(synonym).find(q) != std::string::npos;
+  const std::string q = lower(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
+  const auto has = [&](const std::string& text) { return lower(text).find(q) != std::string::npos; };
+  for (const protocol::Page& p : pages_.pages) {
+    const int rank = has(p.name) ? 0 : has(p.description) ? 3 : -1;
+    if (rank < 0 || !present(p.id)) {
+      continue;
     }
-    if (match) {
-      if (present(s.home)) {
-        SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string()};
-        for (const protocol::Page& p : pages_.pages) {
-          if (p.id == s.home) {
-            hit.where = p.name;
-          }
-        }
-        hits.push_back(std::move(hit));
+    SearchHit hit{std::string(), p.id, p.name, std::string(), std::string(), std::string(), rank};
+    for (const protocol::Category& c : pages_.categories) {
+      if (c.id == p.category && c.name != p.name) {
+        hit.where = c.name;
       }
     }
+    hits.push_back(std::move(hit));
   }
-  std::sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) { return a.label < b.label; });
+  for (const Setting& s : settings_) {
+    const auto synonyms = s.synonyms.value_or(std::vector<std::string>{});
+    const int rank = has(s.label) ? 1
+                     : s.key.find(q) != std::string::npos || std::any_of(synonyms.begin(), synonyms.end(), has) ? 2
+                     : has(s.help) ? 3 : -1;
+    if (rank < 0 || !present(s.home)) {
+      continue;  // a setting with no page in the view is not shown, so it is not found either
+    }
+    SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string(), rank};
+    for (const protocol::Page& p : pages_.pages) {
+      if (p.id == s.home) {
+        hit.where = p.name;
+      }
+    }
+    hits.push_back(std::move(hit));
+  }
+  std::stable_sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) {
+    return a.rank != b.rank ? a.rank < b.rank : a.label < b.label;
+  });
   return hits;
 }
 
@@ -3936,8 +3954,12 @@ std::vector<SearchHit> PageView::search_all(std::string_view query, std::size_t 
       hits.push_back(std::move(hit));
     }
   }
-  // By label, then the view's own space first, then by the other space's name: as the browser orders them (D219).
+  // By rank, then by label, as the browser orders them; then the view's own space first, then by the other space's name
+  // (D219).
   std::stable_sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) {
+    if (a.rank != b.rank) {
+      return a.rank < b.rank;
+    }
     if (a.label != b.label) {
       return a.label < b.label;
     }
@@ -5139,7 +5161,9 @@ Action PageView::open_hit(const SearchHit& hit) {
   for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
     if (pages_.pages[p].id == hit.page && present(hit.page)) {
       Action action = open_index(p, Scope::page);
-      focus_setting(hit.key);  // the row focused on its home page, on its tab (§4.3)
+      if (!hit.key.empty()) {
+        focus_setting(hit.key);  // the row focused on its home page, on its tab (§4.3)
+      }
       return action;
     }
   }
@@ -10866,7 +10890,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.stroke(list, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr);
       const float pad = std::round(14 * s);
       if (search_hits_.empty()) {
-        c.text("No setting matches.", TypeRole::ui_sm, list.x + pad,
+        c.text("No results", TypeRole::ui_sm, list.x + pad,
                list.y + std::round(6 * s) + std::round((rh - line_height(TypeRole::ui_sm, s)) / 2), list.w - 2 * pad,
                Colour::ink_mute);
       }
@@ -10881,8 +10905,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         const float label_w = c.text(found.label, TypeRole::ui, row.x + pad,
                                      row.y + std::round((rh - line_height(TypeRole::ui, s)) / 2), row.w / 2, Colour::ink_hi);
-        // Its home page, and another space's name before it (D219).
-        const std::string where = found.space.empty() ? found.where : found.space_name + " \u203A " + found.where;
+        // Its home page, or a page's category, and another space's name before it (D219).
+        const std::string where = found.space.empty()   ? found.where
+                                  : found.where.empty() ? found.space_name
+                                                        : found.space_name + " \u203A " + found.where;
         c.text(where, TypeRole::ui_sm, row.x + pad + label_w + std::round(12 * s),
                row.y + std::round((rh - line_height(TypeRole::ui_sm, s)) / 2),
                std::max(0.0f, row.w - 2 * pad - label_w - std::round(12 * s)), Colour::ink_mute);

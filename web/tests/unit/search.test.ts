@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gameViewHits, search } from "../../src/model/search.ts";
 import type { SearchSpace } from "../../src/model/search.ts";
-import { builtinSpaces } from "../support/fixtures.ts";
+import { builtinSpaces, goldenLines } from "../support/fixtures.ts";
 
 const spaces: SearchSpace[] = builtinSpaces().map((s) => ({
   id: s.pages.space, name: s.pages.name, pages: s.pages, settings: s.settings.settings,
@@ -60,4 +60,25 @@ test("a setting whose home is not in the view is not found", () => {
   const pages = { ...demo.pages, pages: demo.pages.pages.filter((p) => p.id !== "demo.festival") };
   const hits = search([{ ...demo, pages }], "festival");
   assert.deepEqual(hits, []);
+});
+
+test("what search finds and in which order, as the in-game view's golden has it (D388)", () => {
+  const ours: string[] = [];
+  for (const line of goldenLines("search.txt")) {
+    const [, id, query] = /^(\S+) "([^"]*)":/.exec(line)!;
+    const space = spaces.find((s) => s.id === id)!;
+    const only = new Set(space.pages.pages.filter((p) => p.browser_only === true).map((p) => p.id));  // absent in game
+    const hits = search([space], query!, 1000).filter((r) => !only.has(r.page)).map((r) => ` ${r.rank}:${r.kind === "page" ? `page:${r.page}` : r.key}`);
+    ours.push(`${id} "${query}":${hits.join("")}`);
+  }
+  assert.ok(ours.length >= 30);
+  assert.deepEqual(ours, goldenLines("search.txt"));
+});
+
+test("a page whose category has its own name is named once in its breadcrumb (D387)", () => {
+  const demo = spaces[1]!;
+  const pages = { ...demo.pages, categories: demo.pages.categories.map((c) => (c.id === "records" ? { ...c, name: "Log" } : c)) };
+  const hit = search([{ ...demo, pages }], "log")[0];
+  assert.equal(hit?.page, "demo.log");
+  assert.deepEqual(hit?.breadcrumb, ["Log"]);
 });

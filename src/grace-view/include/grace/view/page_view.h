@@ -110,12 +110,14 @@ struct RailContext {
 };
 
 struct SearchHit {
-  std::string key;
-  std::string page;  // the setting's home
+  std::string key;   // a setting's; empty for a page (D388)
+  std::string page;  // the page, or the setting's home
   std::string label;
-  std::string where;       // its home page's name
+  std::string where;       // a setting's home page's name; a page's category's, unless they are one row (D387)
   std::string space;       // another space's id (D219); empty for the view's own space
   std::string space_name;  // that space's name
+  int rank = 0;  // the browser's: 0 a page's name, 1 a setting's label, 2 its synonyms or key, 3 its help or a page's
+                 // description
 };
 
 class PageView {
