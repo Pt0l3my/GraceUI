@@ -3292,12 +3292,13 @@ ol.doc__list {
     --size-gutter: var(--space-16);
   }
 
-  /* A title of one long word whole on its line (D397), the smaller the narrower the window; the help mark stays by its
-     last line, however long the title. */
+  /* A title of one long word whole on its line (D397), a size smaller, and two in the narrowest phones; the help mark
+     stays by its last line, however long the title. */
   .page__title {
     max-width: max(100% - 32px - var(--space-8), min(100%, 8.6em));  /* 13 letters, before the mark */
-    font-size: clamp(17px, 7vw / var(--ui-scale, 1) - 1px, var(--type-display-lg-size));
-    line-height: 1.3;
+    font-size: var(--type-display-md-size);
+    line-height: var(--type-display-md-line);
+    letter-spacing: var(--type-display-md-tracking);
   }
 
   .page__actions {
@@ -3495,6 +3496,14 @@ ol.doc__list {
 
   .related__desc {
     grid-row: 2;
+  }
+}
+
+/* The narrowest phones (D397): a page's title in the size of a section's. */
+@media (max-width: 380px) {
+  .page__title {
+    font-size: var(--type-title-size);
+    line-height: var(--type-title-line);
   }
 }
 
