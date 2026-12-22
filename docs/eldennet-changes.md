@@ -3212,3 +3212,15 @@ past one frame. Your K39 is built too: the scoped graph.
   for again for up to 200 ms, and with none still GraceUI shows notices only that session. `connect` answers inactive
   (anti-cheat), the reason you already know. The refused snapshot of the processes and the 60 s re-check follow it too.
 - ABI 1.21 is unchanged.
+
+## 181. A map drawn where its image is, and nothing outside (2026-12-22, D402; 0.2.150, protocol 1.33, ABI 1.21 unchanged)
+
+- **The owner's ruling** (your O231, K429). Your tiles cut to the map are drawn as you hand them over: see-through past
+  the map's edge, with one even ground behind it in the block's frame, in both views. Before this release the game's
+  menu would have filled what lies outside with land styled from the heights, and the browser with black.
+- **No fringe.** Colours are weighted by their alpha wherever a tile is resampled or scaled, so the edge stays the map's
+  own colour whatever colour your see-through pixels hold.
+- **The relief.** Land, shade and what stands behind it follow the image: your heights may go on past the edge.
+- **The base "none"** (D95). With no image anywhere the land is styled from its heights alone, so there answer the
+  heights outside the map as not shown (`GRACEUI_HEIGHT_NOT_SHOWN`), or that land shows.
+- GraceUI's demo space has such an edge: its isle ends in a round one, its corner tiles answered none.

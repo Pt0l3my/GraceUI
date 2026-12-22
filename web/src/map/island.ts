@@ -82,6 +82,15 @@ export function hidden(u: number, rev: number): boolean {
   return rev < 1 && u >= 0.75;
 }
 
+/** Whether a pixel of an image level lies on the map: inside its round edge. Past it the image is see-through and a tile
+ * with none of the map in it is "none", though the heights go on, as a game's tiles do once cut to their map (D402). A
+ * level `across` pixels wide; integers alone, each product under 2^53. */
+export function onMap(px: number, py: number, across: number): boolean {
+  const dx = 2 * px + 1 - across;
+  const dy = 2 * py + 1 - across;
+  return (dx * dx + dy * dy) * 65536 <= 62000 * across * across;
+}
+
 /**
  * A height tile of the island at a level and revision, as a space answers one (D296, D297): 65 × 65 samples, level k's
  * tile covering 2^k × 2^k of level 0's (here sampled, not averaged), a sample in the piece not held "not shown"
@@ -117,7 +126,8 @@ export function islandHeightTile(level: number, x: number, y: number, rev: numbe
 const PARCHMENT = { sea: [74, 96, 108], shallow: [104, 128, 134], sand: [214, 199, 160], land: [196, 178, 138],
   hill: [158, 136, 98], ink: [60, 48, 34] } as const;
 
-/** An image tile of the island at a level and revision: 256 × 256 RGBA8, or null for "none". */
+/** An image tile of the island at a level and revision: 256 × 256 RGBA8, see-through past the map's edge, or null for
+ * "none", when none of the map is in it. */
 export function islandImageTile(level: number, x: number, y: number, rev: number): Uint8Array | null {
   const grid = ISLAND.levels[level];
   if (grid === undefined) {
@@ -131,8 +141,13 @@ export function islandImageTile(level: number, x: number, y: number, rev: number
   const sw = SAMPLES_ACROSS;
   const sh = SAMPLES_ACROSS;
   const out = new Uint8Array(TILE_PX * TILE_PX * 4);
+  let shown = false;
   for (let py = 0; py < TILE_PX; ++py) {
     for (let px = 0; px < TILE_PX; ++px) {
+      if (!onMap(x * TILE_PX + px, y * TILE_PX + py, cols * TILE_PX)) {
+        continue;
+      }
+      shown = true;
       const u = (x + (px + 0.5) / TILE_PX) / cols;
       const v = (y + (py + 0.5) / TILE_PX) / rows;
       const h = islandSample(Math.min(sw, Math.round(u * sw)), Math.min(sh, Math.round(v * sh)));
@@ -149,6 +164,6 @@ export function islandImageTile(level: number, x: number, y: number, rev: number
       out[k + 3] = 255;
     }
   }
-  return out;
+  return shown ? out : null;
 }
 

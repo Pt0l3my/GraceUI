@@ -86,6 +86,34 @@ std::uint8_t clamp_byte(float v) noexcept {
 
 float mix(float a, float b, float t) noexcept { return a + (b - a) * t; }
 
+// Gives each clear texel beside the image the colour of the image there, still clear: the texture is sampled between its
+// texels, and a clear black one would darken the map's edge (D402).
+void bleed_edges(std::vector<std::uint8_t>& texels, std::uint32_t width, std::uint32_t height) {
+  const auto at = [&](std::uint32_t x, std::uint32_t y) { return &texels[(std::size_t{y} * width + x) * 4]; };
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      std::uint8_t* texel = at(x, y);
+      if (texel[3] != 0) {
+        continue;
+      }
+      std::uint32_t sum[3] = {};
+      std::uint32_t weight = 0;
+      for (std::uint32_t ny = y > 0 ? y - 1 : 0; ny <= std::min(y + 1, height - 1); ++ny) {
+        for (std::uint32_t nx = x > 0 ? x - 1 : 0; nx <= std::min(x + 1, width - 1); ++nx) {
+          const std::uint8_t* beside = at(nx, ny);  // one bled into before is clear, and weighs nothing
+          for (int c = 0; c < 3; ++c) {
+            sum[c] += std::uint32_t{beside[c]} * beside[3];
+          }
+          weight += beside[3];
+        }
+      }
+      for (int c = 0; c < 3 && weight > 0; ++c) {
+        texel[c] = static_cast<std::uint8_t>((sum[c] + weight / 2) / weight);
+      }
+    }
+  }
+}
+
 }  // namespace
 
 MapColours map_colours(const tokens::Palette& palette) noexcept {
@@ -285,6 +313,11 @@ void MapImage::compose(const MapColours& colours, std::vector<std::uint8_t>& out
   const float lx = kLightX / light_len;
   const float ly = kLightY / light_len;
   const float lz = kLightZ / light_len;
+  // A map with an image is drawn where its image is and nowhere else: a tile answered none, or see-through in part,
+  // shows no land there, whatever its heights say (D402). One with no image at all is styled from its heights.
+  const bool pictured = std::any_of(images_.begin(), images_.end(), [](const std::vector<std::uint8_t>& tile) {
+    return tile.size() == kMapImageTileBytes;
+  });
   const double du = 1.0 / width_;
   const double dv = 1.0 / height_;
   const float top = std::max(field.top * kMapExaggeration, 1.0F);
@@ -364,8 +397,8 @@ void MapImage::compose(const MapColours& colours, std::vector<std::uint8_t>& out
           cr *= shade;
           cg *= shade;
           cb *= shade;
-        } else {
-          // No image here: the land styled in the map tokens (D300).
+        } else if (!pictured) {
+          // No image: the land styled in the map tokens (D300).
           const float he = h * kMapExaggeration;
           const float t = std::clamp(he / top, 0.0F, 1.0F);
           const tokens::Rgba* from = &colours.sea;
@@ -400,6 +433,9 @@ void MapImage::compose(const MapColours& colours, std::vector<std::uint8_t>& out
     }
     rows[0].swap(rows[1]);
     rows[1].swap(rows[2]);
+  }
+  if (pictured) {
+    bleed_edges(out, width_, height_);
   }
   images_.clear();
   heights_.clear();

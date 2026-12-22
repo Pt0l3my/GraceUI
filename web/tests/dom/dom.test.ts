@@ -47,6 +47,26 @@ async function openFlow(page: PwPage, host: FakeHost): Promise<void> {
 }
 
 /** A flow's step, as its space publishes it, drawn. */
+/** A screenshot's pixels at these places, each a fraction across and down: read on a page of their own. */
+async function pixelsOf(page: PwPage, shot: Buffer, places: number[][]): Promise<number[][]> {
+  const reader = await page.context().newPage();
+  try {
+    return await reader.evaluate(async ({ png, places }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [image.width, image.height];
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      return places.map(([x, y]) => [...ctx.getImageData(Math.floor(x! * image.width), Math.floor(y! * image.height),
+                                                         1, 1).data.slice(0, 3)]);
+    }, { png: shot.toString("base64"), places });
+  } finally {
+    await reader.close();
+  }
+}
+
 async function stepTo(page: PwPage, host: FakeHost, step: string, body: { [key: string]: unknown } = {}): Promise<void> {
   host.push("demo", "lantern.setup", { step, ...body } as never);
   await page.locator(`.flow-step.is-current[data-step="${step}"]`).waitFor();
@@ -2586,6 +2606,18 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.waitForTimeout(500);
       const shot = await canvas.screenshot({}) as Buffer;
       assert.ok(shot.length > 20000, `the map's canvas looks empty (${shot.length} bytes)`);
+      // The isle's image ends in a round edge though its heights go on (D402): past it there is only the ground behind.
+      // Seen whole from above, the map's square is a little over nine tenths of the canvas's height; two fifths of it
+      // from the middle each way is inside the square's corner and outside the round edge.
+      const box = await canvas.boundingBox();
+      assert.ok(box !== null);
+      const aside = (0.4 * box.height) / box.width;
+      const [middle, frame, ...corners] = await pixelsOf(page, shot,
+        [[0.5, 0.5], [0.01, 0.01], [0.5 - aside, 0.1], [0.5 + aside, 0.1], [0.5 - aside, 0.9], [0.5 + aside, 0.9]]);
+      assert.notDeepEqual(middle, frame, "the middle is land");
+      for (const corner of corners) {
+        assert.deepEqual(corner, frame, `the ground alone past the edge: ${JSON.stringify(corners)}`);
+      }
       // The keys, on the focused map: turn, tilt, then back to the whole map.
       await canvas.focus();
       await page.keyboard.press("e");

@@ -29,11 +29,15 @@ std::int32_t sample(std::int32_t gx, std::int32_t gy);
 /** Whether a fraction of the map across is in the piece not held at a revision. */
 bool hidden(double u, std::uint32_t rev);
 
+/** Whether a pixel of an image level `across` pixels wide lies on the map, inside its round edge (D402): past it the
+ *  image is see-through, though the heights go on, as a game's tiles do once cut to their map. */
+bool on_map(int px, int py, int across);
+
 /** A height tile of a level, 65 × 65 int16 samples (the sea drawn flat at 0, a sample in the piece not held not shown),
  *  or nothing for "none" when nothing of it is shown. */
 std::optional<std::vector<std::int16_t>> height_tile(int level, int x, int y, std::uint32_t rev);
 
-/** An image tile, 256 × 256 RGBA8, or nothing for "none". */
+/** An image tile, 256 × 256 RGBA8, see-through past the map's edge, or nothing for "none", when none of the map is in it. */
 std::optional<std::vector<std::uint8_t>> image_tile(int level, int x, int y, std::uint32_t rev);
 
 }  // namespace grace::dev::island

@@ -3,7 +3,8 @@
 // camera and its ground.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ISLAND, hash32, hidden, islandHeightTile, islandImageTile, islandSample } from "../../src/map/island.ts";
+import { ISLAND, hash32, hidden, islandHeightTile, islandImageTile, islandSample, onMap } from "../../src/map/island.ts";
+import { byAlpha } from "../../src/map/relief.ts";
 import { HEIGHT_BYTES, HEIGHT_SAMPLES, IMAGE_BYTES, NOT_SHOWN, NO_GROUND, TileLoader, decodeHeights, decodeImage,
   heightGrid, imageExtent, inMap, mapMetres, tileUrl, type Fetcher, type MapDescription, type Tile,
   type TileKey } from "../../src/map/tiles.ts";
@@ -63,6 +64,13 @@ test("the island's tiles have the formats' sizes; the east quarter is not shown 
   assert.ok(islandImageTile(0, 15, 4, 1) !== null);
   assert.equal(islandImageTile(3, 0, 0, 1), null);   // no such level
   assert.equal(islandHeightTile(0, 8, 0, 1), null);  // outside the grid
+  // The map's round edge (D402): a corner's image none, though its heights go on; a tile on the edge see-through past it.
+  assert.equal(islandImageTile(0, 0, 0, 1), null);
+  assert.ok(islandHeightTile(0, 0, 0, 1) !== null);
+  const cut = islandImageTile(2, 0, 0, 1);
+  assert.ok(cut !== null);
+  assert.deepEqual([cut[3], cut[(255 * 256 + 255) * 4 + 3]], [0, 255]);
+  assert.ok(onMap(512, 512, 1024) && !onMap(0, 0, 1024) && !onMap(1023, 512, 1024) && onMap(1000, 512, 1024));
   // Neighbouring tiles share their edge samples: no seam.
   const left = islandHeightTile(0, 2, 3, 1);
   const right = islandHeightTile(0, 3, 3, 1);
@@ -70,6 +78,14 @@ test("the island's tiles have the formats' sizes; the east quarter is not shown 
   for (let j = 0; j < HEIGHT_SAMPLES; ++j) {
     assert.equal(left[j * HEIGHT_SAMPLES + HEIGHT_SAMPLES - 1], right[j * HEIGHT_SAMPLES]);
   }
+});
+
+test("an image's colours are weighted by its alpha, so that nothing past the map's edge bleeds in (D402)", () => {
+  const opaque = new Uint8Array([200, 150, 100, 255, 1, 2, 3, 255]);
+  assert.equal(byAlpha(opaque), opaque);  // no copy of a tile that is map throughout
+  const cut = new Uint8Array([200, 150, 100, 255, 0, 255, 0, 0, 200, 150, 100, 128]);
+  assert.deepEqual([...byAlpha(cut)], [200, 150, 100, 255, 0, 0, 0, 0, 100, 75, 50, 128]);
+  assert.equal(cut[5], 255);  // the tile itself as it came
 });
 
 test("a tile's address and bounds follow the map's declaration; a wrong length is 'none'", () => {
