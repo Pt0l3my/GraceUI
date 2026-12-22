@@ -773,3 +773,28 @@ TEST_CASE("a page key while the menu shows its page closes it, the press the gam
   CHECK(after[kA] == 0);     // held through the close: masked until released (invariant 8)
   CHECK(after[kG] == 0x80);  // the page key's press: the game's
 }
+
+TEST_CASE("a page key typed into a window, a field or a key's capture is that one's, never the menu's (D378)") {
+  World world;
+  std::uint32_t id = 0;
+  REQUIRE(world.hotkeys.add(1, "map", kG, 0, kF5, id) == Added::bound);
+  REQUIRE(world.hotkeys.set_page(1, id));
+  world.hotkeys.set_armed(id, true);
+  REQUIRE(world.capture.request(0, Kind::menu, want_all, kReady, kStart).answer == Answer::granted);
+  for (const std::uint32_t shown : {0u, id}) {  // the menu on another page, then on the key's own
+    CAPTURE(shown);
+    world.rules.set_shown_page_key(shown);
+    const Decision down = world.rules.key(kG, kVkG, true, false, false, kStart, 0, true);
+    CHECK(down.route == Route::consume);
+    CHECK(down.to_holder);
+    CHECK(down.page_key == 0);
+    CHECK_FALSE(down.page_passed);
+    CHECK(world.capture.holder().kind == Kind::menu);  // the desktop stays open
+    CHECK_FALSE(world.game_reads_passing(kG));         // and the letter never reaches the game (invariant 8)
+    const Decision up = world.rules.key(kG, kVkG, false, false, false, kStart, 0, true);
+    CHECK(up.route == Route::consume);
+    CHECK(up.to_holder);
+  }
+  // Typed into nothing, it is the menu's again.
+  CHECK(world.press(kG, kVkG).page_passed);
+}

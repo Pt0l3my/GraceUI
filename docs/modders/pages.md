@@ -335,7 +335,8 @@ The page tool compiles a mod's `space.toml` as it does GraceUI's own spaces, aft
 The lint checks a space against the GraceUI the tool comes with, and against the floor its `--minor` names: since
 GraceUI 0.2.110 it refuses a field, a block's kind or a component that arrived after that minor, naming each with the
 minor it needs (D331). An older GraceUI ignores a field it does not know, so without this a page would lose it there
-without a word: a category's icon on a floor of 1.21, say, or a filter bar on a stream on 1.15.
+without a word: a category's icon on a floor of 1.21, say, or a filter bar on a stream on 1.15. A space of more than 64
+topics, 128 at the most, needs `--minor 32` (GraceUI 0.2.141, D379).
 
 `examples/hello-space` runs it at its build: its `CMakeLists.txt` writes the space folder and the header into the build
 tree from `space/space.toml`, with `--minor 22` for its floor, GraceUI 0.2.70.
@@ -347,7 +348,8 @@ The lint's header (`tools/pages/build.py`) holds them in full, numbered 1 to 11:
 2. The rail lists every page in its category, the foot last.
 3. A page has tabs or sections, an increment or a tag, three to five help steps, and Related links that exist.
 4. Every setting has exactly one home.
-5. A setting's description is valid (its default, bounds and availability).
+5. A setting's description is valid (its default, bounds and availability); a number's default and most are on its
+   steps, counted from its least, as GraceUI takes them (D379).
 6. A component's topic exists and has the shape it draws.
 7. An action's command is the space's, and a destructive one asks first.
 8. Fixtures, where they exist, have every topic, of its shape.

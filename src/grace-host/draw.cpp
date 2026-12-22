@@ -58,6 +58,7 @@
 #include "grace/abi/present.h"
 #include "grace/abi/registry.h"
 #include "grace/draw/pointer.h"
+#include "grace/draw/tessellate.h"
 #include "grace/tokens.h"
 #include "grace/view/display.h"
 #include "grace/view/hdr.h"
@@ -281,7 +282,7 @@ constinit ImDrawData* g_frame = nullptr;
 // The menu's fade room (D271, rule 6): its vertices with their alpha scaled while it fades in or out, this thread's own,
 // in the image rather than the heap. A list larger than it is not faded: shown whole as it opens, gone at once as it
 // closes. Room for a mod's largest submission (GRACEUI_DRAW_VERTEX_BYTES_MAX's 13,107) and more.
-constexpr std::size_t kFadeVertices = 16384;
+constexpr std::size_t kFadeVertices = grace::draw::kMenuVerticesMax;
 constinit ImDrawVert g_fade_vertices[kFadeVertices] = {};
 
 // The menu's vertices into the fade room, each one's alpha times the menu's, the page body's (D272) times its own too,
@@ -529,6 +530,15 @@ grace::view::HdrChoice wanted_hdr() noexcept {
     return {};
   }
   return grace::view::hdr_choice(buffer_format(g.format), g.display, menu::hdr_setting(), menu::paper_white_nits());
+}
+
+// What the game's own frame is, for a mod's capture (D378): as the buffer and the display say, or as the player says by
+// turning HDR on where they do not; HDR off is GraceUI's own drawing's alone, and says nothing of the game's frame.
+grace::view::HdrChoice frame_hdr() noexcept {
+  const grace::view::HdrSetting asked = menu::hdr_setting();
+  return grace::view::hdr_choice(buffer_format(g.format), g.display,
+                                 asked == grace::view::HdrSetting::on ? asked : grace::view::HdrSetting::automatic,
+                                 menu::paper_white_nits());
 }
 
 // The composite's two shaders, from grace/view/hdr.h's HLSL, by the D3DCompile bound at run time (D170). At warm-up.
@@ -2440,12 +2450,13 @@ void render() {
     if (const BackBuffer* shown = back_buffer(g.swap_chain->GetCurrentBackBufferIndex()); shown != nullptr) {
       grace::pictures::Source source = grace::pictures::Source::srgb;
       float white = grace::view::kSrgbWhite;
-      if (g.hdr.path == grace::view::HdrPath::scrgb || g.format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
-        source = grace::pictures::Source::scrgb;  // a float buffer is linear, whatever the path
-        white = g.hdr.path == grace::view::HdrPath::scrgb ? g.hdr.paper_white : grace::view::kSrgbWhite;
-      } else if (g.hdr.path == grace::view::HdrPath::hdr10) {
+      const grace::view::HdrChoice frame = frame_hdr();
+      if (frame.path == grace::view::HdrPath::scrgb) {
+        source = grace::pictures::Source::scrgb;  // a float buffer is linear, on any display
+        white = frame.paper_white;
+      } else if (frame.path == grace::view::HdrPath::hdr10) {
         source = grace::pictures::Source::hdr10;
-        white = g.hdr.paper_white;
+        white = frame.paper_white;
       }
       capture::record(g.device, g.queue, shown->resource, g.format, g.width, g.height, source,
                       grace::pictures::source_factor(source, white));

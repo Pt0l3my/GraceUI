@@ -55,6 +55,9 @@ void character(char32_t code_point, bool repeat = false) noexcept;
 // and Alt held at a press (GRACEUI_MOD_*), or a character, to GraceUI's thread for the window's mod. True: taken.
 bool window_key(std::uint32_t vk, bool down, bool repeat, std::uint8_t modifiers) noexcept;
 bool window_character(char32_t code_point) noexcept;
+// Any thread, lock-free: whether one of the menu's own fields is being edited (G38), or a key being chosen (D209).
+bool editing() noexcept;
+bool awaiting_key() noexcept;
 
 // The present thread, for the menu holder's mouse (§5.5): a move (0), a button's press (1) or release (2), the left's
 // (`button` 0) or the right's (1, which only turns a map, D305), the wheel (3, in notches, positive away from the

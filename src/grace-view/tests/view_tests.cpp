@@ -1762,6 +1762,33 @@ TEST_CASE("a picker whose default is empty offers it first, as Default (D199)") 
   CHECK(press(view, Key::left).command.args["value"] == "");  // and back to the space's default
 }
 
+TEST_CASE("a setting with no effect in this version says that alone, not when it would come (D379)") {
+  const auto& demo = test::space("demo");
+  const auto wicks = [&](bool inert) {
+    Json settings = Json::parse(demo.settings);
+    for (Json& s : settings["settings"]) {
+      if (s["key"] == "lantern.wicks" && inert) {
+        s["availability"] = "inert";
+      }
+    }
+    PageView view;
+    std::string why;
+    REQUIRE(view.load(test::decoded<grace::protocol::SpacePages>(std::string(demo.pages)),
+                      test::decoded<grace::protocol::SettingsDescription>(settings.dump()), why));
+    REQUIRE(view.open("demo.behaviour"));
+    press(view, Key::next_tab);  // Timing
+    std::vector<std::string> state;
+    for (const PageView::Element& e : view.structure()) {
+      if (e.name == "setting:lantern.wicks") {
+        state = e.state;
+      }
+    }
+    return state;
+  };
+  CHECK(wicks(false) == std::vector<std::string>{"effect: From the next request"});
+  CHECK(wicks(true) == std::vector<std::string>{"badge: No effect in this version"});
+}
+
 TEST_CASE("a row secret's Set only on a row that takes a key (D200, G38 (a))") {
   PageView view = loaded("demo", "demo.keepers");
   const auto sets = [&]() {
@@ -5864,8 +5891,24 @@ TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its sha
   view.set_plain_graphs(true);
   DisplayList plain;
   view.layout(Viewport{1920, 1080, 1.0f}, fonts, plain);
-  CHECK(count(plain, Shape::sprite) == 0);  // no lit bodies, no glow, no motes
-  CHECK(count(plain, Shape::circle) >= 60);
+  // Flat discs and icons, from the same sprites at the plan's cost (D376): no light, no glow, no rim, no motes.
+  const auto drawn_as = [&](const DisplayList& list, GraphOrb which) {
+    return std::count_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::sprite && std::any_of(sprites.orbs.begin(), sprites.orbs.end(), [&](const auto& size) {
+        return size[static_cast<std::size_t>(which)].uv == item.uv;
+      });
+    });
+  };
+  for (const GraphOrb lit : {GraphOrb::lit, GraphOrb::spec, GraphOrb::rim, GraphOrb::glow}) {
+    CHECK(drawn_as(full, lit) > 0);
+    CHECK(drawn_as(plain, lit) == 0);
+  }
+  CHECK(drawn_as(plain, GraphOrb::body) >= 2 * 60);  // a node's ring and its plate, each a disc
+  // With no room for the sprites in the bake: squares, circles and rings, none of them a sprite.
+  DisplayList shapes;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), shapes);
+  CHECK(count(shapes, Shape::sprite) == 0);
+  CHECK(count(shapes, Shape::circle) >= 5);
   // A graph far larger than its share: coarser before anything is left out, and the share kept.
   Json big = Json::object({{"nodes", Json::array()}, {"links", Json::array()}});
   for (int i = 0; i < 1500; ++i) {

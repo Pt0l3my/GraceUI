@@ -637,7 +637,7 @@ void Engine::subscribe(Connection& c, const protocol::Sub& sub) {
   }
   if (c.subs.size() >= protocol::kSubscriptions) {
     send_error(c, port.get(), protocol::ErrorCode::not_now,
-               numbered("sub", sub.id, "this view watches 32 topics already"));
+               numbered("sub", sub.id, "this view watches as many topics as it may already"));
     return;
   }
   Subscription added;

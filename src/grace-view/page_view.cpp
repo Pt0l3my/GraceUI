@@ -3472,8 +3472,11 @@ std::string PageView::availability_badge(const Setting& st) const {
   return a == "inert" ? "No effect in this version" : std::string();
 }
 
-std::string_view PageView::effect_words(protocol::SettingEffect effect) noexcept {
-  switch (effect) {
+std::string_view PageView::effect_words(const Setting& setting) noexcept {
+  if (setting.availability == "inert") {
+    return {};  // no effect, so no time for one (D379)
+  }
+  switch (setting.effect) {
     case protocol::SettingEffect::next_moment: return "From the next moment";
     case protocol::SettingEffect::next_request: return "From the next request";
     case protocol::SettingEffect::next_launch: return "At the next launch";
@@ -3547,7 +3550,7 @@ std::vector<PageView::Element> PageView::structure() const {
               live_choices(st, published).empty()) {
             e.state.emplace_back("nothing to choose");  // a picker with none yet (D193)
           }
-          if (const std::string_view words = effect_words(st.effect); !words.empty()) {
+          if (const std::string_view words = effect_words(st); !words.empty()) {
             e.state.push_back("effect: " + std::string(words));
           }
         } else {
@@ -7665,7 +7668,19 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       graph_shown(info, st);
       const GraphProjection proj = graph_projection(st.orbit, extent, frame);
       graph_on_screen(proj, st.layout, st.at);
-      graph_plan(st.at, st.shown, st.links, st.focus, kGraphVertices, st.plan, std::max(2.0f, 3 * s));
+      const MapSprites* sprites = c.fonts.map_sprites;
+      const bool baked = sprites != nullptr && sprites->texture != 0;
+      const bool full = !plain_graphs_ && baked;
+      std::vector<std::uint32_t> characters;  // the shown labels', which count in the graph's share (D376)
+      for (std::size_t i = 0; i < st.layout.nodes.size(); ++i) {
+        if (i >= st.shown.size() || st.shown[i]) {
+          const std::string& label = st.body.nodes[st.node_of[i]].label;
+          characters.push_back(static_cast<std::uint32_t>(std::count_if(
+              label.begin(), label.end(), [](char b) { return (static_cast<unsigned char>(b) & 0xC0) != 0x80; })));
+        }
+      }
+      graph_plan(st.at, st.shown, st.links, st.focus, graph_share(characters), st.plan, std::max(2.0f, 3 * s),
+                 baked ? GraphCosts{} : kGraphShapeCosts);
       c.fill(frame, Colour::graph_ground);
       const Rect& outer = out.clips[c.clip];
       const float cx0 = std::max(frame.x, outer.x);
@@ -7677,8 +7692,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         out.clips.push_back(Rect{cx0, cy0, cx1 - cx0, cy1 - cy0});
         c.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
       }
-      const MapSprites* sprites = c.fonts.map_sprites;
-      const bool full = !plain_graphs_ && sprites != nullptr && sprites->texture != 0;
       const float R = extent.radius;
       const float L = extent.length;
       const float fog_near = st.orbit.distance - (R + 2);
@@ -7877,14 +7890,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           } else {
             sprite(GraphOrb::body, r, tone, 200 * clear + 40);  // a far dot, one sprite (D367)
           }
+        } else if (baked) {
+          // Plain (D362): a flat disc in a ring of its kind's tone, with its icon, from the same sprites, so that its
+          // cost is the plan's (D376).
+          const auto disc = [&](float extent, Colour colour) {
+            const auto& orb = sprites->orbs[extent > 14 * s ? 1 : 0];
+            c.sprite(orb[static_cast<std::size_t>(GraphOrb::body)], sprites->texture, p.x, p.y, extent, colour);
+          };
+          disc(r, tone);
+          if (st.plan.node[i] != GraphLook::dot) {
+            disc(std::max(r - (focused ? 3.0f : 1.75f) * s, 1.0f), Colour::graph_plate);
+            if (st.plan.node[i] == GraphLook::whole && r >= 8 * s) {
+              const std::size_t isize = r > 18 * s ? 2 : r > 11 * s ? 1 : 0;
+              c.sprite(sprites->icons[isize][static_cast<std::size_t>(icon)], sprites->texture, p.x, p.y, r * 0.575f,
+                       tone);
+            }
+          }
         } else if (st.plan.node[i] == GraphLook::dot) {
-          c.circle(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, tone);
+          c.fill(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, tone);  // no sprites in the bake: the cheapest mark
         } else {
           c.circle(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, Colour::graph_plate);
           c.stroke(Rect{p.x - r, p.y - r, 2 * r, 2 * r}, tone, (focused ? 3.0f : 1.75f) * s, r);
-          if (st.plan.node[i] == GraphLook::whole && r >= 8 * s) {
-            c.icon(icon, p.x - r * 0.575f, p.y - r * 0.575f, r * 1.15f, tone);
-          }
         }
         if (focused) {
           const float fr = r + 4 * s;
@@ -7937,7 +7963,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       for (std::size_t i = 0; i < drawn.size(); ++i) {
         drawn[i] = st.plan.node[i] != GraphLook::none;
       }
-      graph_place_labels(st.at, drawn, st.widths, wanted, 14, frame, plate_h, std::round(4 * s), taken, st.labels);
+      graph_place_labels(st.at, drawn, st.widths, wanted, kGraphLabels, frame, plate_h,
+                         std::round(4 * s), taken, st.labels);
       for (const GraphLabel& label : st.labels) {
         c.fill(label.plate, Colour::graph_plate, std::round(4 * s));
         if (static_cast<int>(label.node) == st.focus) {
@@ -9882,7 +9909,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (const std::string badge = availability_badge(st); !badge.empty()) {
               faint(badge, 255);
             }
-            if (const std::string_view effect = effect_words(st.effect); !shortcut && !effect.empty()) {
+            if (const std::string_view effect = effect_words(st); !shortcut && !effect.empty()) {
               faint(effect, alpha);
             }
             float line_y = y + row_h - std::round(8 * s);

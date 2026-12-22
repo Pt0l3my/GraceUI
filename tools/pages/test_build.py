@@ -659,6 +659,10 @@ class Seeded(unittest.TestCase):
         nodes(fx)[0]["image"] = "year.s1"
         spring(fx)["nodes"][0]["image"] = "year.con"  # a device's name after the first '.' is a key's
         self.assertFalse(any("image" in f for f in failures(sp, desc, fx)), failures(sp, desc, fx))
+        # The whole string is the rule's, a last newline too, and a path's own names are no keys (D377).
+        for key in ("year.s1\n", ".", ".."):
+            nodes(fx)[0]["image"] = key
+            self.assertTrue(any("image" in f for f in failures(sp, desc, fx)), key)
         # A private detail family (1.30, proposal 0021 §2.6): allowed, its words in its blocks alone; named below 1.30.
         sp, desc, fx = demo()
         sp["topics"][[t["id"] for t in sp["topics"]].index("lantern.lamp")]["private"] = True
@@ -963,6 +967,9 @@ class Seeded(unittest.TestCase):
             ("lantern.colour", "default", "green", "not one of its choices"),
             ("lantern.festival", "locked", False, "a later setting is locked"),
             ("lantern.wicks", "default", 12, "outside 1 to 8"),
+            ("lantern.wicks", "step", 3, "its default 3 is not on its steps of 3 from 1"),
+            ("lantern.wicks", "max", 9.5, "its max 9.5 is not on its steps of 1 from 1"),
+            ("lantern.wicks", "step", 0, "its step 0 is not above 0"),
             ("lantern.brightness", "step", 0.00025, "its step 0.00025 has more than four decimals"),
             ("lantern.brightness", "min", 0.00001, "its min 1e-05 has more than four decimals"),
             ("lantern.mode", "default", "maybe", "a tri-state's default"),
@@ -1071,6 +1078,19 @@ class MinorFloor(unittest.TestCase):
         self.assertIn("demo: pages[demo.keepers].sections[roster].blocks[1].filter_bar.filters: a filter's own "
                       "choices on a bar not read a page at a time arrived in protocol 1.18",
                       "\n".join(self.found(sp, desc, fx)))
+
+    def test_more_than_64_topics(self):
+        for count, minor, named in ((64, 31, False), (65, 31, True), (128, 32, False)):
+            with self.subTest(count=count, minor=minor):
+                sp, desc, fx = demo()
+                sp["minor"] = minor
+                sp["topics"] += [{"id": f"lantern.more{i}", "shape": "state"} for i in range(len(sp["topics"]), count)]
+                found = "\n".join(self.found(sp, desc, fx))
+                self.assertEqual(f"topics: {count} topics, more than 64, arrived in protocol 1.32" in found, named)
+        sp, desc, fx = demo()
+        sp["topics"] += [{"id": f"lantern.more{i}", "shape": "state"} for i in range(len(sp["topics"]), 129)]
+        self.assertTrue(any("topics" in f and "128" in f
+                            for f in build.protocol.validate(SCHEMA, sp, "type.space_pages")))
 
     def test_the_settings_too(self):
         sp, desc, fx = demo()

@@ -3073,7 +3073,7 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   }
   if (const Json* v = field(in, "topics", true, path, e)) {
     const std::string p = path.empty() ? std::string("topics") : path + ".topics";
-    if (!read_list(*v, 64, out.topics, p, e, [&](const Json& v, TopicInfo& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
+    if (!read_list(*v, 128, out.topics, p, e, [&](const Json& v, TopicInfo& o, const std::string& p, DecodeError& e) { return decode(v, o, p, e); })) {
       return false;
     }
   } else if (!e.field.empty()) {

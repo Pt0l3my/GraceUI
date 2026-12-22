@@ -241,6 +241,17 @@ TEST_CASE("a graph's axis ticks are the browser's (D362)") {
   CHECK(graph_axis_ticks({{30, 0}}).size() == 1);
 }
 
+TEST_CASE("a graph's share: long labels come off it, short ones cost it nothing, a third of it always kept (D376)") {
+  std::vector<std::uint32_t> none;
+  CHECK(graph_share(none) == kGraphVertices);
+  std::vector<std::uint32_t> names(200, 12);  // fourteen of 24 + 48: 1,008
+  CHECK(graph_share(names) == kGraphVertices);
+  std::vector<std::uint32_t> words(200, 64);  // fourteen of 24 + 256: 3,920, some 2,720 past what the page leaves
+  CHECK(graph_share(words) == kGraphVertices - 2720);
+  std::vector<std::uint32_t> endless(20, 100000);
+  CHECK(graph_share(endless) == kGraphVertices / 3);
+}
+
 TEST_CASE("a graph's drawing keeps to its share of vertices: the focus and its own first, coarser before left out") {
   // Ten nodes in a row, nearer to the right; links from node 0 to each other, and a thread 8–9.
   std::vector<GraphOnScreen> at;
@@ -266,6 +277,12 @@ TEST_CASE("a graph's drawing keeps to its share of vertices: the focus and its o
   CHECK(plan.order.front() == 0);
   CHECK(plan.order.back() == 9);
   CHECK(plan.vertices == 10 * kGraphWholeNode + 9 * kGraphGlowLink + 2 * 2 * kGraphThreadPoint);
+  // Drawn as shapes (no sprites in the bake, D376): a circle in a ring costs some ten times as much, so fewer nodes are
+  // more than a dot, and the plan still keeps its share.
+  graph_plan(at, shown, links, -1, 1400, plan, 0, kGraphShapeCosts);
+  CHECK(std::count(plan.node.begin(), plan.node.end(), GraphLook::whole) == 2);
+  CHECK(std::count(plan.node.begin(), plan.node.end(), GraphLook::dot) == 8);
+  CHECK(plan.vertices <= 1400);
   // A small share: the nearest are whole, then discs; the focus's links before the others.
   graph_plan(at, shown, links, 0, 400, plan);
   CHECK(plan.node[0] == GraphLook::whole);  // the focus, though the farthest

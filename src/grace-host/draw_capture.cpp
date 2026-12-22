@@ -158,6 +158,9 @@ struct Mods {
 };
 
 constinit SRWLOCK g_lock = SRWLOCK_INIT;
+// The stores' files on the disk, held while they are written or deleted, always before g_lock and never waited for with
+// it held (D378): GraceUI's thread asks g_lock at every pass, and must not wait on a disk there.
+constinit SRWLOCK g_files_lock = SRWLOCK_INIT;
 
 Mods& mods() {
   static Mods* const m = new Mods();  // never freed: GraceUI never unloads
@@ -170,6 +173,14 @@ class Locked {
   ~Locked() { ReleaseSRWLockExclusive(&g_lock); }
   Locked(const Locked&) = delete;
   Locked& operator=(const Locked&) = delete;
+};
+
+class Files {
+ public:
+  Files() noexcept { AcquireSRWLockExclusive(&g_files_lock); }
+  ~Files() { ReleaseSRWLockExclusive(&g_files_lock); }
+  Files(const Files&) = delete;
+  Files& operator=(const Files&) = delete;
 };
 
 // The mod's captures ended and not yet polled, and its bytes held (ABI 1.18, D373): a bytes capture whose end is
@@ -678,6 +689,7 @@ bool keep(const pic::Image& picture) {
   std::filesystem::path thumb_part = thumb_file;
   thumb_part += L".part";
   std::error_code ignored;
+  const Files files;  // a forget of this key waits until the store counts it, and deletes it then (D378)
   // Both parts written before either is moved: a key's two files are its new picture's, or its earlier one's, or gone
   // with the key from the store, never a picture with another's thumbnail.
   if (error || !write_part(jpg_part, jpeg) || !write_part(thumb_part, thumb) || !move_into(jpg_part, jpg)) {
@@ -698,15 +710,16 @@ bool keep(const pic::Image& picture) {
     log_line("a picture of %s's could not be written to GraceUI's store", id.c_str());
     return false;
   }
-  const Locked locked;
-  Mods& m = mods();
-  if (!m.flight_kept) {
-    // Forgotten while it was written: its files go after all.
-    delete_files(id, {key});
-    return false;
+  {
+    const Locked locked;
+    Mods& m = mods();
+    if (m.flight_kept) {
+      m.stores[id].put(key, jpeg.size() + thumb.size());
+      return true;
+    }
   }
-  m.stores[id].put(key, jpeg.size() + thumb.size());
-  return true;
+  delete_files(id, {key});  // forgotten while it was written: its files go after all
+  return false;
 }
 
 void finish_taken() {
@@ -965,6 +978,7 @@ GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* 
       return GRACEUI_REFUSED;
     }
     ensure_store(id);
+    const Files files;  // to the end: a key captured again meanwhile is written after its old files are gone (D378)
     std::vector<std::string> gone;
     std::vector<std::uint64_t> dropped;
     {
@@ -980,10 +994,8 @@ GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* 
       for (const std::uint64_t ticket : dropped) {
         tell_locked(owner, consumer, Result{ticket, GRACEUI_CAPTURE_FAILED, 0, 0});
       }
-      // Under the lock, so that a capture of a key forgotten here, asked from another thread meanwhile, is never kept
-      // and then deleted (keep counts it under this lock too).
-      delete_files(id, gone);
     }
+    delete_files(id, gone);
     if (!dropped.empty()) {
       wake::signal(owner);
     }

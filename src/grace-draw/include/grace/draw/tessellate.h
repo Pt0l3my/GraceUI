@@ -21,6 +21,10 @@ struct Atlas {
   float white_v = 0;
 };
 
+// The room the host keeps for the menu's vertices while it fades (D271): a list past it opens and closes at once, so the
+// menu's lists keep within it. It aims at a mod's bound, D76's 13,107; a page of long words may pass that (D376).
+inline constexpr std::uint32_t kMenuVerticesMax = 16384;
+
 struct Stats {
   std::uint32_t items = 0;
   std::uint32_t vertices = 0;

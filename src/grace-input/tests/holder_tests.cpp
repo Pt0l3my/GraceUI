@@ -586,6 +586,7 @@ TEST_CASE("hand_to_menu: a danger claim made during the handover ends the menu a
   CHECK(capture.last_close().why == Closed::danger);
   CHECK(capture.closes_by(Kind::panel, Closed::open_page) == 1);
   CHECK(capture.closes_by(Kind::menu, Closed::danger) == 1);
+  CHECK(handed.why == Closed::danger);  // its mod is told what ended it, not a page that never opened (D378)
 }
 
 TEST_CASE("hand_to_menu and other requests on two threads: one holder at a time (ThreadSanitizer)") {

@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <utility>
 
 #include "alloc_counter.h"
@@ -762,6 +764,56 @@ TEST_CASE("the map's layers at their most, over the relief: within a mod's limit
   CHECK(baked_stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
   CHECK(baked_stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
   MESSAGE("with the marks baked: ", more.size(), " items drawn, ", baked_stats.vertices, " vertices");
+}
+
+TEST_CASE("a graph's page in its three looks, full, plain and as shapes, keeps within a mod's bounds (D362, D376)") {
+  view::MapSprites sprites;
+  sprites.texture = kAtlas.texture;
+  for (std::size_t size = 0; size < view::kGraphOrbSizes; ++size) {
+    for (std::size_t o = 0; o < view::kGraphOrbs; ++o) {
+      sprites.orbs[size][o] = view::MapSpriteUv{view::Rect{0.01f * static_cast<float>(o), 0.5f, 0.01f, 0.01f}, 30, 28};
+    }
+  }
+  for (std::size_t size = 0; size < view::kMapSizes; ++size) {
+    for (std::size_t i = 0; i < view::kMapIcons; ++i) {
+      sprites.icons[size][i] = view::MapSpriteUv{view::Rect{0.01f * static_cast<float>(i), 0.6f, 0.01f, 0.01f}, 8, 7};
+    }
+  }
+  std::ifstream file(GRACE_FIXTURES "/demo/topics.json");
+  REQUIRE(file);
+  std::stringstream text;
+  text << file.rdbuf();
+  const protocol::Json topics = protocol::Json::parse(text.str());
+  view::PageView page;
+  std::string why;
+  const auto& s = view::test::space("demo");
+  REQUIRE(page.load(view::test::decoded<protocol::SpacePages>(s.pages),
+                    view::test::decoded<protocol::SettingsDescription>(s.settings), why));
+  REQUIRE(page.open("demo.year"));
+  for (const auto& [topic, body] : topics.items()) {
+    page.set_topic(topic, body);
+  }
+  for (const char* look : {"full", "plain", "shapes"}) {
+    CAPTURE(look);
+    const bool baked = std::string_view(look) != "shapes";
+    view::Fonts fonts = view::test::fonts();
+    fonts.map_sprites = baked ? &sprites : nullptr;
+    page.set_plain_graphs(std::string_view(look) == "plain");
+    view::DisplayList list;
+    page.layout(view::Viewport{1920, 1080, 1}, fonts, list);
+    // Drawn plain it costs no more than full: its discs and icons are the atlas's sprites too, not circles (34,840
+    // vertices before, past the room the menu's fades have).
+    const auto drawn = std::count_if(list.items.begin(), list.items.end(), [&](const Item& i) {
+      return i.shape == Shape::sprite && i.uv == sprites.orbs[0][static_cast<std::size_t>(view::GraphOrb::body)].uv;
+    });
+    CHECK((drawn > 0) == baked);
+    abi::DrawListData out;
+    const draw::Stats stats = draw::tessellate(list, tokens::kGrace.colour, kAtlas, out);
+    CHECK(stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
+    CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
+    CHECK(stats.vertices <= draw::kMenuVerticesMax);
+    MESSAGE("the demo's year, ", look, ": ", stats.vertices, " vertices");
+  }
 }
 
 TEST_CASE("a polyline: four vertices a point, one strip a run, nothing drawn across a lift (D316)") {

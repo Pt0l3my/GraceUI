@@ -19,6 +19,7 @@
 
 #include "grace/abi/drawlist.h"
 #include "grace/abi/mod_log.h"
+#include "grace/abi/text.h"
 #include "grace/host/host.h"
 #include "graceui.h"
 
@@ -849,7 +850,9 @@ GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc* w
     }
     if ((in.flags & ~kWindowFlags) != 0 || in.reserved != 0 || in.title_length > grace::desktop::kTitleBytes ||
         (in.title_length != 0 && in.title == nullptr) || in.key == nullptr || in.key_length == 0 ||
-        in.key_length > grace::desktop::kKeyBytes) {
+        in.key_length > grace::desktop::kKeyBytes ||
+        (in.title_length != 0 &&
+         !grace::abi::valid_name(std::string_view(in.title, static_cast<std::size_t>(in.title_length))))) {
       return refused_argument(consumer, "create_window", "a window whose flags, title or key are not valid");
     }
     grace::desktop::WindowSpec spec;
@@ -914,6 +917,9 @@ GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest* req
     GraceUiCaptureRequest in{};
     if (ticket == nullptr || !read_in(request, kCapture117, in)) {
       return refused_argument(consumer, "capture", "a request or a ticket that is null or below its first size");
+    }
+    if (in.reserved118 != 0) {
+      return refused_argument(consumer, "capture", "a request whose reserved field is not 0");
     }
     std::uint64_t made = 0;
     const GraceUiStatus status = grace::host::abi1::capture(consumer, in, made);

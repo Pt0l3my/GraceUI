@@ -165,7 +165,9 @@ Fixture::Options upload_options() {
 }  // namespace
 
 TEST_CASE("an upload: a ticket over the WebSocket, the bytes by POST, the file to its space and its result (G28)") {
-  Fixture f(upload_options());
+  Fixture::Options options = upload_options();
+  options.timings.upload = 20s;  // a whole upload's time is another case's: this one's 3 MB may be slow under a sanitizer
+  Fixture f(options);
   Taker taker;
   taker.attach(*f.demo);
   const std::unique_ptr<WsClient> ws = f.join();

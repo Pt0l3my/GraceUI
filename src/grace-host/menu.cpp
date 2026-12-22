@@ -172,6 +172,7 @@ struct PadSeen {
   std::uint8_t repeat = 0;        // the direction that repeats while held, the last pressed (D270); 0, none
   std::int64_t repeat_next = 0;   // when its next repeat is due
   bool view_chorded = false;      // View, held, took part in a desktop chord: its release hides no hints (G46)
+  bool nudging = false;           // ... and its left stick moves a window: at its rest the place is kept (D378)
   std::int64_t at_ms = 0;         // this look's time, for the nudge's steps
 };
 constinit PadSeen g_pad_seen{};
@@ -1273,7 +1274,10 @@ void publish(State& m) {
   }
 #endif
   // The IME's composition window at the edited field's caret, in the back buffer's pixels (§5.6, D57); none otherwise.
-  if (const grace::view::Rect caret = active_view(m).caret(); caret.w > 0) {
+  // While a window has the focus the caret is its mod's to give (set_caret, D378).
+  if (desk::window_focused()) {
+    // kept as it is
+  } else if (const grace::view::Rect caret = active_view(m).caret(); caret.w > 0) {
     input::set_caret(static_cast<std::int32_t>(caret.x + place.x), static_cast<std::int32_t>(caret.y + place.y),
                      static_cast<std::int32_t>(caret.h));
   } else {
@@ -2055,6 +2059,7 @@ void pad_inputs(std::uint32_t generation) noexcept {
       now.view_chorded = true;
     }
   }
+  now.nudging = nudge_x != 0.0f || nudge_y != 0.0f;
   g_pad_seen = now;
   if (first) {
     return;  // the first look for this holder: what is held now does nothing until it is released
@@ -2072,6 +2077,19 @@ void pad_inputs(std::uint32_t generation) noexcept {
       {0x0080, Key::find},          // the right stick's press: a moving map's items (D312)
   };
   bool any = false;
+  // A window has the focus: the pad's buttons are its mod's (§4.1), each change as it comes; A and X are the pad
+  // pointer's buttons while it is on. A release goes to the window that saw the press, so it is told of whatever has
+  // the focus or is chorded by now (D378).
+  const std::uint16_t mine = pointer ? static_cast<std::uint16_t>(~0x5000u) : static_cast<std::uint16_t>(0xFFFFu);
+  const bool to_window = desk::window_focused() && !view_held && !view_was;
+  const auto let_go = static_cast<std::uint16_t>(before.buttons & ~now.buttons & mine);
+  if (!to_window && let_go != 0 && desk::open_count() != 0) {
+    MenuInput in;
+    in.window = MenuInput::Window::pad;
+    in.before = let_go;
+    in.user = view.index;
+    push_window(in, generation, any);
+  }
   if (view_held || view_was) {
     if (cycle_step != 0) {
       MenuInput in;
@@ -2079,7 +2097,7 @@ void pad_inputs(std::uint32_t generation) noexcept {
       in.step = static_cast<std::int8_t>(cycle_step);
       push_window(in, generation, any);
     }
-    if (nudge_x != 0.0f || nudge_y != 0.0f) {
+    if (now.nudging || before.nudging) {
       MenuInput in;
       in.window = MenuInput::Window::nudge;
       in.stick_x = nudge_x;
@@ -2095,10 +2113,7 @@ void pad_inputs(std::uint32_t generation) noexcept {
     }
     return;  // while View is held, the pad is the desktop's chords' alone
   }
-  if (desk::window_focused()) {
-    // A window has the focus: the pad's buttons are its mod's (§4.1), each change as it comes; A and X are the pad
-    // pointer's buttons while it is on.
-    const std::uint16_t mine = pointer ? static_cast<std::uint16_t>(~0x5000u) : static_cast<std::uint16_t>(0xFFFFu);
+  if (to_window) {
     if ((now.buttons & mine) != (before.buttons & mine)) {
       MenuInput in;
       in.window = MenuInput::Window::pad;
@@ -2268,6 +2283,9 @@ bool window_key(std::uint32_t vk, bool down, bool repeat, std::uint8_t modifiers
   }
   return true;
 }
+
+bool editing() noexcept { return g_editing.load(std::memory_order_acquire); }
+bool awaiting_key() noexcept { return g_awaiting_key.load(std::memory_order_acquire); }
 
 bool window_character(char32_t code_point) noexcept {
   MenuInput in;

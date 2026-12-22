@@ -200,8 +200,9 @@ std::uint8_t modifiers_now() noexcept;
 void push_key(Key key, std::uint32_t vk, bool down, bool repeat) noexcept {
   if (const grace::input::Holder holder = input::capture().holder();
       holder.kind == grace::input::Kind::menu && holder.owner == 0) {
-    // A window of the desktop's with the focus (G46): every key, down and up, to GraceUI's thread for its mod.
-    if (desk::window_focused() &&
+    // A window of the desktop's with the focus (G46): every key, down and up, to GraceUI's thread for its mod; and a
+    // release while the menu has it by now, for the window that saw the press (D378).
+    if ((desk::window_focused() || (!down && desk::open_count() != 0)) &&
         menu::window_key(vk, down, repeat, down ? modifiers_now() : static_cast<std::uint8_t>(0))) {
       return;
     }
@@ -266,6 +267,7 @@ void place_ime(HWND window) noexcept {
 }
 
 void lost_focus(std::int64_t now) noexcept {
+  input::set_in_front(false);  // before the close below: nothing is granted meanwhile (D378)
   input::focus_gone();
   const grace::input::Holder before = input::capture().holder();
   if (before.kind == grace::input::Kind::menu && before.owner == 0 && before.phase == grace::input::Phase::active) {
@@ -292,6 +294,18 @@ std::uint8_t modifiers_now() noexcept {
     modifiers |= grace::input::kModAlt;
   }
   return modifiers;
+}
+
+// Whether a page key's press is meant for what has the keyboard inside the menu's holder (D378): a window with the
+// focus, a key being chosen, or a field being edited, where the key types a character (Ctrl or Alt alone makes it a
+// command, not a character; both together are AltGr).
+bool typed_into(std::uint32_t vk, std::uint8_t modifiers) noexcept {
+  if (desk::window_focused() || menu::awaiting_key()) {
+    return true;
+  }
+  const bool ctrl = (modifiers & grace::input::kModCtrl) != 0;
+  const bool alt = (modifiers & grace::input::kModAlt) != 0;
+  return menu::editing() && ctrl == alt && MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) != 0;
 }
 
 void handled(const Decision& decision) noexcept {
@@ -330,12 +344,11 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       // (a page key's second press, D306): GetKeyState can cost a call into Wine's server (100 us and more under Xvfb),
       // and no other message has a use for them.
       const grace::input::Holder holder = input::capture().holder();
-      const std::uint8_t modifiers = down && !repeat && key != grace::input::kNoKey &&
-                                             input::hotkeys().bound_keys().test(key) &&
-                                             (!holder.holds() || holder.kind == grace::input::Kind::menu)
-                                         ? modifiers_now()
-                                         : 0;
-      Decision decision = rules.key(key, vk, down, system, repeat, now, modifiers);
+      const bool bound = down && !repeat && key != grace::input::kNoKey && input::hotkeys().bound_keys().test(key) &&
+                         (!holder.holds() || holder.kind == grace::input::Kind::menu);
+      const std::uint8_t modifiers = bound ? modifiers_now() : 0;
+      const bool typed = bound && holder.kind == grace::input::Kind::menu && typed_into(vk, modifiers);
+      Decision decision = rules.key(key, vk, down, system, repeat, now, modifiers, typed);
       if (decision.page_key != 0 && !menu::page_key_pressed(decision.page_key)) {
         // A page key's press where the menu cannot open (D306): the game's, untouched, to its release.
         rules.refuse_page_key(key);
@@ -502,11 +515,16 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       lost_focus(now);
       return out;
     case WM_SETFOCUS:
+      input::set_in_front(true);
       input::focus_back();  // the menu, if it was away, takes input again (G40)
       return out;
     case WM_ACTIVATEAPP:
       if (wparam == FALSE) {
         lost_focus(now);
+      } else {
+        // In front again, whether or not WM_SETFOCUS follows: a game that keeps its focus to itself must not leave the
+        // menu shut for good (D378).
+        input::set_in_front(true);
       }
       return out;
     case WM_SIZE:

@@ -54,6 +54,9 @@ test("a node's image (1.31) is a picture key, or let go and the node kept, as th
   assert.equal(pictureKey("a".repeat(64)), true);
   assert.equal(pictureKey("lpt9"), false);
   assert.equal(pictureKey("lpt"), true);
+  assert.equal(pictureKey("."), false);  // a URL would take either for a folder (D377)
+  assert.equal(pictureKey(".."), false);
+  assert.equal(pictureKey("..."), true);
 });
 
 // The same cases as grace-view's graph_scene_tests.cpp, "a body in parts".

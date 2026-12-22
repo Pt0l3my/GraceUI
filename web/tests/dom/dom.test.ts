@@ -1545,10 +1545,14 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.waitForFunction(() => document.querySelectorAll("[data-section='history'] .table tbody tr").length > 0);
       // Its search goes to the space once the typing stops.
       await history.locator(".filter-bar__search").fill("Ada");
-      await page.waitForFunction(() => [...document.querySelectorAll("[data-section='history'] .table tbody tr")]
-        .every((tr) => tr.textContent?.includes("Ada Marsh")));
-      const last = host.received.filter((f) => f.t === "cmd" && f.name === "lightings.page").at(-1);
-      assert.equal((last?.args as { search?: string } | undefined)?.search, "Ada");
+      const searched = () => (host.received.filter((f) => f.t === "cmd" && f.name === "lightings.page").at(-1)
+        ?.args as { search?: string } | undefined)?.search;
+      for (let i = 0; i < 200 && searched() !== "Ada"; i++) await page.waitForTimeout(25);  // however busy the machine
+      assert.equal(searched(), "Ada");
+      await page.waitForFunction(() => {
+        const rows = [...document.querySelectorAll("[data-section='history'] .table tbody tr")];
+        return rows.length > 0 && rows.every((tr) => tr.textContent?.includes("Ada Marsh"));
+      });
     } finally {
       await close();
     }
@@ -1732,6 +1736,25 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(await log.locator("select[data-filter='level'] option").allTextContents(), ["All"]);
     } finally {
       await closeBare();
+    }
+  });
+
+  test("a setting with no effect in this version says that alone, not when it would come (D379)", async () => {
+    const demo = space("demo");
+    const settings = JSON.parse(JSON.stringify(demo.settings)) as typeof demo.settings;
+    const wicks = settings.settings.find((s) => s.key === "lantern.wicks");
+    assert.ok(wicks);
+    wicks.availability = "inert";
+    const { page, close } = await fresh([space("graceui"), { ...demo, settings }]);
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      await page.locator("[role=tab]", { hasText: "Timing" }).click();
+      const row = page.locator("[data-row='setting:lantern.wicks']");
+      await row.waitFor();
+      assert.equal(await row.locator(".badge--availability").textContent(), "No effect in this version");
+      assert.equal(await row.locator(".row__effect").count(), 0);
+    } finally {
+      await close();
     }
   });
 

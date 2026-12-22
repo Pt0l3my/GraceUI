@@ -146,6 +146,7 @@ class Capture {
   struct Handover {
     Request request{};
     Holder ended{};
+    Closed why = Closed::open_page;  // of `ended`: the claim's own reason where one came during the handover (D378)
   };
   Handover hand_to_menu(std::uint16_t owner, ReadConditions read, const void* context, std::int64_t now_ms) noexcept;
 

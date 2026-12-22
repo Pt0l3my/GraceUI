@@ -34,7 +34,9 @@ bool device_name(std::string_view name) noexcept {
 
 }  // namespace
 
-bool picture_key(std::string_view key) noexcept { return name_chars(key) && !device_name(key); }
+bool picture_key(std::string_view key) noexcept {
+  return name_chars(key) && key != "." && key != ".." && !device_name(key);
+}
 
 bool parse_picture_path(std::string_view path, PicturePath& out) noexcept {
   if (!path.starts_with(kPictureRoutePrefix)) {

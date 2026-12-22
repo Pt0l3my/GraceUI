@@ -107,6 +107,9 @@ enum class MotionSource : std::uint8_t { raw_input, direct_input };
 // (invariant 9), it closes as any close would.
 void set_menu_away() noexcept;   // the window's thread, at the focus's loss, before the menu's close
 bool menu_away() noexcept;
+// The window's thread: the game's window lost the focus, or has it again. Behind another application no holder is
+// granted, a mod's request answered not now (D378).
+void set_in_front(bool in_front) noexcept;
 void focus_back() noexcept;      // the window's thread, at WM_SETFOCUS: the next frames ask again, if it was away
 void focus_gone() noexcept;      // the window's thread, at any loss of the focus: a return not yet taken is off
 // Any thread (the window's for raw input, the game's reading thread for DirectInput), while a holder has the mouse:

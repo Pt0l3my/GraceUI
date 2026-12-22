@@ -6053,6 +6053,71 @@ void run_menu_map(const std::wstring& dll) {
         status_name(page_status), menu.open == 1 ? "open" : "CLOSED", menu.page, menu.focused, masked,
         after_second.open == 0 ? "closed" : "STILL OPEN", passed, paused.open == 0 ? "closed" : "OPEN", paused_passed);
 
+  // The key typed into a desktop's window, or into the menu's search, is that one's (D378): the menu, on the key's own
+  // page, neither closes nor moves, and the letter never reaches the game.
+  table->set_hotkey_enabled(demo.answer.consumer, page_key, 1);
+  const Connected typist = connect(table, request_for("map-typist", GRACEUI_VERSION_PACK(0, 1, 0), "Map typist",
+                                                      "panels textures holder-events windows"));
+  GraceUiWindowDesc notes{};
+  notes.size = sizeof notes;
+  notes.key = "notes";
+  notes.key_length = 5;
+  notes.width = 300;
+  notes.height = 200;
+  notes.anchor = GRACEUI_ANCHOR_CENTRE;
+  std::uint64_t notes_id = 0;
+  const GraceUiStatus notes_made = table->create_window(typist.answer.consumer, &notes, &notes_id);
+  step(10);
+  press(window, 'G', 0x22);
+  for (int i = 0; i < 100 && !(grace.menu().open == 1 && std::string_view(grace.menu().focused) == "map:isle"); ++i) {
+    step(1);  // open first: the focus it had is told while it is closed too
+  }
+  const bool menu_first = grace.menu().open == 1;
+  GraceUiInputAnswer notes_answer{};
+  notes_answer.size = sizeof notes_answer;
+  table->open_window(typist.answer.consumer, notes_id, &notes_answer);
+  step(6);
+  const int typed_before = g_seen.key_down['G'];
+  press(window, 'G', 0x22);
+  step(10);
+  int g_told = 0;
+  for (int i = 0; i < 64; ++i) {
+    GraceUiEvent event{};
+    event.size = sizeof event;
+    if (table->poll(typist.answer.consumer, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+      break;
+    }
+    g_told += event.kind == GRACEUI_EVENT_KEY && event.key == 'G' ? 1 : 0;
+  }
+  const GraceUiTestMenu while_typing = grace.menu();
+  table->hide_panel(typist.answer.consumer, notes_id);
+  step(4);
+  post_key(window, VK_OEM_2, 0x35, true, false);  // "/", with its character as TranslateMessage posts it: the search
+  PostMessageW(window, WM_CHAR, L'/', key_lparam(0x35, false, false));
+  post_key(window, VK_OEM_2, 0x35, false, false);
+  for (int i = 0; i < 100 && std::string_view(grace.menu().focused) != "search"; ++i) {
+    step(1);
+  }
+  press(window, 'G', 0x22);
+  step(10);
+  const GraceUiTestMenu in_search = grace.menu();
+  const int typed_through = g_seen.key_down['G'] - typed_before;
+  check(notes_made == GRACEUI_OK && menu_first && notes_answer.answer == GRACEUI_INPUT_GRANTED && g_told == 2 &&
+            while_typing.open == 1 && std::string_view(while_typing.page) == "demo.map" && in_search.open == 1 &&
+            std::string_view(in_search.focused) == "search" && typed_through == 0,
+        "map: its page key typed into a window or the search is theirs, not the menu's (D378)",
+        "a window over the menu: %s; G told its mod %d time(s), the menu %s on %s; G in the search: the menu %s at %s; "
+        "%d press(es) reached the game",
+        answer_name(notes_answer.answer), g_told, while_typing.open == 1 ? "open" : "CLOSED", while_typing.page,
+        in_search.open == 1 ? "open" : "CLOSED", in_search.focused, typed_through);
+  table->disconnect(typist.answer.consumer);
+  press(window, VK_ESCAPE, 0x01);  // out of the search
+  step(4);
+  press(window, VK_F5, kScanF5);
+  faded_out(game, grace);
+  table->set_hotkey_enabled(demo.answer.consumer, page_key, 0);
+  step(4);
+
   // 7. Its layers (D307 to D312): published once the menu watches them, drawn over the land with their legend; F walks
   // them, the arrows to the harbour-mouth lamp, Enter shows its detail under the map; the menu's close tells the mod
   // the isle was seen, and for how long.
@@ -6914,6 +6979,81 @@ void run_desktop(const std::wstring& dll) {
   check(grace.setting("ui.menu.layout") == "\"full\"" && full.layout == 0 && full.area[0] == 0 && full.area[2] == 1920,
         "desktop: full screen again", "ui.menu.layout %s; the menu in %.0f,%.0f %.0fx%.0f",
         grace.setting("ui.menu.layout").c_str(), full.area[0], full.area[1], full.area[2], full.area[3]);
+
+  // 13. A press's release goes to the window that saw it, wherever the focus is by then (D378): A held in the window
+  // while a click gives the menu the focus; and a key held on the menu while a window opens is never that window's.
+  open(one, first);
+  window_events(one.me);
+  const auto keys_told = [](const std::vector<GraceUiEvent>& events, std::uint32_t vk, std::uint32_t pressed) {
+    int count = 0;
+    for (const GraceUiEvent& e : events) {
+      count += e.kind == GRACEUI_EVENT_KEY && e.key == vk && e.pressed == pressed ? 1 : 0;
+    }
+    return count;
+  };
+  post_key(window, 'A', 0x1E, true, false);
+  const std::vector<GraceUiEvent> held_a = window_events(one.me);
+  mouse(WM_MOUSEMOVE, 40, 1000);
+  frames(game, 2);
+  mouse(WM_LBUTTONDOWN, 40, 1000, MK_LBUTTON);
+  mouse(WM_LBUTTONUP, 40, 1000);
+  window_events(one.me);  // unfocused
+  const bool on_menu = grace.desktop().focused == 0;
+  post_key(window, 'A', 0x1E, false, false);
+  const std::vector<GraceUiEvent> let_go_a = window_events(one.me);
+  table->hide_panel(one.me, first);
+  window_events(one.me);
+  post_key(window, 'S', 0x1F, true, false);
+  frames(game, 4);
+  open(one, first);
+  window_events(one.me);
+  post_key(window, 'S', 0x1F, true, true);
+  post_key(window, 'S', 0x1F, false, false);
+  frames(game, 6);
+  const std::vector<GraceUiEvent> not_its = drain(one.me);
+  check(keys_told(held_a, 'A', 1) == 1 && on_menu && keys_told(let_go_a, 'A', 0) == 1 &&
+            keys_told(not_its, 'S', 0) == 0 && keys_told(not_its, 'S', 1) == 0,
+        "desktop: a release goes to the window that saw the press (D378)",
+        "A down: told %d; the focus on the menu: %s; A up: told %d; S held from the menu: %d repeat(s), "
+        "%d release(s) told",
+        keys_told(held_a, 'A', 1), on_menu ? "yes" : "NO", keys_told(let_go_a, 'A', 0), keys_told(not_its, 'S', 1),
+        keys_told(not_its, 'S', 0));
+
+  // 14. An Alt+Tab with the window open and a key held in it: the key's release is told; a window a mod opens meanwhile
+  // is answered not now, the kept window stays, and the return finds it open (D378, G40).
+  drain(one.me);
+  post_key(window, 'D', 0x20, true, false);
+  window_events(one.me);
+  const HWND other = CreateWindowExW(0, L"GraceHarness", L"other", WS_OVERLAPPEDWINDOW, 700, 400, 200, 120, nullptr,
+                                     nullptr, GetModuleHandleW(nullptr), nullptr);
+  ShowWindow(other, SW_SHOW);
+  SetForegroundWindow(other);
+  SetFocus(other);
+  pump_messages();
+  const std::vector<GraceUiEvent> away_events = window_events(one.me);
+  const GraceUiInputAnswer behind = open(one, first);
+  frames(game, 4);
+  const std::vector<GraceUiEvent> behind_events = drain(one.me);
+  const std::uint32_t kept_open = grace.desktop().open;
+  DestroyWindow(other);
+  cursor_into(window);
+  pump_messages();
+  for (int i = 0; i < 100 && grace.menu().open == 0; ++i) {
+    frames(game, 1);
+  }
+  frames(game, 4);
+  const GraceUiTestDesktop returned = grace.desktop();
+  const std::vector<GraceUiEvent> returned_events = drain(one.me);
+  check(keys_told(away_events, 'D', 0) == 1 && behind.answer == GRACEUI_INPUT_NOT_NOW &&
+            behind.why == GRACEUI_NOT_NOW_NOT_READY && kept_open == 1 && returned.open == 1 &&
+            returned.focus == first && !has(away_events, GRACEUI_WINDOW_CLOSED) && !has(behind_events, GRACEUI_WINDOW_CLOSED) &&
+            !has(returned_events, GRACEUI_WINDOW_CLOSED),
+        "desktop: an Alt+Tab with a window open (D378)",
+        "away: D's release told %d time(s), %s; open_window behind another app: %s (why %u), %u kept; back: %u open, "
+        "focus %s, told %s",
+        keys_told(away_events, 'D', 0), describe_events(away_events).c_str(), answer_name(behind.answer), behind.why,
+        kept_open, returned.open, returned.focus == first ? "the window" : "NOT IT",
+        describe_events(returned_events).c_str());
   press(window, VK_F5, kScanF5);
   frames(game, 4);
 }
@@ -11176,6 +11316,19 @@ void run_menu_away(const std::wstring& dll) {
   check(after_danger.open == 0 && after_input.holder_kind == 0, "menu away: danger while away closes it",
         "after danger while away and the focus's return: menu %s, holder %u",
         after_danger.open == 1 ? "OPEN AGAIN" : "closed", after_input.holder_kind);
+
+  // 5. The application told it is behind, then in front, and no WM_SETFOCUS with it: nothing opens behind, and the menu
+  // opens again in front (D378).
+  SendMessageW(window, WM_ACTIVATEAPP, FALSE, 0);
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+  const bool behind = grace.menu().open == 1;
+  SendMessageW(window, WM_ACTIVATEAPP, TRUE, 0);
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+  const bool in_front = grace.menu().open == 1;
+  check(!behind && in_front, "menu away: no menu behind, and one in front again without a focus message (D378)",
+        "F5 after WM_ACTIVATEAPP off: %s; after it on: %s", behind ? "OPEN" : "closed", in_front ? "open" : "CLOSED");
 }
 
 // ---- G42: the menu's focus ring shows after a key or the pad and goes with the mouse; the focus stays. Read from the

@@ -22,7 +22,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `label`, `help` | Its row's label (at most 128) and its help, which ends with the default as the view words it |
 | `synonyms` | Other words search finds it by |
 | `home` | The one page whose `settings` block shows it |
-| `effect` | When a change takes hold: `now`, `next_moment`, `next_request` or `next_launch`, shown as a faint word |
+| `effect` | When a change takes hold: `now`, `next_moment`, `next_request` or `next_launch`, shown as a faint word; an `inert` setting shows none |
 | `availability` | `live`; `later` (locked, "Later version"); `inert` ("No effect in this version"); `check:<id>` ("Waits on a game check"); `version:<x.y>` ("Takes effect in vX.Y"); `requires:<key>` ("Off because … is off") |
 | `locked` | It does not change in this version |
 | `sensitive` | It is set or reset from this PC alone, never from a paired device (1.8) |

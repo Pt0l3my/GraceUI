@@ -160,6 +160,7 @@ Capture::Handover Capture::hand_to_menu(std::uint16_t owner, ReadConditions read
   std::atomic_thread_fence(std::memory_order_seq_cst);
   const Closed ends = ending(read(context));
   if (ends != Closed::none) {
+    out.why = ends;  // the caller's holder ends as the claim would have ended it, its page never opened
     const Holder menu = close(ends, now_ms, out.request.holder.generation);
     out.request = {Answer::not_now, ends == Closed::danger    ? NotNow::danger
                                     : ends == Closed::loading ? NotNow::loading

@@ -29,7 +29,8 @@ test("a lost connection is stale, and tried again after its delay", async () => 
   let made = 0;
   const session = new Session({ transport: () => (made++, ending("lost")), reconnectDelay: (n) => (n < 2 ? 5 : null) });
   await session.start();
-  await tick(60);
+  for (let i = 0; i < 200 && (made < 3 || session.connection.value !== "lost"); i++) await tick(10);  // a busy machine
+  await tick(30);  // and none after them
   assert.equal(session.connection.value, "lost");
   assert.equal(made, 3, "the first try and two more");
   session.stop();

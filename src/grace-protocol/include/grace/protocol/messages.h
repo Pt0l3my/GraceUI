@@ -17,13 +17,13 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 31;
-inline constexpr std::string_view kProtocolVersion = "1.31";
+inline constexpr std::uint32_t kProtocolMinor = 32;
+inline constexpr std::string_view kProtocolVersion = "1.32";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
 inline constexpr std::size_t kCommandsPerSecond = 20;
-inline constexpr std::size_t kSubscriptions = 32;
+inline constexpr std::size_t kSubscriptions = 96;
 inline constexpr std::size_t kRowsPerBatch = 100;
 inline constexpr std::size_t kCommandQueue = 32;
 inline constexpr std::size_t kUploadMax = 33554432;

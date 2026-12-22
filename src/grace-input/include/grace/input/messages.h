@@ -66,9 +66,11 @@ class MessageRules {
   void refuse_page_key(Key key) noexcept;
 
   // WM_KEYDOWN, WM_KEYUP and their system forms. `repeat` is bit 30 of a key-down's lParam (the key was already down);
-  // `modifiers` the Ctrl, Shift and Alt keys held as the message came (kModCtrl and the rest).
+  // `modifiers` the Ctrl, Shift and Alt keys held as the message came (kModCtrl and the rest). `typed`: the press is
+  // meant for what has the keyboard inside the menu's holder, a desktop's window, a field being edited or a key being
+  // chosen (D378), so a page key's press (D306) is that one's as any other key's is.
   Decision key(Key key, std::uint32_t vk, bool down, bool system, bool repeat, std::int64_t now_ms,
-               std::uint8_t modifiers = 0) noexcept;
+               std::uint8_t modifiers = 0, bool typed = false) noexcept;
 
   // A character for the holder (WM_CHAR, WM_UNICHAR, an ANSI window's WM_IME_CHAR), by the key that made it, or kNoKey.
   Decision character(Key key) noexcept;

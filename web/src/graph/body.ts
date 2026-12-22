@@ -19,10 +19,11 @@ const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
 /**
  * A picture key of a space's (1.31, D369's rule, as grace-pictures' valid_key): 1 to 64 of a-z, 0-9, '.', '_' and '-',
- * and not a name Windows keeps for a device before its first '.'.
+ * not "." or "..", which a URL would take for a folder, and not a name Windows keeps for a device before its first '.'.
  */
 export function pictureKey(v: Json | undefined): v is string {
-  return typeof v === "string" && PICTURE_KEY.test(v) && !DEVICE.test(v.split(".", 1)[0] ?? "");
+  return typeof v === "string" && PICTURE_KEY.test(v) && v !== "." && v !== ".." &&
+         !DEVICE.test(v.split(".", 1)[0] ?? "");
 }
 
 export interface GraphKind {

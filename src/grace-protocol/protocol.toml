@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 31 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 32 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -54,12 +54,13 @@ protocol = { major = 1, minor = 31 }  # 1.1 (D172): result.detail; a stream clea
                                      # detail family (proposal 0021, D368)
                                      # 1.31: a node's image, a picture key of its space's shown as its face, and a
                                      # document's quotation (proposal 0021 §3.4 and §2.7, D370, D372)
+                                     # 1.32: a space's topics, 128 at the most and not 64 (D379)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
 frame_to_page = 262144        # bytes of a frame to a page: one state payload at most 256 KiB
 commands_per_second = 20      # per connection
-subscriptions = 32            # per connection
+subscriptions = 96            # per connection: a graph's 64 parts (D364) and 32 more (D377)
 rows_per_batch = 100          # a stream batch
 command_queue = 32            # each space's
 upload_max = 33554432         # bytes of one uploaded file, 32 MiB (EST; §7.2 item 18, G28)
@@ -496,7 +497,7 @@ fields = [
   { name = "minor", type = "u32" },
   { name = "categories", type = "list.type.category", max = 16 },
   { name = "pages", type = "list.type.page", max = 128 },
-  { name = "topics", type = "list.type.topic_info", max = 64 },
+  { name = "topics", type = "list.type.topic_info", max = 128 },  # 64 before 1.32 (D379)
   { name = "commands", type = "list.id", max = 64 },
   { name = "slow_commands", type = "list.id", max = 8, optional = true, since = 6 },  # 1.6 (D216): answered within 90 s, not 10
   { name = "sensitive_commands", type = "list.id", max = 16, optional = true, since = 8 },  # 1.8 (D221): from this PC alone, never a paired device

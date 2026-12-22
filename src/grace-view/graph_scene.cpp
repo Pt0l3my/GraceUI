@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -349,7 +350,8 @@ int graph_pick(const std::vector<GraphOnScreen>& at, const std::vector<bool>& sh
 }
 
 void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& shown,
-                const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out, float cell) {
+                const std::vector<GraphLinkAt>& links, int focus, std::uint32_t budget, GraphPlan& out, float cell,
+                GraphCosts costs) {
   const std::size_t n = at.size();
   out.node.assign(n, GraphLook::none);
   out.as.assign(n, kGraphNoNode);
@@ -429,12 +431,12 @@ void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& s
     out.vertices += kGraphDotNode;
   }
   for (std::size_t k = 0; k < fit; ++k) {
-    if (out.vertices + (kGraphWholeNode - kGraphDotNode) <= for_nodes) {
+    if (out.vertices + (costs.whole - kGraphDotNode) <= for_nodes) {
       out.node[kept[k]] = GraphLook::whole;
-      out.vertices += kGraphWholeNode - kGraphDotNode;
-    } else if (out.vertices + (kGraphDiscNode - kGraphDotNode) <= for_nodes) {
+      out.vertices += costs.whole - kGraphDotNode;
+    } else if (out.vertices + (costs.disc - kGraphDotNode) <= for_nodes) {
       out.node[kept[k]] = GraphLook::disc;
-      out.vertices += kGraphDiscNode - kGraphDotNode;
+      out.vertices += costs.disc - kGraphDotNode;
     } else {
       break;
     }
@@ -603,6 +605,18 @@ void graph_plan(const std::vector<GraphOnScreen>& at, const std::vector<bool>& s
   }
   std::stable_sort(out.order.begin(), out.order.end(),
                    [&](std::size_t a, std::size_t b) { return at[a].depth > at[b].depth; });
+}
+
+std::uint32_t graph_share(std::vector<std::uint32_t>& characters) noexcept {
+  const std::size_t most = std::min(characters.size(), kGraphLabels);
+  std::partial_sort(characters.begin(), characters.begin() + static_cast<std::ptrdiff_t>(most), characters.end(),
+                    std::greater<>());
+  std::uint32_t words = 0;
+  for (std::size_t i = 0; i < most; ++i) {
+    words += 24 + 4 * characters[i];
+  }
+  const std::uint32_t over = words > kGraphLabelVertices ? words - kGraphLabelVertices : 0;
+  return std::max(kGraphVertices / 3, kGraphVertices - std::min(over, kGraphVertices));
 }
 
 void graph_place_labels(const std::vector<GraphOnScreen>& at, const std::vector<bool>& shown,

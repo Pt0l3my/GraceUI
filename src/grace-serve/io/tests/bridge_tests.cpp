@@ -1,7 +1,7 @@
 // bridge_tests.cpp: the server security suite's WebSocket half (§9.1), with two spaces, GraceUI's own and the demo
 // space: the upgrade's checks, the ticket (missing, stale, reused, late), welcome, per-space isolation (a page reaches
 // only the spaces welcome named, and no topic or command of another space: invariant 3), pushes to the watching
-// connections, results to the asking one alone, the limits (20 messages a second, 32 subscriptions, 32 commands queued
+// connections, results to the asking one alone, the limits (20 messages a second, 96 subscriptions, 32 commands queued
 // per space, 3 bad messages), pings, a third WebSocket superseding the oldest, and errors that echo no payload.
 #include <doctest/doctest.h>
 
@@ -47,7 +47,7 @@ TEST_CASE("hello with a ticket: welcome names both spaces, the protocol and an o
   const std::string cookie = fixture.cookie();
   WsClient ws;
   REQUIRE(ws.join(fixture.port, cookie, fixture.ticket(cookie), &welcome));
-  CHECK(welcome["protocol"] == "1.31");
+  CHECK(welcome["protocol"] == "1.32");
   CHECK(welcome["graceui"] == "0.2.0");
   REQUIRE(welcome["spaces"].size() == 2);
   CHECK(welcome["spaces"][0]["id"] == "graceui");
@@ -509,12 +509,12 @@ TEST_CASE("bad messages: each answered bad_message without its payload; the thir
   }
 }
 
-TEST_CASE("32 subscriptions a connection") {
+TEST_CASE("96 subscriptions a connection: a graph's 64 parts and 32 more (D377)") {
   Fixture fixture;
   SpaceDescription many;
   many.info.id = "many";
   many.info.name = "Many topics";
-  for (int i = 0; i < 40; ++i) {
+  for (int i = 0; i < 100; ++i) {
     grace::protocol::TopicInfo topic;
     topic.id = "topic." + std::to_string(i);
     topic.shape = grace::protocol::TopicShape::state;
@@ -522,7 +522,7 @@ TEST_CASE("32 subscriptions a connection") {
   }
   TestSpace space(fixture.server, many, Json::object());
   const std::unique_ptr<WsClient> ws = fixture.join();
-  for (std::uint32_t i = 0; i < 33; ++i) {
+  for (std::uint32_t i = 0; i <= grace::protocol::kSubscriptions; ++i) {
     ws->send_json(sub("many", "topic." + std::to_string(i), i));
     std::this_thread::sleep_for(55ms);  // within 20 a second
   }
@@ -535,10 +535,11 @@ TEST_CASE("32 subscriptions a connection") {
       refusal = next;
     }
   }
-  CHECK(states == 32);
+  CHECK(grace::protocol::kSubscriptions == 96);
+  CHECK(states == 96);
   REQUIRE(refusal.has_value());
   CHECK((*refusal)["code"] == "not_now");
-  CHECK((*refusal)["detail"] == "sub 32: this view watches 32 topics already");
+  CHECK((*refusal)["detail"] == "sub 96: this view watches as many topics as it may already");
   fixture.server.stop();  // before `space` goes
 }
 

@@ -132,6 +132,15 @@ While it has the focus, its keys (`GRACEUI_EVENT_KEY`), characters (`GRACEUI_EVE
 comes while it is over the window, or holding it after a press there, in its content's pixels. They come whatever
 holder the mod has or has not, and whether or not it asked for a holder's events: a window's events are the window's.
 
+Every press a window sees has its release, to the same window (since 0.2.141): a key or a pad button let go once the
+focus is elsewhere is still told, with the window's `panel_id`; every mouse button pressed while one is held in the
+window is the window's until the last is let go; and at an Alt+Tab, which takes the releases elsewhere, they are told
+at once. A key held since before the window had the focus is never its own, neither its repeats nor its release. A
+window that closes is told that alone.
+
+`open_window` is answered not now, `GRACEUI_NOT_NOW_NOT_READY`, while the game's window is not in front (since
+0.2.141); the windows the player left open wait for the return.
+
 A mod with a context of Dear ImGui's for each window feeds each event to the context of the window it names.
 `graceui::imgui::feed` takes a window's events as it takes a holder's, and clears what was held when its window loses
 the focus or closes; following its size is the mod's:

@@ -30,6 +30,9 @@ TEST_CASE("a key is 1 to 64 of a-z, 0-9, '.', '_' and '-', and no device's name"
   CHECK_FALSE(valid_key("a/b"));
   CHECK_FALSE(valid_key("a\\b"));
   CHECK_FALSE(valid_key("a b"));
+  CHECK_FALSE(valid_key("."));  // a path's own names (D377)
+  CHECK_FALSE(valid_key(".."));
+  CHECK(valid_key("..."));
   CHECK_FALSE(valid_key("a:b"));
   CHECK_FALSE(valid_key(std::string("a\0b", 3)));
   for (const char* device : {"con", "prn", "aux", "nul", "com1", "lpt9", "nul.x", "com0.thumb"}) {

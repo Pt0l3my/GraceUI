@@ -1421,6 +1421,17 @@ static int valid_window_key(const char* key, uint64_t length) {
   return 1;
 }
 
+/* A window's title: no control character (GraceUI itself also refuses bytes that are not UTF-8). */
+static int title_plain(const char* title, uint64_t length) {
+  uint64_t i;
+  for (i = 0; i < length; ++i) {
+    if ((unsigned char)title[i] < 0x20 || title[i] == 0x7F) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static GraceUiStatus mock_create_window(GraceUiConsumer consumer, const GraceUiWindowDesc* window,
                                         uint64_t* panel_id) {
   MockMod* mod;
@@ -1432,7 +1443,8 @@ static GraceUiStatus mock_create_window(GraceUiConsumer consumer, const GraceUiW
     int taken = 0;
     if (panel_id == NULL || window == NULL || !fits(window->size, sizeof(GraceUiWindowDesc)) ||
         (window->flags & ~flags) != 0 || window->reserved != 0 || window->title_length > 64 ||
-        (window->title_length != 0 && window->title == NULL) || !valid_window_key(window->key, window->key_length) ||
+        (window->title_length != 0 && window->title == NULL) || !title_plain(window->title, window->title_length) ||
+        !valid_window_key(window->key, window->key_length) ||
         !window_size_valid(window->width, 0) || !window_size_valid(window->height, 0) ||
         !window_size_valid(window->min_width, 1) || !window_size_valid(window->min_height, 1) ||
         !window_size_valid(window->max_width, 1) || !window_size_valid(window->max_height, 1) ||
@@ -1652,6 +1664,9 @@ static GraceUiStatus mock_capture(GraceUiConsumer consumer, const GraceUiCapture
   uint64_t made = 0;
   uint32_t side = 0;
   if (status == GRACEUI_OK && (request == NULL || ticket == NULL || !fits(request->size, sizeof *request))) {
+    status = GRACEUI_REFUSED;
+  }
+  if (status == GRACEUI_OK && request->size >= sizeof *request && request->reserved118 != 0) {
     status = GRACEUI_REFUSED;
   }
   if (status == GRACEUI_OK && (request->flags & GRACEUI_CAPTURE_BYTES) != 0) {

@@ -189,14 +189,19 @@ class Desktop {
   Hit hit(float px, float py) const noexcept;
   // The pointer (the mouse, or the pad's virtual pointer). A press brings the window under it to the front and focuses
   // it (the menu, on its ground); on a title bar or the windowed area's title bar it starts a drag, on a grip a resize,
-  // on a close button a close that its release completes over it; on a window's content it is the window's, which
-  // holds the pointer until the release. A move drags or resizes, else goes to what holds the pointer or lies under
-  // it; the wheel goes to what lies under it.
+  // on a close button a close that its release completes over it; on a window's content, or on the menu's ground, it is
+  // that one's, which holds the pointer, and every other button pressed meanwhile, until the last of them is let go
+  // (D378). A move drags or resizes, else goes to what holds the pointer or lies under it; a release goes where its
+  // press went, or nowhere; the wheel goes to what lies under it.
   Route press(float px, float py, std::uint32_t button) noexcept;
   Route move(float px, float py) noexcept;
   Route release(float px, float py, std::uint32_t button) noexcept;
   Route wheel(float px, float py) const noexcept;
   bool dragging() const noexcept { return drag_ != Drag::none; }
+  // The releases no message will bring (an Alt+Tab): the next one a window is owed, at the pointer's last place, or
+  // false; then every drag ended, a moved window's place kept, and the menu's hold let go.
+  bool next_owed(Route& out, std::uint32_t& button) noexcept;
+  void let_go() noexcept;
 
   // The keyboard and the pad go to what has the focus. Escape closes the focused window unless it takes Escape (then
   // it is the window's); on the menu it is the menu's.
@@ -205,7 +210,8 @@ class Desktop {
   // The pad's cycle: the menu, then the open windows in the order they opened; `step` +1 or -1.
   void cycle(int step) noexcept;
   // The pad moves the focused window, or the windowed area when the menu has the focus: a stick's x and y (-1 to 1)
-  // for `ms` milliseconds, past its dead zone.
+  // for `ms` milliseconds, past its dead zone. Its place is kept once the stick is back at rest (a call with it there),
+  // not at each step of the way (D378).
   void nudge(float stick_x, float stick_y, float ms) noexcept;
   // The pad's virtual pointer (ui.pad.virtual_mouse): moved by the left stick, kept within the area; it starts at the
   // area's centre.
@@ -218,6 +224,7 @@ class Desktop {
 
  private:
   static constexpr std::size_t kMenu = kMaxWindows;  // focus_ on the menu
+  static constexpr std::size_t kNobody = kMaxWindows + 1;
   struct Window {
     bool used = false;
     bool open = false;
@@ -258,6 +265,8 @@ class Desktop {
   void emit(Event::Kind kind, const Window& w, Why why = Why::mod) noexcept;
   Route to_window(std::size_t slot, float px, float py) const noexcept;
   Route under(float px, float py) const noexcept;
+  Route to_menu(float px, float py) const noexcept;
+  void nudge_rests() noexcept;
 
   float display_w_ = 0;
   float display_h_ = 0;
@@ -277,6 +286,9 @@ class Desktop {
   float drag_dy_ = 0;
   float drag_px_ = 0;  // where the press was
   float drag_py_ = 0;
+  std::uint8_t held_ = 0;       // the buttons down in the window that holds the pointer (Drag::client), by bit
+  std::uint8_t menu_held_ = 0;  // ... and on the menu's ground, which then holds it
+  std::size_t nudged_ = kNobody;  // what a nudge moves until the stick rests: a window, or kMenu for the area
   float pointer_x_ = 0;
   float pointer_y_ = 0;
   bool pointer_placed_ = false;

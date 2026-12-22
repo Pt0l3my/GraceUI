@@ -503,9 +503,7 @@ GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& req
     // For its bytes (ABI 1.18, D373): a mod built for 1.18, whose poll holds the length and which has take_capture;
     // no key read; its longer side as asked (0, or a request too small to hold it, asks 1,280).
     std::uint32_t side = 0;
-    const std::uint32_t asked =
-        request.size >= offsetof(GraceUiCaptureRequest, longest_side) + sizeof request.longest_side ? request.longest_side
-                                                                                                      : 0;
+    const std::uint32_t asked = request.longest_side;  // 0 from a request too small to hold it, as read_in filled it
     if (info.abi_minor < 18 || (request.flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_BYTES)) != 0 ||
         !grace::pictures::bytes_side(asked, side)) {
       refused("capture", "a bytes capture from a mod built before ABI 1.18, or whose flags or side are not valid");
@@ -873,8 +871,11 @@ GraceUiStatus set_caret(GraceUiConsumer consumer, std::uint64_t panel, float x, 
     refused("set_caret", "a caret that is not finite, or a panel not the mod's");
     return GRACEUI_REFUSED;
   }
-  if (input::capture().holder().owner != owner) {
-    return GRACEUI_OK;  // only the holder's caret counts: a mod's field has none while it does not hold input
+  // Only the caret of what has the keyboard counts: the holder's, or the focused window's mod's while the desktop holds
+  // input (D378). A mod's field has none otherwise.
+  const std::uint32_t focused = desk::focused_owner();
+  if (focused != 0 ? focused != owner : input::capture().holder().owner != owner) {
+    return GRACEUI_OK;
   }
   if (height <= 0.0f) {
     input::set_mod_caret(static_cast<std::uint16_t>(owner), 0, 0, 0);
