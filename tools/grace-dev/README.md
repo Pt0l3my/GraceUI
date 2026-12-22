@@ -155,6 +155,18 @@ tab-separated, with nothing published but a flow's step, every folded section an
 first showed (`grace-view`'s `structure_dump`, `structure.h`). The browser view's space check writes the same lines with
 `--structure`, and with `--golden` over grace-dev's output fails where the two views disagree, naming the first line.
 
+```sh
+build-linux/bin/grace-dev --cut-words tidepool --space-dir path/to/tidepool --increment 0.3 --fonts path/to/GraceUI/fonts
+build-linux/bin/grace-dev --cut-words demo --fonts build-linux/bin/fonts --size 1280x800 --scale 1.35 --plain-text
+```
+
+`--cut-words SPACE` lists the words the in-game menu cuts short (D380): every page and tab laid out at `--size` (1920x1080
+by default) and `--scale`, walked to every focus stop with its folded parts opened and its fixtures published, with the
+true widths of GraceUI's own faces, read from the fonts folder `--fonts` names. Each text that ends in "…" for want of
+room is a line: its page, the room and the whole width in pixels, and the words; a last line counts them. A master list's
+second line is left out, as it sums up what the detail beside it shows. It exits with 0 if there are none, 1 if there are
+any and 2 for a bad argument. `--plain-text` measures with GraceUI's Plain text on.
+
 The C mock of the ABI and a consumer played over it come later, with the ABI's protocol slots (D169).
 
 ## Its tests

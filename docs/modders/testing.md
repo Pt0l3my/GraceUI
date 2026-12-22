@@ -11,6 +11,7 @@ GraceUI itself, and the example mods with it, on Windows.
 | The space check | A space folder as the browser view draws it, dumped for a golden of the mod's own | `npm run -s check:space` in `web/` |
 | grace-dev | A space folder served to a browser on loopback, a scenario of states and answers played, a page's in-game layout dumped | `tools/grace-dev/` |
 | The views' agreement | Every page's structure in the game's menu and in the browser view, with nothing published: each control's name, label, value and state, in order, the rail and the top bar (U6, D334; GraceUI's own pages are also compared with their data published, D336) | `grace-dev --structure SPACE --space-dir DIR > s.txt`, then `npm run -s check:space -- DIR --structure --golden s.txt` |
+| The words cut short | Every text of a space's pages that the in-game menu would end in "…", with GraceUI's own faces' widths, at a size and a Menu size (0.2.142, D380) | `grace-dev --cut-words SPACE --space-dir DIR --fonts GraceUI/fonts` |
 | The mock of the ABI | The mod's own code: its connect, its frames, its answers, its hotkeys and notices (D285) | `src/graceui-mock/` |
 
 ## The mock of the ABI

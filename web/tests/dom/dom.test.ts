@@ -1758,6 +1758,38 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a choice whose labels need more than an equal part each: a wider part, then a second row, none cut (D380)", async () => {
+    const demo = space("demo");
+    const labelled = async (labels: string[]) => {
+      const settings = JSON.parse(JSON.stringify(demo.settings)) as typeof demo.settings;
+      const colour = settings.settings.find((s) => s.key === "lantern.colour");
+      assert.ok(colour?.choices);
+      colour.choices.forEach((c, i) => { c.label = labels[i] ?? c.label; });
+      const { page, close } = await fresh([space("graceui"), { ...demo, settings }]);
+      try {
+        await openFromRail(page, "lanterns", "demo.behaviour");
+        const parts = page.locator("[data-row='setting:lantern.colour'] .segmented__part");
+        await parts.first().waitFor();
+        return await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(
+          "[data-row='setting:lantern.colour'] .segmented__part")].map((e) => {
+            const r = e.getBoundingClientRect();
+            return { top: Math.round(r.top), width: Math.round(r.width), cut: e.scrollWidth > e.clientWidth + 1 };
+          }));
+      } finally {
+        await close();
+      }
+    };
+    const even = await labelled(["Gold", "Red", "Blue"]);
+    assert.equal(new Set(even.map((p) => p.top)).size, 1);
+    assert.ok(Math.max(...even.map((p) => p.width)) - Math.min(...even.map((p) => p.width)) <= 2, "equal parts");
+    const wide = await labelled(["A warm gold flame, rather tall", "Red", "Blue"]);
+    assert.equal(new Set(wide.map((p) => p.top)).size, 1);
+    assert.ok(wide[0]!.width > wide[1]!.width + 20, "the long label takes what it needs");
+    const rows = await labelled(["A warm gold flame, rather tall", "A deep red flame, unsteady", "Blue"]);
+    assert.equal(new Set(rows.map((p) => p.top)).size, 2);
+    assert.deepEqual([...even, ...wide, ...rows].filter((p) => p.cut), []);
+  });
+
   test("a report's Copy and Save: the space's text on the clipboard, a download of it, nothing sent; greyed while " +
        "blocked; neither on a paired device (D263)", async () => {
     const demo = space("demo");

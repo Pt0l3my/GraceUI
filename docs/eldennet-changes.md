@@ -3044,3 +3044,21 @@ past one frame. Your K39 is built too: the scoped graph.
   - An `inert` setting shows "No effect in this version" alone, in both views.
 - **For EldenNet.** Nothing else to build. If the chat box retries a not-now answer on its own, let it wait for the game's
   focus rather than ask each frame. The pin is yours to move when it suits.
+
+## 172. Words the in-game menu cut short, shown whole (2026-12-22, D380; 0.2.142, protocol 1.32 and ABI 1.20 unchanged)
+
+- **What was wrong.** An audit of your pages at 1ed907c7 with GraceUI's own faces' widths found 15 texts the menu
+  ended in "…" at 1080p and 27 at a Menu size of 1.5, and 5 on GraceUI's own pages. Among yours: Memories' "Everything
+  ... remembers of this journey", at 290 of its 721 pixels; the preset's choices on AI › Models and Providers ("Cloud
+  budget, on OpenRouter"); the descriptions of Related links beside a list. The browser view cut only the choices.
+- **What changed.** Nothing of yours needs changing: all of them are whole now at 1080p, on a Deck, at 1.5, on a wide
+  screen and in Plain text. A table's cell wraps and its row grows (at most six lines); a table of one column has the
+  row's whole width; a Related link's description wraps; a choice whose labels need more takes wider segments, then a
+  second row of them; a refusal's words wrap. A paragraph no longer loses a full line's last letters.
+- **For EldenNet.** Your in-game page goldens change where a cell, a link or a choice was cut in the fake face, which is
+  wider than the real one: write them anew at the pin and read the difference. On 0.2.141 already, one golden differs:
+  `characters.journey.world`, where grace-dev, which has no sprites, draws a node without its small icon (D376); the
+  game draws it from the atlas as before.
+- **For your own check.** `grace-dev --cut-words eldennet --space-dir <a state's folder> --increment 0.3 --fonts
+  <GraceUI>/fonts [--size 1280x800 --scale 1.35] [--plain-text]` lists each text the menu would cut, with its page and
+  its width, and exits with 1 if there are any.
