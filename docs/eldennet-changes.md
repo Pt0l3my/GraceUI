@@ -3224,3 +3224,5 @@ past one frame. Your K39 is built too: the scoped graph.
 - **The base "none"** (D95). With no image anywhere the land is styled from its heights alone, so there answer the
   heights outside the map as not shown (`GRACEUI_HEIGHT_NOT_SHOWN`), or that land shows.
 - GraceUI's demo space has such an edge: its isle ends in a round one, its corner tiles answered none.
+- **The scope's chooser** (your K432). It gives way where the top bar has no room for its longest choice, so a long label
+  no longer makes a phone's page scroll sideways; the list it opens says each choice whole.

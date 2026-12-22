@@ -1648,6 +1648,19 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(pages().at(-1)?.scope, "autumn");
       await page.locator("[data-section='season'] .kv__value", { hasText: "20" }).waitFor();
       assert.deepEqual(await violations(page), []);
+      // A space's long choice (EldenNet's K432) is cut in the bar, not the page widened, on a phone and beside it.
+      const size = page.viewportSize()!;
+      await scope.evaluate((s: HTMLSelectElement) => {
+        s.options[1]!.textContent = "Save slot 3, the second journey, forty-one hours, last lit on the twentieth of December";
+      });
+      for (const width of [390, 820, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [page_, right] = await scope.evaluate((s) => [document.documentElement.scrollWidth,
+          s.closest(".topbar__scope")!.getBoundingClientRect().right]);
+        assert.equal(page_, width, `no page scrolls sideways at ${width}`);
+        assert.ok(right! <= width, `the chooser ends within the window at ${width}: ${right}`);
+      }
+      await page.setViewportSize(size);
       // A page with no scope has no chooser.
       await openFromRail(page, "records", "demo.lamps");
       assert.equal(await page.locator("select[data-scope]").count(), 0);

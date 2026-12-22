@@ -726,8 +726,11 @@ ul, ol {
   color: var(--ink-body);
 }
 
-/* The top bar's scope (D254): its label, then a select of its choices drawn as the control's own words. */
+/* The top bar's scope (D254): its label, then a select of its choices drawn as the control's own words. A select is as
+   wide as its longest choice, so it gives way where the bar has no room for that: the list it opens says each whole. */
 .topbar__scope {
+  min-width: 0;
+  max-width: 22rem;
   padding-right: var(--space-4);
 }
 
@@ -736,6 +739,8 @@ ul, ol {
 }
 
 .topbar__select {
+  min-width: 0;
+  max-width: 100%;
   height: 28px;
   padding: 0 var(--space-4);
   background: transparent;
