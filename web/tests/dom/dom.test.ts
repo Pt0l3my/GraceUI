@@ -17,7 +17,7 @@ import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { accessibilityProblems, DIST, launch, lowContrast, openFromRail, openPage, unfoldAll,
          violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
-import { sideways } from "../support/narrow.ts";
+import { railIs, sideways } from "../support/narrow.ts";
 import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
@@ -167,8 +167,15 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const { page, problems, close } = await fresh();
     try {
       // First paint on loopback, the faces loaded before it (D341): Chromium's first contentful paint.
-      const firstPaint = await page.evaluate(() =>
-        performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? -1);
+      // The entry is recorded a moment after the paint it times, so it is waited for; its time is the paint's own.
+      const firstPaint = await page.evaluate(() => new Promise<number>((done) => {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntriesByName("first-contentful-paint")) {
+            done(entry.startTime);
+          }
+        }).observe({ type: "paint", buffered: true });
+        setTimeout(() => done(-1), 5000);
+      }));
       assert.ok(firstPaint > 0 && firstPaint <= 1000, `first contentful paint at ${firstPaint} ms (budget 1000 ms)`);
       // Every page of both spaces, opened from the rail: from the click to the frame after its page is drawn.
       const categories = await page.locator("[data-rail^='category:']").evaluateAll((els) =>
@@ -1665,18 +1672,23 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok(walked.length >= 12, `every page walked: ${walked.join(" ")}`);
       await openFromRail(page, "lanterns", "demo.behaviour");
       const row = page.locator("[data-row='setting:lantern.brightness']");
+      // All four read in one breath, once the rail has followed the window.
       const boxes = async () => {
         await row.hover();
-        return { row: await row.boundingBox(), label: await row.locator(".row__label").boundingBox(),
-                 control: await row.locator(".row__control").boundingBox(), help: await row.locator(".row__help").boundingBox() };
+        return row.evaluate((el) => {
+          const of = (selector: string) => {
+            const { x, y, width, height } = (el.querySelector(selector) ?? el).getBoundingClientRect();
+            return { x, y, width, height };
+          };
+          return { row: of(":scope"), label: of(".row__label"), control: of(".row__control"), help: of(".row__help") };
+        });
       };
       const wide = await boxes();
-      assert.ok(wide.row && wide.label && wide.control && wide.help);
       assert.ok(wide.control.x > wide.label.x + wide.label.width && wide.control.y < wide.label.y + wide.label.height);
       assert.ok(wide.help.y >= wide.control.y + wide.control.height - 1 && wide.help.width >= wide.row.width - 2);
       await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
       const narrow = await boxes();
-      assert.ok(narrow.row && narrow.label && narrow.control && narrow.help);
       assert.ok(narrow.control.y >= narrow.label.y + narrow.label.height - 1);
       assert.ok(narrow.help.y >= narrow.control.y + narrow.control.height - 1);
       assert.ok(narrow.control.x + narrow.control.width <= narrow.row.x + narrow.row.width + 1);
@@ -1793,13 +1805,16 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(await lowContrast(page), []);
       // These words are longer than a line, so the link is under them, at every width.
       const wide = page.viewportSize();
-      const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(),
-                                   link: await link.boundingBox() });
       for (const width of [wide?.width ?? 1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        const under = await boxes();
-        assert.ok(under.words && under.link && under.link.y >= under.words.y + under.words.height - 8);
-        assert.ok(under.link.height >= 32);
+        await railIs(page, width === 390);
+        const under = await page.locator(".page__greyed").evaluate((band) => {  // both read in one breath
+          const [words, to] = [band.querySelector("[data-greyed]"), band.querySelector("button")]
+            .map((el) => el!.getBoundingClientRect());
+          return { bottom: words!.bottom, top: to!.top, height: to!.height };
+        });
+        assert.ok(under.top >= under.bottom - 8, `at ${width} px: ${JSON.stringify(under)}`);
+        assert.ok(under.height >= 32);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await page.setViewportSize(wide ?? { width: 1280, height: 800 });

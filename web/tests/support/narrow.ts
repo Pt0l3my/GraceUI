@@ -5,7 +5,7 @@ import type { PwPage } from "./browser.ts";
 
 /** Until the rail has its marks alone, or its names: by the clock, not by frames, which a page with a map drawn in
  * software may not produce for a while. */
-async function railIs(page: PwPage, collapsed: boolean): Promise<void> {
+export async function railIs(page: PwPage, collapsed: boolean): Promise<void> {
   for (let i = 0; i < 400; ++i) {
     const now = await page.evaluate(() => document.querySelector(".rail")?.hasAttribute("data-collapsed"));
     if (now === collapsed) {
