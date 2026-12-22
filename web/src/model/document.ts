@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // document.ts: a document block's body (G44, D251), checked and put in one shape: its title and its blocks (headings,
-// paragraphs, lists, notes, code, plain tables, and since 1.31 quotations), each paragraph a list of spans (plain,
+// paragraphs, lists, notes, code, plain tables, since 1.31 quotations, and since 1.33 where its second column begins),
+// each paragraph a list of spans (plain,
 // strong, code, or a link to another document of the family, perhaps to one of its headings; never a URL).
 // Pure. grace-view's document.cpp does
 // the same, and both run fixtures/document-cases.json. A block that breaks a rule is left out; a document over 64 KiB
@@ -16,6 +17,7 @@ export type DocBlock =
   | { kind: "note"; spans: Span[] }
   | { kind: "code"; text: string }
   | { kind: "quote"; text: string; by?: string }  // 1.31 (D372): words set apart in the italic, never searched
+  | { kind: "column" }  // 1.33 (D400): what follows stands beside what came before; one a document
   | { kind: "table"; columns: { id: string; label: string }[]; rows: string[][] };
 export interface DocumentView { title: string; blocks: DocBlock[]; error?: "too_large" | "not_a_document" }
 
@@ -80,7 +82,7 @@ function blockOf(b: Json): DocBlock | null {
   if (!isObject(b)) {
     return null;
   }
-  const kinds = ["heading", "paragraph", "list", "note", "code", "table", "quote"].filter((k) => k in b);
+  const kinds = ["heading", "paragraph", "list", "note", "code", "table", "quote", "column"].filter((k) => k in b);
   if (kinds.length !== 1) {
     return null;
   }
@@ -124,6 +126,8 @@ function blockOf(b: Json): DocBlock | null {
       return typeof b.by === "string" && b.by !== "" && chars(b.by) <= MAX_BY && !/[\r\n]/.test(b.by)
         ? { kind: "quote", text: b.quote, by: b.by } : null;
     }
+    case "column":
+      return b.column === true ? { kind: "column" } : null;
     case "table": {
       const t = b.table;
       if (!isObject(t) || !Array.isArray(t.columns) || !Array.isArray(t.rows) || t.columns.length === 0 ||
@@ -157,9 +161,13 @@ export function parseDocument(body: Json | undefined): DocumentView {
   const blocks: DocBlock[] = [];
   for (const b of body.blocks.slice(0, MAX_BLOCKS)) {
     const block = blockOf(b);
-    if (block) {
+    // Its second column begins once, after something (1.33): one more, or one at its head, is left out.
+    if (block && !(block.kind === "column" && (blocks.length === 0 || blocks.some((one) => one.kind === "column")))) {
       blocks.push(block);
     }
+  }
+  if (blocks.at(-1)?.kind === "column") {
+    blocks.pop();  // nothing after it: one column
   }
   return { title, blocks };
 }

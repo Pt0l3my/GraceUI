@@ -92,8 +92,8 @@ std::optional<DocBlock> block_of(const Json& b) {
   if (!b.is_object()) {
     return std::nullopt;
   }
-  static constexpr std::array<const char*, 7> kKinds = {"heading", "paragraph", "list", "note", "code", "table",
-                                                         "quote"};
+  static constexpr std::array<const char*, 8> kKinds = {"heading", "paragraph", "list", "note", "code", "table",
+                                                         "quote", "column"};
   int found = -1;
   for (std::size_t k = 0; k < kKinds.size(); ++k) {
     if (b.contains(kKinds[k])) {
@@ -203,6 +203,12 @@ std::optional<DocBlock> block_of(const Json& b) {
       }
       return out;
     }
+    case 7:
+      if (b["column"] != true) {
+        return std::nullopt;
+      }
+      out.kind = DocBlock::Kind::column;  // 1.33 (D400): what follows stands beside what came before
+      return out;
     default:
       return std::nullopt;
   }
@@ -245,8 +251,16 @@ DocumentView parse_document(const Json& body) {
       break;
     }
     if (auto block = block_of(b)) {
+      // Its second column begins once, after something (1.33): one more, or one at its head, is left out.
+      const auto is_column = [](const DocBlock& one) { return one.kind == DocBlock::Kind::column; };
+      if (is_column(*block) && (doc.blocks.empty() || std::any_of(doc.blocks.begin(), doc.blocks.end(), is_column))) {
+        continue;
+      }
       doc.blocks.push_back(std::move(*block));
     }
+  }
+  if (!doc.blocks.empty() && doc.blocks.back().kind == DocBlock::Kind::column) {
+    doc.blocks.pop_back();  // nothing after it: one column
   }
   return doc;
 }
@@ -281,6 +295,9 @@ Json document_json(const DocumentView& doc) {
         if (!b.by.empty()) {
           j["by"] = b.by;
         }
+        break;
+      case DocBlock::Kind::column:
+        j = Json::object({{"kind", "column"}});
         break;
       case DocBlock::Kind::table: {
         Json columns = Json::array();

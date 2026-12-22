@@ -135,6 +135,33 @@ ul, ol {
   white-space: nowrap;
 }
 
+/* A cell's tones (1.33, D400): its words', its dot's before them, its chip's with its edge. */
+.tone--moss { color: var(--moss); }
+.tone--ember { color: var(--ember); }
+.tone--rot { color: var(--rot); }
+.tone--glint { color: var(--glint); }
+.tone--gold { color: var(--gold); }
+.tone--kind1 { color: var(--graph-tone-1); }
+.tone--kind2 { color: var(--graph-tone-2); }
+.tone--kind3 { color: var(--graph-tone-3); }
+.tone--kind4 { color: var(--graph-tone-4); }
+.tone--kind5 { color: var(--graph-tone-5); }
+.tone--kind6 { color: var(--graph-tone-6); }
+
+.tag[class*="tone--"] {
+  border-color: currentColor;
+}
+
+.cell-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-8);
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
 .badge {
   display: inline-block;
   font-size: var(--type-ui-sm-size);
@@ -603,6 +630,72 @@ ul, ol {
   margin: 0;
   padding: var(--space-8) 0 var(--space-12) 32px;
   animation: grace-fade var(--dur-reveal) ease-out;  /* opened, its words fade in (§3.10, D325) */
+}
+
+/* Rows that open a document (1.33, D400): a line each, close together, pressed anywhere, the open one's ground its own.
+   A column with no room for its words goes into the drawer rather than on to a second line. */
+.table--opens > tbody > tr:not(.table__drawer) > td {
+  height: var(--size-row-compact);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+}
+
+.table--opens > thead > tr > th, .table--opens > tbody > tr:not(.table__drawer) > td {
+  white-space: nowrap;
+}
+
+.table--opens > * > tr:not(.table__drawer) > :last-child {
+  padding-right: var(--space-8);  /* clear of its ground's side */
+}
+
+.table--opens > tbody > tr:not(.table__drawer) {
+  cursor: pointer;
+}
+
+.table--opens > tbody > tr:not(.table__drawer):hover > td {
+  background: var(--tint-hover);
+}
+
+.table--opens > tbody > tr.is-open > td {
+  background: var(--tint-select);
+  border-bottom-color: transparent;
+}
+
+/* Above its document, what its line had no room for: each after its label, side by side. */
+.table--opens dl.drawer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-24);
+  padding-bottom: 0;
+}
+
+.table--opens .drawer__part, .table--opens .drawer__part + .drawer__part {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin: 0;
+}
+
+.table--opens .drawer__value {
+  margin: 0;
+  font-size: var(--type-ui-sm-size);
+}
+
+.drawer--document :is(.doc__p, .doc__list, .doc__note, .doc__h2) {
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+}
+
+.drawer--document .doc__h3 {
+  margin-top: var(--space-12);
+}
+
+.drawer--document .doc__h2 + .doc__h3 {
+  margin-top: 0;
+}
+
+.drawer--document .doc > :first-child > :first-child, .drawer--document .doc__column > :first-child {
+  margin-top: 0;
 }
 
 .drawer__part + .drawer__part {
@@ -1804,6 +1897,21 @@ button.lives-in, button.link, button.quick__home {
 /* A document (G44, D251): headings, paragraphs, lists, notes as asides, code in the mono face, plain tables. */
 .doc {
   max-width: 72ch;
+}
+
+/* A document in two columns (1.33, D400), its card's whole width: one under the other where each would be too narrow. */
+.doc--wide {
+  max-width: none;
+}
+
+.doc__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 0 var(--space-32);
+}
+
+.doc__column {
+  min-width: 0;
 }
 
 .doc__title {
@@ -3443,7 +3551,7 @@ ol.doc__list {
     padding-left: var(--space-8);
   }
 
-  .table .tag--cell {
+  .table .tag--cell, .table--opens > tbody > tr:not(.table__drawer) > td {
     white-space: normal;
   }
 

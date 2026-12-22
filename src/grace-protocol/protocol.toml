@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 32 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 33 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -55,6 +55,8 @@ protocol = { major = 1, minor = 32 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.31: a node's image, a picture key of its space's shown as its face, and a
                                      # document's quotation (proposal 0021 §3.4 and §2.7, D370, D372)
                                      # 1.32: a space's topics, 128 at the most and not 64 (D379)
+                                     # 1.33: a table's row that opens a document under it, a cell's tones, and a
+                                     # document's second column (D400)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -266,6 +268,13 @@ fields = [
   { name = "key", type = "id", since = 2 },
 ]
 
+[types.row_detail]
+doc = "What a table's row opens under it (1.33, D400): the member of `family` its column `key` names, a document (D251), watched only while the row is open"
+fields = [
+  { name = "family", type = "id", since = 33 },
+  { name = "key", type = "id", since = 33 },
+]
+
 [types.form_field]
 doc = "A text field of a form block (D195): its id in the command's args, its label, its most bytes"
 fields = [
@@ -361,6 +370,7 @@ fields = [
   { name = "filter_bar", type = "type.filter_bar", optional = true, since = 11 },  # 1.11 (D250): a table block's alone
   { name = "page", type = "type.page_source", optional = true, since = 14 },  # 1.14 (D254): a table's rows a page at a time
   { name = "share", type = "type.report_share", optional = true, since = 19 },  # 1.19 (D263): a report preview's alone
+  { name = "row_detail", type = "type.row_detail", optional = true, since = 33 },  # 1.33 (D400): a table's alone
 ]
 
 [types.report_share]

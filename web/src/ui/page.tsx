@@ -6,6 +6,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Json, Page, PageAction, PageBlock, PageSection } from "../protocol.ts";
 import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
+import { memberKey } from "../model/member.ts";
 import { refusalWords } from "../model/session.ts";
 import type { TopicData } from "../model/session.ts";
 import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, useSession } from "./context.ts";
@@ -330,11 +331,6 @@ function HelpDialog({ space, page, open, onClose }: { space: string; page: Page;
       )}
     </Modal>
   );
-}
-
-// A row's key as a member's (D215): the id characters but '/', the member's whole id at most 64 bytes.
-function memberKey(family: string, key: string): boolean {
-  return key.length > 0 && family.length + 1 + key.length <= 64 && /^[a-z0-9._-]+$/.test(key);
 }
 
 function cellText(row: { [key: string]: Json }, column: string | undefined): string {

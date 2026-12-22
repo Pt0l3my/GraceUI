@@ -1,6 +1,16 @@
 {
   "about": "A document block's body (G44, D251): the same body gives the same title and blocks in both views. Run by web/tests/unit/document.test.ts and grace-view's document tests. Invented lantern-keeping words.",
   "cases": [
+    {"name": "a second column, once and between two blocks (1.33, D400)",
+     "body": {"blocks": [{"column": true}, {"heading": "Sent"}, {"column": true}, {"column": false}, {"heading": "Answered"},
+                         {"column": true}, {"code": "UNDERSTOOD.", "column": true}, {"paragraph": "Read twice."}]},
+     "expect": {"title": "", "blocks": [
+       {"kind": "heading", "level": 2, "text": "Sent"}, {"kind": "column"},
+       {"kind": "heading", "level": 2, "text": "Answered"},
+       {"kind": "paragraph", "spans": [{"text": "Read twice.", "style": "plain"}]}]}},
+    {"name": "a second column with nothing in it is none",
+     "body": {"blocks": [{"heading": "Sent"}, {"column": true}, {"paragraph": ""}]},
+     "expect": {"title": "", "blocks": [{"kind": "heading", "level": 2, "text": "Sent"}]}},
     {"name": "every kind of block, in order",
      "body": {"title": "A keeper's handbook", "blocks": [
        {"heading": "Lighting the lamp"},
