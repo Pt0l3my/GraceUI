@@ -589,7 +589,8 @@ class PageView {
     Rect track;           // a slider's track
     Scope scope = Scope::page;
     std::size_t index = 0;     // into rail_ or focus_ (top: 0)
-    std::size_t segments = 0;  // a choice's
+    std::size_t segments = 0;  // a choice's, and where the first of them is in segment_rects_
+    std::size_t segment_first = 0;
     Rect value;                // a slider's value: a press there types one (D266)
     Rect reach;                // the rect grown about its centre to §3.12's 32 by 32 px, clipped as it is (D288); a
                                // link in running text keeps its own
@@ -599,6 +600,7 @@ class PageView {
   Action slide(float x);
   std::size_t rail_index_of_page() const;
   void focus_first_control();
+  void await_picture();
 
   // A form block's id (D195): its section's and its place among the section's blocks ("hire/0", "hire/a0" in Advanced).
   static std::string form_id(const protocol::PageSection& section, std::size_t index, bool advanced);
@@ -675,7 +677,8 @@ class PageView {
   Action pointer_body(const Pointer& in);
   std::map<std::string, std::string, std::less<>> chosen_;  // a page's chosen row's key, by the page's id
   bool master_focus_pending_ = false;  // a master page opened before its list had rows: focus goes to the first one
-  bool map_focus_pending_ = false;     // opened by a page key: focus to its first map once there is one (D306)
+  // Opened by a page key (D306), or starting with a picture (D381): focus to its first map or graph once there is one.
+  bool map_focus_pending_ = false;
   // A row a save's answer named (D218), by the page's id: chosen once the page's list has it, unless the player chooses
   // a row by hand first.
   std::map<std::string, std::string, std::less<>> expected_;
@@ -939,6 +942,7 @@ class PageView {
   bool follow_ = true;          // keep focus in view; false once the wheel has scrolled, until a key moves focus
   float scale_ = 1;             // the last layout's effective scale
   std::vector<Hit> hits_;       // the last layout's
+  std::vector<Rect> segment_rects_;  // each choice's segments on the display, for its hit (D380)
   bool pointer_in_ = false;     // the pointer is over the menu: hover tints
   bool focus_shown_ = true;     // the focus ring is drawn (G42)
   bool pad_mode_ = false;       // the key hints as the pad's buttons (D242)

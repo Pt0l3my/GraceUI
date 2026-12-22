@@ -405,17 +405,25 @@ def check_abi():
         fail(ABI_HEADER, 0, f"breaks ABI 1's append-only rule against {ABI_BASELINE}: {reason}")
 
 
+def table_of(text):
+    return re.search(r"typedef struct GraceUiApi1 \{(.*?)\n\} GraceUiApi1;", text, re.S).group(1)
+
+
 def abi_self_test():
-    """Check 8 refuses each kind of break and lets each kind of growth through, on edits of today's header."""
+    """Check 8 refuses each kind of break and lets each kind of growth through, on edits of today's header: its table's
+    first two slots and its last, and its minor, whatever they are, so the self-test keeps up as the header grows. The
+    reserved slots are ABI 1.0's, every one of them typed since."""
     text = (ROOT / ABI_HEADER).read_text(encoding="utf-8")
-    log_slot = re.search(r"\n  GraceUiStatus \(\*log\)\([^;]*;", text).group(0)
-    publish = "\n  GraceUiReservedSlot publish;"
+    first = (ROOT / ABI_BASELINE).read_text(encoding="utf-8")
+    slots = re.findall(r"\n  GraceUiStatus \(\*\w+\)\([^;]*;", table_of(text))
     poll = "\n  GraceUiReservedSlot poll;"
-    minor_one = text.replace("#define GRACEUI_ABI1_MINOR 0u", "#define GRACEUI_ABI1_MINOR 1u")
+    minor = int(re.search(r"#define GRACEUI_ABI1_MINOR (\d+)u", text).group(1))
+    risen = text.replace(f"#define GRACEUI_ABI1_MINOR {minor}u", f"#define GRACEUI_ABI1_MINOR {minor + 1}u")
     # (what, allowed, the baseline, the header compared with it)
     cases = [
-        ("the table shrinks", False, text, text.replace(log_slot, "")),
-        ("two slots swap", False, text, text.replace(publish + poll, poll + publish)),
+        ("the table shrinks", False, text, text.replace(slots[-1], "")),
+        ("two slots swap", False, text,
+         text.replace(slots[0], "\n  @").replace(slots[1], slots[0]).replace("\n  @", slots[1])),
         ("a slot retyped", False, text,
          text.replace("GraceUiStatus (*notice)(GraceUiConsumer consumer, const GraceUiNotice*",
                       "GraceUiStatus (*notice)(GraceUiConsumer consumer, const void*")),
@@ -430,12 +438,14 @@ def abi_self_test():
          text.replace("GraceUI_RequestApi(uint32_t major);", "GraceUI_RequestApi(uint64_t major);")),
         ("a typedef changed", False, text,
          text.replace("typedef uint64_t GraceUiConsumer;", "typedef uint32_t GraceUiConsumer;")),
-        ("the minor falls", False, minor_one, text),
-        ("a slot appended", True, text, text.replace(log_slot, log_slot + "\n  GraceUiStatus (*later)(GraceUiConsumer c);")),
+        ("the minor falls", False, risen, text),
+        ("a slot appended", True, text,
+         text.replace(slots[-1], slots[-1] + "\n  GraceUiStatus (*later)(GraceUiConsumer c);")),
         ("a member appended", True, text, text.replace("  uint64_t text_length;\n} GraceUiNotice;",
                                                        "  uint64_t text_length;\n  uint32_t later;\n} GraceUiNotice;")),
-        ("a reserved slot typed", True, text, text.replace(poll, "\n  GraceUiStatus (*poll)(GraceUiConsumer c, void* e);")),
-        ("the minor rises", True, text, minor_one),
+        ("a reserved slot typed", True, first,
+         first.replace(poll, "\n  GraceUiStatus (*poll)(GraceUiConsumer c, void* e);")),
+        ("the minor rises", True, text, risen),
         ("a constant added", True, text, text.replace("#define GRACEUI_TONE_DANGER 2u",
                                                       "#define GRACEUI_TONE_DANGER 2u\n#define GRACEUI_TONE_LATER 3u")),
         ("comments and spacing only", True, text, text.replace("uint32_t size;", "uint32_t   size ;  /* changed */")),

@@ -776,4 +776,32 @@ std::uint64_t face_cells(const unsigned char* data, std::uint64_t length, const 
   return cells;
 }
 
+std::vector<FaceWidth> face_widths(const unsigned char* data, std::uint64_t length, const std::uint32_t* ranges,
+                                   float& ascent) {
+  std::vector<FaceWidth> out;
+  Font font;
+  ascent = 0;
+  if (font_fault(data, length) != nullptr || load(data, length, font) != nullptr) {
+    return out;
+  }
+  if (ranges == nullptr) {
+    ranges = default_ranges();
+  }
+  const auto line = static_cast<float>(font.line);
+  ascent = static_cast<float>(font.s16(font.hhea.at + 4)) / line;
+  const std::uint32_t long_metrics = font.u16(font.hhea.at + 34);  // the glyphs past them take the last one's advance
+  for (const std::uint32_t* pair = ranges; pair[0] != 0; pair += 2) {
+    for (std::uint64_t c = pair[0]; c <= pair[1]; ++c) {
+      const std::uint32_t glyph = glyph_of(font, static_cast<std::uint32_t>(c));
+      if (glyph == 0 || glyph >= font.glyphs) {
+        continue;
+      }
+      const std::uint32_t advance = font.u16(font.hmtx.at + std::uint64_t{std::min(glyph, long_metrics - 1)} * 4);
+      const Span span = glyph_span(font, glyph);
+      out.push_back(FaceWidth{static_cast<std::uint32_t>(c), static_cast<float>(advance) / line, span.end > span.at});
+    }
+  }
+  return out;
+}
+
 }  // namespace grace::abi

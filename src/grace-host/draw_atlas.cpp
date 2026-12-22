@@ -22,6 +22,7 @@
 #include "grace/abi/font_check.h"
 #include "grace/abi/registry.h"
 #include "grace/tokens.h"
+#include "grace/view/faces.h"
 #include "grace/view/map_sprites.h"
 #include "grace/view/text.h"
 #include "imgui.h"
@@ -40,11 +41,17 @@ constexpr DWORD kPathUnits = 32768;
 constexpr wchar_t kNoticeFile[] = L"fonts\\NotoSans-Regular.ttf";
 constexpr char kNoticeFileName[] = "fonts\\NotoSans-Regular.ttf";  // as logged: relative to GraceUI's folder (PV5)
 
-// The menu's files (§3.4, D167), by family and weight; Cinzel publishes no static 500 or 600, so Regular and Bold serve.
-enum MenuFile : std::uint8_t {
-  noto_regular, noto_semibold, noto_mono, cinzel_regular, cinzel_bold, garamond_regular, garamond_medium,
-  garamond_semibold, garamond_italic, kMenuFiles
-};
+// The menu's files (§3.4, D167; faces.h), as paths in GraceUI's folder.
+using grace::view::has_arrows;
+using grace::view::kMenuFiles;
+using grace::view::kMenuRanges;
+using grace::view::menu_file;
+using grace::view::MenuFile;
+using grace::view::noto_mono;
+using grace::view::noto_regular;
+using grace::view::noto_semibold;
+using grace::view::plain_file;
+using grace::view::serif_role;
 constexpr const wchar_t* kMenuPaths[kMenuFiles] = {
     L"fonts\\NotoSans-Regular.ttf",    L"fonts\\NotoSans-SemiBold.ttf",   L"fonts\\NotoSansMono-Regular.ttf",
     L"fonts\\Cinzel-Regular.ttf",      L"fonts\\Cinzel-Bold.ttf",         L"fonts\\EBGaramond-Regular.ttf",
@@ -54,45 +61,12 @@ constexpr const char* kMenuNames[kMenuFiles] = {  // as logged: relative to Grac
     "fonts\\Cinzel-Regular.ttf",      "fonts\\Cinzel-Bold.ttf",         "fonts\\EBGaramond-Regular.ttf",
     "fonts\\EBGaramond-Medium.ttf",   "fonts\\EBGaramond-SemiBold.ttf", "fonts\\EBGaramond-Italic.ttf"};
 
-// Whether a role is drawn in a serif or display face, which Plain text draws in Noto Sans instead (§3.4, D267).
-bool serif_role(const grace::tokens::Type& type) noexcept {
-  return type.font == grace::tokens::Font::display || type.font == grace::tokens::Font::serif;
-}
-
-// A serif or display role's Noto Sans in Plain text: SemiBold for Cinzel's titles and for a weight of 600 or more, as
-// the browser view draws them (§3.4); Regular for the rest (no Noto Sans Medium ships).
-MenuFile plain_file_of(const grace::tokens::Type& type) noexcept {
-  return type.font == grace::tokens::Font::display || type.weight >= 600 ? noto_semibold : noto_regular;
-}
-
 // The largest atlas that holds Plain text's faces too (§3.16's budget at 4K or 150%, D267).
 constexpr int kPlainAtlasMax = 4096;
 
-MenuFile file_of(const grace::tokens::Type& type) noexcept {
-  using grace::tokens::Font;
-  switch (type.font) {
-    case Font::display: return type.weight >= 600 ? cinzel_bold : cinzel_regular;
-    case Font::serif:
-      if (type.italic) {
-        return garamond_italic;  // a quotation's (1.31, D372); the tokens give the serif alone an italic
-      }
-      return type.weight >= 600 ? garamond_semibold : type.weight >= 500 ? garamond_medium : garamond_regular;
-    case Font::sans: return type.weight >= 600 ? noto_semibold : noto_regular;
-    case Font::mono: return noto_mono;
-  }
-  return noto_regular;
-}
-
-// The menu's characters: the default ranges and the arrows of its key hints and Related links, which Noto Sans and
-// Cinzel lack: those faces take the four arrows from Noto Sans Mono, merged in (EB Garamond and the mono have them).
-constexpr ImWchar kMenuRanges[] = {0x0020, 0x007E, 0x00A0, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F,
-                                   0x2190, 0x2193, 0xFFFD, 0xFFFD, 0};
+// The menu's characters are faces.h's kMenuRanges; the four arrows are merged in from Noto Sans Mono for the faces that
+// lack them (Noto Sans and Cinzel).
 constexpr ImWchar kArrowRanges[] = {0x2190, 0x2193, 0};
-
-bool has_arrows(MenuFile file) noexcept {
-  return file == noto_mono || file == garamond_regular || file == garamond_medium || file == garamond_semibold ||
-         file == garamond_italic;
-}
 
 struct Table {
   std::uint32_t face_id;
@@ -383,7 +357,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   if (menu) {
     for (int role = 0; role < grace::tokens::kTypeCount; ++role) {
       const grace::tokens::Type& type = grace::tokens::kTypes[role];
-      MenuFile file = file_of(type);
+      MenuFile file = menu_file(type);
       const std::vector<unsigned char>* data = g_menu_data[file];
       if (data == nullptr) {
         data = g_menu_data[noto_regular] != nullptr ? g_menu_data[noto_regular] : g_notice_data;
@@ -417,11 +391,11 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
       if (!serif_role(type)) {
         continue;
       }
-      const MenuFile file = plain_file_of(type);
+      const MenuFile file = plain_file(type);
       const float pixels = std::clamp(type.size * menu_scale, 6.0f, 128.0f);
       for (int earlier = 0; earlier < role && plain_fonts[role] == nullptr; ++earlier) {
         const grace::tokens::Type& other = grace::tokens::kTypes[earlier];
-        if (plain_fonts[earlier] != nullptr && plain_file_of(other) == file && other.size == type.size) {
+        if (plain_fonts[earlier] != nullptr && plain_file(other) == file && other.size == type.size) {
           plain_fonts[role] = plain_fonts[earlier];
         }
       }
@@ -537,7 +511,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
         }
       }
       plain_whole = false;
-      const bool semibold = plain_file_of(type) == noto_semibold;
+      const bool semibold = plain_file(type) == noto_semibold;
       int nearest = -1;
       for (int other = 0; other < grace::tokens::kTypeCount; ++other) {
         const grace::tokens::Type& sans = grace::tokens::kTypes[other];

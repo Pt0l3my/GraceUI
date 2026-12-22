@@ -4379,13 +4379,17 @@ TEST_CASE("a cell's tag (protocol 1.27, D360): a chip after its words, cut to 24
   REQUIRE(mood != nullptr);
   CHECK(mood->rect.x > value->rect.x + 40);
   CHECK(std::abs((mood->rect.y + mood->rect.h / 2) - (value->rect.y + value->rect.h / 2)) < 8);
-  // A first column too narrow for its words and the chip keeps its words whole and leaves the chip out (on a narrow
-  // window, its other columns moved into the drawer, D327).
+  // A first column too narrow for its words and the chip keeps both, the chip on a line of its own below the words
+  // (D380; on a narrow window, its other columns moved into the drawer, D327).
   PageView narrow = loaded("demo", "demo.keepers");
   narrow.set_topic("lantern.keepers", keepers(""));
   narrow.layout(Viewport{480, 720, 1.0f}, test::fonts(), list);
-  CHECK(item_with(list, "Orla Venn") != nullptr);
-  CHECK(item_with(list, "Head keeper") == nullptr);
+  const Item* own = item_with(list, "Orla Venn");
+  const Item* below = item_with(list, "Head keeper");
+  REQUIRE(own != nullptr);
+  REQUIRE(below != nullptr);
+  CHECK(own->text_width == 0);
+  CHECK(below->rect.y > own->rect.y + own->rect.h / 2);
   CHECK(item_with(list, "1990") == nullptr);
 }
 
@@ -4449,7 +4453,7 @@ TEST_CASE("a stream's filter bar is drawn before its rows come, and a page's fir
 }
 
 TEST_CASE("an in-game table's slots sized by need: a narrow column what it needs, a wide one the rest, uncut where "
-          "the room allows; too long, cut with an ellipsis (D262)") {
+          "the room allows (D262); too long, wrapped in its row, and past six lines cut with an ellipsis (D380)") {
   PageView view = loaded("demo", "demo.keepers");
   const std::string address = "The north light, at the end of the long harbour wall, past the old customs house";
   view.set_topic("lantern.keepers", Json{{"columns", Json::parse(R"([{"id": "name", "label": "Keeper"},
@@ -4473,12 +4477,124 @@ TEST_CASE("an in-game table's slots sized by need: a narrow column what it needs
   CHECK(whole->glyph_count == glyphs_of(address));  // whole: the narrow columns left it their room
   CHECK(rank->rect.x > days->rect.x);
   CHECK(post->rect.x - rank->rect.x < 120.0f);  // Rank's slot is its label's width and a gap, no more
-  // At a narrow menu the same address no longer fits: cut, an ellipsis its last glyph.
-  view.layout(Viewport{1280, 720, 1.5f}, test::fonts(), list);
-  const Item* cut = item_with(list, address);
-  REQUIRE(cut != nullptr);
-  CHECK(cut->glyph_count < glyphs_of(address));
-  CHECK(cut->glyph_count > 4);
+  // At a narrow menu the same address no longer fits: its lines, one below the other in its slot, hold all of it, and
+  // the row under them starts below the last.
+  const auto lines_in = [&](float x) {
+    std::vector<const Item*> out;
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::text && item.colour == grace::tokens::Colour::ink_body && std::abs(item.rect.x - x) < 1) {
+        out.push_back(&item);
+      }
+    }
+    return out;
+  };
+  const auto two_rows = [&](const std::string& where) {
+    view.set_topic("lantern.keepers",
+                   Json{{"columns", Json::parse(R"([{"id": "name", "label": "Keeper"}, {"id": "days", "label": "Days",
+                       "numeric": true}, {"id": "level", "label": "Rank"}, {"id": "where", "label": "Post"}])")},
+                        {"rows", Json::array({{{"name", "Ada Marsh"}, {"days", "3"}, {"level", "B"}, {"where", where}},
+                                              {{"name", "Orla Venn"}, {"days", "4"}, {"level", "C"}, {"where", "Quay"}}})}});
+    view.layout(Viewport{1280, 720, 1.5f}, test::fonts(), list);
+  };
+  two_rows(address);
+  const Item* quay = item_with(list, "Quay");
+  REQUIRE(quay != nullptr);
+  std::vector<const Item*> lines = lines_in(quay->rect.x);
+  REQUIRE(lines.size() > 2);
+  REQUIRE(lines.back() == quay);
+  std::string joined;
+  for (std::size_t i = 0; i + 1 < lines.size(); ++i) {
+    joined += (i == 0 ? "" : " ") + list.text.substr(lines[i]->text_first, lines[i]->text_size);
+    CHECK(lines[i]->text_width == 0);
+    CHECK(lines[i + 1]->rect.y >= lines[i]->rect.y + lines[i]->rect.h - 1);
+  }
+  CHECK(joined == address);
+  // Far too long for any row: six lines, the last cut, an ellipsis its last glyph.
+  std::string far;
+  for (int i = 0; i < 20; ++i) {
+    far += (i == 0 ? "" : ", ") + address;
+  }
+  two_rows(far);
+  quay = item_with(list, "Quay");
+  REQUIRE(quay != nullptr);
+  lines = lines_in(quay->rect.x);
+  REQUIRE(lines.size() == 7);
+  CHECK(lines[4]->text_width == 0);
+  CHECK(lines[5]->text_width > lines[5]->rect.w);
+}
+
+TEST_CASE("a run of words that fits is drawn whole: the blank a wrapped line ends with takes no room, nor half a pixel "
+          "of its caller's rounding (D380)") {
+  const Fonts fonts = test::fonts();
+  const auto role = grace::tokens::TypeRole::ui_sm;
+  const auto drawn = [&](std::string_view words, float room) {
+    DisplayList list;
+    place_text(list, fonts, role, 1.0f, words, 0, 0, room, grace::tokens::Colour::ink_body, 255, 0);
+    REQUIRE(list.items.size() == 1);
+    return list.items[0];
+  };
+  const float w = measure(fonts, role, 1.0f, "the lamp at the");
+  CHECK(drawn("the lamp at the ", w).text_width == 0);
+  CHECK(drawn("the lamp at the ", w).glyph_count == 12);
+  CHECK(drawn("the lamp at the", w - 0.4f).text_width == 0);
+  const Item cut = drawn("the lamp at the", w - 1);
+  CHECK(cut.text_width == doctest::Approx(w));
+  CHECK(cut.glyph_count < 12);
+}
+
+TEST_CASE("a choice whose labels need more than an equal part each: a wider part, then a second row, each pressed where "
+          "it is drawn (D380)") {
+  const auto& demo = test::space("demo");
+  const auto laid = [&](const std::vector<std::string>& labels, PageView& view, DisplayList& list) {
+    Json settings = Json::parse(demo.settings);
+    std::vector<std::string> values;
+    for (Json& s : settings["settings"]) {
+      if (s["key"] == "lantern.colour") {
+        REQUIRE(s["choices"].size() >= labels.size());
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+          s["choices"][i]["label"] = labels[i];
+          values.push_back(s["choices"][i]["value"].get<std::string>());
+        }
+        while (s["choices"].size() > labels.size()) {
+          s["choices"].erase(s["choices"].size() - 1);
+        }
+        s["default"] = values[0];
+      }
+    }
+    std::string why;
+    REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(std::string(demo.pages)),
+                              test::decoded<grace::protocol::SettingsDescription>(settings.dump()), why),
+                    why);
+    REQUIRE(view.open("demo.behaviour"));
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    return values;
+  };
+  const auto at = [&](const DisplayList& list, const char* words) {
+    const Item* item = item_with(list, words);
+    REQUIRE(item != nullptr);
+    CHECK(item->text_width == 0);
+    return item->rect;
+  };
+  PageView even;
+  DisplayList list;
+  laid({"Gold", "Red", "Blue"}, even, list);
+  const float one_row = at(list, "Gold").y;
+  CHECK(at(list, "Blue").y == one_row);
+  PageView wide;
+  laid({"A warm gold flame", "Red", "Blue"}, wide, list);
+  CHECK(at(list, "Blue").y == at(list, "A warm gold flame").y);
+  PageView rows;
+  const std::vector<std::string> values = laid({"A warm gold flame", "A deep red flame, unsteady", "Blue"}, rows, list);
+  const Rect first = at(list, "A warm gold flame");
+  const Rect last = at(list, "Blue");
+  CHECK(last.y > first.y + first.h);
+  Pointer press_at;
+  press_at.kind = Pointer::Kind::press;
+  press_at.x = last.x + last.w / 2;
+  press_at.y = last.y + last.h / 2;
+  const Action chosen = rows.pointer(press_at);
+  REQUIRE(chosen.kind == Action::Kind::command);
+  CHECK(chosen.command.args["value"] == values[2]);
 }
 
 TEST_CASE("a report preview's Copy and Save in game: greyed until the space shares a text; Copy puts it on the "
@@ -5306,6 +5422,72 @@ TEST_CASE("opened by a page key, focus lands on the page's map once it is publis
   moved.set_topic("isle.revision", Json::object({{"rev", 1}}));
   CHECK(moved.focused() == chosen);
   CHECK(before != "map:isle");
+}
+
+TEST_CASE("a page that starts with a graph waits for it at its top, not scrolled down to a setting below it, and focus "
+          "lands on the graph as it comes, unless the player moved first (D381)") {
+  // The demo's year with a setting far below its graph, as EldenNet's Journey has.
+  const auto year = [](bool setting_first) {
+    return loaded_changed("demo", "demo.year", [&](Json& pages) {
+      Json& sections = page_of(pages, "demo.year")["sections"];
+      Json& home = page_of(pages, "demo.behaviour")["tabs"];
+      Json setting = home[1]["sections"][0];  // Rhythm, with its settings, moved to the year
+      home[1]["sections"][0]["blocks"][0]["keys"] = Json::array();
+      setting["id"] = "below";
+      sections.insert(setting_first ? sections.begin() : sections.end(), setting);
+    });
+  };
+  const auto top_of = [](PageView& view) {
+    DisplayList list;
+    view.layout(Viewport{1280, 720, 1.25f}, test::fonts(), list);
+    const Item* title = item_with(list, view.space_pages().pages.empty() ? "" : "The year");
+    return title != nullptr ? title->rect.y : -1.0f;
+  };
+  const Json body = Json::parse(R"({"nodes": [{"id": "a", "kind": "event", "label": "One", "t": 1},
+    {"id": "b", "kind": "event", "label": "Two", "t": 2}], "links": []})");
+  // The year is its season's (D365): the season first, then that season's graph.
+  const auto publish = [&](PageView& to) {
+    to.set_topic("lantern.seasons", Json::parse(R"({"choices": [{"id": "winter", "label": "Winter"}], "current": "winter"})"));
+    to.set_topic("lantern.year/winter", body);
+  };
+  PageView view = year(false);
+  CHECK(view.focused().rfind("section:", 0) == 0);
+  const float opened = top_of(view);
+  CHECK(opened > 0);  // the page's title is on the display: not scrolled
+  publish(view);
+  CHECK(view.focused() == "graph:year");
+  CHECK(top_of(view) > -40);  // still at its top, or as little down as shows the whole graph
+  const PageView::Bounds graph = view.bounds_of("graph:year");
+  CHECK(graph.row.h > 0);
+  CHECK(graph.row.y > 0);
+  CHECK(graph.row.bottom() <= 720);
+  // Turned to, by Page Down, as opened: the same.
+  PageView turned = year(false);
+  REQUIRE(turned.open("demo.map"));
+  press(turned, Key::next_page);
+  REQUIRE(turned.page() == "demo.year");
+  CHECK(turned.focused().rfind("section:", 0) == 0);
+  publish(turned);
+  CHECK(turned.focused() == "graph:year");
+  // A key pressed first: the player's own place stands.
+  PageView moved = year(false);
+  press(moved, Key::down);
+  const std::string chosen = moved.focused();
+  publish(moved);
+  CHECK(moved.focused() == chosen);
+  // So does a page read on with the wheel.
+  PageView read = year(false);
+  (void)top_of(read);
+  read.pointer(Pointer{Pointer::Kind::wheel, 600, 400, -1});
+  const std::string label = read.focused();
+  publish(read);
+  CHECK(read.focused() == label);
+  // A setting above the graph is the first control, as on any page.
+  PageView below = year(true);
+  const std::string first = below.focused();
+  CHECK(first.rfind("setting:", 0) == 0);
+  publish(below);
+  CHECK(below.focused() == first);
 }
 
 namespace {

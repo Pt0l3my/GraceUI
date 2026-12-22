@@ -69,6 +69,7 @@ struct Item {
   Rect uv{};                      // an image's or a sprite's part of its texture, in fractions of it
   std::uint32_t text_first = 0;   // a text item's words, in DisplayList::text, for the structure dump
   std::uint32_t text_size = 0;
+  float text_width = 0;           // a text cut short at its room's end, an ellipsis there: its whole width; else 0
   std::uint32_t mesh_first = 0;   // a mesh's vertices and indices, in DisplayList::mesh_vertices and mesh_indices
   std::uint32_t mesh_count = 0;
   std::uint32_t index_first = 0;

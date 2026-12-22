@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // faces.ts: the browser view's own faces (DESIGN §3.4, §8; D341). GraceUI's OFL fonts, the same files its fonts folder
-// gives the game's menu, subset by tools/fonts.ts to the in-game atlas's ranges (draw_atlas.cpp's kMenuRanges) and
+// gives the game's menu, subset by tools/fonts.ts to the in-game atlas's ranges (grace-view's faces.h, kMenuRanges) and
 // written as WOFF2 into src/fonts/, which Vite hashes into assets/. The page loads every face before it first draws,
 // so that nothing is laid out in a system font and moved once the face comes (no system font in either view, §3.4).
 // Without a face (a dev tree whose fonts were not made), the page draws in the stacks' fallbacks.

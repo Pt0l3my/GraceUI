@@ -127,7 +127,10 @@ float place_text(DisplayList& out, const Fonts& fonts, tokens::TypeRole role, fl
   // the face's own (the token's leading) centres it.
   const float baked_line = (face->ascent - face->descent) * s.factor;
   const float top = y + std::max(0.0f, (line_height(role, scale) - baked_line) * 0.5f);
-  const bool fits = measure(fonts, role, scale, text) <= max_width;
+  // The blanks at a line's end take no room (a wrapped line keeps the one it broke at), nor does half a pixel of a
+  // width its caller rounded (D380).
+  const float whole = measure(fonts, role, scale, text.substr(0, text.find_last_not_of(' ') + 1));
+  const bool fits = whole <= max_width + 0.5f;
   const Glyph* ellipsis = glyph_for(*face, kEllipsis);
   const float ellipsis_width = ellipsis != nullptr ? ellipsis->advance * s.factor : 0;
   Item item;
@@ -165,6 +168,7 @@ float place_text(DisplayList& out, const Fonts& fonts, tokens::TypeRole role, fl
   item.glyph_count = static_cast<std::uint32_t>(out.glyphs.size()) - item.glyph_first;
   item.text_first = static_cast<std::uint32_t>(out.text.size());
   item.text_size = static_cast<std::uint32_t>(text.size());
+  item.text_width = fits ? 0 : whole;
   out.text.append(text);
   item.rect = Rect{x, y, std::min(pen - x, max_width), line_height(role, scale)};
   if (item.glyph_count != 0) {

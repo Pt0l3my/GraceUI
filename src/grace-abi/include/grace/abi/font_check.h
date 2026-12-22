@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace grace::abi {
 
@@ -31,5 +32,17 @@ const char* font_fault(const unsigned char* data, std::uint64_t length) noexcept
 // font_fault passed.
 std::uint64_t face_cells(const unsigned char* data, std::uint64_t length, const std::uint32_t* ranges,
                          float pixel_height) noexcept;
+
+// A face's widths, for a tool that lays text out without Dear ImGui (grace-dev, D380): each code point in `ranges` (as
+// face_cells takes them) that the font maps to a glyph, with its advance at a pixel height of 1, as Dear ImGui scales
+// it (its line, hhea's ascent less its descent, 1 px high), and whether it draws anything; `ascent` the line's part above
+// the baseline. In the ranges' order; empty for a font that font_fault refuses.
+struct FaceWidth {
+  std::uint32_t code_point = 0;
+  float advance = 0;
+  bool drawn = false;
+};
+std::vector<FaceWidth> face_widths(const unsigned char* data, std::uint64_t length, const std::uint32_t* ranges,
+                                   float& ascent);
 
 }  // namespace grace::abi

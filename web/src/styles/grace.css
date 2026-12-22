@@ -1443,9 +1443,11 @@ button.lives-in, button.link, button.quick__home {
   border-color: var(--gold);
 }
 
-/* Segmented choice and tri-state (§3.8): the chosen part ground.3 with gold.hi text. */
+/* Segmented choice and tri-state (§3.8): the chosen part ground.3 with gold.hi text. Equal parts while every label fits;
+   one whose label needs more takes it, and those that then do not fit go on a row below, as in game (D380). */
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   width: 100%;
   min-height: 30px;
   box-sizing: border-box;
@@ -1455,19 +1457,19 @@ button.lives-in, button.link, button.quick__home {
 
 .segmented__part {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: fit-content;
+  min-height: calc(30px - 2 * var(--size-edge-width));
   padding: 0 var(--space-4);
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
   color: var(--ink-mute);
   text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   transition: color var(--dur-state), background-color var(--dur-state);
 }
 
 .segmented__part + .segmented__part {
+  margin-left: calc(-1 * var(--size-edge-width));  /* over the control's own edge at the start of a second row */
   border-left: var(--size-edge-width) solid var(--edge);
 }
 

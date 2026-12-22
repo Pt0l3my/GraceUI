@@ -449,6 +449,24 @@ TEST_CASE("GraceUI's own fonts all pass, and their cells at the menu's size are 
     INFO(name);
     const char* fault = font_fault(font.data(), font.size());
     CHECK_MESSAGE(fault == nullptr, (fault != nullptr ? fault : ""));
+    // Its widths, for grace-dev (D380): every character the font maps, each at most two lines wide; a blank draws
+    // nothing; the mono's letters all one width, another face's not.
+    float ascent = 0;
+    const std::vector<grace::abi::FaceWidth> widths =
+        grace::abi::face_widths(font.data(), font.size(), nullptr, ascent);
+    CHECK(widths.size() == grace::abi::mapped_code_points(font.data(), font.size(), nullptr));
+    CHECK(ascent > 0.5f);
+    CHECK(ascent < 1.0f);
+    const auto width_of = [&](std::uint32_t c) {
+      const auto at = std::find_if(widths.begin(), widths.end(), [&](const auto& w) { return w.code_point == c; });
+      REQUIRE(at != widths.end());
+      CHECK(at->advance > 0);
+      CHECK(at->advance < 2);
+      CHECK(at->drawn == (c != ' '));
+      return at->advance;
+    };
+    (void)width_of(' ');
+    CHECK((width_of('i') == width_of('W')) == (std::string(name) == "NotoSansMono-Regular.ttf"));
     const std::uint64_t glyphs = grace::abi::mapped_code_points(font.data(), font.size(), nullptr);
     const std::uint64_t cells = face_cells(font.data(), font.size(), nullptr, 18.0f);
     CHECK(cells >= glyphs);

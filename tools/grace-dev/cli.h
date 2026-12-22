@@ -7,17 +7,19 @@
 #include <string_view>
 #include <vector>
 
+#include "cut_words.h"
 #include "dump.h"
 #include "host.h"
 
 namespace grace::dev {
 
 struct Cli {
-  enum class Mode : std::uint8_t { serve, dump, structure, help };
+  enum class Mode : std::uint8_t { serve, dump, structure, cut_words, help };
   Mode mode = Mode::serve;
   HostOptions host;
-  std::string dump_space;  // --dump SPACE PAGE, or --structure SPACE: a built-in space's id, or a --space-dir folder's
+  std::string dump_space;  // --dump SPACE PAGE, --structure SPACE or --cut-words SPACE: a built-in space's id, or a --space-dir folder's
   DumpRequest dump;
+  CutRequest cut;
 };
 
 // The arguments after the program's name, as UTF-8: false with `why` for one that fails.

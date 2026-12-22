@@ -108,6 +108,23 @@ int run_structure(const grace::dev::Cli& cli) {
   return 0;
 }
 
+// The words the game's menu cuts short on every page of a space (D380). 1 if there are any.
+int run_cut_words(const grace::dev::Cli& cli) {
+  grace::dev::SpaceData space;
+  std::string why;
+  if (!named_space(cli, space, why)) {
+    return failed("--cut-words: " + why);
+  }
+  grace::dev::CutResult result;
+  if (!grace::dev::cut_words(space, cli.cut, result, why)) {
+    return failed("--cut-words: " + why);
+  }
+  const std::string text = grace::dev::cut_words_text(space, cli.cut, result);
+  std::fwrite(text.data(), 1, text.size(), stdout);
+  std::fflush(stdout);
+  return result.cut.empty() ? 0 : 1;
+}
+
 #ifdef _WIN32
 std::atomic<bool> g_stop{false};
 
@@ -173,6 +190,9 @@ int run(const std::vector<std::string>& args) {
   }
   if (cli.mode == grace::dev::Cli::Mode::dump) {
     return run_dump(cli);
+  }
+  if (cli.mode == grace::dev::Cli::Mode::cut_words) {
+    return run_cut_words(cli);
   }
   if (cli.mode == grace::dev::Cli::Mode::structure) {
     return run_structure(cli);
