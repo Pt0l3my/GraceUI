@@ -13,7 +13,7 @@ import type { MapChoice } from "./context.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
 import { Arrow, Chevron, Cross, HelpMark, Lozenge, Warning } from "./icons.tsx";
-import { focusHeading } from "./navigate.ts";
+import { focusHeading, revealSetting } from "./navigate.ts";
 import { SettingRow } from "./row.tsx";
 import {
   advancedOpen, choose, chooseByHand, chosen, domId, expected, forgetExpected, isCollapsed, rowToShow, sectionId,
@@ -35,7 +35,8 @@ import { FlowButtons, FlowSteps } from "./flow.tsx";
 import { flowStep } from "../model/flow.ts";
 import { dropDrafts } from "../model/editor.ts";
 
-// The framework topic a space's greyed pages come on (D188): {"greyed": {page: words}, "inactive": words}.
+// The framework topic a space's greyed pages come on (D188): {"greyed": {page: words}, "inactive": words, "settings":
+// {page: the key of the setting behind its words}}, the last optional (D389).
 const SPACE_STATE = "space.state";
 
 function wordsOf(value: Json | undefined): string | null {
@@ -55,6 +56,13 @@ export function greyedWords(body: { [key: string]: Json } | undefined, page: str
     }
   }
   return wordsOf(body.inactive);
+}
+
+/** The key of the setting its space names behind a page it has greyed (D389), or null. */
+export function greyedSetting(body: { [key: string]: Json } | undefined, page: string): string | null {
+  const by = body?.settings;
+  const key = typeof by === "object" && by !== null && !Array.isArray(by) ? by[page] : undefined;
+  return typeof key === "string" && greyedWords(body, page) !== null ? key : null;
 }
 
 /** A header switch (D256): its label and a switch showing the state the space publishes ("Not known yet" until it has
@@ -548,6 +556,11 @@ export function PageView() {
                    words: (id: string) => greyedWords(stateBody, id) ?? (id === page.id ? readOnly : null) };
   const pageWords = greyed.words(page.id);
   const space = route.space;
+  // The setting behind its words (D389): one of the space's own, on another of its pages, or there is no link.
+  const behindKey = greyedSetting(stateBody, page.id);
+  const behindSetting = behindKey !== null ? session.setting(space, behindKey) : undefined;
+  const behind = behindSetting && behindSetting.home !== page.id && pages && pageById(pages, behindSetting.home)
+    ? behindSetting : null;
   const flowBody = flowData?.kind === "state" ? flowData.body : undefined;
   const step = page.flow ? flowStep(page, flowBody) : route.tab;  // a flow's step is its space's (D278)
   const sections = sectionsOf(page, step);
@@ -620,7 +633,18 @@ export function PageView() {
         </div>
         <p class="page__desc">{page.description}</p>
         <div class="lozenge-rule" aria-hidden="true"><Lozenge /></div>
-        {pageWords !== null && <p class="page__greyed" role="status" data-greyed="">{pageWords}</p>}
+        {pageWords !== null && (
+          <div class="page__greyed">
+            <p role="status" data-greyed="">{pageWords}</p>
+            {behind !== null && (
+              <button type="button" class="lives-in" data-focus={`greyed:${behind.key}`}
+                      aria-label={`Open the setting: ${behind.label}`}
+                      onClick={() => revealSetting(session, space, behind.key)}>
+                Open the setting
+              </button>
+            )}
+          </div>
+        )}
         {notice && notice.page === page.id && (
           <p class="page__notice" role="alert"><Warning /> {notice.text}</p>
         )}

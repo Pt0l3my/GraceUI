@@ -1753,6 +1753,110 @@ TEST_CASE("space.state greys pages (D188): their words, inert controls; a page n
   CHECK(list.dump().find("The lantern is out.") == std::string::npos);
 }
 
+TEST_CASE("a greyed page's words are whole, however long (D389), and beside them a link to the setting behind them") {
+  const auto with_state = [](Json& pages) {
+    pages["topics"].push_back(Json{{"id", "space.state"}, {"shape", "state"}});
+  };
+  const std::string longest =
+      "The journal is off, on Lanterns, Behaviour, under Keeping: turn it on there and then light a lantern, and what "
+      "happens from then on is written here, a line for each thing, until you turn it off again.";
+  REQUIRE(longest.size() == 200);
+  const auto greyed = [&](const std::string& words, Json more = Json::object()) {
+    Json body{{"greyed", {{"demo.log", words}}}};
+    body.update(more);
+    return body;
+  };
+  DisplayList list;
+  // Whole at every size, with the link and without: no line of it ends in "…".
+  for (const Viewport& size : {Viewport{1920, 1080, 1.25f}, Viewport{1280, 720, 1.0f}, Viewport{3840, 2160, 2.5f},
+                               Viewport{1280, 720, 2.0f}, Viewport{1280, 720, 2.7f}}) {
+    for (const bool linked : {false, true}) {
+      CAPTURE(size.width);
+      CAPTURE(linked);
+      PageView view = demo_edited(with_state, "demo.log");
+      view.set_topic("space.state", greyed(longest, linked ? Json{{"settings", {{"demo.log", "lantern.brightness"}}}}
+                                                           : Json::object()));
+      view.layout(size, test::fonts(), list);
+      CHECK(std::none_of(list.items.begin(), list.items.end(), [](const Item& item) { return item.text_width > 0; }));
+      CHECK(list.dump().find("again.\"") != std::string::npos);
+      CHECK((list.dump().find("\"Open the setting\"") != std::string::npos) == linked);
+      // The link clear of the words: under them where both do not fit on a line.
+      const auto words = [&](const Item& item) {
+        return std::string_view(list.text).substr(item.text_first, item.text_size);
+      };
+      const auto link = std::find_if(list.items.begin(), list.items.end(),
+                                     [&](const Item& item) { return words(item) == "Open the setting"; });
+      for (const Item& item : list.items) {
+        if (linked && item.text_size > 8 && longest.find(words(item)) != std::string::npos) {
+          CHECK((link->rect.x >= item.rect.right() || link->rect.y >= item.rect.bottom() - 1));
+        }
+      }
+    }
+  }
+  // Into the page, focus lands on the link: Enter goes to the setting's own row, on its page; a press does too.
+  const Json linked{{"settings", {{"demo.log", "lantern.brightness"}}}};
+  PageView view = demo_edited(with_state, "demo.overview");
+  view.set_topic("space.state", greyed("Light a lantern first.", linked));
+  view.open("demo.log");
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  CHECK(view.focused() == "greyed:lantern.brightness");
+  CHECK(list.dump().find("Go to the setting") != std::string::npos);  // the key hints, not "Not available now"
+  const auto elements = view.structure();
+  const auto element = std::find_if(elements.begin(), elements.end(),
+                                    [](const auto& e) { return e.name == "greyed:lantern.brightness"; });
+  REQUIRE(element != elements.end());
+  CHECK(structure_line(*element, element->state) == "greyed:lantern.brightness\tOpen the setting\t\t\n");
+  const auto drawn = view.bounds_of("greyed:lantern.brightness");
+  const auto said = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+    return std::string_view(list.text).substr(item.text_first, item.text_size) == "Light a lantern first.";
+  });
+  REQUIRE(said != list.items.end());
+  CHECK(drawn.row.x > said->rect.x);  // right after the words, on their line
+  CHECK(drawn.row.x < said->rect.x + 400);
+  CHECK(drawn.row.y < said->rect.bottom());
+  CHECK(drawn.row.h >= 32 * 1.25f);  // §3.12's least target
+  press(view, Key::activate);
+  CHECK(view.page() == "demo.behaviour");
+  CHECK(view.focused() == "setting:lantern.brightness");
+  view.open("demo.log");
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  const auto at = view.bounds_of("greyed:lantern.brightness");
+  view.pointer(Pointer{Pointer::Kind::press, at.row.x + at.row.w / 2, at.row.y + at.row.h / 2});
+  CHECK(view.page() == "demo.behaviour");
+  CHECK(view.focused() == "setting:lantern.brightness");
+  // The link comes and goes with the space's words; focus stays where it was, or goes to the page's first control.
+  view.open("demo.log");
+  CHECK(view.focused() == "greyed:lantern.brightness");
+  view.set_topic("space.state", Json::object());
+  CHECK(view.focused().rfind("greyed:", 0) != 0);
+  CHECK_FALSE(view.focused().empty());
+  const std::string there = view.focused();
+  view.set_topic("space.state", greyed("Light a lantern first.", linked));
+  CHECK(view.focused() == there);
+  // No link: a key the space has no setting of, a setting of that page itself, no string, or a page that is not greyed.
+  for (const Json& settings : {Json{{"demo.log", "lantern.nothing"}}, Json{{"demo.log", 4}}, Json("lantern.brightness"),
+                               Json{{"demo.behaviour", "lantern.enabled"}}}) {
+    view.set_topic("space.state", greyed("Light a lantern first.", Json{{"settings", settings}}));
+    view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+    CHECK(list.dump().find("Light a lantern first.") != std::string::npos);
+    CHECK(list.dump().find("Open the setting") == std::string::npos);
+  }
+  view.set_topic("space.state",
+                 Json{{"greyed", {{"demo.behaviour", "Not now."}}},
+                      {"settings", {{"demo.behaviour", "lantern.enabled"}, {"demo.log", "lantern.enabled"}}}});
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  CHECK(list.dump().find("Open the setting") == std::string::npos);  // demo.log is not greyed
+  view.open("demo.behaviour");
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  CHECK(list.dump().find("Not now.") != std::string::npos);
+  CHECK(list.dump().find("Open the setting") == std::string::npos);  // its own row is on the page, and as inert
+  // With the whole space's words, a page's own setting too.
+  view.set_topic("space.state",
+                 Json{{"inactive", "The lantern is out."}, {"settings", {{"demo.log", "lantern.brightness"}}}});
+  view.open("demo.log");
+  CHECK(view.focused() == "greyed:lantern.brightness");
+}
+
 TEST_CASE("a shortcut row's control in game (D189): ← → change its home's setting, Enter follows its link") {
   PageView view = loaded("demo", "demo.overview");
   for (int i = 0; i < 6 && view.focused() != "shortcut:lantern.brightness"; ++i) {

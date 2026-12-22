@@ -16,7 +16,8 @@ import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { DIST, launch, lowContrast, openFromRail, openPage, unfoldAll, violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
-import { walkStructure } from "../support/structure.ts";
+import { sideways } from "../support/narrow.ts";
+import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
 const built = existsSync(join(DIST, "index.html"));
@@ -1617,6 +1618,107 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // A page with no scope has no chooser.
       await openFromRail(page, "records", "demo.lamps");
       assert.equal(await page.locator("select[data-scope]").count(), 0);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a phone's window (G9, D390): no page of either space scrolls sideways, a setting's control under its label and " +
+       "its help the row's whole width", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    try {
+      const wrong: string[] = [];
+      const walked: string[] = [];
+      for (const { pages } of builtinSpaces()) {
+        for (const category of pages.categories) {
+          await openFromRail(page, category.id, category.pages[0]!);
+          for (const id of category.pages) {
+            if ((await page.locator(`[data-rail="page:${id}"]`).count()) > 0) {  // not one of a later increment
+              await openFromRail(page, category.id, id);
+              wrong.push(...(await sideways(page)).map((words) => `${id}: ${words}`));
+              walked.push(id);
+            }
+          }
+        }
+      }
+      assert.deepEqual(wrong, []);
+      assert.ok(walked.length >= 12, `every page walked: ${walked.join(" ")}`);
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const row = page.locator("[data-row='setting:lantern.brightness']");
+      const boxes = async () => {
+        await row.hover();
+        return { row: await row.boundingBox(), label: await row.locator(".row__label").boundingBox(),
+                 control: await row.locator(".row__control").boundingBox(), help: await row.locator(".row__help").boundingBox() };
+      };
+      const wide = await boxes();
+      assert.ok(wide.row && wide.label && wide.control && wide.help);
+      assert.ok(wide.control.x > wide.label.x + wide.label.width && wide.control.y < wide.label.y + wide.label.height);
+      assert.ok(wide.help.y >= wide.control.y + wide.control.height - 1 && wide.help.width >= wide.row.width - 2);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const narrow = await boxes();
+      assert.ok(narrow.row && narrow.label && narrow.control && narrow.help);
+      assert.ok(narrow.control.y >= narrow.label.y + narrow.label.height - 1);
+      assert.ok(narrow.help.y >= narrow.control.y + narrow.control.height - 1);
+      assert.ok(narrow.control.x + narrow.control.width <= narrow.row.x + narrow.row.width + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a greyed page's link to the setting behind its words: its own row on its own page, and no link it cannot " +
+       "follow (D389)", async () => {
+    const demo = space("demo");
+    const pages = JSON.parse(JSON.stringify(demo.pages)) as typeof demo.pages;
+    pages.topics.push({ id: "space.state", shape: "state" });
+    const longest = "The journal is off, on Lanterns, Behaviour, under Keeping: turn it on there and then light a " +
+      "lantern, and what happens from then on is written here, a line for each thing, until you turn it off again.";
+    const data = {
+      ...demo, pages,
+      topics: {
+        ...demo.topics,
+        "space.state": {
+          greyed: { "demo.log": longest, "demo.behaviour": "Not now." },
+          // The log's is on another page; Behaviour's is its own, as inert as the rest of it, so it has no link.
+          settings: { "demo.log": "lantern.brightness", "demo.behaviour": "lantern.enabled",
+                      "demo.overview": "lantern.enabled" },
+        },
+      },
+    };
+    const { page, close } = await fresh([space("graceui"), data]);
+    try {
+      await openFromRail(page, "records", "demo.log");
+      const link = page.locator(".page__greyed button");
+      await link.waitFor();
+      assert.equal(await page.locator("[data-greyed]").textContent(), longest);  // the words, as the space wrote them
+      assert.equal(await link.textContent(), "Open the setting");
+      assert.equal(await link.getAttribute("aria-label"), "Open the setting: Brightness");
+      const stop = (await readStructure(page, "demo")).page.find((e) => e.name.startsWith("greyed:"));
+      assert.equal(stop && structureLine(stop).trimEnd(), "greyed:lantern.brightness\tOpen the setting");  // as in game
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(await lowContrast(page), []);
+      // These words are longer than a line, so the link is under them, at every width.
+      const wide = page.viewportSize();
+      const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(),
+                                   link: await link.boundingBox() });
+      for (const width of [wide?.width ?? 1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const under = await boxes();
+        assert.ok(under.words && under.link && under.link.y >= under.words.y + under.words.height - 8);
+        assert.ok(under.link.height >= 32);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await page.setViewportSize(wide ?? { width: 1280, height: 800 });
+      await link.click();
+      const row = page.locator("[data-row='setting:lantern.brightness']");
+      await row.waitFor();
+      await page.waitForFunction(() =>
+        document.activeElement?.closest("[data-row='setting:lantern.brightness']") != null);
+      // Behaviour, greyed by a setting of its own: its words, no link. The overview is not greyed: neither.
+      assert.equal(await page.locator("[data-greyed]").textContent(), "Not now.");
+      assert.equal(await link.count(), 0);
+      await openFromRail(page, "lanterns", "demo.overview");
+      assert.equal(await page.locator("[data-greyed]").count(), 0);
+      assert.equal(await link.count(), 0);
     } finally {
       await close();
     }
