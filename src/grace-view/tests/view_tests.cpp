@@ -757,9 +757,70 @@ TEST_CASE("search finds settings by label, synonym and key") {
   REQUIRE(hits.size() == 1);
   CHECK(hits[0].key == "ui.menu.theme");
   CHECK(hits[0].page == "graceui.menu");
-  CHECK(view.search("PORT").size() == 1);
-  CHECK(view.search("dashboard.").size() == 3);
+  const auto strong = [&](std::string_view query) {
+    const auto found = view.search(query);
+    return std::count_if(found.begin(), found.end(), [](const auto& h) { return h.rank == 1 || h.rank == 2; });
+  };
+  CHECK(strong("PORT") == 1);
+  CHECK(strong("dashboard.") == 3);
   CHECK(view.search("").empty());
+  CHECK(view.search("  ").empty());
+}
+
+TEST_CASE("search finds pages in game: by name before any setting, by description last; opening one goes to it (D388)") {
+  PageView view = loaded("demo", "demo.overview");
+  auto hits = view.search(" keepers ");
+  REQUIRE_FALSE(hits.empty());
+  CHECK(hits[0].page == "demo.keepers");
+  CHECK(hits[0].key.empty());
+  CHECK(hits[0].where == "Lanterns");
+  view.typed(U'/');
+  for (const char c : std::string_view("keepers")) {
+    view.typed(static_cast<unsigned char>(c));
+  }
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(list.dump().find("\"Keepers\"") != std::string::npos);
+  const Action opened = view.edit(PageView::EditInput{PageView::EditKey::enter});
+  CHECK(opened.kind == Action::Kind::opened_page);
+  CHECK(view.page() == "demo.keepers");
+  CHECK(view.scope() == Scope::page);
+  // Another space's page: the host is asked to switch to it, with no row to reveal.
+  PageView own = loaded("graceui", "graceui.menu");
+  own.set_search_others({{"demo", "The demo space", &view}});
+  own.typed(U'/');
+  for (const char c : std::string_view("keepers")) {
+    own.typed(static_cast<unsigned char>(c));
+  }
+  own.layout(Viewport{}, test::fonts(), list);
+  CHECK(list.dump().find("\"The demo space › Lanterns\"") != std::string::npos);
+  const Action there = own.edit(PageView::EditInput{PageView::EditKey::enter});
+  REQUIRE(there.kind == Action::Kind::switch_space);
+  CHECK(there.page == "demo.keepers");
+  CHECK(there.key.empty());
+  // A page of a later increment is not found, by its name or its settings.
+  PageView early = loaded("graceui", "graceui.menu");
+  early.set_increment("0.1");
+  for (const auto& h : early.search("a")) {
+    CHECK(early.open(h.page));
+  }
+}
+
+TEST_CASE("what search finds and in which order, the golden the browser view's search is held to (D388)") {
+  std::string out;
+  for (const char* space : {"graceui", "demo"}) {
+    PageView view = loaded(space, std::string_view(space) == "demo" ? "demo.overview" : "graceui.menu");
+    view.set_increment("9.0");
+    for (const char* query : {"light", "gap", "key", "shield", "port", "lantern.", "wick", "menu", "Size", "keepers", "log",
+                              "season", " the ", "glimmer", "zzz"}) {
+      out += std::string(space) + " \"" + query + "\":";
+      for (const auto& h : view.search(query)) {
+        out += " " + std::to_string(h.rank) + ":" + (h.key.empty() ? "page:" + h.page : h.key);
+      }
+      out += "\n";
+    }
+  }
+  golden("search.txt", out);
 }
 
 TEST_CASE("every page's rows in their focus order, the golden the web view's parity test reads (§9.3)") {
@@ -1558,6 +1619,92 @@ Json& overview_blocks(Json& pages) { return pages["pages"][0]["sections"][0]["bl
 
 }  // namespace
 
+TEST_CASE("a category whose only page has its own name is one row of the rail, the page's (D387)") {
+  const auto log_alone = [](Json& pages) {  // Log out of Records, in a category of its own name between the other two
+    Json& records = pages["categories"][1];
+    records["pages"].erase(records["pages"].begin());
+    pages["categories"].insert(pages["categories"].begin() + 1,
+                               Json{{"id", "logs"}, {"name", "Log"}, {"pages", {"demo.log"}}, {"icon", "book"}});
+    for (Json& page : pages["pages"]) {
+      if (page["id"] == "demo.log") {
+        page["category"] = "logs";
+      }
+    }
+  };
+  const auto rows = [](const PageView& view) {
+    std::vector<std::string> out;
+    for (const PageView::Element& e : view.frame()) {
+      if (e.name.rfind("rail:", 0) == 0) {
+        out.push_back(e.name + (e.state.empty() ? "" : " " + e.state.front()));
+      }
+    }
+    return out;
+  };
+  const auto drawn = [](PageView& view, const Viewport& viewport) {
+    DisplayList list;
+    view.layout(viewport, test::fonts(), list);
+    std::size_t times = 0;
+    for (const Item& item : list.items) {
+      times += item.shape == Shape::text && item.rect.x < 200 &&
+                       std::string_view(list.text).substr(item.text_first, item.text_size) == "Log"
+                   ? 1 : 0;
+    }
+    return times;
+  };
+  PageView view = demo_edited(log_alone, "demo.overview");
+  CHECK(rows(view) == std::vector<std::string>{"rail:category:lanterns open", "rail:page:demo.overview selected",
+                                               "rail:page:demo.behaviour", "rail:page:demo.keepers", "rail:page:demo.log",
+                                               "rail:category:records"});
+  CHECK(drawn(view, Viewport{}) == 1);
+  // From the rail: ↓ past Lanterns' pages to it; Enter opens it and goes in, as any page's row.
+  press(view, Key::back);
+  REQUIRE(view.scope() == Scope::rail);
+  for (int i = 0; i < 8 && view.focused() != "rail:demo.log"; ++i) {
+    press(view, Key::down);
+  }
+  REQUIRE(view.focused() == "rail:demo.log");
+  press(view, Key::activate);
+  CHECK(view.page() == "demo.log");
+  CHECK(view.scope() == Scope::page);
+  // Open, it is still one row, the open one; Lanterns has folded, and ← and Esc come back to it.
+  CHECK(rows(view) == std::vector<std::string>{"rail:category:lanterns", "rail:page:demo.log selected",
+                                               "rail:category:records"});
+  CHECK(drawn(view, Viewport{}) == 1);
+  // Collapsed, its mark alone, with its name beside it while focus is there, and no flyout of one page.
+  const std::size_t on_page = drawn(view, Viewport{440, 360, 1.0f});  // the page's own title and section
+  press(view, Key::back);
+  CHECK(view.focused() == "rail:demo.log");
+  CHECK(drawn(view, Viewport{440, 360, 1.0f}) == on_page + 1);
+  const PageView::Bounds mark = view.bounds_of("rail:demo.log");
+  REQUIRE(mark.row.w > 0);
+  press(view, Key::down);
+  press(view, Key::activate);
+  CHECK(view.page() == "demo.festival");
+  view.layout(Viewport{440, 360, 1.0f}, test::fonts(), *std::make_unique<DisplayList>());
+  view.pointer(Pointer{Pointer::Kind::press, mark.row.x + 5, mark.row.y + 5});
+  CHECK(view.page() == "demo.log");
+  // Page Up and Page Down pass it in its place, and search finds it by its name.
+  press(view, Key::next_page);
+  CHECK(view.page() == "demo.festival");
+  press(view, Key::previous_page);
+  CHECK(view.page() == "demo.log");
+  view.open("demo.overview");
+  press(view, Key::search);
+  for (const char c : std::string_view("log")) {
+    view.typed(static_cast<unsigned char>(c));
+  }
+  press(view, Key::activate);
+  CHECK(view.page() == "demo.log");
+  CHECK(rows(view)[1] == "rail:page:demo.log selected");
+  // Another name, or a second page: a category and its pages, as ever.
+  PageView other = demo_edited([&](Json& pages) {
+    log_alone(pages);
+    pages["categories"][1]["name"] = "Logs";
+  }, "demo.log");
+  CHECK(rows(other) == std::vector<std::string>{"rail:category:lanterns", "rail:category:logs open",
+                                                "rail:page:demo.log selected", "rail:category:records"});
+}
+
 TEST_CASE("props.field and props.empty (D185, D186): a topic's member, and the space's words once it has spoken") {
   PageView view = demo_edited(
       [](Json& pages) { overview_blocks(pages)[0]["props"] = Json{{"field", "now"}, {"empty", "All quiet."}}; },
@@ -2122,7 +2269,7 @@ TEST_CASE("search in game: `/` or Ctrl+F opens it, its results as it is typed, E
   type(view, "zzz");
   DisplayList none;
   view.layout(Viewport{}, test::fonts(), none);
-  CHECK(none.dump().find("No setting matches.") != std::string::npos);
+  CHECK(none.dump().find("No results") != std::string::npos);
   view.edit(EditInput{EditKey::escape});
   CHECK_FALSE(view.editing());
   DisplayList closed;
@@ -3376,7 +3523,7 @@ TEST_CASE("search across spaces in game: another space's settings found, named b
   CHECK(demo.search_all("a", 3).size() == 3);
   const auto both = own.search_all("e", 64);
   for (std::size_t i = 1; i < both.size(); ++i) {
-    CHECK(both[i - 1].label <= both[i].label);
+    CHECK((both[i - 1].rank < both[i].rank || both[i - 1].label <= both[i].label));
   }
 }
 

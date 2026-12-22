@@ -4,7 +4,7 @@
 // place on its home page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { orderLine, pageById, placeOf, railOrder, tabCount, withinIncrement } from "../../src/model/layout.ts";
+import { alonePage, orderLine, pageById, placeOf, railOrder, tabCount, withinIncrement } from "../../src/model/layout.ts";
 import { builtinSpaces, goldenLines } from "../support/fixtures.ts";
 
 test("every page's rows in grace-view's order, every section and Advanced open (§9.3)", () => {
@@ -71,4 +71,15 @@ test("a category with no page is not on the rail, at any increment, as in game (
     assert.ok(!shown.categories.some((c) => c.id === "later"));
   }
   assert.equal(withinIncrement(own, "0.6"), own, "data with nothing to drop is passed as it is");
+});
+
+test("a category stands for its only page when the two share a name, and no other (D387)", () => {
+  const demo = builtinSpaces().find((s) => s.pages.space === "demo")!;
+  const log = pageById(demo.pages, "demo.log")!;
+  const lamps = pageById(demo.pages, "demo.lamps")!;
+  assert.equal(alonePage({ name: log.name }, [log]), log);
+  assert.equal(alonePage({ name: "Records" }, [log]), undefined);
+  assert.equal(alonePage({ name: log.name }, [log, lamps]), undefined);
+  assert.equal(alonePage({ name: log.name }, []), undefined);
+  assert.equal(alonePage({ name: log.name }, [{ ...log, tag: "later" }]), undefined);
 });

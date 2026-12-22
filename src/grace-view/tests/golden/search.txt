@@ -1,0 +1,30 @@
+graceui "light": 2:ui.menu.graphs
+graceui "gap":
+graceui "key": 0:page:graceui.hotkeys 2:hotkeys.menu
+graceui "shield":
+graceui "port": 1:dashboard.port
+graceui "lantern.":
+graceui "wick":
+graceui "menu": 0:page:graceui.menu 1:ui.scale 1:hotkeys.menu 2:ui.menu.backdrop 2:ui.menu.graphs 2:ui.menu.layout 2:ui.menu.plain_text 2:ui.menu.reduce_motion 2:ui.menu.table_rows 2:ui.menu.theme 3:page:graceui.browser 3:dashboard.enabled 3:ui.hdr 3:ui.paper_white_nits 3:page:graceui.hotkeys 3:ui.pad.virtual_mouse
+graceui "Size": 1:ui.scale 3:ui.menu.layout 3:page:graceui.menu
+graceui "keepers":
+graceui "log": 0:page:graceui.log
+graceui "season":
+graceui " the ": 1:hotkeys.menu 1:dashboard.lan 1:ui.menu.theme 2:ui.menu.backdrop 3:page:graceui.about 3:page:graceui.browser 3:dashboard.enabled 3:ui.hdr 3:ui.paper_white_nits 3:page:graceui.hotkeys 3:page:graceui.mods 3:ui.menu.layout 3:page:graceui.log 3:page:graceui.menu 3:ui.scale 3:ui.pad.virtual_mouse 3:ui.menu.plain_text 3:dashboard.port
+graceui "glimmer":
+graceui "zzz":
+demo "light": 0:page:demo.lightings 1:lantern.festival 2:lantern.brightness 2:lantern.enabled 3:page:demo.festival 3:page:demo.handbook 3:lantern.night_only 3:lantern.shield
+demo "gap": 2:lantern.gap_s
+demo "key": 2:lantern.oil_token 2:lantern.trim_key 3:isle.walk_shown
+demo "shield": 1:lantern.shield
+demo "port":
+demo "lantern.": 2:lantern.brightness 2:lantern.festival 2:lantern.colour 2:lantern.keeper 2:lantern.enabled 2:lantern.oil_kind 2:lantern.oil_token 2:lantern.night_only 2:lantern.mode 2:lantern.gap_s 2:lantern.trim_key 2:lantern.wicks 2:lantern.shield
+demo "wick": 1:lantern.trim_key 1:lantern.wicks
+demo "menu":
+demo "Size":
+demo "keepers": 0:page:demo.keepers 1:isle.walk_shown 3:page:demo.year
+demo "log": 0:page:demo.log 3:lantern.keeper
+demo "season": 3:page:demo.lightings
+demo " the ": 0:page:demo.setup 0:page:demo.map 0:page:demo.year 1:isle.glow 1:isle.walk_shown 1:lantern.trim_key 3:page:demo.behaviour 3:lantern.brightness 3:lantern.festival 3:lantern.colour 3:page:demo.handbook 3:lantern.keeper 3:page:demo.keepers 3:page:demo.lamps 3:lantern.enabled 3:page:demo.log 3:lantern.oil_kind 3:lantern.oil_token 3:lantern.night_only 3:page:demo.overview 3:lantern.mode 3:lantern.gap_s 3:lantern.wicks 3:lantern.shield
+demo "glimmer": 3:lantern.brightness
+demo "zzz":

@@ -93,7 +93,11 @@ const squash = (words: string) => words.replace(/\s+/g, " ").trim();
 async function rail(page: PwPage, pages: SpacePages): Promise<string[]> {
   const out: string[] = [];
   for (const category of pages.categories) {
-    const button = page.locator(`[data-rail="category:${category.id}"]`);
+    // Its row, or its only page's where the two are one (D387): listed alike.
+    let button = page.locator(`[data-rail="category:${category.id}"]`);
+    if ((await button.count()) === 0 && category.pages.length > 0) {
+      button = page.locator(category.pages.map((id) => `[data-rail="page:${id}"]`).join(", "));
+    }
     if ((await button.count()) === 0) {
       out.push(`rail: ${category.name}: absent`);
       continue;

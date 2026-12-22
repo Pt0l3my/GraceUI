@@ -110,12 +110,14 @@ struct RailContext {
 };
 
 struct SearchHit {
-  std::string key;
-  std::string page;  // the setting's home
+  std::string key;   // a setting's; empty for a page (D388)
+  std::string page;  // the page, or the setting's home
   std::string label;
-  std::string where;       // its home page's name
+  std::string where;       // a setting's home page's name; a page's category's, unless they are one row (D387)
   std::string space;       // another space's id (D219); empty for the view's own space
   std::string space_name;  // that space's name
+  int rank = 0;  // the browser's: 0 a page's name, 1 a setting's label, 2 its synonyms or key, 3 its help or a page's
+                 // description
 };
 
 class PageView {
@@ -513,8 +515,14 @@ class PageView {
     enum class Kind : std::uint8_t { category, page, head, foot, switcher };
     Kind kind;
     std::size_t index;  // into categories, pages, or the context's head or foot links
+    // A category's only page, of the category's own name: one row for the two (D387), the page's, drawn as a category's.
+    bool alone = false;
+    std::size_t of = 0;  // its category then
     bool category() const noexcept { return kind == Kind::category; }
     bool own_page() const noexcept { return kind == Kind::page; }
+    bool nested() const noexcept { return own_page() && !alone; }     // a page's row under its category's
+    bool top() const noexcept { return category() || alone; }         // a row of the categories'
+    std::size_t in() const noexcept { return alone ? of : index; }    // a top row's category
   };
   Action follow(const RailLink& link) const;
 

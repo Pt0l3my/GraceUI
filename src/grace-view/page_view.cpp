@@ -2687,18 +2687,25 @@ void PageView::rebuild() {
   }
   const std::string& category = current().category;
   for (std::size_t c = 0; c < pages_.categories.size(); ++c) {
-    const auto& listed = pages_.categories[c].pages;
-    if (std::none_of(listed.begin(), listed.end(), [&](const std::string& id) { return present(id); })) {
+    std::vector<std::size_t> listed;
+    for (const std::string& id : pages_.categories[c].pages) {
+      for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
+        if (pages_.pages[p].id == id && present(id)) {
+          listed.push_back(p);
+        }
+      }
+    }
+    if (listed.empty()) {
       continue;  // every page of it ships in a later increment
+    }
+    if (listed.size() == 1 && pages_.pages[listed[0]].name == pages_.categories[c].name && !pages_.pages[listed[0]].tag) {
+      rail_.push_back({Kind::page, listed[0], true, c});  // "Home" once, not "Home" under "Home" (D387)
+      continue;
     }
     rail_.push_back({Kind::category, c});
     if (pages_.categories[c].id == category) {  // the accordion: the open category's pages
-      for (const std::string& id : pages_.categories[c].pages) {
-        for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-          if (pages_.pages[p].id == id && present(id)) {
-            rail_.push_back({Kind::page, p});
-          }
-        }
+      for (const std::size_t p : listed) {
+        rail_.push_back({Kind::page, p});
       }
     }
   }
@@ -3884,29 +3891,47 @@ void PageView::restore(std::string_view key, const Json& value) {
 }
 
 std::vector<SearchHit> PageView::search(std::string_view query) const {
+  // The pages by name and description, and the settings by label, synonym, key and help, as the browser's search.ts finds
+  // and ranks them (D388): the golden search.txt holds the two to one list.
   std::vector<SearchHit> hits;
-  const std::string q = lower(query);
-  if (q.empty()) {
+  const std::size_t first = query.find_first_not_of(" \t\n");
+  if (first == std::string_view::npos) {
     return hits;
   }
-  for (const Setting& s : settings_) {
-    bool match = lower(s.label).find(q) != std::string::npos || s.key.find(q) != std::string::npos;
-    for (const std::string& synonym : s.synonyms.value_or(std::vector<std::string>{})) {
-      match = match || lower(synonym).find(q) != std::string::npos;
+  const std::string q = lower(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
+  const auto has = [&](const std::string& text) { return lower(text).find(q) != std::string::npos; };
+  for (const protocol::Page& p : pages_.pages) {
+    const int rank = has(p.name) ? 0 : has(p.description) ? 3 : -1;
+    if (rank < 0 || !present(p.id)) {
+      continue;
     }
-    if (match) {
-      if (present(s.home)) {
-        SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string()};
-        for (const protocol::Page& p : pages_.pages) {
-          if (p.id == s.home) {
-            hit.where = p.name;
-          }
-        }
-        hits.push_back(std::move(hit));
+    SearchHit hit{std::string(), p.id, p.name, std::string(), std::string(), std::string(), rank};
+    for (const protocol::Category& c : pages_.categories) {
+      if (c.id == p.category && c.name != p.name) {
+        hit.where = c.name;
       }
     }
+    hits.push_back(std::move(hit));
   }
-  std::sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) { return a.label < b.label; });
+  for (const Setting& s : settings_) {
+    const auto synonyms = s.synonyms.value_or(std::vector<std::string>{});
+    const int rank = has(s.label) ? 1
+                     : s.key.find(q) != std::string::npos || std::any_of(synonyms.begin(), synonyms.end(), has) ? 2
+                     : has(s.help) ? 3 : -1;
+    if (rank < 0 || !present(s.home)) {
+      continue;  // a setting with no page in the view is not shown, so it is not found either
+    }
+    SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string(), rank};
+    for (const protocol::Page& p : pages_.pages) {
+      if (p.id == s.home) {
+        hit.where = p.name;
+      }
+    }
+    hits.push_back(std::move(hit));
+  }
+  std::stable_sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) {
+    return a.rank != b.rank ? a.rank < b.rank : a.label < b.label;
+  });
   return hits;
 }
 
@@ -3929,8 +3954,12 @@ std::vector<SearchHit> PageView::search_all(std::string_view query, std::size_t 
       hits.push_back(std::move(hit));
     }
   }
-  // By label, then the view's own space first, then by the other space's name: as the browser orders them (D219).
+  // By rank, then by label, as the browser orders them; then the view's own space first, then by the other space's name
+  // (D219).
   std::stable_sort(hits.begin(), hits.end(), [](const SearchHit& a, const SearchHit& b) {
+    if (a.rank != b.rank) {
+      return a.rank < b.rank;
+    }
     if (a.label != b.label) {
       return a.label < b.label;
     }
@@ -5132,7 +5161,9 @@ Action PageView::open_hit(const SearchHit& hit) {
   for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
     if (pages_.pages[p].id == hit.page && present(hit.page)) {
       Action action = open_index(p, Scope::page);
-      focus_setting(hit.key);  // the row focused on its home page, on its tab (§4.3)
+      if (!hit.key.empty()) {
+        focus_setting(hit.key);  // the row focused on its home page, on its tab (§4.3)
+      }
       return action;
     }
   }
@@ -6871,19 +6902,19 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
                               : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
                                                                 : nullptr;
-      const bool is_page = e.own_page() || (other != nullptr && !other->category);
+      const bool is_page = e.nested() || (other != nullptr && !other->category);
       // Pad mode forces 44 px rows (§5.4; D242 left them to v1.0's accessibility pass, D288).
       return std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
     };
     std::size_t first_foot = rail_.size();
     for (std::size_t i = 0; i < rail_.size() && first_foot == rail_.size(); ++i) {
       if (rail_[i].kind == RailEntry::Kind::foot ||
-          (rail_[i].category() && pages_.categories[rail_[i].index].foot.value_or(false))) {
+          (rail_[i].top() && pages_.categories[rail_[i].in()].foot.value_or(false))) {
         first_foot = i;
       }
     }
     // A collapsed rail's column holds the marks alone: the open category's pages are in its flyout (D294).
-    const auto column_h = [&](const RailEntry& e) { return narrow && e.own_page() ? 0.0f : entry_h(e); };
+    const auto column_h = [&](const RailEntry& e) { return narrow && e.nested() ? 0.0f : entry_h(e); };
     float foot_y = H - pad;
     for (std::size_t i = first_foot; i < rail_.size(); ++i) {
       foot_y -= column_h(rail_[i]);
@@ -6893,12 +6924,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // GraceUI's own link at its foot included, as the browser's tree of that space does.
     bool rail_icons = false;
     for (const RailEntry& entry : rail_) {
-      rail_icons = rail_icons || (entry.category() && pages_.categories[entry.index].icon.has_value());
+      rail_icons = rail_icons || (entry.top() && pages_.categories[entry.in()].icon.has_value());
     }
     const float icon_slot = std::round(30 * s);  // the icon's 18 and the browser's 12 after it
     // The flyout shows while focus is on the open category or one of its pages, the only pages the rail lists (D294).
     const bool flyout = narrow && scope_ == Scope::rail && rail_focus_ < rail_.size() &&
-                        (rail_[rail_focus_].own_page() ||
+                        (rail_[rail_focus_].nested() ||
                          (rail_[rail_focus_].category() &&
                           pages_.categories[rail_[rail_focus_].index].id == current().category));
     for (std::size_t i = 0; narrow && i < rail_.size(); ++i) {
@@ -6908,8 +6939,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
                               : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
                                                                 : nullptr;
-      const bool open_category = e.category() && pages_.categories[e.index].id == current().category;
-      if (e.own_page()) {
+      const bool open_category = e.top() && pages_.categories[e.in()].id == current().category;
+      if (e.nested()) {
         if (flyout) {
           overlay.pages.push_back(i);
         }
@@ -6919,14 +6950,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (i == first_foot) {
         y = std::max(y, foot_y);
         c.line(menu_x + std::round(8 * s), y, rail_w - std::round(16 * s), Colour::rule);
-      } else if (i != 0 && (e.category() || other != nullptr) && rail_[i - 1].kind != RailEntry::Kind::switcher) {
+      } else if (i != 0 && (e.top() || other != nullptr) && rail_[i - 1].kind != RailEntry::Kind::switcher) {
         c.line(menu_x + std::round(8 * s), y, rail_w - std::round(16 * s), Colour::rule);
       }
       const Rect row{menu_x, y, rail_w, h};
       hit(row, Scope::rail, i);
       const std::string label = e.kind == RailEntry::Kind::switcher ? context_.switcher
                                 : other != nullptr                ? other->label
-                                                                  : pages_.categories[e.index].name;
+                                                                  : pages_.categories[e.in()].name;
       if (open_category) {
         c.fill(row, Colour::tint_select);
         c.fill(Rect{menu_x, y, std::round(2 * s), h}, Colour::gold);
@@ -6937,7 +6968,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.fill(row, Colour::tint_hover);
       }
       const std::optional<protocol::Icon> icon = other != nullptr ? (other->category ? other->icon : std::nullopt)
-                                                 : e.category()   ? pages_.categories[e.index].icon
+                                                 : e.top()        ? pages_.categories[e.in()].icon
                                                                   : std::nullopt;
       const Colour ink = open_category ? Colour::gold_hi : Colour::ink_mute;
       if (icon) {
@@ -6954,7 +6985,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (focused_here) {
         c.focused(rail_ring(row));
       }
-      if ((focused_here && !open_category) || (hovered(row) && !open_category && overlay.named == kNone)) {
+      const bool names = !open_category || e.alone;  // an open category's name is its flyout's title
+      if ((focused_here && names) || (hovered(row) && names && overlay.named == kNone)) {
         overlay.named = i;  // its name beside it, as the browser's on focus and hover
         overlay.named_row = row;
       }
@@ -6966,7 +6998,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
                               : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
                                                                 : nullptr;
-      const bool is_page = e.own_page() || (other != nullptr && !other->category);
+      const bool is_page = e.nested() || (other != nullptr && !other->category);
       const float h = entry_h(e);
       if (i == first_foot) {
         y = std::max(y, foot_y);
@@ -6974,7 +7006,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       const Rect row{menu_x, y, rail_w, h};
       hit(row, Scope::rail, i);
-      if ((e.category() || (link && other->category && e.kind == RailEntry::Kind::head)) && i != 0 && i != first_foot &&
+      if ((e.top() || (link && other->category && e.kind == RailEntry::Kind::head)) && i != 0 && i != first_foot &&
           rail_[i - 1].kind != RailEntry::Kind::switcher) {
         c.line(menu_x + pad, y, rail_w - 2 * pad, Colour::rule);
       }
@@ -7006,13 +7038,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const std::optional<protocol::Icon> icon =
           !rail_icons    ? std::nullopt
           : other != nullptr ? (other->category ? other->icon : std::nullopt)
-          : e.category()     ? pages_.categories[e.index].icon
+          : e.top()          ? pages_.categories[e.in()].icon
                              : std::nullopt;
       const float indent = rail_icons ? icon_slot : (is_page ? std::round(16 * s) : 0);
       if (icon) {
         const float size = std::round(18 * s);
         c.icon(*icon, menu_x + pad, y + std::round((h - size) / 2), size,
-               open_category ? Colour::gold_hi : Colour::ink_faint);
+               open_category || current_page ? Colour::gold_hi : Colour::ink_faint);
       }
       const Colour ink = current_page ? Colour::gold_hi : (open_category ? Colour::ink_hi : Colour::ink_mute);
       const std::string& label = other != nullptr ? other->label
@@ -10835,7 +10867,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                                                 : nullptr;
       const std::string& name = e.kind == RailEntry::Kind::switcher ? context_.switcher
                                 : other != nullptr                ? other->label
-                                                                  : pages_.categories[e.index].name;
+                                                                  : pages_.categories[e.in()].name;
       const float tag_h = std::round(28 * s);
       const float tag_w = c.width(name, TypeRole::ui_sm) + std::round(24 * s);
       const Rect tag{menu_x + rail_w + std::round(4 * s),
@@ -10858,7 +10890,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.stroke(list, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr);
       const float pad = std::round(14 * s);
       if (search_hits_.empty()) {
-        c.text("No setting matches.", TypeRole::ui_sm, list.x + pad,
+        c.text("No results", TypeRole::ui_sm, list.x + pad,
                list.y + std::round(6 * s) + std::round((rh - line_height(TypeRole::ui_sm, s)) / 2), list.w - 2 * pad,
                Colour::ink_mute);
       }
@@ -10873,8 +10905,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         const float label_w = c.text(found.label, TypeRole::ui, row.x + pad,
                                      row.y + std::round((rh - line_height(TypeRole::ui, s)) / 2), row.w / 2, Colour::ink_hi);
-        // Its home page, and another space's name before it (D219).
-        const std::string where = found.space.empty() ? found.where : found.space_name + " \u203A " + found.where;
+        // Its home page, or a page's category, and another space's name before it (D219).
+        const std::string where = found.space.empty()   ? found.where
+                                  : found.where.empty() ? found.space_name
+                                                        : found.space_name + " \u203A " + found.where;
         c.text(where, TypeRole::ui_sm, row.x + pad + label_w + std::round(12 * s),
                row.y + std::round((rh - line_height(TypeRole::ui_sm, s)) / 2),
                std::max(0.0f, row.w - 2 * pad - label_w - std::round(12 * s)), Colour::ink_mute);

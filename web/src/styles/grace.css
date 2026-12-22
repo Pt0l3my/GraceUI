@@ -324,6 +324,12 @@ ul, ol {
   box-shadow: inset 2px 0 0 var(--gold);
 }
 
+/* A category's only page, of its own name (D387): the category's row, marked as an open page's when it is open. */
+.tree__category.is-alone.is-current {
+  background: var(--tint-select);
+  color: var(--gold-hi);
+}
+
 .tree__icon {
   /* A category's line icon (§3.8, D277): ink.faint, gold.hi on the open page's; an empty place where a category of a
      space with icons has none, so that the names line up. */

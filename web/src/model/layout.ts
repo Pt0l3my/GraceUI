@@ -54,6 +54,14 @@ export function tabCount(page: Page): number {
   return page.tabs && page.tabs.length > 0 ? page.tabs.length : 1;
 }
 
+/** The page a category's row on the rail stands for: its only page, when it has the category's own name (D387), so that
+ * the rail says "Home" once, not "Home" under "Home"; none for any other category. A page of a later version keeps its
+ * tag's row. `pages` are the category's own, as the view shows them. */
+export function alonePage(category: { name: string }, pages: readonly Page[]): Page | undefined {
+  const only = pages.length === 1 ? pages[0] : undefined;
+  return only !== undefined && only.name === category.name && only.tag === undefined ? only : undefined;
+}
+
 /** Pages in rail order, across categories (Page Up and Page Down, grace-view's order). */
 export function railOrder(pages: SpacePages): Page[] {
   const out: Page[] = [];
