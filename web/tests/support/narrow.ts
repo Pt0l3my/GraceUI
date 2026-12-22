@@ -3,11 +3,12 @@
 // tall as it needs there; it never scrolls sideways, and no control runs past its row.
 import type { PwPage } from "./browser.ts";
 
-/** Until the rail has its marks alone, or its names: by the clock, not by frames, which a page with a map drawn in software
- * may not produce for a while. */
+/** Until the rail has its marks alone, or its names: by the clock, not by frames, which a page with a map drawn in
+ * software may not produce for a while. */
 async function railIs(page: PwPage, collapsed: boolean): Promise<void> {
   for (let i = 0; i < 400; ++i) {
-    if (await page.evaluate((want) => document.querySelector(".rail")?.hasAttribute("data-collapsed") === want, collapsed)) {
+    const now = await page.evaluate(() => document.querySelector(".rail")?.hasAttribute("data-collapsed"));
+    if (now === collapsed) {
       return;
     }
     await new Promise((done) => setTimeout(done, 50));

@@ -113,7 +113,8 @@ TEST_CASE("a notice's {menu_key} is the menu key's name, wherever and however of
   CHECK(filled("{menu_key}", "PageDown") == "PageDown");
   CHECK(filled("{menu_key}, then {menu_key}{menu_key}", "F6") == "F6, then F6F6");
   CHECK(filled("Press {menu_key}.", "") == "Press the menu key.");  // a key with no name
-  for (const char* as_it_is : {"No key here.", "{menu_key", "menu_key}", "{Menu_key} { menu_key}", "{{menu_ke}y}", "\u2192"}) {
+  for (const char* as_it_is :
+       {"No key here.", "{menu_key", "menu_key}", "{Menu_key} { menu_key}", "{{menu_ke}y}", "\u2192"}) {
     CHECK(filled(as_it_is, "F5") == as_it_is);
   }
   CHECK(filled("{{menu_key}}", "F5") == "{F5}");

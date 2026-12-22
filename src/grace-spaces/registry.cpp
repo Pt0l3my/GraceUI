@@ -419,7 +419,7 @@ Status Registry::publish(std::uint64_t owner, std::string_view frame, std::strin
 }
 
 // What the menu holds of a topic, to the browser that begins to watch it too (D392): the mod builds the topic already
-// and publishes only on a change, so nothing else would come. A stream's rows in batches, each from its first row's seq.
+// and publishes only on a change, so nothing else would come. A stream's rows in batches, each from its first's seq.
 void Registry::give_held(const Space& space, const std::string& topic) {
   const auto held = space.game_states.find(topic);
   if (held == space.game_states.end()) {

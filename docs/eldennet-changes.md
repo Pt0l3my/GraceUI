@@ -3149,7 +3149,7 @@ past one frame. Your K39 is built too: the scoped graph.
   opens each page at 390 and 320 px and fails one that scrolls sideways; yours at 00236723 pass. Its dump, taken at
   1920 px, has the words your golden has on every page it spells out.
 
-## 178. A browser beside the open menu, the menu's key in a notice, and the menu's room (2026-12-22, D391 to D394; 0.2.147, ABI 1.21)
+## 178. A browser beside the open menu, and the menu's key in a notice (2026-12-22, D391 to D394; 0.2.147, ABI 1.21)
 
 - **A browser beside the open menu** (your K386, D392). A browser that begins to watch a topic the menu in the game has
   open is given what the menu holds, at your next poll: a state, or a stream's newest 200 rows. Before, it waited for

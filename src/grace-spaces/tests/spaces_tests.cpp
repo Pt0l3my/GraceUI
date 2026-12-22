@@ -712,8 +712,8 @@ TEST_CASE("the menu's watch and the browser's merge: one WATCHED, one UNWATCHED,
   CHECK(poll(registry).kind == EventKind::unwatched);
 }
 
-TEST_CASE("a browser that opens what the menu has open is given what the menu holds: the mod publishes only on a change "
-          "(D392)") {
+TEST_CASE("a browser that opens what the menu has open is given what the menu holds: the mod publishes only on a "
+          "change (D392)") {
   Fixture fixture(no_spaces());
   REQUIRE(fixture.started == serve::StartResult::ok);
   spaces::Registry registry;
@@ -730,10 +730,10 @@ TEST_CASE("a browser that opens what the menu has open is given what the menu ho
     REQUIRE(poll(registry).kind == EventKind::watched);
   }
   const auto publish = [&](const std::string& frame_text) { return registry.publish(kMod, frame_text, why); };
-  REQUIRE(publish(R"({"v":1,"t":"state","space":"demo","topic":"lantern.status","rev":3,"body":{"sentence":"Low on oil."}})") ==
-          Status::ok);
-  REQUIRE(publish(R"({"v":1,"t":"state","space":"demo","topic":"settings","rev":1,"body":{"values":{"lantern.enabled":false}}})") ==
-          Status::ok);
+  REQUIRE(publish(R"({"v":1,"t":"state","space":"demo","topic":"lantern.status","rev":3,)"
+                  R"("body":{"sentence":"Low on oil."}})") == Status::ok);
+  REQUIRE(publish(R"({"v":1,"t":"state","space":"demo","topic":"settings","rev":1,)"
+                  R"("body":{"values":{"lantern.enabled":false}}})") == Status::ok);
   const auto rows = [&](std::uint64_t from, int count) {
     Json batch = Json::array();
     for (int i = 0; i < count; ++i) {

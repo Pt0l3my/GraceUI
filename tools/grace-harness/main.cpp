@@ -12847,8 +12847,9 @@ void run_bindings_write(const std::wstring& dll) {
   const GraceUiStatus banner_gone = table->notice(tide.answer.consumer, &no_banner);
   check(names_key && banner_status == GRACEUI_OK && banner_f5 == "Press F5 for the tides." &&
             banner_f6 == "Press F6 for the tides." && banner_gone == GRACEUI_OK && banner() == "none",
-        "bindings: a mod's notice names the menu's key", "has_cap %s; posted %s; at first \"%s\", then \"%s\"; withdrawn %s",
-        names_key ? "yes" : "NO", status_name(banner_status), banner_f5.c_str(), banner_f6.c_str(), status_name(banner_gone));
+        "bindings: a mod's notice names the menu's key",
+        "has_cap %s; posted %s; at first \"%s\", then \"%s\"; withdrawn %s", names_key ? "yes" : "NO",
+        status_name(banner_status), banner_f5.c_str(), banner_f6.c_str(), status_name(banner_gone));
 
   // 4. Kept for the next session: ids and key names only.
   const Json file = wait_for_bindings(game, dll, true);

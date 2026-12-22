@@ -26,10 +26,10 @@ bool valid_caps(std::string_view caps) noexcept;
 // A notice's text: 1 to 512 bytes of UTF-8 with no control character but the line feed.
 bool valid_notice_text(std::string_view text) noexcept;
 
-// `text` with each "{menu_key}" in it (ABI 1.21, D393) replaced by `key`, the name of the key that opens the menu, or by
-// "the menu key" if it has none, written into `out` of `room` bytes; answers its length. A text that holds none is
-// copied as it is. What does not fit is left out, whole characters only: twice GRACEUI_NOTICE_TEXT_MAX holds any text of
-// that length with a name of up to 20 bytes in it, longer than any key's.
+// `text` with each "{menu_key}" in it (ABI 1.21, D393) replaced by `key`, the name of the key that opens the menu, or
+// by "the menu key" if it has none, written into `out` of `room` bytes; answers its length. A text that holds none is
+// copied as it is. What does not fit is left out, whole characters only: twice GRACEUI_NOTICE_TEXT_MAX holds any text
+// of that length with a name of up to 20 bytes in it, longer than any key's.
 std::size_t fill_menu_key(std::string_view text, std::string_view key, char* out, std::size_t room) noexcept;
 
 // Where to start `text` so that its end fits in `room` bytes and it begins on a character, not inside one: 0 if the

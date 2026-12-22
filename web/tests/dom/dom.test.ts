@@ -1666,8 +1666,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("a phone's window (D394): the top bar in two rows at 390 px, its icons named, and what opens over a page within it",
-       async () => {
+  test("a phone's window (D394): the top bar in two rows at 390 px, its icons named, and what opens over a page " +
+       "within it", async () => {
     const { page, close } = await fresh(builtinSpaces());
     try {
       await openFromRail(page, "lanterns", "demo.overview");
@@ -1683,7 +1683,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().bottom)))].length);
         assert.ok(rows <= (width === 390 ? 2 : 3), `the top bar's rows at ${width} px: ${rows}`);
         // Its icons alone still say what they are.
-        assert.match((await page.locator("[data-shortcut='ui.menu.theme']").getAttribute("aria-label")) ?? "", /^Theme: /);
+        const theme = page.locator("[data-shortcut='ui.menu.theme']");
+        assert.match((await theme.getAttribute("aria-label")) ?? "", /^Theme: /);
         assert.equal(await page.locator(".quick .topbar__control").textContent(), "Quick switches");
         assert.deepEqual(await accessibilityProblems(page), []);
         await page.locator("#search").fill("lantern");
