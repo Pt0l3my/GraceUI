@@ -1702,6 +1702,32 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a tablet's window (D398): the top bar in one row, its icons named, and a switch beside its label", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      for (const width of [820, 1100, 1200]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.locator(".rail[data-collapsed]").waitFor();
+        const middles = await page.locator(".topbar .search, .topbar__right > *").evaluateAll((els) =>
+          els.map((el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+        assert.ok(Math.max(...middles) - Math.min(...middles) < 4, `one row at ${width} px: ${middles.join(" ")}`);
+        assert.match((await page.locator("[data-shortcut='ui.menu.theme']").getAttribute("aria-label")) ?? "", /^Theme: /);
+        assert.equal(await page.locator(".quick .topbar__control").textContent(), "Quick switches");
+        const apart = await page.locator("main .row").evaluateAll((rows) => rows
+          .filter((row) => row.querySelector(".row__control > .switch-wrap") !== null)
+          .map((row) => {
+            const [label, control] = [".row__label", ".switch"].map((s) => row.querySelector(s)!.getBoundingClientRect());
+            return control!.top >= label!.bottom;
+          }));
+        assert.ok(apart.length > 0 && apart.every((under) => !under), `switches beside their labels at ${width} px`);
+        assert.deepEqual(await accessibilityProblems(page), []);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("a table's row on a phone (D397): its other words under its first, then its key's field and its buttons, which " +
        "work as beside it, and back beside it in a wide window", async () => {
     const { page, close } = await fresh();

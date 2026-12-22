@@ -3169,7 +3169,7 @@ past one frame. Your K39 is built too: the scoped graph.
 - **The browser's top bar on a phone** (D394) takes two rows, its icons alone by their names; nothing for you to change.
 - **For EldenNet.** Protocol 1.32 is unchanged. No golden or key script of yours changes for this release.
 
-## 179. Every page on a phone (2026-12-22, D396, D397; 0.2.148)
+## 179. Every page on a phone, and on a tablet (2026-12-22, D396 to D398; 0.2.148)
 
 - **The browser view alone.** Your 32 pages were read at 390 px, a phone's width, and what read badly there is fixed.
 - **First light.** Its steps are one row of marks with the current step's name under them, not a list as long as half
@@ -3180,6 +3180,8 @@ past one frame. Your K39 is built too: the scoped graph.
   the name; "Refused" was cut there, and the field was off the side.
 - **Documents at any width.** Lists had no dots or numbers in the browser. They have them now, as in game: your guides'
   steps are numbered.
+- **On a tablet**, or in a window half a screen wide, the top bar is one row, a switch stands beside its label, and
+  "0.12 ms" keeps to one line.
 - **Titles.** "Conversations", "Playthrough" and "Performance" broke inside the word; they are whole.
 - **A button's words are whole.** Since 0.2.146 a row of buttons there could break inside a word: your setup's foot read
   "Bac" over "k". They now break at a space or a hyphen alone.

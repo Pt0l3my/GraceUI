@@ -1315,6 +1315,11 @@ ul, ol {
   min-width: 0;
 }
 
+/* A switch takes its own room alone, so its row keeps to one line for as long as its label does (D398). */
+.row__control:has(> .switch-wrap) {
+  flex-basis: auto;
+}
+
 /* A link-like button (a shortcut's home, a Related link): its words as a link's, its target 32 px tall (§3.12). */
 button.lives-in, button.link, button.quick__home {
   display: inline-flex;
@@ -2222,6 +2227,7 @@ ol.doc__list {
   font-family: var(--stack-mono);
   font-size: var(--type-num-size);
   line-height: var(--type-num-line);
+  white-space: nowrap;  /* "0.12 ms" is one thing (D398) */
 }
 
 .check {
@@ -3233,6 +3239,45 @@ ol.doc__list {
   overflow-wrap: anywhere;
 }
 
+/* ---- A tablet's window, or half a screen's (D398): the top bar in one row, its search as wide as is left, the controls
+   with an icon of their own by it alone, their words still their names (Live updates says its words while it holds
+   something back), and the scope by its own words ("Journey 2"). */
+@media (max-width: 1200px) {
+  .search {
+    flex: 1 1 8rem;
+    min-width: 0;
+    max-width: 24rem;
+  }
+
+  .search__field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .search__clear {
+    position: static;
+    flex: none;
+  }
+
+  .search__count {
+    white-space: nowrap;
+  }
+
+  .topbar__right {
+    gap: var(--space-8);
+  }
+
+  .topbar__control:is([data-shortcut], [data-live="live"], .quick > *) > .topbar__value,
+  .topbar__scope .topbar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* ---- A phone's window (G9, D390), last so that it has the last word: half the page's margins, what stands side by side
    under one another, and no text that keeps its line past the window's side. No page scrolls sideways. */
 @media (max-width: 600px) {
@@ -3276,24 +3321,10 @@ ol.doc__list {
     white-space: nowrap;
   }
 
-  /* The top bar in two rows (D394): the search, then its controls in their order, those with an icon of their own by it
-     alone, their words still their names. Live updates says its words while it holds something back. */
+  /* The top bar in two rows (D394): the search, then its controls in their order. */
   .search {
     flex: 1 1 100%;
-  }
-
-  .search__field {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .search__clear {
-    position: static;
-    flex: none;
-  }
-
-  .search__count {
-    white-space: nowrap;
+    max-width: none;
   }
 
   .topbar__right {
@@ -3336,15 +3367,6 @@ ol.doc__list {
     padding: 0 var(--space-8);
   }
 
-  .topbar__control:is([data-shortcut], [data-live="live"], .quick > *) > .topbar__value {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   .check, .feed__row {
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-12);
@@ -3371,16 +3393,6 @@ ol.doc__list {
   }
 
   .card__status {
-    white-space: nowrap;
-  }
-
-  /* The scope's own words say what it is ("Journey 2"); its label is still read out. */
-  .topbar__scope .topbar__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
     white-space: nowrap;
   }
 
