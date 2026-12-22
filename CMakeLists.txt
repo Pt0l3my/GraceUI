@@ -120,6 +120,11 @@ if(GRACEUI_UNIT_TESTS)
   if(Python3_FOUND)
     add_test(NAME manifest_tool_tests
              COMMAND ${Python3_EXECUTABLE} -I -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/release)
+    # The source checks (D110, invariant 16) and the public header's (D132), with the self-test that shows the header's
+    # check refuses what it must.
+    add_test(NAME check_safety COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/check_safety.py)
+    add_test(NAME check_safety_abi COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/check_safety.py
+                                           --abi-self-test)
     # The in-game spikes' reader (D175): its pass rules, on invented reports.
     add_test(NAME spike_reader_tests
              COMMAND ${Python3_EXECUTABLE} -I -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/grace-spike)
