@@ -8,7 +8,7 @@ GraceUI itself, and the example mods with it, on Windows.
 | Tool | What it tests | Where |
 |---|---|---|
 | The page tool | A space's `space.toml` against the page lint, compiled into its page data ([Compiling a mod's space](pages.md#compiling-a-mods-space)) | `tools/pages/build.py --lint`, `--build` |
-| The space check | A space folder as the browser view draws it, dumped for a golden of the mod's own; it fails on a text under 4.5:1, a finding of the accessibility audit, or a page that scrolls sideways in a phone's window (0.2.146, D390) | `npm run -s check:space` in `web/` |
+| The space check | A space folder as the browser view draws it, dumped for a golden of the mod's own; it fails on a text under 4.5:1, a finding of the accessibility audit, or, in a phone's window, a page that scrolls sideways (0.2.146, D390) or a button that breaks a word (0.2.148, D396) | `npm run -s check:space` in `web/` |
 | grace-dev | A space folder served to a browser on loopback, a scenario of states and answers played, a page's in-game layout dumped | `tools/grace-dev/` |
 | The views' agreement | Every page's structure in the game's menu and in the browser view, with nothing published: each control's name, label, value and state, in order, the rail and the top bar (U6, D334; GraceUI's own pages are also compared with their data published, D336) | `grace-dev --structure SPACE --space-dir DIR > s.txt`, then `npm run -s check:space -- DIR --structure --golden s.txt` |
 | The words cut short | Every text of a space's pages that the in-game menu would end in "…", with GraceUI's own faces' widths, at a size and a Menu size (0.2.142, D380) | `grace-dev --cut-words SPACE --space-dir DIR --fonts GraceUI/fonts` |

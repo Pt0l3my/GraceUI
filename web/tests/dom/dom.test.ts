@@ -1626,7 +1626,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
 
   test("a phone's window (G9, D390): no page of either space scrolls sideways, a setting's control under its label and " +
        "its help the row's whole width", async () => {
-    const { page, close } = await fresh(builtinSpaces());
+    const { page, close } = await fresh(everyPage());
     try {
       const wrong: string[] = [];
       const walked: string[] = [];
@@ -1642,6 +1642,25 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           }
         }
       }
+      // A flow (D278) is outside the rail: each of its steps, its marks in one row and the current one's name under them
+      // (D396), its buttons' words whole.
+      await openFlow(page, host);
+      const setup = everyPage().flatMap((s) => s.pages.pages).find((p) => p.id === "demo.setup");
+      const steps = (setup?.tabs ?? []).map((t) => t.id);
+      assert.ok(steps.length >= 3);
+      for (const step of steps) {
+        await stepTo(page, host, step);
+        wrong.push(...(await sideways(page)).map((words) => `demo.setup#${step}: ${words}`));
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const rows = await page.locator(".flow-step__mark").evaluateAll((marks) =>
+        new Set(marks.map((mark) => Math.round(mark.getBoundingClientRect().top))).size);
+      assert.equal(rows, 1, "the steps' marks in one row");
+      const name = await page.locator(".flow-step.is-current .flow-step__name").boundingBox();
+      const mark = await page.locator(".flow-step.is-current .flow-step__mark").boundingBox();
+      assert.ok(name && mark && name.y >= mark.y + mark.height - 1 && name.width > 20);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      await page.setViewportSize({ width: 1920, height: 1080 });
       assert.deepEqual(wrong, []);
       assert.ok(walked.length >= 12, `every page walked: ${walked.join(" ")}`);
       await openFromRail(page, "lanterns", "demo.behaviour");

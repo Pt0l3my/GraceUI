@@ -1635,6 +1635,7 @@ button.lives-in, button.link, button.quick__home {
   line-height: var(--type-ui-line);
   font-weight: var(--type-tab-weight);
   transition: color var(--dur-state), background-color var(--dur-state), border-color var(--dur-state);
+  text-align: center;  /* its words, where they take two lines */
 }
 
 .button--small {
@@ -3167,6 +3168,35 @@ button.lives-in, button.link, button.quick__home {
     --size-gutter: var(--space-16);
   }
 
+  /* The help mark stays by the title's last line, however long the title. */
+  .page__title {
+    max-width: calc(100% - 32px - var(--space-8));
+  }
+
+  /* A flow's steps as one row of marks, the current one's name under them (D396); the others' names are still theirs. */
+  .flow-steps {
+    gap: var(--space-8) var(--space-12);
+  }
+
+  .flow-step.is-current {
+    display: contents;
+  }
+
+  .flow-step.is-current .flow-step__name {
+    order: 1;
+    flex: 1 0 100%;
+    box-shadow: none;
+  }
+
+  .flow-step:not(.is-current) .flow-step__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   /* The top bar in two rows (D394): the search, then its controls in their order, those with an icon of their own by it
      alone, their words still their names. Live updates says its words while it holds something back. */
   .search {
@@ -3264,9 +3294,23 @@ button.lives-in, button.link, button.quick__home {
     max-width: 100%;
   }
 
+  /* A button's words may take two lines, whole: `anywhere` would let a row of buttons squeeze each to a letter's width. */
   .button, .graph__step-label {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+
+  .button {
+    padding-inline: var(--space-12);
+  }
+
+  .flow-foot__buttons {
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+
+  .card__extras {
+    margin-bottom: var(--space-8);
   }
 
   .kv__row {

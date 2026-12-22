@@ -3168,3 +3168,12 @@ past one frame. Your K39 is built too: the scoped graph.
   it now fades. A mod's own lists keep their bound.
 - **The browser's top bar on a phone** (D394) takes two rows, its icons alone by their names; nothing for you to change.
 - **For EldenNet.** Protocol 1.32 is unchanged. No golden or key script of yours changes for this release.
+
+## 179. First light on a phone (2026-12-22, D396; 0.2.148)
+
+- **The browser view alone**, in a window under 600 px. A flow's steps are one row of marks with the current step's name
+  under them, not a list as long as half the window.
+- **A button's words are whole.** Since 0.2.146 a row of buttons there could break inside a word: your setup's foot read
+  "Bac" over "k". They now break at a space or a hyphen alone.
+- **For EldenNet.** Nothing to change. ABI 1.21 and protocol 1.32 are unchanged, and nothing in game changes. The space
+  check also names a button that breaks a word at 390 or 320 px.
