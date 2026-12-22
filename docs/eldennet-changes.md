@@ -3112,4 +3112,7 @@ past one frame. Your K39 is built too: the scoped graph.
 - **Its names.** In game its stop is `rail:<page id>`, as any page's: `rail:home`, `rail:docs` and `rail:content`, which
   your category ids share. In the structure dump it is `rail:page:home` alone, `selected` when open, where
   `rail:category:home` and `rail:page:home` were two lines.
-- **For EldenNet.** PENDING
+- **For EldenNet.** No key script changes. Of your 40 GraceUI cases at 1a6e31d9 one walks the rail, `EDITOR_KEYS`: from
+  System › Status past Docs and Content packs, closed, one row each before and now. All 40 pass, two of them with §173's
+  edits. The in-game goldens of Home, Docs and Content packs change, their rail having one row fewer: write them anew
+  at the pin. No other page's does.
