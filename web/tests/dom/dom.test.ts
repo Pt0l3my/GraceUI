@@ -1622,6 +1622,60 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a greyed page's link to the setting behind its words: its own row on its own page, and no link it cannot " +
+       "follow (D389)", async () => {
+    const demo = space("demo");
+    const pages = JSON.parse(JSON.stringify(demo.pages)) as typeof demo.pages;
+    pages.topics.push({ id: "space.state", shape: "state" });
+    const longest = "The journal is off, on Lanterns, Behaviour, under Keeping: turn it on there and then light a " +
+      "lantern, and what happens from then on is written here, a line for each thing, until you turn it off again.";
+    const data = {
+      ...demo, pages,
+      topics: {
+        ...demo.topics,
+        "space.state": {
+          greyed: { "demo.log": longest, "demo.behaviour": "Not now." },
+          // The log's is on another page; Behaviour's is its own, as inert as the rest of it, so it has no link.
+          settings: { "demo.log": "lantern.brightness", "demo.behaviour": "lantern.enabled", "demo.overview": "lantern.enabled" },
+        },
+      },
+    };
+    const { page, close } = await fresh([space("graceui"), data]);
+    try {
+      await openFromRail(page, "records", "demo.log");
+      const link = page.locator(".page__greyed button");
+      await link.waitFor();
+      assert.equal(await page.locator("[data-greyed]").textContent(), longest);  // the words alone, as the space wrote them
+      assert.equal(await link.textContent(), "Open the setting");
+      assert.equal(await link.getAttribute("aria-label"), "Open the setting: Brightness");
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(await lowContrast(page), []);
+      // On a narrow window the words keep their room, and the link goes under them.
+      const wide = page.viewportSize();
+      const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(), link: await link.boundingBox() });
+      const beside = await boxes();
+      assert.ok(beside.words && beside.link && beside.link.x >= beside.words.x + beside.words.width);
+      assert.ok(beside.link.height >= 32);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const under = await boxes();
+      assert.ok(under.words && under.link && under.link.y >= under.words.y + under.words.height - 8);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize(wide ?? { width: 1280, height: 800 });
+      await link.click();
+      const row = page.locator("[data-row='setting:lantern.brightness']");
+      await row.waitFor();
+      await page.waitForFunction(() => document.activeElement?.closest("[data-row='setting:lantern.brightness']") !== null);
+      // Behaviour, greyed by a setting of its own: its words, no link. The overview is not greyed: neither.
+      assert.equal(await page.locator("[data-greyed]").textContent(), "Not now.");
+      assert.equal(await link.count(), 0);
+      await openFromRail(page, "lanterns", "demo.overview");
+      assert.equal(await page.locator("[data-greyed]").count(), 0);
+      assert.equal(await link.count(), 0);
+    } finally {
+      await close();
+    }
+  });
+
   test("a table read a page at a time: its filter's choices from a topic, New rows past its first page (D254)", async () => {
     const { page, close } = await fresh();
     try {

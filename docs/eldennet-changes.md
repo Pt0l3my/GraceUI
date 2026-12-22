@@ -3119,3 +3119,21 @@ past one frame. Your K39 is built too: the scoped graph.
   System › Status past Docs and Content packs, closed, one row each before and now. All 40 pass, two of them with §173's
   edits. The in-game goldens of Home, Docs and Content packs change, their rail having one row fewer: write them anew
   at the pin. No other page's does.
+
+## 176. A link to the setting behind a greyed page (2026-12-22, D389; 0.2.146)
+
+- **What it is.** Your wish in K366. `space.state` may carry `settings`, beside `greyed` and `inactive`:
+  `{"greyed": {"history.events": "They remember you is off, …"}, "settings": {"history.events": "<its key>"}}`. Beside
+  the page's words both views draw a link, "Open the setting", which opens the setting's page on its row.
+- **When it shows.** While the page is greyed by your words, `inactive`'s included. So `settings` may stay as it is and
+  `greyed` alone change. There is no link for a key you have no setting of, a setting homed on that page itself, or one
+  on a page of a later increment. Leave a page out of `settings` where its cause is something else, as at the title
+  screen: a link to a setting that is on would mislead.
+- **An older GraceUI** draws the words alone and still greys the page. Protocol 1.32 and ABI 1.20 are unchanged, and
+  `greyed` and `inactive` are as they were.
+- **In game** the link is the page's first control, `greyed:<setting key>` in the structure dump, and focus lands on it
+  as the page opens. A key script that goes ↓ through a greyed page that has one needs one press more.
+- **The words are whole.** In game a text longer than its one line was cut; it now wraps and the band grows. A text of
+  one line is drawn as it was, so no golden of yours changes for it.
+- **Your fixture is checked**: `greyed` names pages of yours, each text 1 to 200 bytes (a longer one greys nothing), and
+  `settings` names settings of yours homed on another page.

@@ -195,6 +195,23 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         sp["topics"].append({"id": "space.state", "shape": "stream", "ring": 10})
         self.expect("topic space.state is a state topic", sp, desc, fx)
+        # Its fixture: pages of the space, words a view draws, and a setting behind a page's words on another page (D389).
+        good = {"greyed": {"demo.log": "\u00e9" * 100}, "inactive": "Not now.", "settings": {"demo.log": "lantern.enabled"}}
+        for change, words in (
+                ({}, None), ({"greyed": {"demo.nowhere": "Not now."}}, "greyed names pages of the space"),
+                ({"greyed": {"demo.log": "\u00e9" * 101}}, "words of 1 to 200 bytes"),
+                ({"greyed": {"demo.log": ""}}, "words of 1 to 200 bytes"), ({"inactive": 4}, "words of 1 to 200 bytes"),
+                ({"settings": {"demo.log": "lantern.nothing"}}, "homed on another page"),
+                ({"settings": {"demo.behaviour": "lantern.enabled"}}, "homed on another page"),
+                ({"settings": {"demo.nowhere": "lantern.enabled"}}, "homed on another page"),
+                ({"settings": ["lantern.enabled"]}, "homed on another page")):
+            sp, desc, fx = demo()
+            sp["topics"].append({"id": "space.state", "shape": "state"})
+            fx["space.state"] = {**good, **change}
+            if words is None:
+                self.assertEqual(failures(sp, desc, fx), [])
+            else:
+                self.expect(words, sp, desc, fx)
 
     def test_actions(self):
         sp, desc, fx = demo()

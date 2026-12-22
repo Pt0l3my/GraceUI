@@ -501,7 +501,8 @@ class PageView {
                                         graph_kind,  // a graph's legend entry: Enter shows or hides its kind
                                         graph_from,  // a graph's play-time range, its start: ← → step it
                                         graph_to,    // and its end
-                                        graph_chain };  // a chain's row (1.30): ← → its steps, Enter frames, opens
+                                        graph_chain,  // a chain's row (1.30): ← → its steps, Enter frames, opens
+                                        greyed };  // a greyed page's link to the setting behind it (D389)
   struct Focus {
     FocusKind kind;
     std::string id;     // an action's, tab's or section's id, a setting's key, a related page, a cell's topic/key, a
@@ -590,6 +591,9 @@ class PageView {
   // A page greyed by its space (D188): the space's words for it, or empty if it is usable.
   std::string greyed_words(std::string_view page_id) const;
   bool greyed(const protocol::Setting& setting) const;
+  // The setting its space names behind a page it has greyed (D389), or null: none named, none of the space's own, one
+  // homed on that page itself, or on a page of a later increment.
+  const protocol::Setting* greyed_setting(std::string_view page_id) const;
   Action toggle_cell(const Focus& focus) const;
   // Where the pointer acts (§5.5): each focusable element as the last layout drew it, the page's within its clip.
   struct Hit {
@@ -885,6 +889,7 @@ class PageView {
   std::map<std::string, protocol::Json, std::less<>> topics_;  // components' topic bodies (D181)
   std::map<std::string, std::string, std::less<>> greyed_;    // space.state's greyed pages and their words (D188)
   std::string inactive_;                                        // space.state's words for every page not named
+  std::map<std::string, std::string, std::less<>> greyed_by_;  // and the setting behind a page's words (D389)
   std::set<std::string, std::less<>> collapsed_;
   std::set<std::string, std::less<>> advanced_open_;
   std::size_t page_ = 0;

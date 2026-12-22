@@ -44,6 +44,8 @@ constexpr std::size_t kNone = static_cast<std::size_t>(-1);  // no focus index: 
 // §3.12's least mouse target, 32 by 32 px at scale 1 (D288): a press beside a control drawn smaller, within that, reaches
 // it, and a press on what is drawn always takes what is drawn there.
 constexpr float kLeastTarget = 32;
+// A greyed page's link to the setting behind its words (D389), as the browser view's.
+constexpr const char* kOpenSetting = "Open the setting";
 
 // A name's first character, whole (UTF-8): a collapsed rail's mark for a category without an icon (D294), as the browser's.
 std::string first_letter(std::string_view name) {
@@ -1473,8 +1475,10 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   if (topic == "space.state") {
     // The space's greyed pages (D188): a page named in `greyed` with its words, every other page with `inactive`'s if
     // it has some; each text as the space wrote it, at most 200 bytes.
+    const protocol::Setting* const link_before = greyed_setting(current().id);
     greyed_.clear();
     inactive_.clear();
+    greyed_by_.clear();
     const auto words = [](const Json& value) {
       return value.is_string() && !value.get_ref<const std::string&>().empty() &&
                      value.get_ref<const std::string&>().size() <= 200
@@ -1491,8 +1495,30 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
     if (body.is_object() && body.contains("inactive")) {
       inactive_ = words(body["inactive"]);
     }
+    if (body.is_object() && body.contains("settings") && body["settings"].is_object()) {
+      for (const auto& [page, key] : body["settings"].items()) {
+        if (key.is_string()) {
+          greyed_by_[page] = key.get<std::string>();  // the setting behind the page's words (D389)
+        }
+      }
+    }
     if (!confirming_.empty() && !greyed_words(current().id).empty()) {
       confirming_.clear();  // a destructive action asking for its second press goes inert with its page
+    }
+    if (greyed_setting(current().id) != link_before) {
+      // The band's link came, went or changed: focus stays on its element, or moves to the page's first control if it
+      // was on a link that is gone.
+      const std::string was = name_of(Scope::page, page_focus_);
+      rebuild();
+      std::size_t at = 0;
+      while (at < focus_.size() && name_of(Scope::page, at) != was) {
+        ++at;
+      }
+      if (at < focus_.size()) {
+        page_focus_ = at;
+      } else {
+        focus_first_control();
+      }
     }
     return;
   }
@@ -2082,6 +2108,15 @@ std::string PageView::greyed_words(std::string_view page_id) const {
 
 bool PageView::greyed(const protocol::Setting& setting) const {
   return !greyed_words(current().id).empty() || !greyed_words(setting.home).empty();
+}
+
+const Setting* PageView::greyed_setting(std::string_view page_id) const {
+  if (greyed_.find(page_id) == greyed_.end() && inactive_.empty()) {
+    return nullptr;  // usable, or greyed by its scope alone (D254)
+  }
+  const auto by = greyed_by_.find(page_id);
+  const Setting* st = by != greyed_by_.end() ? setting(by->second) : nullptr;
+  return st != nullptr && st->home != page_id && present(st->home) ? st : nullptr;
 }
 
 std::vector<std::string> PageView::component_topics() const {
@@ -2718,6 +2753,9 @@ void PageView::rebuild() {
   for (std::size_t a = 0; page.actions && a < page.actions->size(); ++a) {
     focus_.push_back({FocusKind::action, (*page.actions)[a].id, a});
   }
+  if (const Setting* behind = greyed_setting(page.id); behind != nullptr) {  // its band's link (D389)
+    focus_.push_back({FocusKind::greyed, behind->key, by_key_.at(behind->key)});
+  }
   if (const protocol::PageMaster* m = master(); m != nullptr) {
     // The master list's filter bar (D250), then its rows (D215), before its detail: by the list's topic and each row's
     // key.
@@ -3080,8 +3118,8 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
                                           "cell", "row", "section-action", "field", "submit", "secret", "item", "editor",
                                           "filter", "link", "part", "paging", "drawer", "share", "flow", "map",
                                           "map-layer", "map-time", "graph", "graph-kind", "graph-from", "graph-to",
-                                          "graph-chain"};
-  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::graph_chain) + 1,
+                                          "graph-chain", "greyed"};
+  static_assert(std::size(kKind) == static_cast<std::size_t>(FocusKind::greyed) + 1,
                 "a name for every focus kind");
   const Focus& f = focus_[index];
   return std::string(kKind[static_cast<int>(f.kind)]) + ":" + f.id;
@@ -3649,6 +3687,10 @@ std::vector<PageView::Element> PageView::structure() const {
             e.label = p.name;
           }
         }
+        break;
+      case FocusKind::greyed:
+        e.label = kOpenSetting;
+        e.value = settings_[f.index].label;
         break;
       case FocusKind::filter: {
         const Bar bar = bar_of(f);
@@ -6618,12 +6660,13 @@ Action PageView::input_body(const Input& in) {
           return {};
         }
         case FocusKind::shortcut:
+        case FocusKind::greyed:
         case FocusKind::related: {
-          const std::string target = f.kind == FocusKind::shortcut ? settings_[f.index].home : f.id;
+          const std::string target = f.kind == FocusKind::related ? f.id : settings_[f.index].home;
           for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
             if (pages_.pages[p].id == target && present(target)) {
               Action action = open_index(p, Scope::page);
-              if (f.kind == FocusKind::shortcut) {  // the row focused on its home page, on its tab
+              if (f.kind != FocusKind::related) {  // the row focused on its home page, on its tab
                 focus_setting(f.id);
               }
               return action;
@@ -7464,13 +7507,41 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
              band.y + std::round((band.h - line_height(TypeRole::ui_sm, s)) / 2), band.w - std::round(32 * s), Colour::ink_hi);
       y += band.h + std::round(12 * s);
     }
-    // A page its space has greyed (D188): the space's words over it, its controls inert and faint.
+    // A page its space has greyed (D188): the space's words over it, whole however long, its controls inert and faint;
+    // and a link to the setting behind them, if the space names one, at the band's right, or under the words where
+    // beside them would leave them too little room (D389).
     if (const std::string words = greyed_words(page.id); !words.empty()) {
-      const Rect band{x0, y, content_w, std::round(44 * s)};
+      const float pad = std::round(16 * s);
+      const float inner = content_w - 2 * pad;
+      const Setting* behind = greyed_setting(page.id);
+      const float link_w = behind != nullptr ? c.width(kOpenSetting, TypeRole::ui_sm) : 0.0f;
+      const float beside = inner - link_w - std::round(24 * s);
+      const bool under = behind != nullptr && beside < std::round(280 * s);
+      const float words_w = behind != nullptr && !under ? beside : inner;
+      const std::size_t lines = wrapped_lines(words, TypeRole::ui, words_w);
+      const float words_h = lines > 1 ? std::round(line_height(TypeRole::ui, s)) * static_cast<float>(lines)
+                                      : line_height(TypeRole::ui, s);
+      const float words_box = lines > 1 ? words_h + 2 * std::round(11 * s) : std::round(44 * s);
+      const float link_h = std::round(kLeastTarget * s);
+      const Rect band{x0, y, content_w, words_box + (under ? link_h : 0.0f)};
       c.fill(band, Colour::ground_3, std::round(tokens::radius::control * s));
       c.fill(Rect{band.x, band.y, std::round(3 * s), band.h}, Colour::ember);
-      c.text(words, TypeRole::ui, band.x + std::round(16 * s), band.y + std::round((band.h - line_height(TypeRole::ui, s)) / 2),
-             band.w - std::round(32 * s), Colour::ink_hi);
+      draw_wrapped(words, TypeRole::ui, band.x + pad, band.y + std::round((words_box - words_h) / 2), words_w,
+                   Colour::ink_hi);
+      if (behind != nullptr) {
+        const float link_x = under ? band.x + pad : band.right() - pad - link_w;
+        const float link_top = under ? band.y + words_box - std::round(6 * s) : band.y;
+        const float link_box = under ? link_h : band.h;
+        const float air = std::round(8 * s);  // the ring's, at its words' sides (D386)
+        const Rect link{link_x - air, link_top + std::round((link_box - link_h) / 2), link_w + 2 * air, link_h};
+        c.text(kOpenSetting, TypeRole::ui_sm, link_x,
+               link_top + std::round((link_box - line_height(TypeRole::ui_sm, s)) / 2), link_w + 1,
+               hovered(link) ? Colour::gold_hi : Colour::gold);
+        hit(link, Scope::page, focus_index(FocusKind::greyed, behind->key));
+        if (page_focus(FocusKind::greyed, behind->key)) {
+          c.focused(link);
+        }
+      }
       y += band.h + std::round(16 * s);
     }
     // Master and detail (D215, D36): the list at the left, in a card of its own; the page's tabs and sections at the
@@ -10664,6 +10735,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     std::string hints = "Esc  Back";
     if (scope_ == Scope::page && !focus_.empty() && !greyed_words(page.id).empty() &&
         focus_[page_focus_].kind != FocusKind::shortcut && focus_[page_focus_].kind != FocusKind::related &&
+        focus_[page_focus_].kind != FocusKind::greyed &&
         focus_[page_focus_].kind != FocusKind::tab && focus_[page_focus_].kind != FocusKind::section) {
       hints = "Not available now    Esc  Back";  // a greyed page's controls (D188)
     } else if (scope_ == Scope::page && !focus_.empty()) {
@@ -10675,6 +10747,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const auto open = drawer_open_.find(f.id.substr(0, slash));
         hints = open != drawer_open_.end() && open->second == f.id.substr(slash + 1) ? "Enter  Close    Esc  Close"
                                                                                        : "Enter  Open    Esc  Back";
+      } else if (f.kind == FocusKind::greyed) {
+        hints = "Enter  Go to the setting    Esc  Back";
       } else if (f.kind == FocusKind::shortcut) {
         // Its home's control, and its link (D189).
         const Setting& st = settings_[f.index];
