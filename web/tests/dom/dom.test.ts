@@ -1545,10 +1545,14 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.waitForFunction(() => document.querySelectorAll("[data-section='history'] .table tbody tr").length > 0);
       // Its search goes to the space once the typing stops.
       await history.locator(".filter-bar__search").fill("Ada");
-      await page.waitForFunction(() => [...document.querySelectorAll("[data-section='history'] .table tbody tr")]
-        .every((tr) => tr.textContent?.includes("Ada Marsh")));
-      const last = host.received.filter((f) => f.t === "cmd" && f.name === "lightings.page").at(-1);
-      assert.equal((last?.args as { search?: string } | undefined)?.search, "Ada");
+      const searched = () => (host.received.filter((f) => f.t === "cmd" && f.name === "lightings.page").at(-1)
+        ?.args as { search?: string } | undefined)?.search;
+      for (let i = 0; i < 200 && searched() !== "Ada"; i++) await page.waitForTimeout(25);  // however busy the machine
+      assert.equal(searched(), "Ada");
+      await page.waitForFunction(() => {
+        const rows = [...document.querySelectorAll("[data-section='history'] .table tbody tr")];
+        return rows.length > 0 && rows.every((tr) => tr.textContent?.includes("Ada Marsh"));
+      });
     } finally {
       await close();
     }
