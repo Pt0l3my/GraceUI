@@ -1595,7 +1595,7 @@ TEST_CASE("a space's state components in game (D184): a key-value list, a check 
   // A live feed and a log tail, drawn in game since D257, and the lamp report's preview (D251). (And lantern.status on
   // every page, the Quick switches' bell, D252; and lantern.setup, the setup flow's state, D278.)
   CHECK(log.component_topics() == std::vector<std::string>{"lantern.status", "lantern.setup", "lantern.log",
-                                                           "lantern.journal", "lantern.report"});
+                                                           "lantern.signals", "lantern.journal", "lantern.report"});
   log.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
   CHECK(list.dump().find("Shown in the browser view.") == std::string::npos);
 }

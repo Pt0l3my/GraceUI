@@ -860,6 +860,16 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
       }
       ids.push_back(action.id);
     }
+    if (block.row_detail) {
+      // What a table's row opens under it (1.33, D400): a family the space declares, by one of the row's columns.
+      const bool family = std::any_of(pages.topics.begin(), pages.topics.end(), [&](const protocol::TopicInfo& tp) {
+        return tp.id == block.row_detail->family && tp.family.value_or(false);
+      });
+      if (!table || !family) {
+        why = where + "a row's detail goes on a table and is a family the space declares (D400)";
+        return false;
+      }
+    }
     if (block.row_secret && file_sent(where, block.row_secret->command)) {
       return false;
     }
@@ -898,7 +908,8 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
         return tp.id == *block.topic && tp.family.value_or(false);
       });
       if (!family || !page.master || block.keys || block.component || block.props || block.row_actions ||
-          block.row_secret || block.editor || block.command || block.fields || block.submit || block.filter_bar) {
+          block.row_secret || block.editor || block.command || block.fields || block.submit || block.filter_bar ||
+          block.row_detail) {
         why = where + "a document block draws a family on a page with a master list, and has nothing else";
         return false;
       }
@@ -2209,6 +2220,9 @@ std::vector<std::string> PageView::component_topics() const {
           }
         }
       }
+      if (const std::string member = open_member(block); !member.empty()) {
+        want(member);  // what a table's open row shows under it (D400), while it is open
+      }
       if (block.kind == protocol::BlockKind::document && block.topic) {
         // A document block's chosen member (D251): the reader's body, watched as any member is.
         if (const std::string topic = topic_of(block); !topic.empty() &&
@@ -2502,6 +2516,7 @@ Action PageView::filter_input(const Focus& f, Key key) {
 
 namespace {
 bool member_key(std::string_view family, std::string_view key) noexcept;  // below, with the master list's
+std::optional<Colour> cell_tone(const Json& row, const Json& column, const char* part);  // below, with the drawers'
 }  // namespace
 
 bool PageView::listed(const std::string& key) const {
@@ -2977,9 +2992,10 @@ void PageView::rebuild() {
           const std::vector<std::string> drawer_ids = drawer_columns_of(block, *table);
           for (const std::size_t r : shown_rows(block, (*table)["rows"])) {
             const Json& row = (*table)["rows"][r];
-            if (row.is_object() && std::any_of(drawer_ids.begin(), drawer_ids.end(), [&](const std::string& id) {
-                  return !cell_words(row, id).empty();
-                })) {
+            if (row.is_object() && (!row_member(block, row).empty() ||
+                                    std::any_of(drawer_ids.begin(), drawer_ids.end(), [&](const std::string& id) {
+                                      return !cell_words(row, id).empty();
+                                    }))) {
               // The row itself first, where its table has drawer columns and it fills one: Enter opens its drawer
               // (D256, D262).
               focus_.push_back({FocusKind::drawer, cell_base(block) + "/" + drawer_key(row, r), r, &block});
@@ -5669,6 +5685,28 @@ std::vector<std::string> PageView::drawer_columns_of(const protocol::PageBlock& 
   return ids;
 }
 
+namespace {
+// The colour a row gives a cell (1.33, D400): its column names in `part` (tone, dot or tag_tone) the row's member that
+// holds a tone's name; none for a row without it, or with a name that is no tone. web/src/model/tones.ts reads it alike.
+std::optional<Colour> cell_tone(const Json& row, const Json& column, const char* part) {
+  if (!row.is_object() || !column.is_object() || !column.contains(part) || !column[part].is_string()) {
+    return std::nullopt;
+  }
+  const auto held = row.find(column[part].get_ref<const std::string&>());
+  if (held == row.end() || !held->is_string()) {
+    return std::nullopt;
+  }
+  static constexpr std::array<std::pair<std::string_view, Colour>, 11> kTones = {{
+      {"moss", Colour::moss}, {"ember", Colour::ember}, {"rot", Colour::rot}, {"glint", Colour::glint},
+      {"gold", Colour::gold}, {"kind1", Colour::graph_tone_1}, {"kind2", Colour::graph_tone_2},
+      {"kind3", Colour::graph_tone_3}, {"kind4", Colour::graph_tone_4}, {"kind5", Colour::graph_tone_5},
+      {"kind6", Colour::graph_tone_6}}};
+  const std::string& name = held->get_ref<const std::string&>();
+  const auto at = std::find_if(kTones.begin(), kTones.end(), [&](const auto& tone) { return tone.first == name; });
+  return at != kTones.end() ? std::optional(at->second) : std::nullopt;
+}
+}  // namespace
+
 bool PageView::has_drawer(const Json& table) {
   if (!table.is_object() || !table.contains("columns") || !table["columns"].is_array()) {
     return false;
@@ -5687,6 +5725,29 @@ bool PageView::row_has_drawer(const Json& table, const Json& row) {
     return c.is_object() && c.contains("drawer") && c["drawer"] == true && c.contains("id") && c["id"].is_string() &&
            !cell_words(row, c["id"].get<std::string>()).empty();
   });
+}
+
+std::string PageView::row_member(const protocol::PageBlock& block, const Json& row) {
+  if (!block.row_detail || !row.is_object()) {
+    return {};
+  }
+  const std::string key = cell_words(row, block.row_detail->key);
+  return member_key(block.row_detail->family, key) ? block.row_detail->family + "/" + key : std::string();
+}
+
+std::string PageView::open_member(const protocol::PageBlock& block) const {
+  const auto open = block.row_detail ? drawer_open_.find(cell_base(block)) : drawer_open_.end();
+  const Json* table = open != drawer_open_.end() ? table_of(block) : nullptr;
+  if (table == nullptr) {
+    return {};
+  }
+  const Json& rows = (*table)["rows"];
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    if (drawer_key(rows[r], r) == open->second) {
+      return row_member(block, rows[r]);
+    }
+  }
+  return {};
 }
 
 std::string PageView::drawer_key(const Json& row, std::size_t index) {
@@ -6514,12 +6575,16 @@ Action PageView::input_body(const Input& in) {
           const std::size_t slash = f.id.rfind('/');
           const std::string base = f.id.substr(0, slash);
           const std::string key = f.id.substr(slash + 1);
+          const std::string was = f.block != nullptr ? open_member(*f.block) : std::string();
           const auto open = drawer_open_.find(base);
           if (open != drawer_open_.end() && open->second == key) {
             drawer_open_.erase(open);
           } else {
             drawer_open_[base] = key;
             opened("drawer:" + f.id);
+          }
+          if (!was.empty()) {
+            topics_.erase(was);  // no longer watched: not drawn again from what it was (D400)
           }
           return {};
         }
@@ -8622,6 +8687,213 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const float card_pad = std::round(20 * s);
     const float control_w = std::round(size::settings_control * s);
     const float row_h = std::round(size::settings_row * s);
+    std::vector<std::string> wraps_drawn;
+    // A document (G44, D251): a member of a family, in `room` from `left`: the chosen row's of a master list, titled,
+    // or what a table's row has opened under it (D400), without its title, which the row says; as document.h shapes
+    // it. Spans flow word by word and wrap; a link to a document the list holds is a focus stop (Enter follows it),
+    // one it does not hold plain words (invariant 2). Never a URL, never markup.
+    const auto draw_doc = [&](const std::string& topic, float left, float room, bool titled) {
+      const auto found = topics_.find(topic);
+      const DocumentView doc = found != topics_.end() ? parse_document(found->second) : DocumentView{};
+      if (found == topics_.end() || doc.error != DocumentView::Error::none) {
+        c.text(doc.error == DocumentView::Error::too_large   ? "This document is too large to show."
+               : found == topics_.end() && !titled ? "Loading…"  // a row just opened: its member is on its way
+                                                   : "Nothing to show.",
+               TypeRole::ui_sm, left, y + std::round((titled ? 12 : 4) * s), room, Colour::ink_mute);
+        y += titled ? row_h : std::round(28 * s);
+        return;
+      }
+      // One column of a reader's width, or two across the room where it says where the second begins (1.33, D400)
+      // and each has room; else the second follows the first.
+      const auto second = std::find_if(doc.blocks.begin(), doc.blocks.end(), [](const DocBlock& one) {
+        return one.kind == DocBlock::Kind::column;
+      });
+      const float between = std::round(32 * s);
+      const float half = std::floor((room - between) / 2);
+      const bool split = second != doc.blocks.end() && half >= std::round(320 * s);
+      float bx = left;
+      const float bw = split ? half : second != doc.blocks.end() ? room : std::min(room, std::round(760 * s));
+      // A row's document is set in the small face, as the browser's is.
+      const TypeRole prose = titled ? TypeRole::ui : TypeRole::ui_sm;
+      std::size_t link_n = 0;
+      // Spans from (x, y) within w; same-line words of a span drawn as one run. Answers the height.
+      const auto flow = [&](const std::vector<DocSpan>& spans, float x, float w, TypeRole base) {
+        const float lh = line_height(base, s);
+        float cx = x;
+        float cy = y;
+        for (const DocSpan& sp : spans) {
+          const bool is_link = sp.style == DocSpan::Style::link && listed(sp.doc);
+          const std::string id = is_link ? topic + "/" + std::to_string(link_n++) : std::string();
+          const TypeRole role = sp.style == DocSpan::Style::code ? TypeRole::num : base;
+          const Colour ink = is_link ? Colour::gold_hi
+                             : sp.style == DocSpan::Style::strong ? Colour::ink_hi : Colour::ink_body;
+          std::string run;
+          float run_x = cx;
+          bool ringed = false;
+          const auto flush = [&] {
+            if (run.empty()) {
+              return;
+            }
+            const float rw = c.width(run, role);
+            c.text(run, role, run_x, cy + std::round((lh - line_height(role, s)) / 2), rw + 1, ink);
+            if (is_link) {
+              const Rect r{run_x, cy, rw, lh};
+              text_hit(r, Scope::page, focus_index(FocusKind::link, id));
+              if (!ringed && page_focus(FocusKind::link, id)) {
+                c.focused(r);
+                ringed = true;
+              }
+            }
+            run.clear();
+          };
+          std::size_t at = 0;
+          while (at < sp.text.size()) {
+            std::size_t end = sp.text.find(' ', at);
+            end = end == std::string::npos ? sp.text.size() : end + 1;
+            const std::string_view word = std::string_view(sp.text).substr(at, end - at);
+            const float ww = c.width(word, role);
+            if (cx > x && cx + c.width(word.substr(0, word.find_last_not_of(' ') + 1), role) > x + w) {
+              flush();
+              cx = x;
+              cy += lh;
+              run_x = cx;
+            }
+            run.append(word);
+            cx += ww;
+            at = end;
+          }
+          flush();
+        }
+        return cy + lh - y;
+      };
+      if (titled && !doc.title.empty()) {
+        c.text(doc.title, TypeRole::display_md, bx, y + std::round(8 * s), bw, Colour::ink_hi);
+        y += std::round(8 * s + line_height(TypeRole::display_md, s) + 12 * s);
+      }
+      const float gap = std::round(10 * s);
+      std::vector<CodeWrap>& wraps = code_wraps_[topic];  // let go once a layout draws the document no more
+      wraps_drawn.push_back(topic);
+      std::size_t code_n = 0;
+      const float columns_top = y;
+      float columns_end = y;
+      bool heads = true;  // at a column's head, where a heading needs no room above it
+      for (const DocBlock& b : doc.blocks) {
+        const bool at_head = std::exchange(heads, b.kind == DocBlock::Kind::column);
+        switch (b.kind) {
+          case DocBlock::Kind::column:
+            if (split) {
+              columns_end = y;
+              y = columns_top;
+              bx = left + half + between;
+            }
+            break;
+          case DocBlock::Kind::heading: {
+            const TypeRole role = b.level == 2 ? prose : TypeRole::ui_sm;
+            y += titled || !at_head ? std::round(8 * s) : 0.0f;
+            if (!doc_heading_.empty() && b.text == doc_heading_) {
+              // A followed link's heading: brought to the page's top at the next layout (D251).
+              scroll_ = std::max(0.0f, scroll_ + y - (page_area.y + std::round(24 * s)));
+              doc_heading_.clear();
+            }
+            c.text(b.text, role, bx, y, bw, Colour::gold);
+            y += line_height(role, s) + std::round(6 * s);
+            break;
+          }
+          case DocBlock::Kind::paragraph:
+            y += flow(b.spans, bx, bw, prose) + gap;
+            break;
+          case DocBlock::Kind::note: {
+            const float top = y;
+            y += std::round(6 * s);
+            const float h = flow(b.spans, bx + std::round(16 * s), bw - std::round(16 * s), prose);
+            c.fill(Rect{bx, top, std::max(2.0f, std::round(2 * s)), h + std::round(12 * s)}, Colour::gold);
+            y += h + std::round(6 * s) + gap;
+            break;
+          }
+          case DocBlock::Kind::quote: {
+            // A quotation (1.31, D372): set in from the column, in the body's italic, its speaker after it.
+            const float in = std::round(24 * s);
+            y += std::round(4 * s);
+            y += flow(b.spans, bx + in, bw - in, TypeRole::quote);
+            if (!b.by.empty()) {
+              c.text("\u2014 " + b.by, TypeRole::ui_sm, bx + in, y + std::round(2 * s), bw - in,
+                     Colour::ink_mute);
+              y += line_height(TypeRole::ui_sm, s) + std::round(2 * s);
+            }
+            y += std::round(4 * s) + gap;
+            break;
+          }
+          case DocBlock::Kind::list:
+            for (std::size_t i = 0; i < b.items.size(); ++i) {
+              const std::string mark = b.ordered ? std::to_string(i + 1) + "." : "•";
+              c.text(mark, prose, bx, y, std::round(24 * s), Colour::ink_mute);
+              y += flow(b.items[i], bx + std::round(28 * s), bw - std::round(28 * s), prose) +
+                   std::round(4 * s);
+            }
+            y += gap;
+            break;
+          case DocBlock::Kind::code: {
+            // Its lines wrapped to the block (D332), as the browser's are, the wrap kept between layouts; only
+            // the lines in view drawn, so that a long block costs what is seen of it.
+            const float pad = std::round(10 * s);
+            const float lh = line_height(TypeRole::num, s);
+            const float tw = std::max(1.0f, bw - 2 * pad);
+            const float indent = std::round(c.width("  ", TypeRole::num));
+            if (wraps.size() <= code_n) {
+              wraps.resize(code_n + 1);
+            }
+            CodeWrap& wrap = wraps[code_n++];
+            const std::size_t hash = std::hash<std::string>{}(b.text);
+            if (wrap.lines.empty() || wrap.hash != hash || wrap.width != tw || wrap.scale != s ||
+                wrap.generation != fonts.generation) {
+              wrap_code(b.text, tw, indent, wrap);
+              wrap.hash = hash;
+              wrap.width = tw;
+              wrap.scale = s;
+              wrap.generation = fonts.generation;
+            }
+            const float h = lh * static_cast<float>(wrap.lines.size()) + 2 * pad;
+            c.fill(Rect{bx, y, bw, h}, Colour::ground_well, std::round(tokens::radius::control * s));
+            for (std::size_t i = 0; i < wrap.lines.size(); ++i) {
+              const float ly = y + pad + lh * static_cast<float>(i);
+              if (ly + lh < page_area.y || ly > page_area.bottom()) {
+                continue;
+              }
+              const CodeWrap::Line& line = wrap.lines[i];
+              const float in = line.continued ? indent : 0.0f;
+              c.text(std::string_view(wrap.text).substr(line.begin, line.end - line.begin), TypeRole::num,
+                     bx + pad + in, ly, tw - in + 1, Colour::ink_body);
+            }
+            y += h + gap;
+            break;
+          }
+          case DocBlock::Kind::table: {
+            const float cw = std::floor(bw / static_cast<float>(b.column_labels.size()));
+            const float lh = line_height(TypeRole::ui_sm, s) + std::round(10 * s);
+            for (std::size_t k = 0; k < b.column_labels.size(); ++k) {
+              c.text(b.column_labels[k], TypeRole::eyebrow, bx + cw * static_cast<float>(k), y + std::round(4 * s),
+                     cw - std::round(8 * s), Colour::ink_faint);
+            }
+            y += lh;
+            for (const auto& row : b.rows) {
+              c.line(bx, y, bw, Colour::rule);
+              for (std::size_t k = 0; k < row.size(); ++k) {
+                c.text(row[k], TypeRole::ui_sm, bx + cw * static_cast<float>(k), y + std::round(5 * s),
+                       cw - std::round(8 * s), Colour::ink_body);
+              }
+              y += lh;
+            }
+            y += gap;
+            break;
+          }
+        }
+      }
+      y = std::max(y, columns_end);
+      // Drawn: a followed link's heading that this document lacks leaves it at its top, and is not kept for a later
+      // document that has one of that name (invariant 2).
+      doc_heading_.clear();
+    };
+
     for (const protocol::PageSection& section : show_detail ? sections() : no_sections_) {
       if (map_detail_waiting(section)) {
         continue;  // a map's chosen item's detail, none chosen yet (D312)
@@ -9089,188 +9361,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             continue;
           }
           if (block.kind == protocol::BlockKind::document) {
-            // A document (G44, D251): the chosen row's member, as document.h shapes it. Spans flow word by word and
-            // wrap; a link to a document the list holds is a focus stop (Enter follows it), one it does not hold plain
-            // words (invariant 2). Never a URL, never markup.
-            const float bx = x0 + card_pad;
-            const float bw = std::min(content_w - 2 * card_pad, std::round(760 * s));
-            const std::string topic = topic_of(block);
-            const auto found = topics_.find(topic);
-            const DocumentView doc = found != topics_.end() ? parse_document(found->second) : DocumentView{};
-            if (found == topics_.end() || doc.error != DocumentView::Error::none) {
-              c.text(doc.error == DocumentView::Error::too_large ? "This document is too large to show."
-                                                                  : "Nothing to show.",
-                     TypeRole::ui_sm, bx, y + std::round(12 * s), bw, Colour::ink_mute);
-              y += row_h;
-              continue;
-            }
-            std::size_t link_n = 0;
-            // Spans from (x, y) within w; same-line words of a span drawn as one run. Answers the height.
-            const auto flow = [&](const std::vector<DocSpan>& spans, float x, float w, TypeRole base) {
-              const float lh = line_height(base, s);
-              float cx = x;
-              float cy = y;
-              for (const DocSpan& sp : spans) {
-                const bool is_link = sp.style == DocSpan::Style::link && listed(sp.doc);
-                const std::string id = is_link ? topic + "/" + std::to_string(link_n++) : std::string();
-                const TypeRole role = sp.style == DocSpan::Style::code ? TypeRole::num : base;
-                const Colour ink = is_link ? Colour::gold_hi
-                                   : sp.style == DocSpan::Style::strong ? Colour::ink_hi : Colour::ink_body;
-                std::string run;
-                float run_x = cx;
-                bool ringed = false;
-                const auto flush = [&] {
-                  if (run.empty()) {
-                    return;
-                  }
-                  const float rw = c.width(run, role);
-                  c.text(run, role, run_x, cy + std::round((lh - line_height(role, s)) / 2), rw + 1, ink);
-                  if (is_link) {
-                    const Rect r{run_x, cy, rw, lh};
-                    text_hit(r, Scope::page, focus_index(FocusKind::link, id));
-                    if (!ringed && page_focus(FocusKind::link, id)) {
-                      c.focused(r);
-                      ringed = true;
-                    }
-                  }
-                  run.clear();
-                };
-                std::size_t at = 0;
-                while (at < sp.text.size()) {
-                  std::size_t end = sp.text.find(' ', at);
-                  end = end == std::string::npos ? sp.text.size() : end + 1;
-                  const std::string_view word = std::string_view(sp.text).substr(at, end - at);
-                  const float ww = c.width(word, role);
-                  if (cx > x && cx + c.width(word.substr(0, word.find_last_not_of(' ') + 1), role) > x + w) {
-                    flush();
-                    cx = x;
-                    cy += lh;
-                    run_x = cx;
-                  }
-                  run.append(word);
-                  cx += ww;
-                  at = end;
-                }
-                flush();
-              }
-              return cy + lh - y;
-            };
-            if (!doc.title.empty()) {
-              c.text(doc.title, TypeRole::display_md, bx, y + std::round(8 * s), bw, Colour::ink_hi);
-              y += std::round(8 * s + line_height(TypeRole::display_md, s) + 12 * s);
-            }
-            const float gap = std::round(10 * s);
-            if (code_wraps_topic_ != topic) {  // another document: the last one's wraps let go
-              code_wraps_.clear();
-              code_wraps_topic_ = topic;
-            }
-            std::size_t code_n = 0;
-            for (const DocBlock& b : doc.blocks) {
-              switch (b.kind) {
-                case DocBlock::Kind::heading: {
-                  const TypeRole role = b.level == 2 ? TypeRole::ui : TypeRole::ui_sm;
-                  y += std::round(8 * s);
-                  if (!doc_heading_.empty() && b.text == doc_heading_) {
-                    // A followed link's heading: brought to the page's top at the next layout (D251).
-                    scroll_ = std::max(0.0f, scroll_ + y - (page_area.y + std::round(24 * s)));
-                    doc_heading_.clear();
-                  }
-                  c.text(b.text, role, bx, y, bw, Colour::gold);
-                  y += line_height(role, s) + std::round(6 * s);
-                  break;
-                }
-                case DocBlock::Kind::paragraph:
-                  y += flow(b.spans, bx, bw, TypeRole::ui) + gap;
-                  break;
-                case DocBlock::Kind::note: {
-                  const float top = y;
-                  y += std::round(6 * s);
-                  const float h = flow(b.spans, bx + std::round(16 * s), bw - std::round(16 * s), TypeRole::ui);
-                  c.fill(Rect{bx, top, std::max(2.0f, std::round(2 * s)), h + std::round(12 * s)}, Colour::gold);
-                  y += h + std::round(6 * s) + gap;
-                  break;
-                }
-                case DocBlock::Kind::quote: {
-                  // A quotation (1.31, D372): set in from the column, in the body's italic, its speaker after it.
-                  const float in = std::round(24 * s);
-                  y += std::round(4 * s);
-                  y += flow(b.spans, bx + in, bw - in, TypeRole::quote);
-                  if (!b.by.empty()) {
-                    c.text("\u2014 " + b.by, TypeRole::ui_sm, bx + in, y + std::round(2 * s), bw - in,
-                           Colour::ink_mute);
-                    y += line_height(TypeRole::ui_sm, s) + std::round(2 * s);
-                  }
-                  y += std::round(4 * s) + gap;
-                  break;
-                }
-                case DocBlock::Kind::list:
-                  for (std::size_t i = 0; i < b.items.size(); ++i) {
-                    const std::string mark = b.ordered ? std::to_string(i + 1) + "." : "•";
-                    c.text(mark, TypeRole::ui, bx, y, std::round(24 * s), Colour::ink_mute);
-                    y += flow(b.items[i], bx + std::round(28 * s), bw - std::round(28 * s), TypeRole::ui) +
-                         std::round(4 * s);
-                  }
-                  y += gap;
-                  break;
-                case DocBlock::Kind::code: {
-                  // Its lines wrapped to the block (D332), as the browser's are, the wrap kept between layouts; only
-                  // the lines in view drawn, so that a long block costs what is seen of it.
-                  const float pad = std::round(10 * s);
-                  const float lh = line_height(TypeRole::num, s);
-                  const float tw = std::max(1.0f, bw - 2 * pad);
-                  const float indent = std::round(c.width("  ", TypeRole::num));
-                  if (code_wraps_.size() <= code_n) {
-                    code_wraps_.resize(code_n + 1);
-                  }
-                  CodeWrap& wrap = code_wraps_[code_n++];
-                  const std::size_t hash = std::hash<std::string>{}(b.text);
-                  if (wrap.lines.empty() || wrap.hash != hash || wrap.width != tw || wrap.scale != s ||
-                      wrap.generation != fonts.generation) {
-                    wrap_code(b.text, tw, indent, wrap);
-                    wrap.hash = hash;
-                    wrap.width = tw;
-                    wrap.scale = s;
-                    wrap.generation = fonts.generation;
-                  }
-                  const float h = lh * static_cast<float>(wrap.lines.size()) + 2 * pad;
-                  c.fill(Rect{bx, y, bw, h}, Colour::ground_well, std::round(tokens::radius::control * s));
-                  for (std::size_t i = 0; i < wrap.lines.size(); ++i) {
-                    const float ly = y + pad + lh * static_cast<float>(i);
-                    if (ly + lh < page_area.y || ly > page_area.bottom()) {
-                      continue;
-                    }
-                    const CodeWrap::Line& line = wrap.lines[i];
-                    const float in = line.continued ? indent : 0.0f;
-                    c.text(std::string_view(wrap.text).substr(line.begin, line.end - line.begin), TypeRole::num,
-                           bx + pad + in, ly, tw - in + 1, Colour::ink_body);
-                  }
-                  y += h + gap;
-                  break;
-                }
-                case DocBlock::Kind::table: {
-                  const float cw = std::floor(bw / static_cast<float>(b.column_labels.size()));
-                  const float lh = line_height(TypeRole::ui_sm, s) + std::round(10 * s);
-                  for (std::size_t k = 0; k < b.column_labels.size(); ++k) {
-                    c.text(b.column_labels[k], TypeRole::eyebrow, bx + cw * static_cast<float>(k), y + std::round(4 * s),
-                           cw - std::round(8 * s), Colour::ink_faint);
-                  }
-                  y += lh;
-                  for (const auto& row : b.rows) {
-                    c.line(bx, y, bw, Colour::rule);
-                    for (std::size_t k = 0; k < row.size(); ++k) {
-                      c.text(row[k], TypeRole::ui_sm, bx + cw * static_cast<float>(k), y + std::round(5 * s),
-                             cw - std::round(8 * s), Colour::ink_body);
-                    }
-                    y += lh;
-                  }
-                  y += gap;
-                  break;
-                }
-              }
-            }
-            // Drawn: a followed link's heading that this document lacks leaves it at its top, and is not kept for a later
-            // document that has one of that name (invariant 2).
-            doc_heading_.clear();
+            draw_doc(topic_of(block), x0 + card_pad, content_w - 2 * card_pad, true);
             continue;
           }
           if (block.kind == protocol::BlockKind::form) {
@@ -9965,7 +10056,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 drawers_moved = true;
               }
             }
-            const float lead_w = drawer_columns.empty() ? 0.0f : std::round(20 * s);
+            const float lead_w = drawer_columns.empty() && !block.row_detail ? 0.0f : std::round(20 * s);
             const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
             const float even_w = slot_count > 0 ? std::floor(slots_w / static_cast<float>(slot_count)) : 0.0f;
             const bool slotted = slot_count > 0 && even_w >= std::round(64 * s);
@@ -9992,6 +10083,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const bool number = k < text_numeric.size() && text_numeric[k];
               return number && k + 1 < text_numeric.size() && !text_numeric[k + 1] ? 2 * gap12 : gap12;
             };
+            // A cell's tones (1.33, D400): the colour the row's member its column names in `part` holds, or none.
+            const auto tone_of = [&](const Json& line, const std::string& column, const char* part) {
+              const auto found = column_of.find(column);
+              return found == column_of.end() ? std::optional<Colour>() : cell_tone(line, *found->second, part);
+            };
+            const float dot_w = std::round(16 * s);  // a dot before a cell's words, and its room
             // Each slot as wide as its column's widest words, label or cell, where the room allows (D262): a narrow
             // column takes what it needs, the wider ones share what is left, and room to spare goes to all alike. The
             // slots follow the rows held, so a live table's may widen as a wider value comes.
@@ -10005,7 +10102,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 for (const std::size_t r : shown_lines) {
                   const std::string words = slot_words(rows[r], k);
                   const std::string tag = rows[r].is_object() ? tag_of(rows[r], text_columns[k]) : std::string();
-                  const float chip = tag.empty() ? 0.0f : chip_width(tag) + (words.empty() ? 0.0f : std::round(8 * s));
+                  const float chip = (tag.empty() ? 0.0f : chip_width(tag) + (words.empty() ? 0.0f : std::round(8 * s))) +
+                                     (tone_of(rows[r], text_columns[k], "dot") ? dot_w : 0.0f);
                   need[k - 1] = std::max(need[k - 1], std::ceil(c.width(words, TypeRole::ui_sm) + chip) + slot_gap(k));
                 }
               }
@@ -10066,18 +10164,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             };
             // Such a cell drawn from (x, ty), each line right-aligned if asked, then its tag as a chip, as the browser's
             // `.tag`: the eyebrow's face in a ruled box, 8 px after the words.
+            struct CellTones {  // a dot's before the words, and the chip's (D400)
+              std::optional<Colour> dot;
+              std::optional<Colour> tag;
+            };
             const auto tagged_text = [&](const std::string& words, const std::string& tag, TypeRole role, float x,
-                                         float ty, float w, Colour ink, bool right) {
+                                         float ty, float w, Colour ink, bool right, const CellTones& tones = {}) {
               const float gap = std::round(8 * s);
+              const float all_x = x;
+              if (tones.dot) {
+                x += dot_w;
+                w -= dot_w;
+              }
               const float lh = std::round(line_height(role, s));
               const CellLines cell = cell_lines(words, tag, role, w);
               const float chip_w = chip_width(tag) <= w ? chip_width(tag) : 0;
               const auto chip_at = [&](float cx, float cy) {
                 const float ch = std::round(line_height(TypeRole::eyebrow, s) + 2 * s);
                 const Rect box{cx, cy + std::round((line_height(role, s) - ch) / 2), chip_w, ch};
-                c.stroke(box, Colour::edge, edge, std::round(tokens::radius::control * s));
+                c.stroke(box, tones.tag.value_or(Colour::edge), edge, std::round(tokens::radius::control * s));
                 c.text(tag, TypeRole::eyebrow, box.x + edge + std::round(4 * s), box.y + std::round(1 * s),
-                       chip_w, Colour::ink_mute);
+                       chip_w, tones.tag.value_or(Colour::ink_mute));
               };
               float ly = ty;
               for (std::size_t i = 0; i < cell.lines.size(); ++i) {
@@ -10086,6 +10193,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const float tw = line.empty() ? 0.0f : std::min(c.width(line, role), w);
                 const float after = tagged ? chip_w + (line.empty() ? 0.0f : gap) : 0.0f;
                 const float tx = right && tw + after < w ? x + w - tw - after : x;
+                if (tones.dot && i == 0) {
+                  const float dot = std::round(8 * s);
+                  c.circle(Rect{right ? tx - dot_w : all_x, ly + std::round((lh - dot) / 2), dot, dot}, *tones.dot);
+                }
                 if (!line.empty()) {
                   c.text(line, role, tx, ly, w, ink);
                 }
@@ -10100,8 +10211,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             };
             // Its words in its slot, a numeric column's right-aligned; its tag after them, if it has one.
             const auto slot_text = [&](const std::string& words, std::size_t k, float sx, float ty, float w, Colour ink,
-                                       const std::string& tag = std::string()) {
-              tagged_text(words, tag, TypeRole::ui_sm, sx, ty, w, ink, k < text_numeric.size() && text_numeric[k]);
+                                       const std::string& tag = std::string(), const CellTones& tones = {}) {
+              tagged_text(words, tag, TypeRole::ui_sm, sx, ty, w, ink, k < text_numeric.size() && text_numeric[k], tones);
+            };
+            const auto tones_of = [&](const Json& line, const std::string& column) {
+              return CellTones{tone_of(line, column, "dot"), tone_of(line, column, "tag_tone")};
             };
             const auto draw_heads = [&](float top) {
               const float hy = top + std::round(6 * s);
@@ -10122,7 +10236,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const bool focus_before = c.focus_found;
             stop_lead = heads_h;
             // A table's rows: compact ones 36 px tall when the player chose them, but in pad mode (§3.6, D290).
-            const float table_row_h = compact_rows_ && !pad_mode_ ? std::round(size::row_compact * s) : row_h;
+            // Rows that open a document (D400) are always so, a line each, their words in the small face.
+            const float table_row_h =
+                (compact_rows_ || block.row_detail) && !pad_mode_ ? std::round(size::row_compact * s) : row_h;
+            const TypeRole lead_role = block.row_detail ? TypeRole::ui_sm : TypeRole::ui;
             for (const std::size_t r : shown_lines) {
               const Json& line = rows[r];
               if (!line.is_object()) {
@@ -10161,13 +10278,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const auto grown = [](std::size_t lines, float lh) {
                 return lines > 1 ? static_cast<float>(lines - 1) * lh : 0.0f;
               };
-              float extra = grown(cell_lines(label, label_tag, TypeRole::ui, label_room).count(),
-                                  std::round(line_height(TypeRole::ui, s)));
+              const CellTones label_tones = text_columns.empty() ? CellTones{} : tones_of(line, text_columns[0]);
+              float extra = grown(cell_lines(label, label_tag, lead_role, label_room - (label_tones.dot ? dot_w : 0)).count(),
+                                  std::round(line_height(lead_role, s)));
               if (slotted) {
                 for (std::size_t k = 1; k < cells.size(); ++k) {
                   if (!cells[k].empty() && slot_room(k) > 0) {
+                    const float dotted = tone_of(line, text_columns[k], "dot") ? dot_w : 0.0f;
                     extra = std::max(extra, grown(cell_lines(cells[k], tag_of(line, text_columns[k]), TypeRole::ui_sm,
-                                                             slot_room(k)).count(), small_lh));
+                                                             slot_room(k) - dotted).count(), small_lh));
                   }
                 }
               } else {
@@ -10175,14 +10294,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, table_row_h + extra};
               // A row with a drawer (D256): a mark at its start, pointing down while its drawer is open.
+              const std::string member = row_member(block, line);  // what it opens under it (D400)
               const bool fills_drawer =
-                  line.is_object() && std::any_of(drawer_columns.begin(), drawer_columns.end(), [&](const auto& d) {
+                  !member.empty() || std::any_of(drawer_columns.begin(), drawer_columns.end(), [&](const auto& d) {
                     return !cell_words(line, d.first).empty();
                   });
               const std::string drawer_id =
                   !fills_drawer ? std::string() : cell_base(block) + "/" + drawer_key(line, r);
               const auto open_at = drawer_id.empty() ? drawer_open_.end() : drawer_open_.find(cell_base(block));
               const bool drawer_shown = open_at != drawer_open_.end() && cell_base(block) + "/" + open_at->second == drawer_id;
+              if (drawer_shown && !member.empty()) {
+                c.fill(row, Colour::tint_select);  // the open line's ground, for what stands under it is long (D400)
+              }
               if ((sw != nullptr || !drawer_id.empty()) && hovered(row)) {
                 c.fill(row, Colour::tint_hover);
               }
@@ -10196,8 +10319,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   c.focused(row);
                 }
               }
-              const float label_y = y + std::round((table_row_h - line_height(TypeRole::ui, s)) / 2);
-              tagged_text(label, label_tag, TypeRole::ui, label_x, label_y, label_room, Colour::ink_hi, false);
+              const float label_y = y + std::round((table_row_h - line_height(lead_role, s)) / 2);
+              const auto label_tone =
+                  text_columns.empty() ? std::optional<Colour>() : tone_of(line, text_columns[0], "tone");
+              tagged_text(label, label_tag, lead_role, label_x, label_y, label_room, label_tone.value_or(Colour::ink_hi),
+                          false, label_tones);
               // Its row actions (D192), right-aligned, the last at the row's end; a switch, if any, before them.
               float right = row.right();
               std::string row_refusal_id;
@@ -10268,8 +10394,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 // Each cell in its column's slot, within this row's own controls; an empty one leaves its slot empty.
                 for (std::size_t k = 1; k < cells.size(); ++k) {
                   if (!cells[k].empty() && slot_room(k) > 0) {
-                    slot_text(cells[k], k, slot_xs[k - 1], cell_y, slot_room(k), Colour::ink_body,
-                              tag_of(line, text_columns[k]));
+                    slot_text(cells[k], k, slot_xs[k - 1], cell_y, slot_room(k),
+                              tone_of(line, text_columns[k], "tone").value_or(Colour::ink_body),
+                              tag_of(line, text_columns[k]), tones_of(line, text_columns[k]));
                   }
                 }
               } else {
@@ -10311,8 +10438,34 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const float dw = row.w - mark_w;
                 const float lh = std::round(line_height(TypeRole::ui_sm, s));
                 y += std::round(4 * s);
+                if (!member.empty()) {
+                  // Above its document (D400), what its line had no room for: each after its label, side by side.
+                  float px = dx;
+                  bool any = false;
+                  y += std::round(4 * s);
+                  for (const auto& [column_id, column_label] : drawer_columns) {
+                    const std::string value = cell_words(line, column_id);
+                    if (value.empty()) {
+                      continue;
+                    }
+                    const float lw = c.width(column_label, TypeRole::ui_sm) + std::round(8 * s);
+                    const float vw = c.width(value, TypeRole::ui_sm);
+                    if (any && px + lw + vw > dx + dw) {
+                      px = dx;
+                      y += lh;
+                    }
+                    c.text(column_label, TypeRole::ui_sm, px, y, lw, Colour::ink_faint);
+                    c.text(value, TypeRole::ui_sm, px + lw, y, dx + dw - px - lw,
+                           tone_of(line, column_id, "tone").value_or(Colour::ink_body));
+                    px += lw + vw + std::round(24 * s);
+                    any = true;
+                  }
+                  y += any ? lh + std::round(8 * s) : 0.0f;
+                  draw_doc(member, dx, dw, false);
+                  y += std::round(4 * s);
+                }
                 for (const auto& [column_id, column_label] : drawer_columns) {
-                  const std::string value = cell_words(line, column_id);
+                  const std::string value = member.empty() ? cell_words(line, column_id) : std::string();
                   if (value.empty()) {
                     continue;
                   }
@@ -10755,6 +10908,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       out.insert(card_at, {ground, border});
       y += std::round(16 * s);
     }
+    std::erase_if(code_wraps_, [&](const auto& kept) {  // a document no longer drawn lets go of its lines (D400)
+      return std::find(wraps_drawn.begin(), wraps_drawn.end(), kept.first) == wraps_drawn.end();
+    });
     }
     y = std::max(y, master_bottom);
     const float content_bottom = y + scroll_;

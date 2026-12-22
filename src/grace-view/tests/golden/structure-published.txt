@@ -234,6 +234,14 @@ part:lantern.report/log	Recent log	On
 part:lantern.report/notes	Your notes	Off	
 share:lantern.report/copy	Copy		
 share:lantern.report/save	Save		
+section:signals	Signals		
+filter:lantern.signals/f0	Kind	All	
+filter:lantern.signals/sort	Sort	Newest	
+filter:lantern.signals/dir	Direction	Descending	
+drawer:lantern.signals/s4	Details: Harbour open		closed
+drawer:lantern.signals/s3	Details: Keep to the east		closed
+drawer:lantern.signals/s2	Details: Name yourself		closed
+drawer:lantern.signals/s1	Details: Storm by morning		closed
 related:demo.overview	Overview		
 == demo demo.festival
 rail:category:lanterns	Lanterns		
