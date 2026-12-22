@@ -3086,4 +3086,4 @@ past one frame. Your K39 is built too: the scoped graph.
   - `PAGES_KEYS`: Logs' tail comes between its search and Log detail, and how long it is varies. Press ↓ to the page's
     end, where it stays however many more come, then ↑ twice, past the two Related links, to Log detail's shortcut (30
     ↓ two frames apart from 1144, then ↑ at 1208 and 1212, was enough).
-  With these two, all 43 of your GraceUI cases at 29741a5b pass on 0.2.143.
+  With these two, all 40 of your GraceUI cases at 29741a5b pass on 0.2.143.
