@@ -8,7 +8,8 @@
 // flow (D278) as the player meets it, a load whose state says start landing on it, step by step. It fails,
 // naming each, on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a
 // finding of the browser view's accessibility audit (D287: names, roles and their states, references, landmarks,
-// headings, 32 px targets) on each page and step as it first shows. The
+// headings, 32 px targets) on each page and step as it first shows, or a page that scrolls sideways in a phone's
+// window (D390: 390 and 320 px wide). The
 // printed dump is a consumer's golden: --golden <file> compares with it and --update writes it. Nothing it prints names
 // the folder or any path (PV3).
 //
@@ -32,6 +33,7 @@ import { startHost } from "../tests/support/fake-host.ts";
 import { withinIncrement, withShown } from "../src/model/layout.ts";
 import { space as builtin } from "../tests/support/fixtures.ts";
 import { openFromRail } from "../tests/support/browser.ts";
+import { sideways } from "../tests/support/narrow.ts";
 import { walkStructure } from "../tests/support/structure.ts";
 import { load } from "./space-folder.ts";
 
@@ -285,6 +287,9 @@ async function view(browser: PwBrowser, data: FixtureSpaceData, as: "browser" | 
           if (!/: (absent|did not open)$/.test(lines[0] ?? "")) {
             for (const found of await accessibilityProblems(page)) {
               problems.push(`${label}, ${theme} theme, page ${id}: accessibility: ${found}`);
+            }
+            for (const found of theme === "grace" ? await sideways(page) : []) {
+              problems.push(`${label}, page ${id}: ${found}`);
             }
           }
         }

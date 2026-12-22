@@ -16,6 +16,7 @@ import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { DIST, launch, lowContrast, openFromRail, openPage, unfoldAll, violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
+import { sideways } from "../support/narrow.ts";
 import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
@@ -1617,6 +1618,48 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // A page with no scope has no chooser.
       await openFromRail(page, "records", "demo.lamps");
       assert.equal(await page.locator("select[data-scope]").count(), 0);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a phone's window (G9, D390): no page of either space scrolls sideways, a setting's control under its label and " +
+       "its help the row's whole width", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    try {
+      const wrong: string[] = [];
+      const walked: string[] = [];
+      for (const { pages } of builtinSpaces()) {
+        for (const category of pages.categories) {
+          await openFromRail(page, category.id, category.pages[0]!);
+          for (const id of category.pages) {
+            if ((await page.locator(`[data-rail="page:${id}"]`).count()) > 0) {  // not one of a later increment
+              await openFromRail(page, category.id, id);
+              wrong.push(...(await sideways(page)).map((words) => `${id}: ${words}`));
+              walked.push(id);
+            }
+          }
+        }
+      }
+      assert.deepEqual(wrong, []);
+      assert.ok(walked.length >= 12, `every page walked: ${walked.join(" ")}`);
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const row = page.locator("[data-row='setting:lantern.brightness']");
+      const boxes = async () => {
+        await row.hover();
+        return { row: await row.boundingBox(), label: await row.locator(".row__label").boundingBox(),
+                 control: await row.locator(".row__control").boundingBox(), help: await row.locator(".row__help").boundingBox() };
+      };
+      const wide = await boxes();
+      assert.ok(wide.row && wide.label && wide.control && wide.help);
+      assert.ok(wide.control.x > wide.label.x + wide.label.width && wide.control.y < wide.label.y + wide.label.height);
+      assert.ok(wide.help.y >= wide.control.y + wide.control.height - 1 && wide.help.width >= wide.row.width - 2);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const narrow = await boxes();
+      assert.ok(narrow.row && narrow.label && narrow.control && narrow.help);
+      assert.ok(narrow.control.y >= narrow.label.y + narrow.label.height - 1);
+      assert.ok(narrow.help.y >= narrow.control.y + narrow.control.height - 1);
+      assert.ok(narrow.control.x + narrow.control.width <= narrow.row.x + narrow.row.width + 1);
     } finally {
       await close();
     }

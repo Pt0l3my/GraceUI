@@ -313,7 +313,9 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const [openRow, setOpenRow] = useState<string | null>(null);
   // A narrow table (§4.2.5, D327): its last plain columns go into each row's drawer, one at a time from the end, while
   // its columns would be narrower than table.column.min; the first stays, and so do a switch's and a row secret's,
-  // whose controls are in the row. By the width its table has, measured as it changes.
+  // whose controls are in the row. By the width its table has, measured as it changes. And one more at a time while the
+  // table is wider than its card all the same (D390): a key's field or a long address needs more than the least width.
+  // Those stay moved until its width changes, so that no column comes and goes with its rows.
   const [table, setTable] = useState<HTMLTableElement | null>(null);
   const [room, setRoom] = useState<{ box: number; fixed: number } | null>(null);
   const measure = () => {
@@ -336,9 +338,23 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     observer.observe(box);
     return () => observer.disconnect();
   }, [table]);
+  // The columns moved for the table's own width, at its card's width, and whether it is wider still with none left to
+  // move: it then scrolls sideways in a box of its own, and the page does not (a phone, G9).
+  const [wider, setWider] = useState({ box: 0, by: 0, scroll: false });
   // And after every render, which may have drawn or taken away the mark column a moved column brings: more columns
   // moved only ever widen it, so this settles at once.
-  useLayoutEffect(measure);
+  useLayoutEffect(() => {
+    measure();
+    const box = table?.parentElement;
+    if (!table || !box) {
+      return;
+    }
+    if (wider.box !== box.clientWidth) {
+      setWider({ box: box.clientWidth, by: 0, scroll: false });
+    } else if (!wider.scroll && table.offsetWidth > box.clientWidth + 1) {
+      setWider(moving < movable.length ? { ...wider, by: wider.by + 1 } : { ...wider, scroll: true });
+    }
+  });
   const secretColumn = block.row_secret?.column;
   const movable = allColumns.filter((c, i) => i > 0 && switchOf(c) === null && text(c.id) !== secretColumn);
   let moving = 0;
@@ -349,6 +365,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
         break;
       }
     }
+    moving = Math.min(movable.length, moving + wider.by);
   }
   const moved = movable.slice(movable.length - moving);
   const columns = allColumns.filter((c) => !moved.includes(c));
@@ -426,7 +443,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={bar.order.length} set={bar.set} label=""
                           own={own} name={barName(block)} />}
       {paged && <PagingTop paged={paged} name={base} />}
-      {bar.order.length > 0 && <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
+      {bar.order.length > 0 && <div class="table-box" data-scroll={wider.scroll ? "" : undefined}>
+        <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
         <thead>
           <tr>
             {drawerColumns.length > 0 && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}
@@ -554,7 +572,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             );
           })}
         </tbody>
-      </table>}
+      </table>
+      </div>}
       {paged && <PagingFoot paged={paged} name={base} />}
       {refusal !== null && <p class="table__notice" role="alert"><Warning /> {refusal}</p>}
       <ConfirmDialog space={space} action={asking?.action ?? null} onClose={() => setAsking(null)}
