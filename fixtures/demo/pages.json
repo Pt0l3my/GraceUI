@@ -331,10 +331,6 @@
               "props": {
                 "empty": "No signal sent yet."
               },
-              "row_detail": {
-                "family": "lantern.signal",
-                "key": "id"
-              },
               "filter_bar": {
                 "filters": [
                   {
@@ -349,6 +345,10 @@
                     "direction": "descending"
                   }
                 ]
+              },
+              "row_detail": {
+                "family": "lantern.signal",
+                "key": "id"
               }
             }
           ]
