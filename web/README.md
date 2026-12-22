@@ -43,12 +43,15 @@ each switch a page is shown with turned the other way, and each flow (D278) as a
 the rail (each category with the icon it draws, by its name in GraceUI's set), and each page's text, its gate's words first. The space is welcomed at increment 0.2, or the one
 `--increment X.Y` names, as grace-dev's option does: a page of a later increment is absent (D173).
 It fails on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a finding of
-the accessibility audit (D287: `accessibilityProblems`, on each page and step as it first shows), in either theme, each
-named once; `--golden` compares the dump with a file of the mod's, and `--update` writes it. It names no path. CTest runs it
-over the demo space (`web_space_check`, its golden `tests/golden/space-demo.txt`). Each page is read once the page has
-sent nothing for 1.2 s (its subscriptions go a batch a second, so a page watching many topics sends them over several
-seconds), then once its text has held still for 400 ms; the dump goes whole through a pipe, the process ending only
-once it has been handed on (D269).
+the accessibility audit (D287: `accessibilityProblems`, on each page and step as it first shows), in either theme,
+each named once, and on what `tests/support/narrow.ts` finds of a page or a step in a phone's window (390 and 320 px
+wide): a page that scrolls sideways, a control past its row, a table wider than its card, a word broken inside a
+button or a title (D390, D396, D397); `--golden` compares the dump with a file of the mod's, and `--update` writes it.
+It names no path. CTest runs it over the demo space (`web_space_check`, its golden `tests/golden/space-demo.txt`).
+Each page is read once the page has sent nothing for 1.2 s (its subscriptions go a batch a second, so a page watching
+many topics sends them over several seconds), then once its text has held still for 400 ms; the dump goes whole
+through a pipe, the process ending only once it has been handed on (D269). Its views, each in a theme, and its flows
+run side by side, four at once at most, each in a window and over a host of its own, and are printed in one order.
 
 With `--structure` (D334, §9.3) it prints instead every page's structure as the browser view shows it with nothing
 published (each focus stop's name, label, value and state, the rail and the top bar first: `tests/support/structure.ts`),

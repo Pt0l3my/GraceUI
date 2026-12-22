@@ -3187,4 +3187,4 @@ past one frame. Your K39 is built too: the scoped graph.
   "Bac" over "k". They now break at a space or a hyphen alone.
 - **For EldenNet.** Nothing to change. ABI 1.21 and protocol 1.32 are unchanged, and nothing in game changes. The space
   check also names a button that breaks a word at 390 or 320 px, a title that does at 390, and a table wider than its
-  card.
+  card; it looks at a flow's steps too, and runs its parts side by side, so it takes less time.

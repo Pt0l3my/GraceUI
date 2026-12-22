@@ -2031,6 +2031,30 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("on a phone, a row that starts with a number says its words as words under it: no wider than its card (D397)",
+       async () => {
+    const spaces = builtinSpaces();
+    const keepers = spaces.map((sp) => sp.topics?.["lantern.keepers"] as JsonObject | undefined).find((t) => t !== undefined);
+    assert.ok(keepers);
+    keepers.columns = [{ id: "kept_days", label: "Days kept", numeric: true }, { id: "name", label: "Keeper" },
+                       { id: "notes", label: "Notes" }, { id: "ward", label: "Ward word" }];
+    const { page, close } = await fresh(spaces);
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("td.num").first().waitFor();
+      assert.deepEqual(await sideways(page), []);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
+      await table.locator("td.num > .table__under").first().waitFor();
+      assert.match((await table.locator("td.num").first().textContent()) ?? "", /^40Orla Venn/);
+      const under = await table.locator(".table__under").first().boundingBox();
+      assert.ok(under && under.height > 25, `on two lines: ${JSON.stringify(under)}`);
+    } finally {
+      await close();
+    }
+  });
+
   test("a narrow table moves its last columns into each row's drawer; a wider one fewer (§4.2.5, D327)", async () => {
     const many = () => {
       const spaces = builtinSpaces();

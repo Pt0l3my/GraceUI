@@ -8,8 +8,8 @@
 // flow (D278) as the player meets it, a load whose state says start landing on it, step by step. It fails,
 // naming each, on a console error, a CSP violation, a request outside the page's origin, a text under 4.5:1 or a
 // finding of the browser view's accessibility audit (D287: names, roles and their states, references, landmarks,
-// headings, 32 px targets) on each page and step as it first shows, or a page that scrolls sideways in a phone's
-// window (D390: 390 and 320 px wide). The
+// headings, 32 px targets) on each page and step as it first shows, or a page or step that scrolls sideways in a
+// phone's window (D390: 390 and 320 px wide), breaks a word there or has a table wider than its card (D396, D397). The
 // printed dump is a consumer's golden: --golden <file> compares with it and --update writes it. Nothing it prints names
 // the folder or any path (PV3).
 //
@@ -23,6 +23,7 @@
 //   npm run -s check:space -- <space folder> [--increment X.Y] [--structure] [--golden <file>] [--update]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { availableParallelism } from "node:os";
 import process from "node:process";
 import type { JsonObject, SettingsDescription, SpacePages } from "../src/protocol.ts";
 import type { FixtureSpaceData } from "../src/transport/fixture-space.ts";
@@ -182,10 +183,30 @@ async function textOf(page: PwPage, host: FakeHost, id: string): Promise<string[
   return text.split("\n").map(squash).filter((l) => l !== "").map((line) => `  ${line}`);
 }
 
+/** What a job found: its part of the dump, and its problems. */
+interface Found {
+  dump: string[];
+  problems: string[];
+}
+
+/** The jobs' findings in the jobs' own order, a few run at once: most of a page's time is the wait for it to hold still. */
+async function atOnce(jobs: (() => Promise<Found>)[]): Promise<Found[]> {
+  const found = new Array<Found>(jobs.length);
+  let next = 0;
+  const lane = async () => {
+    for (let i = next++; i < jobs.length; i = next++) {
+      found[i] = await jobs[i]!();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, lane));
+  return found;
+}
+
 /** A space's flows (D278), each as the player meets it: a load whose state says start lands on it; then each of its
  * steps as the space would publish it, its text and, in both themes, its contrast. */
-async function flows(browser: PwBrowser, data: FixtureSpaceData, problems: string[]): Promise<string[]> {
+async function flows(browser: PwBrowser, data: FixtureSpaceData): Promise<Found> {
   const out: string[] = [];
+  const problems: string[] = [];
   // Present as the view shows the space: in its increment, and its shown_with switch on by default (D173, D258).
   const defaults = Object.fromEntries(data.settings.settings.map((s) => [s.key, s.default]));
   const present = withShown(withinIncrement(data.pages, data.increment ?? "0.2"), defaults).pages;
@@ -239,6 +260,9 @@ async function flows(browser: PwBrowser, data: FixtureSpaceData, problems: strin
           for (const found of await accessibilityProblems(page)) {
             problems.push(`flow ${flow.id}, ${theme} theme, step ${step.id}: accessibility: ${found}`);
           }
+          for (const found of theme === "grace" ? await sideways(page) : []) {
+            problems.push(`flow ${flow.id}, step ${step.id}: ${found}`);
+          }
         }
       }
       for (const v of await violations(page)) {
@@ -252,45 +276,47 @@ async function flows(browser: PwBrowser, data: FixtureSpaceData, problems: strin
       await host.close();
     }
   }
-  return out.length > 0 ? ["== this PC's browser, its flows", ...out] : out;
+  return { dump: out.length > 0 ? ["== this PC's browser, its flows", ...out] : out, problems };
 }
 
+/** One view of the space in one theme, every page of its rail in turn: Grace's gives the dump and the narrow window's
+ * findings, and both themes their contrast and accessibility. */
 async function view(browser: PwBrowser, data: FixtureSpaceData, as: "browser" | "device", label: string,
-                    problems: string[]): Promise<string[]> {
+                    theme: "grace" | "clear"): Promise<Found> {
   const host = await startHost(DIST, [builtin("graceui"), data]);
   host.setView(as);
   const opened = await openPage(browser, host);
-  const out: string[] = [`== ${label}`];
+  const out: string[] = theme === "grace" ? [`== ${label}`] : [];
+  const problems: string[] = [];
   try {
     const { page } = opened;
     await page.locator("[data-rail]").first().waitFor({ timeout: 10000 });
     await settled(page, host);  // the settings, which a page shown with a switch waits for (D258)
-    out.push(...await rail(page, data.pages));
-    for (const theme of ["grace", "clear"]) {
-      if (theme === "clear") {
-        const toggle = page.locator("[data-shortcut='ui.menu.theme']");
-        if ((await toggle.count()) === 0) {
-          break;
-        }
-        await toggle.first().click();
-        await page.waitForFunction(() => document.documentElement.dataset.theme === "clear");
+    if (theme === "grace") {
+      out.push(...await rail(page, data.pages));
+    } else {
+      const toggle = page.locator("[data-shortcut='ui.menu.theme']");
+      if ((await toggle.count()) === 0) {
+        return { dump: out, problems };
       }
-      for (const category of data.pages.categories) {
-        for (const id of category.pages) {
-          const lines = await pageText(page, host, category.id, id);
-          if (theme === "grace") {
-            out.push(...lines);
+      await toggle.first().click();
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "clear");
+    }
+    for (const category of data.pages.categories) {
+      for (const id of category.pages) {
+        const lines = await pageText(page, host, category.id, id);
+        if (theme === "grace") {
+          out.push(...lines);
+        }
+        for (const faint of await lowContrast(page)) {
+          problems.push(`${label}, ${theme} theme, page ${id}: under 4.5:1: ${faint}`);
+        }
+        if (!/: (absent|did not open)$/.test(lines[0] ?? "")) {
+          for (const found of await accessibilityProblems(page)) {
+            problems.push(`${label}, ${theme} theme, page ${id}: accessibility: ${found}`);
           }
-          for (const faint of await lowContrast(page)) {
-            problems.push(`${label}, ${theme} theme, page ${id}: under 4.5:1: ${faint}`);
-          }
-          if (!/: (absent|did not open)$/.test(lines[0] ?? "")) {
-            for (const found of await accessibilityProblems(page)) {
-              problems.push(`${label}, ${theme} theme, page ${id}: accessibility: ${found}`);
-            }
-            for (const found of theme === "grace" ? await sideways(page) : []) {
-              problems.push(`${label}, page ${id}: ${found}`);
-            }
+          for (const found of theme === "grace" ? await sideways(page) : []) {
+            problems.push(`${label}, page ${id}: ${found}`);
           }
         }
       }
@@ -312,7 +338,7 @@ async function view(browser: PwBrowser, data: FixtureSpaceData, as: "browser" | 
     await opened.close();
     await host.close();
   }
-  return out;
+  return { dump: out, problems };
 }
 
 /** Every page's structure as the browser view shows it, nothing published but a flow's step (§9.3, U6, D334), in the
@@ -387,14 +413,18 @@ async function main(): Promise<number> {
     if (opts.structure) {
       dump.push(...await structure(browser, data));
     } else {
-      dump.push(...await view(browser, data, "browser", "this PC's browser", problems));
-      dump.push(...await view(browser, data, "device", "a paired device", problems));
-      dump.push(...await flows(browser, data, problems));
-    }
-    for (const key of opts.structure ? [] : switches) {
-      const setting = data.settings.settings.find((s) => s.key === key);
-      const now = setting?.default === true ? "off" : "on";
-      dump.push(...await view(browser, flipped(data, key), "browser", `this PC's browser, ${key} ${now}`, problems));
+      const both = (of: FixtureSpaceData, as: "browser" | "device", label: string) =>
+        (["grace", "clear"] as const).map((theme) => () => view(browser, of, as, label, theme));
+      const jobs = [...both(data, "browser", "this PC's browser"), ...both(data, "device", "a paired device"),
+                    () => flows(browser, data)];
+      for (const key of switches) {
+        const now = data.settings.settings.find((s) => s.key === key)?.default === true ? "off" : "on";
+        jobs.push(...both(flipped(data, key), "browser", `this PC's browser, ${key} ${now}`));
+      }
+      for (const found of await atOnce(jobs)) {
+        dump.push(...found.dump);
+        problems.push(...found.problems);
+      }
     }
   } finally {
     await browser.close();

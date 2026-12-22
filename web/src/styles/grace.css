@@ -2106,6 +2106,13 @@ ol.doc__list {
   color: var(--ink-mute);
 }
 
+/* Under a number too, they read as words: from the left, in the page's face, on as many lines as they need. */
+.table td.num > :is(.table__under, .table__below) {
+  font-family: var(--stack-sans);
+  text-align: left;
+  white-space: normal;
+}
+
 .table__below {
   display: flex;
   flex-wrap: wrap;
