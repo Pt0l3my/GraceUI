@@ -281,7 +281,7 @@ constinit ImDrawList* g_menu_list = nullptr;  // the menu's (D167), lent its lis
 constinit ImDrawData* g_frame = nullptr;
 // The menu's fade room (D271, rule 6): its vertices with their alpha scaled while it fades in or out, this thread's own,
 // in the image rather than the heap. A list larger than it is not faded: shown whole as it opens, gone at once as it
-// closes. Room for a mod's largest submission (GRACEUI_DRAW_VERTEX_BYTES_MAX's 13,107) and more.
+// closes. Room for the longest page at the smallest Menu size (D391).
 constexpr std::size_t kFadeVertices = grace::draw::kMenuVerticesMax;
 constinit ImDrawVert g_fade_vertices[kFadeVertices] = {};
 

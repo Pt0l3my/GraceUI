@@ -42,7 +42,8 @@ constexpr bool list_shape_fits(std::uint64_t vertices, std::uint64_t indices, st
 // Why the checker refused a list; none if it passed.
 enum class Refusal : std::uint8_t {
   none = 0,
-  too_large = 1,     // more vertices, indices or commands than kDraw*Max, or a stride outside kDrawCommandSize10..Max
+  too_large = 1,     // more vertices than its context's bound, more indices or commands than kDraw*Max, or a stride
+                     // outside kDrawCommandSize10..Max
   vertex_range = 2,  // a command's vertices outside the list's, or more than kCommandVerticesMax of them
   index_range = 3,   // a command's indices outside the list's, or not whole triangles
   index = 4,         // an index beyond its command's own vertices
@@ -95,6 +96,7 @@ struct DrawContext {
   std::uint32_t texture_count = 0;
   std::uint64_t atlas = 0;                  // the shared atlas's id
   std::uint32_t atlas_generation = 0;       // its generation now; 0 before it is baked
+  std::uint32_t vertices_max = kDrawVerticesMax;  // a mod's bound; the menu's own is higher (kMenuVerticesMax, D391)
 };
 
 // Checks `list` (GraceUI's copy) as D76 says: counts, every command's ranges, every index against its command's own
