@@ -3099,3 +3099,17 @@ past one frame. Your K39 is built too: the scoped graph.
 - **For EldenNet.** Nothing to change in your pages. An in-game golden drawn with focus on a section's label or a tab has
   one line changed, its ring's `stroke gold.hi`: write them anew at the pin. A key script that goes ↓ through a tab of
   an editor with no fields meets no editor's stops there now.
+
+## 175. A category's only page of its own name is one row of the rail (2026-12-22, D387; 0.2.145, protocol 1.32, ABI 1.20)
+
+- **What changed.** Home, Docs and Content packs each stood twice on the open rail, the category and its one page of the
+  same name. Each is now one row in both views, the page's own, drawn where and as the category's was and marked as an
+  open page's. Enter or a press opens the page and goes into it. In a narrow window its mark opens the page, with no
+  flyout of one.
+- **What did not.** Search finds the page by its name, and links, Related, Page Up and Page Down go to it as before. The
+  space check lists the rail as it did. A category that gains a second page, or whose page has another name, has its
+  own row again: nothing to declare.
+- **Its names.** In game its stop is `rail:<page id>`, as any page's: `rail:home`, `rail:docs` and `rail:content`, which
+  your category ids share. In the structure dump it is `rail:page:home` alone, `selected` when open, where
+  `rail:category:home` and `rail:page:home` were two lines.
+- **For EldenNet.** PENDING
