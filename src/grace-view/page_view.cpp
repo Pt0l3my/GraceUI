@@ -1301,6 +1301,7 @@ bool PageView::open(std::string_view page_id) {
       confirming_.clear();
       rebuild();
       focus_first_control();
+      await_picture();
       focus_master_on_open();
       settle_expected();
       follow_master();  // a master list's first row, chosen once the list has one (D215)
@@ -2967,9 +2968,10 @@ void PageView::rebuild() {
   page_focus_ = std::min(page_focus_, focus_.empty() ? std::size_t{0} : focus_.size() - 1);
   rail_focus_ = std::min(rail_focus_, rail_.empty() ? std::size_t{0} : rail_.size() - 1);
   if (map_focus_pending_ && scope_ == Scope::page) {
-    // Opened by a page key (D306), and no key or press has moved focus since: its first map, once it is published.
+    // Opened by a page key (D306), or a page that starts with a picture (D381), and no key or press has moved focus
+    // since: its first map or graph, once it is published.
     for (std::size_t i = 0; i < focus_.size(); ++i) {
-      if (focus_[i].kind == FocusKind::map) {
+      if (focus_[i].kind == FocusKind::map || focus_[i].kind == FocusKind::graph) {
         page_focus_ = i;
         map_focus_pending_ = false;
         break;
@@ -4266,6 +4268,9 @@ Action PageView::pointer(const Pointer& in) {
   if (graph_pointer(in)) {
     return {};  // a graph turned, moved, zoomed or a node chosen (D362)
   }
+  if (in.kind == Pointer::Kind::wheel) {
+    map_focus_pending_ = false;  // the player reads on: the page stays where they scroll it
+  }
   if (in.kind == Pointer::Kind::press) {
     master_focus_pending_ = false;
     map_focus_pending_ = false;
@@ -4323,6 +4328,35 @@ void PageView::focus_map_on_open() {
   scope_ = Scope::page;
   map_focus_pending_ = true;
   rebuild();  // lands now if the map is published, else once it is
+}
+
+void PageView::await_picture() {
+  // A map's or a graph's body comes a moment after its page opens, when the page's first control may be a setting far
+  // below it: the page would open scrolled down to that, its picture out of view. So a page whose first block of
+  // controls is a picture not published yet waits at its top, and focus lands on the picture as it comes (D381).
+  for (const protocol::PageSection& section : sections()) {
+    for (const protocol::PageBlock& block : section.blocks) {
+      if (block.kind != protocol::BlockKind::component) {
+        return;  // its controls come first
+      }
+      if (block.component != protocol::Component::map && block.component != protocol::Component::graph) {
+        continue;
+      }
+      for (std::size_t i = 0; i < focus_.size(); ++i) {
+        if (focus_[i].kind == FocusKind::map || focus_[i].kind == FocusKind::graph) {
+          return;  // published already: focus_first_control() found it, or a control above it
+        }
+      }
+      map_focus_pending_ = true;
+      for (std::size_t i = 0; i < focus_.size(); ++i) {
+        if (focus_[i].kind == FocusKind::section || focus_[i].kind == FocusKind::tab) {
+          page_focus_ = i;
+          return;
+        }
+      }
+      return;
+    }
+  }
 }
 
 void PageView::focus_master_on_open() {

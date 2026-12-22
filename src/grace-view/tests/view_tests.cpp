@@ -5424,6 +5424,64 @@ TEST_CASE("opened by a page key, focus lands on the page's map once it is publis
   CHECK(before != "map:isle");
 }
 
+TEST_CASE("a page that starts with a graph waits for it at its top, not scrolled down to a setting below it, and focus "
+          "lands on the graph as it comes, unless the player moved first (D381)") {
+  // The demo's year with a setting far below its graph, as EldenNet's Journey has.
+  const auto year = [](bool setting_first) {
+    return loaded_changed("demo", "demo.year", [&](Json& pages) {
+      Json& sections = page_of(pages, "demo.year")["sections"];
+      Json& home = page_of(pages, "demo.behaviour")["tabs"];
+      Json setting = home[1]["sections"][0];  // Rhythm, with its settings, moved to the year
+      home[1]["sections"][0]["blocks"][0]["keys"] = Json::array();
+      setting["id"] = "below";
+      sections.insert(setting_first ? sections.begin() : sections.end(), setting);
+    });
+  };
+  const auto top_of = [](PageView& view) {
+    DisplayList list;
+    view.layout(Viewport{1280, 720, 1.25f}, test::fonts(), list);
+    const Item* title = item_with(list, view.space_pages().pages.empty() ? "" : "The year");
+    return title != nullptr ? title->rect.y : -1.0f;
+  };
+  const Json body = Json::parse(R"({"nodes": [{"id": "a", "kind": "event", "label": "One", "t": 1},
+    {"id": "b", "kind": "event", "label": "Two", "t": 2}], "links": []})");
+  // The year is its season's (D365): the season first, then that season's graph.
+  const auto publish = [&](PageView& to) {
+    to.set_topic("lantern.seasons", Json::parse(R"({"choices": [{"id": "winter", "label": "Winter"}], "current": "winter"})"));
+    to.set_topic("lantern.year/winter", body);
+  };
+  PageView view = year(false);
+  CHECK(view.focused().rfind("section:", 0) == 0);
+  const float opened = top_of(view);
+  CHECK(opened > 0);  // the page's title is on the display: not scrolled
+  publish(view);
+  CHECK(view.focused() == "graph:year");
+  CHECK(top_of(view) > -40);  // still at its top, or as little down as shows the whole graph
+  const PageView::Bounds graph = view.bounds_of("graph:year");
+  CHECK(graph.row.h > 0);
+  CHECK(graph.row.y > 0);
+  CHECK(graph.row.bottom() <= 720);
+  // A key pressed first: the player's own place stands.
+  PageView moved = year(false);
+  press(moved, Key::down);
+  const std::string chosen = moved.focused();
+  publish(moved);
+  CHECK(moved.focused() == chosen);
+  // So does a page read on with the wheel.
+  PageView read = year(false);
+  (void)top_of(read);
+  read.pointer(Pointer{Pointer::Kind::wheel, 600, 400, -1});
+  const std::string label = read.focused();
+  publish(read);
+  CHECK(read.focused() == label);
+  // A setting above the graph is the first control, as on any page.
+  PageView below = year(true);
+  const std::string first = below.focused();
+  CHECK(first.rfind("setting:", 0) == 0);
+  publish(below);
+  CHECK(below.focused() == first);
+}
+
 namespace {
 
 // The first text item drawing `words`, or the list's size.

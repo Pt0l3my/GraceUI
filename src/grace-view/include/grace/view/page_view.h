@@ -600,6 +600,7 @@ class PageView {
   Action slide(float x);
   std::size_t rail_index_of_page() const;
   void focus_first_control();
+  void await_picture();
 
   // A form block's id (D195): its section's and its place among the section's blocks ("hire/0", "hire/a0" in Advanced).
   static std::string form_id(const protocol::PageSection& section, std::size_t index, bool advanced);
@@ -676,7 +677,8 @@ class PageView {
   Action pointer_body(const Pointer& in);
   std::map<std::string, std::string, std::less<>> chosen_;  // a page's chosen row's key, by the page's id
   bool master_focus_pending_ = false;  // a master page opened before its list had rows: focus goes to the first one
-  bool map_focus_pending_ = false;     // opened by a page key: focus to its first map once there is one (D306)
+  // Opened by a page key (D306), or starting with a picture (D381): focus to its first map or graph once there is one.
+  bool map_focus_pending_ = false;
   // A row a save's answer named (D218), by the page's id: chosen once the page's list has it, unless the player chooses
   // a row by hand first.
   std::map<std::string, std::string, std::less<>> expected_;
