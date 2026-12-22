@@ -3137,3 +3137,14 @@ past one frame. Your K39 is built too: the scoped graph.
   one line is drawn as it was, so no golden of yours changes for it.
 - **Your fixture is checked**: `greyed` names pages of yours, each text 1 to 200 bytes (a longer one greys nothing), and
   `settings` names settings of yours homed on another page.
+
+## 177. The browser view in a phone's window (2026-12-22, D390; 0.2.146)
+
+- **What changed.** In the browser a setting's help stands under its label and control, the row's whole width, and on a
+  narrow window the control goes under its label. Your 106 rows at 390 px: 103 controls ran past their row, now none;
+  18 of 30 pages scrolled sideways, now none, down to 320 px.
+- **AI › Providers** was wider than its card at 1440 px: its key's field and addresses need more than a column's least
+  width. Its last columns now go into each row's details while the table is wider than its card.
+- **For EldenNet.** Nothing to change in your pages or your data, and nothing in game changes. The space check now also
+  opens each page at 390 and 320 px and fails one that scrolls sideways; yours at 00236723 pass. Its dump, taken at
+  1920 px, has the words your golden has on every page it spells out.

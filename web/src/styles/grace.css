@@ -1213,6 +1213,13 @@ ul, ol {
   padding-right: 0;
 }
 
+/* A form's label fills its line and is its field's target too, so 32 px tall (§3.12). */
+.form__row .row__label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
 .row__help, .row__pending, .row .row__refusal {
   order: 1;
   flex: 1 0 100%;
