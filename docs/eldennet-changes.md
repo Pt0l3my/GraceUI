@@ -3065,3 +3065,25 @@ past one frame. Your K39 is built too: the scoped graph.
 - **For your own check.** `grace-dev --cut-words eldennet --space-dir <a state's folder> --increment 0.3 --fonts
   <GraceUI>/fonts [--size 1280x800 --scale 1.35] [--plain-text]` lists each text the menu would cut, with its page and
   its width, and exits with 1 if there are any.
+
+## 173. Long lists and long tables (2026-12-22, D382 to D384; 0.2.143, protocol 1.32 and ABI 1.20 unchanged)
+
+- **Why now.** Your History › Events is the first page near 500 rows, and a full roster will pass a hundred. GraceUI's
+  views were tried with your own pages' data grown to 500 invented rows. Both were quick (at most 1.7 ms to lay a page
+  out in game; 70 ms to open one in the browser, 45 ms a filter), but three things made such a page hard to use.
+- **A list beside its detail** (D382). The list was as long as its rows, so a row chosen far down had its detail at the
+  page's top, out of sight. The list now scrolls in a frame of its own, its label and filters above it, and stays
+  beside the detail while the page scrolls. It holds for all your list pages: Payloads, Playthrough, Named NPCs, NPC
+  types, Conversations, Memories and Docs.
+- **Reading with the arrows, in game** (D383). ↑ and ↓ jumped over a plain table's rows, which are no stops. They now
+  read on by half a page where the next stop is further away than the page's room, and to the page's end past the last
+  one. While the focused control is out of sight, Enter brings it back and presses nothing.
+- **Column labels** (D384). They stay at the page's top while their table's rows go by.
+- **For EldenNet.** No page needs changing, and a page whose list and tables fit its room is drawn as before: your 29
+  pages at 07297b9f draw the same as on 0.2.142. Two key scripts of your harness count ↓ presses past a table longer
+  than the screen, which now takes presses to read:
+  - `AI_KEYS`: 20 ↓ on Models, not 19. At 960 by 540 Prepared lines' table comes between its last setting and Memory.
+  - `PAGES_KEYS`: Logs' tail comes between its search and Log detail, and how long it is varies. Press ↓ to the page's
+    end, where it stays however many more come, then ↑ twice, past the two Related links, to Log detail's shortcut (30
+    ↓ two frames apart from 1144, then ↑ at 1208 and 1212, was enough).
+  With these two, all 43 of your GraceUI cases at 29741a5b pass on 0.2.143.
