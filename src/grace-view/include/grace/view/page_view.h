@@ -415,6 +415,7 @@ class PageView {
   // The focused element, as "rail:<page or category>", "search", "action:<id>", "tab:<id>", "section:<id>",
   // "advanced:<section>", "setting:<key>", "shortcut:<key>", "related:<page>" or "cell:<topic>/<row's key>".
   std::string focused() const;
+  float scroll() const noexcept { return scroll_; }  // how far down the page is, in its own pixels: a walk's (D383)
   // Whether the focus ring is drawn (G42): set by a key or the pad (input), cleared by the mouse (pointer), and given
   // by the host, whose menu opens with it cleared. A view starts with it set, as a keyboard player sees it (grace-dev's
   // dumps); the browser view's own rule is the browser's :focus-visible.
@@ -601,6 +602,8 @@ class PageView {
   std::size_t rail_index_of_page() const;
   void focus_first_control();
   void await_picture();
+  bool read_on(int way, bool followed);
+  bool focus_unseen() const;
 
   // A form block's id (D195): its section's and its place among the section's blocks ("hire/0", "hire/a0" in Advanced).
   static std::string form_id(const protocol::PageSection& section, std::size_t index, bool advanced);
@@ -940,6 +943,23 @@ class PageView {
   Action capture_input(const Input& in);
   float scroll_ = 0;
   bool follow_ = true;          // keep focus in view; false once the wheel has scrolled, until a key moves focus
+  // A list page's list, longer than its frame (D382): how far it is scrolled in it, and whether it follows the chosen
+  // row, as follow_ does focus; the frame as last laid out; and the page's scroll that has the detail at its top.
+  float master_scroll_ = 0;
+  bool master_follow_ = true;
+  bool master_over_ = false;
+  Rect master_frame_{};
+  float detail_offset_ = 0;
+  // Where the page's stops are down it, from its top, in the last layout, for ↑ ↓ to read past what has none (D383); its
+  // room on the display, and the furthest it scrolls.
+  struct Stop {
+    float top = 0;
+    float bottom = 0;
+    bool laid = false;
+  };
+  std::vector<Stop> stops_;
+  Rect room_{};
+  float scroll_most_ = 0;
   float scale_ = 1;             // the last layout's effective scale
   std::vector<Hit> hits_;       // the last layout's
   std::vector<Rect> segment_rects_;  // each choice's segments on the display, for its hit (D380)

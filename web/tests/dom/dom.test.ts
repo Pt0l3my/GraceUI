@@ -603,6 +603,58 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a long list in the browser scrolls in a frame of its own beside its detail, which stays in sight; another " +
+       "row's detail is read from its top (D382)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.topics = { ...demo.topics, "lantern.lamps": {
+      columns: [{ id: "name", label: "Lamp" }, { id: "place", label: "Where" }],
+      rows: Array.from({ length: 500 }, (_, i) => ({ id: `lamp-${i}`, name: `Lamp ${i}`, place: "The wall" })),
+    } };
+    const { page, close } = await fresh(spaces, { width: 1280, height: 600 });
+    const at = (selector: string) => page.evaluate((s) => {
+      const r = document.querySelector(s)!.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    }, selector);
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator(".master__row[aria-selected=true]").waitFor();
+      assert.equal(await page.locator(".master__row").count(), 500);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) < 1200, "the page isn't as long as its list");
+      // End: the last row in sight, the page and the detail where they were.
+      await page.locator(".master__row[aria-selected=true]").focus();
+      const detail = (await at(".detail")).top;
+      await page.keyboard.press("End");
+      await page.locator(".master__row[data-key='lamp-499'][aria-selected=true]").waitFor();
+      const frame = await at(".master__list");
+      const last = await at(".master__row[data-key='lamp-499']");
+      assert.ok(last.top >= frame.top - 1 && last.bottom <= frame.bottom + 1, "the last row is in its frame");
+      assert.equal((await at(".detail")).top, detail);
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      // The page scrolled down its detail: the list still beside it, and another row's detail read from its top.
+      await page.evaluate(() => {
+        (document.querySelector(".detail") as HTMLElement).style.minHeight = "2000px";
+        scrollTo(0, 900);
+      });
+      assert.ok((await at(".detail")).top < 0);
+      const kept = await at(".master__row[data-key='lamp-498']");
+      assert.ok(kept.top > 0 && kept.bottom < 600, "the list is in sight still");
+      await page.locator(".master__row[data-key='lamp-498']").click();
+      await page.locator(".master__row[data-key='lamp-498'][aria-selected=true]").waitFor();
+      assert.ok((await at(".detail")).top >= 0, "its detail from its top");
+      assert.ok(Math.abs((await at(".master__row[data-key='lamp-498']")).top - kept.top) <= 1, "the list hasn't moved");
+      // The page left and opened again: the row chosen last, in its frame.
+      await openFromRail(page, "records", "demo.log");
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator(".master__row[data-key='lamp-498'][aria-selected=true]").waitFor();
+      const again = await at(".master__row[data-key='lamp-498']");
+      const held = await at(".master__list");
+      assert.ok(again.top >= held.top - 1 && again.bottom <= held.bottom + 1, "the chosen row is in sight");
+    } finally {
+      await close();
+    }
+  });
+
   test("the editor in the browser: fields drawn, an edit Unsaved and kept per row, check's messages under their " +
        "fields, a save, a draft's Use this, prose one paragraph (D217)", async () => {
     const { page, close } = await fresh();

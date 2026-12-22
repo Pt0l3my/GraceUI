@@ -1876,6 +1876,9 @@ void PageView::arrive() {
   // A page opened, by open() or by the rail, Page Up and Down, a Related link, a search hit or a shortcut: a flow's
   // step is the one its space publishes, any other page's its first tab; a header action's or a flow's refusal, and a
   // flow's press waiting for its answer, stay with the visit they belonged to.
+  master_scroll_ = 0;  // a list at its top, or at the row it chose last (D382)
+  master_follow_ = true;
+  detail_offset_ = 0;
   tab_ = flow_step();
   flow_sent_.clear();  // an answer to a press of the last visit frees nothing, says nothing and opens nothing here
   for (const char* prefix : {"action:", "flow:"}) {
@@ -2669,6 +2672,7 @@ Action PageView::follow(const RailLink& link) const {
 
 void PageView::rebuild() {
   using Kind = RailEntry::Kind;
+  stops_.clear();  // where they are is the next layout's word (D383)
   // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
   if (const auto at = map_chosen_.find(current().id);
       at != map_chosen_.end() && current().scoped.value_or(false) && at->second.scope != scope_id()) {
@@ -3295,6 +3299,13 @@ Action PageView::pointer_body(const Pointer& in) {
       drag_.clear();
       return {};
     case Pointer::Kind::wheel:
+      if (master_over_ && in.x >= master_frame_.x && in.x < master_frame_.right() && in.y >= master_frame_.y &&
+          in.y < master_frame_.bottom()) {
+        // Over a list longer than its frame: the list alone, to its ends (D382).
+        master_scroll_ = std::max(0.0f, std::round(master_scroll_ - in.wheel * 120.0f * scale_));
+        master_follow_ = false;
+        return {};
+      }
       scroll_ = std::max(0.0f, std::round(scroll_ - in.wheel * 120.0f * scale_));  // three rows a notch; layout bounds it
       follow_ = false;
       return {};
@@ -4145,7 +4156,12 @@ void PageView::follow_master() {
     return;
   }
   if (scope_ == Scope::page && page_focus_ < focus_.size() && focus_[page_focus_].kind == FocusKind::master_row) {
-    choose(focus_[page_focus_].id.substr(master_name(*m).size() + 1));
+    const std::string key = focus_[page_focus_].id.substr(master_name(*m).size() + 1);
+    if (key != chosen()) {
+      scroll_ = std::min(scroll_, detail_offset_);  // another row's detail is read from its top (D382)
+      master_follow_ = true;
+    }
+    choose(key);
     return;
   }
   if (chosen().empty()) {
@@ -5909,6 +5925,70 @@ void PageView::page_answer(std::string_view where, const protocol::Result& resul
 
 // ---- Input (§5.3, §5.4, §5.7).
 
+// ↑ ↓ read past what has no stops (D383): a long table's rows, a document, a transcript. A move whose stop lies more than
+// the page's room away would pass over words never shown, so the page goes on by half its room instead, focus where it
+// was; and past the page's last stop, or before its first, to the page's end. Where the stops are is the last layout's
+// word; with none since the page changed, focus moves as ever.
+bool PageView::read_on(int way, bool followed) {
+  if (stops_.size() != focus_.size() || page_focus_ >= stops_.size() || room_.h <= 0 || !stops_[page_focus_].laid) {
+    return false;
+  }
+  const float margin = std::round(24.0f * scale_);
+  const float far = room_.h - std::round(80.0f * scale_);  // two rows of what was read stay in sight
+  const float step = std::round(room_.h / 2);
+  const Stop& here = stops_[page_focus_];
+  const bool down = way > 0;
+  const auto bring = [&] {  // the page as its next layout has it, this stop in sight: presses may come before one does
+    if (here.bottom + margin > scroll_ + room_.h) {
+      scroll_ = here.bottom + margin - room_.h;
+    } else if (here.top - margin < scroll_) {
+      scroll_ = here.top - margin;
+    }
+    scroll_ = std::round(std::clamp(scroll_, 0.0f, scroll_most_));
+  };
+  if (followed) {
+    bring();
+  }
+  float reach = 0;  // how far the page must go for the next thing to be in sight
+  if (down) {
+    const std::size_t next = page_focus_ + 1;
+    if (next < stops_.size() && !stops_[next].laid) {
+      return false;
+    }
+    reach = next < stops_.size() ? stops_[next].bottom + margin - (scroll_ + room_.h) : scroll_most_ - scroll_;
+    if (next < stops_.size() ? reach <= far : reach <= 0) {
+      return false;
+    }
+  } else if (here.bottom <= scroll_) {
+    // Read down from here: back up to it, before any move.
+    reach = scroll_ - (here.top - margin);
+    if (reach <= far) {
+      bring();
+      return true;  // in sight again
+    }
+  } else {
+    if (page_focus_ > 0 && !stops_[page_focus_ - 1].laid) {
+      return false;
+    }
+    reach = page_focus_ > 0 ? scroll_ - (stops_[page_focus_ - 1].top - margin) : scroll_;
+    if (page_focus_ > 0 ? reach <= far : reach <= 0) {
+      return false;
+    }
+  }
+  const float by = std::min(step, reach);
+  scroll_ = std::round(std::clamp(scroll_ + (down ? by : -by), 0.0f, scroll_most_));
+  follow_ = false;
+  return true;
+}
+
+// Whether the focused stop is out of the page's sight, above or below, as the last layout had it.
+bool PageView::focus_unseen() const {
+  if (stops_.size() != focus_.size() || page_focus_ >= stops_.size() || !stops_[page_focus_].laid || room_.h <= 0) {
+    return false;
+  }
+  return stops_[page_focus_].bottom <= scroll_ || stops_[page_focus_].top >= scroll_ + room_.h;
+}
+
 // The first control of the page's focus order: past the section labels where there is one (§5.7).
 Action PageView::open_index(std::size_t index, Scope scope) {
   release_held();  // what the last page held is applied: the next page draws it as it is (D252)
@@ -5990,7 +6070,9 @@ Action PageView::input_body(const Input& in) {
   if (rail_.empty() && focus_.empty()) {
     return {};
   }
+  const bool followed = follow_;
   follow_ = true;  // a key moves focus, and the page follows it again
+  master_follow_ = true;  // and a list its chosen row (D382)
   // A destructive action waits for its second press; any other key lets it go.
   const bool confirming = !confirming_.empty();
   if (confirming && !(in.key == Key::activate && scope_ == Scope::page)) {
@@ -6177,6 +6259,17 @@ Action PageView::input_body(const Input& in) {
     Action action = editor_input(f, in, handled);  // the editor's own keys (D217); the rest move focus as anywhere
     if (handled) {
       return action;
+    }
+  }
+  if (const protocol::PageMaster* m = master(); m == nullptr || !of_master_list(*m, f)) {
+    if ((in.key == Key::up || in.key == Key::down) && read_on(in.key == Key::down ? 1 : -1, followed)) {
+      return {};
+    }
+    const bool steps = f.kind == FocusKind::setting || f.kind == FocusKind::shortcut || f.kind == FocusKind::cell ||
+                       f.kind == FocusKind::part || f.kind == FocusKind::filter;
+    if (!followed && focus_unseen() && (in.key == Key::activate || in.key == Key::reset ||
+                           (steps && (in.key == Key::left || in.key == Key::right)))) {
+      return {};  // nothing out of sight is pressed or changed: the page goes back to it first (D383)
     }
   }
   if (const protocol::PageMaster* m = master(); m != nullptr) {
@@ -6580,6 +6673,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // Where the pointer acts (§5.5): each focusable element, within the clip it is drawn in.
     hits_.clear();
     segment_rects_.clear();
+    stops_.assign(focus_.size(), Stop{});
+    master_over_ = false;
     caret_rect_ = {};
     edit_box_ = {};
     edit_stops_.clear();
@@ -6596,6 +6691,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     const auto add_hit = [&](Rect rect, Rect reach, Scope scope, std::size_t index, Rect control, Rect track,
                              std::size_t segments, Rect value) {
+      if (scope == Scope::page && c.clip == 1 && index < stops_.size()) {
+        // Where each stop is down the page, seen or not (D383).
+        Stop& stop = stops_[index];
+        const float from = rect.y - room_.y + scroll_;
+        stop.top = stop.laid ? std::min(stop.top, from) : from;
+        stop.bottom = stop.laid ? std::max(stop.bottom, from + rect.h) : from + rect.h;
+        stop.laid = true;
+      }
       const Rect at = clipped(rect);
       if (at.w > 0 && at.h > 0 && index != kNone) {
         hits_.push_back(Hit{at, control, track, scope, index, segments, segment_rects_.size() - segments, value,
@@ -6971,6 +7074,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const Rect page_area{page_x, bar_h + 1, page_w, H - bar_h - 1 - footer_h};
     out.clips.push_back(page_area);
     c.clip = 1;
+    room_ = page_area;
     const float content_w = std::min(page_w - 2 * gutter, std::round(size::content_max * s));
     const float x0 = page_x + gutter;
     y = page_area.y + std::round(24 * s) - scroll_;
@@ -7164,6 +7268,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // Rows read a page at a time (D254): at the top, "New rows · Show" when new rows came past the first page; at the end,
     // "Loading…" while a page is asked for, Show more while the space has a next page, and how many in all if it said.
     // Each answers the rows' own height; a focus stop is the stop the view keeps under the same name.
+    const auto paging_foot = [&](const Paged& p) {  // the foot's height: none with nothing to say or to press
+      const bool words = (p.loading && p.appending) || (!p.next.empty() && !p.loading) || p.total ||
+                         (!p.refused.empty() && !p.body["rows"].empty());
+      return words ? std::round(32 * s) : 0.0f;
+    };
     const auto draw_paging = [&](const Paged& p, const std::string& key, bool top, float x, float y, float w) {
       const float lh = line_height(TypeRole::ui_sm, s);
       const float h = std::round(32 * s);
@@ -7209,7 +7318,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.text(all, TypeRole::ui_sm, right + std::round(16 * s), y + std::round((h - lh) / 2),
                std::max(0.0f, x + w - right - std::round(16 * s)), Colour::ink_mute);
       }
-      return right > x || p.total ? h : 0.0f;
+      return paging_foot(p);
     };
     // The header: title, description, actions, the lozenge rule.
     c.text(page.name, TypeRole::display_lg, x0, y, content_w / 2, Colour::ink_hi);
@@ -7326,8 +7435,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float mpad = std::round(20 * s);
       detail_x = x0 + mw + gap;
       detail_w = content_w - mw - gap;
+      // The list keeps a frame of its own beside the detail (D382): it stays in view while the page scrolls under it,
+      // no taller than the page's room, and what is longer scrolls in it, its label and filters above it. A row chosen
+      // far down a long list so has its detail beside it.
+      const float edge_y = std::round(24 * s);  // the page's own margin, at its top and its foot
+      const float stuck = page_area.y + edge_y;
+      const float foot_y = page_area.bottom() - edge_y;
+      const float list_y = std::max(y, stuck);
+      detail_offset_ = std::max(0.0f, y + scroll_ - stuck);
       const std::size_t card_at = out.items.size();
-      float my = y + std::round(16 * s);
+      float my = list_y + std::round(16 * s);
       c.text(m->label, TypeRole::eyebrow, x0 + mpad, my, mw - 2 * mpad, Colour::gold);
       my += std::round(line_height(TypeRole::eyebrow, s) + 8 * s);
       const Bar master_bar = bar_of_master();  // its filter bar (D250), above its rows
@@ -7353,9 +7470,55 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
       }
       const float row_hm = std::round(14 * s + line_height(TypeRole::ui, s) + line_height(TypeRole::ui_sm, s));
+      const float rows_y = my;
+      const float tail = std::round(12 * s);  // the card's own, under its last row
+      const float foot_h = paged != nullptr && !rows.empty() ? paging_foot(*paged) : 0.0f;
+      const float rows_h = static_cast<float>(rows.size()) * row_hm + foot_h + tail;
+      // At least four rows of it, where the page's own height allows them, though the page scrolls for the last.
+      const float least_h = std::max(row_hm, std::min(4 * row_hm, foot_y - stuck - (rows_y - list_y)));
+      const auto room_from = [&](float top) { return std::max(least_h, foot_y - top - (rows_y - list_y)); };
+      const float view_h = std::min(rows_h, room_from(list_y));
+      master_over_ = !rows.empty() && rows_h > view_h;
+      if (!master_over_) {
+        master_scroll_ = 0;
+      } else {
+        const float most = rows_h - view_h;
+        if (master_follow_) {
+          // The row focused, or the chosen one while focus is elsewhere, with half a row's sight of the next; one far
+          // away comes to the middle. Show more, the list's end.
+          std::string wanted = chosen();
+          bool end = false;
+          if (scope_ == Scope::page && page_focus_ < focus_.size()) {
+            const Focus& f = focus_[page_focus_];
+            wanted = f.kind == FocusKind::master_row ? f.id.substr(master_name(*m).size() + 1) : wanted;
+            end = f.kind == FocusKind::paging && f.id == master_name(*m) + "/more";
+          }
+          const auto at = std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.first == wanted; });
+          if (end) {
+            master_scroll_ = most;
+          } else if (at != rows.end()) {
+            const float top = static_cast<float>(at - rows.begin()) * row_hm;
+            const float sight = std::max(0.0f, std::min(row_hm / 2, (view_h - row_hm) / 2));
+            if (top + row_hm < master_scroll_ || top > master_scroll_ + view_h) {
+              master_scroll_ = top - (view_h - row_hm) / 2;
+            } else {
+              master_scroll_ = std::min(master_scroll_, top - sight);
+              master_scroll_ = std::max(master_scroll_, top + row_hm + sight - view_h);
+            }
+          }
+        }
+        master_scroll_ = std::round(std::clamp(master_scroll_, 0.0f, most));
+        out.clips.push_back(Rect{x0, rows_y, mw, view_h});
+        c.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
+        my = rows_y - master_scroll_;
+      }
       for (const auto& [key, row] : rows) {
         const std::string id = master_name(*m) + "/" + key;
         const Rect r{x0 + std::round(8 * s), my, mw - std::round(16 * s), row_hm};
+        my += row_hm;
+        if (master_over_ && (r.bottom() <= rows_y || r.y >= rows_y + view_h)) {
+          continue;  // out of the frame's sight: nothing drawn, nothing to press
+        }
         const bool chosen_row = key == chosen();
         if (chosen_row) {
           c.fill(r, Colour::tint_select);
@@ -7372,12 +7535,22 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         hit(r, Scope::page, focus_index(FocusKind::master_row, id));
         if (page_focus(FocusKind::master_row, id)) {
-          c.focused(r);
+          c.focused(clipped(r));
         }
-        my += row_hm;
       }
       if (paged != nullptr && !rows.empty()) {
         my += draw_paging(*paged, master_name(*m), false, x0 + mpad, my, mw - 2 * mpad);  // Show more (D254)
+      }
+      if (master_over_) {
+        // Where the frame is in the list: a thumb at its right edge, still (invariant 14).
+        const float track = view_h - std::round(8 * s);
+        const float thumb = std::max(std::round(24 * s), std::round(track * view_h / rows_h));
+        const float along = (track - thumb) * master_scroll_ / (rows_h - view_h);
+        const float thick = std::round(3 * s);
+        c.fill(Rect{x0 + mw - std::round(3 * s) - thick, rows_y + std::round(4 * s + along), thick, thumb},
+               Colour::edge, thick / 2);
+        c.clip = 1;
+        my = rows_y + view_h - tail;
       }
       if (rows.empty() && (!master_bar || m->page)) {
         // Its own words once its topic has spoken (D186), nothing else until then (invariant 2); a list read a page at
@@ -7393,19 +7566,25 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                refused ? Colour::ink_body : Colour::ink_mute);
         my += std::round(line_height(TypeRole::ui_sm, s) + 12 * s);
       }
-      my += std::round(12 * s);
+      my += tail;
+      master_frame_ = Rect{x0, list_y, mw, my - list_y};
       Item ground;
       ground.shape = Shape::fill;
       ground.colour = Colour::ground_2;
       ground.clip = 1;
-      ground.rect = Rect{x0, y, mw, my - y};
+      ground.rect = master_frame_;
       ground.radius = std::round(tokens::radius::card * s);
       Item border = ground;
       border.shape = Shape::stroke;
       border.colour = Colour::rule;
       border.width = std::max(1.0f, std::round(s));
       out.insert(card_at, {ground, border});
-      master_bottom = my + std::round(16 * s);
+      // The page's length by it: as it stands at the page's top, whatever the scroll.
+      const float at_top = y + scroll_;
+      const float whole_h = rows_y - list_y + rows_h;
+      const float framed_h = rows_y - list_y + room_from(at_top);
+      master_bottom = y + (rows.empty() ? master_frame_.h + std::round(16 * s)
+                           : whole_h > framed_h ? framed_h : whole_h + std::round(16 * s));
     }
     {
     // The detail's column (D215): on a page with a master list, every block below is laid out in it.
@@ -10946,7 +11125,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           next -= page_area.y - (c.focus.y - margin);
         }
       }
-      next = std::clamp(next, 0.0f, std::max(0.0f, content_bottom - page_area.bottom() + margin));
+      scroll_most_ = std::round(std::max(0.0f, content_bottom - page_area.bottom() + margin));
+      next = std::clamp(next, 0.0f, scroll_most_);
       if (std::round(next) != scroll_) {
         scroll_ = std::round(next);
         continue;
