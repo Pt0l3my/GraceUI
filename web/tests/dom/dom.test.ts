@@ -1671,6 +1671,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       const name = await page.locator(".flow-step.is-current .flow-step__name").boundingBox();
       const mark = await page.locator(".flow-step.is-current .flow-step__mark").boundingBox();
       assert.ok(name && mark && name.y >= mark.y + mark.height - 1 && name.width > 20);
+      const beside = await page.locator(".page__line").evaluate((line) => {  // the help mark by its title, on two lines
+        const [title, help] = [".page__title", ".help-mark"].map((s) => line.querySelector(s)?.getBoundingClientRect());
+        return title !== undefined && help !== undefined && help.left >= title.right && help.top < title.bottom;
+      });
+      assert.ok(beside, "the help mark beside the title");
       assert.deepEqual(await accessibilityProblems(page), []);
       await page.setViewportSize({ width: 1920, height: 1080 });
       assert.deepEqual(wrong, []);

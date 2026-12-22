@@ -3295,7 +3295,7 @@ ol.doc__list {
   /* A title of one long word whole on its line (D397), a size smaller, and two in the narrowest phones; the help mark
      stays by its last line, however long the title. */
   .page__title {
-    max-width: max(100% - 32px - var(--space-8), min(100%, 8.6em));  /* 13 letters, before the mark */
+    max-width: calc(100% - 32px - var(--space-8));
     font-size: var(--type-display-md-size);
     line-height: var(--type-display-md-line);
     letter-spacing: var(--type-display-md-tracking);
@@ -3499,17 +3499,28 @@ ol.doc__list {
   }
 }
 
-/* The narrowest phones (D397): a page's title in the size of a section's. */
+/* The narrowest phones (D397): a page's title in the size of a section's, and a chain's count on two lines rather than
+   past its button. */
 @media (max-width: 380px) {
   .page__title {
     font-size: var(--type-title-size);
     line-height: var(--type-title-line);
+    letter-spacing: 0;
+  }
+
+  .graph__count {
+    flex: 0 1 auto;
   }
 }
 
-/* The narrowest (WCAG 2.2's 320 px): a chain's count takes two lines rather than running past its button. */
-@media (max-width: 360px) {
-  .graph__count {
-    flex: 0 1 auto;
+/* Narrower than any phone of today (WCAG 2.2's 320 px): a title of 13 letters whole, the help mark under it, and a
+   chain's mark over its name. */
+@media (max-width: 359px) {
+  .page__title {
+    max-width: max(100% - 32px - var(--space-8), min(100%, 8.6em));
+  }
+
+  .graph__chain-title {
+    flex-wrap: wrap;
   }
 }
