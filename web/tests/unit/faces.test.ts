@@ -100,8 +100,8 @@ test("UIntBase128, and what the reader refuses", () => {
   assert.throws(() => readSfnt(sfnt({ head: [1, 2, 3, 4] })), /no glyf table/);
 });
 
-test("the faces keep the in-game atlas's ranges (draw_atlas.cpp's kMenuRanges)", () => {
-  const atlas = readFileSync(join(ROOT, "src", "grace-host", "draw_atlas.cpp"), "utf8");
+test("the faces keep the in-game atlas's ranges (grace-view's faces.h, kMenuRanges)", () => {
+  const atlas = readFileSync(join(ROOT, "src", "grace-view", "include", "grace", "view", "faces.h"), "utf8");
   const ranges = /kMenuRanges\[\]\s*=\s*\{([^}]*)\}/.exec(atlas)?.[1] ?? "";
   const numbers = [...ranges.matchAll(/0x[0-9A-Fa-f]+/g)].map((m) => Number.parseInt(m[0], 16));
   const pairs: number[][] = [];
