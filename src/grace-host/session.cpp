@@ -180,6 +180,11 @@ void own_notice_text(std::uint32_t key, std::uint32_t tone, std::uint32_t durati
   }
 }
 
+std::string_view notice_words(std::string_view text, char (&out)[kNoticeFilledBytes]) noexcept {
+  // The menu's own key, as the player set it (hotkeys.menu, live since D208): its name, which allocates nothing.
+  return {out, grace::abi::fill_menu_key(text, grace::input::key_name(input::menu_key()), out, sizeof out)};
+}
+
 void controls_notice(std::uint32_t owner) noexcept {
   // Made by hand, without formatting: the window procedure's filter calls this, which allocates nothing.
   char text[grace::abi::kNoticeTextBytes];
@@ -197,11 +202,7 @@ void controls_notice(std::uint32_t owner) noexcept {
   } else {
     append(owner == 0 ? "GraceUI's menu" : "A mod's panel");
   }
-  // The menu's own key, as the player set it (hotkeys.menu, live since D208): its name, which allocates nothing.
-  const std::string_view key = grace::input::key_name(input::menu_key());
-  append(" has the controls. Press ");
-  append(key.empty() ? std::string_view("the menu key") : key);
-  append(" again to take them back.");
+  append(" has the controls. Press {menu_key} again to take them back.");
   own_notice_text(kOwnKeyControls, GRACEUI_TONE_NORMAL, kControlsNoticeMs, std::string_view(text, length));
 }
 
@@ -285,7 +286,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_PAGE_KEYS || name == GRACEUI_CAP_LOG ||
          name == GRACEUI_CAP_PANEL_BOUNDS || name == GRACEUI_CAP_WINDOWS || name == GRACEUI_CAP_PICTURES ||
          name == GRACEUI_CAP_PICTURE_BYTES || name == GRACEUI_CAP_POINTER ||
-         name == GRACEUI_CAP_OPEN_PAGE;
+         name == GRACEUI_CAP_OPEN_PAGE || name == GRACEUI_CAP_NOTICE_KEYS;
 }
 
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept {
@@ -395,7 +396,8 @@ GraceUiStatus notice(GraceUiConsumer consumer, std::uint32_t tone, std::uint32_t
           refused("notice", "a text that is not a notice's (UTF-8 text of 1 to 512 bytes), or an unknown tone");
           return GRACEUI_REFUSED;
         }
-        session::quiet().keep(info.id, info.name, key, text);
+        char filled[session::kNoticeFilledBytes];
+        session::quiet().keep(info.id, info.name, key, session::notice_words(text, filled));
         hooks::wake();  // the Mods page's list shows it
         return GRACEUI_OK;
       }

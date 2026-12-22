@@ -3,6 +3,19 @@
 // tall as it needs there; it never scrolls sideways, and no control runs past its row.
 import type { PwPage } from "./browser.ts";
 
+/** Until the rail has its marks alone, or its names: by the clock, not by frames, which a page with a map drawn in
+ * software may not produce for a while. */
+async function railIs(page: PwPage, collapsed: boolean): Promise<void> {
+  for (let i = 0; i < 400; ++i) {
+    const now = await page.evaluate(() => document.querySelector(".rail")?.hasAttribute("data-collapsed"));
+    if (now === collapsed) {
+      return;
+    }
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw new Error(`the rail ${collapsed ? "did not collapse" : "stayed collapsed"} in 20 s`);
+}
+
 /** What runs past the window's side at 390 and at 320 px wide (WCAG 2.2's reflow width), named; the window put back. */
 export async function sideways(page: PwPage): Promise<string[]> {
   const was = page.viewportSize();
@@ -10,10 +23,13 @@ export async function sideways(page: PwPage): Promise<string[]> {
   const out: string[] = [];
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.locator(".rail[data-collapsed]").waitFor();
+    await railIs(page, true);
     out.push(...await page.evaluate(async () => {
       for (let i = 0; i < 3; ++i) {  // a table moves its columns in the frames after
-        await new Promise((done) => requestAnimationFrame(() => done(null)));
+        await new Promise((done) => {
+          requestAnimationFrame(() => done(null));
+          setTimeout(() => done(null), 500);
+        });
       }
       const past = document.documentElement.scrollWidth - innerWidth;
       const right = (el: Element) => el.getBoundingClientRect().right;
@@ -41,7 +57,7 @@ export async function sideways(page: PwPage): Promise<string[]> {
   if (was !== null) {
     await page.setViewportSize(was);
     if (open) {
-      await page.locator(".rail:not([data-collapsed])").waitFor();
+      await railIs(page, false);
     }
   }
   return out;

@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 20u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 21u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -65,7 +65,8 @@ extern "C" {
                                  kept in GraceUI's store (GraceUI 0.2.136, D369); 18: a capture's bytes, handed to
                                  the mod that asked it (GraceUI 0.2.138, D373); 19: the holder's pointer: where it
                                  starts, the mouse dropped and taken back, and its shape (GraceUI 0.2.139, D374); 20:
-                                 a mod's own page opened in GraceUI's menu by the mod (GraceUI 0.2.140, D375) */
+                                 a mod's own page opened in GraceUI's menu by the mod (GraceUI 0.2.140, D375); 21: the
+                                 menu key's name in a notice (GraceUI 0.2.147, D393) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -193,6 +194,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_POINTER "pointer" /* GRACEUI_INPUT_POINTER_AT, set_input_wants and set_pointer_shape: since
                                          0.2.139, ABI 1.19 (D374) */
 #define GRACEUI_CAP_OPEN_PAGE "open-page" /* open_page and GRACEUI_CLOSED_OPEN_PAGE: since 0.2.140, ABI 1.20 (D375) */
+#define GRACEUI_CAP_NOTICE_KEYS "notice-keys" /* {menu_key} in a notice's text: since 0.2.147, ABI 1.21 (D393) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -233,7 +235,11 @@ typedef struct GraceUiConnectAnswer {
   uint32_t reserved19;       /* 0 */
 } GraceUiConnectAnswer;
 
-/* ---- notice: a short text GraceUI shows above everything else (the notice layer, D76), in game. */
+/* ---- notice: a short text GraceUI shows above everything else (the notice layer, D76), in game.
+ *
+ * Since ABI 1.21 (D393, GRACEUI_CAP_NOTICE_KEYS) each {menu_key} in the text is drawn as the name of the key that opens
+ * GraceUI's menu, F5 unless the player chose another, as it is while the notice shows: "Press {menu_key} to begin."
+ * An older GraceUI draws the text as it is written, so check has_cap first. */
 
 #define GRACEUI_TONE_NORMAL 0u  /* a gold accent */
 #define GRACEUI_TONE_WARNING 1u /* ember */

@@ -81,6 +81,11 @@ TEST_CASE("the size bounds: vertices, indices and commands") {
   list.vertices.resize(kDrawVerticesMax + 1);
   CHECK(check_draw_list(list, context_for(textures, 1)) == Refusal::too_large);
   CHECK(kDrawVerticesMax * sizeof(GraceUiDrawVert) <= 256u * 1024u);
+  DrawContext menu = context_for(textures, 1);  // the menu's own bound, higher than a mod's (D391)
+  menu.vertices_max = kDrawVerticesMax + 1;
+  CHECK(check_draw_list(list, menu) == Refusal::none);
+  list.vertices.resize(kDrawVerticesMax + 2);
+  CHECK(check_draw_list(list, menu) == Refusal::too_large);
 
   list = DrawListData{};
   list.indices.resize(kDrawIndicesMax + 1);

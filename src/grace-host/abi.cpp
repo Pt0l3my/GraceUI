@@ -860,8 +860,10 @@ bool test_copy_notice(std::uint32_t index, GraceUiTestNotice& out) noexcept {
   out.key = notice.key;
   out.tone = notice.tone;
   out.timed = notice.expires_ms != 0 ? 1u : 0u;
-  out.text_length = notice.text_length;
-  copy_into(out.text, notice.text, notice.text_length);
+  char filled[session::kNoticeFilledBytes];
+  const std::string_view words = session::notice_words(notice.view(), filled);  // as it is drawn (D393)
+  copy_into(out.text, words.data(), words.size());
+  out.text_length = static_cast<std::uint32_t>(std::min(words.size(), sizeof out.text - 1));
   return true;
 }
 

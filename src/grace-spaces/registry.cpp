@@ -403,6 +403,9 @@ Status Registry::publish(std::uint64_t owner, std::string_view frame, std::strin
       }
       kept.first += 1;  // its revision: every batch is a change
       for_game = space->game_watched.count(*topic) != 0;
+      if (for_game && space->browser_watched.count(*topic) == 0) {
+        port.reset();  // a browser that has just asked is given it with the older rows, at the mod's next poll (D392)
+      }
     }
   }
   if (for_game) {
@@ -413,6 +416,39 @@ Status Registry::publish(std::uint64_t owner, std::string_view frame, std::strin
     return Status::refused;
   }
   return Status::ok;
+}
+
+// What the menu holds of a topic, to the browser that begins to watch it too (D392): the mod builds the topic already
+// and publishes only on a change, so nothing else would come. A stream's rows in batches, each from its first's seq.
+void Registry::give_held(const Space& space, const std::string& topic) {
+  const auto held = space.game_states.find(topic);
+  if (held == space.game_states.end()) {
+    return;  // the mod has not published it yet: it goes to both when it does
+  }
+  const auto& topics = space.description.topics;
+  const bool stream = std::any_of(topics.begin(), topics.end(), [&](const protocol::TopicInfo& t) {
+    return t.id == topic && t.shape == protocol::TopicShape::stream;
+  });
+  if (!stream) {
+    space.port->publish(protocol::State{space.id, topic, held->second.first, held->second.second});
+    return;
+  }
+  protocol::Rows batch{space.id, topic, 0, {}, 0};
+  for (const protocol::Json& row : held->second.second["rows"]) {
+    const std::uint64_t seq = row["seq"].get<std::uint64_t>();
+    if (!batch.rows.empty() &&
+        (batch.rows.size() == protocol::kRowsPerBatch || seq != batch.from_seq + batch.rows.size())) {
+      space.port->publish(std::exchange(batch, protocol::Rows{space.id, topic, 0, {}, 0}));
+    }
+    if (batch.rows.empty()) {
+      batch.from_seq = seq;
+    }
+    batch.rows.push_back(row);
+    batch.rows.back().erase("seq");
+  }
+  if (!batch.rows.empty()) {
+    space.port->publish(std::move(batch));
+  }
 }
 
 Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity, EventKind& kind,
@@ -450,6 +486,7 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
       case serve::SpaceEvent::Kind::watched:
         space->browser_watched.insert(event.topic);
         if (space->game_watched.count(event.topic) != 0) {
+          give_held(*space, event.topic);
           continue;  // the menu watches it already: the mod is building it
         }
         message = protocol::Sub{space->id, 0, event.topic, std::nullopt};

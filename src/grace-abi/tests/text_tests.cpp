@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "grace/abi/text.h"
+#include "graceui.h"
 
 using namespace grace::abi;
 using namespace std::string_view_literals;
@@ -100,6 +101,33 @@ TEST_CASE("a notice's text is 1 to 512 bytes of UTF-8, line feeds allowed") {
   CHECK_FALSE(valid_notice_text("carriage\rreturn"));
   CHECK_FALSE(valid_notice_text("tab\t"));
   CHECK_FALSE(valid_notice_text("\xED\xA0\x80"));
+}
+
+TEST_CASE("a notice's {menu_key} is the menu key's name, wherever and however often it stands (ABI 1.21, D393)") {
+  const auto filled = [](std::string_view text, std::string_view key, std::size_t room = 1024) {
+    std::string out(room, '#');
+    out.resize(fill_menu_key(text, key, out.data(), room));
+    return out;
+  };
+  CHECK(filled("Press {menu_key} to begin.", "F5") == "Press F5 to begin.");
+  CHECK(filled("{menu_key}", "PageDown") == "PageDown");
+  CHECK(filled("{menu_key}, then {menu_key}{menu_key}", "F6") == "F6, then F6F6");
+  CHECK(filled("Press {menu_key}.", "") == "Press the menu key.");  // a key with no name
+  for (const char* as_it_is :
+       {"No key here.", "{menu_key", "menu_key}", "{Menu_key} { menu_key}", "{{menu_ke}y}", "\u2192"}) {
+    CHECK(filled(as_it_is, "F5") == as_it_is);
+  }
+  CHECK(filled("{{menu_key}}", "F5") == "{F5}");
+  // The longest text of nothing else, with a name as long as any may be: the whole of it fits twice a notice's room.
+  std::string longest;
+  while (longest.size() + 10 <= GRACEUI_NOTICE_TEXT_MAX) {
+    longest += "{menu_key}";
+  }
+  CHECK(filled(longest, std::string(20, 'K')) == std::string(51 * 20, 'K'));
+  // Past the room, whole characters only, and nothing after the first that does not fit.
+  CHECK(filled("ab\u00e9{menu_key}", "F5", 3) == "ab");
+  CHECK(filled("ab{menu_key}cd", "\u00e9\u00e9", 5) == "ab\u00e9");
+  CHECK(filled("ab{menu_key}cd", "F5", 0).empty());
 }
 
 TEST_CASE("a name too long for its room keeps its end, from a character's start (the review's L12)") {

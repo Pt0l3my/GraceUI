@@ -22,8 +22,9 @@ struct Atlas {
 };
 
 // The room the host keeps for the menu's vertices while it fades (D271): a list past it opens and closes at once, so the
-// menu's lists keep within it. It aims at a mod's bound, D76's 13,107; a page of long words may pass that (D376).
-inline constexpr std::uint32_t kMenuVerticesMax = 16384;
+// menu's lists keep within it. Most pages stay within a mod's bound, D76's 13,107; a page of long words passes it
+// (D376), and a long document at the smallest Menu size came to 18,250 (D391).
+inline constexpr std::uint32_t kMenuVerticesMax = 32768;
 
 struct Stats {
   std::uint32_t items = 0;

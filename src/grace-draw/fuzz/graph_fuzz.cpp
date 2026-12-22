@@ -50,17 +50,16 @@ void draw(PageView& view, const Viewport& viewport, const Fonts& fonts) {
   DisplayList list;
   view.layout(viewport, fonts, list);
   grace::abi::DrawListData out;
-  const grace::draw::Stats stats = grace::draw::tessellate(list, grace::tokens::kGrace.colour, kAtlas, out);
+  grace::draw::tessellate(list, grace::tokens::kGrace.colour, kAtlas, out);
   grace::abi::DrawContext context;
   context.width = static_cast<std::uint32_t>(viewport.width);
   context.height = static_cast<std::uint32_t>(viewport.height);
   context.atlas = kAtlas.texture;
   context.atlas_generation = 1;
   out.atlas_generation = 1;
-  // Longer than a mod's list may be is no fault of the menu's, within the room its fades have (D376).
-  const grace::abi::Refusal refusal = grace::abi::check_draw_list(out, context);
-  if ((refusal != grace::abi::Refusal::none && refusal != grace::abi::Refusal::too_large) ||
-      stats.vertices > grace::draw::kMenuVerticesMax || out.commands.size() > GRACEUI_DRAW_COMMANDS_MAX) {
+  // Longer than a mod's list may be is no fault of the menu's, within the room its fades have (D376, D391).
+  context.vertices_max = grace::draw::kMenuVerticesMax;
+  if (grace::abi::check_draw_list(out, context) != grace::abi::Refusal::none) {
     __builtin_trap();
   }
 }

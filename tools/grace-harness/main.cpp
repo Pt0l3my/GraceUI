@@ -12801,7 +12801,20 @@ void run_bindings_write(const std::wstring& dll) {
         hotkey_cell(moved, "tide-charts/tide-table", "key").c_str(),
         hotkey_cell(moved, "quiet-camp/pitch-tent", "key").c_str(), camp_told.size(), camp_now.key);
 
-  // 3. The menu's key moved to F6 on its row: F6 then closes the menu, and F5 opens nothing.
+  // 3. The menu's key moved to F6 on its row: F6 then closes the menu, and F5 opens nothing. A banner of a mod's that
+  // names the key names the one it is now, with nothing posted again (ABI 1.21, D393).
+  const bool names_key = table->has_cap(GRACEUI_CAP_NOTICE_KEYS, std::strlen(GRACEUI_CAP_NOTICE_KEYS)) != 0;
+  const GraceUiStatus banner_status = post(table, tide.answer.consumer, "Press {menu_key} for the tides.",
+                                           GRACEUI_TONE_NORMAL, 7);
+  const auto banner = [&]() -> std::string {
+    for (const GraceUiTestNotice& notice : grace.notices()) {
+      if (notice.owner != 0 && notice.key == 7) {
+        return notice.text;
+      }
+    }
+    return "none";
+  };
+  const std::string banner_f5 = banner();
   menu = to_hotkeys(game, grace, window, "setting:hotkeys.menu");
   press(window, VK_RETURN, 0x1C);
   menu = menu_after(game, grace, menu.lists);
@@ -12827,6 +12840,16 @@ void run_bindings_write(const std::wstring& dll) {
   check(menu_key == "\"F6\"" && closed_by_f6 && !f5_opens && grace.logged("the menu's key is F6"),
         "bindings: the menu's key moved", "hotkeys.menu %s; F6 %s the menu; F5 then %s it", menu_key.c_str(),
         closed_by_f6 ? "closed" : "DID NOT CLOSE", f5_opens ? "OPENED" : "did not open");
+  const std::string banner_f6 = banner();
+  GraceUiNotice no_banner{};
+  no_banner.size = sizeof no_banner;
+  no_banner.key = 7;
+  const GraceUiStatus banner_gone = table->notice(tide.answer.consumer, &no_banner);
+  check(names_key && banner_status == GRACEUI_OK && banner_f5 == "Press F5 for the tides." &&
+            banner_f6 == "Press F6 for the tides." && banner_gone == GRACEUI_OK && banner() == "none",
+        "bindings: a mod's notice names the menu's key",
+        "has_cap %s; posted %s; at first \"%s\", then \"%s\"; withdrawn %s", names_key ? "yes" : "NO",
+        status_name(banner_status), banner_f5.c_str(), banner_f6.c_str(), status_name(banner_gone));
 
   // 4. Kept for the next session: ids and key names only.
   const Json file = wait_for_bindings(game, dll, true);

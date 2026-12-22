@@ -273,6 +273,12 @@ without a key; `GRACEUI_FULL` with 4 of the mod's notices showing (`GRACEUI_NOTI
 all taken (GraceUI's own 8 are kept for it, since 0.2.108). It stays callable in the
 anti-cheat's notice-only mode, after `connect` answered `GRACEUI_INACTIVE` with `GRACEUI_INACTIVE_ANTI_CHEAT` (D88).
 
+**The menu's key in a notice** (1.21, cap `notice-keys`, D393). Each `{menu_key}` in the text is drawn as the name of
+the key that opens GraceUI's menu: "Press {menu_key} to begin." shows as "Press F5 to begin.", or with the key the
+player chose instead. It is filled in as the notice is drawn, so a banner names the new key as soon as it changes and
+you post nothing again. The 512 bytes are of the text as you write it. An older GraceUI draws the braces as they are,
+so ask `has_cap("notice-keys")` first and write F5, its default, where it answers 0.
+
 ### Panels, textures and faces
 
 Caps `panels`, `textures` and `faces` (D76). A panel is a rectangle of the display a mod draws itself, on a layer,

@@ -44,7 +44,7 @@ bool clip_within(const GraceUiDrawCommand& command, const DrawContext& context) 
 Refusal check_draw_list(const DrawListData& list, const DrawContext& context) noexcept {
   const std::size_t vertex_count = list.vertices.size();
   const std::size_t index_count = list.indices.size();
-  if (vertex_count > kDrawVerticesMax || index_count > kDrawIndicesMax || list.commands.size() > kDrawCommandsMax) {
+  if (vertex_count > context.vertices_max || index_count > kDrawIndicesMax || list.commands.size() > kDrawCommandsMax) {
     return Refusal::too_large;
   }
   bool uses_atlas = false;

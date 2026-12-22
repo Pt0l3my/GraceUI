@@ -91,6 +91,7 @@ bool dump_page(const SpaceData& space, const DumpRequest& request, DumpResult& o
   context.height = request.height;
   context.atlas = atlas.texture;
   context.atlas_generation = fonts.generation;
+  context.vertices_max = draw::kMenuVerticesMax;  // the menu's own room, not a mod's (D391)
   const abi::Refusal refusal = abi::check_draw_list(data, context);
   out.passes = refusal == abi::Refusal::none;
 

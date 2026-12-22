@@ -134,7 +134,8 @@ topics' fixtures, as the menu shows what a space publishes; a page with a master
 which chooses its first row, and then that row's member's (`<family>/<key>`), as the menu watches it, so the detail is
 drawn as the menu draws it. It prints a header,
 the structure dump the golden tests compare (§9.3: one line per item, its shape, colour role, place, size and text),
-and the tessellated list's counts with the draw-list checker's answer (D76). Text is measured in the layout tests'
+and the tessellated list's counts with the draw-list checker's answer (D76), against the menu's own room of 32,768
+vertices rather than a mod's (D391). Text is measured in the layout tests'
 fake face (every glyph 8 px wide at a bake of 16 px), so the dump needs no font file and matches `grace-view`'s goldens
 line for line; the real faces' widths differ, the structure does not. `--theme clear` changes the palette and so the
 vertices' colours, not the structure. It exits with 0 if the list passes the checker, 1 if it is refused.

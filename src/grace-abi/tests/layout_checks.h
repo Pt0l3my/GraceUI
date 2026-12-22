@@ -375,8 +375,8 @@ GU_AT(GraceUiPresentHook, user, 24);
  * 30th and 31st, and a capture's end in GraceUiEvent (D369); 1.18 take_capture, the 32nd, a bytes capture's length
  * in GraceUiEvent and its side in GraceUiCaptureRequest (D373); 1.19 set_input_wants and set_pointer_shape, the 33rd
  * and 34th, and the pointer's start in GraceUiInputRequest (D374); 1.20 open_page, the 35th, and a holder's end by it
- * (D375). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 20u, "ABI 1.20");
+ * (D375); 1.21 the menu key's name in a notice, with its cap and no new slot (D393). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 21u, "ABI 1.21");
 GU_ASSERT(GRACEUI_CLOSED_OPEN_PAGE == 10u && GRACEUI_CLOSED_PLAYER == 8u, "a holder's end by open_page (D375)");
 GU_ASSERT(GRACEUI_INPUT_POINTER_AT == 2u && GRACEUI_POINTER_ARROW == 0u && GRACEUI_POINTER_TEXT == 1u &&
               GRACEUI_POINTER_MOVE == 2u && GRACEUI_POINTER_RESIZE_NWSE == 3u && GRACEUI_POINTER_RESIZE_NESW == 4u,

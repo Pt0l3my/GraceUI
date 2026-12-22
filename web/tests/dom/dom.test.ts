@@ -14,7 +14,8 @@ import { join } from "node:path";
 import type { FakeHost } from "../support/fake-host.ts";
 import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
-import { DIST, launch, lowContrast, openFromRail, openPage, unfoldAll, violations } from "../support/browser.ts";
+import { accessibilityProblems, DIST, launch, lowContrast, openFromRail, openPage, unfoldAll,
+         violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
 import { sideways } from "../support/narrow.ts";
 import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
@@ -1660,6 +1661,81 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok(narrow.control.y >= narrow.label.y + narrow.label.height - 1);
       assert.ok(narrow.help.y >= narrow.control.y + narrow.control.height - 1);
       assert.ok(narrow.control.x + narrow.control.width <= narrow.row.x + narrow.row.width + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a table whose card has no width for a moment, as when a window narrows before the rail collapses, never " +
+       "holds the page's thread (D395; 0.2.146 froze)", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    let answered = true;
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      await page.locator(".table-box > .table").first().waitFor();
+      const width = async (px: string) => {
+        // Asked in one breath and answered in another: a thread that never comes back answers nothing.
+        const asked = page.evaluate((value) => {
+          for (const box of document.querySelectorAll<HTMLElement>(".table-box")) {
+            box.style.width = value;
+          }
+          return new Promise<boolean>((done) => setTimeout(() => done(true), 50));
+        }, px);
+        answered = await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), 8000))]);
+        assert.ok(answered, `the page answers with its tables ${px === "" ? "as wide as their card" : px} wide`);
+      };
+      const moved = () => page.locator(".table-box > .table").first().getAttribute("data-moved");
+      const before = await moved();
+      for (const px of ["0px", "", "1px", "0px", "120px", "0px", ""]) {
+        await width(px);
+      }
+      assert.equal(await moved(), before);  // and is laid out as it was
+    } finally {
+      if (answered) {
+        await close();  // a page that never answers would hold its close too
+      }
+    }
+  });
+
+  test("a phone's window (D394): the top bar in two rows at 390 px, its icons named, and what opens over a page " +
+       "within it", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    try {
+      await openFromRail(page, "lanterns", "demo.overview");
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.locator(".rail[data-collapsed]").waitFor();
+        const inside = async (what: string, selector: string) => {
+          const box = await page.locator(selector).first().boundingBox();
+          assert.ok(box && box.x >= -0.5 && box.x + box.width <= width + 0.5 && box.y >= -0.5 && box.y < 700,
+                    `${what} at ${width} px: ${JSON.stringify(box)}`);
+        };
+        const rows = await page.locator(".topbar .search, .topbar__right > *").evaluateAll((els) =>
+          [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().bottom)))].length);
+        assert.ok(rows <= (width === 390 ? 2 : 3), `the top bar's rows at ${width} px: ${rows}`);
+        // Its icons alone still say what they are.
+        const theme = page.locator("[data-shortcut='ui.menu.theme']");
+        assert.match((await theme.getAttribute("aria-label")) ?? "", /^Theme: /);
+        assert.equal(await page.locator(".quick .topbar__control").textContent(), "Quick switches");
+        assert.deepEqual(await accessibilityProblems(page), []);
+        await page.locator("#search").fill("lantern");
+        await page.locator("#search-results [role=option]").first().waitFor();
+        await inside("search's results", "#search-results");
+        await inside("search's button to clear it", ".search__clear");
+        await page.keyboard.press("Escape");
+        await page.locator(".quick .topbar__control").click();
+        await page.waitForFunction(() => document.activeElement?.closest("#quick-switches") != null);
+        await inside("the quick switches", "#quick-switches");
+        await page.keyboard.press("Escape");
+        await page.locator(".help-mark").click();
+        await inside("a page's help", "dialog[open]");
+        await page.keyboard.press("Escape");
+        await page.locator("[data-rail='category:records']").click();
+        await page.locator(".flyout").waitFor();
+        await inside("the rail's flyout", ".flyout");
+        await page.keyboard.press("Escape");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
     } finally {
       await close();
     }

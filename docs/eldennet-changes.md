@@ -3145,6 +3145,26 @@ past one frame. Your K39 is built too: the scoped graph.
   18 of 30 pages scrolled sideways, now none, down to 320 px.
 - **AI › Providers** was wider than its card at 1440 px: its key's field and addresses need more than a column's least
   width. Its last columns now go into each row's details while the table is wider than its card.
+  *(0.2.146 could freeze the page doing it; mended in 0.2.147, §178.)*
 - **For EldenNet.** Nothing to change in your pages or your data, and nothing in game changes. The space check now also
   opens each page at 390 and 320 px and fails one that scrolls sideways; yours at 00236723 pass. Its dump, taken at
   1920 px, has the words your golden has on every page it spells out.
+
+## 178. A freeze mended, a browser beside the open menu, the menu's key in a notice (2026-12-22, D391 to D395; 0.2.147)
+
+- **Pin 0.2.147, not 0.2.146** (D395). In 0.2.146 a page with a table in the browser could freeze for good as its window
+  was narrowed quickly: §177's rule for a wide table never ended for a card with no width, which it has for a frame.
+  Only the browser view, and only 0.2.146.
+- **A browser beside the open menu** (your K386, D392). A browser that begins to watch a topic the menu in the game has
+  open is given what the menu holds, at your next poll: a state, or a stream's newest 200 rows. Before, it waited for
+  the topic's next change, the settings topic included. You are told nothing new: one watched and one unwatched,
+  whichever view comes first. Your case need not wait for the menu to close.
+- **The menu's key in a notice** (your K386, D393; ABI 1.21, cap `notice-keys`). Write `{menu_key}` in a notice's text:
+  "Press {menu_key} to begin." shows the key as the player set it, F5 by default, and a banner follows a change with
+  nothing posted again. An older GraceUI shows the braces, so ask `has_cap("notice-keys")` first and write F5 where it
+  answers 0. The header is the only file of yours that changes: ABI 1.21's `graceui.h`.
+- **The menu's own room** (your K380, D391). `grace-dev --dump` holds a page to the menu's bound, now 32,768 vertices,
+  not to a mod's 13,107. At the smallest Menu size your Docs page came to 18,250, so there the menu opened with no fade;
+  it now fades. A mod's own lists keep their bound.
+- **The browser's top bar on a phone** (D394) takes two rows, its icons alone by their names; nothing for you to change.
+- **For EldenNet.** Protocol 1.32 is unchanged. No golden or key script of yours changes for this release.
