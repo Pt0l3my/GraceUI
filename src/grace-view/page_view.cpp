@@ -140,6 +140,29 @@ struct Cursor {
       stroke(Rect{x + ring.cx * k - outer, y + ring.cy * k - outer, 2 * outer, 2 * outer}, c, width, outer, alpha);
     }
   }
+  // A chevron about (cx, cy) as the browser's icon draws it, 6 by 3 with the icons' stroke, its point the way it faces:
+  // a fold's and a drawer's mark (down while there is more to open, up while it is open), a choice's ends (D399).
+  void chevron(float cx, float cy, Facing facing, Colour c, std::uint8_t alpha = 255) {
+    const float broad = 3 * s;
+    const float deep = 1.5f * s;
+    const float width = tokens::icons::kStroke * s;
+    const bool flat = facing == Facing::left || facing == Facing::right;
+    const float to = facing == Facing::right || facing == Facing::down ? deep : -deep;
+    const float x0 = flat ? cx - to : cx - broad;
+    const float y0 = flat ? cy - broad : cy - to;
+    const float x1 = flat ? cx + to : cx;
+    const float y1 = flat ? cy : cy + to;
+    segment(x0, y0, x1, y1, c, width, alpha);
+    segment(x1, y1, flat ? x0 : cx + broad, flat ? cy + broad : y0, c, width, alpha, true);
+  }
+  // The arrow of a link to another page, about (cx, cy), as the browser's icon draws it: 11 by 8 (D399).
+  void link_arrow(float cx, float cy, Colour c) {
+    const float width = tokens::icons::kStroke * s;
+    const float tip = cx + 5.5f * s;
+    segment(cx - 5.5f * s, cy, tip, cy, c, width);
+    segment(tip - 4 * s, cy - 4 * s, tip, cy, c, width);
+    segment(tip, cy, tip - 4 * s, cy + 4 * s, c, width, 255, true);
+  }
   void stroke(Rect r, Colour c, float width, float radius = 0, std::uint8_t alpha = 255) {
     Item item;
     item.shape = Shape::stroke;
@@ -7056,10 +7079,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (hovered(row)) {
           c.fill(row, Colour::tint_hover);
         }
-        // The content spaces' switcher: ‹ and › around the open one's place among them.
-        const std::string label = "\u2039  " + context_.switcher + "  \u203A";
-        c.text(label, TypeRole::ui_sm, menu_x + pad, y + std::round((h - line_height(TypeRole::ui_sm, s)) / 2),
-               rail_w - 2 * pad, Colour::ink_mute);
+        // The content spaces' switcher: a chevron at each end of the open one's place among them.
+        const float ends = std::round(14 * s);
+        const float words_w = c.text(context_.switcher, TypeRole::ui_sm, menu_x + pad + ends,
+                                     y + std::round((h - line_height(TypeRole::ui_sm, s)) / 2),
+                                     rail_w - 2 * pad - 2 * ends, Colour::ink_mute);
+        c.chevron(menu_x + pad + std::round(3 * s), y + h / 2, Facing::left, Colour::ink_mute);
+        c.chevron(menu_x + pad + 2 * ends + words_w - std::round(3 * s), y + h / 2, Facing::right, Colour::ink_mute);
         if (scope_ == Scope::rail && i == rail_focus_) {
           c.focused(rail_ring(row));
         }
@@ -7262,7 +7288,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const auto mid = [&](const Rect& box, TypeRole role) {
         return box.y + std::round((box.h - line_height(role, s)) / 2);
       };
-      // A select: its label, then its value in a well between ‹ and ›.
+      // A select: its label, then its value in a well between two chevrons.
       const auto select = [&](const std::string& part, std::string_view label, std::string_view value) {
         const std::string id = bar.key + "/" + part;
         const float lw = c.width(label, TypeRole::ui_sm);
@@ -7272,11 +7298,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const Rect box{all.x + lw + gap, all.y, vw, h};
         c.fill(box, Colour::ground_well, r);
         c.stroke(box, Colour::edge, edge, r);
-        c.text("‹", TypeRole::ui_sm, box.x + std::round(8 * s), mid(box, TypeRole::ui_sm), box.w, Colour::ink_faint);
+        c.chevron(box.x + std::round(11 * s), box.y + box.h / 2, Facing::left, Colour::ink_mute);
         c.text(value, TypeRole::ui_sm, box.x + std::round(22 * s), mid(box, TypeRole::ui_sm), box.w - std::round(44 * s),
                Colour::ink_hi);
-        c.text("›", TypeRole::ui_sm, box.right() - std::round(16 * s), mid(box, TypeRole::ui_sm), box.w,
-               Colour::ink_faint);
+        c.chevron(box.right() - std::round(11 * s), box.y + box.h / 2, Facing::right, Colour::ink_mute);
         hit(box, Scope::page, focus_index(FocusKind::filter, id));
         if (page_focus(FocusKind::filter, id)) {
           c.focused(box);
@@ -8031,14 +8056,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const float ww = c.width("88 h 88 min of play", TypeRole::ui_sm);
         const float th = line_height(TypeRole::ui_sm, s);
         c.text(label, TypeRole::ui_sm, x, y_at + (h - th) / 2, lw + 1, Colour::ink_mute);
-        const Rect track{x + lw + gap, y_at, std::max(40 * s, w - lw - ww - 3 * gap), h};
+        const float knob = std::round(14 * s);  // half of it past each end of the track, clear of the words there (D399)
+        const Rect track{x + lw + gap + knob / 2, y_at, std::max(40 * s, w - lw - ww - 3 * gap - knob), h};
         const float k = end > st.first ? static_cast<float>((at - st.first) / (end - st.first)) : 1.0f;
         const float bar = std::round(4 * s);
         c.fill(Rect{track.x, track.y + (h - bar) / 2, track.w, bar}, Colour::ground_well, bar / 2);
         c.fill(Rect{track.x, track.y + (h - bar) / 2, track.w * k, bar}, Colour::gold, bar / 2);
-        const float knob = std::round(14 * s);
         c.circle(Rect{track.x + track.w * k - knob / 2, track.y + (h - knob) / 2, knob, knob}, Colour::gold_hi);
-        c.text(said, TypeRole::ui_sm, track.right() + gap, y_at + (h - th) / 2, ww + gap, Colour::ink_mute);
+        c.text(said, TypeRole::ui_sm, track.right() + knob / 2 + gap, y_at + (h - th) / 2, ww + gap, Colour::ink_mute);
         hit(track, Scope::page, focus_index(FocusKind::map_time, id));
         if (page_focus(FocusKind::map_time, id)) {
           c.focused(track);
@@ -8570,16 +8595,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const std::string label = end == 0 ? "From" : "To";
           const double at = end == 0 ? from : to;
           c.text(label, TypeRole::ui_sm, x, y_at + (h - th) / 2, lw + 1, Colour::ink_mute);
-          const Rect track{x + lw + gap, y_at, std::max(40 * s, w - lw - ww - 3 * gap), h};
+          const float knob = std::round(14 * s);  // half of it past each end of the track, clear of the words there (D399)
+          const Rect track{x + lw + gap + knob / 2, y_at, std::max(40 * s, w - lw - ww - 3 * gap - knob), h};
           const float k = last > first ? static_cast<float>((at - first) / (last - first)) : 1.0f;
           const float bar = std::round(4 * s);
           c.fill(Rect{track.x, track.y + (h - bar) / 2, track.w, bar}, Colour::ground_well, bar / 2);
           const float k0 = last > first ? static_cast<float>((from - first) / (last - first)) : 0.0f;
           const float k1 = last > first ? static_cast<float>((to - first) / (last - first)) : 1.0f;
           c.fill(Rect{track.x + track.w * k0, track.y + (h - bar) / 2, track.w * (k1 - k0), bar}, Colour::gold, bar / 2);
-          const float knob = std::round(14 * s);
           c.circle(Rect{track.x + track.w * k - knob / 2, track.y + (h - knob) / 2, knob, knob}, Colour::gold_hi);
-          c.text(play_words(at), TypeRole::ui_sm, track.right() + gap, y_at + (h - th) / 2, ww + gap,
+          c.text(play_words(at), TypeRole::ui_sm, track.right() + knob / 2 + gap, y_at + (h - th) / 2, ww + gap,
                  Colour::ink_mute);
           const FocusKind which = end == 0 ? FocusKind::graph_from : FocusKind::graph_to;
           hit(track, Scope::page, focus_index(which, id));
@@ -8619,8 +8644,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                content_w / 3, Colour::ink_faint);
       }
       // A head with buttons centres its words on them, and rings its title alone; any other is drawn as before.
-      c.text(collapsed ? "+" : "-", TypeRole::ui_sm, x0 + content_w - card_pad - std::round(10 * s),
-             own_actions > 0 ? small_y : y, std::round(12 * s), Colour::ink_faint);
+      c.chevron(x0 + content_w - card_pad - std::round(6 * s), y + head_h / 2, collapsed ? Facing::down : Facing::up,
+                Colour::ink_mute);
       hit(Rect{x0 + card_pad, y, content_w - 2 * card_pad, head_h}, Scope::page, focus_index(FocusKind::section, section.id));
       if (page_focus(FocusKind::section, section.id)) {
         c.focused(aired(own_actions > 0 ? Rect{x0 + card_pad, title_y, title_w, eyebrow_h}
@@ -8997,15 +9022,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   y += para("No items.", TypeRole::ui_sm, ix, iw, Colour::ink_mute);
                 }
               } else {
-                // A choice, a pick, a number or a switch: its value in a well, ‹ › for ← →.
+                // A choice, a pick, a number or a switch: its value in a well, two chevrons for ← →.
                 const Rect box{ix, y, std::round(std::min(iw, 360 * s)), well_h};
                 c.fill(box, Colour::ground_well, rr, a);
                 c.stroke(box, Colour::edge, edge_w, rr, a);
                 c.text(value_words(field, v), TypeRole::ui_sm, box.x + std::round(10 * s),
                        y + std::round((well_h - small) / 2), box.w - std::round(50 * s),
                        v.is_null() ? Colour::ink_faint : Colour::ink_body, a);
-                c.text("‹ ›", TypeRole::ui_sm, box.right() - std::round(30 * s),
-                       y + std::round((well_h - small) / 2), std::round(24 * s), Colour::ink_faint, a);
+                c.chevron(box.right() - std::round(26 * s), y + well_h / 2, Facing::left, Colour::ink_mute, a);
+                c.chevron(box.right() - std::round(13 * s), y + well_h / 2, Facing::right, Colour::ink_mute, a);
                 hit(box, Scope::page, focus_index(FocusKind::editor, fid), box);
                 if (page_focus(FocusKind::editor, fid)) {
                   c.focused(box);
@@ -9867,6 +9892,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float table_x = x0 + card_pad;
             const float table_w = content_w - 2 * card_pad;
             const float gap12 = std::round(12 * s);
+            // A row secret's button (D194): "Set", or "Change" beside one that is set or was refused (D399).
+            const auto set_words = [&](const Json& line) {
+              const std::string status = cell_words(line, block.row_secret->column);
+              return status == "set" || status == "refused" ? "Change" : "Set";
+            };
             // A row's controls at its right, by their own words (a pressed button's "Working…" may narrow its cells).
             const auto controls_of = [&](const Json& line) {
               float w = 0;
@@ -9877,7 +9907,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               if (block.row_secret && line.is_object() && cell_words(line, block.row_secret->column) != "none" &&
                   !cell_words(line, block.row_secret->key).empty()) {
-                w += std::max(c.width("Set", TypeRole::ui_sm) + std::round(24 * s), std::round(240 * s)) + gap12;
+                w += std::round(240 * s) + gap12;  // the field its button opens, the wider of the two
               }
               return w + (sw != nullptr ? control_w : 0.0f);
             };
@@ -9897,7 +9927,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (block.row_secret && cell_words(line, block.row_secret->column) != "none" &&
                   !cell_words(line, block.row_secret->key).empty()) {
                 const bool typing = edit_.kind == EditKind::row_secret && edit_.id == secret_id(block, line, r);
-                w += (typing ? std::round(240 * s) : c.width("Set", TypeRole::ui_sm) + std::round(24 * s)) + gap12;
+                w += (typing ? std::round(240 * s) : c.width(set_words(line), TypeRole::ui_sm) + std::round(24 * s)) + gap12;
               }
               return w;
             };
@@ -9957,6 +9987,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const auto chip_width = [&](const std::string& tag) {
               return tag.empty() ? 0.0f : c.width(tag, TypeRole::eyebrow) + std::round(8 * s) + 2 * edge;
             };
+            // The room after a slot's words: twice as much where a number's column ends at the next one's words (D399).
+            const auto slot_gap = [&](std::size_t k) {
+              const bool number = k < text_numeric.size() && text_numeric[k];
+              return number && k + 1 < text_numeric.size() && !text_numeric[k + 1] ? 2 * gap12 : gap12;
+            };
             // Each slot as wide as its column's widest words, label or cell, where the room allows (D262): a narrow
             // column takes what it needs, the wider ones share what is left, and room to spare goes to all alike. The
             // slots follow the rows held, so a live table's may widen as a wider value comes.
@@ -9966,12 +10001,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               std::vector<float> need(slot_count, 0.0f);
               for (std::size_t k = 1; k < text_columns.size(); ++k) {
                 // Whole pixels, so that the slot, floored below, still holds them; a cell's tag with its words (D380).
-                need[k - 1] = std::ceil(c.width(text_labels[k], TypeRole::ui_sm)) + gap12;
+                need[k - 1] = std::ceil(c.width(text_labels[k], TypeRole::ui_sm)) + slot_gap(k);
                 for (const std::size_t r : shown_lines) {
                   const std::string words = slot_words(rows[r], k);
                   const std::string tag = rows[r].is_object() ? tag_of(rows[r], text_columns[k]) : std::string();
                   const float chip = tag.empty() ? 0.0f : chip_width(tag) + (words.empty() ? 0.0f : std::round(8 * s));
-                  need[k - 1] = std::max(need[k - 1], std::ceil(c.width(words, TypeRole::ui_sm) + chip) + gap12);
+                  need[k - 1] = std::max(need[k - 1], std::ceil(c.width(words, TypeRole::ui_sm) + chip) + slot_gap(k));
                 }
               }
               std::vector<bool> settled(slot_count, false);
@@ -10072,7 +10107,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float hy = top + std::round(6 * s);
               c.text(text_labels[0], TypeRole::ui_sm, table_x + lead_w, hy, table_w / 3 - gap12 - lead_w, Colour::ink_mute);
               for (std::size_t k = 1; k < text_columns.size(); ++k) {
-                slot_text(text_labels[k], k, slot_xs[k - 1], hy, slot_ws[k - 1] - gap12, Colour::ink_mute);
+                slot_text(text_labels[k], k, slot_xs[k - 1], hy, slot_ws[k - 1] - slot_gap(k), Colour::ink_mute);
               }
             };
             const bool headed = slotted && std::any_of(text_labels.begin(), text_labels.end(),
@@ -10120,7 +10155,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 cells[k] = std::move(words);
               }
               const auto slot_room = [&](std::size_t k) {
-                return std::min(slot_ws[k - 1] - gap12, limit - slot_xs[k - 1]);
+                return std::min(slot_ws[k - 1] - slot_gap(k), limit - slot_xs[k - 1]);
               };
               const float small_lh = std::round(line_height(TypeRole::ui_sm, s));
               const auto grown = [](std::size_t lines, float lh) {
@@ -10154,9 +10189,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               c.line(row.x, row.y, row.w, Colour::rule);
               const float mark_w = lead_w;  // the mark's room on every row, so that the columns line up (D262)
               if (!drawer_id.empty()) {
-                const float m = std::round(10 * s);
-                c.triangle(Rect{row.x, y + std::round((table_row_h - m) / 2), m, m}, drawer_shown ? Facing::down : Facing::right,
-                           Colour::ink_mute);
+                c.chevron(row.x + std::round(5 * s), y + table_row_h / 2, drawer_shown ? Facing::up : Facing::down,
+                          Colour::ink_mute);
                 hit(row, Scope::page, focus_index(FocusKind::drawer, drawer_id));
                 if (page_focus(FocusKind::drawer, drawer_id)) {
                   c.focused(row);
@@ -10198,7 +10232,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
                 right = button.x - std::round(12 * s);
               }
-              // Its row secret (D194): a Set button, or while it is edited GraceUI's own field, masked (G38 (a)).
+              // Its row secret (D194): a button to set or change it, or while it is edited GraceUI's own field, masked (G38 (a)).
               if (block.row_secret && cell_words(line, block.row_secret->column) != "none" &&
                   !cell_words(line, block.row_secret->key).empty()) {
                 const std::string id = secret_id(block, line, r);
@@ -10212,12 +10246,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   }
                   right = box.x - std::round(12 * s);
                 } else {
-                  const char* set_words = "Set";
-                  const float w = c.width(set_words, TypeRole::ui_sm) + std::round(24 * s);
+                  const char* words = set_words(line);
+                  const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
                   const Rect button{right - w, y + std::round((table_row_h - 28 * s) / 2), w, std::round(28 * s)};
                   c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s),
                            std::round(tokens::radius::control * s));
-                  c.text(set_words, TypeRole::ui_sm, button.x + std::round(12 * s),
+                  c.text(words, TypeRole::ui_sm, button.x + std::round(12 * s),
                          button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, Colour::ink_hi);
                   hit(button, Scope::page, focus_index(FocusKind::row_secret, id));
                   if (page_focus(FocusKind::row_secret, id)) {
@@ -10530,7 +10564,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 segment_rects_.push_back(seg);
               }
             } else if (st.type == SettingType::text && st.choices_from) {
-              // A picker (D193): the chosen value's label in a field, ← and → at its ends while there are choices.
+              // A picker (D193): the chosen value's label in a field, a chevron at each end while there are choices.
               bool published = false;
               const bool any = !live_choices(st, published).empty();
               control = Rect{col.x, y + std::round((row_h - 28 * s) / 2), control_w, std::round(28 * s)};
@@ -10538,14 +10572,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               c.stroke(control, Colour::edge, edge, r, alpha);
               const std::string shown = format(key, v);
               const float pad = std::round(10 * s);
-              const float arrow_w = c.width("→", TypeRole::ui_sm);
+              const float arrow_w = std::round(4 * s);
               c.text(shown, TypeRole::ui_sm, control.x + pad + (any ? arrow_w + pad : 0),
                      control.y + std::round((control.h - line_height(TypeRole::ui_sm, s)) / 2),
                      control.w - 2 * pad - (any ? 2 * (arrow_w + pad) : 0), Colour::ink_body, alpha);
               if (any) {
-                const float ay = control.y + std::round((control.h - line_height(TypeRole::ui_sm, s)) / 2);
-                c.text("←", TypeRole::ui_sm, control.x + pad, ay, arrow_w + 1, Colour::ink_mute, alpha);
-                c.text("→", TypeRole::ui_sm, control.right() - pad - arrow_w, ay, arrow_w + 1, Colour::ink_mute, alpha);
+                c.chevron(control.x + pad + arrow_w / 2, control.y + control.h / 2, Facing::left, Colour::ink_mute, alpha);
+                c.chevron(control.right() - pad - arrow_w / 2, control.y + control.h / 2, Facing::right, Colour::ink_mute,
+                          alpha);
               } else {
                 const char* none = "Nothing to choose from yet";
                 c.text(none, TypeRole::ui_sm, row.x + label_w + std::round(12 * s), label_y + std::round(2 * s),
@@ -10696,14 +10730,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         hit(row, Scope::page, focus_index(FocusKind::related, link));
         c.line(row.x, row.y, row.w, Colour::rule);
-        const float label_y = y + std::round((row.h - line_height(TypeRole::ui, s)) / 2);
         draw_wrapped(name, TypeRole::ui, row.x + inner, y + std::round((row.h - name_h) / 2), name_w, Colour::ink_hi);
         if (target != nullptr) {
           draw_wrapped(target->description, TypeRole::ui_sm, row.x + row.w / 3, y + std::round((row.h - words_h) / 2),
                        words_w, Colour::ink_mute);
         }
-        c.text("→", TypeRole::ui, row.right() - inner - std::round(16 * s), label_y, std::round(16 * s),
-               Colour::gold);
+        c.link_arrow(row.right() - inner - std::round(8 * s), row.y + row.h / 2, Colour::gold);
         if (page_focus(FocusKind::related, link)) {
           c.focused(row);
         }

@@ -2069,6 +2069,11 @@ ol.doc__list {
   padding-left: var(--space-16);
 }
 
+/* Twice the room where a number's column ends at the next one's words, as in game (D399). */
+.table .num + :not(.num) {
+  padding-left: var(--space-24);
+}
+
 .table .table__switch {
   width: 1%;
   white-space: nowrap;

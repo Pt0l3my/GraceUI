@@ -31,7 +31,8 @@ diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x215  r5 clip1
 stroke  rule          340, 201 1540x215  r5 w1 clip1
 text    gold          365, 221   38x20   clip1 glyphs 4 "Look"
-text    ink.faint    1842, 221    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 229    4x4    w2 clip1 ^
+segment ink.mute     1847, 229    4x4    r1 w2 clip1 v
 line    rule          365, 256 1490x1    clip1
 text    ink.hi        365, 272   84x28   clip1 glyphs 8 "Menu size"
 text    ink.mute      365, 306  726x25   clip1 glyphs 70 "How large the menu and its text are drawn, in game and in the browser. Default: 1.25×."
@@ -48,7 +49,8 @@ text    ink.mute     1622, 359  228x25   clip1 glyphs 24 "Grace Clear (high cont
 fill    ground.2      340, 436 1540x310  r5 clip1
 stroke  rule          340, 436 1540x310  r5 w1 clip1
 text    gold          365, 456   67x20   clip1 glyphs 7 "Comfort"
-text    ink.faint    1842, 456    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 464    4x4    w2 clip1 ^
+segment ink.mute     1847, 464    4x4    r1 w2 clip1 v
 line    rule          365, 491 1490x1    clip1
 text    ink.hi        365, 507  122x28   clip1 glyphs 12 "Reduce motion"
 fill    ground.well  1805, 507   50x28   r14 clip1
@@ -74,7 +76,8 @@ text    ink.mute     1746, 689   42x25   clip1 glyphs 5 "Plain"
 fill    ground.2      340, 766 1540x275  r5 clip1
 stroke  rule          340, 766 1540x275  r5 w1 clip1
 text    gold          365, 786   58x20   clip1 glyphs 6 "Screen"
-text    ink.faint    1842, 786    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 794    4x4    w2 clip1 ^
+segment ink.mute     1847, 794    4x4    r1 w2 clip1 v
 text    ink.mute      365, 811  574x25   clip1 glyphs 54 "How the menu is drawn over the game, on an HDR screen and beside it."
 line    rule          365, 846 1490x1    clip1
 text    ink.hi        365, 862   28x28   clip1 glyphs 3 "HDR"
@@ -99,7 +102,8 @@ text    ink.mute     1771, 984   51x25   clip1 glyphs 6 "Opaque"
 fill    ground.2      340,1061 1540x233  r5 clip1
 stroke  rule          340,1061 1540x233  r5 w1 clip1
 text    gold          365,1090   67x20   clip1 glyphs 7 "Windows"
-text    ink.faint    1842,1088    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843,1098    4x4    w2 clip1 ^
+segment ink.mute     1847,1098    4x4    r1 w2 clip1 v
 stroke  edge         1604,1083  216x35   r3 w1 clip1
 text    ink.hi       1619,1088  186x25   clip1 glyphs 20 "Reset window positions"
 text    ink.mute      365,1124 1114x25   clip1 glyphs 106 "In game, mods open their windows inside the menu, over its pages: click one to bring it to the front, drag its title bar to move it."
@@ -120,12 +124,16 @@ text    gold          365,1334   67x20   clip1 glyphs 7 "Related"
 line    rule          365,1364 1490x1    clip1
 text    ink.hi        380,1378   66x28   clip1 glyphs 7 "Hotkeys"
 text    ink.mute      862,1379  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-text    gold         1820,1378    9x28   clip1 glyphs 1 "→"
+segment gold         1823,1392   14x0    w2 clip1 v
+segment gold         1832,1386    5x5    w2 clip1 v
+segment gold         1832,1392    5x5    r1 w2 clip1 ^
 line    rule          365,1419 1490x1    clip1
 text    ink.hi        380,1440  112x28   clip1 glyphs 11 "Browser view"
 text    ink.mute      862,1429  920x25   clip1 glyphs 88 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices "
 text    ink.mute      862,1454   59x25   clip1 glyphs 7 "paired."
-text    gold         1820,1440    9x28   clip1 glyphs 1 "→"
+segment gold         1823,1454   14x0    w2 clip1 v
+segment gold         1832,1449    5x5    w2 clip1 v
+segment gold         1832,1454    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   55x28   r3
 stroke  edge          340,1044   55x28   r3 w1

@@ -32,7 +32,8 @@ diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x155  r5 clip1
 stroke  rule          340, 201 1540x155  r5 w1 clip1
 text    gold          365, 221   77x20   clip1 glyphs 7 "The menu"
-text    ink.faint    1842, 221    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 229    4x4    w2 clip1 ^
+segment ink.mute     1847, 229    4x4    r1 w2 clip1 v
 line    rule          365, 256 1490x1    clip1
 text    ink.hi        365, 272  122x28   clip1 glyphs 11 "Open the menu"
 text    ink.mute      365, 306  667x25   clip1 glyphs 65 "The key that opens and closes the menu. It never reaches the game. Default: F5."
@@ -42,7 +43,8 @@ text    ink.body     1826, 274   18x25   clip1 glyphs 2 "F5"
 fill    ground.2      340, 376 1540x313  r5 clip1
 stroke  rule          340, 376 1540x313  r5 w1 clip1
 text    gold          365, 396  182x20   clip1 glyphs 17 "Every mod's hotkeys"
-text    ink.faint    1842, 396    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 404    4x4    w2 clip1 ^
+segment ink.mute     1847, 404    4x4    r1 w2 clip1 v
 text    ink.mute      365, 439   25x25   clip1 glyphs 3 "Mod"
 text    ink.mute      862, 439   51x25   clip1 glyphs 6 "Action"
 text    ink.mute     1038, 439   25x25   clip1 glyphs 3 "Key"
@@ -85,12 +87,16 @@ text    gold          365, 729   67x20   clip1 glyphs 7 "Related"
 line    rule          365, 759 1490x1    clip1
 text    ink.hi        380, 773   38x28   clip1 glyphs 4 "Menu"
 text    ink.mute      862, 774  886x25   clip1 glyphs 86 "How the menu looks: its size, its theme, its motion, its type, its tables' rows, its HDR and its windows."
-text    gold         1820, 773    9x28   clip1 glyphs 1 "→"
+segment gold         1823, 786   14x0    w2 clip1 v
+segment gold         1832, 782    5x5    w2 clip1 v
+segment gold         1832, 786    5x5    r1 w2 clip1 ^
 line    rule          365, 814 1490x1    clip1
 text    ink.hi        380, 835  131x28   clip1 glyphs 13 "Installed mods"
 text    ink.mute      862, 824  928x25   clip1 glyphs 91 "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take "
 text    ink.mute      862, 849   76x25   clip1 glyphs 9 "pictures."
-text    gold         1820, 835    9x28   clip1 glyphs 1 "→"
+segment gold         1823, 849   14x0    w2 clip1 v
+segment gold         1832, 844    5x5    w2 clip1 v
+segment gold         1832, 849    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   60x28   r3
 stroke  edge          340,1044   60x28   r3 w1

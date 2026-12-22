@@ -10110,7 +10110,8 @@ void run_anti_cheat_later(const std::wstring& dll, bool recheck) {
 // walks on into GraceUI's own pages; GRACE_SHOTS_ONLY names the one page to save; GRACE_SHOTS_POINTER ("x,y", client
 // pixels) leaves the pointer there instead of at the corner; GRACE_SHOTS_THEME (clear) starts GraceUI with that theme, as
 // a kept setting (D179), and removes the file after; GRACE_SHOTS_END=1 saves each page's end too, focus moved down to
-// it. Run by name only.
+// it; GRACE_SHOTS_WHOLE=1 saves all of each page, the wheel turned until the frame stays as it was (page-2.bmp and on, at
+// most 12); GRACE_SHOTS_SIZE ("1280x800") is the window's size in place of 1920 by 1080. Run by name only.
 
 std::string env_text(const char* name) {
   char value[1024];
@@ -10158,7 +10159,14 @@ void run_page_shots(const std::wstring& dll) {
     CloseHandle(file);
     g_keep_settings = true;
   }
-  Game game(false, 1920, 1080);
+  const std::string size = env_text("GRACE_SHOTS_SIZE");
+  const std::size_t by = size.find('x');
+  const int wide = by != std::string::npos ? std::atoi(size.c_str()) : 1920;
+  const int high = by != std::string::npos ? std::atoi(size.c_str() + by + 1) : 1080;
+  if (wide < 320 || wide > 7680 || high < 240 || high > 4320) {
+    fatal("page-shots: GRACE_SHOTS_SIZE is a width and a height, such as 1280x800");
+  }
+  Game game(false, static_cast<UINT>(wide), static_cast<UINT>(high));
   const HWND window = game.window();
   cursor_into(window);
   GraceUi grace;
@@ -10262,8 +10270,25 @@ void run_page_shots(const std::wstring& dll) {
         continue;
       }
       const std::string file = page + (tabs > 1 ? "-tab" + std::to_string(t + 1) : std::string()) + ".bmp";
-      save_shot(game.frame_and_read(kInputColour, PresentWith::present), file.c_str());
+      Frame shot = game.frame_and_read(kInputColour, PresentWith::present);
+      save_shot(shot, file.c_str());
       shots += (shots.empty() ? "" : ", ") + file;
+      for (int part = 2; part <= 12 && env_text("GRACE_SHOTS_WHOLE") == "1"; ++part) {
+        for (int i = 0; i < 6; ++i) {
+          PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)),
+                       MAKELPARAM(corner.x, corner.y));
+        }
+        pump_messages();
+        settle();
+        Frame next = game.frame_and_read(kInputColour, PresentWith::present);
+        if (next.pixels == shot.pixels) {
+          break;
+        }
+        shot = std::move(next);
+        const std::string more = file.substr(0, file.size() - 4) + "-" + std::to_string(part) + ".bmp";
+        save_shot(shot, more.c_str());
+        shots += ", " + more;
+      }
       if (env_text("GRACE_SHOTS_END") == "1") {
         for (int i = 0; i < 40; ++i) {
           press(window, VK_DOWN, 0x50);

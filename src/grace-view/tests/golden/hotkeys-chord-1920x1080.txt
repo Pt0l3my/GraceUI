@@ -32,7 +32,8 @@ diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x130  r5 clip1
 stroke  rule          340, 201 1540x130  r5 w1 clip1
 text    gold          365, 221   77x20   clip1 glyphs 7 "The menu"
-text    ink.faint    1842, 221    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 229    4x4    w2 clip1 ^
+segment ink.mute     1847, 229    4x4    r1 w2 clip1 v
 line    rule          365, 256 1490x1    clip1
 text    ink.hi        365, 272  122x28   clip1 glyphs 11 "Open the menu"
 fill    ground.well  1812, 269   42x35   r3 clip1
@@ -41,7 +42,8 @@ text    ink.body     1826, 274   18x25   clip1 glyphs 2 "F5"
 fill    ground.2      340, 351 1540x313  r5 clip1
 stroke  rule          340, 351 1540x313  r5 w1 clip1
 text    gold          365, 371  182x20   clip1 glyphs 17 "Every mod's hotkeys"
-text    ink.faint    1842, 371    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 379    4x4    w2 clip1 ^
+segment ink.mute     1847, 379    4x4    r1 w2 clip1 v
 text    ink.mute      365, 414   25x25   clip1 glyphs 3 "Mod"
 text    ink.mute      862, 414   51x25   clip1 glyphs 6 "Action"
 text    ink.mute     1038, 414   25x25   clip1 glyphs 3 "Key"
@@ -84,12 +86,16 @@ text    gold          365, 704   67x20   clip1 glyphs 7 "Related"
 line    rule          365, 734 1490x1    clip1
 text    ink.hi        380, 748   38x28   clip1 glyphs 4 "Menu"
 text    ink.mute      862, 749  886x25   clip1 glyphs 86 "How the menu looks: its size, its theme, its motion, its type, its tables' rows, its HDR and its windows."
-text    gold         1820, 748    9x28   clip1 glyphs 1 "→"
+segment gold         1823, 762   14x0    w2 clip1 v
+segment gold         1832, 756    5x5    w2 clip1 v
+segment gold         1832, 762    5x5    r1 w2 clip1 ^
 line    rule          365, 789 1490x1    clip1
 text    ink.hi        380, 810  131x28   clip1 glyphs 13 "Installed mods"
 text    ink.mute      862, 799  928x25   clip1 glyphs 91 "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take "
 text    ink.mute      862, 824   76x25   clip1 glyphs 9 "pictures."
-text    gold         1820, 810    9x28   clip1 glyphs 1 "→"
+segment gold         1823, 824   14x0    w2 clip1 v
+segment gold         1832, 819    5x5    w2 clip1 v
+segment gold         1832, 824    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   53x28   r3
 stroke  edge          340,1044   53x28   r3 w1

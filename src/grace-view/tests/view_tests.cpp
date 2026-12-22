@@ -2041,20 +2041,24 @@ TEST_CASE("a setting with no effect in this version says that alone, not when it
   CHECK(wicks(true) == std::vector<std::string>{"badge: No effect in this version"});
 }
 
-TEST_CASE("a row secret's Set only on a row that takes a key (D200, G38 (a))") {
+TEST_CASE("a row secret's button only on a row that takes a key (D200, G38 (a)), and Change where it has one (D399)") {
   PageView view = loaded("demo", "demo.keepers");
   const auto sets = [&]() {
     DisplayList list;
     view.layout(Viewport{}, test::fonts(), list);
     const std::string dump = list.dump();
-    std::size_t n = 0;
-    // The Set buttons, in ink.hi; a status of "Set" in its slot is in ink.body (D260).
+    std::pair<std::size_t, std::size_t> n{0, 0};
+    // The buttons, in ink.hi: "Set", and "Change" where a key is set; a status of "Set" in its slot is in ink.body
+    // (D260).
     std::size_t start = 0;
     while (start < dump.size()) {
       const std::size_t end = std::min(dump.find('\n', start), dump.size());
       const std::string_view line(dump.data() + start, end - start);
       if (line.find("ink.hi") != std::string_view::npos && line.find("glyphs 3 \"Set\"") != std::string_view::npos) {
-        ++n;
+        ++n.first;
+      }
+      if (line.find("ink.hi") != std::string_view::npos && line.find("glyphs 6 \"Change\"") != std::string_view::npos) {
+        ++n.second;
       }
       start = end + 1;
     }
@@ -2064,9 +2068,46 @@ TEST_CASE("a row secret's Set only on a row that takes a key (D200, G38 (a))") {
     {"id": "ward", "label": "Ward word"}], "rows": [{"id": "k3", "name": "Ada Marsh", "ward": "none"}]})"));
   const auto [none, none_dump] = sets();
   CHECK(none_dump.find("\"Not needed\"") != std::string::npos);
-  CHECK(none == 0);
+  CHECK(none == std::pair<std::size_t, std::size_t>{0, 0});
   view.set_topic("lantern.keepers", kKeepers);
-  CHECK(sets().first == 3);  // k1, k2 and k3; k4 needs none
+  const auto [buttons, dump] = sets();
+  CHECK(buttons.first + buttons.second == 3);  // k1, k2 and k3; k4 needs none
+  CHECK(buttons.second >= 1);
+  view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},
+    {"id": "ward", "label": "Ward word"}], "rows": [{"id": "k1", "name": "Orla Venn", "ward": "set"},
+    {"id": "k2", "name": "Tamsin Reed", "ward": "refused"}, {"id": "k3", "name": "Ada Marsh", "ward": ""}]})"));
+  CHECK(sets().first == std::pair<std::size_t, std::size_t>{1, 2});  // what is there, refused or not, is changed
+}
+
+TEST_CASE("the menu's marks are drawn, not written: a fold up while open, down while folded; a link's arrow (D399)") {
+  PageView view = loaded("demo", "demo.overview");
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const std::string open = list.dump();
+  for (const char* glyph : {"\"-\"", "\"+\"", "\"→\"", "\"‹\"", "\"›\""}) {
+    CHECK_MESSAGE(open.find(glyph) == std::string::npos, glyph);
+  }
+  // A fold's mark, at its title's height: the chevron's first stroke rises while it is open and falls while folded.
+  PageView log = loaded("demo", "demo.log");
+  while (log.focused() != "section:journal") {
+    press(log, Key::down);
+  }
+  const auto mark = [&] {
+    log.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    const PageView::Bounds head = log.bounds_of("section:journal");
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::segment && item.rect.x > head.row.right() - 20 && item.rect.y >= head.row.y - 1 &&
+          item.rect.bottom() <= head.row.bottom() + 1) {
+        return item.facing;
+      }
+    }
+    return Facing::right;
+  };
+  CHECK(mark() == Facing::down);  // it starts folded
+  press(log, Key::activate);
+  CHECK(mark() == Facing::up);
+  press(log, Key::activate);
+  CHECK(mark() == Facing::down);
 }
 
 namespace {
@@ -4564,6 +4605,8 @@ TEST_CASE("an in-game table: its columns' labels over a slot each, a numeric one
   REQUIRE(three != nullptr);
   REQUIRE(steady != nullptr);
   REQUIRE(fresh != nullptr);
+  // Room between a number's column and the words after it: 24 px at least at a scale of 1 (D399).
+  CHECK(steady->rect.x - twelve->rect.right() >= 24 * 1.25f - 1);
   // The header above the rows, its labels where their columns are.
   CHECK(keeper->rect.y < wall->rect.y);
   CHECK(post->rect.y == keeper->rect.y);
@@ -4792,7 +4835,7 @@ TEST_CASE("a category's line icon on the rail in game, its name after it; withou
     gold = 0;
     lanterns_x = -1;
     for (const Item& item : list.items) {
-      if (item.shape == Shape::segment) {
+      if (item.shape == Shape::segment && item.rect.x < 240) {  // the rail's: a page's marks are strokes too (D399)
         ++segments;
         gold += item.colour == grace::tokens::Colour::gold_hi ? 1 : 0;
       }
@@ -5007,7 +5050,7 @@ TEST_CASE("a row whose drawer columns are all empty has no mark and no focus sto
              {"id": "k3", "name": "Ada Marsh", "post": "Quay"}]})"));
   DisplayList list;
   view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
-  const std::size_t marks = count_shape(list, Shape::triangle);
+  const std::size_t marks = count_shape(list, Shape::segment);
   view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},
     {"id": "post", "label": "Post"}, {"id": "notes", "label": "Notes", "drawer": true}],
     "rows": [{"id": "k1", "name": "Orla Venn", "post": "North light", "notes": ""},
@@ -5015,7 +5058,7 @@ TEST_CASE("a row whose drawer columns are all empty has no mark and no focus sto
              {"id": "k3", "name": "Ada Marsh", "post": "Quay"}]})"));
   DisplayList none;
   view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), none);
-  CHECK(count_shape(none, Shape::triangle) + 1 == marks);  // k1's mark alone, where it had notes
+  CHECK(count_shape(none, Shape::segment) + 2 == marks);  // k1's mark alone, a chevron, where it had notes
   view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"},
     {"id": "post", "label": "Post"}, {"id": "notes", "label": "Notes", "drawer": true}],
     "rows": [{"id": "k1", "name": "Orla Venn", "post": "North light", "notes": "Keeps the north light."},
@@ -6388,6 +6431,28 @@ TEST_CASE("a graph's chains in game: a row each, its steps lit in turn, the chai
   };
   with_fixture_topics(view, "demo");
   lay();
+  {
+    // The time range's knobs, at the two ends of their tracks, clear of the words there (D399).
+    const Item* from = item_with(list, "From");
+    REQUIRE(from != nullptr);
+    std::vector<Rect> knobs;
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::circle && item.rect.w == 14 && item.rect.y > from->rect.y - 10 &&
+          item.rect.y < from->rect.y + 60) {
+        knobs.push_back(item.rect);
+      }
+    }
+    REQUIRE(knobs.size() == 2);
+    CHECK(knobs[0].x >= from->rect.right() + 6);
+    bool said = false;
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::text && item.rect.x > knobs[1].x && std::fabs(item.rect.y - knobs[1].y) < 12) {
+        said = true;
+        CHECK(item.rect.x >= knobs[1].right() + 6);
+      }
+    }
+    CHECK(said);
+  }
   // Drawn below the graph: the keeper's row, its title and its count of shown steps (the talks hidden at first).
   CHECK(has("Orla Venn"));
   CHECK(has(" steps"));
