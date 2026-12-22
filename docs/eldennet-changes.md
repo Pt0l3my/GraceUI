@@ -3123,7 +3123,7 @@ past one frame. Your K39 is built too: the scoped graph.
 ## 176. A link to the setting behind a greyed page (2026-12-22, D389; 0.2.146)
 
 - **What it is.** Your wish in K366. `space.state` may carry `settings`, beside `greyed` and `inactive`:
-  `{"greyed": {"history.events": "They remember you is off, …"}, "settings": {"history.events": "<its key>"}}`. Beside
+  `{"greyed": {"history.events": "They remember you is off, …"}, "settings": {"history.events": "<its key>"}}`. After
   the page's words both views draw a link, "Open the setting", which opens the setting's page on its row.
 - **When it shows.** While the page is greyed by your words, `inactive`'s included. So `settings` may stay as it is and
   `greyed` alone change. There is no link for a key you have no setting of, a setting homed on that page itself, or one

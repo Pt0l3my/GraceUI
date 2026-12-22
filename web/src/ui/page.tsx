@@ -635,7 +635,7 @@ export function PageView() {
         <div class="lozenge-rule" aria-hidden="true"><Lozenge /></div>
         {pageWords !== null && (
           <div class="page__greyed">
-            <p class="page__greyed-words" role="status" data-greyed="">{pageWords}</p>
+            <p role="status" data-greyed="">{pageWords}</p>
             {behind !== null && (
               <button type="button" class="lives-in" data-focus={`greyed:${behind.key}`}
                       aria-label={`Open the setting: ${behind.label}`}

@@ -7507,17 +7507,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       y += band.h + std::round(12 * s);
     }
     // A page its space has greyed (D188): the space's words over it, whole however long, its controls inert and faint;
-    // and a link to the setting behind them, if the space names one, at the band's right, or under the words where
-    // beside them would leave them too little room (D389).
+    // and a link to the setting behind them, if the space names one, after them where both fit on a line, else under
+    // them (D389).
     if (const std::string words = greyed_words(page.id); !words.empty()) {
       const float pad = std::round(16 * s);
       const float inner = content_w - 2 * pad;
       const Setting* behind = greyed_setting(page.id);
       const float link_w = behind != nullptr ? c.width(kOpenSetting, TypeRole::ui_sm) : 0.0f;
-      const float beside = inner - link_w - std::round(24 * s);
-      const bool under = behind != nullptr && beside < std::round(280 * s);
-      const float words_w = behind != nullptr && !under ? beside : inner;
-      const std::size_t lines = wrapped_lines(words, TypeRole::ui, words_w);
+      const float words_w = c.width(words, TypeRole::ui);
+      const float after = words_w + std::round(24 * s);  // where the link starts, after the words
+      const bool under = behind != nullptr && after + link_w > inner;
+      const std::size_t lines = wrapped_lines(words, TypeRole::ui, inner);
       const float words_h = lines > 1 ? std::round(line_height(TypeRole::ui, s)) * static_cast<float>(lines)
                                       : line_height(TypeRole::ui, s);
       const float words_box = lines > 1 ? words_h + 2 * std::round(11 * s) : std::round(44 * s);
@@ -7525,10 +7525,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const Rect band{x0, y, content_w, words_box + (under ? link_h : 0.0f)};
       c.fill(band, Colour::ground_3, std::round(tokens::radius::control * s));
       c.fill(Rect{band.x, band.y, std::round(3 * s), band.h}, Colour::ember);
-      draw_wrapped(words, TypeRole::ui, band.x + pad, band.y + std::round((words_box - words_h) / 2), words_w,
+      draw_wrapped(words, TypeRole::ui, band.x + pad, band.y + std::round((words_box - words_h) / 2), inner,
                    Colour::ink_hi);
       if (behind != nullptr) {
-        const float link_x = under ? band.x + pad : band.right() - pad - link_w;
+        const float link_x = band.x + pad + (under ? 0.0f : std::round(after));
         const float link_top = under ? band.y + words_box - std::round(6 * s) : band.y;
         const float link_box = under ? link_h : band.h;
         const float air = std::round(8 * s);  // the ring's, at its words' sides (D386)

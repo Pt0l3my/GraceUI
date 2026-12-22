@@ -1653,17 +1653,17 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(stop && structureLine(stop).trimEnd(), "greyed:lantern.brightness\tOpen the setting");  // as in game
       assert.deepEqual(await violations(page), []);
       assert.deepEqual(await lowContrast(page), []);
-      // On a narrow window the words keep their room, and the link goes under them.
+      // These words are longer than a line, so the link is under them, at every width.
       const wide = page.viewportSize();
       const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(),
                                    link: await link.boundingBox() });
-      const beside = await boxes();
-      assert.ok(beside.words && beside.link && beside.link.x >= beside.words.x + beside.words.width);
-      assert.ok(beside.link.height >= 32);
-      await page.setViewportSize({ width: 390, height: 844 });
-      const under = await boxes();
-      assert.ok(under.words && under.link && under.link.y >= under.words.y + under.words.height - 8);
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      for (const width of [wide?.width ?? 1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const under = await boxes();
+        assert.ok(under.words && under.link && under.link.y >= under.words.y + under.words.height - 8);
+        assert.ok(under.link.height >= 32);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
       await page.setViewportSize(wide ?? { width: 1280, height: 800 });
       await link.click();
       const row = page.locator("[data-row='setting:lantern.brightness']");

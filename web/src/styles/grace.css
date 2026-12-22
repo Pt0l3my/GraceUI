@@ -936,7 +936,7 @@ ul, ol {
   color: var(--ink-mute);
 }
 
-/* A greyed page's words (D188) and, at their right or under them, a link to the setting behind them (D389). */
+/* A greyed page's words (D188) and a link to the setting behind them, after them on their line or under them (D389). */
 .page__greyed {
   display: flex;
   flex-wrap: wrap;
@@ -948,10 +948,6 @@ ul, ol {
   border-radius: var(--radius-control);
   background: var(--ground-3);
   color: var(--ink-hi);
-}
-
-.page__greyed-words {
-  flex: 1 1 280px;
 }
 
 .page__greyed .lives-in {

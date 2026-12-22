@@ -1780,7 +1780,7 @@ TEST_CASE("a greyed page's words are whole, however long (D389), and beside them
       CHECK(std::none_of(list.items.begin(), list.items.end(), [](const Item& item) { return item.text_width > 0; }));
       CHECK(list.dump().find("again.\"") != std::string::npos);
       CHECK((list.dump().find("\"Open the setting\"") != std::string::npos) == linked);
-      // The link clear of the words: beside them, or under them on a page too narrow for both.
+      // The link clear of the words: under them where both do not fit on a line.
       const auto words = [&](const Item& item) {
         return std::string_view(list.text).substr(item.text_first, item.text_size);
       };
@@ -1807,6 +1807,13 @@ TEST_CASE("a greyed page's words are whole, however long (D389), and beside them
   REQUIRE(element != elements.end());
   CHECK(structure_line(*element, element->state) == "greyed:lantern.brightness\tOpen the setting\t\t\n");
   const auto drawn = view.bounds_of("greyed:lantern.brightness");
+  const auto said = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+    return std::string_view(list.text).substr(item.text_first, item.text_size) == "Light a lantern first.";
+  });
+  REQUIRE(said != list.items.end());
+  CHECK(drawn.row.x > said->rect.x);  // right after the words, on their line
+  CHECK(drawn.row.x < said->rect.x + 400);
+  CHECK(drawn.row.y < said->rect.bottom());
   CHECK(drawn.row.h >= 32 * 1.25f);  // §3.12's least target
   press(view, Key::activate);
   CHECK(view.page() == "demo.behaviour");
