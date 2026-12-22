@@ -689,6 +689,26 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("an editor's document with no fields is its words alone in the browser: no buttons and no draft (D385)", async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator(".master__row[aria-selected=true]").waitFor();
+      await page.locator("[role=tab]", { hasText: "Your notes" }).click();
+      const editor = page.locator(".editor[data-editor='lantern.note/harbour-mouth']");
+      await editor.locator("[data-editor-part=save]").waitFor();
+      host.push("demo", "lantern.note/harbour-mouth", {
+        target: "harbour-mouth", rev: 9, fields: [],
+        state: { word: "No notes here", tone: "mute", line: "This lamp is the harbour's own." },
+      });
+      await editor.locator(".editor__state-line", { hasText: "This lamp is the harbour's own." }).waitFor();
+      assert.equal(await editor.locator(".editor__state").textContent().then((s) => s?.trim()), "No notes here");
+      assert.equal(await editor.locator("button, input, textarea, select").count(), 0);
+    } finally {
+      await close();
+    }
+  });
+
   test("the editor in the browser: fields drawn, an edit Unsaved and kept per row, check's messages under their " +
        "fields, a save, a draft's Use this, prose one paragraph (D217)", async () => {
     const { page, close } = await fresh();

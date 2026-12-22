@@ -2996,6 +2996,31 @@ const grace::view::EditorState& note_state(const PageView& view) {
 
 }  // namespace
 
+TEST_CASE("an editor's document with no fields is its words alone: no buttons, no draft, nothing to focus (D385)") {
+  PageView view = notes_view();
+  const auto drawn = [&] {
+    DisplayList list;
+    view.layout(Viewport{}, test::fonts(), list);
+    return list.dump();
+  };
+  CHECK(drawn().find("\"Save\"") != std::string::npos);
+  view.set_topic("lantern.note/harbour-mouth", Json::parse(R"({"target": "harbour-mouth", "rev": 9, "fields": [],
+    "state": {"word": "No notes here", "tone": "mute", "line": "This lamp is the harbour's own."}})"));
+  std::string dump = drawn();
+  CHECK(dump.find("\"No notes here\"") != std::string::npos);
+  CHECK(dump.find("\"This lamp is the harbour's own.\"") != std::string::npos);
+  for (const char* words : {"\"Save\"", "\"Check\"", "\"Restore the previous version\"", "\"Reset all\"", "\"Draft\""}) {
+    CHECK(dump.find(words) == std::string::npos);
+  }
+  for (int i = 0; i < 12; ++i) {
+    press(view, Key::down);
+    CHECK(view.focused().rfind("editor:", 0) != 0);
+  }
+  // Its fields published again: its buttons with them.
+  view.set_topic("lantern.note/harbour-mouth", demo_topic("lantern.note/harbour-mouth"));
+  CHECK(drawn().find("\"Save\"") != std::string::npos);
+}
+
 TEST_CASE("the editor in game: its document drawn, its stops in order, and Save sends it with its revision (D217)") {
   PageView view = notes_view();
   CHECK(watches(view, "lantern.note/harbour-mouth"));  // the editor's family, for the chosen row

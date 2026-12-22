@@ -186,4 +186,4 @@ fill    ground.well   372,1051   33x22   r2
 stroke  edge          372,1051   33x22   r2 w1
 text    ink.body      378,1052   21x20   glyphs 3 "Esc"
 text    ink.faint     411,1052   27x20   glyphs 4 "Back"
-stroke  gold.hi       850, 159   81x30   r4 w2 clip1
+stroke  gold.hi       842, 159   97x30   r4 w2 clip1

@@ -1014,6 +1014,11 @@ ul, ol {
   color: var(--ink-body);
 }
 
+/* Words with no box of their own: the ring stands clear of them (D386). */
+.tab:focus-visible, .page__title:focus-visible {
+  outline-offset: 6px;
+}
+
 .tab[aria-selected="true"] {
   color: var(--gold-hi);
   border-bottom-color: var(--gold);
@@ -1085,6 +1090,16 @@ ul, ol {
   width: 100%;
   min-height: 32px;
   color: var(--ink-faint);
+}
+
+.card__toggle:is(button) {
+  width: calc(100% + 2 * var(--space-8));
+  margin: 0 calc(-1 * var(--space-8));
+  padding: 0 var(--space-8);
+}
+
+.card__toggle:focus-visible {
+  outline-offset: calc(-1 * var(--size-focus-width));  /* clear of its words at the sides, and of the line under it */
 }
 
 .card__toggle:hover .eyebrow {
