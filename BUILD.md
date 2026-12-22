@@ -583,8 +583,10 @@ counting each other process as one check.
 One more scenario is run by name only, never in the full run: "page-shots" (D191) registers a mod's space from a folder
 named by `GRACE_SPACE_DIR` (its `pages.json`, `settings.json` and `topics.json` as grace-dev takes them, and a
 `values.json` of its settings' values if wanted), opens the menu on it and, with `GRACE_SHOTS` set, saves a frame of each
-of its pages and tabs; `GRACE_SPACE_INCREMENT` names the increment it registers (0.2 without it). It is for look reviews
-of a mod's pages in game, with invented fixtures only.
+of its pages and tabs; `GRACE_SPACE_INCREMENT` names the increment it registers (0.2 without it). `GRACE_SHOTS_WHOLE=1`
+saves all of each page, frame after frame down it; `GRACE_SHOTS_SIZE` ("1280x800") is the window's size;
+`GRACE_SHOTS_ONLY` names one page; `GRACE_SHOTS_PRESS` ("DDDE") presses keys on each page first: D, U, L and R for the
+arrows, E for Enter (D399). It is for look reviews of a mod's pages in game, with invented fixtures only.
 
 The game reads its keyboard and mouse through DirectInput and its pads through XInput, as the game does (EldenNet ER02
 §7.2). The input checks inject keys and mouse input with `SendInput`, which Wine hands to DirectInput through its

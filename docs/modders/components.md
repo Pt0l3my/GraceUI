@@ -46,6 +46,11 @@ A table's body has its `columns` and its `rows`:
     ellipsis. A row without that member, or with it empty, shows no chip and no room for one. In the row's drawer the
     chip follows the value's last line. In game, a cell too narrow for its words and the chip keeps its words and
     leaves the chip out. A switch's and a row secret's column take none (1.27, D360).
+  - `tone`, `dot` and `tag_tone` each name another member of the row, whose word is one of the menu's tones: the
+    colour of the cell's words, of a dot before them, and of the cell's `tag`. The tones are `moss` (well), `ember`
+    (slow, or with care), `rot` (failed), `glint` (under way), `gold`, and `kind1` to `kind6` for kinds with no better
+    or worse, such as jobs. Any other word is no colour. You choose the tone, for only you know what is slow; say it
+    in the words too, for not everybody sees a colour (1.33, D400).
 - Each row is an object of its members.
 - Put the columns most important first. On a narrow screen (a Steam Deck, a narrow browser window) a table's last
   plain columns move into each row's drawer while a column would be narrower than 96 px. The first column, a switch's
@@ -63,6 +68,14 @@ On the block:
 - `row_secret`: a write-only secret per row (1.2). Its `column` holds the status the space publishes: "set", empty
   (Missing), or "none" for a row that needs none. Its `command` sets it, sent with the row's `key` and the value,
   which no view keeps; an empty value clears it.
+- `row_detail`: what a row opens under it (1.33, D400): `{family = "signal", key = "id"}` names a family of your
+  topics and the row's member that holds the family's key. Pressing a row, anywhere on its line, opens that member's
+  document (`{title, blocks}`, below) across the card; its title is not drawn, for the row says it. The member is
+  watched only while its row is open, one row at a time, so publish it when it is watched and not before. Such a
+  table's rows are a line each, 36 px: put what tells them apart first, keep every value short, and give the page
+  no master list. Columns with no room go into the opened row, on one line above the document. For a long list with a
+  long body behind each row (calls, letters, reports) this reads better than a master list, whose rows have room for a
+  name and little more.
 - `filter_bar`: filters, a sort and a search over the rows the view holds, never sent to the space (1.11).
 - `page`: rows read a page at a time from a command of the space's, with Show more (1.14). See
   [The protocol](protocol.md#rows-a-page-at-a-time-114).
@@ -97,7 +110,7 @@ A report preview shows what a report would hold before the player sends or saves
 | Block | Its body |
 |---|---|
 | `editor` | A document of fields on a state topic, or a family's member on a master page: edited in the view, saved through the space's commands, a draft beside it (1.7, D217) |
-| `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251); a code block's lines wrap to the block in both views, what follows a break drawn two characters in, nothing cut or scrolled sideways (GraceUI 0.2.111, D332); from 1.31 a quotation, `{"quote": words, "by": who}`, plain words of at most 2,000 characters set in from the text in the serif's italic, and who said them, one line of at most 64, below (D372) |
+| `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251); a code block's lines wrap to the block in both views, what follows a break drawn two characters in, nothing cut or scrolled sideways (GraceUI 0.2.111, D332); from 1.31 a quotation, `{"quote": words, "by": who}`, plain words of at most 2,000 characters set in from the text in the serif's italic, and who said them, one line of at most 64, below (D372); from 1.33 `{"column": true}`, once, between two blocks: what follows it stands beside what came before where each half has 320 px, and after it elsewhere (D400); drawn too under a table's opened row (`row_detail`, above) |
 | `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights (1.24, D300); in game from one texture GraceUI composes from the same tiles and lights by the heights, composed again for each new revision the player opens it at (0.2.84, D301 to D303), and drawn on the same relief in 3D, to drag, turn, tilt and zoom by mouse, keys or pad, with nothing uploaded at a change of view (0.2.85, D305); its layers drawn on the land in both views, with a legend, tooltips, a detail for an item chosen, a timeline and new things (1.25, D307 to D312), every mark in game with its icon and glow (0.2.89, D313), the glow at the level a setting of the space's names (1.26, D314) |
 | `graph` | `{nodes, links}` on a state topic of the space's own: the graph that `props.graph` names, laid out by GraceUI with play time along one axis and drawn in the browser in 3D, its nodes as lit bodies with their kind's icon, its links as tubes of light and its threads in gold, on a floor of rings, to turn, move and zoom by pointer, wheel or keys, with a legend of its kinds, a play-time range, and a node's detail below it or on a card beside it; a plain look, flat discs and lines, by the player's setting (1.28, GraceUI 0.2.131, D361); in game from the same data, its bodies lit sprites of the atlas within a share of the page's vertices, explored with keys, a pad or the mouse (0.2.132, D362); a long one in parts, members of the graph's `family` its body names, drawn once all have come (1.29, D364); on a scoped page a family's member, the scope's (D365); links faint until their node is hovered or chosen (0.2.134, D366); in game a journey of thousands of moments to its end, far nodes as dots and each thread one line (D367); its `chains` as strands, each with a row of its steps below the view that frames the chain on a press (1.30, D368) |
 
