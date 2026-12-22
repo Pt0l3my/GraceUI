@@ -3096,9 +3096,9 @@ past one frame. Your K39 is built too: the scoped graph.
   document has a field.
 - **The focus ring** (D386) stands 8 px clear of a section's label and of a tab at the sides, where it touched their
   letters.
-- **For EldenNet.** Nothing to change in your pages. An in-game golden drawn with focus on a section's label or a tab has
-  one line changed, its ring's `stroke gold.hi`: write them anew at the pin. A key script that goes ↓ through a tab of
-  an editor with no fields meets no editor's stops there now.
+- **For EldenNet.** Nothing to change in your pages. An in-game golden drawn with focus on a section's label or a tab
+  has one line changed, its ring's `stroke gold.hi`: write them anew at the pin. A key script that goes ↓ through a tab
+  of an editor with no fields meets no editor's stops there now.
 
 ## 175. One row for a category's only page, and pages in the menu's search (2026-12-22, D387, D388; 0.2.145)
 
@@ -3107,8 +3107,8 @@ past one frame. Your K39 is built too: the scoped graph.
   open page's. Enter or a press opens the page and goes into it. In a narrow window its mark opens the page, with no
   flyout of one.
 - **What did not.** Links, Related, Page Up and Page Down go to the page as before, and the space check lists the rail
-  as it did. Protocol 1.32 and ABI 1.20 are unchanged. A category that gains a second page, or whose page has another name, has its
-  own row again: nothing to declare.
+  as it did. Protocol 1.32 and ABI 1.20 are unchanged. A category that gains a second page, or whose page has another
+  name, has its own row again: nothing to declare.
 - **Search in game finds pages** (D388). It found settings alone, though its field says "Search pages and settings":
   "memories" or "docs" found nothing. It now finds what the browser's search finds, in the same order: a page by its
   name first, then settings by label, synonym or key, then by help, and pages by description.
