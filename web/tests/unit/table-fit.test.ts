@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT
-// table-fit.test.ts: how many of a table's columns go into its rows' drawers (§4.2.5, D327, D390, D395).
+// table-fit.test.ts: how many of a table's columns go into its rows' drawers (§4.2.5, D327, D390, D395, D397).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnsMoved, NOT_FITTED, tableFit, WIDER_BY, type TableFit } from "../../src/model/table-fit.ts";
+import { columnsMoved, NOT_FITTED, STACKED_UNDER, tableFit, WIDER_BY, type TableFit } from "../../src/model/table-fit.ts";
 
 const MIN = 96;
 
 /** A page's table drawn and measured until nothing changes: the fit, and how many times it was drawn. */
 function settle(box: () => number, columns: number, movable: number,
                 measures: (moving: number, box: number) => { fixed: number; table: number },
-                from: TableFit = NOT_FITTED): { fit: TableFit; moving: number; draws: number } {
+                from: TableFit = NOT_FITTED, stack = false): { fit: TableFit; moving: number; draws: number } {
   let fit = from;
   for (let draws = 1; ; ++draws) {
-    const moving = columnsMoved(fit, columns, movable, MIN);
+    const moving = columnsMoved(fit, columns, movable, MIN, stack);
     const now = box();
-    const next = tableFit(fit, { box: now, drawn: moving, ...measures(moving, now) }, columns, movable, MIN);
+    const next = tableFit(fit, { box: now, drawn: moving, ...measures(moving, now) }, columns, movable, MIN, stack);
     if (next === fit) {
       return { fit, moving, draws };
     }
@@ -51,6 +51,22 @@ test("and while it is wider than its card all the same; with none left to move i
   }
 });
 
+test("a row's controls go under its words last of all, before the table would scroll, and always on a phone (D397)", () => {
+  // Four columns, the last a key's field that cannot move: two to move, then the field and the row's buttons go under.
+  const wide = (moving: number, box: number) => ({ fixed: moving < 3 ? 90 : 0, table: Math.max(box, moving < 3 ? 520 : 100) });
+  const at = (box: number, measures = wide) => settle(() => box, 4, 3, measures, NOT_FITTED, true);
+  assert.equal(at(1200).moving, 0);
+  assert.equal(at(510).moving, 3);  // wider than its card with both moved: under, and it fits
+  assert.equal(at(510).fit.scroll, false);
+  const fits = (_: number, box: number) => ({ fixed: 90, table: box });
+  assert.equal(at(STACKED_UNDER * MIN, fits).moving, 1);  // room for three: nothing goes under
+  // A table of one column and a button beside it: by the card's width alone.
+  const one = (box: number) => settle(() => box, 1, 1, fits, NOT_FITTED, true).moving;
+  assert.equal(one(STACKED_UNDER * MIN), 0);
+  assert.equal(one(STACKED_UNDER * MIN - 1), 1);
+  assert.equal(settle(() => 200, 1, 0, fits).moving, 0);  // with nothing to go under, nothing does
+});
+
 test("a card with no width is not measured: the page's own as a window narrows (0.2.146's freeze, D395)", () => {
   const measures = () => ({ fixed: 51, table: 289 });
   assert.deepEqual(settle(() => 0, 4, 3, measures), { fit: NOT_FITTED, moving: 0, draws: 1 });
@@ -79,7 +95,8 @@ test("whatever the measures, it settles, within a few draws a column (D395)", ()
   let most = 0;
   for (let round = 0; round < 20000; ++round) {
     const columns = 1 + random(14);
-    const movable = random(columns);
+    const stack = random(2) === 0;  // then the last step is its rows' controls going under their words
+    const movable = random(columns) + (stack ? 1 : 0);
     const base = random(1400);
     // Each count of columns moved has measures of its own, as unhelpful as chance makes them, the card's width too,
     // by as much as a scrollbar.
@@ -89,7 +106,7 @@ test("whatever the measures, it settles, within a few draws a column (D395)", ()
     const settled = settle(() => Math.max(0, base - (of[at]?.bar ?? 0)), columns, movable, (moving, box) => {
       at = moving;
       return { fixed: of[moving]?.fixed ?? 0, table: box + (of[moving]?.over ?? 0) };
-    });
+    }, NOT_FITTED, stack);
     most = Math.max(most, settled.draws);
     assert.ok(settled.moving <= movable);
   }

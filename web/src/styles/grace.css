@@ -736,6 +736,7 @@ ul, ol {
 }
 
 .lamp__dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -1314,6 +1315,11 @@ ul, ol {
   min-width: 0;
 }
 
+/* A switch takes its own room alone, so its row keeps to one line for as long as its label does (D398). */
+.row__control:has(> .switch-wrap) {
+  flex-basis: auto;
+}
+
 /* A link-like button (a shortcut's home, a Related link): its words as a link's, its target 32 px tall (§3.12). */
 button.lives-in, button.link, button.quick__home {
   display: inline-flex;
@@ -1635,6 +1641,7 @@ button.lives-in, button.link, button.quick__home {
   line-height: var(--type-ui-line);
   font-weight: var(--type-tab-weight);
   transition: color var(--dur-state), background-color var(--dur-state), border-color var(--dur-state);
+  text-align: center;  /* its words, where they take two lines */
 }
 
 .button--small {
@@ -1826,6 +1833,25 @@ button.lives-in, button.link, button.quick__home {
   font-size: var(--type-prose-size);
   line-height: var(--type-prose-line);
   color: var(--ink-body);
+}
+
+/* A list's marks, its dots or its numbers (D397): a step without its number cannot be followed by it. */
+.doc__list {
+  padding-left: 1.5em;
+  list-style: disc;
+}
+
+ol.doc__list {
+  list-style: decimal;
+}
+
+.doc__list > li + li {
+  margin-top: var(--space-4);
+}
+
+.doc__list > li::marker {
+  color: var(--ink-mute);
+  font-variant-numeric: tabular-nums;
 }
 
 .doc__note {
@@ -2067,6 +2093,64 @@ button.lives-in, button.link, button.quick__home {
   min-width: 18rem;
 }
 
+/* Under a row's first words, where the table has no room beside them (D397): its other words, two lines at most (its
+   drawer has them whole), then its controls, each switch and field after its column's label. */
+.table__under {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-mute);
+}
+
+/* Under a number too, they read as words: from the left, in the page's face, on as many lines as they need. */
+.table td.num > :is(.table__under, .table__below) {
+  font-family: var(--stack-sans);
+  text-align: left;
+  white-space: normal;
+}
+
+.table__below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin-top: var(--space-4);
+}
+
+.table__below-label {
+  font-size: var(--type-ui-sm-size);
+  color: var(--ink-mute);
+}
+
+.table__below-part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.table__below .secret {
+  display: contents;  /* its badge after the label, its field on a line of its own, its button with the row's own */
+}
+
+.table__below .field {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.table tr:has(.table__below) > .table__mark {
+  vertical-align: top;
+  padding-top: var(--space-4);
+}
+
+.table td:has(> .table__under, > .table__below) {
+  padding-block: var(--space-8);
+}
+
 .field--small {
   max-width: 14rem;
 }
@@ -2150,6 +2234,7 @@ button.lives-in, button.link, button.quick__home {
   font-family: var(--stack-mono);
   font-size: var(--type-num-size);
   line-height: var(--type-num-line);
+  white-space: nowrap;  /* "0.12 ms" is one thing (D398) */
 }
 
 .check {
@@ -2971,6 +3056,7 @@ button.lives-in, button.link, button.quick__home {
 .graph__key[aria-pressed="false"] .graph__swatch { opacity: 0.45; }
 
 .graph__count {
+  flex: none;
   color: var(--ink-faint);
 }
 
@@ -3160,17 +3246,14 @@ button.lives-in, button.link, button.quick__home {
   overflow-wrap: anywhere;
 }
 
-/* ---- A phone's window (G9, D390), last so that it has the last word: half the page's margins, what stands side by side
-   under one another, and no text that keeps its line past the window's side. No page scrolls sideways. */
-@media (max-width: 600px) {
-  body {
-    --size-gutter: var(--space-16);
-  }
-
-  /* The top bar in two rows (D394): the search, then its controls in their order, those with an icon of their own by it
-     alone, their words still their names. Live updates says its words while it holds something back. */
+/* ---- A tablet's window, or half a screen's (D398): the top bar in one row, its search as wide as is left, the controls
+   with an icon of their own by it alone, their words still their names (Live updates says its words while it holds
+   something back), and the scope by its own words ("Journey 2"). */
+@media (max-width: 1200px) {
   .search {
-    flex: 1 1 100%;
+    flex: 1 1 8rem;
+    min-width: 0;
+    max-width: 24rem;
   }
 
   .search__field {
@@ -3185,6 +3268,71 @@ button.lives-in, button.link, button.quick__home {
 
   .search__count {
     white-space: nowrap;
+  }
+
+  .topbar__right {
+    gap: var(--space-8);
+  }
+
+  .topbar__control:is([data-shortcut], [data-live="live"], .quick > *) > .topbar__value,
+  .topbar__scope .topbar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ---- A phone's window (G9, D390), last so that it has the last word: half the page's margins, what stands side by side
+   under one another, and no text that keeps its line past the window's side. No page scrolls sideways. */
+@media (max-width: 600px) {
+  body {
+    --size-gutter: var(--space-16);
+  }
+
+  /* A title of one long word whole on its line (D397), a size smaller, and two in the narrowest phones; the help mark
+     stays by its last line, however long the title. */
+  .page__title {
+    max-width: calc(100% - 32px - var(--space-8));
+    font-size: var(--type-display-md-size);
+    line-height: var(--type-display-md-line);
+    letter-spacing: var(--type-display-md-tracking);
+  }
+
+  .page__actions {
+    margin-left: 0;
+  }
+
+  /* A flow's steps as one row of marks, the current one's name under them (D396); the others keep their names. */
+  .flow-steps {
+    gap: var(--space-8) var(--space-12);
+  }
+
+  .flow-step.is-current {
+    display: contents;
+  }
+
+  .flow-step.is-current .flow-step__name {
+    order: 1;
+    flex: 1 0 100%;
+    box-shadow: none;
+  }
+
+  .flow-step:not(.is-current) .flow-step__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The top bar in two rows (D394): the search, then its controls in their order. */
+  .search {
+    flex: 1 1 100%;
+    max-width: none;
   }
 
   .topbar__right {
@@ -3227,18 +3375,54 @@ button.lives-in, button.link, button.quick__home {
     padding: 0 var(--space-8);
   }
 
-  .topbar__control:is([data-shortcut], [data-live="live"], .quick > *) > .topbar__value {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   .check, .feed__row {
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-12);
+  }
+
+  /* A card's words get more of the window (D397). */
+  .card {
+    padding-inline: var(--space-12);
+  }
+
+  /* A row's control starts where its label does, and so does a shortcut's link to its home. */
+  .row__control:has(> .switch-wrap) {
+    justify-content: flex-start;
+    padding-left: var(--space-4);
+  }
+
+  .row--shortcut .lives-in {
+    margin-left: 0;
+  }
+
+  /* A section's status on a line of its own when its buttons fill theirs, not squeezed beside them. */
+  .card__extras {
+    flex-wrap: wrap;
+  }
+
+  .card__status {
+    white-space: nowrap;
+  }
+
+  /* The graph's time: each end's slider after its word, then what they choose; a chain's name beside its mark. */
+  .graph__range {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 var(--space-12);
+  }
+
+  .graph__range-input {
+    min-width: 0;
+  }
+
+  .graph__range-words {
+    grid-column: 1 / -1;
+  }
+
+  /* One basis for every row's label, so that a list's labels stand all beside their words or all under them. */
+  .check__label {
+    flex: 1 1 8em;
+    min-width: 0;
   }
 
   .check__detail, .feed__line, .graph__steps {
@@ -3250,12 +3434,24 @@ button.lives-in, button.link, button.quick__home {
     overflow-wrap: anywhere;
   }
 
+  .table :is(th, td) + :is(th, td) {
+    padding-left: var(--space-8);
+  }
+
+  .table .tag--cell {
+    white-space: normal;
+  }
+
+  .table__below-part {
+    flex-wrap: wrap;
+  }
+
   .tile {
     flex: 1 1 8rem;
     min-width: 0;
   }
 
-  .card__name, .preview__head, .gate__actions, .map__timeline, .graph__chain-title {
+  .card__name, .preview__head, .gate__actions, .map__timeline {
     flex-wrap: wrap;
   }
 
@@ -3264,9 +3460,23 @@ button.lives-in, button.link, button.quick__home {
     max-width: 100%;
   }
 
+  /* A button's words may take two lines, whole: `anywhere` would let a row of buttons squeeze each to a letter. */
   .button, .graph__step-label {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+
+  .button {
+    padding-inline: var(--space-12);
+  }
+
+  .flow-foot__buttons {
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+
+  .card__extras {
+    margin-bottom: var(--space-8);
   }
 
   .kv__row {
@@ -3286,5 +3496,31 @@ button.lives-in, button.link, button.quick__home {
 
   .related__desc {
     grid-row: 2;
+  }
+}
+
+/* The narrowest phones (D397): a page's title in the size of a section's, and a chain's count on two lines rather than
+   past its button. */
+@media (max-width: 380px) {
+  .page__title {
+    font-size: var(--type-title-size);
+    line-height: var(--type-title-line);
+    letter-spacing: 0;
+  }
+
+  .graph__count {
+    flex: 0 1 auto;
+  }
+}
+
+/* Narrower than any phone of today (WCAG 2.2's 320 px): a title of 13 letters whole, the help mark under it, and a
+   chain's mark over its name. */
+@media (max-width: 359px) {
+  .page__title {
+    max-width: max(100% - 32px - var(--space-8), min(100%, 8.6em));
+  }
+
+  .graph__chain-title {
+    flex-wrap: wrap;
   }
 }

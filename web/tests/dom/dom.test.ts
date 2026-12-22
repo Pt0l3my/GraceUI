@@ -17,7 +17,7 @@ import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { accessibilityProblems, DIST, launch, lowContrast, openFromRail, openPage, unfoldAll,
          violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
-import { sideways } from "../support/narrow.ts";
+import { railIs, sideways } from "../support/narrow.ts";
 import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
@@ -167,8 +167,15 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const { page, problems, close } = await fresh();
     try {
       // First paint on loopback, the faces loaded before it (D341): Chromium's first contentful paint.
-      const firstPaint = await page.evaluate(() =>
-        performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? -1);
+      // The entry is recorded a moment after the paint it times, so it is waited for; its time is the paint's own.
+      const firstPaint = await page.evaluate(() => new Promise<number>((done) => {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntriesByName("first-contentful-paint")) {
+            done(entry.startTime);
+          }
+        }).observe({ type: "paint", buffered: true });
+        setTimeout(() => done(-1), 5000);
+      }));
       assert.ok(firstPaint > 0 && firstPaint <= 1000, `first contentful paint at ${firstPaint} ms (budget 1000 ms)`);
       // Every page of both spaces, opened from the rail: from the click to the frame after its page is drawn.
       const categories = await page.locator("[data-rail^='category:']").evaluateAll((els) =>
@@ -1338,6 +1345,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator("article.doc").waitFor();
       assert.equal(await page.locator(".doc__title").textContent(), "Lighting the lamp");
       assert.equal(await page.locator(".doc ol.doc__list li").count(), 3);
+      // Its steps are numbered, as in game, and the numbers stand within the document (D397).
+      assert.deepEqual(await page.locator(".doc ol.doc__list").evaluate((list) => {
+        const style = getComputedStyle(list);
+        return [style.listStyleType, parseFloat(style.paddingLeft) >= 16];
+      }), ["decimal", true]);
       assert.equal(await page.locator(".doc strong").textContent(), "edge");
       assert.match((await page.locator(".doc__note").textContent()) ?? "", /Never leave a lit lamp alone/);
       // A link to another guide chooses its row; a link to a heading of a guide, likewise, to that heading.
@@ -1626,7 +1638,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
 
   test("a phone's window (G9, D390): no page of either space scrolls sideways, a setting's control under its label and " +
        "its help the row's whole width", async () => {
-    const { page, close } = await fresh(builtinSpaces());
+    const { page, close } = await fresh(everyPage());
     try {
       const wrong: string[] = [];
       const walked: string[] = [];
@@ -1642,25 +1654,135 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           }
         }
       }
+      // A flow (D278) is outside the rail: each of its steps, its marks in one row and the current one's name under
+      // them (D396), its buttons' words whole.
+      await openFlow(page, host);
+      const setup = everyPage().flatMap((s) => s.pages.pages).find((p) => p.id === "demo.setup");
+      const steps = (setup?.tabs ?? []).map((t) => t.id);
+      assert.ok(steps.length >= 3);
+      for (const step of steps) {
+        await stepTo(page, host, step);
+        wrong.push(...(await sideways(page)).map((words) => `demo.setup#${step}: ${words}`));
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const rows = await page.locator(".flow-step__mark").evaluateAll((marks) =>
+        new Set(marks.map((mark) => Math.round(mark.getBoundingClientRect().top))).size);
+      assert.equal(rows, 1, "the steps' marks in one row");
+      const name = await page.locator(".flow-step.is-current .flow-step__name").boundingBox();
+      const mark = await page.locator(".flow-step.is-current .flow-step__mark").boundingBox();
+      assert.ok(name && mark && name.y >= mark.y + mark.height - 1 && name.width > 20);
+      const beside = await page.locator(".page__line").evaluate((line) => {  // the help mark by its title, on two lines
+        const [title, help] = [".page__title", ".help-mark"].map((s) => line.querySelector(s)?.getBoundingClientRect());
+        return title !== undefined && help !== undefined && help.left >= title.right && help.top < title.bottom;
+      });
+      assert.ok(beside, "the help mark beside the title");
+      assert.deepEqual(await accessibilityProblems(page), []);
+      await page.setViewportSize({ width: 1920, height: 1080 });
       assert.deepEqual(wrong, []);
       assert.ok(walked.length >= 12, `every page walked: ${walked.join(" ")}`);
       await openFromRail(page, "lanterns", "demo.behaviour");
       const row = page.locator("[data-row='setting:lantern.brightness']");
+      // All four read in one breath, once the rail has followed the window.
       const boxes = async () => {
         await row.hover();
-        return { row: await row.boundingBox(), label: await row.locator(".row__label").boundingBox(),
-                 control: await row.locator(".row__control").boundingBox(), help: await row.locator(".row__help").boundingBox() };
+        return row.evaluate((el) => {
+          const of = (selector: string) => {
+            const { x, y, width, height } = (el.querySelector(selector) ?? el).getBoundingClientRect();
+            return { x, y, width, height };
+          };
+          return { row: of(":scope"), label: of(".row__label"), control: of(".row__control"), help: of(".row__help") };
+        });
       };
       const wide = await boxes();
-      assert.ok(wide.row && wide.label && wide.control && wide.help);
       assert.ok(wide.control.x > wide.label.x + wide.label.width && wide.control.y < wide.label.y + wide.label.height);
       assert.ok(wide.help.y >= wide.control.y + wide.control.height - 1 && wide.help.width >= wide.row.width - 2);
       await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
       const narrow = await boxes();
-      assert.ok(narrow.row && narrow.label && narrow.control && narrow.help);
       assert.ok(narrow.control.y >= narrow.label.y + narrow.label.height - 1);
       assert.ok(narrow.help.y >= narrow.control.y + narrow.control.height - 1);
       assert.ok(narrow.control.x + narrow.control.width <= narrow.row.x + narrow.row.width + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a tablet's window (D398): the top bar in one row, its icons named, and a switch beside its label", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      for (const width of [820, 1100, 1200]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.locator(".rail[data-collapsed]").waitFor();
+        const middles = await page.locator(".topbar .search, .topbar__right > *").evaluateAll((els) =>
+          els.map((el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+        assert.ok(Math.max(...middles) - Math.min(...middles) < 4, `one row at ${width} px: ${middles.join(" ")}`);
+        assert.match((await page.locator("[data-shortcut='ui.menu.theme']").getAttribute("aria-label")) ?? "", /^Theme: /);
+        assert.equal(await page.locator(".quick .topbar__control").textContent(), "Quick switches");
+        const apart = await page.locator("main .row").evaluateAll((rows) => rows
+          .filter((row) => row.querySelector(".row__control > .switch-wrap") !== null)
+          .map((row) => {
+            const [label, control] = [".row__label", ".switch"].map((s) => row.querySelector(s)!.getBoundingClientRect());
+            return control!.top >= label!.bottom;
+          }));
+        assert.ok(apart.length > 0 && apart.every((under) => !under), `switches beside their labels at ${width} px`);
+        assert.deepEqual(await accessibilityProblems(page), []);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test("a table's row on a phone (D397): its other words under its first, then its key's field and its buttons, which " +
+       "work as beside it, and back beside it in a wide window", async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "demo", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("tbody tr").first().waitFor();
+      const laid = () => table.evaluate((el) => ({
+        heads: [...el.querySelectorAll("thead th")].map((th) => th.textContent),
+        rows: [...el.querySelectorAll("tbody > tr")].map((tr) => ({
+          cells: tr.children.length, under: tr.querySelector(".table__under")?.textContent ?? null,
+          below: tr.querySelector(".table__below")?.textContent ?? null,
+        })),
+      }));
+      const wide = await laid();
+      assert.deepEqual(wide.heads, ["Details", "Keeper", "Post", "Ward word", "Actions"]);
+      assert.ok(wide.rows.every((row) => row.cells === 5 && row.under === null && row.below === null));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
+      await table.locator(".table__below").first().waitFor();
+      const phone = await laid();
+      assert.deepEqual(phone.heads, ["Details", "Keeper"]);
+      assert.deepEqual(phone.rows.map((row) => row.under), ["North light", "Harbour wall", "Store room"]);
+      assert.deepEqual(phone.rows.map((row) => row.below?.startsWith("Ward word") && row.below.endsWith("Dismiss")),
+                       [true, true, true]);
+      assert.match(phone.rows[2]?.below ?? "", /Not needed/);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      // The field and the button within the card, named by their row, and sent as beside it (invariant 5).
+      const sent = (name: string) => host.received.filter((f) => f.t === "cmd" && f.name === name);
+      const field = table.getByRole("textbox", { name: "Ward word: Tamsin Reed" });
+      const box = await field.boundingBox();
+      assert.ok(box && box.x + box.width <= 390 && box.width > 120, `the field: ${JSON.stringify(box)}`);
+      await field.fill("an-invented-word");
+      await field.press("Enter");
+      await table.getByRole("button", { name: "Dismiss: Tamsin Reed" }).click();
+      await page.locator("dialog[open] [data-confirm='dismiss']").click();
+      for (let i = 0; i < 40 && sent("keepers.dismiss").length < 1; ++i) {
+        await page.waitForTimeout(50);
+      }
+      assert.deepEqual(sent("keepers.ward").map((f) => f.args), [{ id: "k2", value: "an-invented-word" }]);
+      assert.deepEqual(sent("keepers.dismiss").map((f) => f.args), [{ id: "k2", confirm: true }]);
+      assert.equal(await field.inputValue(), "");
+      // Its drawer still says each with its label, whole.
+      await table.locator("[data-drawer='k3']").click();
+      assert.match((await table.locator(".table__drawer").textContent()) ?? "", /Post\s*Store room/);
+      await table.locator("[data-drawer='k3']").click();
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await railIs(page, false);
+      await table.locator("th.table__actions").waitFor({ state: "attached" });
+      assert.deepEqual(await laid(), wide);
     } finally {
       await close();
     }
@@ -1774,13 +1896,16 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(await lowContrast(page), []);
       // These words are longer than a line, so the link is under them, at every width.
       const wide = page.viewportSize();
-      const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(),
-                                   link: await link.boundingBox() });
       for (const width of [wide?.width ?? 1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        const under = await boxes();
-        assert.ok(under.words && under.link && under.link.y >= under.words.y + under.words.height - 8);
-        assert.ok(under.link.height >= 32);
+        await railIs(page, width === 390);
+        const under = await page.locator(".page__greyed").evaluate((band) => {  // both read in one breath
+          const [words, to] = [band.querySelector("[data-greyed]"), band.querySelector("button")]
+            .map((el) => el!.getBoundingClientRect());
+          return { bottom: words!.bottom, top: to!.top, height: to!.height };
+        });
+        assert.ok(under.top >= under.bottom - 8, `at ${width} px: ${JSON.stringify(under)}`);
+        assert.ok(under.height >= 32);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await page.setViewportSize(wide ?? { width: 1280, height: 800 });
@@ -1906,6 +2031,30 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return "";
       });
       assert.match(drawer, /^grace-fade /);
+    } finally {
+      await close();
+    }
+  });
+
+  test("on a phone, a row that starts with a number says its words as words under it: no wider than its card (D397)",
+       async () => {
+    const spaces = builtinSpaces();
+    const keepers = spaces.map((sp) => sp.topics?.["lantern.keepers"] as JsonObject | undefined).find((t) => t !== undefined);
+    assert.ok(keepers);
+    keepers.columns = [{ id: "kept_days", label: "Days kept", numeric: true }, { id: "name", label: "Keeper" },
+                       { id: "notes", label: "Notes" }, { id: "ward", label: "Ward word" }];
+    const { page, close } = await fresh(spaces);
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("td.num").first().waitFor();
+      assert.deepEqual(await sideways(page), []);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
+      await table.locator("td.num > .table__under").first().waitFor();
+      assert.match((await table.locator("td.num").first().textContent()) ?? "", /^40Orla Venn/);
+      const under = await table.locator(".table__under").first().boundingBox();
+      assert.ok(under && under.height > 25, `on two lines: ${JSON.stringify(under)}`);
     } finally {
       await close();
     }
