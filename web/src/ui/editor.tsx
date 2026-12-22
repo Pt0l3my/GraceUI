@@ -435,6 +435,7 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
   const words = (part: Part, label: string) => (running.has(part) ? "Working…" : label);
   const errors = st.messages.some((m) => m.error);
   const fileMessages = st.messages.filter((m) => m.field === "" || !doc.fields.some((f) => f.id === m.field));
+  const editable = doc.fields.length > 0;  // with no field there is nothing to save, check, draft or reset (D385)
   const notesMax = ed.notes_max ?? 400;
   const notesId = domId("editor", key, "notes");
   return (
@@ -456,7 +457,7 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
         {doc.stateLine !== "" && <span class="editor__state-line">{doc.stateLine}</span>}
         {unsaved && <span class="editor__unsaved" role="status">Unsaved changes</span>}
       </div>
-      <div class="editor__actions">
+      {editable && <div class="editor__actions">
         <button type="button" class="button button--primary" data-editor-part="save" aria-disabled={inert || undefined}
                 data-focus={`editor:${stop}/save`}
                 aria-busy={running.has("save") || undefined} onClick={() => void save()}>{words("save", "Save")}</button>
@@ -476,7 +477,7 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
                   data-focus={`editor:${stop}/reset`}
                   onClick={() => (inert ? undefined : setConfirming(RESET))}>{words("reset", "Reset all")}</button>
         )}
-      </div>
+      </div>}
       {!st.conflict && st.top !== "" && (
         <p class={errors ? "editor__top editor__top--error" : "editor__top"} role="status">{st.top}</p>
       )}
@@ -489,7 +490,7 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
           ))}
         </ul>
       )}
-      {ed.draft && (
+      {ed.draft && editable && (
         <div class="editor__draft">
           <div class="editor__label-line">
             <label class="editor__label" for={notesId}>{ed.notes_label ?? "Notes for the draft"}</label>

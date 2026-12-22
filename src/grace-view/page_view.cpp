@@ -2768,6 +2768,9 @@ void PageView::rebuild() {
           if (st.conflict) {
             stop(EditorPart::reload, "reload");
           }
+          if (doc.fields.empty()) {
+            continue;  // no field: nothing to save, check, draft or reset (D385)
+          }
           stop(EditorPart::save, "save");
           if (ed.check) stop(EditorPart::check, "check");
           if (ed.restore) stop(EditorPart::restore, "restore");
@@ -8698,8 +8701,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               button(band.right() - bw - std::round(7 * s), band.y + std::round(7 * s), words, 0, "reload", false);
               y += band.h + gap;
             }
+            // A document with no fields is its state's words alone (D385): no buttons, and no draft.
+            const bool editable = !doc.fields.empty();
             // Its state, and whether it holds unsaved changes.
-            {
+            if (editable || !doc.state_word.empty() || !doc.state_line.empty()) {
               float sx = ix;
               if (!doc.state_word.empty()) {
                 const float dot = std::round(8 * s);
@@ -8723,7 +8728,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               y += small + gap;
             }
             // Its buttons.
-            {
+            if (editable) {
               float bx = ix;
               bx += button(bx, y, words_for("save", "Save"), 1, "save", false) + gap;
               if (ed.check) {
@@ -8749,7 +8754,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
             }
             // The draft: its notes, its button and why it is not available now, Use all, and a notice.
-            if (ed.draft) {
+            if (ed.draft && editable) {
               y += std::round(4 * s);
               c.line(ix, y, iw, Colour::rule);
               y += gap;
