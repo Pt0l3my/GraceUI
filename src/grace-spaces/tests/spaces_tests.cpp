@@ -9,6 +9,8 @@
 #include <atomic>
 
 #include <chrono>
+#include <map>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <vector>
@@ -708,6 +710,89 @@ TEST_CASE("the menu's watch and the browser's merge: one WATCHED, one UNWATCHED,
   CHECK(poll(registry).kind == EventKind::none);  // the menu still watches it
   registry.game_watch("demo", "lantern.status", false);
   CHECK(poll(registry).kind == EventKind::unwatched);
+}
+
+TEST_CASE("a browser that opens what the menu has open is given what the menu holds: the mod publishes only on a change "
+          "(D392)") {
+  Fixture fixture(no_spaces());
+  REQUIRE(fixture.started == serve::StartResult::ok);
+  spaces::Registry registry;
+  registry.attach(fixture.server);
+  const std::string pages = demo_pages();
+  const std::string settings = demo_settings();
+  std::string why;
+  REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings, spaces::kViewGame | spaces::kViewBrowser),
+                       why) == Status::ok);
+  REQUIRE(fixture.wait_files());
+  // The menu opens the page first: the mod builds its topics and publishes each once.
+  for (const char* topic : {"lantern.status", "lantern.journal", "settings"}) {
+    registry.game_watch("demo", topic, true);
+    REQUIRE(poll(registry).kind == EventKind::watched);
+  }
+  const auto publish = [&](const std::string& frame_text) { return registry.publish(kMod, frame_text, why); };
+  REQUIRE(publish(R"({"v":1,"t":"state","space":"demo","topic":"lantern.status","rev":3,"body":{"sentence":"Low on oil."}})") ==
+          Status::ok);
+  REQUIRE(publish(R"({"v":1,"t":"state","space":"demo","topic":"settings","rev":1,"body":{"values":{"lantern.enabled":false}}})") ==
+          Status::ok);
+  const auto rows = [&](std::uint64_t from, int count) {
+    Json batch = Json::array();
+    for (int i = 0; i < count; ++i) {
+      batch.push_back(Json{{"line", "line " + std::to_string(from + static_cast<std::uint64_t>(i))}});
+    }
+    return Json{{"v", 1}, {"t", "rows"}, {"space", "demo"}, {"topic", "lantern.journal"}, {"from_seq", from},
+                {"rows", batch}, {"dropped", 0}}
+        .dump();
+  };
+  REQUIRE(publish(rows(1, 100)) == Status::ok);
+  REQUIRE(publish(rows(101, 50)) == Status::ok);
+  // A browser opens the same page: it has all three at once, and the mod is asked for nothing.
+  auto view = fixture.join();
+  REQUIRE(view != nullptr);
+  REQUIRE(view->send_json(frame("sub", {{"space", "demo"}, {"id", 1}, {"topic", "lantern.status"}})));
+  REQUIRE(view->send_json(frame("sub", {{"space", "demo"}, {"id", 2}, {"topic", "settings"}})));
+  REQUIRE(view->send_json(frame("sub", {{"space", "demo"}, {"id", 3}, {"topic", "lantern.journal"}})));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  // A row that comes before the mod's next poll starts no stream of its own in the browser, without the older ones.
+  REQUIRE(publish(rows(151, 1)) == Status::ok);
+  std::map<std::string, Json> states;
+  std::vector<std::uint64_t> seqs;
+  const auto take = [&](int most) {
+    for (int i = 0; i < most; ++i) {
+      CHECK(poll(registry).kind == EventKind::none);
+      const auto got = view->next_json(std::chrono::milliseconds(10));
+      if (!got) {
+        continue;
+      }
+      if ((*got)["t"] == "state") {
+        states[(*got)["topic"].get<std::string>()] = (*got)["body"];
+      } else if ((*got)["t"] == "rows") {
+        for (std::size_t r = 0; r < (*got)["rows"].size(); ++r) {
+          seqs.push_back((*got)["from_seq"].get<std::uint64_t>() + r);
+          CHECK((*got)["rows"][r]["line"] == "line " + std::to_string(seqs.back()));
+          CHECK_FALSE((*got)["rows"][r].contains("seq"));  // the batch's from_seq gives it (protocol 1.1)
+        }
+      }
+    }
+  };
+  take(100);
+  REQUIRE(states.count("lantern.status") == 1);
+  CHECK(states["lantern.status"]["sentence"] == "Low on oil.");
+  REQUIRE(states.count("settings") == 1);
+  CHECK(states["settings"]["values"]["lantern.enabled"] == false);
+  std::vector<std::uint64_t> all(151);
+  std::iota(all.begin(), all.end(), std::uint64_t{1});
+  CHECK(seqs == all);
+  // From then on the mod's own go to both, once each.
+  REQUIRE(publish(rows(152, 2)) == Status::ok);
+  take(30);
+  all.push_back(152);
+  all.push_back(153);
+  CHECK(seqs == all);
+  // The menu closes: the browser still watches, so the mod goes on building; the browser goes: it is told to stop.
+  registry.game_watch("demo", "lantern.status", false);
+  CHECK(poll(registry).kind == EventKind::none);
+  REQUIRE(view->send_json(frame("unsub", {{"space", "demo"}, {"id", 4}, {"topic", "lantern.status"}})));
+  CHECK(wait_event(registry).kind == EventKind::unwatched);
 }
 
 TEST_CASE("the menu's command left unanswered: internal after the deadline, in the menu's results") {

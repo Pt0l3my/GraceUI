@@ -171,6 +171,7 @@ class Registry {
   struct Pending;
   Space* find(std::uint64_t owner) noexcept;
   const Space* find(std::uint64_t owner) const noexcept;
+  static void give_held(const Space& space, const std::string& topic);  // under the lock, the space's port attached
 
   Log log_;
   mutable std::mutex mutex_;
