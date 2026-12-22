@@ -655,6 +655,40 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a table's column labels stay at the window's top while its rows go by, and what takes focus in a row comes in " +
+       "sight below them (D384)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const keepers = (demo.topics ?? {})["lantern.keepers"] as { rows: { [key: string]: unknown }[] };
+    demo.topics = { ...demo.topics, "lantern.keepers": { ...keepers, rows: Array.from({ length: 80 }, (_, i) => (
+      { ...keepers.rows[0], id: `k${i}`, name: `Keeper ${i}` })) } as never };
+    const { page, close } = await fresh(spaces, { width: 1280, height: 600 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator(".table").first();
+      await table.locator("tbody tr").nth(79).waitFor();
+      await page.evaluate(() => {
+        const row = document.querySelectorAll(".table tbody tr")[60] as HTMLElement;
+        scrollTo(0, row.getBoundingClientRect().top + scrollY);
+      });
+      const head = await table.locator("thead th").first().boundingBox();
+      assert.ok(head !== null && Math.abs(head.y) <= 1, "the labels are at the window's top");
+      assert.equal(await page.evaluate(() => document.elementFromPoint(400, 10)?.tagName), "TH", "over the rows");
+      // Focus going up along the rows' buttons: each comes in sight below the labels.
+      await table.locator("tbody tr").nth(62).locator("button").first().focus();
+      for (let i = 0; i < 12; ++i) {
+        await page.keyboard.press("Shift+Tab");
+        const at = await page.evaluate(() => {
+          const r = document.activeElement!.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, row: document.activeElement!.closest("tbody") !== null };
+        });
+        assert.ok(at.row && at.top >= head.height && at.bottom <= 600, `focus in sight: ${JSON.stringify(at)}`);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("the editor in the browser: fields drawn, an edit Unsaved and kept per row, check's messages under their " +
        "fields, a save, a draft's Use this, prose one paragraph (D217)", async () => {
     const { page, close } = await fresh();

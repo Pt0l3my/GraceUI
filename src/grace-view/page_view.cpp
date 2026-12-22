@@ -6689,14 +6689,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float bottom = std::min(rect.bottom(), clip.bottom());
       return Rect{left, top, std::max(0.0f, right - left), std::max(0.0f, bottom - top)};
     };
+    float stop_lead = 0;   // what lies over a stop's row at the page's top: a table's labels (D384)
+    float focus_lead = 0;  // the same of the focused one
     const auto add_hit = [&](Rect rect, Rect reach, Scope scope, std::size_t index, Rect control, Rect track,
                              std::size_t segments, Rect value) {
       if (scope == Scope::page && c.clip == 1 && index < stops_.size()) {
         // Where each stop is down the page, seen or not (D383).
         Stop& stop = stops_[index];
-        const float from = rect.y - room_.y + scroll_;
+        const float from = rect.y - stop_lead - room_.y + scroll_;
         stop.top = stop.laid ? std::min(stop.top, from) : from;
-        stop.bottom = stop.laid ? std::max(stop.bottom, from + rect.h) : from + rect.h;
+        stop.bottom = stop.laid ? std::max(stop.bottom, from + stop_lead + rect.h) : from + stop_lead + rect.h;
         stop.laid = true;
       }
       const Rect at = clipped(rect);
@@ -7477,7 +7479,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // At least four rows of it, where the page's own height allows them, though the page scrolls for the last.
       const float least_h = std::max(row_hm, std::min(4 * row_hm, foot_y - stuck - (rows_y - list_y)));
       const auto room_from = [&](float top) { return std::max(least_h, foot_y - top - (rows_y - list_y)); };
-      const float view_h = std::min(rows_h, room_from(list_y));
+      // All its rows in sight, the card's own foot alone past the room: it fits.
+      const float view_h = rows_h <= room_from(list_y) + tail ? rows_h : room_from(list_y);
       master_over_ = !rows.empty() && rows_h > view_h;
       if (!master_over_) {
         master_scroll_ = 0;
@@ -7584,7 +7587,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float whole_h = rows_y - list_y + rows_h;
       const float framed_h = rows_y - list_y + room_from(at_top);
       master_bottom = y + (rows.empty() ? master_frame_.h + std::round(16 * s)
-                           : whole_h > framed_h ? framed_h : whole_h + std::round(16 * s));
+                           : whole_h > framed_h + tail ? framed_h : whole_h + std::round(16 * s));
     }
     {
     // The detail's column (D215): on a page with a master list, every block below is laid out in it.
@@ -9943,14 +9946,24 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                        const std::string& tag = std::string()) {
               tagged_text(words, tag, TypeRole::ui_sm, sx, ty, w, ink, k < text_numeric.size() && text_numeric[k]);
             };
-            if (slotted && std::any_of(text_labels.begin(), text_labels.end(), [](const std::string& l) { return !l.empty(); })) {
-              const float hy = y + std::round(6 * s);
+            const auto draw_heads = [&](float top) {
+              const float hy = top + std::round(6 * s);
               c.text(text_labels[0], TypeRole::ui_sm, table_x + lead_w, hy, table_w / 3 - gap12 - lead_w, Colour::ink_mute);
               for (std::size_t k = 1; k < text_columns.size(); ++k) {
                 slot_text(text_labels[k], k, slot_xs[k - 1], hy, slot_ws[k - 1] - gap12, Colour::ink_mute);
               }
-              y += std::round(line_height(TypeRole::ui_sm, s) + 10 * s);
+            };
+            const bool headed = slotted && std::any_of(text_labels.begin(), text_labels.end(),
+                                                       [](const std::string& l) { return !l.empty(); });
+            const float heads_h = headed ? std::round(line_height(TypeRole::ui_sm, s) + 10 * s) : 0.0f;
+            const bool heads_stay = headed && y < page_area.y;  // scrolled past: drawn over the rows below (D384)
+            if (headed && !heads_stay) {
+              draw_heads(y);
             }
+            y += heads_h;
+            const std::size_t rows_hits = hits_.size();
+            const bool focus_before = c.focus_found;
+            stop_lead = heads_h;
             // A table's rows: compact ones 36 px tall when the player chose them, but in pad mode (§3.6, D290).
             const float table_row_h = compact_rows_ && !pad_mode_ ? std::round(size::row_compact * s) : row_h;
             for (const std::size_t r : shown_lines) {
@@ -10190,6 +10203,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   y += std::round(8 * s);
                 }
                 mark_reveal(out, "drawer:" + drawer_id, drawer_from);
+              }
+            }
+            stop_lead = 0;
+            if (c.focus_found && !focus_before) {
+              focus_lead = heads_h;
+            }
+            if (heads_stay && y > page_area.y) {
+              // The columns' labels stay at the page's top while their rows go by under them, and leave with the last
+              // one (D384); what they cover takes no press.
+              const Rect band{x0 + edge, std::min(page_area.y, y - heads_h), content_w - 2 * edge, heads_h};
+              c.fill(band, Colour::ground_2);
+              draw_heads(band.y);
+              c.line(x0 + card_pad, band.bottom(), content_w - 2 * card_pad, Colour::rule_strong);
+              const auto below = [&](Rect& r) {
+                const float bottom = r.bottom();
+                r.y = std::max(r.y, band.bottom());
+                r.h = std::max(0.0f, bottom - r.y);
+              };
+              for (std::size_t i = rows_hits; i < hits_.size(); ++i) {
+                below(hits_[i].rect);
+                below(hits_[i].reach);
               }
             }
             if (paged != nullptr) {
@@ -11121,8 +11155,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (follow_ && scope_ == Scope::page && c.focus_found) {
         if (c.focus.bottom() + margin > page_area.bottom()) {
           next += c.focus.bottom() + margin - page_area.bottom();
-        } else if (c.focus.y - margin < page_area.y) {
-          next -= page_area.y - (c.focus.y - margin);
+        } else if (c.focus.y - focus_lead - margin < page_area.y) {
+          next -= page_area.y - (c.focus.y - focus_lead - margin);
         }
       }
       scroll_most_ = std::round(std::max(0.0f, content_bottom - page_area.bottom() + margin));

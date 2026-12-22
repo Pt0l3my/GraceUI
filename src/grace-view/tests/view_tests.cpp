@@ -2559,6 +2559,50 @@ TEST_CASE("↑ and ↓ read past a long table whose rows are no stops, and nothi
   CHECK(view.bounds_of(left).row.w > 0);
 }
 
+TEST_CASE("a table's column labels stay at the page's top while its rows go by, covering nothing in use (D384)") {
+  PageView view = loaded("demo", "demo.keepers");
+  Json keepers = kKeepers;
+  Json rows = Json::array();
+  for (int i = 0; i < 80; ++i) {
+    Json row = kKeepers["rows"][0];
+    row["id"] = "k" + std::to_string(i);
+    row["name"] = "Keeper " + std::to_string(i);
+    rows.push_back(std::move(row));
+  }
+  keepers["rows"] = std::move(rows);
+  view.set_topic("lantern.keepers", keepers);
+  const std::string label = keepers["columns"][0]["label"].get<std::string>();
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{}, test::fonts(), list); };
+  lay();
+  const Item* head = text_item(list, label);
+  REQUIRE(head != nullptr);
+  const float in_place = head->rect.y;
+  for (int i = 0; i < 400 && view.focused().find("/k60/") == std::string::npos; ++i) {
+    press(view, Key::down);
+    lay();
+  }
+  REQUIRE(view.focused().find("/k60/") != std::string::npos);
+  head = text_item(list, label);
+  REQUIRE(head != nullptr);
+  CHECK(head->rect.y < in_place);  // at the page's top, whatever the scroll
+  const float stuck = head->rect.y;
+  const float under = head->rect.bottom();
+  // ↑ along the rows: the focused one is always below the labels, and they do not move.
+  for (int i = 0; i < 30; ++i) {
+    press(view, Key::up);
+    lay();
+    const PageView::Bounds at = view.bounds_of(view.focused());
+    REQUIRE(at.row.w > 0);
+    CHECK(at.row.y >= under);
+    CHECK(text_item(list, label)->rect.y == stuck);
+  }
+  // A press on the labels is on nothing: what they cover takes none.
+  for (float x = 300; x < 1900; x += 10) {
+    CHECK(view.pointer(Pointer{Pointer::Kind::press, x, stuck + 4}).kind == Action::Kind::none);
+  }
+}
+
 TEST_CASE("a slow command's control reads Working… and takes no press until its answer comes (D216)") {
   PageView view = loaded("demo", "demo.keepers");
   REQUIRE(move_to(view, "section-action:oil/order"));

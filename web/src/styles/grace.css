@@ -1951,6 +1951,20 @@ button.lives-in, button.link, button.quick__home {
   text-align: left;
 }
 
+/* The columns' labels stay at the window's top while their rows go by under them (D384); their rule is a shadow, for a
+   collapsed table's border stays behind. What takes focus in a row comes in sight below them. */
+.table > thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ground-2);
+  box-shadow: inset 0 calc(-1 * var(--size-edge-width)) 0 var(--rule-strong);
+}
+
+.table > tbody :is(a, button, input, select, [tabindex]) {
+  scroll-margin-top: calc(var(--size-row-head) + var(--space-8));
+}
+
 .table td {
   height: var(--size-row);
   border-bottom: var(--size-edge-width) solid var(--rule);
