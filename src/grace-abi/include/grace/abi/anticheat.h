@@ -3,6 +3,9 @@
 // "start_protected_game.exe", each compared without regard to the case of ASCII letters. grace-host gathers the names
 // (anticheat.cpp); this decides. Pure, so that the matching is tested on Linux; a test build of GraceUI may compare
 // other names, so that the harness simulates a hit with no anti-cheat software present.
+//
+// What Windows will not say is no answer (D401): asked again for a moment (`answered`), and then, still with none, the
+// check errs towards a hit, for GraceUI never runs beside an anti-cheat it could not rule out.
 #pragma once
 
 #include <string_view>
@@ -44,6 +47,22 @@ constexpr bool anti_cheat_module(std::u16string_view file_name,
 constexpr bool anti_cheat_parent(std::u16string_view image_name,
                                  std::u16string_view parent = kAntiCheatParent) noexcept {
   return equals_folded(image_name, parent);
+}
+
+// A list Windows can refuse while the process is loading a module: asked every 10 ms for 200 ms.
+inline constexpr int kAntiCheatAsks = 21;
+inline constexpr unsigned kAntiCheatAskAgainMs = 10;
+
+// Asks until it is answered, at most kAntiCheatAsks times, waiting between two; whether it was.
+template <typename Ask, typename Wait>
+constexpr bool answered(Ask&& ask, Wait&& wait) {
+  for (int asked = 1; !ask(); ++asked) {
+    if (asked >= kAntiCheatAsks) {
+      return false;
+    }
+    wait(kAntiCheatAskAgainMs);
+  }
+  return true;
 }
 
 }  // namespace grace::abi

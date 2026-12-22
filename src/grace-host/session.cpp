@@ -113,11 +113,16 @@ void enter_notice_only(anticheat::Clause clause) noexcept {
     return;
   }
   log_line("the anti-cheat check found %s: GraceUI shows notices only this session (D88)",
-           clause == anticheat::Clause::parent ? "the game started by an anti-cheat's launcher"
-                                               : "an anti-cheat's module loaded");
+           clause == anticheat::Clause::parent    ? "the game started by an anti-cheat's launcher"
+           : clause == anticheat::Clause::unknown ? "no answer from Windows, so an anti-cheat is not ruled out"
+                                                  : "an anti-cheat's module loaded");
   input::turn_off("the anti-cheat's notice-only mode: every input passes to the game");
   own_notice(kOwnKeyAntiCheat, GRACEUI_TONE_WARNING,
-             "Anti-cheat is running, so GraceUI shows notices only this session: no menu, panels or browser view.");
+             clause == anticheat::Clause::unknown
+                 ? "GraceUI could not check for anti-cheat, so it shows notices only this session: no menu, panels or "
+                   "browser view. Restarting the game checks again."
+                 : "Anti-cheat is running, so GraceUI shows notices only this session: no menu, panels or browser "
+                   "view.");
 }
 
 bool notice_only() noexcept { return g_notice_only.load(std::memory_order_acquire); }

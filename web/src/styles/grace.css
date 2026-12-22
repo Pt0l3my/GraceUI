@@ -162,6 +162,10 @@ ul, ol {
   vertical-align: 1px;
 }
 
+.cell-dot--none {
+  visibility: hidden;
+}
+
 .badge {
   display: inline-block;
   font-size: var(--type-ui-sm-size);

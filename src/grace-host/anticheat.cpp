@@ -42,7 +42,38 @@ struct Name {
 constinit Name g_test_prefix{};
 constinit Name g_test_parent{};
 constinit std::atomic<bool> g_test_names{false};
+constinit std::atomic<std::uint32_t> g_test_refusals{0};
 #endif
+
+enum class Found : std::uint8_t { no, yes, unknown };
+
+bool ask_again(const auto& ask) {
+  return grace::abi::answered(ask, [](unsigned ms) { Sleep(ms); });
+}
+
+// The process's modules, into `modules`; false when Windows refuses the list, as it can while one is being loaded.
+bool list_modules(HANDLE process, std::vector<HMODULE>& modules) {
+#if defined(GRACEUI_TEST_EXPORTS)
+  if (const std::uint32_t left = g_test_refusals.load(std::memory_order_acquire); left != 0) {
+    g_test_refusals.store(left - 1, std::memory_order_release);
+    SetLastError(ERROR_PARTIAL_COPY);
+    return false;
+  }
+#endif
+  modules.resize(512);
+  for (;;) {
+    const DWORD bytes = static_cast<DWORD>(modules.size() * sizeof(HMODULE));
+    DWORD needed = 0;
+    if (!EnumProcessModules(process, modules.data(), bytes, &needed)) {
+      return false;
+    }
+    if (needed <= bytes) {
+      modules.resize(needed / sizeof(HMODULE));
+      return !modules.empty();  // a process has its own image at least: an empty list is no answer
+    }
+    modules.resize(needed / sizeof(HMODULE) + 64);  // more were loaded meanwhile: room for them, and look again
+  }
+}
 
 std::u16string_view module_prefix() noexcept {
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -62,22 +93,18 @@ std::u16string_view parent_name() noexcept {
   return grace::abi::kAntiCheatParent;
 }
 
-bool module_clause() {
+Found module_clause() {
   const HANDLE process = GetCurrentProcess();
-  std::vector<HMODULE> modules(512);
-  DWORD needed = 0;
-  for (;;) {
-    const DWORD bytes = static_cast<DWORD>(modules.size() * sizeof(HMODULE));
-    if (!EnumProcessModules(process, modules.data(), bytes, &needed)) {
-      log_line("the anti-cheat check could not list the process's modules (error %lu)",
-               static_cast<unsigned long>(GetLastError()));
-      return false;
-    }
-    if (needed <= bytes) {
-      modules.resize(needed / sizeof(HMODULE));
-      break;
-    }
-    modules.resize(needed / sizeof(HMODULE) + 64);  // more were loaded meanwhile: room for them, and look again
+  std::vector<HMODULE> modules;
+  DWORD error = 0;
+  if (!ask_again([&] {
+        const bool listed = list_modules(process, modules);
+        error = listed ? 0 : GetLastError();
+        return listed;
+      })) {
+    log_line("the anti-cheat check could not list the process's modules (error %lu)",
+             static_cast<unsigned long>(error));
+    return Found::unknown;
   }
   wchar_t buffer[kNameUnits];
   Name name;
@@ -88,18 +115,22 @@ bool module_clause() {
     }
     name.assign(buffer, length);
     if (grace::abi::anti_cheat_module(name.view(), module_prefix())) {
-      return true;
+      return Found::yes;
     }
   }
-  return false;
+  return Found::no;
 }
 
-bool parent_clause() noexcept {
-  const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snapshot == INVALID_HANDLE_VALUE) {
-    log_line("the anti-cheat check could not see the parent process (error %lu): that clause is skipped",
-             static_cast<unsigned long>(GetLastError()));
-    return false;
+Found parent_clause() {
+  HANDLE snapshot = INVALID_HANDLE_VALUE;
+  DWORD error = 0;
+  if (!ask_again([&] {
+        snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        error = snapshot != INVALID_HANDLE_VALUE ? 0 : GetLastError();
+        return snapshot != INVALID_HANDLE_VALUE;
+      })) {
+    log_line("the anti-cheat check could not see the parent process (error %lu)", static_cast<unsigned long>(error));
+    return Found::unknown;
   }
   const DWORD self = GetCurrentProcessId();
   DWORD parent = 0;
@@ -128,30 +159,36 @@ bool parent_clause() noexcept {
     }
   }
   CloseHandle(snapshot);
-  return hit;
+  return hit ? Found::yes : Found::no;
 }
 
 }  // namespace
 
 Clause check() noexcept {
   try {
-    if (module_clause()) {
+    // A hit by either clause is said as one; what neither could tell is a hit all the same (D401).
+    const Found module = module_clause();
+    if (module == Found::yes) {
       return Clause::module;
     }
-    if (parent_clause()) {
+    const Found parent = parent_clause();
+    if (parent == Found::yes) {
       return Clause::parent;
     }
+    return module == Found::unknown || parent == Found::unknown ? Clause::unknown : Clause::none;
   } catch (...) {
-    log_line("the anti-cheat check failed (an exception): it found nothing");
+    log_line("the anti-cheat check failed (an exception)");
+    return Clause::unknown;
   }
-  return Clause::none;
 }
 
-bool module_loaded() noexcept {
+Clause module_check() noexcept {
   try {
-    return module_clause();
+    const Found module = module_clause();
+    return module == Found::yes ? Clause::module : module == Found::unknown ? Clause::unknown : Clause::none;
   } catch (...) {
-    return false;
+    log_line("the anti-cheat check failed (an exception)");
+    return Clause::unknown;
   }
 }
 
@@ -165,6 +202,8 @@ void set_names(const wchar_t* module_prefix_text, const wchar_t* parent) noexcep
   }
   g_test_names.store(true, std::memory_order_release);
 }
+
+void refuse_lists(std::uint32_t times) noexcept { g_test_refusals.store(times, std::memory_order_release); }
 #endif
 
 }  // namespace grace::host::anticheat

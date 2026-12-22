@@ -3189,7 +3189,7 @@ past one frame. Your K39 is built too: the scoped graph.
   check also names a button that breaks a word at 390 or 320 px, a title that does at 390, and a table wider than its
   card; it looks at a flow's steps too, and runs its parts side by side, so it takes less time.
 
-## 180. Payloads as a list across the page, and the menu's small marks (2026-12-22, D399, D400; 0.2.149, protocol 1.33)
+## 180. Payloads as a list across the page (2026-12-22, D399 to D401; 0.2.149, protocol 1.33, ABI 1.21 unchanged)
 
 - **The owner's wish** (2026-12-22): "the payloads page could be improved, it needs to be more compact and not wasting
   its own space. Can you display payloads as list with speeds, times, etc?" GraceUI now has what that page needs; the
@@ -3208,4 +3208,7 @@ past one frame. Your K39 is built too: the scoped graph.
 - **The menu's marks in game** are drawn: your 58 stored layouts change in the lines of a section's fold, a row's
   mark, a filter's arrows, the switcher's and a related page's arrow, in the time sliders' tracks, and where a column of
   words follows a numeric one. No words are cut short by it.
+- **Anti-cheat with no answer** (your K427, D401). GraceUI follows your rule: a module list Windows refuses is asked
+  for again for up to 200 ms, and with none still GraceUI shows notices only that session. `connect` answers inactive
+  (anti-cheat), the reason you already know. The refused snapshot of the processes and the 60 s re-check follow it too.
 - ABI 1.21 is unchanged.

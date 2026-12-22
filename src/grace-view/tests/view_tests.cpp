@@ -4791,12 +4791,12 @@ TEST_CASE("a cell's words, its dot and its tag take the tones its row names, and
   CHECK(ink("0.6 s") == grace::tokens::Colour::ink_body);     // none named
   CHECK(ink("Warning") == grace::tokens::Colour::ink_mute);   // a word that is no tone
   CHECK(ink("Answered") == grace::tokens::Colour::ink_body);  // not a word at all
-  // The dot before the first row's words alone, on their line, and the words clear of it.
+  // The dot before the first row's words alone, on their line; its room kept in every row, so that the words line up.
   const Item* words = item_with(list, "Name yourself");
   const Item* plain = item_with(list, "Storm by morning");
   REQUIRE(words != nullptr);
   REQUIRE(plain != nullptr);
-  CHECK(words->rect.x == plain->rect.x + 16);
+  CHECK(words->rect.x == plain->rect.x);
   std::size_t dots = 0;
   for (const Item& item : list.items) {
     if (item.shape == Shape::circle && item.colour == grace::tokens::Colour::ember) {

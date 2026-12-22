@@ -140,7 +140,12 @@ enum { GRACEUI_TEST_DECK_UNKNOWN = 0, GRACEUI_TEST_DECK_NO = 1, GRACEUI_TEST_DEC
 enum { GRACEUI_TEST_PROLOGUE_UNKNOWN = 0, GRACEUI_TEST_PROLOGUE_PLAIN = 1, GRACEUI_TEST_PROLOGUE_JUMP = 2 };
 
 /* What the anti-cheat check found (D133). */
-enum { GRACEUI_TEST_ANTI_CHEAT_NONE = 0, GRACEUI_TEST_ANTI_CHEAT_MODULE = 1, GRACEUI_TEST_ANTI_CHEAT_PARENT = 2 };
+enum {
+  GRACEUI_TEST_ANTI_CHEAT_NONE = 0,
+  GRACEUI_TEST_ANTI_CHEAT_MODULE = 1,
+  GRACEUI_TEST_ANTI_CHEAT_PARENT = 2,
+  GRACEUI_TEST_ANTI_CHEAT_UNKNOWN = 3 /* no answer from Windows, taken as a hit (D401) */
+};
 
 /* Turns the test panel on (1) or off (0). */
 GRACEUI_API void GraceUI_Test_SetPanel(uint32_t on);
@@ -323,6 +328,10 @@ GRACEUI_API uint32_t GraceUI_Test_GetInputCosts(uint32_t kind, uint32_t* out, ui
  * image name), so that a test simulates a hit with no anti-cheat software present. Before the first
  * GraceUI_RequestApi only; null keeps the real name. */
 GRACEUI_API void GraceUI_Test_SetAntiCheatNames(const wchar_t* module_prefix, const wchar_t* parent_name);
+
+/* The next `times` lists of the process's modules the check asks for are refused, as Windows can refuse one while a
+ * module is being loaded (D401); UINT32_MAX for all of them. At any time. */
+GRACEUI_API void GraceUI_Test_RefuseModuleLists(uint32_t times);
 
 /* Steam's floating keyboard (D275) is looked for in this module instead of steam_api64.dll: the harness's stand-in,
  * which exports the flat API's names and records its calls, so that no file of the harness bears Steam's name. Before

@@ -141,6 +141,9 @@ is in the notice-only mode (D88):
   but notices.
 - GraceUI shows one notice of its own, "Anti-cheat is running, so GraceUI shows notices only this session: no menu,
   panels or browser view.", and logs one line.
+- The same where Windows gives no list of what is loaded within 200 ms, with a notice of its own: "GraceUI could not
+  check for anti-cheat, so it shows notices only this session: no menu, panels or browser view. Restarting the game
+  checks again." (GraceUI 0.2.149, D401). A mod need not tell the two apart.
 
 It is not checked again during the session. A later hit, from GraceUI's own re-check every 60 s while the server runs or
 from any world-state provider's anti-cheat flag, closes the browser view's server for every space for the rest of the

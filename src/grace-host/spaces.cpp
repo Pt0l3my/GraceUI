@@ -1323,11 +1323,13 @@ void serve() noexcept {
       g_server->set_devices(grace::spaces::device_keys(devices()));  // kept by the server across starts and stops
     }
     // GraceUI's own module re-check, every 60 s while the server runs (§7.2 item 1): an anti-cheat loaded since the
-    // first request closes it for the session.
+    // first request closes it for the session, and so does a list Windows will not give (D401).
     if (g_server->running() && steady_ms() >= g_next_recheck_ms) {
       g_next_recheck_ms = steady_ms() + recheck_interval_ms();
-      if (anticheat::module_loaded()) {
-        close_for_anti_cheat("GraceUI's module re-check found an anti-cheat");
+      if (const anticheat::Clause clause = anticheat::module_check(); clause != anticheat::Clause::none) {
+        close_for_anti_cheat(clause == anticheat::Clause::module
+                                 ? "GraceUI's module re-check found an anti-cheat"
+                                 : "GraceUI's module re-check could not rule out an anti-cheat");
       }
     }
     const bool want = wanted(*own_space);

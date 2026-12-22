@@ -49,8 +49,9 @@ A table's body has its `columns` and its `rows`:
   - `tone`, `dot` and `tag_tone` each name another member of the row, whose word is one of the menu's tones: the
     colour of the cell's words, of a dot before them, and of the cell's `tag`. The tones are `moss` (well), `ember`
     (slow, or with care), `rot` (failed), `glint` (under way), `gold`, and `kind1` to `kind6` for kinds with no better
-    or worse, such as jobs. Any other word is no colour. You choose the tone, for only you know what is slow; say it
-    in the words too, for not everybody sees a colour (1.33, D400).
+    or worse, such as jobs. Any other word is no colour; a row with no dot keeps its room, so the words line up. You
+    choose the tone, for only you know what is slow; say it in the words too, for not everybody sees a colour (1.33,
+    D400).
 - Each row is an object of its members.
 - Put the columns most important first. On a narrow screen (a Steam Deck, a narrow browser window) a table's last
   plain columns move into each row's drawer while a column would be narrower than 96 px. The first column, a switch's

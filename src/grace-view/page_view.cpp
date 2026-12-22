@@ -10089,7 +10089,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const auto found = column_of.find(column);
               return found == column_of.end() ? std::optional<Colour>() : cell_tone(line, *found->second, part);
             };
-            const float dot_w = std::round(16 * s);  // a dot before a cell's words, and its room
+            // A dot before a cell's words, and its room: kept in every row of a column that names one, so that the
+            // words line up whether or not their row has it.
+            const float dot_w = std::round(16 * s);
+            const auto dot_room = [&](const std::string& column) {
+              const auto found = column_of.find(column);
+              return found != column_of.end() && found->second->contains("dot") && (*found->second)["dot"].is_string()
+                         ? dot_w
+                         : 0.0f;
+            };
             // Each slot as wide as its column's widest words, label or cell, where the room allows (D262): a narrow
             // column takes what it needs, the wider ones share what is left, and room to spare goes to all alike. The
             // slots follow the rows held, so a live table's may widen as a wider value comes.
@@ -10104,7 +10112,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   const std::string words = slot_words(rows[r], k);
                   const std::string tag = rows[r].is_object() ? tag_of(rows[r], text_columns[k]) : std::string();
                   const float chip = (tag.empty() ? 0.0f : chip_width(tag) + (words.empty() ? 0.0f : std::round(8 * s))) +
-                                     (tone_of(rows[r], text_columns[k], "dot") ? dot_w : 0.0f);
+                                     dot_room(text_columns[k]);
                   need[k - 1] = std::max(need[k - 1], std::ceil(c.width(words, TypeRole::ui_sm) + chip) + slot_gap(k));
                 }
               }
@@ -10168,15 +10176,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             struct CellTones {  // a dot's before the words, and the chip's (D400)
               std::optional<Colour> dot;
               std::optional<Colour> tag;
+              float room = 0;  // the dot's
             };
             const auto tagged_text = [&](const std::string& words, const std::string& tag, TypeRole role, float x,
                                          float ty, float w, Colour ink, bool right, const CellTones& tones = {}) {
               const float gap = std::round(8 * s);
               const float all_x = x;
-              if (tones.dot) {
-                x += dot_w;
-                w -= dot_w;
-              }
+              x += tones.room;
+              w -= tones.room;
               const float lh = std::round(line_height(role, s));
               const CellLines cell = cell_lines(words, tag, role, w);
               const float chip_w = chip_width(tag) <= w ? chip_width(tag) : 0;
@@ -10216,7 +10223,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               tagged_text(words, tag, TypeRole::ui_sm, sx, ty, w, ink, k < text_numeric.size() && text_numeric[k], tones);
             };
             const auto tones_of = [&](const Json& line, const std::string& column) {
-              return CellTones{tone_of(line, column, "dot"), tone_of(line, column, "tag_tone")};
+              return CellTones{tone_of(line, column, "dot"), tone_of(line, column, "tag_tone"), dot_room(column)};
             };
             const auto draw_heads = [&](float top) {
               const float hy = top + std::round(6 * s);
@@ -10280,12 +10287,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 return lines > 1 ? static_cast<float>(lines - 1) * lh : 0.0f;
               };
               const CellTones label_tones = text_columns.empty() ? CellTones{} : tones_of(line, text_columns[0]);
-              float extra = grown(cell_lines(label, label_tag, lead_role, label_room - (label_tones.dot ? dot_w : 0)).count(),
+              float extra = grown(cell_lines(label, label_tag, lead_role, label_room - label_tones.room).count(),
                                   std::round(line_height(lead_role, s)));
               if (slotted) {
                 for (std::size_t k = 1; k < cells.size(); ++k) {
                   if (!cells[k].empty() && slot_room(k) > 0) {
-                    const float dotted = tone_of(line, text_columns[k], "dot") ? dot_w : 0.0f;
+                    const float dotted = dot_room(text_columns[k]);
                     extra = std::max(extra, grown(cell_lines(cells[k], tag_of(line, text_columns[k]), TypeRole::ui_sm,
                                                              slot_room(k) - dotted).count(), small_lh));
                   }

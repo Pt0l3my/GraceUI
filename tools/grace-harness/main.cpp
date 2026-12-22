@@ -12,7 +12,8 @@
 // example mod finding GraceUI by name), "copies" (two copies asked at once), "copy-beside-mod" and
 // "copy-beside-mod-reversed" (a mod beside a second copy, each way round, D240), "found-by-scan" and "found-by-path"
 // (the example finding a renamed copy, and GraceUI's own folder), "anti-cheat" and "anti-cheat-parent" (a simulated hit
-// by each clause) each need a process whose first GraceUI_RequestApi is theirs; "panels" (S10.4.c: panels and draw lists,
+// by each clause), "anti-cheat-asked-again" and "anti-cheat-unknown" (a list Windows refuses, D401) each need
+// a process whose first GraceUI_RequestApi is theirs; "panels" (S10.4.c: panels and draw lists,
 // textures, faces and glyph tables, input through ABI 1 and providers, with the second example mod) one whose
 // warm-up comes after its mods have registered their faces.
 #define DIRECTINPUT_VERSION 0x0800
@@ -840,6 +841,7 @@ struct GraceUi {
   decltype(&GraceUI_Test_GetDesktop) get_desktop = nullptr;  // G46
   decltype(&GraceUI_Test_GetWindow) get_window = nullptr;
   decltype(&GraceUI_Test_SetAntiCheatRecheck) set_anti_cheat_recheck = nullptr;
+  decltype(&GraceUI_Test_RefuseModuleLists) refuse_module_lists = nullptr;
   decltype(&GraceUI_Test_MenuShows) menu_shows = nullptr;
   decltype(&GraceUI_Test_MenuPage) menu_page = nullptr;
   decltype(&GraceUI_Test_InitStep) init_step = nullptr;
@@ -904,6 +906,7 @@ struct GraceUi {
     get_desktop = function_of<decltype(get_desktop)>(module, "GraceUI_Test_GetDesktop");
     get_window = function_of<decltype(get_window)>(module, "GraceUI_Test_GetWindow");
     set_anti_cheat_recheck = function_of<decltype(set_anti_cheat_recheck)>(module, "GraceUI_Test_SetAntiCheatRecheck");
+    refuse_module_lists = function_of<decltype(refuse_module_lists)>(module, "GraceUI_Test_RefuseModuleLists");
     menu_shows = function_of<decltype(menu_shows)>(module, "GraceUI_Test_MenuShows");
     menu_page = function_of<decltype(menu_page)>(module, "GraceUI_Test_MenuPage");
     init_step = function_of<decltype(init_step)>(module, "GraceUI_Test_InitStep");
@@ -913,6 +916,7 @@ struct GraceUi {
     get_pairing_code = function_of<decltype(get_pairing_code)>(module, "GraceUI_Test_GetPairingCode");
     set_network_addresses = function_of<decltype(set_network_addresses)>(module, "GraceUI_Test_SetNetworkAddresses");
     return pad_state != nullptr && get_hook_lead != nullptr && get_server != nullptr && get_heap_guard != nullptr && heap_guard_probe != nullptr && get_pairing_code != nullptr && set_network_addresses != nullptr && get_menu != nullptr && get_setting != nullptr && get_topic != nullptr &&
+           refuse_module_lists != nullptr &&
            get_menu_bounds != nullptr && set_anti_cheat_recheck != nullptr && menu_shows != nullptr && menu_page != nullptr &&
            get_desktop != nullptr && get_window != nullptr &&
            init_step != nullptr &&
@@ -10017,7 +10021,11 @@ void run_settings(const std::wstring& dll) {
 // module re-check while the server runs, closes the browser view's server for the rest of the session, whatever a space
 // asks; the menu stays. Run from the build's GraceUI folder, as pages is, so that the server can start.
 
-void run_anti_cheat_later(const std::wstring& dll, bool recheck) {
+enum class Later { flag, recheck, recheck_refused };
+
+void run_anti_cheat_later(const std::wstring& dll, Later later_hit) {
+  const bool recheck = later_hit != Later::flag;
+  const bool refused = later_hit == Later::recheck_refused;
   using grace::protocol::Json;
   Game game(false);
   GraceUi grace;
@@ -10059,7 +10067,11 @@ void run_anti_cheat_later(const std::wstring& dll, bool recheck) {
   const GraceUiTestServer started = wait_server(1);
   const char* said = nullptr;
   GraceUiStatus flagged = GRACEUI_OK;
-  if (recheck) {
+  if (refused) {
+    grace.refuse_module_lists(UINT32_MAX);  // Windows gives no list, now or in 200 ms (D401)
+    said = "GraceUI's module re-check could not rule out an anti-cheat: the browser view is closed for the rest of the "
+           "session";
+  } else if (recheck) {
     grace.set_anti_cheat_names(L"grace-harness", nullptr);  // this program's own module: the re-check finds it
     said = "GraceUI's module re-check found an anti-cheat: the browser view is closed for the rest of the session";
   } else {
@@ -10091,10 +10103,15 @@ void run_anti_cheat_later(const std::wstring& dll, bool recheck) {
   const GraceUiTestMenu menu = menu_after(game, grace, 0);
   check(registered == GRACEUI_OK && started.running == 1 && flagged == GRACEUI_OK && stopped.running == 0 &&
             grace.logged(said) && cleared == GRACEUI_OK && after.running == 0 && menu.open == 1 && menu.off == 0,
-        recheck ? "anti-cheat later: the module re-check" : "anti-cheat later: a provider's flag",
+        refused   ? "anti-cheat later: a re-check with no answer"
+        : recheck ? "anti-cheat later: the module re-check"
+                  : "anti-cheat later: a provider's flag",
         "the server ran (%u), then %s: running %u; the log %s; the flag cleared (%s), a second browser space (%s), "
         "60 frames: running %u; the menu still opens (%u)",
-        started.running, recheck ? "a re-check of 200 ms found this program's module" : "the provider's flag",
+        started.running,
+        refused   ? "a re-check of 200 ms got no list of the modules"
+        : recheck ? "a re-check of 200 ms found this program's module"
+                  : "the provider's flag",
         stopped.running, grace.logged(said) ? "says so" : "DOES NOT SAY SO", status_name(cleared),
         status_name(later_registered), after.running, menu.open);
   press(game.window(), VK_F5, kScanF5);
@@ -14681,6 +14698,37 @@ void run_anti_cheat_parent(const std::wstring& dll) {
   grace.print_log();
 }
 
+// A list of the modules Windows refuses (D401): for a moment, as it can while a module loads, and it is asked for
+// again; or for good, and GraceUI keeps to its notices, for it could not rule an anti-cheat out.
+void run_anti_cheat_refused(const std::wstring& dll, bool for_good) {
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  grace.refuse_module_lists(for_good ? UINT32_MAX : 5);
+  const DWORD start = GetTickCount();
+  const GraceUiApi1* table = grace.table();
+  const DWORD took = GetTickCount() - start;
+  const GraceUiTestState state = grace.state();
+  const std::vector<GraceUiTestNotice> notices = grace.notices();
+  const bool said = !notices.empty() && notices[0].owner == 0 && notices[0].tone == GRACEUI_TONE_WARNING &&
+                    std::strstr(notices[0].text, "could not check for anti-cheat") != nullptr;
+  const Connected mod = table != nullptr ? connect(table, request_for("abi-banner")) : Connected{};
+  const bool logged = grace.logged("could not list the process's modules (error 299)");
+  const bool kept_off = state.notice_only == 1 && state.anti_cheat == GRACEUI_TEST_ANTI_CHEAT_UNKNOWN && said &&
+                        logged && mod.status == GRACEUI_INACTIVE &&
+                        mod.answer.reason == GRACEUI_INACTIVE_ANTI_CHEAT && took >= 200;
+  const bool went_on = state.notice_only == 0 && state.anti_cheat == GRACEUI_TEST_ANTI_CHEAT_NONE && !said && !logged &&
+                       mod.status == GRACEUI_OK && took >= 50;
+  check(table != nullptr && (for_good ? kept_off : went_on),
+        for_good ? "anti-cheat not ruled out" : "anti-cheat asked again",
+        "the module list refused %s: the first request took %lu ms, notice-only %u (clause %u), connect answered %s; "
+        "GraceUI's own notice: \"%s\"",
+        for_good ? "every time" : "5 times", static_cast<unsigned long>(took), state.notice_only, state.anti_cheat,
+        status_name(mod.status), notices.empty() ? "" : notices[0].text);
+  grace.print_log();
+}
+
 std::wstring this_program() {
   wchar_t program[MAX_PATH];
   const DWORD length = GetModuleFileNameW(nullptr, program, MAX_PATH);
@@ -15070,6 +15118,10 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"anti-cheat-parent") {
     std::printf("-- scenario: an anti-cheat hit by the parent clause\n");
     run_anti_cheat_parent(dll);
+  } else if (scenario == L"anti-cheat-asked-again" || scenario == L"anti-cheat-unknown") {
+    std::printf("-- scenario: Windows refuses the list of the modules, %s (D401)\n",
+                scenario == L"anti-cheat-unknown" ? "every time" : "5 times");
+    run_anti_cheat_refused(dll, scenario == L"anti-cheat-unknown");
   } else if (scenario == L"decoy-window") {
     std::printf("-- scenario: a larger window found first, then the swap chain's\n");
     run_decoy_window(dll);
@@ -15093,10 +15145,13 @@ int wmain(int argc, wchar_t** argv) {
     run_page_shots(dll);
   } else if (scenario == L"anti-cheat-flag") {
     std::printf("-- scenario: a provider's anti-cheat flag closes the browser view for the session (§7.2 item 1)\n");
-    run_anti_cheat_later(dll, false);
+    run_anti_cheat_later(dll, Later::flag);
   } else if (scenario == L"anti-cheat-recheck") {
     std::printf("-- scenario: the module re-check closes the browser view for the session (§7.2 item 1)\n");
-    run_anti_cheat_later(dll, true);
+    run_anti_cheat_later(dll, Later::recheck);
+  } else if (scenario == L"anti-cheat-recheck-refused") {
+    std::printf("-- scenario: a module re-check with no answer closes the browser view for the session (D401)\n");
+    run_anti_cheat_later(dll, Later::recheck_refused);
   } else if (scenario == L"menu-away") {
     std::printf("-- scenario: the menu across an Alt+Tab, and Tab in it (G40, G41)\n");
     run_menu_away(dll);
@@ -15274,7 +15329,8 @@ int wmain(int argc, wchar_t** argv) {
       for (const wchar_t* child_scenario :
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
-            L"anti-cheat-parent", L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
+            L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
+            L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
@@ -15287,6 +15343,7 @@ int wmain(int argc, wchar_t** argv) {
       run(L"pages", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"anti-cheat-flag", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"anti-cheat-recheck", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
+      run(L"anti-cheat-recheck-refused", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"pairing", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // G9: the app's page
       run(L"free-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D234
       run(L"hello-space", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D283

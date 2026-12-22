@@ -300,8 +300,9 @@ function columnMin(): number {
   return columnMinPx;
 }
 
-/** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). */
-function CellWords({ row, column }: { row: JsonObject; column: JsonObject }) {
+/** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). In a table's
+ * line (`lined`) a dot's room is kept where its row has none, so that the column's words line up. */
+function CellWords({ row, column, lined = false }: { row: JsonObject; column: JsonObject; lined?: boolean }) {
   const dot = toneOf(row, column, "dot");
   const tone = toneOf(row, column, "tone");
   const tag = tagWords(row, column);
@@ -309,7 +310,8 @@ function CellWords({ row, column }: { row: JsonObject; column: JsonObject }) {
   const words = text(row[text(column.id) ?? ""]);
   return (
     <>
-      {dot !== null && <span class={`cell-dot tone--${dot}`} aria-hidden="true" />}
+      {dot !== null ? <span class={`cell-dot tone--${dot}`} aria-hidden="true" />
+        : lined && typeof column.dot === "string" && <span class="cell-dot cell-dot--none" aria-hidden="true" />}
       {tone !== null ? <span class={`tone--${tone}`}>{words}</span> : words}
       {tag !== null && <>{" "}<span class={`tag tag--cell${tagTone !== null ? ` tone--${tagTone}` : ""}`}>{tag}</span></>}
     </>
@@ -579,7 +581,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                 if (sw === null) {
                   return (
                     <td key={id} class={c.numeric === true ? "num" : undefined}>
-                      <CellWords row={r} column={c} />
+                      <CellWords row={r} column={c} lined />
                       {at === leadAt && below()}
                     </td>
                   );
