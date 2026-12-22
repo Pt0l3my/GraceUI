@@ -11316,6 +11316,19 @@ void run_menu_away(const std::wstring& dll) {
   check(after_danger.open == 0 && after_input.holder_kind == 0, "menu away: danger while away closes it",
         "after danger while away and the focus's return: menu %s, holder %u",
         after_danger.open == 1 ? "OPEN AGAIN" : "closed", after_input.holder_kind);
+
+  // 5. The application told it is behind, then in front, and no WM_SETFOCUS with it: nothing opens behind, and the menu
+  // opens again in front (D378).
+  SendMessageW(window, WM_ACTIVATEAPP, FALSE, 0);
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+  const bool behind = grace.menu().open == 1;
+  SendMessageW(window, WM_ACTIVATEAPP, TRUE, 0);
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+  const bool in_front = grace.menu().open == 1;
+  check(!behind && in_front, "menu away: no menu behind, and one in front again without a focus message (D378)",
+        "F5 after WM_ACTIVATEAPP off: %s; after it on: %s", behind ? "OPEN" : "closed", in_front ? "open" : "CLOSED");
 }
 
 // ---- G42: the menu's focus ring shows after a key or the pad and goes with the mouse; the focus stays. Read from the

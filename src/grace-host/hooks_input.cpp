@@ -521,6 +521,10 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
     case WM_ACTIVATEAPP:
       if (wparam == FALSE) {
         lost_focus(now);
+      } else {
+        // In front again, whether or not WM_SETFOCUS follows: a game that keeps its focus to itself must not leave the
+        // menu shut for good (D378).
+        input::set_in_front(true);
       }
       return out;
     case WM_SIZE:
