@@ -2967,9 +2967,9 @@ void PageView::rebuild() {
   }
   page_focus_ = std::min(page_focus_, focus_.empty() ? std::size_t{0} : focus_.size() - 1);
   rail_focus_ = std::min(rail_focus_, rail_.empty() ? std::size_t{0} : rail_.size() - 1);
-  if (map_focus_pending_ && scope_ == Scope::page) {
+  if (map_focus_pending_) {
     // Opened by a page key (D306), or a page that starts with a picture (D381), and no key or press has moved focus
-    // since: its first map or graph, once it is published.
+    // since: its first map or graph, once it is published; with focus on the rail still, for when it moves in.
     for (std::size_t i = 0; i < focus_.size(); ++i) {
       if (focus_[i].kind == FocusKind::map || focus_[i].kind == FocusKind::graph) {
         page_focus_ = i;
@@ -5924,8 +5924,10 @@ Action PageView::open_index(std::size_t index, Scope scope) {
     st.draft.clear();  // a draft lives in the view that asked, while its page is open (proposal 0010 §3.3)
     st.notice.clear();
   }
+  map_focus_pending_ = false;
   rebuild();
   focus_first_control();
+  await_picture();
   focus_master_on_open();
   settle_expected();  // a save's choice, if its row is listed now (D218)
   rail_focus_ = rail_index_of_page();

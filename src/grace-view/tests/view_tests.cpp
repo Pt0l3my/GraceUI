@@ -5461,6 +5461,14 @@ TEST_CASE("a page that starts with a graph waits for it at its top, not scrolled
   CHECK(graph.row.h > 0);
   CHECK(graph.row.y > 0);
   CHECK(graph.row.bottom() <= 720);
+  // Turned to, by Page Down, as opened: the same.
+  PageView turned = year(false);
+  REQUIRE(turned.open("demo.map"));
+  press(turned, Key::next_page);
+  REQUIRE(turned.page() == "demo.year");
+  CHECK(turned.focused().rfind("section:", 0) == 0);
+  publish(turned);
+  CHECK(turned.focused() == "graph:year");
   // A key pressed first: the player's own place stands.
   PageView moved = year(false);
   press(moved, Key::down);
