@@ -3096,6 +3096,26 @@ past one frame. Your K39 is built too: the scoped graph.
   document has a field.
 - **The focus ring** (D386) stands 8 px clear of a section's label and of a tab at the sides, where it touched their
   letters.
-- **For EldenNet.** Nothing to change in your pages. An in-game golden drawn with focus on a section's label or a tab has
-  one line changed, its ring's `stroke gold.hi`: write them anew at the pin. A key script that goes ↓ through a tab of
-  an editor with no fields meets no editor's stops there now.
+- **For EldenNet.** Nothing to change in your pages. An in-game golden drawn with focus on a section's label or a tab
+  has one line changed, its ring's `stroke gold.hi`: write them anew at the pin. A key script that goes ↓ through a tab
+  of an editor with no fields meets no editor's stops there now.
+
+## 175. One row for a category's only page, and pages in the menu's search (2026-12-22, D387, D388; 0.2.145)
+
+- **What changed.** Home, Docs and Content packs each stood twice on the open rail, the category and its one page of the
+  same name. Each is now one row in both views, the page's own, drawn where and as the category's was and marked as an
+  open page's. Enter or a press opens the page and goes into it. In a narrow window its mark opens the page, with no
+  flyout of one.
+- **What did not.** Links, Related, Page Up and Page Down go to the page as before, and the space check lists the rail
+  as it did. Protocol 1.32 and ABI 1.20 are unchanged. A category that gains a second page, or whose page has another
+  name, has its own row again: nothing to declare.
+- **Search in game finds pages** (D388). It found settings alone, though its field says "Search pages and settings":
+  "memories" or "docs" found nothing. It now finds what the browser's search finds, in the same order: a page by its
+  name first, then settings by label, synonym or key, then by help, and pages by description.
+- **Its names.** In game its stop is `rail:<page id>`, as any page's: `rail:home`, `rail:docs` and `rail:content`, which
+  your category ids share. In the structure dump it is `rail:page:home` alone, `selected` when open, where
+  `rail:category:home` and `rail:page:home` were two lines.
+- **For EldenNet.** No key script changes. Of your 40 GraceUI cases at 1a6e31d9 one walks the rail, `EDITOR_KEYS`: from
+  System › Status past Docs and Content packs, closed, one row each before and now. All 40 pass, two of them with §173's
+  edits. The in-game goldens of Home, Docs and Content packs change, their rail having one row fewer: write them anew
+  at the pin. No other page's does.
