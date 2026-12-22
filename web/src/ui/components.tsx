@@ -22,6 +22,7 @@ import { PagingFoot, PagingTop, pagedKey, pagedWords, useOwnChoices, usePaged } 
 import { domId, filters } from "./view-state.ts";
 import { FRESH } from "../model/filter.ts";
 import { shareOf } from "../model/share.ts";
+import { columnsMoved, NOT_FITTED, tableFit, type TableFit } from "../model/table-fit.ts";
 import { MapView } from "./map-view.tsx";
 import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
@@ -315,9 +316,14 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // its columns would be narrower than table.column.min; the first stays, and so do a switch's and a row secret's,
   // whose controls are in the row. By the width its table has, measured as it changes. And one more at a time while the
   // table is wider than its card all the same (D390): a key's field or a long address needs more than the least width.
-  // Those stay moved until its width changes, so that no column comes and goes with its rows.
+  // With none left to move it scrolls sideways in a box of its own, and the page does not (a phone, G9).
+  const secretColumn = block.row_secret?.column;
+  const movable = allColumns.filter((c, i) => i > 0 && switchOf(c) === null && text(c.id) !== secretColumn);
   const [table, setTable] = useState<HTMLTableElement | null>(null);
-  const [room, setRoom] = useState<{ box: number; fixed: number } | null>(null);
+  const [fit, setFit] = useState<TableFit>(NOT_FITTED);
+  const moving = columnsMoved(fit, allColumns.length, movable.length, columnMin());
+  // Measured after every render, which may have drawn or taken away the mark column a moved column brings, and as its
+  // width changes: a measure asks for another render only while something is to be moved, so this ends (tableFit, D395).
   const measure = () => {
     const box = table?.parentElement;
     if (!table || !box) {
@@ -327,46 +333,21 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     for (const cell of table.querySelectorAll<HTMLElement>("th.table__mark, th.table__actions")) {
       fixed += cell.offsetWidth;
     }
-    setRoom((was) => (was?.box === box.clientWidth && was.fixed === fixed ? was : { box: box.clientWidth, fixed }));
+    const now = { box: box.clientWidth, fixed, table: table.offsetWidth, drawn: Number(table.dataset.moved ?? 0) };
+    setFit((was) => tableFit(was, now, allColumns.length, movable.length, columnMin()));
   };
+  const latest = useRef(measure);
+  latest.current = measure;
   useLayoutEffect(() => {
     const box = table?.parentElement;
-    if (!table || !box) {
+    if (!box) {
       return;
     }
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => latest.current());
     observer.observe(box);
     return () => observer.disconnect();
   }, [table]);
-  // The columns moved for the table's own width, at its card's width, and whether it is wider still with none left to
-  // move: it then scrolls sideways in a box of its own, and the page does not (a phone, G9).
-  const [wider, setWider] = useState({ box: 0, by: 0, scroll: false });
-  // And after every render, which may have drawn or taken away the mark column a moved column brings: more columns
-  // moved only ever widen it, so this settles at once.
-  useLayoutEffect(() => {
-    measure();
-    const box = table?.parentElement;
-    if (!table || !box) {
-      return;
-    }
-    if (wider.box !== box.clientWidth) {
-      setWider({ box: box.clientWidth, by: 0, scroll: false });
-    } else if (!wider.scroll && table.offsetWidth > box.clientWidth + 1) {
-      setWider(moving < movable.length ? { ...wider, by: wider.by + 1 } : { ...wider, scroll: true });
-    }
-  });
-  const secretColumn = block.row_secret?.column;
-  const movable = allColumns.filter((c, i) => i > 0 && switchOf(c) === null && text(c.id) !== secretColumn);
-  let moving = 0;
-  if (room !== null && room.box > 0) {
-    const min = columnMin();
-    for (let shown = allColumns.length; moving < movable.length && shown > 1; ++moving, --shown) {
-      if ((room.box - room.fixed) / shown >= min) {
-        break;
-      }
-    }
-    moving = Math.min(movable.length, moving + wider.by);
-  }
+  useLayoutEffect(measure);
   const moved = movable.slice(movable.length - moving);
   const columns = allColumns.filter((c) => !moved.includes(c));
   const drawerColumns = [...moved, ...labelled.filter((c) => c.drawer === true)];
@@ -443,7 +424,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={bar.order.length} set={bar.set} label=""
                           own={own} name={barName(block)} />}
       {paged && <PagingTop paged={paged} name={base} />}
-      {bar.order.length > 0 && <div class="table-box" data-scroll={wider.scroll ? "" : undefined}>
+      {bar.order.length > 0 && <div class="table-box" data-scroll={fit.scroll ? "" : undefined}>
         <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
         <thead>
           <tr>

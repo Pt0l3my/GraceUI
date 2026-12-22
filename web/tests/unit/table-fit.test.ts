@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// table-fit.test.ts: how many of a table's columns go into its rows' drawers (§4.2.5, D327, D390, D395).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { columnsMoved, NOT_FITTED, tableFit, WIDER_BY, type TableFit } from "../../src/model/table-fit.ts";
+
+const MIN = 96;
+
+/** A page's table drawn and measured until nothing changes: the fit, and how many times it was drawn. */
+function settle(box: () => number, columns: number, movable: number,
+                measures: (moving: number, box: number) => { fixed: number; table: number },
+                from: TableFit = NOT_FITTED): { fit: TableFit; moving: number; draws: number } {
+  let fit = from;
+  for (let draws = 1; ; ++draws) {
+    const moving = columnsMoved(fit, columns, movable, MIN);
+    const now = box();
+    const next = tableFit(fit, { box: now, drawn: moving, ...measures(moving, now) }, columns, movable, MIN);
+    if (next === fit) {
+      return { fit, moving, draws };
+    }
+    assert.ok(draws < 1000, "it never settles");
+    fit = next;
+  }
+}
+
+test("a table's last columns move while its columns would be narrower than the least width (D327)", () => {
+  const plain = (_: number, box: number) => ({ fixed: 0, table: box });
+  assert.equal(settle(() => 960, 10, 9, plain).moving, 0);
+  assert.equal(settle(() => 959, 10, 9, plain).moving, 1);
+  assert.equal(settle(() => 190, 10, 9, plain).moving, 9);  // the first stays
+  assert.equal(settle(() => 190, 10, 4, plain).moving, 4);  // and what cannot move
+  // Its mark and actions columns take their room first.
+  assert.equal(settle(() => 960, 10, 9, (_, box) => ({ fixed: 100, table: box })).moving, 2);
+});
+
+test("and while it is wider than its card all the same; with none left to move it scrolls in its box (D390)", () => {
+  // Each column shown needs 150 px, the first 300.
+  const wide = (moving: number, box: number) => ({ fixed: 0, table: Math.max(box, 300 + (5 - moving) * 150) });
+  assert.deepEqual(settle(() => 1200, 6, 5, wide).moving, 0);
+  assert.deepEqual(settle(() => 800, 6, 5, wide).moving, 2);
+  const least = settle(() => 280, 6, 5, wide);
+  assert.equal(least.moving, 5);
+  assert.equal(least.fit.scroll, true);
+  // Narrowed step by step it comes to what the width alone gives; widened, it is fitted afresh.
+  let fit = settle(() => 1200, 6, 5, wide).fit;
+  for (const box of [1000, 900, 700, 500, 420, 280, 600, 1200]) {
+    const next = settle(() => box, 6, 5, wide, fit);
+    assert.equal(next.moving, settle(() => box, 6, 5, wide).moving, `at ${box} px`);
+    assert.equal(next.fit.scroll, box === 280, `at ${box} px`);
+    fit = next.fit;
+  }
+});
+
+test("a card with no width is not measured: the page's own for a frame as a window narrows (0.2.146's freeze, D395)", () => {
+  const measures = () => ({ fixed: 51, table: 289 });
+  assert.deepEqual(settle(() => 0, 4, 3, measures), { fit: NOT_FITTED, moving: 0, draws: 1 });
+  const fitted = settle(() => 700, 4, 3, (_, box) => ({ fixed: 51, table: box })).fit;
+  assert.equal(tableFit(fitted, { box: 0, fixed: 51, table: 289, drawn: 0 }, 4, 3, MIN), fitted);
+});
+
+test("a scrollbar that a moved column takes away, and an unmoved one brings back, settles (D395)", () => {
+  // Under 3 moved the page is taller than the window, and its scrollbar takes 12 px of the card.
+  let drawn = 0;
+  const box = () => (drawn >= 3 ? 604 : 592);
+  const settled = settle(box, 8, 7, (moving, now) => {
+    drawn = moving;
+    return { fixed: 0, table: now < 600 && moving < 3 ? now + 40 : now };
+  });
+  assert.equal(settled.moving, 3);
+  assert.ok(12 < WIDER_BY);
+});
+
+test("whatever the measures, it settles, within a few draws a column (D395)", () => {
+  let seed = 20261222;
+  const random = (n: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % n;
+  };
+  let most = 0;
+  for (let round = 0; round < 20000; ++round) {
+    const columns = 1 + random(14);
+    const movable = random(columns);
+    const base = random(1400);
+    // Each count of columns moved has measures of its own, as unhelpful as chance makes them, the card's width too,
+    // by as much as a scrollbar.
+    const of = Array.from({ length: columns + 1 }, () => ({ fixed: random(300), over: random(3) === 0 ? random(400) : 0,
+                                                            bar: random(WIDER_BY + 1) }));
+    let at = 0;
+    const settled = settle(() => Math.max(0, base - (of[at]?.bar ?? 0)), columns, movable, (moving, box) => {
+      at = moving;
+      return { fixed: of[moving]?.fixed ?? 0, table: box + (of[moving]?.over ?? 0) };
+    });
+    most = Math.max(most, settled.draws);
+    assert.ok(settled.moving <= movable);
+  }
+  assert.ok(most <= 60, `the most draws: ${most}`);
+});

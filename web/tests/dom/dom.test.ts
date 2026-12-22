@@ -1666,6 +1666,37 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a table whose card has no width for a moment, as when a window narrows before the rail collapses, never holds " +
+       "the page's thread (D395; 0.2.146 froze)", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    let answered = true;
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      await page.locator(".table-box > .table").first().waitFor();
+      const width = async (px: string) => {
+        // Asked in one breath and answered in another: a thread that never comes back answers nothing.
+        const asked = page.evaluate((value) => {
+          for (const box of document.querySelectorAll<HTMLElement>(".table-box")) {
+            box.style.width = value;
+          }
+          return new Promise<boolean>((done) => setTimeout(() => done(true), 50));
+        }, px);
+        answered = await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), 8000))]);
+        assert.ok(answered, `the page answers with its tables ${px === "" ? "as wide as their card" : px} wide`);
+      };
+      const moved = () => page.locator(".table-box > .table").first().getAttribute("data-moved");
+      const before = await moved();
+      for (const px of ["0px", "", "1px", "0px", "120px", "0px", ""]) {
+        await width(px);
+      }
+      assert.equal(await moved(), before);  // and is laid out as it was
+    } finally {
+      if (answered) {
+        await close();  // a page that never answers would hold its close too
+      }
+    }
+  });
+
   test("a phone's window (D394): the top bar in two rows at 390 px, its icons named, and what opens over a page " +
        "within it", async () => {
     const { page, close } = await fresh(builtinSpaces());

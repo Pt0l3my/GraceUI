@@ -1115,6 +1115,23 @@ TEST_CASE("the holder's pointer (ABI 1.19): where it starts, the mouse dropped a
   CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_POINTER, std::strlen(GRACEUI_CAP_POINTER)) == 0);
 }
 
+TEST_CASE("notice-keys (ABI 1.21, D393): the cap of its minor alone, and a notice's text kept as the mod wrote it") {
+  graceui_mock_reset();
+  const Connected mod = connect("a-mod");
+  const GraceUiApi1* api = graceui_mock_api();
+  CHECK(api->has_cap(GRACEUI_CAP_NOTICE_KEYS, std::strlen(GRACEUI_CAP_NOTICE_KEYS)) == 1);
+  const char text[] = "Press {menu_key} to begin.";
+  GraceUiNotice notice{};
+  notice.size = sizeof notice;
+  notice.text = text;
+  notice.text_length = std::strlen(text);
+  CHECK(api->notice(mod.answer.consumer, &notice) == GRACEUI_OK);
+  graceui_mock_reset();
+  graceui_mock_set_minor(20);
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_NOTICE_KEYS, std::strlen(GRACEUI_CAP_NOTICE_KEYS)) == 0);
+  graceui_mock_reset();
+}
+
 TEST_CASE("open_page (ABI 1.20): GraceUI's menu on one of the mod's pages, its holder handing input over") {
   graceui_mock_reset();
   const GraceUiApi1* api = graceui_mock_api();
