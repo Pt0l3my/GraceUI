@@ -1642,8 +1642,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           }
         }
       }
-      // A flow (D278) is outside the rail: each of its steps, its marks in one row and the current one's name under them
-      // (D396), its buttons' words whole.
+      // A flow (D278) is outside the rail: each of its steps, its marks in one row and the current one's name under
+      // them (D396), its buttons' words whole.
       await openFlow(page, host);
       const setup = everyPage().flatMap((s) => s.pages.pages).find((p) => p.id === "demo.setup");
       const steps = (setup?.tabs ?? []).map((t) => t.id);

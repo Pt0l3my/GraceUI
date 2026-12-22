@@ -16,7 +16,7 @@ async function railIs(page: PwPage, collapsed: boolean): Promise<void> {
   throw new Error(`the rail ${collapsed ? "did not collapse" : "stayed collapsed"} in 20 s`);
 }
 
-/** What runs past the window's side at 390 and at 320 px wide (WCAG 2.2's reflow width), and what a button breaks inside a
+/** What runs past the window's side at 390 and at 320 px wide (WCAG 2.2's reflow width), and any button that breaks a
  * word, named; the window put back. */
 export async function sideways(page: PwPage): Promise<string[]> {
   const was = page.viewportSize();

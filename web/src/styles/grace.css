@@ -3173,7 +3173,7 @@ button.lives-in, button.link, button.quick__home {
     max-width: calc(100% - 32px - var(--space-8));
   }
 
-  /* A flow's steps as one row of marks, the current one's name under them (D396); the others' names are still theirs. */
+  /* A flow's steps as one row of marks, the current one's name under them (D396); the others keep their names. */
   .flow-steps {
     gap: var(--space-8) var(--space-12);
   }
@@ -3294,7 +3294,7 @@ button.lives-in, button.link, button.quick__home {
     max-width: 100%;
   }
 
-  /* A button's words may take two lines, whole: `anywhere` would let a row of buttons squeeze each to a letter's width. */
+  /* A button's words may take two lines, whole: `anywhere` would let a row of buttons squeeze each to a letter. */
   .button, .graph__step-label {
     white-space: normal;
     overflow-wrap: break-word;
