@@ -42,9 +42,9 @@ circle  gold.hi      1671, 277   18x18   clip1
 line    rule          365, 341 1490x1    clip1
 text    ink.hi        365, 357   47x28   clip1 glyphs 5 "Theme"
 stroke  edge         1505, 352  350x38   r3 w1 clip1
-fill    ground.3     1506, 353  173x36   r3 clip1
-text    gold.hi      1571, 359   42x25   clip1 glyphs 5 "Grace"
-text    ink.mute     1685, 359  160x25   clip1 glyphs 16 "Grace Clear (high contrast)"
+fill    ground.3     1506, 353  110x36   r3 clip1
+text    gold.hi      1540, 359   42x25   clip1 glyphs 5 "Grace"
+text    ink.mute     1622, 359  228x25   clip1 glyphs 24 "Grace Clear (high contrast)"
 fill    ground.2      340, 436 1540x310  r5 clip1
 stroke  rule          340, 436 1540x310  r5 w1 clip1
 text    gold          365, 456   67x20   clip1 glyphs 7 "Comfort"
@@ -114,17 +114,18 @@ text    ink.hi        365,1235  103x28   clip1 glyphs 10 "Pad pointer"
 fill    ground.well  1805,1235   50x28   r14 clip1
 stroke  edge         1805,1235   50x28   r14 w1 clip1
 circle  ink.mute     1809,1239   20x20   clip1
-fill    ground.2      340,1314 1540x175  r5 clip1
-stroke  rule          340,1314 1540x175  r5 w1 clip1
+fill    ground.2      340,1314 1540x190  r5 clip1
+stroke  rule          340,1314 1540x190  r5 w1 clip1
 text    gold          365,1334   67x20   clip1 glyphs 7 "Related"
 line    rule          365,1364 1490x1    clip1
 text    ink.hi        380,1378   66x28   clip1 glyphs 7 "Hotkeys"
 text    ink.mute      862,1379  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
 text    gold         1820,1378    9x28   clip1 glyphs 1 "→"
 line    rule          365,1419 1490x1    clip1
-text    ink.hi        380,1433  112x28   clip1 glyphs 11 "Browser view"
-text    ink.mute      862,1434  937x25   clip1 glyphs 90 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices paired."
-text    gold         1820,1433    9x28   clip1 glyphs 1 "→"
+text    ink.hi        380,1440  112x28   clip1 glyphs 11 "Browser view"
+text    ink.mute      862,1429  920x25   clip1 glyphs 88 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices "
+text    ink.mute      862,1454   59x25   clip1 glyphs 7 "paired."
+text    gold         1820,1440    9x28   clip1 glyphs 1 "→"
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   55x28   r3
 stroke  edge          340,1044   55x28   r3 w1

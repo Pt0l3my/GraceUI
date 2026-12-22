@@ -43,6 +43,7 @@ configure_file(${CMAKE_CURRENT_BINARY_DIR}/embedded.cpp.next ${CMAKE_CURRENT_BIN
 
 add_library(grace_dev_core STATIC
   cli.cpp
+  cut_words.cpp
   dump.cpp
   host.cpp
   island.cpp
@@ -54,7 +55,7 @@ add_library(grace_dev_core STATIC
 target_include_directories(grace_dev_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The layout tests' fake face (dump.h says why).
 target_include_directories(grace_dev_core PRIVATE ${CMAKE_SOURCE_DIR}/src/grace-view/tests)
-target_link_libraries(grace_dev_core PUBLIC grace_serve grace_protocol grace_pages grace_view grace_draw grace_pictures)
+target_link_libraries(grace_dev_core PUBLIC grace_serve grace_protocol grace_pages grace_view grace_draw grace_pictures grace_abi_rules)
 target_compile_definitions(grace_dev_core PUBLIC GRACE_DEV_VERSION="${PROJECT_VERSION}"
   GRACE_DEV_INCREMENT="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 gu_own_code(grace_dev_core)
@@ -77,6 +78,7 @@ gu_own_code(grace_dev)
 if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
   add_executable(grace_dev_tests
     tests/main.cpp
+    tests/cut_words_tests.cpp
     tests/dump_tests.cpp
     tests/host_tests.cpp
     tests/scenario_tests.cpp
@@ -90,6 +92,9 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
   target_compile_definitions(grace_dev_tests PRIVATE
     GRACE_FIXTURES="${CMAKE_SOURCE_DIR}/fixtures"
     GRACE_DEV_TESTS="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+  if(GU_FONTS_DIR AND NOT WIN32)  # GraceUI's own faces, for the words cut short (D380)
+    target_compile_definitions(grace_dev_tests PRIVATE GRACE_TEST_FONT_DIR="${GU_FONTS_DIR}")
+  endif()
   gu_own_code(grace_dev_tests)
   if(GRACEUI_UNIT_TESTS)
     add_test(NAME grace_dev_tests COMMAND grace_dev_tests)
@@ -102,6 +107,11 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     add_test(NAME grace_dev_cli_structure COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
       "-DARGS=--structure|demo|--increment|0.2" -DSTATUS=0
       -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/demo-structure.txt -P ${_gu_dev_cli})
+    # The words the game's menu cuts short (D380), as a consumer runs it: none on the demo's pages.
+    if(GU_FONTS_DIR)
+      add_test(NAME grace_dev_cli_cut_words COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
+        "-DARGS=--cut-words|demo|--fonts|${GU_FONTS_DIR}" -DSTATUS=0 -P ${_gu_dev_cli})
+    endif()
     add_test(NAME grace_dev_cli_bad_space COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
       "-DARGS=--space-dir|${CMAKE_CURRENT_SOURCE_DIR}/tests/bad-space" -DSTATUS=2
       "-DMATCH=the space folder 'bad-space': pages\\.json: pages\\[0\\]\\.help\\.steps: not a list" -P ${_gu_dev_cli})

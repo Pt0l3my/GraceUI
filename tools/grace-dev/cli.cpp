@@ -74,6 +74,8 @@ std::string_view usage() noexcept {
          "            [--speed X] [--loop] [--port N] [--web DIR] [--increment X.Y]\n"
          "  grace-dev --dump SPACE PAGE --size WxH [--scale S] [--theme grace|clear] [--space-dir DIR]...\n"
          "  grace-dev --structure SPACE [--increment X.Y] [--space-dir DIR]...\n"
+         "  grace-dev --cut-words SPACE --fonts DIR [--size WxH] [--scale S] [--plain-text] [--increment X.Y]\n"
+         "            [--space-dir DIR]...\n"
          "\n"
          "  --space ID         a built-in space: graceui or demo (with none given, both)\n"
          "  --space-dir DIR    an author's space: pages.json, settings.json, and topics.json and scenario.json if any\n"
@@ -92,6 +94,11 @@ std::string_view usage() noexcept {
          "  --structure SPACE  print every page's structure as the game's menu shows it, nothing published, to\n"
          "                     compare with the browser view's (check:space --structure), and exit (§9.3, U6)\n"
          "\n"
+         "  --cut-words SPACE  list the words the game's menu cuts short on every page of a space, its fixtures\n"
+         "                     published, and exit: page, room/whole width in pixels, words; 1 if there are any\n"
+         "  --fonts DIR        for --cut-words: GraceUI's fonts folder, for its faces' true widths\n"
+         "  --plain-text       for --cut-words: with GraceUI's Plain text on (ui.plain_text)\n"
+         "\n"
          "Stop it with Ctrl+C. It never prints a setting's value, a cookie or a ticket.\n";
 }
 
@@ -100,6 +107,8 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
   out.dump.ui_scale = default_ui_scale();
   bool serving_only = false;
   bool dump_only = false;
+  bool themed = false;
+  bool cut_only = false;
   bool increment_set = false;
   bool sized = false;
   for (std::size_t i = 0; i < args.size(); ++i) {
@@ -191,6 +200,21 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       }
       out.mode = Cli::Mode::structure;
       out.dump_space = args[++i];
+    } else if (flag == "--cut-words") {
+      if (!value()) {
+        return false;
+      }
+      out.mode = Cli::Mode::cut_words;
+      out.dump_space = args[++i];
+    } else if (flag == "--fonts") {
+      if (!value()) {
+        return false;
+      }
+      out.cut.fonts = path_from_utf8(args[++i]);
+      cut_only = true;
+    } else if (flag == "--plain-text") {
+      out.cut.plain = true;
+      cut_only = true;
     } else if (flag == "--size") {
       if (!value()) {
         return false;
@@ -224,11 +248,33 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
         return false;
       }
       out.dump.clear = theme == "clear";
+      themed = true;
       dump_only = true;
     } else {
       why = "not an option of grace-dev's: " + flag + " (--help lists them)";
       return false;
     }
+  }
+  if (out.mode == Cli::Mode::cut_words) {
+    if (serving_only || themed) {
+      why = "--cut-words takes --fonts, --size, --scale, --plain-text, --increment and --space-dir alone";
+      return false;
+    }
+    if (out.cut.fonts.empty()) {
+      why = "--cut-words needs --fonts DIR, GraceUI's fonts folder";
+      return false;
+    }
+    if (sized) {
+      out.cut.width = out.dump.width;
+      out.cut.height = out.dump.height;
+    }
+    out.cut.ui_scale = out.dump.ui_scale;
+    out.cut.increment = out.host.increment;
+    return true;
+  }
+  if (cut_only) {
+    why = "--fonts and --plain-text are for --cut-words";
+    return false;
   }
   if (out.mode == Cli::Mode::structure) {
     if (serving_only || dump_only) {
@@ -247,7 +293,7 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       return false;
     }
   } else if (dump_only) {
-    why = "--size, --scale and --theme are for --dump";
+    why = "--size, --scale and --theme are for --dump (--size and --scale for --cut-words too)";
     return false;
   }
   return true;

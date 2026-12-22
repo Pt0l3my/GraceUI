@@ -589,7 +589,8 @@ class PageView {
     Rect track;           // a slider's track
     Scope scope = Scope::page;
     std::size_t index = 0;     // into rail_ or focus_ (top: 0)
-    std::size_t segments = 0;  // a choice's
+    std::size_t segments = 0;  // a choice's, and where the first of them is in segment_rects_
+    std::size_t segment_first = 0;
     Rect value;                // a slider's value: a press there types one (D266)
     Rect reach;                // the rect grown about its centre to §3.12's 32 by 32 px, clipped as it is (D288); a
                                // link in running text keeps its own
@@ -939,6 +940,7 @@ class PageView {
   bool follow_ = true;          // keep focus in view; false once the wheel has scrolled, until a key moves focus
   float scale_ = 1;             // the last layout's effective scale
   std::vector<Hit> hits_;       // the last layout's
+  std::vector<Rect> segment_rects_;  // each choice's segments on the display, for its hit (D380)
   bool pointer_in_ = false;     // the pointer is over the menu: hover tints
   bool focus_shown_ = true;     // the focus ring is drawn (G42)
   bool pad_mode_ = false;       // the key hints as the pad's buttons (D242)
