@@ -2485,6 +2485,53 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a category whose only page has its own name is one row, and one mark that opens it (D387)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const pages = structuredClone(demo.pages);
+    const records = pages.categories.find((c) => c.id === "records")!;
+    records.pages = records.pages.filter((id) => id !== "demo.log");
+    pages.categories.splice(1, 0, { id: "logs", name: "Log", pages: ["demo.log"], icon: "book" } as never);
+    pages.pages.find((p) => p.id === "demo.log")!.category = "logs";
+    demo.pages = pages;
+    const rows = (page: PwPage) => page.locator(".rail [data-space='demo'] [data-rail]").evaluateAll((all) =>
+      all.map((e) => `${e.getAttribute("data-rail")}${e.getAttribute("aria-current") === "page" ? " current" : ""}`));
+    const { page, problems, close } = await fresh(spaces);
+    try {
+      const log = page.locator("[data-rail='page:demo.log']");
+      await log.waitFor();
+      assert.equal(await page.locator("[data-rail='category:logs']").count(), 0);
+      assert.equal(await log.getAttribute("aria-level"), "1");
+      assert.equal(await log.getAttribute("aria-expanded"), null);
+      assert.equal(await log.locator("svg[data-icon='book']").count(), 1);
+      // Enter opens it and goes to its heading, as any page's row; Lanterns folds.
+      await log.focus();
+      await page.keyboard.press("Enter");
+      await page.locator("main[data-page='demo.log']").waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === "page-title");
+      assert.deepEqual(await rows(page), ["category:lanterns", "page:demo.log current", "category:records"]);
+      // ↑ and ↓ pass it as a row, and ← and → stay on it: it has nothing to open or fold.
+      await log.focus();
+      for (const [key, at] of [["ArrowRight", "page:demo.log"], ["ArrowLeft", "page:demo.log"],
+                               ["ArrowUp", "category:lanterns"], ["ArrowDown", "page:demo.log"]] as const) {
+        await page.keyboard.press(key);
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-rail")), at, key);
+      }
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+    const narrow = await fresh(spaces, { width: 900, height: 700 });
+    try {
+      await narrow.page.locator(".mark[data-rail='page:demo.log']").click();
+      await narrow.page.locator("main[data-page='demo.log']").waitFor();
+      assert.equal(await narrow.page.locator(".flyout").count(), 0);
+      assert.equal(await narrow.page.locator(".mark[data-rail='page:demo.log']").getAttribute("aria-current"), "page");
+    } finally {
+      await narrow.close();
+    }
+  });
+
   test("a category's line icon before its name, gold on the open page's; none given, its initial and a kept place (D277)",
        async () => {
     const { page, close } = await fresh(builtinSpaces());

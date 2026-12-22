@@ -6,7 +6,7 @@
 // back to it, Enter opens (a category its first page, as grace-view does).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Category, Page } from "../protocol.ts";
-import { pageById, railOrder } from "../model/layout.ts";
+import { alonePage, pageById, railOrder } from "../model/layout.ts";
 import type { SpaceView } from "../model/session.ts";
 import { useSession } from "./context.ts";
 import { CategoryIcon, ChevronSide } from "./icons.tsx";
@@ -59,10 +59,16 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
   const items: Item[] = [];
   const categories = pages.categories.filter((category) => inPart(category, part));
   categories.forEach((category, c) => {
+    const list = categoryPages(view, category);
+    const alone = alonePage(category, list);
+    if (alone) {  // one row for the two, the page's (D387)
+      items.push({ key: `page:${alone.id}`, kind: "page", category, page: alone, level: 1, posinset: c + 1,
+                   setsize: categories.length });
+      return;
+    }
     items.push({ key: `category:${category.id}`, kind: "category", category, level: 1, posinset: c + 1,
                  setsize: categories.length });
     if (open === `${space}/${category.id}`) {
-      const list = categoryPages(view, category);
       list.forEach((page, p) => items.push({ key: `page:${page.id}`, kind: "page", category, page, level: 2,
                                              posinset: p + 1, setsize: list.length }));
     }
@@ -97,6 +103,9 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
       return;
     }
     if (item.page && session.open(space, item.page.id)) {
+      if (item.level === 1) {
+        expanded.value = `${space}/${item.category.id}`;  // the category open before folds, as for any other
+      }
       setActive(item.key);
       if (byKeyboard) {
         focusHeading();
@@ -110,7 +119,10 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
         const isCurrentCategory = item.kind === "category" && route?.space === space &&
           pageById(pages, route.page)?.category === item.category.id;
         const isOpen = open === `${space}/${item.category.id}`;
-        const classes = [item.kind === "category" ? "tree__category" : "tree__page"];
+        const classes = [item.level === 1 ? "tree__category" : "tree__page"];
+        if (item.kind === "page" && item.level === 1) {
+          classes.push("is-alone");
+        }
         if (isCurrentPage || isCurrentCategory) {
           classes.push("is-current");
         }
@@ -148,7 +160,7 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
                    }
                  } else if (e.key === "ArrowLeft") {
                    if (item.kind === "page") {
-                     focusKey(`category:${item.category.id}`);
+                     focusKey(item.level === 1 ? undefined : `category:${item.category.id}`);
                    } else if (isOpen) {
                      expanded.value = null;
                    }
@@ -161,7 +173,7 @@ function RailTree({ view, label, part = "all" }: { view: SpaceView; label: strin
                    e.preventDefault();
                  }
                }}>
-            {item.kind === "category" && withIcons && (
+            {item.level === 1 && withIcons && (
               <span class="tree__icon">{item.category.icon && <CategoryIcon icon={item.category.icon} />}</span>
             )}
             <span class="tree__label" data-focus-label="">
@@ -227,6 +239,32 @@ function RailMarks({ view, label, part = "all" }: { view: SpaceView; label: stri
         const list = categoryPages(view, category);
         const isCurrent = route?.space === space && pageById(pages, route.page)?.category === category.id;
         const flyId = domId("flyout", space, category.id);
+        const mark = (
+          <>
+            {category.icon
+              ? <span class="mark__icon" aria-hidden="true"><CategoryIcon icon={category.icon} /></span>
+              : <span class="mark__glyph" aria-hidden="true">{category.name.slice(0, 1)}</span>}
+            <span class="mark__name" aria-hidden="true">{category.name}</span>
+          </>
+        );
+        const alone = alonePage(category, list);
+        if (alone) {  // its mark is its page's: pressed, it opens it, with no flyout of one (D387)
+          return (
+            <li key={category.id} class="marks__item">
+              <button type="button" class={isCurrent ? "mark is-current" : "mark"} data-rail={`page:${alone.id}`}
+                      aria-label={category.name}
+                      aria-current={route?.space === space && route.page === alone.id ? "page" : undefined}
+                      onClick={() => {
+                        setFlyout(null);
+                        if (session.open(space, alone.id)) {
+                          focusHeading();
+                        }
+                      }}>
+                {mark}
+              </button>
+            </li>
+          );
+        }
         return (
           <li key={category.id} class="marks__item">
             <button type="button" class={isCurrent ? "mark is-current" : "mark"} data-rail={`category:${category.id}`}
@@ -239,10 +277,7 @@ function RailMarks({ view, label, part = "all" }: { view: SpaceView; label: stri
                         setFlyout(null);
                       }
                     }}>
-              {category.icon
-                ? <span class="mark__icon" aria-hidden="true"><CategoryIcon icon={category.icon} /></span>
-                : <span class="mark__glyph" aria-hidden="true">{category.name.slice(0, 1)}</span>}
-              <span class="mark__name" aria-hidden="true">{category.name}</span>
+              {mark}
             </button>
             {flyout === category.id && (
               <div class="flyout" id={flyId} role="group" aria-label={category.name}

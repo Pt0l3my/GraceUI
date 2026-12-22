@@ -513,8 +513,14 @@ class PageView {
     enum class Kind : std::uint8_t { category, page, head, foot, switcher };
     Kind kind;
     std::size_t index;  // into categories, pages, or the context's head or foot links
+    // A category's only page, of the category's own name: one row for the two (D387), the page's, drawn as a category's.
+    bool alone = false;
+    std::size_t of = 0;  // its category then
     bool category() const noexcept { return kind == Kind::category; }
     bool own_page() const noexcept { return kind == Kind::page; }
+    bool nested() const noexcept { return own_page() && !alone; }     // a page's row under its category's
+    bool top() const noexcept { return category() || alone; }         // a row of the categories'
+    std::size_t in() const noexcept { return alone ? of : index; }    // a top row's category
   };
   Action follow(const RailLink& link) const;
 

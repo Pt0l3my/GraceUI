@@ -1558,6 +1558,84 @@ Json& overview_blocks(Json& pages) { return pages["pages"][0]["sections"][0]["bl
 
 }  // namespace
 
+TEST_CASE("a category whose only page has its own name is one row of the rail, the page's (D387)") {
+  const auto log_alone = [](Json& pages) {  // Log out of Records, in a category of its own name between the other two
+    Json& records = pages["categories"][1];
+    records["pages"].erase(records["pages"].begin());
+    pages["categories"].insert(pages["categories"].begin() + 1,
+                               Json{{"id", "logs"}, {"name", "Log"}, {"pages", {"demo.log"}}, {"icon", "book"}});
+    for (Json& page : pages["pages"]) {
+      if (page["id"] == "demo.log") {
+        page["category"] = "logs";
+      }
+    }
+  };
+  const auto rows = [](const PageView& view) {
+    std::vector<std::string> out;
+    for (const PageView::Element& e : view.frame()) {
+      if (e.name.rfind("rail:", 0) == 0) {
+        out.push_back(e.name + (e.state.empty() ? "" : " " + e.state.front()));
+      }
+    }
+    return out;
+  };
+  const auto drawn = [](PageView& view, const Viewport& viewport) {
+    DisplayList list;
+    view.layout(viewport, test::fonts(), list);
+    std::size_t times = 0;
+    for (const Item& item : list.items) {
+      times += item.shape == Shape::text && item.rect.x < 200 &&
+                       std::string_view(list.text).substr(item.text_first, item.text_size) == "Log"
+                   ? 1 : 0;
+    }
+    return times;
+  };
+  PageView view = demo_edited(log_alone, "demo.overview");
+  CHECK(rows(view) == std::vector<std::string>{"rail:category:lanterns open", "rail:page:demo.overview selected",
+                                               "rail:page:demo.behaviour", "rail:page:demo.keepers", "rail:page:demo.log",
+                                               "rail:category:records"});
+  CHECK(drawn(view, Viewport{}) == 1);
+  // From the rail: ↓ past Lanterns' pages to it; Enter opens it and goes in, as any page's row.
+  press(view, Key::back);
+  REQUIRE(view.scope() == Scope::rail);
+  for (int i = 0; i < 8 && view.focused() != "rail:demo.log"; ++i) {
+    press(view, Key::down);
+  }
+  REQUIRE(view.focused() == "rail:demo.log");
+  press(view, Key::activate);
+  CHECK(view.page() == "demo.log");
+  CHECK(view.scope() == Scope::page);
+  // Open, it is still one row, the open one; Lanterns has folded, and ← and Esc come back to it.
+  CHECK(rows(view) == std::vector<std::string>{"rail:category:lanterns", "rail:page:demo.log selected",
+                                               "rail:category:records"});
+  CHECK(drawn(view, Viewport{}) == 1);
+  // Collapsed, its mark alone, with its name beside it while focus is there, and no flyout of one page.
+  const std::size_t on_page = drawn(view, Viewport{440, 360, 1.0f});  // the page's own title and section
+  press(view, Key::back);
+  CHECK(view.focused() == "rail:demo.log");
+  CHECK(drawn(view, Viewport{440, 360, 1.0f}) == on_page + 1);
+  const PageView::Bounds mark = view.bounds_of("rail:demo.log");
+  REQUIRE(mark.row.w > 0);
+  press(view, Key::down);
+  press(view, Key::activate);
+  CHECK(view.page() == "demo.festival");
+  view.layout(Viewport{440, 360, 1.0f}, test::fonts(), *std::make_unique<DisplayList>());
+  view.pointer(Pointer{Pointer::Kind::press, mark.row.x + 5, mark.row.y + 5});
+  CHECK(view.page() == "demo.log");
+  // Page Up and Page Down pass it in its place, and search finds it by its name.
+  press(view, Key::next_page);
+  CHECK(view.page() == "demo.festival");
+  press(view, Key::previous_page);
+  CHECK(view.page() == "demo.log");
+  // Another name, or a second page: a category and its pages, as ever.
+  PageView other = demo_edited([&](Json& pages) {
+    log_alone(pages);
+    pages["categories"][1]["name"] = "Logs";
+  }, "demo.log");
+  CHECK(rows(other) == std::vector<std::string>{"rail:category:lanterns", "rail:category:logs open",
+                                                "rail:page:demo.log selected", "rail:category:records"});
+}
+
 TEST_CASE("props.field and props.empty (D185, D186): a topic's member, and the space's words once it has spoken") {
   PageView view = demo_edited(
       [](Json& pages) { overview_blocks(pages)[0]["props"] = Json{{"field", "now"}, {"empty", "All quiet."}}; },
