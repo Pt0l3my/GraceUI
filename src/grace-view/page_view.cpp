@@ -5956,7 +5956,11 @@ bool PageView::read_on(int way, bool followed) {
       return false;
     }
     reach = next < stops_.size() ? stops_[next].bottom + margin - (scroll_ + room_.h) : scroll_most_ - scroll_;
-    if (next < stops_.size() ? reach <= far : reach <= 0) {
+    if (next == stops_.size() && reach <= 0) {
+      follow_ = followed;  // the page's end: it stays, whether or not its last stop is in sight
+      return true;
+    }
+    if (next < stops_.size() && reach <= far) {
       return false;
     }
   } else if (here.bottom <= scroll_) {
@@ -5971,7 +5975,11 @@ bool PageView::read_on(int way, bool followed) {
       return false;
     }
     reach = page_focus_ > 0 ? scroll_ - (stops_[page_focus_ - 1].top - margin) : scroll_;
-    if (page_focus_ > 0 ? reach <= far : reach <= 0) {
+    if (page_focus_ == 0 && reach <= 0) {
+      follow_ = followed;  // its top, likewise
+      return true;
+    }
+    if (page_focus_ > 0 && reach <= far) {
       return false;
     }
   }

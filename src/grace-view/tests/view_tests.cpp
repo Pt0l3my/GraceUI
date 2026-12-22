@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -2559,6 +2560,41 @@ TEST_CASE("↑ and ↓ read past a long table whose rows are no stops, and nothi
   CHECK(view.bounds_of(left).row.w > 0);
 }
 
+TEST_CASE("the page's end past its last stop, and its top before its first: ↓ and ↑ stay there (D383)") {
+  PageView view = demo_edited([](Json& pages) {  // the table last: nothing takes focus after its rows
+    for (Json& page : pages["pages"]) {
+      if (page["id"] == "demo.keepers") {
+        page["related"] = Json::array();
+        std::rotate(page["sections"].begin(), page["sections"].begin() + 1, page["sections"].end());
+      }
+    }
+  }, "demo.keepers");
+  Json keepers = kKeepers;
+  keepers["rows"] = Json::array();
+  for (int i = 0; i < 200; ++i) {
+    keepers["rows"].push_back({{"name", "Keeper " + std::to_string(i)}});
+  }
+  view.set_topic("lantern.keepers", keepers);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{}, test::fonts(), list); };
+  lay();
+  for (const Key key : {Key::down, Key::up}) {
+    for (int i = 0; i < 300; ++i) {
+      press(view, key);
+      lay();
+    }
+    const float there = view.scroll();
+    const std::string on = view.focused();
+    CHECK((key == Key::down ? there > 1000 : there == 0));
+    for (int i = 0; i < 3; ++i) {
+      press(view, key);
+      lay();
+      CHECK(view.scroll() == there);
+      CHECK(view.focused() == on);
+    }
+  }
+}
+
 TEST_CASE("a table's column labels stay at the page's top while its rows go by, covering nothing in use (D384)") {
   PageView view = loaded("demo", "demo.keepers");
   Json keepers = kKeepers;
@@ -2600,6 +2636,76 @@ TEST_CASE("a table's column labels stay at the page's top while its rows go by, 
   // A press on the labels is on nothing: what they cover takes none.
   for (float x = 300; x < 1900; x += 10) {
     CHECK(view.pointer(Pointer{Pointer::Kind::press, x, stuck + 4}).kind == Action::Kind::none);
+  }
+}
+
+TEST_CASE("a random walk over long lists and tables: from anywhere, ↓ and ↑ reach the page's ends (D382 to D384)") {
+  std::minstd_rand random(20261222);
+  const auto below = [&](std::uint32_t n) { return static_cast<std::uint32_t>(random() % n); };
+  for (const char* page : {"demo.keepers", "demo.lamps", "demo.handbook", "demo.log"}) {
+    PageView view = loaded("demo", page);
+    DisplayList list;
+    Viewport viewport{};
+    const auto lay = [&] { view.layout(viewport, test::fonts(), list); };
+    const auto rows_of = [&] {
+      const int count = std::array<int, 6>{0, 1, 3, 12, 60, 300}[below(6)];
+      Json rows = Json::array();
+      for (int i = 0; i < count; ++i) {
+        Json row = kKeepers["rows"][below(4)];
+        row["id"] = "k" + std::to_string(i);
+        row["place"] = below(5) == 0 ? "A long way along the wall, past the steps and the crane and the net loft" : "Near";
+        rows.push_back(std::move(row));
+      }
+      return rows;
+    };
+    for (int step = 0; step < 700; ++step) {
+      switch (below(12)) {
+        case 0: {
+          Json body = below(2) == 0 ? kKeepers : kLamps;
+          body["rows"] = rows_of();
+          view.set_topic(std::string_view(page) == "demo.keepers" ? "lantern.keepers" : "lantern.lamps", body);
+          break;
+        }
+        case 1:
+          viewport = Viewport{std::array<float, 3>{1920, 1280, 2560}[below(3)], std::array<float, 4>{1080, 640, 400, 1440}[below(4)],
+                              std::array<float, 3>{1.25f, 1.0f, 1.9f}[below(3)]};
+          break;
+        case 2:
+        case 3:
+          view.pointer(Pointer{Pointer::Kind::wheel, static_cast<float>(below(1920)), static_cast<float>(below(1080)),
+                               static_cast<float>(below(41)) - 20.0f});
+          break;
+        case 4:
+          view.pointer(Pointer{Pointer::Kind::press, static_cast<float>(below(1920)), static_cast<float>(below(1080))});
+          break;
+        default:
+          press(view, std::array<Key, 9>{Key::down, Key::down, Key::down, Key::up, Key::up, Key::right, Key::left,
+                                         Key::scroll_down, Key::back}[below(9)]);
+      }
+      if (std::string_view(view.page()) != page) {
+        view.open(page);
+      }
+      if (below(3) != 0) {
+        lay();  // presses may come before one
+      }
+    }
+    // From wherever that left it, on the page: ↓ to its end and ↑ to its top, each press moving something until then.
+    view.open(page);
+    press(view, Key::right);
+    lay();
+    for (const Key key : {Key::down, Key::up}) {
+      int presses = 0;
+      for (std::string was; presses < 3000; ++presses) {
+        const std::string now = view.focused() + "@" + std::to_string(view.scroll());
+        if (now == was) {
+          break;
+        }
+        was = now;
+        press(view, key);
+        lay();
+      }
+      CHECK(presses < 3000);
+    }
   }
 }
 
