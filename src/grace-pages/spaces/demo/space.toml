@@ -497,7 +497,7 @@ blocks = [{ kind = "component", component = "report_preview", topic = "lantern.r
 id = "signals"
 title = "Signals"
 description = "What the lamps said to the ships. Open one to read it whole."
-blocks = [{ kind = "component", component = "table", topic = "lantern.signals", props = { empty = "No signal sent yet." }, row_detail = { family = "lantern.signal", key = "id" }, filter_bar = { filters = [{ column = "kind", label = "Kind" }], sort = [{ key = "id", label = "Newest", direction = "descending" }] } }]
+blocks = [{ kind = "component", component = "table", topic = "lantern.signals", props = { empty = "No signal sent yet." }, filter_bar = { filters = [{ column = "kind", label = "Kind" }], sort = [{ key = "id", label = "Newest", direction = "descending" }] }, row_detail = { family = "lantern.signal", key = "id" } }]
 
 [[page]]
 id = "demo.festival"
