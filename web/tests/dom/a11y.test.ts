@@ -101,6 +101,9 @@ describe("the browser view's accessibility", { skip: built ? false : "build dist
         await page.keyboard.press("Escape");
 
         await openFromRail(page, "records", "demo.log");
+        await page.locator(".table--opens [data-drawer='s2']").click();
+        await page.locator(".drawer--document .doc").waitFor({ timeout: 5000 });
+        await audit("a row's document");
         await page.locator(".page__actions [data-action='clear']").click();
         await page.locator("dialog[open]").waitFor({ timeout: 5000 });
         await audit("a confirmation");

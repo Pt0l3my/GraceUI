@@ -1595,7 +1595,7 @@ TEST_CASE("a space's state components in game (D184): a key-value list, a check 
   // A live feed and a log tail, drawn in game since D257, and the lamp report's preview (D251). (And lantern.status on
   // every page, the Quick switches' bell, D252; and lantern.setup, the setup flow's state, D278.)
   CHECK(log.component_topics() == std::vector<std::string>{"lantern.status", "lantern.setup", "lantern.log",
-                                                           "lantern.signals", "lantern.journal", "lantern.report"});
+                                                           "lantern.journal", "lantern.report", "lantern.signals"});
   log.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
   CHECK(list.dump().find("Shown in the browser view.") == std::string::npos);
 }
@@ -4677,6 +4677,161 @@ TEST_CASE("a narrow in-game table moves its last columns into each row's drawer,
   three.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
   CHECK(item_with(list, "Night") != nullptr);
   CHECK_FALSE(move_to(three, "drawer:lantern.keepers/k1"));
+}
+
+namespace {
+
+// The demo's signals (protocol 1.33, D400): a table whose rows open a document.
+constexpr const char* kSignals = R"({"columns": [
+    {"id": "signal", "label": "Signal", "tag": "kind", "tag_tone": "kind_tone", "dot": "answer_tone"},
+    {"id": "ship", "label": "Ship"}, {"id": "first", "label": "First flash", "numeric": true, "tone": "first_tone"},
+    {"id": "answer", "label": "Answer", "tone": "answer_tone"}, {"id": "night", "label": "Night"}],
+  "rows": [
+    {"id": "s2", "signal": "Name yourself", "kind": "Question", "kind_tone": "kind6", "answer_tone": "ember",
+     "ship": "The Low Tide", "first": "2.9 s", "first_tone": "rot", "answer": "By the second lamp", "night": "59"},
+    {"id": "s1", "signal": "Storm by morning", "kind": "Warning", "kind_tone": "purple", "answer_tone": 7,
+     "ship": "Old Merriment", "first": "0.6 s", "answer": "Answered", "night": "58"},
+    {"id": "not a key", "signal": "Smudged", "ship": "Unread", "night": "57"}]})";
+
+constexpr const char* kSignal = R"({"title": "Name yourself", "blocks": [{"heading": "Sent"},
+    {"code": "NAME YOURSELF."}, {"column": true}, {"heading": "Answered"}, {"code": "THE LOW TIDE."}]})";
+
+}  // namespace
+
+TEST_CASE("a table's row opens its document under it, watched only while it is open (protocol 1.33, D400)") {
+  PageView view = loaded("demo", "demo.log");
+  view.set_topic("lantern.signals", Json::parse(kSignals));
+  const auto waiting = [](const std::string& dump) {  // the page's parts that say they are on their way
+    const std::string words = "Loading\u2026";
+    std::size_t n = 0;
+    for (std::size_t at = dump.find(words); at != std::string::npos; at = dump.find(words, at + 1)) {
+      ++n;
+    }
+    return n;
+  };
+  const std::size_t others = waiting(laid_out(view));
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s2"));
+  REQUIRE(move_to(view, "drawer:lantern.signals/s2"));
+  press(view, Key::activate);
+  CHECK(has(view.component_topics(), "lantern.signal/s2"));
+  CHECK(waiting(laid_out(view)) == others + 1);  // on its way
+  view.set_topic("lantern.signal/s2", Json::parse(kSignal));
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "NAME YOURSELF."));
+  CHECK(shows(dump, "THE LOW TIDE."));
+  CHECK(waiting(dump) == others);
+
+  // Another row: one open a table, the first let go of, and nothing kept of it for the next opening.
+  REQUIRE(move_to(view, "drawer:lantern.signals/s1"));
+  press(view, Key::activate);
+  CHECK(has(view.component_topics(), "lantern.signal/s1"));
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s2"));
+  CHECK_FALSE(shows(laid_out(view), "NAME YOURSELF."));
+  press(view, Key::back);  // Esc closes it, and stays on its row
+  CHECK(view.focused() == "drawer:lantern.signals/s1");
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s1"));
+  REQUIRE(up_to(view, "drawer:lantern.signals/s2"));
+  press(view, Key::activate);
+  dump = laid_out(view);
+  CHECK(waiting(dump) == others + 1);
+  CHECK_FALSE(shows(dump, "NAME YOURSELF."));
+
+  // A row whose key can't be a topic's opens nothing: no mark, no focus stop.
+  CHECK_FALSE(move_to(view, "drawer:lantern.signals/not a key"));
+  // Its row gone, so is its document.
+  Json fewer = Json::parse(kSignals);
+  fewer["rows"].erase(0);
+  view.set_topic("lantern.signals", fewer);
+  laid_out(view);
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s2"));
+}
+
+TEST_CASE("an opened row's document stands in two columns where each has room, one after the other elsewhere (D400)") {
+  PageView view = loaded("demo", "demo.log");
+  view.set_topic("lantern.signals", Json::parse(kSignals));
+  laid_out(view);
+  REQUIRE(move_to(view, "drawer:lantern.signals/s2"));
+  press(view, Key::activate);
+  view.set_topic("lantern.signal/s2", Json::parse(kSignal));
+  DisplayList list;
+  const auto lay = [&](float w, float h, float s) {
+    view.layout(Viewport{w, h, s}, test::fonts(), list);
+    view.layout(Viewport{w, h, s}, test::fonts(), list);
+    REQUIRE(item_with(list, "Sent") != nullptr);
+    REQUIRE(item_with(list, "Answered") != nullptr);
+    REQUIRE(item_with(list, "NAME YOURSELF.") != nullptr);
+    REQUIRE(item_with(list, "THE LOW TIDE.") != nullptr);
+  };
+  lay(1920, 2160, 1.25f);  // tall, for only the lines in view are drawn
+  // The second half beside the first, their headings on one line, neither past the other.
+  CHECK(item_with(list, "Sent")->rect.y == item_with(list, "Answered")->rect.y);
+  CHECK(item_with(list, "THE LOW TIDE.")->rect.x > item_with(list, "NAME YOURSELF.")->rect.x + 320 * 1.25f);
+  // What the row had no room for is above it, and the next row below both.
+  const Item* next = item_with(list, "Storm by morning");
+  REQUIRE(next != nullptr);
+  CHECK(next->rect.y > item_with(list, "THE LOW TIDE.")->rect.bottom());
+  lay(1024, 2160, 1.25f);
+  CHECK(item_with(list, "Answered")->rect.y > item_with(list, "NAME YOURSELF.")->rect.bottom());
+  CHECK(item_with(list, "Answered")->rect.x == item_with(list, "Sent")->rect.x);
+}
+
+TEST_CASE("a cell's words, its dot and its tag take the tones its row names, and no other word is a colour (D400)") {
+  PageView view = loaded("demo", "demo.log");
+  view.set_topic("lantern.signals", Json::parse(kSignals));
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const auto ink = [&](const char* words) {
+    const Item* item = item_with(list, words);
+    REQUIRE_MESSAGE(item != nullptr, words);
+    return item->colour;
+  };
+  CHECK(ink("2.9 s") == grace::tokens::Colour::rot);
+  CHECK(ink("By the second lamp") == grace::tokens::Colour::ember);
+  CHECK(ink("Question") == grace::tokens::Colour::graph_tone_6);
+  CHECK(ink("0.6 s") == grace::tokens::Colour::ink_body);     // none named
+  CHECK(ink("Warning") == grace::tokens::Colour::ink_mute);   // a word that is no tone
+  CHECK(ink("Answered") == grace::tokens::Colour::ink_body);  // not a word at all
+  // The dot before the first row's words alone, on their line, and the words clear of it.
+  const Item* words = item_with(list, "Name yourself");
+  const Item* plain = item_with(list, "Storm by morning");
+  REQUIRE(words != nullptr);
+  REQUIRE(plain != nullptr);
+  CHECK(words->rect.x == plain->rect.x + 16);
+  std::size_t dots = 0;
+  for (const Item& item : list.items) {
+    if (item.shape == Shape::circle && item.colour == grace::tokens::Colour::ember) {
+      ++dots;
+      CHECK(item.rect.x + 16 == words->rect.x);
+      CHECK(item.rect.y > words->rect.y);
+      CHECK(item.rect.bottom() < words->rect.bottom());
+    }
+  }
+  CHECK(dots == 1);
+}
+
+TEST_CASE("a description's row_detail names a family the space declares, on a table (D400)") {
+  const auto& s = test::space("demo");
+  const auto refused = [&](auto change) {
+    Json pages = Json::parse(s.pages);
+    for (Json& page : pages["pages"]) {
+      for (Json& section : page["sections"]) {
+        for (Json& block : section["blocks"]) {
+          if (block.contains("row_detail")) {
+            change(block);
+          }
+        }
+      }
+    }
+    PageView view;
+    std::string why;
+    const bool taken = view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                                 test::decoded<grace::protocol::SettingsDescription>(s.settings), why);
+    return taken ? std::string() : why;
+  };
+  CHECK(refused([](Json&) {}).empty());
+  CHECK(refused([](Json& block) { block["row_detail"]["family"] = "lantern.nowhere"; }).find("a row's detail") !=
+        std::string::npos);
+  CHECK_FALSE(refused([](Json& block) { block["component"] = "document"; }).empty());
 }
 
 TEST_CASE("a computed sentence wraps to its card in game, and a tile's unit is small after its value (D260)") {

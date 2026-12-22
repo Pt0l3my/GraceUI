@@ -8776,9 +8776,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       std::size_t code_n = 0;
       const float columns_top = y;
       float columns_end = y;
-      bool heads = true;  // at a column's head, where a heading needs no room above it
+      bool heads = true;  // at a column's head or straight after a section's heading, where one needs no room above it
       for (const DocBlock& b : doc.blocks) {
-        const bool at_head = std::exchange(heads, b.kind == DocBlock::Kind::column);
+        const bool at_head = std::exchange(heads, b.kind == DocBlock::Kind::column ||
+                                                      (b.kind == DocBlock::Kind::heading && b.level == 2));
         switch (b.kind) {
           case DocBlock::Kind::column:
             if (split) {
@@ -10312,7 +10313,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               c.line(row.x, row.y, row.w, Colour::rule);
               const float mark_w = lead_w;  // the mark's room on every row, so that the columns line up (D262)
               if (!drawer_id.empty()) {
-                c.chevron(row.x + std::round(5 * s), y + table_row_h / 2, drawer_shown ? Facing::up : Facing::down,
+                c.chevron(row.x + std::round(7 * s), y + table_row_h / 2, drawer_shown ? Facing::up : Facing::down,
                           Colour::ink_mute);
                 hit(row, Scope::page, focus_index(FocusKind::drawer, drawer_id));
                 if (page_focus(FocusKind::drawer, drawer_id)) {

@@ -93,6 +93,7 @@ filter:page.lightings.page.table/sort	Sort	Time
 filter:page.lightings.page.table/dir	Direction	Descending	
 filter:page.lightings.page.table/search	Find a keeper		
 section:report	Lamp report		
+section:signals	Signals		
 related:demo.overview	Overview		
 == demo demo.festival
 rail:category:lanterns	Lanterns		

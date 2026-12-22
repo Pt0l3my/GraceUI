@@ -312,6 +312,20 @@ class Seeded(unittest.TestCase):
         fx["lantern.lamp/a/b"] = {}
         self.expect("is not an object for one member of lantern.lamp", sp, desc, fx)
 
+    def test_rows_that_open_a_document(self):  # D400
+        def signals(sp):
+            return next(s for s in page(sp, "demo.log")["sections"] if s["id"] == "signals")["blocks"][0]
+        sp, desc, fx = demo()
+        self.assertEqual(signals(sp)["row_detail"], {"family": "lantern.signal", "key": "id"})
+        signals(sp)["row_detail"]["family"] = "lantern.signals"  # a topic, not a family
+        self.expect("a row's detail is a family the space declares", sp, desc, fx)
+        sp, desc, fx = demo()
+        signals(sp)["component"] = "live_feed"
+        self.expect("a row's detail goes on a table", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.handbook")["sections"][0]["blocks"][0]["row_detail"] = signals(sp)["row_detail"]
+        self.expect("a document block has its topic, and nothing else", sp, desc, fx)
+
     def test_slow_commands(self):  # D216
         sp, desc, fx = demo()
         sp["slow_commands"] = ["oil.steal"]
@@ -1064,6 +1078,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.log].sections[signals].blocks[1].row_detail: row_detail arrived in protocol 1.33, "
+            "after this page data's minor 23; build with --minor 33 or more, or leave it out, so that an older GraceUI "
+            "refuses the pages rather than lose it (D331, D264)",
             "demo: pages[demo.year].sections[year].blocks[1].component: component = \"graph\" arrived in protocol "
             "1.28, after this page data's minor 23; build with --minor 28 or more, or leave it out, so that an older "
             "GraceUI refuses the pages rather than lose it (D331, D264)",

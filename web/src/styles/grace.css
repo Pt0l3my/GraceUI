@@ -635,9 +635,18 @@ ul, ol {
 /* Rows that open a document (1.33, D400): a line each, close together, pressed anywhere, the open one's ground its own.
    A column with no room for its words goes into the drawer rather than on to a second line. */
 .table--opens > tbody > tr:not(.table__drawer) > td {
+  box-sizing: border-box;
   height: var(--size-row-compact);
+  padding-block: 0;
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
+}
+
+/* Its mark no taller than the line: the whole line is pressed. */
+.table--opens .table__drawer-toggle {
+  display: grid;
+  width: var(--space-32);
+  height: 28px;
 }
 
 .table--opens > thead > tr > th, .table--opens > tbody > tr:not(.table__drawer) > td {

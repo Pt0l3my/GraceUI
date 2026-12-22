@@ -10111,7 +10111,9 @@ void run_anti_cheat_later(const std::wstring& dll, bool recheck) {
 // pixels) leaves the pointer there instead of at the corner; GRACE_SHOTS_THEME (clear) starts GraceUI with that theme, as
 // a kept setting (D179), and removes the file after; GRACE_SHOTS_END=1 saves each page's end too, focus moved down to
 // it; GRACE_SHOTS_WHOLE=1 saves all of each page, the wheel turned until the frame stays as it was (page-2.bmp and on, at
-// most 12); GRACE_SHOTS_SIZE ("1280x800") is the window's size in place of 1920 by 1080. Run by name only.
+// most 12); GRACE_SHOTS_SIZE ("1280x800") is the window's size in place of 1920 by 1080; GRACE_SHOTS_PRESS ("DDDE") the
+// keys pressed on each page before its picture, D and U for down and up, L and R for left and right, E for Enter, such
+// as to open a table's row. Run by name only.
 
 std::string env_text(const char* name) {
   char value[1024];
@@ -10270,6 +10272,17 @@ void run_page_shots(const std::wstring& dll) {
         continue;
       }
       const std::string file = page + (tabs > 1 ? "-tab" + std::to_string(t + 1) : std::string()) + ".bmp";
+      for (const char key : env_text("GRACE_SHOTS_PRESS")) {
+        switch (key) {
+          case 'D': press(window, VK_DOWN, 0x50); break;
+          case 'U': press(window, VK_UP, 0x48); break;
+          case 'L': press(window, VK_LEFT, 0x4B); break;
+          case 'R': press(window, VK_RIGHT, 0x4D); break;
+          case 'E': press(window, VK_RETURN, 0x1C); break;
+          default: fatal("page-shots: GRACE_SHOTS_PRESS takes D, U, L, R and E alone");
+        }
+        settle();
+      }
       Frame shot = game.frame_and_read(kInputColour, PresentWith::present);
       save_shot(shot, file.c_str());
       shots += (shots.empty() ? "" : ", ") + file;
