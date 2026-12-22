@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -2378,6 +2379,334 @@ TEST_CASE("master and detail in game: a click on a row chooses it (D215)") {
   view.pointer(Pointer{Pointer::Kind::press, row.row.x + 10, row.row.y + 10});
   CHECK(view.chosen() == "fish-steps");
   CHECK(view.focused() == "item:lantern.lamps/fish-steps");
+}
+
+namespace {
+
+Json many_lamps(int count) {
+  Json rows = Json::array();
+  for (int i = 0; i < count; ++i) {
+    rows.push_back({{"id", "lamp-" + std::to_string(i)}, {"name", "Lamp " + std::to_string(i)}, {"place", "The wall"}});
+  }
+  return Json{{"columns", kLamps["columns"]}, {"rows", std::move(rows)}};
+}
+
+const Item* text_item(const DisplayList& list, std::string_view words) {
+  for (const Item& item : list.items) {
+    if (item.shape == Shape::text && std::string_view(list.text).substr(item.text_first, item.text_size) == words) {
+      return &item;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("a long list scrolls in a frame of its own beside its detail, which stays in sight (D382)") {
+  PageView view = loaded("demo", "demo.lamps");
+  view.set_topic("lantern.lamps", many_lamps(500));
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  const Item* title = text_item(list, "Lamps");
+  REQUIRE(title != nullptr);
+  const float title_y = title->rect.y;
+  const float tab_y = view.bounds_of("tab:lamp").row.y;
+  const std::size_t drawn = list.items.size();
+  CHECK(text_item(list, "Lamp 0") != nullptr);
+  CHECK(text_item(list, "Lamp 499") == nullptr);  // out of the frame: not drawn at all
+  CHECK(drawn < 200);
+  // ↓ far along the list: the row focused is in sight, and the page itself hasn't moved.
+  for (int i = 0; i < 300; ++i) {
+    press(view, Key::down);
+  }
+  CHECK(view.chosen() == "lamp-300");
+  view.layout(Viewport{}, test::fonts(), list);
+  const PageView::Bounds row = view.bounds_of("item:lantern.lamps/lamp-300");
+  REQUIRE(row.row.w > 0);
+  CHECK(row.row.bottom() < 1080 - 36);
+  CHECK(text_item(list, "Lamps")->rect.y == title_y);
+  CHECK(view.bounds_of("tab:lamp").row.y == tab_y);
+  CHECK(list.items.size() < 200);
+  // The rows beside it are whole or cut at the frame's edges, never drawn over the list's filters.
+  const PageView::Bounds search = view.bounds_of("filter:master:lantern.lamps/search");
+  for (int i = 290; i < 310; ++i) {
+    const PageView::Bounds other = view.bounds_of("item:lantern.lamps/lamp-" + std::to_string(i));
+    CHECK((other.row.w == 0 || other.row.y >= search.row.bottom()));
+  }
+  // The wheel over the list moves the list alone, to its ends, and it stays there; a key brings the row back.
+  view.pointer(Pointer{Pointer::Kind::wheel, row.row.x + 20, row.row.y + 5, -500});
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(text_item(list, "Lamp 499") != nullptr);
+  CHECK(view.bounds_of("item:lantern.lamps/lamp-300").row.w == 0);
+  CHECK(view.bounds_of("tab:lamp").row.y == tab_y);
+  CHECK(view.chosen() == "lamp-300");
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(text_item(list, "Lamp 499") != nullptr);
+  press(view, Key::down);
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(view.chosen() == "lamp-301");
+  CHECK(view.bounds_of("item:lantern.lamps/lamp-301").row.w > 0);
+  // A click on a row in the frame chooses that row.
+  view.pointer(Pointer{Pointer::Kind::wheel, row.row.x + 20, row.row.y + 5, 500});
+  view.layout(Viewport{}, test::fonts(), list);
+  const PageView::Bounds second = view.bounds_of("item:lantern.lamps/lamp-1");
+  REQUIRE(second.row.w > 0);
+  view.pointer(Pointer{Pointer::Kind::press, second.row.x + 10, second.row.y + 10});
+  CHECK(view.chosen() == "lamp-1");
+  // The page opened again: its row, chosen last, in sight.
+  for (int i = 0; i < 200; ++i) {
+    press(view, Key::down);
+  }
+  view.open("demo.overview");
+  view.layout(Viewport{}, test::fonts(), list);
+  view.open("demo.lamps");
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(view.chosen() == "lamp-201");
+  CHECK(view.bounds_of("item:lantern.lamps/lamp-201").row.w > 0);
+}
+
+TEST_CASE("another row's detail is read from its top, and the list stays in sight as the page scrolls (D382)") {
+  PageView view = loaded("demo", "demo.lamps");
+  view.set_topic("lantern.lamps", many_lamps(500));
+  view.set_topic("lantern.lamp/lamp-0", kHarbour);
+  const Viewport small{1280, 640, 1.25f};  // the detail longer than the page's room
+  DisplayList list;
+  view.layout(small, test::fonts(), list);
+  const float tab_y = view.bounds_of("tab:lamp").row.y;
+  view.pointer(Pointer{Pointer::Kind::wheel, 1200, 400, -50});  // over the detail: the page
+  view.layout(small, test::fonts(), list);
+  CHECK((view.bounds_of("tab:lamp").row.w == 0 || view.bounds_of("tab:lamp").row.y < tab_y));
+  const PageView::Bounds row = view.bounds_of("item:lantern.lamps/lamp-1");
+  REQUIRE(row.row.w > 0);  // the list is beside it still
+  view.pointer(Pointer{Pointer::Kind::press, row.row.x + 10, row.row.y + 10});
+  view.layout(small, test::fonts(), list);
+  CHECK(view.chosen() == "lamp-1");
+  CHECK(view.bounds_of("tab:lamp").row.w > 0);
+  CHECK(view.bounds_of("item:lantern.lamps/lamp-1").row.y == doctest::Approx(row.row.y));  // under the pointer still
+}
+
+TEST_CASE("↑ and ↓ read past a long table whose rows are no stops, and nothing out of sight is pressed (D383)") {
+  PageView view = loaded("demo", "demo.keepers");
+  Json keepers = kKeepers;
+  // No row takes an action, so that the table has no stops, and it is far longer than the page's room.
+  Json rows = Json::array();
+  for (int i = 0; i < 120; ++i) {
+    rows.push_back({{"name", "Keeper " + std::to_string(i)}, {"watch", "Night"}});
+  }
+  keepers["rows"] = std::move(rows);
+  view.set_topic("lantern.keepers", keepers);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{}, test::fonts(), list); };
+  const auto sight = [&](std::string_view words) {
+    const Item* item = text_item(list, words);
+    return item != nullptr && item->rect.y >= 60 && item->rect.bottom() <= 1080 - 36;
+  };
+  lay();
+  press(view, Key::up);  // the page opens on its first control: its label above it, the first stop
+  lay();
+  // ↓ from stop to stop down the page: every row has been in sight by the time focus is past them.
+  std::vector<bool> read(120, false);
+  std::string was;
+  std::vector<std::string> stops;
+  for (int i = 0; i < 200; ++i) {
+    for (int k = 0; k < 120; ++k) {
+      read[static_cast<std::size_t>(k)] = read[static_cast<std::size_t>(k)] || sight("Keeper " + std::to_string(k));
+    }
+    if (view.focused() != was) {
+      was = view.focused();
+      stops.push_back(was);
+    }
+    press(view, Key::down);
+    lay();
+  }
+  CHECK(std::count(read.begin(), read.end(), true) == 120);
+  const float end = view.scroll();
+  press(view, Key::down);  // the page's end: ↓ stays there
+  lay();
+  CHECK(view.scroll() == end);
+  // ↑ all the way back meets the same stops, and the page's top again.
+  std::vector<std::string> back{view.focused()};
+  for (int i = 0; i < 200; ++i) {
+    press(view, Key::up);
+    lay();
+    if (view.focused() != back.back()) {
+      back.push_back(view.focused());
+    }
+  }
+  std::reverse(back.begin(), back.end());
+  const auto joined = [](const std::vector<std::string>& names) {
+    std::string out;
+    for (const std::string& name : names) {
+      out += name + "\n";
+    }
+    return out;
+  };
+  CHECK(joined(back) == joined(stops));
+  CHECK(view.scroll() == 0);
+  // Read on from a control: Enter brings it back in sight and presses nothing; the next press is its own.
+  bool read_from = false;
+  for (int i = 0; i < 200 && !read_from; ++i) {
+    const std::string from = view.focused();
+    const float at = view.scroll();
+    press(view, Key::down);
+    lay();
+    read_from = view.focused() == from && view.scroll() > at && view.bounds_of(from).row.w == 0;
+  }
+  REQUIRE(read_from);
+  const std::string left = view.focused();
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  lay();
+  CHECK(view.focused() == left);
+  CHECK(view.bounds_of(left).row.w > 0);
+}
+
+TEST_CASE("the page's end past its last stop, and its top before its first: ↓ and ↑ stay there (D383)") {
+  PageView view = demo_edited([](Json& pages) {  // the table last: nothing takes focus after its rows
+    for (Json& page : pages["pages"]) {
+      if (page["id"] == "demo.keepers") {
+        page["related"] = Json::array();
+        std::rotate(page["sections"].begin(), page["sections"].begin() + 1, page["sections"].end());
+      }
+    }
+  }, "demo.keepers");
+  Json keepers = kKeepers;
+  keepers["rows"] = Json::array();
+  for (int i = 0; i < 200; ++i) {
+    keepers["rows"].push_back({{"name", "Keeper " + std::to_string(i)}});
+  }
+  view.set_topic("lantern.keepers", keepers);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{}, test::fonts(), list); };
+  lay();
+  for (const Key key : {Key::down, Key::up}) {
+    for (int i = 0; i < 300; ++i) {
+      press(view, key);
+      lay();
+    }
+    const float there = view.scroll();
+    const std::string on = view.focused();
+    CHECK((key == Key::down ? there > 1000 : there == 0));
+    for (int i = 0; i < 3; ++i) {
+      press(view, key);
+      lay();
+      CHECK(view.scroll() == there);
+      CHECK(view.focused() == on);
+    }
+  }
+}
+
+TEST_CASE("a table's column labels stay at the page's top while its rows go by, covering nothing in use (D384)") {
+  PageView view = loaded("demo", "demo.keepers");
+  Json keepers = kKeepers;
+  Json rows = Json::array();
+  for (int i = 0; i < 80; ++i) {
+    Json row = kKeepers["rows"][0];
+    row["id"] = "k" + std::to_string(i);
+    row["name"] = "Keeper " + std::to_string(i);
+    rows.push_back(std::move(row));
+  }
+  keepers["rows"] = std::move(rows);
+  view.set_topic("lantern.keepers", keepers);
+  const std::string label = keepers["columns"][0]["label"].get<std::string>();
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{}, test::fonts(), list); };
+  lay();
+  const Item* head = text_item(list, label);
+  REQUIRE(head != nullptr);
+  const float in_place = head->rect.y;
+  for (int i = 0; i < 400 && view.focused().find("/k60/") == std::string::npos; ++i) {
+    press(view, Key::down);
+    lay();
+  }
+  REQUIRE(view.focused().find("/k60/") != std::string::npos);
+  head = text_item(list, label);
+  REQUIRE(head != nullptr);
+  CHECK(head->rect.y < in_place);  // at the page's top, whatever the scroll
+  const float stuck = head->rect.y;
+  const float under = head->rect.bottom();
+  // ↑ along the rows: the focused one is always below the labels, and they do not move.
+  for (int i = 0; i < 30; ++i) {
+    press(view, Key::up);
+    lay();
+    const PageView::Bounds at = view.bounds_of(view.focused());
+    REQUIRE(at.row.w > 0);
+    CHECK(at.row.y >= under);
+    CHECK(text_item(list, label)->rect.y == stuck);
+  }
+  // A press on the labels is on nothing: what they cover takes none.
+  for (float x = 300; x < 1900; x += 10) {
+    CHECK(view.pointer(Pointer{Pointer::Kind::press, x, stuck + 4}).kind == Action::Kind::none);
+  }
+}
+
+TEST_CASE("a random walk over long lists and tables: from anywhere, ↓ and ↑ reach the page's ends (D382 to D384)") {
+  std::minstd_rand random(20261222);
+  const auto below = [&](std::uint32_t n) { return static_cast<std::uint32_t>(random() % n); };
+  for (const char* page : {"demo.keepers", "demo.lamps", "demo.handbook", "demo.log"}) {
+    PageView view = loaded("demo", page);
+    DisplayList list;
+    Viewport viewport{};
+    const auto lay = [&] { view.layout(viewport, test::fonts(), list); };
+    const auto rows_of = [&] {
+      const int count = std::array<int, 6>{0, 1, 3, 12, 60, 300}[below(6)];
+      Json rows = Json::array();
+      for (int i = 0; i < count; ++i) {
+        Json row = kKeepers["rows"][below(4)];
+        row["id"] = "k" + std::to_string(i);
+        row["place"] = below(5) == 0 ? "A long way along the wall, past the steps and the crane and the net loft" : "Near";
+        rows.push_back(std::move(row));
+      }
+      return rows;
+    };
+    for (int step = 0; step < 700; ++step) {
+      switch (below(12)) {
+        case 0: {
+          Json body = below(2) == 0 ? kKeepers : kLamps;
+          body["rows"] = rows_of();
+          view.set_topic(std::string_view(page) == "demo.keepers" ? "lantern.keepers" : "lantern.lamps", body);
+          break;
+        }
+        case 1:
+          viewport = Viewport{std::array<float, 3>{1920, 1280, 2560}[below(3)], std::array<float, 4>{1080, 640, 400, 1440}[below(4)],
+                              std::array<float, 3>{1.25f, 1.0f, 1.9f}[below(3)]};
+          break;
+        case 2:
+        case 3:
+          view.pointer(Pointer{Pointer::Kind::wheel, static_cast<float>(below(1920)), static_cast<float>(below(1080)),
+                               static_cast<float>(below(41)) - 20.0f});
+          break;
+        case 4:
+          view.pointer(Pointer{Pointer::Kind::press, static_cast<float>(below(1920)), static_cast<float>(below(1080))});
+          break;
+        default:
+          press(view, std::array<Key, 9>{Key::down, Key::down, Key::down, Key::up, Key::up, Key::right, Key::left,
+                                         Key::scroll_down, Key::back}[below(9)]);
+      }
+      if (std::string_view(view.page()) != page) {
+        view.open(page);
+      }
+      if (below(3) != 0) {
+        lay();  // presses may come before one
+      }
+    }
+    // From wherever that left it, on the page: ↓ to its end and ↑ to its top, each press moving something until then.
+    view.open(page);
+    press(view, Key::right);
+    lay();
+    for (const Key key : {Key::down, Key::up}) {
+      int presses = 0;
+      for (std::string was; presses < 3000; ++presses) {
+        const std::string now = view.focused() + "@" + std::to_string(view.scroll());
+        if (now == was) {
+          break;
+        }
+        was = now;
+        press(view, key);
+        lay();
+      }
+      CHECK(presses < 3000);
+    }
+  }
 }
 
 TEST_CASE("a slow command's control reads Working… and takes no press until its answer comes (D216)") {

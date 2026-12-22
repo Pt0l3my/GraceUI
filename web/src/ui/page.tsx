@@ -3,7 +3,7 @@
 // Related), the header actions (a destructive one behind its confirmation), the tabs, the section cards with their
 // Advanced disclosures, the blocks (settings rows, shortcut rows, components) and the Related card. Everything drawn is
 // in the page's description (invariant 12); nothing absent is hinted at (invariant 2).
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Json, Page, PageAction, PageBlock, PageSection } from "../protocol.ts";
 import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
 import { refusalWords } from "../model/session.ts";
@@ -359,6 +359,17 @@ function masterBarKey(space: string, page: Page, master: PageMaster): string {
   return `${space}/master/${master.topic ?? `${page.id}.list`}`;
 }
 
+/** A list's frame scrolled, itself alone, so that a row of it is in sight; one far away comes to its middle (D382). */
+function bringInSight(list: HTMLElement, row: HTMLElement): void {
+  const frame = list.getBoundingClientRect();
+  const at = row.getBoundingClientRect();
+  const over = at.top < frame.top ? at.top - frame.top : Math.max(0, at.bottom - frame.bottom);
+  if (over !== 0) {
+    const far = Math.abs(over) > frame.height ? Math.sign(over) * (frame.height - at.height) / 2 : 0;
+    list.scrollTop += (over + far) * (list.offsetHeight / frame.height || 1);  // Menu size zooms the page
+  }
+}
+
 /** A page's master list (D215, D36): a listbox of its rows, each by its first column's words and its second's; ↑ ↓,
  * Home and End move the choice, → or Enter go into the detail. Read a page at a time (D254), the space's rows in
  * its order, with Show more at the foot. */
@@ -376,10 +387,26 @@ function MasterList({ space, page, master, body, current, paged }: {
     ? [c.id] : []));
   const optionId = (key: string) => domId("option", space, page.id, key);
   const listName = master.topic ?? `${page.id}.list`;  // its stops' names, as grace-view's (U6, D336)
+  // Its frame (D382): the chosen row in sight when the page opens and when another is chosen; and another row's detail
+  // read from its top, where the page had scrolled down the last one's.
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const row = current === null ? null : document.getElementById(optionId(current));
+    if (list.current !== null && row !== null) {
+      bringInSight(list.current, row);
+    }
+  }, [current, rows.length > 0]);
+  const pick = (key: string) => {
+    const both = list.current?.closest(".master-detail");
+    if (key !== current && both && both.getBoundingClientRect().top < 0) {
+      both.scrollIntoView({ block: "start" });
+    }
+    chooseByHand(space, page.id, key);
+  };
   const move = (to: number) => {
     const target = rows[Math.max(0, Math.min(rows.length - 1, to))];
     if (target !== undefined) {
-      chooseByHand(space, page.id, target.key);
+      pick(target.key);
       document.getElementById(optionId(target.key))?.focus();
     }
   };
@@ -398,12 +425,12 @@ function MasterList({ space, page, master, body, current, paged }: {
                                       ? pagedWords(paged, "")
                                       : body !== undefined && master.empty !== undefined ? master.empty : "Nothing to show."}</p>
         : (
-          rows.length > 0 && <ul class="master__list" role="listbox" aria-label={master.label}>
+          rows.length > 0 && <ul class="master__list" role="listbox" aria-label={master.label} ref={list}>
             {rows.map(({ key, row }, i) => (
               <li key={key} id={optionId(key)} role="option" class="master__row" aria-selected={key === current}
                   data-key={key} tabIndex={key === current || (at < 0 && i === 0) ? 0 : -1}
                   data-focus={`item:${listName}/${key}`}
-                  onClick={() => chooseByHand(space, page.id, key)}
+                  onClick={() => pick(key)}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
                       e.preventDefault();

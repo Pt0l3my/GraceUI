@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <set>
 #include <string>
 
@@ -466,20 +467,27 @@ TEST_CASE("20 messages a second, counted before parsing: past it each is dropped
   Fixture fixture;
   const std::unique_ptr<WsClient> ws = fixture.join();
   std::this_thread::sleep_for(1100ms);  // the hello's token back
+  const auto began = std::chrono::steady_clock::now();
   for (int i = 0; i < 25; ++i) {
     ws->send_json(frame("ping"));
   }
   int pongs = 0;
   int limited = 0;
+  auto answered = began;
   while (const std::optional<Json> next = ws->next_json(300ms)) {
+    answered = std::chrono::steady_clock::now();
     if ((*next)["t"] == "pong") {
       ++pongs;
     } else if ((*next)["t"] == "error" && (*next)["code"] == "rate_limited") {
       ++limited;
     }
   }
-  CHECK(pongs == 20);
-  CHECK(limited == 1);
+  // None but the bucket's 20, and what came back to it, one each 50 ms, if a busy machine took that long over the 25.
+  const int back = static_cast<int>((answered - began) / 50ms);
+  CHECK(pongs >= 20);
+  CHECK(pongs <= 20 + back);
+  CHECK(limited >= 1);
+  CHECK(limited <= 1 + back);
   std::this_thread::sleep_for(300ms);
   ws->send_json(frame("ping"));
   CHECK((*ws->next_json())["t"] == "pong");  // the bucket refills

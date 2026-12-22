@@ -191,7 +191,14 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
         }
         // A master list's first row goes into its detail (D215): the walk keeps it chosen, as the browser's first row
         // stays chosen, where ↓ through the list would choose each row in turn.
-        press(view, f.rfind("item:", 0) == 0 ? Key::right : Key::down, data);
+        const Key on = f.rfind("item:", 0) == 0 ? Key::right : Key::down;
+        float from = view.scroll();
+        press(view, on, data);
+        // ↓ reads past what has no stops, focus staying (D383): on to the next stop, or the page's end.
+        for (int reads = 0; reads < 2000 && view.focused() == f && view.scroll() != from; ++reads) {
+          from = view.scroll();
+          press(view, on, data);
+        }
       }
       for (const PageView::Element& e : frame) {
         out += structure_line(e, e.state);

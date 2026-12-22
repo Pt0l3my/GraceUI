@@ -1951,6 +1951,20 @@ button.lives-in, button.link, button.quick__home {
   text-align: left;
 }
 
+/* The columns' labels stay at the window's top while their rows go by under them (D384); their rule is a shadow, for a
+   collapsed table's border stays behind. What takes focus in a row comes in sight below them. */
+.table > thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ground-2);
+  box-shadow: inset 0 calc(-1 * var(--size-edge-width)) 0 var(--rule-strong);
+}
+
+.table > tbody :is(a, button, input, select, [tabindex]) {
+  scroll-margin-top: calc(var(--size-row-head) + var(--space-8));
+}
+
 .table td {
   height: var(--size-row);
   border-bottom: var(--size-edge-width) solid var(--rule);
@@ -2246,15 +2260,19 @@ button.lives-in, button.link, button.quick__home {
   grid-template-columns: minmax(14rem, 34%) minmax(0, 1fr);
   gap: var(--space-24);
   align-items: start;
+  scroll-margin-top: var(--space-16);
 }
 
-@media (max-width: 900px) {
-  .master-detail {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
+/* The list keeps a frame of its own (D382): it stays in view while the page scrolls under it, no taller than the window
+   leaves it under the page's head, and what is longer scrolls in it, its label and filters above it. */
 .master {
+  --master-room: max(20rem, calc(100vh / var(--ui-scale, 1) - 15rem));
+  position: sticky;
+  top: var(--space-16);
+  display: flex;
+  flex-direction: column;
+  max-height: var(--master-room);
+  box-sizing: border-box;
   padding: var(--space-12) var(--space-8);
   background: var(--ground-2);
   border: var(--size-edge-width) solid var(--rule);
@@ -2272,9 +2290,16 @@ button.lives-in, button.link, button.quick__home {
   color: var(--gold);
 }
 
+.master > :not(.master__list) {
+  flex: none;
+}
+
 .master__list {
+  min-height: 0;
   margin: 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;  /* the wheel at its end does not go on to the page */
   list-style: none;
 }
 
@@ -2289,6 +2314,22 @@ button.lives-in, button.link, button.quick__home {
 
 .master__row:hover {
   background: var(--tint-hover);
+}
+
+.master__row:focus-visible {
+  outline-offset: calc(-1 * var(--size-focus-width));  /* inside the row, which the list's frame may cut */
+}
+
+@media (max-width: 900px) {
+  .master-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Above its detail: less of the window, so that a row's detail shows under it. */
+  .master {
+    --master-room: max(16rem, calc(45vh / var(--ui-scale, 1)));
+    position: static;
+  }
 }
 
 .master__row[aria-selected="true"] {
