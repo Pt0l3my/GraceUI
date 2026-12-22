@@ -30,11 +30,19 @@ export const NOT_FITTED: TableFit = { box: 0, fixed: 0, least: 0, scroll: false 
  * column can bring about by itself, the page made shorter: the kept width, the narrower, holds for both. */
 export const WIDER_BY = 24;
 
-/** The columns moved: as many as leave each of the others table.column.min, and no fewer than `least`. */
-export function columnsMoved(fit: TableFit, columns: number, movable: number, min: number): number {
+/** A card narrower than this many least columns, a phone's, stacks a row's controls under its words (D397). */
+export const STACKED_UNDER = 4;
+
+/** The columns moved: as many as leave each of the others table.column.min, and no fewer than `least`. With `stack`, the
+ * last of `movable` is not a column but the row's own controls (a switch, a key's field, its actions) going under its
+ * words: the last step, and one a narrow card always takes. */
+export function columnsMoved(fit: TableFit, columns: number, movable: number, min: number, stack = false): number {
   let moving = 0;
   if (fit.box > 0) {
     for (let shown = columns; moving < movable && shown > 1 && (fit.box - fit.fixed) / shown < min; --shown) {
+      ++moving;
+    }
+    if (stack && moving === movable - 1 && fit.box < STACKED_UNDER * min) {
       ++moving;
     }
   }
@@ -42,7 +50,8 @@ export function columnsMoved(fit: TableFit, columns: number, movable: number, mi
 }
 
 /** What to keep after a measure: `was` itself if nothing changes, so that nothing is drawn again. */
-export function tableFit(was: TableFit, now: TableMeasure, columns: number, movable: number, min: number): TableFit {
+export function tableFit(was: TableFit, now: TableMeasure, columns: number, movable: number, min: number,
+                         stack = false): TableFit {
   if (now.box <= 0) {
     return was;  // not laid out: a folded section's
   }
@@ -50,7 +59,7 @@ export function tableFit(was: TableFit, now: TableMeasure, columns: number, mova
     return { ...NOT_FITTED, box: now.box };  // measured again as it is then drawn
   }
   const kept: TableFit = { ...was, box: Math.min(was.box, now.box), fixed: Math.max(was.fixed, now.fixed) };
-  const moving = columnsMoved(kept, columns, movable, min);
+  const moving = columnsMoved(kept, columns, movable, min, stack);
   const next: TableFit = moving !== now.drawn || now.table <= now.box + 1 ? kept  // to be drawn first, or it fits
     : moving < movable ? { ...kept, least: moving + 1 } : { ...kept, scroll: true };
   return next.box === was.box && next.fixed === was.fixed && next.least === was.least && next.scroll === was.scroll

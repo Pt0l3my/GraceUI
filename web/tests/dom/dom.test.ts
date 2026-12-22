@@ -1345,6 +1345,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator("article.doc").waitFor();
       assert.equal(await page.locator(".doc__title").textContent(), "Lighting the lamp");
       assert.equal(await page.locator(".doc ol.doc__list li").count(), 3);
+      // Its steps are numbered, as in game, and the numbers stand within the document (D397).
+      assert.deepEqual(await page.locator(".doc ol.doc__list").evaluate((list) => {
+        const style = getComputedStyle(list);
+        return [style.listStyleType, parseFloat(style.paddingLeft) >= 16];
+      }), ["decimal", true]);
       assert.equal(await page.locator(".doc strong").textContent(), "edge");
       assert.match((await page.locator(".doc__note").textContent()) ?? "", /Never leave a lit lamp alone/);
       // A link to another guide chooses its row; a link to a heading of a guide, likewise, to that heading.
@@ -1692,6 +1697,61 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok(narrow.control.y >= narrow.label.y + narrow.label.height - 1);
       assert.ok(narrow.help.y >= narrow.control.y + narrow.control.height - 1);
       assert.ok(narrow.control.x + narrow.control.width <= narrow.row.x + narrow.row.width + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a table's row on a phone (D397): its other words under its first, then its key's field and its buttons, which " +
+       "work as beside it, and back beside it in a wide window", async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "demo", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("tbody tr").first().waitFor();
+      const laid = () => table.evaluate((el) => ({
+        heads: [...el.querySelectorAll("thead th")].map((th) => th.textContent),
+        rows: [...el.querySelectorAll("tbody > tr")].map((tr) => ({
+          cells: tr.children.length, under: tr.querySelector(".table__under")?.textContent ?? null,
+          below: tr.querySelector(".table__below")?.textContent ?? null,
+        })),
+      }));
+      const wide = await laid();
+      assert.deepEqual(wide.heads, ["Details", "Keeper", "Post", "Ward word", "Actions"]);
+      assert.ok(wide.rows.every((row) => row.cells === 5 && row.under === null && row.below === null));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
+      await table.locator(".table__below").first().waitFor();
+      const phone = await laid();
+      assert.deepEqual(phone.heads, ["Details", "Keeper"]);
+      assert.deepEqual(phone.rows.map((row) => row.under), ["North light", "Harbour wall", "Store room"]);
+      assert.deepEqual(phone.rows.map((row) => row.below?.startsWith("Ward word") && row.below.endsWith("Dismiss")),
+                       [true, true, true]);
+      assert.match(phone.rows[2]?.below ?? "", /Not needed/);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      // The field and the button within the card, named by their row, and sent as beside it (invariant 5).
+      const sent = (name: string) => host.received.filter((f) => f.t === "cmd" && f.name === name);
+      const field = table.getByRole("textbox", { name: "Ward word: Tamsin Reed" });
+      const box = await field.boundingBox();
+      assert.ok(box && box.x + box.width <= 390 && box.width > 120, `the field: ${JSON.stringify(box)}`);
+      await field.fill("an-invented-word");
+      await field.press("Enter");
+      await table.getByRole("button", { name: "Dismiss: Tamsin Reed" }).click();
+      await page.locator("dialog[open] [data-confirm='dismiss']").click();
+      for (let i = 0; i < 40 && sent("keepers.dismiss").length < 1; ++i) {
+        await page.waitForTimeout(50);
+      }
+      assert.deepEqual(sent("keepers.ward").map((f) => f.args), [{ id: "k2", value: "an-invented-word" }]);
+      assert.deepEqual(sent("keepers.dismiss").map((f) => f.args), [{ id: "k2", confirm: true }]);
+      assert.equal(await field.inputValue(), "");
+      // Its drawer still says each with its label, whole.
+      await table.locator("[data-drawer='k3']").click();
+      assert.match((await table.locator(".table__drawer").textContent()) ?? "", /Post\s*Store room/);
+      await table.locator("[data-drawer='k3']").click();
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await railIs(page, false);
+      await table.locator("th.table__actions").waitFor({ state: "attached" });
+      assert.deepEqual(await laid(), wide);
     } finally {
       await close();
     }

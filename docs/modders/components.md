@@ -50,6 +50,11 @@ A table's body has its `columns` and its `rows`:
 - Put the columns most important first. On a narrow screen (a Steam Deck, a narrow browser window) a table's last
   plain columns move into each row's drawer while a column would be narrower than 96 px. The first column, a switch's
   and a row secret's stay (GraceUI 0.2.104, D327).
+- On a phone, where the first column is the only one left, the browser view writes the others' values under it on one
+  muted line of up to two rows, in your columns' order: "Left a great fight · Play time 41:12 · Certain". A number,
+  a time or anything else with no letter in it stands after its column's label. The row's switch, its secret's field
+  and its buttons go under that. So word each value to be read on its own, and put what tells rows apart second
+  (0.2.148, D397).
 
 On the block:
 - `row_actions`: up to three buttons on each row. Each sends its `command` with the row's `key` member.

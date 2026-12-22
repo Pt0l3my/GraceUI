@@ -28,6 +28,7 @@ import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 import { CodeBlock } from "./code.tsx";
 import { tagWords } from "../model/tag.ts";
+import { underWords } from "../model/under-words.ts";
 import { GraphView } from "./graph-view.tsx";
 import { graphParts, readGraphInfo } from "../graph/body.ts";
 import { GRACEUI_SPACE } from "../model/session.ts";
@@ -316,12 +317,19 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // its columns would be narrower than table.column.min; the first stays, and so do a switch's and a row secret's,
   // whose controls are in the row. By the width its table has, measured as it changes. And one more at a time while the
   // table is wider than its card all the same (D390): a key's field or a long address needs more than the least width.
-  // With none left to move it scrolls sideways in a box of its own, and the page does not (a phone, G9).
+  // With none left to move the row's controls go under its words (D397), as they always do in a card as narrow as a
+  // phone's; one wider still scrolls sideways in a box of its own, and the page does not (a phone, G9).
   const secretColumn = block.row_secret?.column;
-  const movable = allColumns.filter((c, i) => i > 0 && switchOf(c) === null && text(c.id) !== secretColumn);
+  const plain = (c: JsonObject) => switchOf(c) === null && text(c.id) !== secretColumn;
+  const movable = allColumns.filter((c, i) => i > 0 && plain(c));
+  const actions = block.row_actions ?? [];
+  const lead = allColumns[0];
+  const stacks = lead !== undefined && plain(lead) && (movable.length < allColumns.length - 1 || actions.length > 0);
+  const most = movable.length + (stacks ? 1 : 0);
   const [table, setTable] = useState<HTMLTableElement | null>(null);
   const [fit, setFit] = useState<TableFit>(NOT_FITTED);
-  const moving = columnsMoved(fit, allColumns.length, movable.length, columnMin());
+  const moving = columnsMoved(fit, allColumns.length, most, columnMin(), stacks);
+  const stacked = stacks && moving === most;
   // Measured after every render, which may have drawn or taken away the mark column a moved column brings, and as its
   // width changes: a measure asks for another render only while something is to be moved, so it ends (tableFit, D395).
   const measure = () => {
@@ -334,7 +342,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       fixed += cell.offsetWidth;
     }
     const now = { box: box.clientWidth, fixed, table: table.offsetWidth, drawn: Number(table.dataset.moved ?? 0) };
-    setFit((was) => tableFit(was, now, allColumns.length, movable.length, columnMin()));
+    setFit((was) => tableFit(was, now, allColumns.length, most, columnMin(), stacks));
   };
   const latest = useRef(measure);
   latest.current = measure;
@@ -348,8 +356,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     return () => observer.disconnect();
   }, [table]);
   useLayoutEffect(measure);
-  const moved = movable.slice(movable.length - moving);
+  const moved = movable.slice(movable.length - Math.min(moving, movable.length));
   const columns = allColumns.filter((c) => !moved.includes(c));
+  const shown = stacked ? columns.slice(0, 1) : columns;  // those with a column of their own
+  // The first alone says too little of a row ("You"): what went into its drawer stands under it, muted (D397).
+  const under = moved.length > 0 && columns.filter(plain).length === 1;
+  const leadAt = shown.findIndex(plain);
   const drawerColumns = [...moved, ...labelled.filter((c) => c.drawer === true)];
   const rows = objects(body.rows);
   // Its filter bar (G43, D250): the rows that show, in the order they show, by their index in the space's rows.
@@ -371,7 +383,6 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   }
   const first = columns.find((c) => switchOf(c) === null && c.numeric !== true);
   const base = barName(block);  // its stops' names, as grace-view's (U6, D336)
-  const actions = block.row_actions ?? [];
   const secret = block.row_secret ?? null;
   const act = async (a: RowAction, row: JsonObject, confirmed: boolean, value?: string | number) => {
     const name = row[a.key];
@@ -429,8 +440,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
         <thead>
           <tr>
             {drawerColumns.length > 0 && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}
-            {columns.map((c) => <th scope="col" key={text(c.id)} class={c.numeric === true ? "num" : undefined}>{text(c.label)}</th>)}
-            {actions.length > 0 && <th scope="col" class="table__actions"><span class="visually-hidden">Actions</span></th>}
+            {shown.map((c) => <th scope="col" key={text(c.id)} class={c.numeric === true ? "num" : undefined}>{text(c.label)}</th>)}
+            {actions.length > 0 && !stacked && <th scope="col" class="table__actions"><span class="visually-hidden">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
@@ -441,6 +452,72 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             const open = drawn && openRow === rowKey;
             const drawerId = domId("drawer", space, block.topic ?? "", rowKey);
             const rowName = first ? text(r[text(first.id) ?? ""]) : null;
+            const secretCell = (label: string) => {
+              const keyed = secret !== null ? text(r[secret.key]) : null;
+              return secret !== null && (
+                <SecretCell space={space} secret={secret} row={r} status={text(r[secret.column])}
+                            label={`${label}${rowName !== null ? `: ${rowName}` : ""}`} inert={inert}
+                            onRefusal={setRefusal}
+                            stop={keyed !== null && keyed !== "" ? `secret:${base}/${keyed}` : undefined} />
+              );
+            };
+            const switchCell = (c: JsonObject, sw: SwitchColumn) => {
+              const word = text(r[text(c.id) ?? ""]);
+              const on = word === sw.on;
+              return word !== null && named(r[sw.key]) && (
+                <span class="switch-wrap">
+                  <button type="button" role="switch" class="switch" aria-checked={on}
+                          aria-label={rowName !== null ? `${text(c.label)}: ${rowName}` : text(c.label) ?? undefined}
+                          data-focus={`cell:${base}/${stopKey(r, sw.key, bar.order[n]!)}`}
+                          data-focus-named={rowName !== null ? `${text(c.label) ?? ""}: ${rowName}` : text(c.label) ?? ""}
+                          aria-disabled={busy !== null || inert || undefined} data-control=""
+                          onClick={() => void flip(sw, r, on)}
+                          onKeyDown={(e) => {
+                            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                              e.preventDefault();
+                              void flip(sw, r, on);
+                            }
+                          }}>
+                    <span class="switch__knob" />
+                  </button>
+                  <span class="switch__word" aria-hidden="true">{on ? sw.on : sw.off}</span>
+                </span>
+              );
+            };
+            const buttons = actions.filter((a) => named(r[a.key]) && r[a.key] !== "").map((a) => (  // no key, none (D209)
+              <button type="button" key={a.id}
+                      class={`button button--small button--${a.tone === "destructive" ? "danger" : a.tone}`}
+                      aria-label={rowName !== null ? `${a.label}: ${rowName}` : a.label}
+                      data-focus={`row:${base}/${stopKey(r, a.key, bar.order[n]!)}/${a.id}`}
+                      data-focus-named={rowName !== null ? `${a.label}: ${rowName}` : a.label}
+                      aria-disabled={busy !== null || inert || undefined} data-row-action={a.id}
+                      onClick={() => void act(a, r, false)}>
+                {a.label}
+              </button>
+            ));
+            // Under the row's first words, in a table with no room beside them: its other words, then its controls.
+            const below = () => {
+              const said = under ? underWords(r, moved) : null;
+              return (
+                <>
+                  {said !== null && <span class="table__under">{said}</span>}
+                  {stacked && (
+                    <span class="table__below">
+                      {columns.slice(1).map((c) => {
+                        const sw = switchOf(c);
+                        const label = <span class="table__below-label" aria-hidden="true">{text(c.label)}</span>;
+                        if (sw === null) {
+                          return <Fragment key={text(c.id)}>{label}{secretCell(text(c.label) ?? "")}</Fragment>;
+                        }
+                        const control = switchCell(c, sw);
+                        return control !== false && <span class="table__below-part" key={text(c.id)}>{label}{control}</span>;
+                      })}
+                      {buttons}
+                    </span>
+                  )}
+                </>
+              );
+            };
             return (
             <Fragment key={rowKey}>
             <tr>
@@ -458,81 +535,28 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                   )}
                 </td>
               )}
-              {columns.map((c) => {
+              {shown.map((c, at) => {
                 const id = text(c.id) ?? "";
                 const sw = switchOf(c);
                 if (secret !== null && id === secret.column) {
-                  const rowName = first ? text(r[text(first.id) ?? ""]) : null;
-                  const label = `${text(c.label) ?? ""}${rowName !== null ? `: ${rowName}` : ""}`;
-                  const keyed = text(r[secret.key]);
-                  const stop = keyed !== null && keyed !== "" ? `secret:${base}/${keyed}` : undefined;
-                  return (
-                    <td key={id} class="table__secret">
-                      <SecretCell space={space} secret={secret} row={r} status={text(r[id])} label={label} inert={inert}
-                                  onRefusal={setRefusal} stop={stop} />
-                    </td>
-                  );
+                  return <td key={id} class="table__secret">{secretCell(text(c.label) ?? "")}</td>;
                 }
                 if (sw === null) {
                   const tag = tagWords(r, c);  // its tag after its text, as a chip (protocol 1.27, D360)
                   return (
                     <td key={id} class={c.numeric === true ? "num" : undefined}>
                       {text(r[id])}{tag !== null && <>{" "}<span class="tag tag--cell">{tag}</span></>}
+                      {at === leadAt && below()}
                     </td>
                   );
                 }
-                const word = text(r[id]);
-                const on = word === sw.on;
-                const rowName = first ? text(r[text(first.id) ?? ""]) : null;
-                const name = r[sw.key];
-                const named = typeof name === "string" || typeof name === "number";
-                return (
-                  <td key={id} class="table__switch">
-                    {word !== null && named && (
-                      <span class="switch-wrap">
-                        <button type="button" role="switch" class="switch" aria-checked={on}
-                                aria-label={rowName !== null ? `${text(c.label)}: ${rowName}` : text(c.label) ?? undefined}
-                                data-focus={`cell:${base}/${stopKey(r, sw.key, bar.order[n]!)}`}
-                                data-focus-named={rowName !== null ? `${text(c.label) ?? ""}: ${rowName}`
-                                  : text(c.label) ?? ""}
-                                aria-disabled={busy !== null || inert || undefined} data-control=""
-                                onClick={() => void flip(sw, r, on)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                                    e.preventDefault();
-                                    void flip(sw, r, on);
-                                  }
-                                }}>
-                          <span class="switch__knob" />
-                        </button>
-                        <span class="switch__word" aria-hidden="true">{on ? sw.on : sw.off}</span>
-                      </span>
-                    )}
-                  </td>
-                );
+                return <td key={id} class="table__switch">{switchCell(c, sw)}</td>;
               })}
-              {actions.length > 0 && (
-                <td class="table__actions">
-                  {actions.filter((a) => named(r[a.key]) && r[a.key] !== "").map((a) => {  // no key, no actions (D209)
-                    const rowName = first ? text(r[text(first.id) ?? ""]) : null;
-                    return (
-                      <button type="button" key={a.id}
-                              class={`button button--small button--${a.tone === "destructive" ? "danger" : a.tone}`}
-                              aria-label={rowName !== null ? `${a.label}: ${rowName}` : a.label}
-                              data-focus={`row:${base}/${stopKey(r, a.key, bar.order[n]!)}/${a.id}`}
-                              data-focus-named={rowName !== null ? `${a.label}: ${rowName}` : a.label}
-                              aria-disabled={busy !== null || inert || undefined} data-row-action={a.id}
-                              onClick={() => void act(a, r, false)}>
-                        {a.label}
-                      </button>
-                    );
-                  })}
-                </td>
-              )}
+              {actions.length > 0 && !stacked && <td class="table__actions">{buttons}</td>}
             </tr>
             {open && (
               <tr class="table__drawer" id={drawerId}>
-                <td colSpan={columns.length + 1 + (actions.length > 0 ? 1 : 0)}>
+                <td colSpan={shown.length + 1 + (actions.length > 0 && !stacked ? 1 : 0)}>
                   <dl class="drawer">
                     {drawerColumns.filter((c) => text(r[text(c.id) ?? ""]) !== null && text(r[text(c.id) ?? ""]) !== "")
                       .map((c) => (
