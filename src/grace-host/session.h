@@ -62,6 +62,11 @@ void own_notice(std::uint32_t key, std::uint32_t tone, const char* format, ...) 
 // One of GraceUI's own notices with a text made without formatting: callable from the window procedure's filter.
 void own_notice_text(std::uint32_t key, std::uint32_t tone, std::uint32_t duration_ms, std::string_view text) noexcept;
 
+// A notice's text as it is drawn (D393): each {menu_key} the name of the menu's key now, written into `out`. Allocates
+// nothing, so that the present thread may ask.
+inline constexpr std::size_t kNoticeFilledBytes = 2 * std::size_t{grace::abi::kNoticeTextBytes};
+std::string_view notice_words(std::string_view text, char (&out)[kNoticeFilledBytes]) noexcept;
+
 // "‹Mod› has the controls" (D77, §5.1): the first press of the menu key while mod `owner` (or the menu, owner 0) holds
 // input. The window procedure's filter calls it.
 void controls_notice(std::uint32_t owner) noexcept;

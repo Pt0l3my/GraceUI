@@ -195,7 +195,7 @@ static const struct {
     {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
     {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},       {GRACEUI_CAP_PICTURE_BYTES, 18},
     {GRACEUI_CAP_POINTER, 19},
-    {GRACEUI_CAP_OPEN_PAGE, 20},
+    {GRACEUI_CAP_OPEN_PAGE, 20},      {GRACEUI_CAP_NOTICE_KEYS, 21},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -207,6 +207,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
     GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129), GRACEUI_VERSION_PACK(0, 2, 136),
     GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139), GRACEUI_VERSION_PACK(0, 2, 140),
+    GRACEUI_VERSION_PACK(0, 2, 147),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u

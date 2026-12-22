@@ -1,6 +1,7 @@
 // text.cpp: the string checks of text.h.
 #include "grace/abi/text.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include "graceui.h"
@@ -455,6 +456,31 @@ bool valid_caps(std::string_view caps) noexcept {
 
 bool valid_notice_text(std::string_view text) noexcept {
   return !text.empty() && text.size() <= GRACEUI_NOTICE_TEXT_MAX && printable_text(text, true);
+}
+
+std::size_t fill_menu_key(std::string_view text, std::string_view key, char* out, std::size_t room) noexcept {
+  constexpr std::string_view kMark = "{menu_key}";
+  if (key.empty()) {
+    key = "the menu key";
+  }
+  std::size_t length = 0;
+  const auto append = [&](std::string_view part) {
+    std::size_t take = std::min(part.size(), room - length);
+    while (take < part.size() && take > 0 && (static_cast<unsigned char>(part[take]) & 0xC0u) == 0x80u) {
+      --take;  // cut before a character, never inside one
+    }
+    std::copy_n(part.data(), take, out + length);
+    length += take;
+    return take == part.size();
+  };
+  for (std::size_t at = text.find(kMark); at != std::string_view::npos; at = text.find(kMark)) {
+    if (!append(text.substr(0, at)) || !append(key)) {
+      return length;
+    }
+    text.remove_prefix(at + kMark.size());
+  }
+  append(text);
+  return length;
 }
 
 std::size_t utf8_tail_start(std::string_view text, std::size_t room) noexcept {

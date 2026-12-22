@@ -1616,7 +1616,9 @@ void draw_notices(const grace::abi::NoticeList& notices, std::int64_t now_ms) {
     const float text_x = x0 + kNoticeAccent + kNoticePadX + icon;
     const float wrap = x1 - kNoticePadX - text_x;
     NoticeLine lines[kNoticeLines];
-    const int count = lay_out(font, size, wrap, notice.text, notice.text + notice.text_length, lines);
+    char filled[session::kNoticeFilledBytes];
+    const std::string_view words = session::notice_words(notice.view(), filled);  // the menu's key named (D393)
+    const int count = lay_out(font, size, wrap, words.data(), words.data() + words.size(), lines);
     const float y1 = y + 2.0f * kNoticePadY + static_cast<float>(std::max(count, 1)) * line_height;
     list->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y1), opaque(kGround2), kNoticeRadius);
     list->AddRect(ImVec2(x0, y), ImVec2(x1, y1), opaque(kRule), kNoticeRadius, 1.0f);

@@ -381,6 +381,9 @@ TEST_CASE("keys' names: one per key, as the settings' key names allow, and modif
   CHECK(key_name(kA) == "A");
   CHECK(key_name(0x02) == "1");
   CHECK(key_name(0xC9) == "PageUp");
+  for (unsigned code = 0; code < 256; ++code) {
+    CHECK(key_name(static_cast<Key>(code)).size() <= 20);  // a notice's room for {menu_key} counts on it (D393)
+  }
   CHECK(key_name(0x9C) == "NumpadEnter");
   CHECK(key_name(0xD3) == "Delete");
   CHECK(key_name(kNoKey).empty());
