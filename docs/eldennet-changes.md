@@ -3079,6 +3079,11 @@ past one frame. Your K39 is built too: the scoped graph.
   read on by half a page where the next stop is further away than the page's room, and to the page's end past the last
   one. While the focused control is out of sight, Enter brings it back and presses nothing.
 - **Column labels** (D384). They stay at the page's top while their table's rows go by.
-- **For EldenNet.** Nothing of yours needs changing. A list, a table or a page that fits its room is drawn as before,
-  so your goldens stay, but one whose page is scrolled to a focused row may move. A case of yours that counts ↓ presses
-  past a table longer than the screen needs more of them: wait for the focus instead of counting.
+- **For EldenNet.** No page needs changing, and a page whose list and tables fit its room is drawn as before: your 29
+  pages at 07297b9f draw the same as on 0.2.142. Two key scripts of your harness count ↓ presses past a table longer
+  than the screen, which now takes presses to read:
+  - `AI_KEYS`: 20 ↓ on Models, not 19. At 960 by 540 Prepared lines' table comes between its last setting and Memory.
+  - `PAGES_KEYS`: Logs' tail comes between its search and Log detail, and how long it is varies. Press ↓ to the page's
+    end, where it stays however many more come, then ↑ twice, past the two Related links, to Log detail's shortcut (30
+    ↓ two frames apart from 1144, then ↑ at 1208 and 1212, was enough).
+  With these two, all 43 of your GraceUI cases at 29741a5b pass on 0.2.143.
