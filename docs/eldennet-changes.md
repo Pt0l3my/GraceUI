@@ -3086,4 +3086,16 @@ past one frame. Your K39 is built too: the scoped graph.
   - `PAGES_KEYS`: Logs' tail comes between its search and Log detail, and how long it is varies. Press ↓ to the page's
     end, where it stays however many more come, then ↑ twice, past the two Related links, to Log detail's shortcut (30
     ↓ two frames apart from 1144, then ↑ at 1208 and 1212, was enough).
-  With these two, all 43 of your GraceUI cases at 29741a5b pass on 0.2.143.
+  With these two, all 40 of your GraceUI cases at 29741a5b pass on 0.2.143.
+
+## 174. An editor with no fields, and the focus ring's air (2026-12-22, D385, D386; 0.2.144, protocol 1.32, ABI 1.20)
+
+- **NPC types › Your notes.** For a type that takes no notes you publish no fields and a line saying why, yet both views
+  drew Save, Check, Restore the previous version, Reset all and the draft's notes over it: seven of the eight types in
+  your world fixture. They now show the word and the line, with nothing to press. The buttons are there whenever the
+  document has a field.
+- **The focus ring** (D386) stands 8 px clear of a section's label and of a tab at the sides, where it touched their
+  letters.
+- **For EldenNet.** Nothing to change in your pages. An in-game golden drawn with focus on a section's label or a tab has
+  one line changed, its ring's `stroke gold.hi`: write them anew at the pin. A key script that goes ↓ through a tab of
+  an editor with no fields meets no editor's stops there now.
