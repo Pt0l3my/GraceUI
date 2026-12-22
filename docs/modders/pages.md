@@ -60,9 +60,9 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 
 Two topics are the framework's own. `settings` is the settings body GraceUI serves from the space's description and
 values. `space.state`, if declared, holds the space's greyed pages: `{"greyed": {"<page>": "<words>"}, "inactive":
-"<words>"}` (D188), each text 1 to 200 bytes. Where a setting is why a page is greyed, name it in `"settings": {"<page>":
-"<setting key>"}`: beside the page's words both views draw a link, "Open the setting", to its row on its own page
-(D389). A GraceUI before 0.2.146 draws the words alone.
+"<words>"}` (D188), each text 1 to 200 bytes. Where a setting is why a page is greyed, name it in `"settings":
+{"<page>": "<setting key>"}`: beside the page's words both views draw a link, "Open the setting", to its row on its own
+page (D389). A GraceUI before 0.2.146 draws the words alone.
 
 ## `[[map]]`
 

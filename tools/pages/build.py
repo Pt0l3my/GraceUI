@@ -813,20 +813,20 @@ def lint(space_pages, description, fixtures, known_spaces):
                 failures.append(f"{space}: fixture {tid} is for no declared topic or family")
         state = fixtures.get(SPACE_STATE) if SPACE_STATE in topics else None
         if isinstance(state, dict):
-            # The space's greyed pages (D188): a view draws no words over 200 bytes, and so leaves such a page usable; and
-            # the setting behind a page's words (D389), whose link both views leave out unless it leads somewhere.
+            # The space's greyed pages (D188): a view draws no words over 200 bytes, and so leaves such a page usable;
+            # and the setting behind a page's words (D389), whose link both views leave out unless it leads somewhere.
             def said(words):
                 return isinstance(words, str) and 1 <= len(words.encode()) <= 200
 
             greyed, by = state.get("greyed", {}), state.get("settings", {})
             if not isinstance(greyed, dict) or any(p not in pages or not said(w) for p, w in greyed.items()) or \
                     ("inactive" in state and not said(state["inactive"])):
-                failures.append(f"{space}: fixture {SPACE_STATE}: greyed names pages of the space, each with words of 1 "
-                                "to 200 bytes, as inactive's (D188)")
+                failures.append(f"{space}: fixture {SPACE_STATE}: greyed names pages of the space, each with words of "
+                                "1 to 200 bytes, as inactive's (D188)")
             if not isinstance(by, dict) or any(p not in pages or not isinstance(k, str) or k not in settings or
                                                settings[k]["home"] == p for p, k in by.items()):
-                failures.append(f"{space}: fixture {SPACE_STATE}: settings names, for a page, the key of a setting of the "
-                                "space homed on another page (D389)")
+                failures.append(f"{space}: fixture {SPACE_STATE}: settings names, for a page, the key of a setting of "
+                                "the space homed on another page (D389)")
         for pid, p in pages.items():
             # A flow's state (D278): the step it shows one of its own, the steps done its own, its blocked words at
             # most 160 characters and start a boolean.

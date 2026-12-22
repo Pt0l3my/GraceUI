@@ -1801,6 +1801,11 @@ TEST_CASE("a greyed page's words are whole, however long (D389), and beside them
   view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
   CHECK(view.focused() == "greyed:lantern.brightness");
   CHECK(list.dump().find("Go to the setting") != std::string::npos);  // the key hints, not "Not available now"
+  const auto elements = view.structure();
+  const auto element = std::find_if(elements.begin(), elements.end(),
+                                    [](const auto& e) { return e.name == "greyed:lantern.brightness"; });
+  REQUIRE(element != elements.end());
+  CHECK(structure_line(*element, element->state) == "greyed:lantern.brightness\tOpen the setting\t\t\n");
   const auto drawn = view.bounds_of("greyed:lantern.brightness");
   CHECK(drawn.row.h >= 32 * 1.25f);  // §3.12's least target
   press(view, Key::activate);
@@ -1829,8 +1834,9 @@ TEST_CASE("a greyed page's words are whole, however long (D389), and beside them
     CHECK(list.dump().find("Light a lantern first.") != std::string::npos);
     CHECK(list.dump().find("Open the setting") == std::string::npos);
   }
-  view.set_topic("space.state", Json{{"greyed", {{"demo.behaviour", "Not now."}}},
-                                     {"settings", {{"demo.behaviour", "lantern.enabled"}, {"demo.log", "lantern.enabled"}}}});
+  view.set_topic("space.state",
+                 Json{{"greyed", {{"demo.behaviour", "Not now."}}},
+                      {"settings", {{"demo.behaviour", "lantern.enabled"}, {"demo.log", "lantern.enabled"}}}});
   view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
   CHECK(list.dump().find("Open the setting") == std::string::npos);  // demo.log is not greyed
   view.open("demo.behaviour");
@@ -1838,7 +1844,8 @@ TEST_CASE("a greyed page's words are whole, however long (D389), and beside them
   CHECK(list.dump().find("Not now.") != std::string::npos);
   CHECK(list.dump().find("Open the setting") == std::string::npos);  // its own row is on the page, and as inert
   // With the whole space's words, a page's own setting too.
-  view.set_topic("space.state", Json{{"inactive", "The lantern is out."}, {"settings", {{"demo.log", "lantern.brightness"}}}});
+  view.set_topic("space.state",
+                 Json{{"inactive", "The lantern is out."}, {"settings", {{"demo.log", "lantern.brightness"}}}});
   view.open("demo.log");
   CHECK(view.focused() == "greyed:lantern.brightness");
 }

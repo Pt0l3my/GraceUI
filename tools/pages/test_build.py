@@ -195,8 +195,10 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         sp["topics"].append({"id": "space.state", "shape": "stream", "ring": 10})
         self.expect("topic space.state is a state topic", sp, desc, fx)
-        # Its fixture: pages of the space, words a view draws, and a setting behind a page's words on another page (D389).
-        good = {"greyed": {"demo.log": "\u00e9" * 100}, "inactive": "Not now.", "settings": {"demo.log": "lantern.enabled"}}
+        # Its fixture: pages of the space, words a view draws, and a setting behind a page's words, on another page
+        # (D389).
+        good = {"greyed": {"demo.log": "\u00e9" * 100}, "inactive": "Not now.",
+                "settings": {"demo.log": "lantern.enabled"}}
         for change, words in (
                 ({}, None), ({"greyed": {"demo.nowhere": "Not now."}}, "greyed names pages of the space"),
                 ({"greyed": {"demo.log": "\u00e9" * 101}}, "words of 1 to 200 bytes"),

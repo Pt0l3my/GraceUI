@@ -16,7 +16,7 @@ import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { DIST, launch, lowContrast, openFromRail, openPage, unfoldAll, violations } from "../support/browser.ts";
 import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
-import { walkStructure } from "../support/structure.ts";
+import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
 
 const built = existsSync(join(DIST, "index.html"));
@@ -1636,7 +1636,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         "space.state": {
           greyed: { "demo.log": longest, "demo.behaviour": "Not now." },
           // The log's is on another page; Behaviour's is its own, as inert as the rest of it, so it has no link.
-          settings: { "demo.log": "lantern.brightness", "demo.behaviour": "lantern.enabled", "demo.overview": "lantern.enabled" },
+          settings: { "demo.log": "lantern.brightness", "demo.behaviour": "lantern.enabled",
+                      "demo.overview": "lantern.enabled" },
         },
       },
     };
@@ -1645,14 +1646,17 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await openFromRail(page, "records", "demo.log");
       const link = page.locator(".page__greyed button");
       await link.waitFor();
-      assert.equal(await page.locator("[data-greyed]").textContent(), longest);  // the words alone, as the space wrote them
+      assert.equal(await page.locator("[data-greyed]").textContent(), longest);  // the words, as the space wrote them
       assert.equal(await link.textContent(), "Open the setting");
       assert.equal(await link.getAttribute("aria-label"), "Open the setting: Brightness");
+      const stop = (await readStructure(page, "demo")).page.find((e) => e.name.startsWith("greyed:"));
+      assert.equal(stop && structureLine(stop).trimEnd(), "greyed:lantern.brightness\tOpen the setting");  // as in game
       assert.deepEqual(await violations(page), []);
       assert.deepEqual(await lowContrast(page), []);
       // On a narrow window the words keep their room, and the link goes under them.
       const wide = page.viewportSize();
-      const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(), link: await link.boundingBox() });
+      const boxes = async () => ({ words: await page.locator("[data-greyed]").boundingBox(),
+                                   link: await link.boundingBox() });
       const beside = await boxes();
       assert.ok(beside.words && beside.link && beside.link.x >= beside.words.x + beside.words.width);
       assert.ok(beside.link.height >= 32);
@@ -1664,7 +1668,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await link.click();
       const row = page.locator("[data-row='setting:lantern.brightness']");
       await row.waitFor();
-      await page.waitForFunction(() => document.activeElement?.closest("[data-row='setting:lantern.brightness']") !== null);
+      await page.waitForFunction(() =>
+        document.activeElement?.closest("[data-row='setting:lantern.brightness']") != null);
       // Behaviour, greyed by a setting of its own: its words, no link. The overview is not greyed: neither.
       assert.equal(await page.locator("[data-greyed]").textContent(), "Not now.");
       assert.equal(await link.count(), 0);

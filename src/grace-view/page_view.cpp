@@ -3690,7 +3690,6 @@ std::vector<PageView::Element> PageView::structure() const {
         break;
       case FocusKind::greyed:
         e.label = kOpenSetting;
-        e.value = settings_[f.index].label;
         break;
       case FocusKind::filter: {
         const Bar bar = bar_of(f);
