@@ -5956,8 +5956,10 @@ bool PageView::read_on(int way, bool followed) {
       return false;
     }
     reach = next < stops_.size() ? stops_[next].bottom + margin - (scroll_ + room_.h) : scroll_most_ - scroll_;
-    if (next == stops_.size() && reach <= 0) {
-      follow_ = followed;  // the page's end: it stays, whether or not its last stop is in sight
+    if (next == stops_.size() && reach <= std::round(40.0f * scale_)) {
+      // The page's end: it stays, whether or not its last stop is in sight. What is left below may be a card's foot and
+      // the page's margin, with nothing in them to read.
+      follow_ = followed;
       return true;
     }
     if (next < stops_.size() && reach <= far) {
