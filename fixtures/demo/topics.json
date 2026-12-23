@@ -431,17 +431,23 @@
       {
         "id": "lighting",
         "title": "Lighting the lamp",
-        "headings": "Before dusk · The match · Trimming"
+        "headings": "Before dusk · The match · Trimming",
+        "part": "Every evening",
+        "about": ["Flame", "Glass"]
       },
       {
         "id": "oil",
         "title": "Oil",
-        "headings": "Which oil · Storing it"
+        "headings": "Which oil · Storing it",
+        "part": "Every evening",
+        "about": ["Flame", "Stores"]
       },
       {
         "id": "storms",
         "title": "Keeping a lamp in a storm",
-        "headings": "Wind · Rain · When to shutter"
+        "headings": "Wind · Rain · When to shutter",
+        "part": "Bad weather",
+        "about": ["Glass"]
       }
     ]
   },
@@ -564,6 +570,21 @@
       },
       {
         "paragraph": "Keep it cool and dark, in the store room, sealed."
+      },
+      {
+        "paragraph": [
+          {
+            "text": "The lamp that burns most of it is "
+          },
+          {
+            "text": "Harbour mouth",
+            "doc": "harbour-mouth",
+            "page": "demo.lamps"
+          },
+          {
+            "text": "."
+          }
+        ]
       },
       {
         "quote": "A cold store keeps oil sweet through a long winter.",

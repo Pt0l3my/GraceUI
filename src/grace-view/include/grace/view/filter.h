@@ -29,6 +29,10 @@ struct FilterState {
 // A cell's words, as the table draws them: a string as it is, a number as JSON writes it, anything else nothing.
 std::string filter_words(const protocol::Json& row, std::string_view column);
 
+// What a filter and the search look at in a cell: its words, or each of them where the row holds a list (1.34, D409);
+// empty ones are none.
+std::vector<std::string> filter_values(const protocol::Json& row, std::string_view column);
+
 // ASCII letters to lower case; every other byte as it is.
 std::string fold(std::string_view text);
 
@@ -45,5 +49,15 @@ bool descending(const protocol::FilterBar& bar, const FilterState& state);
 // The rows that show, as indices into `rows` (a JSON array), in the order they show.
 std::vector<std::size_t> visible_rows(const protocol::Json& rows, const protocol::FilterBar& bar,
                                       const FilterState& state);
+
+// The rows shown, put together by the words of one of their members (1.34, D409): the groups in the order the space's
+// rows first give them, whatever shows, and each group's rows in the order they had. A row with no such words is in a
+// group with none, which has no heading.
+struct RowGroup {
+  std::string words;
+  std::vector<std::size_t> rows;
+};
+std::vector<RowGroup> grouped(const protocol::Json& rows, const std::vector<std::size_t>& order,
+                              std::string_view member);
 
 }  // namespace grace::view

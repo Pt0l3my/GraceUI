@@ -28,6 +28,14 @@ export function words(row: JsonObject, column: string): string {
   return typeof v === "number" && Number.isFinite(v) ? JSON.stringify(v) : "";
 }
 
+/** What a filter and the search look at in a cell: its words, or each of them where the row holds a list (1.34, D409);
+ *  empty ones are none. */
+export function values(row: JsonObject, column: string): string[] {
+  const v = row[column];
+  const each = Array.isArray(v) ? v.map((one) => words({ one }, "one")) : [words(row, column)];
+  return each.filter((w) => w !== "");
+}
+
 /** ASCII letters to lower case; everything else as it is. */
 export function fold(text: string): string {
   return text.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
@@ -56,10 +64,11 @@ export function choices(rows: readonly Json[], column: string): string[] {
     if (typeof row !== "object" || row === null || Array.isArray(row)) {
       continue;
     }
-    const w = words(row, column);
-    if (w !== "" && !seen.has(w)) {
-      seen.add(w);
-      out.push(w);
+    for (const w of values(row, column)) {
+      if (!seen.has(w)) {
+        seen.add(w);
+        out.push(w);
+      }
     }
   }
   return out;
@@ -99,8 +108,8 @@ export function visible(rows: readonly Json[], spec: FilterBarSpec, state: Filte
     }
     const kept = (spec.filters ?? []).every((f, i) => {
       const want = state.chosen[i] ?? null;
-      return want === null || words(row, f.column) === want;
-    }) && (needle === "" || (spec.search?.columns ?? []).some((c) => fold(words(row, c)).includes(needle)));
+      return want === null || values(row, f.column).includes(want);
+    }) && (needle === "" || (spec.search?.columns ?? []).some((c) => values(row, c).some((w) => fold(w).includes(needle))));
     if (kept) {
       out.push(index);
     }
@@ -120,4 +129,24 @@ export function visible(rows: readonly Json[], spec: FilterBarSpec, state: Filte
     const c = compareKeys(a, b);
     return c !== 0 ? (descending ? -c : c) : i - j;
   });
+}
+
+/** The rows shown, put together by the words of one of their members (1.34, D409): the groups in the order the space's
+ *  rows first give them, whatever shows, and each group's rows in the order they had. A row with no such words is in a
+ *  group with none, which has no heading. */
+export function grouped(rows: readonly Json[], order: readonly number[], member: string): { words: string; rows: number[] }[] {
+  const of = (index: number) => {
+    const row = rows[index];
+    return typeof row === "object" && row !== null && !Array.isArray(row) ? words(row, member) : "";
+  };
+  const groups = new Map<string, number[]>();
+  rows.forEach((row, index) => {
+    if (typeof row === "object" && row !== null && !Array.isArray(row)) {
+      groups.set(of(index), []);
+    }
+  });
+  for (const index of order) {
+    groups.get(of(index))?.push(index);
+  }
+  return [...groups].flatMap(([w, held]) => (held.length > 0 ? [{ words: w, rows: held }] : []));
 }

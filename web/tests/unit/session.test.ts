@@ -55,7 +55,7 @@ function connected(view = "browser") {
   const transport: Transport = {
     connect: (e: TransportEvents) => {
       events = e;
-      e.welcome({ v: 1, t: "welcome", protocol: "1.33", graceui: "0.2.150", view, caps: [],
+      e.welcome({ v: 1, t: "welcome", protocol: "1.34", graceui: "0.2.150", view, caps: [],
                   spaces: [] } as unknown as Parameters<TransportEvents["welcome"]>[0]);
       return Promise.resolve(true);
     },

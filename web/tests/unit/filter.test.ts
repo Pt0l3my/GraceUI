@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Json } from "../../src/protocol.ts";
-import { choices, compareText, fold, narrowed, visible } from "../../src/model/filter.ts";
+import { choices, compareText, fold, grouped, narrowed, visible } from "../../src/model/filter.ts";
 import type { FilterBarSpec, FilterState } from "../../src/model/filter.ts";
 import { ROOT } from "../support/fixtures.ts";
 
@@ -14,6 +14,7 @@ interface Cases {
   rows: Json[];
   choices: { column: string; expect: string[] }[];
   cases: { name: string; spec: FilterBarSpec; state: FilterState; expect: number[]; narrowed: boolean }[];
+  groups: { name: string; member: string; order: number[]; expect: [string, number[]][] }[];
 }
 
 const shared = JSON.parse(readFileSync(join(ROOT, "fixtures", "filter-cases.json"), "utf8")) as Cases;
@@ -28,6 +29,12 @@ for (const c of shared.cases) {
   test(`shared case: ${c.name}`, () => {
     assert.deepEqual(visible(shared.rows, c.spec, c.state), c.expect);
     assert.equal(narrowed(c.spec, c.state), c.narrowed);
+  });
+}
+
+for (const c of shared.groups) {
+  test(`shared groups (1.34, D409): ${c.name}`, () => {
+    assert.deepEqual(grouped(shared.rows, c.order, c.member).map((g) => [g.words, g.rows]), c.expect);
   });
 }
 

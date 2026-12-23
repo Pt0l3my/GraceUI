@@ -461,6 +461,10 @@ def lint(space_pages, description, fixtures, known_spaces):
                 failures.append(f"{where}: its master list's detail is a family the space declares (D215)")
             if not FIELD_NAME.fullmatch(master.get("key", "")) or not master.get("label"):
                 failures.append(f"{where}: its master list has a key column (a name) and a label")
+            if "group" in master and ("page" in master or not FIELD_NAME.fullmatch(master["group"]) or
+                                      master["group"] == master.get("key")):
+                failures.append(f"{where}: its master list's group is a member of its rows (a name), not their key, and "
+                                "only of a list that comes whole, not a page at a time (D409)")
             if "filter_bar" in master:
                 filter_bar(master["filter_bar"], f"{where}: its master list", paged="page" in master)
             for words in ("empty", "none"):

@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 33;
-inline constexpr std::string_view kProtocolVersion = "1.33";
+inline constexpr std::uint32_t kProtocolMinor = 34;
+inline constexpr std::string_view kProtocolVersion = "1.34";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -591,6 +591,7 @@ struct PageMaster {
   std::optional<std::string> none{};
   std::optional<FilterBar> filter_bar{};
   std::optional<PageSource> page{};
+  std::optional<std::string> group{};
   bool operator==(const PageMaster&) const = default;
 };
 bool decode(const Json& in, PageMaster& out, const std::string& path, DecodeError& e);

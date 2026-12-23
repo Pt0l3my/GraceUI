@@ -2544,6 +2544,20 @@ bool PageView::listed(const std::string& key) const {
   return false;
 }
 
+// Whether a document's link leads somewhere here: to a row of the page's own list, or, with a page of its own (1.34,
+// D409), to a page of the space this view shows, one with a list; whether the row is there only that list knows.
+bool PageView::leads(const DocSpan& span) const {
+  if (span.style != DocSpan::Style::link) {
+    return false;
+  }
+  if (span.page.empty() || span.page == current().id) {
+    return listed(span.doc);
+  }
+  return std::any_of(pages_.pages.begin(), pages_.pages.end(), [&](const protocol::Page& page) {
+    return page.id == span.page && page.master && present(page.id);
+  });
+}
+
 void PageView::push_doc_links(const protocol::PageBlock& block) {
   const std::string topic = topic_of(block);
   const auto found = topics_.find(topic);
@@ -2554,8 +2568,8 @@ void PageView::push_doc_links(const protocol::PageBlock& block) {
   std::size_t n = 0;
   const auto spans = [&](const std::vector<DocSpan>& list) {
     for (const DocSpan& sp : list) {
-      if (sp.style == DocSpan::Style::link && listed(sp.doc)) {
-        doc_links_.push_back({sp.doc, sp.heading, sp.text});
+      if (leads(sp)) {
+        doc_links_.push_back({sp.doc, sp.heading, sp.text, sp.page == current().id ? std::string() : sp.page});
         focus_.push_back({FocusKind::link, topic + "/" + std::to_string(n++), doc_links_.size() - 1, &block});
       }
     }
@@ -2588,6 +2602,21 @@ Action PageView::follow_link(const Focus& f) {
     return {};
   }
   const DocLink to = doc_links_[f.index];
+  if (!to.page.empty()) {
+    // A row of another page's list (1.34, D409): its page opened, every row of its list shown, and the row chosen once
+    // the list has it.
+    expected_[to.page] = to.doc;
+    if (!open(to.page)) {
+      expected_.erase(to.page);
+      return {};
+    }
+    filters_.erase(bar_of_master().key);
+    settle_expected();
+    Action opened;
+    opened.kind = Action::Kind::opened_page;
+    opened.page = to.page;
+    return opened;
+  }
   doc_heading_ = to.heading;  // scrolled to once its document is laid out
   scroll_ = 0;
   choose(to.doc);
@@ -4236,6 +4265,13 @@ std::vector<std::pair<std::string, const Json*>> PageView::master_rows() const {
     for (std::size_t r = 0; r < rows.size(); ++r) {
       order.push_back(r);
     }
+  }
+  if (m->group) {  // under headings (1.34, D409): the same rows, put together
+    std::vector<std::size_t> together;
+    for (const RowGroup& group : grouped(rows, order, *m->group)) {
+      together.insert(together.end(), group.rows.begin(), group.rows.end());
+    }
+    order = std::move(together);
   }
   for (const std::size_t r : order) {
     const Json& row = rows[r];
@@ -7141,9 +7177,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const bool is_page = e.nested() || (other != nullptr && !other->category);
       // Pad mode forces 44 px rows (§5.4; D242 left them to v1.0's accessibility pass, D288).
       const float full = std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
-      return rail_fit < 1.0f ? std::max(std::min(full, std::round(32 * s)), std::floor(full * rail_fit)) : full;
+      return rail_fit < 1.0f ? std::max(std::min(full, std::round(28 * s)), std::floor(full * rail_fit)) : full;
     };
-    // A rail that would run past the display's foot takes lower rows, none under 32 px (D406): with a long category
+    // A rail that would run past the display's foot takes lower rows, none under 28 px (D406, D409): with a long category
     // open, a Steam Deck's was one row too tall and its last entry stood half off the screen.
     {
       float tall = 0;
@@ -7799,10 +7835,26 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
       }
       const float row_hm = std::round(14 * s + line_height(TypeRole::ui, s) + line_height(TypeRole::ui_sm, s));
+      // Where each row stands down the list, below its group's words where it begins one (1.34, D409).
+      const float head_hm = std::round(18 * s + line_height(TypeRole::eyebrow, s));
+      std::vector<float> tops(rows.size());
+      std::vector<std::string> heads(rows.size());
+      float down = 0;
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (m->group) {
+          const std::string words = cell_words(*rows[i].second, *m->group);
+          if (!words.empty() && (i == 0 || words != cell_words(*rows[i - 1].second, *m->group))) {
+            heads[i] = words;
+            down += head_hm;
+          }
+        }
+        tops[i] = down;
+        down += row_hm;
+      }
       const float rows_y = my;
       const float tail = std::round(12 * s);  // the card's own, under its last row
       const float foot_h = paged != nullptr && !rows.empty() ? paging_foot(*paged) : 0.0f;
-      const float rows_h = static_cast<float>(rows.size()) * row_hm + foot_h + tail;
+      const float rows_h = down + foot_h + tail;
       // At least four rows of it, where the page's own height allows them, though the page scrolls for the last.
       const float least_h = std::max(row_hm, std::min(4 * row_hm, foot_y - stuck - (rows_y - list_y)));
       const auto room_from = [&](float top) { return std::max(least_h, foot_y - top - (rows_y - list_y)); };
@@ -7827,8 +7879,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (end) {
             master_scroll_ = most;
           } else if (at != rows.end()) {
-            const float top = static_cast<float>(at - rows.begin()) * row_hm;
-            const float sight = std::max(0.0f, std::min(row_hm / 2, (view_h - row_hm) / 2));
+            const std::size_t index = static_cast<std::size_t>(at - rows.begin());
+            const float top = tops[index];
+            // Half a row more of what comes before and after, or all of its group's words where it is their first.
+            const float sight = std::max(0.0f, std::min(std::max(row_hm / 2, heads[index].empty() ? 0.0f : head_hm),
+                                                        (view_h - row_hm) / 2));
             if (top + row_hm < master_scroll_ || top > master_scroll_ + view_h) {
               master_scroll_ = top - (view_h - row_hm) / 2;
             } else {
@@ -7842,10 +7897,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
         my = rows_y - master_scroll_;
       }
-      for (const auto& [key, row] : rows) {
+      const float rows_top = my;
+      my += down;
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& [key, row] = rows[i];
         const std::string id = master_name(*m) + "/" + key;
-        const Rect r{x0 + std::round(8 * s), my, mw - std::round(16 * s), row_hm};
-        my += row_hm;
+        const Rect r{x0 + std::round(8 * s), rows_top + tops[i], mw - std::round(16 * s), row_hm};
+        if (const float head_y = r.y - head_hm;
+            !heads[i].empty() && (!master_over_ || (r.y > rows_y && head_y < rows_y + view_h))) {
+          c.text(heads[i], TypeRole::eyebrow, r.x + std::round(12 * s), head_y + std::round(12 * s),
+                 r.w - std::round(24 * s), Colour::ink_faint);
+        }
         if (master_over_ && (r.bottom() <= rows_y || r.y >= rows_y + view_h)) {
           continue;  // out of the frame's sight: nothing drawn, nothing to press
         }
@@ -8869,7 +8931,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         float cy = y;
         for (const DocSpan& sp : spans) {
           // In a row's document a link goes nowhere, so it reads as its words, as in the browser (D405).
-          const bool is_link = titled && sp.style == DocSpan::Style::link && listed(sp.doc);
+          const bool is_link = titled && leads(sp);
           const std::string id = is_link ? topic + "/" + std::to_string(link_n++) : std::string();
           const TypeRole role = sp.style == DocSpan::Style::code ? TypeRole::num : base;
           const Colour ink = is_link ? Colour::gold_hi

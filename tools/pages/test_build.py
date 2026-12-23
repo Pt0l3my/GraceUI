@@ -132,6 +132,19 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         page(sp, "demo.lamps")["master"]["filter_bar"]["sort"].append({"key": "a.b", "label": "Bad"})
         self.expect("its master list: a sort option names its key", sp, desc, fx)
+
+    def test_master_groups(self):
+        # The demo's handbook is under headings (1.34, D409): a member of its rows, and of a list that comes whole.
+        sp, desc, fx = demo()
+        self.assertEqual(page(sp, "demo.handbook")["master"]["group"], "part")
+        for group in ("id", "a.part"):
+            page(sp, "demo.handbook")["master"]["group"] = group
+            self.expect("its master list's group is a member of its rows", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.lightings")["master"]["group"] = "lamp"
+        self.expect("only of a list that comes whole", sp, desc, fx)
+
+    def test_filter_bars_elsewhere(self):
         sp, desc, fx = demo()
         page(sp, "demo.overview")["sections"][0]["blocks"][0]["filter_bar"] = {"sort": [{"key": "a", "label": "A"}]}
         self.expect("a filter bar goes on a table, a stream or a page's master list", sp, desc, fx)
@@ -1078,6 +1091,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.handbook].master.group: group arrived in protocol 1.34, after this page data's minor 23; "
+            "build with --minor 34 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
+            "lose it (D331, D264)",
             "demo: pages[demo.log].sections[signals].blocks[1].row_detail: row_detail arrived in protocol 1.33, "
             "after this page data's minor 23; build with --minor 33 or more, or leave it out, so that an older GraceUI "
             "refuses the pages rather than lose it (D331, D264)",

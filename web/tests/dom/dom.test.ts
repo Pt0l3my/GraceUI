@@ -1408,6 +1408,43 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a list under headings, a filter on a member with several values, and a link to another page's row (1.34, D409)",
+       async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "records", "demo.handbook");
+      await page.locator("article.doc").waitFor();
+      const groups = () => page.locator(".master__group").evaluateAll((all) => all.map((g) =>
+        [document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent,
+         [...g.querySelectorAll("[role='option']")].map((o) => (o as HTMLElement).dataset.key)]));
+      assert.deepEqual(await groups(), [["Every evening", ["lighting", "oil"]], ["Bad weather", ["storms"]]]);
+      // ↓ goes from one part's last row to the next one's first, and End to the list's last.
+      await page.locator(".master__row[data-key='oil']").click();
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.key), "storms");
+      await page.keyboard.press("Home");
+      assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.key), "lighting");
+      // Each value once; the rows that hold the one chosen, and no heading over nothing.
+      const about = page.locator(".master .filter-bar select").first();
+      assert.deepEqual(await about.locator("option").allTextContents(), ["All", "Flame", "Glass", "Stores"]);
+      await about.selectOption({ label: "Stores" });
+      assert.deepEqual(await groups(), [["Every evening", ["oil"]]]);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      // The link in Oil's document: the lamps' page, on its row, whatever that list was filtered by.
+      await page.locator(".master__row[data-key='oil']").click();
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator(".master .filter-bar__search").fill("crane");
+      await openFromRail(page, "records", "demo.handbook");
+      await page.locator(".doc__link[data-page='demo.lamps']").click();
+      await page.locator(".master__row[data-key='harbour-mouth'][aria-selected='true']").waitFor();
+      assert.equal(await page.locator("#page").getAttribute("data-page"), "demo.lamps");
+      assert.equal(await page.locator(".master .filter-bar__search").inputValue(), "");
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a document's code: each line wrapped to the block, what follows a break drawn in, never scrolled sideways, " +
        "its text whole (D332)", async () => {
     const { page, close } = await fresh();

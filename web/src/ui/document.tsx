@@ -8,10 +8,12 @@ import { useContext, useEffect } from "preact/hooks";
 import type { PageBlock } from "../protocol.ts";
 import { parseDocument } from "../model/document.ts";
 import type { DocBlock, DocumentView, Span } from "../model/document.ts";
-import { MapChoiceContext, MasterContext, ScopeContext, topicFor } from "./context.ts";
+import { MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
 import { useLiveTopic } from "./components.tsx";
-import { chooseByHand, domId } from "./view-state.ts";
+import { chooseByHand, domId, expectChoice, unfilter } from "./view-state.ts";
 import { CodeBlock } from "./code.tsx";
+import { focusHeading } from "./navigate.ts";
+import { pageById } from "../model/layout.ts";
 import { signal } from "@preact/signals";
 
 /** The document a followed link asked for, by "space/page/doc", and the element id of its heading if it named one:
@@ -29,6 +31,7 @@ interface LinkCount { topic: string; n: number }
 function Spans({ spans, space, page, keys, links }: {
   spans: Span[]; space: string; page: string; keys: readonly string[]; links: LinkCount;
 }) {
+  const session = useSession();
   return (
     <>
       {spans.map((s, i) => {
@@ -37,6 +40,30 @@ function Spans({ spans, space, page, keys, links }: {
         }
         if (s.style === "code") {
           return <code key={i}>{s.text}</code>;
+        }
+        if (s.style === "link" && s.doc !== undefined && s.page !== undefined && s.page !== page) {
+          // A row of another page's list (1.34, D409): the page opened, the row chosen once its list has it. A page this
+          // view does not have, or one with no list, leaves the words plain (invariant 2).
+          const to = { page: s.page, doc: s.doc };
+          const pages = session.space(space)?.pages.value;
+          const list = pages ? pageById(pages, to.page)?.master : undefined;
+          if (page === "row" || list === undefined) {
+            return <span key={i}>{s.text}</span>;
+          }
+          return (
+            <a key={i} href="#" class="doc__link" data-page={to.page} data-doc={to.doc}
+               data-focus={`link:${links.topic}/${links.n++}`}
+               onClick={(e) => {
+                 e.preventDefault();
+                 if (session.open(space, to.page)) {
+                   unfilter(space, to.page, list.topic);  // a filter left on there would hide the row
+                   expectChoice(space, to.page, to.doc);
+                   focusHeading();
+                 }
+               }}>
+              {s.text}
+            </a>
+          );
         }
         if (s.style === "link" && s.doc !== undefined && keys.includes(s.doc)) {
           const doc = s.doc;

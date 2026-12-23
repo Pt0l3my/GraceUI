@@ -71,3 +71,21 @@ TEST_CASE("ASCII letters fold; every other byte stays as it is (D250)") {
   CHECK(fold("\xC3\x89LI Sand") == "\xC3\x89li sand");
   CHECK(fold("ABC xyz 09") == "abc xyz 09");
 }
+
+TEST_CASE("the rows shown, put together by one of their members (1.34, D409)") {
+  const Json cases = shared_cases();
+  REQUIRE(cases["groups"].size() == 3);
+  for (const Json& c : cases["groups"]) {
+    CAPTURE(c["name"].get<std::string>());
+    std::vector<std::size_t> order;
+    for (const Json& i : c["order"]) {
+      order.push_back(i.get<std::size_t>());
+    }
+    const std::vector<RowGroup> got = grouped(cases["rows"], order, c["member"].get<std::string>());
+    REQUIRE(got.size() == c["expect"].size());
+    for (std::size_t g = 0; g < got.size(); ++g) {
+      CHECK(got[g].words == c["expect"][g][0].get<std::string>());
+      CHECK(Json(got[g].rows) == c["expect"][g][1]);
+    }
+  }
+}

@@ -70,6 +70,15 @@ std::optional<std::vector<DocSpan>> spans_of(const Json& v) {
           span.heading = h;
         }
       }
+      if (s.contains("page")) {
+        if (s["page"].is_string() && doc_id(s["page"].get<std::string>())) {
+          span.page = s["page"].get<std::string>();
+        } else {
+          span.style = DocSpan::Style::plain;  // it names no page: its words alone, never a row of this list by mistake
+          span.doc.clear();
+          span.heading.clear();
+        }
+      }
     }
     total += chars(span.text);
     out.push_back(std::move(span));
@@ -223,6 +232,9 @@ Json spans_json(const std::vector<DocSpan>& spans) {
       j["doc"] = s.doc;
       if (!s.heading.empty()) {
         j["heading"] = s.heading;
+      }
+      if (!s.page.empty()) {
+        j["page"] = s.page;
       }
     }
     out.push_back(std::move(j));

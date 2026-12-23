@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 33,
+  "minor": 34,
   "categories": [
     {
       "id": "lanterns",
@@ -917,9 +917,16 @@
         "key": "id",
         "detail": "lantern.guide",
         "label": "Guides",
+        "group": "part",
         "empty": "No guide is written yet.",
         "none": "Choose a guide to read it.",
         "filter_bar": {
+          "filters": [
+            {
+              "column": "about",
+              "label": "About"
+            }
+          ],
           "search": {
             "columns": [
               "title",
