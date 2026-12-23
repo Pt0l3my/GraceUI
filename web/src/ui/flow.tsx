@@ -143,7 +143,7 @@ function FlowWatch({ space, page }: { space: string; page: Page }) {
   const body = data?.kind === "state" ? data.body : undefined;
   useEffect(() => {
     if (flowStarts(body) && session.land(space, page.id)) {
-      focusHeading();
+      focusHeading(true);
     }
   }, [body]);
   return null;

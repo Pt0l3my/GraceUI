@@ -86,6 +86,14 @@ export function triLabels(s: Setting): [string, string, string] {
   return ["On", "Off", s.third === "inherit" ? "Inherit" : "Auto"];
 }
 
+/** Whole seconds from two minutes up as a player says them: "10 min", "2 min 30 s", "1 h 30 min" (D421). */
+function longSeconds(n: number): string {
+  const h = Math.floor(n / 3600);
+  const min = Math.floor((n % 3600) / 60);
+  const s = n % 60;
+  return [h > 0 ? `${h} h` : "", min > 0 ? `${min} min` : "", s > 0 ? `${s} s` : ""].filter((w) => w !== "").join(" ");
+}
+
 /** A value as the views write it ("2.5 s", "1.05×", "On", a choice's label, "Set"). */
 export function formatValue(s: Setting, v: Json | undefined): string {
   switch (s.type) {
@@ -95,6 +103,9 @@ export function formatValue(s: Setting, v: Json | undefined): string {
     case "number":
     case "duration_s": {
       const n = typeof v === "number" ? v : 0;
+      if (s.unit === "s" && n >= 120 && Number.isInteger(n)) {
+        return longSeconds(n);
+      }
       let out = fixed(n, gridDecimals(s));
       if (s.unit !== undefined) {
         const first = s.unit.charCodeAt(0);

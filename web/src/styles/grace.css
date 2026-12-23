@@ -1214,6 +1214,10 @@ ul, ol {
   outline-offset: 6px;
 }
 
+.page__title[data-quiet]:focus-visible {
+  outline: none;  /* the page opened by itself: focus for a reader's sake alone, and nothing to press (D422) */
+}
+
 .tab[aria-selected="true"] {
   color: var(--gold-hi);
   border-bottom-color: var(--gold);
@@ -1278,6 +1282,18 @@ ul, ol {
   color: var(--ink-body);
 }
 
+/* A flow's section (D422): a title that does not fold, and its buttons under what they are pressed for. */
+.card__still {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.card__extras--foot {
+  justify-content: flex-end;
+  padding: var(--space-8) 0;
+}
+
 .card__toggle {
   display: flex;
   align-items: center;
@@ -1317,7 +1333,7 @@ ul, ol {
 }
 
 .block--component {
-  padding: var(--space-12) 0;
+  padding: var(--space-8) 0;
 }
 
 .block--component + .block--rows, .block--rows + .block--component {
@@ -1500,8 +1516,9 @@ ul, ol {
   padding-left: 0;
 }
 
-/* A switch takes its own room alone, so its row keeps to one line for as long as its label does (D398). */
-.row__control:has(> .switch-wrap) {
+/* A switch takes its own room alone, so its row keeps to one line for as long as its label does (D398); segments the
+   room of their words (D421). */
+.row__control:has(> .switch-wrap), .row__control:has(> .segmented) {
   flex-basis: auto;
 }
 
@@ -1658,6 +1675,9 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .slider__value {
+  display: inline-flex;  /* a shortcut's is no button, whose words would stand in its middle by themselves (D423) */
+  align-items: center;
+  justify-content: flex-end;
   min-width: 64px;
   min-height: 32px;
   padding: 0;
@@ -1694,7 +1714,8 @@ button.lives-in, button.link, button.quick__home {
 .segmented {
   display: flex;
   flex-wrap: wrap;
-  width: 100%;
+  max-width: 100%;  /* as wide as its words, in a row that has the room (D421) */
+  min-width: min(100%, var(--size-settings-control));
   min-height: 30px;
   box-sizing: border-box;
   border: var(--size-edge-width) solid var(--edge);
@@ -1702,10 +1723,10 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .segmented__part {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: fit-content;
   min-height: calc(30px - 2 * var(--size-edge-width));
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-12);
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
   color: var(--ink-mute);
@@ -1960,11 +1981,22 @@ button.lives-in, button.link, button.quick__home {
   overflow-wrap: anywhere;
 }
 
+/* Short facts in two columns where their card has the room (D419), read across. */
+.kv--pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(26rem, calc(50% - var(--space-16))), 1fr));
+  column-gap: var(--space-32);
+}
+
+.kv--pair .kv__row {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
 .kv__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: var(--space-16);
-  padding: var(--space-8) 0;
+  padding: var(--space-4) 0;
   border-top: var(--size-edge-width) solid var(--rule);
 }
 
@@ -2203,9 +2235,7 @@ ol.doc__list {
   gap: var(--space-8) var(--space-16);
   min-height: 40px;
   margin-bottom: var(--space-8);
-  padding: var(--space-4) var(--space-12);
-  background: var(--ground-2);
-  border-radius: var(--radius-control);
+  padding: var(--space-4) 0;  /* in line with its table (D423) */
 }
 
 .filter-bar__part {
@@ -2458,7 +2488,7 @@ ol.doc__list {
 .check {
   display: flex;
   gap: var(--space-12);
-  padding: var(--space-8) 0;
+  padding: var(--space-4) 0;
   border-top: var(--size-edge-width) solid var(--rule);
 }
 
@@ -2483,9 +2513,12 @@ ol.doc__list {
   color: var(--ink-mute);
 }
 
+/* Nothing there: one line, at the left as in game (D419). */
 .empty {
-  padding: var(--space-16) 0;
-  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-8);
 }
 
 .empty__line {
@@ -2498,14 +2531,26 @@ ol.doc__list {
   color: var(--ink-faint);
 }
 
-/* The Related card (§3.8). */
-.related__row {
+/* The Related card (§3.8): its links side by side, as many as have the room (D419). */
+.related {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 18px;
-  align-items: center;
-  gap: var(--space-16);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0 var(--space-24);
+}
+
+.related > li {
+  display: flex;
+}
+
+.related__row {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
   width: 100%;
   min-height: 44px;
+  padding: var(--space-8) 0;
+  text-align: left;
   border-top: var(--size-edge-width) solid var(--rule);
   color: var(--ink-faint);
   transition: color var(--dur-state), background-color var(--dur-state);
@@ -2517,10 +2562,15 @@ ol.doc__list {
 }
 
 .related__name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
   color: var(--ink-hi);
 }
 
 .related__desc {
+  display: block;
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
   color: var(--ink-mute);
@@ -2732,8 +2782,20 @@ ol.doc__list {
   margin: 0 var(--space-12);
 }
 
+/* A row's second line keeps to two, so that a list shows its rows: a guide's every heading is for the search (D419). */
+.master__more {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.master > .filter-bar {
+  padding-inline: var(--space-12);
+}
+
 .detail__none {
-  margin: 0;
+  margin: 0 0 var(--space-16);
   padding: var(--space-20);
   background: var(--ground-2);
   border: var(--size-edge-width) solid var(--rule);
@@ -2753,6 +2815,25 @@ ol.doc__list {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8) var(--space-12);
+}
+
+/* Its state and buttons stay at the page's top while its fields are read past (D424), but on a phone, where they would
+   take too much of it. */
+.editor__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  padding: var(--space-8) 0;
+  background: var(--ground-2);
+}
+
+.editor__bar .editor__head {
+  flex: 1 1 14rem;
 }
 
 .editor__state, .editor__state-line, .editor__help, .editor__reference, .editor__locked, .editor__none,
@@ -2840,6 +2921,34 @@ ol.doc__list {
   border-top: 1px solid var(--rule);
 }
 
+.editor__field :is(input, select, textarea, button) {
+  scroll-margin-top: 72px;  /* under its bar */
+}
+
+.editor__words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A choice, a switch or a number on its field's own line (D424). */
+.editor__field--line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  padding-top: var(--space-8);
+}
+
+.editor__field--line > :not(.editor__words, .field, .switch) {
+  grid-column: 1 / -1;
+}
+
+.editor__field--line > .field {
+  width: min(var(--size-settings-control), 100%);
+  min-width: 11rem;
+}
+
 .editor__label {
   color: var(--ink-hi);
   font-size: var(--type-ui-size);
@@ -2861,7 +2970,12 @@ ol.doc__list {
 .editor__list {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: var(--space-4);
+}
+
+.editor__list > .button {
+  align-self: flex-start;  /* + Add, under the list's first words (D423) */
 }
 
 .editor__item {
@@ -3165,7 +3279,7 @@ ol.doc__list {
   color: var(--ink-mute);
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
-  max-width: 72ch;
+  max-width: 110ch;
 }
 
 .map__bar {
@@ -3229,7 +3343,7 @@ ol.doc__list {
   color: var(--ink-mute);
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
-  max-width: 72ch;
+  max-width: 110ch;
 }
 
 .graph__legend {
@@ -3590,6 +3704,15 @@ ol.doc__list {
     gap: var(--space-2) var(--space-12);
   }
 
+  /* An editor's bar goes with its page, and a choice stands under its words (D424). */
+  .editor__bar {
+    position: static;
+  }
+
+  .editor__field--line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* A card's words get more of the window (D397). */
   .card {
     padding-inline: var(--space-12);
@@ -3708,15 +3831,6 @@ ol.doc__list {
     overflow-wrap: anywhere;
   }
 
-  .related__row {
-    grid-template-columns: minmax(0, 1fr) 18px;
-    gap: 0 var(--space-16);
-    padding: var(--space-8) 0;
-  }
-
-  .related__desc {
-    grid-row: 2;
-  }
 }
 
 /* The narrowest phones (D397): a page's title in the size of a section's, and a chain's count on two lines rather than

@@ -126,6 +126,12 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
   const set = (v: Json) => setValue(editor, doc, field, v);
   const edited = field.id in st.edits;
   const proposal = st.draft[field.id];
+  // A choice or a number stands on its field's own line, at the right (D424); its one reference, what holds while it is
+  // not set, is the unset choice's words.
+  const onLine = field.kind === "choice" || field.kind === "pick" || field.kind === "number" || field.kind === "switch";
+  const reference = field.reference.join("; ");
+  const unset = field.reference.length === 1 && (field.kind === "choice" || field.kind === "pick")
+    ? `${field.referenceLabel || "For reference"}: ${reference}` : "Not set here";
   let control;
   switch (field.kind) {
     case "shown":
@@ -168,7 +174,7 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
                   const v = (e.currentTarget as HTMLSelectElement).value;
                   set(v === "" ? null : v);
                 }}>
-          {(field.nullable || value === null) && <option value="">Not set here</option>}
+          {(field.nullable || value === null) && <option value="">{unset}</option>}
           {choices.map((c) => <option key={c.value} value={c.value}>{c.label || c.value}</option>)}
         </select>
       );
@@ -265,7 +271,8 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
     }
   }
   return (
-    <div class="editor__field" data-field={field.id}>
+    <div class={onLine ? "editor__field editor__field--line" : "editor__field"} data-field={field.id}>
+      <div class="editor__words">
       <div class="editor__label-line">
         {field.kind === "list" || field.kind === "shown" || field.kind === "switch"
           ? <span class="editor__label" id={`${id}-label`}>{field.label}</span>
@@ -274,10 +281,11 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
         <Count field={field} value={value} />
       </div>
       {field.help !== "" && <p class="editor__help">{field.help}</p>}
+      </div>
       {control}
       {locked && <p class="editor__locked">Locked: {field.locked}</p>}
-      {field.reference.length > 0 && (
-        <p class="editor__reference">{field.referenceLabel || "For reference"}: {field.reference.join("; ")}</p>
+      {field.reference.length > 0 && !(value === null && unset !== "Not set here") && (
+        <p class="editor__reference">{field.referenceLabel || "For reference"}: {reference}</p>
       )}
       <Messages messages={st.messages} field={field.id} />
       {proposal !== undefined && (
@@ -448,6 +456,8 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
                   onClick={() => (dirty(st) ? setConfirming(RELOAD) : update(key, cleared))}>Reload</button>
         </div>
       )}
+      {/* Where it stands and its buttons, in reach while its fields are read past (D424). */}
+      <div class="editor__bar">
       <div class="editor__head">
         {doc.stateWord !== "" && (
           <span class="editor__state">
@@ -478,6 +488,7 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
                   onClick={() => (inert ? undefined : setConfirming(RESET))}>{words("reset", "Reset all")}</button>
         )}
       </div>}
+      </div>
       {!st.conflict && st.top !== "" && (
         <p class={errors ? "editor__top editor__top--error" : "editor__top"} role="status">{st.top}</p>
       )}

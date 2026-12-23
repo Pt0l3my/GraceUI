@@ -11,7 +11,7 @@ import { formatValue, gridDecimals, isNumeric, nextValue, roundHalfAway, sameJso
 import { BROWSER_KEYS, LEAVES_CAPTURE, keyName } from "../model/keys.ts";
 import { TYPED_NUMBER_MAX, plainNumber, typedValue } from "../model/typed.ts";
 import { pageById, parseLink } from "../model/layout.ts";
-import { GreyedContext, useSession } from "./context.ts";
+import { FlowContext, GreyedContext, useSession } from "./context.ts";
 import { useTopic } from "./components.tsx";
 import { Lozenge, ResetMark, Warning } from "./icons.tsx";
 import { revealSetting } from "./navigate.ts";
@@ -27,11 +27,9 @@ interface ControlProps {
   shortcut?: boolean;  // a shortcut row's control: a slider without typed entry, as grace-view's (D189, D266)
 }
 
-const EFFECT_WORDS: { [effect: string]: string } = {
-  next_moment: "From the next moment",
-  next_request: "From the next request",
-  next_launch: "At the next launch",
-};
+// Said only where a change waits longer than a player would (D420): the next line or call is soon enough, and the help
+// line says it.
+const EFFECT_WORDS: { [effect: string]: string } = { next_launch: "At the next launch" };
 
 /** The availability badge in §4.7's words, as grace-view's (page_view.cpp); none for live, and "later" replaces the
  * control instead. `valueOf` and `labelOf` read the setting a `requires:` names. */
@@ -457,6 +455,7 @@ function helpWithDefault(s: Setting): string {
 
 /** One row, homed here (a setting) or elsewhere (a shortcut, which opens its home with the row focused). */
 export function SettingRow({ space, settingKey, shortcut }: { space: string; settingKey: string; shortcut: boolean }) {
+  const inFlow = useContext(FlowContext);
   const session = useSession();
   const greyedPage = useContext(GreyedContext);
   const row = useRef<HTMLDivElement>(null);
@@ -495,7 +494,7 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
         <div class="row__text">
           <div class="row__line">
             <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>
-            {home && (
+            {home && !inFlow && (
               <button type="button" class="lives-in" aria-describedby={labelId}
                       onClick={() => revealSetting(session, space, settingKey)}>
                 Lives in {home.name}

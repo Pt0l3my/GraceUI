@@ -270,7 +270,7 @@ struct State {
   grace::desktop::Rect place{};  // the menu's place on the display as last laid out: the desktop's area's content
   bool plain = false;  // ui.menu.plain_text: the serif and display roles in Noto Sans (§3.4, D267)
   bool clear = false;  // ui.menu.theme is Grace Clear
-  bool compact = false;  // ui.menu.table_rows is compact: every space's tables (D290)
+  bool compact = true;  // ui.menu.table_rows is compact: every space's tables (D290)
   bool plain_graphs = false;  // ui.menu.graphs is plain: every space's graphs (D362)
   grace::view::Backdrop backdrop = grace::view::Backdrop::automatic;  // ui.menu.backdrop (D26)
   bool hdr = false;  // the present thread composites in HDR (D321), as the last layout saw it
@@ -792,7 +792,7 @@ void take_effects(State& m) {
   g_virtual_mouse.store(store.held("ui.pad.virtual_mouse") == true, std::memory_order_relaxed);
   m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
                                                         : grace::desktop::Layout::full;  // the desktop's area (G46)
-  m.compact = store.held("ui.menu.table_rows") == "compact";
+  m.compact = store.held("ui.menu.table_rows") != "comfortable";
   m.plain_graphs = store.held("ui.menu.graphs") == "plain";
   follow_screen(store);
   m.backdrop = backdrop_of(store);
