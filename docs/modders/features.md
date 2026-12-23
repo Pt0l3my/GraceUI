@@ -55,6 +55,8 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.31 | 0.2.137 | D372 | A document's quotation, with who said it |
 | 1.32 | 0.2.141 | D379 | 128 topics a space, 64 before |
 | 1.33 | 0.2.149 | D400 | A table's row opens a document under it (`row_detail`); a column's `tone`, `dot` and `tag_tone`; a document's second column |
+| 1.34 | 0.2.153 | D409 | A master list under headings (`master.group`); a filter and a search over a member that holds a list; a document's link to a row of another page's list |
+| 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI
 

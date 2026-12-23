@@ -1408,6 +1408,43 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a list under headings, a filter on a member with several values, and a link to another page's row (1.34, D409)",
+       async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "records", "demo.handbook");
+      await page.locator("article.doc").waitFor();
+      const groups = () => page.locator(".master__group").evaluateAll((all) => all.map((g) =>
+        [document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent,
+         [...g.querySelectorAll("[role='option']")].map((o) => (o as HTMLElement).dataset.key)]));
+      assert.deepEqual(await groups(), [["Every evening", ["lighting", "oil"]], ["Bad weather", ["storms"]]]);
+      // ↓ goes from one part's last row to the next one's first, and End to the list's last.
+      await page.locator(".master__row[data-key='oil']").click();
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.key), "storms");
+      await page.keyboard.press("Home");
+      assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.key), "lighting");
+      // Each value once; the rows that hold the one chosen, and no heading over nothing.
+      const about = page.locator(".master .filter-bar select").first();
+      assert.deepEqual(await about.locator("option").allTextContents(), ["All", "Flame", "Glass", "Stores"]);
+      await about.selectOption({ label: "Stores" });
+      assert.deepEqual(await groups(), [["Every evening", ["oil"]]]);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      // The link in Oil's document: the lamps' page, on its row, whatever that list was filtered by.
+      await page.locator(".master__row[data-key='oil']").click();
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator(".master .filter-bar__search").fill("crane");
+      await openFromRail(page, "records", "demo.handbook");
+      await page.locator(".doc__link[data-page='demo.lamps']").click();
+      await page.locator(".master__row[data-key='harbour-mouth'][aria-selected='true']").waitFor();
+      assert.equal(await page.locator("#page").getAttribute("data-page"), "demo.lamps");
+      assert.equal(await page.locator(".master .filter-bar__search").inputValue(), "");
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a document's code: each line wrapped to the block, what follows a break drawn in, never scrolled sideways, " +
        "its text whole (D332)", async () => {
     const { page, close } = await fresh();
@@ -2101,6 +2138,37 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(await violations(page), []);
     } finally {
       await close();
+    }
+  });
+
+  test("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)",
+       async () => {
+    const spaces = builtinSpaces().map((s) => ({ ...s, pages: structuredClone(s.pages) }));
+    const overview = spaces.flatMap((s) => s.pages.pages).find((p) => p.id === "demo.overview");
+    const words = "The bell warns of fog. Hush it all the same?";
+    overview!.actions!.find((a) => a.id === "hush")!.confirm = words;
+    const served = await startHost(DIST, spaces);
+    const { page, close } = await openPage(browser, served);
+    try {
+      await openFromRail(page, "lanterns", "demo.overview");
+      const hush = page.locator(".page__actions [data-action='hush'][aria-checked='false']");
+      const sent = () => served.received.filter((f) => f.t === "cmd" && f.name === "bell.hush").map((f) => f.args);
+      await hush.click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByText(words).waitFor();
+      assert.deepEqual(await violations(page), []);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      assert.deepEqual(sent(), []);
+      await hush.click();
+      await dialog.getByRole("button", { name: "Hush the bell" }).click();
+      const on = page.locator(".page__actions [data-action='hush'][aria-checked='true']");
+      await on.waitFor();
+      await on.click();  // off at once, unasked
+      await hush.waitFor();
+      assert.deepEqual(sent(), [{ on: true }, { on: false }]);
+    } finally {
+      await close();
+      await served.close();
     }
   });
 

@@ -791,14 +791,15 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     }
   }
   // A header switch (D256): a session switch's form, as a quick switch's, drawn in the page's header; never on a
-  // section, never destructive or confirmed, since it sends {on} at once.
+  // section and never destructive. One with words to confirm asks them before it is turned on (1.34, D410).
   for (const protocol::Page& page : pages.pages) {
     for (const protocol::PageAction& a : page.actions.value_or(std::vector<protocol::PageAction>{})) {
       if (a.state && (!usable(a.command) || a.command == "settings.set" || a.command == "settings.reset" ||
                       std::find(slow.begin(), slow.end(), a.command) != slow.end() || !own_state(a.state->topic) ||
-                      !name_ok(a.state->field) || a.tone == protocol::ActionTone::destructive || a.confirm)) {
+                      !name_ok(a.state->field) || a.tone == protocol::ActionTone::destructive ||
+                      (a.confirm && a.confirm->empty()))) {
         why = page.id + ": action " + a.id + " is a switch: a command of the space's own (not a settings, file or slow "
-              "command), its state a member of a state topic of the space's, neither destructive nor confirmed";
+              "command), its state a member of a state topic of the space's, not destructive, its confirm with words";
         return false;
       }
     }
@@ -2544,6 +2545,20 @@ bool PageView::listed(const std::string& key) const {
   return false;
 }
 
+// Whether a document's link leads somewhere here: to a row of the page's own list, or, with a page of its own (1.34,
+// D409), to a page of the space this view shows, one with a list; whether the row is there only that list knows.
+bool PageView::leads(const DocSpan& span) const {
+  if (span.style != DocSpan::Style::link) {
+    return false;
+  }
+  if (span.page.empty() || span.page == current().id) {
+    return listed(span.doc);
+  }
+  return std::any_of(pages_.pages.begin(), pages_.pages.end(), [&](const protocol::Page& page) {
+    return page.id == span.page && page.master && present(page.id);
+  });
+}
+
 void PageView::push_doc_links(const protocol::PageBlock& block) {
   const std::string topic = topic_of(block);
   const auto found = topics_.find(topic);
@@ -2554,8 +2569,8 @@ void PageView::push_doc_links(const protocol::PageBlock& block) {
   std::size_t n = 0;
   const auto spans = [&](const std::vector<DocSpan>& list) {
     for (const DocSpan& sp : list) {
-      if (sp.style == DocSpan::Style::link && listed(sp.doc)) {
-        doc_links_.push_back({sp.doc, sp.heading, sp.text});
+      if (leads(sp)) {
+        doc_links_.push_back({sp.doc, sp.heading, sp.text, sp.page == current().id ? std::string() : sp.page});
         focus_.push_back({FocusKind::link, topic + "/" + std::to_string(n++), doc_links_.size() - 1, &block});
       }
     }
@@ -2588,6 +2603,21 @@ Action PageView::follow_link(const Focus& f) {
     return {};
   }
   const DocLink to = doc_links_[f.index];
+  if (!to.page.empty()) {
+    // A row of another page's list (1.34, D409): its page opened, every row of its list shown, and the row chosen once
+    // the list has it.
+    expected_[to.page] = to.doc;
+    if (!open(to.page)) {
+      expected_.erase(to.page);
+      return {};
+    }
+    filters_.erase(bar_of_master().key);
+    settle_expected();
+    Action opened;
+    opened.kind = Action::Kind::opened_page;
+    opened.page = to.page;
+    return opened;
+  }
   doc_heading_ = to.heading;  // scrolled to once its document is laid out
   scroll_ = 0;
   choose(to.doc);
@@ -4236,6 +4266,13 @@ std::vector<std::pair<std::string, const Json*>> PageView::master_rows() const {
     for (std::size_t r = 0; r < rows.size(); ++r) {
       order.push_back(r);
     }
+  }
+  if (m->group) {  // under headings (1.34, D409): the same rows, put together
+    std::vector<std::size_t> together;
+    for (const RowGroup& group : grouped(rows, order, *m->group)) {
+      together.insert(together.end(), group.rows.begin(), group.rows.end());
+    }
+    order = std::move(together);
   }
   for (const std::size_t r : order) {
     const Json& row = rows[r];
@@ -6712,6 +6749,15 @@ Action PageView::input_body(const Input& in) {
             if (!on) {
               return {};
             }
+            if (a.confirm && !*on && confirming_ != a.id) {
+              ask(a.id, std::nullopt);  // it asks before it is turned on, never before it is turned off (D410)
+              return {};
+            }
+            const bool asked = confirming_ == a.id;
+            confirming_.clear();
+            if (asked && *on) {
+              return {};  // turned on meanwhile, elsewhere: what was asked is so, and nothing is turned off by it
+            }
             refusals_.erase("action:" + a.id);  // a new try: the last refusal's words go (D278)
             Action action;
             action.kind = Action::Kind::command;
@@ -7141,10 +7187,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const bool is_page = e.nested() || (other != nullptr && !other->category);
       // Pad mode forces 44 px rows (§5.4; D242 left them to v1.0's accessibility pass, D288).
       const float full = std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
-      return rail_fit < 1.0f ? std::max(std::min(full, std::round(32 * s)), std::floor(full * rail_fit)) : full;
+      return rail_fit < 1.0f ? std::max(std::min(full, std::round(28 * s)), std::floor(full * rail_fit)) : full;
     };
-    // A rail that would run past the display's foot takes lower rows, none under 32 px (D406): with a long category
-    // open, a Steam Deck's was one row too tall and its last entry stood half off the screen.
+    // A rail that would run past the display's foot takes lower rows, none under 28 px (D406, D409): with a long
+    // category open, a Steam Deck's was one row too tall and its last entry stood half off the screen.
     {
       float tall = 0;
       for (const RailEntry& e : rail_) {
@@ -7624,13 +7670,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // The header: title, description, actions, the lozenge rule.
     c.text(page.name, TypeRole::display_lg, x0, y, content_w / 2, Colour::ink_hi);
     float action_x = x0 + content_w;
+    std::string action_asks;  // what an action pressed once asks before it is sent (D410)
     for (std::size_t a = page.actions ? page.actions->size() : 0; a-- > 0;) {
       const protocol::PageAction& act = (*page.actions)[a];
       if (act.state) {
         // A header switch (D256): its label and a switch showing the state the space publishes, or "Not known yet".
         const std::optional<bool> on = header_state(act);
-        const std::string words = on ? act.label : act.label + "  \u00B7  Not known yet";
+        const bool asking = confirming_ == act.id && on && !*on;  // its second press turns it on (D410)
+        const std::string words = asking ? "Press again to confirm"
+                                  : on   ? act.label
+                                         : act.label + "  \u00B7  Not known yet";
         const float knob_w = on ? std::round(40 * s) + std::round(12 * s) : 0.0f;
+        if (asking) {
+          action_asks = *act.confirm;
+        }
         const float w = c.width(words, TypeRole::ui) + std::round(32 * s) + knob_w;
         const Rect button{action_x - w, y + std::round(2 * s), w, std::round(32 * s)};
         const float r = std::round(tokens::radius::control * s);
@@ -7662,6 +7715,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         continue;
       }
       const bool asking = confirming_ == act.id;
+      if (asking) {
+        action_asks = act.confirm.value_or(std::string());
+      }
       const std::string label = running("action:" + act.id) ? "Working…" : asking ? "Press again to confirm" : act.label;
       // Greyed as an off button while its confirmation waits (D274); its words are there at once.
       const std::uint8_t alpha = asking && !armed() ? 128 : 255;
@@ -7692,14 +7748,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // Its description, wrapped to the page's width (D261).
     y += std::max(draw_wrapped(page.description, TypeRole::ui_sm, x0, y, content_w, Colour::ink_mute),
                   std::round(line_height(TypeRole::ui_sm, s)));
-    // A header action the space refused: its words under the description, as the browser's notice (D278).
+    // A header action the space refused: its words under the description, as the browser's notice (D278); and what one
+    // pressed once asks, in the same place (D410).
     std::string action_said;
     for (auto at = refusals_.lower_bound("action:"); at != refusals_.end() && at->first.rfind("action:", 0) == 0; ++at) {
       action_said = at->second;
     }
-    if (!action_said.empty()) {
+    if (const bool asks = !action_asks.empty(); asks || !action_said.empty()) {
       y += std::round(4 * s);
-      y += draw_wrapped(action_said, TypeRole::ui_sm, x0, y, content_w, Colour::rot);
+      y += draw_wrapped(asks ? action_asks : action_said, TypeRole::ui_sm, x0, y, content_w,
+                        asks ? Colour::ink_hi : Colour::rot);
     }
     y += std::round(12 * s);
     c.line(x0, y, content_w, Colour::rule_strong);
@@ -7799,10 +7857,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
       }
       const float row_hm = std::round(14 * s + line_height(TypeRole::ui, s) + line_height(TypeRole::ui_sm, s));
+      // Where each row stands down the list, below its group's words where it begins one (1.34, D409).
+      const float head_hm = std::round(18 * s + line_height(TypeRole::eyebrow, s));
+      std::vector<float> tops(rows.size());
+      std::vector<std::string> heads(rows.size());
+      float down = 0;
+      std::string under;  // the words the row before stands under
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (m->group) {
+          if (std::string words = cell_words(*rows[i].second, *m->group); words != under) {
+            under = std::move(words);
+            heads[i] = under;
+            down += under.empty() ? 0.0f : head_hm;
+          }
+        }
+        tops[i] = down;
+        down += row_hm;
+      }
       const float rows_y = my;
       const float tail = std::round(12 * s);  // the card's own, under its last row
       const float foot_h = paged != nullptr && !rows.empty() ? paging_foot(*paged) : 0.0f;
-      const float rows_h = static_cast<float>(rows.size()) * row_hm + foot_h + tail;
+      const float rows_h = down + foot_h + tail;
       // At least four rows of it, where the page's own height allows them, though the page scrolls for the last.
       const float least_h = std::max(row_hm, std::min(4 * row_hm, foot_y - stuck - (rows_y - list_y)));
       const auto room_from = [&](float top) { return std::max(least_h, foot_y - top - (rows_y - list_y)); };
@@ -7827,8 +7902,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (end) {
             master_scroll_ = most;
           } else if (at != rows.end()) {
-            const float top = static_cast<float>(at - rows.begin()) * row_hm;
-            const float sight = std::max(0.0f, std::min(row_hm / 2, (view_h - row_hm) / 2));
+            const std::size_t index = static_cast<std::size_t>(at - rows.begin());
+            const float top = tops[index];
+            // Half a row more of what comes before and after, or all of its group's words where it is their first.
+            const float sight = std::max(0.0f, std::min(std::max(row_hm / 2, heads[index].empty() ? 0.0f : head_hm),
+                                                        (view_h - row_hm) / 2));
             if (top + row_hm < master_scroll_ || top > master_scroll_ + view_h) {
               master_scroll_ = top - (view_h - row_hm) / 2;
             } else {
@@ -7842,10 +7920,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
         my = rows_y - master_scroll_;
       }
-      for (const auto& [key, row] : rows) {
+      const float rows_top = my;
+      my += down;
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& [key, row] = rows[i];
         const std::string id = master_name(*m) + "/" + key;
-        const Rect r{x0 + std::round(8 * s), my, mw - std::round(16 * s), row_hm};
-        my += row_hm;
+        const Rect r{x0 + std::round(8 * s), rows_top + tops[i], mw - std::round(16 * s), row_hm};
+        if (const float head_y = r.y - head_hm;
+            !heads[i].empty() && (!master_over_ || (r.y > rows_y && head_y < rows_y + view_h))) {
+          c.text(heads[i], TypeRole::eyebrow, r.x + std::round(12 * s), head_y + std::round(12 * s),
+                 r.w - std::round(24 * s), Colour::ink_faint);
+        }
         if (master_over_ && (r.bottom() <= rows_y || r.y >= rows_y + view_h)) {
           continue;  // out of the frame's sight: nothing drawn, nothing to press
         }
@@ -8869,7 +8954,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         float cy = y;
         for (const DocSpan& sp : spans) {
           // In a row's document a link goes nowhere, so it reads as its words, as in the browser (D405).
-          const bool is_link = titled && sp.style == DocSpan::Style::link && listed(sp.doc);
+          const bool is_link = titled && leads(sp);
           const std::string id = is_link ? topic + "/" + std::to_string(link_n++) : std::string();
           const TypeRole role = sp.style == DocSpan::Style::code ? TypeRole::num : base;
           const Colour ink = is_link ? Colour::gold_hi
@@ -8984,15 +9069,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             y += std::round(4 * s) + gap;
             break;
           }
-          case DocBlock::Kind::list:
+          case DocBlock::Kind::list: {
+            // A dot stands close to its words, as in the browser; a number has the room of two digits (D409).
+            const float in = std::round((b.ordered ? 28 : 24) * s);
+            const float mark_x = bx + (b.ordered ? 0.0f : std::round(10 * s));
             for (std::size_t i = 0; i < b.items.size(); ++i) {
               const std::string mark = b.ordered ? std::to_string(i + 1) + "." : "•";
-              c.text(mark, prose, bx, y, std::round(24 * s), Colour::ink_mute);
-              y += flow(b.items[i], bx + std::round(28 * s), bw - std::round(28 * s), prose) +
-                   std::round(4 * s);
+              c.text(mark, prose, mark_x, y, bx + in - mark_x, Colour::ink_mute);
+              y += flow(b.items[i], bx + in, bw - in, prose) + std::round(4 * s);
             }
             y += gap;
             break;
+          }
           case DocBlock::Kind::code: {
             // Its lines wrapped to the block (D332), as the browser's are, the wrap kept between layouts; only
             // the lines in view drawn, so that a long block costs what is seen of it.
@@ -9095,6 +9183,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         right -= ww + dot + std::round(28 * s);
       }
       std::string said;
+      std::string asks;  // what one of them pressed once asks (D410)
       for (std::size_t a = own_actions; a-- > 0;) {
         const protocol::PageAction& act = (*section.actions)[a];
         const std::string id = section.id + "/" + act.id;
@@ -9124,12 +9213,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (const auto refusal = refusals_.find(id); refusal != refusals_.end()) {
           said = refusal->second;
         }
+        if (asking) {
+          asks = act.confirm.value_or(std::string());
+        }
         right = button.x - std::round(12 * s);
       }
       y += std::round(head_h + 4 * s);
-      if (!said.empty()) {  // the space's reason, under the head (§5.7)
-        c.text(said, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad, Colour::rot);
-        y += std::round(line_height(TypeRole::ui_sm, s));
+      if (!asks.empty() || !said.empty()) {  // what it asks, else the space's reason, under the head (§5.7, D410)
+        y += draw_wrapped(asks.empty() ? said : asks, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad,
+                          asks.empty() ? Colour::rot : Colour::ink_hi);
       }
       if (section.description) {
         // Wrapped to the card (D260), as D251's preview fields are.
@@ -10500,6 +10592,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               // Its row actions (D192), right-aligned, the last at the row's end; a switch, if any, before them.
               float right = row.right();
               std::string row_refusal_id;
+              std::string row_asks;  // what an action of the row's pressed once asks (D410)
               for (std::size_t a = row_actions.size(); a-- > 0;) {
                 const protocol::RowAction& act = row_actions[a];
                 if (!line.is_object() || cell_words(line, act.key).empty()) {
@@ -10528,6 +10621,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
                 if (refusals_.count(id) != 0) {
                   row_refusal_id = id;
+                }
+                if (confirming_ == "row:" + id) {
+                  row_asks = act.confirm.value_or(std::string());
                 }
                 right = button.x - std::round(12 * s);
               }
@@ -10600,7 +10696,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               y += row.h;
               const auto said = refusal != refusals_.end() ? refusal : refusals_.find(row_refusal_id);
-              if (said != refusals_.end()) {  // the space's reason, under its row (§5.7)
+              if (!row_asks.empty()) {
+                y += draw_wrapped(row_asks, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::ink_hi);
+              } else if (said != refusals_.end()) {  // the space's reason, under its row (§5.7)
                 y += draw_wrapped(said->second, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::rot);
               }
               if (drawer_shown) {
@@ -11254,7 +11352,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 : f.id.ends_with("/dir")   ? "Enter  Reverse    Esc  Back"
                                            : "← →  Change    Esc  Back";
       } else {
-        hints = "Enter  Open    Esc  Back";
+        hints = f.kind == FocusKind::action && confirming_ == f.id ? "Enter  Confirm    Esc  Back"
+                                                                   : "Enter  Open    Esc  Back";
       }
     } else if (scope_ == Scope::rail) {
       hints = "↑ ↓  Move    Enter  Open    →  Page    Esc  Close";

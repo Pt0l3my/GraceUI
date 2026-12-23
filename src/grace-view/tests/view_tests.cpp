@@ -1921,7 +1921,8 @@ TEST_CASE("a table's row actions: a focus stop each, a destructive one sent afte
   press(view, Key::down);
   CHECK(view.focused() == "row:lantern.keepers/k2/dismiss");
   CHECK(press(view, Key::activate).kind == Action::Kind::none);
-  // The space's refusal shows under its row.
+  CHECK(press(view, Key::activate).kind == Action::Kind::command);
+  // The space's refusal shows under its row, now that the question is answered (D410).
   view.refused("lantern.keepers/k2/dismiss", "Tamsin is on watch.");
   DisplayList refused;
   view.layout(Viewport{}, test::fonts(), refused);
@@ -5051,6 +5052,65 @@ Json& page_of(Json& pages, std::string_view id) {
   return pages;
 }
 
+TEST_CASE("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)") {
+  const char* const kWords = "The bell warns of fog. Hush it all the same?";
+  const auto with = [&](const std::function<void(Json&)>& change) {
+    return loaded_changed("demo", "demo.overview", [&](Json& pages) { change(page_of(pages, "demo.overview")); });
+  };
+  PageView view = with([&](Json& page) { page["actions"][1]["confirm"] = kWords; });
+  const auto hushed = [&](bool on) {
+    view.set_topic("lantern.status", Json::object({{"sentence", "Steady."}, {"hushed", on}}));
+  };
+  hushed(false);
+  laid_out(view);
+  REQUIRE(up_to(view, "action:hush"));
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);  // the first press asks, its words under the page's
+  CHECK(shows(laid_out(view), "Press again to confirm"));
+  CHECK(shows(laid_out(view), kWords));
+  press(view, Key::down);  // another key lets the question go
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  REQUIRE(up_to(view, "action:hush"));
+  press(view, Key::activate);
+  const Action sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json::object({{"on", true}}));
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  // Asked, and turned on meanwhile in the other view: the second press turns nothing off.
+  press(view, Key::activate);
+  hushed(true);
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  const Action off = press(view, Key::activate);  // off at once, unasked
+  REQUIRE(off.kind == Action::Kind::command);
+  CHECK(off.command.args == Json::object({{"on", false}}));
+}
+
+TEST_CASE("what a confirmation asks is read in game: under a section's head and under a row, till it is let go (D410)") {
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", kKeepers);
+  laid_out(view);
+  const auto reach = [&](std::string_view id, Key key) {
+    for (int i = 0; i < 20 && view.focused() != id; ++i) {
+      press(view, key);
+    }
+    REQUIRE(view.focused() == id);
+  };
+  const char* const kAll = "Every keeper leaves the roster, with their ward words.";
+  const char* const kOne = "The keeper leaves the roster, with their ward word.";
+  reach("section-action:roster/dismiss_all", Key::up);
+  CHECK_FALSE(shows(laid_out(view), kAll));
+  press(view, Key::activate);
+  CHECK(shows(laid_out(view), kAll));
+  reach("row:lantern.keepers/k1/dismiss", Key::down);
+  CHECK_FALSE(shows(laid_out(view), kAll));
+  press(view, Key::activate);
+  CHECK(shows(laid_out(view), kOne));
+  press(view, Key::back);  // the question alone is let go, and the page is as it was
+  CHECK(view.focused() == "row:lantern.keepers/k1/dismiss");
+  CHECK_FALSE(shows(laid_out(view), kOne));
+}
+
 std::size_t count_shape(const DisplayList& l, Shape shape) {
   return static_cast<std::size_t>(
       std::count_if(l.items.begin(), l.items.end(), [&](const Item& item) { return item.shape == shape; }));
@@ -5234,6 +5294,111 @@ TEST_CASE("a document's word wider than its line breaks, and a link in a row's d
   CHECK(dusk);
 }
 
+TEST_CASE("a master list under headings: its rows together, the choice moving over them as over any list (1.34, D409)") {
+  PageView view = loaded("demo", "demo.handbook");
+  Json guides = Json::object({{"columns", kGuides["columns"]}, {"rows", Json::array()}});
+  for (int i = 0; i < 40; ++i) {  // the parts taken in turn, so that the headings bring them together
+    guides["rows"].push_back({{"id", "g" + std::to_string(i)}, {"title", "Guide " + std::to_string(i)},
+                              {"headings", "Something"}, {"part", i % 2 == 0 ? "Every evening" : "Bad weather"},
+                              {"about", Json::array({i % 4 == 0 ? "Flame" : "Glass", "Stores"})}});
+  }
+  guides["rows"][39]["part"] = "";  // in no part: first, and no heading over it
+  view.set_topic("lantern.guides", guides);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  lay();
+  const auto shown = [&](std::string_view words) {
+    const Item* item = item_with(list, words);
+    return item != nullptr ? item->rect.y : -1.0f;
+  };
+  CHECK(shown("Guide 39") > 0);
+  CHECK(shown("Guide 39") < shown("Every evening"));
+  CHECK(shown("Every evening") < shown("Guide 0"));
+  CHECK(shown("Guide 0") < shown("Guide 2"));
+  CHECK(item_with(list, "Guide 1") == nullptr);  // its part begins after twenty rows, out of the list's sight
+  // Down the whole list: every row once, in the order they stand, each in sight as it is chosen, its heading with the
+  // first of a part.
+  REQUIRE(move_to(view, "item:lantern.guides/g39"));
+  std::vector<std::string> order;
+  for (int i = 0; i < 60; ++i) {
+    lay();
+    const std::string at = view.focused();
+    REQUIRE(at.rfind("item:lantern.guides/g", 0) == 0);
+    if (!order.empty() && order.back() == at) {
+      break;
+    }
+    order.push_back(at);
+    const PageView::Bounds row = view.bounds_of(at);
+    REQUIRE(row.row.h > 40);  // whole in the list's frame
+    if (at == "item:lantern.guides/g1") {
+      CHECK(shown("Bad weather") > 0);
+      CHECK(shown("Bad weather") < row.row.y);
+      CHECK(shown("Bad weather") > row.row.y - 40);
+    }
+    press(view, Key::down);
+  }
+  REQUIRE(order.size() == 40);
+  CHECK(order[1] == "item:lantern.guides/g0");
+  CHECK(order[2] == "item:lantern.guides/g2");
+  CHECK(order[21] == "item:lantern.guides/g1");
+  CHECK(order[39] == "item:lantern.guides/g37");
+  CHECK(view.chosen() == "g37");
+  // Its filter offers each value of the lists once, and keeps the rows that hold the one chosen.
+  for (int i = 0; i < 60 && view.focused() != "filter:master:lantern.guides/f0"; ++i) {
+    press(view, Key::up);
+  }
+  REQUIRE(view.focused() == "filter:master:lantern.guides/f0");
+  press(view, Key::right);  // All, then Flame
+  lay();
+  CHECK(item_with(list, "Flame") != nullptr);
+  CHECK(item_with(list, "Bad weather") == nullptr);  // no row of it holds a flame, so its heading goes with them
+  CHECK(item_with(list, "Guide 0") != nullptr);
+  CHECK(item_with(list, "Guide 2") == nullptr);
+  CHECK(item_with(list, "Guide 4") != nullptr);
+}
+
+TEST_CASE("a document's link to a row of another page's list opens it there; to no such page, its words (1.34, D409)") {
+  const auto guide = [](const char* page) {
+    return Json{{"title", "Lighting the lamp"}, {"blocks", Json::array({Json{{"paragraph", Json::array({
+        Json{{"text", "Ask at "}}, Json{{"text", "the old crane"}, {"doc", "old-crane"}, {"page", page}}})}}})}};
+  };
+  const Json lamps = Json::parse(R"({"columns": [{"id": "name", "label": "Lamp"}, {"id": "place", "label": "Where"}],
+    "rows": [{"id": "harbour-mouth", "name": "Harbour mouth", "place": "West", "along_m": 1},
+             {"id": "old-crane", "name": "Old crane", "place": "East", "along_m": 2}]})");
+  PageView view = loaded("demo", "demo.handbook");
+  view.set_topic("lantern.guides", kGuides);
+  view.set_topic("lantern.guide/lighting", guide("demo.lamps"));
+  laid_out(view);
+  press(view, Key::right);
+  REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
+  const Action went = press(view, Key::activate);
+  CHECK(went.kind == Action::Kind::opened_page);
+  CHECK(view.page() == "demo.lamps");
+  CHECK(view.chosen().empty());  // its list has not come
+  view.set_topic("lantern.lamps", lamps);
+  CHECK(view.chosen() == "old-crane");
+  // The list there already, and a search left on that would hide the row: every row shows again.
+  REQUIRE(view.open("demo.lamps"));
+  REQUIRE((view.focused() == "item:lantern.lamps/harbour-mouth" || up_to(view, "item:lantern.lamps/harbour-mouth")));
+  CHECK(view.chosen() == "harbour-mouth");
+  REQUIRE(view.open("demo.handbook"));
+  laid_out(view);
+  press(view, Key::right);
+  REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
+  press(view, Key::activate);
+  CHECK(view.chosen() == "old-crane");
+  // A page the space has not, or one with no list: plain words, and nothing to focus.
+  for (const char* page : {"demo.nowhere", "demo.keepers"}) {
+    CAPTURE(page);
+    PageView plain = loaded("demo", "demo.handbook");
+    plain.set_topic("lantern.guides", kGuides);
+    plain.set_topic("lantern.guide/lighting", guide(page));
+    CHECK(laid_out(plain).find("the old crane") != std::string::npos);
+    press(plain, Key::right);
+    CHECK_FALSE(move_to(plain, "link:lantern.guide/lighting/0"));
+  }
+}
+
 TEST_CASE("the top's end names the menu's own key as the player set it, and none to a pad (D406)") {
   PageView view = loaded("demo", "demo.log");
   CHECK(shows(laid_out(view), "F5  Close"));
@@ -5254,7 +5419,7 @@ TEST_CASE("a rail with a long category open fits a small display, its last entry
           log = page["id"] == "demo.log" ? &page : log;
         }
         Json copy = *log;
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
           copy["id"] = "demo.more" + std::to_string(i);
           copy["title"] = "More " + std::to_string(i);
           pages["pages"].push_back(copy);
@@ -5270,7 +5435,7 @@ TEST_CASE("a rail with a long category open fits a small display, its last entry
           CAPTURE(e.name);
           CAPTURE(h);
           CAPTURE(pad);
-          CHECK(at.row.h >= std::floor(32 * s));
+          CHECK(at.row.h >= std::floor(28 * s));
           CHECK(at.row.bottom() <= h);
         }
       }

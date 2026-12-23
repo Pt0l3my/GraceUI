@@ -124,6 +124,16 @@ export function setFilter(key: string, state: FilterState): void {
   filters.value = next;
 }
 
+/** A page's master list shows every row again (1.34, D409): a link leads to one of them. Its key is masterBarKey's. */
+export function unfilter(space: string, page: string, topic?: string): void {
+  const key = `${space}/master/${topic ?? `${page}.list`}`;
+  if (filters.value.has(key)) {
+    const next = new Map(filters.value);
+    next.delete(key);
+    filters.value = next;
+  }
+}
+
 /** The scope in view on each space's scoped pages (G45, D254), as the player chose it for the session; a new session
  * starts at the space's `current`. Never sent but as a page's `scope`, put in the address or stored. */
 export const scopes = signal<ReadonlyMap<string, string>>(new Map());

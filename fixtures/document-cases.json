@@ -67,6 +67,16 @@
      "expect": {"title": "", "blocks": [
        {"kind": "paragraph", "spans": [{"text": "See it", "style": "link", "doc": "oil"}]}
      ]}},
+    {"name": "a link to a row of another page's list (1.34); a page that is no page's name leaves the words plain",
+     "body": {"blocks": [{"paragraph": [{"text": "Ask her", "doc": "orla-venn", "page": "keepers.all", "heading": "Post"},
+                                        {"text": " or ", "page": "keepers.all"},
+                                        {"text": "him", "doc": "oil", "page": "No page"},
+                                        {"text": "them", "doc": "oil", "page": 3}]}]},
+     "expect": {"title": "", "blocks": [
+       {"kind": "paragraph", "spans": [
+         {"text": "Ask her", "style": "link", "doc": "orla-venn", "heading": "Post", "page": "keepers.all"},
+         {"text": " or ", "style": "plain"}, {"text": "him", "style": "plain"}, {"text": "them", "style": "plain"}]}
+     ]}},
     {"name": "a quotation (1.31): plain words, its speaker one line if given; what breaks a rule is left out",
      "body": {"title": "Words kept", "blocks": [
        {"quote": "The harbour light was lit before the bell, as it always is."},

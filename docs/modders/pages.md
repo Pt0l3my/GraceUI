@@ -245,7 +245,7 @@ first.
 | `increment` or `tag` | One of the two: the increment it ships in (`"0.2"`: absent before it), or `wip` or `later` |
 | `actions` | Up to four header actions (below) |
 | `tabs` or `sections` | One of the two: up to eight tabs, each with an id, a name and its sections; or up to 32 sections |
-| `master` | A master list at the left, its rows a state topic's or read a page at a time; the tabs and sections its chosen row's detail (1.5). A long list scrolls in a frame of its own, beside the detail (0.2.143, D382) |
+| `master` | A master list at the left, its rows a state topic's or read a page at a time; the tabs and sections its chosen row's detail (1.5). A long list scrolls in a frame of its own, beside the detail (0.2.143, D382). `group` names a member of its rows, whose words head the rows that share them: give the rows in the order of the groups, and a sort goes on inside each; rows without such words come first, under none (1.34, D409; not for a list read a page at a time) |
 | `live` | Its topics move by themselves, and the player's Live updates may hold them (1.13) |
 | `scoped` | It follows the space's scope (1.14) |
 | `browser_only` | In the browser alone (1.17); no setting is homed on it |
@@ -288,7 +288,7 @@ A header action or a section action:
 | `id`, `label` | Its id and its button's words |
 | `command` | The space's command it sends |
 | `tone` | `primary`, `secondary` or `destructive`; a destructive one has a confirmation and sends `"confirm": true`, and GraceUI refuses its command without it (`confirm_required`) before the space hears of it, from every view |
-| `confirm` | Words asked before it is sent |
+| `confirm` | Words asked before it is sent, in the browser's dialog and, in game, under the header, the section's head or the row until the second press (0.2.153). On a header switch, asked before it is turned on and never before it is turned off (1.34) |
 | `confirm_after_ms` | Its second press counts only this long after the first, 1 to 3000 ms (1.21) |
 | `state` | A header switch: a boolean member of a state topic of the space's, its command sent with `{on}` (1.15) |
 | `opens` | Another page of the space's, opened once its command is answered ok, if the player is still on the page that sent it (1.23) |

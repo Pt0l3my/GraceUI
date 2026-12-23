@@ -3,6 +3,7 @@
 #include "grace/view/filter.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <variant>
 
@@ -51,6 +52,24 @@ std::string filter_words(const Json& row, std::string_view column) {
   return found->is_number() ? found->dump() : std::string();
 }
 
+std::vector<std::string> filter_values(const Json& row, std::string_view column) {
+  std::vector<std::string> out;
+  const auto found = row.is_object() ? row.find(std::string(column)) : row.end();
+  if (row.is_object() && found != row.end() && found->is_array()) {
+    for (const Json& one : *found) {
+      std::string w = one.is_string() ? one.get<std::string>() : one.is_number() ? one.dump() : std::string();
+      if (!w.empty()) {
+        out.push_back(std::move(w));
+      }
+    }
+    return out;
+  }
+  if (std::string w = filter_words(row, column); !w.empty()) {
+    out.push_back(std::move(w));
+  }
+  return out;
+}
+
 std::string fold(std::string_view text) {
   std::string out(text);
   for (char& c : out) {
@@ -68,9 +87,10 @@ std::vector<std::string> filter_choices(const Json& rows, std::string_view colum
   }
   std::set<std::string> seen;
   for (const Json& row : rows) {
-    std::string w = filter_words(row, column);
-    if (!w.empty() && seen.insert(w).second) {
-      out.push_back(std::move(w));
+    for (std::string& w : filter_values(row, column)) {
+      if (seen.insert(w).second) {
+        out.push_back(std::move(w));
+      }
     }
   }
   return out;
@@ -119,13 +139,16 @@ std::vector<std::size_t> visible_rows(const Json& rows, const protocol::FilterBa
     if (bar.filters) {
       for (std::size_t i = 0; i < bar.filters->size() && kept; ++i) {
         if (i < state.chosen.size() && state.chosen[i]) {
-          kept = filter_words(row, (*bar.filters)[i].column) == *state.chosen[i];
+          const std::vector<std::string> held = filter_values(row, (*bar.filters)[i].column);
+          kept = std::find(held.begin(), held.end(), *state.chosen[i]) != held.end();
         }
       }
     }
     if (kept && !needle.empty()) {
       kept = std::any_of(bar.search->columns.begin(), bar.search->columns.end(), [&](const std::string& c) {
-        return fold(filter_words(row, c)).find(needle) != std::string::npos;
+        const std::vector<std::string> held = filter_values(row, c);
+        return std::any_of(held.begin(), held.end(),
+                           [&](const std::string& w) { return fold(w).find(needle) != std::string::npos; });
       });
     }
     if (kept) {
@@ -162,6 +185,38 @@ std::vector<std::size_t> visible_rows(const Json& rows, const protocol::FilterBa
     }
     return down ? c > 0 : c < 0;
   });
+  return out;
+}
+
+std::vector<RowGroup> grouped(const Json& rows, const std::vector<std::size_t>& order, std::string_view member) {
+  std::vector<RowGroup> out;
+  if (!rows.is_array()) {
+    return out;
+  }
+  std::map<std::string, std::size_t, std::less<>> at;
+  std::vector<std::size_t> group_of(rows.size());
+  std::size_t last = 0;  // the row before's: a space gives its rows group by group, so most need no look-up
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    if (!rows[i].is_object()) {
+      continue;
+    }
+    std::string words = filter_words(rows[i], member);
+    if (out.empty() || out[last].words != words) {
+      const auto [found, fresh] = at.emplace(words, out.size());
+      last = found->second;
+      if (fresh) {
+        out.push_back({std::move(words), {}});
+      }
+    }
+    group_of[i] = last;
+  }
+  for (const std::size_t index : order) {
+    if (index < rows.size() && rows[index].is_object()) {
+      out[group_of[index]].rows.push_back(index);
+    }
+  }
+  std::erase_if(out, [](const RowGroup& group) { return group.rows.empty(); });
+  std::stable_partition(out.begin(), out.end(), [](const RowGroup& group) { return group.words.empty(); });
   return out;
 }
 

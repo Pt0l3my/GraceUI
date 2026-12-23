@@ -1,17 +1,18 @@
 {
   "about": "A table's filter bar (G43, D250): the same rows and choices give the same rows, in the same order, in both views. Run by web/tests/unit/filter.test.ts and grace-view's filter tests. Invented keepers.",
   "rows": [
-    {"id": "a", "name": "Orla Venn", "post": "North light", "met_s": 120},
-    {"id": "b", "name": "tamsin Reed", "post": "Harbour wall", "met_s": 45},
-    {"id": "c", "name": "Ada Marsh", "post": "North light"},
-    {"id": "d", "name": "Bram Holt", "post": "Store room", "met_s": 120},
-    {"id": "e", "name": "Éli Sand", "post": "Harbour wall", "met_s": 9.5},
+    {"id": "a", "name": "Orla Venn", "post": "North light", "met_s": 120, "likes": ["Boats", "Oil"]},
+    {"id": "b", "name": "tamsin Reed", "post": "Harbour wall", "met_s": 45, "likes": ["Songs"]},
+    {"id": "c", "name": "Ada Marsh", "post": "North light", "likes": ["Oil", "", 7, null, "Oil"]},
+    {"id": "d", "name": "Bram Holt", "post": "Store room", "met_s": 120, "likes": []},
+    {"id": "e", "name": "Éli Sand", "post": "Harbour wall", "met_s": 9.5, "likes": "Boats"},
     "not a row",
     {"id": "f", "name": "", "post": "", "met_s": "late"}
   ],
   "choices": [
     {"column": "post", "expect": ["North light", "Harbour wall", "Store room"]},
     {"column": "met_s", "expect": ["120", "45", "9.5", "late"]},
+    {"column": "likes", "expect": ["Boats", "Oil", "Songs", "7"]},
     {"column": "nowhere", "expect": []}
   ],
   "cases": [
@@ -66,6 +67,31 @@
     {"name": "a sort option out of range sorts nothing; a choice past the filters counts for nothing",
      "spec": {"filters": [{"column": "post", "label": "Post"}], "sort": [{"key": "name", "label": "Name"}]},
      "state": {"chosen": [null, "North light"], "sort": 3, "reversed": false, "search": ""},
-     "expect": [0, 1, 2, 3, 4, 6], "narrowed": false}
+     "expect": [0, 1, 2, 3, 4, 6], "narrowed": false},
+    {"name": "a filter on a member that holds a list keeps the rows that hold the value, a single one as before (1.34)",
+     "spec": {"filters": [{"column": "likes", "label": "Likes"}]},
+     "state": {"chosen": ["Boats"], "sort": 0, "reversed": false, "search": ""},
+     "expect": [0, 4], "narrowed": true},
+    {"name": "two filters, one of them on a list (1.34)",
+     "spec": {"filters": [{"column": "post", "label": "Post"}, {"column": "likes", "label": "Likes"}]},
+     "state": {"chosen": ["North light", "Oil"], "sort": 0, "reversed": false, "search": ""},
+     "expect": [0, 2], "narrowed": true},
+    {"name": "a search looks at each value of a list, never across two of them (1.34)",
+     "spec": {"search": {"columns": ["likes"], "label": "Find"}},
+     "state": {"chosen": [], "sort": 0, "reversed": false, "search": "oa"},
+     "expect": [0, 4], "narrowed": true},
+    {"name": "and words that would run from one value into the next find nothing (1.34)",
+     "spec": {"search": {"columns": ["likes"], "label": "Find"}},
+     "state": {"chosen": [], "sort": 0, "reversed": false, "search": "boats oil"},
+     "expect": [], "narrowed": true}
+  ],
+  "groups": [
+    {"name": "the groups in the order of the space's rows, each one's rows as they were, those in none first", "member": "post",
+     "order": [0, 1, 2, 3, 4, 6],
+     "expect": [["", [6]], ["North light", [0, 2]], ["Harbour wall", [1, 4]], ["Store room", [3]]]},
+    {"name": "a sort goes on inside each group, and never moves one; a group with nothing shown is not there",
+     "member": "post", "order": [4, 1, 2, 0], "expect": [["North light", [2, 0]], ["Harbour wall", [4, 1]]]},
+    {"name": "no row has the member: one group, with no words", "member": "nowhere", "order": [1, 0],
+     "expect": [["", [1, 0]]]}
   ]
 }

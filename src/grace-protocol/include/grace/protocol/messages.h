@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 33;
-inline constexpr std::string_view kProtocolVersion = "1.33";
+inline constexpr std::uint32_t kProtocolMinor = 34;
+inline constexpr std::string_view kProtocolVersion = "1.34";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -349,7 +349,7 @@ struct QuickState {
 bool decode(const Json& in, QuickState& out, const std::string& path, DecodeError& e);
 Json encode(const QuickState& in);
 
-// A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}.
+// A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}, and since 1.34 (D410) its words to confirm asked before it is turned on.
 struct PageAction {
   std::string id{};
   std::string label{};
@@ -591,6 +591,7 @@ struct PageMaster {
   std::optional<std::string> none{};
   std::optional<FilterBar> filter_bar{};
   std::optional<PageSource> page{};
+  std::optional<std::string> group{};
   bool operator==(const PageMaster&) const = default;
 };
 bool decode(const Json& in, PageMaster& out, const std::string& path, DecodeError& e);

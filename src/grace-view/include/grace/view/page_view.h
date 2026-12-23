@@ -574,6 +574,7 @@ class PageView {
   void refocus(const std::string& id);
   // A document's links (D251): each to a document the page's list holds; and a report preview's switches.
   bool listed(const std::string& key) const;
+  bool leads(const DocSpan& span) const;
   void push_doc_links(const protocol::PageBlock& block);
   void push_parts(const protocol::PageBlock& block);
   Action follow_link(const Focus& focus);
@@ -666,6 +667,7 @@ class PageView {
     std::string doc;
     std::string heading;
     std::string text;  // its words, as drawn (U6)
+    std::string page;  // another page, whose list's row `doc` is (1.34, D409), or none
   };
   std::vector<DocLink> doc_links_;  // the document's links, by their focus stops' index (D251)
   std::string doc_heading_;         // a followed link's heading, scrolled to once its document is laid out

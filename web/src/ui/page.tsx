@@ -30,7 +30,7 @@ import type { Paged } from "./paged.tsx";
 import { PagingFoot, PagingTop, pagedWords, useOwnChoices, usePaged, useScope } from "./paged.tsx";
 import { filters, gatesOpened, openGate } from "./view-state.ts";
 import { railOrder } from "../model/layout.ts";
-import { FRESH } from "../model/filter.ts";
+import { FRESH, grouped } from "../model/filter.ts";
 import { DocumentBlock } from "./document.tsx";
 import { FlowButtons, FlowSteps } from "./flow.tsx";
 import { flowStep } from "../model/flow.ts";
@@ -67,9 +67,10 @@ export function greyedSetting(body: { [key: string]: Json } | undefined, page: s
 }
 
 /** A header switch (D256): its label and a switch showing the state the space publishes ("Not known yet" until it has
- * come); a press sends its command with {on} flipped, and nothing changes until the space publishes (invariant 1). */
-function HeaderSwitch({ space, action, inert, onRefusal }: {
-  space: string; action: PageAction; inert: boolean; onRefusal: (words: string) => void;
+ * come); a press sends its command with {on} flipped, and nothing changes until the space publishes (invariant 1). One
+ * with words to confirm asks them before it is turned on, never before it is turned off (1.34, D410). */
+function HeaderSwitch({ space, action, inert, onAsk, onRefusal }: {
+  space: string; action: PageAction; inert: boolean; onAsk: () => void; onRefusal: (words: string) => void;
 }) {
   const session = useSession();
   const data = useTopic(space, action.state?.topic);
@@ -77,6 +78,10 @@ function HeaderSwitch({ space, action, inert, onRefusal }: {
   const on = typeof raw === "boolean" ? raw : null;
   const flip = async () => {
     if (on === null || inert) {
+      return;
+    }
+    if (action.confirm !== undefined && !on) {
+      onAsk();
       return;
     }
     const answer = await session.command(space, action.command, { on: !on });
@@ -88,6 +93,7 @@ function HeaderSwitch({ space, action, inert, onRefusal }: {
     <button type="button" role="switch" class="button button--secondary header-switch" data-action={action.id}
             data-focus={`action:${action.id}`} aria-checked={on ?? false}
             aria-disabled={inert || on === null || undefined}
+            aria-haspopup={action.confirm !== undefined && on === false ? "dialog" : undefined}
             onClick={() => void flip()}>
       <span data-focus-label="">{action.label}</span>
       {on === null
@@ -385,7 +391,10 @@ function MasterList({ space, page, master, body, current, paged }: {
   const all = masterRows(master, body);
   const bar = useFilterBar(masterBarKey(space, page, master), master.filter_bar, all.map((r) => r.row), paged !== null);
   const own = useOwnChoices(space, paged !== null ? master.filter_bar : undefined);
-  const rows = bar.order.map((i) => all[i]!);
+  // Under headings where the list has groups (1.34, D409): the same rows, put together.
+  const groups = master.group === undefined ? [{ words: "", rows: [...bar.order] }]
+    : grouped(all.map((r) => r.row), bar.order, master.group);
+  const rows = groups.flatMap((g) => g.rows.map((i) => all[i]!));
   const columns = body !== undefined && Array.isArray(body.columns) ? body.columns : [];
   const ids = columns.flatMap((c) => (typeof c === "object" && c !== null && !Array.isArray(c) && typeof c.id === "string"
     ? [c.id] : []));
@@ -415,6 +424,26 @@ function MasterList({ space, page, master, body, current, paged }: {
     }
   };
   const at = rows.findIndex((r) => r.key === current);
+  const option = ({ key, row }: (typeof rows)[number], i: number) => (
+    <li key={key} id={optionId(key)} role="option" class="master__row" aria-selected={key === current}
+        data-key={key} tabIndex={key === current || (at < 0 && i === 0) ? 0 : -1}
+        data-focus={`item:${listName}/${key}`}
+        onClick={() => pick(key)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+            e.preventDefault();
+            move(e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : i + (e.key === "ArrowDown" ? 1 : -1));
+          } else if (e.key === "ArrowRight" || e.key === "Enter") {
+            e.preventDefault();
+            chooseByHand(space, page.id, key);
+            const detail = document.getElementById(domId("detail", space, page.id));
+            detail?.querySelector<HTMLElement>("button, [href], input, select, [tabindex='0']")?.focus();
+          }
+        }}>
+      <span class="master__name" data-focus-label="">{cellText(row, ids[0]) || key}</span>
+      {ids[1] !== undefined && <span class="master__more" data-focus-value="">{cellText(row, ids[1])}</span>}
+    </li>
+  );
   return (
     <nav class="master" aria-label={master.label}>
       <h2 class="master__label">{master.label}</h2>
@@ -430,26 +459,19 @@ function MasterList({ space, page, master, body, current, paged }: {
                                       : body !== undefined && master.empty !== undefined ? master.empty : "Nothing to show."}</p>
         : (
           rows.length > 0 && <ul class="master__list" role="listbox" aria-label={master.label} ref={list}>
-            {rows.map(({ key, row }, i) => (
-              <li key={key} id={optionId(key)} role="option" class="master__row" aria-selected={key === current}
-                  data-key={key} tabIndex={key === current || (at < 0 && i === 0) ? 0 : -1}
-                  data-focus={`item:${listName}/${key}`}
-                  onClick={() => pick(key)}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
-                      e.preventDefault();
-                      move(e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : i + (e.key === "ArrowDown" ? 1 : -1));
-                    } else if (e.key === "ArrowRight" || e.key === "Enter") {
-                      e.preventDefault();
-                      chooseByHand(space, page.id, key);
-                      const detail = document.getElementById(domId("detail", space, page.id));
-                      detail?.querySelector<HTMLElement>("button, [href], input, select, [tabindex='0']")?.focus();
-                    }
-                  }}>
-                <span class="master__name" data-focus-label="">{cellText(row, ids[0]) || key}</span>
-                {ids[1] !== undefined && <span class="master__more" data-focus-value="">{cellText(row, ids[1])}</span>}
-              </li>
-            ))}
+            {groups.map((g, n) => {
+              const from = groups.slice(0, n).reduce((sum, one) => sum + one.rows.length, 0);
+              const options = rows.slice(from, from + g.rows.length).map((one, i) => option(one, from + i));
+              const headId = domId("group", space, page.id, String(n));
+              return g.words === "" ? options : (
+                <li key={`group ${g.words}`} role="none">
+                  <ul role="group" aria-labelledby={headId} class="master__group">
+                    <li id={headId} role="presentation" class="master__heading eyebrow">{g.words}</li>
+                    {options}
+                  </ul>
+                </li>
+              );
+            })}
           </ul>
         )}
       {paged !== null && <PagingFoot paged={paged} name={listName} />}
@@ -586,7 +608,8 @@ export function PageView() {
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
-    const answer = await session.action(space, action);
+    const answer = action.state !== undefined ? await session.command(space, action.command, { on: true })  // D410
+      : await session.action(space, action);
     if (!answer.ok && answer.error === "confirm_required" && !confirmed) {
       setConfirming(action);
     } else if (!answer.ok) {
@@ -613,6 +636,7 @@ export function PageView() {
             <div class="page__actions">
               {(page.actions ?? []).map((action) => action.state !== undefined ? (
                 <HeaderSwitch key={action.id} space={space} action={action} inert={pageWords !== null}
+                              onAsk={() => setConfirming(action)}
                               onRefusal={(text) => setNotice({ page: page.id, text })} />
               ) : (
                 <button type="button" key={action.id} data-action={action.id} data-focus={`action:${action.id}`}

@@ -499,6 +499,7 @@ rail:page:demo.map	The isle
 rail:page:demo.year	The year		
 search	Search pages and settings		
 top:quick	Quick switches		
+filter:master:lantern.guides/f0	About	All	
 filter:master:lantern.guides/search	Find a guide		
 item:lantern.guides/lighting	Lighting the lamp	Before dusk · The match · Trimming	selected
 item:lantern.guides/oil	Oil	Which oil · Storing it	

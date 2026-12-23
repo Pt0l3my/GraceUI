@@ -461,6 +461,10 @@ def lint(space_pages, description, fixtures, known_spaces):
                 failures.append(f"{where}: its master list's detail is a family the space declares (D215)")
             if not FIELD_NAME.fullmatch(master.get("key", "")) or not master.get("label"):
                 failures.append(f"{where}: its master list has a key column (a name) and a label")
+            if "group" in master and ("page" in master or not FIELD_NAME.fullmatch(master["group"]) or
+                                      master["group"] == master.get("key")):
+                failures.append(f"{where}: its master list's group is a member of its rows (a name), not their key, and "
+                                "only of a list that comes whole, not a page at a time (D409)")
             if "filter_bar" in master:
                 filter_bar(master["filter_bar"], f"{where}: its master list", paged="page" in master)
             for words in ("empty", "none"):
@@ -563,9 +567,10 @@ def lint(space_pages, description, fixtures, known_spaces):
                         name in space_pages.get("slow_commands", [])):
                     failures.append(f"{awhere}: a switch sends a command of the space's own, neither a settings, a "
                                     "file nor a slow command (D256)")
-                if action["tone"] == "destructive" or "confirm" in action or "confirm_after_ms" in action:
-                    failures.append(f"{awhere}: a switch is neither destructive nor confirmed: it sends {{on}} at "
-                                    "once (D256)")
+                if action["tone"] == "destructive" or "confirm_after_ms" in action:
+                    failures.append(f"{awhere}: a switch is never destructive, and its confirmation never waits (D256)")
+                if "confirm" in action and not action["confirm"]:
+                    failures.append(f"{awhere}: its confirm has words, asked before it is turned on (D410)")
                 topic = state.get("topic")
                 if (topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE) or
                         topic in families):

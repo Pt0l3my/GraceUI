@@ -9,7 +9,8 @@
 import type { Json, JsonObject } from "../protocol.ts";
 
 export type SpanStyle = "plain" | "strong" | "code" | "link";
-export interface Span { text: string; style: SpanStyle; doc?: string; heading?: string }
+/** A link's `page` (1.34, D409) names another page of the space, whose list's row its `doc` is. */
+export interface Span { text: string; style: SpanStyle; doc?: string; heading?: string; page?: string }
 export type DocBlock =
   | { kind: "heading"; level: 2 | 3; text: string }
   | { kind: "paragraph"; spans: Span[] }
@@ -66,6 +67,15 @@ export function spansOf(v: Json | undefined): Span[] | null {
       span.doc = s.doc as string;
       if (typeof s.heading === "string" && s.heading !== "" && chars(s.heading) <= MAX_HEADING) {
         span.heading = s.heading;
+      }
+      if (s.page !== undefined) {
+        if (typeof s.page !== "string" || !DOC_ID.test(s.page)) {
+          span.style = "plain";  // it names no page: its words alone, never a row of this list by mistake
+          delete span.doc;
+          delete span.heading;
+        } else {
+          span.page = s.page;
+        }
       }
     }
     total += chars(s.text);

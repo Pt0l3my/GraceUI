@@ -22,6 +22,7 @@ struct DocSpan {
   Style style = Style::plain;
   std::string doc;      // a link's document
   std::string heading;  // and one of its headings, or none
+  std::string page;     // another page of the space whose list's row `doc` is (1.34, D409), or none
 };
 
 struct DocBlock {

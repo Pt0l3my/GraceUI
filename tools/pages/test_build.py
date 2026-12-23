@@ -132,6 +132,19 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         page(sp, "demo.lamps")["master"]["filter_bar"]["sort"].append({"key": "a.b", "label": "Bad"})
         self.expect("its master list: a sort option names its key", sp, desc, fx)
+
+    def test_master_groups(self):
+        # The demo's handbook is under headings (1.34, D409): a member of its rows, and of a list that comes whole.
+        sp, desc, fx = demo()
+        self.assertEqual(page(sp, "demo.handbook")["master"]["group"], "part")
+        for group in ("id", "a.part"):
+            page(sp, "demo.handbook")["master"]["group"] = group
+            self.expect("its master list's group is a member of its rows", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.lightings")["master"]["group"] = "lamp"
+        self.expect("only of a list that comes whole", sp, desc, fx)
+
+    def test_filter_bars_elsewhere(self):
         sp, desc, fx = demo()
         page(sp, "demo.overview")["sections"][0]["blocks"][0]["filter_bar"] = {"sort": [{"key": "a", "label": "A"}]}
         self.expect("a filter bar goes on a table, a stream or a page's master list", sp, desc, fx)
@@ -406,9 +419,14 @@ class Seeded(unittest.TestCase):
             hush(sp)["command"] = command
             self.expect("a switch sends a command of the space's own, neither a settings, a file nor a slow", sp, desc, fx)
         sp, desc, fx = demo()
+        hush(sp)["confirm"] = "The bell warns of fog. Hush it?"
+        self.assertEqual(failures(sp, desc, fx), [])  # asked before it is turned on (1.34, D410)
+        hush(sp)["confirm"] = ""
+        self.expect("its confirm has words, asked before it is turned on (D410)", sp, desc, fx)
+        sp, desc, fx = demo()
         hush(sp)["tone"] = "destructive"
         hush(sp)["confirm"] = "Sure?"
-        self.expect("a switch is neither destructive nor confirmed", sp, desc, fx)
+        self.expect("a switch is never destructive, and its confirmation never waits", sp, desc, fx)
         for topic in ("lantern.lamp", "settings", "lantern.log", "lantern.nowhere"):
             sp, desc, fx = demo()
             hush(sp)["state"]["topic"] = topic
@@ -521,7 +539,7 @@ class Seeded(unittest.TestCase):
         self.expect("action trim: confirm_after_ms waits on a confirmation", sp, desc, fx)
         sp, desc, fx = demo()
         page(sp, "demo.overview")["actions"][1]["confirm_after_ms"] = 1000  # Hush the bell: a header switch
-        self.expect("a switch is neither destructive nor confirmed", sp, desc, fx)
+        self.expect("a switch is never destructive, and its confirmation never waits", sp, desc, fx)
         sp, desc, fx = demo()
         page(sp, "demo.keepers")["sections"][0]["blocks"][0]["row_actions"][0]["confirm_after_ms"] = 1000
         self.assertEqual(failures(sp, desc, fx), [])  # a destructive row action may wait too
@@ -1078,6 +1096,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.handbook].master.group: group arrived in protocol 1.34, after this page data's minor 23; "
+            "build with --minor 34 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
+            "lose it (D331, D264)",
             "demo: pages[demo.log].sections[signals].blocks[1].row_detail: row_detail arrived in protocol 1.33, "
             "after this page data's minor 23; build with --minor 33 or more, or leave it out, so that an older GraceUI "
             "refuses the pages rather than lose it (D331, D264)",

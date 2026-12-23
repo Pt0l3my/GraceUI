@@ -70,6 +70,15 @@ std::optional<std::vector<DocSpan>> spans_of(const Json& v) {
           span.heading = h;
         }
       }
+      if (s.contains("page")) {
+        if (s["page"].is_string() && doc_id(s["page"].get<std::string>())) {
+          span.page = s["page"].get<std::string>();
+        } else {
+          span.style = DocSpan::Style::plain;  // it names no page: its words alone, never a row of this list by mistake
+          span.doc.clear();
+          span.heading.clear();
+        }
+      }
     }
     total += chars(span.text);
     out.push_back(std::move(span));
@@ -153,7 +162,8 @@ std::optional<DocBlock> block_of(const Json& b) {
       }
       out.kind = DocBlock::Kind::quote;
       out.text = quote.get<std::string>();
-      out.spans.push_back(DocSpan{out.text, DocSpan::Style::plain, {}, {}});  // one plain span, wrapped as a paragraph
+      // One plain span, wrapped as a paragraph.
+      out.spans.push_back(DocSpan{out.text, DocSpan::Style::plain, {}, {}, {}});
       if (b.contains("by")) {
         const Json& by = b["by"];
         if (!by.is_string() || by.get_ref<const std::string&>().empty() || chars(by.get<std::string>()) > kDocMaxBy ||
@@ -223,6 +233,9 @@ Json spans_json(const std::vector<DocSpan>& spans) {
       j["doc"] = s.doc;
       if (!s.heading.empty()) {
         j["heading"] = s.heading;
+      }
+      if (!s.page.empty()) {
+        j["page"] = s.page;
       }
     }
     out.push_back(std::move(j));

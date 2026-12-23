@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 33 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 34 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -57,6 +57,9 @@ protocol = { major = 1, minor = 33 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.32: a space's topics, 128 at the most and not 64 (D379)
                                      # 1.33: a table's row that opens a document under it, a cell's tones, and a
                                      # document's second column (D400)
+                                     # 1.34: a master list's groups, a filter on a member that holds a list, and a
+                                     # document's link to a row of another page's list (D409); a header switch that asks
+                                     # before it is turned on (D410)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -233,13 +236,13 @@ fields = [
 ]
 
 [types.page_action]
-doc = "A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}"
+doc = "A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}, and since 1.34 (D410) its words to confirm asked before it is turned on"
 fields = [
   { name = "id", type = "id" },
   { name = "label", type = "string", max = 64 },
   { name = "command", type = "id" },
   { name = "tone", type = "enum.action_tone" },
-  { name = "confirm", type = "string", max = 256, optional = true },
+  { name = "confirm", type = "string", max = 256, optional = true },  # 1.34 (D410): on a header switch too
   { name = "state", type = "type.quick_state", optional = true, since = 15 },  # 1.15 (D256): a header switch
   # 1.21 (D274): its second press counts only this long after the first, 1 to 3000 ms (PAGES §4.6.5's Forget: 1000)
   { name = "confirm_after_ms", type = "u32", optional = true, since = 21 },
@@ -445,6 +448,7 @@ fields = [
   { name = "none", type = "string", max = 160, optional = true, since = 5 },   # the detail's words while no row is chosen
   { name = "filter_bar", type = "type.filter_bar", optional = true, since = 11 },  # 1.11 (D250)
   { name = "page", type = "type.page_source", optional = true, since = 14 },  # 1.14 (D254): its rows a page at a time
+  { name = "group", type = "id", optional = true, since = 34 },  # 1.34 (D409): the member of its rows whose words head them
 ]
 
 [types.page]
