@@ -3212,3 +3212,24 @@ past one frame. Your K39 is built too: the scoped graph.
   for again for up to 200 ms, and with none still GraceUI shows notices only that session. `connect` answers inactive
   (anti-cheat), the reason you already know. The refused snapshot of the processes and the 60 s re-check follow it too.
 - ABI 1.21 is unchanged.
+
+## 181. A map's edge, a held port, a tab that comes back (2026-12-23, D402 to D404; 0.2.150, protocol 1.33, ABI 1.21)
+
+- **The owner's ruling** (your O231, K429). Your tiles cut to the map are drawn as you hand them over: see-through past
+  the map's edge, with one even ground behind it in the block's frame, in both views. Before this release the game's
+  menu would have filled what lies outside with land styled from the heights, and the browser with black.
+- **No fringe.** Colours are weighted by their alpha wherever a tile is resampled or scaled, so the edge stays the map's
+  own colour whatever colour your see-through pixels hold.
+- **The relief.** Land, shade and what stands behind it follow the image: your heights may go on past the edge.
+- **The base "none"** (D95). With no image anywhere the land is styled from its heights alone, so there answer the
+  heights outside the map as not shown (`GRACEUI_HEIGHT_NOT_SHOWN`), or that land shows.
+- GraceUI's demo space has such an edge: its isle ends in a round one, its corner tiles answered none.
+- **The scope's chooser** (your K432). It gives way where the top bar has no room for its longest choice, so a long label
+  no longer makes a phone's page scroll sideways; the list it opens says each choice whole.
+- **A held port** (your K432 (d), D403). GraceUI asks for the port again every 5 s while a space wants the browser view.
+  Your closed-game program can end as the game starts with no agreement between the two: whichever way they meet, the
+  game's dashboard is there within seconds. The player reads nothing of it unless the port stays held for 15 s.
+- **A tab across the change** (your K432 (c), D404). The page waits for the address and loads itself again when another
+  server answers, on the page and tab it was on, any number of times. With something typed and unsaved it asks first.
+  The scope's choice and a list's chosen row are not kept.
+- The rest of your point 4 (serve only, a stop, the number of tabs, the settings file) follows the owner's O232.
