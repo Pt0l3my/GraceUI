@@ -1876,6 +1876,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     demo.pages = structuredClone(demo.pages);
     const met = demo.pages.pages.find((p) => p.id === "demo.folk")!.tabs![0]!.sections[0]!;
     met.blocks[0] = { kind: "component", component: "table", topic: "lantern.met", props: { field: "kept" } };
+    demo.pages.pages.find((p) => p.id === "demo.folk")!.tabs![1]!.sections[0]!.blocks.push(
+      { kind: "form", command: "keepers.hire", fields: [{ id: "word", label: "A word", max: 32 }], submit: "Say" });
     const topics = demo.topics as { [topic: string]: JsonObject };
     const kept = { columns: [{ id: "what", label: "What" }, { id: "state", label: "Kept",
       switch: { on: "On", off: "Off", command: "lantern.trim", key: "id" } }],
@@ -1913,6 +1915,28 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       host.push("demo", "lantern.met/winter.ivo", winter);
       await until("section:said");
       assert.equal(await shown(), "What was said");
+      // A form's field, whose stop is its row: the field itself again.
+      const typing = () => page.evaluate(() => document.activeElement?.tagName === "INPUT" &&
+        document.activeElement.closest("[data-focus^='field:']") !== null);
+      await page.locator("[data-focus^='field:'] input").focus();
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      for (let i = 0; i < 80 && !await typing(); ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.ok(await typing(), "in the field again");
+      // Where the page stood focus it is the player's from their next key: it goes too, and focus is still somewhere.
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      await page.keyboard.press("Shift");
+      host.push("demo", "lantern.met/winter.ivo", {});
+      await page.locator("main [role=tab]").first().waitFor({ state: "detached" });
+      await page.waitForTimeout(50);
+      assert.notEqual(await focused(), "BODY");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      await page.locator("[role=tab]", { hasText: "What was said" }).click();
+      await page.locator("[data-focus='section:said']").focus();
       // The player has moved on meanwhile: they stay where they went.
       host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
       await until("tab:met");
@@ -1933,6 +1957,19 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator(".master__row[data-key='sib']").waitFor();
       await page.waitForTimeout(100);
       assert.equal(await focused(), "BODY");
+      // Someone with nothing left once there is no season, before the list of all seasons is here: the heading
+      // meanwhile, then the list's chosen row.
+      await page.locator(".master__row[data-key='sib']").click();
+      const last = page.locator("main .page__body [data-focus]").first();
+      await last.waitFor();
+      await last.focus();
+      host.hold("demo", "lantern.folk_all");
+      host.push("demo", "lantern.seasons", { choices: [] });
+      await page.locator("main [role=tab]").first().waitFor({ state: "detached" });
+      await until("H1");
+      host.release("demo", "lantern.folk_all");
+      await page.locator(".master__row[data-key='sib'][aria-selected=true]").waitFor();
+      await until(await page.locator(".master__row[data-key='sib']").evaluate((e) => (e as HTMLElement).dataset.focus ?? e.tagName));
     } finally {
       await close();
     }

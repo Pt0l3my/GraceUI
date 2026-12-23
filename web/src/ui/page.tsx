@@ -622,11 +622,11 @@ export function PageView() {
       const both = detail.current?.closest(".master-detail, .single");
       const own = [...detail.current?.querySelectorAll<HTMLElement>(".page__body :is(button, input, select, textarea, a)") ??
         []].find((el) => el.closest(".related") === null);
-      focus.stand(both?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") ?? own ??
-        both?.querySelector<HTMLElement>("[role=option][aria-selected=true]") ??
-        document.getElementById("page-title"));
+      const to = both?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") ?? own ??
+        both?.querySelector<HTMLElement>("[role=option][aria-selected=true]");
+      focus.stand(to ?? document.getElementById("page-title"), to == null);
     }
-  }, [pageAt, tabsNow.shown, tabsNow.there.join()]);
+  }, [pageAt, tabsNow.shown, tabsNow.there.join(), listWaits]);
   useEffect(() => dropDrafts(), [route?.space, page?.id]);  // a draft lives while its page is open (D217)
   useEffect(() => setNotice(null), [route?.space, page?.id]);  // a header action's refusal stays with its visit (D278)
   useEffect(() => release(), [route?.space, page?.id]);  // another page: what was held is drawn (D252)

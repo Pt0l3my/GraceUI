@@ -8745,6 +8745,18 @@ TEST_CASE("a change of scope the space makes brings focus back to the same eleme
   serve(view, held);
   press(view, Key::down);
   CHECK(view.focused() == "cell:lantern.met#facts/word");
+  // And with the mouse.
+  DisplayList list;
+  for (int i = 0; i < 2; ++i) {
+    view.layout(Viewport{}, test::fonts(), list);
+    const Rect at = view.bounds_of("top:scope").row;
+    REQUIRE(at.w > 0);
+    view.pointer(Pointer{Pointer::Kind::press, at.x + at.w / 2, at.y + at.h / 2});
+    view.pointer(Pointer{Pointer::Kind::release, at.x + at.w / 2, at.y + at.h / 2});
+  }
+  serve(view, held);
+  press(view, Key::down);
+  CHECK(view.focused() == "cell:lantern.met#facts/word");
 }
 
 TEST_CASE("while another scope's members are on their way focus stands by name, and chooses no other row (D430)") {
@@ -8871,6 +8883,36 @@ TEST_CASE("a field whose tab goes ends its edit as it stands: no change made of 
   form.set_topic("lantern.met/winter.ivo", held.at("lantern.met/winter.ivo"));
   press(form, Key::up);
   CHECK(shows(laid_out(form), "Ada") == (form.tab() == "said"));
+}
+
+TEST_CASE("what focus stands on meanwhile is chosen anew as more of the page comes (D430, D432)") {
+  auto held = folk_topics();
+  held["lantern.seasons"]["current"] = "autumn";
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::down);
+  serve(view, held);
+  REQUIRE(view.chosen() == "sib");
+  press(view, Key::right);
+  REQUIRE(tabs_of(view) == "met* said");
+  held["lantern.seasons"] = Json{{"choices", Json::array()}};
+  view.set_topic("lantern.seasons", held["lantern.seasons"]);
+  serve(view, held);
+  CHECK(tabs_of(view).empty());  // nothing of him without a season
+  CHECK(view.focused() == "item:lantern.folk/sib");
+}
+
+TEST_CASE("the page changed under a setting's typed words ends its edit (D375)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  press(view, Key::next_tab);
+  press(view, Key::next_tab);
+  move_to(view, "setting:lantern.keeper");
+  REQUIRE(view.focused() == "setting:lantern.keeper");
+  press(view, Key::activate);
+  REQUIRE(view.editing());
+  type(view, "x");
+  REQUIRE(view.open("demo.keepers"));
+  CHECK_FALSE(view.editing());
 }
 
 TEST_CASE("a scoped page without a list opened before its scope is here shows no wrong tab first (D432)") {

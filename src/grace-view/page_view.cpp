@@ -1649,6 +1649,7 @@ void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scop
     return;
   }
   const bool waited = !refocus_name_.empty();
+  stands_ill_ = stands_ill_ && waited;
   if (scope_ != Scope::page && !waited) {
     return;  // focus is elsewhere, and nothing of the page's was left to go back to
   }
@@ -1688,8 +1689,8 @@ void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scop
   }
   // Meanwhile focus stands somewhere by name, never by a place among stops that come and go: a row that came to that
   // place would be the row chosen.
-  if (want == was || !land(was)) {
-    focus_tab();
+  if (want == was || stands_ill_ || !land(was)) {
+    stands_ill_ = !focus_tab();
   }
 }
 
@@ -1720,7 +1721,7 @@ void PageView::go_into_tab() {
 
 // The tab focus was in, or its name, is gone (D432): focus on the one shown now, in the strip; without a strip on the
 // first stop of the one shown; and with none on the list's chosen row, or the page's first control.
-void PageView::focus_tab() {
+bool PageView::focus_tab() {
   const auto at = [&](const auto& is) {
     const auto found = std::find_if(focus_.begin(), focus_.end(), is);
     if (found != focus_.end()) {
@@ -1734,11 +1735,14 @@ void PageView::focus_tab() {
       !at([&](const Focus& f) { return in_detail(f); }) &&
       !at([&](const Focus& f) { return f.kind == FocusKind::master_row && f.id == row; })) {
     focus_first_control();
+    return false;
   }
+  return true;
 }
 
-// The field being typed in is drawn no longer: its tab went (D432), or its row (D215). What was typed is kept already, at
-// each key (edited()), but for a secret, which is dropped; the keys are the page's again.
+// The field being typed in is drawn no longer: its tab went (D432), its row (D215), or its page, as a mod's open_page
+// does (D375). What was typed is kept already, at each key (edited()), but for a setting's own words and a secret, which
+// are sent by Enter alone; the keys are the page's again.
 void PageView::let_edit_go() {
   const bool editor = edit_.kind == EditKind::editor_text || edit_.kind == EditKind::editor_notes;
   const FocusKind kind = editor                                 ? FocusKind::editor
@@ -1746,11 +1750,11 @@ void PageView::let_edit_go() {
                          : edit_.kind == EditKind::row_secret    ? FocusKind::row_secret
                          : edit_.kind == EditKind::filter_search ? FocusKind::filter
                                                                  : FocusKind::setting;
-  if (kind == FocusKind::setting) {
-    return;  // none, search's, or a setting's own, whose row is always there
+  if (edit_.kind == EditKind::none || edit_.kind == EditKind::search) {
+    return;
   }
   const bool drawn = std::any_of(focus_.begin(), focus_.end(), [&](const Focus& f) {
-    return f.kind == kind &&
+    return (f.kind == kind || (kind == FocusKind::setting && f.kind == FocusKind::shortcut)) &&
            (editor ? f.block == edit_.block && topic_of(*f.block) == edit_.topic : f.id == edit_.id);
   });
   if (!drawn) {
@@ -4996,7 +5000,9 @@ Action PageView::pointer(const Pointer& in) {
     master_focus_pending_ = false;
     map_focus_pending_ = false;
     tab_focus_pending_ = false;
-    refocus_name_.clear();
+    if (const Hit* on = hit_at(in.x, in.y); on == nullptr || on->scope != Scope::top || on->index != kTopScope) {
+      refocus_name_.clear();  // (the chooser again keeps it, as its key does)
+    }
     repeat_stays_ = false;  // a held key's repeats stop at a press of the mouse (D270)
     if (const Hit* hit = hit_at(in.x, in.y); hit != nullptr && !editing() && !capture_open() &&
                                                running(name_of(hit->scope, hit->index))) {

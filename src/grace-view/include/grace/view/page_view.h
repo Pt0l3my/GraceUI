@@ -949,7 +949,9 @@ class PageView {
   bool tab_shows(std::size_t t) const { return t < tab_there_.size() && tab_there_[t]; }
   std::size_t tabs_shown() const;
   void show_tab(std::size_t t);         // the player's, or a reveal's
-  void focus_tab();                     // focus on the tab shown, once the one it was in is gone
+  bool focus_tab();  // focus on the tab shown, once the one it was in is gone; false if nothing better than the page's
+                     // first control was there to stand on
+  bool stands_ill_ = false;  // so it was: it is stood anew as more of the page comes
   // Focus kept on the element named `was` as the page is built again, or put where the player would look for it.
   void keep_focus(const std::string& was, std::size_t tab_was, bool scope_moved);
   void settle_waited();
