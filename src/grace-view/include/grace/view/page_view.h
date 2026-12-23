@@ -931,7 +931,8 @@ class PageView {
   std::size_t tab_wanted_ = 0;  // the one the player chose, or the first: shown whenever it has something (D432)
   // Which of the open page's tabs are there: each, but for one shown with a topic that holds nothing for it (D432).
   // What a newly chosen row draws comes a frame or two after it, once its mod has heard: until then, or kWithinMs at
-  // most, the tabs are as they were for the row before, so that nothing jumps, and a page just opened draws none.
+  // most, the tabs are as they were for the row before, so that nothing jumps; and while it is not known whether the one
+  // to be shown is there, none is drawn rather than the wrong one.
   static constexpr std::int64_t kWithinMs = 250;
   static constexpr std::int64_t kFromNextTick = -1;  // a wait begun before the host first gave the time
   std::vector<bool> tab_there_;
@@ -948,8 +949,14 @@ class PageView {
   std::size_t tabs_shown() const;
   void show_tab(std::size_t t);         // the player's, or a reveal's
   void focus_tab();                     // focus on the tab shown, once the one it was in is gone
-  void keep_focus(const std::string& was, std::size_t tab_was);
+  // Focus kept on the element named `was` as the page is built again, or put where the player would look for it.
+  void keep_focus(const std::string& was, std::size_t tab_was, bool scope_moved);
   void settle_waited();
+  bool in_detail(const Focus& f) const;  // a stop of the shown tab's own: past the header, the list and the strip
+  void go_into_tab();                    // the tab the player's focus is in is the one they chose
+  void let_edit_go();                    // an editor's field being typed in is drawn no longer: its words kept
+  void await_tab();
+  bool tab_focus_pending_ = false;       // the page opened with no tab to show yet, and no key has moved focus since
   // A flow (D278): a button's press waiting for its answer, which one; an action that opens a page, by where its answer
   // goes ("action:<id>", or a section action's "<section>/<id>"): the page that sent it and the page it opens.
   // A flow's presses not yet answered, oldest first (D278): the page and step each was sent from, and its go.

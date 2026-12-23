@@ -1870,6 +1870,74 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a list page with a scope (1.36): what comes and goes takes neither the tab nor the focus from the player (D431, " +
+       "D432)", async () => {
+    const demo = space("demo");
+    const topics = demo.topics as { [topic: string]: JsonObject };
+    const { page, close } = await fresh();
+    const strip = () => page.evaluate(() => [...document.querySelectorAll("main [role=tab]")]
+      .map((t) => `${t.textContent?.trim()}${t.getAttribute("aria-selected") === "true" ? "*" : ""}`).join(" | "));
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-focus") ??
+      document.activeElement?.getAttribute("data-key") ?? document.activeElement?.tagName ?? "");
+    const until = async (want: string, what: () => Promise<string>) => {
+      for (let i = 0; i < 60 && await what() !== want; ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(await what(), want);
+    };
+    const row = (key: string) => page.locator(`.master__row[data-key='${key}']`);
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      await until("How they were* | What was said | Your notes", strip);
+      // Someone with notes alone, being written on, is met: the tab comes, and the words go on where they were typed.
+      await row("wren").click();
+      const brief = page.locator(".editor[data-editor='lantern.note/wren'] [data-field=brief] input");
+      await brief.click();
+      await page.keyboard.type("Counts ");
+      host.push("demo", "lantern.met/winter.wren", topics["lantern.met/winter.mabel"]!);
+      await until("How they were | Your notes*", strip);
+      await page.keyboard.type("the carts");
+      assert.equal(await brief.inputValue(), "Counts the carts");
+      // The name of a tab that goes, and the strip with it: the first stop of the one shown.
+      await row("ivo").click();
+      await until("How they were | What was said | Your notes*", strip);
+      await page.locator("[role=tab]", { hasText: "How they were" }).click();
+      const quiet = { facts: topics["lantern.met/winter.ivo"]!.facts! };
+      host.push("demo", "lantern.met/winter.ivo", quiet);
+      await until("How they were* | Your notes", strip);
+      assert.equal(await focused(), "tab:met");
+      host.push("demo", "lantern.note/ivo", {});
+      await until("", strip);
+      await until("section:met", focused);
+      host.push("demo", "lantern.note/ivo", topics["lantern.note/ivo"]!);
+      host.push("demo", "lantern.met/winter.ivo", topics["lantern.met/winter.ivo"]!);
+      await until("How they were* | What was said | Your notes", strip);
+      // Up and down the list, again and again: the detail is never blank, nor the strip gone for a row that has one.
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { blanks: number };
+        w.blanks = 0;
+        new MutationObserver(() => {
+          const shown = document.querySelector("main .detail .card[data-section]") !== null;
+          w.blanks += shown ? 0 : 1;
+        }).observe(document.querySelector("main")!, { childList: true, subtree: true });
+      });
+      for (const key of ["mabel", "ivo", "mabel", "ivo", "wren", "ivo"]) {
+        await row(key).click();
+        await page.locator(`.master__row[data-key='${key}'][aria-selected=true]`).waitFor();
+        await page.waitForTimeout(60);
+      }
+      assert.equal(await page.evaluate(() => (globalThis as unknown as { blanks: number }).blanks), 0);
+      // The season taken away with focus in its list: on the same row of the plain one.
+      await until("item:lantern.folk/ivo", focused);
+      host.push("demo", "lantern.seasons", { choices: [] });
+      await row("sib").waitFor();
+      await until("item:lantern.folk/ivo", focused);
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "ivo");
+    } finally {
+      await close();
+    }
+  });
+
   test("a list page with a scope before its scope comes (1.36, D431): the plain list after a moment, not at once, and " +
        "the season's when it does", async () => {
     host = await startHost(DIST, builtinSpaces());

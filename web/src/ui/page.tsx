@@ -16,6 +16,7 @@ import {
 } from "./context.ts";
 import type { Greyed, MapChoice } from "./context.ts";
 import { usePassed, useTabs } from "./tabs.ts";
+import { useLostFocus } from "./focus.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
 import { Arrow, Chevron, Cross, HelpMark, Lozenge, Warning } from "./icons.tsx";
@@ -471,6 +472,13 @@ function MasterList({ space, page, master, body, current, coming, paged }: {
       bringInSight(list.current, row);
     }
   }, [current, rows.length > 0]);
+  const focus = useLostFocus(`${space}/${page.id}`);
+  useLayoutEffect(() => {
+    // Another scope's list, or the plain one, in place of the one focus was in (D431): on its chosen row again.
+    if (current !== null && focus.lost(3000)) {
+      document.getElementById(optionId(current))?.focus();
+    }
+  }, [current, body]);
   const pick = (key: string) => {
     const both = list.current?.closest(".master-detail");
     if (key !== current && both && both.getBoundingClientRect().top < 0) {
@@ -507,7 +515,7 @@ function MasterList({ space, page, master, body, current, coming, paged }: {
     </li>
   );
   return (
-    <nav class="master" aria-label={master.label}>
+    <nav class="master" aria-label={master.label} onFocusCapture={focus.onFocusCapture} onBlurCapture={focus.onBlurCapture}>
       <h2 class="master__label">{master.label}</h2>
       {master.filter_bar && (all.length > 0 || paged !== null) && (
         <FilterBar spec={master.filter_bar} rows={all.map((r) => r.row)} state={bar.state} shown={rows.length}
@@ -587,25 +595,28 @@ export function PageView() {
   // empty list or of choosing in it, until it is here or its moment is over (D431).
   const listWaits = master !== undefined && master.page === undefined && masterBody === undefined;
   const coming = !usePassed(listWaits ? `${route?.space}/${page?.id}\u0000${masterTopic ?? ""}` : null);
-  const current = master ? (coming ? held ?? null : rowToShow(masterKeys, held, wanted)) : null;
+  const current = master ? (listWaits ? held ?? null : rowToShow(masterKeys, held, wanted)) : null;
   // What the page's families follow (D429), and which of its tabs have something now (D432).
   const follow = followOf(pages?.topics ?? [], page, scopeIn, current);
   const tabsNow = useTabs(route?.space ?? "", shut ? undefined : page, follow, route?.tab ?? 0);
   const pageAt = `${route?.space ?? ""}/${page?.id ?? ""}`;
   const detail = useRef<HTMLDivElement>(null);
-  const focusWas = useRef<{ at: string; el: Element } | null>(null);
+  const focus = useLostFocus(pageAt);
   useLayoutEffect(() => {
     session.tabsThere.value = tabsNow.there;  // for Q and E, which go along them (§5.4)
   }, [pageAt, tabsNow.there.join()]);
   useLayoutEffect(() => {
-    // The tab focus was in is gone (D432): focus on the one shown now, or with no strip on the list's chosen row.
-    const was = focusWas.current;
-    if (was !== null && was.at === pageAt && !was.el.isConnected && (document.activeElement === null || document.activeElement === document.body)) {
+    // The tab focus was in, or its name, is gone (D432): focus on the one shown now, in the strip; without a strip on the
+    // first stop of the one shown; and with none on the list's chosen row, or the page's heading.
+    if (focus.lost(300)) {
       const both = detail.current?.closest(".master-detail, .single");
-      (both?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") ??
-        both?.querySelector<HTMLElement>("[role=option][aria-selected=true]"))?.focus();
+      const own = [...detail.current?.querySelectorAll<HTMLElement>(".page__body :is(button, input, select, textarea, a)") ??
+        []].find((el) => el.closest(".related") === null);
+      (both?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") ?? own ??
+        both?.querySelector<HTMLElement>("[role=option][aria-selected=true]") ??
+        document.getElementById("page-title"))?.focus();
     }
-  }, [pageAt, tabsNow.shown]);
+  }, [pageAt, tabsNow.shown, tabsNow.there.join()]);
   useEffect(() => dropDrafts(), [route?.space, page?.id]);  // a draft lives while its page is open (D217)
   useEffect(() => setNotice(null), [route?.space, page?.id]);  // a header action's refusal stays with its visit (D278)
   useEffect(() => release(), [route?.space, page?.id]);  // another page: what was held is drawn (D252)
@@ -765,8 +776,14 @@ export function PageView() {
       {master && <MasterList space={space} page={page} master={master} body={masterBody} current={current} coming={coming}
                              paged={master.page !== undefined ? masterPaged : null} />}
       <div class="detail" id={domId("detail", space, page.id)} ref={detail}
-           onFocusCapture={(e) => {
-             focusWas.current = { at: pageAt, el: e.target as Element };
+           onBlurCapture={focus.onBlurCapture} onFocusCapture={(e) => {
+             focus.onFocusCapture(e);
+             // The tab the player goes into is the one they chose: another that comes later takes nothing (D432).
+             const into = (e.target as Element).closest(".page__body, [role=tab][aria-selected=true]") !== null &&
+               (e.target as Element).closest(".related") === null;
+             if (into && !page.flow && tabsNow.shown !== null && tabsNow.shown !== route.tab) {
+               session.setTab(tabsNow.shown);
+             }
            }}>
       {master && current === null && !coming && (
         <p class="detail__none" role="status">{master.none ?? "Choose one in the list."}</p>

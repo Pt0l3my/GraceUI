@@ -2,7 +2,7 @@
 // tabs.ts: which of a page's tabs are there now (protocol 1.36, D432): one shown with a topic, while that holds
 // something, as grace-view's tab_to_show has it. In game what a newly chosen row draws comes in the same moment; here it
 // comes a moment later, and until then, or WITHIN_MS at most, the tabs stay as they were for the row before, so that
-// nothing jumps, and a page just opened draws none of them rather than the wrong one.
+// nothing jumps; and while it is not known whether the one to be shown is there, none is drawn rather than the wrong one.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Page } from "../protocol.ts";
 import { holdsSomething } from "../model/member.ts";
@@ -24,7 +24,12 @@ export interface TabsNow {
  * for a page's watches go at the protocol's pace (D203). True at once for a null key. */
 export function usePassed(key: string | null): boolean {
   const session = useSession();
-  const [passed, setPassed] = useState<string | null>(null);
+  const [passed, setPassed] = useState(0);
+  const turn = useRef<{ key: string | null; n: number }>({ key: null, n: 0 });
+  if (turn.current.key !== key) {
+    turn.current = { key, n: turn.current.n + 1 };  // another wait, though the same was over once before
+  }
+  const n = turn.current.n;
   useEffect(() => {
     if (key === null) {
       return undefined;
@@ -32,7 +37,7 @@ export function usePassed(key: string | null): boolean {
     let waited = false;
     const look = () => {
       if (waited && !session.sending()) {
-        setPassed(key);
+        setPassed(n);
         return;
       }
       waited = !session.sending();
@@ -41,8 +46,8 @@ export function usePassed(key: string | null): boolean {
     let timer: ReturnType<typeof setTimeout> | undefined;
     look();
     return () => clearTimeout(timer);
-  }, [key]);
-  return key === null || passed === key;
+  }, [n]);
+  return key === null || passed === n;
 }
 
 export function useTabs(space: string, page: Page | undefined, follow: Follow, wanted: number): TabsNow {
@@ -56,28 +61,33 @@ export function useTabs(space: string, page: Page | undefined, follow: Follow, w
   if (before.current.at !== at) {
     before.current = { at, there: new Map() };
   }
-  let unknown = false;
+  const unknown = new Set<number>();
   const there: number[] = [];
+  const rowChosen = page?.master === undefined || follow.key !== null;
   tabs.forEach((tab, i) => {
     const with_ = tab.shown_with;
     let here = with_ === undefined;
-    if (with_ !== undefined && topics[i] !== undefined) {
+    if (with_ !== undefined) {
       const now = data[i];
-      if (now === undefined && !passed) {
-        unknown ||= !before.current.there.has(tab.id);
+      if (topics[i] !== undefined && now === undefined && !passed) {
+        if (!before.current.there.has(tab.id)) {
+          unknown.add(i);
+        }
         here = before.current.there.get(tab.id) === true;
       } else {
-        const body = now?.kind === "state" ? now.body : undefined;
+        const body = now?.kind === "state" ? now.body : undefined;  // none of a topic nothing names
         here = holdsSomething(with_.field !== undefined ? body?.[with_.field] : body);
-        before.current.there.set(tab.id, here);
+        if (rowChosen) {
+          before.current.there.set(tab.id, here);
+        }
       }
     }
     if (here) {
       there.push(i);
     }
   });
-  if (unknown) {
-    return { there: [], shown: null };
-  }
-  return { there, shown: there.includes(wanted) ? wanted : there[0] ?? null };
+  // The one wanted, else the first there; none yet if that one, or one before it, may still turn out to be there.
+  const first = there.includes(wanted) || unknown.has(wanted) ? wanted
+    : tabs.findIndex((_, i) => there.includes(i) || unknown.has(i));
+  return there.includes(first) ? { there, shown: first } : { there: [], shown: null };
 }

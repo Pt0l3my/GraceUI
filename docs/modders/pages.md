@@ -274,7 +274,7 @@ first.
 only while that topic, or that member of its body, has something: not while it is unpublished, null, `false`, 0, or an
 empty text, list or object. To take a tab away, publish the topic with an empty body, `{}`. The topic is read as a block
 of the page reads it, so with a family of the row's it differs from row to row. The page opens on its first tab that is
-there, and a tab the player chose is shown again for the next row that has it. Leave `field` out for the whole body. No
+there, and a tab the player chose, or went into, is shown again for the next row that has it. Leave `field` out for the whole body. No
 setting is homed on such a tab, and a flow's steps have none.
 
 **A list with a scope** (1.36, D431). A scoped page's `master` may read a family, one list for each scope. With `unscoped`

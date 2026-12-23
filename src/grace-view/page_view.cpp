@@ -679,6 +679,38 @@ bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state,
       return false;
     }
   }
+  // Whether a map or a graph on a page chooses the family's member by an item of its own (D307, D361).
+  const auto chosen_there = [&](const protocol::Page& page, std::string_view family) {
+    const auto named = [](const protocol::PageBlock& block, const char* prop, const std::string& id) {
+      return block.props && block.props->is_object() && block.props->contains(prop) && (*block.props)[prop] == id;
+    };
+    const auto by = [&](const protocol::PageBlock& block) {
+      for (const protocol::MapInfo& map : pages.maps.value_or(std::vector<protocol::MapInfo>{})) {
+        for (const protocol::MapLayer& layer : map.layers.value_or(std::vector<protocol::MapLayer>{})) {
+          if (block.component == protocol::Component::map && named(block, "map", map.id) &&
+              layer.detail_family == family) {
+            return true;
+          }
+        }
+      }
+      for (const protocol::GraphInfo& graph : pages.graphs.value_or(std::vector<protocol::GraphInfo>{})) {
+        if (block.component == protocol::Component::graph && named(block, "graph", graph.id) &&
+            graph.detail_family == family) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const auto in = [&](const std::vector<protocol::PageSection>& sections) {
+      return std::any_of(sections.begin(), sections.end(), [&](const protocol::PageSection& section) {
+        return std::any_of(section.blocks.begin(), section.blocks.end(), by) ||
+               (section.advanced && std::any_of(section.advanced->begin(), section.advanced->end(), by));
+      });
+    };
+    const auto& tabs = page.tabs;
+    return (page.sections && in(*page.sections)) ||
+           (tabs && std::any_of(tabs->begin(), tabs->end(), [&](const protocol::PageTab& t) { return in(t.sections); }));
+  };
   for (const protocol::Page& page : pages.pages) {
     // Whether what names a family's members is on this page: a list to choose a row in, a scope to follow.
     const auto here = [&](const protocol::TopicInfo* topic, const std::string& where) {
@@ -737,6 +769,11 @@ bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state,
     for (const protocol::PageTab& tab : page.tabs.value_or(std::vector<protocol::PageTab>{})) {
       if (tab.shown_with) {
         const protocol::TopicInfo* topic = topic_of(tab.shown_with->topic);
+        if (topic != nullptr && chosen_there(page, topic->id)) {
+          why = page.id + ": tab " + tab.id + " is shown with family " + topic->id + ", whose member a map or a graph on "
+                "the page chooses, not the page (D432)";
+          return false;
+        }
         if (page.flow || topic == nullptr || topic->shape != protocol::TopicShape::state || topic->id == "settings" ||
             topic->id == "space.state" || (topic->family.value_or(false) && !names_member(*topic, page)) ||
             (tab.shown_with->field && !name_ok(*tab.shown_with->field))) {
@@ -1180,7 +1217,7 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
   const std::function<bool(const Json&)> names_pc = [&](const Json& node) {
     if (node.is_object()) {
       for (const auto& [key, value] : node.items()) {
-        if ((key == "topic" || key == "changes" || key == "choices_from") && value.is_string() &&
+        if ((key == "topic" || key == "changes" || key == "choices_from" || key == "unscoped") && value.is_string() &&
             pc_topics.contains(value.get_ref<const std::string&>())) {
           return true;
         }
@@ -1465,6 +1502,7 @@ bool PageView::open(std::string_view page_id) {
       focus_master_on_open();
       settle_expected();
       follow_master();  // a master list's first row, chosen once the list has one (D215)
+      await_tab();
       return true;
     }
   }
@@ -1530,7 +1568,8 @@ void PageView::settle_tabs() {
     tabs_wait_ = all;
     tabs_due_ = wait_from_now();
   }
-  bool unknown = false;
+  std::vector<bool> unknown(n, false);
+  const bool chosen_row = master() == nullptr || !chosen().empty();
   for (std::size_t t = 0; t < n; ++t) {
     const protocol::PageTab& tab = (*page.tabs)[t];
     if (!tab.shown_with) {
@@ -1539,7 +1578,7 @@ void PageView::settle_tabs() {
     const auto body = topics[t].empty() ? topics_.end() : topics_.find(topics[t]);
     if (!topics[t].empty() && body == topics_.end() && tabs_due_ != 0) {
       const auto was = tabs_were_.find(tab.id);
-      unknown = unknown || was == tabs_were_.end();
+      unknown[t] = was == tabs_were_.end();
       tab_there_[t] = was != tabs_were_.end() && was->second;
       continue;
     }
@@ -1551,21 +1590,34 @@ void PageView::settle_tabs() {
       here = member != body->second.end() && holds_something(&*member);
     }
     tab_there_[t] = here;
-    if (!topics[t].empty()) {
+    if (chosen_row) {
       tabs_were_[tab.id] = here;
     }
   }
-  if (unknown) {
-    tab_there_.assign(n, false);
+  // The one wanted, else the first there; none yet if that one, or one before it, may still turn out to be there.
+  if (tab_wanted_ < n && (tab_there_[tab_wanted_] || unknown[tab_wanted_])) {
+    tab_ = tab_there_[tab_wanted_] ? tab_wanted_ : n;
+  } else {
+    tab_ = 0;
+    while (tab_ < n && !tab_there_[tab_] && !unknown[tab_]) {
+      ++tab_;
+    }
+    tab_ = tab_ < n && unknown[tab_] ? n : tab_;
   }
-  tab_ = tab_wanted_;
-  if (!tab_shows(tab_)) {
-    tab_ = static_cast<std::size_t>(std::find(tab_there_.begin(), tab_there_.end(), true) - tab_there_.begin());
+  if (tab_ == n) {
+    tab_there_.assign(n, false);  // and no strip without one of it shown
   }
 }
 
 std::size_t PageView::tabs_shown() const {
   return static_cast<std::size_t>(std::count(tab_there_.begin(), tab_there_.end(), true));
+}
+
+// A page opened before it is known whether its tab is there (D432): its first control once it is, if no key has moved
+// focus since, as a list's first row is (D215).
+void PageView::await_tab() {
+  tab_focus_pending_ = master() == nullptr && current().tabs && !current().tabs->empty() && !current().flow &&
+                       !tab_shows(tab_);
 }
 
 void PageView::show_tab(std::size_t t) {
@@ -1578,43 +1630,111 @@ void PageView::settle_waited() {
   const std::string was = name_of(Scope::page, page_focus_);
   const std::size_t tab_was = tab_;
   rebuild();
-  keep_focus(was, tab_was);
-  master_changed();
+  keep_focus(was, tab_was, false);
+  if (master_body() != nullptr) {
+    master_changed();  // (a list that is slower than its moment keeps the row chosen for when it comes)
+  }
 }
 
 // Focus on the element it was on, wherever that now is, or on the one a new row's choice took it from, once the new member
-// draws it (D218); on the tab shown if the one it was in is gone (D432).
-void PageView::keep_focus(const std::string& was, std::size_t tab_was) {
-  const std::string want = refocus_name_.empty() ? was : refocus_name_;
-  bool found = false;
-  for (std::size_t i = 0; i < focus_.size() && !found; ++i) {
-    if (name_of(Scope::page, i) == want) {
-      page_focus_ = i;
-      refocus_name_.clear();
-      found = true;
-    }
-  }
-  if (!found && want.rfind("item:", 0) == 0 && master() != nullptr && master_body() == nullptr) {
-    refocus_name_ = want;  // another scope's list, or the plain one, on its way: its row once it is here (D431)
+// draws it (D218); as rows come and go (D181, D192), scopes change (D430, D431) and tabs come and go (D432).
+void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scope_moved) {
+  if (tab_focus_pending_ && tab_shows(tab_)) {
+    tab_focus_pending_ = false;
+    focus_first_control();  // the page's first control, as an open with its tab there gives
     return;
   }
-  if (tab_ != tab_was) {
-    confirming_.clear();  // what asked for its second press went with its tab
-    if (!found) {
-      focus_tab();
+  const bool waited = !refocus_name_.empty();
+  if (scope_ != Scope::page && !waited) {
+    return;  // focus is elsewhere, and nothing of the page's was left to go back to
+  }
+  const std::string want = waited ? refocus_name_ : was;
+  for (std::size_t i = 0; i < focus_.size(); ++i) {
+    if (name_of(Scope::page, i) == want) {
+      page_focus_ = i;
+      if (scope_ == Scope::page) {
+        refocus_name_.clear();  // (from the top bar it stands until a key: the scope's topics come one by one)
+      }
+      confirming_ = tab_ != tab_was ? std::string() : confirming_;  // what asked for its second press went with its tab
+      return;
+    }
+  }
+  const bool row = want.rfind("item:", 0) == 0 && master() != nullptr;
+  if (scope_moved || (row && master_body() == nullptr)) {
+    refocus_name_ = want;  // another scope's members, or its list, on their way: focus on it again once it is here
+    return;
+  }
+  if (row && waited) {
+    // The list is here, and has not the row focus was on: its first, as the choice is.
+    refocus_name_.clear();
+    const auto first = std::find_if(focus_.begin(), focus_.end(),
+                                    [](const Focus& f) { return f.kind == FocusKind::master_row; });
+    page_focus_ = first != focus_.end() ? static_cast<std::size_t>(first - focus_.begin()) : page_focus_;
+    return;
+  }
+  if (tab_ != tab_was || want.rfind("tab:", 0) == 0) {
+    confirming_.clear();
+    focus_tab();
+  }
+}
+
+// A stop of the shown tab's own: past the header, the list and the strip, and before Related.
+bool PageView::in_detail(const Focus& f) const {
+  switch (f.kind) {
+    case FocusKind::action:
+    case FocusKind::greyed:
+    case FocusKind::master_row:
+    case FocusKind::tab:
+    case FocusKind::flow:
+    case FocusKind::related: return false;
+    case FocusKind::filter:
+    case FocusKind::paging: return f.block != nullptr;  // a table's, not the list's
+    default: return true;
+  }
+}
+
+// The tab the player's focus is in is the one they chose (D432): another that comes later takes nothing from them.
+void PageView::go_into_tab() {
+  if (scope_ == Scope::page && page_focus_ < focus_.size() && !current().flow && tab_shows(tab_)) {
+    const Focus& f = focus_[page_focus_];
+    if (in_detail(f) || (f.kind == FocusKind::tab && f.index == tab_)) {
+      tab_wanted_ = tab_;
     }
   }
 }
 
-// The tab focus was in is gone (D432): focus on the one shown now, or with no strip on the list's chosen row.
+// The tab focus was in, or its name, is gone (D432): focus on the one shown now, in the strip; without a strip on the
+// first stop of the one shown; and with none on the list's chosen row, or the page's first control.
 void PageView::focus_tab() {
+  const auto at = [&](const auto& is) {
+    const auto found = std::find_if(focus_.begin(), focus_.end(), is);
+    if (found != focus_.end()) {
+      page_focus_ = static_cast<std::size_t>(found - focus_.begin());
+    }
+    return found != focus_.end();
+  };
   const protocol::PageMaster* m = master();
   const std::string row = m != nullptr ? master_name(*m) + "/" + chosen() : std::string();
-  for (std::size_t i = 0; i < focus_.size(); ++i) {
-    if (focus_[i].kind == FocusKind::tab ? focus_[i].index == tab_
-                                         : focus_[i].kind == FocusKind::master_row && focus_[i].id == row) {
-      page_focus_ = i;
-    }
+  if (!at([&](const Focus& f) { return f.kind == FocusKind::tab && f.index == tab_; }) &&
+      !at([&](const Focus& f) { return in_detail(f); }) &&
+      !at([&](const Focus& f) { return f.kind == FocusKind::master_row && f.id == row; })) {
+    focus_first_control();
+  }
+  go_into_tab();
+}
+
+// An editor's field being typed in is drawn no longer: its tab went (D432), or its row (D215). Its words are kept as an
+// unsaved change of its own document, as leaving the field keeps them, and the keys are the page's again.
+void PageView::let_edit_go() {
+  if (edit_.kind != EditKind::editor_text && edit_.kind != EditKind::editor_notes) {
+    return;
+  }
+  const bool drawn = std::any_of(focus_.begin(), focus_.end(), [&](const Focus& f) {
+    return f.kind == FocusKind::editor && f.block == edit_.block && topic_of(*f.block) == edit_.topic;
+  });
+  if (!drawn) {
+    editor_store();
+    end_edit();
   }
 }
 
@@ -1823,6 +1943,7 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   }
   const std::string was = name_of(Scope::page, page_focus_);
   const std::size_t tab_was = tab_;
+  const std::string scope_was = scope_id();
   if (pages_.scope && topic == pages_.scope->topic) {
     scope_due_ = 0;  // the scope is here: its list, or the plain one if there is none to choose (D431)
   }
@@ -1847,9 +1968,11 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   } else if (landing && !map_focus_pending_) {
     // A page key's map came, and focus landed on it (D306): where focus was before is not kept.
   } else {
-    // As rows come and go (D181, D192); with focus on the rail or the top bar too (D430): another scope's list comes
-    // topic by topic under it, and the page is gone back to where it was left.
-    keep_focus(was, tab_was);
+    const bool moved = current().scoped.value_or(false) && scope_id() != scope_was;
+    if (moved) {
+      confirming_.clear();  // what asked for its second press was the last scope's
+    }
+    keep_focus(was, tab_was, moved);
   }
   // A page source's changes topic (D254): new rows. A list showing its first page asks for it again; one showing more
   // says so at its top and moves nothing until asked. (Its first body is the topic's own, not a change.)
@@ -3123,6 +3246,7 @@ void PageView::forget_members() {
 void PageView::rebuild() {
   keep_aim();
   build_stops();
+  let_edit_go();
   aim_again();
 }
 
@@ -4503,10 +4627,6 @@ void PageView::reveal(std::string_view key) {
 
 // ---- Master and detail (D215, D36).
 
-namespace {
-
-}  // namespace
-
 const protocol::PageMaster* PageView::master() const {
   if (pages_.pages.empty()) {
     return nullptr;
@@ -4773,6 +4893,7 @@ Action PageView::input(const Input& in) {
   }
   master_focus_pending_ = false;  // a key moves focus on its own from now on
   map_focus_pending_ = false;
+  tab_focus_pending_ = tab_focus_pending_ && scope_ != Scope::page;
   refocus_name_.clear();
   if (in.key == Key::activate && !editing() && !capture_open() && scope_ == Scope::page && running(focused())) {
     return {};  // a control waiting for its slow command's answer takes no press (D216)
@@ -4812,6 +4933,7 @@ Action PageView::input(const Input& in) {
     expected_.erase(current().id);  // the player chooses by hand: a save's choice waiting for its row goes (D218)
   }
   follow_master();
+  go_into_tab();
   return action;
 }
 
@@ -4832,6 +4954,7 @@ Action PageView::pointer(const Pointer& in) {
   if (in.kind == Pointer::Kind::press) {
     master_focus_pending_ = false;
     map_focus_pending_ = false;
+    tab_focus_pending_ = false;
     refocus_name_.clear();
     repeat_stays_ = false;  // a held key's repeats stop at a press of the mouse (D270)
     if (const Hit* hit = hit_at(in.x, in.y); hit != nullptr && !editing() && !capture_open() &&
@@ -4849,6 +4972,7 @@ Action PageView::pointer(const Pointer& in) {
       expected_.erase(current().id);  // as a key's (D218)
     }
     follow_master();
+    go_into_tab();
   }
   return action;
 }
@@ -5653,6 +5777,7 @@ void PageView::focus_setting(std::string_view key) {
     if (focus_[i].kind == FocusKind::setting && focus_[i].id == key) {
       page_focus_ = i;
       scope_ = Scope::page;
+      tab_focus_pending_ = false;  // found: nothing that comes later moves it
     }
   }
 }
@@ -6635,6 +6760,7 @@ Action PageView::open_index(std::size_t index, Scope scope) {
   await_picture();
   focus_master_on_open();
   settle_expected();  // a save's choice, if its row is listed now (D218)
+  await_tab();
   rail_focus_ = rail_index_of_page();
   scope_ = scope;
   Action action;
@@ -6863,9 +6989,7 @@ Action PageView::input_body(const Input& in) {
             scope_choice_ = choices[at].id;
             confirming_.clear();
             rebuild();
-            if (name_of(Scope::page, page_focus_) != was) {
-              refocus_name_ = was;  // the page is gone back to where it was left, once its new members are here (D430)
-            }
+            refocus_name_ = was;  // the page is gone back to where it was left, as its new members come (D430)
           }
           return {};
         }
