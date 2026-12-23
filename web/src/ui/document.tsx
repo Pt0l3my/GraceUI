@@ -7,7 +7,7 @@ import type { JSX } from "preact";
 import { useContext, useEffect } from "preact/hooks";
 import type { PageBlock } from "../protocol.ts";
 import { parseDocument } from "../model/document.ts";
-import type { DocBlock, Span } from "../model/document.ts";
+import type { DocBlock, DocumentView, Span } from "../model/document.ts";
 import { MapChoiceContext, MasterContext, ScopeContext, topicFor } from "./context.ts";
 import { useLiveTopic } from "./components.tsx";
 import { chooseByHand, domId } from "./view-state.ts";
@@ -68,6 +68,8 @@ function Block({ b, space, page, doc, keys, links }: { b: DocBlock; space: strin
       return b.level === 2
         ? <h3 class="doc__h2" id={headingId(space, page, doc, b.text)}>{b.text}</h3>
         : <h4 class="doc__h3" id={headingId(space, page, doc, b.text)}>{b.text}</h4>;
+    case "column":
+      return <></>;  // where the second begins: Document splits its blocks there
     case "paragraph":
       return <p class="doc__p"><Spans spans={b.spans} space={space} page={page} keys={keys} links={links} /></p>;
     case "note":
@@ -102,6 +104,46 @@ function Block({ b, space, page, doc, keys, links }: { b: DocBlock; space: strin
   }
 }
 
+/** A document as it stands, its blocks in one column of a reader's width, or in two across its card where its body says
+ * where the second begins (1.33, D400), one under the other where there is no room for both. */
+function Document({ view, space, page, doc, keys, topic, titled }: {
+  view: DocumentView; space: string; page: string; doc: string; keys: readonly string[]; topic: string; titled: boolean;
+}) {
+  const links: LinkCount = { topic, n: 0 };
+  const drawn = (blocks: DocBlock[]) => blocks.map((b, i) => (
+    <Block key={i} b={b} space={space} page={page} doc={doc} keys={keys} links={links} />));
+  const split = view.blocks.findIndex((b) => b.kind === "column");
+  return (
+    <article class={split >= 0 ? "doc doc--wide" : "doc"} aria-label={view.title || undefined}>
+      {titled && view.title !== "" && <h2 class="doc__title">{view.title}</h2>}
+      {split < 0 ? drawn(view.blocks) : (
+        <div class="doc__columns">
+          <div class="doc__column">{drawn(view.blocks.slice(0, split))}</div>
+          <div class="doc__column">{drawn(view.blocks.slice(split + 1))}</div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/** What a table's row opens under it (1.33, D400): its member's document, watched while the row is open, without its
+ * title, which the row says. Its links go nowhere here: no list holds their documents. */
+export function RowDocument({ space, topic }: { space: string; topic: string }) {
+  const data = useLiveTopic(space, topic);
+  if (data?.kind !== "state") {
+    return <p class="empty__line" role="status">Loading…</p>;
+  }
+  const view = parseDocument(data.body);
+  if (view.error !== undefined) {
+    return (
+      <p class="empty__line">
+        {view.error === "too_large" ? "This document is too large to show." : "Nothing to show."}
+      </p>
+    );
+  }
+  return <Document view={view} space={space} page="row" doc={topic} keys={[]} topic={topic} titled={false} />;
+}
+
 export function DocumentBlock({ space, block }: { space: string; block: PageBlock }) {
   const master = useContext(MasterContext);
   const topic = topicFor(master, block.topic, useContext(ScopeContext), useContext(MapChoiceContext));
@@ -129,12 +171,6 @@ export function DocumentBlock({ space, block }: { space: string; block: PageBloc
   if (view.error !== undefined) {
     return <p class="empty__line">Nothing to show.</p>;
   }
-  const links: LinkCount = { topic: topic ?? "", n: 0 };
-  return (
-    <article class="doc" aria-label={view.title || undefined}>
-      {view.title !== "" && <h2 class="doc__title">{view.title}</h2>}
-      {view.blocks.map((b, i) => <Block key={i} b={b} space={space} page={page} doc={doc} keys={master?.keys ?? []}
-                                        links={links} />)}
-    </article>
-  );
+  return <Document view={view} space={space} page={page} doc={doc} keys={master?.keys ?? []} topic={topic ?? ""}
+                   titled />;
 }

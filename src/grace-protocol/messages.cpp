@@ -1107,6 +1107,36 @@ Json encode(const RowSecret& in) {
   return out;
 }
 
+bool decode(const Json& in, RowDetail& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "family", true, path, e)) {
+    const std::string p = path.empty() ? std::string("family") : path + ".family";
+    if (!read_id(*v, out.family, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "key", true, path, e)) {
+    const std::string p = path.empty() ? std::string("key") : path + ".key";
+    if (!read_id(*v, out.key, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const RowDetail& in) {
+  Json out = Json::object();
+  out["family"] = Json(in.family);
+  out["key"] = Json(in.key);
+  return out;
+}
+
 bool decode(const Json& in, FormField& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -1719,6 +1749,15 @@ bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "row_detail", false, path, e)) {
+    const std::string p = path.empty() ? std::string("row_detail") : path + ".row_detail";
+    out.row_detail.emplace();
+    if (!decode(*v, *out.row_detail, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1766,6 +1805,9 @@ Json encode(const PageBlock& in) {
   }
   if (in.share) {
     out["share"] = encode(*in.share);
+  }
+  if (in.row_detail) {
+    out["row_detail"] = encode(*in.row_detail);
   }
   return out;
 }

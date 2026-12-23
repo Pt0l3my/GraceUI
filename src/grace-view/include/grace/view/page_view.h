@@ -654,7 +654,8 @@ class PageView {
   std::vector<DocLink> doc_links_;  // the document's links, by their focus stops' index (D251)
   std::string doc_heading_;         // a followed link's heading, scrolled to once its document is laid out
   // A document's code blocks wrapped to their width (D332), in the document's order, kept while their text, the width,
-  // the scale and the fonts stay, so that a 16 KiB block is not wrapped again at every layout; one document's alone.
+  // the scale and the fonts stay, so that a 16 KiB block is not wrapped again at every layout; by the document's topic,
+  // those the last layout drew.
   struct CodeWrap {
     struct Line {
       std::size_t begin = 0;
@@ -668,8 +669,7 @@ class PageView {
     std::string text;  // the block's text, its tabs as four spaces and controls as spaces (TextField's)
     std::vector<Line> lines;
   };
-  std::string code_wraps_topic_;
-  std::vector<CodeWrap> code_wraps_;
+  std::map<std::string, std::vector<CodeWrap>> code_wraps_;
   std::string search_query_;
   std::vector<SearchHit> search_hits_;
   std::vector<SearchOther> search_others_;
@@ -1028,6 +1028,10 @@ class PageView {
   static bool row_has_drawer(const protocol::Json& table, const protocol::Json& row);  // ... one it fills (D262)
   static bool is_stream(const protocol::PageBlock& block);  // a live feed or a log tail (D257)
   static std::string drawer_key(const protocol::Json& row, std::size_t index);
+  // What a table's row opens under it (1.33, D400): its member of the block's family, or empty for none; and the one its
+  // table's open row shows now.
+  static std::string row_member(const protocol::PageBlock& block, const protocol::Json& row);
+  std::string open_member(const protocol::PageBlock& block) const;
   std::map<std::string, std::string, std::less<>> drawer_open_;  // a table's open row drawer, by its key (D256)
   // What opened last (§3.10, D325), as "section:<page>/<section>", "advanced:<page>/<section>", "drawer:<table>/<row>",
   // "quick", "capture" or "sheet", and the serial its fade in game goes by, counted up at each opening.

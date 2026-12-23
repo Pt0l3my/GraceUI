@@ -69,6 +69,7 @@ long as the player's exit waits for the second press.
 | ‹Mod›'s drawing in each frame failed, so it is off for this session. | An exception left one of the mod's `on_present` callbacks |
 | ‹Mod› has the controls. Press F5 again to take them back. | The mod holds input and the player pressed the menu key ([Input and focus](input.md)) |
 | Anti-cheat is running, so GraceUI shows notices only this session: no menu, panels or browser view. | The notice-only mode (D88) |
+| GraceUI could not check for anti-cheat, so it shows notices only this session: no menu, panels or browser view. Restarting the game checks again. | The notice-only mode, for Windows would not list what is loaded, so an anti-cheat could not be ruled out (D401) |
 
 A mod the player has quieted gets no notice of it: its notices are answered `GRACEUI_OK` as before and kept on GraceUI ›
 Installed mods instead of drawn (D181).

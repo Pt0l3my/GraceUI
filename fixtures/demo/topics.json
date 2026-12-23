@@ -620,6 +620,196 @@
       }
     ]
   },
+  "lantern.signals": {
+    "columns": [
+      {
+        "id": "signal",
+        "label": "Signal",
+        "tag": "kind",
+        "tag_tone": "kind_tone",
+        "dot": "answer_tone"
+      },
+      {
+        "id": "ship",
+        "label": "Ship"
+      },
+      {
+        "id": "lamp",
+        "label": "Lamp"
+      },
+      {
+        "id": "first",
+        "label": "First flash",
+        "numeric": true,
+        "tone": "first_tone"
+      },
+      {
+        "id": "whole",
+        "label": "In all",
+        "numeric": true,
+        "tone": "whole_tone"
+      },
+      {
+        "id": "answer",
+        "label": "Answer",
+        "tone": "answer_tone"
+      },
+      {
+        "id": "night",
+        "label": "Night"
+      }
+    ],
+    "rows": [
+      {
+        "id": "s4",
+        "signal": "Harbour open",
+        "kind": "Greeting",
+        "kind_tone": "kind2",
+        "answer_tone": "glint",
+        "ship": "The Grey Heron",
+        "lamp": "North light",
+        "first": "0.7 s",
+        "first_tone": "moss",
+        "answer": "Waiting",
+        "night": "60, at dusk"
+      },
+      {
+        "id": "s3",
+        "signal": "Keep to the east",
+        "kind": "Warning",
+        "kind_tone": "kind3",
+        "answer_tone": "moss",
+        "ship": "Old Merriment",
+        "lamp": "North light",
+        "first": "0.6 s",
+        "first_tone": "moss",
+        "whole": "1.7 s",
+        "whole_tone": "moss",
+        "answer": "Answered",
+        "night": "59, late"
+      },
+      {
+        "id": "s2",
+        "signal": "Name yourself",
+        "kind": "Question",
+        "kind_tone": "kind6",
+        "answer_tone": "ember",
+        "ship": "The Low Tide",
+        "lamp": "Harbour wall",
+        "first": "2.9 s",
+        "first_tone": "ember",
+        "whole": "4.1 s",
+        "whole_tone": "ember",
+        "answer": "By the second lamp",
+        "night": "59, at dusk"
+      },
+      {
+        "id": "s1",
+        "signal": "Storm by morning",
+        "kind": "Warning",
+        "kind_tone": "kind3",
+        "answer_tone": "rot",
+        "ship": "Sparrow",
+        "lamp": "Store room",
+        "whole": "6.0 s",
+        "whole_tone": "rot",
+        "answer": "No answer",
+        "night": "58, late"
+      }
+    ]
+  },
+  "lantern.signal/s4": {
+    "title": "Harbour open",
+    "blocks": [
+      {
+        "heading": "Sent"
+      },
+      {
+        "code": "long short long\nTHE HARBOUR IS OPEN. COME IN BY THE LIT SIDE."
+      },
+      {
+        "column": true
+      },
+      {
+        "heading": "Answered"
+      },
+      {
+        "paragraph": "Nothing yet."
+      }
+    ]
+  },
+  "lantern.signal/s3": {
+    "title": "Keep to the east",
+    "blocks": [
+      {
+        "heading": "Sent"
+      },
+      {
+        "code": "short short long\nKEEP TO THE EAST OF THE BUOY. THE BAR HAS MOVED."
+      },
+      {
+        "column": true
+      },
+      {
+        "heading": "Answered"
+      },
+      {
+        "code": "UNDERSTOOD. EAST OF THE BUOY."
+      },
+      {
+        "list": [
+          "First flash after 0.6 s; 1.7 s in all",
+          "Read by: Orla Venn"
+        ]
+      }
+    ]
+  },
+  "lantern.signal/s2": {
+    "title": "Name yourself",
+    "blocks": [
+      {
+        "heading": "Sent"
+      },
+      {
+        "code": "long long short\nNAME YOURSELF AND YOUR CARGO."
+      },
+      {
+        "column": true
+      },
+      {
+        "heading": "Answered"
+      },
+      {
+        "code": "THE LOW TIDE. SALT AND ROPE."
+      },
+      {
+        "list": [
+          "First flash after 2.9 s; 4.1 s in all",
+          "The first lamp smoked: read by the second"
+        ]
+      }
+    ]
+  },
+  "lantern.signal/s1": {
+    "title": "Storm by morning",
+    "blocks": [
+      {
+        "heading": "Sent"
+      },
+      {
+        "code": "short short short\nSTORM BY MORNING. FIND SHELTER."
+      },
+      {
+        "column": true
+      },
+      {
+        "heading": "Answered"
+      },
+      {
+        "paragraph": "No answer came."
+      }
+    ]
+  },
   "lantern.report": {
     "parts": [
       {

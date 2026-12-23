@@ -411,6 +411,10 @@ GRACEUI_API uint32_t GraceUI_Test_GetInputCosts(uint32_t kind, uint32_t* out, ui
   }
 }
 
+GRACEUI_API void GraceUI_Test_RefuseModuleLists(uint32_t times) {
+  grace::host::test_refuse_module_lists(times);
+}
+
 GRACEUI_API void GraceUI_Test_SetAntiCheatNames(const wchar_t* module_prefix, const wchar_t* parent_name) {
   try {
     grace::host::test_set_anti_cheat_names(module_prefix, parent_name);

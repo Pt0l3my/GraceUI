@@ -149,6 +149,22 @@ page demo.log:
   Left out
   Copy
   Save
+  SIGNALS
+  What the lamps said to the ships. Open one to read it whole.
+  Kind
+  All
+  Greeting
+  Warning
+  Question
+  Sort
+  Newest
+  ↓
+  DETAILS
+  SIGNAL SHIP LAMP FIRST FLASH IN ALL ANSWER NIGHT
+  Harbour open GREETING The Grey Heron North light 0.7 s Waiting 60, at dusk
+  Keep to the east WARNING Old Merriment North light 0.6 s 1.7 s Answered 59, late
+  Name yourself QUESTION The Low Tide Harbour wall 2.9 s 4.1 s By the second lamp 59, at dusk
+  Storm by morning WARNING Sparrow Store room 6.0 s No answer 58, late
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
@@ -594,6 +610,22 @@ page demo.log:
   19:48 The wind rose; the flame held.
   Your notes
   Left out
+  SIGNALS
+  What the lamps said to the ships. Open one to read it whole.
+  Kind
+  All
+  Greeting
+  Warning
+  Question
+  Sort
+  Newest
+  ↓
+  DETAILS
+  SIGNAL SHIP LAMP FIRST FLASH IN ALL ANSWER NIGHT
+  Harbour open GREETING The Grey Heron North light 0.7 s Waiting 60, at dusk
+  Keep to the east WARNING Old Merriment North light 0.6 s 1.7 s Answered 59, late
+  Name yourself QUESTION The Low Tide Harbour wall 2.9 s 4.1 s By the second lamp 59, at dusk
+  Storm by morning WARNING Sparrow Store room 6.0 s No answer 58, late
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
@@ -1123,6 +1155,22 @@ page demo.log:
   Left out
   Copy
   Save
+  SIGNALS
+  What the lamps said to the ships. Open one to read it whole.
+  Kind
+  All
+  Greeting
+  Warning
+  Question
+  Sort
+  Newest
+  ↓
+  DETAILS
+  SIGNAL SHIP LAMP FIRST FLASH IN ALL ANSWER NIGHT
+  Harbour open GREETING The Grey Heron North light 0.7 s Waiting 60, at dusk
+  Keep to the east WARNING Old Merriment North light 0.6 s 1.7 s Answered 59, late
+  Name yourself QUESTION The Low Tide Harbour wall 2.9 s 4.1 s By the second lamp 59, at dusk
+  Storm by morning WARNING Sparrow Store room 6.0 s No answer 58, late
   RELATED
   Overview
   The lantern at a glance: its flame, its oil and its last trim.

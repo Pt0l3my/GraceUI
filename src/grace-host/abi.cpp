@@ -846,6 +846,8 @@ void test_set_anti_cheat_names(const wchar_t* module_prefix, const wchar_t* pare
   anticheat::set_names(module_prefix, parent);
 }
 
+void test_refuse_module_lists(std::uint32_t times) noexcept { anticheat::refuse_lists(times); }
+
 void test_set_steam_module(const wchar_t* name) noexcept {
   steam::set_module_name(name);
   spaces::test_ask_deck_again();  // a first run asks the stand-in whether it is a Steam Deck (D289)

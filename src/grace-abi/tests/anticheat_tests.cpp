@@ -37,5 +37,22 @@ TEST_CASE("a test build's names: the same rules for other names") {
   CHECK_FALSE(anti_cheat_parent(u"", u""));
 }
 
+TEST_CASE("a list refused is asked for again for 200 ms, and no longer (D401)") {
+  int asks = 0;
+  unsigned waited = 0;
+  const auto wait = [&](unsigned ms) { waited += ms; };
+  CHECK(answered([&] { return ++asks == 1; }, wait));  // answered at once: nothing waited for
+  CHECK(waited == 0);
+  asks = 0;
+  CHECK(answered([&] { return ++asks == 6; }, wait));
+  CHECK(asks == 6);
+  CHECK(waited == 50);
+  asks = 0;
+  waited = 0;
+  CHECK_FALSE(answered([&] { return ++asks == 0; }, wait));
+  CHECK(asks == kAntiCheatAsks);
+  CHECK(waited == 200);
+}
+
 static_assert(anti_cheat_module(u"EasyAntiCheat_EOS.dll"));
 static_assert(!anti_cheat_parent(u"eldenring.exe"));

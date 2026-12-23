@@ -609,7 +609,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                     if master is None or topic not in families:
                         failures.append(f"{bwhere}: a document block draws a family on a page with a master list (D251)")
                     if any(k in block for k in ("keys", "component", "props", "row_actions", "row_secret", "editor",
-                                                "command", "fields", "submit", "accept", "filter_bar")):
+                                                "command", "fields", "submit", "accept", "filter_bar", "row_detail")):
                         failures.append(f"{bwhere}: a document block has its topic, and nothing else (D251)")
                     continue
                 if kind != "upload" and "accept" in block:
@@ -649,6 +649,12 @@ def lint(space_pages, description, fixtures, known_spaces):
                 if (("row_actions" in block or "row_secret" in block) and
                         (kind != "component" or block.get("component") != "table")):
                     failures.append(f"{bwhere}: row actions and a row secret go on a table (D192, D194)")
+                if "row_detail" in block:
+                    # What a table's row opens under it (1.33, D400): a family's member, by one of the row's columns.
+                    if kind != "component" or block.get("component") != "table":
+                        failures.append(f"{bwhere}: a row's detail goes on a table (D400)")
+                    if block["row_detail"].get("family") not in families:
+                        failures.append(f"{bwhere}: a row's detail is a family the space declares (D400)")
                 stream = kind == "component" and block.get("component") in ("log_tail", "live_feed")
                 if "filter_bar" in block and not stream and (kind != "component" or block.get("component") != "table"):
                     failures.append(f"{bwhere}: a filter bar goes on a table, a stream or a page's master list (D250, "

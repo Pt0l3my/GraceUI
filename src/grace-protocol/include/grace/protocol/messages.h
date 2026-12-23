@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 32;
-inline constexpr std::string_view kProtocolVersion = "1.32";
+inline constexpr std::uint32_t kProtocolMinor = 33;
+inline constexpr std::string_view kProtocolVersion = "1.33";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -389,6 +389,15 @@ struct RowSecret {
 bool decode(const Json& in, RowSecret& out, const std::string& path, DecodeError& e);
 Json encode(const RowSecret& in);
 
+// What a table's row opens under it (1.33, D400): the member of `family` its column `key` names, a document (D251), watched only while the row is open.
+struct RowDetail {
+  std::string family{};
+  std::string key{};
+  bool operator==(const RowDetail&) const = default;
+};
+bool decode(const Json& in, RowDetail& out, const std::string& path, DecodeError& e);
+Json encode(const RowDetail& in);
+
 // A text field of a form block (D195): its id in the command's args, its label, its most bytes.
 struct FormField {
   std::string id{};
@@ -509,6 +518,7 @@ struct PageBlock {
   std::optional<FilterBar> filter_bar{};
   std::optional<PageSource> page{};
   std::optional<ReportShare> share{};
+  std::optional<RowDetail> row_detail{};
   bool operator==(const PageBlock&) const = default;
 };
 bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError& e);

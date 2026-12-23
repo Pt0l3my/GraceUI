@@ -29,6 +29,9 @@ import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 import { CodeBlock } from "./code.tsx";
 import { tagWords } from "../model/tag.ts";
 import { underWords } from "../model/under-words.ts";
+import { memberKey } from "../model/member.ts";
+import { toneOf } from "../model/tones.ts";
+import { RowDocument } from "./document.tsx";
 import { GraphView } from "./graph-view.tsx";
 import { graphParts, readGraphInfo } from "../graph/body.ts";
 import { GRACEUI_SPACE } from "../model/session.ts";
@@ -297,6 +300,24 @@ function columnMin(): number {
   return columnMinPx;
 }
 
+/** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). In a table's
+ * line (`lined`) a dot's room is kept where its row has none, so that the column's words line up. */
+function CellWords({ row, column, lined = false }: { row: JsonObject; column: JsonObject; lined?: boolean }) {
+  const dot = toneOf(row, column, "dot");
+  const tone = toneOf(row, column, "tone");
+  const tag = tagWords(row, column);
+  const tagTone = toneOf(row, column, "tag_tone");
+  const words = text(row[text(column.id) ?? ""]);
+  return (
+    <>
+      {dot !== null ? <span class={`cell-dot tone--${dot}`} aria-hidden="true" />
+        : lined && typeof column.dot === "string" && <span class="cell-dot cell-dot--none" aria-hidden="true" />}
+      {tone !== null ? <span class={`tone--${tone}`}>{words}</span> : words}
+      {tag !== null && <>{" "}<span class={`tag tag--cell${tagTone !== null ? ` tone--${tagTone}` : ""}`}>{tag}</span></>}
+    </>
+  );
+}
+
 function Table({ space, block, body, empty, paged, own, barKey }: {
   space: string; block: PageBlock; body: JsonObject; empty: JSX.Element;
   paged?: Paged; own?: ({ value: string; label: string }[] | null)[]; barKey?: string;
@@ -384,6 +405,13 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const first = columns.find((c) => switchOf(c) === null && c.numeric !== true);
   const base = barName(block);  // its stops' names, as grace-view's (U6, D336)
   const secret = block.row_secret ?? null;
+  // What a row opens under it (1.33, D400): its member of the family, a document; none for a row with no key of one.
+  const detail = block.row_detail ?? null;
+  const detailOf = (row: JsonObject) => {
+    const key = detail !== null ? text(row[detail.key]) : null;
+    return detail !== null && key !== null && memberKey(detail.family, key) ? `${detail.family}/${key}` : null;
+  };
+  const marked = drawerColumns.length > 0 || detail !== null;
   const act = async (a: RowAction, row: JsonObject, confirmed: boolean, value?: string | number) => {
     const name = row[a.key];
     if (!named(name) || busy !== null || inert) {
@@ -436,10 +464,11 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                           own={own} name={barName(block)} />}
       {paged && <PagingTop paged={paged} name={base} />}
       {bar.order.length > 0 && <div class="table-box" data-scroll={fit.scroll ? "" : undefined}>
-        <table class="table" ref={setTable} data-moved={moving > 0 ? moving : undefined}>
+        <table class={detail !== null ? "table table--opens" : "table"} ref={setTable}
+               data-moved={moving > 0 ? moving : undefined}>
         <thead>
           <tr>
-            {drawerColumns.length > 0 && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}
+            {marked && <th scope="col" class="table__mark"><span class="visually-hidden">Details</span></th>}
             {shown.map((c) => <th scope="col" key={text(c.id)} class={c.numeric === true ? "num" : undefined}>{text(c.label)}</th>)}
             {actions.length > 0 && !stacked && <th scope="col" class="table__actions"><span class="visually-hidden">Actions</span></th>}
           </tr>
@@ -448,7 +477,9 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
           {bar.order.map((i) => rows[i]!).map((r, n) => {
             const rowKey = typeof r.id === "string" && r.id !== "" && !r.id.includes("/") ? r.id : `#${bar.order[n]}`;
             // A row whose drawer columns are all empty has no drawer: its mark's cell stays, empty (D262).
-            const drawn = drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
+            const member = detailOf(r);
+            const drawn = member !== null ||
+              drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
             const open = drawn && openRow === rowKey;
             const drawerId = domId("drawer", space, block.topic ?? "", rowKey);
             const rowName = first ? text(r[text(first.id) ?? ""]) : null;
@@ -520,8 +551,14 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             };
             return (
             <Fragment key={rowKey}>
-            <tr>
-              {drawerColumns.length > 0 && (
+            <tr class={open ? "is-open" : undefined}
+                onClick={member === null ? undefined : (e) => {
+                  // Anywhere on its line but its own controls, and not where its words were being selected.
+                  if ((e.target as Element).closest("button, input, a") === null && getSelection()?.isCollapsed !== false) {
+                    setOpenRow(open ? null : rowKey);
+                  }
+                }}>
+              {marked && (
                 <td class="table__mark">
                   {drawn && (
                     <button type="button" class="icon-button table__drawer-toggle" aria-expanded={open}
@@ -542,10 +579,9 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                   return <td key={id} class="table__secret">{secretCell(text(c.label) ?? "")}</td>;
                 }
                 if (sw === null) {
-                  const tag = tagWords(r, c);  // its tag after its text, as a chip (protocol 1.27, D360)
                   return (
                     <td key={id} class={c.numeric === true ? "num" : undefined}>
-                      {text(r[id])}{tag !== null && <>{" "}<span class="tag tag--cell">{tag}</span></>}
+                      <CellWords row={r} column={c} lined />
                       {at === leadAt && below()}
                     </td>
                   );
@@ -557,19 +593,20 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             {open && (
               <tr class="table__drawer" id={drawerId}>
                 <td colSpan={shown.length + 1 + (actions.length > 0 && !stacked ? 1 : 0)}>
-                  <dl class="drawer">
+                  {drawerColumns.length > 0 && <dl class="drawer">
                     {drawerColumns.filter((c) => text(r[text(c.id) ?? ""]) !== null && text(r[text(c.id) ?? ""]) !== "")
                       .map((c) => (
                         <div class="drawer__part" key={text(c.id)}>
                           <dt class="drawer__label">{text(c.label)}</dt>
                           <dd class="drawer__value">
-                            {text(r[text(c.id) ?? ""])}
-                            {switchOf(c) === null && tagWords(r, c) !== null
-                              && <>{" "}<span class="tag tag--cell">{tagWords(r, c)}</span></>}
+                            {switchOf(c) === null ? <CellWords row={r} column={c} /> : text(r[text(c.id) ?? ""])}
                           </dd>
                         </div>
                       ))}
-                  </dl>
+                  </dl>}
+                  {member !== null && (
+                    <div class="drawer drawer--document"><RowDocument space={space} topic={member} /></div>
+                  )}
                 </td>
               </tr>
             )}

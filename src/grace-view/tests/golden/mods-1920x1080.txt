@@ -30,29 +30,31 @@ diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x228  r5 clip1
 stroke  rule          340, 201 1540x228  r5 w1 clip1
 text    gold          365, 221  134x20   clip1 glyphs 13 "Connected mods"
-text    ink.faint    1842, 221    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 229    4x4    w2 clip1 ^
+segment ink.mute     1847, 229    4x4    r1 w2 clip1 v
 text    ink.mute      365, 264   25x25   clip1 glyphs 3 "Mod"
-text    ink.mute     1080, 264   59x25   clip1 glyphs 7 "Version"
-text    ink.mute     1154, 264   34x25   clip1 glyphs 4 "Uses"
+text    ink.mute     1072, 264   59x25   clip1 glyphs 7 "Version"
+text    ink.mute     1161, 264   34x25   clip1 glyphs 4 "Uses"
 line    rule          365, 294 1490x1    clip1
 text    ink.hi        365, 310   94x28   clip1 glyphs 9 "Quiet Camp"
-text    ink.body     1096, 312   42x25   clip1 glyphs 5 "2.1.0"
-text    ink.body     1154, 312   59x25   clip1 glyphs 7 "Notices"
+text    ink.body     1088, 312   42x25   clip1 glyphs 5 "2.1.0"
+text    ink.body     1161, 312   59x25   clip1 glyphs 7 "Notices"
 text    ink.body     1748, 312   42x25   clip1 glyphs 5 "Quiet"
 fill    ground.well  1805, 310   50x28   r14 clip1
 stroke  edge         1805, 310   50x28   r14 w1 clip1
 circle  ink.mute     1809, 314   20x20   clip1
 line    rule          365, 354 1490x1    clip1
 text    ink.hi        365, 370   94x28   clip1 glyphs 9 "Demo space"
-text    ink.body     1096, 372   42x25   clip1 glyphs 5 "1.0.0"
-text    ink.body     1154, 372  118x25   clip1 glyphs 13 "Pages, notices"
+text    ink.body     1088, 372   42x25   clip1 glyphs 5 "1.0.0"
+text    ink.body     1161, 372  118x25   clip1 glyphs 13 "Pages, notices"
 text    ink.body     1748, 372   42x25   clip1 glyphs 5 "Shown"
 fill    gold         1805, 370   50x28   r14 clip1
 circle  on.gold      1831, 374   20x20   clip1
 fill    ground.2      340, 449 1540x193  r5 clip1
 stroke  rule          340, 449 1540x193  r5 w1 clip1
 text    gold          365, 469  125x20   clip1 glyphs 12 "Quiet notices"
-text    ink.faint    1842, 469    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 477    4x4    w2 clip1 ^
+segment ink.mute     1847, 477    4x4    r1 w2 clip1 v
 text    ink.mute      365, 494  624x25   clip1 glyphs 62 "What the mods with their notices off have said this session, newest first."
 text    ink.mute      365, 537   25x25   clip1 glyphs 3 "Mod"
 text    ink.mute      862, 537   51x25   clip1 glyphs 6 "Notice"
@@ -62,7 +64,8 @@ text    ink.body      862, 585  202x25   clip1 glyphs 21 "Firewood is running lo
 fill    ground.2      340, 662 1540x155  r5 clip1
 stroke  rule          340, 662 1540x155  r5 w1 clip1
 text    gold          365, 682   77x20   clip1 glyphs 8 "Pictures"
-text    ink.faint    1842, 682    8x25   clip1 glyphs 1 "-"
+segment ink.mute     1843, 690    4x4    w2 clip1 ^
+segment ink.mute     1847, 690    4x4    r1 w2 clip1 v
 text    ink.mute      365, 707 1443x25   clip1 glyphs 140 "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
 text    ink.mute      365, 757  135x25   clip1 glyphs 14 "Nothing to show."
 fill    ground.2      340, 837 1540x120  r5 clip1
@@ -71,7 +74,9 @@ text    gold          365, 857   67x20   clip1 glyphs 7 "Related"
 line    rule          365, 887 1490x1    clip1
 text    ink.hi        380, 901   66x28   clip1 glyphs 7 "Hotkeys"
 text    ink.mute      862, 902  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-text    gold         1820, 901    9x28   clip1 glyphs 1 "→"
+segment gold         1823, 914   14x0    w2 clip1 v
+segment gold         1832, 910    5x5    w2 clip1 v
+segment gold         1832, 914    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   60x28   r3
 stroke  edge          340,1044   60x28   r3 w1

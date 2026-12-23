@@ -63,7 +63,8 @@ diamond gold.deep     189,  96    6x6    w1 clip1
 fill    ground.2      189, 113  589x177  r3 clip1
 stroke  rule          189, 113  589x177  r3 w1 clip1
 text    gold          203, 124   16x11   clip1 glyphs 3 "Now"
-text    ink.faint     757, 124    5x14   clip1 glyphs 1 "-"
+segment ink.mute      758, 129    2x2    w1 clip1 ^
+segment ink.mute      760, 129    2x2    r1 w1 clip1 v
 fill    ground.3      203, 148  181x50   r1 clip1
 text    ink.mute      211, 154   23x14   clip1 glyphs 5 "Flame"
 text    ink.hi        211, 168   48x19   clip1 glyphs 6 "Steady"
@@ -88,15 +89,21 @@ text    gold          203, 312   37x11   clip1 glyphs 7 "Related"
 line    rule          203, 329  561x1    clip1
 text    ink.hi        211, 337   47x15   clip1 glyphs 9 "Behaviour"
 text    ink.mute      390, 338  295x14   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
-text    gold          745, 337    5x15   clip1 glyphs 1 "→"
+segment gold          746, 344    8x0    w1 clip1 v
+segment gold          751, 342    3x3    w1 clip1 v
+segment gold          751, 344    3x3    r1 w1 clip1 ^
 line    rule          203, 360  561x1    clip1
 text    ink.hi        211, 368   16x15   clip1 glyphs 3 "Log"
 text    ink.mute      390, 369  291x14   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
-text    gold          745, 368    5x15   clip1 glyphs 1 "→"
+segment gold          746, 376    8x0    w1 clip1 v
+segment gold          751, 373    3x3    w1 clip1 v
+segment gold          751, 376    3x3    r1 w1 clip1 ^
 line    rule          203, 391  561x1    clip1
 text    ink.hi        211, 399   94x15   clip1 glyphs 15 "Set up the lantern"
 text    ink.mute      390, 400  234x14   clip1 glyphs 43 "Four short steps before the lantern's first night."
-text    gold          745, 399    5x15   clip1 glyphs 1 "→"
+segment gold          746, 406    8x0    w1 clip1 v
+segment gold          751, 404    3x3    w1 clip1 v
+segment gold          751, 406    3x3    r1 w1 clip1 ^
 line    rule          167, 575  633x1   
 fill    ground.well   189, 580   29x15   r1
 stroke  edge          189, 580   29x15   r1 w1
@@ -114,4 +121,4 @@ stroke  edge          380, 580   23x15   r1 w1
 text    ink.body      384, 581   15x14   glyphs 3 "Esc"
 text    ink.faint     407, 581   19x14   glyphs 4 "Back"
 stroke  gold.hi       569, 241  196x21   r3 w1 clip1
-# 115 items, 4180 vertices, 10902 indices, 4 commands; check_draw_list: passes
+# 122 items, 4540 vertices, 12396 indices, 4 commands; check_draw_list: passes

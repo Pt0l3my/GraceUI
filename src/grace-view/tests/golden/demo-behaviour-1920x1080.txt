@@ -56,7 +56,8 @@ line    rule          272, 188 1600x1    clip1
 fill    ground.2      272, 208 1600x316  r4 clip1
 stroke  rule          272, 208 1600x316  r4 w1 clip1
 text    gold          292, 224   38x16   clip1 glyphs 5 "Flame"
-text    ink.faint    1842, 224    7x20   clip1 glyphs 1 "-"
+segment ink.mute     1843, 230    3x3    w2 clip1 ^
+segment ink.mute     1846, 230    3x3    r1 w2 clip1 v
 line    rule          292, 252 1560x1    clip1
 text    ink.hi        292, 265   82x22   clip1 glyphs 10 "Lantern lit"
 text    ink.mute      292, 292  351x20   clip1 glyphs 44 "Whether the north lantern burns at all. Default: On."
@@ -96,11 +97,15 @@ text    gold          292, 556   54x16   clip1 glyphs 7 "Related"
 line    rule          292, 580 1560x1    clip1
 text    ink.hi        304, 591   60x22   clip1 glyphs 8 "Overview"
 text    ink.mute      812, 592  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-text    gold         1824, 591    8x22   clip1 glyphs 1 "→"
+segment gold         1826, 602   11x0    w2 clip1 v
+segment gold         1834, 598    4x4    w2 clip1 v
+segment gold         1834, 602    4x4    r1 w2 clip1 ^
 line    rule          292, 624 1560x1    clip1
 text    ink.hi        304, 635   60x22   clip1 glyphs 8 "Festival"
 text    ink.mute      812, 636  243x20   clip1 glyphs 31 "Festival lights, in a later version."
-text    gold         1824, 635    8x22   clip1 glyphs 1 "→"
+segment gold         1826, 646   11x0    w2 clip1 v
+segment gold         1834, 642    4x4    w2 clip1 v
+segment gold         1834, 646    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1

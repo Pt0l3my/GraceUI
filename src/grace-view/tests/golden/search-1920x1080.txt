@@ -53,21 +53,26 @@ diamond gold.deep     272, 137    9x9    w1 clip1
 fill    ground.2      272, 161 1600x332  r4 clip1
 stroke  rule          272, 161 1600x332  r4 w1 clip1
 text    gold          292, 184   46x16   clip1 glyphs 6 "Roster"
-text    ink.faint    1842, 182    7x20   clip1 glyphs 1 "-"
+segment ink.mute     1843, 190    3x3    w2 clip1 ^
+segment ink.mute     1846, 190    3x3    r1 w2 clip1 v
 fill    rot.fill     1726, 178   98x28   r2 clip1
 text    ink.hi       1738, 182   74x20   clip1 glyphs 10 "Dismiss all"
 text    ink.mute      292, 227   27x20   clip1 glyphs 4 "Post"
 fill    ground.well   327, 223   96x28   r2 clip1
 stroke  edge          327, 223   96x28   r2 w1 clip1
-text    ink.faint     335, 227    7x20   clip1 glyphs 1 "‹"
+segment ink.mute      336, 234    3x3    w2 clip1 ^
+segment ink.mute      336, 237    3x3    r1 w2 clip1 v
 text    ink.hi        349, 227   20x20   clip1 glyphs 3 "All"
-text    ink.faint     407, 227    7x20   clip1 glyphs 1 "›"
+segment ink.mute      410, 234    3x3    w2 clip1 v
+segment ink.mute      410, 237    3x3    r1 w2 clip1 ^
 text    ink.mute      439, 227   27x20   clip1 glyphs 4 "Sort"
 fill    ground.well   474, 223  105x28   r2 clip1
 stroke  edge          474, 223  105x28   r2 w1 clip1
-text    ink.faint     482, 227    7x20   clip1 glyphs 1 "‹"
+segment ink.mute      484, 234    3x3    w2 clip1 ^
+segment ink.mute      484, 237    3x3    r1 w2 clip1 v
 text    ink.hi        496, 227   61x20   clip1 glyphs 8 "Time kept"
-text    ink.faint     563, 227    7x20   clip1 glyphs 1 "›"
+segment ink.mute      566, 234    3x3    w2 clip1 v
+segment ink.mute      566, 237    3x3    r1 w2 clip1 ^
 stroke  edge          595, 223   28x28   r2 w1 clip1
 fill    ink.hi        608, 231    2x8    clip1
 tri     ink.hi        604, 238   10x5    clip1 v
@@ -81,8 +86,8 @@ line    rule          292, 289 1560x1    clip1
 text    ink.hi        292, 302   68x22   clip1 glyphs 8 "Orla Venn"
 fill    rot.fill     1781, 299   71x28   r2 clip1
 text    ink.hi       1793, 303   47x20   clip1 glyphs 7 "Dismiss"
-stroke  edge         1724, 299   44x28   r2 w1 clip1
-text    ink.hi       1736, 303   20x20   clip1 glyphs 3 "Set"
+stroke  edge         1704, 299   64x28   r2 w1 clip1
+text    ink.hi       1716, 303   40x20   clip1 glyphs 6 "Change"
 text    ink.body      812, 303   74x20   clip1 glyphs 10 "North light"
 text    ink.body     1170, 303   20x20   clip1 glyphs 3 "Set"
 line    rule          292, 337 1560x1    clip1
@@ -97,8 +102,8 @@ line    rule          292, 385 1560x1    clip1
 text    ink.hi        292, 398   68x22   clip1 glyphs 8 "Ada Marsh"
 fill    rot.fill     1781, 395   71x28   r2 clip1
 text    ink.hi       1793, 399   47x20   clip1 glyphs 7 "Dismiss"
-stroke  edge         1724, 395   44x28   r2 w1 clip1
-text    ink.hi       1736, 399   20x20   clip1 glyphs 3 "Set"
+stroke  edge         1704, 395   64x28   r2 w1 clip1
+text    ink.hi       1716, 399   40x20   clip1 glyphs 6 "Change"
 text    ink.body      812, 399   68x20   clip1 glyphs 9 "Store room"
 text    ink.body     1170, 399   47x20   clip1 glyphs 7 "Refused"
 line    rule          292, 433 1560x1    clip1
@@ -110,7 +115,8 @@ text    ink.body     1170, 447   68x20   clip1 glyphs 9 "Not needed"
 fill    ground.2      272, 509 1600x318  r4 clip1
 stroke  rule          272, 509 1600x318  r4 w1 clip1
 text    gold          292, 525  100x16   clip1 glyphs 11 "Hire a keeper"
-text    ink.faint    1842, 525    7x20   clip1 glyphs 1 "-"
+segment ink.mute     1843, 532    3x3    w2 clip1 ^
+segment ink.mute     1846, 532    3x3    r1 w2 clip1 v
 line    rule          292, 553 1560x1    clip1
 text    ink.hi        292, 566   30x22   clip1 glyphs 4 "Name"
 fill    ground.well  1292, 563  560x28   r2 clip1
@@ -130,7 +136,8 @@ fill    ground.2      272, 843 1600x118  r4 clip1
 stroke  rule          272, 843 1600x118  r4 w1 clip1
 text    gold          292, 866   23x16   clip1 glyphs 3 "Oil"
 text    ink.faint     327, 864   34x20   clip1 glyphs 5 "store"
-text    ink.faint    1842, 864    7x20   clip1 glyphs 1 "-"
+segment ink.mute     1843, 872    3x3    w2 clip1 ^
+segment ink.mute     1846, 872    3x3    r1 w2 clip1 v
 stroke  edge         1739, 860   85x28   r2 w1 clip1
 text    ink.hi       1751, 864   61x20   clip1 glyphs 8 "Order oil"
 line    rule          292, 901 1560x1    clip1
@@ -143,7 +150,8 @@ text    ink.faint     326, 916  176x20   clip1 glyphs 22 "Nothing to choose from
 fill    ground.2      272, 977 1600x124  r4 clip1
 stroke  rule          272, 977 1600x124  r4 w1 clip1
 text    gold          292, 993  138x16   clip1 glyphs 15 "From a roster file"
-text    ink.faint    1842, 993    7x20   clip1 glyphs 1 "-"
+segment ink.mute     1843,1000    3x3    w2 clip1 ^
+segment ink.mute     1846,1000    3x3    r1 w2 clip1 v
 text    ink.mute      292,1013  580x20   clip1 glyphs 72 "A harbour roster lists several keepers at once; each keeper it names joins the roster."
 text    ink.mute      292,1053  338x20   clip1 glyphs 40 "Add a roster file: in the browser view on this PC."
 fill    ground.2      272,1117 1600x140  r4 clip1
@@ -152,11 +160,15 @@ text    gold          292,1133   54x16   clip1 glyphs 7 "Related"
 line    rule          292,1157 1560x1    clip1
 text    ink.hi        304,1168   68x22   clip1 glyphs 9 "Behaviour"
 text    ink.mute      812,1169  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
-text    gold         1824,1168    8x22   clip1 glyphs 1 "→"
+segment gold         1826,1179   11x0    w2 clip1 v
+segment gold         1834,1175    4x4    w2 clip1 v
+segment gold         1834,1179    4x4    r1 w2 clip1 ^
 line    rule          292,1201 1560x1    clip1
 text    ink.hi        304,1212   60x22   clip1 glyphs 8 "Overview"
 text    ink.mute      812,1213  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-text    gold         1824,1212    8x22   clip1 glyphs 1 "→"
+segment gold         1826,1223   11x0    w2 clip1 v
+segment gold         1834,1219    4x4    w2 clip1 v
+segment gold         1834,1223    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   39x22   r2
 stroke  edge          272,1051   39x22   r2 w1

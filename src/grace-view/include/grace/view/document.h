@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // document.h: a document block's body (G44, D251), checked and put in one shape: its title and its blocks (headings,
-// paragraphs, lists, notes, code, plain tables), each paragraph a list of spans (plain, strong, code, or a link to
+// paragraphs, lists, notes, code, plain tables, quotations, and since 1.33 where its second column begins, D400), each
+// paragraph a list of spans (plain, strong, code, or a link to
 // another document of the family, perhaps to one of its headings; never a URL). Pure. The browser view's
 // web/src/model/document.ts does the same, and both run fixtures/document-cases.json. A block that breaks a rule is left
 // out; a document over 64 KiB is not drawn at all.
@@ -24,7 +25,7 @@ struct DocSpan {
 };
 
 struct DocBlock {
-  enum class Kind : std::uint8_t { heading, paragraph, list, note, code, table, quote };
+  enum class Kind : std::uint8_t { heading, paragraph, list, note, code, table, quote, column };
   Kind kind = Kind::paragraph;
   int level = 2;                              // a heading's
   std::string text;                           // a heading's, a code block's or a quotation's

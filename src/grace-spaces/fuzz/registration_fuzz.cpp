@@ -88,11 +88,28 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         grace::view::DisplayList list;
         view.layout(viewport, grace::view::test::fonts(), list);
       }
-      for (int step = 0; step < 6; ++step) {
+      // Down its controls to the first row that opens, if one is near, and that opened: its drawer, and its document
+      // (D400), drawn at both widths.
+      bool opened = false;
+      for (int step = 0; step < 12 && !opened; ++step) {
         view.input(grace::view::Input{grace::view::Key::down, false});
+        if (view.focused().rfind("drawer:", 0) == 0) {
+          view.input(grace::view::Input{grace::view::Key::activate, false});
+          opened = true;
+        }
       }
       grace::view::DisplayList list;
       view.layout(grace::view::Viewport{1920, 1080, 1.25f}, grace::view::test::fonts(), list);
+      if (opened) {
+        // What the open row's member holds, published once it is watched, as a space does.
+        for (const std::string& topic : view.component_topics()) {
+          if (topics.is_object() && topic.find('/') != std::string::npos && topics.contains(topic)) {
+            view.set_topic(topic, topics[topic]);
+          }
+        }
+        view.layout(grace::view::Viewport{1920, 1080, 1.25f}, grace::view::test::fonts(), list);
+        view.layout(grace::view::Viewport{1024, 768, 1.5f}, grace::view::test::fonts(), list);
+      }
       view.input(grace::view::Input{grace::view::Key::next_tab, false});
     }
   }

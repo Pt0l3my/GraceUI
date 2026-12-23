@@ -59,9 +59,11 @@ text    gold          244, 148   32x13   clip1 glyphs 5 "Lamps"
 text    ink.mute      244, 171   22x17   clip1 glyphs 4 "Sort"
 fill    ground.well   274, 168  116x23   r2 clip1
 stroke  edge          274, 168  116x23   r2 w1 clip1
-text    ink.faint     280, 171    6x17   clip1 glyphs 1 "‹"
+segment ink.mute      281, 177    2x2    w1 clip1 ^
+segment ink.mute      281, 180    2x2    r1 w1 clip1 v
 text    ink.hi        292, 171   79x17   clip1 glyphs 12 "Along the wall"
-text    ink.faint     376, 171    6x17   clip1 glyphs 1 "›"
+segment ink.mute      379, 177    2x2    w1 clip1 v
+segment ink.mute      379, 180    2x2    r1 w1 clip1 ^
 stroke  edge          402, 168   23x23   r2 w1 clip1
 fill    ink.hi        413, 179    1x6    clip1
 tri     ink.hi        409, 175    9x5    clip1 ^
@@ -84,7 +86,8 @@ line    rule          596, 158  657x1    clip1
 fill    ground.2      596, 175  657x197  r3 clip1
 stroke  rule          596, 175  657x197  r3 w1 clip1
 text    gold          613, 188   45x13   clip1 glyphs 7 "Burning"
-text    ink.faint    1228, 188    6x17   clip1 glyphs 1 "-"
+segment ink.mute     1228, 193    2x2    w1 clip1 ^
+segment ink.mute     1231, 193    2x2    r1 w1 clip1 v
 fill    ground.3      613, 217  306x60   r2 clip1
 text    ink.mute      623, 224   28x17   clip1 glyphs 5 "Flame"
 text    ink.hi        623, 241   38x23   clip1 glyphs 4 "Tall"
@@ -103,11 +106,15 @@ text    gold          613, 398   45x13   clip1 glyphs 7 "Related"
 line    rule          613, 418  623x1    clip1
 text    ink.hi        623, 427   50x18   clip1 glyphs 8 "Overview"
 text    ink.mute      821, 428  349x17   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-text    gold         1213, 427    6x18   clip1 glyphs 1 "→"
+segment gold         1214, 436    9x0    w1 clip1 v
+segment gold         1220, 433    3x3    w1 clip1 v
+segment gold         1220, 436    3x3    r1 w1 clip1 ^
 line    rule          613, 455  623x1    clip1
 text    ink.hi        623, 464   19x18   clip1 glyphs 3 "Log"
 text    ink.mute      821, 465  349x17   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
-text    gold         1213, 464    6x18   clip1 glyphs 1 "→"
+segment gold         1214, 474    9x0    w1 clip1 v
+segment gold         1220, 470    3x3    w1 clip1 v
+segment gold         1220, 474    3x3    r1 w1 clip1 ^
 line    rule          200, 690 1080x1   
 fill    ground.well   227, 696   34x18   r2
 stroke  edge          227, 696   34x18   r2 w1
@@ -126,4 +133,4 @@ stroke  edge          381, 696   28x18   r2 w1
 text    ink.body      386, 697   18x17   glyphs 3 "Esc"
 text    ink.faint     414, 697   22x17   glyphs 4 "Back"
 stroke  gold.hi       232, 226  340x51   r3 w2 clip1
-# 127 items, 3748 vertices, 10008 indices, 4 commands; check_draw_list: passes
+# 134 items, 4128 vertices, 11592 indices, 4 commands; check_draw_list: passes

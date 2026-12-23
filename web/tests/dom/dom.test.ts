@@ -2105,6 +2105,81 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a table's row opens its document under it: pressed anywhere on its line, watched while it is open, its halves " +
+       "side by side; one after the other on a phone (protocol 1.33, D400)", async () => {
+    const { page, close } = await fresh();
+    try {
+      const asked = (t: string) => host.received.filter((f) => f.t === t && typeof f.topic === "string" &&
+        f.topic.startsWith("lantern.signal/")).map((f) => f.topic);
+      await openFromRail(page, "records", "demo.log");
+      const table = page.locator(".table--opens");
+      const row = (key: string) => table.locator("tbody > tr", { has: page.locator(`[data-drawer='${key}']`) });
+      await row("s2").waitFor();
+      const [subs, unsubs] = [asked("sub").length, asked("unsub").length];
+      // A line each, close together: every row as tall as the first, its words on one line.
+      const lines = await table.locator("tbody > tr").evaluateAll((all) => ({
+        heights: all.map((r) => r.getBoundingClientRect().height),
+        scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1,
+      }));
+      assert.equal(new Set(lines.heights.map(Math.round)).size, 1, `rows of one height: ${lines.heights}`);
+      assert.ok(Math.abs(lines.heights[0]! / lines.scale - 36) <= 1, `a compact row, not ${lines.heights[0]} px`);
+      // The colours its rows name: the words' own, the dot's, the chip's (web/src/model/tones.ts).
+      const inks = await row("s2").evaluate((r) => ({
+        first: getComputedStyle(r.querySelectorAll("td.num")[0]!.firstElementChild ?? r.querySelectorAll("td.num")[0]!).color,
+        plain: getComputedStyle(r.querySelectorAll("td")[2]!).color,
+        chip: getComputedStyle(r.querySelector(".tag--cell")!).color,
+        dot: getComputedStyle(r.querySelector(".cell-dot")!).backgroundColor,
+      }));
+      assert.notEqual(inks.first, inks.plain, "2.9 s is toned");
+      assert.notEqual(inks.chip, inks.dot, "the chip has its kind's tone, the dot the answer's");
+
+      // Pressed on its words, not only its mark: its document comes, watched from then.
+      await row("s2").locator("td", { hasText: "The Low Tide" }).click();
+      const doc = table.locator(".table__drawer .drawer--document");
+      await doc.locator(".doc").waitFor();
+      assert.deepEqual(asked("sub").slice(subs), ["lantern.signal/s2"]);
+      assert.equal(await row("s2").locator("[data-drawer]").getAttribute("aria-expanded"), "true");
+      assert.match((await doc.textContent()) ?? "", /NAME YOURSELF AND YOUR CARGO\.[^]*THE LOW TIDE\. SALT AND ROPE\./);
+      assert.equal(await doc.locator(".doc__title").count(), 0, "its row says its name");
+      const halves = await doc.locator(".doc__column").evaluateAll((all) => all.map((c) => {
+        const { x, y, width } = c.getBoundingClientRect();
+        return { x, y, width };
+      }));
+      assert.equal(halves.length, 2);
+      assert.ok(Math.abs(halves[0]!.y - halves[1]!.y) < 1 && halves[1]!.x >= halves[0]!.x + halves[0]!.width,
+                `side by side: ${JSON.stringify(halves)}`);
+      assert.deepEqual(await violations(page), []);
+
+      // Another row, by its mark from the keyboard: one open a table, the first let go of; then closed.
+      await row("s1").locator("[data-drawer]").focus();
+      await page.keyboard.press("Enter");
+      await doc.locator(".doc", { hasText: "STORM BY MORNING" }).waitFor();
+      assert.equal(await table.locator(".table__drawer").count(), 1);
+      assert.deepEqual(asked("sub").slice(subs), ["lantern.signal/s2", "lantern.signal/s1"]);
+      assert.deepEqual(asked("unsub").slice(unsubs), ["lantern.signal/s2"]);
+      await page.keyboard.press("Enter");
+      await table.locator(".table__drawer").waitFor({ state: "detached" });
+      for (let i = 0; i < 100 && asked("unsub").length < unsubs + 2; ++i) {
+        await page.waitForTimeout(20);
+      }
+      assert.deepEqual(asked("unsub").slice(unsubs), ["lantern.signal/s2", "lantern.signal/s1"]);
+
+      // On a phone its halves follow each other, and nothing is wider than the card.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await row("s2").locator("[data-drawer]").click();
+      await doc.locator(".doc").waitFor();
+      const phone = await doc.evaluate((d) => {
+        const [a, b] = [...d.querySelectorAll(".doc__column")].map((c) => c.getBoundingClientRect());
+        const card = d.closest(".section, .card")!.getBoundingClientRect();
+        const wide = [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > card.right + 1).length;
+        return { under: b!.y >= a!.bottom, wide, page: document.documentElement.scrollWidth };
+      });
+      assert.deepEqual(phone, { under: true, wide: 0, page: 390 });
+    } finally {
+      await close();
+    }
+  });
+
   test("a stream's filter bar: its level filter and its search over the rows it holds, newest first (D257)", async () => {
     const { page, close } = await fresh();
     try {
