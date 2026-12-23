@@ -26,6 +26,14 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `availability` | `live`; `later` (locked, "Later version"); `inert` ("No effect in this version"); `check:<id>` ("Waits on a game check"); `version:<x.y>` ("Takes effect in vX.Y"); `requires:<key>` ("Off because … is off") |
 | `locked` | It does not change in this version |
 | `sensitive` | It is set or reset from this PC alone, never from a paired device (1.8) |
+| `with` | A number's: `{key, label}`, the switch on whose row it stands, and its own words there, at most 24 characters, such as "Every" (1.35, D425; below) |
+
+**A number on its switch's row** (1.35, D425). Where one switch turns a thing on and a number says how often, or how much,
+give the number `with`. The two are one row then: the switch's label and the switch, and at the right the number under
+its own words, quiet while the switch is off.
+- The switch is a `bool` of the same `home`, and the number comes right after it in its `settings` block.
+- A switch holds one number.
+- Write the number's `label` in full all the same: search, shortcuts, a screen reader and a narrow window have it alone.
 
 A secret's default is empty, never a value: a secret is write-only, and every view sees only whether one is set.
 

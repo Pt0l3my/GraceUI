@@ -3,6 +3,7 @@
 #include "grace/view/page_view.h"
 
 #include "grace/icons.h"
+#include "grace/view/transcript.h"
 #include "grace/view/typed.h"
 
 #include <algorithm>
@@ -1649,6 +1650,7 @@ bool PageView::drawn_in_game(protocol::Component component) {
     case protocol::Component::log_tail:
     case protocol::Component::map:  // from a texture the host composes (D301, D303)
     case protocol::Component::graph:  // its nodes as lit sprites of the atlas, its links as lines (D362)
+    case protocol::Component::transcript:  // who said what (D427)
       return true;
     default:
       return false;  // anything newer: the browser view's for now
@@ -8091,8 +8093,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     {
     // The detail's column (D215): on a page with a master list, every block below is laid out in it.
-    const float x0 = detail_x;
-    const float content_w = detail_w;
+    float x0 = detail_x;  // the page's body; a section in columns has its side of it (D426)
+    float content_w = detail_w;
     y = detail_top;
     if (!show_detail) {
       // No row chosen yet: the list's own words for it, in a card where the detail goes.
@@ -9234,10 +9236,33 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       doc_heading_.clear();
     };
 
-    for (const protocol::PageSection& section : show_detail ? sections() : no_sections_) {
+    // Sections in two columns (D426), where each side has the room, as the browser's.
+    const std::vector<protocol::PageSection>& shown_sections = show_detail ? sections() : no_sections_;
+    const float side_gap = std::round(16 * s);
+    const float side_w = std::floor((content_w - side_gap) / 2);
+    const std::vector<int> sides = side_w >= 416 * s ? sides_of(shown_sections) : std::vector<int>();
+    const float whole_w = content_w;
+    float sides_top = 0;  // where the two begin, and where the left one ends
+    float left_end = 0;
+    int side = 0;
+    const auto to_side = [&](int next) {
+      if (next == 2 && side == 1) {
+        left_end = y;
+        y = sides_top;
+      } else if (next != side) {
+        y = side == 2 ? std::max(y, left_end) : y;
+        sides_top = y;
+      }
+      side = next;
+      x0 = detail_x + (side == 2 ? side_w + side_gap : 0.0f);
+      content_w = side == 0 ? whole_w : side_w;
+    };
+    for (std::size_t at_section = 0; at_section < shown_sections.size(); ++at_section) {
+      const protocol::PageSection& section = shown_sections[at_section];
       if (map_detail_waiting(section) || says_nothing(section)) {
         continue;  // a map's chosen item's detail, none chosen yet (D312); or a sentence there is not (D419)
       }
+      to_side(sides.empty() ? 0 : sides[at_section]);
       const float card_top = y;
       const std::size_t card_at = out.items.size();  // the card's ground goes under its rows, inserted below
       y += std::round(16 * s);
@@ -10343,6 +10368,70 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 y += tile_h;
                 continue;
               }
+              if (block.component == protocol::Component::transcript) {
+                // Who said what (D427): names at the left with their lines beside them, or over them in a narrow card;
+                // the player's own on a ground of their own, a line of nobody's a note.
+                const std::vector<TranscriptTurn> turns = body != nullptr ? transcript_turns(*body) : std::vector<TranscriptTurn>();
+                if (turns.empty()) {
+                  one_line(none, Colour::ink_mute);
+                  continue;
+                }
+                const float pad = std::round(8 * s);
+                const float gap = std::round(16 * s);
+                const bool columns = inner_w >= 576 * s;
+                const float name_x = inner_x + pad;
+                const float name_w = columns ? std::round(208 * s) : inner_w - 2 * pad;
+                const float text_x = columns ? name_x + name_w + gap : name_x;
+                const float right = inner_x + inner_w - pad;
+                const float ui_lh = std::round(line_height(TypeRole::ui, s));
+                const float when_y = std::round((line_height(TypeRole::ui, s) - line_height(TypeRole::ui_sm, s)) / 2);
+                for (std::size_t t = 0; t < turns.size(); ++t) {
+                  const TranscriptTurn& turn = turns[t];
+                  const float top = y;
+                  const std::size_t under = out.items.size();
+                  y += pad;
+                  float name_h = 0;
+                  if (!turn.who.empty()) {
+                    name_h = draw_wrapped(turn.who, TypeRole::ui, name_x, y, name_w,
+                                          turn.own ? Colour::gold_hi : Colour::ink_hi);
+                    if (!turn.to.empty()) {
+                      const std::string to = "\u203a " + turn.to;
+                      const float after = c.width(turn.who, TypeRole::ui) + std::round(6 * s);
+                      if (name_h <= ui_lh && after + c.width(to, TypeRole::ui_sm) <= name_w) {
+                        c.text(to, TypeRole::ui_sm, name_x + after, y + when_y, name_w - after + 1, Colour::ink_mute);
+                      } else {
+                        name_h += draw_wrapped(to, TypeRole::ui_sm, name_x, y + name_h, name_w, Colour::ink_mute);
+                      }
+                    }
+                  }
+                  float line_y = columns ? y : y + name_h;
+                  const TypeRole role = turn.who.empty() ? TypeRole::ui_sm : TypeRole::ui;
+                  for (const TranscriptLine& line : turn.lines) {
+                    const float when_w = line.when.empty() ? 0.0f : c.width(line.when, TypeRole::ui_sm);
+                    const float text_w = std::min(std::round(608 * s), right - text_x - (when_w > 0 ? when_w + gap : 0.0f));
+                    if (when_w > 0) {
+                      c.text(line.when, TypeRole::ui_sm, right - when_w, line_y + (turn.who.empty() ? 0.0f : when_y),
+                             when_w + 1, Colour::ink_faint);
+                    }
+                    line_y += draw_wrapped(line.text, role, text_x, line_y, text_w,
+                                           turn.who.empty() ? Colour::ink_mute : Colour::ink_body);
+                  }
+                  y = std::max(y + name_h, line_y) + pad;
+                  if (turn.own) {
+                    Item ground;
+                    ground.shape = Shape::fill;
+                    ground.colour = Colour::tint_select;
+                    ground.clip = c.clip;
+                    ground.rect = Rect{inner_x, top, inner_w, y - top};
+                    out.insert(under, {ground});
+                  }
+                  if (t > 0) {
+                    c.line(inner_x, top, inner_w, Colour::rule);
+                  }
+                }
+                y += pad;
+                continue;
+              }
               const bool checks = block.component == protocol::Component::check_list;
               std::vector<const Json*> rows;
               for (const Json* item : objects(checks ? "checks" : "items")) {
@@ -11134,12 +11223,42 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             continue;
           }
-          for (const std::string& key : block.keys.value_or(std::vector<std::string>{})) {
+          // A setting on its switch's row (D425): the switch in the row's left half, the setting in the right under its
+          // own words, each half where every other such row's is; two rows as any other where there is no room.
+          const std::vector<std::string> no_keys;
+          const std::vector<std::string>& keys = block.keys ? *block.keys : no_keys;
+          const bool shortcut = block.kind == protocol::BlockKind::shortcuts;
+          const auto stands_with = [&](std::size_t k) {  // whether the key after this one stands on this one's row
+            const Setting& own = settings_[by_key_.at(keys[k])];
+            const Setting* next = k + 1 < keys.size() ? &settings_[by_key_.at(keys[k + 1])] : nullptr;
+            return !shortcut && own.type == SettingType::bool_ && next != nullptr && next->with && next->with->key == own.key;
+          };
+          float beside_label = 0;
+          for (std::size_t k = 0; k < keys.size(); ++k) {
+            if (stands_with(k)) {
+              beside_label = std::max(beside_label, c.width(settings_[by_key_.at(keys[k + 1])].with->label, TypeRole::ui));
+            }
+          }
+          const float whole_row = content_w - 2 * card_pad;
+          const float halves_gap = std::round(32 * s);
+          const float beside_w = std::ceil(beside_label) + std::round(24 * s) + control_w;
+          const float lead_half = whole_row - halves_gap - beside_w;
+          const bool halves = beside_label > 0 && lead_half >= 288 * s;
+          bool leads = false;  // this row's setting has the next on its row
+          float lead_h = 0;    // and how tall it is
+          for (std::size_t k = 0; k < keys.size(); ++k) {
+            const std::string& key = keys[k];
             const Setting& st = settings_[by_key_.at(key)];
-            const bool shortcut = block.kind == protocol::BlockKind::shortcuts;
             if (shortcut && !present(st.home)) {
               continue;  // a shortcut to a page of a later increment
             }
+            const bool beside = leads;
+            leads = halves && !beside && stands_with(k);
+            const float row_x = x0 + card_pad + (beside ? lead_half + halves_gap : 0.0f);
+            const float row_w = beside ? beside_w : leads ? lead_half : whole_row;
+            const bool idle = beside && value(keys[k - 1]) != true;  // its switch is off: it may be set, and does nothing
+            const std::string& label = beside ? st.with->label : st.label;
+            const Colour quiet = Colour::ink_mute;
             const bool focused_row = page_focus(shortcut ? FocusKind::shortcut : FocusKind::setting, key);
             const auto refusal = refusals_.find(key);
             // The help line opens on focus and ends with the default (§4.7), unless it formats to nothing: then the
@@ -11150,9 +11269,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               help = fallback.empty() ? st.help : st.help + " Default: " + fallback + ".";
             }
             const std::size_t help_lines =
-                focused_row ? std::max<std::size_t>(1, wrapped_lines(help, TypeRole::ui_sm, content_w - 2 * card_pad)) : 0;
+                focused_row ? std::max<std::size_t>(1, wrapped_lines(help, TypeRole::ui_sm, row_w)) : 0;
             const std::size_t refusal_lines =
-                refusal != refusals_.end() ? wrapped_lines(refusal->second, TypeRole::ui_sm, content_w - 2 * card_pad) : 0;
+                refusal != refusals_.end() ? wrapped_lines(refusal->second, TypeRole::ui_sm, row_w) : 0;
             // A choice's or a tri-state's segments, placed first: a second row of them makes the row taller (D380).
             std::vector<std::pair<std::string, bool>> segments;
             const Json& v = value(key);
@@ -11190,7 +11309,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 st.type == SettingType::tri_state && v == "inherit" && inherited != inherited_.end()) {
               faint[0] = {(inherited->second.on ? "On, from " : "Off, from ") + inherited->second.source, alpha};
             }
-            faint[1] = {availability_badge(st), std::uint8_t{255}};
+            if (!beside) {  // on its switch's row there is nothing to say of the switch
+              faint[1] = {availability_badge(st), std::uint8_t{255}};
+            }
             if (!shortcut) {
               faint[2] = {std::string(effect_words(st)), alpha};
             }
@@ -11202,23 +11323,25 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               for (const float need : segment_need) {
                 words_w += need + std::round(16 * s);
               }
-              float beside = c.width(st.label, TypeRole::ui) + std::round(60 * s) +
+              float others = c.width(label, TypeRole::ui) + std::round(60 * s) +
                              (link.empty() ? 0.0f : link_w + std::round(24 * s));
               for (const auto& [words, ink] : faint) {
-                beside += words.empty() ? 0.0f : c.width(words, TypeRole::ui_sm) + std::round(12 * s);
+                others += words.empty() ? 0.0f : c.width(words, TypeRole::ui_sm) + std::round(12 * s);
               }
-              const float most = content_w - 2 * card_pad - beside;
+              const float most = row_w - others;
               own_w = std::max(control_w, std::min(words_w, most));
             }
             const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
             const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
             const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines + refusal_lines) +
                                 std::max(0.0f, segments_h - std::round(30 * s));
-            const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, row_h + std::round(extra)};
+            const Rect row{row_x, y, row_w, row_h + std::round(extra)};
             if (hovered(row)) {
               c.fill(row, Colour::tint_hover);
             }
-            c.line(row.x, row.y, row.w, Colour::rule);
+            if (!beside) {
+              c.line(row.x, row.y, whole_row, Colour::rule);
+            }
             Rect track_rect{};
             std::size_t segment_count = 0;
             Rect value_rect{};  // a slider's value, where a press types one (D266)
@@ -11229,9 +11352,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                              std::round(8 * s)},
                         Colour::gold_deep);
             }
-            const float label_w = c.text(st.label, TypeRole::ui, row.x, label_y,
+            const float label_w = c.text(label, TypeRole::ui, row.x, label_y,
                                          row.w - own_w - std::round(24 * s) - (shortcut ? link_w + std::round(24 * s) : 0),
-                                         Colour::ink_hi, alpha);
+                                         idle ? quiet : Colour::ink_hi, alpha);
             float after = row.x + label_w + std::round(12 * s);
             const float line_end = row.right() - own_w - std::round(36 * s);
             for (const auto& [words, ink] : faint) {
@@ -11294,7 +11417,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const std::string shown = format(key, v);
                 const float vw = c.width(shown, TypeRole::num);
                 c.text(shown, TypeRole::num, col.right() - inset - vw,
-                       y + std::round((row_h - line_height(TypeRole::num, s)) / 2), vw + 1, Colour::ink_body, alpha);
+                       y + std::round((row_h - line_height(TypeRole::num, s)) / 2), vw + 1,
+                       idle ? quiet : Colour::ink_body, alpha);
                 // A press here types a value (D266): from past the knob at the track's end to the column's.
                 value_rect = Rect{col.right() - inset - value_w + std::round(8 * s), y, value_w + inset - std::round(8 * s),
                                   row_h};
@@ -11306,10 +11430,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const double lo = st.min_.value_or(0), hi = st.max_.value_or(1);
               const double n = v.is_number() ? v.get<double>() : lo;
               const float t = hi > lo ? static_cast<float>(std::clamp((n - lo) / (hi - lo), 0.0, 1.0)) : 0.0f;
-              c.fill(Rect{track.x, track.y, std::round(track.w * t), track.h}, Colour::gold, track.h / 2, alpha);
+              c.fill(Rect{track.x, track.y, std::round(track.w * t), track.h}, idle ? Colour::ink_faint : Colour::gold,
+                     track.h / 2, alpha);
               const float knob = std::round(14 * s);
               c.circle(Rect{track.x + std::round(track.w * t - knob / 2), y + std::round((row_h - knob) / 2), knob, knob},
-                       Colour::gold_hi, alpha);
+                       idle ? quiet : Colour::gold_hi, alpha);
               control = Rect{col.x, y + std::round(10 * s), control_w, row_h - std::round(20 * s)};
             } else if (st.type == SettingType::choice || st.type == SettingType::tri_state) {
               control = Rect{col.x, y + std::round((row_h - 30 * s) / 2), own_w, segments_h};
@@ -11361,7 +11486,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (focused_row) {
               c.focused(control);
             }
-            y += row.h;
+            if (leads) {
+              lead_h = row.h;  // the next stands beside it
+            } else {
+              y += beside ? std::max(lead_h, row.h) : row.h;
+            }
           }
         }
       };
@@ -11413,6 +11542,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       out.insert(card_at, {ground, border});
       y += std::round(16 * s);
     }
+    to_side(0);
     // A flow's buttons (D278): Back at the left; Skip and Next, or Done, at the right. Above them the space's refusal
     // of the last press, or what Next waits for; the pressed one reads "Working…" until its answer or a new step.
     if (show_detail && page.flow && page.tabs && !page.tabs->empty()) {
@@ -12576,6 +12706,27 @@ std::vector<std::string> PageView::map_detail_families() const {
         }
       }
     }
+  }
+  return out;
+}
+
+// Which side each section stands on (D426): 1 and 2, the left's and the right's, where a run of them, those with nothing
+// to draw left out, has both; else 0, the page's whole width. As the browser's placed() (web/src/model/side.ts).
+std::vector<int> PageView::sides_of(const std::vector<protocol::PageSection>& list) const {
+  std::vector<int> out(list.size(), 0);
+  for (std::size_t i = 0; i < list.size();) {
+    const std::size_t from = i;
+    bool found[2] = {false, false};
+    for (const std::uint32_t column : {1u, 2u}) {
+      for (; i < list.size() && list[i].column == column; ++i) {
+        out[i] = static_cast<int>(column);
+        found[column - 1] = found[column - 1] || !(map_detail_waiting(list[i]) || says_nothing(list[i]));
+      }
+    }
+    if (!found[0] || !found[1]) {
+      std::fill(out.begin() + static_cast<std::ptrdiff_t>(from), out.begin() + static_cast<std::ptrdiff_t>(i), 0);
+    }
+    i = std::max(i, from + 1);
   }
   return out;
 }

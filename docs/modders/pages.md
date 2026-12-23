@@ -266,6 +266,13 @@ first.
 | `chip` | A short static label beside the title, at most 24 characters (1.3) |
 | `status` | A live status, `{word, tone}`, from a state topic of the space's or a member of its body (1.3) |
 | `actions` | Up to two actions of its own, as a header's (1.3) |
+| `column` | 1 or 2: beside its neighbours of the other column (1.35, D426; below) |
+
+**Sections side by side** (1.35, D426). Sections with a `column` that follow each other stand in two columns, those of 1 at
+the left and those of 2 at the right, each in their order. Give those of 1 first: that is the order the keys take, and
+the order of a narrow window, where they stand one under the other. The two are apart where each has 416 px. A side with
+nothing to draw gives the other the whole width. Use them for short sections read together; a wide table wants the
+page's width. A flow's steps have none.
 
 ### Blocks
 

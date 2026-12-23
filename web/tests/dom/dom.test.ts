@@ -2770,6 +2770,70 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("what stands beside what (protocol 1.35): a number on its switch's row, sections in two columns, and a conversation " +
+       "with each speaker named once (D425 to D427)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.watch");
+      const pair = page.locator("main .row-pair");
+      await pair.first().waitFor();
+      assert.equal(await pair.count(), 2);
+      const tops = (locator: ReturnType<typeof page.locator>) => locator.evaluateAll((els) => els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right) };
+      }));
+      const [bell, gap] = await tops(pair.first().locator("> .row"));
+      assert.ok(bell!.top === gap!.top && gap!.left >= bell!.right, JSON.stringify([bell, gap]));
+      // Seen as "Every", called by its whole name; its own row's words elsewhere.
+      const slider = page.locator("[data-row='setting:lantern.hour_gap_s'] [role=slider]");
+      assert.equal(await page.getByRole("slider", { name: "Every Between two hour bells" }).count(), 1);
+      assert.equal(await slider.getAttribute("aria-valuetext"), "1 h");
+      // Quiet while its switch is off, and to be set all the same.
+      const fog = page.locator("[data-row='setting:lantern.fog_gap_s']");
+      assert.ok(await fog.evaluate((e) => e.classList.contains("row--idle")));
+      await page.locator("[data-row='setting:lantern.fog_bell'] [role=switch]").click();
+      await page.waitForFunction(() =>
+        !document.querySelector("[data-row='setting:lantern.fog_gap_s']")!.classList.contains("row--idle"));
+      // Its help under its own half: the switch stays where it was.
+      const before = await tops(pair.first().locator("> .row"));
+      await slider.focus();
+      assert.equal((await tops(pair.first().locator("[role=switch]")))[0]!.top,
+                   (await tops(pair.first().locator("[role=switch]")))[0]!.top);
+      assert.equal((await tops(pair.first().locator("> .row")))[0]!.top, before[0]!.top);
+      // The two sides: the wall over the tide, and what was said beside them.
+      const cards = () => page.evaluate(() => ["roster", "tide", "talk"].map((id) => {
+        const r = document.querySelector(`[data-section='${id}']`)!.getBoundingClientRect();
+        return { left: Math.round(r.left), top: Math.round(r.top) };
+      }));
+      const [roster, tide, talk] = await cards();
+      assert.ok(roster!.top === talk!.top && talk!.left > roster!.left && tide!.left === roster!.left &&
+                tide!.top > roster!.top, JSON.stringify([roster, tide, talk]));
+      const turns = page.locator("main .transcript > li");
+      assert.equal(await turns.count(), 5);
+      assert.deepEqual(await page.locator("main .transcript__name").allTextContents(),
+                       ["Orla Venn", "You", "Orla Venn", "Tamsin Reed"]);
+      assert.equal(await page.locator("main .transcript__turn--own").count(), 1);
+      assert.equal(await turns.first().locator(".transcript__line").count(), 2);
+      assert.equal(await turns.first().locator(".transcript__when").count(), 1);  // the same minute, said once
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      assert.deepEqual(await lowContrast(page), []);
+      // One under the other, in their order, where there is no room.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const narrow = await cards();
+      assert.ok(narrow[0]!.top < narrow[1]!.top && narrow[1]!.top < narrow[2]!.top &&
+                new Set(narrow.map((c) => c.left)).size === 1, JSON.stringify(narrow));
+      const [over, under] = await tops(pair.first().locator("> .row"));
+      assert.ok(under!.top > over!.top && under!.left === over!.left);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      // Nothing said: the space's words for that; and a side with nothing to draw gives the other the whole width.
+      host.push("demo", "lantern.talk", { lines: [] } as never);
+      await page.locator("[data-section='talk'] .empty").waitFor();
+    } finally {
+      await close();
+    }
+  });
+
   test("a flow's step is read from its top down (D422): nothing folds, a section's button under its words, no link out " +
        "of it but on its last step; opened by itself, no ring round its title", async () => {
     const demo = structuredClone(space("demo"));

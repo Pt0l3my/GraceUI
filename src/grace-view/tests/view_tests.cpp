@@ -6366,6 +6366,92 @@ TEST_CASE("an editor's bar under a press (D424): a choice's words change nothing
   CHECK((reload.h > 0 && reload.bottom() <= view.bounds_of(stop("save")).row.y));
 }
 
+TEST_CASE("what stands beside what (protocol 1.35): a number on its switch's row, sections in two columns, a conversation "
+          "with each speaker named once (D425 to D427)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_topic("lantern.watch", demo_topic("lantern.watch"));
+  view.set_topic("lantern.talk", demo_topic("lantern.talk"));
+  DisplayList list;
+  const auto lay = [&](float w, float s = 1) { view.layout(Viewport{w, 1080, s}, test::fonts(), list); };
+  const auto row = [&](const std::string& name) { return view.bounds_of(name).row; };
+  const auto said = [&](std::string_view words) {
+    return std::count_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::text && words_of(list, item) == words;
+    });
+  };
+  lay(1920);
+  const Rect bell = row("setting:lantern.hour_bell");
+  const Rect gap = row("setting:lantern.hour_gap_s");
+  CHECK((gap.y == bell.y && gap.x >= bell.right()));
+  CHECK(row("setting:lantern.fog_gap_s").x == gap.x);  // each half where every other's is
+  CHECK(row("setting:lantern.wakes_watch").w > bell.w + gap.w);  // one alone has the whole row
+  CHECK(said("Every") == 2);
+  CHECK(item_with(list, "Between two hour bells") == nullptr);
+  const auto quiet = [&] {  // the fog's words and value, quiet while its switch is off
+    const Item* value = item_with(list, "30 s");
+    return value != nullptr && value->colour == grace::tokens::Colour::ink_mute;
+  };
+  CHECK(quiet());
+  view.set_values(Json{{"lantern.fog_bell", true}});
+  lay(1920);
+  CHECK_FALSE(quiet());
+  // The keys go from a switch to its number, and to the next switch; a press on the number's track sets it.
+  REQUIRE(move_to(view, "setting:lantern.hour_bell"));
+  press(view, Key::down);
+  CHECK(view.focused() == "setting:lantern.hour_gap_s");
+  const Action more = press(view, Key::right);
+  CHECK(more.command.args == Json::parse(R"({"key": "lantern.hour_gap_s", "value": 4200.0})"));
+  lay(1920);
+  CHECK(item_with(list, "How long the bell is quiet before it rings the hour again. Default: 1 h.") != nullptr);
+  CHECK(row("setting:lantern.hour_bell").y == bell.y);
+  CHECK(row("setting:lantern.fog_bell").y >= row("setting:lantern.hour_gap_s").bottom());
+  press(view, Key::down);
+  CHECK(view.focused() == "setting:lantern.fog_bell");
+  // Two rows where there is no room, the number under its whole name.
+  lay(900);
+  CHECK(row("setting:lantern.hour_gap_s").y > row("setting:lantern.hour_bell").y);
+  CHECK(item_with(list, "Between two fog bells") != nullptr);
+  CHECK(said("Every") == 0);
+
+  // The two sides: the wall over the tide at the left, what was said at the right, and Related under both.
+  lay(1920);
+  const Rect wall = row("section:roster");
+  const Rect tide = row("section:tide");
+  const Rect talk = row("section:talk");
+  CHECK((talk.y == wall.y && talk.x > wall.right()));
+  CHECK((tide.x == wall.x && tide.y > wall.y));
+  CHECK(row("related:demo.keepers").y > std::max(item_with(list, "Second bell.")->rect.bottom(), tide.bottom()));
+  CHECK(row("related:demo.keepers").w > wall.w);
+  // A name once a turn, a time once while it stands; the player's own on a ground; a note between.
+  CHECK(said("Orla Venn") == 3);  // in the watch's table, and two turns
+  CHECK(said("You") == 1);
+  CHECK(said("21:04") == 1);
+  CHECK(item_with(list, "The fog came in.")->colour == grace::tokens::Colour::ink_mute);
+  CHECK(item_with(list, "You")->colour == grace::tokens::Colour::gold_hi);
+  CHECK(item_with(list, "Keep the shutter open to the west.")->rect.y > item_with(list, "21:04")->rect.y);
+  lay(900);
+  CHECK(row("section:talk").y > row("section:tide").y);
+  CHECK(row("section:talk").x == row("section:tide").x);
+  // A side with nothing to draw gives the other the whole width.
+  auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+  for (grace::protocol::Page& page : pages.pages) {
+    if (page.id == "demo.watch") {
+      grace::protocol::PageBlock& block = page.sections->back().blocks.front();
+      block.component = grace::protocol::Component::computed_sentence;
+      block.props.reset();
+    }
+  }
+  std::string why;
+  REQUIRE_MESSAGE(view.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why),
+                  why);
+  REQUIRE(view.open("demo.watch"));
+  lay(1920);
+  CHECK(row("section:roster").w == row("section:bells").w);
+  view.set_topic("lantern.talk", Json{{"sentence", "All quiet."}});
+  lay(1920);
+  CHECK(row("section:roster").w < row("section:bells").w);
+}
+
 TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long time beside its slider, wide segments with a "
           "link, a column of tags (D419, D421)") {
   DisplayList list;
