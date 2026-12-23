@@ -311,8 +311,17 @@ void tell_active_copy() noexcept {
 
 GraceUiStatus serve_only() noexcept {
   // This process's program by its file's name alone: whatever started it, the game's is never one that only serves.
+  // Started by its short name, as ELDENR~1.EXE, it still says that name, so the file's own is asked for (D413); a program
+  // whose name stays short is not served.
+  wchar_t asked[1024];
   wchar_t path[1024];
-  const DWORD length = GetModuleFileNameW(nullptr, path, 1024);
+  const DWORD named = GetModuleFileNameW(nullptr, asked, 1024);
+  DWORD length = named != 0 && named < 1024 ? GetLongPathNameW(asked, path, 1024) : 0;
+  const bool full = length != 0 && length < 1024;
+  if (!full) {
+    std::copy(asked, asked + std::min<DWORD>(named, 1023) + 1, path);
+    length = named;
+  }
   char16_t name[64];
   std::size_t count = 0;
   for (DWORD i = 0; i < length && length < 1024; ++i) {
@@ -322,9 +331,10 @@ GraceUiStatus serve_only() noexcept {
       name[count++] = static_cast<char16_t>(path[i]);
     }
   }
-  if (count == 0 || grace::abi::game_program(std::u16string_view(name, count))) {
+  const bool shortened = !full && std::u16string_view(name, count).find(u'~') != std::u16string_view::npos;
+  if (count == 0 || shortened || grace::abi::game_program(std::u16string_view(name, count))) {
     log_line("GraceUI_ServeOnly was refused: %s",
-             count == 0 ? "this program could not be named" : "this is the game's own process");
+             count == 0 || shortened ? "this program could not be named" : "this is the game's own process");
     return GRACEUI_REFUSED;
   }
   if (!state::purpose.serve_only()) {

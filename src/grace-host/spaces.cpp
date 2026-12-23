@@ -67,7 +67,12 @@ constinit std::uint64_t g_kept_pictures = 1;  // the mods with pictures off: the
                                               // from the switch's first, so that no file is written unasked
 constinit std::uint64_t g_kept_bindings = 0;  // the kept hotkey bindings' revision last written there (D208)
 constinit bool g_menu_key_applied = false;    // GraceUI's thread: hotkeys.menu applied once, at the start
-constinit bool g_keep_failed = false;
+// A write that failed (D413): asked again each second for ten tries, then at a later wake, 30 s apart.
+constinit std::atomic<bool> g_keep_again{false};
+constinit int g_keep_tries = 0;             // GraceUI's thread
+constinit std::int64_t g_keep_next_ms = 0;  // GraceUI's thread
+constexpr int kKeepTries = 10;
+constexpr int kKeepSaidAt = 3;  // the log's word, once a try or two has not helped
 // G6 (D289): a first run (no settings file) asks whether this is a Steam Deck, at each wake until Steam answers, and on
 // one sets the Menu size to 1.35. 0 nothing to ask, 1 asking, 2 answered; a test's GraceUI_Test_SetSteamModule asks again
 // (its own thread, hence atomic).
@@ -87,10 +92,14 @@ constinit std::atomic<bool> g_stopped{false};
 constinit std::atomic<HANDLE> g_stopped_event{nullptr};  // never closed
 constinit std::atomic<DWORD> g_thread{0};                // GraceUI's own thread
 // What user\settings.json held when this process last read or wrote it (D408): another may write it meanwhile.
-constinit std::string* g_file_text = nullptr;       // GraceUI's thread
-constinit protocol::Json* g_file_values = nullptr;  // its "values"
-constinit std::vector<std::string>* g_file_quiet = nullptr;
-constinit std::vector<std::string>* g_file_pictures = nullptr;
+struct KnownFile {
+  std::string text;
+  protocol::Json file;  // the whole of it
+  protocol::Json values = protocol::Json::object();
+  std::vector<std::string> quiet;
+  std::vector<std::string> pictures;
+};
+constinit KnownFile* g_file = nullptr;  // GraceUI's thread; never destroyed
 constinit bool g_no_game_yet = false;  // no game has run with this folder: its first still asks about a Deck (G6)
 // An anti-cheat found after the first request (§7.2 item 1, D81): the server is closed for the rest of the session.
 constinit std::atomic<bool> g_closed{false};
@@ -385,103 +394,179 @@ std::vector<std::string> ids_in(const protocol::Json& file, const char* name) {
 }
 
 // What the file holds, known: its text and the parts another process may change (D408).
-void know_file(std::string text, const protocol::Json& file) {
-  if (g_file_text == nullptr) {
-    g_file_text = new std::string();
-    g_file_values = new protocol::Json(protocol::Json::object());
-    g_file_quiet = new std::vector<std::string>();
-    g_file_pictures = new std::vector<std::string>();
+void know_file(std::string text, protocol::Json file) {
+  if (g_file == nullptr) {
+    g_file = new KnownFile();
   }
-  *g_file_values = file.contains("values") && file["values"].is_object() ? file["values"] : protocol::Json::object();
-  *g_file_quiet = ids_in(file, "quiet_mods");
-  *g_file_pictures = ids_in(file, "pictures_off");
-  *g_file_text = std::move(text);
+  g_file->values = file.contains("values") && file["values"].is_object() ? file["values"] : protocol::Json::object();
+  g_file->quiet = ids_in(file, "quiet_mods");
+  g_file->pictures = ids_in(file, "pictures_off");
+  g_file->file = std::move(file);
+  g_file->text = std::move(text);
 }
 
-// The file as it is now, if it is GraceUI's settings.
-bool read_once(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
-  std::error_code error;
-  if (!std::filesystem::is_regular_file(path, error)) {
-    return false;
-  }
-  const std::uintmax_t size = std::filesystem::file_size(path, error);
-  if (error || size > kSettingsFileMax) {
-    return false;
-  }
-  std::ifstream in(path, std::ios::binary);
-  text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  file = protocol::Json::parse(text, nullptr, false);
-  return !in.bad() && !file.is_discarded() && file.is_object() && file.contains("values");
+// A member of the file that is true; any other value, a player's hand in it perhaps, is none (D413).
+bool flagged(const protocol::Json& file, const char* name) {
+  const auto found = file.find(name);
+  return found != file.end() && found->is_boolean() && found->get<bool>();
 }
 
-// The same, asked again for a moment: another process may be putting its own in place.
-bool read_file(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
-  for (int asked = 0; asked < 3; ++asked) {
-    if (read_once(path, text, file)) {
+// One process at a time reads, merges and replaces the settings file (D413): the game's and the closed dashboard's. Waited
+// for a moment and gone without after it, for no other program may hold GraceUI's thread with it.
+class FileTurn {
+ public:
+  FileTurn() noexcept : mutex_(CreateMutexW(nullptr, FALSE, L"Local\\GraceUI.Settings")) {
+    const DWORD got = mutex_ != nullptr ? WaitForSingleObject(mutex_, 250) : WAIT_FAILED;
+    held_ = got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
+  }
+  ~FileTurn() {
+    if (held_) {
+      ReleaseMutex(mutex_);
+    }
+    if (mutex_ != nullptr) {
+      CloseHandle(mutex_);
+    }
+  }
+  FileTurn(const FileTurn&) = delete;
+  FileTurn& operator=(const FileTurn&) = delete;
+
+ private:
+  HANDLE mutex_;
+  bool held_ = false;
+};
+
+// What a look at the file found: none there, one that could not be read now, one that is not GraceUI's settings, or ours.
+enum class Read { none, unreadable, foreign, ours };
+
+// The file as it is now. Open only while its bytes are read, and for sharing with its replacement, so that a reader never
+// keeps another process from putting its own in place (D413).
+Read read_once(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
+  text.clear();
+  const HANDLE in = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (in == INVALID_HANDLE_VALUE) {
+    const DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? Read::none : Read::unreadable;
+  }
+  LARGE_INTEGER size{};
+  bool whole = GetFileSizeEx(in, &size) != FALSE;
+  const bool large = whole && static_cast<std::uint64_t>(size.QuadPart) > kSettingsFileMax;
+  if (whole && !large) {
+    text.resize(static_cast<std::size_t>(size.QuadPart));
+    DWORD had = 0;
+    whole = ReadFile(in, text.data(), static_cast<DWORD>(text.size()), &had, nullptr) != FALSE && had == text.size();
+  }
+  CloseHandle(in);
+  if (!whole) {
+    return Read::unreadable;
+  }
+  file = large ? protocol::Json() : protocol::Json::parse(text, nullptr, false);
+  return !file.is_discarded() && file.is_object() && file.contains("values") ? Read::ours : Read::foreign;
+}
+
+// The same, asked again for a moment while it cannot be read: a virus scanner or another program may have it open.
+Read read_file(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
+  Read read = read_once(path, text, file);
+  for (int asked = 1; asked < 5 && read == Read::unreadable; ++asked) {
+    Sleep(20);
+    read = read_once(path, text, file);
+  }
+  return read;
+}
+
+// The new file in the old one's place in one step, asked again for a moment while something has the old one open.
+bool replace_file(const std::filesystem::path& partial, const std::filesystem::path& path) {
+  for (int asked = 0; asked < 5; ++asked) {
+    if (asked != 0) {
+      Sleep(20);
+    }
+    if (MoveFileExW(partial.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE) {
       return true;
     }
-    std::error_code error;
-    if (!std::filesystem::exists(path, error)) {
+    if (const DWORD error = GetLastError(); error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) {
       return false;
     }
-    Sleep(10);
   }
   return false;
 }
 
 // What another process wrote there since (D408): the game while a dashboard of the closed game still served, or the
-// other way round. Each setting and each mod's switch it changed is taken, unless it was changed here too. True if
-// another wrote it, whatever was taken. GraceUI's thread.
-bool take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& path) {
+// other way round. Each setting and each mod's switch it changed is taken, unless it was changed here too. What the look
+// found: `ours` if another wrote it, whatever was taken, and `none` if it is as it was or not there. GraceUI's thread.
+Read take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& path) {
   std::string text;
   protocol::Json file;
-  if (!read_file(path, text, file) || (g_file_text != nullptr && text == *g_file_text)) {
-    return false;
+  const Read read = read_file(path, text, file);
+  if (read != Read::ours || (g_file != nullptr && text == g_file->text)) {
+    return read == Read::ours ? Read::none : read;
   }
-  const protocol::Json base = g_file_values != nullptr ? *g_file_values : protocol::Json::object();
-  const std::vector<std::string> quiet_base = g_file_quiet != nullptr ? *g_file_quiet : std::vector<std::string>();
-  const std::vector<std::string> off_base = g_file_pictures != nullptr ? *g_file_pictures : std::vector<std::string>();
-  std::size_t taken = own.take_saved(base, file["values"]);
-  for (const auto& [id, on] : grace::spaces::id_changes(quiet_base, session::quiet().ids(), ids_in(file, "quiet_mods"))) {
+  const KnownFile none;
+  const KnownFile& base = g_file != nullptr ? *g_file : none;
+  std::size_t taken = own.take_saved(base.values, file["values"]);
+  for (const auto& [id, on] : grace::spaces::id_changes(base.quiet, session::quiet().ids(), ids_in(file, "quiet_mods"))) {
     taken += session::quiet().set(id, on) ? 1 : 0;
   }
-  for (const auto& [id, on] : grace::spaces::id_changes(off_base, capture::off_ids(), ids_in(file, "pictures_off"))) {
+  for (const auto& [id, on] : grace::spaces::id_changes(base.pictures, capture::off_ids(), ids_in(file, "pictures_off"))) {
     taken += capture::set_off(id, on) ? 1 : 0;
   }
-  know_file(std::move(text), file);
+  know_file(std::move(text), std::move(file));
   if (taken != 0) {
     log_line("GraceUI's settings: %u taken from what another GraceUI wrote meanwhile", static_cast<unsigned>(taken));
   }
-  return true;
+  return Read::ours;
 }
 
-// Whether the file, as last read or written, holds what this process has: else it is written anew.
-bool file_is_ours(const grace::spaces::OwnSpace& own) {
-  return g_file_values != nullptr && own.saved_settings() == *g_file_values && session::quiet().ids() == *g_file_quiet &&
-         capture::off_ids() == *g_file_pictures;
+// The settings file as this process would write it.
+protocol::Json own_file(const grace::spaces::OwnSpace& own) {
+  protocol::Json file = {{"graceui_settings", 1}, {"values", own.saved_settings()}};
+  // With no game (D408): that none has run yet is so until the file says otherwise, for the game takes it out (D413).
+  if (state::serve_only() && (g_file != nullptr ? flagged(g_file->file, "no_game_yet") : g_no_game_yet)) {
+    file["no_game_yet"] = true;
+  }
+  if (const std::vector<std::string> quiet = session::quiet().ids(); !quiet.empty()) {
+    file["quiet_mods"] = quiet;  // the mods whose notices the player quieted (D181)
+  }
+  if (const std::vector<std::string> off = capture::off_ids(); !off.empty()) {
+    file["pictures_off"] = off;  // the mods whose pictures the player turned off (D369)
+  }
+  // The player's hotkey bindings (D208): ids and key names only. The game's alone to change, so without one they are what
+  // the file last held, whoever wrote it (D413).
+  if (state::serve_only()) {
+    if (g_file != nullptr && g_file->file.contains("hotkey_bindings")) {
+      file["hotkey_bindings"] = g_file->file["hotkey_bindings"];
+    }
+    return file;
+  }
+  static grace::input::KeptBindings::Entry kept[grace::input::kKeptBindings];  // GraceUI's thread alone
+  if (const std::size_t count = input::kept_bindings().all(kept, grace::input::kKeptBindings); count != 0) {
+    protocol::Json bindings = protocol::Json::array();
+    for (std::size_t i = 0; i < count; ++i) {
+      bindings.push_back({{"mod", std::string(kept[i].mod_id())},
+                          {"action", std::string(kept[i].action_id())},
+                          {"key", grace::input::key_text(kept[i].chosen.key, kept[i].chosen.modifiers)},
+                          {"chord", kept[i].chosen.chord}});
+    }
+    file["hotkey_bindings"] = std::move(bindings);
+  }
+  return file;
 }
 
 void restore_saved(grace::spaces::OwnSpace& own) {
   std::filesystem::path path;
-  std::error_code error;
-  if (!settings_path(path) || !std::filesystem::is_regular_file(path, error)) {
+  std::string text;
+  protocol::Json file;
+  const Read read = settings_path(path) ? read_file(path, text, file) : Read::none;
+  if (read == Read::none) {
     first_run();  // none yet: the defaults
     return;
   }
-  const std::uintmax_t size = std::filesystem::file_size(path, error);
-  if (error || size > kSettingsFileMax) {
-    log_line("GraceUI's settings were not read: the file is %s", error ? "unreadable" : "too large");
+  if (read != Read::ours) {
+    log_line("GraceUI's settings were not read: the file %s; the defaults stand",
+             read == Read::unreadable ? "could not be opened" : "is not GraceUI's settings, or too large");
     return;
   }
-  std::ifstream in(path, std::ios::binary);
-  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  const protocol::Json file = protocol::Json::parse(text, nullptr, false);
-  if (file.is_discarded() || !file.is_object() || !file.contains("values")) {
-    log_line("GraceUI's settings were not read: the file is not GraceUI's settings; the defaults stand");
-    return;
-  }
-  know_file(text, file);
-  if (file.value("no_game_yet", false)) {
+  know_file(std::move(text), file);
+  if (flagged(file, "no_game_yet")) {
     first_run();  // written with the game closed, before its first run here
   }
   const grace::pages::SettingsStore::Restored back = own.restore_settings(file["values"]);
@@ -516,11 +601,11 @@ void restore_saved(grace::spaces::OwnSpace& own) {
     std::size_t taken = 0;
     for (const protocol::Json& entry : *found) {
       if (!entry.is_object() || !entry.contains("mod") || !entry["mod"].is_string() || !entry.contains("action") ||
-          !entry["action"].is_string()) {
+          !entry["action"].is_string() || !entry.contains("key") || !entry["key"].is_string()) {
         continue;
       }
       grace::input::Chosen chosen;
-      const std::string key = entry.value("key", std::string());
+      const std::string& key = entry["key"].get_ref<const std::string&>();
       const std::uint32_t chord = entry.contains("chord") && entry["chord"].is_number_unsigned()
                                       ? entry["chord"].get<std::uint32_t>() : 0u;
       if (!grace::input::key_from_text(key, chosen.key, chosen.modifiers) || grace::input::reserved_key(chosen.key) ||
@@ -1399,74 +1484,67 @@ void check_deck(grace::spaces::OwnSpace& own) {
 
 }  // namespace
 
-void keep_own_settings() noexcept {
+namespace {
+
+// The settings written if they changed since, or if the last write failed and its next try is due, `now` for any try.
+void keep(bool now) noexcept {
   grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire);
-  if (own == nullptr || (own->revision() == g_kept_revision && session::quiet().ids_revision() == g_kept_quiet &&
-                         input::kept_bindings().revision() == g_kept_bindings &&
-                         capture::off_revision() == g_kept_pictures)) {
+  const bool again = g_keep_again.load(std::memory_order_relaxed);
+  if (own == nullptr || (again ? !now && steady_ms() < g_keep_next_ms
+                               : own->revision() == g_kept_revision && session::quiet().ids_revision() == g_kept_quiet &&
+                                     input::kept_bindings().revision() == g_kept_bindings &&
+                                     capture::off_revision() == g_kept_pictures)) {
     return;
   }
-  g_kept_revision = own->revision();
-  g_kept_quiet = session::quiet().ids_revision();
-  g_kept_pictures = capture::off_revision();
-  g_kept_bindings = input::kept_bindings().revision();
   try {
     std::filesystem::path path;
     if (!settings_path(path)) {
       throw std::runtime_error("no folder");
     }
-    if (take_written(*own, path)) {  // nothing another process wrote is lost under what is written now (D408)
-      g_kept_revision = own->revision();
-      g_kept_quiet = session::quiet().ids_revision();
-      g_kept_pictures = capture::off_revision();
+    const FileTurn turn;
+    if (take_written(*own, path) == Read::unreadable) {  // nothing another process wrote is lost under this (D408)
+      throw std::runtime_error("not read");              // unread it might be: later
     }
+    g_kept_revision = own->revision();
+    g_kept_quiet = session::quiet().ids_revision();
+    g_kept_pictures = capture::off_revision();
+    g_kept_bindings = input::kept_bindings().revision();
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
     std::filesystem::path partial = path;
     partial += state::serve_only() ? L".dashboard.partial" : L".partial";  // each process its own
-    std::string text;
-    protocol::Json file = {{"graceui_settings", 1}, {"values", own->saved_settings()}};
+    protocol::Json file = own_file(*own);
+    std::string text = file.dump(2) + '\n';
     {
       std::ofstream out(partial, std::ios::binary | std::ios::trunc);
-      if (g_no_game_yet) {
-        file["no_game_yet"] = true;
-      }
-      if (const std::vector<std::string> quiet = session::quiet().ids(); !quiet.empty()) {
-        file["quiet_mods"] = quiet;  // the mods whose notices the player quieted (D181)
-      }
-      if (const std::vector<std::string> off = capture::off_ids(); !off.empty()) {
-        file["pictures_off"] = off;  // the mods whose pictures the player turned off (D369)
-      }
-      static grace::input::KeptBindings::Entry kept[grace::input::kKeptBindings];  // GraceUI's thread alone
-      if (const std::size_t count = input::kept_bindings().all(kept, grace::input::kKeptBindings); count != 0) {
-        protocol::Json bindings = protocol::Json::array();
-        for (std::size_t i = 0; i < count; ++i) {
-          bindings.push_back({{"mod", std::string(kept[i].mod_id())},
-                              {"action", std::string(kept[i].action_id())},
-                              {"key", grace::input::key_text(kept[i].chosen.key, kept[i].chosen.modifiers)},
-                              {"chord", kept[i].chosen.chord}});
-        }
-        file["hotkey_bindings"] = std::move(bindings);  // the player's hotkey bindings (D208): ids and key names only
-      }
-      text = file.dump(2) + '\n';
       out << text;
       if (!out.flush()) {
         throw std::runtime_error("not written");
       }
     }
-    // Whole or not at all: the new file takes the old one's place in one step.
-    if (MoveFileExW(partial.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE) {
+    if (!replace_file(partial, path)) {  // whole or not at all
       throw std::runtime_error("not replaced");
     }
-    know_file(std::move(text), file);
-    g_keep_failed = false;
-  } catch (...) {
-    if (!g_keep_failed) {
-      log_line("GraceUI's settings could not be kept for the next session (its user folder is not writable)");
+    know_file(std::move(text), std::move(file));
+    if (g_keep_tries >= kKeepSaidAt) {
+      log_line("GraceUI's settings are kept again");
     }
-    g_keep_failed = true;
+    g_keep_tries = 0;
+    g_keep_again.store(false, std::memory_order_relaxed);
+  } catch (...) {
+    // Asked again (D413): what was changed is still to be kept, though nothing more is changed.
+    if (++g_keep_tries == kKeepSaidAt) {
+      log_line("GraceUI's settings could not be kept (its user folder is not writable, or a program has the file open); "
+               "they are tried again");
+    }
+    g_keep_next_ms = steady_ms() + (g_keep_tries <= kKeepTries ? 1000 : 30000);
+    g_keep_again.store(true, std::memory_order_relaxed);
   }
 }
+
+}  // namespace
+
+void keep_own_settings() noexcept { keep(false); }
 
 grace::spaces::OwnSpace* own() noexcept {
   if (g_own.load(std::memory_order_acquire) == nullptr && !g_own_failed) {
@@ -1521,7 +1599,10 @@ void finish() noexcept {
   if (g_stopped.load(std::memory_order_relaxed)) {
     return;
   }
-  keep_own_settings();
+  keep(true);
+  for (int i = 0; i < 2 && g_keep_again.load(std::memory_order_relaxed); ++i) {
+    keep(true);  // the last chance: nothing is written after this
+  }
   if (g_server != nullptr) {
     g_server->stop();
   }
@@ -1620,12 +1701,19 @@ void serve() noexcept {
     if (due()) {
       start(*own_space);
       std::filesystem::path path;
-      if (g_running.load(std::memory_order_relaxed) && settings_path(path) && take_written(*own_space, path)) {
-        // The address is this process's now, so whatever held it has written its last (D408).
-        const bool ours = file_is_ours(*own_space);
-        g_kept_revision = ours ? own_space->revision() : 0;  // 0: no revision, so that it is written below
-        g_kept_quiet = ours ? session::quiet().ids_revision() : g_kept_quiet;
-        g_kept_pictures = ours ? capture::off_revision() : g_kept_pictures;
+      if (g_running.load(std::memory_order_relaxed) && settings_path(path)) {
+        // The address is this process's now, so whatever held it has written its last (D408): taken, and written anew
+        // below where it does not hold what this process has.
+        const Read read = take_written(*own_space, path);
+        if (read == Read::unreadable || (read == Read::ours && own_file(*own_space) != g_file->file)) {
+          g_keep_again.store(true, std::memory_order_relaxed);
+          g_keep_next_ms = 0;
+        } else if (read == Read::ours) {
+          g_kept_revision = own_space->revision();
+          g_kept_quiet = session::quiet().ids_revision();
+          g_kept_pictures = capture::off_revision();
+          g_kept_bindings = input::kept_bindings().revision();
+        }
       }
     } else if (!want && g_server->running()) {
       g_server->stop();
@@ -1662,7 +1750,9 @@ void serve() noexcept {
 bool wants_timer() noexcept {
   // While the server runs (its commands' deadlines, D169), while its port is held (the next try, D403), and while the
   // in-game map's tiles wait (theirs, D302).
+  // A write of the settings that failed is asked again each second at first (D413).
   return g_running.load(std::memory_order_acquire) || g_port_held.load(std::memory_order_relaxed) ||
+         (g_keep_again.load(std::memory_order_relaxed) && g_keep_tries <= kKeepTries) ||
          registry().game_tiles_waiting() > 0;
 }
 
