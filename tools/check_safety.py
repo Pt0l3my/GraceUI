@@ -559,7 +559,7 @@ def exported_names(dll):
 
 def check_exports(dll, test_build):
     names = set(exported_names(dll))
-    public = {"GraceUI_Version", "GraceUI_RequestApi"}
+    public = {"GraceUI_Version", "GraceUI_RequestApi", "GraceUI_ServeOnly"}
     test_only = {name for name in names if name.startswith("GraceUI_Test_")}
     others = names - public - test_only
     if not public <= names:

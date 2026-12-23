@@ -398,7 +398,7 @@ void know_file(std::string text, const protocol::Json& file) {
 }
 
 // The file as it is now, if it is GraceUI's settings.
-bool read_file(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
+bool read_once(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
   std::error_code error;
   if (!std::filesystem::is_regular_file(path, error)) {
     return false;
@@ -413,9 +413,24 @@ bool read_file(const std::filesystem::path& path, std::string& text, protocol::J
   return !in.bad() && !file.is_discarded() && file.is_object() && file.contains("values");
 }
 
+// The same, asked again for a moment: another process may be putting its own in place.
+bool read_file(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
+  for (int asked = 0; asked < 3; ++asked) {
+    if (read_once(path, text, file)) {
+      return true;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+      return false;
+    }
+    Sleep(10);
+  }
+  return false;
+}
+
 // What another process wrote there since (D408): the game while a dashboard of the closed game still served, or the
 // other way round. Each setting and each mod's switch it changed is taken, unless it was changed here too. True if
-// anything was. GraceUI's thread.
+// another wrote it, whatever was taken. GraceUI's thread.
 bool take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& path) {
   std::string text;
   protocol::Json file;
@@ -436,7 +451,13 @@ bool take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& pat
   if (taken != 0) {
     log_line("GraceUI's settings: %u taken from what another GraceUI wrote meanwhile", static_cast<unsigned>(taken));
   }
-  return taken != 0;
+  return true;
+}
+
+// Whether the file, as last read or written, holds what this process has: else it is written anew.
+bool file_is_ours(const grace::spaces::OwnSpace& own) {
+  return g_file_values != nullptr && own.saved_settings() == *g_file_values && session::quiet().ids() == *g_file_quiet &&
+         capture::off_ids() == *g_file_pictures;
 }
 
 void restore_saved(grace::spaces::OwnSpace& own) {
@@ -1600,9 +1621,10 @@ void serve() noexcept {
       std::filesystem::path path;
       if (g_running.load(std::memory_order_relaxed) && settings_path(path) && take_written(*own_space, path)) {
         // The address is this process's now, so whatever held it has written its last (D408).
-        if (own_space->saved_settings() == *g_file_values) {
-          g_kept_revision = own_space->revision();
-        }
+        const bool ours = file_is_ours(*own_space);
+        g_kept_revision = ours ? own_space->revision() : 0;  // 0: no revision, so that it is written below
+        g_kept_quiet = ours ? session::quiet().ids_revision() : g_kept_quiet;
+        g_kept_pictures = ours ? capture::off_revision() : g_kept_pictures;
       }
     } else if (!want && g_server->running()) {
       g_server->stop();
