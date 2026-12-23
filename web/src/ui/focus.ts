@@ -1,39 +1,109 @@
 // SPDX-License-Identifier: MIT
 // focus.ts: focus that was in something of the page when it went (a tab with nothing in it any more, D432; another
-// scope's list, D431). The browser drops such focus to the document's body, where a keyboard's next Tab starts again at
-// the page's top; the page puts it back where the player would look for it, and only then: never from a player whose
-// focus is anywhere else, or nowhere because they pressed on nothing.
-import { useRef } from "preact/hooks";
+// scope's list or members, D430, D431). The browser drops such focus to the document's body, where a keyboard's next Tab
+// starts again at the page's top. The page stands it meanwhile where the player would look for it, and puts it back on
+// the same element, by its focus stop's name, if that is here again within BACK_WITHIN_MS and the player has done nothing
+// since: as grace-view's keep_focus does in game. Never from a player whose focus is anywhere else.
+import { useEffect, useRef } from "preact/hooks";
 
-export interface LostFocus {
+const BACK_WITHIN_MS = 3000;
+
+export interface KeptFocus {
   onFocusCapture: (e: FocusEvent) => void;
   onBlurCapture: () => void;
-  /** Whether focus was last in here, on something that went not longer ago than `within` ms, and is nowhere now. */
-  lost: (within: number) => boolean;
+  /** Whether focus was last in here, on something that has just gone, and is nowhere now. */
+  lost: () => boolean;
+  /** Focus stood on `to` by the page, not the player, while what had it is away. */
+  stand: (to: HTMLElement | null | undefined) => void;
+  /** Whether the focus now arriving is the page's own doing. */
+  standing: () => boolean;
 }
 
-/** Follows focus within one element; `at` is what it belongs to (a page): nothing is put back once that is another. */
-export function useLostFocus(at: string): LostFocus {
-  const was = useRef<{ at: string; el: Element; went?: number } | null>(null);
+/** Follows focus within one element (`root`, found when it is needed); `at` is what it belongs to (a page): nothing is
+ * put back once that is another. */
+export function useKeptFocus(at: string, root: () => Element | null | undefined): KeptFocus {
+  const kept = useRef<{ at: string; el: Element; name: string | null } | null>(null);  // where the player's focus is
+  const away = useRef<{ name: string | null; stood: Element | null; stop: () => void } | null>(null);
+  const placing = useRef(false);
+  const place = (el: HTMLElement) => {
+    placing.current = true;
+    el.focus();
+    placing.current = false;
+  };
+  const end = () => {
+    away.current?.stop();
+    away.current = null;
+  };
+  useEffect(() => end, [at]);
+  const nowhere = () => document.activeElement === null || document.activeElement === document.body;
+  // What had focus has gone: it is looked for as the page changes, until the player does something, or the time is up.
+  const begin = (name: string | null) => {
+    if (away.current !== null) {
+      return;
+    }
+    const back = () => {
+      const now = away.current;
+      if (now === null || now.name === null || !(nowhere() || document.activeElement === now.stood)) {
+        return;
+      }
+      const again = [...root()?.querySelectorAll<HTMLElement>("[data-focus]") ?? []].find((e) => e.dataset.focus === now.name);
+      if (again !== undefined) {
+        end();
+        place(again);
+        kept.current = { at, el: again, name: now.name };
+      }
+    };
+    const watch = new MutationObserver(back);
+    const timer = setTimeout(end, BACK_WITHIN_MS);
+    const acts = ["pointerdown", "keydown", "wheel"] as const;
+    acts.forEach((act) => document.addEventListener(act, end, { capture: true, passive: true }));
+    away.current = { name, stood: null, stop: () => {
+      watch.disconnect();
+      clearTimeout(timer);
+      acts.forEach((act) => document.removeEventListener(act, end, { capture: true }));
+    } };
+    const el = root();
+    if (el) {
+      watch.observe(el, { childList: true, subtree: true });
+    }
+  };
+  const gone = () => kept.current !== null && kept.current.at === at && !kept.current.el.isConnected && nowhere();
   return {
     onFocusCapture: (e) => {
-      was.current = { at, el: e.target as Element };
+      if (placing.current) {
+        return;
+      }
+      end();  // the player's own
+      const el = e.target as HTMLElement;
+      kept.current = { at, el, name: el.dataset.focus ?? el.closest<HTMLElement>("[data-focus]")?.dataset.focus ?? null };
     },
     onBlurCapture: () => {
-      const left = was.current;
+      const left = kept.current;
       queueMicrotask(() => {
-        if (left === null || was.current !== left || document.activeElement === left.el) {
+        if (left === null || kept.current !== left || document.activeElement === left.el) {
           return;
         }
         if (left.el.isConnected) {
-          was.current = null;  // the player left it
-        } else {
-          left.went = performance.now();
+          if (away.current === null) {
+            kept.current = null;  // the player left it
+          }
+        } else if (gone()) {
+          begin(left.name);
+          kept.current = null;
         }
       });
     },
-    lost: (within) => was.current !== null && was.current.at === at && !was.current.el.isConnected &&
-      (was.current.went === undefined || performance.now() - was.current.went <= within) &&
-      (document.activeElement === null || document.activeElement === document.body),
+    lost: () => gone() || (away.current !== null && nowhere()),
+    stand: (to) => {
+      if (kept.current !== null && gone()) {
+        begin(kept.current.name);
+        kept.current = null;
+      }
+      if (to && away.current !== null) {
+        away.current.stood = to;
+        place(to);
+      }
+    },
+    standing: () => placing.current,
   };
 }

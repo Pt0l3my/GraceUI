@@ -1576,7 +1576,10 @@ void PageView::settle_tabs() {
       continue;
     }
     const auto body = topics[t].empty() ? topics_.end() : topics_.find(topics[t]);
-    if (!topics[t].empty() && body == topics_.end() && tabs_due_ != 0) {
+    // On its way: the member itself, or the scope that names it.
+    const bool waits = topics[t].empty() ? scope_due_ != 0 && by_scope(tab.shown_with->topic)
+                                         : body == topics_.end() && tabs_due_ != 0;
+    if (waits) {
       const auto was = tabs_were_.find(tab.id);
       unknown[t] = was == tabs_were_.end();
       tab_there_[t] = was != tabs_were_.end() && was->second;
@@ -1641,30 +1644,35 @@ void PageView::settle_waited() {
 void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scope_moved) {
   if (tab_focus_pending_ && tab_shows(tab_)) {
     tab_focus_pending_ = false;
-    focus_first_control();  // the page's first control, as an open with its tab there gives
+    focus_first_control();  // the page's first control, as an open with its tab there gives, or its picture (D381)
+    await_picture();
     return;
   }
   const bool waited = !refocus_name_.empty();
   if (scope_ != Scope::page && !waited) {
     return;  // focus is elsewhere, and nothing of the page's was left to go back to
   }
-  const std::string want = waited ? refocus_name_ : was;
-  for (std::size_t i = 0; i < focus_.size(); ++i) {
-    if (name_of(Scope::page, i) == want) {
-      page_focus_ = i;
-      if (scope_ == Scope::page) {
-        refocus_name_.clear();  // (from the top bar it stands until a key: the scope's topics come one by one)
-      }
-      confirming_ = tab_ != tab_was ? std::string() : confirming_;  // what asked for its second press went with its tab
-      return;
-    }
+  if (tab_ != tab_was) {
+    confirming_.clear();  // what asked for its second press went with its tab
   }
-  const bool row = want.rfind("item:", 0) == 0 && master() != nullptr;
-  if (scope_moved || (row && master_body() == nullptr)) {
-    refocus_name_ = want;  // another scope's members, or its list, on their way: focus on it again once it is here
+  const auto land = [&](const std::string& name) {
+    for (std::size_t i = 0; i < focus_.size(); ++i) {
+      if (name_of(Scope::page, i) == name) {
+        page_focus_ = i;
+        return true;
+      }
+    }
+    return false;
+  };
+  const std::string want = waited ? refocus_name_ : was;
+  if (land(want)) {
+    if (scope_ == Scope::page) {
+      refocus_name_.clear();  // (from the top bar it stands until a key: the scope's topics come one by one)
+    }
     return;
   }
-  if (row && waited) {
+  const bool row = want.rfind("item:", 0) == 0 && master() != nullptr;
+  if (row && waited && master_body() != nullptr) {
     // The list is here, and has not the row focus was on: its first, as the choice is.
     refocus_name_.clear();
     const auto first = std::find_if(focus_.begin(), focus_.end(),
@@ -1672,8 +1680,15 @@ void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scop
     page_focus_ = first != focus_.end() ? static_cast<std::size_t>(first - focus_.begin()) : page_focus_;
     return;
   }
-  if (tab_ != tab_was || want.rfind("tab:", 0) == 0) {
-    confirming_.clear();
+  if (scope_moved || tab_ != tab_was || want.rfind("tab:", 0) == 0 || (row && master_body() == nullptr)) {
+    refocus_name_ = want;  // it may come back, with the scope's members, its list or its tab: until a key, or another page
+  }
+  if (refocus_name_.empty()) {
+    return;  // a row or a control of the page's own went: the one in its place, as ever
+  }
+  // Meanwhile focus stands somewhere by name, never by a place among stops that come and go: a row that came to that
+  // place would be the row chosen.
+  if (want == was || !land(was)) {
     focus_tab();
   }
 }
@@ -1720,20 +1735,28 @@ void PageView::focus_tab() {
       !at([&](const Focus& f) { return f.kind == FocusKind::master_row && f.id == row; })) {
     focus_first_control();
   }
-  go_into_tab();
 }
 
-// An editor's field being typed in is drawn no longer: its tab went (D432), or its row (D215). Its words are kept as an
-// unsaved change of its own document, as leaving the field keeps them, and the keys are the page's again.
+// The field being typed in is drawn no longer: its tab went (D432), or its row (D215). What was typed is kept already, at
+// each key (edited()), but for a secret, which is dropped; the keys are the page's again.
 void PageView::let_edit_go() {
-  if (edit_.kind != EditKind::editor_text && edit_.kind != EditKind::editor_notes) {
-    return;
+  const bool editor = edit_.kind == EditKind::editor_text || edit_.kind == EditKind::editor_notes;
+  const FocusKind kind = editor                                 ? FocusKind::editor
+                         : edit_.kind == EditKind::form_field    ? FocusKind::form_field
+                         : edit_.kind == EditKind::row_secret    ? FocusKind::row_secret
+                         : edit_.kind == EditKind::filter_search ? FocusKind::filter
+                                                                 : FocusKind::setting;
+  if (kind == FocusKind::setting) {
+    return;  // none, search's, or a setting's own, whose row is always there
   }
   const bool drawn = std::any_of(focus_.begin(), focus_.end(), [&](const Focus& f) {
-    return f.kind == FocusKind::editor && f.block == edit_.block && topic_of(*f.block) == edit_.topic;
+    return f.kind == kind &&
+           (editor ? f.block == edit_.block && topic_of(*f.block) == edit_.topic : f.id == edit_.id);
   });
   if (!drawn) {
-    editor_store();
+    if (edit_.kind == EditKind::editor_text) {
+      drop_empty_item();
+    }
     end_edit();
   }
 }
@@ -2003,14 +2026,12 @@ void PageView::master_changed() {
       chosen_.erase(at);  // its member goes with the next layout (forget_members)
     }
     if (master_focus_pending_ && scope_ == Scope::page) {
-      // Opened before the list had a row, and no key has moved focus since: the first row, as an open with rows gives.
-      for (std::size_t i = 0; i < focus_.size(); ++i) {
-        if (focus_[i].kind == FocusKind::master_row) {
-          page_focus_ = i;
-          master_focus_pending_ = false;
-          break;
-        }
-      }
+      // Opened before the list had a row, and no key has moved focus since: the row it chose last time, or the first, as
+      // an open with rows gives.
+      focus_master_on_open();
+    } else if (scope_ != Scope::page && page_focus_ < focus_.size() &&
+               focus_[page_focus_].kind == FocusKind::master_row) {
+      focus_master_on_open();  // gone into later, at the row chosen
     }
     settle_expected();  // a save's choice, once the list has its row (D218)
     follow_master();
@@ -2324,8 +2345,18 @@ void PageView::arrive() {
   master_follow_ = true;
   detail_offset_ = 0;
   tab_ = tab_wanted_ = flow_step();
+  refocus_name_.clear();  // what the last page's focus waited for stays with it
+  // A scope still on its way is waited for a moment, where the page would be drawn otherwise without one: its plain list
+  // (D431), or a tab shown with a member the scope names (D432).
   const protocol::PageMaster* m = master();
-  scope_due_ = m != nullptr && m->unscoped && pages_.scope && latest(pages_.scope->topic) == nullptr ? wait_from_now() : 0;
+  const auto& tabs = current().tabs;
+  const bool needs = (m != nullptr && m->unscoped) ||
+                     (tabs && std::any_of(tabs->begin(), tabs->end(), [&](const protocol::PageTab& tab) {
+                        return tab.shown_with && by_scope(tab.shown_with->topic);
+                      }));
+  scope_due_ = needs && current().scoped.value_or(false) && pages_.scope && latest(pages_.scope->topic) == nullptr
+                   ? wait_from_now()
+                   : 0;
   flow_sent_.clear();  // an answer to a press of the last visit frees nothing, says nothing and opens nothing here
   for (const char* prefix : {"action:", "flow:"}) {
     for (auto at = refusals_.lower_bound(prefix); at != refusals_.end() && at->first.rfind(prefix, 0) == 0;) {
@@ -4723,6 +4754,13 @@ std::string PageView::topic_of(const protocol::PageBlock& block) const {
   return topic_here(*block.topic);
 }
 
+// Whether the scope in view names a family's member here, alone or with the row.
+bool PageView::by_scope(const std::string& topic) const {
+  const protocol::TopicInfo* family = family_of(topic);
+  const auto by = family != nullptr ? names_member(*family, current()) : std::nullopt;
+  return by && *by != protocol::Naming::row;
+}
+
 std::string PageView::topic_here(const std::string& topic) const {
   const protocol::TopicInfo* family = family_of(topic);
   // What names its member here (D215, D254, D429): the list's chosen row, the scope in view, or both.
@@ -4894,7 +4932,10 @@ Action PageView::input(const Input& in) {
   master_focus_pending_ = false;  // a key moves focus on its own from now on
   map_focus_pending_ = false;
   tab_focus_pending_ = tab_focus_pending_ && scope_ != Scope::page;
-  refocus_name_.clear();
+  const std::string waited_for = std::exchange(refocus_name_, std::string());
+  if (scope_ == Scope::top && top_focus_ == kTopScope && in.key == Key::activate) {
+    refocus_name_ = waited_for;  // the chooser again before the last scope's members came: the same element (D430)
+  }
   if (in.key == Key::activate && !editing() && !capture_open() && scope_ == Scope::page && running(focused())) {
     return {};  // a control waiting for its slow command's answer takes no press (D216)
   }
@@ -5648,6 +5689,33 @@ void PageView::edited() {
   }
 }
 
+// A list's new item left empty goes again: an item the player added has no key of the space's.
+bool PageView::drop_empty_item() {
+  if (!edit_.field.text().empty() || edit_.item == kNoItem) {
+    return false;
+  }
+  const auto body = topics_.find(edit_.topic);
+  EditorAt at;
+  if (body == topics_.end() || !EditorDocument::parse(body->second, at.doc)) {
+    return false;
+  }
+  const EditorField* field = at.doc.field(edit_.editor_field);
+  if (field == nullptr) {
+    return false;
+  }
+  at.block = edit_.block;
+  at.topic = edit_.topic;
+  at.state = &editors_[edit_.topic];
+  Json items = at.state->value(*field);
+  if (!items.is_array() || edit_.item >= items.size() || !list_item(items[edit_.item]).key.is_null() ||
+      !list_item(items[edit_.item]).locked.empty()) {
+    return false;
+  }
+  items.erase(items.begin() + static_cast<std::ptrdiff_t>(edit_.item));
+  editor_set(at, *field, std::move(items));
+  return true;
+}
+
 Action PageView::finish_edit(bool keep, int move_on) {
   Action action;
   std::string text = edit_.field.text();
@@ -5684,26 +5752,10 @@ Action PageView::finish_edit(bool keep, int move_on) {
       }
       break;
     case EditKind::editor_text:
-      if (text.empty() && edit_.item != kNoItem) {
-        // A new item left empty goes again: an item the player added has no key of the space's.
-        const auto body = topics_.find(edit_.topic);
-        EditorAt at;
-        if (body != topics_.end() && EditorDocument::parse(body->second, at.doc)) {
-          if (const EditorField* field = at.doc.field(edit_.editor_field); field != nullptr) {
-            at.block = edit_.block;
-            at.topic = edit_.topic;
-            at.state = &editors_[edit_.topic];
-            Json items = at.state->value(*field);
-            if (items.is_array() && edit_.item < items.size() && list_item(items[edit_.item]).key.is_null() &&
-                list_item(items[edit_.item]).locked.empty()) {
-              items.erase(items.begin() + static_cast<std::ptrdiff_t>(edit_.item));
-              editor_set(at, *field, std::move(items));
-              end_edit();
-              rebuild();
-              return action;
-            }
-          }
-        }
+      if (drop_empty_item()) {
+        end_edit();
+        rebuild();
+        return action;
       }
       break;
     case EditKind::filter_search:
@@ -6985,7 +7037,7 @@ Action PageView::input_body(const Input& in) {
             at = choices[k].id == id ? (k + 1) % choices.size() : at;
           }
           if (!choices.empty()) {
-            const std::string was = name_of(Scope::page, page_focus_);
+            const std::string was = refocus_name_.empty() ? name_of(Scope::page, page_focus_) : refocus_name_;
             scope_choice_ = choices[at].id;
             confirming_.clear();
             rebuild();

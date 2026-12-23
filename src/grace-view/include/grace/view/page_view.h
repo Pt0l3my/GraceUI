@@ -715,6 +715,7 @@ class PageView {
   // The topic a block draws: its own, or for a block bound to the master's family the chosen row's member (empty if none).
   std::string topic_of(const protocol::PageBlock& block) const;
   std::string topic_here(const std::string& topic) const;  // the same of a topic by its name (D429)
+  bool by_scope(const std::string& topic) const;
   // After a key or the pointer: focus on a row chooses it; a list with rows and none chosen chooses its first.
   void follow_master();
   void choose(const std::string& key);
@@ -954,7 +955,8 @@ class PageView {
   void settle_waited();
   bool in_detail(const Focus& f) const;  // a stop of the shown tab's own: past the header, the list and the strip
   void go_into_tab();                    // the tab the player's focus is in is the one they chose
-  void let_edit_go();                    // an editor's field being typed in is drawn no longer: its words kept
+  void let_edit_go();                    // the field being typed in is drawn no longer
+  bool drop_empty_item();                // a list's new item left empty, dropped; false if the edit is none
   void await_tab();
   bool tab_focus_pending_ = false;       // the page opened with no tab to show yet, and no key has moved focus since
   // A flow (D278): a button's press waiting for its answer, which one; an action that opens a page, by where its answer

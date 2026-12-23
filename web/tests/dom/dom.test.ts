@@ -1870,6 +1870,74 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("focus on what goes for a moment is back on it once it is here, unless the player has moved on (D430 to D432)",
+       async () => {
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    const met = demo.pages.pages.find((p) => p.id === "demo.folk")!.tabs![0]!.sections[0]!;
+    met.blocks[0] = { kind: "component", component: "table", topic: "lantern.met", props: { field: "kept" } };
+    const topics = demo.topics as { [topic: string]: JsonObject };
+    const kept = { columns: [{ id: "what", label: "What" }, { id: "state", label: "Kept",
+      switch: { on: "On", off: "Off", command: "lantern.trim", key: "id" } }],
+      rows: [{ id: "word", what: "Their word", state: "Off" }] };
+    const winter = { ...topics["lantern.met/winter.ivo"]!, kept };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics: { ...topics,
+      "lantern.met/winter.ivo": winter, "lantern.met/autumn.ivo": { kept } } as { [topic: string]: JsonObject } }]);
+    const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.focus ??
+      document.activeElement?.tagName ?? "");
+    const until = async (want: string) => {
+      for (let i = 0; i < 80 && await focused() !== want; ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(await focused(), want);
+    };
+    const shown = () => page.locator("main [role=tab][aria-selected=true]").textContent();
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      const sw = page.locator("main [data-focus^='cell:']");
+      await sw.waitFor();
+      // The space moves the season on under a focused switch: the same switch, in the season that comes.
+      await sw.focus();
+      const name = await focused();
+      host.push("demo", "lantern.seasons", { ...topics["lantern.seasons"]!, current: "autumn" });
+      await page.locator("[data-greyed]", { hasText: "Last autumn is read only." }).waitFor();
+      await until(name);
+      host.push("demo", "lantern.seasons", topics["lantern.seasons"]!);
+      await page.locator("[role=tab]", { hasText: "What was said" }).waitFor();
+      await until(name);
+      // A tab gone into, and what it is shown with away for a moment: back in it, on the same stop.
+      await page.locator("[role=tab]", { hasText: "What was said" }).click();
+      await page.locator("[data-focus='section:said']").focus();
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      await until("section:said");
+      assert.equal(await shown(), "What was said");
+      // The player has moved on meanwhile: they stay where they went.
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      await page.keyboard.press("ArrowRight");
+      await until("tab:notes");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      await page.locator("[role=tab]", { hasText: "What was said" }).waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(await focused(), "tab:notes");
+      assert.equal(await shown(), "Your notes");
+      // A press on nothing while the season's list is away: focus is not put into the list when it comes.
+      await page.locator(".master__row[data-key='ivo']").focus();
+      host.hold("demo", "lantern.folk/autumn");
+      host.push("demo", "lantern.seasons", { ...topics["lantern.seasons"]!, current: "autumn" });
+      await page.locator("[data-greyed]", { hasText: "Last autumn is read only." }).waitFor();
+      await page.locator(".page__desc").click();
+      host.release("demo", "lantern.folk/autumn");
+      await page.locator(".master__row[data-key='sib']").waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(await focused(), "BODY");
+    } finally {
+      await close();
+    }
+  });
+
   test("tiles as wide as each other, as many a row as fit, and a line each on a phone (D433)", async () => {
     const demo = space("demo");
     const status = (demo.topics ?? {})["lantern.status"] as JsonObject;

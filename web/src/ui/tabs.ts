@@ -50,7 +50,9 @@ export function usePassed(key: string | null): boolean {
   return key === null || passed === n;
 }
 
-export function useTabs(space: string, page: Page | undefined, follow: Follow, wanted: number): TabsNow {
+/** `scopeNames`: by a tab's place, whether the scope names its topic's member, while that scope is still on its way. */
+export function useTabs(space: string, page: Page | undefined, follow: Follow, wanted: number,
+                        scopeNames: readonly boolean[]): TabsNow {
   const tabs = page !== undefined && page.flow === undefined ? page.tabs ?? [] : [];
   const topics = SLOTS.map((i) => topicFor(follow, tabs[i]?.shown_with?.topic, null));
   const data = SLOTS.map((i) => useLiveTopic(space, topics[i], page?.live === true));
@@ -69,7 +71,7 @@ export function useTabs(space: string, page: Page | undefined, follow: Follow, w
     let here = with_ === undefined;
     if (with_ !== undefined) {
       const now = data[i];
-      if (topics[i] !== undefined && now === undefined && !passed) {
+      if (topics[i] === undefined ? scopeNames[i] === true : now === undefined && !passed) {
         if (!before.current.there.has(tab.id)) {
           unknown.add(i);
         }
