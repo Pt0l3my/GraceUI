@@ -227,7 +227,7 @@ TEST_CASE("the island at revision 0 and 1: the piece not held is clear, the rest
   CHECK(drawn_after + past_the_edge == 32 * 7);
   CHECK(past_the_edge > 32);
   // The west, held at both: drawn the same.
-  for (std::uint32_t x : {50u, 350u, 650u}) {
+  for (std::uint32_t x : {90u, 350u, 650u}) {
     for (std::uint32_t y : {300u, 500u, 700u}) {
       CAPTURE(x);
       CAPTURE(y);

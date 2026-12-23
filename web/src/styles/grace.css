@@ -550,6 +550,7 @@ ul, ol {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
+  min-width: 0;
   margin-left: auto;
 }
 
