@@ -274,18 +274,19 @@ export class FixtureSpace {
     if (editor) {
       return this.editorCommand(editor.block, editor.part, args);
     }
-    const quick = (this.data.pages.quick ?? []).find((q) => q.command === name && q.state !== undefined);
-    if (quick?.state) {
-      // A session switch (D252): the space publishes its state as asked, as the demo space does.
+    const state = [...this.data.pages.quick ?? [], ...this.data.pages.pages.flatMap((p) => p.actions ?? [])]
+      .find((q) => q.command === name && q.state !== undefined)?.state;
+    if (state) {
+      // A session switch (D252) or a header's (D256): the space publishes its state as asked, as the demo space does.
       if (typeof args.on !== "boolean") {
         return refuse("bad_message");
       }
-      const fixture = this.docs.get(quick.state.topic) ?? this.data.topics?.[quick.state.topic];
+      const fixture = this.docs.get(state.topic) ?? this.data.topics?.[state.topic];
       const body = typeof fixture === "object" && fixture !== null && !Array.isArray(fixture) ? fixture : {};
-      const next: JsonObject = { ...body, [quick.state.field]: args.on };
-      this.docs.set(quick.state.topic, next);
+      const next: JsonObject = { ...body, [state.field]: args.on };
+      this.docs.set(state.topic, next);
       this.rev += 1;
-      return { answer: { ok: true }, publish: [this.stateFrame(quick.state.topic, next)] };
+      return { answer: { ok: true }, publish: [this.stateFrame(state.topic, next)] };
     }
     const flow = this.data.pages.pages.find((p) => p.flow?.command === name && (p.tabs ?? []).length > 0);
     if (flow !== undefined) {
