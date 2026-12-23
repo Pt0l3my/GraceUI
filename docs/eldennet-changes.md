@@ -3334,3 +3334,24 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
   `share` block and `report.save` are as D263 has them; nothing to change on your side.
 - **A prose field in a form**, your What happened, is as wide as the form in the browser too (D418).
 - Of your stored layouts only one with a `share` block could differ: a rule above the two buttons, and their place.
+
+## 188. Compact pages (2026-12-23, D419 to D424; 0.2.157, protocol 1.34, ABI 1.22)
+
+GraceUI's half of the pages' review (my list by page went to the Engine session the same day). Nothing for EldenNet to
+change; what follows is what its pages gain, and what its stored layouts will show.
+
+- **All of EldenNet's stored layouts change**: the Related card, facts, checks, empty lines and table rows are lower,
+  segments are as wide as their words, and the words "From the next moment" and "From the next request" are gone.
+- **A section that is a lone sentence** (`computed_sentence` with no `empty` words) is not there while the sentence is
+  empty, title and all (D419). Leave the sentence empty, or its topic without one, when there is nothing to say; give it
+  `empty` words where the player should read that there is nothing.
+- **A table's column that no row has a word in** is not drawn: a column may be offered always and filled when it applies.
+- **Table rows** are compact by default. A player who had chosen either keeps it.
+- **First light** (D422): no card folds, each step's Test stands after what it tests, no "Lives in", Related on the last
+  step only, and no ring round the title when it opens by itself. Its structure dump loses its `section:` and `related:`
+  stops but the last step's.
+- **Your editors** (D424): a choice, a pick, a number or a switch on its field's own line; the reference is the words of
+  a choice that is not set ("As shipped: On"), with your `reference_label`; the state, Save and Check stay at the top
+  while the fields are read, in both views. In the structure dump the editor's stops are in the same order as before.
+- **A page's lone tab** has no stop (D423). **A time** from two minutes up is shown in minutes and typed in seconds
+  (D421): your settings in `s` need no change.

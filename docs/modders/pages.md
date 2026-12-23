@@ -244,7 +244,7 @@ first.
 | `related` | Up to eight pages for its Related card: the space's own, or a built-in space's as `<space>/<page>`, never itself |
 | `increment` or `tag` | One of the two: the increment it ships in (`"0.2"`: absent before it), or `wip` or `later` |
 | `actions` | Up to four header actions (below) |
-| `tabs` or `sections` | One of the two: up to eight tabs, each with an id, a name and its sections; or up to 32 sections |
+| `tabs` or `sections` | One of the two: up to eight tabs, each with an id, a name and its sections; or up to 32 sections. A lone tab is not drawn as one (0.2.157, D423) |
 | `master` | A master list at the left, its rows a state topic's or read a page at a time; the tabs and sections its chosen row's detail (1.5). A long list scrolls in a frame of its own, beside the detail (0.2.143, D382). `group` names a member of its rows, whose words head the rows that share them: give the rows in the order of the groups, and a sort goes on inside each; rows without such words come first, under none (1.34, D409; not for a list read a page at a time) |
 | `live` | Its topics move by themselves, and the player's Live updates may hold them (1.13) |
 | `scoped` | It follows the space's scope (1.14) |
@@ -316,6 +316,10 @@ The space owns where the flow is. Its state holds:
 Back, Skip, Next and Done send the command with `step`, the step the view showed, and `go`: back, skip, next or done.
 The space checks `step` against its own, answers, and publishes the step it moved to; the view follows what it
 publishes.
+
+A step is read once, from its top down (0.2.157, D422): its sections do not fold unless they say `collapsed`, a section's
+own actions stand after its blocks, a shortcut row has no "Lives in" link, and the Related card shows on the last step
+alone. So put what is tested before the button that tests it.
 
 When the state says `start`, the menu's next opening and the dashboard's first load land on the flow, once a session
 each. GraceUI never opens the menu for it: invite the player with a notice of your own.

@@ -10322,6 +10322,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 one_line(none, Colour::ink_mute);
                 continue;
               }
+              if (b > 0 && blocks[b - 1].component == protocol::Component::table) {
+                y += std::round(12 * s);  // right under a table's last row they would read as more of it
+              }
               // Lines to read, with nothing on them to press, so lower than a row of controls (D419). Four facts or more,
               // each short, stand in two columns where the card has the room, read across, as the browser's.
               const float fact_h = std::round(32 * s);

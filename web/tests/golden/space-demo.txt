@@ -38,7 +38,6 @@ page demo.behaviour:
   Brightness
   0.80
   Flame colour
-  From the next moment
   Amber
   White
   Blue
@@ -93,7 +92,6 @@ page demo.keepers:
   Order oil
   Low
   Oil
-  From the next moment
   Rapeseed oil
   Olive oil
   Tallow
@@ -292,13 +290,6 @@ page demo.map:
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
   THE ISLE
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
-  The harbour
-  The keepers' walk
-  Lanterns
-  Names
-  Up to
-  Now
   Zoom in
   Zoom out
   Turn left
@@ -307,6 +298,13 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  The harbour
+  The keepers' walk
+  Lanterns
+  Names
+  Up to
+  Now
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
@@ -322,6 +320,11 @@ page demo.year:
   The year
   The keepers' year in 3D: who they met, where, and what happened, in the order it came.
   THE YEAR
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Whole graph
   Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
   Orla Venn
   3 steps
@@ -460,11 +463,6 @@ page demo.year:
   From
   to
   Start to 3 h 41 min of play
-  Zoom in
-  Zoom out
-  Turn left
-  Turn right
-  Whole graph
   RELATED
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
@@ -509,7 +507,6 @@ page demo.behaviour:
   Brightness
   0.80
   Flame colour
-  From the next moment
   Amber
   White
   Blue
@@ -564,7 +561,6 @@ page demo.keepers:
   Order oil
   Low
   Oil
-  From the next moment
   Rapeseed oil
   Olive oil
   Tallow
@@ -738,13 +734,6 @@ page demo.map:
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
   THE ISLE
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
-  The harbour
-  The keepers' walk
-  Lanterns
-  Names
-  Up to
-  Now
   Zoom in
   Zoom out
   Turn left
@@ -753,6 +742,13 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  The harbour
+  The keepers' walk
+  Lanterns
+  Names
+  Up to
+  Now
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
@@ -768,6 +764,11 @@ page demo.year:
   The year
   The keepers' year in 3D: who they met, where, and what happened, in the order it came.
   THE YEAR
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Whole graph
   Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
   Orla Venn
   3 steps
@@ -906,11 +907,6 @@ page demo.year:
   From
   to
   Start to 3 h 41 min of play
-  Zoom in
-  Zoom out
-  Turn left
-  Turn right
-  Whole graph
   RELATED
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
@@ -932,11 +928,6 @@ page demo.setup#welcome:
   Nothing here is final: every choice can be changed later on its own page.
   The north lantern has not been lit yet. These steps choose its flame, offer a first trim and light it.
   Next
-  RELATED
-  Overview
-  The lantern at a glance: its flame, its oil and its last trim.
-  Behaviour
-  How the lantern burns, how often it flickers, and who keeps it.
 page demo.setup#flame:
   Set up the lantern
   Four short steps before the lantern's first night.
@@ -950,20 +941,13 @@ page demo.setup#flame:
   READY
   ITS COLOUR AND BRIGHTNESS
   Flame colour
-  Lives in Behaviour
   Amber
   White
   Blue
   Brightness
-  Lives in Behaviour
   0.80
   Back
   Next
-  RELATED
-  Overview
-  The lantern at a glance: its flame, its oil and its last trim.
-  Behaviour
-  How the lantern burns, how often it flickers, and who keeps it.
 page demo.setup#trim:
   Set up the lantern
   Four short steps before the lantern's first night.
@@ -976,7 +960,6 @@ page demo.setup#trim:
   4
   READY
   TRIM THE WICK
-  Trim the wick
   A trimmed wick burns steadier. It can wait for the first evening.
   FLAME
   Steady
@@ -984,14 +967,10 @@ page demo.setup#trim:
   62%
   SINCE THE LAST TRIM
   14 min
+  Trim the wick
   Back
   Skip
   Next
-  RELATED
-  Overview
-  The lantern at a glance: its flame, its oil and its last trim.
-  Behaviour
-  How the lantern burns, how often it flickers, and who keeps it.
 page demo.setup#ready:
   Set up the lantern
   Four short steps before the lantern's first night.
@@ -1058,7 +1037,6 @@ page demo.behaviour:
   Brightness
   0.80
   Flame colour
-  From the next moment
   Amber
   White
   Blue
@@ -1113,7 +1091,6 @@ page demo.keepers:
   Order oil
   Low
   Oil
-  From the next moment
   Rapeseed oil
   Olive oil
   Tallow
@@ -1290,13 +1267,6 @@ page demo.map:
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
   THE ISLE
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
-  The harbour
-  The keepers' walk
-  Lanterns
-  Names
-  Up to
-  Now
   Zoom in
   Zoom out
   Turn left
@@ -1305,6 +1275,13 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
+  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  The harbour
+  The keepers' walk
+  Lanterns
+  Names
+  Up to
+  Now
   WHEN THE ISLE OPENS
   Show the keepers' walk
   Off
@@ -1320,6 +1297,11 @@ page demo.year:
   The year
   The keepers' year in 3D: who they met, where, and what happened, in the order it came.
   THE YEAR
+  Zoom in
+  Zoom out
+  Turn left
+  Turn right
+  Whole graph
   Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
   Orla Venn
   3 steps
@@ -1458,11 +1440,6 @@ page demo.year:
   From
   to
   Start to 3 h 41 min of play
-  Zoom in
-  Zoom out
-  Turn left
-  Turn right
-  Whole graph
   RELATED
   The isle
   Where the lanterns stand: the isle, to turn, tilt and look over.
