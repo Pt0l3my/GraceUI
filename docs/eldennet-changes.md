@@ -3314,3 +3314,12 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
 - **`GraceUI_ServeOnly`** is refused in the game's process under a short name (`ELDENR~1.EXE`) too.
 - **A list's `group`** that is its rows' key, or on a list read a page at a time, is refused at registration, as your page
   build refuses it already.
+
+## 186. A long filter choice, and the top bar in one row (2026-12-23, D414; 0.2.155, protocol 1.34, ABI 1.22)
+
+- Your K476 (3). **A filter** with a long choice, such as a region, no longer runs past its list in the browser. In game
+  a chosen value too long for its line stands under its label, wrapped.
+- **The top bar** stays in one row with a saved character's name in it: the search box and the journey's chooser share
+  what room there is, and the controls show their icons alone once the bar itself is narrow, whether the rail is open
+  beside it or not. In two rows, on a phone, it keeps its room above the search box.
+- Nothing to change on your side. Of your stored layouts only one with a filter's long value chosen could differ.
