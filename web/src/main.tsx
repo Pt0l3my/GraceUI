@@ -6,6 +6,7 @@ import "./tokens.css";
 import "./styles/grace.css";
 import { render } from "preact";
 import { loadFaces } from "./faces.ts";
+import { anyDirty } from "./model/editor.ts";
 import { Session } from "./model/session.ts";
 import type { Transport } from "./transport/transport.ts";
 import { WebSocketTransport } from "./transport/websocket.ts";
@@ -28,12 +29,20 @@ const builtFaces = import.meta.glob<string>("./fonts/*.woff2", { query: "?url", 
 const faceUrls = Object.fromEntries(Object.entries(builtFaces)
   .map(([path, url]) => [path.slice("./fonts/".length), url]));
 
+// What a load of the page would lose (D404): an editor's unsaved edits, or words in a field that has focus.
+function holding(): boolean {
+  const at = document.activeElement;
+  const field = at instanceof HTMLTextAreaElement ||
+    (at instanceof HTMLInputElement && !["checkbox", "radio", "button", "range"].includes(at.type));
+  return anyDirty() || (field && at.id !== "search" && at.value !== "");
+}
+
 const root = document.getElementById("app");
 if (root) {
   // The page draws once its faces are in, so that nothing is laid out in a fallback face first (§3.4); faces that fail
   // never keep it from drawing (D346).
   void Promise.all([transport(), loadFaces(faceUrls).catch(() => undefined)]).then(([make]) => {
-    const session = new Session({ transport: make });
+    const session = new Session({ transport: make, holding });
     render(<App session={session} />, root);
     void session.start();
   });

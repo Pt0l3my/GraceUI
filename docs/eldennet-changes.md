@@ -3213,7 +3213,7 @@ past one frame. Your K39 is built too: the scoped graph.
   (anti-cheat), the reason you already know. The refused snapshot of the processes and the 60 s re-check follow it too.
 - ABI 1.21 is unchanged.
 
-## 181. A map drawn where its image is, and nothing outside (2026-12-22, D402; 0.2.150, protocol 1.33, ABI 1.21 unchanged)
+## 181. A map's edge, a held port, a tab that comes back (2026-12-23, D402 to D404; 0.2.150, protocol 1.33, ABI 1.21)
 
 - **The owner's ruling** (your O231, K429). Your tiles cut to the map are drawn as you hand them over: see-through past
   the map's edge, with one even ground behind it in the block's frame, in both views. Before this release the game's
@@ -3226,3 +3226,10 @@ past one frame. Your K39 is built too: the scoped graph.
 - GraceUI's demo space has such an edge: its isle ends in a round one, its corner tiles answered none.
 - **The scope's chooser** (your K432). It gives way where the top bar has no room for its longest choice, so a long label
   no longer makes a phone's page scroll sideways; the list it opens says each choice whole.
+- **A held port** (your K432 (d), D403). GraceUI asks for the port again every 5 s while a space wants the browser view.
+  Your closed-game program can end as the game starts with no agreement between the two: whichever way they meet, the
+  game's dashboard is there within seconds. The player reads nothing of it unless the port stays held for 15 s.
+- **A tab across the change** (your K432 (c), D404). The page waits for the address and loads itself again when another
+  server answers, on the page and tab it was on, any number of times. With something typed and unsaved it asks first.
+  The scope's choice and a list's chosen row are not kept.
+- The rest of your point 4 (serve only, a stop, the number of tabs, the settings file) follows the owner's O232.

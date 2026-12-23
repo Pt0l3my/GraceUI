@@ -2000,6 +2000,53 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a tab lives through the game's closing and its next start, again and again, and never loses what is typed " +
+       "(D404)", async () => {
+    let served = await startHost(DIST, builtinSpaces());
+    const port = Number(new URL(served.origin).port);
+    const { page, close } = await openPage(browser, served);
+    const mark = () => page.evaluate(() => { (window as unknown as { kept?: boolean }).kept = true; });
+    const loaded = () => page.waitForFunction(() => (window as unknown as { kept?: boolean }).kept === undefined &&
+      document.querySelector("main.page h1") !== null && document.querySelector(".banner") === null, null,
+      { timeout: 15000 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      for (const bye of ["shutdown", undefined, "shutdown"] as const) {
+        await mark();
+        await served.close(bye);
+        await page.locator(".banner").waitFor();
+        const said = await page.locator(".banner").textContent();
+        assert.match(said ?? "", bye === undefined ? /^Reconnecting/
+          : /^The browser view has closed\. This page goes on/);
+        served = await startHost(DIST, builtinSpaces(), port);  // another server at the address, its cookie its own
+        await loaded();
+        assert.equal(await page.locator("main").getAttribute("data-page"), "demo.keepers");  // the same page again
+      }
+      // Words in a field: the page waits for the player, and says what a load would lose.
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      await page.locator("[role=tab]").nth(2).click();
+      const field = page.locator("[data-row='setting:lantern.keeper'] input");
+      await field.fill("The south keeper");
+      await mark();
+      await served.close();
+      served = await startHost(DIST, builtinSpaces(), port);
+      const button = page.locator(".banner [data-reload]");
+      await button.waitFor({ timeout: 15000 });
+      assert.match((await page.locator(".banner").textContent()) ?? "", /^The menu is back\./);
+      assert.equal(await field.inputValue(), "The south keeper");
+      assert.deepEqual(await violations(page), []);
+      await button.click();
+      await loaded();
+      await field.waitFor();  // the same page on the same tab
+      assert.equal(await field.inputValue(), "The north keeper");
+      assert.equal(await page.evaluate(() => JSON.stringify(history.state)), "null");  // nothing left of where it was
+      assert.equal(new URL(page.url()).pathname + new URL(page.url()).hash, "/");
+    } finally {
+      await close();
+      await served.close();
+    }
+  });
+
   test("a header switch shows the space's state and sends {on}; a row's drawer opens under it (D256)", async () => {
     const { page, close } = await fresh();
     try {

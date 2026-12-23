@@ -129,7 +129,7 @@ sent it with the reason under it (§5.7). A refused command's control goes back 
 | `busy` | The same action is already running | "Already running" |
 | `confirm_required` | A destructive command without `confirm` | The confirmation |
 | `conflict` | A save against a revision no longer the newest (1.7, D217) | "Changed elsewhere since you opened it.", with Reload |
-| `unauthorised` | No or stale session cookie or device cookie, or a stale ticket | The page reloads once; a device is asked to pair |
+| `unauthorised` | No or stale session cookie or device cookie, or a stale ticket | The page loads itself again, where it was (0.2.150, D404); a device is asked to pair |
 | `rate_limited` | Over the command rate | Retried once after 1 s |
 | `version` | Protocol major mismatch | "This page needs updating" |
 | `internal` | A fault in the space, or in GraceUI, while handling it | "Something went wrong; the log has the details", and the control reverts |

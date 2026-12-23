@@ -136,10 +136,12 @@ StartResult Engine::start() {
   if (!listeners_[0].open()) {
     if (error == io::BindError::in_use || error == io::BindError::denied) {
       // §7.2 items 2 and 24, §2.8: one line naming the port, both causes and where to change it.
-      log(LogLevel::error,
-          "The browser view is off: port " + port_text(config_.port) +
-              " on 127.0.0.1 is taken, by another program or by a range of ports Windows reserves (such as for "
-              "Hyper-V or WSL). Choose another in GraceUI > Browser view, or set dashboard.port.");
+      if (!config_.again) {
+        log(LogLevel::error,
+            "The browser view is off: port " + port_text(config_.port) +
+                " on 127.0.0.1 is taken, by another program or by a range of ports Windows reserves (such as for "
+                "Hyper-V or WSL). Choose another in GraceUI > Browser view, or set dashboard.port.");
+      }
       return fail(error == io::BindError::denied ? StartResult::port_reserved : StartResult::port_taken);
     }
     log(LogLevel::error, "The browser view is off: its server could not open a socket on 127.0.0.1.");
@@ -1583,7 +1585,7 @@ void Engine::renew(Clock::time_point now) {
   for (const auto& slot : pool_) {
     Connection& c = *slot;
     if (c.phase == Connection::Phase::hello || c.phase == Connection::Phase::open) {
-      close_socket(c, protocol::ByeReason::unauthorised, 1000, now);  // its page reloads once for the new cookie
+      close_socket(c, protocol::ByeReason::unauthorised, 1000, now);  // its page waits for the player to load it (D404)
     } else if (c.phase != Connection::Phase::idle && c.phase != Connection::Phase::closing) {
       drop(c);
     }

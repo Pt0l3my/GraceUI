@@ -453,7 +453,8 @@ A test build also reads `GRACEUI_TEST_PORT` when its browser view starts (D234):
 the system has free (asked again, up to five times, if another program takes it first), a number from 1024 to 65535 on
 that port; unset, on the port in GraceUI's settings, as a release build does. GraceUI's settings file is never changed
 by it, and `GraceUI_Test_GetServer` gives the port in use, so that two trees running GraceUI's cases at once need not
-share 8642. The harness's free-port scenario checks it.
+share 8642. The harness's free-port scenario checks it, and its held-port scenario a port that another program lets go
+after seven seconds (D403).
 
 A test build guards every heap block of graceui.dll's own (D235, `src/grace-guard`): its operator new and delete and
 Dear ImGui's allocator go through the guard, which puts 16 bytes of a known value before and after each block, keeps a
@@ -704,6 +705,7 @@ answers `ERROR_DEVICE_NOT_CONNECTED`, which the checks require unchanged.
 | anti-cheat parent | (anti-cheat-parent) Started by a process named as the check was told: the notice-only mode by the parent clause; `connect` answers inactive (anti-cheat), and `notice` works |
 | anti-cheat asked again | (anti-cheat-asked-again) The module list refused five times and then given: nothing found, `connect` answers ok, and the first request took at least 50 ms (D401) |
 | anti-cheat not ruled out | (anti-cheat-unknown) The module list refused every time: after 200 ms the notice-only mode, with a notice of its own words; `connect` answers inactive (anti-cheat) (D401) |
+| held port | (held-port) The browser view's port held by a stand-in program as the game starts: the server waits, says so in the log and tells the player nothing yet; let go after 7 s, it is served on that port within a few seconds (D403) |
 | window followed | (decoy-window) A loader's window of our own, larger than the game's and made before it, is filtered first; once the game's swap chain is bound the filter moves to its window (two windows filtered, one log line), F5 posted to the decoy reaches its own procedure and F5 posted to the game's does not, and a request is granted (D146) |
 | atlas fallback | (atlas-full) With the atlas held to 1,024 px (a test build's limit), a mod's faces of 18 and 96 px: the first bake fails, the second leaves the 96 px face out with a log line, the render path stays on, two faces are baked, and the 96 px face's glyph table is refused (D148) |
 | first request's wait | (slow-first) With the first request slowed by 3 s (a test build's delay), a request on another thread answers null after 2 s, with one log line; the first answers its table, and so does the next request (D153) |

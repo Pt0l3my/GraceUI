@@ -49,6 +49,98 @@ test("a refused sign-in loads the page again once; an old page is told to reload
   assert.equal(old.notice.value, "This page needs updating: reload it.");
 });
 
+/** A transport connected at once, whose end the test calls; `spaces` as a welcome names them. */
+function connected(view = "browser") {
+  let events: TransportEvents | null = null;
+  const transport: Transport = {
+    connect: (e: TransportEvents) => {
+      events = e;
+      e.welcome({ v: 1, t: "welcome", protocol: "1.33", graceui: "0.2.150", view, caps: [],
+                  spaces: [] } as unknown as Parameters<TransportEvents["welcome"]>[0]);
+      return Promise.resolve(true);
+    },
+    subscribe: () => 0,
+    unsubscribe: () => {},
+    command: () => Promise.resolve({ ok: false, error: "not_now" }),
+    close: () => {},
+  };
+  return { transport, end: (reason: Ended["reason"]) => events?.ended({ reason } as Ended) };
+}
+
+test("a server that closed is waited for, its words kept; another at its address has the page loaded again, each " +
+     "time (D404)", async () => {
+  let reloads = 0;
+  const first = connected();
+  const answers: Transport[] = [first.transport, ending("lost"), ending("unauthorised")];
+  const session = new Session({ transport: () => answers.shift()!, reload: () => reloads++, reconnectDelay: () => 15 });
+  assert.equal(await session.start(), true);
+  assert.equal(session.connection.value, "open");
+  first.end("shutdown");
+  assert.equal(session.connection.value, "lost");
+  assert.deepEqual(session.ended.value, { reason: "shutdown" });
+  await tick(20);
+  assert.equal(session.connection.value, "lost");  // a try that fails changes nothing the player reads
+  assert.deepEqual(session.ended.value, { reason: "shutdown" });
+  for (let i = 0; i < 100 && reloads === 0; ++i) await tick(5);
+  assert.equal(reloads, 1);
+  // The same address served by the same session again: connected with no load.
+  const same = connected();
+  const back = connected();
+  const lasting = new Session({ transport: (() => { const order = [same.transport, back.transport];
+    return () => order.shift()!; })(), reload: () => reloads++, reconnectDelay: () => 5 });
+  await lasting.start();
+  same.end("lost");
+  for (let i = 0; i < 100 && lasting.connection.value !== "open"; ++i) await tick(5);
+  assert.equal(lasting.connection.value, "open");
+  assert.equal(lasting.ended.value, null);
+  assert.equal(reloads, 1);
+  // Stopped by the page itself, nothing is tried again.
+  lasting.stop();
+  back.end("shutdown");
+  assert.equal(lasting.connection.value, "ended");
+});
+
+test("a page signed out while connected stays so until the player loads it: every browser disconnected (D404)", () => {
+  let reloads = 0;
+  const here = connected();
+  const session = new Session({ transport: () => here.transport, reload: () => reloads++ });
+  void session.start();
+  here.end("unauthorised");
+  assert.equal(reloads, 0);
+  assert.equal(session.notice.value, "This page was disconnected: load the page again to go on.");
+  assert.equal(session.reloadable.value, true);
+  // A paired device forgotten loads the page, which then asks it to pair.
+  const paired = connected("device");
+  const device = new Session({ transport: () => paired.transport, reload: () => reloads++ });
+  void device.start();
+  paired.end("unauthorised");
+  assert.equal(reloads, 1);
+});
+
+test("a page that holds what the player typed is never loaded by itself: it says so and waits (D404)", async () => {
+  let reloads = 0;
+  let held = true;
+  const first = connected();
+  const order = [first.transport, ending("unauthorised")];
+  const session = new Session({ transport: () => order.shift()!, reload: () => reloads++, holding: () => held,
+                                reconnectDelay: () => 5 });
+  await session.start();
+  first.end("lost");
+  for (let i = 0; i < 100 && session.notice.value === null; ++i) await tick(5);
+  assert.match(session.notice.value ?? "", /^The menu is back\. Load the page to go on/);
+  assert.equal(session.reloadable.value, true);
+  assert.equal(reloads, 0);
+  // An older page met by a newer protocol: its files are renewed if they had worked.
+  held = false;
+  const old = connected();
+  const newer = [old.transport, ending("version")];
+  const updated = new Session({ transport: () => newer.shift()!, reload: () => reloads++, reconnectDelay: () => 5 });
+  await updated.start();
+  old.end("shutdown");
+  for (let i = 0; i < 100 && reloads === 0; ++i) await tick(5);
+  assert.equal(reloads, 1);
+});
+
 async function started(latency = 0) {
   const transport = new FixtureTransport(builtinSpaces(), { latency });
   const session = new Session({ transport: () => transport, reconnectDelay: () => null });

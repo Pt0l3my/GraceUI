@@ -107,6 +107,8 @@ struct ServerConfig {
   // with from_memory, the files a host hands in.
   std::filesystem::path folder;
   bool from_memory = false;
+  // A later try at a port that was taken (D403): a port still taken is not logged again.
+  bool again = false;
   std::vector<MemoryFile> memory_files;
   Timings timings;
   // A connection whose frames to send pass this is not reading: it is closed, not buffered for (item 22; EST, two of
