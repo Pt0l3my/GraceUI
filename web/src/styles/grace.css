@@ -2205,7 +2205,7 @@ ol.doc__list {
 .filter-bar__select {
   flex: 0 1 auto;
   width: auto;
-  min-width: min(8em, 100%);
+  min-width: 8em;  /* a length, not a share of its part: the part would not count it, and run into the next (D416) */
   max-width: 100%;
 }
 

@@ -1829,11 +1829,26 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         }
         await (open ? page.locator(".rail:not([data-collapsed])") : page.locator(".rail[data-collapsed]")).waitFor();
       };
+      const apart = async (where: string) => {
+        const past = await page.locator("main .filter-bar__part").evaluateAll((parts) => parts.map((part) =>
+          Math.round(part.lastElementChild!.getBoundingClientRect().right - part.getBoundingClientRect().right)));
+        assert.ok(past.length > 0 && past.every((by) => by < 1), `${where}: ${past.join(" ")}`);
+      };
+      await openFromRail(page, "lanterns", "demo.keepers");  // short names, side by side
+      await page.locator("main .filter-bar select").first().waitFor();
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await railIs(page, width < 600);
+        await apart(`the keepers' at ${width} px`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
       await openFromRail(page, "records", "demo.handbook");
       await page.locator(".master .filter-bar select").first().waitFor();
       for (const width of [1440, 1210, 1024, 390]) {
         await page.setViewportSize({ width, height: 900 });
         const list = await box(".master");
+        // Each control within its own part, so that it runs into no neighbour's label (D416).
+        await apart(`the handbook's at ${width} px`);
         for (const control of ["select", "input"]) {
           const { right } = await box(`.master .filter-bar ${control}`);
           assert.ok(right <= list.right, `${control} at ${width} px: ${right} past the list's ${list.right}`);
