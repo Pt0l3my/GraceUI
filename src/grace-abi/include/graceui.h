@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 21u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 22u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -66,7 +66,8 @@ extern "C" {
                                  the mod that asked it (GraceUI 0.2.138, D373); 19: the holder's pointer: where it
                                  starts, the mouse dropped and taken back, and its shape (GraceUI 0.2.139, D374); 20:
                                  a mod's own page opened in GraceUI's menu by the mod (GraceUI 0.2.140, D375); 21: the
-                                 menu key's name in a notice (GraceUI 0.2.147, D393) */
+                                 menu key's name in a notice (GraceUI 0.2.147, D393); 22: the browser view served with
+                                 no game, its state and its stop (GraceUI 0.2.152, D408) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -83,9 +84,23 @@ GRACEUI_API uint32_t GraceUI_Version(void);
  */
 GRACEUI_API const void* GraceUI_RequestApi(uint32_t major);
 
-/* The two exports' types, for GetProcAddress. */
+/*
+ * For a program that is not the game (a mod's dashboard while the game is closed): this process's GraceUI serves the
+ * browser view and nothing else. Called before the process's first GraceUI_RequestApi: GRACEUI_OK, again too;
+ * GRACEUI_TOO_LATE after it; GRACEUI_REFUSED in the game's own process, whichever way it was started. It starts
+ * nothing: the first GraceUI_RequestApi does, with the anti-cheat check as ever, and then no window is waited for,
+ * nothing is hooked or drawn, and no input is taken. connect answers GRACEUI_OK; has_cap names GRACEUI_CAP_PAGES,
+ * _TILES, _WORLD_STATE, _WAKE, _LOG and _BROWSER_VIEW alone; every slot of another cap answers GRACEUI_INACTIVE, notice
+ * among them. The browser view is served for a space that asks for it on this PC alone, whether or not the player
+ * switched it off or let other devices in for the game. End it with stop_serving. Since GraceUI 0.2.152 (ABI 1.22,
+ * D408); find it with GetProcAddress, for an older GraceUI has no such export.
+ */
+GRACEUI_API uint32_t GraceUI_ServeOnly(void);
+
+/* The exports' types, for GetProcAddress. */
 typedef uint32_t (*GraceUiVersionFn)(void);
 typedef const void* (*GraceUiRequestApiFn)(uint32_t major);
+typedef uint32_t (*GraceUiServeOnlyFn)(void);
 
 /* ---- Statuses: what every slot answers. */
 
@@ -119,6 +134,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_INACTIVE_ANTI_CHEAT 1u  /* an anti-cheat was found before GraceUI hooked: notices only (D88) */
 #define GRACEUI_INACTIVE_HOST_FAILED 2u /* the overlay could not start (no game window, a hook refused) */
 #define GRACEUI_INACTIVE_RENDER_DEAD 3u /* the overlay turned itself off after a fault: nothing more is drawn */
+#define GRACEUI_INACTIVE_STOPPED 4u     /* stop_serving ended it, in a process that is not the game (1.22, D408) */
 
 /* Why connect answered GRACEUI_REFUSED. */
 #define GRACEUI_REFUSED_ARGUMENT 1u /* a null pointer, or a struct smaller than its first size */
@@ -195,6 +211,7 @@ typedef uint32_t GraceUiStatus;
                                          0.2.139, ABI 1.19 (D374) */
 #define GRACEUI_CAP_OPEN_PAGE "open-page" /* open_page and GRACEUI_CLOSED_OPEN_PAGE: since 0.2.140, ABI 1.20 (D375) */
 #define GRACEUI_CAP_NOTICE_KEYS "notice-keys" /* {menu_key} in a notice's text: since 0.2.147, ABI 1.21 (D393) */
+#define GRACEUI_CAP_BROWSER_VIEW "browser-view" /* browser_view and stop_serving: since 0.2.152, ABI 1.22 (D408) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -907,6 +924,18 @@ typedef struct GraceUiWorldState {
 #define GRACEUI_LOG_WARNING 1u
 #define GRACEUI_LOG_ERROR 2u
 
+/* ---- The browser view's state (cap "browser-view", ABI 1.22, D408), in the game and out of it. */
+
+#define GRACEUI_NO_TAB_YET 0xFFFFFFFFFFFFFFFFull /* idle_ms: no tab has connected since GraceUI started */
+
+typedef struct GraceUiBrowserView {
+  uint32_t size;        /* set by the caller to sizeof(GraceUiBrowserView) */
+  uint32_t port;        /* the port it is served on, at 127.0.0.1; 0 while it is not served */
+  uint32_t tabs;        /* this PC's browser tabs connected now; a paired device's is not counted */
+  uint32_t serve_only;  /* 1 after GraceUI_ServeOnly, 0 in the game */
+  uint64_t idle_ms;     /* since the last of them left: 0 while one is connected, GRACEUI_NO_TAB_YET if none has come */
+} GraceUiBrowserView;
+
 /* A slot whose place is kept for a later increment, which gives it its type: until then it answers GRACEUI_NOT_YET, and
  * a mod never calls it. */
 typedef GraceUiStatus (*GraceUiReservedSlot)(GraceUiConsumer consumer, const void* reserved);
@@ -1150,6 +1179,19 @@ typedef struct GraceUiApi1 {
    * waits on the game. Since GraceUI 0.2.140 (GRACEUI_CAP_OPEN_PAGE). */
   GraceUiStatus (*open_page)(GraceUiConsumer consumer, const char* page, uint64_t page_length,
                              GraceUiInputAnswer* answer);
+
+  /* ---- Since GraceUI 0.2.152 (ABI 1.22, D408, GRACEUI_CAP_BROWSER_VIEW). */
+
+  /* The browser view's state, at most a second old: GRACEUI_OK; _REFUSED for a null struct or one below its first size;
+   * _INACTIVE. It never waits: a mod may ask as often as it likes, from any thread but the present thread's callbacks. */
+  GraceUiStatus (*browser_view)(GraceUiConsumer consumer, GraceUiBrowserView* view);
+
+  /* The end of a process that called GraceUI_ServeOnly, asked once its mod has nothing more to publish: GraceUI's
+   * settings are written if a change waits, the views are told, and the server is closed. With GRACEUI_OK the port is
+   * free, and from then on GraceUI writes no file, calls no callback and answers every slot GRACEUI_INACTIVE;
+   * GRACEUI_FAULT if it did not end within 5 s, though it may yet. GRACEUI_REFUSED in the game, where other mods' pages
+   * are served too, and from GraceUI's own thread. It stops for every mod of the process. */
+  GraceUiStatus (*stop_serving)(GraceUiConsumer consumer);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

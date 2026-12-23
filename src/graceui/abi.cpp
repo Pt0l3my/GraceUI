@@ -59,6 +59,14 @@ GRACEUI_API const void* GraceUI_RequestApi(uint32_t major) {
   }
 }
 
+GRACEUI_API uint32_t GraceUI_ServeOnly(void) {
+  try {
+    return grace::host::serve_only();
+  } catch (...) {
+    return GRACEUI_FAULT;
+  }
+}
+
 #if defined(GRACEUI_TEST_EXPORTS)
 
 GRACEUI_API void GraceUI_Test_SetPanel(uint32_t on) {

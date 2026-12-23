@@ -357,6 +357,8 @@ class Engine {
   std::atomic<std::size_t> threads_{0};
   std::atomic<std::size_t> stat_http_{0};
   std::atomic<std::size_t> stat_websockets_{0};
+  std::atomic<std::size_t> stat_tabs_{0};           // D408
+  std::atomic<std::int64_t> stat_tab_left_ms_{0};
   std::atomic<std::size_t> stat_sockets_{0};
   std::atomic<bool> files_ready_{false};
   std::atomic<bool> files_ok_{false};

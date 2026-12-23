@@ -15,6 +15,7 @@
 #include "draw_atlas.h"
 #include "grace/abi/text.h"
 #include "hooks.h"
+#include "state.h"
 
 namespace grace::host {
 namespace {
@@ -60,8 +61,10 @@ void open_file() noexcept {
     const std::filesystem::path user = std::filesystem::path(folder) / L"user";
     std::error_code error;
     std::filesystem::create_directories(user, error);
-    const std::filesystem::path path = user / L"graceui.log";
-    const std::filesystem::path previous = user / L"graceui-previous.log";
+    // With no game (D408) files of their own, so that the last session's log stays as the game left it.
+    const bool alone = state::serve_only();
+    const std::filesystem::path path = user / (alone ? L"graceui-dashboard.log" : L"graceui.log");
+    const std::filesystem::path previous = user / (alone ? L"graceui-dashboard-previous.log" : L"graceui-previous.log");
     // The last session's, for a report about it (a session that fell): kept once, the one before it replaced. Never
     // lost: if it cannot be moved aside (the previous file held open by an editor that shares no deletion), this
     // session's lines follow it in the same file, after a line that says so.

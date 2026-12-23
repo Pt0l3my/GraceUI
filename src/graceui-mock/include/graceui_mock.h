@@ -69,7 +69,9 @@ extern "C" {
 #define GRACEUI_MOCK_SET_INPUT_WANTS 34u    /* ABI 1.19 */
 #define GRACEUI_MOCK_SET_POINTER_SHAPE 35u  /* ABI 1.19 */
 #define GRACEUI_MOCK_OPEN_PAGE 36u          /* ABI 1.20 */
-#define GRACEUI_MOCK_SLOTS 37u
+#define GRACEUI_MOCK_BROWSER_VIEW 37u       /* ABI 1.22 */
+#define GRACEUI_MOCK_STOP_SERVING 38u       /* ABI 1.22 */
+#define GRACEUI_MOCK_SLOTS 39u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -117,6 +119,15 @@ void graceui_mock_set_caps(const char* caps);
  * GRACEUI_INACTIVE but disconnect, and notice with GRACEUI_INACTIVE_ANTI_CHEAT alone, as GraceUI's notice-only mode
  * (D88); 0, the default, for an active GraceUI. */
 void graceui_mock_set_inactive(uint32_t reason);
+
+/* A process that called GraceUI_ServeOnly (ABI 1.22, D408), once `on`: has_cap names pages, tiles, world-state, wake
+ * (never the mock's), log and browser-view alone, every slot of another cap answers GRACEUI_INACTIVE, and stop_serving
+ * ends it, after which every slot answers GRACEUI_INACTIVE. 0, the default, for the game's. */
+void graceui_mock_set_serve_only(uint32_t on);
+
+/* What browser_view answers: the port (0, the default, for none), this PC's tabs connected, and how long since the last
+ * one left (GRACEUI_NO_TAB_YET, the default, for none yet; 0 while one is connected). */
+void graceui_mock_set_browser_view(uint32_t port, uint32_t tabs, uint64_t idle_ms);
 
 /* The slot's next call answers `status` and does nothing else (a GRACEUI_FAULT, a full store, a GRACEUI_NOT_READY),
  * then the slot works again. */

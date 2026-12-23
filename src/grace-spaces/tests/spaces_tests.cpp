@@ -1386,3 +1386,72 @@ TEST_CASE("game_page: a page of the mod's own space that the game's menu shows (
     CHECK_FALSE(registry.game_page(kMod, "demo.overview", space));
   }
 }
+
+TEST_CASE("GraceUI's own space with no game: what only the game has is left out, kept and nobody's to change (D408)") {
+  spaces::OwnSpace own;
+  std::string why;
+  REQUIRE_MESSAGE(own.load(why), why);
+  const auto send = [&](const char* name, Json args) {
+    grace::protocol::Cmd command;
+    command.space = "graceui";
+    command.name = name;
+    command.args = std::move(args);
+    return own.apply(command);
+  };
+  // As the player left it in the game.
+  own.restore_settings(Json{{"hotkeys.menu", "F6"}, {"dashboard.lan", true}, {"ui.scale", 1.5}});
+  own.without_game();
+  for (const grace::protocol::Page& page : own.pages().pages) {
+    CHECK(page.id != "graceui.hotkeys");
+    CHECK(std::find(page.related.begin(), page.related.end(), "graceui.hotkeys") == page.related.end());
+    for (const grace::protocol::PageSection& section : page.sections.value_or(std::vector<grace::protocol::PageSection>{})) {
+      CHECK(section.id != "other-devices");
+      CHECK_FALSE(section.blocks.empty());
+    }
+  }
+  for (const grace::protocol::Category& category : own.pages().categories) {
+    CHECK(std::find(category.pages.begin(), category.pages.end(), "graceui.hotkeys") == category.pages.end());
+  }
+  const grace::protocol::SettingsBody body = own.settings_body();
+  for (const char* key : {"hotkeys.menu", "dashboard.lan"}) {
+    CAPTURE(key);
+    CHECK_FALSE(body.values.contains(key));
+    CHECK(std::find(body.changed.begin(), body.changed.end(), key) == body.changed.end());
+    CHECK(std::none_of(body.description.begin(), body.description.end(), [&](const auto& s) { return s.key == key; }));
+  }
+  CHECK(body.values["ui.scale"] == 1.5);
+  CHECK_FALSE(send("settings.set", {{"key", "dashboard.lan"}, {"value", false}}).ok);
+  CHECK_FALSE(send("settings.reset", {{"scope", "key"}, {"target", "hotkeys.menu"}}).ok);
+  // Every setting reset, and the page of one: those shown alone.
+  CHECK(send("settings.reset", {{"scope", "page"}, {"target", "graceui.browser"}, {"confirm", true}}).ok);
+  CHECK(send("settings.reset", {{"scope", "all"}, {"confirm", true}}).ok);
+  CHECK(own.saved_settings() == Json{{"hotkeys.menu", "F6"}, {"dashboard.lan", true}});
+}
+
+TEST_CASE("what another process wrote is taken setting by setting, but for those changed here too (D408)") {
+  using Changes = std::vector<std::pair<std::string, std::optional<Json>>>;
+  const Json base{{"a", 1}, {"b", 2}, {"c", 3}};
+  CHECK(spaces::saved_changes(base, base, base).empty());
+  CHECK(spaces::saved_changes(base, base, Json{{"a", 5}, {"c", 3}, {"d", 4}}) ==
+        Changes{{"a", Json(5)}, {"d", Json(4)}, {"b", std::nullopt}});
+  // `a` changed here as well, `b` made the default here: both stay as they are here.
+  CHECK(spaces::saved_changes(base, Json{{"a", 9}, {"c", 3}}, Json{{"a", 5}, {"b", 7}, {"c", 8}}) ==
+        Changes{{"c", Json(8)}});
+  CHECK(spaces::saved_changes(Json::object(), Json::object(), Json{{"a", 1}}) == Changes{{"a", Json(1)}});
+  CHECK(spaces::saved_changes(base, base, Json("not an object")).empty());
+
+  using Ids = std::vector<std::pair<std::string, bool>>;
+  CHECK(spaces::id_changes({"one", "two"}, {"one", "two"}, {"two", "three"}) == Ids{{"three", true}, {"one", false}});
+  CHECK(spaces::id_changes({"one"}, {"four"}, {"one", "four"}).empty());
+
+  spaces::OwnSpace own;
+  std::string why;
+  REQUIRE_MESSAGE(own.load(why), why);
+  own.restore_settings(Json{{"ui.scale", 1.5}});
+  const std::uint64_t before = own.revision();
+  CHECK(own.take_saved(Json{{"ui.scale", 1.5}}, Json{{"dashboard.port", 9000}, {"ui.scale", 99}}) == 1);  // 99 refused
+  CHECK(own.saved_settings() == Json{{"ui.scale", 1.5}, {"dashboard.port", 9000}});
+  CHECK(own.take_saved(Json{{"ui.scale", 1.5}, {"dashboard.port", 9000}}, Json::object()) == 2);  // the defaults again
+  CHECK(own.saved_settings().empty());
+  CHECK(own.revision() > before);  // the views hear of it
+}

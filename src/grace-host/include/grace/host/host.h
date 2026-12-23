@@ -30,6 +30,9 @@ enum class Copy : std::uint32_t { none = 0, active = 1, idle = 2 };
 // one notice each (invariant 18), at each request; an idle copy tells the active one of itself at its first.
 Copy request_start() noexcept;
 
+// GraceUI_ServeOnly (D408): GRACEUI_OK, GRACEUI_TOO_LATE after a first request, or GRACEUI_REFUSED in the game.
+GraceUiStatus serve_only() noexcept;
+
 namespace abi1 {
 
 bool has_cap(std::string_view name) noexcept;
@@ -125,6 +128,10 @@ GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) n
 // before 1.20.
 GraceUiStatus open_page(GraceUiConsumer consumer, std::string_view page, GraceUiInputAnswer& out) noexcept;
 GraceUiStatus set_world_state(GraceUiConsumer consumer, std::uint32_t flags) noexcept;
+// The browser view's state (ABI 1.22, D408), its size left as the caller's; and its end in a process that is not the
+// game, which waits for GraceUI's thread, 5 s at most.
+GraceUiStatus browser_view(GraceUiConsumer consumer, GraceUiBrowserView& out) noexcept;
+GraceUiStatus stop_serving(GraceUiConsumer consumer) noexcept;
 // A hotkey (D155): `key` a virtual key, the strings already copied; `id` set with GRACEUI_OK. With `opens`, a page
 // key (ABI 1.13, D306): its press opens the menu on that page of the mod's space.
 GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::uint32_t modifiers,

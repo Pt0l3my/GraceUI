@@ -16,12 +16,13 @@ release that brought each is in [Features by version](features.md).
 
 ## Finding GraceUI
 
-`graceui.dll` exports two functions (D70):
+`graceui.dll` exports three functions (D70):
 
 | Export | What it does |
 |---|---|
 | `GraceUI_Version()` | GraceUI's version, packed. Callable from any thread at any time after the DLL is loaded; it starts nothing |
 | `GraceUI_RequestApi(major)` | The table of that ABI major (a `const GraceUiApi1*` for 1), or null. The first call in the process takes GraceUI's single-instance mutex and, in the copy that takes it, runs the anti-cheat check and starts the host (D71, D72, D133). A second copy loaded from another folder starts nothing and answers null to every call (invariant 18). Never call it from `DllMain` |
+| `GraceUI_ServeOnly()` | For a program that is not the game: this process's GraceUI serves pages and nothing else (1.22, D408). [Pages with no game](#pages-with-no-game) |
 
 A version packs major (10 bits), minor (10 bits) and patch (12 bits): `GRACEUI_VERSION_PACK(major, minor, patch)`, and
 `GRACEUI_VERSION_MAJOR`, `_MINOR` and `_PATCH` to read it.
@@ -133,6 +134,14 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `tiles` | `GRACEUI_EVENT_TILE`, `answer_tile` (D298) | 1.12 |
 | `page-keys` | `GraceUiHotkeyDesc`'s `opens`: a page key (D306) | 1.13 |
 | `log` | `log`, a mod's lines in GraceUI's log (D323) | 1.14 |
+| `panel-bounds` | `set_panel_bounds` (D350) | 1.15 |
+| `windows` | `create_window`, `open_window`, `GRACEUI_EVENT_WINDOW` (D353) | 1.16 |
+| `pictures` | `capture`, `forget_pictures`, `GRACEUI_EVENT_CAPTURED` (D369) | 1.17 |
+| `picture-bytes` | `GRACEUI_CAPTURE_BYTES`, `take_capture` (D373) | 1.18 |
+| `pointer` | `GRACEUI_INPUT_POINTER_AT`, `set_input_wants`, `set_pointer_shape` (D374) | 1.19 |
+| `open-page` | `open_page`, `GRACEUI_CLOSED_OPEN_PAGE` (D375) | 1.20 |
+| `notice-keys` | `{menu_key}` in a notice's text (D393) | 1.21 |
+| `browser-view` | `browser_view`, `stop_serving` (D408) | 1.22 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -505,6 +514,42 @@ level whose whole grid fits 2048 pixels a side, and the height level no denser t
 the map at a revision; a mod cannot tell its requests from a browser's, and needs nothing more for them.
 A space with nothing yet answers none at once, then publishes its map's revision topic with a new `rev` when it has
 something, and every view asks again. GraceUI keeps tiles in memory alone, never on disk, in its log or in a report.
+
+### The browser view's state
+
+- **`browser_view(consumer, &view)`** (1.22, cap `browser-view`, D408) fills `GraceUiBrowserView`, which starts with its
+  `size`: `port`, the port the pages are served on at 127.0.0.1, 0 while they are not; `tabs`, this PC's browser tabs
+  connected now, a paired device's never counted; `idle_ms`, since the last of them left, 0 while one is there and
+  `GRACEUI_NO_TAB_YET` if none has come; and `serve_only`, below. It is at most a second old, and never waits.
+
+### Pages with no game
+
+A mod may show its pages while the game is closed, from a program of its own (D408). The program loads `graceui.dll`
+from the player's `Game\GraceUI` folder by its full path, and before anything in the process asks for a table calls
+**`GraceUI_ServeOnly()`** (type `GraceUiServeOnlyFn`, found with `GetProcAddress`: an older GraceUI has none). The first
+`GraceUI_RequestApi` then starts the server alone: no window is waited for, nothing is hooked or drawn, and the
+anti-cheat check runs as ever.
+
+| `GraceUI_ServeOnly` answers | When |
+|---|---|
+| `GRACEUI_OK` | This process's GraceUI serves pages alone; again, the same |
+| `GRACEUI_TOO_LATE` | A table was asked for already |
+| `GRACEUI_REFUSED` | The process is the game's own |
+
+- `connect` answers `GRACEUI_OK`, and `has_cap` names `pages`, `tiles`, `world-state`, `wake`, `log` and `browser-view`
+  alone. Every slot of another cap answers `GRACEUI_INACTIVE`, `notice` among them.
+- Register your space with the browser's view, as in the game. It is served on this PC alone, at the port the player
+  set, whether or not they switched the browser view off or let other devices in for the game; GraceUI's own pages come
+  without Hotkeys and Other devices.
+- One program holds the address at a time. A game that starts meanwhile asks for the port again every 5 s (D403), and an
+  open tab goes on with the game's (D404). End your program when the game starts, and when `browser_view` says that no
+  tab has been there for a while.
+- **`stop_serving(consumer)`** ends it, once you have nothing more to publish: GraceUI's settings are written, the tabs
+  are told and the server closed. With `GRACEUI_OK` the port is free, and from then on GraceUI writes no file, calls no
+  callback and answers every slot `GRACEUI_INACTIVE` (`GRACEUI_INACTIVE_STOPPED` from `connect`); let the process end.
+  `GRACEUI_FAULT` if it took longer than 5 s, and `GRACEUI_REFUSED` in the game, where it is not one mod's to stop.
+- GraceUI's settings are the same file as the game's. Each side takes what the other changed, setting by setting, but
+  for what was changed on its own side too. Its log is `GraceUI\user\graceui-dashboard.log`.
 
 ## Status codes
 

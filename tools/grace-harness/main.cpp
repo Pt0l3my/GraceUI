@@ -12796,6 +12796,280 @@ void run_pairing(const std::wstring& dll) {
   DeleteFileW(settings_file_of(dll).c_str());
 }
 
+// ---- D408: a process that is not the game.
+
+void write_settings(const std::wstring& dll, const grace::protocol::Json& values) {
+  const std::wstring file = settings_file_of(dll);
+  CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
+  const std::string text = grace::protocol::Json{{"graceui_settings", 1}, {"values", values}}.dump(2);
+  const HANDLE out = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (out == INVALID_HANDLE_VALUE) {
+    fatal("the settings file could not be written");
+  }
+  DWORD written = 0;
+  WriteFile(out, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+  CloseHandle(out);
+}
+
+GraceUiBrowserView view_of(const GraceUiApi1* table, GraceUiConsumer consumer) {
+  GraceUiBrowserView view{};
+  view.size = sizeof view;
+  if (table->browser_view(consumer, &view) != GRACEUI_OK) {
+    view.port = 0xFFFFFFFFu;
+  }
+  return view;
+}
+
+// GraceUI told to serve alone, its table asked for, and the demo's pages registered for the browser: the consumer, once
+// the port is there.
+struct Served {
+  const GraceUiApi1* table = nullptr;
+  GraceUiConsumer consumer = 0;
+  GraceUiStatus asked = GRACEUI_FAULT;
+  GraceUiStatus connected = GRACEUI_FAULT;
+  ULONGLONG took = 0;  // from the first request to the port
+  std::uint32_t port = 0;
+};
+
+Served serve_alone(GraceUi& grace, const std::wstring& dll) {
+  Served out;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const auto serve_only = function_of<GraceUiServeOnlyFn>(grace.module, "GraceUI_ServeOnly");
+  if (serve_only == nullptr) {
+    fatal("graceui.dll has no GraceUI_ServeOnly");
+  }
+  out.asked = serve_only();
+  const ULONGLONG from = GetTickCount64();
+  out.table = grace.table();
+  if (out.table == nullptr) {
+    fatal("GraceUI_RequestApi(1) answered null: no table");
+  }
+  const Connected demo = connect(out.table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "pages"));
+  out.connected = demo.status;
+  out.consumer = demo.answer.consumer;
+  register_browser_demo(out.table, out.consumer);
+  while (out.port == 0 && GetTickCount64() - from < 10000) {
+    Sleep(20);
+    out.port = view_of(out.table, out.consumer).port;
+  }
+  out.took = GetTickCount64() - from;
+  return out;
+}
+
+void run_serve_only(const std::wstring& dll) {
+  namespace io = grace::serve::iotest;
+  using grace::protocol::Json;
+  io::start_client_network();
+  g_keep_settings = true;
+  const std::uint16_t port = io::free_port();
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", std::to_wstring(port).c_str());
+  // The player's file, as the game left it: the browser view off there, other devices let in, the menu on another key.
+  const Json left{{"dashboard.enabled", false}, {"dashboard.lan", true}, {"hotkeys.menu", "F6"}};
+  write_settings(dll, left);
+  const std::wstring file = settings_file_of(dll);
+  const std::wstring user = file.substr(0, file.find_last_of(L'\\') + 1);
+  DeleteFileW((user + L"graceui-dashboard.log").c_str());
+  const std::vector<unsigned char> game_log = read_file(user + L"graceui.log");
+
+  GraceUi grace;
+  const Served served = serve_alone(grace, dll);
+  const GraceUiTestState state = grace.state();
+  const auto has = [&](const char* cap) { return served.table->has_cap(cap, std::strlen(cap)); };
+  const GraceUiStatus noticed = post(served.table, served.consumer, "Never drawn");
+  std::uint64_t panel = 0;
+  GraceUiPanelDesc desc{};
+  desc.size = sizeof desc;
+  desc.width = 100;
+  desc.height = 100;
+  const GraceUiStatus drawn = served.table->create_panel(served.consumer, &desc, &panel);
+  const GraceUiBrowserView none = view_of(served.table, served.consumer);
+  check(served.asked == GRACEUI_OK && served.connected == GRACEUI_OK && served.port == port && served.took < 5000 &&
+            state.host == GRACEUI_TEST_HOST_SERVING && state.hooks_installed == 0 && has("pages") == 1 &&
+            has("browser-view") == 1 && has("panels") == 0 && has("notices") == 0 && noticed == GRACEUI_INACTIVE &&
+            drawn == GRACEUI_INACTIVE && none.serve_only == 1 && none.tabs == 0 && none.idle_ms == GRACEUI_NO_TAB_YET,
+        "serve only: the pages served with no window, no hook and nothing drawn",
+        "asked: %s; connect: %s; served on port %u after %llu ms, though the browser view is off for the game; host %u, "
+        "%u hooks; caps pages %u, browser-view %u, panels %u, notices %u; a notice: %s, a panel: %s; no tab yet: %s",
+        status_name(served.asked), status_name(served.connected), served.port, served.took, state.host,
+        state.hooks_installed, has("pages"), has("browser-view"), has("panels"), has("notices"), status_name(noticed),
+        status_name(drawn), none.idle_ms == GRACEUI_NO_TAB_YET ? "yes" : "NO");
+
+  // A tab, a setting changed from it, and the tab closed.
+  const io::Reply page = io::request(port, io::page_load(port));
+  const std::string cookie = io::cookie_from(page);
+  auto tab = std::make_unique<io::WsClient>();
+  Json welcome;
+  const bool joined = !cookie.empty() && tab->join(port, cookie, io::fetch_ticket(port, cookie), &welcome);
+  const auto until_tabs = [&](std::uint32_t tabs) {
+    GraceUiBrowserView view = view_of(served.table, served.consumer);
+    for (int i = 0; i < 150 && view.tabs != tabs; ++i) {
+      Sleep(20);
+      view = view_of(served.table, served.consumer);
+    }
+    return view;
+  };
+  const GraceUiBrowserView one = until_tabs(1);
+  tab->send_json(Json{{"v", 1}, {"t", "sub"}, {"space", "graceui"}, {"id", 7}, {"topic", "pages"}});
+  const std::optional<Json> pages = tab->next_of("state", std::chrono::milliseconds(3000));
+  const std::string pages_text = pages ? pages->dump() : std::string();
+  const std::string scale = answered(*tab, 1, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.5}});
+  const std::string lan = answered(*tab, 2, "settings.set", Json{{"key", "dashboard.lan"}, {"value", false}});
+  const bool home = home_listening(port);
+  tab.reset();
+  const GraceUiBrowserView gone = until_tabs(0);
+  Sleep(1500);
+  const GraceUiBrowserView idle = view_of(served.table, served.consumer);
+  check(joined && one.tabs == 1 && one.idle_ms == 0 && !pages_text.empty() &&
+            pages_text.find("graceui.hotkeys") == std::string::npos &&
+            pages_text.find("other-devices") == std::string::npos && scale == "ok" && lan != "ok" && !home &&
+            gone.tabs == 0 && idle.idle_ms >= 1000 && idle.idle_ms < 10000,
+        "serve only: a tab counted, GraceUI's own pages without the game's, this PC alone",
+        "the tab %s: %u, idle %llu; GraceUI's pages %s; ui.scale: %s; dashboard.lan: %s; the home network %s; the tab "
+        "gone: %u, idle for %llu ms",
+        joined ? "joined" : "REFUSED", one.tabs, static_cast<unsigned long long>(one.idle_ms),
+        pages_text.find("graceui.hotkeys") == std::string::npos ? "without Hotkeys" : "WITH HOTKEYS", scale.c_str(),
+        lan.c_str(), home ? "LISTENED ON" : "not listened on", gone.tabs, static_cast<unsigned long long>(idle.idle_ms));
+
+  // The end: the port free as the call returns, the change kept with what the game had, nothing after it.
+  const ULONGLONG from = GetTickCount64();
+  const GraceUiStatus stopped = served.table->stop_serving(served.consumer);
+  const ULONGLONG took = GetTickCount64() - from;
+  const bool free = io::PortHolder(port).held();
+  const Json kept = kept_settings(dll);
+  const std::vector<unsigned char> log_then = read_file(user + L"graceui-dashboard.log");
+  const GraceUiStatus after = served.table->publish(served.consumer, "{}", 2);
+  const GraceUiStatus again = served.table->stop_serving(served.consumer);
+  Sleep(1500);
+  const std::vector<unsigned char> log_now = read_file(user + L"graceui-dashboard.log");
+  Json expected = left;
+  expected["ui.scale"] = 1.5;
+  check(stopped == GRACEUI_OK && took < 3000 && free && kept.is_object() && kept["values"] == expected &&
+            after == GRACEUI_INACTIVE && again == GRACEUI_INACTIVE && !log_then.empty() && log_then == log_now &&
+            read_file(user + L"graceui.log") == game_log && grace.state().host == GRACEUI_TEST_HOST_STOPPED,
+        "serve only: stopped, the port free and the settings kept as the call returns",
+        "stop: %s in %llu ms; the port %s; kept: %s; then publish: %s, stop: %s; its own log %zu bytes, %s; the game's "
+        "log %s",
+        status_name(stopped), took, free ? "free" : "STILL HELD", kept.is_object() ? kept["values"].dump().c_str() : "-",
+        status_name(after), status_name(again), log_then.size(), log_then == log_now ? "still" : "WRITTEN ON",
+        read_file(user + L"graceui.log") == game_log ? "untouched" : "TOUCHED");
+  DeleteFileW((user + L"graceui-dashboard.log").c_str());
+  DeleteFileW(file.c_str());
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
+}
+
+// The closed game's program, in a process of its own (run_closed_then_game's child): it serves, and once told to it
+// changes a setting from a tab and stops at once.
+void run_closed_program(const std::wstring& dll) {
+  namespace io = grace::serve::iotest;
+  using grace::protocol::Json;
+  io::start_client_network();
+  g_keep_settings = true;
+  wchar_t name[64] = {};
+  GetEnvironmentVariableW(L"GRACE_HARNESS_CLOSED", name, 48);
+  const HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-ready").c_str());
+  const HANDLE end = OpenEventW(SYNCHRONIZE, FALSE, (std::wstring(name) + L"-end").c_str());
+  if (ready == nullptr || end == nullptr) {
+    fatal("closed program: no events to meet by");
+  }
+  GraceUi grace;
+  const Served served = serve_alone(grace, dll);
+  const auto port = static_cast<std::uint16_t>(served.port);
+  const std::string cookie = io::cookie_from(io::request(port, io::page_load(port)));
+  io::WsClient tab;
+  const bool joined = !cookie.empty() && tab.join(port, cookie, io::fetch_ticket(port, cookie));
+  SetEvent(ready);
+  WaitForSingleObject(end, 60000);
+  const std::string scale = answered(tab, 1, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.5}});
+  const GraceUiStatus stopped = served.table->stop_serving(served.consumer);
+  check(joined && scale == "ok" && stopped == GRACEUI_OK, "closed, then the game: the program's part",
+        "its tab %s; ui.scale: %s; stop: %s", joined ? "joined" : "REFUSED", scale.c_str(), status_name(stopped));
+}
+
+void run_closed_then_game(const std::wstring& dll) {
+  namespace io = grace::serve::iotest;
+  using grace::protocol::Json;
+  io::start_client_network();
+  g_keep_settings = true;
+  DeleteFileW(settings_file_of(dll).c_str());
+  const std::uint16_t port = io::free_port();
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", std::to_wstring(port).c_str());
+  const std::wstring name = L"Local\\grace-harness-closed-" + std::to_wstring(GetCurrentProcessId());
+  SetEnvironmentVariableW(L"GRACE_HARNESS_CLOSED", name.c_str());
+  const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, (name + L"-ready").c_str());
+  const HANDLE end = CreateEventW(nullptr, TRUE, FALSE, (name + L"-end").c_str());
+  std::fflush(stdout);
+  std::wstring command = L"\"" + this_program() + L"\" --dll \"" + dll + L"\" --scenario closed-program";
+  STARTUPINFOW startup{};
+  startup.cb = sizeof startup;
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(this_program().c_str(), command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup,
+                      &process)) {
+    fatal("closed, then the game: the program did not start");
+  }
+  const bool served = WaitForSingleObject(ready, 60000) == WAIT_OBJECT_0;
+
+  // The game starts while the program still serves: its GraceUI reads the settings and waits for the port.
+  Game game(false, 1920, 1080);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "pages"));
+  register_browser_demo(table, demo.answer.consumer);
+  for (int i = 0; i < 300 && !grace.logged("it is tried again every few seconds"); ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  const bool waited = grace.logged("it is tried again every few seconds");
+  // A setting changed here meanwhile, and only then the program's own, a moment before it ends.
+  const GraceUiTestMenu on =
+      to_focus(game, grace, game.window(), "graceui.menu", "setting:ui.menu.table_rows", true);
+  press(game.window(), VK_RIGHT, 0x4D);
+  menu_after(game, grace, on.lists);
+  frames(game, 20);
+  const std::string rows = grace.setting("ui.menu.table_rows");
+  SetEvent(end);
+  const ULONGLONG from = GetTickCount64();
+  while (grace.server().running == 0 && GetTickCount64() - from < 9000) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  const ULONGLONG took = GetTickCount64() - from;
+  const bool runs = grace.server().running == 1;
+  for (int i = 0; i < 100 && grace.setting("ui.scale") != "1.5"; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  WaitForSingleObject(process.hProcess, 60000);
+  DWORD code = 1;
+  GetExitCodeProcess(process.hProcess, &code);
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  frames(game, 20);
+  const Json kept = kept_settings(dll);
+  const std::string scale = grace.setting("ui.scale");
+  const GraceUiBrowserView view = view_of(table, demo.answer.consumer);
+  const GraceUiStatus refused = table->stop_serving(demo.answer.consumer);
+  const auto serve_only = function_of<GraceUiServeOnlyFn>(grace.module, "GraceUI_ServeOnly");
+  const GraceUiStatus late = serve_only != nullptr ? serve_only() : GRACEUI_FAULT;
+  check(served && waited && runs && code == 0 && scale == "1.5" && !rows.empty() &&
+            grace.setting("ui.menu.table_rows") == rows && kept.is_object() &&
+            kept["values"].value("ui.scale", 0.0) == 1.5 && kept["values"].contains("ui.menu.table_rows") &&
+            view.serve_only == 0 && view.port == port && refused == GRACEUI_REFUSED && late == GRACEUI_TOO_LATE,
+        "closed, then the game: the address and both sides' settings pass over",
+        "the program served (%s), the game waited (%s) and had the port %llu ms after the program was told to end "
+        "(its process: %lu); ui.scale, changed there, %s here; table rows, changed here, %s; the file: %s; the game's "
+        "stop_serving: %s; its GraceUI_ServeOnly: %s",
+        served ? "yes" : "NO", waited ? "yes" : "NO", took, code, scale.c_str(), rows.c_str(),
+        kept.is_object() ? kept["values"].dump().c_str() : "-", status_name(refused), status_name(late));
+  DeleteFileW(settings_file_of(dll).c_str());
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
+}
+
 void run_quiet(const std::wstring& dll) {
   DeleteFileW(settings_file_of(dll).c_str());
   for (const wchar_t* child : {L"quiet-write", L"quiet-read"}) {
@@ -15427,6 +15701,14 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"held-port-changed") {
     std::printf("-- scenario: another port chosen while one is held, and an anti-cheat before a late start (D405)\n");
     run_held_port_changed(dll);
+  } else if (scenario == L"serve-only") {
+    std::printf("-- scenario: a program that is not the game: the pages served alone, a tab, its end (D408)\n");
+    run_serve_only(dll);
+  } else if (scenario == L"closed-program") {
+    run_closed_program(dll);
+  } else if (scenario == L"closed-then-game") {
+    std::printf("-- scenario: the game started while the closed game's program serves (D408)\n");
+    run_closed_then_game(dll);
   } else if (scenario == L"heap-guard") {
     std::printf("-- scenario: the test build's heap guard (D235)\n");
     run_heap_guard(dll);
@@ -15533,6 +15815,8 @@ int wmain(int argc, wchar_t** argv) {
       run(L"free-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D234
       run(L"held-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D403
       run(L"held-port-changed", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D405
+      run(L"serve-only", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D408
+      run(L"closed-then-game", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D408
       run(L"hello-space", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D283
       // whole-folder and half-copied (U9, D335): GraceUI from a copy of the build's GraceUI folder, whole, then with a
       // font changed (its size kept) and NOTICE.txt gone.

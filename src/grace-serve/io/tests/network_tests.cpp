@@ -334,6 +334,11 @@ TEST_CASE("a paired device opens the page, a ticket and a WebSocket on its liste
   WsClient ws;
   REQUIRE(ws.open_head(kHome, f.port, home_upgrade(f.port, cookie)) == 101);
   REQUIRE(ws.hello(ticket_for(f.port, cookie)));
+  for (int i = 0; i < 100 && f.server.stats().websockets == 0; ++i) {
+    std::this_thread::sleep_for(10ms);
+  }
+  CHECK(f.server.stats().websockets == 1);
+  CHECK(f.server.stats().tabs == 0);  // a device's is not one of this PC's tabs (D408)
 
   // A ticket opens a WebSocket only on the listener that issued it.
   WsClient crossed;

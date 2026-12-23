@@ -951,11 +951,46 @@ void move_filter() noexcept {
   }
 }
 
+// GraceUI's thread where there is no game (D408): the pages' service, the pictures their mods forget and the log,
+// until stop_serving ends it, after which it does nothing more for the life of the process.
+[[noreturn]] void serve_alone() noexcept {
+  while (!spaces::stopped()) {
+    if (g_wake != nullptr) {
+#if defined(GRACEUI_TEST_EXPORTS)
+      const DWORD idle = draw_alloc::check_period_ms();
+#else
+      const DWORD idle = INFINITE;
+#endif
+      WaitForSingleObject(g_wake, spaces::wants_timer() ? 1000 : idle);
+    } else {
+      Sleep(50);
+    }
+#if defined(GRACEUI_TEST_EXPORTS)
+    draw_alloc::check_heap_when_due();
+#endif
+    log_drain();
+    capture::serve();
+    spaces::serve();
+    log_drain();
+  }
+  spaces::tell_stopped();
+  for (;;) {
+    Sleep(INFINITE);
+  }
+}
+
 void run_init() noexcept {
   // The anti-cheat check ran in the first request, before this thread started (D133); in its notice-only mode the
   // hooks go in all the same, input off from the start (D88).
   const auto step = [](std::uint32_t n) { state::init_step.store(n, std::memory_order_release); };
   step(1);
+  if (state::serve_only()) {
+    folder::check();
+    log_line("GraceUI serves its mods' pages alone: this process is not the game (D408)");
+    state::host.store(HostState::serving, std::memory_order_release);
+    step(7);
+    return;
+  }
   folder::check();          // GraceUI's own files against graceui.toml, before any is read (§2.9's table, D335)
   atlas::load_own_fonts();  // GraceUI's notices' face, read here so that warm-up reads no file (§3.16)
   step(2);
@@ -989,6 +1024,9 @@ DWORD WINAPI init_thread_main(LPVOID) noexcept {
     run_init();
   } catch (...) {
     give_up("an exception in the init thread");
+  }
+  if (state::serve_only()) {
+    serve_alone();
   }
   serve();  // whatever the init's outcome: the log still reaches the debugger
 }

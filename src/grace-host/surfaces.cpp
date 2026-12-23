@@ -54,6 +54,16 @@ std::uint32_t admitted(GraceUiConsumer consumer, GraceUiStatus& status) noexcept
   return owner;
 }
 
+// The same for a slot that draws or takes input: none of them has anything to act on where there is no game (D408).
+std::uint32_t admitted_in_game(GraceUiConsumer consumer, GraceUiStatus& status) noexcept {
+  const std::uint32_t owner = admitted(consumer, status);
+  if (owner != 0 && state::serve_only()) {
+    status = GRACEUI_INACTIVE;
+    return 0;
+  }
+  return owner;
+}
+
 // The mod's id, for a log line or a holder's name.
 void id_of(std::uint32_t owner, char (&out)[GRACEUI_ID_MAX + 1]) noexcept {
   grace::abi::ConsumerInfo info;
@@ -156,7 +166,7 @@ void fill_holder_event(GraceUiConsumer consumer, const grace::input::Mail& mail,
 GraceUiStatus register_texture(GraceUiConsumer consumer, std::uint32_t width, std::uint32_t height, CopyPixels copy,
                                const void* context, std::uint64_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -191,7 +201,7 @@ GraceUiStatus register_texture(GraceUiConsumer consumer, std::uint32_t width, st
 GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool scaled, std::uint64_t data_length,
                             std::uint64_t range_count, CopyFace copy, const void* context, std::uint32_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -265,7 +275,7 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool s
 
 GraceUiStatus glyph_table(GraceUiConsumer consumer, std::uint32_t face_id, GraceUiGlyphTable& out) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  if (admitted(consumer, status) == 0) {
+  if (admitted_in_game(consumer, status) == 0) {
     return status;
   }
   if (atlas::generation() == 0) {
@@ -280,7 +290,7 @@ GraceUiStatus glyph_table(GraceUiConsumer consumer, std::uint32_t face_id, Grace
 
 GraceUiStatus create_panel(GraceUiConsumer consumer, const grace::abi::PanelDesc& desc, std::uint64_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  if (admitted(consumer, status) == 0) {
+  if (admitted_in_game(consumer, status) == 0) {
     return status;
   }
   switch (session::panels().create(consumer, desc, id)) {
@@ -309,7 +319,7 @@ bool is_window(GraceUiConsumer consumer, std::uint64_t panel) noexcept {
 GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
                                const grace::abi::PanelDesc& desc) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -342,7 +352,7 @@ GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
 GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::WindowSpec& given,
                             std::uint64_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -386,7 +396,7 @@ GraceUiStatus create_window(GraceUiConsumer consumer, const grace::desktop::Wind
 
 GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUiInputAnswer& out) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -434,7 +444,7 @@ GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUi
 
 GraceUiStatus open_page(GraceUiConsumer consumer, std::string_view page, GraceUiInputAnswer& out) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -487,7 +497,7 @@ GraceUiStatus open_page(GraceUiConsumer consumer, std::string_view page, GraceUi
 GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& request, std::uint64_t& ticket) noexcept {
   ticket = 0;
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -532,7 +542,7 @@ GraceUiStatus take_capture(GraceUiConsumer consumer, std::uint64_t ticket, std::
                            std::uint64_t& length) noexcept {
   length = 0;
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -570,7 +580,7 @@ GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std:
 
 GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool visible) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -600,7 +610,7 @@ GraceUiStatus show_panel(GraceUiConsumer consumer, std::uint64_t panel, bool vis
 GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel, const ListShape& shape, CopyList copy,
                      const void* context) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -664,7 +674,7 @@ GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel, const ListSh
 GraceUiStatus set_on_present(GraceUiConsumer consumer, std::uint64_t panel,
                              const grace::abi::PresentHookDesc& hook) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -741,7 +751,7 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
                             std::uint32_t flags, GraceUiInputAnswer& out, bool start_sized, float pointer_x,
                             float pointer_y) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -820,7 +830,7 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
 
 GraceUiStatus release_input(GraceUiConsumer consumer) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -830,7 +840,7 @@ GraceUiStatus release_input(GraceUiConsumer consumer) noexcept {
 
 GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -845,7 +855,7 @@ GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noe
 
 GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -859,7 +869,7 @@ GraceUiStatus set_pointer_shape(GraceUiConsumer consumer, std::uint32_t shape) n
 
 GraceUiStatus set_caret(GraceUiConsumer consumer, std::uint64_t panel, float x, float y, float height) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -894,7 +904,7 @@ GraceUiStatus set_caret(GraceUiConsumer consumer, std::uint64_t panel, float x, 
 GraceUiStatus pad_keyboard(GraceUiConsumer consumer, bool open, std::uint32_t mode, std::uint64_t panel, float x,
                            float y, float width, float height) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -937,6 +947,30 @@ GraceUiStatus pad_keyboard(GraceUiConsumer consumer, bool open, std::uint32_t mo
   }
   refused("pad_keyboard", "the mod's holder ended during the call");
   return GRACEUI_REFUSED;
+}
+
+GraceUiStatus browser_view(GraceUiConsumer consumer, GraceUiBrowserView& out) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  if (admitted(consumer, status) == 0) {
+    return status;
+  }
+  spaces::browser_view(out);
+  return GRACEUI_OK;
+}
+
+GraceUiStatus stop_serving(GraceUiConsumer consumer) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  if (admitted(consumer, status) == 0) {
+    return status;
+  }
+  status = spaces::stop();
+  if (status == GRACEUI_REFUSED) {
+    refused("stop_serving", "the game's GraceUI serves every mod's pages: only a process that called "
+                            "GraceUI_ServeOnly ends it");
+  } else if (status == GRACEUI_FAULT) {
+    log_line("stop_serving: GraceUI did not end in 5 s");
+  }
+  return status;
 }
 
 GraceUiStatus set_world_state(GraceUiConsumer consumer, std::uint32_t flags) noexcept {
@@ -1019,7 +1053,7 @@ GraceUiStatus wake_event(GraceUiConsumer consumer, void*& event) noexcept {
 
 GraceUiStatus describe_hotkey(GraceUiConsumer consumer, std::uint32_t id, GraceUiHotkeyBinding& out) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -1049,7 +1083,7 @@ GraceUiStatus describe_hotkey(GraceUiConsumer consumer, std::uint32_t id, GraceU
 
 GraceUiStatus set_hotkey_enabled(GraceUiConsumer consumer, std::uint32_t id, bool enabled) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }
@@ -1065,7 +1099,7 @@ GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::
                               std::uint32_t pad_chord, std::string_view action, std::string_view name,
                               std::string_view opens, std::uint32_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
-  const std::uint32_t owner = admitted(consumer, status);
+  const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {
     return status;
   }

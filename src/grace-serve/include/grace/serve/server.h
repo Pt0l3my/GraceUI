@@ -147,6 +147,8 @@ struct ServerStats {
   std::size_t threads = 0;     // the server's threads alive: 2 while it runs, 0 once stopped
   std::size_t http = 0;        // open plain HTTP connections
   std::size_t websockets = 0;  // WebSockets awaiting their hello or open
+  std::size_t tabs = 0;        // this PC's browser tabs welcomed and connected; no paired device's (D408)
+  std::int64_t tab_left_ms = 0;  // when the last of them left, on the steady clock; 0 while none has
   std::size_t sockets = 0;     // every socket the server holds open, listeners and its wake included
   bool files_ready = false;    // the worker has read and checked the web files
   bool files_ok = false;       // and every one passed

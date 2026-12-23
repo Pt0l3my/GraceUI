@@ -146,6 +146,8 @@ static struct {
   uint32_t pointer_shape;  /* set_pointer_shape's, GRACEUI_POINTER_ARROW at each grant (ABI 1.19) */
   uint32_t menu_open;      /* open_page granted (ABI 1.20): GraceUI's menu open on menu_page */
   char menu_page[65];
+  uint32_t serve_only;     /* as after GraceUI_ServeOnly (ABI 1.22, D408) */
+  GraceUiBrowserView view; /* what browser_view answers, its size aside */
   uint32_t pointer_at;     /* 1 if the grant named where its pointer starts (GRACEUI_INPUT_POINTER_AT) */
   float pointer_x;
   float pointer_y;
@@ -195,7 +197,7 @@ static const struct {
     {GRACEUI_CAP_PAGE_KEYS, 13},      {GRACEUI_CAP_LOG, 14},            {GRACEUI_CAP_PANEL_BOUNDS, 15},
     {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},       {GRACEUI_CAP_PICTURE_BYTES, 18},
     {GRACEUI_CAP_POINTER, 19},
-    {GRACEUI_CAP_OPEN_PAGE, 20},      {GRACEUI_CAP_NOTICE_KEYS, 21},
+    {GRACEUI_CAP_OPEN_PAGE, 20},      {GRACEUI_CAP_NOTICE_KEYS, 21},     {GRACEUI_CAP_BROWSER_VIEW, 22},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -207,7 +209,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 83), GRACEUI_VERSION_PACK(0, 2, 87), GRACEUI_VERSION_PACK(0, 2, 100),
     GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129), GRACEUI_VERSION_PACK(0, 2, 136),
     GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139), GRACEUI_VERSION_PACK(0, 2, 140),
-    GRACEUI_VERSION_PACK(0, 2, 147),
+    GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -299,6 +301,27 @@ static MockMod* mod_of(GraceUiConsumer consumer) {
 
 /* The common gate of a slot that names a mod, as GraceUI's: refused from inside an on_present callback, not connected
  * for an unknown handle, inactive in the notice-only mode unless the slot still works there. GRACEUI_OK to go on. */
+/* The slots that work where there is no game (ABI 1.22, D408). */
+static int serves(uint32_t slot) {
+  switch (slot) {
+    case GRACEUI_MOCK_DISCONNECT:
+    case GRACEUI_MOCK_REGISTER_PAGES:
+    case GRACEUI_MOCK_PUBLISH:
+    case GRACEUI_MOCK_POLL:
+    case GRACEUI_MOCK_ANSWER:
+    case GRACEUI_MOCK_SET_WORLD_STATE:
+    case GRACEUI_MOCK_LOG:
+    case GRACEUI_MOCK_WAKE_EVENT:
+    case GRACEUI_MOCK_ANSWER_TILE:
+    case GRACEUI_MOCK_FORGET_PICTURES:
+    case GRACEUI_MOCK_BROWSER_VIEW:
+    case GRACEUI_MOCK_STOP_SERVING:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 static GraceUiStatus gate(uint32_t slot, GraceUiConsumer consumer, MockMod** mod, int works_inactive) {
   GraceUiStatus status;
   ensure_ready();
@@ -314,6 +337,9 @@ static GraceUiStatus gate(uint32_t slot, GraceUiConsumer consumer, MockMod** mod
   }
   if (g.inactive != 0 && !works_inactive) {
     return GRACEUI_INACTIVE;
+  }
+  if (g.serve_only && !serves(slot)) {
+    return GRACEUI_INACTIVE; /* no game to draw over or to take input from (D408) */
   }
   return GRACEUI_OK;
 }
@@ -481,6 +507,15 @@ static uint32_t mock_has_cap(const char* name, uint64_t name_length) {
   uint32_t has;
   ensure_ready();
   has = (uint32_t)has_cap_named(name, name_length);
+  if (has && g.serve_only) {
+    static const char* const kServed[] = {GRACEUI_CAP_PAGES, GRACEUI_CAP_TILES, GRACEUI_CAP_WORLD_STATE,
+                                          GRACEUI_CAP_WAKE,  GRACEUI_CAP_LOG,   GRACEUI_CAP_BROWSER_VIEW};
+    size_t i;
+    has = 0;
+    for (i = 0; i < sizeof kServed / sizeof kServed[0]; ++i) {
+      has |= strlen(kServed[i]) == name_length && memcmp(kServed[i], name, (size_t)name_length) == 0 ? 1u : 0u;
+    }
+  }
   record(GRACEUI_MOCK_HAS_CAP, has, 0, 0, has, name, within(name, name_length, GRACEUI_CAPS_MAX));
   return has;
 }
@@ -1989,6 +2024,37 @@ uint32_t graceui_mock_pictures(GraceUiConsumer consumer) {
   return count;
 }
 
+static GraceUiStatus mock_browser_view(GraceUiConsumer consumer, GraceUiBrowserView* view) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_BROWSER_VIEW, consumer, &mod, 0);
+  if (status == GRACEUI_OK && (view == NULL || !fits(view->size, sizeof(GraceUiBrowserView)))) {
+    status = GRACEUI_REFUSED;
+  }
+  if (status == GRACEUI_OK) {
+    GraceUiBrowserView out = g.view;
+    out.size = view->size;
+    out.serve_only = g.serve_only;
+    memcpy(view, &out, view->size < sizeof out ? view->size : sizeof out);
+  }
+  record(GRACEUI_MOCK_BROWSER_VIEW, status, consumer, 0, 0, NULL, 0);
+  return status;
+}
+
+static GraceUiStatus mock_stop_serving(GraceUiConsumer consumer) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_STOP_SERVING, consumer, &mod, 0);
+  if (status == GRACEUI_OK && !g.serve_only) {
+    status = GRACEUI_REFUSED; /* the game's GraceUI serves every mod's pages */
+  }
+  if (status == GRACEUI_OK) {
+    g.inactive = GRACEUI_INACTIVE_STOPPED;
+    g.view.port = 0;
+    g.view.tabs = 0;
+  }
+  record(GRACEUI_MOCK_STOP_SERVING, status, consumer, 0, 0, NULL, 0);
+  return status;
+}
+
 static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 0) return (uint32_t)offsetof(GraceUiApi1, set_caret);
   if (minor <= 3) return (uint32_t)offsetof(GraceUiApi1, describe_hotkey);
@@ -2003,6 +2069,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 17) return (uint32_t)offsetof(GraceUiApi1, take_capture);
   if (minor == 18) return (uint32_t)offsetof(GraceUiApi1, set_input_wants);
   if (minor == 19) return (uint32_t)offsetof(GraceUiApi1, open_page);
+  if (minor <= 21) return (uint32_t)offsetof(GraceUiApi1, browser_view);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -2067,6 +2134,10 @@ static void build_table(void) {
     t->set_pointer_shape = mock_set_pointer_shape;
   }
   if (g.minor >= 20) t->open_page = mock_open_page;
+  if (g.minor >= 22) {
+    t->browser_view = mock_browser_view;
+    t->stop_serving = mock_stop_serving;
+  }
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2099,6 +2170,7 @@ void graceui_mock_reset(void) {
   g.minor = GRACEUI_ABI1_MINOR;
   caps_for_minor();
   g.input_answer = GRACEUI_INPUT_GRANTED;
+  g.view.idle_ms = GRACEUI_NO_TAB_YET;
   g.ready = 1;
   build_table();
 }
@@ -2143,6 +2215,18 @@ void graceui_mock_set_caps(const char* caps) {
 void graceui_mock_set_inactive(uint32_t reason) {
   ensure_ready();
   g.inactive = reason;
+}
+
+void graceui_mock_set_serve_only(uint32_t on) {
+  ensure_ready();
+  g.serve_only = on != 0;
+}
+
+void graceui_mock_set_browser_view(uint32_t port, uint32_t tabs, uint64_t idle_ms) {
+  ensure_ready();
+  g.view.port = port;
+  g.view.tabs = tabs;
+  g.view.idle_ms = idle_ms;
 }
 
 void graceui_mock_fail_next(uint32_t slot, GraceUiStatus status) {

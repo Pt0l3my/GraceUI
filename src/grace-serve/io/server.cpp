@@ -299,6 +299,8 @@ ServerStats Engine::stats() const noexcept {
   stats.threads = threads_.load();
   stats.http = stat_http_.load();
   stats.websockets = stat_websockets_.load();
+  stats.tabs = stat_tabs_.load();
+  stats.tab_left_ms = stat_tab_left_ms_.load();
   stats.sockets = stat_sockets_.load();
   stats.files_ready = files_ready_.load();
   stats.files_ok = files_ok_.load();
@@ -541,6 +543,7 @@ void Engine::loop() {
     }
     std::size_t open_http = 0;
     std::size_t open_websockets = 0;
+    std::size_t tabs = 0;
     std::size_t sockets = 1 + (listeners_[0].open() ? 1 : 0) + (listeners_[1].open() ? 1 : 0);
     std::size_t network_sockets = 0;
     for (const io::Socket& listener : network_) {
@@ -555,6 +558,7 @@ void Engine::loop() {
         ++sockets;
         open_http += slot->http ? 1 : 0;
         open_websockets += slot->websocket ? 1 : 0;
+        tabs += slot->websocket && slot->phase == Connection::Phase::open && !slot->network ? 1 : 0;
         device_connections += slot->network && slot->paired ? 1 : 0;
         if (slot->network && slot->paired && slot->phase == Connection::Phase::open && connected_count < connected.size()) {
           connected[connected_count++] = slot->device;
@@ -579,6 +583,10 @@ void Engine::loop() {
     stat_device_connections_ = device_connections;
     stat_http_ = open_http;
     stat_websockets_ = open_websockets;
+    if (tabs == 0 && stat_tabs_.load() != 0) {
+      stat_tab_left_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+    }
+    stat_tabs_ = tabs;
     stat_sockets_ = sockets;
   }
 }

@@ -20,6 +20,7 @@ enum class Inactive : std::uint32_t {
   anti_cheat = GRACEUI_INACTIVE_ANTI_CHEAT,
   host_failed = GRACEUI_INACTIVE_HOST_FAILED,
   render_dead = GRACEUI_INACTIVE_RENDER_DEAD,
+  stopped = GRACEUI_INACTIVE_STOPPED,
 };
 
 // A connect request whose strings are GraceUI's own copies, not yet checked.
