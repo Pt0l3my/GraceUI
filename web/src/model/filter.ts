@@ -132,9 +132,11 @@ export function visible(rows: readonly Json[], spec: FilterBarSpec, state: Filte
 }
 
 /** The rows shown, put together by the words of one of their members (1.34, D409): the groups in the order the space's
- *  rows first give them, whatever shows, and each group's rows in the order they had. A row with no such words is in a
- *  group with none, which has no heading. */
-export function grouped(rows: readonly Json[], order: readonly number[], member: string): { words: string; rows: number[] }[] {
+ *  rows first give them, whatever shows, and each group's rows in the order they had. The rows with no
+ *  such words have no heading, and come first: after another group they would read as its own. */
+export function grouped(
+  rows: readonly Json[], order: readonly number[], member: string,
+): { words: string; rows: number[] }[] {
   const of = (index: number) => {
     const row = rows[index];
     return typeof row === "object" && row !== null && !Array.isArray(row) ? words(row, member) : "";
@@ -148,5 +150,6 @@ export function grouped(rows: readonly Json[], order: readonly number[], member:
   for (const index of order) {
     groups.get(of(index))?.push(index);
   }
-  return [...groups].flatMap(([w, held]) => (held.length > 0 ? [{ words: w, rows: held }] : []));
+  const out = [...groups].flatMap(([w, held]) => (held.length > 0 ? [{ words: w, rows: held }] : []));
+  return [...out.filter((g) => g.words === ""), ...out.filter((g) => g.words !== "")];
 }

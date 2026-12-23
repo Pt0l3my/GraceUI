@@ -5242,7 +5242,7 @@ TEST_CASE("a master list under headings: its rows together, the choice moving ov
                               {"headings", "Something"}, {"part", i % 2 == 0 ? "Every evening" : "Bad weather"},
                               {"about", Json::array({i % 4 == 0 ? "Flame" : "Glass", "Stores"})}});
   }
-  guides["rows"][39]["part"] = "";  // in no part: no heading over it
+  guides["rows"][39]["part"] = "";  // in no part: first, and no heading over it
   view.set_topic("lantern.guides", guides);
   DisplayList list;
   const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
@@ -5251,13 +5251,14 @@ TEST_CASE("a master list under headings: its rows together, the choice moving ov
     const Item* item = item_with(list, words);
     return item != nullptr ? item->rect.y : -1.0f;
   };
-  CHECK(shown("Every evening") > 0);
+  CHECK(shown("Guide 39") > 0);
+  CHECK(shown("Guide 39") < shown("Every evening"));
   CHECK(shown("Every evening") < shown("Guide 0"));
   CHECK(shown("Guide 0") < shown("Guide 2"));
   CHECK(item_with(list, "Guide 1") == nullptr);  // its part begins after twenty rows, out of the list's sight
   // Down the whole list: every row once, in the order they stand, each in sight as it is chosen, its heading with the
   // first of a part.
-  REQUIRE(move_to(view, "item:lantern.guides/g0"));
+  REQUIRE(move_to(view, "item:lantern.guides/g39"));
   std::vector<std::string> order;
   for (int i = 0; i < 60; ++i) {
     lay();
@@ -5277,10 +5278,11 @@ TEST_CASE("a master list under headings: its rows together, the choice moving ov
     press(view, Key::down);
   }
   REQUIRE(order.size() == 40);
-  CHECK(order[1] == "item:lantern.guides/g2");
-  CHECK(order[20] == "item:lantern.guides/g1");
-  CHECK(order[39] == "item:lantern.guides/g39");
-  CHECK(view.chosen() == "g39");
+  CHECK(order[1] == "item:lantern.guides/g0");
+  CHECK(order[2] == "item:lantern.guides/g2");
+  CHECK(order[21] == "item:lantern.guides/g1");
+  CHECK(order[39] == "item:lantern.guides/g37");
+  CHECK(view.chosen() == "g37");
   // Its filter offers each value of the lists once, and keeps the rows that hold the one chosen.
   for (int i = 0; i < 60 && view.focused() != "filter:master:lantern.guides/f0"; ++i) {
     press(view, Key::up);

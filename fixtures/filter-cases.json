@@ -86,9 +86,9 @@
      "expect": [], "narrowed": true}
   ],
   "groups": [
-    {"name": "the groups in the order of the space's rows, each one's rows as they were", "member": "post",
+    {"name": "the groups in the order of the space's rows, each one's rows as they were, those in none first", "member": "post",
      "order": [0, 1, 2, 3, 4, 6],
-     "expect": [["North light", [0, 2]], ["Harbour wall", [1, 4]], ["Store room", [3]], ["", [6]]]},
+     "expect": [["", [6]], ["North light", [0, 2]], ["Harbour wall", [1, 4]], ["Store room", [3]]]},
     {"name": "a sort goes on inside each group, and never moves one; a group with nothing shown is not there",
      "member": "post", "order": [4, 1, 2, 0], "expect": [["North light", [2, 0]], ["Harbour wall", [4, 1]]]},
     {"name": "no row has the member: one group, with no words", "member": "nowhere", "order": [1, 0],

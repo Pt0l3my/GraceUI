@@ -7179,8 +7179,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float full = std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
       return rail_fit < 1.0f ? std::max(std::min(full, std::round(28 * s)), std::floor(full * rail_fit)) : full;
     };
-    // A rail that would run past the display's foot takes lower rows, none under 28 px (D406, D409): with a long category
-    // open, a Steam Deck's was one row too tall and its last entry stood half off the screen.
+    // A rail that would run past the display's foot takes lower rows, none under 28 px (D406, D409): with a long
+    // category open, a Steam Deck's was one row too tall and its last entry stood half off the screen.
     {
       float tall = 0;
       for (const RailEntry& e : rail_) {

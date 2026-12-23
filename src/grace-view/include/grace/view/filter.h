@@ -51,8 +51,8 @@ std::vector<std::size_t> visible_rows(const protocol::Json& rows, const protocol
                                       const FilterState& state);
 
 // The rows shown, put together by the words of one of their members (1.34, D409): the groups in the order the space's
-// rows first give them, whatever shows, and each group's rows in the order they had. A row with no such words is in a
-// group with none, which has no heading.
+// rows first give them, whatever shows, and each group's rows in the order they had. The rows with
+// no such words have no heading, and come first: after another group they would read as its own.
 struct RowGroup {
   std::string words;
   std::vector<std::size_t> rows;

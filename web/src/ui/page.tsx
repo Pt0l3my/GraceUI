@@ -456,7 +456,7 @@ function MasterList({ space, page, master, body, current, paged }: {
             {groups.map((g, n) => {
               const from = groups.slice(0, n).reduce((sum, one) => sum + one.rows.length, 0);
               const options = rows.slice(from, from + g.rows.length).map((one, i) => option(one, from + i));
-              const headId = domId("group", space, page.id, g.words);
+              const headId = domId("group", space, page.id, String(n));
               return g.words === "" ? options : (
                 <li key={`group ${g.words}`} role="none">
                   <ul role="group" aria-labelledby={headId} class="master__group">

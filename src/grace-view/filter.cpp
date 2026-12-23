@@ -205,6 +205,7 @@ std::vector<RowGroup> grouped(const Json& rows, const std::vector<std::size_t>& 
     }
   }
   std::erase_if(out, [](const RowGroup& group) { return group.rows.empty(); });
+  std::stable_partition(out.begin(), out.end(), [](const RowGroup& group) { return group.words.empty(); });
   return out;
 }
 
