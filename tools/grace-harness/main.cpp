@@ -12799,10 +12799,10 @@ void run_pairing(const std::wstring& dll) {
 
 // ---- D408: a process that is not the game.
 
-void write_settings(const std::wstring& dll, const grace::protocol::Json& values) {
+void write_settings(const std::wstring& dll, const grace::protocol::Json& whole) {
   const std::wstring file = settings_file_of(dll);
   CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
-  const std::string text = grace::protocol::Json{{"graceui_settings", 1}, {"values", values}}.dump(2);
+  const std::string text = whole.dump(2);
   const HANDLE out = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (out == INVALID_HANDLE_VALUE) {
     fatal("the settings file could not be written");
@@ -12868,7 +12868,14 @@ void run_serve_only(const std::wstring& dll) {
   SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", std::to_wstring(port).c_str());
   // The player's file, as the game left it: the browser view off there, other devices let in, the menu on another key.
   const Json left{{"dashboard.enabled", false}, {"dashboard.lan", true}, {"hotkeys.menu", "F6"}};
-  write_settings(dll, left);
+  // Two values no GraceUI writes (D413): the flag as words, and a binding whose key is a number, each left out alone.
+  const auto bound = [](const char* key) {
+    return Json{{"mod", "elsewhere"}, {"action", "open"}, {"key", key}, {"chord", 0u}};
+  };
+  write_settings(dll, {{"graceui_settings", 1},
+                             {"values", left},
+                             {"no_game_yet", "yes"},
+                             {"hotkey_bindings", {bound("F7"), {{"mod", "elsewhere"}, {"action", "bad"}, {"key", 7}}}}});
   const std::wstring file = settings_file_of(dll);
   const std::wstring user = file.substr(0, file.find_last_of(L'\\') + 1);
   DeleteFileW((user + L"graceui-dashboard.log").c_str());
@@ -12918,6 +12925,78 @@ void run_serve_only(const std::wstring& dll) {
   const std::string scale = answered(*tab, 1, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.5}});
   const std::string lan = answered(*tab, 2, "settings.set", Json{{"key", "dashboard.lan"}, {"value", false}});
   const bool home = home_listening(port);
+  // A button of the mod's page, heard through the C++ wrapper, whose poll asked for hotkeys once, which no game has.
+  tab->send_json(Json{{"v", 1}, {"t", "cmd"}, {"space", "demo"}, {"id", 3}, {"name", "bell.hush"},
+                      {"args", {{"on", true}}}});
+  const graceui::Api api(served.table);
+  std::vector<char> frame(GRACEUI_FRAME_FROM_PAGE_MAX);
+  GraceUiEvent event{};
+  GraceUiStatus polled = GRACEUI_OK;
+  bool heard = false;
+  for (int i = 0; i < 150 && !heard && polled == GRACEUI_OK; ++i) {
+    polled = api.poll(served.consumer, event, frame.data(), frame.size());
+    heard = polled == GRACEUI_OK && event.kind == GRACEUI_EVENT_COMMAND &&
+            std::string_view(frame.data(), static_cast<std::size_t>(event.frame_length)).find("bell.hush") !=
+                std::string_view::npos;
+    if (event.kind == GRACEUI_EVENT_NONE) {
+      Sleep(20);
+    }
+  }
+  check(heard, "serve only: a page's button reaches the mod through the C++ wrapper", "poll: %s; the command %s",
+        status_name(polled), heard ? "came" : "NEVER CAME");
+
+  // The game writes the file while this program serves (D413): a hotkey bound anew, and later that a game has run. What a
+  // tab changes then is written with both as the game left them.
+  const auto kept_at = [&](double scale) {
+    Json now;
+    for (int i = 0; i < 300; ++i) {
+      now = kept_settings(dll);
+      if (now.is_object() && now.contains("values") && now["values"].value("ui.scale", 0.0) == scale) {
+        break;
+      }
+      Sleep(20);
+    }
+    return now;
+  };
+  const auto key_kept = [](const Json& kept) {
+    return kept.contains("hotkey_bindings") && !kept["hotkey_bindings"].empty()
+               ? kept["hotkey_bindings"][0].value("key", std::string("none")) : std::string("none");
+  };
+  Json by_game = kept_at(1.5);
+  const bool words_out = !by_game.contains("no_game_yet");
+  by_game["hotkey_bindings"] = Json::array({bound("F8")});
+  by_game["no_game_yet"] = true;
+  write_settings(dll, by_game);
+  const std::string second = answered(*tab, 4, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.35}});
+  const Json first_kept = kept_at(1.35);
+  by_game = first_kept;
+  by_game["hotkey_bindings"] = Json::array({bound("F9")});
+  by_game.erase("no_game_yet");
+  write_settings(dll, by_game);
+  const std::string third = answered(*tab, 5, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.2}});
+  const Json second_kept = kept_at(1.2);
+  check(words_out && second == "ok" && key_kept(first_kept) == "F8" && first_kept.value("no_game_yet", Json()) == true &&
+            third == "ok" && key_kept(second_kept) == "F9" && !second_kept.contains("no_game_yet"),
+        "serve only: what the game wrote meanwhile stays, its hotkeys and that it has run",
+        "a flag in words %s; a change: %s, the key %s, no game yet: %s; the game's next, then a change: %s, the key %s, no "
+        "game yet: %s",
+        words_out ? "left out" : "KEPT", second.c_str(), key_kept(first_kept).c_str(),
+        first_kept.contains("no_game_yet") ? "yes" : "no", third.c_str(), key_kept(second_kept).c_str(),
+        second_kept.contains("no_game_yet") ? "yes" : "no");
+
+  // A program with the file open keeps GraceUI's from taking its place: what was changed is written once it lets go.
+  const HANDLE holder = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+  const std::string fourth = answered(*tab, 6, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.4}});
+  Sleep(1500);
+  const Json meanwhile = kept_settings(dll);
+  CloseHandle(holder);
+  const Json third_kept = kept_at(1.4);
+  const bool held = meanwhile.is_object() && meanwhile["values"].value("ui.scale", 0.0) == 1.2;
+  check(holder != INVALID_HANDLE_VALUE && fourth == "ok" && held && third_kept["values"].value("ui.scale", 0.0) == 1.4,
+        "serve only: a change made while a program has the settings file open is kept once it lets go",
+        "the change: %s; the file while it was open: %s; after: ui.scale %.2f", fourth.c_str(),
+        held ? "as it was" : "REPLACED", third_kept["values"].value("ui.scale", 0.0));
   tab.reset();
   const GraceUiBrowserView gone = until_tabs(0);
   Sleep(1500);
@@ -12945,7 +13024,7 @@ void run_serve_only(const std::wstring& dll) {
   Sleep(1500);
   const std::vector<unsigned char> log_now = read_file(user + L"graceui-dashboard.log");
   Json expected = left;
-  expected["ui.scale"] = 1.5;
+  expected["ui.scale"] = 1.4;
   const auto unordered = [](const Json& values) { return nlohmann::json::parse(values.dump()); };  // as sets of keys
   check(stopped == GRACEUI_OK && took < 3000 && free && kept.is_object() &&
             unordered(kept["values"]) == unordered(expected) &&
@@ -12960,6 +13039,30 @@ void run_serve_only(const std::wstring& dll) {
   DeleteFileW((user + L"graceui-dashboard.log").c_str());
   DeleteFileW(file.c_str());
   SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
+
+  // Refused in the game's own program, by its name and by the short one Windows may give it (D408, D413).
+  const std::wstring folder = folder_of_this_program() + L"as-the-game\\";
+  CreateDirectoryW(folder.c_str(), nullptr);
+  const std::wstring game = folder + L"eldenring.exe";
+  const bool copied = CopyFileW(this_program().c_str(), game.c_str(), FALSE) != FALSE;
+  wchar_t shorter[MAX_PATH] = {};
+  const DWORD length = GetShortPathNameW(game.c_str(), shorter, MAX_PATH);
+  const bool has_short = length != 0 && length < MAX_PATH && std::wcschr(shorter, L'~') != nullptr;
+  std::fflush(stdout);
+  const int by_name = copied ? run_child(dll, L"serve-only-refused", game) : -1;
+  const int by_short = copied && has_short ? run_child(dll, L"serve-only-refused", shorter) : by_name;
+  DeleteFileW(game.c_str());
+  RemoveDirectoryW(folder.c_str());
+  check(copied && by_name == 0 && by_short == 0, "serve only: refused in the game's own program, whatever name it has",
+        "by its name: %d; by its short name (%s): %d", by_name, has_short ? "tried" : "this volume gives none", by_short);
+}
+
+// run_serve_only's child, a copy of this program under the game's own name.
+void run_serve_only_refused(const std::wstring& dll) {
+  const HMODULE module = LoadLibraryW(dll.c_str());
+  const auto serve_only = module != nullptr ? function_of<GraceUiServeOnlyFn>(module, "GraceUI_ServeOnly") : nullptr;
+  const GraceUiStatus asked = serve_only != nullptr ? serve_only() : GRACEUI_FAULT;
+  check(asked == GRACEUI_REFUSED, "serve only: refused in the game's own program", "asked: %s", status_name(asked));
 }
 
 // The closed game's program, in a process of its own (run_closed_then_game's child): it serves, and once told to it
@@ -15707,6 +15810,8 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"serve-only") {
     std::printf("-- scenario: a program that is not the game: the pages served alone, a tab, its end (D408)\n");
     run_serve_only(dll);
+  } else if (scenario == L"serve-only-refused") {
+    run_serve_only_refused(dll);
   } else if (scenario == L"closed-program") {
     run_closed_program(dll);
   } else if (scenario == L"closed-then-game") {

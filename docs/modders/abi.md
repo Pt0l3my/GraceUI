@@ -528,7 +528,8 @@ A mod may show its pages while the game is closed, from a program of its own (D4
 from the player's `Game\GraceUI` folder by its full path, and before anything in the process asks for a table calls
 **`GraceUI_ServeOnly()`** (type `GraceUiServeOnlyFn`, found with `GetProcAddress`: an older GraceUI has none). The first
 `GraceUI_RequestApi` then starts the server alone: no window is waited for, nothing is hooked or drawn, and the
-anti-cheat check runs as ever.
+anti-cheat check runs as ever. Build with the headers of GraceUI 0.2.154 or later: the C++ wrapper's `poll` before it
+answered `GRACEUI_NOT_YET` where there are no hotkeys (D411).
 
 | `GraceUI_ServeOnly` answers | When |
 |---|---|

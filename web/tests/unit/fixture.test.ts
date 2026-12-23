@@ -146,3 +146,15 @@ test("a file command (G28): sent with its file, the demo space counts its keeper
   assert.deepEqual(plain, { ok: false, error: "invalid_value", detail: "This takes a file: add it with its button." });
   transport.close();
 });
+
+test("a switch's command publishes its state as asked: a quick switch's, and one in a page's header alone", () => {
+  const data = structuredClone(space("demo"));
+  data.pages.quick = [];  // the bell's switch is in the overview's header too (D256)
+  const played = new FixtureSpace(data);
+  const { answer, publish } = played.handle("bell.hush", { on: true });
+  assert.equal(answer.ok, true);
+  assert.equal(publish.length, 1);
+  assert.equal((publish[0] as State).topic, "lantern.status");
+  assert.equal(((publish[0] as State).body as { hushed?: boolean }).hushed, true);
+  assert.equal(played.handle("bell.hush", {}).answer.ok, false);
+});
