@@ -3188,3 +3188,27 @@ past one frame. Your K39 is built too: the scoped graph.
 - **For EldenNet.** Nothing to change. ABI 1.21 and protocol 1.32 are unchanged, and nothing in game changes. The space
   check also names a button that breaks a word at 390 or 320 px, a title that does at 390, and a table wider than its
   card; it looks at a flow's steps too, and runs its parts side by side, so it takes less time.
+
+## 180. Payloads as a list across the page (2026-12-22, D399 to D401; 0.2.149, protocol 1.33, ABI 1.21 unchanged)
+
+- **The owner's wish** (2026-12-22): "the payloads page could be improved, it needs to be more compact and not wasting
+  its own space. Can you display payloads as list with speeds, times, etc?" GraceUI now has what that page needs; the
+  page and its data are yours.
+- **The page.** `ai.payloads` loses its `master` and has one section, "Calls", with one block: a `table` on the calls'
+  list topic with `row_detail = { family = "payload", key = "id" }` and a `filter_bar` (job, how it ended; sorted by
+  time, in all or first words). A row opens its call under it. The family and its members stay as they are.
+- **The list's body.** Columns: call (`tag` the job, `tag_tone`, `dot` how it ended), speaker, model, first words and in
+  all (`numeric`, each with a `tone`), tokens (`numeric`), ended (`tone`), time. The tone's words are the row's own
+  members, one of `moss`, `ember`, `rot`, `glint`, `gold` and `kind1` to `kind6`; what counts as slow is yours to say.
+- **The call's document.** Put `{"column": true}` before the first "Received", and what was sent and what came back
+  stand side by side. An older GraceUI ignores it.
+- **The floor.** `row_detail` is protocol 1.33's, so the page data builds with `--minor 33`, and an older GraceUI
+  refuses it (D331).
+- **AI › Requests** could take the same tones for its times and its ended words, with nothing else changed.
+- **The menu's marks in game** are drawn: your 58 stored layouts change in the lines of a section's fold, a row's
+  mark, a filter's arrows, the switcher's and a related page's arrow, in the time sliders' tracks, and where a column of
+  words follows a numeric one. No words are cut short by it.
+- **Anti-cheat with no answer** (your K427, D401). GraceUI follows your rule: a module list Windows refuses is asked
+  for again for up to 200 ms, and with none still GraceUI shows notices only that session. `connect` answers inactive
+  (anti-cheat), the reason you already know. The refused snapshot of the processes and the 60 s re-check follow it too.
+- ABI 1.21 is unchanged.
