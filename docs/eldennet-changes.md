@@ -3353,5 +3353,8 @@ change; what follows is what its pages gain, and what its stored layouts will sh
 - **Your editors** (D424): a choice, a pick, a number or a switch on its field's own line; the reference is the words of
   a choice that is not set ("As shipped: On"), with your `reference_label`; the state, Save and Check stay at the top
   while the fields are read, in both views. In the structure dump the editor's stops are in the same order as before.
+- **Two of your fake-game cases** press one ↓ too many now: `launcher-eldennet-graceui-editor` (nine to the notes' field
+  are eight, for the lone Profile tab has no stop) and `launcher-eldennet-graceui-ai` (twenty to Memory's provider are
+  nineteen). With that both pass on 0.2.157, at 2f650c6d's pages.
 - **A page's lone tab** has no stop (D423). **A time** from two minutes up is shown in minutes and typed in seconds
   (D421): your settings in `s` need no change.
