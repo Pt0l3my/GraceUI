@@ -1824,10 +1824,17 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return { top: r.top, right: r.right, middle: (r.top + r.bottom) / 2, width: r.width };
       });
       const railOpen = async (open: boolean) => {
-        if ((await page.locator(".rail[data-collapsed]").count() === 0) !== open) {
-          await page.locator(".rail button[aria-label*='rail']").first().click();
+        // A new width closes or opens it by itself a moment later, so what it is counts once it has stayed so.
+        for (let tries = 0, held = 0; held < 4; ++tries) {
+          assert.ok(tries < 200, `the rail does not stay ${open ? "open" : "closed"}`);
+          if ((await page.locator(".rail[data-collapsed]").count() === 0) === open) {
+            ++held;
+          } else {
+            held = 0;
+            await page.locator(".rail button[aria-label*='rail']").first().click();
+          }
+          await new Promise((done) => setTimeout(done, 50));
         }
-        await (open ? page.locator(".rail:not([data-collapsed])") : page.locator(".rail[data-collapsed]")).waitFor();
       };
       const apart = async (where: string) => {
         const past = await page.locator("main .filter-bar__part").evaluateAll((parts) => parts.map((part) =>
@@ -1842,6 +1849,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         await apart(`the keepers' at ${width} px`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
+      await railIs(page, false);  // open again by itself, before anything presses its button
       await openFromRail(page, "records", "demo.handbook");
       await page.locator(".master .filter-bar select").first().waitFor();
       for (const width of [1440, 1210, 1024, 390]) {
@@ -1855,6 +1863,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         }
       }
       await page.setViewportSize({ width: 1440, height: 900 });
+      await railIs(page, false);
       await openFromRail(page, "records", "demo.lightings");
       await page.locator("select[data-scope]").waitFor();
       for (const [width, open] of [[1440, true], [1210, true], [1210, false], [1024, false], [820, false]] as const) {
