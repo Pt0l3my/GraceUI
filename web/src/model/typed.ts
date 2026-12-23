@@ -3,7 +3,7 @@
 // field opens with, and what a typed text becomes, a value the settings store will take or the words that refuse it.
 // Both follow fixtures/typed-cases.json (web/tests/unit/typed.test.ts and grace-view's typed_tests.cpp).
 import type { Json, Setting } from "../protocol.ts";
-import { fixed, formatValue, gridDecimals, roundHalfAway } from "./format.ts";
+import { fixed, gridDecimals, roundHalfAway, withUnit } from "./format.ts";
 
 /** The most a slider's field holds (typed.h's kTypedNumberMax). */
 export const TYPED_NUMBER_MAX = 32;
@@ -29,15 +29,16 @@ function trimmed(text: string): string {
   return text.slice(a, b);
 }
 
+/** The bounds in words: in the unit that is typed, so "600 s" and not "10 min". */
 function boundsWords(s: Setting): string {
   if (s.min !== undefined && s.max !== undefined) {
-    return `Type a number from ${formatValue(s, s.min)} to ${formatValue(s, s.max)}.`;
+    return `Type a number from ${withUnit(s, s.min)} to ${withUnit(s, s.max)}.`;
   }
   if (s.min !== undefined) {
-    return `Type a number of ${formatValue(s, s.min)} or more.`;
+    return `Type a number of ${withUnit(s, s.min)} or more.`;
   }
   if (s.max !== undefined) {
-    return `Type a number of ${formatValue(s, s.max)} or less.`;
+    return `Type a number of ${withUnit(s, s.max)} or less.`;
   }
   return "Type a number.";
 }

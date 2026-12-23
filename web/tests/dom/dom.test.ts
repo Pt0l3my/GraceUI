@@ -2706,6 +2706,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const demo = structuredClone(space("demo"));
     const lamps = demo.pages.pages.find((p) => p.id === "demo.lamps")!;
     lamps.tabs = lamps.tabs!.slice(0, 1);
+    const sentence = { kind: "component", component: "computed_sentence", topic: "lantern.lamp" };
+    const sections = lamps.tabs[0]!.sections as unknown as JsonObject[];
+    (sections[0]!.blocks as JsonObject[]).push({ ...sentence, props: { empty: "No note for this lamp yet." } });
+    sections.push({ id: "now", title: "Just now", blocks: [sentence] });  // nothing now: not drawn at all
     const topics = demo.topics as { [topic: string]: JsonObject };
     const keepers = structuredClone(topics["lantern.keepers"]) as { rows: JsonObject[] };
     keepers.rows.forEach((row) => { row.post = ""; });
@@ -2729,6 +2733,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(shape, [true, 6]);
       assert.equal(await columns(), (await kv.evaluate((e) => e.getBoundingClientRect().width / 1.25)) >= 864 ? 2 : 1);
       assert.equal(await page.locator("main [role=tablist]").count(), 0);
+      assert.equal(await page.locator("main .card", { hasText: "Just now" }).count(), 0);
       const empty = await page.locator("main .empty").first().evaluate((e) => [e.getBoundingClientRect().height / 1.25,
         getComputedStyle(e).textAlign === "center"]);
       assert.ok((empty[0] as number) <= 26 && empty[1] === false, `one line: ${empty.join(" ")}`);

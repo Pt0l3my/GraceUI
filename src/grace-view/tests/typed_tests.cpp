@@ -59,6 +59,20 @@ TEST_CASE("a typed number: taken on its step within its bounds, or refused in wo
   }
 }
 
+TEST_CASE("a number is written with its unit, whole seconds from two minutes up in minutes and hours (D421)") {
+  const Json cases = shared_cases();
+  std::map<std::string, Setting> settings;
+  for (const Json& spec : cases["settings"]) {
+    grace::protocol::DecodeError e;
+    REQUIRE(grace::protocol::decode(spec, settings[spec["key"].get<std::string>()], "setting", e));
+  }
+  REQUIRE(cases["written"].size() >= 12);
+  for (const Json& c : cases["written"]) {
+    CHECK(format_number(settings.at(c["setting"].get<std::string>()), c["value"].get<double>()) ==
+          c["words"].get<std::string>());
+  }
+}
+
 TEST_CASE("a slider's field opens with its value at its step's decimals, without its unit (D266)") {
   Setting s;
   s.type = grace::protocol::SettingType::number;

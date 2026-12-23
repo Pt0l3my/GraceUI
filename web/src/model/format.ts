@@ -94,6 +94,13 @@ function longSeconds(n: number): string {
   return [h > 0 ? `${h} h` : "", min > 0 ? `${min} min` : "", s > 0 ? `${s} s` : ""].filter((w) => w !== "").join(" ");
 }
 
+/** A number and its unit as they are typed, a word's after a space: "2.5 s", "600 s", "1.25×". */
+export function withUnit(s: Setting, n: number): string {
+  const first = (s.unit ?? "").charCodeAt(0);
+  const word = first >= 97 && first <= 122;  // a unit that is a word takes a space
+  return fixed(n, gridDecimals(s)) + (word ? " " : "") + (s.unit ?? "");
+}
+
 /** A value as the views write it ("2.5 s", "1.05×", "On", a choice's label, "Set"). */
 export function formatValue(s: Setting, v: Json | undefined): string {
   switch (s.type) {
@@ -103,16 +110,7 @@ export function formatValue(s: Setting, v: Json | undefined): string {
     case "number":
     case "duration_s": {
       const n = typeof v === "number" ? v : 0;
-      if (s.unit === "s" && n >= 120 && Number.isInteger(n)) {
-        return longSeconds(n);
-      }
-      let out = fixed(n, gridDecimals(s));
-      if (s.unit !== undefined) {
-        const first = s.unit.charCodeAt(0);
-        const word = s.unit.length > 0 && first >= 97 && first <= 122;  // a unit that is a word takes a space
-        out += (word ? " " : "") + s.unit;
-      }
-      return out;
+      return s.unit === "s" && n >= 120 && n < 1e9 && Number.isInteger(n) ? longSeconds(n) : withUnit(s, n);
     }
     case "choice":
       for (const c of s.choices ?? []) {

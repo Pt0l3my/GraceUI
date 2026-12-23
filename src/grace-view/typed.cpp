@@ -50,18 +50,23 @@ std::string long_seconds(long long n) {
   return out;
 }
 
-}  // namespace
-
-std::string format_number(const Setting& s, double n) {
-  if (s.unit && *s.unit == "s" && n >= 120 && n < 1e9 && n == std::floor(n)) {
-    return long_seconds(static_cast<long long>(n));
-  }
+// A number and its unit as they are typed, a word's after a space: "2.5 s", "600 s", "1.25×".
+std::string with_unit(const Setting& s, double n) {
   std::string out = plain_number(s, n);
   if (s.unit) {
     const bool word = !s.unit->empty() && (*s.unit)[0] >= 'a' && (*s.unit)[0] <= 'z';
     out += (word ? " " : "") + *s.unit;
   }
   return out;
+}
+
+}  // namespace
+
+std::string format_number(const Setting& s, double n) {
+  if (s.unit && *s.unit == "s" && n >= 120 && n < 1e9 && n == std::floor(n)) {
+    return long_seconds(static_cast<long long>(n));
+  }
+  return with_unit(s, n);
 }
 
 namespace {
@@ -76,16 +81,16 @@ std::string_view trimmed(std::string_view text) {
   return text;
 }
 
-// The bounds in words, as a refusal says them.
+// The bounds in words, as a refusal says them: in the unit that is typed, so "600 s" and not "10 min".
 std::string bounds_words(const Setting& s) {
   if (s.min_ && s.max_) {
-    return "Type a number from " + format_number(s, *s.min_) + " to " + format_number(s, *s.max_) + ".";
+    return "Type a number from " + with_unit(s, *s.min_) + " to " + with_unit(s, *s.max_) + ".";
   }
   if (s.min_) {
-    return "Type a number of " + format_number(s, *s.min_) + " or more.";
+    return "Type a number of " + with_unit(s, *s.min_) + " or more.";
   }
   if (s.max_) {
-    return "Type a number of " + format_number(s, *s.max_) + " or less.";
+    return "Type a number of " + with_unit(s, *s.max_) + " or less.";
   }
   return "Type a number.";
 }
