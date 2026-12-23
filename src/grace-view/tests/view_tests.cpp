@@ -4775,6 +4775,102 @@ TEST_CASE("an opened row's document stands in two columns where each has room, o
   CHECK(item_with(list, "Answered")->rect.x == item_with(list, "Sent")->rect.x);
 }
 
+TEST_CASE("an open row's line stays at the page's top while its document is read past it, and closes it (D407)") {
+  PageView view = loaded("demo", "demo.log");
+  view.set_topic("lantern.signals", Json::parse(kSignals));
+  DisplayList list;
+  const Viewport port{1920, 1080, 1.0f};
+  const auto lay = [&] { view.layout(port, test::fonts(), list); };
+  const std::string id = "drawer:lantern.signals/s2";
+  const auto open = [&] {
+    lay();
+    REQUIRE((view.focused() == id || move_to(view, id)));
+    press(view, Key::activate);
+    Json doc = Json::parse(kSignal);
+    std::string lines;
+    for (int i = 0; i < 300; ++i) {
+      lines += "LINE " + std::to_string(i) + "\n";
+    }
+    doc["blocks"][1]["code"] = lines;
+    view.set_topic("lantern.signal/s2", doc);
+    lay();
+  };
+  // Words in sight: a row above the page's top is still in the list, cut by its clip.
+  const auto seen = [&](std::string_view words) {
+    std::vector<Item> found;
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::text && words_of(list, item) == words &&
+          item.rect.y >= list.clips[item.clip].y && item.rect.y < list.clips[item.clip].bottom()) {
+        found.push_back(item);
+      }
+    }
+    return found;
+  };
+  open();
+  CHECK(seen("Name yourself").size() == 1);
+  // Read down past it: the focus stays on the row, and its line is under the labels, all its cells on it.
+  for (int i = 0; i < 6; ++i) {
+    press(view, Key::down);
+    lay();
+  }
+  REQUIRE(view.focused() == id);
+  REQUIRE(view.scroll() > 1500);
+  REQUIRE(seen("First flash").size() == 1);
+  REQUIRE(seen("Name yourself").size() == 1);
+  const Rect label = seen("First flash")[0].rect;
+  const Rect line = seen("Name yourself")[0].rect;
+  CHECK(line.y > label.bottom());
+  CHECK(line.y < label.bottom() + 40);
+  REQUIRE(seen("2.9 s").size() == 1);
+  CHECK(seen("2.9 s")[0].rect.y == line.y);
+  CHECK(seen("The Low Tide").size() == 1);
+  const PageView::Bounds bar = view.bounds_of(id);
+  CHECK(bar.row.y < line.y);
+  CHECK(bar.row.bottom() > line.bottom());
+  // It is in sight, so Enter closes it at once, and its row comes back under the labels.
+  press(view, Key::activate);
+  lay();
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s2"));
+  CHECK(view.focused() == id);
+  REQUIRE(seen("Name yourself").size() == 1);
+  CHECK(seen("Name yourself")[0].rect.y > seen("First flash")[0].rect.bottom());
+  // So does a press on it, with the page turned by the wheel; what it covers takes none.
+  open();
+  view.pointer(Pointer{Pointer::Kind::wheel, 900, 600, -30});
+  lay();
+  REQUIRE(seen("Name yourself").size() == 1);
+  const PageView::Bounds again = view.bounds_of(id);
+  REQUIRE(again.row.h > 0);
+  view.pointer(Pointer{Pointer::Kind::press, again.row.x + 200, again.row.y + again.row.h / 2});
+  view.pointer(Pointer{Pointer::Kind::release, again.row.x + 200, again.row.y + again.row.h / 2});
+  lay();
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s2"));
+  CHECK(view.bounds_of(id).row.h > 0);
+  // The document's end takes it away: nothing of it over the rows after.
+  Json longer = Json::parse(kSignals);
+  for (int i = 0; i < 40; ++i) {
+    Json row = longer["rows"][1];
+    row["id"] = "more" + std::to_string(i);
+    row["signal"] = "Another " + std::to_string(i);
+    longer["rows"].push_back(row);
+  }
+  view.set_topic("lantern.signals", longer);
+  open();
+  bool pushed = false;  // up out of its place by the document's end
+  for (int i = 0; i < 400 && !pushed; ++i) {
+    // Quickly to the document's end, then a little at a time.
+    view.pointer(Pointer{Pointer::Kind::wheel, 900, 600, seen("Storm by morning").empty() ? -1.0f : -0.1f});
+    lay();
+    const std::vector<Item> next = seen("Storm by morning");
+    const std::vector<Item> own = seen("Name yourself");
+    if (!next.empty() && !own.empty()) {
+      CHECK(next[0].rect.y > own[0].rect.y + 20);
+      pushed = pushed || own[0].rect.y < line.y;
+    }
+  }
+  CHECK(pushed);
+}
+
 TEST_CASE("a cell's words, its dot and its tag take the tones its row names, and no other word is a colour (D400)") {
   PageView view = loaded("demo", "demo.log");
   view.set_topic("lantern.signals", Json::parse(kSignals));
@@ -4961,6 +5057,226 @@ std::size_t count_shape(const DisplayList& l, Shape shape) {
 }
 
 }  // namespace
+
+TEST_CASE("an open row is known by its document's key, so rows before it never open another (D405)") {
+  PageView view = loaded_changed("demo", "demo.log", [](Json& pages) {
+    for (Json& page : pages["pages"]) {
+      for (Json& section : page.contains("sections") ? page["sections"] : page["none"]) {
+        for (Json& block : section["blocks"]) {
+          if (block.contains("row_detail")) {
+            block["row_detail"]["key"] = "call";
+          }
+        }
+      }
+      page.erase("none");
+    }
+  });
+  Json signals = Json::parse(kSignals);
+  for (Json& row : signals["rows"]) {
+    row["call"] = row["id"];
+    row.erase("id");
+  }
+  view.set_topic("lantern.signals", signals);
+  laid_out(view);
+  REQUIRE(move_to(view, "drawer:lantern.signals/s2"));
+  press(view, Key::activate);
+  CHECK(has(view.component_topics(), "lantern.signal/s2"));
+  Json newer = signals["rows"][0];
+  newer["call"] = "s9";
+  newer["signal"] = "A new one";
+  signals["rows"].insert(signals["rows"].begin(), newer);
+  view.set_topic("lantern.signals", signals);
+  laid_out(view);
+  CHECK(has(view.component_topics(), "lantern.signal/s2"));
+  CHECK_FALSE(has(view.component_topics(), "lantern.signal/s9"));
+  CHECK(view.focused() == "drawer:lantern.signals/s2");
+}
+
+TEST_CASE("a press is on what the player saw there, whatever came before it was drawn again (D405)") {
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", kKeepers);
+  laid_out(view);
+  const PageView::Bounds second = view.bounds_of("row:lantern.keepers/k2/dismiss");
+  REQUIRE(second.row.w > 0);
+  // A row comes before the others, and the press before the next layout.
+  Json more = kKeepers;
+  Json fresh = kKeepers["rows"][0];
+  fresh["id"] = "k0";
+  fresh["name"] = "Wren Holt";
+  more["rows"].insert(more["rows"].begin(), fresh);
+  view.set_topic("lantern.keepers", more);
+  const auto press_at = [&](const PageView::Bounds& at) {
+    return view.pointer(Pointer{Pointer::Kind::press, at.control.x + at.control.w / 2, at.control.y + at.control.h / 2});
+  };
+  CHECK(press_at(second).kind == Action::Kind::none);  // it asks first
+  CHECK(view.focused() == "row:lantern.keepers/k2/dismiss");
+  const Action sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["id"] == "k2");
+  // Its row gone meanwhile: a press there is on nothing, not on the row that took its place.
+  laid_out(view);
+  const PageView::Bounds third = view.bounds_of("row:lantern.keepers/k3/dismiss");
+  REQUIRE(third.row.w > 0);
+  more["rows"].erase(3);
+  view.set_topic("lantern.keepers", more);
+  view.set_topic("lantern.keepers", more);  // and again: still what was seen
+  const std::string before = view.focused();
+  CHECK(press_at(third).kind == Action::Kind::none);
+  CHECK(view.focused() == before);
+  // A category's press closes another's pages: a press on one of those in the same wake reads no further than the rail.
+  PageView wide = loaded("demo", "demo.log");
+  laid_out(wide);
+  const PageView::Bounds last = wide.bounds_of("rail:demo.year");
+  const PageView::Bounds other = wide.bounds_of("rail:lanterns");
+  REQUIRE(last.row.w > 0);
+  REQUIRE(other.row.w > 0);
+  for (const PageView::Bounds& at : {other, last, other, last}) {
+    wide.pointer(Pointer{Pointer::Kind::press, at.row.x + at.row.w / 2, at.row.y + at.row.h / 2});
+  }
+  CHECK(wide.page().rfind("demo.", 0) == 0);
+}
+
+TEST_CASE("nothing out of sight is pressed, an update before the press or not (D383, D405)") {
+  PageView view = loaded("demo", "demo.keepers");
+  Json many = kKeepers;
+  for (int i = 0; i < 60; ++i) {
+    Json row = kKeepers["rows"][0];
+    row["id"] = "more" + std::to_string(i);
+    many["rows"].push_back(row);
+  }
+  view.set_topic("lantern.keepers", many);
+  laid_out(view);
+  REQUIRE(move_to(view, "row:lantern.keepers/k1/dismiss"));
+  laid_out(view);
+  view.pointer(Pointer{Pointer::Kind::wheel, 900, 600, -12});
+  laid_out(view);
+  many["rows"][0]["post"] = "Elsewhere";
+  view.set_topic("lantern.keepers", many);
+  press(view, Key::activate);  // it only brings the row back in sight
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);  // asked for now
+  CHECK(press(view, Key::activate).kind == Action::Kind::command);
+}
+
+TEST_CASE("a row's document is let go of when it is no longer shown, and never while it is (D405)") {
+  const auto keyed = [](Json& pages) {
+    for (Json& page : pages["pages"]) {
+      if (page.contains("sections")) {
+        for (Json& section : page["sections"]) {
+          for (Json& block : section["blocks"]) {
+            if (block.contains("row_detail")) {
+              block["row_detail"]["key"] = "call";
+            }
+          }
+        }
+      }
+    }
+  };
+  PageView view = loaded_changed("demo", "demo.log", keyed);
+  Json signals = Json::parse(kSignals);
+  signals["rows"][0]["call"] = "c1";
+  signals["rows"][1]["call"] = "c2";
+  signals["rows"][2]["call"] = "c3";
+  view.set_topic("lantern.signals", signals);
+  laid_out(view);
+  // Closed and opened again before the host looks: the watch never changed, so nothing is sent again.
+  REQUIRE(move_to(view, "drawer:lantern.signals/c1"));
+  press(view, Key::activate);
+  view.set_topic("lantern.signal/c1", Json::parse(kSignal));
+  CHECK(shows(laid_out(view), "NAME YOURSELF."));
+  press(view, Key::activate);
+  press(view, Key::activate);
+  CHECK(shows(laid_out(view), "NAME YOURSELF."));
+  // Closed by Esc, or by leaving the page: its next opening waits for the newest.
+  press(view, Key::back);
+  laid_out(view);
+  press(view, Key::activate);
+  CHECK_FALSE(shows(laid_out(view), "NAME YOURSELF."));
+  view.set_topic("lantern.signal/c1", Json::parse(kSignal));
+  CHECK(shows(laid_out(view), "NAME YOURSELF."));
+  REQUIRE(view.open("demo.keepers"));
+  laid_out(view);
+  REQUIRE(view.open("demo.log"));
+  laid_out(view);
+  REQUIRE(move_to(view, "drawer:lantern.signals/c1"));
+  press(view, Key::activate);
+  CHECK(has(view.component_topics(), "lantern.signal/c1"));
+  CHECK_FALSE(shows(laid_out(view), "NAME YOURSELF."));
+}
+
+TEST_CASE("a document's word wider than its line breaks, and a link in a row's document is its words (D405)") {
+  PageView view = loaded("demo", "demo.log");
+  view.set_topic("lantern.signals", Json::parse(kSignals));
+  laid_out(view);
+  REQUIRE(move_to(view, "drawer:lantern.signals/s2"));
+  press(view, Key::activate);
+  const std::string address = "https://lamps.invalid/" + std::string(200, 'a') + "\u00e9" + std::string(200, 'b');
+  view.set_topic("lantern.signal/s2", Json{{"title", "Long"}, {"blocks", Json::array({
+      Json{{"paragraph", "Sent from " + address + " at dusk"}}, Json{{"column", true}},
+      Json{{"paragraph", "THE SECOND COLUMN"}}})}});
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  const Item* second = item_with(list, "THE SECOND COLUMN");
+  REQUIRE(second != nullptr);
+  std::string joined;
+  bool dusk = false;
+  for (const Item& item : list.items) {
+    if (item.shape != Shape::text) {
+      continue;
+    }
+    const std::string words(words_of(list, item));
+    if (words.find("aaaa") != std::string::npos || words.find("bbbb") != std::string::npos) {
+      joined += words;
+      CHECK(item.rect.right() <= second->rect.x);
+    }
+    dusk = dusk || words.find("at dusk") != std::string::npos;
+  }
+  CHECK(joined.find(address) != std::string::npos);  // all of it, no character cut in two
+  CHECK(dusk);
+}
+
+TEST_CASE("the top's end names the menu's own key as the player set it, and none to a pad (D406)") {
+  PageView view = loaded("demo", "demo.log");
+  CHECK(shows(laid_out(view), "F5  Close"));
+  view.set_close_key("Insert");
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "Insert  Close"));
+  CHECK_FALSE(shows(dump, "F5  Close"));
+  view.set_pad_mode(true);
+  CHECK_FALSE(shows(laid_out(view), "Insert  Close"));
+}
+
+TEST_CASE("a rail with a long category open fits a small display, its last entry whole (D406)") {
+  for (const auto& [w, h, s] : {std::tuple{1280.0f, 800.0f, 1.35f}, {1280.0f, 720.0f, 1.35f}, {1920.0f, 1080.0f, 1.0f}}) {
+    for (const bool pad : {false, true}) {
+      PageView view = loaded_changed("demo", "demo.log", [](Json& pages) {
+        const Json* log = nullptr;
+        for (const Json& page : pages["pages"]) {
+          log = page["id"] == "demo.log" ? &page : log;
+        }
+        Json copy = *log;
+        for (int i = 0; i < 5; ++i) {
+          copy["id"] = "demo.more" + std::to_string(i);
+          copy["title"] = "More " + std::to_string(i);
+          pages["pages"].push_back(copy);
+          pages["categories"].back()["pages"].push_back(copy["id"]);
+        }
+      });
+      view.set_pad_mode(pad);
+      DisplayList list;
+      view.layout(Viewport{w, h, s}, test::fonts(), list);
+      for (const PageView::Element& e : view.structure()) {
+        if (e.name.rfind("rail:", 0) == 0) {
+          const PageView::Bounds at = view.bounds_of(e.name);
+          CAPTURE(e.name);
+          CAPTURE(h);
+          CAPTURE(pad);
+          CHECK(at.row.h >= std::floor(32 * s));
+          CHECK(at.row.bottom() <= h);
+        }
+      }
+    }
+  }
+}
 
 TEST_CASE("each edit has its own number, and its field's box once laid out (D275: Steam's keyboard follows it)") {
   PageView view = loaded("graceui", "graceui.menu");

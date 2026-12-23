@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <functional>
 #include <optional>
+#include <unordered_map>
 
 namespace grace::view {
 namespace {
@@ -1147,6 +1148,8 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
 // ---- Loading and focus.
 
 bool PageView::load(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings, std::string& why) {
+  hits_.clear();
+  row_families_.clear();
   pages_ = pages;
   settings_ = settings.settings;
   by_key_.clear();
@@ -1168,6 +1171,10 @@ bool PageView::load(const protocol::SpacePages& pages, const protocol::SettingsD
             continue;
           }
           for (const protocol::PageBlock& block : *blocks) {
+            if (block.row_detail && std::find(row_families_.begin(), row_families_.end(), block.row_detail->family) ==
+                                        row_families_.end()) {
+              row_families_.push_back(block.row_detail->family);
+            }
             for (const std::string& key : block.keys.value_or(std::vector<std::string>{})) {
               if (by_key_.find(key) == by_key_.end()) {
                 why = page.id + " names " + key + ", which is not a setting of the space";
@@ -1374,6 +1381,7 @@ const Json& PageView::value(std::string_view key) const {
 }
 
 void PageView::set_rail(RailContext context) {
+  keep_aim();
   context_ = std::move(context);
   rebuild();
   rail_focus_ = rail_index_of_page();
@@ -1616,8 +1624,7 @@ void PageView::master_changed() {
     const auto at = chosen_.find(current().id);
     if (at != chosen_.end() &&
         std::none_of(rows.begin(), rows.end(), [&](const auto& row) { return row.first == at->second; })) {
-      topics_.erase(m->detail + "/" + at->second);
-      chosen_.erase(at);
+      chosen_.erase(at);  // its member goes with the next layout (forget_members)
     }
     if (master_focus_pending_ && scope_ == Scope::page) {
       // Opened before the list had a row, and no key has moved focus since: the first row, as an open with rows gives.
@@ -2743,7 +2750,93 @@ Action PageView::follow(const RailLink& link) const {
   return action;
 }
 
+void PageView::keep_aim() {
+  if (aim_kept_ || hits_.empty()) {
+    return;
+  }
+  aim_kept_ = true;
+  unseen_ = scope_ == Scope::page && focus_unseen() ? name_of(Scope::page, page_focus_) : std::string();
+  aimed_.clear();
+  aimed_.reserve(hits_.size());
+  const std::vector<std::string> on_rail = names_of(Scope::rail);
+  const std::vector<std::string> on_page = names_of(Scope::page);
+  for (const Hit& h : hits_) {
+    const std::vector<std::string>* of = h.scope == Scope::rail ? &on_rail : h.scope == Scope::page ? &on_page : nullptr;
+    aimed_.push_back(of != nullptr && h.index < of->size() ? (*of)[h.index] : std::string());
+  }
+}
+
+void PageView::aim_again() {
+  if (!aim_kept_) {
+    return;
+  }
+  std::unordered_map<std::string, std::size_t> on_rail;
+  std::unordered_map<std::string, std::size_t> on_page;
+  const auto place = [&](Scope scope, std::unordered_map<std::string, std::size_t>& at) {
+    std::vector<std::string> names = names_of(scope);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      at.emplace(std::move(names[i]), i);
+    }
+  };
+  place(Scope::rail, on_rail);
+  if (page_ == aimed_page_) {  // on another page nothing of this one's is meant
+    place(Scope::page, on_page);
+  }
+  for (std::size_t i = 0; i < hits_.size() && i < aimed_.size(); ++i) {
+    Hit& h = hits_[i];
+    if (h.scope != Scope::rail && h.scope != Scope::page) {
+      continue;
+    }
+    const auto& at = h.scope == Scope::rail ? on_rail : on_page;
+    const auto found = at.find(aimed_[i]);
+    h.index = found != at.end() ? found->second : kNone;  // gone: a press there is on nothing
+  }
+}
+
+// Every element's name, one that comes twice told apart by its turn.
+std::vector<std::string> PageView::names_of(Scope scope) const {
+  const std::size_t count = scope == Scope::rail ? rail_.size() : focus_.size();
+  std::vector<std::string> names;
+  names.reserve(count);
+  std::unordered_map<std::string, std::size_t> turns;
+  for (std::size_t i = 0; i < count; ++i) {
+    std::string name = name_of(scope, i);
+    if (const std::size_t turn = turns[name]++; turn > 0) {
+      name += "\n" + std::to_string(turn);
+    }
+    names.push_back(std::move(name));
+  }
+  return names;
+}
+
+void PageView::forget_members() {
+  std::vector<std::string> families = row_families_;
+  if (const protocol::PageMaster* m = master(); m != nullptr) {
+    families.push_back(m->detail);
+  }
+  std::optional<std::vector<std::string>> wanted;  // asked for only if a member of one is held
+  const auto sweep = [&](auto& held, const std::string& prefix) {
+    for (auto at = held.lower_bound(prefix); at != held.end() && at->first.rfind(prefix, 0) == 0;) {
+      if (!wanted) {
+        wanted = component_topics();
+      }
+      at = std::find(wanted->begin(), wanted->end(), at->first) == wanted->end() ? held.erase(at) : std::next(at);
+    }
+  };
+  for (const std::string& family : families) {
+    sweep(topics_, family + "/");
+    sweep(pending_, family + "/");
+  }
+  held_new_ = pending_.empty() ? 0 : held_new_;
+}
+
 void PageView::rebuild() {
+  keep_aim();
+  build_stops();
+  aim_again();
+}
+
+void PageView::build_stops() {
   using Kind = RailEntry::Kind;
   stops_.clear();  // where they are is the next layout's word (D383)
   // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
@@ -2998,7 +3091,7 @@ void PageView::rebuild() {
                                     }))) {
               // The row itself first, where its table has drawer columns and it fills one: Enter opens its drawer
               // (D256, D262).
-              focus_.push_back({FocusKind::drawer, cell_base(block) + "/" + drawer_key(row, r), r, &block});
+              focus_.push_back({FocusKind::drawer, cell_base(block) + "/" + row_key(block, row, r), r, &block});
             }
             if (sw != nullptr) {
               const std::string id = row.is_object() ? cell_words(row, (*sw)["key"].get<std::string>()) : std::string();
@@ -3452,6 +3545,9 @@ Action PageView::pointer_body(const Pointer& in) {
     return {};
   }
   const Hit target = *hit;
+  if (target.index == kNone || (target.scope == Scope::rail && target.index >= rail_.size())) {
+    return {};  // what was drawn there has gone since (D405)
+  }
   follow_ = true;
   if (target.scope == Scope::rail) {
     scope_ = Scope::rail;
@@ -3796,7 +3892,7 @@ std::vector<PageView::Element> PageView::structure() const {
         } else if (f.kind == FocusKind::drawer) {
           e.label = named_by_row("Details", table, row);
           if (drawer_open_.count(cell_base(*f.block)) == 0 ||
-              drawer_open_.at(cell_base(*f.block)) != drawer_key(row, f.index)) {
+              drawer_open_.at(cell_base(*f.block)) != row_key(*f.block, row, f.index)) {
             e.state.emplace_back("closed");
           }
         } else {
@@ -4242,9 +4338,6 @@ void PageView::choose(const std::string& key) {
   const protocol::PageMaster* m = master();
   if (m == nullptr || chosen() == key) {
     return;
-  }
-  if (const std::string was = chosen(); !was.empty()) {
-    topics_.erase(m->detail + "/" + was);  // the last row's member: not drawn again from what it was
   }
   chosen_[current().id] = key;
   const std::string focused_name = focused();
@@ -5743,11 +5836,16 @@ std::string PageView::open_member(const protocol::PageBlock& block) const {
   }
   const Json& rows = (*table)["rows"];
   for (std::size_t r = 0; r < rows.size(); ++r) {
-    if (drawer_key(rows[r], r) == open->second) {
+    if (row_key(block, rows[r], r) == open->second) {
       return row_member(block, rows[r]);
     }
   }
   return {};
+}
+
+std::string PageView::row_key(const protocol::PageBlock& block, const Json& row, std::size_t index) {
+  const std::string member = row_member(block, row);
+  return !member.empty() ? member.substr(member.find('/') + 1) : drawer_key(row, index);
 }
 
 std::string PageView::drawer_key(const Json& row, std::size_t index) {
@@ -6152,7 +6250,11 @@ bool PageView::read_on(int way, bool followed) {
 
 // Whether the focused stop is out of the page's sight, above or below, as the last layout had it.
 bool PageView::focus_unseen() const {
-  if (stops_.size() != focus_.size() || page_focus_ >= stops_.size() || !stops_[page_focus_].laid || room_.h <= 0) {
+  if (stops_.empty() && !unseen_.empty()) {
+    return name_of(Scope::page, page_focus_) == unseen_;  // the page changed since: as it was seen last (D405)
+  }
+  if (stops_.size() != focus_.size() || page_focus_ >= stops_.size() || !stops_[page_focus_].laid || room_.h <= 0 ||
+      page_focus_ == pinned_stop_) {
     return false;
   }
   return stops_[page_focus_].bottom <= scroll_ || stops_[page_focus_].top >= scroll_ + room_.h;
@@ -6575,16 +6677,12 @@ Action PageView::input_body(const Input& in) {
           const std::size_t slash = f.id.rfind('/');
           const std::string base = f.id.substr(0, slash);
           const std::string key = f.id.substr(slash + 1);
-          const std::string was = f.block != nullptr ? open_member(*f.block) : std::string();
           const auto open = drawer_open_.find(base);
           if (open != drawer_open_.end() && open->second == key) {
             drawer_open_.erase(open);
           } else {
             drawer_open_[base] = key;
             opened("drawer:" + f.id);
-          }
-          if (!was.empty()) {
-            topics_.erase(was);  // no longer watched: not drawn again from what it was (D400)
           }
           return {};
         }
@@ -6771,6 +6869,7 @@ Action PageView::input_body(const Input& in) {
 // ---- Layout (§3.6, §3.16, §4.2, §4.7).
 
 void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList& out) {
+  forget_members();
   for (auto& [topic, seen] : feeds_) {
     seen.drawn = false;
   }
@@ -6846,8 +6945,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     out.clips.push_back(Rect{0, 0, W, H});
     // Where the pointer acts (§5.5): each focusable element, within the clip it is drawn in.
     hits_.clear();
+    aimed_.clear();
+    aim_kept_ = false;
+    aimed_page_ = page_;
+    unseen_.clear();
     segment_rects_.clear();
     stops_.assign(focus_.size(), Stop{});
+    pinned_stop_ = kNone;
+    Rect pinned_line{};  // where that stop's line is drawn again (D407)
     master_over_ = false;
     caret_rect_ = {};
     edit_box_ = {};
@@ -7028,14 +7133,26 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     y += std::round(line_height(TypeRole::display_md, s) + 16 * s);
     // The rail's foot, pinned to its bottom under a rule (§4.2.2's foot): the space's own foot categories, with the open
     // one's pages (D248), then GraceUI's links (D79); below the rest where the rail is too short to keep them apart.
+    float rail_fit = 1.0f;
     const auto entry_h = [&](const RailEntry& e) {
       const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
                               : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
                                                                 : nullptr;
       const bool is_page = e.nested() || (other != nullptr && !other->category);
       // Pad mode forces 44 px rows (§5.4; D242 left them to v1.0's accessibility pass, D288).
-      return std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
+      const float full = std::round((pad_mode_ ? size::row : is_page ? size::rail_page : size::rail_category) * s);
+      return rail_fit < 1.0f ? std::max(std::min(full, std::round(32 * s)), std::floor(full * rail_fit)) : full;
     };
+    // A rail that would run past the display's foot takes lower rows, none under 32 px (D406): with a long category
+    // open, a Steam Deck's was one row too tall and its last entry stood half off the screen.
+    {
+      float tall = 0;
+      for (const RailEntry& e : rail_) {
+        tall += narrow && e.nested() ? 0.0f : entry_h(e);
+      }
+      const float room = H - pad - y;
+      rail_fit = tall > room && tall > 0 ? room / tall : 1.0f;
+    }
     std::size_t first_foot = rail_.size();
     for (std::size_t i = 0; i < rail_.size() && first_foot == rail_.size(); ++i) {
       if (rail_[i].kind == RailEntry::Kind::foot ||
@@ -7209,7 +7326,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     if (scope_ == Scope::top && top_focus_ == kTopSearch) {
       c.focused(search);
     }
-    const char* close_hint = "F5  Close";
+    const std::string close_hint = pad_mode_ || close_key_.empty() ? std::string() : close_key_ + "  Close";
     const float close_w = c.width(close_hint, TypeRole::ui_sm);
     c.text(close_hint, TypeRole::ui_sm, page_x + page_w - gutter - close_w,
            std::round((bar_h - line_height(TypeRole::ui_sm, s)) / 2), close_w + 1, Colour::ink_faint);
@@ -7217,7 +7334,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // the key that closes, in the top bar's order.
     Rect quick_pill{};
     {
-      float right = page_x + page_w - gutter - close_w - std::round(24 * s);
+      float right = page_x + page_w - gutter - (close_w > 0 ? close_w + std::round(24 * s) : 0.0f);
       const auto pill = [&](std::string_view words, std::size_t stop, bool on) {
         const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
         const Rect box{right - w, search.y, w, search.h};
@@ -8716,13 +8833,43 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // A row's document is set in the small face, as the browser's is.
       const TypeRole prose = titled ? TypeRole::ui : TypeRole::ui_sm;
       std::size_t link_n = 0;
+      // How much of a word, its space apart, stands on a line of its own `w` wide: all of it, or as many whole
+      // characters as fit, one at least.
+      const auto fitting = [&](std::string_view word, TypeRole role, float w) {
+        const std::size_t bare = word.find_last_not_of(' ') + 1;
+        const auto whole = [&](std::size_t n) {  // no further than a character's end
+          while (n > 0 && n < word.size() && (static_cast<unsigned char>(word[n]) & 0xC0) == 0x80) {
+            --n;
+          }
+          return n;
+        };
+        std::size_t high = std::min<std::size_t>(bare, 1024);  // EST: no line holds more
+        if (high == bare && c.width(word.substr(0, bare), role) <= w) {
+          return word.size();
+        }
+        std::size_t low = 1;
+        while (low < high) {
+          const std::size_t mid = low + (high - low + 1) / 2;
+          if (c.width(word.substr(0, whole(mid)), role) <= w) {
+            low = mid;
+          } else {
+            high = mid - 1;
+          }
+        }
+        std::size_t n = whole(low);
+        while (n < bare && (n == 0 || (static_cast<unsigned char>(word[n]) & 0xC0) == 0x80)) {
+          ++n;
+        }
+        return n >= bare ? word.size() : n;
+      };
       // Spans from (x, y) within w; same-line words of a span drawn as one run. Answers the height.
       const auto flow = [&](const std::vector<DocSpan>& spans, float x, float w, TypeRole base) {
         const float lh = line_height(base, s);
         float cx = x;
         float cy = y;
         for (const DocSpan& sp : spans) {
-          const bool is_link = sp.style == DocSpan::Style::link && listed(sp.doc);
+          // In a row's document a link goes nowhere, so it reads as its words, as in the browser (D405).
+          const bool is_link = titled && sp.style == DocSpan::Style::link && listed(sp.doc);
           const std::string id = is_link ? topic + "/" + std::to_string(link_n++) : std::string();
           const TypeRole role = sp.style == DocSpan::Style::code ? TypeRole::num : base;
           const Colour ink = is_link ? Colour::gold_hi
@@ -8750,7 +8897,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           while (at < sp.text.size()) {
             std::size_t end = sp.text.find(' ', at);
             end = end == std::string::npos ? sp.text.size() : end + 1;
-            const std::string_view word = std::string_view(sp.text).substr(at, end - at);
+            std::string_view word = std::string_view(sp.text).substr(at, end - at);
+            // A word wider than a line, such as an address, breaks where the line ends, as in the browser (D405).
+            for (std::size_t fits = fitting(word, role, w); fits < word.size(); fits = fitting(word, role, w)) {
+              if (cx > x) {
+                flush();
+                cy += lh;
+              }
+              run_x = x;
+              run.assign(word.substr(0, fits));
+              flush();
+              cx = run_x = x;
+              cy += lh;
+              word.remove_prefix(fits);
+            }
             const float ww = c.width(word, role);
             if (cx > x && cx + c.width(word.substr(0, word.find_last_not_of(' ') + 1), role) > x + w) {
               flush();
@@ -10242,6 +10402,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             y += heads_h;
             const std::size_t rows_hits = hits_.size();
             const bool focus_before = c.focus_found;
+            // The open row's line, to draw again at the page's top while its document is read past it (D407).
+            std::function<void(const Rect&)> open_line;
+            std::string open_line_id;
+            Rect open_row{};
+            float open_end = 0;
             stop_lead = heads_h;
             // A table's rows: compact ones 36 px tall when the player chose them, but in pad mode (§3.6, D290).
             // Rows that open a document (D400) are always so, a line each, their words in the small face.
@@ -10308,7 +10473,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                     return !cell_words(line, d.first).empty();
                   });
               const std::string drawer_id =
-                  !fills_drawer ? std::string() : cell_base(block) + "/" + drawer_key(line, r);
+                  !fills_drawer ? std::string() : cell_base(block) + "/" + PageView::row_key(block, line, r);
               const auto open_at = drawer_id.empty() ? drawer_open_.end() : drawer_open_.find(cell_base(block));
               const bool drawer_shown = open_at != drawer_open_.end() && cell_base(block) + "/" + open_at->second == drawer_id;
               if (drawer_shown && !member.empty()) {
@@ -10469,8 +10634,38 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                     any = true;
                   }
                   y += any ? lh + std::round(8 * s) : 0.0f;
+                  // What the document has to press comes in sight below the row's own line, drawn again above it (D407).
+                  const bool focus_above = c.focus_found;
+                  stop_lead = heads_h + row.h;
                   draw_doc(member, dx, dw, false);
+                  stop_lead = heads_h;
+                  if (c.focus_found && !focus_above) {
+                    focus_lead = heads_h + row.h;
+                  }
                   y += std::round(4 * s);
+                  open_line_id = drawer_id;
+                  open_row = row;
+                  open_end = y;
+                  open_line = [&, r, label, label_tag, label_tones, label_tone, label_x, label_room, cells, rest,
+                               limit](const Rect& at) {
+                    const Json& held = rows[r];
+                    c.chevron(at.x + std::round(7 * s), at.y + table_row_h / 2, Facing::up, Colour::ink_mute);
+                    tagged_text(label, label_tag, lead_role, label_x,
+                                at.y + std::round((table_row_h - line_height(lead_role, s)) / 2), label_room,
+                                label_tone.value_or(Colour::ink_hi), false, label_tones);
+                    const float cell_y = at.y + std::round((table_row_h - line_height(TypeRole::ui_sm, s)) / 2);
+                    for (std::size_t k = 1; slotted && k < cells.size(); ++k) {
+                      const float w = std::min(slot_ws[k - 1] - slot_gap(k), limit - slot_xs[k - 1]);
+                      if (!cells[k].empty() && w > 0) {
+                        slot_text(cells[k], k, slot_xs[k - 1], cell_y, w,
+                                  tone_of(held, text_columns[k], "tone").value_or(Colour::ink_body),
+                                  tag_of(held, text_columns[k]), tones_of(held, text_columns[k]));
+                      }
+                    }
+                    if (!slotted) {
+                      tagged_text(rest, {}, TypeRole::ui_sm, slots_x, cell_y, limit - slots_x, Colour::ink_mute, false);
+                    }
+                  };
                 }
                 for (const auto& [column_id, column_label] : drawer_columns) {
                   const std::string value = member.empty() ? cell_words(line, column_id) : std::string();
@@ -10524,7 +10719,40 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             stop_lead = 0;
             if (c.focus_found && !focus_before) {
-              focus_lead = heads_h;
+              focus_lead = std::max(focus_lead, heads_h);
+            }
+            const auto cover = [&](const Rect& over) {  // what lies under it takes no press
+              const auto below = [&](Rect& r) {
+                const float bottom = r.bottom();
+                r.y = std::max(r.y, over.bottom());
+                r.h = std::max(0.0f, bottom - r.y);
+              };
+              for (std::size_t i = rows_hits; i < hits_.size(); ++i) {
+                below(hits_[i].rect);
+                below(hits_[i].reach);
+              }
+            };
+            const float under_heads = page_area.y + (heads_stay ? heads_h : 0.0f);
+            if (open_line && open_row.y < under_heads && open_end > page_area.y) {
+              // The open row's line stays in sight, under the columns' labels, while its document goes by below it,
+              // and closes it (D407); the document's end takes it away as the next row comes.
+              const Rect at{open_row.x, std::min(under_heads, open_end - open_row.h), open_row.w, open_row.h};
+              const Rect ground{x0 + edge, at.y, content_w - 2 * edge, at.h};
+              c.fill(ground, Colour::ground_2);
+              c.fill(at, Colour::tint_select);
+              if (hovered(at)) {
+                c.fill(at, Colour::tint_hover);
+              }
+              open_line(at);
+              c.line(at.x, at.bottom(), at.w, Colour::rule);
+              cover(at);
+              pinned_stop_ = focus_index(FocusKind::drawer, open_line_id);
+              pinned_line = at;
+              const Rect in_page = clipped(at);
+              if (in_page.w > 0 && in_page.h > 0 && pinned_stop_ != kNone) {
+                // Not through hit(): where the row is down the page stays its own place (D383).
+                hits_.push_back(Hit{in_page, {}, {}, Scope::page, pinned_stop_, 0, segment_rects_.size(), {}, in_page});
+              }
             }
             if (heads_stay && y > page_area.y) {
               // The columns' labels stay at the page's top while their rows go by under them, and leave with the last
@@ -10533,15 +10761,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               c.fill(band, Colour::ground_2);
               draw_heads(band.y);
               c.line(x0 + card_pad, band.bottom(), content_w - 2 * card_pad, Colour::rule_strong);
-              const auto below = [&](Rect& r) {
-                const float bottom = r.bottom();
-                r.y = std::max(r.y, band.bottom());
-                r.h = std::max(0.0f, bottom - r.y);
-              };
-              for (std::size_t i = rows_hits; i < hits_.size(); ++i) {
-                below(hits_[i].rect);
-                below(hits_[i].reach);
-              }
+              cover(band);
             }
             if (paged != nullptr) {
               y += draw_paging(*paged, cell_base(block), false, x0 + card_pad, y, content_w - 2 * card_pad);  // D254
@@ -11079,7 +11299,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     if (c.focus_found && focus_shown_) {
       const float off = std::round(tokens::kGrace.size.focus_offset * s);
-      const Rect ring{c.focus.x - off, c.focus.y - off, c.focus.w + 2 * off, c.focus.h + 2 * off};
+      const Rect on = scope_ == Scope::page && page_focus_ == pinned_stop_ ? pinned_line : c.focus;
+      const Rect ring{on.x - off, on.y - off, on.w + 2 * off, on.h + 2 * off};
       c.clip = scope_ == Scope::page ? 1 : 0;
       const auto ring_first = static_cast<std::uint32_t>(out.items.size());
       c.stroke(ring, Colour::gold_hi, std::round(tokens::kGrace.size.focus_width * s),

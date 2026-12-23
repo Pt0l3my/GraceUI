@@ -430,6 +430,13 @@ class PageView {
   bool pad_mode() const noexcept { return pad_mode_; }
   // ui.menu.table_rows is compact (§3.6, D290): a table's rows 36 px tall, but in pad mode, which keeps them as they are.
   void set_compact_rows(bool on) noexcept { compact_rows_ = on; }
+  // The menu's own key by its name, as the player set it ("F5"), said beside Close at the top's end; left out in pad
+  // mode, whose Close the key hints say (D406).
+  void set_close_key(std::string_view name) {
+    if (close_key_ != name) {
+      close_key_ = std::string(name);
+    }
+  }
   // ui.menu.graphs is plain (D361, D362): every space's graphs drawn as flat discs and lines, for a weaker PC.
   void set_plain_graphs(bool on) noexcept { plain_graphs_ = on; }
   // Reduce motion (§3.10): a live feed's new rows are drawn untinted (D325).
@@ -531,6 +538,14 @@ class PageView {
   const std::vector<protocol::PageSection>& sections() const;
   const protocol::Setting* setting(std::string_view key) const;
   void rebuild();  // the rail's entries and the page's focus order, after a page, tab or disclosure changes
+  void build_stops();
+  // A press is aimed at what the last layout drew (D405): before the rail or the focus order changes under it, what each
+  // hit is on is kept by name, and after it each is on the same element wherever it now is, or on nothing.
+  void keep_aim();
+  void aim_again();
+  // A row's document, or a master list's detail, no longer shown is let go of (D215, D400): its next opening waits for
+  // its newest body.
+  void forget_members();
   Action change(const protocol::Setting& setting, int direction, bool shift);
   Action set(const protocol::Setting& setting, protocol::Json value);
   Action open_index(std::size_t index, Scope scope);
@@ -610,6 +625,7 @@ class PageView {
   };
   const Hit* hit_at(float x, float y) const;
   std::string name_of(Scope scope, std::size_t index) const;
+  std::vector<std::string> names_of(Scope scope) const;
   Action slide(float x);
   std::size_t rail_index_of_page() const;
   void focus_first_control();
@@ -971,15 +987,23 @@ class PageView {
     bool laid = false;
   };
   std::vector<Stop> stops_;
+  // The stop whose line the last layout drew again at the page's top, its document open under it (D407), or none: it is
+  // in sight, wherever its row is.
+  std::size_t pinned_stop_ = static_cast<std::size_t>(-1);
   Rect room_{};
   float scroll_most_ = 0;
   float scale_ = 1;             // the last layout's effective scale
   std::vector<Hit> hits_;       // the last layout's
+  std::vector<std::string> aimed_;  // what each hit is on, by name, once something changed since that layout (D405)
+  bool aim_kept_ = false;
+  std::size_t aimed_page_ = 0;  // the page that layout drew
+  std::string unseen_;          // the focused element, if it was out of that layout's sight (D383)
   std::vector<Rect> segment_rects_;  // each choice's segments on the display, for its hit (D380)
   bool pointer_in_ = false;     // the pointer is over the menu: hover tints
   bool focus_shown_ = true;     // the focus ring is drawn (G42)
   bool pad_mode_ = false;       // the key hints as the pad's buttons (D242)
   bool compact_rows_ = false;   // ui.menu.table_rows is compact (D290)
+  std::string close_key_ = "F5";  // the menu's key (D406)
   bool plain_graphs_ = false;   // ui.menu.graphs is plain (D362)
   bool opaque_backdrop_ = false;  // the backdrop opaque: in HDR on auto, or the player's choice (D26)
   bool rail_collapsed_ = false; // the last layout's (D294)
@@ -1032,6 +1056,10 @@ class PageView {
   // table's open row shows now.
   static std::string row_member(const protocol::PageBlock& block, const protocol::Json& row);
   std::string open_member(const protocol::PageBlock& block) const;
+  // What a table's row is known by, for its drawer and its focus stop: its member's key where it opens one, so that the
+  // open one stays the same as rows come before it (D405); else drawer_key.
+  static std::string row_key(const protocol::PageBlock& block, const protocol::Json& row, std::size_t index);
+  std::vector<std::string> row_families_;  // every table's row_detail family (D400)
   std::map<std::string, std::string, std::less<>> drawer_open_;  // a table's open row drawer, by its key (D256)
   // What opened last (§3.10, D325), as "section:<page>/<section>", "advanced:<page>/<section>", "drawer:<table>/<row>",
   // "quick", "capture" or "sheet", and the serial its fade in game goes by, counted up at each opening.

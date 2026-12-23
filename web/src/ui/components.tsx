@@ -318,6 +318,56 @@ function CellWords({ row, column, lined = false }: { row: JsonObject; column: Js
   );
 }
 
+/** The open row's line again, under the columns' labels, while its document is read past it: which row it is, and its
+ * mark to close it (D407). Nothing while the row itself is in sight. */
+function OpenLine({ row, columns, name, onClose }: {
+  row: JsonObject; columns: JsonObject[]; name: string | null; onClose: (line: Element | null) => void;
+}) {
+  const here = useRef<HTMLDivElement>(null);
+  const [past, setPast] = useState(false);
+  const line = () => here.current?.closest("tr")?.previousElementSibling ?? null;
+  useLayoutEffect(() => {
+    const own = line();
+    const labels = own?.closest("table")?.querySelector<HTMLElement>("thead th");
+    if (!own || !labels) {
+      return;
+    }
+    // Below the labels as tall as they are, a pixel under them: a narrow window wraps them. The text's scale zooms the
+    // page, so its place is in the page's own pixels and the observer's margin in the window's.
+    let observer: IntersectionObserver | null = null;
+    const sized = new ResizeObserver(() => {
+      here.current?.style.setProperty("top", `${Math.max(0, labels.offsetHeight - 1)}px`);
+      const height = Math.floor(labels.getBoundingClientRect().height);
+      observer?.disconnect();
+      observer = new IntersectionObserver((seen) => {
+        const last = seen.at(-1);
+        setPast(last !== undefined && !last.isIntersecting && last.boundingClientRect.top < (last.rootBounds?.top ?? 0));
+      }, { rootMargin: `-${height}px 0px 0px 0px` });
+      observer.observe(own);
+    });
+    sized.observe(labels);
+    return () => {
+      sized.disconnect();
+      observer?.disconnect();
+    };
+  }, []);
+  const [lead, ...rest] = columns;
+  const words = rest.map((c) => text(row[text(c.id) ?? ""])).filter((w) => w !== null && w !== "");
+  return (
+    <div class="open-line" ref={here}>
+      {past && lead !== undefined && (
+        <div class="open-line__bar" onClick={() => onClose(line())}>
+          <button type="button" class="icon-button table__drawer-toggle" aria-label={name !== null ? `Close: ${name}` : "Close"}>
+            <Chevron open />
+          </button>
+          <span class="open-line__lead"><CellWords row={row} column={lead} lined /></span>
+          <span class="open-line__rest">{words.join(" · ")}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Table({ space, block, body, empty, paged, own, barKey }: {
   space: string; block: PageBlock; body: JsonObject; empty: JSX.Element;
   paged?: Paged; own?: ({ value: string; label: string }[] | null)[]; barKey?: string;
@@ -412,6 +462,14 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     return detail !== null && key !== null && memberKey(detail.family, key) ? `${detail.family}/${key}` : null;
   };
   const marked = drawerColumns.length > 0 || detail !== null;
+  // Closing the open row from deep in what stood under it: its line comes back in sight, and holds the focus (D407).
+  const shut = (line: Element | null) => {
+    setOpenRow(null);
+    requestAnimationFrame(() => {
+      line?.scrollIntoView({ block: "nearest" });
+      line?.querySelector<HTMLElement>(".table__drawer-toggle")?.focus({ preventScroll: true });
+    });
+  };
   const act = async (a: RowAction, row: JsonObject, confirmed: boolean, value?: string | number) => {
     const name = row[a.key];
     if (!named(name) || busy !== null || inert) {
@@ -569,7 +627,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                             aria-label={rowName !== null ? `Details: ${rowName}` : "Details"}
                             data-focus={`drawer:${base}/${rowKey}`}
                             data-focus-named={rowName !== null ? `Details: ${rowName}` : "Details"}
-                            onClick={() => setOpenRow(open ? null : rowKey)}>
+                            onClick={(e) => (open ? shut((e.currentTarget as Element).closest("tr")) : setOpenRow(rowKey))}>
                       <Chevron open={open} />
                     </button>
                   )}
@@ -596,6 +654,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             {open && (
               <tr class="table__drawer" id={drawerId}>
                 <td colSpan={shown.length + 1 + (actions.length > 0 && !stacked ? 1 : 0)}>
+                  {member !== null && <OpenLine row={r} columns={shown.filter(plain)} name={rowName} onClose={shut} />}
                   {drawerColumns.length > 0 && <dl class="drawer">
                     {drawerColumns.filter((c) => text(r[text(c.id) ?? ""]) !== null && text(r[text(c.id) ?? ""]) !== "")
                       .map((c) => (

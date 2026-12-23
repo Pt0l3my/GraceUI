@@ -2284,6 +2284,68 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("an open row's line stays under the labels while its document is read past it, and closes it (D407)", async () => {
+    const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.topics["lantern.signal/s2"] = { title: "Name yourself", blocks: [
+      { heading: "Sent" }, { code: Array.from({ length: 300 }, (_, i) => `LINE ${i}`).join("\n") }] };
+    const { page, close } = await fresh(spaces, { width: 1280, height: 900 });
+    try {
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await openFromRail(page, "records", "demo.log");
+        const mark = page.locator("[data-drawer='s2']");
+        const bar = page.locator(".open-line__bar");
+        const labels = page.locator(".table--opens > thead th").first();  // they stick, not their row
+        const top = async () => (await mark.boundingBox())!.y;
+        const foot = async () => { const b = (await labels.boundingBox())!; return b.y + b.height; };
+        for (const how of ["Enter", "press"]) {
+          await mark.click();
+          await page.locator(".drawer--document .doc", { hasText: "LINE 299" }).waitFor();
+          assert.equal(await bar.count(), 0, "not while its own line is in sight");
+          await page.evaluate(() => {
+            const row = document.querySelector("[data-drawer='s2']")!.closest("tr")!;
+            scrollTo(0, scrollY + row.getBoundingClientRect().top + 2000);
+          });
+          await bar.waitFor();
+          const at = (await bar.boundingBox())!;
+          assert.ok(at.y <= await foot() && at.y > await foot() - 3, `under the labels: ${at.y}, not ${await foot()}`);
+          assert.match((await bar.textContent())!, /Name yourself/);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+          const close = bar.getByRole("button", { name: /^Close: / });
+          if (how === "Enter") {
+            await close.focus();
+            await page.keyboard.press("Enter");
+          } else {
+            await bar.click();
+          }
+          await page.waitForFunction(() => document.activeElement?.getAttribute("data-drawer") === "s2");
+          assert.equal(await page.locator(".table__drawer").count(), 0);
+          assert.ok(await top() >= await foot() - 1, "its row in sight, below the labels");
+          assert.ok(await top() < 860);
+        }
+        // Read past the document's end, the line has gone with it.
+        await mark.click();
+        await page.locator(".drawer--document .doc", { hasText: "LINE 299" }).waitFor();
+        await page.evaluate(() => {
+          const doc = document.querySelector(".table__drawer")!;
+          scrollTo(0, scrollY + doc.getBoundingClientRect().bottom - 60);
+        });
+        await page.waitForTimeout(150);
+        const end = await page.evaluate(() => {
+          const line = document.querySelector(".open-line__bar");
+          return line === null ? 0 : line.getBoundingClientRect().bottom
+            - document.querySelector(".table__drawer")!.getBoundingClientRect().bottom;
+        });
+        assert.ok(end <= 1, `never past its document's end: ${end}`);
+        await page.evaluate(() => scrollTo(0, 0));
+        await mark.click();
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("an open row's document never widens its table, and stays its own as rows come before it (D405)", async () => {
     const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
     const demo = spaces.find((s) => s.pages.space === "demo")!;

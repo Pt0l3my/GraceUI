@@ -75,6 +75,25 @@ bool list_modules(HANDLE process, std::vector<HMODULE>& modules) {
   }
 }
 
+// A module's file name: from the process's list of them, else from its path.
+bool module_name(HANDLE process, HMODULE module, Name& name) noexcept {
+  wchar_t buffer[kNameUnits];
+  if (const DWORD length = GetModuleBaseNameW(process, module, buffer, kNameUnits); length != 0) {
+    name.assign(buffer, length);
+    return true;
+  }
+  const DWORD length = GetModuleFileNameW(module, buffer, kNameUnits);
+  if (length == 0 || length >= kNameUnits) {
+    return false;  // no path, or one cut short, whose end is not the name
+  }
+  std::size_t from = 0;
+  for (std::size_t i = 0; i < length; ++i) {
+    from = buffer[i] == L'\\' || buffer[i] == L'/' ? i + 1 : from;
+  }
+  name.assign(buffer + from, length - from);
+  return name.length != 0;
+}
+
 std::u16string_view module_prefix() noexcept {
 #if defined(GRACEUI_TEST_EXPORTS)
   if (g_test_names.load(std::memory_order_acquire) && g_test_prefix.length != 0) {
@@ -97,68 +116,81 @@ Found module_clause() {
   const HANDLE process = GetCurrentProcess();
   std::vector<HMODULE> modules;
   DWORD error = 0;
-  if (!ask_again([&] {
-        const bool listed = list_modules(process, modules);
-        error = listed ? 0 : GetLastError();
-        return listed;
-      })) {
-    log_line("the anti-cheat check could not list the process's modules (error %lu)",
+  bool listed = false;
+  bool hit = false;
+  // Every module named, or the list asked for again: one may be unloaded between the two, and one that stays nameless
+  // can't be told from an anti-cheat's (D405).
+  const bool told = ask_again([&] {
+    listed = list_modules(process, modules);
+    error = listed ? 0 : GetLastError();
+    bool named = listed;
+    for (std::size_t i = 0; listed && i < modules.size() && !hit; ++i) {
+      Name name;
+      if (module_name(process, modules[i], name)) {
+        hit = grace::abi::anti_cheat_module(name.view(), module_prefix());
+      } else {
+        error = GetLastError();
+        named = false;
+      }
+    }
+    return hit || named;
+  });
+  if (!told) {
+    log_line(listed ? "the anti-cheat check could not name one of the process's modules (error %lu)"
+                    : "the anti-cheat check could not list the process's modules (error %lu)",
              static_cast<unsigned long>(error));
     return Found::unknown;
   }
-  wchar_t buffer[kNameUnits];
-  Name name;
-  for (const HMODULE module : modules) {
-    const DWORD length = GetModuleBaseNameW(process, module, buffer, kNameUnits);
-    if (length == 0) {
-      continue;
-    }
-    name.assign(buffer, length);
-    if (grace::abi::anti_cheat_module(name.view(), module_prefix())) {
-      return Found::yes;
+  return hit ? Found::yes : Found::no;
+}
+
+// One entry of a snapshot of the processes, by its number; `whole` is false when Windows stopped before the end.
+bool find_process(HANDLE snapshot, DWORD id, PROCESSENTRY32W& entry, bool& whole) noexcept {
+  entry = {};
+  entry.dwSize = sizeof entry;
+  whole = true;
+  for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+    if (entry.th32ProcessID == id) {
+      return true;
     }
   }
-  return Found::no;
+  whole = GetLastError() == ERROR_NO_MORE_FILES;
+  return false;
 }
 
 Found parent_clause() {
-  HANDLE snapshot = INVALID_HANDLE_VALUE;
   DWORD error = 0;
-  if (!ask_again([&] {
-        snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        error = snapshot != INVALID_HANDLE_VALUE ? 0 : GetLastError();
-        return snapshot != INVALID_HANDLE_VALUE;
-      })) {
+  bool hit = false;
+  const bool told = ask_again([&] {
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+      error = GetLastError();
+      return false;
+    }
+    // This process is in every whole snapshot: one without it is no answer (D405).
+    PROCESSENTRY32W entry{};
+    bool whole = true;
+    bool answered = find_process(snapshot, GetCurrentProcessId(), entry, whole);
+    const DWORD parent = answered ? entry.th32ParentProcessID : 0;
+    if (answered && parent != 0) {
+      // A parent that has exited is not in the snapshot: the clause is skipped (EldenNet ARCH §5.3). Its number may
+      // have been reused by now, which can only err towards a hit.
+      if (find_process(snapshot, parent, entry, whole)) {
+        Name name;
+        name.assign(entry.szExeFile, kNameUnits);
+        hit = grace::abi::anti_cheat_parent(name.view(), parent_name());
+      } else {
+        answered = whole;
+      }
+    }
+    error = answered ? 0 : GetLastError();
+    CloseHandle(snapshot);
+    return answered;
+  });
+  if (!told) {
     log_line("the anti-cheat check could not see the parent process (error %lu)", static_cast<unsigned long>(error));
     return Found::unknown;
   }
-  const DWORD self = GetCurrentProcessId();
-  DWORD parent = 0;
-  bool found_self = false;
-  PROCESSENTRY32W entry{};
-  entry.dwSize = sizeof entry;
-  for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
-    if (entry.th32ProcessID == self) {
-      parent = entry.th32ParentProcessID;
-      found_self = true;
-      break;
-    }
-  }
-  bool hit = false;
-  if (found_self && parent != 0) {
-    // A parent that has exited is not in the snapshot: the clause is skipped (EldenNet ARCH §5.3). Its number may have
-    // been reused by now, which can only err towards a hit.
-    Name name;
-    entry.dwSize = sizeof entry;
-    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
-      if (entry.th32ProcessID == parent) {
-        name.assign(entry.szExeFile, kNameUnits);
-        hit = grace::abi::anti_cheat_parent(name.view(), parent_name());
-        break;
-      }
-    }
-  }
-  CloseHandle(snapshot);
   return hit ? Found::yes : Found::no;
 }
 
