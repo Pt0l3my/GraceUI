@@ -193,7 +193,8 @@ class SpacePort {
   const SpaceDescription& description() const noexcept;
 
   // The next event at once: false (and Kind::none) when nothing is waiting. Changes of watching come before commands,
-  // and a topic watched and unwatched again before a poll is not reported at all.
+  // and a topic watched and unwatched again before a poll is not reported at all; one unwatched and watched again is
+  // reported as both, since what was held of it is gone and it is to be published anew (D405).
   bool poll(SpaceEvent& event) noexcept;
 
   // A protocol::State or protocol::Rows of one of this space's declared topics, of its shape (its space field is set

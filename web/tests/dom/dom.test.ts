@@ -2026,6 +2026,26 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         await loaded();
         assert.equal(await page.locator("main").getAttribute("data-page"), "demo.keepers");  // the same page again
       }
+      // A page shown with a setting, whose space's settings come after its pages (D405).
+      await openFromRail(page, "records", "demo.workbench");
+      await mark();
+      await served.close("shutdown");
+      served = await startHost(DIST, builtinSpaces(), port);
+      await loaded();
+      assert.equal(await page.locator("main").getAttribute("data-page"), "demo.workbench");
+      // Words in a form's field the player has left: they are held as well.
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const hired = page.locator(".form input").first();
+      await hired.fill("Pell Harrow");
+      await hired.press("Tab");
+      await mark();
+      await served.close();
+      served = await startHost(DIST, builtinSpaces(), port);
+      await page.locator(".banner [data-reload]").waitFor({ timeout: 15000 });
+      assert.equal(await hired.inputValue(), "Pell Harrow");
+      await hired.fill("");
+      await page.locator(".banner [data-reload]").click();
+      await loaded();
       // Words in a field: the page waits for the player, and says what a load would lose.
       await openFromRail(page, "lanterns", "demo.behaviour");
       await page.locator("[role=tab]").nth(2).click();
@@ -2259,6 +2279,62 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return { under: b!.y >= a!.bottom, wide, page: document.documentElement.scrollWidth };
       });
       assert.deepEqual(phone, { under: true, wide: 0, page: 390 });
+    } finally {
+      await close();
+    }
+  });
+
+  test("an open row's document never widens its table, and stays its own as rows come before it (D405)", async () => {
+    const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    for (const s of demo.pages.pages.find((p) => p.id === "demo.log")!.sections ?? []) {
+      for (const b of s.blocks) {
+        if (b.row_detail) {
+          b.row_detail.key = "call";  // the family's key in a member of another name, and the rows with no id
+          delete b.filter_bar;
+        }
+      }
+    }
+    const signals = demo.topics["lantern.signals"] as { rows: JsonObject[] };
+    for (const r of signals.rows) {
+      r.call = r.id!;
+      delete r.id;
+    }
+    const columns = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, label: `Measurement ${i}` }));
+    demo.topics["lantern.signal/s2"] = { title: "Name yourself", blocks: [
+      { paragraph: `https://lamps.invalid/${"a".repeat(140)}` }, { code: "NAME YOURSELF" },
+      { table: { columns, rows: [Object.fromEntries(columns.map((c) => [c.id, `Something-${c.id}`]))] } }] };
+    const { page, close } = await fresh(spaces, { width: 1280, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.log");
+      const table = page.locator(".table--opens");
+      await table.locator("[data-drawer='s2']").waitFor();
+      const state = () => page.evaluate(() => {
+        const t = document.querySelector<HTMLElement>(".table--opens")!;
+        return { moved: t.dataset.moved ?? "0", wider: t.offsetWidth > t.parentElement!.clientWidth,
+                 page: document.documentElement.scrollWidth - innerWidth };
+      });
+      for (const width of [1920, 1280, 1000, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(200);
+        const before = await state();
+        await table.locator("[data-drawer='s2']").click();
+        await table.locator(".drawer--document .doc").waitFor();
+        await page.waitForTimeout(200);
+        assert.deepEqual(await state(), { ...before, wider: false, page: 0 }, `open at ${width}`);
+        await table.locator("[data-drawer='s2']").click();
+        await page.waitForTimeout(100);
+        assert.deepEqual(await state(), before, `closed at ${width}`);
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await table.locator("[data-drawer='s2']").click();
+      await table.locator(".drawer--document .doc", { hasText: "NAME YOURSELF" }).waitFor();
+      const body = JSON.parse(JSON.stringify(signals)) as { rows: JsonObject[] };
+      body.rows.unshift({ ...body.rows[0]!, signal: "A new one", call: "s9" });
+      host.push("demo", "lantern.signals", body);
+      await table.locator("[data-drawer='s9']").waitFor();
+      assert.match((await table.locator("tr.is-open").textContent()) ?? "", /Name yourself/);
+      assert.match((await table.locator(".drawer--document").textContent()) ?? "", /NAME YOURSELF/);
     } finally {
       await close();
     }

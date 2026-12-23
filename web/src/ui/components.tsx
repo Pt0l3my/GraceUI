@@ -475,9 +475,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
         </thead>
         <tbody>
           {bar.order.map((i) => rows[i]!).map((r, n) => {
-            const rowKey = typeof r.id === "string" && r.id !== "" && !r.id.includes("/") ? r.id : `#${bar.order[n]}`;
-            // A row whose drawer columns are all empty has no drawer: its mark's cell stays, empty (D262).
+            // A row is known by its id, or by its place where it has none; one that opens a document, by that document's
+            // key, so that the open one stays the same call as others come before it (D405).
             const member = detailOf(r);
+            const rowKey = member !== null ? member.slice(member.indexOf("/") + 1)
+              : typeof r.id === "string" && r.id !== "" && !r.id.includes("/") ? r.id : `#${bar.order[n]}`;
+            // A row whose drawer columns are all empty has no drawer: its mark's cell stays, empty (D262).
             const drawn = member !== null ||
               drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
             const open = drawn && openRow === rowKey;

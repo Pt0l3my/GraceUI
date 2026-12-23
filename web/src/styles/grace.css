@@ -626,6 +626,14 @@ ul, ol {
   width: 32px;
 }
 
+/* What a drawer holds never widens its table (D405): the table fits itself to its rows, so a long word in an open one
+   breaks, and what can't be broken scrolls within it. */
+.table__drawer > td > * {
+  contain: inline-size;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+
 .table__drawer td {
   padding-top: 0;
   background: var(--ground-2);

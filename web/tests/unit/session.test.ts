@@ -109,12 +109,74 @@ test("a page signed out while connected stays so until the player loads it: ever
   assert.equal(reloads, 0);
   assert.equal(session.notice.value, "This page was disconnected: load the page again to go on.");
   assert.equal(session.reloadable.value, true);
-  // A paired device forgotten loads the page, which then asks it to pair.
+  // A paired device too: forgotten, the page it loads asks it to pair; disconnected with the rest, it stays out (D405).
   const paired = connected("device");
   const device = new Session({ transport: () => paired.transport, reload: () => reloads++ });
   void device.start();
   paired.end("unauthorised");
-  assert.equal(reloads, 1);
+  assert.equal(reloads, 0);
+  assert.equal(device.reloadable.value, true);
+});
+
+test("a mod's own refusal never loads the page, whatever code it answers with (D405)", async () => {
+  const { session, transport } = await started();
+  let reloads = 0;
+  (session as unknown as { options: { reload: () => void } }).options.reload = () => reloads++;
+  transport.command = () => Promise.resolve({ ok: false, error: "unauthorised" });
+  session.set("demo", "lantern.keeper", "The south keeper");
+  await tick(20);
+  assert.equal(reloads, 0);
+  assert.equal([...session.refusals.value.values()].length, 1);  // its words stand under the row
+  session.stop();
+});
+
+test("the page a load goes back to: one shown with a setting, and one of a space that registers later (D405)", async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, "history");
+  const history = { state: null as unknown, replaceState(state: unknown) {
+    history.state = state;
+  } };
+  Object.defineProperty(globalThis, "history", { value: history, configurable: true });
+  const place = (page: string) => {
+    history.state = { "graceui.place": { space: "demo", page, tab: 0 } };
+  };
+  const spaces = builtinSpaces();
+  try {
+    // The workbench is shown with a setting: its space's pages come before its settings do.
+    place("demo.workbench");
+    const first = await started();
+    assert.equal(first.session.route.value?.page, "demo.workbench");
+    first.session.stop();
+    // GraceUI's own pages alone at first; the demo space registers later, which has the page connect again.
+    place("demo.keepers");
+    const order = [new FixtureTransport(spaces.filter((s) => s.pages.space !== "demo")), new FixtureTransport(spaces)];
+    const early = order[0]!;
+    const late = new Session({ transport: () => order.shift()!, reconnectDelay: () => 5 });
+    await late.start();
+    await tick(20);
+    assert.notEqual(late.route.value?.page, "demo.keepers");
+    (early as unknown as { events: TransportEvents }).events.ended({ reason: "lost" });
+    for (let i = 0; i < 100 && late.route.value?.page !== "demo.keepers"; ++i) await tick(5);
+    assert.equal(late.route.value?.page, "demo.keepers");
+    late.stop();
+    // Gone somewhere by then, the player is left there.
+    place("demo.keepers");
+    const again = [new FixtureTransport(spaces.filter((s) => s.pages.space !== "demo")), new FixtureTransport(spaces)];
+    const before = again[0]!;
+    const moved = new Session({ transport: () => again.shift()!, reconnectDelay: () => 5 });
+    await moved.start();
+    await tick(20);
+    moved.open("graceui", "graceui.about");
+    (before as unknown as { events: TransportEvents }).events.ended({ reason: "lost" });
+    await tick(60);
+    assert.equal(moved.route.value?.page, "graceui.about");
+    moved.stop();
+  } finally {
+    if (had) {
+      Object.defineProperty(globalThis, "history", had);
+    } else {
+      delete (globalThis as { history?: unknown }).history;
+    }
+  }
 });
 
 test("a page that holds what the player typed is never loaded by itself: it says so and waits (D404)", async () => {

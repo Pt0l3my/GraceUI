@@ -10190,7 +10190,8 @@ void run_anti_cheat_later(const std::wstring& dll, Later later_hit) {
 // it; GRACE_SHOTS_WHOLE=1 saves all of each page, the wheel turned until the frame stays as it was (page-2.bmp and on, at
 // most 12); GRACE_SHOTS_SIZE ("1280x800") is the window's size in place of 1920 by 1080; GRACE_SHOTS_PRESS ("DDDE") the
 // keys pressed on each page before its picture, D and U for down and up, L and R for left and right, E for Enter, such
-// as to open a table's row. Run by name only.
+// as to open a table's row; GRACE_SHOTS_SCALE ("1.35") the ui.scale it starts with, a Steam Deck's; GRACE_SHOTS_PAD=1
+// walks by an XInput pad instead of the keyboard, its hints and taller rows with it. Run by name only.
 
 std::string env_text(const char* name) {
   char value[1024];
@@ -10223,17 +10224,27 @@ void run_page_shots(const std::wstring& dll) {
     increment = "0.2";
   }
   const std::string theme = env_text("GRACE_SHOTS_THEME");
+  const std::string scale = env_text("GRACE_SHOTS_SCALE");
+  const bool pad = env_text("GRACE_SHOTS_PAD") == "1";
   const std::wstring kept_file = settings_file_of(dll);
-  if (!theme.empty()) {
+  const bool kept = !theme.empty() || !scale.empty();
+  if (kept) {
+    Json start = Json::object();
+    if (!theme.empty()) {
+      start["ui.menu.theme"] = theme;
+    }
+    if (!scale.empty()) {
+      start["ui.scale"] = std::atof(scale.c_str());
+    }
     const std::wstring folder = kept_file.substr(0, kept_file.find_last_of(L"\\/"));
     CreateDirectoryW(folder.c_str(), nullptr);
-    const std::string text = Json{{"graceui_settings", 1}, {"values", {{"ui.menu.theme", theme}}}}.dump();
+    const std::string text = Json{{"graceui_settings", 1}, {"values", start}}.dump();
     const HANDLE file = CreateFileW(kept_file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
                                     nullptr);
     DWORD written = 0;
     if (file == INVALID_HANDLE_VALUE ||
         !WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) {
-      fatal("page-shots: the theme could not be kept for GraceUI to read");
+      fatal("page-shots: the theme or the scale could not be kept for GraceUI to read");
     }
     CloseHandle(file);
     g_keep_settings = true;
@@ -10306,8 +10317,34 @@ void run_page_shots(const std::wstring& dll) {
     }
     frames(game, 3);
   };
+  const auto pad_press = [&](std::uint32_t buttons, std::uint32_t right_trigger = 0, std::int32_t right_y = 0,
+                             int for_frames = 2) {
+    grace.pad_state(0, buttons, 0, right_trigger, 0, 0, 0, right_y);
+    frames(game, for_frames);
+    grace.pad_state(0, 0, 0, 0, 0, 0, 0, 0);
+    frames(game, 2);
+  };
+  // A key as the walk names it, by the keyboard or by the pad's own button for it.
+  const auto step_key = [&](char key) {
+    switch (key) {
+      case 'D': pad ? pad_press(XINPUT_GAMEPAD_DPAD_DOWN) : press(window, VK_DOWN, 0x50); break;
+      case 'U': pad ? pad_press(XINPUT_GAMEPAD_DPAD_UP) : press(window, VK_UP, 0x48); break;
+      case 'L': pad ? pad_press(XINPUT_GAMEPAD_DPAD_LEFT) : press(window, VK_LEFT, 0x4B); break;
+      case 'R': pad ? pad_press(XINPUT_GAMEPAD_DPAD_RIGHT) : press(window, VK_RIGHT, 0x4D); break;
+      case 'E': pad ? pad_press(XINPUT_GAMEPAD_A) : press(window, VK_RETURN, 0x1C); break;
+      case '>': pad ? pad_press(0, 255) : press(window, VK_NEXT, 0x51); break;            // the next page
+      case ']': pad ? pad_press(XINPUT_GAMEPAD_RIGHT_SHOULDER) : press(window, 'E', 0x12); break;  // the next tab
+      default: fatal("page-shots: GRACE_SHOTS_PRESS takes D, U, L, R and E alone");
+    }
+  };
   press(window, VK_F5, kScanF5);
   GraceUiTestMenu menu = menu_after(game, grace, 0);
+  if (pad) {
+    grace.pad_state(0, 0, 0, 0, 0, 0, 0, 0);  // its first look takes what is held, and does nothing (§5.2)
+    frames(game, 2);
+    step_key('D');
+    step_key('U');
+  }
   std::vector<std::string> seen;
   std::string shots;
   for (int step = 0; step < 64; ++step) {
@@ -10342,7 +10379,7 @@ void run_page_shots(const std::wstring& dll) {
     }
     for (std::size_t t = 0; t < std::max<std::size_t>(tabs, 1); ++t) {
       if (t > 0) {
-        press(window, 'E', 0x12);
+        step_key(']');
         settle();
       }
       if (!only.empty() && page != only) {
@@ -10350,23 +10387,20 @@ void run_page_shots(const std::wstring& dll) {
       }
       const std::string file = page + (tabs > 1 ? "-tab" + std::to_string(t + 1) : std::string()) + ".bmp";
       for (const char key : env_text("GRACE_SHOTS_PRESS")) {
-        switch (key) {
-          case 'D': press(window, VK_DOWN, 0x50); break;
-          case 'U': press(window, VK_UP, 0x48); break;
-          case 'L': press(window, VK_LEFT, 0x4B); break;
-          case 'R': press(window, VK_RIGHT, 0x4D); break;
-          case 'E': press(window, VK_RETURN, 0x1C); break;
-          default: fatal("page-shots: GRACE_SHOTS_PRESS takes D, U, L, R and E alone");
-        }
+        step_key(std::strchr("DULRE", key) != nullptr ? key : '?');
         settle();
       }
       Frame shot = game.frame_and_read(kInputColour, PresentWith::present);
       save_shot(shot, file.c_str());
       shots += (shots.empty() ? "" : ", ") + file;
       for (int part = 2; part <= 12 && env_text("GRACE_SHOTS_WHOLE") == "1"; ++part) {
-        for (int i = 0; i < 6; ++i) {
-          PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)),
-                       MAKELPARAM(corner.x, corner.y));
+        if (pad) {
+          pad_press(0, 0, -32768, 20);  // the right stick reads on, as the wheel does
+        } else {
+          for (int i = 0; i < 6; ++i) {
+            PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)),
+                         MAKELPARAM(corner.x, corner.y));
+          }
         }
         pump_messages();
         settle();
@@ -10389,7 +10423,7 @@ void run_page_shots(const std::wstring& dll) {
         shots += ", " + end;
       }
     }
-    press(window, VK_NEXT, 0x51);
+    step_key('>');
     frames(game, 3);
   }
   check(registered == GRACEUI_OK && !seen.empty() && menu.off == 0, "page shots",
@@ -10397,7 +10431,7 @@ void run_page_shots(const std::wstring& dll) {
         shots.empty() ? "NONE" : shots.c_str());
   press(window, VK_F5, kScanF5);
   frames(game, 2);
-  if (!theme.empty()) {
+  if (kept) {
     DeleteFileW(kept_file.c_str());  // the next scenario starts from GraceUI's defaults again
   }
 }

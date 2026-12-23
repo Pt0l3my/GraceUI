@@ -199,6 +199,7 @@ StartResult Engine::start() {
     hub_->wake = &wake_;
     hub_->renew = false;
     hub_->spaces_removed = false;
+    hub_->spaces_added = false;
     hub_->inbox.clear();
     hub_->network_changed = hub_->network_on;  // a host that turned it on before the start: applied by the loop (G9)
     hub_->devices_changed = true;
@@ -1644,6 +1645,7 @@ std::shared_ptr<SpacePort> Server::add_space(SpaceDescription description, Space
   state->declared = topics;
   state->watched.assign(topics + detail::kMemberSlots, 0);
   state->reported.assign(topics + detail::kMemberSlots, 0);
+  state->watched_anew.assign(topics + detail::kMemberSlots, 0);
   state->members.assign(detail::kMemberSlots, detail::PortState::Member{});
   state->topics.assign(topics + detail::kMemberSlots, detail::TopicCache{});
   {
@@ -1654,6 +1656,8 @@ std::shared_ptr<SpacePort> Server::add_space(SpaceDescription description, Space
       }
     }
     hub_->spaces.push_back(state);
+    hub_->spaces_added = true;
+    hub_->signal_locked();
   }
   return std::shared_ptr<SpacePort>(new SpacePort(hub_, std::move(state)));
 }
