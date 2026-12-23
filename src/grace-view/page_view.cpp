@@ -2946,7 +2946,7 @@ void PageView::build_stops() {
   }
   // A master page with no row chosen draws no detail: its tabs and sections are no focus stops then (D215).
   const bool detail = master() == nullptr || !chosen().empty();
-  for (std::size_t t = 0; detail && !page.flow && page.tabs && t < page.tabs->size(); ++t) {
+  for (std::size_t t = 0; detail && tabbed() && t < page.tabs->size(); ++t) {
     focus_.push_back({FocusKind::tab, (*page.tabs)[t].id, t});  // a flow's steps take no focus: its buttons move it
   }
   const auto& list = detail ? sections() : no_sections_;
@@ -2955,9 +2955,16 @@ void PageView::build_stops() {
     if (map_detail_waiting(section)) {
       continue;  // a map's chosen item's detail, none chosen yet (D312)
     }
-    focus_.push_back({FocusKind::section, section.id, i});
-    for (std::size_t a = 0; section.actions && a < section.actions->size(); ++a) {  // its own actions (D202)
-      focus_.push_back({FocusKind::section_action, section.id + "/" + (*section.actions)[a].id, i, nullptr, a});
+    if (folds(section)) {
+      focus_.push_back({FocusKind::section, section.id, i});
+    }
+    const auto push_actions = [&] {
+      for (std::size_t a = 0; section.actions && a < section.actions->size(); ++a) {  // its own actions (D202)
+        focus_.push_back({FocusKind::section_action, section.id + "/" + (*section.actions)[a].id, i, nullptr, a});
+      }
+    };
+    if (!page.flow) {
+      push_actions();
     }
     if (collapsed_.count(page.id + "/" + section.id) != 0) {
       continue;
@@ -3065,6 +3072,9 @@ void PageView::build_stops() {
               }
             }
             for (std::size_t k = 0; k < info->kinds.size(); ++k) {
+              if (!holds_kind(*st, info->kinds[k].id)) {
+                continue;  // of a kind there is none of, no word (D423)
+              }
               focus_.push_back({FocusKind::graph_kind, id + "/" + info->kinds[k].id, k, &block});
             }
             if (st->layout.axis.size() > 1) {
@@ -3172,6 +3182,9 @@ void PageView::build_stops() {
         add_blocks(*section.advanced, true);
       }
     }
+    if (page.flow) {
+      push_actions();  // under what they are pressed for (D422)
+    }
   }
   if (page.flow && page.tabs && !page.tabs->empty()) {
     // A flow's buttons (D278), under its step: Back but on its first step, Skip on an optional one, then Next, or Done on
@@ -3184,7 +3197,7 @@ void PageView::build_stops() {
     }
     focus_.push_back({FocusKind::flow, tab_ + 1 >= page.tabs->size() ? "done" : "next", 2});
   }
-  for (std::size_t r = 0; r < page.related.size(); ++r) {
+  for (std::size_t r = 0; relates() && r < page.related.size(); ++r) {
     if (!present(page.related[r])) {
       continue;
     }
@@ -3203,6 +3216,27 @@ void PageView::build_stops() {
       }
     }
   }
+}
+
+// Whether the page shows its tabs: one alone is no choice (D423), and a flow's are its steps.
+bool PageView::tabbed() const {
+  const protocol::Page& page = current();
+  return !page.flow && page.tabs && page.tabs->size() > 1;
+}
+
+// Whether a section folds: in a flow only one that starts folded, for a step is read from its top down (D422).
+bool PageView::folds(const protocol::PageSection& section) const {
+  return !current().flow || section.collapsed.value_or(false);
+}
+
+// Whether the page draws its Related card: a flow on its last step alone, so that nothing leads out of it before (D422).
+bool PageView::relates() const {
+  const protocol::Page& page = current();
+  return !page.flow || !page.tabs || tab_ + 1 >= page.tabs->size();
+}
+
+bool PageView::holds_kind(const GraphState& st, std::string_view kind) {
+  return std::any_of(st.body.nodes.begin(), st.body.nodes.end(), [&](const GraphNode& n) { return n.kind == kind; });
 }
 
 void PageView::focus_first_control() {
@@ -3774,13 +3808,9 @@ std::string_view PageView::effect_words(const Setting& setting) noexcept {
   if (setting.availability == "inert") {
     return {};  // no effect, so no time for one (D379)
   }
-  switch (setting.effect) {
-    case protocol::SettingEffect::next_moment: return "From the next moment";
-    case protocol::SettingEffect::next_request: return "From the next request";
-    case protocol::SettingEffect::next_launch: return "At the next launch";
-    case protocol::SettingEffect::now: break;
-  }
-  return {};
+  // Said only where a change waits longer than a player would (D420): the next line or call is soon enough, and the help
+  // says it.
+  return setting.effect == protocol::SettingEffect::next_launch ? "At the next launch" : std::string_view();
 }
 
 std::vector<PageView::Element> PageView::structure() const {
@@ -6914,6 +6944,9 @@ Action PageView::input_body(const Input& in) {
         case FocusKind::shortcut:
         case FocusKind::greyed:
         case FocusKind::related: {
+          if (f.kind == FocusKind::shortcut && current().flow) {
+            return {};  // its home would lead out of the flow (D422)
+          }
           const std::string target = f.kind == FocusKind::related ? f.id : settings_[f.index].home;
           for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
             if (pages_.pages[p].id == target && present(target)) {
@@ -8149,7 +8182,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       y += std::round(20 * s);
     }
     // Tabs.
-    if (show_detail && !page.flow && page.tabs && !page.tabs->empty()) {
+    if (show_detail && tabbed()) {
       float tx = x0;
       for (std::size_t t = 0; t < page.tabs->size(); ++t) {
         const protocol::PageTab& tab = (*page.tabs)[t];
@@ -8885,6 +8918,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       float lx = x;
       for (std::size_t k = 0; k < info.kinds.size(); ++k) {
         const protocol::GraphKind& kind = info.kinds[k];
+        if (!holds_kind(st, kind.id)) {
+          continue;
+        }
         std::size_t count = 0;
         for (const GraphNode& n : st.body.nodes) {
           count += n.kind == kind.id && n.t >= from && n.t <= to ? 1 : 0;
@@ -9422,45 +9458,42 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             // A document with no fields is its state's words alone (D385): no buttons, and no draft.
             const bool editable = !doc.fields.empty();
-            // Its state, and whether it holds unsaved changes.
-            if (editable || !doc.state_word.empty() || !doc.state_line.empty()) {
-              float sx = ix;
-              if (!doc.state_word.empty()) {
-                const float dot = std::round(8 * s);
-                const Colour ink = doc.state_tone == "moss"    ? Colour::moss
-                                   : doc.state_tone == "ember" ? Colour::ember
-                                   : doc.state_tone == "rot"   ? Colour::rot
-                                                               : Colour::glint;
-                c.circle(Rect{sx, y + std::round((small - dot) / 2), dot, dot}, ink, alpha);
-                sx += dot + std::round(8 * s);
-                sx += c.text(doc.state_word, TypeRole::ui_sm, sx, y, iw / 3, Colour::ink_body, alpha) + std::round(12 * s);
-              }
-              const char* unsaved = "Unsaved changes";
-              const float uw = st.dirty() ? c.width(unsaved, TypeRole::ui_sm) : 0;
-              if (!doc.state_line.empty()) {
-                c.text(doc.state_line, TypeRole::ui_sm, sx, y, std::max(0.0f, ix + iw - sx - uw - std::round(16 * s)),
-                       Colour::ink_mute, alpha);
-              }
-              if (st.dirty()) {
-                c.text(unsaved, TypeRole::ui_sm, ix + iw - uw, y, uw + 1, Colour::ember, alpha);
-              }
-              y += small + gap;
-            }
-            // Its buttons.
+            // Its state, whether it holds unsaved changes, and its buttons: one bar, in one row where they have the room,
+            // which stays at the page's top while the fields are read past (D424). Drawn after them, over them.
+            const float bar_top = y;
+            const float bar_pad = std::round(8 * s);
+            const float dot_w = doc.state_word.empty() ? 0.0f : std::round(16 * s);
+            const char* unsaved = "Unsaved changes";
+            const float unsaved_w = st.dirty() ? c.width(unsaved, TypeRole::ui_sm) + std::round(16 * s) : 0.0f;
+            const float state_w = dot_w + (doc.state_word.empty() ? 0.0f : c.width(doc.state_word, TypeRole::ui_sm) + std::round(12 * s)) +
+                                  (doc.state_line.empty() ? 0.0f : c.width(doc.state_line, TypeRole::ui_sm) + std::round(16 * s));
+            struct BarButton {
+              std::string words;
+              int tone;
+              const char* rest;
+            };
+            std::vector<BarButton> bar_buttons;
+            float bar_buttons_w = 0;
+            const auto on_bar = [&](const char* rest, const char* words, int tone) {
+              bar_buttons.push_back({words_for(rest, words), tone, rest});
+              bar_buttons_w += c.width(bar_buttons.back().words, TypeRole::ui_sm) + std::round(24 * s) +
+                               (bar_buttons.size() > 1 ? gap : 0.0f);
+            };
             if (editable) {
-              float bx = ix;
-              bx += button(bx, y, words_for("save", "Save"), 1, "save", false) + gap;
-              if (ed.check) {
-                bx += button(bx, y, words_for("check", "Check"), 0, "check", false) + gap;
-              }
-              if (ed.restore) {
-                bx += button(bx, y, words_for("restore", "Restore the previous version"), 0, "restore", false) + gap;
-              }
-              if (ed.reset) {
-                button(bx, y, words_for("reset", "Reset all"), 2, "reset", false);
-              }
-              y += button_h + gap;
+              on_bar("save", "Save", 1);
+              if (ed.check) on_bar("check", "Check", 0);
+              if (ed.restore) on_bar("restore", "Restore the previous version", 0);
+              if (ed.reset) on_bar("reset", "Reset all", 2);
             }
+            const bool stated = !doc.state_word.empty() || !doc.state_line.empty() || st.dirty();
+            const bool one_row = state_w + unsaved_w + bar_buttons_w <= iw;
+            const float bar_h = editable ? 2 * bar_pad + button_h + (stated && !one_row ? small + bar_pad : 0.0f)
+                                : stated ? small + gap
+                                         : 0.0f;
+            y += bar_h;
+            const std::size_t under_bar = hits_.size();
+            const bool focus_before_bar = c.focus_found;
+            stop_lead = editable ? bar_h : 0.0f;
             // The last answer's words, and its messages about the whole file or about a field the document lacks.
             const bool errors = std::any_of(st.messages.begin(), st.messages.end(), [](const EditorMessage& m) { return m.error; });
             if (!st.conflict && !st.top.empty()) {
@@ -9509,16 +9542,33 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             // The fields.
             const float well_h = std::round(32 * s);
             for (const EditorField& field : doc.fields) {
+              // A choice, a pick, a number or a switch stands on its field's own line, at the right (D424).
+              const bool on_line = field.kind == FieldKind::choice || field.kind == FieldKind::pick ||
+                                   field.kind == FieldKind::number || field.kind == FieldKind::toggle;
+              const float line_box_w = std::round(std::min(iw * 0.4f, 280 * s));
+              const float tw = on_line ? iw - line_box_w - std::round(24 * s) : iw;  // its words' width
+              std::string reference;
+              for (const Json& r : field.reference.is_array()    ? field.reference
+                                   : field.reference.is_string() ? Json::array({field.reference})
+                                                                 : Json::array()) {
+                reference += (reference.empty() ? "" : "; ") + r.get<std::string>();
+              }
+              const std::string reference_label =
+                  field.reference_label.empty() ? std::string("For reference") : field.reference_label;
+              // What holds while a choice is not set is its unset choice's words.
+              const bool unset_said = (field.kind == FieldKind::choice || field.kind == FieldKind::pick) &&
+                                      !reference.empty() && (!field.reference.is_array() || field.reference.size() == 1);
               y += std::round(4 * s);
               c.line(ix, y, iw, Colour::rule);
-              y += gap;
+              y += on_line ? std::round(6 * s) : gap;
+              const float field_top = y;
               const Json& v = st.value(field);
               const bool locked = !field.locked.empty();
               const std::uint8_t a = locked ? 128 : alpha;
               const std::string fid = eid + "/f/" + field.id;
               const bool editing_it = edit_.kind == EditKind::editor_text && edit_.id == fid;
               // Its label, "Unsaved" if the player changed it, and its count at the right.
-              const float lw = c.text(field.label, TypeRole::ui, ix, y, iw * 2 / 3, Colour::ink_hi, alpha);
+              const float lw = c.text(field.label, TypeRole::ui, ix, y, on_line ? tw * 0.8f : iw * 2 / 3, Colour::ink_hi, alpha);
               if (st.edits.count(field.id) != 0) {
                 c.text("Unsaved", TypeRole::ui_sm, ix + lw + std::round(10 * s), y + std::round((body_lh - small) / 2),
                        iw / 4, Colour::ember, alpha);
@@ -9544,9 +9594,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               y += body_lh + std::round(4 * s);
               if (!field.help.empty()) {
-                y += para(field.help, TypeRole::ui_sm, ix, iw, Colour::ink_mute);
+                y += para(field.help, TypeRole::ui_sm, ix, tw, Colour::ink_mute);
               }
-              y += std::round(4 * s);
+              y += on_line ? 0.0f : std::round(4 * s);
               // Its control.
               if (field.kind == FieldKind::shown) {
                 y += para(value_words(field, v), TypeRole::ui, ix, iw, Colour::ink_body);
@@ -9610,35 +9660,29 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
               } else {
                 // A choice, a pick, a number or a switch: its value in a well, two chevrons for ← →.
-                const Rect box{ix, y, std::round(std::min(iw, 360 * s)), well_h};
+                const float words_h = y - field_top;
+                const Rect box{ix + iw - line_box_w, field_top + std::round(std::max(0.0f, words_h - well_h) / 2),
+                               line_box_w, well_h};
                 c.fill(box, Colour::ground_well, rr, a);
                 c.stroke(box, Colour::edge, edge_w, rr, a);
-                c.text(value_words(field, v), TypeRole::ui_sm, box.x + std::round(10 * s),
-                       y + std::round((well_h - small) / 2), box.w - std::round(50 * s),
-                       v.is_null() ? Colour::ink_faint : Colour::ink_body, a);
-                c.chevron(box.right() - std::round(26 * s), y + well_h / 2, Facing::left, Colour::ink_mute, a);
-                c.chevron(box.right() - std::round(13 * s), y + well_h / 2, Facing::right, Colour::ink_mute, a);
-                hit(box, Scope::page, focus_index(FocusKind::editor, fid), box);
+                c.text(v.is_null() && unset_said ? reference_label + ": " + reference : value_words(field, v),
+                       TypeRole::ui_sm, box.x + std::round(10 * s), box.y + std::round((well_h - small) / 2),
+                       box.w - std::round(50 * s), v.is_null() ? Colour::ink_mute : Colour::ink_body, a);
+                c.chevron(box.right() - std::round(26 * s), box.y + well_h / 2, Facing::left, Colour::ink_mute, a);
+                c.chevron(box.right() - std::round(13 * s), box.y + well_h / 2, Facing::right, Colour::ink_mute, a);
+                y = std::max(y, box.bottom());
+                hit(Rect{ix, field_top, iw, y - field_top}, Scope::page, focus_index(FocusKind::editor, fid), box);
                 if (page_focus(FocusKind::editor, fid)) {
                   c.focused(box);
                 }
-                y += well_h;
               }
               y += std::round(6 * s);
               if (locked) {
                 y += para("Locked: " + field.locked, TypeRole::ui_sm, ix, iw, Colour::ink_mute);
               }
-              // Its reference, read-only and never sent.
-              if (field.reference.is_string() || field.reference.is_array()) {
-                std::string ref;
-                for (const Json& r : field.reference.is_array() ? field.reference : Json::array({field.reference})) {
-                  ref += (ref.empty() ? "" : "; ") + r.get<std::string>();
-                }
-                if (!ref.empty()) {
-                  y += para((field.reference_label.empty() ? std::string("For reference") : field.reference_label) + ": " +
-                                ref,
-                            TypeRole::ui_sm, ix, iw, Colour::ink_mute);
-                }
+              // Its reference, read-only and never sent, where its unset choice does not say it.
+              if (!reference.empty() && !(v.is_null() && unset_said)) {
+                y += para(reference_label + ": " + reference, TypeRole::ui_sm, ix, iw, Colour::ink_mute);
               }
               message_lines(field.id, std::nullopt, ix, iw);
               // A draft's proposal for it: its words, then Use this and Keep mine.
@@ -9662,6 +9706,61 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 ground.radius = rr;
                 out.insert(ground_at, {ground});
               }
+            }
+            stop_lead = 0;
+            if (editable && c.focus_found && !focus_before_bar) {
+              focus_lead = std::max(focus_lead, bar_h);
+            }
+            if (bar_h > 0) {
+              const Rect bar{x0 + edge_w, editable ? std::max(bar_top, std::min(page_area.y, y - bar_h)) : bar_top,
+                             content_w - 2 * edge_w, bar_h};
+              const bool held = bar.y > bar_top;  // over the fields, none of which takes a press under it
+              if (held) {
+                c.fill(bar, Colour::ground_2);
+                c.line(ix, bar.bottom(), iw, Colour::rule);
+                const auto below = [&](Rect& r) {
+                  const float bottom = r.bottom();
+                  r.y = std::max(r.y, bar.bottom());
+                  r.h = std::max(0.0f, bottom - r.y);
+                };
+                for (std::size_t h = under_bar; h < hits_.size(); ++h) {
+                  below(hits_[h].rect);
+                  below(hits_[h].reach);
+                }
+              }
+              const float state_y = !editable ? bar.y : one_row ? bar.y + bar_pad + std::round((button_h - small) / 2)
+                                                                : bar.y + bar_pad;
+              const float state_room = one_row ? iw - bar_buttons_w : iw;
+              float sx = ix;
+              if (!doc.state_word.empty()) {
+                const float dot = std::round(8 * s);
+                const Colour ink = doc.state_tone == "moss"    ? Colour::moss
+                                   : doc.state_tone == "ember" ? Colour::ember
+                                   : doc.state_tone == "rot"   ? Colour::rot
+                                                               : Colour::glint;
+                c.circle(Rect{sx, state_y + std::round((small - dot) / 2), dot, dot}, ink, alpha);
+                sx += dot_w;
+                sx += c.text(doc.state_word, TypeRole::ui_sm, sx, state_y, state_room, Colour::ink_body, alpha) +
+                      std::round(12 * s);
+              }
+              if (!doc.state_line.empty()) {
+                sx += c.text(doc.state_line, TypeRole::ui_sm, sx, state_y,
+                             std::max(0.0f, ix + state_room - sx - unsaved_w), Colour::ink_mute, alpha) +
+                      std::round(16 * s);
+              }
+              if (st.dirty()) {
+                c.text(unsaved, TypeRole::ui_sm, sx, state_y, unsaved_w, Colour::ember, alpha);
+              }
+              stop_pinned = held && bar.y >= page_area.y;
+              const bool focus_before = c.focus_found;
+              float bx = one_row && stated ? ix + iw - bar_buttons_w : ix;
+              for (const BarButton& b_of : bar_buttons) {
+                bx += button(bx, bar.bottom() - bar_pad - button_h, b_of.words, b_of.tone, b_of.rest, false) + gap;
+              }
+              if (c.focus_found && !focus_before) {
+                focus_pinned = stop_pinned;
+              }
+              stop_pinned = false;
             }
             y += std::round(8 * s);
             continue;
@@ -10224,10 +10323,32 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 one_line(none, Colour::ink_mute);
                 continue;
               }
+              // Lines to read, with nothing on them to press, so lower than a row of controls (D419). Four facts or more,
+              // each short, stand in two columns where the card has the room, read across, as the browser's.
+              const float fact_h = std::round(32 * s);
+              const auto fits = [&](const Json* item) {
+                return count_chars(words(*item, "label")) <= 24 && count_chars(words(*item, "value")) <= 32;
+              };
+              if (const float col_gap = std::round(32 * s), col_w = std::floor((inner_w - col_gap) / 2);
+                  !checks && rows.size() >= 4 && col_w >= 416 * s && std::all_of(rows.begin(), rows.end(), fits)) {
+                for (std::size_t k = 0; k < rows.size(); ++k) {
+                  const float x = inner_x + (k % 2 == 0 ? 0.0f : col_w + col_gap);
+                  c.line(x, y, col_w, Colour::rule);
+                  c.text(words(*rows[k], "label"), TypeRole::ui, x, y + std::round((fact_h - line_height(TypeRole::ui, s)) / 2),
+                         col_w * 2 / 5 - std::round(12 * s), Colour::ink_hi);
+                  c.text(words(*rows[k], "value"), TypeRole::ui_sm, x + std::round(col_w * 2 / 5),
+                         y + std::round((fact_h - line_height(TypeRole::ui_sm, s)) / 2), col_w * 3 / 5, Colour::ink_body);
+                  if (k % 2 == 1 || k + 1 == rows.size()) {
+                    y += fact_h;
+                  }
+                }
+                y += std::round(8 * s);
+                continue;
+              }
               for (const Json* item : rows) {
                 c.line(inner_x, y, inner_w, Colour::rule);
-                const float text_y = y + std::round((row_h - line_height(TypeRole::ui, s)) / 2);
-                const float small_y = y + std::round((row_h - line_height(TypeRole::ui_sm, s)) / 2);
+                const float text_y = y + std::round((fact_h - line_height(TypeRole::ui, s)) / 2);
+                const float small_y = y + std::round((fact_h - line_height(TypeRole::ui_sm, s)) / 2);
                 if (checks) {
                   // A check: its state in words and its colour, its label, and its detail after them.
                   const std::string state = words(*item, "state");
@@ -10252,8 +10373,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                                inner_w * 2 / 3, Colour::ink_body);
                   y += std::max(0.0f, h - std::round(line_height(TypeRole::ui_sm, s)));
                 }
-                y += row_h;
+                y += fact_h;
               }
+              y += std::round(8 * s);
               continue;
             }
             const Json* table = table_of(block);
@@ -10290,6 +10412,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 switch_column = column["id"].get<std::string>();
               } else if (column.contains("drawer") && column["drawer"] == true) {
                 drawer_columns.emplace_back(column["id"].get<std::string>(), cell_words(column, "label"));
+              } else if (!text_columns.empty() && !block.page &&
+                         !(block.row_secret && column["id"] == block.row_secret->column) &&
+                         std::none_of((*table)["rows"].begin(), (*table)["rows"].end(), [&](const Json& line) {
+                           return line.is_object() && !cell_words(line, column["id"].get<std::string>()).empty();
+                         })) {
+                // A column none of whose rows has a word is not drawn (D419): its label alone would say that something
+                // is missing. A page's rows come some at a time, so there every column stays.
               } else {
                 text_columns.push_back(column["id"].get<std::string>());
                 text_labels.push_back(cell_words(column, "label"));
@@ -10998,7 +11127,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             for (const auto& [words, chosen] : segments) {
               segment_need.push_back(std::ceil(c.width(words, TypeRole::ui_sm)) + std::round(8 * s));
             }
-            const std::vector<Rect> placed = place_segments(segment_need, control_w, std::round(30 * s));
+            // Segments take the room of their words, in a row that has it (D421); every other control its column.
+            float own_w = control_w;
+            if (!segments.empty()) {
+              float words_w = 0;
+              for (const float need : segment_need) {
+                words_w += need + std::round(16 * s);
+              }
+              const float most = content_w - 2 * card_pad - c.width(st.label, TypeRole::ui) - std::round(60 * s);
+              own_w = std::max(control_w, std::min(words_w, most));
+            }
+            const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
             const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
             const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines + refusal_lines) +
                                 std::max(0.0f, segments_h - std::round(30 * s));
@@ -11011,7 +11150,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             // A shortcut row: its home's control, and its link before it (D189).
             std::string link;
             float link_w = 0;
-            if (shortcut) {
+            if (shortcut && !page.flow) {
               link = "Lives in ";
               for (const protocol::Page& p : pages_.pages) {
                 if (p.id == st.home) {
@@ -11031,12 +11170,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                         Colour::gold_deep);
             }
             const float label_w = c.text(st.label, TypeRole::ui, row.x, label_y,
-                                         row.w - control_w - std::round(24 * s) - (shortcut ? link_w + std::round(24 * s) : 0),
+                                         row.w - own_w - std::round(24 * s) - (shortcut ? link_w + std::round(24 * s) : 0),
                                          Colour::ink_hi, alpha);
             // Faint words after the label, one after another as the browser's row line has them: what an inherit
             // resolves to, the availability badge, and on a setting's own row its effect timing (§4.7, D333).
             float after = row.x + label_w + std::round(12 * s);
-            const float line_end = row.right() - control_w - std::round(36 * s);
+            const float line_end = row.right() - own_w - std::round(36 * s);
             const auto faint = [&](std::string_view words, std::uint8_t a) {
               if (after < line_end) {
                 after += c.text(words, TypeRole::ui_sm, after, label_y + std::round(2 * s), line_end - after,
@@ -11064,7 +11203,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               draw_wrapped(refusal->second, TypeRole::ui_sm, row.x, line_y, row.w, Colour::rot);
             }
             // The control, right-aligned in its fixed column.
-            const Rect col{row.right() - control_w, y, control_w, row_h};
+            const Rect col{row.right() - own_w, y, own_w, row_h};
             const float r = std::round(tokens::radius::control * s);
             const float edge = std::round(tokens::kGrace.size.edge_width * s);
             Rect control = col;
@@ -11097,7 +11236,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float inset = std::round(12 * s);
               const bool typing = edit_.kind == EditKind::setting && edit_.id == key;
               // Its value, or while typed into (D266) GraceUI's field in its place, wider, the track shorter for it.
-              const float value_w = typing ? std::round(96 * s) : std::round(64 * s);
+              const bool long_words = st.unit == "s" && st.max_.value_or(0) >= 120;  // "2 min 30 s" (D421)
+              const float value_w = std::round((typing ? 96 : long_words ? 92 : 64) * s);
               if (typing) {
                 const Rect box{col.right() - inset - value_w, y + std::round((row_h - 28 * s) / 2), value_w,
                                std::round(28 * s)};
@@ -11125,7 +11265,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                        Colour::gold_hi, alpha);
               control = Rect{col.x, y + std::round(10 * s), control_w, row_h - std::round(20 * s)};
             } else if (st.type == SettingType::choice || st.type == SettingType::tri_state) {
-              control = Rect{col.x, y + std::round((row_h - 30 * s) / 2), control_w, segments_h};
+              control = Rect{col.x, y + std::round((row_h - 30 * s) / 2), own_w, segments_h};
               segment_count = segments.size();
               c.stroke(control, Colour::edge, edge, r, alpha);
               for (std::size_t i = 0; i < segments.size(); ++i) {
@@ -11270,52 +11410,63 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       y += bh + std::round(24 * s);
     }
     // The Related card at the foot.
-    if (std::any_of(page.related.begin(), page.related.end(), [&](const std::string& id) { return present(id); })) {
+    if (relates() &&
+        std::any_of(page.related.begin(), page.related.end(), [&](const std::string& id) { return present(id); })) {
       const float top = y;
       const std::size_t card_at = out.items.size();
       y += std::round(16 * s);
       c.text("Related", TypeRole::eyebrow, x0 + card_pad, y, content_w, Colour::gold);
       y += std::round(line_height(TypeRole::eyebrow, s) + 8 * s);
-      for (const std::string& link : page.related) {
-        if (!present(link)) {
-          continue;  // a page of a later increment
+      // Its links side by side, as many as have the room, each its page's name over its description, both wrapped and the
+      // line of them as tall as its tallest (D380, D419).
+      struct Link {
+        std::string_view id;
+        std::string_view name;  // another space's page: its id alone, which the host follows
+        std::string_view description;
+      };
+      std::vector<Link> links;
+      for (const std::string& id : page.related) {
+        if (present(id)) {
+          const auto to = std::find_if(pages_.pages.begin(), pages_.pages.end(),
+                                       [&](const protocol::Page& p) { return p.id == id; });
+          links.push_back(to == pages_.pages.end() ? Link{id, id, {}} : Link{id, to->name, to->description});
         }
-        const protocol::Page* target = nullptr;
-        for (const protocol::Page& p : pages_.pages) {
-          if (p.id == link) {
-            target = &p;
+      }
+      const float row_w = content_w - 2 * card_pad;
+      const float between = std::round(24 * s);
+      const std::size_t across = std::clamp<std::size_t>(
+          static_cast<std::size_t>(std::max(0.0f, (row_w + between) / (192 * s + between))), 1, links.size());
+      const float link_w = std::floor((row_w - between * static_cast<float>(across - 1)) / static_cast<float>(across));
+      const float inner = std::round(12 * s);  // the words clear of the focus ring, which goes round the link (D245)
+      const float name_w = link_w - 2 * inner - std::round(24 * s);
+      const float words_w = link_w - 2 * inner;
+      const auto lines_h = [&](std::string_view words, TypeRole role, float w) {
+        return std::round(line_height(role, s)) * static_cast<float>(wrapped_lines(words, role, w));
+      };
+      for (std::size_t first = 0; first < links.size(); first += across) {
+        const std::size_t end = std::min(links.size(), first + across);
+        float tall = std::round(44 * s);
+        for (std::size_t k = first; k < end; ++k) {
+          tall = std::max(tall, lines_h(links[k].name, TypeRole::ui, name_w) +
+                                    lines_h(links[k].description, TypeRole::ui_sm, words_w) + 2 * std::round(8 * s));
+        }
+        for (std::size_t k = first; k < end; ++k) {
+          const Rect cell{x0 + card_pad + (link_w + between) * static_cast<float>(k - first), y, link_w, tall};
+          if (hovered(cell)) {
+            c.fill(cell, Colour::tint_hover);
+          }
+          hit(cell, Scope::page, focus_index(FocusKind::related, links[k].id));
+          c.line(cell.x, cell.y, cell.w, Colour::rule);
+          const float top_y = y + std::round(8 * s);
+          const float name_h = draw_wrapped(links[k].name, TypeRole::ui, cell.x + inner, top_y, name_w, Colour::ink_hi);
+          draw_wrapped(links[k].description, TypeRole::ui_sm, cell.x + inner, top_y + name_h, words_w, Colour::ink_mute);
+          c.link_arrow(cell.right() - inner - std::round(8 * s), top_y + std::round(line_height(TypeRole::ui, s) / 2),
+                       Colour::gold);
+          if (page_focus(FocusKind::related, links[k].id)) {
+            c.focused(cell);
           }
         }
-        // The words clear of the focus ring, which goes round the row, and centred in it (D245); the page's name and
-        // its description wrap, and the row grows to hold them (D380).
-        const float inner = std::round(12 * s);
-        const std::string& name = target != nullptr ? target->name : link;
-        const float row_w = content_w - 2 * card_pad;
-        const float name_w = row_w / 3 - 2 * inner;
-        const float words_w = row_w * 2 / 3 - std::round(30 * s) - inner;
-        const auto height_of = [&](std::string_view words, TypeRole role, float w) {
-          const std::size_t lines = wrapped_lines(words, role, w);
-          return lines > 1 ? std::round(line_height(role, s)) * static_cast<float>(lines) : line_height(role, s);
-        };
-        const float name_h = height_of(name, TypeRole::ui, name_w);
-        const float words_h = target == nullptr ? 0.0f : height_of(target->description, TypeRole::ui_sm, words_w);
-        const Rect row{x0 + card_pad, y, row_w,
-                       std::max(std::round(44 * s), std::max(name_h, words_h) + 2 * std::round(8 * s))};
-        if (hovered(row)) {
-          c.fill(row, Colour::tint_hover);
-        }
-        hit(row, Scope::page, focus_index(FocusKind::related, link));
-        c.line(row.x, row.y, row.w, Colour::rule);
-        draw_wrapped(name, TypeRole::ui, row.x + inner, y + std::round((row.h - name_h) / 2), name_w, Colour::ink_hi);
-        if (target != nullptr) {
-          draw_wrapped(target->description, TypeRole::ui_sm, row.x + row.w / 3, y + std::round((row.h - words_h) / 2),
-                       words_w, Colour::ink_mute);
-        }
-        c.link_arrow(row.right() - inner - std::round(8 * s), row.y + row.h / 2, Colour::gold);
-        if (page_focus(FocusKind::related, link)) {
-          c.focused(row);
-        }
-        y += row.h;
+        y += tall;
       }
       y += std::round(12 * s);
       Item ground;
@@ -11364,7 +11515,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const Setting& st = settings_[f.index];
         const bool changes = !st.locked && st.availability != "later" && st.type != SettingType::key_name &&
                              (st.type != SettingType::text || st.choices_from) && st.type != SettingType::secret;
-        hints = changes ? "← →  Change    Enter  Go to its page    Esc  Back" : "Enter  Go to its page    Esc  Back";
+        hints = current().flow ? (changes ? "← →  Change    Esc  Back" : "Esc  Back")
+                : changes      ? "← →  Change    Enter  Go to its page    Esc  Back"
+                               : "Enter  Go to its page    Esc  Back";
       } else if (f.kind == FocusKind::setting) {
         const Setting& st = settings_[f.index];
         // Enter types a value from the keyboard (D266); a pad's A, where Steam's keyboard can be shown (D326).

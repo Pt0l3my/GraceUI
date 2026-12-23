@@ -257,8 +257,8 @@ TEST_CASE("the focus ring on the rail falls whole within it, and a related row's
   CHECK(ground.x == 0);
   CHECK(ring.x >= ground.x);
   CHECK(ring.x + ring.w <= ground.x + ground.w);
-  // A related row: the ring round the row, its label at least 10 px (at scale) inside the ring's inner edge (it was 1
-  // px), and the label's middle at the ring's.
+  // A related link: the ring round it, its label at least 10 px (at scale) inside the ring's inner edge (it was 1 px),
+  // at its top with the page's description under it (D419).
   press(view, Key::activate);
   for (int i = 0; i < 30 && view.focused().rfind("related:", 0) != 0; ++i) {
     press(view, Key::down);
@@ -271,7 +271,8 @@ TEST_CASE("the focus ring on the rail falls whole within it, and a related row's
   REQUIRE(label.found);
   const float ring_width = std::round(3 * scale);
   CHECK(label.x - (related.x + ring_width) >= 10 * scale);
-  CHECK(std::fabs((label.y + label.h / 2) - (related.y + related.h / 2)) <= 1.5f);
+  CHECK(label.y >= related.y + ring_width);
+  CHECK(label.y + label.h < related.y + related.h - ring_width - 10 * scale);
 }
 
 TEST_CASE("the keyboard's hints as key caps: each key in a cap on ground.well, its label beside it (§3.8, D246)") {
@@ -2038,7 +2039,7 @@ TEST_CASE("a setting with no effect in this version says that alone, not when it
     }
     return state;
   };
-  CHECK(wicks(false) == std::vector<std::string>{"effect: From the next request"});
+  CHECK(wicks(false).empty());  // from the next call, which is soon enough to say nothing of (D420)
   CHECK(wicks(true) == std::vector<std::string>{"badge: No effect in this version"});
 }
 
@@ -2761,7 +2762,11 @@ TEST_CASE("a long list scrolls in a frame of its own beside its detail, which st
 TEST_CASE("another row's detail is read from its top, and the list stays in sight as the page scrolls (D382)") {
   PageView view = loaded("demo", "demo.lamps");
   view.set_topic("lantern.lamps", many_lamps(500));
-  view.set_topic("lantern.lamp/lamp-0", kHarbour);
+  Json lamp = kHarbour;
+  for (int i = 0; i < 12; ++i) {
+    lamp["facts"]["items"].push_back(Json{{"label", "Note " + std::to_string(i)}, {"value", "What the keeper wrote of it, on that night's page."}});
+  }
+  view.set_topic("lantern.lamp/lamp-0", lamp);
   const Viewport small{1280, 640, 1.25f};  // the detail longer than the page's room
   DisplayList list;
   view.layout(small, test::fonts(), list);
@@ -6020,9 +6025,15 @@ TEST_CASE("a choice whose labels need more than an equal part each: a wider part
   PageView wide;
   laid({"A warm gold flame", "Red", "Blue"}, wide, list);
   CHECK(at(list, "Blue").y == at(list, "A warm gold flame").y);
+  // More than the settings' own column holds: the control takes the room its words need, all on one row (D421).
+  PageView wider;
+  laid({"A warm gold flame", "A deep red flame, unsteady", "Blue"}, wider, list);
+  CHECK(at(list, "Blue").y == at(list, "A warm gold flame").y);
   PageView rows;
-  const std::vector<std::string> values = laid({"A warm gold flame", "A deep red flame, unsteady", "Blue"}, rows, list);
-  const Rect first = at(list, "A warm gold flame");
+  const char* gold = "A warm gold flame, as tall as the keeper's own hand is long";
+  const std::vector<std::string> values =
+      laid({gold, "A deep red flame, unsteady, as before a storm out of the west", "Blue"}, rows, list);
+  const Rect first = at(list, gold);
   const Rect last = at(list, "Blue");
   CHECK(last.y > first.y + first.h);
   Pointer press_at;

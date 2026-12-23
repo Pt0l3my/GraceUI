@@ -48,8 +48,8 @@ text    ink.hi        272,  69  111x36   clip1 glyphs 7 "Keepers"
 text    ink.mute      272, 109  425x20   clip1 glyphs 52 "Who keeps the lantern, their ward words, and the oil they burn."
 line    rule.strong   272, 141 1600x1    clip1
 diamond gold.deep     272, 137    9x9    w1 clip1
-fill    ground.2      272, 161 1600x332  r4 clip1
-stroke  rule          272, 161 1600x332  r4 w1 clip1
+fill    ground.2      272, 161 1600x284  r4 clip1
+stroke  rule          272, 161 1600x284  r4 w1 clip1
 text    gold          292, 184   46x16   clip1 glyphs 6 "Roster"
 segment ink.mute     1843, 190    3x3    w2 clip1 ^
 segment ink.mute     1846, 190    3x3    r1 w2 clip1 v
@@ -81,94 +81,93 @@ text    ink.mute      292, 265   40x20   clip1 glyphs 6 "Keeper"
 text    ink.mute      812, 265   27x20   clip1 glyphs 4 "Post"
 text    ink.mute     1170, 265   61x20   clip1 glyphs 8 "Ward word"
 line    rule          292, 289 1560x1    clip1
-text    ink.hi        292, 302   68x22   clip1 glyphs 8 "Orla Venn"
-fill    rot.fill     1781, 299   71x28   r2 clip1
-text    ink.hi       1793, 303   47x20   clip1 glyphs 7 "Dismiss"
-stroke  edge         1704, 299   64x28   r2 w1 clip1
-text    ink.hi       1716, 303   40x20   clip1 glyphs 6 "Change"
-text    ink.body      812, 303   74x20   clip1 glyphs 10 "North light"
-text    ink.body     1170, 303   20x20   clip1 glyphs 3 "Set"
-line    rule          292, 337 1560x1    clip1
-text    ink.hi        292, 350   82x22   clip1 glyphs 10 "Tamsin Reed"
-fill    rot.fill     1781, 347   71x28   r2 clip1
-text    ink.hi       1793, 351   47x20   clip1 glyphs 7 "Dismiss"
-stroke  edge         1724, 347   44x28   r2 w1 clip1
-text    ink.hi       1736, 351   20x20   clip1 glyphs 3 "Set"
-text    ink.body      812, 351   81x20   clip1 glyphs 11 "Harbour wall"
-text    ink.body     1170, 351   47x20   clip1 glyphs 7 "Missing"
-line    rule          292, 385 1560x1    clip1
-text    ink.hi        292, 398   68x22   clip1 glyphs 8 "Ada Marsh"
-fill    rot.fill     1781, 395   71x28   r2 clip1
-text    ink.hi       1793, 399   47x20   clip1 glyphs 7 "Dismiss"
-stroke  edge         1704, 395   64x28   r2 w1 clip1
-text    ink.hi       1716, 399   40x20   clip1 glyphs 6 "Change"
-text    ink.body      812, 399   68x20   clip1 glyphs 9 "Store room"
-text    ink.body     1170, 399   47x20   clip1 glyphs 7 "Refused"
-line    rule          292, 433 1560x1    clip1
-text    ink.hi        292, 446   68x22   clip1 glyphs 8 "Bran Teel"
-fill    rot.fill     1781, 443   71x28   r2 clip1
-text    ink.hi       1793, 447   47x20   clip1 glyphs 7 "Dismiss"
-text    ink.body      812, 447   61x20   clip1 glyphs 8 "Lamp loft"
-text    ink.body     1170, 447   68x20   clip1 glyphs 9 "Not needed"
-fill    ground.2      272, 509 1600x318  r4 clip1
-stroke  rule          272, 509 1600x318  r4 w1 clip1
-text    gold          292, 525  100x16   clip1 glyphs 11 "Hire a keeper"
-segment ink.mute     1843, 532    3x3    w2 clip1 ^
-segment ink.mute     1846, 532    3x3    r1 w2 clip1 v
+text    ink.hi        292, 296   68x22   clip1 glyphs 8 "Orla Venn"
+fill    rot.fill     1781, 293   71x28   r2 clip1
+text    ink.hi       1793, 297   47x20   clip1 glyphs 7 "Dismiss"
+stroke  edge         1704, 293   64x28   r2 w1 clip1
+text    ink.hi       1716, 297   40x20   clip1 glyphs 6 "Change"
+text    ink.body      812, 297   74x20   clip1 glyphs 10 "North light"
+text    ink.body     1170, 297   20x20   clip1 glyphs 3 "Set"
+line    rule          292, 325 1560x1    clip1
+text    ink.hi        292, 332   82x22   clip1 glyphs 10 "Tamsin Reed"
+fill    rot.fill     1781, 329   71x28   r2 clip1
+text    ink.hi       1793, 333   47x20   clip1 glyphs 7 "Dismiss"
+stroke  edge         1724, 329   44x28   r2 w1 clip1
+text    ink.hi       1736, 333   20x20   clip1 glyphs 3 "Set"
+text    ink.body      812, 333   81x20   clip1 glyphs 11 "Harbour wall"
+text    ink.body     1170, 333   47x20   clip1 glyphs 7 "Missing"
+line    rule          292, 361 1560x1    clip1
+text    ink.hi        292, 368   68x22   clip1 glyphs 8 "Ada Marsh"
+fill    rot.fill     1781, 365   71x28   r2 clip1
+text    ink.hi       1793, 369   47x20   clip1 glyphs 7 "Dismiss"
+stroke  edge         1704, 365   64x28   r2 w1 clip1
+text    ink.hi       1716, 369   40x20   clip1 glyphs 6 "Change"
+text    ink.body      812, 369   68x20   clip1 glyphs 9 "Store room"
+text    ink.body     1170, 369   47x20   clip1 glyphs 7 "Refused"
+line    rule          292, 397 1560x1    clip1
+text    ink.hi        292, 404   68x22   clip1 glyphs 8 "Bran Teel"
+fill    rot.fill     1781, 401   71x28   r2 clip1
+text    ink.hi       1793, 405   47x20   clip1 glyphs 7 "Dismiss"
+text    ink.body      812, 405   61x20   clip1 glyphs 8 "Lamp loft"
+text    ink.body     1170, 405   68x20   clip1 glyphs 9 "Not needed"
+fill    ground.2      272, 461 1600x318  r4 clip1
+stroke  rule          272, 461 1600x318  r4 w1 clip1
+text    gold          292, 477  100x16   clip1 glyphs 11 "Hire a keeper"
+segment ink.mute     1843, 484    3x3    w2 clip1 ^
+segment ink.mute     1846, 484    3x3    r1 w2 clip1 v
+line    rule          292, 505 1560x1    clip1
+text    ink.hi        292, 518   30x22   clip1 glyphs 4 "Name"
+fill    ground.well  1292, 515  560x28   r2 clip1
+stroke  gold         1292, 515  560x28   r2 w1 clip1
+fill    tint.select  1336, 519   27x20   clip1
+text    ink.body     1302, 519   61x20   clip1 glyphs 8 "Orla Venn"
+fill    gold.hi      1336, 519    2x20   clip1
 line    rule          292, 553 1560x1    clip1
-text    ink.hi        292, 566   30x22   clip1 glyphs 4 "Name"
+text    ink.hi        292, 566   30x22   clip1 glyphs 4 "Post"
 fill    ground.well  1292, 563  560x28   r2 clip1
-stroke  gold         1292, 563  560x28   r2 w1 clip1
-fill    tint.select  1336, 567   27x20   clip1
-text    ink.body     1302, 567   61x20   clip1 glyphs 8 "Orla Venn"
-fill    gold.hi      1336, 567    2x20   clip1
+stroke  edge         1292, 563  560x28   r2 w1 clip1
 line    rule          292, 601 1560x1    clip1
-text    ink.hi        292, 614   30x22   clip1 glyphs 4 "Post"
-fill    ground.well  1292, 611  560x28   r2 clip1
-stroke  edge         1292, 611  560x28   r2 w1 clip1
-line    rule          292, 649 1560x1    clip1
-text    ink.hi        292, 659   38x22   clip1 glyphs 5 "Notes"
-fill    ground.well   292, 687 1560x64   r2 clip1
-stroke  edge          292, 687 1560x64   r2 w1 clip1
-fill    gold         1790, 773   62x32   r2 clip1
-text    on.gold      1806, 778   30x22   clip1 glyphs 4 "Hire"
-fill    ground.2      272, 843 1600x118  r4 clip1
-stroke  rule          272, 843 1600x118  r4 w1 clip1
-text    gold          292, 866   23x16   clip1 glyphs 3 "Oil"
-text    ink.faint     327, 864   34x20   clip1 glyphs 5 "store"
-segment ink.mute     1843, 872    3x3    w2 clip1 ^
-segment ink.mute     1846, 872    3x3    r1 w2 clip1 v
-stroke  edge         1739, 860   85x28   r2 w1 clip1
-text    ink.hi       1751, 864   61x20   clip1 glyphs 8 "Order oil"
-line    rule          292, 901 1560x1    clip1
-text    ink.hi        292, 914   22x22   clip1 glyphs 3 "Oil"
-text    ink.faint     326, 916  135x20   clip1 glyphs 17 "From the next moment"
-fill    ground.well  1572, 911  280x28   r2 clip1
-stroke  edge         1572, 911  280x28   r2 w1 clip1
-text    ink.body     1582, 915   54x20   clip1 glyphs 8 "rapeseed"
-text    ink.faint     326, 916  176x20   clip1 glyphs 22 "Nothing to choose from yet"
-fill    ground.2      272, 977 1600x124  r4 clip1
-stroke  rule          272, 977 1600x124  r4 w1 clip1
-text    gold          292, 993  138x16   clip1 glyphs 15 "From a roster file"
-segment ink.mute     1843,1000    3x3    w2 clip1 ^
-segment ink.mute     1846,1000    3x3    r1 w2 clip1 v
-text    ink.mute      292,1013  580x20   clip1 glyphs 72 "A harbour roster lists several keepers at once; each keeper it names joins the roster."
-text    ink.mute      292,1053  338x20   clip1 glyphs 40 "Add a roster file: in the browser view on this PC."
-fill    ground.2      272,1117 1600x140  r4 clip1
-stroke  rule          272,1117 1600x140  r4 w1 clip1
-text    gold          292,1133   54x16   clip1 glyphs 7 "Related"
-line    rule          292,1157 1560x1    clip1
-text    ink.hi        304,1168   68x22   clip1 glyphs 9 "Behaviour"
-text    ink.mute      812,1169  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
-segment gold         1826,1179   11x0    w2 clip1 v
-segment gold         1834,1175    4x4    w2 clip1 v
-segment gold         1834,1179    4x4    r1 w2 clip1 ^
-line    rule          292,1201 1560x1    clip1
-text    ink.hi        304,1212   60x22   clip1 glyphs 8 "Overview"
-text    ink.mute      812,1213  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-segment gold         1826,1223   11x0    w2 clip1 v
-segment gold         1834,1219    4x4    w2 clip1 v
-segment gold         1834,1223    4x4    r1 w2 clip1 ^
+text    ink.hi        292, 611   38x22   clip1 glyphs 5 "Notes"
+fill    ground.well   292, 639 1560x64   r2 clip1
+stroke  edge          292, 639 1560x64   r2 w1 clip1
+fill    gold         1790, 725   62x32   r2 clip1
+text    on.gold      1806, 730   30x22   clip1 glyphs 4 "Hire"
+fill    ground.2      272, 795 1600x118  r4 clip1
+stroke  rule          272, 795 1600x118  r4 w1 clip1
+text    gold          292, 818   23x16   clip1 glyphs 3 "Oil"
+text    ink.faint     327, 816   34x20   clip1 glyphs 5 "store"
+segment ink.mute     1843, 824    3x3    w2 clip1 ^
+segment ink.mute     1846, 824    3x3    r1 w2 clip1 v
+stroke  edge         1739, 812   85x28   r2 w1 clip1
+text    ink.hi       1751, 816   61x20   clip1 glyphs 8 "Order oil"
+line    rule          292, 853 1560x1    clip1
+text    ink.hi        292, 866   22x22   clip1 glyphs 3 "Oil"
+fill    ground.well  1572, 863  280x28   r2 clip1
+stroke  edge         1572, 863  280x28   r2 w1 clip1
+text    ink.body     1582, 867   54x20   clip1 glyphs 8 "rapeseed"
+text    ink.faint     326, 868  176x20   clip1 glyphs 22 "Nothing to choose from yet"
+fill    ground.2      272, 929 1600x124  r4 clip1
+stroke  rule          272, 929 1600x124  r4 w1 clip1
+text    gold          292, 945  138x16   clip1 glyphs 15 "From a roster file"
+segment ink.mute     1843, 952    3x3    w2 clip1 ^
+segment ink.mute     1846, 952    3x3    r1 w2 clip1 v
+text    ink.mute      292, 965  580x20   clip1 glyphs 72 "A harbour roster lists several keepers at once; each keeper it names joins the roster."
+text    ink.mute      292,1005  338x20   clip1 glyphs 40 "Add a roster file: in the browser view on this PC."
+fill    ground.2      272,1069 1600x110  r4 clip1
+stroke  rule          272,1069 1600x110  r4 w1 clip1
+text    gold          292,1085   54x16   clip1 glyphs 7 "Related"
+line    rule          292,1109  768x1    clip1
+text    ink.hi        304,1117   68x22   clip1 glyphs 9 "Behaviour"
+text    ink.mute      304,1139  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
+segment gold         1034,1128   11x0    w2 clip1 v
+segment gold         1042,1124    4x4    w2 clip1 v
+segment gold         1042,1128    4x4    r1 w2 clip1 ^
+line    rule         1084,1109  768x1    clip1
+text    ink.hi       1096,1117   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute     1096,1139  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+segment gold         1826,1128   11x0    w2 clip1 v
+segment gold         1834,1124    4x4    w2 clip1 v
+segment gold         1834,1128    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1
@@ -182,4 +181,4 @@ fill    ground.well   458,1051   54x22   r2
 stroke  edge          458,1051   54x22   r2 w1
 text    ink.body      464,1052   42x20   glyphs 6 "Ctrl+V"
 text    ink.faint     518,1052   34x20   glyphs 5 "Paste"
-stroke  gold.hi      1290, 561  564x32   r4 w2 clip1
+stroke  gold.hi      1290, 513  564x32   r4 w2 clip1

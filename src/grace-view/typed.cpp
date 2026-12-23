@@ -34,7 +34,28 @@ std::string plain_number(const Setting& s, double n) {
   return text;
 }
 
+namespace {
+
+// Whole seconds from two minutes up as a player says them: "10 min", "2 min 30 s", "1 h 30 min" (D421).
+std::string long_seconds(long long n) {
+  std::string out;
+  const auto part = [&out](long long amount, const char* unit) {
+    if (amount > 0) {
+      out += (out.empty() ? "" : " ") + std::to_string(amount) + " " + unit;
+    }
+  };
+  part(n / 3600, "h");
+  part(n % 3600 / 60, "min");
+  part(n % 60, "s");
+  return out;
+}
+
+}  // namespace
+
 std::string format_number(const Setting& s, double n) {
+  if (s.unit && *s.unit == "s" && n >= 120 && n < 1e9 && n == std::floor(n)) {
+    return long_seconds(static_cast<long long>(n));
+  }
   std::string out = plain_number(s, n);
   if (s.unit) {
     const bool word = !s.unit->empty() && (*s.unit)[0] >= 'a' && (*s.unit)[0] <= 'z';

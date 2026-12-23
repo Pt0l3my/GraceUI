@@ -63,9 +63,9 @@ circle  ink.mute     1809, 571   20x20   clip1
 line    rule          365, 611 1490x1    clip1
 text    ink.hi        365, 627   94x28   clip1 glyphs 9 "Table rows"
 stroke  edge         1505, 622  350x38   r3 w1 clip1
-fill    ground.3     1506, 623  173x36   r3 clip1
-text    gold.hi      1546, 629   93x25   clip1 glyphs 11 "Comfortable"
-text    ink.mute     1738, 629   59x25   clip1 glyphs 7 "Compact"
+text    ink.mute     1546, 629   93x25   clip1 glyphs 11 "Comfortable"
+fill    ground.3     1681, 623  173x36   r3 clip1
+text    gold.hi      1738, 629   59x25   clip1 glyphs 7 "Compact"
 line    rule          365, 671 1490x1    clip1
 text    ink.hi        365, 687   56x28   clip1 glyphs 6 "Graphs"
 stroke  edge         1505, 682  350x38   r3 w1 clip1
@@ -117,22 +117,22 @@ text    ink.hi        365,1235  103x28   clip1 glyphs 10 "Pad pointer"
 fill    ground.well  1805,1235   50x28   r14 clip1
 stroke  edge         1805,1235   50x28   r14 w1 clip1
 circle  ink.mute     1809,1239   20x20   clip1
-fill    ground.2      340,1314 1540x190  r5 clip1
-stroke  rule          340,1314 1540x190  r5 w1 clip1
+fill    ground.2      340,1314 1540x163  r5 clip1
+stroke  rule          340,1314 1540x163  r5 w1 clip1
 text    gold          365,1334   67x20   clip1 glyphs 7 "Related"
-line    rule          365,1364 1490x1    clip1
-text    ink.hi        380,1378   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      862,1379  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-segment gold         1823,1392   14x0    w2 clip1 v
-segment gold         1832,1386    5x5    w2 clip1 v
-segment gold         1832,1392    5x5    r1 w2 clip1 ^
-line    rule          365,1419 1490x1    clip1
-text    ink.hi        380,1440  112x28   clip1 glyphs 11 "Browser view"
-text    ink.mute      862,1429  920x25   clip1 glyphs 88 "The menu in a browser on this PC and on devices at home: its address, the browsers connected and the devices "
-text    ink.mute      862,1454   59x25   clip1 glyphs 7 "paired."
-segment gold         1823,1454   14x0    w2 clip1 v
-segment gold         1832,1449    5x5    w2 clip1 v
-segment gold         1832,1454    5x5    r1 w2 clip1 ^
+line    rule          365,1364  730x1    clip1
+text    ink.hi        380,1374   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute      380,1402  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+segment gold         1063,1388   14x0    w2 clip1 v
+segment gold         1072,1383    5x5    w2 clip1 v
+segment gold         1072,1388    5x5    r1 w2 clip1 ^
+line    rule         1125,1364  730x1    clip1
+text    ink.hi       1140,1374  112x28   clip1 glyphs 11 "Browser view"
+text    ink.mute     1140,1402  700x25   clip1 glyphs 66 "The menu in a browser on this PC and on devices at home: its address, the browsers "
+text    ink.mute     1140,1427  278x25   clip1 glyphs 29 "connected and the devices paired."
+segment gold         1823,1388   14x0    w2 clip1 v
+segment gold         1832,1383    5x5    w2 clip1 v
+segment gold         1832,1388    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ink.faint     340,1054   18x6    r1 a110
 fill    ink.faint     346,1048    6x18   r1 a110

@@ -630,6 +630,9 @@ class PageView {
   Action slide(float x);
   std::size_t rail_index_of_page() const;
   void focus_first_control();
+  bool tabbed() const;                                       // its tabs shown: two or more, on no flow (D423)
+  bool folds(const protocol::PageSection& section) const;    // a section with a mark to fold it by (D422)
+  bool relates() const;                                      // its Related card drawn (D422)
   void await_picture();
   bool read_on(int way, bool followed);
   bool focus_unseen() const;
@@ -810,6 +813,7 @@ class PageView {
     std::vector<float> widths;
     Rect frame{};
   };
+  static bool holds_kind(const GraphState& st, std::string_view kind);  // a node of it, whenever (D423)
   std::map<std::string, GraphState, std::less<>> graph_state_;
   std::vector<std::string_view> graph_keys_;  // a graph's part keys, reused each frame (D364)
   std::string graph_member_;                  // <family>/<key>, reused likewise
@@ -1007,7 +1011,7 @@ class PageView {
   bool pointer_in_ = false;     // the pointer is over the menu: hover tints
   bool focus_shown_ = true;     // the focus ring is drawn (G42)
   bool pad_mode_ = false;       // the key hints as the pad's buttons (D242)
-  bool compact_rows_ = false;   // ui.menu.table_rows is compact (D290)
+  bool compact_rows_ = true;    // ui.menu.table_rows is compact (D290), its default since D419
   std::string close_key_ = "F5";  // the menu's key (D406)
   bool plain_graphs_ = false;   // ui.menu.graphs is plain (D362)
   bool opaque_backdrop_ = false;  // the backdrop opaque: in HDR on auto, or the player's choice (D26)
