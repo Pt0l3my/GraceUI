@@ -517,8 +517,8 @@ TEST_CASE("the menu's side, with no server: the space listed, a watch, its state
   REQUIRE(listed.size() == 1);
   CHECK(listed[0].id == "demo");
   CHECK(listed[0].name == "Demo space");
-  CHECK(listed[0].pages->pages.size() == 12);  // its setup flow (D278), the isle (D300) and the year (D361)
-  CHECK(listed[0].settings->settings.size() == 15);  // the isle's walk shown (D307) and its glow (D314) among them
+  CHECK(listed[0].pages->pages.size() == 13);  // its setup flow (D278), the isle (D300) and the year (D361)
+  CHECK(listed[0].settings->settings.size() == 20);  // the isle's walk shown (D307) and its glow (D314) among them
 
   registry.game_watch("demo", "settings", true);
   registry.game_watch("demo", "settings", true);  // twice: still one watch, one event

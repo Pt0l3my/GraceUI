@@ -71,7 +71,7 @@ TEST_CASE("the framework's pages topic: each space's page data, answered by the 
   CHECK((*state)["space"] == "demo");
   CHECK((*state)["topic"] == "pages");
   CHECK((*state)["body"]["space"] == "demo");
-  CHECK((*state)["body"]["pages"].size() == 12);  // its setup flow (D278) and the year (D361) among them
+  CHECK((*state)["body"]["pages"].size() == 13);  // its setup flow (D278) and the year (D361) among them
   REQUIRE(ws->send_json(frame("unsub", {{"space", "demo"}, {"id", 4}, {"topic", "pages"}})));
   CHECK(ws->quiet(std::chrono::milliseconds(200)));  // nothing held, nothing refused
   CHECK(fixture.demo->watched().empty());            // the space never saw it
