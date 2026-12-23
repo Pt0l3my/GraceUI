@@ -13068,18 +13068,26 @@ void run_serve_only(const std::wstring& dll) {
         second_kept.contains("no_game_yet") ? "yes" : "no");
 
   // A program with the file open keeps GraceUI's from taking its place: what was changed is written once it lets go.
-  const HANDLE holder = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+  HANDLE holder = INVALID_HANDLE_VALUE;
+  for (int i = 0; i < 100 && holder == INVALID_HANDLE_VALUE; ++i) {  // GraceUI's own write of it may not be over yet
+    Sleep(i == 0 ? 0 : 20);
+    holder = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                         nullptr);
+  }
+  const bool opened = holder != INVALID_HANDLE_VALUE;
   const std::string fourth = answered(*tab, 6, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.4}});
   Sleep(1500);
   const Json meanwhile = kept_settings(dll);
-  CloseHandle(holder);
+  if (opened) {
+    CloseHandle(holder);
+  }
   const Json third_kept = kept_at(1.4);
   const bool held = meanwhile.is_object() && meanwhile["values"].value("ui.scale", 0.0) == 1.2;
-  check(holder != INVALID_HANDLE_VALUE && fourth == "ok" && held && third_kept["values"].value("ui.scale", 0.0) == 1.4,
+  check(opened && fourth == "ok" && held && third_kept["values"].value("ui.scale", 0.0) == 1.4,
         "serve only: a change made while a program has the settings file open is kept once it lets go",
         "the change: %s; the file while it was open: %s; after: ui.scale %.2f", fourth.c_str(),
-        held ? "as it was" : "REPLACED", third_kept["values"].value("ui.scale", 0.0));
+        !opened ? "NOT OPENED" : !meanwhile.is_object() ? "NOT READ" : held ? "as it was" : "REPLACED",
+        third_kept["values"].value("ui.scale", 0.0));
   tab.reset();
   const GraceUiBrowserView gone = until_tabs(0);
   Sleep(1500);

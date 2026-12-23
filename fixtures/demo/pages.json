@@ -988,9 +988,6 @@
         {
           "id": "met",
           "name": "How they were",
-          "shown_with": {
-            "topic": "lantern.met"
-          },
           "sections": [
             {
               "id": "met",
@@ -1006,15 +1003,14 @@
                 }
               ]
             }
-          ]
+          ],
+          "shown_with": {
+            "topic": "lantern.met"
+          }
         },
         {
           "id": "said",
           "name": "What was said",
-          "shown_with": {
-            "topic": "lantern.met",
-            "field": "talk"
-          },
           "sections": [
             {
               "id": "said",
@@ -1030,15 +1026,15 @@
                 }
               ]
             }
-          ]
+          ],
+          "shown_with": {
+            "topic": "lantern.met",
+            "field": "talk"
+          }
         },
         {
           "id": "notes",
           "name": "Your notes",
-          "shown_with": {
-            "topic": "lantern.note",
-            "field": "fields"
-          },
           "sections": [
             {
               "id": "folk_notes",
@@ -1056,7 +1052,11 @@
                 }
               ]
             }
-          ]
+          ],
+          "shown_with": {
+            "topic": "lantern.note",
+            "field": "fields"
+          }
         }
       ],
       "master": {

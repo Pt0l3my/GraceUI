@@ -758,20 +758,20 @@ master = { topic = "lantern.folk", key = "id", detail = "lantern.met", label = "
 [[page.tabs]]
 id = "met"
 name = "How they were"
-shown_with = { topic = "lantern.met" }  # there only for someone met in the season in view (1.36, D432)
 sections = [{ id = "met", title = "That season", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.met", props = { field = "facts" } }] }]
+shown_with = { topic = "lantern.met" }  # there only for someone met in the season in view (1.36, D432)
 
 [[page.tabs]]
 id = "said"
 name = "What was said"
-shown_with = { topic = "lantern.met", field = "talk" }
 sections = [{ id = "said", title = "What was said", blocks = [{ kind = "component", component = "transcript", topic = "lantern.met", props = { field = "talk" } }] }]
+shown_with = { topic = "lantern.met", field = "talk" }
 
 [[page.tabs]]
 id = "notes"
 name = "Your notes"
-shown_with = { topic = "lantern.note", field = "fields" }
 sections = [{ id = "folk_notes", title = "Your notes", blocks = [{ kind = "editor", topic = "lantern.note", editor = { save = "note.save", check = "note.check", reset = "note.reset", restore = "note.restore" } }] }]
+shown_with = { topic = "lantern.note", field = "fields" }
 
 [[page]]
 id = "demo.handbook"
