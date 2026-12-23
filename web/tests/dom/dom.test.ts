@@ -2825,7 +2825,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
                 new Set(narrow.map((c) => c.left)).size === 1, JSON.stringify(narrow));
       const [over, under] = await tops(pair.first().locator("> .row"));
       assert.ok(under!.top > over!.top && under!.left === over!.left);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);  // once its table has fitted
       // Nothing said: the space's words for that; and a side with nothing to draw gives the other the whole width.
       host.push("demo", "lantern.talk", { lines: [] } as never);
       await page.locator("[data-section='talk'] .empty").waitFor();

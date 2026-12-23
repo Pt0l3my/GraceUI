@@ -291,6 +291,8 @@ test("a setting's home: its tab opened and focus asked for its row; Page Up and 
   assert.equal(session.step(1), true);
   assert.equal(session.route.value?.page, "demo.keepers");
   assert.equal(session.step(1), true);
+  assert.equal(session.route.value?.page, "demo.watch");
+  assert.equal(session.step(1), true);
   assert.equal(session.route.value?.page, "demo.log");
   session.open("demo", "demo.handbook");
   assert.equal(session.step(1), true);

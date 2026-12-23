@@ -123,6 +123,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		selected
 rail:page:demo.behaviour	Behaviour		
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:live	Updates	Live	
@@ -140,6 +141,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -159,6 +161,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -177,6 +180,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -235,6 +239,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		
 rail:page:demo.keepers	Keepers		selected
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -251,6 +256,25 @@ setting:lantern.oil_kind	Oil	rapeseed	nothing to choose
 section:roster_file	From a roster file		
 related:demo.behaviour	Behaviour		
 related:demo.overview	Overview		
+== demo demo.watch
+rail:category:lanterns	Lanterns		open
+rail:page:demo.overview	Overview		
+rail:page:demo.behaviour	Behaviour		
+rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		selected
+rail:category:records	Records		
+search	Search pages and settings		
+top:quick	Quick switches		
+section:bells	Bells		
+setting:lantern.hour_bell	Rings the hour	On	
+setting:lantern.hour_gap_s	Between two hour bells	1 h	
+setting:lantern.fog_bell	Rings in fog	Off	
+setting:lantern.fog_gap_s	Between two fog bells	30 s	badge: Off because Rings in fog is off
+setting:lantern.wakes_watch	Wakes the second watch	On	
+section:roster	On the wall		
+section:tide	The tide		
+section:talk	What was said		
+related:demo.keepers	Keepers		
 == demo demo.lamps#lamp
 rail:category:lanterns	Lanterns		
 rail:category:records	Records		open
@@ -363,6 +387,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -372,6 +397,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -384,6 +410,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
@@ -396,6 +423,7 @@ rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
 rail:page:demo.behaviour	Behaviour		
 rail:page:demo.keepers	Keepers		
+rail:page:demo.watch	The watch		
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		

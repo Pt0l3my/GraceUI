@@ -663,8 +663,10 @@ TEST_CASE("Page Up and Page Down cross categories in rail order") {
   PageView view = loaded("demo", "demo.behaviour");
   Action a = press(view, Key::next_page);
   CHECK(a.page == "demo.keepers");
+  press(view, Key::next_page);
   a = press(view, Key::next_page);
   CHECK(a.page == "demo.log");
+  press(view, Key::previous_page);
   a = press(view, Key::previous_page);
   CHECK(a.page == "demo.keepers");
   press(view, Key::previous_page);
@@ -916,6 +918,7 @@ namespace {
 std::string structure_of_both(bool published) {
   std::string out;
   DisplayList list;
+  const auto numbers = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings).settings;
   const auto labels_drawn = [&](PageView& view, const std::vector<PageView::Element>& elements,
                                  std::string_view where) {
     view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
@@ -943,7 +946,11 @@ std::string structure_of_both(bool published) {
       line.row.w += line.row.x;
       line.row.x = 0;
       const bool by_value = named && !e.value.empty() && drew_label(list, line, e.value);
-      CHECK_MESSAGE((drew_label(list, at, e.label) || by_row || by_value), where, ": ", e.name, " draws no \"",
+      // A number on its switch's row draws its own words for there (D425).
+      const bool beside = std::any_of(numbers.begin(), numbers.end(), [&](const grace::protocol::Setting& one) {
+        return one.with && name == "setting:" + one.key && drew_label(list, at, one.with->label);
+      });
+      CHECK_MESSAGE((drew_label(list, at, e.label) || by_row || by_value || beside), where, ": ", e.name, " draws no \"",
                     e.label, "\"");
     }
   };
@@ -1654,8 +1661,8 @@ TEST_CASE("a category whose only page has its own name is one row of the rail, t
   };
   PageView view = demo_edited(log_alone, "demo.overview");
   CHECK(rows(view) == std::vector<std::string>{"rail:category:lanterns open", "rail:page:demo.overview selected",
-                                               "rail:page:demo.behaviour", "rail:page:demo.keepers", "rail:page:demo.log",
-                                               "rail:category:records"});
+                                               "rail:page:demo.behaviour", "rail:page:demo.keepers",
+                                               "rail:page:demo.watch", "rail:page:demo.log", "rail:category:records"});
   CHECK(drawn(view, Viewport{}) == 1);
   // From the rail: ↓ past Lanterns' pages to it; Enter opens it and goes in, as any page's row.
   press(view, Key::back);
@@ -6402,13 +6409,17 @@ TEST_CASE("what stands beside what (protocol 1.35): a number on its switch's row
   const Action more = press(view, Key::right);
   CHECK(more.command.args == Json::parse(R"({"key": "lantern.hour_gap_s", "value": 4200.0})"));
   lay(1920);
-  CHECK(item_with(list, "How long the bell is quiet before it rings the hour again. Default: 1 h.") != nullptr);
+  const auto help = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+    return item.shape == Shape::text && words_of(list, item).rfind("How long the bell is quiet before", 0) == 0;
+  });
+  REQUIRE(help != list.items.end());  // under its own half
+  CHECK((help->rect.x == gap.x && help->rect.right() <= gap.right() + 1));
   CHECK(row("setting:lantern.hour_bell").y == bell.y);
   CHECK(row("setting:lantern.fog_bell").y >= row("setting:lantern.hour_gap_s").bottom());
   press(view, Key::down);
   CHECK(view.focused() == "setting:lantern.fog_bell");
   // Two rows where there is no room, the number under its whole name.
-  lay(900);
+  lay(780);
   CHECK(row("setting:lantern.hour_gap_s").y > row("setting:lantern.hour_bell").y);
   CHECK(item_with(list, "Between two fog bells") != nullptr);
   CHECK(said("Every") == 0);
