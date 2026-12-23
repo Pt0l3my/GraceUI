@@ -55,8 +55,23 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 | `shape` | `state` (one body, replaced on each change) or `stream` (rows with rising sequence numbers) |
 | `ring` | A stream's rows kept for a view that comes later; a stream names it, a state does not |
 | `family` | A family of state topics, `<id>/<key>`, each watched and published on its own, never the family itself (1.5) |
+| `of` | A family's: what names its members on a page, `row`, `scope` or `both` (1.36, below) |
 | `pc_only` | Never watched from a paired device (1.20) |
 | `private` | It holds a player's or a model's words: drawn in its own blocks alone, never a status, a choice, a switch's state, nor anything GraceUI searches, titles, logs or keeps (1.21) |
+
+**What a family follows.** A block bound to a family draws one member of it:
+
+| `of` | The member | On a page |
+|---|---|---|
+| `row` | `<family>/<key>`, the chosen row's | with a `master` |
+| `scope` | `<family>/<scope>`, the scope's in view | that is `scoped` |
+| `both` | `<family>/<scope>.<key>` | with both |
+
+Without `of`, a list's `detail` family follows the row, any other family on a scoped page the scope, and any other on a
+page with a list the row. Say it where a page has both and that is not what you mean: how someone was in one journey is
+of `both`, their own profile of the `row`. A block of the `row` alone stays open for editing while a read-only scope is
+in view, for it is not that scope's (D430). A scope's id used with `both` has no dot, and the whole name at most 64
+bytes. A family that a table's row, a map or a graph names has no `of`.
 
 Two topics are the framework's own. `settings` is the settings body GraceUI serves from the space's description and
 values. `space.state`, if declared, holds the space's greyed pages: `{"greyed": {"<page>": "<words>"}, "inactive":
@@ -244,8 +259,8 @@ first.
 | `related` | Up to eight pages for its Related card: the space's own, or a built-in space's as `<space>/<page>`, never itself |
 | `increment` or `tag` | One of the two: the increment it ships in (`"0.2"`: absent before it), or `wip` or `later` |
 | `actions` | Up to four header actions (below) |
-| `tabs` or `sections` | One of the two: up to eight tabs, each with an id, a name and its sections; or up to 32 sections. A lone tab is not drawn as one (0.2.157, D423) |
-| `master` | A master list at the left, its rows a state topic's or read a page at a time; the tabs and sections its chosen row's detail (1.5). A long list scrolls in a frame of its own, beside the detail (0.2.143, D382). `group` names a member of its rows, whose words head the rows that share them: give the rows in the order of the groups, and a sort goes on inside each; rows without such words come first, under none (1.34, D409; not for a list read a page at a time) |
+| `tabs` or `sections` | One of the two: up to eight tabs, each with an id, a name and its sections; or up to 32 sections. A lone tab is not drawn as one (0.2.157, D423). A tab may come and go with what there is for it (`shown_with`, below) |
+| `master` | A master list at the left, its rows a state topic's or read a page at a time; the tabs and sections its chosen row's detail (1.5). A long list scrolls in a frame of its own, beside the detail (0.2.143, D382). `group` names a member of its rows, whose words head the rows that share them: give the rows in the order of the groups, and a sort goes on inside each; rows without such words come first, under none (1.34, D409; not for a list read a page at a time). `unscoped` is a scoped page's list while no scope is in view (1.36, below) |
 | `live` | Its topics move by themselves, and the player's Live updates may hold them (1.13) |
 | `scoped` | It follows the space's scope (1.14) |
 | `browser_only` | In the browser alone (1.17); no setting is homed on it |
@@ -254,6 +269,20 @@ first.
 | `ribbon` | A band at its top while it is open, at most 32 characters (1.17) |
 | `pc_only` | Never in a paired device's view (1.20); a map only such pages draw is kept to this PC whole, its tiles and its layers' topics and seen command with it |
 | `flow` | A setup flow outside the rail, its tabs its steps (1.23, below) |
+
+**A tab that comes and goes** (1.36, D432). A tab with `shown_with = { topic = "lantern.met", field = "talk" }` is there
+only while that topic, or that member of its body, has something: not while it is unpublished, null, `false`, 0, or an
+empty text, list or object. To take a tab away, publish the topic with an empty body, `{}`. The topic is read as a block
+of the page reads it, so with a family of the row's it differs from row to row. The page opens on its first tab that is
+there, and a tab the player chose is shown again for the next row that has it. Leave `field` out for the whole body. No
+setting is homed on such a tab, and a flow's steps have none.
+
+**A list with a scope** (1.36, D431). A scoped page's `master` may read a family, one list for each scope. With `unscoped`
+it has a list before there is a scope as well: a plain state topic of the same form, with the same keys, drawn while the
+scope's topic lists no choice or has not come. The chosen row stays chosen from one list to the other.
+
+GraceUI's demo space does all three on its Folk page: a list for each season, how someone was in it (`both`), and notes
+on them that are the same in every season (`row`).
 
 ### Sections
 
