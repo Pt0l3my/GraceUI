@@ -525,13 +525,14 @@ GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& req
     }
     return status;
   }
-  if ((request.flags & ~GRACEUI_CAPTURE_CROP) != 0 || request.key == nullptr || request.key_length == 0 ||
-      request.key_length > grace::pictures::kKeyMax) {
+  const bool panel = (request.flags & GRACEUI_CAPTURE_PANEL) != 0;  // ABI 1.23 (D434): its pixels kept too
+  if ((request.flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_PANEL)) != 0 || (panel && info.abi_minor < 23) ||
+      request.key == nullptr || request.key_length == 0 || request.key_length > grace::pictures::kKeyMax) {
     refused("capture", "a request whose flags or key are not valid");
     return GRACEUI_REFUSED;
   }
   const std::string_view key(request.key, static_cast<std::size_t>(request.key_length));
-  status = capture::ask(consumer, owner, info.id, key, cropped ? &crop : nullptr, ticket);
+  status = capture::ask(consumer, owner, info.id, key, cropped ? &crop : nullptr, panel, ticket);
   if (status == GRACEUI_REFUSED) {
     refused("capture", "a key or a crop that is not valid, or the mod's pictures at their 256 MiB");
   }
@@ -554,6 +555,32 @@ GraceUiStatus take_capture(GraceUiConsumer consumer, std::uint64_t ticket, std::
   status = capture::take_bytes(consumer, info.id, ticket, buffer, capacity, length);
   if (status == GRACEUI_REFUSED) {
     refused("take_capture", "a ticket not the mod's, or its bytes taken already or held past their 10 s");
+  }
+  return status;
+}
+
+GraceUiStatus show_picture(GraceUiConsumer consumer, std::string_view key, std::uint32_t side,
+                           std::uint64_t& texture) noexcept {
+  texture = 0;
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted_in_game(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  grace::abi::ConsumerInfo info;
+  if (!session::consumers().info_of(owner, info) || info.abi_minor < 23) {
+    refused("show_picture", "a mod built for an ABI before 1.23, whose events cannot say how it went");
+    return GRACEUI_REFUSED;
+  }
+  if (side != 0 && (side < grace::pictures::kShownSideMin || side > grace::pictures::kPictureSide)) {
+    refused("show_picture", "a side that is not 0 or 16 to 512");
+    return GRACEUI_REFUSED;
+  }
+  status = capture::show(consumer, info.id, key, side == 0 ? grace::pictures::kPictureSide : side, texture);
+  if (status == GRACEUI_REFUSED) {
+    refused("show_picture", "a key that is not valid");
+  } else if (status == GRACEUI_FULL) {
+    refused("show_picture", "every place for a picture is another mod's");
   }
   return status;
 }
@@ -636,8 +663,11 @@ GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel, const ListSh
   grace::abi::DrawContext checks;
   checks.width = desc.width;
   checks.height = desc.height;
-  std::uint64_t textures[grace::abi::kTexturesPerMod];
+  std::uint64_t textures[grace::abi::kTexturesPerMod + 1];
   checks.texture_count = registry.owned(consumer, textures);
+  if (const std::uint64_t shown = capture::shown_texture(consumer); shown != 0) {
+    textures[checks.texture_count++] = shown;  // the kept picture it shows (ABI 1.23, D434)
+  }
   checks.textures = textures;
   checks.atlas = grace::abi::kAtlasTexture;
   checks.atlas_generation = atlas::generation();
@@ -1187,7 +1217,7 @@ static_assert(grace::input::kByKey == GRACEUI_HOTKEY_BY_KEY && grace::input::kBy
               "grace-input says what pressed a hotkey in ABI 1.7's own bits (D243)");
 
 GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, bool holder, bool display_ok,
-                   bool files, bool windows, bool pictures) noexcept {
+                   bool files, bool windows, bool pictures, bool shown) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted(consumer, status);
   if (owner == 0) {
@@ -1236,6 +1266,14 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
     out.picture_width = ended.width;
     out.picture_height = ended.height;
     out.picture_bytes = ended.bytes;  // ABI 1.18 (D373): written only as far as the mod's event reaches
+    return GRACEUI_OK;
+  }
+  // How its show_picture went (ABI 1.23, D434), to an event that holds it.
+  if (grace::pictures::ShownEvent picture; shown && capture::take_shown(consumer, picture)) {
+    out.kind = GRACEUI_EVENT_PICTURE;
+    out.picture_status = static_cast<std::uint32_t>(picture.how);
+    out.picture_width = picture.width;
+    out.picture_height = picture.height;
     return GRACEUI_OK;
   }
   // The player changed one of its hotkeys (D210): to a mod built for ABI 1.4 or later, which knows the kind.

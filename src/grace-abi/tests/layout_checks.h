@@ -184,7 +184,7 @@ GU_AT(GraceUiHotkeyDesc, name_length, 40);
 GU_AT(GraceUiHotkeyDesc, opens, 48);
 GU_AT(GraceUiHotkeyDesc, opens_length, 56);
 
-GU_SIZE(GraceUiEvent, 224); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
+GU_SIZE(GraceUiEvent, 232); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
                                file in 1.6 (D226); Plain text in 1.9 (D268); a window's in 1.16 (G46); a capture's
                                end in 1.17 (D369); a bytes capture's length in 1.18 (D373) */
 GU_AT(GraceUiEvent, size, 0);
@@ -233,6 +233,8 @@ GU_AT(GraceUiEvent, picture_width, 204);
 GU_AT(GraceUiEvent, picture_height, 208);
 GU_AT(GraceUiEvent, reserved117, 212);
 GU_AT(GraceUiEvent, picture_bytes, 216);
+GU_AT(GraceUiEvent, picture_status, 224);
+GU_AT(GraceUiEvent, reserved123, 228);
 
 GU_SIZE(GraceUiSpaceDesc, 64);
 GU_AT(GraceUiSpaceDesc, size, 0);
@@ -251,12 +253,12 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 320); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 328); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
                                (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
                                open_window in 1.16 (G46); capture and forget_pictures in 1.17 (D369); take_capture in
                                1.18 (D373); set_input_wants and set_pointer_shape in 1.19 (D374); open_page in 1.20
-                               (D375); browser_view and stop_serving in 1.22 (D408) */
+                               (D375); browser_view and stop_serving in 1.22 (D408); show_picture in 1.23 (D434) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -299,6 +301,13 @@ GU_AT(GraceUiApi1, set_pointer_shape, 288);
 GU_AT(GraceUiApi1, open_page, 296);
 GU_AT(GraceUiApi1, browser_view, 304);
 GU_AT(GraceUiApi1, stop_serving, 312);
+GU_AT(GraceUiApi1, show_picture, 320);
+
+GU_SIZE(GraceUiPictureRequest, 24);
+GU_AT(GraceUiPictureRequest, size, 0);
+GU_AT(GraceUiPictureRequest, longest_side, 4);
+GU_AT(GraceUiPictureRequest, key, 8);
+GU_AT(GraceUiPictureRequest, key_length, 16);
 
 GU_SIZE(GraceUiBrowserView, 24);
 GU_AT(GraceUiBrowserView, size, 0);
@@ -385,8 +394,12 @@ GU_AT(GraceUiPresentHook, user, 24);
  * in GraceUiEvent and its side in GraceUiCaptureRequest (D373); 1.19 set_input_wants and set_pointer_shape, the 33rd
  * and 34th, and the pointer's start in GraceUiInputRequest (D374); 1.20 open_page, the 35th, and a holder's end by it
  * (D375); 1.21 the menu key's name in a notice, with its cap and no new slot (D393); 1.22 browser_view and
- * stop_serving, the 36th and 37th, a process that serves alone, and its end as a reason to be inactive (D408). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 22u, "ABI 1.22");
+ * stop_serving, the 36th and 37th, a process that serves alone, and its end as a reason to be inactive (D408); 1.23
+ * show_picture, the 38th, with a capture's flag and the event that says how it went (D434). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 23u, "ABI 1.23");
+GU_ASSERT(GRACEUI_CAPTURE_PANEL == 4u && GRACEUI_EVENT_PICTURE == 15u && GRACEUI_PICTURE_READY == 1u &&
+              GRACEUI_PICTURE_NOT_THERE == 2u && GRACEUI_PICTURE_OFF == 3u && GRACEUI_PICTURE_GONE == 4u,
+          "a kept picture in a mod's panels: the flag, the event and how it went (D434)");
 GU_ASSERT(GRACEUI_INACTIVE_STOPPED == 4u && GRACEUI_NO_TAB_YET == UINT64_MAX, "an end and no tab yet (D408)");
 GU_ASSERT(GRACEUI_CLOSED_OPEN_PAGE == 10u && GRACEUI_CLOSED_PLAYER == 8u, "a holder's end by open_page (D375)");
 GU_ASSERT(GRACEUI_INPUT_POINTER_AT == 2u && GRACEUI_POINTER_ARROW == 0u && GRACEUI_POINTER_TEXT == 1u &&

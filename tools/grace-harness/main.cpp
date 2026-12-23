@@ -9662,6 +9662,275 @@ std::string pictures_word(const grace::protocol::Json& body, const char* id, std
   return {};
 }
 
+// ---- A kept picture in the mod's own panels (ABI 1.23, D434; proposal 0022).
+
+GraceUiStatus ask_shown(const GraceUiApi1* table, GraceUiConsumer me, const char* key, std::uint32_t side,
+                        std::uint64_t& texture) {
+  GraceUiPictureRequest request{};
+  request.size = sizeof request;
+  request.longest_side = side;
+  request.key = key;
+  request.key_length = std::strlen(key);
+  texture = 0;
+  return table->show_picture(me, &request, &texture);
+}
+
+GraceUiStatus ask_kept(const GraceUiApi1* table, GraceUiConsumer me, const char* key, std::uint32_t flags,
+                       std::uint64_t& ticket) {
+  GraceUiCaptureRequest request{};
+  request.size = sizeof request;
+  request.flags = flags;
+  request.key = key;
+  request.key_length = std::strlen(key);
+  ticket = 0;
+  return table->capture(me, &request, &ticket);
+}
+
+// What the mod is told of its picture, polled while the game presents `clear`, for at most `most` frames.
+std::vector<GraceUiEvent> shown_words(Game& game, const GraceUiApi1* table, GraceUiConsumer me, Colour clear,
+                                      std::size_t count = 1, int most = 400) {
+  std::vector<GraceUiEvent> words;
+  char buffer[4096];
+  for (int i = 0; i < most && words.size() < count; ++i) {
+    for (int polls = 0; polls < 64; ++polls) {
+      GraceUiEvent event{};
+      event.size = sizeof event;
+      event.frame = buffer;
+      event.frame_capacity = sizeof buffer;
+      if (table->poll(me, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+        break;
+      }
+      if (event.kind == GRACEUI_EVENT_PICTURE) {
+        words.push_back(event);
+      }
+    }
+    game.frame(clear, PresentWith::present);
+    Sleep(5);
+  }
+  return words;
+}
+
+// The mod's panel, 400 by 150 pixels, filled with its picture whole.
+GraceUiStatus picture_quad(const GraceUiApi1* table, GraceUiConsumer me, std::uint64_t panel, std::uint64_t texture) {
+  const GraceUiDrawVert vertices[4] = {{0.0f, 0.0f, 0.0f, 0.0f, 0xFFFFFFFFu},
+                                       {400.0f, 0.0f, 1.0f, 0.0f, 0xFFFFFFFFu},
+                                       {400.0f, 150.0f, 1.0f, 1.0f, 0xFFFFFFFFu},
+                                       {0.0f, 150.0f, 0.0f, 1.0f, 0xFFFFFFFFu}};
+  const std::uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
+  GraceUiDrawCommand command{};
+  command.clip_x1 = 400.0f;
+  command.clip_y1 = 150.0f;
+  command.texture = texture;
+  command.vertex_count = 4;
+  command.index_count = 6;
+  GraceUiDrawList list{};
+  list.size = sizeof list;
+  list.vertex_count = 4;
+  list.index_count = 6;
+  list.command_count = 1;
+  list.command_size = sizeof command;
+  list.vertices = vertices;
+  list.indices = indices;
+  list.commands = &command;
+  return table->submit(me, panel, &list);
+}
+
+void run_panel_picture(const std::wstring& dll) {
+  const std::wstring folder = pictures_folder_of(dll, "portrait-mod");
+  std::error_code ignored;
+  std::filesystem::remove_all(folder, ignored);
+  constexpr Colour kA{200, 90, 40};
+  constexpr Colour kB{40, 160, 120};
+  constexpr Colour kGround{30, 30, 34};
+  Game game(false, 1600, 600);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr || !GRACEUI_API1_COVERS(table, show_picture)) {
+    fatal("no table, or one without ABI 1.23's slot");
+  }
+  const Connected portrait = connect(
+      table, request_for("portrait-mod", GRACEUI_VERSION_PACK(0, 2, 161), "Portrait mod", "panels panel-picture"));
+  GraceUiConnectRequest older_request = request_for("older-mod", GRACEUI_VERSION_PACK(0, 2, 152), "Older Mod", "");
+  older_request.abi_minor = 22;
+  const Connected older = connect(table, older_request);
+  const GraceUiConsumer me = portrait.answer.consumer;
+  const HarnessMod mod{table, me, 0};
+  std::uint64_t panel = 0;
+  const GraceUiStatus made = mod.panel(GRACEUI_LAYER_HUD, GRACEUI_ANCHOR_TOP_LEFT, 100, 100, 400, 150, 0, panel);
+  const GraceUiStatus seen = table->show_panel(me, panel);
+  start_host(game, grace);
+  until_atlas(game, grace);
+  frames(game, 5);
+  // The panel's two halves' middles, and whether the panel draws nothing there.
+  const auto halves = [&](Colour left, Colour right, std::string& why) {
+    const Frame frame = game.frame_and_read(kGround, PresentWith::present);
+    why = describe(frame.at(200, 175)) + " and " + describe(frame.at(400, 175));
+    return close_to(frame.at(200, 175), left, 4) && close_to(frame.at(400, 175), right, 4);
+  };
+
+  // 1. Kept for a panel, and shown: the texture's id at once, a list with it taken at once and drawing nothing, then
+  // ready with the size asked; copied to the GPU once, however long it is drawn.
+  const Patch half{{800, 0, 1600, 600}, kB};
+  std::uint64_t ticket = 0;
+  const GraceUiStatus asked = ask_kept(table, me, "p.one", GRACEUI_CAPTURE_PANEL, ticket);
+  const std::vector<GraceUiEvent> taken = capture_ends(game, table, me, 1, kA, &half);
+  const std::uint32_t before = grace.state().panel_picture_uploads;
+  std::uint64_t texture = 0;
+  const GraceUiStatus shown = ask_shown(table, me, "p.one", 256, texture);
+  const GraceUiStatus listed = picture_quad(table, me, panel, texture);
+  const std::vector<GraceUiEvent> ready = shown_words(game, table, me, kGround);
+  std::string why;
+  const bool drawn = halves(kA, kB, why);
+  frames(game, 90);
+  const std::uint32_t uploads = grace.state().panel_picture_uploads - before;
+  check(portrait.status == GRACEUI_OK && made == GRACEUI_OK && seen == GRACEUI_OK && asked == GRACEUI_OK &&
+            taken.size() == 1 && taken[0].capture_status == GRACEUI_CAPTURE_OK &&
+            file_there(picture_file(folder, "p.one", L".panel")) && jpeg_there(folder, "p.one") &&
+            shown == GRACEUI_OK && texture != 0 && listed == GRACEUI_OK && ready.size() == 1 &&
+            ready[0].picture_status == GRACEUI_PICTURE_READY && ready[0].picture_width == 256 &&
+            ready[0].picture_height == 96 && drawn && uploads == 1 && grace.state().panel_pictures_drawn == 1,
+        "panel picture: kept, asked, drawn",
+        "captured %u, %zu ends (status %u), its pixels %s; asked %u, its list %u; %zu words (status %u, %ux%u); drawn "
+        "%s; %u uploads after 90 frames more",
+        asked, taken.size(), taken.empty() ? 0u : taken[0].capture_status,
+        file_there(picture_file(folder, "p.one", L".panel")) ? "kept" : "MISSING", shown, listed, ready.size(),
+        ready.empty() ? 0u : ready[0].picture_status, ready.empty() ? 0u : ready[0].picture_width,
+        ready.empty() ? 0u : ready[0].picture_height, why.c_str(), uploads);
+
+  // 2. Another asked: the same id, the first gone at once, the second drawn by the list submitted before; one upload
+  // more. The key captured again while it is shown changes nothing until the next ask.
+  std::uint64_t second_ticket = 0;
+  ask_kept(table, me, "p.two", GRACEUI_CAPTURE_PANEL, second_ticket);
+  const std::vector<GraceUiEvent> second_end = capture_ends(game, table, me, 1, kB);
+  std::uint64_t second_texture = 0;
+  const GraceUiStatus second = ask_shown(table, me, "p.two", 0, second_texture);
+  const std::vector<GraceUiEvent> second_ready = shown_words(game, table, me, kGround);
+  const bool second_drawn = halves(kB, kB, why);
+  ask_kept(table, me, "p.two", GRACEUI_CAPTURE_PANEL, second_ticket);
+  const std::vector<GraceUiEvent> replaced = capture_ends(game, table, me, 1, kA);
+  frames(game, 30);
+  std::string why_same;
+  const bool same = halves(kB, kB, why_same);
+  const std::uint32_t second_uploads = grace.state().panel_picture_uploads - before;
+  ask_shown(table, me, "p.two", 0, second_texture);
+  const std::vector<GraceUiEvent> newest = shown_words(game, table, me, kGround);
+  std::string why_newest;
+  const bool newest_drawn = halves(kA, kA, why_newest);
+  check(second == GRACEUI_OK && second_texture == texture && second_end.size() == 1 && second_ready.size() == 1 &&
+            second_ready[0].picture_status == GRACEUI_PICTURE_READY && second_ready[0].picture_width == 512 &&
+            second_ready[0].picture_height == 192 && second_drawn && replaced.size() == 1 && same &&
+            second_uploads == 2 && newest.size() == 1 && newest_drawn &&
+            grace.state().panel_picture_uploads - before == 3 && grace.state().panel_pictures_drawn == 1,
+        "panel picture: another, and a key taken again",
+        "asked %u, the same id %s; %zu words (status %u, %ux%u), drawn %s; taken again, still %s; %u uploads, then "
+        "asked again %s",
+        second, second_texture == texture ? "yes" : "NO", second_ready.size(),
+        second_ready.empty() ? 0u : second_ready[0].picture_status,
+        second_ready.empty() ? 0u : second_ready[0].picture_width,
+        second_ready.empty() ? 0u : second_ready[0].picture_height, why.c_str(), why_same.c_str(), second_uploads,
+        why_newest.c_str());
+
+  // 3. Not there: no such key, one kept without the flag, a key captured again without it, a damaged file. A file from
+  // an earlier session (a copy under another key) is.
+  std::uint64_t other = 0;
+  std::vector<std::uint32_t> words;
+  const auto word_of = [&](const char* key) {
+    std::uint64_t id = 0;
+    if (ask_shown(table, me, key, 0, id) != GRACEUI_OK || id != texture) {
+      return 100u;
+    }
+    const std::vector<GraceUiEvent> said = shown_words(game, table, me, kGround);
+    return said.size() == 1 ? said[0].picture_status : 200u;
+  };
+  words.push_back(word_of("p.none"));
+  ask_kept(table, me, "p.plain", 0, other);
+  capture_ends(game, table, me, 1, kA);
+  words.push_back(word_of("p.plain"));
+  std::string why_none;
+  const bool none_drawn = halves(kGround, kGround, why_none);
+  CopyFileW(picture_file(folder, "p.one", L".panel").c_str(), picture_file(folder, "p.old", L".panel").c_str(), FALSE);
+  words.push_back(word_of("p.old"));
+  std::string why_old;
+  const bool old_drawn = halves(kA, kB, why_old);
+  std::vector<unsigned char> damaged = read_file(picture_file(folder, "p.old", L".panel"));
+  if (damaged.size() > 5000) {
+    damaged[5000] ^= 1;
+    const HANDLE file = CreateFileW(picture_file(folder, "p.bad", L".panel").c_str(), GENERIC_WRITE, 0, nullptr,
+                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD written = 0;
+    WriteFile(file, damaged.data(), static_cast<DWORD>(damaged.size()), &written, nullptr);
+    CloseHandle(file);
+  }
+  words.push_back(word_of("p.bad"));
+  ask_kept(table, me, "p.two", 0, other);
+  capture_ends(game, table, me, 1, kA);
+  const bool two_gone = !file_there(picture_file(folder, "p.two", L".panel"));
+  words.push_back(word_of("p.two"));
+  check(words == std::vector<std::uint32_t>{GRACEUI_PICTURE_NOT_THERE, GRACEUI_PICTURE_NOT_THERE,
+                                            GRACEUI_PICTURE_READY, GRACEUI_PICTURE_NOT_THERE,
+                                            GRACEUI_PICTURE_NOT_THERE} &&
+            none_drawn && old_drawn && two_gone,
+        "panel picture: not there, and one of an earlier session",
+        "no such key %u, kept without the flag %u (the panel %s), an earlier session's %u (%s), damaged %u, taken "
+        "again without the flag %u (its pixels gone %s)",
+        words[0], words[1], why_none.c_str(), words[2], why_old.c_str(), words[3], words[4], two_gone ? "yes" : "NO");
+
+  // 4. Forgotten while shown: gone, its file with it, and nothing drawn; let go: nothing drawn and nothing told.
+  word_of("p.one");
+  const GraceUiStatus forgot = table->forget_pictures(me, "p.on", 4);
+  const std::vector<GraceUiEvent> gone = shown_words(game, table, me, kGround);
+  const bool forgot_drawn = halves(kGround, kGround, why);
+  word_of("p.old");
+  std::uint64_t let = 0;
+  const GraceUiStatus let_go = ask_shown(table, me, "", 0, let);
+  const std::vector<GraceUiEvent> untold = shown_words(game, table, me, kGround, 1, 40);
+  std::string why_let;
+  const bool let_drawn = halves(kGround, kGround, why_let);
+  check(forgot == GRACEUI_OK && gone.size() == 1 && gone[0].picture_status == GRACEUI_PICTURE_GONE && forgot_drawn &&
+            !file_there(picture_file(folder, "p.one", L".panel")) &&
+            !file_there(picture_file(folder, "p.one", L".jpg")) && let_go == GRACEUI_OK && let == texture &&
+            untold.empty() && let_drawn && grace.state().panel_pictures_drawn == 0,
+        "panel picture: forgotten, and let go",
+        "forget %u, %zu words (status %u), the panel %s; let go %u, %zu words, the panel %s; %u drawn", forgot,
+        gone.size(), gone.empty() ? 0u : gone[0].picture_status, why.c_str(), let_go, untold.size(), why_let.c_str(),
+        grace.state().panel_pictures_drawn);
+
+  // 5. Refused: a key or a side that is not valid, null arguments, a mod built before ABI 1.23, and a list of another
+  // mod's with this one's picture. A disconnect lets the picture go, and another mod is given its place.
+  std::uint64_t unused = 0;
+  const GraceUiStatus upper = ask_shown(table, me, "Bad", 0, unused);
+  const GraceUiStatus small = ask_shown(table, me, "p.old", 15, unused);
+  const GraceUiStatus nothing = table->show_picture(me, nullptr, &unused);
+  const GraceUiStatus old_ask = ask_shown(table, older.answer.consumer, "p.old", 0, unused);
+  const GraceUiStatus old_capture = ask_kept(table, older.answer.consumer, "o", GRACEUI_CAPTURE_PANEL, unused);
+  const HarnessMod other_mod{table, older.answer.consumer, 0};
+  std::uint64_t other_panel = 0;
+  other_mod.panel(GRACEUI_LAYER_HUD, GRACEUI_ANCHOR_TOP_LEFT, 0, 0, 400, 150, 0, other_panel);
+  const GraceUiStatus not_its = picture_quad(table, older.answer.consumer, other_panel, texture);
+  word_of("p.old");
+  const std::uint32_t with = grace.state().panel_pictures_drawn;
+  const GraceUiStatus left = table->disconnect(me);
+  frames(game, 60);
+  const std::uint32_t without = grace.state().panel_pictures_drawn;
+  const Connected next = connect(
+      table, request_for("next-mod", GRACEUI_VERSION_PACK(0, 2, 161), "Next mod", "panels panel-picture"));
+  std::uint64_t next_texture = 0;
+  const GraceUiStatus next_ask = ask_shown(table, next.answer.consumer, "p.old", 0, next_texture);
+  const std::vector<GraceUiEvent> next_word = shown_words(game, table, next.answer.consumer, kGround);
+  check(upper == GRACEUI_REFUSED && small == GRACEUI_REFUSED && nothing == GRACEUI_REFUSED &&
+            old_ask == GRACEUI_REFUSED && old_capture == GRACEUI_REFUSED && not_its == GRACEUI_REFUSED && with == 1 &&
+            left == GRACEUI_OK && without == 0 && next_ask == GRACEUI_OK && next_texture == texture &&
+            next_word.size() == 1 && next_word[0].picture_status == GRACEUI_PICTURE_NOT_THERE,
+        "panel picture: refused, and a mod that goes",
+        "a capital %u, a side of 15 %u, no request %u, a mod of ABI 1.22 %u and its capture %u, another mod's list %u; "
+        "drawn %u, then %u after its mod went (%u); the next mod's ask %u, in the same place %s, told %u",
+        upper, small, nothing, old_ask, old_capture, not_its, with, without, left, next_ask,
+        next_texture == texture ? "yes" : "NO", next_word.empty() ? 0u : next_word[0].picture_status);
+}
+
 void run_pictures(const std::wstring& dll) {
   using grace::protocol::Json;
   namespace pic = grace::pictures;
@@ -9928,8 +10197,14 @@ void run_pictures(const std::wstring& dll) {
           taken.empty() ? 0u : taken[0].capture_status);
   }
 
-  // 7. The Pictures switch, from the menu: off, the mod's captures are told off and nothing is taken; kept between
-  // sessions; on again from the menu.
+  // 7. The Pictures switch, from the menu: off, the mod's captures are told off and nothing is taken; the picture it
+  // shows in its own panels goes (D434); kept between sessions; on again from the menu.
+  std::uint64_t for_panel = 0;
+  ask_kept(table, me, "s4.panel", GRACEUI_CAPTURE_PANEL, for_panel);
+  capture_ends(game, table, me, 1, kA);
+  std::uint64_t shown_texture = 0;
+  ask_shown(table, me, "s4.panel", 0, shown_texture);
+  const std::vector<GraceUiEvent> shown_first = shown_words(game, table, me, kA);
   press(window, VK_F5, kScanF5);
   GraceUiTestMenu menu = menu_after(game, grace, 0);
   for (int i = 0; i < 4 && std::string_view(menu.page) != "graceui.mods"; ++i) {
@@ -9957,6 +10232,14 @@ void run_pictures(const std::wstring& dll) {
   }
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, menu.lists);
+  const std::vector<GraceUiEvent> shown_gone = shown_words(game, table, me, kA);
+  ask_shown(table, me, "s4.panel", 0, shown_texture);
+  const std::vector<GraceUiEvent> shown_off = shown_words(game, table, me, kA);
+  const auto shown_word = [](const std::vector<GraceUiEvent>& w) { return w.size() == 1 ? w[0].picture_status : 0u; };
+  check(shown_word(shown_first) == GRACEUI_PICTURE_READY && shown_word(shown_gone) == GRACEUI_PICTURE_GONE &&
+            shown_word(shown_off) == GRACEUI_PICTURE_OFF,
+        "pictures: the switch and a picture in a panel", "shown %u; switched off %u; asked while off %u",
+        shown_word(shown_first), shown_word(shown_gone), shown_word(shown_off));
   std::uint64_t refused_off = 0;
   const GraceUiStatus asked_off = ask_capture(table, me, "s4.off", nullptr, refused_off);
   const std::vector<GraceUiEvent> off_end = capture_ends(game, table, me, 1, kA);
@@ -15832,6 +16115,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"pictures") {
     std::printf("-- scenario: a mod's pictures, captures of the game's frame (D369)\n");
     run_pictures(dll);
+  } else if (scenario == L"panel-picture") {
+    std::printf("-- scenario: a mod's kept picture in its own panels (ABI 1.23, D434)\n");
+    run_panel_picture(dll);
   } else if (scenario == L"menu-map") {
     std::printf("-- scenario: the in-game map composed from a mod's tiles (D301 to D304, G26)\n");
     run_menu_map(dll);
@@ -15997,7 +16283,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

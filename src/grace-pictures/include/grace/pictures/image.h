@@ -44,6 +44,21 @@ std::vector<std::uint8_t> encode_thumb(const Image& thumb);
 // sides or its check).
 bool decode_thumb(const std::uint8_t* bytes, std::size_t length, Image& out);
 
+// The whole picture scaled so that its longer side is `longest` at most, as thumbnail scales; as it is when it is that
+// small already. Empty for a picture that is not whole, or a side of 0.
+Image scaled(const Image& picture, std::uint32_t longest);
+
+// ---- A picture kept for a mod's own panels (<key>.panel, GRACEUI_CAPTURE_PANEL, D434): its pixels as they are, so that
+// GraceUI needs no decoder in the game's process. The thumbnail's header, with its own mark, "GUPP", and the picture's
+// own sides, 1 to 512 each; then its pixels.
+inline constexpr std::size_t kPanelFileMax = kThumbHeader + std::size_t{kPictureSide} * kPictureSide * 3;
+// The file for a picture; empty for one that is not whole or has a longer side.
+std::vector<std::uint8_t> encode_panel(const Image& picture);
+// It read back, as decode_thumb: false, and `out` empty, for one that is not whole.
+bool decode_panel(const std::uint8_t* bytes, std::size_t length, Image& out);
+// An image as opaque RGBA8, a texture's pixels.
+std::vector<std::uint8_t> to_rgba(const Image& picture);
+
 // ---- The menu's batch (§3.5, G47, D371): the thumbnails of the newest 210 pictures a graph names, one a cell of 96 by
 // 96 pixels, 21 a row and 10 rows, in one RGBA8 texture of 2048 by 1024 pixels (8 MiB), uploaded once at the page's
 // opening. The cells fill from the top left, row by row, in the order the pictures are named; the rest is clear.

@@ -76,6 +76,7 @@ struct Job {
   Crop crop;
   bool cropped = false;
   std::string key;               // a kept picture's; empty for bytes
+  bool panel = false;            // kept for the mod's own panels too (ABI 1.23, D434)
   bool bytes = false;            // for its bytes, handed to the mod and never kept (ABI 1.18, D373)
   std::uint32_t side = kPictureSide;  // its longer side, at most
 };
@@ -88,8 +89,9 @@ class Queue {
  public:
   // A mod's ask: ok with a ticket (from 1, never reused in the session); busy when the mod's captures in flight,
   // waiting and ended but not yet told (`unread`, the host's) are three; refused for a key or a crop that is not valid
-  // (null: the whole frame).
-  Ask ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket, std::uint32_t unread = 0);
+  // (null: the whole frame). `panel`: kept for the mod's own panels too.
+  Ask ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket, std::uint32_t unread = 0,
+          bool panel = false);
   // A capture for its bytes (ABI 1.18, D373): no key, its longer side `side` (bytes_side's); busy and refused as
   // ask's, `unread` counting the mod's bytes held and not yet taken too.
   Ask ask_bytes(std::uint64_t mod, std::uint32_t side, const Crop* crop, std::uint64_t& ticket, std::uint32_t unread = 0);

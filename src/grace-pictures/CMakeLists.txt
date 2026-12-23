@@ -6,7 +6,8 @@ include(${CMAKE_SOURCE_DIR}/cmake/stb_image_write.cmake)
 
 add_library(grace_pictures STATIC
   image.cpp
-  pictures.cpp)
+  pictures.cpp
+  shown.cpp)
 target_include_directories(grace_pictures PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(grace_pictures PRIVATE gu_stb_image_write)
 gu_own_code(grace_pictures)
@@ -16,7 +17,8 @@ if(GRACEUI_UNIT_TESTS)
   add_executable(grace_pictures_tests
     tests/main.cpp
     tests/image_tests.cpp
-    tests/pictures_tests.cpp)
+    tests/pictures_tests.cpp
+    tests/shown_tests.cpp)
   # grace-view's HDR maths, which the capture pass undoes (its tests hold the two to each other).
   target_link_libraries(grace_pictures_tests PRIVATE grace_pictures grace_view gu_doctest)
   gu_own_code(grace_pictures_tests)

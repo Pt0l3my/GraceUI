@@ -16,6 +16,7 @@
 
 #include "grace/pictures/image.h"
 #include "grace/pictures/pictures.h"
+#include "grace/pictures/shown.h"
 #include "graceui.h"
 
 namespace grace::host::capture {
@@ -25,8 +26,9 @@ namespace grace::host::capture {
 // capture: GRACEUI_OK with a ticket; GRACEUI_BUSY (three of the mod's captures waiting, in flight or not yet told);
 // GRACEUI_REFUSED (a key or a crop that is not valid, or the mod's store full). `owner` is the mod's number, `id` its
 // id. Its end comes to the mod's poll as GRACEUI_EVENT_CAPTURED.
+// `panel`: kept for the mod's own panels too (GRACEUI_CAPTURE_PANEL, ABI 1.23, D434).
 GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::string_view key,
-                  const grace::pictures::Crop* crop, std::uint64_t& ticket) noexcept;
+                  const grace::pictures::Crop* crop, bool panel, std::uint64_t& ticket) noexcept;
 // capture with GRACEUI_CAPTURE_BYTES (ABI 1.18, D373): as ask, but no key, never kept or counted in the store, its
 // longer side `side` (64 to 2,048); its JPEG held for take_bytes from its end, 10 s at most.
 GraceUiStatus ask_bytes(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::uint32_t side,
@@ -50,6 +52,17 @@ struct Result {
 };
 // The mod's next capture's end, for its poll: false if none is waiting.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, Result& out) noexcept;
+// ---- show_picture (ABI 1.23, D434): one of the mod's kept pictures, `side` pixels on its longer side at most, in the
+// mod's texture slot, read and handed over by GraceUI's thread. An empty key shows none. GRACEUI_OK with the texture's
+// id, the same for as long as the mod is connected (0 for a mod that shows none and never did); _REFUSED (a key that is
+// not valid); _FULL (every slot is another mod's).
+GraceUiStatus show(GraceUiConsumer consumer, const char* id, std::string_view key, std::uint32_t side,
+                   std::uint64_t& texture) noexcept;
+// The mod's slot's texture id, for its draw lists' check: 0 for none.
+std::uint64_t shown_texture(GraceUiConsumer consumer) noexcept;
+// What the mod is to be told of its picture next, for its poll: false for nothing.
+bool take_shown(GraceUiConsumer consumer, grace::pictures::ShownEvent& out) noexcept;
+
 // The mod has gone: its waiting captures are dropped, one in flight is not kept, and nothing is told.
 void forget_mod(GraceUiConsumer consumer, std::uint32_t owner) noexcept;
 

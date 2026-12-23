@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "grace/pictures/shown.h"
 #include "grace/view/hdr.h"
 #include "state.h"
 
@@ -73,13 +74,23 @@ inline constexpr std::uint64_t kMapTextureBase = 0x4D41500000000000ull;  // "MAP
 // After the maps' slots, one more on the same path: the batch of a graph's pictures (G47, D371), its texture id
 // kMapTextureBase plus kPictureSlot, its copies counted apart from the maps'.
 inline constexpr std::uint32_t kPictureSlot = kMapTextures;
-inline constexpr std::uint32_t kTextureSlots = kMapTextures + 1;
+// Then the kept pictures mods show in their own panels (show_picture, D434), a slot for each mod that does, on the same
+// path, each drawn only while it is the slot's wanted one (want_picture).
+inline constexpr std::uint32_t kPanelSlot = kMapTextures + 1;
+inline constexpr std::uint32_t kTextureSlots = kPanelSlot + grace::pictures::kShownSlots;
 // Hands slot `slot` a composed texture, RGBA8 `width` × `height`, taking `pixels` (left empty): false, with nothing
 // taken, while the slot's last offer has not been copied and freed yet (offer it again later).
 bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,
                std::uint32_t serial) noexcept;
 // The serial of the offer slot `slot` draws now: 0 if none, or if its texture went with the device (compose again).
 std::uint32_t map_drawable(std::uint32_t slot) noexcept;
+// The serial of slot `slot`'s last offer that could not be made on the GPU, which is never drawn: 0 for none.
+std::uint32_t map_failed(std::uint32_t slot) noexcept;
+// How often every slot's texture went with the graphics device: what was drawn, or on its way, is to be offered again.
+std::uint32_t maps_lost() noexcept;
+// A panel picture's slot (kPanelSlot and after) draws the offer of serial `serial` alone; 0, nothing: any other is let
+// go of at the next frame. From any thread; the present thread reads it.
+void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept;
 // Frees the pixels the present thread has copied; GraceUI's thread calls it at each serve.
 void reclaim_maps() noexcept;
 // The map slots drawable now (the test build's), the picture batch's apart.

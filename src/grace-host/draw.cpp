@@ -835,6 +835,8 @@ struct MapSlot {
   std::uint32_t height = 0;
   std::uint32_t serial = 0;                  // the offer's
   std::atomic<std::uint32_t> drawable{0};    // the serial of the offer drawn now; 0, none
+  std::atomic<std::uint32_t> failed{0};      // the serial of the last offer that could not be made; 0, none
+  std::atomic<std::uint32_t> wanted{0};      // a panel picture's slot: the serial to draw, any other let go of (D434)
   // This thread's: the two textures, the one drawn (`shown`) and the next while it is copied.
   GpuTexture gpu[2]{};
   int shown = -1;
@@ -844,6 +846,7 @@ struct MapSlot {
   std::uint32_t next_height = 0;
 };
 constinit MapSlot g_maps[kTextureSlots];
+constinit std::atomic<std::uint32_t> g_maps_lost{0};  // how often they all went with the device
 
 UINT map_descriptor(std::uint32_t slot, int buffer) noexcept {
   return 1 + kTextureDescriptors + 2 * slot + static_cast<UINT>(buffer);
@@ -871,7 +874,9 @@ std::uint32_t record_maps() {
     const std::uint32_t height = map.height;
     map.phase.store(2, std::memory_order_release);  // copied (or never to be): GraceUI's thread frees the pixels
     if (!ok) {
-      log_line("a map's texture of %ux%u could not be made on the GPU: it is not drawn", width, height);
+      log_line("a map's or a picture's texture of %ux%u could not be made on the GPU: it is not drawn", width, height);
+      map.failed.store(serial, std::memory_order_release);
+      hooks::wake();  // a mod that waits for its picture is told (D434)
       continue;
     }
     map.next = buffer;
@@ -879,8 +884,11 @@ std::uint32_t record_maps() {
     map.next_width = width;
     map.next_height = height;
     ++recorded;
-    // G26's upload counter, and G47's for the picture batch: each counted (invariant 11).
-    (slot == kPictureSlot ? state::picture_uploads : state::map_uploads).fetch_add(1, std::memory_order_relaxed);
+    // G26's upload counter, G47's for the picture batch and D434's for a mod's picture: each counted (invariant 11).
+    (slot >= kPanelSlot     ? state::panel_picture_uploads
+     : slot == kPictureSlot ? state::picture_uploads
+                            : state::map_uploads)
+        .fetch_add(1, std::memory_order_relaxed);
   }
   return recorded;
 }
@@ -902,6 +910,14 @@ bool update_maps() {
       map.next = -1;
       map.drawable.store(map.next_serial, std::memory_order_release);
       hooks::wake();  // the menu draws it from its next layout
+    }
+    if (slot >= kPanelSlot && map.shown >= 0 &&
+        map.drawable.load(std::memory_order_relaxed) != map.wanted.load(std::memory_order_acquire)) {
+      GpuTexture& old = map.gpu[map.shown];  // its mod shows another now, or none (D434)
+      old.releasing = true;
+      old.release_after = g.fence_last;
+      map.shown = -1;
+      map.drawable.store(0, std::memory_order_release);
     }
     for (GpuTexture& gpu : map.gpu) {
       if (gpu.releasing && fence_passed(gpu.release_after)) {
@@ -926,6 +942,7 @@ void release_maps() noexcept {
     map.next = -1;
     map.drawable.store(0, std::memory_order_release);  // the menu composes it again when it is next shown
   }
+  g_maps_lost.fetch_add(1, std::memory_order_release);  // a mod's picture is handed over again by itself (D434)
 }
 
 // Every texture waiting, recorded into the upload list (reset by the caller); answers how many.
@@ -1026,7 +1043,7 @@ void update_textures() {
     log_line("%u textures of a mod's uploaded after warm-up", recorded);
   }
   if (maps > 0) {
-    log_line("%u map textures uploaded (G26)", maps);
+    log_line("%u map or picture textures uploaded (G26, G47, D434)", maps);
   }
 }
 
@@ -1039,7 +1056,9 @@ ImTextureID texture_of(std::uint64_t id) noexcept {
   if (id >= kMapTextureBase && id < kMapTextureBase + kTextureSlots) {
     const auto slot = static_cast<std::uint32_t>(id - kMapTextureBase);
     const MapSlot& map = g_maps[slot];
-    if (map.shown < 0 || map.gpu[map.shown].resource == nullptr) {
+    if (map.shown < 0 || map.gpu[map.shown].resource == nullptr ||
+        (slot >= kPanelSlot &&
+         map.drawable.load(std::memory_order_relaxed) != map.wanted.load(std::memory_order_acquire))) {
       return ImTextureID{0};
     }
     D3D12_GPU_DESCRIPTOR_HANDLE handle = g.srv_gpu_start;
@@ -2592,6 +2611,18 @@ bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint3
 
 std::uint32_t map_drawable(std::uint32_t slot) noexcept {
   return slot < kTextureSlots ? g_maps[slot].drawable.load(std::memory_order_acquire) : 0;
+}
+
+std::uint32_t map_failed(std::uint32_t slot) noexcept {
+  return slot < kTextureSlots ? g_maps[slot].failed.load(std::memory_order_acquire) : 0;
+}
+
+std::uint32_t maps_lost() noexcept { return g_maps_lost.load(std::memory_order_acquire); }
+
+void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept {
+  if (slot >= kPanelSlot && slot < kTextureSlots) {
+    g_maps[slot].wanted.store(serial, std::memory_order_release);
+  }
 }
 
 void reclaim_maps() noexcept {

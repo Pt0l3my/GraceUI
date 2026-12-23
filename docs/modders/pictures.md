@@ -72,7 +72,7 @@ player's own, and a mod keeps none it no longer shows.
 see it at their paper white; and `<key>.thumb` beside it, 96 by 96 pixels of its middle in a format of GraceUI's own,
 which the game's menu reads with no decoder. A mod's pictures are held to 256 MiB; past that, `capture` is refused
 until it forgets some. The mod's own folder holds none of them, and a mod reads none of them back: it names them in
-its pages, and GraceUI shows them. A picture a mod wants to read itself is asked for its bytes instead (below).
+its pages, or asks for one in its own panels, and GraceUI shows them. A picture a mod wants to read itself is asked for its bytes instead (below).
 
 A mod's pictures are shown on this PC's views alone: never to a device paired at home, never in a log, a report or a
 bug report.
@@ -83,6 +83,44 @@ Name a picture's key as a graph node's `image` (protocol 1.31, [Pages](pages.md)
 from GraceUI's store and draws it as the node's face and in its step's row. The game's menu composes the newest 210 a
 graph names into one texture when the page opens, and again only at a later opening after one of them changed (G47,
 D371). A key you have not captured, or have forgotten, shows the node's body: nothing is drawn in its place.
+
+## In your own panels
+
+From GraceUI 0.2.161 (ABI 1.23, cap `panel-picture`, D434), a mod may draw one of its kept pictures in its own panels
+and windows, one at a time. Keep it for that, with a flag on its capture:
+
+```c
+request.flags = GRACEUI_CAPTURE_PANEL;  /* with GRACEUI_CAPTURE_CROP too for a crop */
+```
+
+GraceUI then keeps its pixels beside the JPEG, `<key>.panel`, at most 768 KiB. Later, in this session or another, ask
+for it by its key, once, when you want to draw it:
+
+```c
+GraceUiPictureRequest show = {sizeof show};
+show.longest_side = 294;      /* as large as you draw it, 16 to 512 pixels, so that it stays sharp; 0: as it is kept */
+show.key = "j3.portrait";
+show.key_length = 11;
+uint64_t texture = 0;
+GraceUiStatus status = api->show_picture(me, &show, &texture);
+```
+
+It answers at once. The texture's id is the mod's own for as long as it is connected, whichever picture it shows, so
+your lists may name it from then on: a command with it draws nothing until the picture is there. How it went comes to
+`poll` as `GRACEUI_EVENT_PICTURE`, with an event of ABI 1.23's size (232 bytes):
+
+| `picture_status` | Means |
+|---|---|
+| `GRACEUI_PICTURE_READY` | It is drawn from now; `picture_width` and `picture_height` give the texture's size |
+| `GRACEUI_PICTURE_NOT_THERE` | No such picture, one kept without the flag, or its file is not whole |
+| `GRACEUI_PICTURE_OFF` | The player turned the mod's pictures off |
+| `GRACEUI_PICTURE_GONE` | It was ready and is drawn no more: you forgot it, or the player turned the mod's pictures off |
+
+Asking for another lets the one before go at once, and only the newest ask's word is told. A `key_length` of 0 shows
+none, and says nothing. A picture captured again under its key is drawn from your next ask. Every ask copies a picture
+to the GPU: ask when a picture is wanted, never each frame. An `on_present` callback cannot draw it.
+
+Draw your panel as if there were no picture until it is ready, and say nothing of one that is not there.
 
 ## For its bytes
 
@@ -134,4 +172,7 @@ The mock of the ABI ([Testing a mod](testing.md)) checks a request as GraceUI do
 ends it with `graceui_mock_end_capture(ticket, status, width, height)`; `graceui_mock_captures_waiting`,
 `graceui_mock_has_picture` and `graceui_mock_pictures` read what it holds. A bytes capture is ended with
 `graceui_mock_end_capture_bytes(ticket, width, height, bytes, length)`, the test's own bytes, held for `take_capture`
-until `graceui_mock_expire_bytes()` lets them go as the 10 s would. The mock takes no picture and writes no file.
+until `graceui_mock_expire_bytes()` lets them go as the 10 s would. `show_picture` is answered in the next poll;
+`graceui_mock_keep_picture(mod, key, width, height, panel)` puts a picture of an earlier session in the store,
+`graceui_mock_set_pictures_off(mod, off)` is the player's switch, and `graceui_mock_shown_picture(mod)` says which is
+drawn. The mock takes no picture and writes no file.

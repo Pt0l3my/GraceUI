@@ -19,8 +19,9 @@ picture is taken later, or lies on the disk from another day.
   picture is, and also as plain pixels (`<key>.panel` beside `<key>.jpg`, in the thumbnail's own format, D369), which
   `show_picture` reads. A picture kept without the flag is not there for it. So GraceUI needs no decoder of JPEG in the
   game's process, for a file anyone can put in a folder.
-- **Asked.** `show_picture(consumer, key, key_length, &texture)` answers at once: `GRACEUI_OK` with the texture's id,
-  `_REFUSED` (a bad key, a mod built before 1.23), `_FULL` (four mods show one already). The id is the mod's for the
+- **Asked.** `show_picture(consumer, request, &texture)`, the request a key and the side it is to be drawn at (so that
+  GraceUI scales it well, once, and the panel draws it one texel a pixel), answers at once: `GRACEUI_OK` with the
+  texture's id, `_REFUSED` (a bad key, a mod built before 1.23), `_FULL` (four mods show one already). The id is the mod's for the
   whole session, whichever picture it shows, so a list never names a stale one. A list may name it from then on; its
   commands draw nothing until the picture is there.
 - **Told.** An event of a new kind, `GRACEUI_EVENT_PICTURE` (15), says how it went: `ready` with the picture's size,

@@ -1237,3 +1237,20 @@ picture it shows has changed; the upload counter counts each. Nodes past the 210
 browser shows every picture. Invariant 11 gains this exception.
 
 **Owner's words** (relayed in K49). "Batch when page opens".
+
+## G48
+
+**A kept picture in a mod's own panel** · *Decided by the owner on 2026-12-23 as EldenNet's O243, relayed by EldenNet's
+session (K536) ([proposal 0022](proposals/0022-panel-picture.md))*
+
+**Question.** The owner asked whether one character could show her full form while she talks (EldenNet's O242, O243), and
+chose a portrait beside the chat box, made from a picture EldenNet takes of the player's own screen. Such a picture is
+taken while the game runs, or lies on the disk from another day, and invariant 11 allows no upload after load but the
+map's (G26) and a graph's batch (G47).
+
+**Decision (2026-12-23).** The portrait, as O243 says; and with it a third exception to invariant 11, which it cannot do
+without: one kept picture at a time for a mod, at most 512 pixels on its longer side, uploaded once each time the mod
+asks and counted by the upload counter. The upload itself was not put to the owner in these words; GraceUI takes it as
+part of what they chose, and told them so.
+
+**Owner's words** (relayed in O243). "Picture beside chat".
