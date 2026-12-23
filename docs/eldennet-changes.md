@@ -3299,3 +3299,18 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
 - **On a phone** the list comes first and the record under it, as Docs has it.
 - The page data builds with `--minor 34`, and an older GraceUI refuses it (D331).
 - ABI 1.22 is unchanged.
+
+## 185. The game closed: the wrapper's poll and the shared settings file (2026-12-23, D411 to D413; 0.2.154, protocol 1.34, ABI 1.22)
+
+- Your K471 (2): `graceui_sys.hpp`'s `Api::poll` asked for hotkeys alone, and with no game there are none. It asks for
+  hotkeys or pages now. Your own way, asking the table, does the same; keep it or go back to the wrapper. It is the
+  header alone: a GraceUI from 0.2.152 needs nothing new for it.
+- **A question under its button** (D412). In game what a `confirm` asks stands on the button's side, and in a page's
+  header on the description's line where both fit. Only a stored layout with a question open would show it.
+- **The settings file of both programs** (D413), from an independent review. While your closed-game program ran, it could
+  write back the hotkeys of its own start over a key the player had changed in game since. In 0.2.154 it leaves them as
+  the game wrote them, the two processes take turns at the file, and a write that failed is tried again. Pin 0.2.154
+  before that program reaches players.
+- **`GraceUI_ServeOnly`** is refused in the game's process under a short name (`ELDENR~1.EXE`) too.
+- **A list's `group`** that is its rows' key, or on a list read a page at a time, is refused at registration, as your page
+  build refuses it already.
