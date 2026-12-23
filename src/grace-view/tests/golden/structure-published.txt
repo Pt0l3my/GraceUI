@@ -216,6 +216,7 @@ rail:page:demo.log	Log		selected
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -254,6 +255,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		selected
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -321,6 +323,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -345,6 +348,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -369,6 +373,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -411,6 +416,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		selected
 rail:page:demo.year	The year		
@@ -435,6 +441,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		selected
@@ -471,6 +478,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		selected
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -511,6 +519,81 @@ section:lighting	Lighting
 section:season	The season		
 related:demo.lamps	Lamps		
 related:demo.log	Log		
+== demo demo.folk#met
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		selected
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
+search	Search pages and settings		
+top:scope	Season	This winter	
+top:quick	Quick switches		
+item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
+item:lantern.folk/mabel	Mabel Croft	The net loft	
+item:lantern.folk/wren	Wren Tolley	The toll house	
+tab:met	How they were		selected
+tab:said	What was said		
+tab:notes	Your notes		
+section:met	That season		
+related:demo.keepers	Keepers		
+related:demo.year	The year		
+== demo demo.folk#said
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		selected
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
+search	Search pages and settings		
+top:scope	Season	This winter	
+top:quick	Quick switches		
+item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
+item:lantern.folk/mabel	Mabel Croft	The net loft	
+item:lantern.folk/wren	Wren Tolley	The toll house	
+tab:met	How they were		
+tab:said	What was said		selected
+tab:notes	Your notes		
+section:said	What was said		
+related:demo.keepers	Keepers		
+related:demo.year	The year		
+== demo demo.folk#notes
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		selected
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
+search	Search pages and settings		
+top:scope	Season	This winter	
+top:quick	Quick switches		
+item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
+item:lantern.folk/mabel	Mabel Croft	The net loft	
+item:lantern.folk/wren	Wren Tolley	The toll house	
+tab:met	How they were		
+tab:said	What was said		
+tab:notes	Your notes		selected
+section:folk_notes	Your notes		
+editor:folk_notes/0/save	Save		
+editor:folk_notes/0/check	Check		
+editor:folk_notes/0/restore	Restore the previous version		
+editor:folk_notes/0/reset	Reset all		
+editor:folk_notes/0/f/brief	In short	Ferries at dusk, whatever the weather	
+editor:folk_notes/0/f/more	What to remember		
+related:demo.keepers	Keepers		
+related:demo.year	The year		
 == demo demo.handbook
 rail:category:lanterns	Lanterns		
 rail:category:records	Records		open
@@ -518,6 +601,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		selected
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		

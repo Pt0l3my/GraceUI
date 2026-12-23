@@ -149,8 +149,20 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
                         : Json::object();
         step["step"] = (*page.tabs)[t].id;
         view.set_topic(page.flow->topic, step);
-      } else {
-        for (std::size_t i = 0; i < t; ++i) {
+      } else if (page.tabs && !page.tabs->empty()) {
+        // A tab shown with a topic (D432) is there for some of the list's rows alone: the first that has it, or none.
+        const std::string& id = (*page.tabs)[t].id;
+        for (std::string chosen = view.focused(); page.master && !view.tab_there(id);) {
+          press(view, Key::down, data);
+          if (view.focused() == chosen || view.focused().rfind("item:", 0) != 0) {
+            break;  // past the list's last row
+          }
+          chosen = view.focused();
+        }
+        if (!view.tab_there(id)) {
+          continue;
+        }
+        for (std::size_t i = 0; i < t && view.tab() != id; ++i) {
           press(view, Key::next_tab, data);
         }
       }

@@ -8186,3 +8186,273 @@ TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its sha
   view.layout(Viewport{1920, 1080, 1.0f}, fonts, many);
   CHECK(count(many, Shape::sprite) < static_cast<std::ptrdiff_t>(kGraphVertices / 4 + 200));
 }
+
+// ---- What a page follows (1.36, D429 to D432): a list page with a scope.
+
+namespace {
+
+// The host's part (menu.cpp): every topic the open page wants is given as the space holds it, until nothing new is.
+void serve(PageView& view, const std::map<std::string, Json>& held) {
+  std::set<std::string> given;
+  for (bool more = true; more;) {
+    more = false;
+    for (const std::string& topic : view.component_topics()) {
+      if (const auto at = held.find(topic); at != held.end() && given.insert(topic).second) {
+        view.set_topic(topic, at->second);
+        more = true;
+      }
+    }
+  }
+}
+
+std::map<std::string, Json> folk_topics() {
+  std::ifstream file(std::string(GRACE_FIXTURES) + "/demo/topics.json");
+  REQUIRE(file);
+  const Json all = Json::parse(file);
+  std::map<std::string, Json> out;
+  for (const auto& [topic, body] : all.items()) {
+    out.emplace(topic, body);
+  }
+  return out;
+}
+
+// The tabs the player can go to now, as the focus order has them: "met said*" for What was said shown.
+std::string tabs_of(PageView& view) {
+  std::string out;
+  for (const char* id : {"met", "said", "notes"}) {
+    if (view.tab_there(id)) {
+      out += (out.empty() ? "" : " ") + std::string(id) + (view.tab() == id ? "*" : "");
+    }
+  }
+  return out;
+}
+
+// The scope's chooser pressed, as many times as given, and back to the page.
+void next_scope(PageView& view, const std::map<std::string, Json>& held) {
+  press(view, Key::search);
+  view.edit(EditInput{EditKey::escape});
+  for (int i = 0; i < 4 && view.focused() != "top:scope"; ++i) {
+    press(view, Key::right);
+  }
+  REQUIRE(view.focused() == "top:scope");
+  press(view, Key::activate);
+  serve(view, held);
+}
+
+}  // namespace
+
+TEST_CASE("a list page with a scope in game: its members of the row, of the scope and of both (D429), its tabs while "
+          "they have something (D432)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  // The season's list; the first of them chosen, how he was in it, and the notes on him, which are no season's.
+  CHECK(view.chosen() == "ivo");
+  CHECK(has(view.component_topics(), "lantern.folk/winter"));
+  CHECK(has(view.component_topics(), "lantern.met/winter.ivo"));
+  CHECK(has(view.component_topics(), "lantern.note/ivo"));
+  CHECK(tabs_of(view) == "met* said notes");
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "Glad of the light"));
+  CHECK(shows(dump, "How they were"));
+  CHECK_FALSE(shows(dump, "Sib Harrow"));  // another season's
+  // One tab alone: it is shown with no strip (D423), and nothing says that others might be there.
+  press(view, Key::down);
+  serve(view, held);
+  CHECK(view.focused() == "item:lantern.folk/mabel");
+  CHECK(tabs_of(view) == "met*");
+  dump = laid_out(view);
+  CHECK(shows(dump, "Short of sleep"));
+  CHECK_FALSE(shows(dump, "How they were"));
+  CHECK_FALSE(shows(dump, "Your notes"));
+  // Someone only heard of: the page's first tab that is there, the notes'.
+  press(view, Key::down);
+  serve(view, held);
+  CHECK(view.chosen() == "wren");
+  CHECK(tabs_of(view) == "notes*");
+  CHECK(shows(laid_out(view), "In short"));
+  // A tab the player chose stays chosen, past a row that has it not.
+  press(view, Key::up);
+  press(view, Key::up);
+  serve(view, held);
+  CHECK(tabs_of(view) == "met* said notes");  // none chosen yet: the first
+  press(view, Key::next_tab);
+  CHECK(view.focused() == "tab:said");
+  CHECK(shows(laid_out(view), "Then keep them open for the rocks."));
+  press(view, Key::left);
+  REQUIRE(view.focused() == "item:lantern.folk/ivo");
+  press(view, Key::down);
+  serve(view, held);
+  CHECK(tabs_of(view) == "met*");
+  press(view, Key::up);
+  serve(view, held);
+  CHECK(tabs_of(view) == "met said* notes");
+}
+
+TEST_CASE("a list page with a scope in game: another scope keeps the row and leaves the row's own blocks open; none, the "
+          "plain list (D430, D431)") {
+  auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  REQUIRE(view.chosen() == "ivo");
+  press(view, Key::next_tab);
+  press(view, Key::next_tab);
+  REQUIRE(view.focused() == "tab:notes");
+  next_scope(view, held);
+  // Last autumn is read only: its words are on the page; the notes are no season's, and open still.
+  CHECK(view.scope_id() == "autumn");
+  CHECK(view.chosen() == "ivo");
+  CHECK(has(view.component_topics(), "lantern.met/autumn.ivo"));
+  CHECK_FALSE(has(view.component_topics(), "lantern.met/winter.ivo"));
+  CHECK(tabs_of(view) == "met notes*");
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "Last autumn is read only."));
+  press(view, Key::down);
+  CHECK(view.focused() == "tab:notes");  // where it was left, through the change of season
+  REQUIRE(down_to(view, "editor:folk_notes/0/f/brief"));
+  CHECK_FALSE(shows(laid_out(view), "Not available now"));
+  press(view, Key::activate);
+  type(view, "!");
+  press(view, Key::activate);
+  REQUIRE(up_to(view, "editor:folk_notes/0/save"));
+  const Action save = press(view, Key::activate);
+  CHECK(save.command.name == "note.save");
+  CHECK(save.command.args["target"] == "ivo");
+  // Its space's own words grey it as any page's, that block too.
+  view.set_topic("space.state", Json{{"greyed", {{"demo.folk", "Not while the harbour sleeps."}}}});
+  CHECK(shows(laid_out(view), "Not available now"));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  view.set_topic("space.state", Json::object());
+  // The space takes back what it said of him that season: his tab goes, silently.
+  view.set_topic("lantern.met/autumn.ivo", Json::object());
+  CHECK(tabs_of(view) == "notes*");
+  // No season in view any more: everyone, their notes alone, and the same one chosen.
+  held["lantern.seasons"] = Json{{"choices", Json::array()}};
+  view.set_topic("lantern.seasons", held["lantern.seasons"]);
+  serve(view, held);
+  CHECK(view.scope_id().empty());
+  CHECK(view.chosen() == "ivo");
+  CHECK(tabs_of(view) == "notes*");
+  dump = laid_out(view);
+  CHECK(shows(dump, "Sib Harrow"));
+  CHECK(shows(dump, "Mabel Croft"));
+  CHECK_FALSE(shows(dump, "Last autumn is read only."));
+  CHECK_FALSE(has(view.component_topics(), "lantern.met/autumn.ivo"));
+  // Before the seasons come at all, the same list.
+  PageView early = loaded("demo", "demo.folk");
+  held.erase("lantern.seasons");
+  serve(early, held);
+  CHECK(early.chosen() == "ivo");
+  CHECK(shows(laid_out(early), "Sib Harrow"));
+  held = folk_topics();
+  serve(early, held);
+  CHECK(early.scope_id() == "winter");
+  CHECK(early.chosen() == "ivo");
+  CHECK(tabs_of(early) == "met* said notes");
+  CHECK_FALSE(shows(laid_out(early), "Sib Harrow"));
+}
+
+TEST_CASE("a tab that goes under the player's focus leaves it on the tab shown, or on the list's row (D432)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::next_tab);
+  REQUIRE(down_to(view, "section:said"));
+  Json quiet = held.at("lantern.met/winter.ivo");
+  quiet["talk"] = Json::object();
+  view.set_topic("lantern.met/winter.ivo", quiet);
+  CHECK(tabs_of(view) == "met* notes");
+  CHECK(view.focused() == "tab:met");
+  view.set_topic("lantern.met/winter.ivo", held.at("lantern.met/winter.ivo"));
+  CHECK(tabs_of(view) == "met said* notes");  // the one the player chose, there again
+  CHECK(view.focused() == "tab:met");
+  REQUIRE(down_to(view, "section:said"));
+  view.set_topic("lantern.note/ivo", Json::object());
+  CHECK(view.focused() == "section:said");
+  view.set_topic("lantern.met/winter.ivo", Json::object());
+  CHECK(tabs_of(view).empty());
+  CHECK(view.focused() == "item:lantern.folk/ivo");  // nothing of him at all: the row
+  (void)laid_out(view);
+  press(view, Key::next_tab);
+  press(view, Key::previous_tab);
+  CHECK(tabs_of(view).empty());
+}
+
+TEST_CASE("a table's switch in a family's member, turned in game (D181, D215)") {
+  PageView view = loaded_changed("demo", "demo.lamps", [](Json& pages) {
+    page_of(pages, "demo.lamps")["tabs"][0]["sections"][0]["blocks"][0] =
+        Json{{"kind", "component"}, {"component", "table"}, {"topic", "lantern.lamp"}, {"props", {{"field", "glass"}}}};
+  });
+  view.set_topic("lantern.lamps", kLamps);
+  view.set_topic("lantern.lamp/harbour-mouth",
+                 Json::parse(R"({"glass": {"columns": [{"id": "pane", "label": "Pane"}, {"id": "state", "label": "Clean",
+                   "switch": {"on": "On", "off": "Off", "command": "lantern.trim", "key": "id"}}],
+                   "rows": [{"id": "north", "pane": "North pane", "state": "Off"}]}})"));
+  press(view, Key::right);  // into the detail
+  REQUIRE(move_to(view, "cell:lantern.lamp#glass/north"));
+  const Action turned = press(view, Key::activate);
+  CHECK(turned.command.name == "lantern.trim");
+  CHECK(turned.command.args == Json{{"id", "north"}, {"on", true}});
+  view.refused("lantern.lamp#glass/north", "The pane is stuck.");
+  CHECK(shows(laid_out(view), "The pane is stuck."));
+  view.set_topic("lantern.lamp/harbour-mouth",
+                 Json::parse(R"({"glass": {"columns": [{"id": "pane", "label": "Pane"}], "rows": []}})"));
+  CHECK_FALSE(shows(laid_out(view), "The pane is stuck."));  // the member's next body answers it
+}
+
+TEST_CASE("what a page follows at registration: of on a family where it is chosen, a plain list, a tab's topic (D429 to "
+          "D432)") {
+  const auto settings = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings);
+  const auto why_not = [&](const std::function<void(Json&)>& change) {
+    Json pages = Json::parse(test::space("demo").pages);
+    change(pages);
+    PageView view;
+    std::string why;
+    return view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()), settings, why) ? std::string("ok") : why;
+  };
+  const auto of = [&](std::string_view topic, const char* by) {
+    return why_not([&](Json& pages) {
+      for (Json& t : pages["topics"]) {
+        if (t["id"] == topic) {
+          t["of"] = by;
+        }
+      }
+    });
+  };
+  const auto says = [](const std::string& why, std::string_view words) {
+    CAPTURE(why);
+    CAPTURE(words);
+    CHECK(why.find(words) != std::string::npos);
+  };
+  CHECK(why_not([](Json&) {}) == "ok");
+  CHECK(of("lantern.season", "scope") == "ok");
+  CHECK(of("lantern.folk", "scope") == "ok");
+  CHECK(of("lantern.lighting", "row") == "ok");
+  CHECK(of("lantern.lighting", "both") == "ok");
+  says(of("lantern.lamps", "row"), "is no family");
+  says(of("lantern.lamp", "row"), "named by a row, a map or a graph");
+  says(of("lantern.signal", "row"), "named by a row, a map or a graph");
+  says(of("lantern.year", "row"), "on a page with no master list");
+  says(of("lantern.year", "both"), "on a page with no master list");
+  says(of("lantern.note", "both"), "on a page that is not scoped");
+  says(of("lantern.folk", "both"), "its master list is the scope's member");
+  says(of("lantern.met", "scope"), "its detail follows the chosen row");
+  const auto folk = [&](const std::function<void(Json&)>& change) {
+    return why_not([&](Json& pages) { change(page_of(pages, "demo.folk")); });
+  };
+  says(folk([](Json& p) { p["master"]["unscoped"] = "lantern.folk"; }), "unscoped is a plain state topic");
+  says(folk([](Json& p) { p["master"]["unscoped"] = "lantern.nowhere"; }), "unscoped is a plain state topic");
+  says(folk([](Json& p) { p["master"]["topic"] = "lantern.folk_all"; }), "unscoped is a plain state topic");
+  for (const char* topic : {"lantern.nowhere", "lantern.journal", "space.state", "settings"}) {
+    says(folk([&](Json& p) { p["tabs"][0]["shown_with"]["topic"] = topic; }), "is shown with a state topic");
+  }
+  says(folk([](Json& p) { p["tabs"][0]["shown_with"]["field"] = "a field"; }), "is shown with a state topic");
+  says(folk([](Json& p) {
+         p["tabs"][0]["sections"][0]["blocks"][0] = Json{{"kind", "settings"}, {"keys", {"lantern.enabled"}}};
+       }),
+       "a setting's home on a tab that may not be shown");
+  says(why_not([](Json& pages) {
+         page_of(pages, "demo.setup")["tabs"][0]["shown_with"] = Json{{"topic", "lantern.status"}};
+       }),
+       "is no flow's step");
+}

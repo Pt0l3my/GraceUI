@@ -413,6 +413,10 @@ class PageView {
   const EditorState* editor_state(std::string_view topic) const;
 
   std::string_view page() const noexcept;
+  // The id of the tab shown, or empty: a page without tabs, or one none of whose tabs has anything to show now (D432);
+  // and whether the page's tab of that id is there now.
+  std::string_view tab() const noexcept;
+  bool tab_there(std::string_view id) const;
   Scope scope() const noexcept { return scope_; }
   // The focused element, as "rail:<page or category>", "search", "action:<id>", "tab:<id>", "section:<id>",
   // "advanced:<section>", "setting:<key>", "shortcut:<key>", "related:<page>" or "cell:<topic>/<row's key>".
@@ -606,6 +610,9 @@ class PageView {
   std::vector<protocol::Choice> live_choices(const protocol::Setting& s, bool& published) const;
   // A page greyed by its space (D188): the space's words for it, or empty if it is usable.
   std::string greyed_words(std::string_view page_id) const;
+  // Whether a block's controls are inert: its page is greyed, but for a page greyed by its scope alone, read only, and
+  // a block of a family the chosen row alone names, which is no scope's (D430).
+  bool block_greyed(const protocol::PageBlock* block) const;
   bool greyed(const protocol::Setting& setting) const;
   // The setting its space names behind a page it has greyed (D389), or null: none named, none of the space's own, one
   // homed on that page itself, or on a page of a later increment.
@@ -705,6 +712,7 @@ class PageView {
   std::vector<std::pair<std::string, const protocol::Json*>> master_rows() const;
   // The topic a block draws: its own, or for a block bound to the master's family the chosen row's member (empty if none).
   std::string topic_of(const protocol::PageBlock& block) const;
+  std::string topic_here(const std::string& topic) const;  // the same of a topic by its name (D429)
   // After a key or the pointer: focus on a row chooses it; a list with rows and none chosen chooses its first.
   void follow_master();
   void choose(const std::string& key);
@@ -917,7 +925,13 @@ class PageView {
   std::set<std::string, std::less<>> collapsed_;
   std::set<std::string, std::less<>> advanced_open_;
   std::size_t page_ = 0;
-  std::size_t tab_ = 0;
+  std::size_t tab_ = 0;         // the tab shown; past the last while none is (D432)
+  std::size_t tab_wanted_ = 0;  // the one the player chose, or the first: shown whenever it has something (D432)
+  bool tab_shows(std::size_t t) const;  // whether a tab is there: always, but for one shown with a topic (D432)
+  std::size_t tab_to_show() const;      // the wanted one, or the first there
+  std::size_t tabs_shown() const;
+  void show_tab(std::size_t t);         // the player's, or a reveal's
+  void focus_tab();                     // focus on the tab shown, once the one it was in is gone
   // A flow (D278): a button's press waiting for its answer, which one; an action that opens a page, by where its answer
   // goes ("action:<id>", or a section action's "<section>/<id>"): the page that sent it and the page it opens.
   // A flow's presses not yet answered, oldest first (D278): the page and step each was sent from, and its go.
@@ -1113,6 +1127,7 @@ class PageView {
   std::vector<ScopeChoice> scope_choices() const;
   std::string scope_choice_;  // the player's choice; empty: the space's current
   bool is_family(std::string_view topic) const;
+  const protocol::TopicInfo* family_of(std::string_view topic) const;  // the family of that name, or null
   // The open page's page sources (D254), each with its key: a table's cell_base, a master list's master_name.
   struct Source {
     std::string key;

@@ -22,9 +22,9 @@ demo "lantern.": 2:lantern.fog_gap_s 2:lantern.hour_gap_s 2:lantern.brightness 2
 demo "wick": 1:lantern.trim_key 1:lantern.wicks
 demo "menu":
 demo "Size":
-demo "keepers": 0:page:demo.keepers 1:isle.walk_shown 3:page:demo.year
+demo "keepers": 0:page:demo.keepers 1:isle.walk_shown 3:page:demo.folk 3:page:demo.year
 demo "log": 0:page:demo.log 3:lantern.keeper
-demo "season": 3:page:demo.lightings
-demo " the ": 0:page:demo.setup 0:page:demo.map 0:page:demo.watch 0:page:demo.year 1:isle.glow 1:lantern.hour_bell 1:isle.walk_shown 1:lantern.trim_key 1:lantern.wakes_watch 3:page:demo.behaviour 3:lantern.fog_gap_s 3:lantern.hour_gap_s 3:lantern.brightness 3:lantern.festival 3:lantern.colour 3:page:demo.handbook 3:lantern.keeper 3:page:demo.keepers 3:page:demo.lamps 3:lantern.enabled 3:page:demo.log 3:lantern.oil_kind 3:lantern.oil_token 3:lantern.night_only 3:page:demo.overview 3:lantern.fog_bell 3:lantern.mode 3:lantern.gap_s 3:lantern.wicks 3:lantern.shield
+demo "season": 3:page:demo.folk 3:page:demo.lightings
+demo " the ": 0:page:demo.setup 0:page:demo.map 0:page:demo.watch 0:page:demo.year 1:isle.glow 1:lantern.hour_bell 1:isle.walk_shown 1:lantern.trim_key 1:lantern.wakes_watch 3:page:demo.behaviour 3:lantern.fog_gap_s 3:lantern.hour_gap_s 3:lantern.brightness 3:lantern.festival 3:lantern.colour 3:page:demo.folk 3:page:demo.handbook 3:lantern.keeper 3:page:demo.keepers 3:page:demo.lamps 3:lantern.enabled 3:page:demo.log 3:lantern.oil_kind 3:lantern.oil_token 3:lantern.night_only 3:page:demo.overview 3:lantern.fog_bell 3:lantern.mode 3:lantern.gap_s 3:lantern.wicks 3:lantern.shield
 demo "glimmer": 3:lantern.brightness
 demo "zzz":

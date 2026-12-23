@@ -1,0 +1,46 @@
+{
+  "about": "Which member of a topic family a page draws (D215, D254, D429), and what a tab shown with a topic counts as something (D432). grace-view's member_tests.cpp and the browser view's member.test.ts read these cases alike. `detail` is the master list's detail family, null for a page without a list; the family drawn is always \"people\".",
+  "naming": [
+    { "name": "a list page, the chosen row's", "of": null, "scoped": false, "detail": "people", "by": "row" },
+    { "name": "a list page, another family", "of": null, "scoped": false, "detail": "others", "by": "row" },
+    { "name": "a scoped page, the scope's", "of": null, "scoped": true, "detail": null, "by": "scope" },
+    { "name": "a scoped list page, the list's detail", "of": null, "scoped": true, "detail": "people", "by": "row" },
+    { "name": "a scoped list page, another family", "of": null, "scoped": true, "detail": "others", "by": "scope" },
+    { "name": "neither", "of": null, "scoped": false, "detail": null, "by": null },
+    { "name": "a family of the row's own, on a scoped list page", "of": "row", "scoped": true, "detail": "others", "by": "row" },
+    { "name": "a family of both", "of": "both", "scoped": true, "detail": "people", "by": "both" },
+    { "name": "a detail said to be the row's", "of": "row", "scoped": true, "detail": "people", "by": "row" },
+    { "name": "a family of the scope's, said outright", "of": "scope", "scoped": true, "detail": "others", "by": "scope" }
+  ],
+  "members": [
+    { "family": "people", "by": "row", "scope": "3", "key": "ivo", "topic": "people/ivo" },
+    { "family": "people", "by": "row", "scope": "", "key": "ivo", "topic": "people/ivo" },
+    { "family": "people", "by": "row", "scope": "3", "key": "", "topic": "" },
+    { "family": "people", "by": "scope", "scope": "3", "key": "ivo", "topic": "people/3" },
+    { "family": "people", "by": "scope", "scope": "", "key": "ivo", "topic": "" },
+    { "family": "people", "by": "scope", "scope": "last.winter", "key": "ivo", "topic": "people/last.winter" },
+    { "family": "people", "by": "both", "scope": "3", "key": "ivo", "topic": "people/3.ivo" },
+    { "family": "people", "by": "both", "scope": "3", "key": "ivo.farrow", "topic": "people/3.ivo.farrow" },
+    { "family": "people", "by": "both", "scope": "", "key": "ivo", "topic": "" },
+    { "family": "people", "by": "both", "scope": "3", "key": "", "topic": "" },
+    { "family": "people", "by": "both", "scope": "last.winter", "key": "ivo", "topic": "" },
+    { "family": "people", "by": "both", "scope": "3", "key": "a-name-of-fifty-five-characters-and-that-is-the-longest", "topic": "people/3.a-name-of-fifty-five-characters-and-that-is-the-longest" },
+    { "family": "people", "by": "both", "scope": "33", "key": "a-name-of-fifty-five-characters-and-that-is-the-longest", "topic": "" }
+  ],
+  "something": [
+    { "value": null, "holds": false },
+    { "value": false, "holds": false },
+    { "value": true, "holds": true },
+    { "value": 0, "holds": false },
+    { "value": 0.0, "holds": false },
+    { "value": -1, "holds": true },
+    { "value": 0.25, "holds": true },
+    { "value": "", "holds": false },
+    { "value": " ", "holds": true },
+    { "value": "0", "holds": true },
+    { "value": [], "holds": false },
+    { "value": [null], "holds": true },
+    { "value": {}, "holds": false },
+    { "value": { "facts": null }, "holds": true }
+  ]
+}

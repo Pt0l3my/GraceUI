@@ -3,6 +3,7 @@
 #include "grace/view/page_view.h"
 
 #include "grace/icons.h"
+#include "grace/view/member.h"
 #include "grace/view/transcript.h"
 #include "grace/view/typed.h"
 
@@ -639,6 +640,122 @@ void hints_line(Cursor& c, std::string_view hints, bool pad, float x, float top,
   }
 }
 
+// What a page follows (1.36, D429 to D432), checked at registration as the page lint checks it: a family's `of`, on a
+// family alone, drawn by blocks and tabs of pages with what it names; a master list's `unscoped`, a plain topic in place
+// of a scoped page's family; and a tab's `shown_with`, a state topic a block of the page could draw, on a tab that is no
+// setting's home.
+template <typename OwnState, typename NameOk>
+bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state, const NameOk& name_ok,
+                   std::string& why) {
+  using protocol::Naming;
+  const auto topic_of = [&](std::string_view id) -> const protocol::TopicInfo* {
+    const auto at = std::find_if(pages.topics.begin(), pages.topics.end(), [&](const auto& t) { return t.id == id; });
+    return at != pages.topics.end() ? &*at : nullptr;
+  };
+  for (const protocol::TopicInfo& topic : pages.topics) {
+    if (topic.of && !topic.family.value_or(false)) {
+      why = "topic " + topic.id + " says what names a family's members, and is no family (D429)";
+      return false;
+    }
+  }
+  // A family whose members a row, a map or a graph names by itself says nothing of it.
+  const auto named_alone = [&](const std::optional<std::string>& id, const std::string& where) {
+    const protocol::TopicInfo* topic = id ? topic_of(*id) : nullptr;
+    if (topic != nullptr && topic->of) {
+      why = where + ": family " + topic->id + " says what names its members, which here are named by a row, a map or a "
+            "graph (D429)";
+    }
+    return topic != nullptr && topic->of;
+  };
+  for (const protocol::MapInfo& map : pages.maps.value_or(std::vector<protocol::MapInfo>{})) {
+    for (const protocol::MapLayer& layer : map.layers.value_or(std::vector<protocol::MapLayer>{})) {
+      if (named_alone(layer.family, "map " + map.id) || named_alone(layer.detail_family, "map " + map.id)) {
+        return false;
+      }
+    }
+  }
+  for (const protocol::GraphInfo& graph : pages.graphs.value_or(std::vector<protocol::GraphInfo>{})) {
+    if (named_alone(graph.family, "graph " + graph.id) || named_alone(graph.detail_family, "graph " + graph.id)) {
+      return false;
+    }
+  }
+  for (const protocol::Page& page : pages.pages) {
+    // Whether what names a family's members is on this page: a list to choose a row in, a scope to follow.
+    const auto here = [&](const protocol::TopicInfo* topic, const std::string& where) {
+      const bool row = topic != nullptr && topic->of && topic->of != Naming::scope && !page.master;
+      const bool scope = topic != nullptr && topic->of && topic->of != Naming::row && !page.scoped.value_or(false);
+      if (row || scope) {
+        why = where + ": family " + topic->id + (row ? " follows the chosen row, on a page with no master list (D429)"
+                                                     : " follows the scope, on a page that is not scoped (D429)");
+      }
+      return !row && !scope;
+    };
+    if (page.master) {
+      const protocol::PageMaster& m = *page.master;
+      const protocol::TopicInfo* list = m.topic ? topic_of(*m.topic) : nullptr;
+      const protocol::TopicInfo* detail = topic_of(m.detail);
+      if ((list != nullptr && list->of && list->of != Naming::scope) ||
+          (detail != nullptr && detail->of == Naming::scope) || !here(detail, page.id)) {
+        why = page.id + ": its master list is the scope's member of its family, and its detail follows the chosen row, "
+              "alone or with the scope of a scoped page (D429)";
+        return false;
+      }
+      if (m.unscoped && (!page.scoped.value_or(false) || list == nullptr || !list->family.value_or(false) ||
+                         !own_state(*m.unscoped))) {
+        why = page.id + ": its master list's unscoped is a plain state topic of the space's own, in place of a scoped "
+              "page's family while no scope is in view (D431)";
+        return false;
+      }
+    }
+    const auto sections_ok = [&](const std::vector<protocol::PageSection>& sections, bool may_go) {
+      for (const protocol::PageSection& section : sections) {
+        for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
+          for (std::size_t b = 0; blocks != nullptr && b < blocks->size(); ++b) {
+            const protocol::PageBlock& block = (*blocks)[b];
+            const protocol::TopicInfo* topic = block.topic ? topic_of(*block.topic) : nullptr;
+            if (!here(topic, page.id) ||
+                (block.row_detail && named_alone(block.row_detail->family, page.id))) {
+              return false;
+            }
+            if (topic != nullptr && topic->of && block.component == protocol::Component::graph &&
+                topic->of != Naming::scope) {
+              why = page.id + ": a graph draws its scope's member of a family, never the chosen row's (D365, D429)";
+              return false;
+            }
+            if (may_go && block.kind == protocol::BlockKind::settings) {
+              why = page.id + ": section " + section.id + " is a setting's home on a tab that may not be shown (D432)";
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    };
+    if (page.sections && !sections_ok(*page.sections, false)) {
+      return false;
+    }
+    for (const protocol::PageTab& tab : page.tabs.value_or(std::vector<protocol::PageTab>{})) {
+      if (tab.shown_with) {
+        const protocol::TopicInfo* topic = topic_of(tab.shown_with->topic);
+        if (page.flow || topic == nullptr || topic->shape != protocol::TopicShape::state || topic->id == "settings" ||
+            topic->id == "space.state" || (topic->family.value_or(false) && !names_member(*topic, page)) ||
+            (tab.shown_with->field && !name_ok(*tab.shown_with->field))) {
+          why = page.id + ": tab " + tab.id + " is shown with a state topic of the space's a block of the page could "
+                "draw, or a member of it by name, and is no flow's step (D432)";
+          return false;
+        }
+        if (!here(topic, page.id + ": tab " + tab.id)) {
+          return false;
+        }
+      }
+      if (!sections_ok(tab.sections, tab.shown_with.has_value())) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // The parts protocol 1.2 adds (G34, D192 to D195), checked at registration as the page lint checks them: a table's row
 // actions and row secret, a form block, a text setting's choices from a topic.
 bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::Setting>& settings, std::string& why) {
@@ -739,6 +856,9 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
         !bar_ok(*page.master->filter_bar, page.id + ": its master list: ", page.master->page.has_value())) {
       return false;
     }
+  }
+  if (!check_follows(pages, own_state, name_ok, why)) {
+    return false;
   }
   // The top bar's Quick switches (G45, D252), as the page lint checks them: a shortcut to a switch or a choice of the
   // space's, by its key alone; or a session switch of the space's own, its command neither a settings, a file nor a slow
@@ -1206,7 +1326,7 @@ bool PageView::load(const protocol::SpacePages& pages, const protocol::SettingsD
     return false;
   }
   page_ = 0;
-  tab_ = 0;
+  tab_ = tab_wanted_ = 0;
   scope_ = Scope::page;
   rebuild();
   focus_first_control();
@@ -1318,7 +1438,7 @@ void PageView::leave_absent_page() {
     for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
       if (present(pages_.pages[p].id)) {
         page_ = p;  // the open page has gone: the first present one
-        tab_ = 0;
+        tab_ = tab_wanted_ = 0;
         page_focus_ = 0;
         break;
       }
@@ -1355,12 +1475,87 @@ std::string_view PageView::page() const noexcept {
   return pages_.pages.empty() ? std::string_view() : std::string_view(pages_.pages[page_].id);
 }
 
+std::string_view PageView::tab() const noexcept {
+  const auto* tabs = !pages_.pages.empty() && pages_.pages[page_].tabs ? &*pages_.pages[page_].tabs : nullptr;
+  return tabs != nullptr && tab_ < tabs->size() ? std::string_view((*tabs)[tab_].id) : std::string_view();
+}
+
+bool PageView::tab_there(std::string_view id) const {
+  const protocol::Page& page = current();
+  for (std::size_t t = 0; page.tabs && t < page.tabs->size(); ++t) {
+    if ((*page.tabs)[t].id == id) {
+      return tab_shows(t);
+    }
+  }
+  return false;
+}
+
 const std::vector<protocol::PageSection>& PageView::sections() const {
   const protocol::Page& page = current();
   if (page.tabs && tab_ < page.tabs->size()) {
     return (*page.tabs)[tab_].sections;
   }
   return page.sections ? *page.sections : no_sections_;
+}
+
+// A tab's place (D432): one shown with a topic is there while that holds something, as a block of the page's reads it.
+bool PageView::tab_shows(std::size_t t) const {
+  const protocol::PageTab& tab = (*current().tabs)[t];
+  if (!tab.shown_with || current().flow) {
+    return true;
+  }
+  const auto body = topics_.find(topic_here(tab.shown_with->topic));
+  if (body == topics_.end()) {
+    return false;  // nothing published of it, or no row and no scope to name it
+  }
+  if (!tab.shown_with->field) {
+    return holds_something(&body->second);
+  }
+  if (!body->second.is_object()) {
+    return false;
+  }
+  const auto member = body->second.find(*tab.shown_with->field);
+  return member != body->second.end() && holds_something(&*member);
+}
+
+std::size_t PageView::tab_to_show() const {
+  const protocol::Page& page = current();
+  if (!page.tabs || page.flow) {
+    return tab_;
+  }
+  if (tab_wanted_ < page.tabs->size() && tab_shows(tab_wanted_)) {
+    return tab_wanted_;
+  }
+  std::size_t t = 0;
+  while (t < page.tabs->size() && !tab_shows(t)) {
+    ++t;
+  }
+  return t;
+}
+
+std::size_t PageView::tabs_shown() const {
+  const protocol::Page& page = current();
+  std::size_t n = 0;
+  for (std::size_t t = 0; page.tabs && t < page.tabs->size(); ++t) {
+    n += tab_shows(t) ? 1 : 0;
+  }
+  return n;
+}
+
+void PageView::show_tab(std::size_t t) {
+  tab_ = tab_wanted_ = t;
+}
+
+// The tab focus was in is gone (D432): focus on the one shown now, or with no strip on the list's chosen row.
+void PageView::focus_tab() {
+  const protocol::PageMaster* m = master();
+  const std::string row = m != nullptr ? master_name(*m) + "/" + chosen() : std::string();
+  for (std::size_t i = 0; i < focus_.size(); ++i) {
+    if (focus_[i].kind == FocusKind::tab ? focus_[i].index == tab_
+                                         : focus_[i].kind == FocusKind::master_row && focus_[i].id == row) {
+      page_focus_ = i;
+    }
+  }
 }
 
 const Setting* PageView::setting(std::string_view key) const {
@@ -1566,11 +1761,15 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
     ++held_new_;
     return;
   }
-  const std::string was = focused();
+  const std::string was = name_of(Scope::page, page_focus_);
+  const std::size_t tab_was = tab_;
   const bool had = topics_.find(topic) != topics_.end();
   topics_[std::string(topic)] = body;
   topic_serials_[std::string(topic)] = ++topic_serial_;  // a map layer's items are read again (D312)
-  for (const std::string& prefix : std::array<std::string, 2>{std::string(topic) + "/", std::string(topic) + "#"}) {
+  // A block of a family's names its rows by the family, whichever member it draws.
+  const std::string_view family = topic.substr(0, topic.rfind('/'));
+  const std::string named(is_family(family) ? family : topic);
+  for (const std::string& prefix : std::array<std::string, 2>{named + "/", named + "#"}) {
     for (auto at = refusals_.lower_bound(prefix); at != refusals_.end() && at->first.rfind(prefix, 0) == 0;) {
       at = refusals_.erase(at);  // a new body answers what was refused of its rows
     }
@@ -1584,14 +1783,22 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
     }
   } else if (landing && !map_focus_pending_) {
     // A page key's map came, and focus landed on it (D306): where focus was before is not kept.
-  } else if (scope_ == Scope::page) {  // the same element, wherever it now is, as rows come and go (D181, D192)
-    // Or the one a new row's choice took focus from, once the new member draws it (D218).
+  } else {  // the same element, wherever it now is, as rows come and go (D181, D192)
+    // Or the one a new row's choice took focus from, once the new member draws it (D218). With focus on the rail or the
+    // top bar too (D430): another scope's list comes row by row under it, and the page is gone back to where it was left.
     const std::string want = refocus_name_.empty() ? was : refocus_name_;
-    for (std::size_t i = 0; i < focus_.size(); ++i) {
+    bool found = false;
+    for (std::size_t i = 0; i < focus_.size() && !found; ++i) {
       if (name_of(Scope::page, i) == want) {
         page_focus_ = i;
         refocus_name_.clear();
-        break;
+        found = true;
+      }
+    }
+    if (tab_ != tab_was) {
+      confirming_.clear();  // what asked for its second press went with its tab (D432)
+      if (!found) {
+        focus_tab();
       }
     }
   }
@@ -1823,7 +2030,7 @@ std::string PageView::row_action_id(const protocol::PageBlock& block, const Json
 
 Action PageView::row_action(const Focus& f) {
   if (f.block == nullptr || !f.block->row_actions || f.sub >= f.block->row_actions->size() ||
-      !greyed_words(current().id).empty()) {
+      block_greyed(f.block)) {
     return {};  // a greyed page's row actions are inert, as its header's (D188)
   }
   const protocol::RowAction& a = (*f.block->row_actions)[f.sub];
@@ -1944,7 +2151,7 @@ void PageView::arrive() {
   master_scroll_ = 0;  // a list at its top, or at the row it chose last (D382)
   master_follow_ = true;
   detail_offset_ = 0;
-  tab_ = flow_step();
+  tab_ = tab_wanted_ = flow_step();
   flow_sent_.clear();  // an answer to a press of the last visit frees nothing, says nothing and opens nothing here
   for (const char* prefix : {"action:", "flow:"}) {
     for (auto at = refusals_.lower_bound(prefix); at != refusals_.end() && at->first.rfind(prefix, 0) == 0;) {
@@ -2028,7 +2235,7 @@ bool PageView::flow_follow(std::string_view topic) {
   if (step == tab_) {
     return false;
   }
-  tab_ = step;  // the space moved it: its answer, or another view's press; a press on the last step waits no more
+  tab_ = tab_wanted_ = step;  // the space moved it: its answer, or another view's press; a press on the last step waits no more
   scroll_ = 0;
   confirming_.clear();
   for (auto at = refusals_.lower_bound("flow:"); at != refusals_.end() && at->first.rfind("flow:", 0) == 0;) {
@@ -2145,6 +2352,17 @@ std::string PageView::greyed_words(std::string_view page_id) const {
   return inactive_;
 }
 
+bool PageView::block_greyed(const protocol::PageBlock* block) const {
+  if (greyed_words(current().id).empty()) {
+    return false;
+  }
+  if (greyed_.find(current().id) != greyed_.end() || !inactive_.empty()) {
+    return true;  // by its space, every block of it
+  }
+  const protocol::TopicInfo* family = block != nullptr && block->topic ? family_of(*block->topic) : nullptr;
+  return family == nullptr || family->of != protocol::Naming::row;
+}
+
 bool PageView::greyed(const protocol::Setting& setting) const {
   return !greyed_words(current().id).empty() || !greyed_words(setting.home).empty();
 }
@@ -2187,6 +2405,11 @@ std::vector<std::string> PageView::component_topics() const {
   };
   if (pages_.scope && current().scoped.value_or(false)) {
     want(pages_.scope->topic);  // the scope's choices, on a page that follows it (D254)
+  }
+  for (const protocol::PageTab& tab : current().tabs.value_or(std::vector<protocol::PageTab>{})) {
+    if (tab.shown_with) {
+      want(topic_here(tab.shown_with->topic));  // whether the tab is there (D432)
+    }
   }
   for (const Source& src : page_sources()) {
     // A page source's changes topic, and the topics its filters take their choices from (D254).
@@ -2520,7 +2743,6 @@ Action PageView::filter_input(const Focus& f, Key key) {
 // ---- Documents and report previews (G44, D251).
 
 namespace {
-bool member_key(std::string_view family, std::string_view key) noexcept;  // below, with the master list's
 std::optional<Colour> cell_tone(const Json& row, const Json& column, const char* part);  // below, with the drawers'
 }  // namespace
 
@@ -2675,7 +2897,7 @@ const Json* PageView::shared(const protocol::PageBlock& block, std::string& bloc
 }
 
 Action PageView::press_share(const Focus& f) {
-  if (!greyed_words(current().id).empty() || f.block == nullptr || !f.block->share) {
+  if (block_greyed(f.block) || f.block == nullptr || !f.block->share) {
     return {};  // a greyed page's controls are inert (D188)
   }
   std::string blocked;
@@ -2706,7 +2928,7 @@ Action PageView::press_share(const Focus& f) {
 }
 
 Action PageView::flip_part(const Focus& f) const {
-  if (!greyed_words(current().id).empty() || f.block == nullptr || !f.block->command) {
+  if (block_greyed(f.block) || f.block == nullptr || !f.block->command) {
     return {};  // a greyed page's switches do nothing (D188)
   }
   const Json* body = drawn(*f.block).body;
@@ -2725,27 +2947,12 @@ Action PageView::flip_part(const Focus& f) const {
 }
 
 Action PageView::toggle_cell(const Focus& f) const {
-  if (!greyed_words(current().id).empty()) {
+  // Its table as drawn: a family's member (D215) or a page's rows (D254) as well as a topic's own body.
+  const Json* table = f.block != nullptr ? table_of(*f.block) : nullptr;
+  if (table == nullptr || block_greyed(f.block)) {
     return {};  // a greyed page's controls are inert (D188)
   }
-  const std::string_view base = std::string_view(f.id).substr(0, f.id.find('/'));
-  const std::size_t hash = base.find('#');
-  const auto found = topics_.find(base.substr(0, hash));
-  if (found == topics_.end() || !found->second.is_object()) {
-    return {};
-  }
-  const Json* table = &found->second;
-  if (hash != std::string_view::npos) {
-    const auto member = table->find(std::string(base.substr(hash + 1)));
-    if (member == table->end() || !member->is_object()) {
-      return {};
-    }
-    table = &*member;  // a table fed by its topic's field (D185)
-  }
   const Json& body = *table;
-  if (!body.contains("columns") || !body["columns"].is_array() || !body.contains("rows") || !body["rows"].is_array()) {
-    return {};
-  }
   for (const Json& column : body["columns"]) {
     const Json* sw = switch_of(column);
     if (sw == nullptr || !column.contains("id") || !column["id"].is_string() || f.index >= body["rows"].size()) {
@@ -2871,6 +3078,7 @@ void PageView::rebuild() {
 void PageView::build_stops() {
   using Kind = RailEntry::Kind;
   stops_.clear();  // where they are is the next layout's word (D383)
+  tab_ = tab_to_show();  // a tab may come and go with what it is shown with (D432)
   // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
   if (const auto at = map_chosen_.find(current().id);
       at != map_chosen_.end() && current().scoped.value_or(false) && at->second.scope != scope_id()) {
@@ -2938,7 +3146,9 @@ void PageView::build_stops() {
   // A master page with no row chosen draws no detail: its tabs and sections are no focus stops then (D215).
   const bool detail = master() == nullptr || !chosen().empty();
   for (std::size_t t = 0; detail && tabbed() && t < page.tabs->size(); ++t) {
-    focus_.push_back({FocusKind::tab, (*page.tabs)[t].id, t});  // a flow's steps take no focus: its buttons move it
+    if (tab_shows(t)) {
+      focus_.push_back({FocusKind::tab, (*page.tabs)[t].id, t});  // a flow's steps take no focus: its buttons move it
+    }
   }
   const auto& list = detail ? sections() : no_sections_;
   for (std::size_t i = 0; i < list.size(); ++i) {
@@ -3212,7 +3422,7 @@ void PageView::build_stops() {
 // Whether the page shows its tabs: one alone is no choice (D423), and a flow's are its steps.
 bool PageView::tabbed() const {
   const protocol::Page& page = current();
-  return !page.flow && page.tabs && page.tabs->size() > 1;
+  return !page.flow && page.tabs && tabs_shown() > 1;
 }
 
 // Whether a section folds: in a flow only one that starts folded, for a step is read from its top down (D422).
@@ -4237,16 +4447,6 @@ void PageView::reveal(std::string_view key) {
 
 namespace {
 
-// A row's key as a member's: 1 or more of the id characters but '/', the member's whole id at most 64 bytes.
-bool member_key(std::string_view family, std::string_view key) noexcept {
-  if (key.empty() || family.size() + 1 + key.size() > 64) {
-    return false;
-  }
-  return std::all_of(key.begin(), key.end(), [](char c) {
-    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
-  });
-}
-
 }  // namespace
 
 const protocol::PageMaster* PageView::master() const {
@@ -4267,8 +4467,9 @@ std::string PageView::master_topic() const {
     return {};  // none for a list read a page at a time (D254)
   }
   if (current().scoped.value_or(false) && is_family(*m->topic)) {
-    const std::string id = scope_id();  // a scoped page's list: the scope's member (D254)
-    return id.empty() ? std::string() : *m->topic + "/" + id;
+    // A scoped page's list: the scope's member (D254), or its plain one while no scope is in view (D431).
+    const std::string id = scope_id();
+    return id.empty() ? m->unscoped.value_or(std::string()) : *m->topic + "/" + id;
   }
   return *m->topic;
 }
@@ -4341,25 +4542,25 @@ std::string PageView::topic_of(const protocol::PageBlock& block) const {
     const MapChoice* at = map_choice();
     return at != nullptr && at->family == *block.topic ? *block.topic + "/" + at->key : std::string();
   }
-  const bool scoped = current().scoped.value_or(false);
-  const protocol::PageMaster* m = master();
-  if (m != nullptr && !(scoped && *block.topic != m->detail)) {
-    // A family on a master page draws the chosen row's member: <family>/<the row's key> (D215, D217).
-    const std::string key = chosen();
-    return key.empty() ? std::string() : *block.topic + "/" + key;
-  }
-  if (scoped) {
-    // Any other family on a scoped page draws the scope's member: <family>/<the scope in view> (D254).
-    const std::string id = scope_id();
-    return id.empty() ? std::string() : *block.topic + "/" + id;
-  }
-  return *block.topic;
+  return topic_here(*block.topic);
+}
+
+std::string PageView::topic_here(const std::string& topic) const {
+  const protocol::TopicInfo* family = family_of(topic);
+  // What names its member here (D215, D254, D429): the list's chosen row, the scope in view, or both.
+  const std::optional<protocol::Naming> by = family != nullptr ? names_member(*family, current()) : std::nullopt;
+  return by ? member_topic(topic, *by, scope_id(), chosen()) : topic;
+}
+
+const protocol::TopicInfo* PageView::family_of(std::string_view topic) const {
+  const auto at = std::find_if(pages_.topics.begin(), pages_.topics.end(), [&](const protocol::TopicInfo& t) {
+    return t.id == topic && t.family.value_or(false);
+  });
+  return at != pages_.topics.end() ? &*at : nullptr;
 }
 
 bool PageView::is_family(std::string_view topic) const {
-  return std::any_of(pages_.topics.begin(), pages_.topics.end(), [&](const protocol::TopicInfo& t) {
-    return t.id == topic && t.family.value_or(false);
-  });
+  return family_of(topic) != nullptr;
 }
 
 std::vector<PageView::ScopeChoice> PageView::scope_choices() const {
@@ -4812,7 +5013,7 @@ void PageView::start_editor_edit(EditKind kind, std::string id, std::string_view
 }
 
 Action PageView::editor_command(EditorAt& at, EditorPart part, const std::string& sender) {
-  if (!greyed_words(current().id).empty()) {
+  if (block_greyed(at.block)) {
     return {};  // a greyed page's editor is inert (D188)
   }
   const protocol::EditorBlock& ed = *at.block->editor;
@@ -4891,7 +5092,7 @@ Action PageView::editor_input(const Focus& f, const Input& in, bool& handled) {
     return {};
   }
   const EditorField* field = on_field ? &at.doc.fields[f.index] : nullptr;
-  const bool inert = !greyed_words(current().id).empty() || (field != nullptr && !field->locked.empty());
+  const bool inert = block_greyed(at.block) || (field != nullptr && !field->locked.empty());
   const auto refocus = [&](const std::string& name) {
     rebuild();
     for (std::size_t i = 0; i < focus_.size(); ++i) {
@@ -5382,7 +5583,7 @@ void PageView::focus_setting(std::string_view key) {
   if (page.tabs) {
     for (std::size_t t = 0; t < page.tabs->size(); ++t) {
       if (open_in((*page.tabs)[t].sections)) {
-        tab_ = t;
+        show_tab(t);
         break;
       }
     }
@@ -6061,7 +6262,7 @@ bool PageView::repeat_acts(const Input& in) {
     // A number field that takes its step: not one that is locked, nor on a greyed page, where ← goes to the rail.
     EditorAt at;
     return editor_of(f, at) && f.index < at.doc.fields.size() && at.doc.fields[f.index].kind == FieldKind::number &&
-           at.doc.fields[f.index].locked.empty() && greyed_words(current().id).empty();
+           at.doc.fields[f.index].locked.empty() && !block_greyed(at.block);
   }
   return false;
 }
@@ -6470,11 +6671,14 @@ Action PageView::input_body(const Input& in) {
         return {};
       }
       const int step = in.key == Key::next_tab ? 1 : -1;
-      const int next = static_cast<int>(tab_) + step;
+      int next = static_cast<int>(tab_) + step;
+      while (next >= 0 && next < static_cast<int>(tabs->size()) && !tab_shows(static_cast<std::size_t>(next))) {
+        next += step;  // past a tab that is not there (D432)
+      }
       if (next < 0 || next >= static_cast<int>(tabs->size())) {
         return {};
       }
-      tab_ = static_cast<std::size_t>(next);
+      show_tab(static_cast<std::size_t>(next));
       rebuild();
       page_focus_ = 0;
       for (std::size_t i = 0; i < focus_.size(); ++i) {
@@ -6586,9 +6790,13 @@ Action PageView::input_body(const Input& in) {
             at = choices[k].id == id ? (k + 1) % choices.size() : at;
           }
           if (!choices.empty()) {
+            const std::string was = name_of(Scope::page, page_focus_);
             scope_choice_ = choices[at].id;
             confirming_.clear();
             rebuild();
+            if (name_of(Scope::page, page_focus_) != was) {
+              refocus_name_ = was;  // the page is gone back to where it was left, once its new members are here (D430)
+            }
           }
           return {};
         }
@@ -6835,7 +7043,7 @@ Action PageView::input_body(const Input& in) {
           return action;
         }
         case FocusKind::tab:
-          tab_ = f.index;
+          show_tab(f.index);
           rebuild();
           return {};
         case FocusKind::flow:
@@ -6898,7 +7106,7 @@ Action PageView::input_body(const Input& in) {
           refusals_.erase(f.id);
           return toggle_cell(f);
         case FocusKind::form_field: {
-          if (!greyed_words(current().id).empty() || f.block == nullptr || !f.block->fields) {
+          if (block_greyed(f.block) || f.block == nullptr || !f.block->fields) {
             return {};  // a greyed page's form is inert (D188)
           }
           const protocol::FormField& field = (*f.block->fields)[f.index];
@@ -6907,7 +7115,7 @@ Action PageView::input_body(const Input& in) {
           return {};
         }
         case FocusKind::form_submit: {
-          if (!greyed_words(current().id).empty() || f.block == nullptr || !f.block->command) {
+          if (block_greyed(f.block) || f.block == nullptr || !f.block->command) {
             return {};
           }
           Json args = Json::object();
@@ -6923,7 +7131,7 @@ Action PageView::input_body(const Input& in) {
           return action;
         }
         case FocusKind::row_secret: {
-          if (!greyed_words(current().id).empty() || f.block == nullptr || !f.block->row_secret) {
+          if (block_greyed(f.block) || f.block == nullptr || !f.block->row_secret) {
             return {};
           }
           const Json* table = table_of(*f.block);
@@ -8181,6 +8389,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     if (show_detail && tabbed()) {
       float tx = x0;
       for (std::size_t t = 0; t < page.tabs->size(); ++t) {
+        if (!tab_shows(t)) {
+          continue;  // nothing is said of a tab that is not there (D432)
+        }
         const protocol::PageTab& tab = (*page.tabs)[t];
         const bool active = t == tab_;
         const float w = c.width(tab.name, TypeRole::tab);
@@ -9366,7 +9577,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const std::string eid = form_id(section, b, advanced);
             const float ix = x0 + card_pad;
             const float iw = content_w - 2 * card_pad;
-            const std::uint8_t alpha = greyed_words(page.id).empty() ? 255 : 128;
+            const std::uint8_t alpha = block_greyed(&block) ? 128 : 255;
             const std::string topic = topic_of(block);
             const auto body = topics_.find(topic);
             EditorDocument doc;
@@ -9838,7 +10049,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             // A form (D195): a row a field, its label at the left and GraceUI's own field at the right (G38 (a)), then
             // its button at the right; the space's refusal under it.
             const std::string form = form_id(section, b, advanced);
-            const std::uint8_t alpha = greyed_words(page.id).empty() ? 255 : 128;
+            const std::uint8_t alpha = block_greyed(&block) ? 128 : 255;
             const float field_w = std::round(std::min((content_w - 2 * card_pad) * 0.6f, 560 * s));
             for (const protocol::FormField& field : block.fields.value_or(std::vector<protocol::FormField>{})) {
               const std::string id = form + "/" + field.id;
@@ -10282,7 +10493,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   }
                   c.line(inner_x, bar.y, inner_w, Colour::rule);
                   stop_pinned = held && bar.bottom() <= page_area.bottom();
-                  const bool inert = share == nullptr || !greyed_words(current().id).empty();
+                  const bool inert = share == nullptr || block_greyed(&block);
                   const float rr = std::round(tokens::radius::control * s);
                   float bx = inner_x;
                   const float by = bar.y + std::round(8 * s);
@@ -11705,10 +11916,24 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     c.clip = 0;
     c.line(page_x, H - footer_h, page_w, Colour::rule);
     std::string hints = "Esc  Back";
-    if (scope_ == Scope::page && !focus_.empty() && !greyed_words(page.id).empty() &&
-        focus_[page_focus_].kind != FocusKind::shortcut && focus_[page_focus_].kind != FocusKind::related &&
-        focus_[page_focus_].kind != FocusKind::greyed &&
-        focus_[page_focus_].kind != FocusKind::tab && focus_[page_focus_].kind != FocusKind::section) {
+    const auto inert_kind = [&](const Focus& f) {  // what a greyed page's words stop; the rest acts as ever
+      switch (f.kind) {
+        case FocusKind::action:
+        case FocusKind::section_action:
+        case FocusKind::flow:
+        case FocusKind::setting: return true;
+        case FocusKind::cell:
+        case FocusKind::row_action:
+        case FocusKind::form_field:
+        case FocusKind::form_submit:
+        case FocusKind::row_secret:
+        case FocusKind::editor:
+        case FocusKind::part:
+        case FocusKind::share: return block_greyed(f.block);
+        default: return false;
+      }
+    };
+    if (scope_ == Scope::page && !focus_.empty() && !greyed_words(page.id).empty() && inert_kind(focus_[page_focus_])) {
       hints = "Not available now    Esc  Back";  // a greyed page's controls (D188)
     } else if (scope_ == Scope::page && !focus_.empty()) {
       const Focus& f = focus_[page_focus_];

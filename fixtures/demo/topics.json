@@ -345,6 +345,46 @@
       }
     ]
   },
+  "lantern.note/ivo": {
+    "target": "ivo",
+    "rev": 1,
+    "state": {"word": "Saved", "tone": "moss"},
+    "fields": [
+      {
+        "id": "brief",
+        "label": "In short",
+        "kind": "line",
+        "max_chars": 48,
+        "value": "Ferries at dusk, whatever the weather"
+      },
+      {
+        "id": "more",
+        "label": "What to remember",
+        "kind": "prose",
+        "max_words": 60,
+        "max_chars": 400,
+        "nullable": true,
+        "value": null
+      }
+    ]
+  },
+  "lantern.note/wren": {
+    "target": "wren",
+    "rev": 1,
+    "state": {"word": "Not written yet", "tone": "glint"},
+    "fields": [
+      {"id": "brief", "label": "In short", "kind": "line", "max_chars": 48, "value": ""},
+      {
+        "id": "more",
+        "label": "What to remember",
+        "kind": "prose",
+        "max_words": 60,
+        "max_chars": 400,
+        "nullable": true,
+        "value": null
+      }
+    ]
+  },
   "lantern.status": {
     "tiles": [
       {
@@ -971,6 +1011,65 @@
         "value": "2"
       }
     ]
+  },
+  "lantern.folk/winter": {
+    "columns": [{"id": "name", "label": "Name"}, {"id": "place", "label": "Where"}],
+    "rows": [
+      {"id": "ivo", "name": "Ivo Farrow", "place": "The ferry steps"},
+      {"id": "mabel", "name": "Mabel Croft", "place": "The net loft"},
+      {"id": "wren", "name": "Wren Tolley", "place": "The toll house"}
+    ]
+  },
+  "lantern.folk/autumn": {
+    "columns": [{"id": "name", "label": "Name"}, {"id": "place", "label": "Where"}],
+    "rows": [
+      {"id": "ivo", "name": "Ivo Farrow", "place": "The ferry steps"},
+      {"id": "sib", "name": "Sib Harrow", "place": "The tide mill"}
+    ]
+  },
+  "lantern.folk_all": {
+    "columns": [{"id": "name", "label": "Name"}, {"id": "place", "label": "Where"}],
+    "rows": [
+      {"id": "ivo", "name": "Ivo Farrow", "place": "The ferry steps"},
+      {"id": "mabel", "name": "Mabel Croft", "place": "The net loft"},
+      {"id": "sib", "name": "Sib Harrow", "place": "The tide mill"},
+      {"id": "wren", "name": "Wren Tolley", "place": "The toll house"}
+    ]
+  },
+  "lantern.met/winter.ivo": {
+    "facts": {
+      "items": [
+        {"label": "Mood", "value": "Glad of the light"},
+        {"label": "Met", "value": "Nine times"},
+        {"label": "Asks after", "value": "The west shutter"}
+      ]
+    },
+    "talk": {
+      "lines": [
+        {
+          "who": "Ivo Farrow",
+          "to": "Orla Venn",
+          "text": "I could steer by your lamp with my eyes half shut.",
+          "when": "19:40"
+        },
+        {"who": "Orla Venn", "to": "Ivo Farrow", "text": "Then keep them open for the rocks.", "when": "19:41"}
+      ]
+    }
+  },
+  "lantern.met/winter.mabel": {"facts": {"items": [{"label": "Mood", "value": "Short of sleep"}, {"label": "Met", "value": "Twice"}]}},
+  "lantern.met/autumn.ivo": {"facts": {"items": [{"label": "Mood", "value": "Wary"}, {"label": "Met", "value": "Once"}]}},
+  "lantern.met/autumn.sib": {
+    "facts": {"items": [{"label": "Mood", "value": "Merry"}, {"label": "Met", "value": "Four times"}]},
+    "talk": {
+      "lines": [
+        {
+          "who": "Sib Harrow",
+          "to": "Tamsin Reed",
+          "text": "The mill turns, the flour comes, and nobody thanks the tide.",
+          "when": "08:15"
+        }
+      ]
+    }
   },
   "lantern.lighting/l60": {
     "items": [

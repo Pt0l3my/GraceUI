@@ -24,21 +24,22 @@ segment ink.faint      34,  82    0x0    r1 w2 v
 segment ink.faint      35,  82    0x0    r1 w2 v
 segment ink.faint      35,  82    0x1    r1 w2 v
 text    ink.mute       54,  76   68x24   glyphs 8 "Lanterns"
-line    rule           24, 792  192x1   
-segment gold.hi        26, 806    7x2    w2 v
-segment gold.hi        33, 806    7x2    r1 w2 ^
-segment gold.hi        40, 806    0x10   r1 w2 v
-segment gold.hi        33, 817    7x2    r1 w2 ^
-segment gold.hi        26, 817    7x2    r1 w2 v
-segment gold.hi        26, 806    0x10   r1 w2 ^
-segment gold.hi        33, 808    0x10   w2 v
-text    ink.hi         54, 800   60x24   glyphs 7 "Records"
-text    ink.mute       54, 838   20x20   glyphs 3 "Log"
-text    ink.mute       54, 870   54x20   glyphs 8 "Festival"
-fill    tint.select     0, 896  240x32  
-fill    gold            0, 896    2x32  
-text    gold.hi        54, 902   34x20   glyphs 5 "Lamps"
-text    ink.mute       54, 934   61x20   glyphs 9 "Lightings"
+line    rule           24, 760  192x1   
+segment gold.hi        26, 774    7x2    w2 v
+segment gold.hi        33, 774    7x2    r1 w2 ^
+segment gold.hi        40, 774    0x10   r1 w2 v
+segment gold.hi        33, 785    7x2    r1 w2 ^
+segment gold.hi        26, 785    7x2    r1 w2 v
+segment gold.hi        26, 774    0x10   r1 w2 ^
+segment gold.hi        33, 776    0x10   w2 v
+text    ink.hi         54, 768   60x24   glyphs 7 "Records"
+text    ink.mute       54, 806   20x20   glyphs 3 "Log"
+text    ink.mute       54, 838   54x20   glyphs 8 "Festival"
+fill    tint.select     0, 864  240x32  
+fill    gold            0, 864    2x32  
+text    gold.hi        54, 870   34x20   glyphs 5 "Lamps"
+text    ink.mute       54, 902   61x20   glyphs 9 "Lightings"
+text    ink.mute       54, 934   27x20   glyphs 4 "Folk"
 text    ink.mute       54, 966   54x20   glyphs 8 "Handbook"
 text    ink.mute       54, 998   54x20   glyphs 7 "The isle"
 text    ink.mute       54,1030   54x20   glyphs 7 "The year"
