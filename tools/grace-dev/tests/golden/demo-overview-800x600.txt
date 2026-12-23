@@ -30,6 +30,7 @@ fill    gold            0,  76    1x22
 text    gold.hi        38,  80   38x14   glyphs 8 "Overview"
 text    ink.mute       38, 102   42x14   glyphs 9 "Behaviour"
 text    ink.mute       38, 124   33x14   glyphs 7 "Keepers"
+text    ink.mute       38, 146   42x14   glyphs 8 "The watch"
 line    rule           17, 555  133x1   
 segment ink.faint      18, 566    5x1    w1 v
 segment ink.faint      24, 566    5x1    r1 w1 ^
@@ -125,4 +126,4 @@ stroke  edge          380, 580   23x15   r1 w1
 text    ink.body      384, 581   15x14   glyphs 3 "Esc"
 text    ink.faint     407, 581   19x14   glyphs 4 "Back"
 stroke  gold.hi       569, 241  196x21   r3 w1 clip1
-# 126 items, 4540 vertices, 12396 indices, 4 commands; check_draw_list: passes
+# 127 items, 4572 vertices, 12444 indices, 4 commands; check_draw_list: passes
