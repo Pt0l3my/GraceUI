@@ -1,7 +1,7 @@
 # demo: the browser view at increment 0.2, by GraceUI's space check (D265)
 == this PC's browser
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers, demo.watch
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench, demo.map, demo.year
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.folk, demo.handbook, demo.workbench, demo.map, demo.year
 page demo.overview:
   Overview
   Trim the wick
@@ -279,6 +279,31 @@ page demo.lightings:
   Every lamp on the harbour wall, and how each one burns.
   Log
   What the lantern did, as it happens, and the keeper's journal.
+page demo.folk:
+  Folk
+  Who the keepers met, or only heard of, season by season, and your notes on them.
+  FOLK
+  Ivo Farrow
+  The ferry steps
+  Mabel Croft
+  The net loft
+  Wren Tolley
+  The toll house
+  HOW THEY WERE
+  WHAT WAS SAID
+  YOUR NOTES
+  THAT SEASON
+  Mood
+  Glad of the light
+  Met
+  Nine times
+  Asks after
+  The west shutter
+  RELATED
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
+  The year
+  The keepers' year in 3D: who they met, where, and what happened, in the order it came.
 page demo.handbook:
   Handbook
   The keeper's handbook: how to light, feed and keep the lamps.
@@ -520,7 +545,7 @@ page demo.year:
   Who keeps the lantern, their ward words, and the oil they burn.
 == a paired device
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers, demo.watch
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map, demo.year
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.folk, demo.handbook, demo.map, demo.year
 page demo.overview:
   Overview
   Trim the wick
@@ -795,6 +820,31 @@ page demo.lightings:
   Every lamp on the harbour wall, and how each one burns.
   Log
   What the lantern did, as it happens, and the keeper's journal.
+page demo.folk:
+  Folk
+  Who the keepers met, or only heard of, season by season, and your notes on them.
+  FOLK
+  Ivo Farrow
+  The ferry steps
+  Mabel Croft
+  The net loft
+  Wren Tolley
+  The toll house
+  HOW THEY WERE
+  WHAT WAS SAID
+  YOUR NOTES
+  THAT SEASON
+  Mood
+  Glad of the light
+  Met
+  Nine times
+  Asks after
+  The west shutter
+  RELATED
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
+  The year
+  The keepers' year in 3D: who they met, where, and what happened, in the order it came.
 page demo.handbook:
   Handbook
   The keeper's handbook: how to light, feed and keep the lamps.
@@ -1100,7 +1150,7 @@ page demo.setup#ready:
   How the lantern burns, how often it flickers, and who keeps it.
 == this PC's browser, lantern.enabled off
 rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers, demo.watch
-rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map, demo.year
+rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.folk, demo.handbook, demo.map, demo.year
 page demo.overview:
   Overview
   Trim the wick
@@ -1378,6 +1428,31 @@ page demo.lightings:
   Every lamp on the harbour wall, and how each one burns.
   Log
   What the lantern did, as it happens, and the keeper's journal.
+page demo.folk:
+  Folk
+  Who the keepers met, or only heard of, season by season, and your notes on them.
+  FOLK
+  Ivo Farrow
+  The ferry steps
+  Mabel Croft
+  The net loft
+  Wren Tolley
+  The toll house
+  HOW THEY WERE
+  WHAT WAS SAID
+  YOUR NOTES
+  THAT SEASON
+  Mood
+  Glad of the light
+  Met
+  Nine times
+  Asks after
+  The west shutter
+  RELATED
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
+  The year
+  The keepers' year in 3D: who they met, where, and what happened, in the order it came.
 page demo.handbook:
   Handbook
   The keeper's handbook: how to light, feed and keep the lamps.
