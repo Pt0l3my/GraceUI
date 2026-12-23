@@ -987,7 +987,9 @@ class PageView {
   struct Stop {
     float top = 0;
     float bottom = 0;
+    float foot = 0;       // what lies over the page's foot while it is read: a report's Copy and Save (D417)
     bool laid = false;
+    bool pinned = false;  // in that bar itself, held at the page's foot: in sight wherever the page is
   };
   std::vector<Stop> stops_;
   // The stop whose line the last layout drew again at the page's top, its document open under it (D407), or none: it is

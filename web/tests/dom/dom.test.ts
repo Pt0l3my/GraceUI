@@ -1824,22 +1824,46 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return { top: r.top, right: r.right, middle: (r.top + r.bottom) / 2, width: r.width };
       });
       const railOpen = async (open: boolean) => {
-        if ((await page.locator(".rail[data-collapsed]").count() === 0) !== open) {
-          await page.locator(".rail button[aria-label*='rail']").first().click();
+        // A new width closes or opens it by itself a moment later, so what it is counts once it has stayed so.
+        for (let tries = 0, held = 0; held < 4; ++tries) {
+          assert.ok(tries < 200, `the rail does not stay ${open ? "open" : "closed"}`);
+          if ((await page.locator(".rail[data-collapsed]").count() === 0) === open) {
+            ++held;
+          } else {
+            held = 0;
+            await page.locator(".rail button[aria-label*='rail']").first().click();
+          }
+          await new Promise((done) => setTimeout(done, 50));
         }
-        await (open ? page.locator(".rail:not([data-collapsed])") : page.locator(".rail[data-collapsed]")).waitFor();
       };
+      const apart = async (where: string) => {
+        const past = await page.locator("main .filter-bar__part").evaluateAll((parts) => parts.map((part) =>
+          Math.round(part.lastElementChild!.getBoundingClientRect().right - part.getBoundingClientRect().right)));
+        assert.ok(past.length > 0 && past.every((by) => by < 1), `${where}: ${past.join(" ")}`);
+      };
+      await openFromRail(page, "lanterns", "demo.keepers");  // short names, side by side
+      await page.locator("main .filter-bar select").first().waitFor();
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await railIs(page, width < 600);
+        await apart(`the keepers' at ${width} px`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await railIs(page, false);  // open again by itself, before anything presses its button
       await openFromRail(page, "records", "demo.handbook");
       await page.locator(".master .filter-bar select").first().waitFor();
       for (const width of [1440, 1210, 1024, 390]) {
         await page.setViewportSize({ width, height: 900 });
         const list = await box(".master");
+        // Each control within its own part, so that it runs into no neighbour's label (D416).
+        await apart(`the handbook's at ${width} px`);
         for (const control of ["select", "input"]) {
           const { right } = await box(`.master .filter-bar ${control}`);
           assert.ok(right <= list.right, `${control} at ${width} px: ${right} past the list's ${list.right}`);
         }
       }
       await page.setViewportSize({ width: 1440, height: 900 });
+      await railIs(page, false);
       await openFromRail(page, "records", "demo.lightings");
       await page.locator("select[data-scope]").waitFor();
       for (const [width, open] of [[1440, true], [1210, true], [1210, false], [1024, false], [820, false]] as const) {
@@ -2672,6 +2696,67 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const rows = await labelled(["A warm gold flame, rather tall", "A deep red flame, unsteady", "Blue"]);
     assert.equal(new Set(rows.map((p) => p.top)).size, 2);
     assert.deepEqual([...even, ...wide, ...rows].filter((p) => p.cut), []);
+  });
+
+  test("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end; a form's words " +
+       "have its whole width (D417, D418)", async () => {
+    const demo = space("demo");
+    const report = structuredClone((demo.topics ?? {})["lantern.report"]) as { parts: JsonObject[]; share: JsonObject };
+    const lines = Array.from({ length: 220 }, (_, i) => `19:44  Line ${i} of the lamp's own log.`).join("\n");
+    for (const part of report.parts) {
+      if (part.optional === true) {
+        Object.assign(part, { included: true, fields: [{ label: "Lines", value: lines, code: true }] });
+      }
+    }
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      const { page, close } = await fresh([space("graceui"), { ...demo, topics: { ...demo.topics, "lantern.report": report } }],
+                                          { width, height });
+      try {
+        await openFromRail(page, "records", "demo.log");
+        const bar = page.locator("[data-section='report'] [data-share]");
+        await bar.waitFor();
+        // Where the bar is on the screen, and whether a press on Copy's middle would reach Copy.
+        const seen = () => page.evaluate(() => {
+          const at = document.querySelector("[data-share]")!.getBoundingClientRect();
+          const parts = [...document.querySelectorAll("[data-section='report'] [data-part]")];
+          const end = parts.at(-1)!.getBoundingClientRect().bottom;
+          const copy = document.querySelector("[data-share-part='copy']")!.getBoundingClientRect();
+          const hit = document.elementFromPoint(copy.x + copy.width / 2, copy.y + copy.height / 2);
+          return { top: at.top, bottom: at.bottom, end, room: innerHeight,
+                   pressed: hit?.closest("[data-share-part='copy']") != null };
+        });
+        const part = page.locator("[data-section='report'] [data-part]").nth(1);
+        await part.evaluate((e) => e.scrollIntoView({ block: "start" }));
+        const reading = await seen();
+        assert.ok(reading.end > reading.room * 2, "the report goes on well past the page's foot");
+        assert.ok(Math.abs(reading.bottom - reading.room) <= 1, `held at the foot: ${JSON.stringify(reading)}`);
+        assert.equal(reading.pressed, true);
+        assert.deepEqual(await violations(page), []);
+        assert.deepEqual(await lowContrast(page), []);
+        await bar.evaluate((e) => e.parentElement!.scrollIntoView({ block: "end" }));
+        await page.evaluate(() => scrollBy(0, 40));
+        const ended = await seen();
+        assert.ok(ended.top >= ended.end && ended.top - ended.end < 24, `at rest at its end: ${JSON.stringify(ended)}`);
+        assert.equal(ended.pressed, true);
+        // A switch come to by Tab is above the bar, never under it.
+        await page.locator("[data-section='report'] [role='switch']").first().focus();
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.locator("[data-section='report'] [role='switch']").first().evaluate((e) =>
+          e.scrollIntoView({ block: "nearest" }));
+        const clear = await page.evaluate(() => document.activeElement!.getBoundingClientRect().bottom <=
+          document.querySelector("[data-share]")!.getBoundingClientRect().top);
+        assert.equal(clear, true);
+        // The words of a form: under their label, as wide as the form.
+        await openFromRail(page, "lanterns", "demo.keepers");
+        const prose = page.locator(".form textarea[data-prose]").first();
+        await prose.waitFor();
+        const wide = await prose.evaluate((e) => [e.getBoundingClientRect().width,
+                                                  e.closest(".form")!.getBoundingClientRect().width]);
+        assert.ok(wide[0]! > wide[1]! - 40, `as wide as the form: ${wide.map(Math.round).join(" of ")}`);
+      } finally {
+        await close();
+      }
+    }
   });
 
   test("a report's Copy and Save: the space's text on the clipboard, a download of it, nothing sent; greyed while " +

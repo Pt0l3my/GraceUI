@@ -6100,6 +6100,98 @@ TEST_CASE("a report preview's Copy and Save in game: greyed until the space shar
   CHECK_FALSE(shows(laid_out(view), "The reports folder is full."));
 }
 
+TEST_CASE("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end (D417)") {
+  PageView view = loaded("demo", "demo.log");
+  Json report = kReport;
+  std::string lines;
+  for (int i = 0; i < 300; ++i) {
+    lines += "LINE " + std::to_string(i) + "\n";
+  }
+  for (Json& part : report["parts"]) {
+    if (part.value("optional", false)) {
+      part["included"] = true;
+      part["fields"] = Json::array({Json{{"label", "Lines"}, {"value", lines}, {"code", true}}});
+    }
+  }
+  report["share"] = Json{{"text", "Lamp report\n"}, {"file", "lamp-report-2026-11-25.txt"}};
+  view.set_topic("lantern.report", report);
+  DisplayList list;
+  const Viewport port{1920, 1080, 1.0f};
+  const auto lay = [&] { view.layout(port, test::fonts(), list); };
+  const std::string copy = "share:lantern.report/copy";
+  const std::string save = "share:lantern.report/save";
+  lay();
+  // The last of its parts' switches, then Down: Copy, in sight, with nothing of the page turned to reach it.
+  REQUIRE(move_to(view, copy));
+  press(view, Key::up);
+  lay();
+  REQUIRE(view.focused().rfind("part:lantern.report/", 0) == 0);
+  press(view, Key::down);
+  const float from = view.scroll();
+  lay();
+  REQUIRE(view.focused() == copy);
+  CHECK(view.scroll() == from);
+  const PageView::Bounds held = view.bounds_of(copy);
+  REQUIRE(held.row.h > 0);
+  // Read on from Save: the page turns under the bar, which stays where it is, the focus on it.
+  press(view, Key::down);
+  lay();
+  REQUIRE(view.focused() == save);
+  CHECK(view.scroll() == from);
+  for (int i = 0; i < 4; ++i) {
+    press(view, Key::down);
+    lay();
+    REQUIRE(view.focused() == save);
+    CHECK(view.bounds_of(copy).row.y == held.row.y);
+  }
+  CHECK(view.scroll() > from + 1200);
+  // A press there takes at once, and turns nothing.
+  const float read = view.scroll();
+  press(view, Key::up);
+  lay();
+  REQUIRE(view.focused() == copy);
+  press(view, Key::activate);
+  lay();
+  std::string copied;
+  CHECK(view.take_clipboard(copied));
+  CHECK(copied == "Lamp report\n");
+  CHECK(view.scroll() == read);
+  // So does the pointer's; and no press reaches a part under the bar.
+  view.pointer(Pointer{Pointer::Kind::press, held.row.x + 8, held.row.y + 8});
+  view.pointer(Pointer{Pointer::Kind::release, held.row.x + 8, held.row.y + 8});
+  CHECK(view.take_clipboard(copied));
+  // Up from it reads back, to the switch it came from.
+  for (int i = 0; i < 12 && view.focused() == copy; ++i) {
+    press(view, Key::up);
+    lay();
+  }
+  CHECK(view.focused().rfind("part:lantern.report/", 0) == 0);
+  const PageView::Bounds part = view.bounds_of(view.focused());
+  CHECK(part.row.h > 0);
+  CHECK(part.row.bottom() <= held.row.y);
+  // The report's end: the bar under its last line, and gone with it as the page goes on.
+  REQUIRE(move_to(view, save));
+  bool rested = false;
+  bool on = true;
+  for (int i = 0; i < 40 && on; ++i) {
+    on = view.focused() == save;  // as it leaves it for what comes after the report, its end is in sight
+    lay();
+    float last = -1;
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::text && words_of(list, item) == "LINE 299") {
+        last = std::max(last, item.rect.bottom());
+      }
+    }
+    const PageView::Bounds at = view.bounds_of(save);
+    if (last > 0 && at.row.h > 0 && at.row.y >= last && at.row.y < last + 60) {
+      rested = true;
+    }
+    press(view, Key::down);
+  }
+  CHECK(rested);
+  CHECK(view.focused() != save);
+}
+
 TEST_CASE("a report preview's share at registration: Copy, Save or both; Save a sensitive command of the space's; "
           "on a report preview alone (D263)") {
   const auto refused = [](const std::function<void(Json&)>& change) {

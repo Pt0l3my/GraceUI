@@ -104,6 +104,8 @@ A report preview shows what a report would hold before the player sends or saves
 - A part may be `optional`. Its switch sends the block's `command` with `{id, on}`, and the space publishes whether it
   is `included`.
 - The block's `share` offers Copy, Save or both (1.19).
+  - However long the report, both stay at the page's foot while it is read, in both views, and come to rest at its
+    end (0.2.156, D417).
   - The body's `share` is `{text, file}`, the text the space has scanned, or `{blocked}`, its words for what to change
     first.
   - Copy puts the text on the clipboard. Save sends the space's command in game, where the space writes the file, and

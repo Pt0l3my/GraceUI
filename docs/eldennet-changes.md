@@ -3323,3 +3323,14 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
   what room there is, and the controls show their icons alone once the bar itself is narrow, whether the rail is open
   beside it or not. In two rows, on a phone, it keeps its room above the search box.
 - Nothing to change on your side. Of your stored layouts only one with a filter's long value chosen could differ.
+
+## 187. Copy and Save in reach, and a filter's own room (2026-12-23, D416 to D418; 0.2.156, protocol 1.34, ABI 1.22)
+
+- **Pin 0.2.156, not 0.2.155.** In 0.2.155's browser view a filter's list could lie over the next filter's label, by
+  14 px on your Encyclopedia at 1440 px (D416).
+- Your K488 (4): **a report's Copy and Save** stay at the page's foot while the report is in sight, in both views, and
+  come to rest at its end (D417). Neither the top of the block nor both places: the player chooses the parts first, then
+  shares. In game ↓ from the last switch comes to Copy at once, and ↓ from Save reads on with the focus on it. Your
+  `share` block and `report.save` are as D263 has them; nothing to change on your side.
+- **A prose field in a form**, your What happened, is as wide as the form in the browser too (D418).
+- Of your stored layouts only one with a `share` block could differ: a rule above the two buttons, and their place.
