@@ -49,11 +49,11 @@ Sizes are pixels at 1080 lines and a content scale of 1, as the box's own are.
 
 | What | Number |
 |---|---|
-| Shape | 4 wide to 5 high. The kept picture is 410 by 512 |
+| Shape | Square, as EldenNet's crop is (its K547). The kept picture is 256 to 512 on a side |
 | Height | The box's, 240 at least and 360 at most: 294 beside the box as it opens |
 | Place | Beside the box, 8 px from it, the two feet level |
 | Side | The one with more room; the right when both are equal. The game's flasks and spells stand at the left foot of the screen, its runes at the far right |
-| Narrow screens | 16 px kept free at the screen's edge. With less room it shrinks in its own shape to 160 wide; with less than that it is not shown. It never lies over the box or over its words |
+| Narrow screens | 16 px kept free at the screen's edge. With less room it shrinks to 160; with less than that it is not shown. It never lies over the box or over its words |
 | A moved box | It goes with the box as it is dragged, on the side it is on. It changes sides when the box is let go |
 | The words above | The lower third stands 16 px above the box, or above the portrait where that is higher (a box of 2 or 3 rows) |
 | Ground and edge | The box's: `#0B0A08`, a 1 px edge `#C8B27A` at 0.35, corners of 4 px. The picture lies 4 px inside, its corners square |
@@ -66,10 +66,9 @@ Sizes are pixels at 1080 lines and a content scale of 1, as the box's own are.
 
 **No name on it.** The box's rows name who speaks.
 
-**Taking it.** EldenNet has the camera and her place, and crops by them already (its `crop_of`). For a portrait: the
-band from her chest to a hand above her head, 4 to 5, when that band is at least a quarter of the frame's height, wholly
-inside the frame, and she has not talked in the game's own subtitles for a second. A better one met later (a taller
-band) replaces the first, under the same key.
+**Taking it** is EldenNet's (K547): the camera and her place from one snapshot, the band above her feet that holds head
+and shoulders, square, at least 256 pixels on a side, with the player's own character not before it. Once one is taken
+well, no more are asked.
 
 ## 4. Settled here, and what stays open
 
