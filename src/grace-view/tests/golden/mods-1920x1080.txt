@@ -61,22 +61,22 @@ text    ink.mute      862, 507   51x25   clip1 glyphs 6 "Notice"
 line    rule          365, 537 1490x1    clip1
 text    ink.hi        365, 546   94x28   clip1 glyphs 9 "Quiet Camp"
 text    ink.body      862, 547  202x25   clip1 glyphs 21 "Firewood is running low."
-fill    ground.2      340, 617 1540x155  r5 clip1
-stroke  rule          340, 617 1540x155  r5 w1 clip1
+fill    ground.2      340, 617 1540x135  r5 clip1
+stroke  rule          340, 617 1540x135  r5 w1 clip1
 text    gold          365, 637   77x20   clip1 glyphs 8 "Pictures"
 segment ink.mute     1843, 645    4x4    w2 clip1 ^
 segment ink.mute     1847, 645    4x4    r1 w2 clip1 v
 text    ink.mute      365, 662 1443x25   clip1 glyphs 140 "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
-text    ink.mute      365, 712  135x25   clip1 glyphs 14 "Nothing to show."
-fill    ground.2      340, 792 1540x138  r5 clip1
-stroke  rule          340, 792 1540x138  r5 w1 clip1
-text    gold          365, 812   67x20   clip1 glyphs 7 "Related"
-line    rule          365, 842 1490x1    clip1
-text    ink.hi        380, 852   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      380, 880  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-segment gold         1823, 866   14x0    w2 clip1 v
-segment gold         1832, 861    5x5    w2 clip1 v
-segment gold         1832, 866    5x5    r1 w2 clip1 ^
+text    ink.mute      365, 702  135x25   clip1 glyphs 14 "Nothing to show."
+fill    ground.2      340, 772 1540x138  r5 clip1
+stroke  rule          340, 772 1540x138  r5 w1 clip1
+text    gold          365, 792   67x20   clip1 glyphs 7 "Related"
+line    rule          365, 822 1490x1    clip1
+text    ink.hi        380, 832   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute      380, 860  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+segment gold         1823, 846   14x0    w2 clip1 v
+segment gold         1832, 841    5x5    w2 clip1 v
+segment gold         1832, 846    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   60x28   r3
 stroke  edge          340,1044   60x28   r3 w1

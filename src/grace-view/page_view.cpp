@@ -10296,18 +10296,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (block.kind == protocol::BlockKind::component) {
             const float inner_x = x0 + card_pad;
             const float inner_w = content_w - 2 * card_pad;
+            // A sentence stands close under what is above it (D433): its section's label, or another block.
+            const float lead = std::round((b == 0 && !advanced && !block.filter_bar ? 4 : 10) * s);
+            const float trail = std::round(8 * s);
             const auto one_line = [&](const std::string& words, Colour ink) {
-              c.text(words, TypeRole::ui_sm, inner_x, y + std::round(12 * s), inner_w, ink);
-              y += row_h;
+              c.text(words, TypeRole::ui_sm, inner_x, y + lead, inner_w, ink);
+              y += lead + std::round(line_height(TypeRole::ui_sm, s)) + trail;
             };
             if (block.component == protocol::Component::statement) {
               // A statement: its own words, from the page data (§2.5).
               const Json* props = block.props ? &*block.props : nullptr;
               if (props != nullptr && props->is_object() && props->contains("text") && (*props)["text"].is_string()) {
-                // Wrapped to the card (D261): a row's height for its first line, a line's for each after it.
-                const float h = draw_wrapped((*props)["text"].get<std::string>(), TypeRole::ui, inner_x,
-                                             y + std::round(10 * s), inner_w, Colour::ink_body);
-                y += row_h + std::max(0.0f, h - std::round(line_height(TypeRole::ui, s)));
+                // Wrapped to the card (D261).
+                y += lead + trail + draw_wrapped((*props)["text"].get<std::string>(), TypeRole::ui, inner_x, y + lead,
+                                                 inner_w, Colour::ink_body);
               }
               continue;
             }
@@ -10728,11 +10730,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   one_line(none, Colour::ink_mute);
                   continue;
                 }
-                // Wrapped to the card (D260), as D251's preview fields are: a row's height for its first line.
-                const float lh = std::round(line_height(TypeRole::ui_sm, s));
-                const float h = draw_wrapped(sentence, TypeRole::ui_sm, inner_x, y + std::round(12 * s), inner_w,
-                                             Colour::ink_body);
-                y += row_h + std::max(0.0f, h - lh);
+                // Wrapped to the card (D260), as D251's preview fields are.
+                y += lead + trail + draw_wrapped(sentence, TypeRole::ui_sm, inner_x, y + lead, inner_w, Colour::ink_body);
                 continue;
               }
               if (block.component == protocol::Component::stat_tiles) {

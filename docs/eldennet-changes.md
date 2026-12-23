@@ -3379,7 +3379,7 @@ least; one that uses none has nothing to do.
 - **Your stored layouts** change only where you use one of the three, or where a fact's label or a check's detail had been
   cut: both wrap now.
 
-## 190. A list page that also has a journey to choose (2026-12-23, D429 to D432; 0.2.159, protocol 1.36, ABI 1.22)
+## 190. A list page that also has a journey to choose (2026-12-23, D429 to D433; 0.2.159, protocol 1.36, ABI 1.22)
 
 For Named NPCs with Playthrough in it (your ESG6, the owner's O239), under the names you proposed. A space that uses one
 of them builds with `--minor 36` and names GraceUI 0.2.159 as its least.
@@ -3396,4 +3396,6 @@ of them builds with `--minor 36` and names GraceUI 0.2.159 as its least.
   waits for one that never comes.
 - **A switch in a table** drawn from a family's member did nothing in game (D429). It turns now; nothing to change on
   your side.
+- **Your stored layouts** change once more, by a few px, wherever a sentence, a statement or an empty block's words stand
+  (D433).
 - **The hint "Not available now"** no longer stands on a read-only page's list rows, filters and links, which act as ever.

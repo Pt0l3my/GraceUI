@@ -1870,6 +1870,36 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("tiles as wide as each other, as many a row as fit, and a line each on a phone (D433)", async () => {
+    const demo = space("demo");
+    const status = (demo.topics ?? {})["lantern.status"] as JsonObject;
+    const tiles = [["Calls", "31", ""], ["Tokens in", "21,480", ""], ["Tokens out", "1,322", ""], ["Failures", "3", ""],
+                   ["Unasked lines, this hour", "0", ""], ["Cost, by the provider", "0.0187", "for 19 calls"]]
+      .map(([label, value, unit]) => (unit === "" ? { label, value } : { label, value, unit }));
+    const { page, close } = await fresh([space("graceui"), { ...demo,
+      topics: { ...demo.topics, "lantern.status": { ...status, tiles } as JsonObject } }]);
+    try {
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator(".tile").nth(5).waitFor();
+      const boxes = () => page.locator(".tile").evaluateAll((all) => all.map((t) => {
+        const r = t.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: r.height };
+      }));
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.waitForTimeout(100);
+      const wide = await boxes();
+      assert.equal(new Set(wide.map((b) => b.top)).size, 1, "one row");
+      assert.ok(Math.max(...wide.map((b) => b.width)) - Math.min(...wide.map((b) => b.width)) <= 1, "of one width");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(100);
+      const narrow = await boxes();
+      assert.equal(new Set(narrow.map((b) => b.top)).size, 6, "a line each");
+      assert.ok(narrow.slice(0, 4).every((b) => b.height < 56), `short lines: ${narrow.map((b) => Math.round(b.height))}`);
+    } finally {
+      await close();
+    }
+  });
+
   test("a list page with a scope (1.36): what comes and goes takes neither the tab nor the focus from the player (D431, " +
        "D432)", async () => {
     const demo = space("demo");
