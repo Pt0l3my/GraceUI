@@ -32,6 +32,7 @@ void Engine::take_hub(Clock::time_point now) {
   std::deque<Outgoing> items;
   bool renewing = false;
   bool removed = false;
+  bool added = false;
   std::optional<bool> network;
   std::optional<std::vector<DeviceKey>> devices;
   {
@@ -39,6 +40,7 @@ void Engine::take_hub(Clock::time_point now) {
     items.swap(hub_->inbox);
     renewing = std::exchange(hub_->renew, false);
     removed = std::exchange(hub_->spaces_removed, false);
+    added = std::exchange(hub_->spaces_added, false);
     if (std::exchange(hub_->network_changed, false)) {
       network = hub_->network_on;
     }
@@ -59,6 +61,16 @@ void Engine::take_hub(Clock::time_point now) {
       std::erase_if(slot->subs, [](const Subscription& sub) { return !sub.port->registered.load(); });
     }
     drop_removed_tiles();
+  }
+  if (added) {
+    // A space registered after a view was welcomed (D405): the view's list of spaces is the one it was welcomed with, so
+    // it connects again, with the cookie it has, and is welcomed with them all. Not a goodbye: the page keeps its place
+    // and what is typed on it.
+    for (const auto& slot : pool_) {
+      if (slot->phase == Connection::Phase::open) {
+        close_socket(*slot, std::nullopt, 1012, now);  // service restart (RFC 6455's registry)
+      }
+    }
   }
   for (Outgoing& item : items) {
     dispatch(item, now);
@@ -350,6 +362,9 @@ std::size_t Engine::take_member(PortState& port, std::string_view id) noexcept {
 void Engine::set_watched(PortState& port, std::size_t topic, bool on) noexcept {
   {
     std::lock_guard lock(port.mutex);
+    if (on && port.watched[topic] == 0 && port.reported[topic] != 0) {
+      port.watched_anew[topic] = 1;
+    }
     port.watched[topic] = on ? 1 : 0;
   }
   if (port.wake) {

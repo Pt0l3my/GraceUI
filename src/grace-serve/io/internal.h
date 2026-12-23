@@ -55,6 +55,9 @@ struct PortState {
   std::deque<SpaceEvent> commands;     // at most protocol::kCommandQueue (§6.8)
   std::vector<std::uint8_t> watched;   // per topic and member slot, as the I/O thread last set it
   std::vector<std::uint8_t> reported;  // per topic and member slot, as poll last reported it
+  // Let go of and watched again since poll last reported it watched (D405): what was held of it is gone, so the space
+  // hears both, and publishes it anew.
+  std::vector<std::uint8_t> watched_anew;
   struct Member {
     std::string id;                    // the member's topic ("profiles/p1"); empty: the slot is free
     std::uint64_t generation = 0;      // set by the I/O thread when it takes the slot
@@ -125,6 +128,7 @@ struct Hub {
   bool running = false;
   bool renew = false;
   bool spaces_removed = false;
+  bool spaces_added = false;
   const io::Wake* wake = nullptr;
   // Other devices (G9): what the host asked of the network listener, the devices it keeps, the code, the devices paired
   // since it last took them, and the addresses the listener holds, for the host to show.

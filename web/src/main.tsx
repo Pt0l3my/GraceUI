@@ -29,12 +29,14 @@ const builtFaces = import.meta.glob<string>("./fonts/*.woff2", { query: "?url", 
 const faceUrls = Object.fromEntries(Object.entries(builtFaces)
   .map(([path, url]) => [path.slice("./fonts/".length), url]));
 
-// What a load of the page would lose (D404): an editor's unsaved edits, or words in a field that has focus.
+// What a load of the page would lose (D404, D405): an editor's unsaved edits, words in any form's field or in a secret's,
+// or in the field that has focus.
 function holding(): boolean {
   const at = document.activeElement;
   const field = at instanceof HTMLTextAreaElement ||
     (at instanceof HTMLInputElement && !["checkbox", "radio", "button", "range"].includes(at.type));
-  return anyDirty() || (field && at.id !== "search" && at.value !== "");
+  const typed = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".form .field, .field--secret");
+  return anyDirty() || (field && at.id !== "search" && at.value !== "") || [...typed].some((f) => f.value !== "");
 }
 
 const root = document.getElementById("app");

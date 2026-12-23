@@ -2026,6 +2026,26 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         await loaded();
         assert.equal(await page.locator("main").getAttribute("data-page"), "demo.keepers");  // the same page again
       }
+      // A page shown with a setting, whose space's settings come after its pages (D405).
+      await openFromRail(page, "records", "demo.workbench");
+      await mark();
+      await served.close("shutdown");
+      served = await startHost(DIST, builtinSpaces(), port);
+      await loaded();
+      assert.equal(await page.locator("main").getAttribute("data-page"), "demo.workbench");
+      // Words in a form's field the player has left: they are held as well.
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const hired = page.locator(".form input").first();
+      await hired.fill("Pell Harrow");
+      await hired.press("Tab");
+      await mark();
+      await served.close();
+      served = await startHost(DIST, builtinSpaces(), port);
+      await page.locator(".banner [data-reload]").waitFor({ timeout: 15000 });
+      assert.equal(await hired.inputValue(), "Pell Harrow");
+      await hired.fill("");
+      await page.locator(".banner [data-reload]").click();
+      await loaded();
       // Words in a field: the page waits for the player, and says what a load would lose.
       await openFromRail(page, "lanterns", "demo.behaviour");
       await page.locator("[role=tab]").nth(2).click();
@@ -2259,6 +2279,157 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return { under: b!.y >= a!.bottom, wide, page: document.documentElement.scrollWidth };
       });
       assert.deepEqual(phone, { under: true, wide: 0, page: 390 });
+    } finally {
+      await close();
+    }
+  });
+
+  test("an open row's line stays under the labels while its document is read past it, and closes it (D407)", async () => {
+    const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.topics["lantern.signal/s2"] = { title: "Name yourself", blocks: [
+      { heading: "Sent" }, { code: Array.from({ length: 300 }, (_, i) => `LINE ${i}`).join("\n") }] };
+    const { page, close } = await fresh(spaces, { width: 1280, height: 900 });
+    try {
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await openFromRail(page, "records", "demo.log");
+        const mark = page.locator("[data-drawer='s2']");
+        const bar = page.locator(".open-line__bar");
+        const labels = page.locator(".table--opens > thead th").first();  // they stick, not their row
+        const top = async () => (await mark.boundingBox())!.y;
+        const foot = async () => { const b = (await labels.boundingBox())!; return b.y + b.height; };
+        for (const how of ["Enter", "press"]) {
+          await mark.click();
+          await page.locator(".drawer--document .doc", { hasText: "LINE 299" }).waitFor();
+          assert.equal(await bar.count(), 0, "not while its own line is in sight");
+          await page.evaluate(() => {
+            const row = document.querySelector("[data-drawer='s2']")!.closest("tr")!;
+            scrollTo(0, scrollY + row.getBoundingClientRect().top + 2000);
+          });
+          await bar.waitFor();
+          const at = (await bar.boundingBox())!;
+          assert.ok(at.y <= await foot() && at.y > await foot() - 3, `under the labels: ${at.y}, not ${await foot()}`);
+          assert.match((await bar.textContent())!, /Name yourself/);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+          const close = bar.getByRole("button", { name: /^Close: / });
+          if (how === "Enter") {
+            await close.focus();
+            await page.keyboard.press("Enter");
+          } else {
+            await bar.click();
+          }
+          await page.waitForFunction(() => document.activeElement?.getAttribute("data-drawer") === "s2");
+          assert.equal(await page.locator(".table__drawer").count(), 0);
+          assert.ok(await top() >= await foot() - 1, "its row in sight, below the labels");
+          assert.ok(await top() < 860);
+        }
+        // Read past the document's end, the line has gone with it.
+        await mark.click();
+        await page.locator(".drawer--document .doc", { hasText: "LINE 299" }).waitFor();
+        await page.evaluate(() => {
+          const doc = document.querySelector(".table__drawer")!;
+          scrollTo(0, scrollY + doc.getBoundingClientRect().bottom - 60);
+        });
+        await page.waitForTimeout(150);
+        const end = await page.evaluate(() => {
+          const line = document.querySelector(".open-line__bar");
+          return line === null ? 0 : line.getBoundingClientRect().bottom
+            - document.querySelector(".table__drawer")!.getBoundingClientRect().bottom;
+        });
+        assert.ok(end <= 1, `never past its document's end: ${end}`);
+        await page.evaluate(() => scrollTo(0, 0));
+        await mark.click();
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test("a tag's words are not cut in two on a phone, down to 340 px, and its table fits its card all the same (D407)",
+       async () => {
+    const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    for (const r of (demo.topics["lantern.signals"] as { rows: JsonObject[] }).rows) {
+      r.kind = "Conversation";
+    }
+    const { page, close } = await fresh(spaces, { width: 430, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.log");
+      await page.locator("[data-drawer='s2']").waitFor();
+      for (let width = 430; width >= 320; width -= 10) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(80);
+        const lines = await page.evaluate(() => {
+          const words = document.createRange();
+          words.selectNodeContents(document.querySelector(".table--opens .tag--cell")!);
+          return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size;
+        });
+        if (width >= 340) {  // narrower, a word this long has no room for itself
+          assert.equal(lines, 1, `at ${width}`);
+        }
+        assert.ok(await page.evaluate(() => {
+          const table = document.querySelector<HTMLElement>(".table--opens")!;
+          return table.offsetWidth <= table.parentElement!.clientWidth;
+        }), `the table in its card at ${width}`);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `at ${width}`);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test("an open row's document never widens its table, and stays its own as rows come before it (D405)", async () => {
+    const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    for (const s of demo.pages.pages.find((p) => p.id === "demo.log")!.sections ?? []) {
+      for (const b of s.blocks) {
+        if (b.row_detail) {
+          b.row_detail.key = "call";  // the family's key in a member of another name, and the rows with no id
+          delete b.filter_bar;
+        }
+      }
+    }
+    const signals = demo.topics["lantern.signals"] as { rows: JsonObject[] };
+    for (const r of signals.rows) {
+      r.call = r.id!;
+      delete r.id;
+    }
+    const columns = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, label: `Measurement ${i}` }));
+    demo.topics["lantern.signal/s2"] = { title: "Name yourself", blocks: [
+      { paragraph: `https://lamps.invalid/${"a".repeat(140)}` }, { code: "NAME YOURSELF" },
+      { table: { columns, rows: [Object.fromEntries(columns.map((c) => [c.id, `Something-${c.id}`]))] } }] };
+    const { page, close } = await fresh(spaces, { width: 1280, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.log");
+      const table = page.locator(".table--opens");
+      await table.locator("[data-drawer='s2']").waitFor();
+      const state = () => page.evaluate(() => {
+        const t = document.querySelector<HTMLElement>(".table--opens")!;
+        return { moved: t.dataset.moved ?? "0", wider: t.offsetWidth > t.parentElement!.clientWidth,
+                 page: document.documentElement.scrollWidth - innerWidth };
+      });
+      for (const width of [1920, 1280, 1000, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(200);
+        const before = await state();
+        await table.locator("[data-drawer='s2']").click();
+        await table.locator(".drawer--document .doc").waitFor();
+        await page.waitForTimeout(200);
+        assert.deepEqual(await state(), { ...before, wider: false, page: 0 }, `open at ${width}`);
+        await table.locator("[data-drawer='s2']").click();
+        await page.waitForTimeout(100);
+        assert.deepEqual(await state(), before, `closed at ${width}`);
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await table.locator("[data-drawer='s2']").click();
+      await table.locator(".drawer--document .doc", { hasText: "NAME YOURSELF" }).waitFor();
+      const body = JSON.parse(JSON.stringify(signals)) as { rows: JsonObject[] };
+      body.rows.unshift({ ...body.rows[0]!, signal: "A new one", call: "s9" });
+      host.push("demo", "lantern.signals", body);
+      await table.locator("[data-drawer='s9']").waitFor();
+      assert.match((await table.locator("tr.is-open").textContent()) ?? "", /Name yourself/);
+      assert.match((await table.locator(".drawer--document").textContent()) ?? "", /NAME YOURSELF/);
     } finally {
       await close();
     }

@@ -12,7 +12,9 @@ export interface TableFit {
   readonly fixed: number;
   /** The least number of columns moved: one more than were when the table was last wider than its card. */
   readonly least: number;
-  /** Wider still with none left to move: it scrolls in its own box. */
+  /** Wider with none left to move: the words that are kept whole, its tags', may break (D407). */
+  readonly tight: boolean;
+  /** Wider still: it scrolls in its own box. */
   readonly scroll: boolean;
 }
 
@@ -24,7 +26,7 @@ export interface TableMeasure {
   readonly drawn: number;
 }
 
-export const NOT_FITTED: TableFit = { box: 0, fixed: 0, least: 0, scroll: false };
+export const NOT_FITTED: TableFit = { box: 0, fixed: 0, least: 0, tight: false, scroll: false };
 
 /** A card this much wider than the kept width is fitted afresh. Less is a scrollbar's coming or going, which moving a
  * column can bring about by itself, the page made shorter: the kept width, the narrower, holds for both. */
@@ -61,7 +63,9 @@ export function tableFit(was: TableFit, now: TableMeasure, columns: number, mova
   const kept: TableFit = { ...was, box: Math.min(was.box, now.box), fixed: Math.max(was.fixed, now.fixed) };
   const moving = columnsMoved(kept, columns, movable, min, stack);
   const next: TableFit = moving !== now.drawn || now.table <= now.box + 1 ? kept  // to be drawn first, or it fits
-    : moving < movable ? { ...kept, least: moving + 1 } : { ...kept, scroll: true };
-  return next.box === was.box && next.fixed === was.fixed && next.least === was.least && next.scroll === was.scroll
+    : moving < movable ? { ...kept, least: moving + 1 }
+    : kept.tight ? { ...kept, scroll: true } : { ...kept, tight: true };
+  return next.box === was.box && next.fixed === was.fixed && next.least === was.least && next.tight === was.tight &&
+    next.scroll === was.scroll
     ? was : next;
 }

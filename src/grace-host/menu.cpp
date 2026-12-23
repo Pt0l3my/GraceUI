@@ -1210,6 +1210,7 @@ void publish(State& m) {
   active_view(m).set_focus_shown(m.focus_shown);  // the menu's, whichever space's view is drawn (G42)
   active_view(m).set_pad_mode(m.pad_mode);        // likewise the last device used, and View's toggle (D242)
   active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
+  active_view(m).set_close_key(grace::input::key_name(input::menu_key()));  // as the player set it (D406)
   active_view(m).set_plain_graphs(m.plain_graphs);  // and Graphs, full or plain (D362)
   grace::view::HdrChoice drawn;
   drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)

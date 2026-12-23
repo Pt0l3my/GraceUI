@@ -780,6 +780,64 @@ TEST_CASE("dashboard.disconnect: the space's answer, then a new cookie and every
   CHECK(fixture.ticket(fresh).size() == 43);
 }
 
+TEST_CASE("a topic let go of and watched again before its space looks is told as both, and published anew (D405)") {
+  Fixture fixture;
+  const std::unique_ptr<WsClient> ws = fixture.join();
+  for (const std::string topic : {"lantern.signal/s2", "lantern.status"}) {
+    CAPTURE(topic);
+    ws->send_json(sub("demo", topic, 1));
+    REQUIRE(ws->next_of("state").has_value());
+    REQUIRE(fixture.demo->wait_for([&] { return has(fixture.demo->watched(), topic); }));
+    // The space looks away: a row closed and opened again at once, its document let go of and wanted again.
+    fixture.demo->hold(true);
+    ws->send_json(frame("unsub", {{"space", "demo"}, {"topic", topic}, {"id", 1}}));
+    ws->send_json(sub("demo", topic, 2));
+    std::this_thread::sleep_for(50ms);
+    const std::size_t before = fixture.demo->events().size();
+    fixture.demo->hold(false);
+    const std::optional<Json> again = ws->next_of("state");
+    REQUIRE_MESSAGE(again.has_value(), "the topic stayed empty for its new watcher");
+    CHECK((*again)["body"] == demo_fixtures()[topic]);
+    const std::vector<std::string> events = fixture.demo->events();
+    REQUIRE(events.size() == before + 2);
+    CHECK(events[before] == "unwatched " + topic);
+    CHECK(events[before + 1] == "watched " + topic);
+    // Let go of for good while it looks away: told once, and watched no more.
+    fixture.demo->hold(true);
+    ws->send_json(frame("unsub", {{"space", "demo"}, {"topic", topic}, {"id", 2}}));
+    ws->send_json(sub("demo", topic, 3));
+    ws->send_json(frame("unsub", {{"space", "demo"}, {"topic", topic}, {"id", 3}}));
+    std::this_thread::sleep_for(50ms);
+    fixture.demo->hold(false);
+    CHECK(fixture.demo->wait_for([&] { return !has(fixture.demo->watched(), topic); }));
+    CHECK(fixture.demo->events().size() == before + 3);
+  }
+}
+
+TEST_CASE("a space registered after a view was welcomed: the view connects again, its cookie good, and is told (D405)") {
+  Fixture::Options options;
+  options.spaces = false;
+  Fixture fixture(options);
+  const TestSpace own(fixture.server, builtin_description("graceui"), Json::object());
+  Json welcome;
+  const std::string cookie = fixture.cookie();
+  WsClient ws;
+  REQUIRE(ws.join(fixture.port, cookie, fixture.ticket(cookie)));
+  const TestSpace late(fixture.server, builtin_description("demo"), demo_fixtures());
+  std::optional<WsFrame> last = ws.next(2s);
+  while (last && last->opcode != 8) {
+    CHECK(last->payload.find("\"bye\"") == std::string::npos);  // no goodbye: the page waits as for a server it lost
+    last = ws.next(2s);
+  }
+  REQUIRE(last.has_value());
+  REQUIRE(last->payload.size() >= 2);
+  CHECK(static_cast<std::uint8_t>(last->payload[0]) * 256 + static_cast<std::uint8_t>(last->payload[1]) == 1012);
+  WsClient again;
+  REQUIRE(again.join(fixture.port, cookie, fixture.ticket(cookie), &welcome));  // the same cookie
+  REQUIRE(welcome["spaces"].size() == 2);
+  CHECK(welcome["spaces"][1]["id"] == "demo");
+}
+
 TEST_CASE("a space withdrawn: its subscriptions end, and its topics and commands are unknown from then on") {
   Fixture fixture;
   const std::unique_ptr<WsClient> ws = fixture.join();

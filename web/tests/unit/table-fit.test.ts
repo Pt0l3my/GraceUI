@@ -51,6 +51,29 @@ test("and while it is wider than its card all the same; with none left to move i
   }
 });
 
+test("with none left to move, the words kept whole may break first; it scrolls only if wider still (D407)", () => {
+  // Its first column needs 300 px, or 250 once its tags may break.
+  let tight = false;
+  const tagged = (moving: number, box: number) => ({ fixed: 0, table: Math.max(box, (tight ? 250 : 300) + (3 - moving) * 150) });
+  const at = (box: number) => {
+    tight = false;
+    let fit = NOT_FITTED;
+    for (let draws = 0; draws < 100; ++draws) {
+      const moving = columnsMoved(fit, 4, 3, MIN);
+      const next = tableFit(fit, { box, drawn: moving, ...tagged(moving, box) }, 4, 3, MIN);
+      if (next === fit) {
+        return fit;
+      }
+      fit = next;
+      tight = fit.tight;
+    }
+    assert.fail("it never settles");
+  };
+  assert.deepEqual([at(320).tight, at(320).scroll], [false, false]);
+  assert.deepEqual([at(290).tight, at(290).scroll], [true, false]);
+  assert.deepEqual([at(240).tight, at(240).scroll], [true, true]);
+});
+
 test("a row's controls go under its words last of all, before the table would scroll, and always on a phone (D397)", () => {
   // Four columns, the last a key's field that cannot move: two to move, then the field and the row's buttons go under.
   const wide = (moving: number, box: number) => ({ fixed: moving < 3 ? 90 : 0, table: Math.max(box, moving < 3 ? 520 : 100) });

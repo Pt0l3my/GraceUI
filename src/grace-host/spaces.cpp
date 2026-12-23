@@ -59,6 +59,7 @@ constinit std::atomic<bool> g_port_held{false};
 constinit std::int64_t g_port_held_since_ms = 0;  // GraceUI's thread
 constinit std::int64_t g_port_next_ms = 0;        // GraceUI's thread
 constinit bool g_port_said = false;               // GraceUI's thread
+constinit std::int64_t g_port_asked = 0;          // the setting's port when it was last tried; GraceUI's thread
 constinit std::uint64_t g_kept_revision = 1;  // the own space's revision last written to user\settings.json (GraceUI's thread)
 constinit std::uint64_t g_kept_quiet = 1;     // the quiet mods' revision last written there (D181)
 constinit std::uint64_t g_kept_pictures = 1;  // the mods with pictures off: the revision last written there (D369),
@@ -170,6 +171,11 @@ TestPort test_port(std::uint16_t& port) noexcept {
 }
 #endif
 
+std::int64_t port_setting(const grace::spaces::OwnSpace& own) {
+  const protocol::Json& port = own.store().held("dashboard.port");
+  return port.is_number_integer() ? port.get<std::int64_t>() : 8642;
+}
+
 // A port that is held: when it is tried next, and what the player is told, once.
 void wait_for_port(std::uint16_t port, std::string_view why) {
   const std::int64_t now = steady_ms();
@@ -196,9 +202,9 @@ void start(const grace::spaces::OwnSpace& own) {
     log_line("the browser view cannot start: GraceUI's own folder could not be named");
     return;
   }
-  const protocol::Json& port = own.store().held("dashboard.port");
+  g_port_asked = port_setting(own);
   grace::serve::ServerConfig config;
-  config.port = static_cast<std::uint16_t>(port.is_number_integer() ? port.get<std::int64_t>() : 8642);
+  config.port = static_cast<std::uint16_t>(g_port_asked);
   config.graceui_version = version_text();
   config.folder = std::filesystem::path(folder);
   config.log = &server_log;
@@ -762,10 +768,7 @@ protocol::Json dashboard_body(const grace::spaces::OwnSpace& own) {
   } else if (g_start_failed.load(std::memory_order_relaxed)) {
     address = "Not served: it could not start (the log says why)";
   } else if (g_port_held.load(std::memory_order_relaxed)) {
-    address = "Waiting: another program holds port " +
-              std::to_string(own.store().held("dashboard.port").is_number_integer()
-                                 ? own.store().held("dashboard.port").get<std::int64_t>()
-                                 : 8642);
+    address = "Waiting: another program holds port " + std::to_string(port_setting(own));
   } else {
     address = "Not served: no mod's pages ask for the browser view";
   }
@@ -1371,9 +1374,18 @@ void serve() noexcept {
                         [] { hooks::wake(); });
       g_server->set_devices(grace::spaces::device_keys(devices()));  // kept by the server across starts and stops
     }
-    // GraceUI's own module re-check, every 60 s while the server runs (§7.2 item 1): an anti-cheat loaded since the
-    // first request closes it for the session, and so does a list Windows will not give (D401).
-    if (g_server->running() && steady_ms() >= g_next_recheck_ms) {
+    if (g_port_held.load(std::memory_order_relaxed) && port_setting(*own_space) != g_port_asked) {
+      g_port_held.store(false, std::memory_order_relaxed);  // another port chosen: tried at once, its own wait (D405)
+      g_port_said = false;
+    }
+    const auto due = [&] {
+      return wanted(*own_space) && !g_server->running() && !g_start_failed.load(std::memory_order_relaxed) &&
+             (!g_port_held.load(std::memory_order_relaxed) || steady_ms() >= g_port_next_ms);
+    };
+    // GraceUI's own module re-check, before the server starts, for that may be long after the first request (D405), and
+    // every 60 s while it runs (§7.2 item 1): an anti-cheat loaded since closes it for the session, and so does a list
+    // Windows will not give (D401).
+    if (due() || (g_server->running() && steady_ms() >= g_next_recheck_ms)) {
       g_next_recheck_ms = steady_ms() + recheck_interval_ms();
       if (const anticheat::Clause clause = anticheat::module_check(); clause != anticheat::Clause::none) {
         close_for_anti_cheat(clause == anticheat::Clause::module
@@ -1386,8 +1398,7 @@ void serve() noexcept {
       g_port_held.store(false, std::memory_order_relaxed);  // nothing is waited for; asked again, it starts afresh
       g_port_said = false;
     }
-    if (want && !g_server->running() && !g_start_failed.load(std::memory_order_relaxed) &&
-        (!g_port_held.load(std::memory_order_relaxed) || steady_ms() >= g_port_next_ms)) {
+    if (due()) {
       start(*own_space);
     } else if (!want && g_server->running()) {
       g_server->stop();

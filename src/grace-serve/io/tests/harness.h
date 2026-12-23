@@ -58,6 +58,7 @@ class TestSpace {
   bool woken_ = false;
   bool stop_ = false;
   bool held_ = false;
+  bool looked_away_ = false;  // run() has seen held_ since it was last set
   std::vector<std::string> commands_;
   std::vector<std::string> watched_;
   std::vector<std::string> events_;

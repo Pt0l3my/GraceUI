@@ -719,6 +719,13 @@ bool SpacePort::poll(SpaceEvent& event) noexcept {
     event = SpaceEvent{};
     std::lock_guard lock(state_->mutex);
     for (std::size_t i = 0; i < state_->watched.size(); ++i) {
+      if (state_->watched_anew[i] != 0) {
+        state_->watched_anew[i] = 0;
+        state_->reported[i] = 0;  // unwatched now, and watched at the next poll if it still is
+        event.kind = SpaceEvent::Kind::unwatched;
+        event.topic = std::string(state_->topic_id_locked(i));
+        return true;
+      }
       if (state_->watched[i] != state_->reported[i]) {
         state_->reported[i] = state_->watched[i];
         event.kind = state_->watched[i] != 0 ? SpaceEvent::Kind::watched : SpaceEvent::Kind::unwatched;

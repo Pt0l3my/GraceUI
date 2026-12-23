@@ -115,6 +115,9 @@ export function refusalWords(answer: Answer, setting?: Setting): string {
 /** A flow lands on the view only this soon after the page it starts on (D278), as the menu's opening in game. */
 export const LAND_WITHIN_MS = 2000;
 
+/** The page a load goes back to is waited for this long once its space is here (D405). */
+export const PLACE_WITHIN_MS = 1500;
+
 export class Session {
   readonly spaces = signal<SpaceView[]>([]);
   readonly connection = signal<Connection>("connecting");
@@ -148,6 +151,7 @@ export class Session {
   private trying = false;    // a connection is being made
   private welcomed = false;  // this load of the page has been connected once
   private place = takePlace();  // the page this load goes back to, once its space's pages are here
+  private placeWait: ReturnType<typeof setTimeout> | null = null;
   private closed = false;    // the server said it was closing: its words stay until it, or another, is back
 
   constructor(options: SessionOptions) {
@@ -225,9 +229,8 @@ export class Session {
     // Topics pages were watching before the connection was lost are watched again.
     for (const [id, topic] of this.topics) {
       const [space, name] = id.split("\u0000") as [string, string];
-      if (views.some((v) => v.info.id === space)) {
-        topic.sub = transport.subscribe(space, name);
-      }
+      // One of a space not here has no subscription: its old number may be another topic's on this connection (D405).
+      topic.sub = views.some((v) => v.info.id === space) ? transport.subscribe(space, name) : 0;
     }
   }
 
@@ -247,8 +250,9 @@ export class Session {
       this.connection.value = again ? "lost" : "ended";
       // Edits on their way were answered as lost by the transport; nothing else waits.
     });
-    if (signedOut && this.welcome.value?.view !== "device") {
-      // Told so while connected: the player had every browser disconnected, and it stays so until they load the page.
+    if (signedOut) {
+      // Told so while connected: the player had every browser disconnected, or forgot this device, and it stays so until
+      // the page is loaded, which asks a forgotten device to pair.
       this.ask("This page was disconnected: load the page again to go on.");
       return;
     }
@@ -356,6 +360,7 @@ export class Session {
           this.edits.value = edits;
         }
       });
+      this.chooseStart();  // the place a load goes back to may be a page shown with a setting (D405)
       return;
     }
     const topic = this.topics.get(editKey(state.space, state.topic));
@@ -483,20 +488,8 @@ export class Session {
   }
 
   private chooseStart(): void {
-    if (this.route.value) {
+    if (this.goToPlace() || this.route.value) {
       return;
-    }
-    if (this.place !== null) {
-      const { space, page, tab } = this.place;
-      const view = this.view(space);
-      if (view !== undefined && view.pages.value === null) {
-        return;  // its pages are on their way
-      }
-      this.place = null;
-      if (view !== undefined && this.show(space, page, tab)) {
-        this.landed = true;  // where the player was, so no flow lands over it (D278)
-        return;
-      }
     }
     for (const view of this.contentSpaces()) {
       const pages = view.pages.value;
@@ -514,6 +507,36 @@ export class Session {
     }
   }
 
+  /** The page this load goes back to (D404): shown once its space's pages and settings are here, for a page may be shown
+   * with a setting. While they are on their way nothing else is opened, for a moment at most; a space that registers
+   * after this load has its page opened when it does, if the player has gone nowhere by then (D405). */
+  private goToPlace(): boolean {
+    if (this.place === null) {
+      return false;
+    }
+    const { space, page, tab } = this.place;
+    const view = this.view(space);
+    if (view === undefined) {
+      return false;  // not registered yet: the start page meanwhile
+    }
+    if (view.pages.value === null || view.settings.value === null) {
+      if (this.placeWait === null) {
+        this.placeWait = setTimeout(() => {
+          this.place = null;  // a space that publishes no settings holds the view back no longer
+          this.chooseStart();
+        }, PLACE_WITHIN_MS);
+      }
+      return this.route.value === null;
+    }
+    this.place = null;
+    if (!this.show(space, page, tab)) {
+      return false;
+    }
+    this.landed = true;  // where the player was, so no flow lands over it (D278)
+    this.landing.value = false;
+    return true;
+  }
+
   /** Lands the view on a flow whose state says start (D278), if the view may still: false otherwise. */
   land(space: string, page: string): boolean {
     if (!this.landing.value || this.landed) {
@@ -528,6 +551,7 @@ export class Session {
    * flow lands on the view after it (D278). */
   open(space: string, page: string, tab = 0): boolean {
     this.landing.value = false;
+    this.place = null;  // the player went somewhere: nothing takes them back
     return this.show(space, page, tab);
   }
 
@@ -550,6 +574,7 @@ export class Session {
 
   setTab(tab: number): void {
     this.landing.value = false;
+    this.place = null;
     const route = this.route.value;
     if (route) {
       this.route.value = { ...route, tab };
@@ -691,9 +716,6 @@ export class Session {
       this.setRefusal(space, key, refusalWords(answer, this.setting(space, key)));
       this.askFocus(space, key);
     });
-    if (answer.error === "unauthorised") {
-      this.renew("This page's sign-in has ended: load the page again.");
-    }
   }
 
   /** A command a page's component sends, such as a table's switch (D181): the space's own command and arguments. */

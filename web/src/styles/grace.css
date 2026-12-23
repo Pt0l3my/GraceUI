@@ -626,6 +626,14 @@ ul, ol {
   width: 32px;
 }
 
+/* What a drawer holds never widens its table (D405): the table fits itself to its rows, so a long word in an open one
+   breaks, and what can't be broken scrolls within it. */
+.table__drawer > td > .drawer {
+  contain: inline-size;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+
 .table__drawer td {
   padding-top: 0;
   background: var(--ground-2);
@@ -673,6 +681,49 @@ ul, ol {
 .table--opens > tbody > tr.is-open > td {
   background: var(--tint-select);
   border-bottom-color: transparent;
+}
+
+.table--opens > tbody > tr {
+  scroll-margin-top: calc(var(--size-row-head) + var(--space-8));
+}
+
+/* The open row's line again while its document is read past it (D407): under the columns' labels, of no height of its
+   own, and pushed up by the document's end as the next row comes. */
+.open-line {
+  position: sticky;
+  z-index: 0;
+  top: var(--size-row-head);  /* the labels' own height, once measured */
+  height: 0;
+  contain: inline-size;  /* nor does it widen its table */
+}
+
+.open-line__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  box-sizing: border-box;
+  height: var(--size-row-compact);
+  padding-right: var(--space-8);
+  background: linear-gradient(var(--tint-select), var(--tint-select)), var(--ground-2);
+  border-bottom: var(--size-edge-width) solid var(--rule);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-hi);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.open-line__lead {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.open-line__rest {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-mute);
+  text-overflow: ellipsis;
 }
 
 /* Above its document, what its line had no room for: each after its label, side by side. */
@@ -3572,6 +3623,16 @@ ol.doc__list {
 
   .table .tag--cell, .table--opens > tbody > tr:not(.table__drawer) > td {
     white-space: normal;
+  }
+
+  /* A tag's words go on to a second line, but none is cut in two: it counts towards its column's least width, as the
+     words beside it don't, unless the table then has no way left to fit its card (D407). */
+  .table-box:not([data-tight]) .tag--cell {
+    overflow-wrap: break-word;
+  }
+
+  .table-box[data-tight] .tag--cell {
+    letter-spacing: 0;  /* its letters close up first */
   }
 
   .table__below-part {
