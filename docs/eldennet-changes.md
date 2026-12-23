@@ -3285,7 +3285,7 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
 - **The list.** `master = { topic = ..., key = "id", detail = ..., label = "Encyclopedia", group = "kind", filter_bar =
   { filters = [{ column = "themes", label = "Theme" }, { column = "regions", label = "Region" }], search = { columns =
   ["title", "words"], label = "Find a subject" } } }`. The rows stand under their kind's words, in the order you send
-  the kinds; `themes` and `regions` are lists of strings, in the words the player reads; `words` holds the open lines for
+  the kinds, and rows with no kind come first, under none; `themes` and `regions` are lists of strings, in the words the player reads; `words` holds the open lines for
   the search and is drawn nowhere. The body stays under 256 KiB.
 - **The record** is a `document`: its open lines as paragraphs, "Later in the story" as a heading when the whole book is
   shown, its themes and regions as one line, and "See also" as a list of links, each `{text, doc}`.

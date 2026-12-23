@@ -9046,15 +9046,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             y += std::round(4 * s) + gap;
             break;
           }
-          case DocBlock::Kind::list:
+          case DocBlock::Kind::list: {
+            // A dot stands close to its words, as in the browser; a number has the room of two digits (D409).
+            const float in = std::round((b.ordered ? 28 : 24) * s);
+            const float mark_x = bx + (b.ordered ? 0.0f : std::round(10 * s));
             for (std::size_t i = 0; i < b.items.size(); ++i) {
               const std::string mark = b.ordered ? std::to_string(i + 1) + "." : "•";
-              c.text(mark, prose, bx, y, std::round(24 * s), Colour::ink_mute);
-              y += flow(b.items[i], bx + std::round(28 * s), bw - std::round(28 * s), prose) +
-                   std::round(4 * s);
+              c.text(mark, prose, mark_x, y, bx + in - mark_x, Colour::ink_mute);
+              y += flow(b.items[i], bx + in, bw - in, prose) + std::round(4 * s);
             }
             y += gap;
             break;
+          }
           case DocBlock::Kind::code: {
             // Its lines wrapped to the block (D332), as the browser's are, the wrap kept between layouts; only
             // the lines in view drawn, so that a long block costs what is seen of it.
