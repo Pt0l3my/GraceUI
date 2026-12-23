@@ -83,27 +83,31 @@ text    ink.body      737, 245   19x14   clip1 glyphs 4 "0.80"
 fill    ground.well   578, 250  134x3    r2 clip1
 fill    gold          578, 250  107x3    r2 clip1
 circle  gold.hi       680, 247   10x10   clip1
-fill    ground.2      189, 301  589x129  r3 clip1
-stroke  rule          189, 301  589x129  r3 w1 clip1
+fill    ground.2      189, 301  589x105  r3 clip1
+stroke  rule          189, 301  589x105  r3 w1 clip1
 text    gold          203, 312   37x11   clip1 glyphs 7 "Related"
-line    rule          203, 329  561x1    clip1
-text    ink.hi        211, 337   47x15   clip1 glyphs 9 "Behaviour"
-text    ink.mute      390, 338  295x14   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
-segment gold          746, 344    8x0    w1 clip1 v
-segment gold          751, 342    3x3    w1 clip1 v
-segment gold          751, 344    3x3    r1 w1 clip1 ^
-line    rule          203, 360  561x1    clip1
-text    ink.hi        211, 368   16x15   clip1 glyphs 3 "Log"
-text    ink.mute      390, 369  291x14   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
-segment gold          746, 376    8x0    w1 clip1 v
-segment gold          751, 373    3x3    w1 clip1 v
-segment gold          751, 376    3x3    r1 w1 clip1 ^
-line    rule          203, 391  561x1    clip1
-text    ink.hi        211, 399   94x15   clip1 glyphs 15 "Set up the lantern"
-text    ink.mute      390, 400  234x14   clip1 glyphs 43 "Four short steps before the lantern's first night."
-segment gold          746, 406    8x0    w1 clip1 v
-segment gold          751, 404    3x3    w1 clip1 v
-segment gold          751, 406    3x3    r1 w1 clip1 ^
+line    rule          203, 329  175x1    clip1
+text    ink.hi        211, 335   47x15   clip1 glyphs 9 "Behaviour"
+text    ink.mute      211, 350  155x14   clip1 glyphs 27 "How the lantern burns, how often "
+text    ink.mute      211, 364  141x14   clip1 glyphs 25 "it flickers, and who keeps it."
+segment gold          360, 343    8x0    w1 clip1 v
+segment gold          365, 340    3x3    w1 clip1 v
+segment gold          365, 343    3x3    r1 w1 clip1 ^
+line    rule          395, 329  175x1    clip1
+text    ink.hi        403, 335   16x15   clip1 glyphs 3 "Log"
+text    ink.mute      403, 350  131x14   clip1 glyphs 22 "What the lantern did, as it "
+text    ink.mute      403, 364  122x14   clip1 glyphs 22 "happens, and the keeper's "
+text    ink.mute      403, 378   38x14   clip1 glyphs 8 "journal."
+segment gold          552, 343    8x0    w1 clip1 v
+segment gold          557, 340    3x3    w1 clip1 v
+segment gold          557, 343    3x3    r1 w1 clip1 ^
+line    rule          587, 329  175x1    clip1
+text    ink.hi        595, 335   94x15   clip1 glyphs 15 "Set up the lantern"
+text    ink.mute      595, 350  131x14   clip1 glyphs 23 "Four short steps before the "
+text    ink.mute      595, 364  103x14   clip1 glyphs 20 "lantern's first night."
+segment gold          744, 343    8x0    w1 clip1 v
+segment gold          749, 340    3x3    w1 clip1 v
+segment gold          749, 343    3x3    r1 w1 clip1 ^
 line    rule          167, 575  633x1   
 fill    ground.well   189, 580   29x15   r1
 stroke  edge          189, 580   29x15   r1 w1
@@ -121,4 +125,4 @@ stroke  edge          380, 580   23x15   r1 w1
 text    ink.body      384, 581   15x14   glyphs 3 "Esc"
 text    ink.faint     407, 581   19x14   glyphs 4 "Back"
 stroke  gold.hi       569, 241  196x21   r3 w1 clip1
-# 122 items, 4540 vertices, 12396 indices, 4 commands; check_draw_list: passes
+# 126 items, 4540 vertices, 12396 indices, 4 commands; check_draw_list: passes
