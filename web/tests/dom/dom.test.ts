@@ -1979,7 +1979,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const demo = space("demo");
     const status = (demo.topics ?? {})["lantern.status"] as JsonObject;
     const tiles = [["Calls", "31", ""], ["Tokens in", "21,480", ""], ["Tokens out", "1,322", ""], ["Failures", "3", ""],
-                   ["Unasked lines, this hour", "0", ""], ["Cost, by the provider", "0.0187", "for 19 calls"]]
+                   ["Unasked lines, this hour", "0", ""], ["Cost, in the provider\u2019s unit", "0.0187", "for 19 calls"]]
       .map(([label, value, unit]) => (unit === "" ? { label, value } : { label, value, unit }));
     const { page, close } = await fresh([space("graceui"), { ...demo,
       topics: { ...demo.topics, "lantern.status": { ...status, tiles } as JsonObject } }]);
@@ -2000,6 +2000,27 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       const narrow = await boxes();
       assert.equal(new Set(narrow.map((b) => b.top)).size, 6, "a line each");
       assert.ok(narrow.slice(0, 4).every((b) => b.height < 56), `short lines: ${narrow.map((b) => Math.round(b.height))}`);
+      // At every width round the change from tiles to lines: one column of lines below it, and nothing runs out.
+      const wrong = await page.evaluate(async () => {
+        const block = document.querySelector<HTMLElement>(".block--component:has(> .tiles)")!;
+        const out: string[] = [];
+        for (let w = 180; w <= 262; w += 1) {
+          block.style.width = `${w}px`;
+          await new Promise((r) => requestAnimationFrame(r));
+          const tiles = [...block.querySelectorAll<HTMLElement>(".tile")];
+          const right = block.getBoundingClientRect().right;
+          const columns = new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().left))).size;
+          const lines = getComputedStyle(tiles[0]!).flexDirection === "row";
+          const over = tiles.some((t) => t.scrollWidth > t.clientWidth + 1 || [t, ...t.children].some((e) =>
+            e.getBoundingClientRect().right > right + 1));
+          if (over || (lines && columns !== 1) || lines !== w < 236) {
+            out.push(`${w}: ${lines ? "lines" : "tiles"}, ${columns} column(s)${over ? ", over" : ""}`);
+          }
+        }
+        block.style.width = "";
+        return out;
+      });
+      assert.deepEqual(wrong, []);
     } finally {
       await close();
     }

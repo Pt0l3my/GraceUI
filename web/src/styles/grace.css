@@ -2049,6 +2049,7 @@ button.lives-in, button.link, button.quick__home {
 
 @container (max-width: 235px) {
   .tiles {
+    grid-template-columns: 1fr;  /* without the gap two would fit from 224 px */
     gap: 0;
   }
 
@@ -2064,8 +2065,13 @@ button.lives-in, button.link, button.quick__home {
     border-radius: 0;
   }
 
+  .tile__caption {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
   .tile__value {
-    flex: 0 0 auto;  /* a figure with its unit on one line, its words around it */
+    flex: 0 1 auto;  /* a figure and its unit on one line while they fit it; a unit of a few words goes under */
     max-width: 62%;
     text-align: right;
   }
