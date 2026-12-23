@@ -3177,6 +3177,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // Back through the fields by Shift+Tab, none of them under the bar, in a window where the bar takes two rows.
       for (const width of [1440, 1024, 760]) {
         await page.setViewportSize({ width, height: 600 });
+        // The page is laid out for the new width, and the room its bar takes with it, within a frame or two.
+        await page.evaluate(() => new Promise<void>((done) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)));
+        }));
         await editor.locator(".editor__field").locator("input, select, textarea, button").last().focus();
         const under = await (async () => {
           const found: string[] = [];
