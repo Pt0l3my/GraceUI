@@ -313,6 +313,12 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           // A master page's detail, its tabs among it, once its first row is chosen (D215).
           await page.locator(".master__row[aria-selected=true]").waitFor();
         }
+        const tabsOf = space(p.space).pages.pages.find((one) => one.id === p.page)?.tabs ?? [];
+        for (const t of tabsOf) {
+          if (t.shown_with !== undefined) {
+            await page.locator(`[role=tab][data-focus="tab:${t.id}"]`).waitFor();  // it comes with its topic (D432)
+          }
+        }
         const tabs = await page.locator("[role=tab]").count();
         for (let tab = 0; tab < Math.max(tabs, 1); ++tab) {
           if (tabs > 0) {
@@ -337,6 +343,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const ours: string[] = [];
     const visits = builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only !== true).map((p) => ({
       space: s.pages.space, page: p, tabs: (p.tabs ?? []).map((t) => t.id),
+      comes: new Set((p.tabs ?? []).filter((t) => t.shown_with !== undefined).map((t) => t.id)),
     })));
     for (const v of visits) {
       const flow = v.page.flow !== undefined;
@@ -348,7 +355,15 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           await stepTo(page, host, v.tabs[t]!);
         } else {
           await openFromRail(page, v.page.category, v.page.id);
-          const tab = page.locator("[role=tab]").nth(t);
+          const tab = page.locator(`[role=tab][data-focus="tab:${v.tabs[t] ?? ""}"]`);
+          if (v.comes.has(v.tabs[t] ?? "")) {
+            // One shown with a topic (D432): there once the space published it, for the list's first row in the demo.
+            if (!published) {
+              assert.equal(await tab.count(), 0);
+              continue;
+            }
+            await tab.waitFor();
+          }
           if (v.tabs.length > 0 && (await tab.count()) > 0) {
             await tab.click();
             await page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
@@ -1753,6 +1768,127 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator("select[data-scope]").count(), 0);
     } finally {
       await close();
+    }
+  });
+
+  test("a list page with a scope (1.36): members of the row, the scope and both (D429), tabs while they have something " +
+       "(D432), the row's own notes open on a read-only season (D430), and the plain list with no season (D431)", async () => {
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    demo.pages.topics.push({ id: "space.state", shape: "state" });
+    const { page, close, problems } = await fresh([space("graceui"), { ...demo,
+      topics: { ...demo.topics, "space.state": {} } }]);
+    const names = () => page.locator(".master__row .master__name").allTextContents();
+    const strip = () => page.evaluate(() => [...document.querySelectorAll("main [role=tab]")]
+      .map((t) => `${t.textContent?.trim()}${t.getAttribute("aria-selected") === "true" ? "*" : ""}`).join(" | "));
+    const until = async (want: string, what = strip) => {
+      for (let i = 0; i < 60 && await what() !== want; ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(await what(), want);
+    };
+    const row = (key: string) => page.locator(`.master__row[data-key='${key}']`);
+    const watched = () => {
+      const on = new Map<unknown, unknown>();
+      for (const f of host.received) {
+        if (f.t === "sub") {
+          on.set(f.id, f.topic);
+        } else if (f.t === "unsub") {
+          on.delete(f.id);
+        }
+      }
+      return [...on.values()].filter((t) => typeof t === "string" && /^lantern\.(met|note|folk)/.test(t)).sort();
+    };
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      await until("How they were* | What was said | Your notes");
+      assert.deepEqual(await names(), ["Ivo Farrow", "Mabel Croft", "Wren Tolley"]);
+      await page.locator("[data-section='met'] .kv__value", { hasText: "Glad of the light" }).waitFor();
+      assert.deepEqual(watched(), ["lantern.folk/winter", "lantern.met/winter.ivo", "lantern.note/ivo"]);
+      // One tab alone: no strip, and nothing said of the others.
+      await row("mabel").click();
+      await page.locator("[data-section='met'] .kv__value", { hasText: "Short of sleep" }).waitFor();
+      await until("");
+      assert.equal(await page.locator("main [role=tabpanel]").count(), 0);
+      await row("wren").click();
+      await page.locator(".editor[data-editor='lantern.note/wren']").waitFor();
+      await until("");
+      // The tab chosen stays chosen, past someone who has it not; Q and E and the arrows go along those there.
+      await row("ivo").click();
+      await until("How they were* | What was said | Your notes");
+      await page.keyboard.press("e");
+      await until("How they were | What was said* | Your notes");
+      await row("mabel").click();
+      await until("");
+      await page.locator("[data-section='met']").waitFor();
+      await row("ivo").click();
+      await until("How they were | What was said* | Your notes");
+      await page.locator("[data-section='said']", { hasText: "Then keep them open for the rocks." }).waitFor();
+      // The space takes the talk back while focus is on its tab: the tab goes, focus on the one shown.
+      const ivo = (space("demo").topics ?? {})["lantern.met/winter.ivo"] as JsonObject;
+      await page.locator("[role=tab]", { hasText: "What was said" }).focus();
+      host.push("demo", "lantern.met/winter.ivo", { ...ivo, talk: {} });
+      await until("How they were* | Your notes");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "How they were");
+      await page.keyboard.press("ArrowRight");
+      await until("How they were | Your notes*");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Your notes");
+      host.push("demo", "lantern.met/winter.ivo", ivo);
+      await until("How they were | What was said | Your notes*");
+      // Last autumn is read only, its words at the top; the notes are no season's, and are written there too.
+      await page.locator("select[data-scope]").selectOption("autumn");
+      await until("How they were | Your notes*");
+      assert.deepEqual(await names(), ["Ivo Farrow", "Sib Harrow"]);
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "ivo");
+      assert.equal(await page.locator("[data-greyed]").textContent(), "Last autumn is read only.");
+      const notes = page.locator(".editor[data-editor='lantern.note/ivo']");
+      await notes.locator("[data-field=brief] input").fill("Ferries at dusk");
+      await notes.locator("[data-editor-part=save]").click();
+      await notes.locator(".editor__state", { hasText: "Saved" }).waitFor();
+      for (let i = 0; i < 40 && !host.received.some((f) => f.t === "cmd" && f.name === "note.save"); ++i) {
+        await page.waitForTimeout(25);
+      }
+      const saved = host.received.find((f) => f.t === "cmd" && f.name === "note.save")?.args as { target: string };
+      assert.equal(saved?.target, "ivo");
+      // The space's own words grey them as well.
+      host.push("demo", "space.state", { greyed: { "demo.folk": "Not while the harbour sleeps." } });
+      await page.locator("[data-greyed]", { hasText: "Not while the harbour sleeps." }).waitFor();
+      assert.equal(await notes.locator("[data-editor-part=save]").getAttribute("aria-disabled"), "true");
+      host.push("demo", "space.state", {});
+      await page.locator("[data-greyed]", { hasText: "Last autumn is read only." }).waitFor();
+      // No season in view: everyone, the same one chosen, and his notes.
+      host.push("demo", "lantern.seasons", { choices: [] });
+      await until("Ivo Farrow, Mabel Croft, Sib Harrow, Wren Tolley", async () => (await names()).join(", "));
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "ivo");
+      await until("");
+      await notes.waitFor();
+      assert.equal(await page.locator("[data-greyed]").count(), 0);
+      assert.deepEqual(watched(), ["lantern.folk_all", "lantern.note/ivo"]);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a list page with a scope before its scope comes (1.36, D431): the plain list after a moment, not at once, and " +
+       "the season's when it does", async () => {
+    host = await startHost(DIST, builtinSpaces());
+    host.hold("demo", "lantern.seasons");
+    const { page, close } = await openPage(browser, host);
+    const names = async () => (await page.locator(".master__row .master__name").allTextContents()).join(", ");
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      await page.locator(".master__row").first().waitFor();
+      assert.equal(await names(), "Ivo Farrow, Mabel Croft, Sib Harrow, Wren Tolley");
+      await page.locator(".master__row[data-key='sib']").click();
+      await page.locator(".master__row[data-key='mabel']").click();
+      host.release("demo", "lantern.seasons");
+      await page.locator("[data-section='met'] .kv__value", { hasText: "Short of sleep" }).waitFor();
+      assert.equal(await names(), "Ivo Farrow, Mabel Croft, Wren Tolley");
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "mabel");
+    } finally {
+      await close();
+      await host.close();
     }
   });
 
@@ -3691,8 +3827,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator(".mark__glyph").count(), 0);
       await page.locator("[data-rail='category:records']").click();
       await page.locator(".flyout").waitFor();
-      // Log, Festival, Lamps, Lightings, Handbook, Workbench, The isle, The year
-      assert.equal(await page.locator(".flyout .flyout__page").count(), 8);
+      // Log, Festival, Lamps, Lightings, Folk, Handbook, Workbench, The isle, The year
+      assert.equal(await page.locator(".flyout .flyout__page").count(), 9);
       await page.waitForFunction(() => document.activeElement?.classList.contains("flyout__page") === true);
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector(".flyout") === null);

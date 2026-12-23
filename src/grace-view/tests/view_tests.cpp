@@ -8191,8 +8191,9 @@ TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its sha
 
 namespace {
 
-// The host's part (menu.cpp): every topic the open page wants is given as the space holds it, until nothing new is.
-void serve(PageView& view, const std::map<std::string, Json>& held) {
+// The host's part (menu.cpp): every topic the open page wants is given as the space holds it, until nothing new is; then
+// the moment a page waits for what may not come is over.
+void serve(PageView& view, const std::map<std::string, Json>& held, bool wait = true) {
   std::set<std::string> given;
   for (bool more = true; more;) {
     more = false;
@@ -8202,6 +8203,10 @@ void serve(PageView& view, const std::map<std::string, Json>& held) {
         more = true;
       }
     }
+  }
+  static std::int64_t now = 1000;
+  for (int i = 0; wait && i < 2; ++i) {
+    view.tick(now += 300);
   }
 }
 
@@ -8338,9 +8343,15 @@ TEST_CASE("a list page with a scope in game: another scope keeps the row and lea
   CHECK(shows(dump, "Mabel Croft"));
   CHECK_FALSE(shows(dump, "Last autumn is read only."));
   CHECK_FALSE(has(view.component_topics(), "lantern.met/autumn.ivo"));
-  // Before the seasons come at all, the same list.
+  // Before the seasons come at all, the same list, once they have had their moment.
   PageView early = loaded("demo", "demo.folk");
   held.erase("lantern.seasons");
+  serve(early, held, false);
+  CHECK(early.chosen().empty());
+  CHECK_FALSE(has(early.component_topics(), "lantern.folk_all"));
+  CHECK(early.timed());
+  serve(early, held);
+  CHECK_FALSE(early.timed());
   serve(early, held);
   CHECK(early.chosen() == "ivo");
   CHECK(shows(laid_out(early), "Sib Harrow"));
@@ -8376,6 +8387,54 @@ TEST_CASE("a tab that goes under the player's focus leaves it on the tab shown, 
   press(view, Key::next_tab);
   press(view, Key::previous_tab);
   CHECK(tabs_of(view).empty());
+}
+
+TEST_CASE("focus on a list's row stays on it as the scope's list gives way to the plain one (D431)") {
+  auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  REQUIRE(view.focused() == "item:lantern.folk/ivo");
+  view.set_topic("lantern.seasons", Json{{"choices", Json::array()}});
+  (void)laid_out(view);
+  view.set_topic("lantern.note/ivo", held.at("lantern.note/ivo"));  // something else first
+  view.set_topic("lantern.folk_all", held.at("lantern.folk_all"));
+  CHECK(view.focused() == "item:lantern.folk/ivo");
+  CHECK(view.chosen() == "ivo");
+}
+
+TEST_CASE("the tabs of a newly chosen row stay as they were while its members are on their way, a moment at most (D432)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  std::int64_t now = 500000;
+  view.tick(now);
+  const auto give = [&](const char* topic) { view.set_topic(topic, held.at(topic)); };
+  give("lantern.seasons");
+  give("lantern.folk/winter");
+  CHECK(view.chosen() == "ivo");
+  CHECK(tabs_of(view).empty());  // a page just opened: none, rather than the wrong one
+  CHECK(view.timed());
+  CHECK(view.next_due() == now + 250);
+  give("lantern.note/ivo");
+  CHECK(tabs_of(view).empty());
+  give("lantern.met/winter.ivo");
+  CHECK(tabs_of(view) == "met* said notes");
+  CHECK_FALSE(view.timed());
+  press(view, Key::down);  // Mabel's own on their way: the strip stays, and what she has comes under it
+  CHECK(view.chosen() == "mabel");
+  CHECK(tabs_of(view) == "met* said notes");
+  CHECK(shows(laid_out(view), "How they were"));
+  CHECK_FALSE(shows(laid_out(view), "Glad of the light"));  // never the last one's words
+  view.tick(now += 100);
+  give("lantern.met/winter.mabel");
+  CHECK(tabs_of(view) == "met* notes");  // the talk she has not is known of; her notes may come yet
+  CHECK(view.next_due() == now + 150);
+  CHECK_FALSE(view.tick(now + 149));
+  CHECK(view.tick(now + 150));
+  CHECK(tabs_of(view) == "met*");
+  CHECK_FALSE(view.timed());
+  CHECK(view.focused() == "item:lantern.folk/mabel");
+  give("lantern.note/ivo");  // late, and another's
+  CHECK(tabs_of(view) == "met*");
 }
 
 TEST_CASE("a table's switch in a family's member, turned in game (D181, D215)") {

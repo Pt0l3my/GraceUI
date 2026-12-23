@@ -1498,52 +1498,112 @@ const std::vector<protocol::PageSection>& PageView::sections() const {
   return page.sections ? *page.sections : no_sections_;
 }
 
-// A tab's place (D432): one shown with a topic is there while that holds something, as a block of the page's reads it.
-bool PageView::tab_shows(std::size_t t) const {
-  const protocol::PageTab& tab = (*current().tabs)[t];
-  if (!tab.shown_with || current().flow) {
-    return true;
-  }
-  const auto body = topics_.find(topic_here(tab.shown_with->topic));
-  if (body == topics_.end()) {
-    return false;  // nothing published of it, or no row and no scope to name it
-  }
-  if (!tab.shown_with->field) {
-    return holds_something(&body->second);
-  }
-  if (!body->second.is_object()) {
-    return false;
-  }
-  const auto member = body->second.find(*tab.shown_with->field);
-  return member != body->second.end() && holds_something(&*member);
-}
-
-std::size_t PageView::tab_to_show() const {
+// Which of the open page's tabs are there, and the one shown (D432): one shown with a topic, while that holds something,
+// as a block of the page's reads it.
+void PageView::settle_tabs() {
   const protocol::Page& page = current();
-  if (!page.tabs || page.flow) {
-    return tab_;
+  const std::size_t n = page.tabs ? page.tabs->size() : 0;
+  tab_there_.assign(n, true);
+  if (tabs_page_ != page.id) {
+    tabs_page_ = page.id;
+    tabs_were_.clear();
   }
-  if (tab_wanted_ < page.tabs->size() && tab_shows(tab_wanted_)) {
-    return tab_wanted_;
+  if (page.flow || n == 0) {
+    tabs_wait_.clear();
+    tabs_due_ = 0;
+    return;  // no tabs, or a flow's steps, which its space moves
   }
-  std::size_t t = 0;
-  while (t < page.tabs->size() && !tab_shows(t)) {
-    ++t;
+  std::vector<std::string> topics(n);
+  std::string all;
+  bool coming = false;
+  for (std::size_t t = 0; t < n; ++t) {
+    if (const auto& with = (*page.tabs)[t].shown_with; with) {
+      topics[t] = topic_here(with->topic);
+      all += topics[t] + "\n";
+      coming = coming || (!topics[t].empty() && topics_.find(topics[t]) == topics_.end());
+    }
   }
-  return t;
+  if (!coming) {
+    tabs_wait_.clear();
+    tabs_due_ = 0;
+  } else if (tabs_wait_ != all) {
+    tabs_wait_ = all;
+    tabs_due_ = wait_from_now();
+  }
+  bool unknown = false;
+  for (std::size_t t = 0; t < n; ++t) {
+    const protocol::PageTab& tab = (*page.tabs)[t];
+    if (!tab.shown_with) {
+      continue;
+    }
+    const auto body = topics[t].empty() ? topics_.end() : topics_.find(topics[t]);
+    if (!topics[t].empty() && body == topics_.end() && tabs_due_ != 0) {
+      const auto was = tabs_were_.find(tab.id);
+      unknown = unknown || was == tabs_were_.end();
+      tab_there_[t] = was != tabs_were_.end() && was->second;
+      continue;
+    }
+    bool here = false;  // nothing published of it, or no row and no scope to name it
+    if (body != topics_.end() && !tab.shown_with->field) {
+      here = holds_something(&body->second);
+    } else if (body != topics_.end() && body->second.is_object()) {
+      const auto member = body->second.find(*tab.shown_with->field);
+      here = member != body->second.end() && holds_something(&*member);
+    }
+    tab_there_[t] = here;
+    if (!topics[t].empty()) {
+      tabs_were_[tab.id] = here;
+    }
+  }
+  if (unknown) {
+    tab_there_.assign(n, false);
+  }
+  tab_ = tab_wanted_;
+  if (!tab_shows(tab_)) {
+    tab_ = static_cast<std::size_t>(std::find(tab_there_.begin(), tab_there_.end(), true) - tab_there_.begin());
+  }
 }
 
 std::size_t PageView::tabs_shown() const {
-  const protocol::Page& page = current();
-  std::size_t n = 0;
-  for (std::size_t t = 0; page.tabs && t < page.tabs->size(); ++t) {
-    n += tab_shows(t) ? 1 : 0;
-  }
-  return n;
+  return static_cast<std::size_t>(std::count(tab_there_.begin(), tab_there_.end(), true));
 }
 
 void PageView::show_tab(std::size_t t) {
   tab_ = tab_wanted_ = t;
+}
+
+// A wait of a page's has ended (D431, D432): its tabs without what has not come, its plain list; focus as set_topic keeps
+// it.
+void PageView::settle_waited() {
+  const std::string was = name_of(Scope::page, page_focus_);
+  const std::size_t tab_was = tab_;
+  rebuild();
+  keep_focus(was, tab_was);
+  master_changed();
+}
+
+// Focus on the element it was on, wherever that now is, or on the one a new row's choice took it from, once the new member
+// draws it (D218); on the tab shown if the one it was in is gone (D432).
+void PageView::keep_focus(const std::string& was, std::size_t tab_was) {
+  const std::string want = refocus_name_.empty() ? was : refocus_name_;
+  bool found = false;
+  for (std::size_t i = 0; i < focus_.size() && !found; ++i) {
+    if (name_of(Scope::page, i) == want) {
+      page_focus_ = i;
+      refocus_name_.clear();
+      found = true;
+    }
+  }
+  if (!found && want.rfind("item:", 0) == 0 && master() != nullptr && master_body() == nullptr) {
+    refocus_name_ = want;  // another scope's list, or the plain one, on its way: its row once it is here (D431)
+    return;
+  }
+  if (tab_ != tab_was) {
+    confirming_.clear();  // what asked for its second press went with its tab
+    if (!found) {
+      focus_tab();
+    }
+  }
 }
 
 // The tab focus was in is gone (D432): focus on the one shown now, or with no strip on the list's chosen row.
@@ -1763,6 +1823,9 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   }
   const std::string was = name_of(Scope::page, page_focus_);
   const std::size_t tab_was = tab_;
+  if (pages_.scope && topic == pages_.scope->topic) {
+    scope_due_ = 0;  // the scope is here: its list, or the plain one if there is none to choose (D431)
+  }
   const bool had = topics_.find(topic) != topics_.end();
   topics_[std::string(topic)] = body;
   topic_serials_[std::string(topic)] = ++topic_serial_;  // a map layer's items are read again (D312)
@@ -1783,24 +1846,10 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
     }
   } else if (landing && !map_focus_pending_) {
     // A page key's map came, and focus landed on it (D306): where focus was before is not kept.
-  } else {  // the same element, wherever it now is, as rows come and go (D181, D192)
-    // Or the one a new row's choice took focus from, once the new member draws it (D218). With focus on the rail or the
-    // top bar too (D430): another scope's list comes row by row under it, and the page is gone back to where it was left.
-    const std::string want = refocus_name_.empty() ? was : refocus_name_;
-    bool found = false;
-    for (std::size_t i = 0; i < focus_.size() && !found; ++i) {
-      if (name_of(Scope::page, i) == want) {
-        page_focus_ = i;
-        refocus_name_.clear();
-        found = true;
-      }
-    }
-    if (tab_ != tab_was) {
-      confirming_.clear();  // what asked for its second press went with its tab (D432)
-      if (!found) {
-        focus_tab();
-      }
-    }
+  } else {
+    // As rows come and go (D181, D192); with focus on the rail or the top bar too (D430): another scope's list comes
+    // topic by topic under it, and the page is gone back to where it was left.
+    keep_focus(was, tab_was);
   }
   // A page source's changes topic (D254): new rows. A list showing its first page asks for it again; one showing more
   // says so at its top and moves nothing until asked. (Its first body is the topic's own, not a change.)
@@ -2152,6 +2201,8 @@ void PageView::arrive() {
   master_follow_ = true;
   detail_offset_ = 0;
   tab_ = tab_wanted_ = flow_step();
+  const protocol::PageMaster* m = master();
+  scope_due_ = m != nullptr && m->unscoped && pages_.scope && latest(pages_.scope->topic) == nullptr ? wait_from_now() : 0;
   flow_sent_.clear();  // an answer to a press of the last visit frees nothing, says nothing and opens nothing here
   for (const char* prefix : {"action:", "flow:"}) {
     for (auto at = refusals_.lower_bound(prefix); at != refusals_.end() && at->first.rfind(prefix, 0) == 0;) {
@@ -3078,7 +3129,7 @@ void PageView::rebuild() {
 void PageView::build_stops() {
   using Kind = RailEntry::Kind;
   stops_.clear();  // where they are is the next layout's word (D383)
-  tab_ = tab_to_show();  // a tab may come and go with what it is shown with (D432)
+  settle_tabs();  // a tab may come and go with what it is shown with (D432)
   // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
   if (const auto at = map_chosen_.find(current().id);
       at != map_chosen_.end() && current().scoped.value_or(false) && at->second.scope != scope_id()) {
@@ -4469,7 +4520,7 @@ std::string PageView::master_topic() const {
   if (current().scoped.value_or(false) && is_family(*m->topic)) {
     // A scoped page's list: the scope's member (D254), or its plain one while no scope is in view (D431).
     const std::string id = scope_id();
-    return id.empty() ? m->unscoped.value_or(std::string()) : *m->topic + "/" + id;
+    return !id.empty() ? *m->topic + "/" + id : scope_due_ != 0 ? std::string() : m->unscoped.value_or(std::string());
   }
   return *m->topic;
 }
@@ -5840,8 +5891,9 @@ std::int64_t PageView::next_due() const noexcept {
   for (const auto& [name, until] : copied_until_) {
     due = due == 0 ? until : std::min(due, until);
   }
-  if (const std::int64_t tint = tint_due(); tint != 0) {
-    due = due == 0 ? tint : std::min(due, tint);
+  for (const std::int64_t end : {tint_due(), tabs_due_, scope_due_}) {
+    const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
+    due = at == 0 ? due : due == 0 ? at : std::min(due, at);
   }
   return due;
 }
@@ -5964,6 +6016,16 @@ bool PageView::tick(std::int64_t now_ms) {
       const auto alive = std::find_if(seen.born.begin(), seen.born.end(),
                                       [&](const auto& b) { return now_ms_ < b.second + kTintMs; });
       seen.born.erase(seen.born.begin(), alive);
+      ended = true;
+    }
+  }
+  // What a page waited for a moment has not come (D431, D432): it is drawn without it.
+  for (std::int64_t* wait : {&tabs_due_, &scope_due_}) {
+    if (*wait == kFromNextTick) {
+      *wait = now_ms_ + kWithinMs;
+    } else if (*wait != 0 && now_ms_ >= *wait) {
+      *wait = 0;
+      settle_waited();
       ended = true;
     }
   }

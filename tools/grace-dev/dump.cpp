@@ -50,8 +50,10 @@ bool dump_page(const SpaceData& space, const DumpRequest& request, DumpResult& o
   // The components drawn in game (D181, D184) show their topics' fixtures, as the menu shows what a space publishes.
   // A master list's topic chooses its first row, whose member (<family>/<key>, D215) the page then asks for too: as
   // the menu watches each topic its components need, the dump gives them until none is new (a few passes at most).
+  // What the page waits for a moment and no fixture has (a tab's topic, a scope, D431, D432) is then over.
   std::set<std::string> given;
-  for (int pass = 0; pass < 4; ++pass) {
+  std::int64_t now = 0;
+  for (int pass = 0; pass < 8; ++pass) {
     bool more = false;
     for (const std::string& topic : view.component_topics()) {
       if (!given.insert(topic).second) {
@@ -73,8 +75,11 @@ bool dump_page(const SpaceData& space, const DumpRequest& request, DumpResult& o
         more = true;
       }
     }
-    if (!more) {
+    if (!more && !view.timed()) {
       break;
+    }
+    if (!more) {
+      view.tick(now += 1000);
     }
   }
   const float scale = request.height / 1080.0f * static_cast<float>(request.ui_scale);  // §3.13, as D167 draws

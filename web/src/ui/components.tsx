@@ -11,7 +11,7 @@ import type { Signal } from "@preact/signals";
 import type { Json, JsonObject, PageBlock, RowAction, RowSecret } from "../protocol.ts";
 import type { TopicData } from "../model/session.ts";
 import { refusalWords } from "../model/session.ts";
-import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
+import { GreyedContext, MapChoiceContext, ScopeContext, useSession, useTopicHere } from "./context.ts";
 import { Chevron, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
 import { ConfirmDialog } from "./modal.tsx";
@@ -1078,10 +1078,9 @@ function GraphBlock({ space, block, body, topic }: { space: string; block: PageB
 
 /** A component block: its topic watched while it is shown, its body drawn by its kind. */
 export function ComponentBlock({ space, block }: { space: string; block: PageBlock }) {
-  // A block bound to the page's master family draws the chosen row's member (D215).
-  const master = useContext(MasterContext);
-  // Since D217 any family the page's blocks name; since D307 a map's chosen item's member.
-  const topic = topicFor(master, block.topic, useContext(ScopeContext), useContext(MapChoiceContext));
+  // A block bound to a family draws the member its page names: the chosen row's (D215, D217), the scope's, both's (D429),
+  // or a map's chosen item's (D307).
+  const topic = useTopicHere(block.topic);
   const data = useLiveTopic(space, block.component === "statement" ? undefined : topic);
   const props = block.props ?? {};
   // D185: one topic feeding several blocks, each drawing the member its props.field names.

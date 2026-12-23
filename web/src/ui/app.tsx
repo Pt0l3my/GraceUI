@@ -143,14 +143,8 @@ export function App({ session }: { session: Session }) {
         e.preventDefault();
         focusSearch();
       } else if ((e.key === "q" || e.key === "Q" || e.key === "e" || e.key === "E") && !e.shiftKey) {
-        const route = session.route.value;
-        const pages = route ? session.space(route.space)?.pages.value : undefined;
-        const target = route && pages ? pageById(pages, route.page) : undefined;
-        const tabs = target && !target.flow ? target.tabs ?? [] : [];  // a flow's step is its space's (D278)
-        const next = route ? route.tab + (e.key.toLowerCase() === "e" ? 1 : -1) : -1;
-        if (tabs.length >= 2 && next >= 0 && next < tabs.length) {
+        if (session.stepTab(e.key.toLowerCase() === "e" ? 1 : -1)) {  // no flow's: its step is its space's (D278)
           e.preventDefault();
-          session.setTab(next);
           focusActiveTab();
         }
       } else if ((e.key === "PageUp" || e.key === "PageDown") && !e.shiftKey) {

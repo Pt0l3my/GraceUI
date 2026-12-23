@@ -1919,8 +1919,8 @@ void serve_menu() {
     }
   }
   input::messages().set_shown_page_key(shown_page_key(m));  // its page shown: the page key's next press closes (D306)
-  // The page or the space changed: what its components need (D184). What comes may want more in the same wake, as a row's
-  // own tab does, shown once its member is here (D432): twice more at most.
+  // The page or the space changed: what its components need (D184). What is here already may want more in the same wake,
+  // as a row's own tab does, shown once its member is (D432): twice more at most.
   for (int i = 0; i < 3 && watch_topics(m); ++i) {
     take_from_spaces(m);
     dirty = true;

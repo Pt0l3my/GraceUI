@@ -24,8 +24,8 @@ test("Page Up and Page Down go in rail order across categories, as grace-view's"
   assert.ok(demo);
   assert.deepEqual(railOrder(demo.pages).map((p) => p.id), ["demo.overview", "demo.behaviour", "demo.keepers", "demo.watch",
                                                             "demo.log", "demo.festival", "demo.lamps",
-                                                            "demo.lightings", "demo.handbook", "demo.workbench", "demo.map",
-                                                            "demo.year"]);
+                                                            "demo.lightings", "demo.folk", "demo.handbook",
+                                                            "demo.workbench", "demo.map", "demo.year"]);
   // In game the browser-only Workbench is absent (D258); the rest is grace-view's order.
 });
 

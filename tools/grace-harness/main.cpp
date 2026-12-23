@@ -11103,6 +11103,89 @@ void run_master(const std::wstring& dll) {
   press(window, VK_F5, kScanF5);
   frames(game, 5);
 
+  // 4b. A list page with a scope (1.36, D429 to D432): Folk's list is the season's and never its plain one first; the
+  // chosen row's members, the season's and its own, are watched, and a tab comes with what its member holds and goes with
+  // an empty one; with no season to choose, the plain list, the same one chosen and the season's members let go.
+  // Each topic is answered as it is watched, as a mod answers: a frame or two after the row was chosen.
+  std::map<std::string, std::pair<std::uint64_t, std::string>> folk = {
+      {"lantern.seasons", {2, R"({"choices":[{"id":"winter","label":"This winter"}],"current":"winter"})"}},
+      {"lantern.folk_all",
+       {1, R"({"columns":[{"id":"name","label":"Name"}],"rows":[{"id":"sib","name":"Sib Harrow"},{"id":"ivo","name":"Ivo Farrow"}]})"}},
+      {"lantern.folk/winter",
+       {1, R"({"columns":[{"id":"name","label":"Name"}],"rows":[{"id":"ivo","name":"Ivo Farrow"},{"id":"wren","name":"Wren Tolley"}]})"}},
+      {"lantern.met/winter.ivo", {1, R"({"facts":{"items":[{"label":"Mood","value":"Glad of the light"}]}})"}},
+      {"lantern.note/ivo",
+       {1, R"({"target":"ivo","rev":1,"fields":[{"id":"brief","label":"In short","kind":"line","value":"Ferries at dusk"}]})"}},
+      {"lantern.note/wren",
+       {1, R"({"target":"wren","rev":1,"fields":[{"id":"brief","label":"In short","kind":"line","value":"Counts the carts"}]})"}},
+  };
+  std::vector<std::string> folk_watched;
+  std::vector<std::string> folk_let_go;
+  const auto serve_folk = [&](const std::function<bool()>& until) {
+    for (int i = 0; i < 200; ++i) {
+      const SpaceEvent event = poll_space(table, mod);
+      const Json frame = Json::parse(event.frame, nullptr, false);
+      const std::string topic = frame.is_object() ? frame.value("topic", std::string()) : std::string();
+      if (event.kind == GRACEUI_EVENT_UNWATCHED) {
+        folk_let_go.push_back(topic);
+      } else if (event.kind == GRACEUI_EVENT_WATCHED) {
+        folk_watched.push_back(topic);
+        if (const auto held = folk.find(topic); held != folk.end()) {
+          publish_state(table, mod, topic, held->second.first, held->second.second);
+        }
+      } else if (event.kind == GRACEUI_EVENT_NONE) {
+        if (until()) {
+          return true;
+        }
+        game.frame(kInputColour, PresentWith::present);
+        Sleep(10);
+      }
+    }
+    return false;
+  };
+  const auto among = [](const std::vector<std::string>& list, const char* topic) {
+    return std::find(list.begin(), list.end(), topic) != list.end();
+  };
+  const auto shown = [&](const char* words) { return grace.menu_shows(words) != 0; };
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, menu.lists);
+  for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.folk") != 0; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu = menu_after(game, grace, grace.menu().lists);
+  }
+  const bool on_folk = std::strcmp(grace.menu().page, "demo.folk") == 0;
+  const bool two_tabs = serve_folk([&] {
+    return shown("How they were") && shown("Your notes") && shown("Glad of the light") && !shown("What was said");
+  });
+  const bool first_ivo = std::strcmp(grace.menu().focused, "item:lantern.folk/ivo") == 0;  // the season's first
+  const bool members = among(folk_watched, "lantern.met/winter.ivo") && among(folk_watched, "lantern.note/ivo") &&
+                       !among(folk_watched, "lantern.folk_all");
+  // Another row: the strip stays while hers are on their way, and once nothing came of the season's, her notes alone.
+  press(window, VK_DOWN, 0x50);
+  menu = menu_after(game, grace, grace.menu().lists);
+  const bool held_on = shown("How they were") && shown("Your notes") && !shown("Glad of the light");
+  const bool wren_alone = serve_folk([&] { return shown("Counts the carts") && !shown("How they were"); });
+  press(window, VK_UP, 0x48);
+  const bool ivo_again = serve_folk([&] { return shown("Glad of the light") && shown("How they were"); });
+  publish_state(table, mod, "lantern.met/winter.ivo", 2, "{}");
+  const bool one_left = serve_folk([&] { return shown("In short") && !shown("How they were"); });
+  folk_let_go.clear();
+  publish_state(table, mod, "lantern.seasons", 3, R"({"choices":[]})");
+  const bool everyone = serve_folk([&] { return shown("Sib Harrow") && !shown("Wren Tolley") && shown("In short"); }) &&
+                        std::strcmp(grace.menu().focused, "item:lantern.folk/ivo") == 0;
+  const bool season_gone = among(folk_let_go, "lantern.met/winter.ivo");
+  check(on_folk && two_tabs && first_ivo && members && held_on && wren_alone && ivo_again && one_left && everyone &&
+            season_gone,
+        "master: a list page with a scope: its members, its tabs, its plain list (D429 to D432)",
+        "on Folk %s; ivo's two tabs %s, the season's first chosen %s, its members watched and the plain list not %s; the "
+        "strip kept for the next row's moment %s, then her notes alone %s; ivo's again %s, and his notes alone once the "
+        "season's member is empty %s; with no season the plain list, ivo chosen %s, winter.ivo let go %s",
+        on_folk ? "yes" : "NO", two_tabs ? "shown" : "NOT SHOWN", first_ivo ? "yes" : "NO", members ? "yes" : "NO",
+        held_on ? "yes" : "NO", wren_alone ? "yes" : "NO", ivo_again ? "yes" : "NO", one_left ? "yes" : "NO",
+        everyone ? "yes" : "NO", season_gone ? "yes" : "NO");
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+
   // 5. A stream in game (D257): the Log's live feed watched with its page; a row the mod publishes is drawn, newest first.
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, menu.lists);

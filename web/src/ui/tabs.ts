@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+// tabs.ts: which of a page's tabs are there now (protocol 1.36, D432): one shown with a topic, while that holds
+// something, as grace-view's tab_to_show has it. In game what a newly chosen row draws comes in the same moment; here it
+// comes a moment later, and until then, or WITHIN_MS at most, the tabs stay as they were for the row before, so that
+// nothing jumps, and a page just opened draws none of them rather than the wrong one.
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { Page } from "../protocol.ts";
+import { holdsSomething } from "../model/member.ts";
+import { useLiveTopic } from "./components.tsx";
+import { topicFor, useSession } from "./context.ts";
+import type { Follow } from "./context.ts";
+
+const WITHIN_MS = 250;
+const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;  // a page's tabs, at most (protocol.toml): a hook for each
+
+export interface TabsNow {
+  /** The tabs that are there, by their place in the page's. */
+  there: readonly number[];
+  /** The one shown: the one wanted if it is there, else the first; null while none is. */
+  shown: number | null;
+}
+
+/** Whether what `key` names has had its moment to come: WITHIN_MS with nothing of this view's still waiting to be sent,
+ * for a page's watches go at the protocol's pace (D203). True at once for a null key. */
+export function usePassed(key: string | null): boolean {
+  const session = useSession();
+  const [passed, setPassed] = useState<string | null>(null);
+  useEffect(() => {
+    if (key === null) {
+      return undefined;
+    }
+    let waited = false;
+    const look = () => {
+      if (waited && !session.sending()) {
+        setPassed(key);
+        return;
+      }
+      waited = !session.sending();
+      timer = setTimeout(look, WITHIN_MS);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    look();
+    return () => clearTimeout(timer);
+  }, [key]);
+  return key === null || passed === key;
+}
+
+export function useTabs(space: string, page: Page | undefined, follow: Follow, wanted: number): TabsNow {
+  const tabs = page !== undefined && page.flow === undefined ? page.tabs ?? [] : [];
+  const topics = SLOTS.map((i) => topicFor(follow, tabs[i]?.shown_with?.topic, null));
+  const data = SLOTS.map((i) => useLiveTopic(space, topics[i], page?.live === true));
+  const at = `${space}/${page?.id ?? ""}`;
+  const waits = tabs.some((_, i) => topics[i] !== undefined && data[i] === undefined);
+  const passed = usePassed(waits ? `${at}\u0000${topics.join("\u0000")}` : null);
+  const before = useRef<{ at: string; there: Map<string, boolean> }>({ at: "", there: new Map() });
+  if (before.current.at !== at) {
+    before.current = { at, there: new Map() };
+  }
+  let unknown = false;
+  const there: number[] = [];
+  tabs.forEach((tab, i) => {
+    const with_ = tab.shown_with;
+    let here = with_ === undefined;
+    if (with_ !== undefined && topics[i] !== undefined) {
+      const now = data[i];
+      if (now === undefined && !passed) {
+        unknown ||= !before.current.there.has(tab.id);
+        here = before.current.there.get(tab.id) === true;
+      } else {
+        const body = now?.kind === "state" ? now.body : undefined;
+        here = holdsSomething(with_.field !== undefined ? body?.[with_.field] : body);
+        before.current.there.set(tab.id, here);
+      }
+    }
+    if (here) {
+      there.push(i);
+    }
+  });
+  if (unknown) {
+    return { there: [], shown: null };
+  }
+  return { there, shown: there.includes(wanted) ? wanted : there[0] ?? null };
+}

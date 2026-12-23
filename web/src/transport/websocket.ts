@@ -366,6 +366,10 @@ export class WebSocketTransport implements Transport {
     return new TextEncoder().encode(text).length <= LIMITS.frameFromPage ? text : null;
   }
 
+  sending(): boolean {
+    return this.queue.length > 0;
+  }
+
   subscribe(space: string, topic: string, since?: number): number {
     const id = this.nextSub++;
     if (this.subs.size >= LIMITS.subscriptions) {
