@@ -104,10 +104,14 @@ TestSpace::~TestSpace() {
 }
 
 void TestSpace::hold(bool on) {
-  std::lock_guard lock(mutex_);
+  std::unique_lock lock(mutex_);
   held_ = on;
+  looked_away_ = false;
   woken_ = true;
   wake_.notify_all();
+  if (on) {
+    wake_.wait(lock, [this] { return looked_away_ || stop_; });  // a look under way is over first
+  }
 }
 
 void TestSpace::set_on_command(std::function<void(const SpaceEvent&)> handler) {
@@ -187,6 +191,8 @@ void TestSpace::run() {
       }
       woken_ = false;
       if (held_) {
+        looked_away_ = true;
+        wake_.notify_all();
         continue;
       }
       handler = on_command_;
