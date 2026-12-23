@@ -2346,6 +2346,32 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a tag's words are never cut in two on a phone (D407)", async () => {
+    const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    for (const r of (demo.topics["lantern.signals"] as { rows: JsonObject[] }).rows) {
+      r.kind = "Conversation";
+    }
+    const { page, close } = await fresh(spaces, { width: 430, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.log");
+      await page.locator("[data-drawer='s2']").waitFor();
+      for (let width = 430; width >= 320; width -= 10) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(80);
+        const lines = await page.evaluate(() => {
+          const words = document.createRange();
+          words.selectNodeContents(document.querySelector(".table--opens .tag--cell")!);
+          return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size;
+        });
+        assert.equal(lines, 1, `at ${width}`);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `at ${width}`);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("an open row's document never widens its table, and stays its own as rows come before it (D405)", async () => {
     const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
     const demo = spaces.find((s) => s.pages.space === "demo")!;

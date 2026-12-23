@@ -588,7 +588,9 @@ named by `GRACE_SPACE_DIR` (its `pages.json`, `settings.json` and `topics.json` 
 of its pages and tabs; `GRACE_SPACE_INCREMENT` names the increment it registers (0.2 without it). `GRACE_SHOTS_WHOLE=1`
 saves all of each page, frame after frame down it; `GRACE_SHOTS_SIZE` ("1280x800") is the window's size;
 `GRACE_SHOTS_ONLY` names one page; `GRACE_SHOTS_PRESS` ("DDDE") presses keys on each page first: D, U, L and R for the
-arrows, E for Enter (D399). It is for look reviews of a mod's pages in game, with invented fixtures only.
+arrows, E for Enter (D399); `GRACE_SHOTS_PAD=1` walks by an XInput pad, its hints and rows with it, and
+`GRACE_SHOTS_SCALE` ("1.35") is the menu size it starts with, a Steam Deck's (D406). It is for look reviews of a mod's
+pages in game, with invented fixtures only.
 
 The game reads its keyboard and mouse through DirectInput and its pads through XInput, as the game does (EldenNet ER02
 §7.2). The input checks inject keys and mouse input with `SendInput`, which Wine hands to DirectInput through its

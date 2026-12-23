@@ -694,6 +694,7 @@ ul, ol {
   z-index: 0;
   top: var(--size-row-head);  /* the labels' own height, once measured */
   height: 0;
+  contain: inline-size;  /* nor does it widen its table */
 }
 
 .open-line__bar {
@@ -3622,6 +3623,12 @@ ol.doc__list {
 
   .table .tag--cell, .table--opens > tbody > tr:not(.table__drawer) > td {
     white-space: normal;
+  }
+
+  /* A tag's words go on to a second line, but none is cut in two while the row has room for it: it counts towards its
+     column's least width, as the words beside it don't (D407). */
+  .table .tag--cell {
+    overflow-wrap: break-word;
   }
 
   .table__below-part {

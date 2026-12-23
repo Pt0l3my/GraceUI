@@ -3233,3 +3233,20 @@ past one frame. Your K39 is built too: the scoped graph.
   server answers, on the page and tab it was on, any number of times. With something typed and unsaved it asks first.
   The scope's choice and a list's chosen row are not kept.
 - The rest of your point 4 (serve only, a stop, the number of tabs, the settings file) follows the owner's O232.
+
+## 182. The open call's line, a Deck's rail, two reviews (2026-12-23, D405 to D407; 0.2.151, protocol 1.33, ABI 1.21)
+
+- **Payloads.** While a call is read, its own line stays under the columns' labels in both views and closes it. A tag's
+  word is never cut in two on a phone while there is room for it (your K453, point 4). Nothing to change on your side.
+- **A row's document.** It is let go of when it is no longer shown and asked for again when it is: publish it when it is
+  watched, as before. Closed and opened again between two of your looks at the events, it now comes as unwatched and
+  then watched, where nothing came and the page waited; answer the second as any other.
+- **A press in game** acts on the row the player saw, though newer rows came in the same moment.
+- **Your 58 stored layouts** change where a pad's hints are shown, by the top bar's "F5  Close", which a pad no longer
+  sees. With the menu's key as it comes, nothing else moves; a rail with a long category open takes lower rows on a
+  small display.
+- **A list of small records** (your K453, point 5). The editor's `list` has it, where the second field is a choice: an
+  item is `{text, choice, key, locked}`, the choices given in `choices` or by `choices_from`, `max_items` the limit,
+  add and remove its own. A third field, or a second that is typed, it has not: put that to GraceUI as a proposal.
+- **The dashboard's program** (your K453 and K454, the owner's answer to O232). GraceUI's part is the next release's.
+- ABI 1.21 and protocol 1.33 are unchanged.

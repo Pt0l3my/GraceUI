@@ -72,7 +72,8 @@ On the block:
 - `row_detail`: what a row opens under it (1.33, D400): `{family = "signal", key = "id"}` names a family of your
   topics and the row's member that holds the family's key. Pressing a row, anywhere on its line, opens that member's
   document (`{title, blocks}`, below) across the card; its title is not drawn, for the row says it. The member is
-  watched only while its row is open, one row at a time, so publish it when it is watched and not before. Such a
+  watched only while its row is open, one row at a time, so publish it when it is watched and not before; closed and
+  opened again, it is asked for anew. While it is read its row's line stays under the labels and closes it. Such a
   table's rows are a line each, 36 px: put what tells them apart first, keep every value short, and give the page
   no master list. Columns with no room go into the opened row, on one line above the document. For a long list with a
   long body behind each row (calls, letters, reports) this reads better than a master list, whose rows have room for a
