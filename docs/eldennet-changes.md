@@ -3300,7 +3300,7 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
 - The page data builds with `--minor 34`, and an older GraceUI refuses it (D331).
 - ABI 1.22 is unchanged.
 
-## 185. The C++ wrapper's poll with the game closed (2026-12-23, D411; 0.2.154, protocol 1.34, ABI 1.22)
+## 185. The game closed: the wrapper's poll and the shared settings file (2026-12-23, D411 to D413; 0.2.154, protocol 1.34, ABI 1.22)
 
 - Your K471 (2): `graceui_sys.hpp`'s `Api::poll` asked for hotkeys alone, and with no game there are none. It asks for
   hotkeys or pages now. Your own way, asking the table, does the same; keep it or go back to the wrapper. It is the
