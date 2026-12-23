@@ -3305,3 +3305,5 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
 - Your K471 (2): `graceui_sys.hpp`'s `Api::poll` asked for hotkeys alone, and with no game there are none. It asks for
   hotkeys or pages now. Your own way, asking the table, does the same; keep it or go back to the wrapper. It is the
   header alone: a GraceUI from 0.2.152 needs nothing new for it.
+- **A question under its button** (D412). In game what a `confirm` asks stands on the button's side, and in a page's
+  header on the description's line where both fit. Only a stored layout with a question open would show it.

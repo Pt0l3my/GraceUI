@@ -6954,6 +6954,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const TextField wrapped(words, words.size() + 4);
       return wrapped.wrap(w, [&c, role](std::string_view run) { return c.width(run, role); }).size();
     };
+    // What a button pressed once asks (D410): on the button's side, the right, where it fits on a line (D412); else
+    // wrapped from the left.
+    const auto draw_asked = [&c, &draw_wrapped](std::string_view words, float x, float y, float w) {
+      const float words_w = std::ceil(c.width(words, TypeRole::ui_sm));
+      const bool line = words_w <= w && words.find('\n') == std::string_view::npos;
+      return draw_wrapped(words, TypeRole::ui_sm, line ? x + w - words_w : x, y, line ? words_w : w, Colour::ink_hi);
+    };
     // Code in the mono face, its line breaks kept and each line wrapped to `w` (D332): a tab is four spaces and any other
     // control a space; what follows a break is drawn `indent` in, so that no wrapped line passes for a line of its own.
     const auto wrap_code = [&c](std::string_view text, float w, float indent, CodeWrap& into) {
@@ -7746,6 +7753,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     y += std::round(line_height(TypeRole::display_lg, s) + 4 * s);
     // Its description, wrapped to the page's width (D261).
+    const float described = y;
     y += std::max(draw_wrapped(page.description, TypeRole::ui_sm, x0, y, content_w, Colour::ink_mute),
                   std::round(line_height(TypeRole::ui_sm, s)));
     // A header action the space refused: its words under the description, as the browser's notice (D278); and what one
@@ -7754,10 +7762,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     for (auto at = refusals_.lower_bound("action:"); at != refusals_.end() && at->first.rfind("action:", 0) == 0; ++at) {
       action_said = at->second;
     }
-    if (const bool asks = !action_asks.empty(); asks || !action_said.empty()) {
+    if (const bool asks = !action_asks.empty(); asks && y - described <= std::round(line_height(TypeRole::ui_sm, s)) &&
+                                                c.width(page.description, TypeRole::ui_sm) + std::round(32 * s) +
+                                                        c.width(action_asks, TypeRole::ui_sm) <= content_w) {
+      draw_asked(action_asks, x0, described, content_w);  // beside the description, so that nothing moves (D412)
+    } else if (asks || !action_said.empty()) {
       y += std::round(4 * s);
-      y += draw_wrapped(asks ? action_asks : action_said, TypeRole::ui_sm, x0, y, content_w,
-                        asks ? Colour::ink_hi : Colour::rot);
+      y += asks ? draw_asked(action_asks, x0, y, content_w)
+                : draw_wrapped(action_said, TypeRole::ui_sm, x0, y, content_w, Colour::rot);
     }
     y += std::round(12 * s);
     c.line(x0, y, content_w, Colour::rule_strong);
@@ -9220,8 +9232,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       y += std::round(head_h + 4 * s);
       if (!asks.empty() || !said.empty()) {  // what it asks, else the space's reason, under the head (§5.7, D410)
-        y += draw_wrapped(asks.empty() ? said : asks, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad,
-                          asks.empty() ? Colour::rot : Colour::ink_hi);
+        y += asks.empty() ? draw_wrapped(said, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad, Colour::rot)
+                          : draw_asked(asks, x0 + card_pad, y, content_w - 2 * card_pad);
       }
       if (section.description) {
         // Wrapped to the card (D260), as D251's preview fields are.
@@ -10697,7 +10709,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               y += row.h;
               const auto said = refusal != refusals_.end() ? refusal : refusals_.find(row_refusal_id);
               if (!row_asks.empty()) {
-                y += draw_wrapped(row_asks, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::ink_hi);
+                y += draw_asked(row_asks, row.x, y - std::round(8 * s), row.w);
               } else if (said != refusals_.end()) {  // the space's reason, under its row (§5.7)
                 y += draw_wrapped(said->second, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::rot);
               }

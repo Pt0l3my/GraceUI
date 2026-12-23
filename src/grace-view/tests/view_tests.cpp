@@ -5068,6 +5068,17 @@ TEST_CASE("a header switch with words to confirm asks them before it is turned o
   CHECK(press(view, Key::activate).kind == Action::Kind::none);  // the first press asks, its words under the page's
   CHECK(shows(laid_out(view), "Press again to confirm"));
   CHECK(shows(laid_out(view), kWords));
+  // Beside the page's description where both fit on its line, and nothing moves; under it in a narrow window (D412).
+  DisplayList list;
+  const auto top_of = [&](float width, std::string_view words) {
+    view.layout(Viewport{width, 1080, 1.0f}, test::fonts(), list);
+    const Item* item = item_with(list, words);
+    REQUIRE(item != nullptr);
+    return item->rect.y;
+  };
+  const std::string about = "The lantern at a glance: its flame, its oil and its last trim.";
+  CHECK(top_of(1920, kWords) == top_of(1920, about));
+  CHECK(top_of(800, kWords) > top_of(800, about));
   press(view, Key::down);  // another key lets the question go
   CHECK_FALSE(shows(laid_out(view), kWords));
   REQUIRE(up_to(view, "action:hush"));
@@ -5106,6 +5117,14 @@ TEST_CASE("what a confirmation asks is read in game: under a section's head and 
   CHECK_FALSE(shows(laid_out(view), kAll));
   press(view, Key::activate);
   CHECK(shows(laid_out(view), kOne));
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Item* asked = item_with(list, kOne);
+  const Item* button = item_with(list, "Press again to confirm");
+  REQUIRE(asked != nullptr);
+  REQUIRE(button != nullptr);
+  CHECK(asked->rect.right() > button->rect.x);  // on the button's side, under it (D412)
+  CHECK(asked->rect.y > button->rect.y);
   press(view, Key::back);  // the question alone is let go, and the page is as it was
   CHECK(view.focused() == "row:lantern.keepers/k1/dismiss");
   CHECK_FALSE(shows(laid_out(view), kOne));
