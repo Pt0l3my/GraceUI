@@ -917,7 +917,6 @@
         "key": "id",
         "detail": "lantern.guide",
         "label": "Guides",
-        "group": "part",
         "empty": "No guide is written yet.",
         "none": "Choose a guide to read it.",
         "filter_bar": {
@@ -934,7 +933,8 @@
             ],
             "label": "Find a guide"
           }
-        }
+        },
+        "group": "part"
       }
     },
     {

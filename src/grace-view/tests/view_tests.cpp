@@ -3842,109 +3842,6 @@ TEST_CASE("a document in game: its blocks drawn, a link to a listed guide a stop
   CHECK(view.chosen() == "oil");
 }
 
-TEST_CASE("a master list under headings: its rows together, the choice moving over them as over any list (1.34, D409)") {
-  PageView view = loaded("demo", "demo.handbook");
-  Json guides = Json::object({{"columns", kGuides["columns"]}, {"rows", Json::array()}});
-  for (int i = 0; i < 40; ++i) {  // the parts taken in turn, so that the headings bring them together
-    guides["rows"].push_back({{"id", "g" + std::to_string(i)}, {"title", "Guide " + std::to_string(i)},
-                              {"headings", "Something"}, {"part", i % 2 == 0 ? "Every evening" : "Bad weather"},
-                              {"about", Json::array({i % 4 == 0 ? "Flame" : "Glass", "Stores"})}});
-  }
-  guides["rows"][39]["part"] = "";  // in no part: no heading over it
-  view.set_topic("lantern.guides", guides);
-  DisplayList list;
-  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
-  lay();
-  const auto shown = [&](std::string_view words) {
-    const Item* item = item_with(list, words);
-    return item != nullptr ? item->rect.y : -1.0f;
-  };
-  CHECK(shown("Every evening") > 0);
-  CHECK(shown("Every evening") < shown("Guide 0"));
-  CHECK(shown("Guide 0") < shown("Guide 2"));
-  CHECK(item_with(list, "Guide 1") == nullptr);  // its part begins after twenty rows, out of the list's sight
-  // Down the whole list: every row once, in the order they stand, each in sight as it is chosen, its heading with the
-  // first of a part.
-  REQUIRE(move_to(view, "item:lantern.guides/g0"));
-  std::vector<std::string> order;
-  for (int i = 0; i < 60; ++i) {
-    lay();
-    const std::string at = view.focused();
-    REQUIRE(at.rfind("item:lantern.guides/g", 0) == 0);
-    if (!order.empty() && order.back() == at) {
-      break;
-    }
-    order.push_back(at);
-    const PageView::Bounds row = view.bounds_of(at);
-    REQUIRE(row.row.h > 40);  // whole in the list's frame
-    if (at == "item:lantern.guides/g1") {
-      CHECK(shown("Bad weather") > 0);
-      CHECK(shown("Bad weather") < row.row.y);
-      CHECK(shown("Bad weather") > row.row.y - 40);
-    }
-    press(view, Key::down);
-  }
-  REQUIRE(order.size() == 40);
-  CHECK(order[1] == "item:lantern.guides/g2");
-  CHECK(order[20] == "item:lantern.guides/g1");
-  CHECK(order[39] == "item:lantern.guides/g39");
-  CHECK(view.chosen() == "g39");
-  // Its filter offers each value of the lists once, and keeps the rows that hold the one chosen.
-  for (int i = 0; i < 60 && view.focused() != "filter:master:lantern.guides/f0"; ++i) {
-    press(view, Key::up);
-  }
-  REQUIRE(view.focused() == "filter:master:lantern.guides/f0");
-  press(view, Key::right);  // All, then Flame
-  lay();
-  CHECK(item_with(list, "Flame") != nullptr);
-  CHECK(item_with(list, "Bad weather") == nullptr);  // no row of it holds a flame, so its heading goes with them
-  CHECK(item_with(list, "Guide 0") != nullptr);
-  CHECK(item_with(list, "Guide 2") == nullptr);
-  CHECK(item_with(list, "Guide 4") != nullptr);
-}
-
-TEST_CASE("a document's link to a row of another page's list opens it there; to no such page, its words (1.34, D409)") {
-  const auto guide = [](const char* page) {
-    return Json{{"title", "Lighting the lamp"}, {"blocks", Json::array({Json{{"paragraph", Json::array({
-        Json{{"text", "Ask at "}}, Json{{"text", "the old crane"}, {"doc", "old-crane"}, {"page", page}}})}}})}};
-  };
-  const Json lamps = Json::parse(R"({"columns": [{"id": "name", "label": "Lamp"}, {"id": "place", "label": "Where"}],
-    "rows": [{"id": "harbour-mouth", "name": "Harbour mouth", "place": "West", "along_m": 1},
-             {"id": "old-crane", "name": "Old crane", "place": "East", "along_m": 2}]})");
-  PageView view = loaded("demo", "demo.handbook");
-  view.set_topic("lantern.guides", kGuides);
-  view.set_topic("lantern.guide/lighting", guide("demo.lamps"));
-  laid_out(view);
-  press(view, Key::right);
-  REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
-  const Action went = press(view, Key::activate);
-  CHECK(went.kind == Action::Kind::opened_page);
-  CHECK(view.page() == "demo.lamps");
-  CHECK(view.chosen().empty());  // its list has not come
-  view.set_topic("lantern.lamps", lamps);
-  CHECK(view.chosen() == "old-crane");
-  // The list there already, and a search left on that would hide the row: every row shows again.
-  REQUIRE(view.open("demo.lamps"));
-  REQUIRE(move_to(view, "item:lantern.lamps/harbour-mouth"));
-  CHECK(view.chosen() == "harbour-mouth");
-  REQUIRE(view.open("demo.handbook"));
-  laid_out(view);
-  press(view, Key::right);
-  REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
-  press(view, Key::activate);
-  CHECK(view.chosen() == "old-crane");
-  // A page the space has not, or one with no list: plain words, and nothing to focus.
-  for (const char* page : {"demo.nowhere", "demo.keepers"}) {
-    CAPTURE(page);
-    PageView plain = loaded("demo", "demo.handbook");
-    plain.set_topic("lantern.guides", kGuides);
-    plain.set_topic("lantern.guide/lighting", guide(page));
-    CHECK(laid_out(plain).find("the old crane") != std::string::npos);
-    press(plain, Key::right);
-    CHECK_FALSE(move_to(plain, "link:lantern.guide/lighting/0"));
-  }
-}
-
 namespace {
 
 // The text items of `list` whose words lie in `whole`, in drawing order, with their left edge.
@@ -5335,6 +5232,109 @@ TEST_CASE("a document's word wider than its line breaks, and a link in a row's d
   }
   CHECK(joined.find(address) != std::string::npos);  // all of it, no character cut in two
   CHECK(dusk);
+}
+
+TEST_CASE("a master list under headings: its rows together, the choice moving over them as over any list (1.34, D409)") {
+  PageView view = loaded("demo", "demo.handbook");
+  Json guides = Json::object({{"columns", kGuides["columns"]}, {"rows", Json::array()}});
+  for (int i = 0; i < 40; ++i) {  // the parts taken in turn, so that the headings bring them together
+    guides["rows"].push_back({{"id", "g" + std::to_string(i)}, {"title", "Guide " + std::to_string(i)},
+                              {"headings", "Something"}, {"part", i % 2 == 0 ? "Every evening" : "Bad weather"},
+                              {"about", Json::array({i % 4 == 0 ? "Flame" : "Glass", "Stores"})}});
+  }
+  guides["rows"][39]["part"] = "";  // in no part: no heading over it
+  view.set_topic("lantern.guides", guides);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  lay();
+  const auto shown = [&](std::string_view words) {
+    const Item* item = item_with(list, words);
+    return item != nullptr ? item->rect.y : -1.0f;
+  };
+  CHECK(shown("Every evening") > 0);
+  CHECK(shown("Every evening") < shown("Guide 0"));
+  CHECK(shown("Guide 0") < shown("Guide 2"));
+  CHECK(item_with(list, "Guide 1") == nullptr);  // its part begins after twenty rows, out of the list's sight
+  // Down the whole list: every row once, in the order they stand, each in sight as it is chosen, its heading with the
+  // first of a part.
+  REQUIRE(move_to(view, "item:lantern.guides/g0"));
+  std::vector<std::string> order;
+  for (int i = 0; i < 60; ++i) {
+    lay();
+    const std::string at = view.focused();
+    REQUIRE(at.rfind("item:lantern.guides/g", 0) == 0);
+    if (!order.empty() && order.back() == at) {
+      break;
+    }
+    order.push_back(at);
+    const PageView::Bounds row = view.bounds_of(at);
+    REQUIRE(row.row.h > 40);  // whole in the list's frame
+    if (at == "item:lantern.guides/g1") {
+      CHECK(shown("Bad weather") > 0);
+      CHECK(shown("Bad weather") < row.row.y);
+      CHECK(shown("Bad weather") > row.row.y - 40);
+    }
+    press(view, Key::down);
+  }
+  REQUIRE(order.size() == 40);
+  CHECK(order[1] == "item:lantern.guides/g2");
+  CHECK(order[20] == "item:lantern.guides/g1");
+  CHECK(order[39] == "item:lantern.guides/g39");
+  CHECK(view.chosen() == "g39");
+  // Its filter offers each value of the lists once, and keeps the rows that hold the one chosen.
+  for (int i = 0; i < 60 && view.focused() != "filter:master:lantern.guides/f0"; ++i) {
+    press(view, Key::up);
+  }
+  REQUIRE(view.focused() == "filter:master:lantern.guides/f0");
+  press(view, Key::right);  // All, then Flame
+  lay();
+  CHECK(item_with(list, "Flame") != nullptr);
+  CHECK(item_with(list, "Bad weather") == nullptr);  // no row of it holds a flame, so its heading goes with them
+  CHECK(item_with(list, "Guide 0") != nullptr);
+  CHECK(item_with(list, "Guide 2") == nullptr);
+  CHECK(item_with(list, "Guide 4") != nullptr);
+}
+
+TEST_CASE("a document's link to a row of another page's list opens it there; to no such page, its words (1.34, D409)") {
+  const auto guide = [](const char* page) {
+    return Json{{"title", "Lighting the lamp"}, {"blocks", Json::array({Json{{"paragraph", Json::array({
+        Json{{"text", "Ask at "}}, Json{{"text", "the old crane"}, {"doc", "old-crane"}, {"page", page}}})}}})}};
+  };
+  const Json lamps = Json::parse(R"({"columns": [{"id": "name", "label": "Lamp"}, {"id": "place", "label": "Where"}],
+    "rows": [{"id": "harbour-mouth", "name": "Harbour mouth", "place": "West", "along_m": 1},
+             {"id": "old-crane", "name": "Old crane", "place": "East", "along_m": 2}]})");
+  PageView view = loaded("demo", "demo.handbook");
+  view.set_topic("lantern.guides", kGuides);
+  view.set_topic("lantern.guide/lighting", guide("demo.lamps"));
+  laid_out(view);
+  press(view, Key::right);
+  REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
+  const Action went = press(view, Key::activate);
+  CHECK(went.kind == Action::Kind::opened_page);
+  CHECK(view.page() == "demo.lamps");
+  CHECK(view.chosen().empty());  // its list has not come
+  view.set_topic("lantern.lamps", lamps);
+  CHECK(view.chosen() == "old-crane");
+  // The list there already, and a search left on that would hide the row: every row shows again.
+  REQUIRE(view.open("demo.lamps"));
+  REQUIRE((view.focused() == "item:lantern.lamps/harbour-mouth" || up_to(view, "item:lantern.lamps/harbour-mouth")));
+  CHECK(view.chosen() == "harbour-mouth");
+  REQUIRE(view.open("demo.handbook"));
+  laid_out(view);
+  press(view, Key::right);
+  REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
+  press(view, Key::activate);
+  CHECK(view.chosen() == "old-crane");
+  // A page the space has not, or one with no list: plain words, and nothing to focus.
+  for (const char* page : {"demo.nowhere", "demo.keepers"}) {
+    CAPTURE(page);
+    PageView plain = loaded("demo", "demo.handbook");
+    plain.set_topic("lantern.guides", kGuides);
+    plain.set_topic("lantern.guide/lighting", guide(page));
+    CHECK(laid_out(plain).find("the old crane") != std::string::npos);
+    press(plain, Key::right);
+    CHECK_FALSE(move_to(plain, "link:lantern.guide/lighting/0"));
+  }
 }
 
 TEST_CASE("the top's end names the menu's own key as the player set it, and none to a pad (D406)") {

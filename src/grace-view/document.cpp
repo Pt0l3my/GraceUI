@@ -162,7 +162,8 @@ std::optional<DocBlock> block_of(const Json& b) {
       }
       out.kind = DocBlock::Kind::quote;
       out.text = quote.get<std::string>();
-      out.spans.push_back(DocSpan{out.text, DocSpan::Style::plain, {}, {}});  // one plain span, wrapped as a paragraph
+      // One plain span, wrapped as a paragraph.
+      out.spans.push_back(DocSpan{out.text, DocSpan::Style::plain, {}, {}, {}});
       if (b.contains("by")) {
         const Json& by = b["by"];
         if (!by.is_string() || by.get_ref<const std::string&>().empty() || chars(by.get<std::string>()) > kDocMaxBy ||

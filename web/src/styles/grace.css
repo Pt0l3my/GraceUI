@@ -2199,7 +2199,7 @@ ol.doc__list {
 }
 
 .filter-bar__count, .filter-bar__none {
-  margin: 0 0 var(--space-8);
+  margin: 0 var(--space-12) var(--space-8);  /* under the filters, whose words stand as far in */
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
   color: var(--ink-mute);

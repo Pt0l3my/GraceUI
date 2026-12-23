@@ -235,10 +235,17 @@ page demo.handbook:
   Handbook
   The keeper's handbook: how to light, feed and keep the lamps.
   GUIDES
+  About
+  All
+  Flame
+  Glass
+  Stores
+  EVERY EVENING
   Lighting the lamp
   Before dusk · The match · Trimming
   Oil
   Which oil · Storing it
+  BAD WEATHER
   Keeping a lamp in a storm
   Wind · Rain · When to shutter
   GUIDE
@@ -696,10 +703,17 @@ page demo.handbook:
   Handbook
   The keeper's handbook: how to light, feed and keep the lamps.
   GUIDES
+  About
+  All
+  Flame
+  Glass
+  Stores
+  EVERY EVENING
   Lighting the lamp
   Before dusk · The match · Trimming
   Oil
   Which oil · Storing it
+  BAD WEATHER
   Keeping a lamp in a storm
   Wind · Rain · When to shutter
   GUIDE
@@ -1241,10 +1255,17 @@ page demo.handbook:
   Handbook
   The keeper's handbook: how to light, feed and keep the lamps.
   GUIDES
+  About
+  All
+  Flame
+  Glass
+  Stores
+  EVERY EVENING
   Lighting the lamp
   Before dusk · The match · Trimming
   Oil
   Which oil · Storing it
+  BAD WEATHER
   Keeping a lamp in a storm
   Wind · Rain · When to shutter
   GUIDE
