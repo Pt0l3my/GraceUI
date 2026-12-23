@@ -3378,3 +3378,24 @@ least; one that uses none has nothing to do.
   (D428). It lands now; nothing to change on your side. Your Home's Pause AI, dark on dark while it was on, is gold.
 - **Your stored layouts** change only where you use one of the three, or where a fact's label or a check's detail had been
   cut: both wrap now.
+
+## 190. A list page that also has a journey to choose (2026-12-23, D429 to D433; 0.2.159, protocol 1.36, ABI 1.22)
+
+For Named NPCs with Playthrough in it (your ESG6, the owner's O239), under the names you proposed. A space that uses one
+of them builds with `--minor 36` and names GraceUI 0.2.159 as its least.
+
+- **What a family follows** (D429): `of = "both"` on `met`, whose members are `met/<journey>.<name>`; `of = "row"` on
+  `named` and on `profiles`. A journey's id has no dot.
+- **An earlier journey** (D430) greys the page but not a block of the row's own: the profile's editor stays open. That
+  needs `of = "row"` written out, for a list's detail without it is greyed as before.
+- **No journey yet** (D431): `master.unscoped`, a plain state topic with the same keys. Publish the journeys' topic with
+  no choices when there are none, rather than nothing: the plain list is there at once then, and after a quarter of a
+  second otherwise.
+- **A tab with nothing in it** (D432): `shown_with = { topic, field }`. `{}` for a member takes its tab away. Publish a
+  watched member even when there is nothing of it, as `{}`: the strip stays as it was for a quarter of a second while it
+  waits for one that never comes.
+- **A switch in a table** drawn from a family's member did nothing in game (D429). It turns now; nothing to change on
+  your side.
+- **Your stored layouts** change once more, by a few px, wherever a sentence, a statement or an empty block's words stand
+  (D433).
+- **The hint "Not available now"** no longer stands on a read-only page's list rows, filters and links, which act as ever.
