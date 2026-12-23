@@ -970,6 +970,15 @@ struct GraceUi {
     return false;
   }
 
+  std::size_t times_logged(const char* text) const {
+    char line[200];
+    std::size_t times = 0;
+    for (std::uint32_t i = 0; log_line(i, line, sizeof line) > 0; ++i) {
+      times += std::strstr(line, text) != nullptr ? 1 : 0;
+    }
+    return times;
+  }
+
   GraceUiTestState state() const {
     GraceUiTestState out{};
     out.size = sizeof out;
@@ -5319,6 +5328,82 @@ void run_held_port(const std::wstring& dll) {
         "for (%s), its page %d",
         held.running, held.failed, waits ? "says it is tried again" : "DOES NOT SAY SO", told, took,
         server.port == port ? "yes" : "NO", page.status);
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
+}
+
+GraceUiTestMenu to_focus(Game& game, const GraceUi& grace, HWND window, const char* page, const std::string& focus,
+                         bool open);
+
+// Another port chosen while the first is held (D405): it is tried at once, its own wait told in the log anew; and an
+// anti-cheat loaded during the wait is found before the server starts, however long after the first request.
+void run_held_port_changed(const std::wstring& dll) {
+  namespace io = grace::serve::iotest;
+  io::start_client_network();
+  const std::uint16_t port = io::free_port();
+  std::optional<io::PortHolder> first(port);
+  const std::uint16_t other = io::free_port();
+  std::optional<io::PortHolder> second(other);
+  if (!first->held() || !second->held() || port == other) {
+    fatal("held port: two ports could not be held");
+  }
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", std::to_wstring(port).c_str());
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  GraceUiSpaceDesc desc{};
+  desc.size = sizeof desc;
+  desc.views = GRACEUI_VIEW_BROWSER;  // the menu shows GraceUI's own pages
+  desc.version = GRACEUI_VERSION_PACK(1, 0, 0);
+  desc.pages = space.pages.data();
+  desc.pages_length = space.pages.size();
+  desc.settings = space.settings.data();
+  desc.settings_length = space.settings.size();
+  desc.increment = "0.2";
+  desc.increment_length = 3;
+  const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &desc);
+  constexpr const char* kAgain = "it is tried again every few seconds";
+  const auto until_said = [&](std::size_t times) {
+    const ULONGLONG from = GetTickCount64();
+    while (grace.times_logged(kAgain) < times && GetTickCount64() - from < 10000) {
+      frames(game, 1);
+      Sleep(20);
+    }
+    return grace.times_logged(kAgain);
+  };
+  const std::size_t once = until_said(1);
+  const GraceUiTestMenu on = to_focus(game, grace, game.window(), "graceui.browser", "setting:dashboard.port", true);
+  const std::size_t before = grace.times_logged(kAgain);
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", std::to_wstring(other).c_str());
+  press(game.window(), VK_RIGHT, 0x4D);  // one port up
+  const std::size_t twice = until_said(2);
+  const std::string kept = grace.setting("dashboard.port");
+  // An anti-cheat comes before the port is let go: its module is found by the check before the start.
+  grace.set_anti_cheat_names(L"grace-harness", nullptr);
+  first.reset();
+  second.reset();
+  bool ran = false;
+  const ULONGLONG freed = GetTickCount64();
+  while (!ran && GetTickCount64() - freed < 7000 && !grace.logged("GraceUI's module re-check found an anti-cheat")) {
+    frames(game, 1);
+    Sleep(20);
+    ran = grace.server().running != 0;
+  }
+  frames(game, 30);
+  ran = ran || grace.server().running != 0;
+  const bool closed = grace.logged("GraceUI's module re-check found an anti-cheat: the browser view is closed for the "
+                                   "rest of the session");
+  check(registered == GRACEUI_OK && once == 1 && std::string_view(on.focused) == "setting:dashboard.port" &&
+            before == 1 && twice == 2 && kept == "8643" && !ran && closed,
+        "held port: another one tried at once, and an anti-cheat found before a late start",
+        "held: said %zu times; the port changed on %s to %s: said %zu times; let go with this program's module an "
+        "anti-cheat's: the server %s, the log %s",
+        before, on.focused, kept.c_str(), twice, ran ? "RAN" : "never ran", closed ? "says why" : "DOES NOT SAY WHY");
   SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
 }
 
@@ -15339,6 +15424,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"held-port") {
     std::printf("-- scenario: the browser view's port held by another program, then let go (D403)\n");
     run_held_port(dll);
+  } else if (scenario == L"held-port-changed") {
+    std::printf("-- scenario: another port chosen while one is held, and an anti-cheat before a late start (D405)\n");
+    run_held_port_changed(dll);
   } else if (scenario == L"heap-guard") {
     std::printf("-- scenario: the test build's heap guard (D235)\n");
     run_heap_guard(dll);
@@ -15444,6 +15532,7 @@ int wmain(int argc, wchar_t** argv) {
       run(L"pairing", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // G9: the app's page
       run(L"free-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D234
       run(L"held-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D403
+      run(L"held-port-changed", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D405
       run(L"hello-space", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D283
       // whole-folder and half-copied (U9, D335): GraceUI from a copy of the build's GraceUI folder, whole, then with a
       // font changed (its size kept) and NOTICE.txt gone.

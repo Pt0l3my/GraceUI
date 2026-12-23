@@ -824,8 +824,14 @@ TEST_CASE("a space registered after a view was welcomed: the view connects again
   WsClient ws;
   REQUIRE(ws.join(fixture.port, cookie, fixture.ticket(cookie)));
   const TestSpace late(fixture.server, builtin_description("demo"), demo_fixtures());
-  CHECK_FALSE(ws.next_of("bye").has_value());  // not a goodbye: the page waits for the server as for a lost one
-  CHECK(ws.closed(2s));
+  std::optional<WsFrame> last = ws.next(2s);
+  while (last && last->opcode != 8) {
+    CHECK(last->payload.find("\"bye\"") == std::string::npos);  // no goodbye: the page waits as for a server it lost
+    last = ws.next(2s);
+  }
+  REQUIRE(last.has_value());
+  REQUIRE(last->payload.size() >= 2);
+  CHECK(static_cast<std::uint8_t>(last->payload[0]) * 256 + static_cast<std::uint8_t>(last->payload[1]) == 1012);
   WsClient again;
   REQUIRE(again.join(fixture.port, cookie, fixture.ticket(cookie), &welcome));  // the same cookie
   REQUIRE(welcome["spaces"].size() == 2);
