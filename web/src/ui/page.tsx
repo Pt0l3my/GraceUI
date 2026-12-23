@@ -9,7 +9,7 @@ import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
 import { memberKey } from "../model/member.ts";
 import { refusalWords } from "../model/session.ts";
 import type { TopicData } from "../model/session.ts";
-import { FlowContext, GreyedContext, MapChoiceContext, MasterContext, ScopeContext, useSession } from "./context.ts";
+import { FlowContext, GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
 import type { MapChoice } from "./context.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
@@ -178,6 +178,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const session = useSession();
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
+  const silent = useSaysNothing(space, page, section);
   const [asking, setAsking] = useState<PageAction | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const status = sectionStatus(useLiveTopic(space, section.status?.topic), section.status?.field);
@@ -202,6 +203,9 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   // own buttons stand under what they are pressed for.
   const flow = page.flow !== undefined;
   const folds = !flow || section.collapsed === true;
+  if (silent) {
+    return null;
+  }
   const extras = (actions.length > 0 || status !== null) && (
     <div class={flow ? "card__extras card__extras--foot" : "card__extras"}>
       {actions.map((action) => (
@@ -267,6 +271,26 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
       )}
     </section>
   );
+}
+
+/** Whether a section is a sentence of the space's alone and there is none now, with no words of its own for that: it is
+ * not drawn, title and all, as nothing is said of what there is not (D419); as page_view.cpp's says_nothing. */
+function useSaysNothing(space: string, page: Page, section: PageSection): boolean {
+  const block = section.blocks[0];
+  const alone = page.flow === undefined && section.blocks.length === 1 && section.status === undefined &&
+    (section.actions ?? []).length === 0 && (section.advanced ?? []).length === 0 && block?.kind === "component" &&
+    block.component === "computed_sentence" && (typeof block.props?.empty !== "string" || block.props.empty === "");
+  const topic = topicFor(useContext(MasterContext), alone ? block?.topic : undefined, useContext(ScopeContext),
+                         useContext(MapChoiceContext));
+  const data = useLiveTopic(space, topic);
+  if (!alone) {
+    return false;
+  }
+  const whole = data?.kind === "state" ? data.body : undefined;
+  const field = typeof block.props?.field === "string" ? block.props.field : undefined;
+  const body = field === undefined ? whole : whole?.[field];
+  const sentence = typeof body === "object" && body !== null && !Array.isArray(body) ? body.sentence : undefined;
+  return typeof sentence !== "string" || sentence === "";
 }
 
 function RelatedCard({ space, page }: { space: string; page: Page }) {

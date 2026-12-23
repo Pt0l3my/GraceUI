@@ -247,17 +247,17 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return page.evaluate(() => getComputedStyle(document.querySelector(".table td") as Element).height);
       };
       await openFromRail(page, "lanterns", "demo.keepers");
+      assert.equal(await rowHeight(), "36px");  // compact unless the player says otherwise (D419)
+      await openFromRail(page, "graceui", "graceui.menu");
+      await page.locator("[data-row='setting:ui.menu.table_rows'] [role=radio]", { hasText: "Comfortable" }).click();
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-compact-rows"));
+      await openFromRail(page, "lanterns", "demo.keepers");
       assert.equal(await rowHeight(), "44px");
       await openFromRail(page, "graceui", "graceui.menu");
       await page.locator("[data-row='setting:ui.menu.table_rows'] [role=radio]", { hasText: "Compact" }).click();
       await page.waitForFunction(() => document.documentElement.hasAttribute("data-compact-rows"));
       await openFromRail(page, "lanterns", "demo.keepers");
       assert.equal(await rowHeight(), "36px");
-      await openFromRail(page, "graceui", "graceui.menu");
-      await page.locator("[data-row='setting:ui.menu.table_rows'] [role=radio]", { hasText: "Comfortable" }).click();
-      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-compact-rows"));
-      await openFromRail(page, "lanterns", "demo.keepers");
-      assert.equal(await rowHeight(), "44px");
       assert.deepEqual(await violations(page), []);
     } finally {
       await close();
@@ -2668,12 +2668,12 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
 
   test("a choice whose labels need more than an equal part each: a wider part, then a second row, none cut (D380)", async () => {
     const demo = space("demo");
-    const labelled = async (labels: string[]) => {
+    const labelled = async (labels: string[], width = 1440) => {
       const settings = JSON.parse(JSON.stringify(demo.settings)) as typeof demo.settings;
       const colour = settings.settings.find((s) => s.key === "lantern.colour");
       assert.ok(colour?.choices);
       colour.choices.forEach((c, i) => { c.label = labels[i] ?? c.label; });
-      const { page, close } = await fresh([space("graceui"), { ...demo, settings }]);
+      const { page, close } = await fresh([space("graceui"), { ...demo, settings }], { width, height: 900 });
       try {
         await openFromRail(page, "lanterns", "demo.behaviour");
         const parts = page.locator("[data-row='setting:lantern.colour'] .segmented__part");
@@ -2689,13 +2689,125 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     };
     const even = await labelled(["Gold", "Red", "Blue"]);
     assert.equal(new Set(even.map((p) => p.top)).size, 1);
-    assert.ok(Math.max(...even.map((p) => p.width)) - Math.min(...even.map((p) => p.width)) <= 2, "equal parts");
+    assert.ok(Math.min(...even.map((p) => p.width)) >= 60, "what is left shared among them");
     const wide = await labelled(["A warm gold flame, rather tall", "Red", "Blue"]);
     assert.equal(new Set(wide.map((p) => p.top)).size, 1);
     assert.ok(wide[0]!.width > wide[1]!.width + 20, "the long label takes what it needs");
-    const rows = await labelled(["A warm gold flame, rather tall", "A deep red flame, unsteady", "Blue"]);
-    assert.equal(new Set(rows.map((p) => p.top)).size, 2);
-    assert.deepEqual([...even, ...wide, ...rows].filter((p) => p.cut), []);
+    // More than the settings' own column holds: the control takes the room its words need, all on one row (D421).
+    const wider = await labelled(["A warm gold flame, rather tall", "A deep red flame, unsteady", "Blue"]);
+    assert.equal(new Set(wider.map((p) => p.top)).size, 1);
+    const rows = await labelled(["A warm gold flame, rather tall", "A deep red flame, unsteady", "Blue"], 390);
+    assert.ok(new Set(rows.map((p) => p.top)).size > 1);
+    assert.deepEqual([...even, ...wide, ...wider, ...rows].filter((p) => p.cut), []);
+  });
+
+  test("pages take the room they need (D419, D420, D423): facts in two columns, nothing in one line, no column without a " +
+       "word, Related side by side, no word on what takes hold at once, no strip of one tab", async () => {
+    const demo = structuredClone(space("demo"));
+    const lamps = demo.pages.pages.find((p) => p.id === "demo.lamps")!;
+    lamps.tabs = lamps.tabs!.slice(0, 1);
+    const topics = demo.topics as { [topic: string]: JsonObject };
+    const keepers = structuredClone(topics["lantern.keepers"]) as { rows: JsonObject[] };
+    keepers.rows.forEach((row) => { row.post = ""; });
+    topics["lantern.keepers"] = keepers as never;
+    const member = Object.keys(topics).find((id) => id.startsWith("lantern.lamp/"))!;
+    const facts = (n: number, value: string) => Array.from({ length: n }, (_, i) => ({ label: `Fact ${i}`, value }));
+    for (const id of Object.keys(topics)) {
+      if (id.startsWith("lantern.lamp/")) {
+        topics[id] = { ...topics[id], facts: { items: facts(6, "Short") }, sentence: "" } as never;
+      }
+    }
+    assert.ok(member);
+    const { page, close } = await fresh([space("graceui"), demo], { width: 1920, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      const kv = page.locator("main .kv").first();
+      await kv.waitFor();
+      const columns = () => kv.evaluate((e) =>
+        new Set([...e.children].map((row) => Math.round(row.getBoundingClientRect().left))).size);
+      const shape = await kv.evaluate((e) => [e.classList.contains("kv--pair"), e.children.length]);
+      assert.deepEqual(shape, [true, 6]);
+      assert.equal(await columns(), (await kv.evaluate((e) => e.getBoundingClientRect().width / 1.25)) >= 864 ? 2 : 1);
+      assert.equal(await page.locator("main [role=tablist]").count(), 0);
+      const empty = await page.locator("main .empty").first().evaluate((e) => [e.getBoundingClientRect().height / 1.25,
+        getComputedStyle(e).textAlign === "center"]);
+      assert.ok((empty[0] as number) <= 26 && empty[1] === false, `one line: ${empty.join(" ")}`);
+      // Its links on one line of the card, each name over what the page is for.
+      const related = await page.locator(".related > li").evaluateAll((els) => els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left) };
+      }));
+      if (related.length > 1) {
+        assert.equal(new Set(related.map((r) => r.top)).size, 1);
+        assert.equal(new Set(related.map((r) => r.left)).size, related.length);
+      }
+      await openFromRail(page, "lanterns", "demo.keepers");
+      await page.locator("main .table tbody tr").first().waitFor();
+      const heads = await page.locator("main .table").first().locator("th").allTextContents();
+      assert.ok(heads.includes("Keeper") && !heads.includes("Post"), heads.join(" | "));
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      await page.locator("[data-row='setting:lantern.colour']").waitFor();
+      assert.equal(await page.locator(".row__effect", { hasText: "From the next" }).count(), 0);
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(await accessibilityProblems(page), []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a flow's step is read from its top down (D422): nothing folds, a section's button under its words, no link out " +
+       "of it but on its last step; opened by itself, no ring round its title", async () => {
+    const demo = structuredClone(space("demo"));
+    const setup = (demo.topics ?? {})["lantern.setup"] as JsonObject;
+    const { page, close } = await fresh([space("graceui"),
+      { ...demo, topics: { ...demo.topics, "lantern.setup": { ...setup, step: "trim", start: true } } }]);
+    try {
+      await page.locator("main[data-page='demo.setup'] [data-step='trim'][aria-current='step']").waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === "page-title");
+      assert.equal(await page.locator("#page-title").evaluate((e) => getComputedStyle(e).outlineStyle), "none");
+      assert.equal(await page.locator("main .card__toggle").count(), 0);
+      assert.equal(await page.locator("main .card--related").count(), 0);
+      const order = await page.evaluate(() => {
+        const y = (s: string) => document.querySelector(s)!.getBoundingClientRect().top;
+        return [y("main .tiles"), y("[data-section-action='trim']"), y("[data-flow-go='next']")];
+      });
+      assert.deepEqual([...order].sort((a, b) => a - b), order);
+      host.push("demo", "lantern.setup", { ...setup, step: "flame" } as never);
+      await page.locator("[data-row='shortcut:lantern.colour']").waitFor();
+      assert.equal(await page.locator("main .lives-in").count(), 0);
+      host.push("demo", "lantern.setup", { ...setup, step: "ready" } as never);
+      await page.locator("main .card--related").waitFor();
+      assert.deepEqual(await accessibilityProblems(page), []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("an editor's choices on their fields' own lines, the shipped one in the choice itself, and Save in reach as its " +
+       "fields are read past (D424)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 600 });
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.getByRole("tab", { name: "Your notes" }).click();
+      const editor = page.locator(".editor").first();
+      await editor.locator("[data-editor-part=save]").waitFor();
+      const line = await editor.locator(".editor__field--line").first().evaluate((e) => {
+        const label = e.querySelector(".editor__label")!.getBoundingClientRect();
+        const control = e.querySelector(".field, .switch")!.getBoundingClientRect();
+        return { beside: control.left > label.right, over: control.top < label.bottom + 30 };
+      });
+      assert.deepEqual(line, { beside: true, over: true });
+      await editor.locator(".editor__field").last().evaluate((e) => e.scrollIntoView({ block: "center" }));
+      const save = editor.locator("[data-editor-part=save]");
+      const at = await save.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return { top: r.top, reached: hit === e, scrolled: scrollY > 100 };
+      });
+      assert.ok(at.top >= 0 && at.top < 60 && at.reached && at.scrolled, JSON.stringify(at));
+    } finally {
+      await close();
+    }
   });
 
   test("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end; a form's words " +
@@ -3280,10 +3392,12 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       const scope = page.locator("select[data-scope]");
       assert.equal(await scope.inputValue(), "winter");
       await scope.selectOption("autumn");
-      const autumn = "The keepers' year, a 3D graph: 1 Events, 1 People, 0 Stories, 2 Places, 0 Talks";
+      const autumn = "The keepers' year, a 3D graph: 1 Events, 1 People, 2 Places";
       await page.waitForFunction((words) => document.querySelector("canvas.graph__canvas[data-graph='year']")
         ?.getAttribute("aria-label") === words, autumn);
-      assert.equal(await page.locator(".graph__key[data-kind='talk']").getAttribute("aria-pressed"), "false");
+      // Of the kinds there is none of that season, no word (D423).
+      assert.deepEqual(await page.locator(".graph__key").evaluateAll((els) => els.map((e) => e.getAttribute("data-kind"))),
+                       ["event", "person", "place"]);
       assert.equal(await page.locator("text=Green, for the harbour mouth").count(), 0);
       assert.equal(await status(), "");
       // Back to winter: its year as it opens, nothing chosen.

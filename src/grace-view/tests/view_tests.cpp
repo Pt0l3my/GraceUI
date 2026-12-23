@@ -2777,6 +2777,7 @@ TEST_CASE("another row's detail is read from its top, and the list stays in sigh
   const PageView::Bounds row = view.bounds_of("item:lantern.lamps/lamp-1");
   REQUIRE(row.row.w > 0);  // the list is beside it still
   view.pointer(Pointer{Pointer::Kind::press, row.row.x + 10, row.row.y + 10});
+  view.set_topic("lantern.lamp/lamp-1", lamp);
   view.layout(small, test::fonts(), list);
   CHECK(view.chosen() == "lamp-1");
   CHECK(view.bounds_of("tab:lamp").row.w > 0);
@@ -5987,7 +5988,7 @@ TEST_CASE("a run of words that fits is drawn whole: the blank a wrapped line end
 TEST_CASE("a choice whose labels need more than an equal part each: a wider part, then a second row, each pressed where "
           "it is drawn (D380)") {
   const auto& demo = test::space("demo");
-  const auto laid = [&](const std::vector<std::string>& labels, PageView& view, DisplayList& list) {
+  const auto laid = [&](const std::vector<std::string>& labels, PageView& view, DisplayList& list, int width = 1920) {
     Json settings = Json::parse(demo.settings);
     std::vector<std::string> values;
     for (Json& s : settings["settings"]) {
@@ -6008,7 +6009,7 @@ TEST_CASE("a choice whose labels need more than an equal part each: a wider part
                               test::decoded<grace::protocol::SettingsDescription>(settings.dump()), why),
                     why);
     REQUIRE(view.open("demo.behaviour"));
-    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    view.layout(Viewport{static_cast<float>(width), 1080, 1.0f}, test::fonts(), list);
     return values;
   };
   const auto at = [&](const DisplayList& list, const char* words) {
@@ -6032,7 +6033,7 @@ TEST_CASE("a choice whose labels need more than an equal part each: a wider part
   PageView rows;
   const char* gold = "A warm gold flame, as tall as the keeper's own hand is long";
   const std::vector<std::string> values =
-      laid({gold, "A deep red flame, unsteady, as before a storm out of the west", "Blue"}, rows, list);
+      laid({gold, "A deep red flame, unsteady, as before a storm out of the west", "Blue"}, rows, list, 1000);
   const Rect first = at(list, gold);
   const Rect last = at(list, "Blue");
   CHECK(last.y > first.y + first.h);
@@ -6109,6 +6110,171 @@ TEST_CASE("a report preview's Copy and Save in game: greyed until the space shar
   CHECK(shows(laid_out(view), "The reports folder is full."));
   REQUIRE(press(view, Key::activate).kind == Action::Kind::command);  // until Save is pressed again
   CHECK_FALSE(shows(laid_out(view), "The reports folder is full."));
+}
+
+TEST_CASE("pages take the room they need in game (D419, D420, D423): short facts in two columns, no column without a word, "
+          "links side by side, no strip of one tab, and a sentence there is not takes its section with it") {
+  const auto& demo = test::space("demo");
+  Json pages = Json::parse(demo.pages);
+  Json& tabs = page_of(pages, "demo.lamps")["tabs"];
+  tabs.erase(tabs.begin() + 1, tabs.end());
+  tabs[0]["sections"].push_back(Json{{"id", "now"}, {"title", "Now"}, {"blocks", Json::array({Json{
+      {"kind", "component"}, {"component", "computed_sentence"}, {"topic", "lantern.lamp"}, {"props", {{"field", "now"}}}}})}});
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                            test::decoded<grace::protocol::SettingsDescription>(demo.settings), why), why);
+  REQUIRE(view.open("demo.lamps"));
+  view.set_topic("lantern.lamps", many_lamps(3));
+  Json lamp = kHarbour;
+  lamp["facts"]["items"] = Json::array();
+  for (int i = 0; i < 6; ++i) {
+    lamp["facts"]["items"].push_back(Json{{"label", "Fact " + std::to_string(i)}, {"value", "Value " + std::to_string(i)}});
+  }
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  DisplayList list;
+  const auto lay = [&](float width) { view.layout(Viewport{width, 1080, 1.0f}, test::fonts(), list); };
+  const auto at = [&](const char* words) {
+    const Item* item = item_with(list, words);
+    REQUIRE_MESSAGE(item != nullptr, words);
+    return item->rect;
+  };
+  lay(2560);
+  CHECK(at("Fact 1").y == at("Fact 0").y);  // read across
+  CHECK(at("Fact 1").x > at("Value 0").x);
+  CHECK(at("Fact 2").y > at("Fact 0").y);
+  CHECK(at("Fact 2").x == at("Fact 0").x);
+  lay(1280);
+  CHECK(at("Fact 1").y > at("Fact 0").y);  // no room for two
+  lamp["facts"]["items"][3]["value"] = "Longer words than two columns have the room for, whole";
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  lay(2560);
+  CHECK(at("Fact 1").y > at("Fact 0").y);
+  // One tab alone is no choice: no strip, no stop.
+  const auto has_stop = [&](std::string_view prefix) {
+    const auto all = view.structure();
+    return std::any_of(all.begin(), all.end(), [&](const PageView::Element& e) { return e.name.rfind(prefix, 0) == 0; });
+  };
+  CHECK_FALSE(has_stop("tab:"));
+  // The sentence it has none of: its section is not there, until there is one.
+  CHECK_FALSE(has_stop("section:now"));
+  CHECK(item_with(list, "Now") == nullptr);
+  lamp["now"] = Json{{"sentence", "It is being trimmed."}};
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  lay(2560);
+  CHECK(has_stop("section:now"));
+  CHECK(item_with(list, "It is being trimmed.") != nullptr);
+  lamp["now"] = Json{{"sentence", ""}};
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  lay(2560);
+  CHECK_FALSE(has_stop("section:now"));
+  // A table's column no row has a word for; one word brings it back.
+  REQUIRE(view.open("demo.keepers"));
+  Json keepers = kKeepers;
+  const auto labels = [&] {  // the form's field and the filter are called so too
+    return std::count_if(list.items.begin(), list.items.end(),
+                         [&](const Item& item) { return item.shape == Shape::text && words_of(list, item) == "Post"; });
+  };
+  for (Json& row : keepers["rows"]) {
+    row["post"] = "";
+  }
+  view.set_topic("lantern.keepers", keepers);
+  lay(1920);
+  const auto without = labels();
+  keepers["rows"][0]["post"] = "Harbour wall";
+  view.set_topic("lantern.keepers", keepers);
+  lay(1920);
+  CHECK(labels() == without + 1);
+  CHECK(item_with(list, "Harbour wall") != nullptr);
+}
+
+TEST_CASE("a flow's step in game is read from its top down (D422): no section folds, a section's button after its words, "
+          "no link out of it but on the last step") {
+  PageView view = loaded("demo", "demo.setup");
+  Json setup = Json{{"step", "trim"}, {"done", Json::array()}, {"start", false}};
+  view.set_topic("lantern.setup", setup);
+  view.set_topic("lantern.status", Json{{"tiles", Json::array({Json{{"label", "Flame"}, {"value", "Tall"}}})}});
+  const auto names = [&] {
+    std::vector<std::string> out;
+    for (const PageView::Element& e : view.structure()) {
+      if (e.name.rfind("rail:", 0) != 0 && e.name.rfind("top:", 0) != 0 && e.name != "search") {
+        out.push_back(e.name);
+      }
+    }
+    return out;
+  };
+  CHECK(names() == std::vector<std::string>{"section-action:trim/trim", "flow:back", "flow:skip", "flow:next"});
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Rect button = view.bounds_of("section-action:trim/trim").row;
+  const Item* tile = item_with(list, "Tall");
+  REQUIRE(tile != nullptr);
+  CHECK(button.y > tile->rect.bottom());
+  CHECK(button.bottom() < view.bounds_of("flow:next").row.y);
+  setup["step"] = "flame";
+  view.set_topic("lantern.setup", setup);
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  for (const Item& item : list.items) {
+    CHECK((item.shape != Shape::text || words_of(list, item).rfind("Lives in", 0) != 0));
+  }
+  REQUIRE(move_to(view, "shortcut:lantern.colour"));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);  // its home would lead out of the flow
+  CHECK(view.page() == "demo.setup");
+  setup["step"] = "ready";
+  view.set_topic("lantern.setup", setup);
+  const std::vector<std::string> last = names();
+  CHECK(std::find(last.begin(), last.end(), "related:demo.overview") != last.end());
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  REQUIRE(move_to(view, "related:demo.overview"));
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Rect one = view.bounds_of("related:demo.overview").row;
+  const Rect two = view.bounds_of("related:demo.behaviour").row;
+  CHECK(one.y == two.y);
+  CHECK(two.x > one.right());
+}
+
+TEST_CASE("an editor's buttons stay at the page's top while its fields are read past, and take a press there (D424)") {
+  PageView view = notes_view();
+  Json note{{"target", "harbour-mouth"}, {"rev", 2}, {"fields", Json::array()}};
+  note["state"] = Json{{"word", "Saved"}, {"tone", "moss"}};
+  Json field = Json::parse(R"({"kind": "choice", "nullable": true, "value": null, "reference": "On",
+      "reference_label": "As shipped", "choices": [{"value": "on", "label": "On"}, {"value": "off", "label": "Off"}]})");
+  for (int i = 0; i < 40; ++i) {
+    field["id"] = "f" + std::to_string(i);
+    field["label"] = "Field " + std::to_string(i);
+    note["fields"].push_back(field);
+  }
+  view.set_topic("lantern.note/harbour-mouth", note);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  lay();
+  const auto stop = [&](const std::string& rest) { return "editor:your_notes/0/" + rest; };
+  REQUIRE(move_to(view, stop("f/f0")));
+  lay();
+  // Its choice on its label's line, the shipped one in the choice itself.
+  const PageView::Bounds first = view.bounds_of(stop("f/f0"));
+  CHECK(first.control.x > first.row.x + first.row.w / 2);
+  CHECK(item_with(list, "As shipped: On") != nullptr);
+  CHECK(item_with(list, "Not set here") == nullptr);
+  const float at_rest = view.bounds_of(stop("save")).row.y;
+  for (int i = 0; i < 30; ++i) {
+    press(view, Key::down);
+    lay();
+    const PageView::Bounds field = view.bounds_of(view.focused());
+    const PageView::Bounds save = view.bounds_of(stop("save"));
+    REQUIRE(save.row.h > 0);
+    CHECK(field.row.h > 0);
+    CHECK((save.row.y >= at_rest || field.row.y >= save.row.bottom()));  // never under it
+  }
+  REQUIRE(view.scroll() > 600);
+  const Rect save = view.bounds_of(stop("save")).row;
+  CHECK(save.y < at_rest);
+  const float read = view.scroll();
+  view.pointer(Pointer{Pointer::Kind::press, save.x + 5, save.y + 5});
+  view.pointer(Pointer{Pointer::Kind::release, save.x + 5, save.y + 5});
+  CHECK(view.focused() == stop("save"));
+  lay();
+  CHECK(view.scroll() == read);  // in sight where it is: the page does not go back to it
 }
 
 TEST_CASE("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end (D417)") {

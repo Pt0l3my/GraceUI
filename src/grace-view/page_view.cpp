@@ -317,9 +317,9 @@ struct Cursor {
   }
 };
 
-// ---- A choice's segments (D380), as the browser's flex row lays them: in a row while their needs fit it, each an equal
-// share or, where its label needs more, that; those that do not fit go to a row of their own below. The rectangles from
-// the control's top left corner.
+// ---- A choice's segments (D380, D421), as the browser's flex row lays them: in a row while their needs fit it, each
+// its own need and an equal part of what is left; those that do not fit go to a row of their own below. The rectangles
+// from the control's top left corner.
 std::vector<Rect> place_segments(const std::vector<float>& need, float width, float row_h) {
   std::vector<Rect> out;
   float y = 0;
@@ -328,25 +328,14 @@ std::vector<Rect> place_segments(const std::vector<float>& need, float width, fl
     for (float taken = 0; end < need.size() && (end == first || taken + need[end] <= width + 0.5f); ++end) {
       taken += need[end];
     }
-    std::vector<float> w(end - first, 0.0f);
-    float room = width;
-    std::size_t open = w.size();
-    for (bool changed = true; changed && open > 0;) {
-      changed = false;
-      const float share = room / static_cast<float>(open);
-      for (std::size_t i = 0; i < w.size(); ++i) {
-        if (w[i] <= 0 && need[first + i] > share) {
-          w[i] = std::min(need[first + i], width);
-          room -= w[i];
-          --open;
-          changed = true;
-          break;  // the others' share is less now
-        }
-      }
+    float taken = 0;
+    for (std::size_t i = first; i < end; ++i) {
+      taken += std::min(need[i], width);
     }
+    const float more = std::max(0.0f, width - taken) / static_cast<float>(end - first);
     float x = 0;
-    for (float& one : w) {
-      one = one > 0 ? one : room / static_cast<float>(open);
+    for (std::size_t i = first; i < end; ++i) {
+      const float one = std::min(need[i], width) + more;
       out.push_back(Rect{std::round(x), y, std::round(one), row_h});
       x += one;
     }
@@ -2952,8 +2941,8 @@ void PageView::build_stops() {
   const auto& list = detail ? sections() : no_sections_;
   for (std::size_t i = 0; i < list.size(); ++i) {
     const protocol::PageSection& section = list[i];
-    if (map_detail_waiting(section)) {
-      continue;  // a map's chosen item's detail, none chosen yet (D312)
+    if (map_detail_waiting(section) || says_nothing(section)) {
+      continue;  // a map's chosen item's detail, none chosen yet (D312); or a sentence there is not (D419)
     }
     if (folds(section)) {
       focus_.push_back({FocusKind::section, section.id, i});
@@ -3881,7 +3870,7 @@ std::vector<PageView::Element> PageView::structure() const {
           if (const std::string_view words = effect_words(st); !words.empty()) {
             e.state.push_back("effect: " + std::string(words));
           }
-        } else {
+        } else if (!page.flow) {  // in a flow no link leads out of it (D422)
           for (const protocol::Page& p : pages_.pages) {
             if (p.id == st.home) {
               e.state.push_back("lives in: " + p.name);
@@ -9241,8 +9230,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
 
     for (const protocol::PageSection& section : show_detail ? sections() : no_sections_) {
-      if (map_detail_waiting(section)) {
-        continue;  // a map's chosen item's detail, none chosen yet (D312)
+      if (map_detail_waiting(section) || says_nothing(section)) {
+        continue;  // a map's chosen item's detail, none chosen yet (D312); or a sentence there is not (D419)
       }
       const float card_top = y;
       const std::size_t card_at = out.items.size();  // the card's ground goes under its rows, inserted below
@@ -9252,7 +9241,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // right (D202).
       const std::size_t own_actions = section.actions ? section.actions->size() : 0;
       const float eyebrow_h = line_height(TypeRole::eyebrow, s);
-      const float head_h = own_actions > 0 ? std::max(eyebrow_h, std::round(30 * s)) : eyebrow_h;
+      const bool on_head = own_actions > 0 && !page.flow;  // a flow's stand under what they are pressed for (D422)
+      const float head_h = on_head ? std::max(eyebrow_h, std::round(30 * s)) : eyebrow_h;
       const float title_y = y + std::round((head_h - eyebrow_h) / 2);
       const float small_y = y + std::round((head_h - line_height(TypeRole::ui_sm, s)) / 2);
       const float title_w = c.text(section.title, TypeRole::eyebrow, x0 + card_pad, title_y,
@@ -9262,14 +9252,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                content_w / 3, Colour::ink_faint);
       }
       // A head with buttons centres its words on them, and rings its title alone; any other is drawn as before.
-      c.chevron(x0 + content_w - card_pad - std::round(6 * s), y + head_h / 2, collapsed ? Facing::down : Facing::up,
-                Colour::ink_mute);
-      hit(Rect{x0 + card_pad, y, content_w - 2 * card_pad, head_h}, Scope::page, focus_index(FocusKind::section, section.id));
-      if (page_focus(FocusKind::section, section.id)) {
-        c.focused(aired(own_actions > 0 ? Rect{x0 + card_pad, title_y, title_w, eyebrow_h}
-                                        : Rect{x0 + card_pad, y, content_w - 2 * card_pad, eyebrow_h}));
+      if (folds(section)) {
+        c.chevron(x0 + content_w - card_pad - std::round(6 * s), y + head_h / 2, collapsed ? Facing::down : Facing::up,
+                  Colour::ink_mute);
+        hit(Rect{x0 + card_pad, y, content_w - 2 * card_pad, head_h}, Scope::page,
+            focus_index(FocusKind::section, section.id));
       }
-      float right = x0 + content_w - card_pad - std::round(28 * s);
+      if (page_focus(FocusKind::section, section.id)) {
+        c.focused(aired(on_head ? Rect{x0 + card_pad, title_y, title_w, eyebrow_h}
+                                : Rect{x0 + card_pad, y, content_w - 2 * card_pad, eyebrow_h}));
+      }
+      float right = x0 + content_w - card_pad - (folds(section) ? std::round(28 * s) : 0);
       if (const auto [word, tone] = section_status(section); !word.empty()) {
         const float ww = c.width(word, TypeRole::ui_sm);
         c.text(word, TypeRole::ui_sm, right - ww, small_y, ww + 1, Colour::ink_body);
@@ -9281,40 +9274,46 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       std::string said;
       std::string asks;  // what one of them pressed once asks (D410)
-      for (std::size_t a = own_actions; a-- > 0;) {
-        const protocol::PageAction& act = (*section.actions)[a];
-        const std::string id = section.id + "/" + act.id;
-        const bool asking = confirming_ == "section:" + id;
-        const std::string words = running("section-action:" + id) ? "Working…"
-                                  : asking                        ? "Press again to confirm"
-                                                                  : act.label;
-        const std::uint8_t alpha = asking && !armed() ? 128 : 255;  // its confirmation waits (D274)
-        const float words_w = c.width(words, TypeRole::ui_sm);
-        const float w = std::max(words_w, c.width(act.label, TypeRole::ui_sm)) + std::round(24 * s);  // (D413)
-        const Rect button{right - w, y + std::round((head_h - 28 * s) / 2), w, std::round(28 * s)};
-        const float rr = std::round(tokens::radius::control * s);
-        Colour ink = Colour::ink_hi;
-        if (act.tone == protocol::ActionTone::primary) {
-          c.fill(button, Colour::gold, rr, alpha);
-          ink = Colour::on_gold;
-        } else if (act.tone == protocol::ActionTone::destructive) {
-          c.fill(button, Colour::rot_fill, rr, alpha);
-        } else {
-          c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr, alpha);
+      // Its own buttons, from the right edge back, on a line `line_h` tall from `top`.
+      const auto draw_actions = [&](float top, float line_h) {
+        for (std::size_t a = own_actions; a-- > 0;) {
+          const protocol::PageAction& act = (*section.actions)[a];
+          const std::string id = section.id + "/" + act.id;
+          const bool asking = confirming_ == "section:" + id;
+          const std::string words = running("section-action:" + id) ? "Working…"
+                                    : asking                        ? "Press again to confirm"
+                                                                    : act.label;
+          const std::uint8_t alpha = asking && !armed() ? 128 : 255;  // its confirmation waits (D274)
+          const float words_w = c.width(words, TypeRole::ui_sm);
+          const float w = std::max(words_w, c.width(act.label, TypeRole::ui_sm)) + std::round(24 * s);  // (D413)
+          const Rect button{right - w, top + std::round((line_h - 28 * s) / 2), w, std::round(28 * s)};
+          const float rr = std::round(tokens::radius::control * s);
+          Colour ink = Colour::ink_hi;
+          if (act.tone == protocol::ActionTone::primary) {
+            c.fill(button, Colour::gold, rr, alpha);
+            ink = Colour::on_gold;
+          } else if (act.tone == protocol::ActionTone::destructive) {
+            c.fill(button, Colour::rot_fill, rr, alpha);
+          } else {
+            c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr, alpha);
+          }
+          c.text(words, TypeRole::ui_sm, button.x + std::round((w - words_w) / 2),
+                 button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, ink, alpha);
+          hit(button, Scope::page, focus_index(FocusKind::section_action, id));
+          if (page_focus(FocusKind::section_action, id)) {
+            c.focused(button);
+          }
+          if (const auto refusal = refusals_.find(id); refusal != refusals_.end()) {
+            said = refusal->second;
+          }
+          if (asking) {
+            asks = act.confirm.value_or(std::string());
+          }
+          right = button.x - std::round(12 * s);
         }
-        c.text(words, TypeRole::ui_sm, button.x + std::round((w - words_w) / 2),
-               button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, ink, alpha);
-        hit(button, Scope::page, focus_index(FocusKind::section_action, id));
-        if (page_focus(FocusKind::section_action, id)) {
-          c.focused(button);
-        }
-        if (const auto refusal = refusals_.find(id); refusal != refusals_.end()) {
-          said = refusal->second;
-        }
-        if (asking) {
-          asks = act.confirm.value_or(std::string());
-        }
-        right = button.x - std::round(12 * s);
+      };
+      if (on_head) {
+        draw_actions(y, head_h);
       }
       y += std::round(head_h + 4 * s);
       if (!asks.empty() || !said.empty()) {  // what it asks, else the space's reason, under the head (§5.7, D410)
@@ -11338,6 +11337,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             mark_reveal(out, "advanced:" + page.id + "/" + section.id, advanced_from);
           }
         }
+        if (own_actions > 0 && page.flow) {
+          right = x0 + content_w - card_pad;
+          draw_actions(y, std::round(30 * s));
+          y += std::round(34 * s);
+          if (!asks.empty() || !said.empty()) {
+            y += asks.empty()
+                     ? draw_wrapped(said, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad, Colour::rot)
+                     : draw_asked(asks, x0 + card_pad, y, content_w - 2 * card_pad);
+          }
+        }
         mark_reveal(out, "section:" + page.id + "/" + section.id, section_from);
       }
       y += std::round(12 * s);
@@ -12521,6 +12530,22 @@ std::vector<std::string> PageView::map_detail_families() const {
     }
   }
   return out;
+}
+
+// Whether a section is a sentence of the space's alone and there is none now, with no words of its own for that: it is
+// not drawn, title and all, as nothing is said of what there is not (D419). A flow's step keeps its section.
+bool PageView::says_nothing(const protocol::PageSection& section) const {
+  if (current().flow || section.blocks.size() != 1 || section.status || (section.actions && !section.actions->empty()) ||
+      (section.advanced && !section.advanced->empty())) {
+    return false;
+  }
+  const protocol::PageBlock& block = section.blocks.front();
+  if (block.kind != protocol::BlockKind::component || block.component != protocol::Component::computed_sentence ||
+      !prop_text(block, "empty").empty()) {
+    return false;
+  }
+  const Drawn now = drawn(block);
+  return now.body == nullptr || cell_words(*now.body, "sentence").empty();
 }
 
 bool PageView::map_detail_waiting(const protocol::PageSection& section) const {

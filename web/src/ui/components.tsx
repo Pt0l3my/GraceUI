@@ -1067,7 +1067,7 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
       return body ? <StatTiles body={body} empty={empty} /> : empty;
     case "computed_sentence": {
       const line = body ? text(body.sentence) : null;
-      return line !== null ? <p class="sentence">{line}</p> : empty;
+      return line !== null && line !== "" ? <p class="sentence">{line}</p> : empty;
     }
     case "live_feed":
       return <Feed rows={data?.kind === "rows" ? data.rows : []} next={data?.kind === "rows" ? data.next : undefined}

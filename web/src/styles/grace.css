@@ -1984,7 +1984,7 @@ button.lives-in, button.link, button.quick__home {
 /* Short facts in two columns where their card has the room (D419), read across. */
 .kv--pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(max(26rem, calc(50% - var(--space-16))), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(26rem, calc(50% - var(--space-16)))), 1fr));
   column-gap: var(--space-32);
 }
 

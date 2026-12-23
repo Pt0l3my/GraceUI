@@ -526,8 +526,8 @@ rail:page:demo.keepers	Keepers
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
-shortcut:lantern.colour	Flame colour	Amber	lives in: Behaviour
-shortcut:lantern.brightness	Brightness	0.80	lives in: Behaviour
+shortcut:lantern.colour	Flame colour	Amber	
+shortcut:lantern.brightness	Brightness	0.80	
 flow:back	Back		
 flow:next	Next		
 == demo demo.setup#trim
