@@ -445,9 +445,9 @@ function bringInSight(list: HTMLElement, row: HTMLElement): void {
 /** A page's master list (D215, D36): a listbox of its rows, each by its first column's words and its second's; ↑ ↓,
  * Home and End move the choice, → or Enter go into the detail. Read a page at a time (D254), the space's rows in
  * its order, with Show more at the foot. */
-function MasterList({ space, page, master, body, current, paged }: {
+function MasterList({ space, page, master, body, current, coming, paged }: {
   space: string; page: Page; master: PageMaster; body: { [key: string]: Json } | undefined; current: string | null;
-  paged: Paged | null;
+  coming: boolean; paged: Paged | null;
 }) {
   // Its filter bar (G43, D250): the rows that show, in the order they show; the chosen row stays chosen if hidden.
   const all = masterRows(master, body);
@@ -517,7 +517,7 @@ function MasterList({ space, page, master, body, current, paged }: {
       {paged !== null && <PagingTop paged={paged} name={listName} />}
       {all.length === 0
         ? <p class="master__empty">{paged !== null && (paged.refused !== null || paged.loading || paged.body === null)
-                                      ? pagedWords(paged, "")
+                                      ? pagedWords(paged, "") : coming ? "\u00a0"
                                       : body !== undefined && master.empty !== undefined ? master.empty : "Nothing to show."}</p>
         : (
           rows.length > 0 && <ul class="master__list" role="listbox" aria-label={master.label} ref={list}>
@@ -583,7 +583,11 @@ export function PageView() {
   const flowData = useTopic(route?.space ?? "", shut ? undefined : page?.flow?.topic);
   const held = route && page ? chosen.value.get(`${route.space}/${page.id}`) : undefined;
   const wanted = route && page ? expected.value.get(`${route.space}/${page.id}`) : undefined;
-  const current = master ? rowToShow(masterKeys, held, wanted) : null;
+  // A list on its way (its page just opened, or another scope chosen): the row chosen stays, and nothing is said of an
+  // empty list or of choosing in it, until it is here or its moment is over (D431).
+  const listWaits = master !== undefined && master.page === undefined && masterBody === undefined;
+  const coming = !usePassed(listWaits ? `${route?.space}/${page?.id}\u0000${masterTopic ?? ""}` : null);
+  const current = master ? (coming ? held ?? null : rowToShow(masterKeys, held, wanted)) : null;
   // What the page's families follow (D429), and which of its tabs have something now (D432).
   const follow = followOf(pages?.topics ?? [], page, scopeIn, current);
   const tabsNow = useTabs(route?.space ?? "", shut ? undefined : page, follow, route?.tab ?? 0);
@@ -758,13 +762,13 @@ export function PageView() {
         )}
       </header>
       <div class={master ? "master-detail" : "single"}>
-      {master && <MasterList space={space} page={page} master={master} body={masterBody} current={current}
+      {master && <MasterList space={space} page={page} master={master} body={masterBody} current={current} coming={coming}
                              paged={master.page !== undefined ? masterPaged : null} />}
       <div class="detail" id={domId("detail", space, page.id)} ref={detail}
            onFocusCapture={(e) => {
              focusWas.current = { at: pageAt, el: e.target as Element };
            }}>
-      {master && current === null && (
+      {master && current === null && !coming && (
         <p class="detail__none" role="status">{master.none ?? "Choose one in the list."}</p>
       )}
       <MasterContext.Provider value={master ? {

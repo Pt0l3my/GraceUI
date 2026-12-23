@@ -2502,6 +2502,14 @@ TEST_CASE("master and detail in game: the list's rows, the first chosen, its mem
   CHECK_FALSE(watches(view, "lantern.lamp"));  // a family is never watched itself
   DisplayList before;
   view.layout(Viewport{}, test::fonts(), before);
+  // Nothing is said of it while it may be on its way (D431), and its own words once it has had its moment.
+  CHECK(before.dump().find("Nothing to show.") == std::string::npos);
+  CHECK(before.dump().find("Choose a lamp to see how it burns.") == std::string::npos);
+  CHECK(view.timed());
+  view.tick(1000);
+  CHECK(view.tick(1250));
+  CHECK_FALSE(view.timed());
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), before);
   CHECK(before.dump().find("Nothing to show.") != std::string::npos);
   CHECK(before.dump().find("Choose a lamp to see how it burns.") != std::string::npos);
   // An empty list: the space's own words.
@@ -8351,8 +8359,8 @@ TEST_CASE("a list page with a scope in game: another scope keeps the row and lea
   CHECK_FALSE(has(early.component_topics(), "lantern.folk_all"));
   CHECK(early.timed());
   serve(early, held);
-  CHECK_FALSE(early.timed());
   serve(early, held);
+  CHECK_FALSE(early.timed());
   CHECK(early.chosen() == "ivo");
   CHECK(shows(laid_out(early), "Sib Harrow"));
   held = folk_topics();

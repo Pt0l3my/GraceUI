@@ -3130,6 +3130,13 @@ void PageView::build_stops() {
   using Kind = RailEntry::Kind;
   stops_.clear();  // where they are is the next layout's word (D383)
   settle_tabs();  // a tab may come and go with what it is shown with (D432)
+  if (const protocol::PageMaster* m = master(); m == nullptr || m->page || master_body() != nullptr) {
+    list_due_ = 0;
+    list_wait_.clear();
+  } else if (const std::string list = current().id + "\n" + master_topic(); list_wait_ != list) {
+    list_wait_ = list;
+    list_due_ = wait_from_now();
+  }
   // Another scope: a map's or a graph's chosen thing let go, not kept for a return to the scope before (D365).
   if (const auto at = map_chosen_.find(current().id);
       at != map_chosen_.end() && current().scoped.value_or(false) && at->second.scope != scope_id()) {
@@ -5891,7 +5898,7 @@ std::int64_t PageView::next_due() const noexcept {
   for (const auto& [name, until] : copied_until_) {
     due = due == 0 ? until : std::min(due, until);
   }
-  for (const std::int64_t end : {tint_due(), tabs_due_, scope_due_}) {
+  for (const std::int64_t end : {tint_due(), tabs_due_, scope_due_, list_due_}) {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
   }
@@ -6020,7 +6027,7 @@ bool PageView::tick(std::int64_t now_ms) {
     }
   }
   // What a page waited for a moment has not come (D431, D432): it is drawn without it.
-  for (std::int64_t* wait : {&tabs_due_, &scope_due_}) {
+  for (std::int64_t* wait : {&tabs_due_, &scope_due_, &list_due_}) {
     if (*wait == kFromNextTick) {
       *wait = now_ms_ + kWithinMs;
     } else if (*wait != 0 && now_ms_ >= *wait) {
@@ -8336,6 +8343,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                   : m->page && (paged == nullptr || paged->loading || !paged->answered)
                                       ? std::string("Loading\u2026")
                                   : published && m->empty ? *m->empty
+                                  : list_due_ != 0        ? std::string()  // on its way (D431)
                                                           : std::string("Nothing to show.");
         c.text(words, TypeRole::ui_sm, x0 + mpad, my + std::round(4 * s), mw - 2 * mpad,
                refused ? Colour::ink_body : Colour::ink_mute);
@@ -8366,7 +8374,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     float x0 = detail_x;  // the page's body; a section in columns has its side of it (D426)
     float content_w = detail_w;
     y = detail_top;
-    if (!show_detail) {
+    if (!show_detail && list_due_ == 0) {
       // No row chosen yet: the list's own words for it, in a card where the detail goes.
       const Rect card{x0, y, content_w, std::round(72 * s)};
       c.fill(card, Colour::ground_2, std::round(tokens::radius::card * s));

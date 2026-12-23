@@ -228,10 +228,10 @@ class PageView {
   bool holding() const noexcept { return !pending_.empty(); }
   // Something drawn for a while that tick() ends (a report's "Copied", D263), or a confirmation that waits before its
   // second press counts (D274), drawn live once it does: the host wakes at next_due() for it.
-  // So with a page's scope or its tabs' topics on their way, waited for a moment (D431, D432).
+  // So with a page's scope, its list or its tabs' topics on their way, waited for a moment (D431, D432).
   bool timed() const noexcept {
     return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
-           scope_due_ != 0;
+           scope_due_ != 0 || list_due_ != 0;
   }
   // When the first of them ends, on tick()'s clock: so that the host wakes then (D274); 0 with none.
   std::int64_t next_due() const noexcept;
@@ -940,6 +940,8 @@ class PageView {
   std::string tabs_wait_;       // the topics waited for
   std::int64_t tabs_due_ = 0;   // until when; 0: not waiting
   std::int64_t scope_due_ = 0;  // until when a scoped page's scope is waited for, before its plain list (D431)
+  std::int64_t list_due_ = 0;   // until when a list on its way is waited for, before anything is said of it (D431)
+  std::string list_wait_;       // its page and topic
   void settle_tabs();
   std::int64_t wait_from_now() const noexcept { return now_ms_ != 0 ? now_ms_ + kWithinMs : kFromNextTick; }
   bool tab_shows(std::size_t t) const { return t < tab_there_.size() && tab_there_[t]; }
