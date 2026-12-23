@@ -2826,6 +2826,24 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       const [over, under] = await tops(pair.first().locator("> .row"));
       assert.ok(under!.top > over!.top && under!.left === over!.left);
       await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);  // once its table has fitted
+      // Its number under its whole name there, and a time of many words leaves the line its own.
+      assert.deepEqual(await page.locator(".row--beside .row__label").evaluateAll((els) => els.map((e) =>
+        [...e.children].filter((c) => c.getBoundingClientRect().width > 1).map((c) => c.textContent).join("|"))),
+      ["Between two hour bells", "Between two fog bells"]);
+      assert.equal(await page.getByRole("slider", { name: "Between two hour bells", exact: true }).count(), 1);
+      const talked = structuredClone((space("demo").topics ?? {})["lantern.talk"]) as { lines: JsonObject[] };
+      talked.lines[0]!.when = "On the second evening of the great fog, a little after the harbour bell had rung";
+      host.push("demo", "lantern.talk", talked as never);
+      for (const width of [390, 760, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.locator(".transcript__when", { hasText: "On the second evening" }).waitFor();
+        const line = await turns.first().locator(".transcript__line").first().evaluate((e) => {
+          const [text, when] = [...e.children].map((c) => c.getBoundingClientRect().width);
+          return { text: text!, when: when!, whole: e.getBoundingClientRect().width };
+        });
+        assert.ok(line.when <= line.whole / 3 + 1 && line.text > line.whole / 2, `${width}: ${JSON.stringify(line)}`);
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+      }
       // Nothing said: the space's words for that; and a side with nothing to draw gives the other the whole width.
       host.push("demo", "lantern.talk", { lines: [] } as never);
       await page.locator("[data-section='talk'] .empty").waitFor();
@@ -3542,6 +3560,36 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         ?.getAttribute("aria-label")?.includes("34 Events") === true);
       assert.equal(await page.locator("text=Green, for the harbour mouth").count(), 0);
       assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a map with its chosen item's detail in the other column stays the same map when one is chosen (D426, D312)", async () => {
+    const demo = structuredClone(space("demo"));
+    const sections = demo.pages.pages.find((p) => p.id === "demo.map")!.sections!;
+    sections[0]!.column = 1;
+    sections[1]!.column = 2;
+    const { page, close } = await fresh([space("graceui"), demo], { width: 1600, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.map");
+      const canvas = page.locator("canvas.map__canvas");
+      await page.waitForFunction(() => document.querySelector(".map__status")?.textContent?.startsWith("Facing"));
+      await page.waitForFunction(() => document.querySelectorAll(".map__key").length === 4);
+      const wide = await canvas.evaluate((e) => (e.dataset.first = "yes", e.getBoundingClientRect().width));
+      await page.waitForTimeout(800);
+      await canvas.focus();
+      await page.keyboard.press("f");
+      const status = () => page.locator(".map__status").textContent();
+      for (let i = 0; i < 6 && !(await status())?.startsWith("Lanterns: The harbour-mouth"); ++i) {
+        await page.keyboard.press("ArrowDown");
+      }
+      await page.keyboard.press("Enter");
+      await page.locator("text=The lamp chosen").waitFor();
+      const after = await canvas.evaluate((e) => ({ first: e.dataset.first, focused: document.activeElement === e,
+                                                    width: e.getBoundingClientRect().width }));
+      assert.deepEqual([after.first, after.focused], ["yes", true]);
+      assert.ok(after.width < wide * 0.7, `it gives its detail room: ${after.width} of ${wide}`);
     } finally {
       await close();
     }

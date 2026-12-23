@@ -33,7 +33,10 @@ give the number `with`. The two are one row then: the switch's label and the swi
 its own words, quiet while the switch is off.
 - The switch is a `bool` of the same `home`, and the number comes right after it in its `settings` block.
 - A switch holds one number.
-- Write the number's `label` in full all the same: search, shortcuts, a screen reader and a narrow window have it alone.
+- Write the number's `label` in full all the same: search, a shortcut and a narrow window have it alone, and a screen
+  reader says it after the short one.
+- The number stands there while it is `live` or `requires:` that switch, and takes hold before the next launch. Anything
+  else to be said of it, such as "Waits on a game check", needs a row of its own, and it has one until then.
 
 A secret's default is empty, never a value: a secret is write-only, and every view sees only whether one is set.
 

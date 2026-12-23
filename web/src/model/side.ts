@@ -3,6 +3,11 @@
 // columns (D426), as grace-view's page_view.cpp pairs them.
 import type { PageSection, Setting } from "../protocol.ts";
 
+/** Whether a setting may stand on a switch's row: its `with` names the switch, and there is nothing to say of it but that
+ * the switch is off, which stands beside it. */
+const standsWith = (s: Setting | undefined, key: string): boolean =>
+  s?.with?.key === key && (s.availability === "live" || s.availability === `requires:${key}`) && s.effect !== "next_launch";
+
 /** A block's rows: each a setting's key, and the one that stands on its row, the next key where its `with` names it. */
 export function rowsOf(keys: readonly string[], settingOf: (key: string) => Setting | undefined):
     { key: string; beside?: string }[] {
@@ -10,7 +15,7 @@ export function rowsOf(keys: readonly string[], settingOf: (key: string) => Sett
   for (let i = 0; i < keys.length; ++i) {
     const key = keys[i]!;
     const next = keys[i + 1];
-    const beside = next !== undefined && settingOf(key)?.type === "bool" && settingOf(next)?.with?.key === key;
+    const beside = next !== undefined && settingOf(key)?.type === "bool" && standsWith(settingOf(next), key);
     rows.push(beside ? { key, beside: next } : { key });
     i += beside ? 1 : 0;
   }

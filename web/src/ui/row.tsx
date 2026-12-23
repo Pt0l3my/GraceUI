@@ -556,7 +556,7 @@ export function SettingRow({ space, settingKey, shortcut, beside }: {
           {beside && s.with
             ? (
               <span id={labelId} class="row__label">
-                {s.with.label} <span class="visually-hidden" data-focus-label="">{s.label}</span>
+                <span class="row__short">{s.with.label}</span> <span class="row__whole" data-focus-label="">{s.label}</span>
               </span>
             )
             : <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>}

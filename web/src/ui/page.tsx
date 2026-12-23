@@ -643,11 +643,14 @@ export function PageView() {
     families: mapFamilies, chosen: mapChosen.at === choiceAt ? mapChosen.chosen : null,
     choose: (chosen) => setMapChosen({ at: choiceAt, chosen }),
   };
-  const shownSections = mapChoice === null ? sections : sections.filter((s) => {
+  const waits = (s: PageSection) => {
     const blocks = [...s.blocks, ...(s.advanced ?? [])];
     const detailOnly = blocks.length > 0 && blocks.every((b) => b.topic !== undefined && mapFamilies.includes(b.topic));
-    return !detailOnly || blocks.some((b) => b.topic === mapChoice.chosen?.family);
-  });
+    return mapChoice !== null && detailOnly && !blocks.some((b) => b.topic === mapChoice.chosen?.family);
+  };
+  // A section that waits keeps its place in its column (D426), so that the map beside it is the same one once it comes.
+  const card = (section: PageSection) =>
+    waits(section) ? null : <SectionCard key={section.id} space={space} page={page} section={section} />;
   const tabs = page.flow ? [] : page.tabs ?? [];
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
@@ -753,13 +756,13 @@ export function PageView() {
       <div class="page__body" id={panelId} role={tabs.length > 1 ? "tabpanel" : undefined}
            aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, tabs[route.tab]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
-          placed(shownSections).map((place) => "section" in place
-            ? <SectionCard key={place.section.id} space={space} page={page} section={place.section} />
+          placed(sections).map((place) => "section" in place
+            ? card(place.section)
             : (
               <div class="columns" key={place.left[0]!.id}>
                 {[place.left, place.right].map((side) => (
                   <div class="columns__side" key={side[0]!.id}>
-                    {side.map((section) => <SectionCard key={section.id} space={space} page={page} section={section} />)}
+                    {side.map(card)}
                   </div>
                 ))}
               </div>

@@ -10383,6 +10383,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const float name_w = columns ? std::round(208 * s) : inner_w - 2 * pad;
                 const float text_x = columns ? name_x + name_w + gap : name_x;
                 const float right = inner_x + inner_w - pad;
+                const float when_most = std::floor((right - text_x) / 3);  // a longer time takes more lines (D427)
                 const float ui_lh = std::round(line_height(TypeRole::ui, s));
                 const float when_y = std::round((line_height(TypeRole::ui, s) - line_height(TypeRole::ui_sm, s)) / 2);
                 for (std::size_t t = 0; t < turns.size(); ++t) {
@@ -10407,14 +10408,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   float line_y = columns ? y : y + name_h;
                   const TypeRole role = turn.who.empty() ? TypeRole::ui_sm : TypeRole::ui;
                   for (const TranscriptLine& line : turn.lines) {
-                    const float when_w = line.when.empty() ? 0.0f : c.width(line.when, TypeRole::ui_sm);
+                    const float when_w =
+                        line.when.empty() ? 0.0f : std::min(std::ceil(c.width(line.when, TypeRole::ui_sm)), when_most);
                     const float text_w = std::min(std::round(608 * s), right - text_x - (when_w > 0 ? when_w + gap : 0.0f));
+                    float when_h = 0;
                     if (when_w > 0) {
-                      c.text(line.when, TypeRole::ui_sm, right - when_w, line_y + (turn.who.empty() ? 0.0f : when_y),
-                             when_w + 1, Colour::ink_faint);
+                      const float down = turn.who.empty() ? 0.0f : when_y;
+                      when_h = down + draw_wrapped(line.when, TypeRole::ui_sm, right - when_w, line_y + down, when_w,
+                                                   Colour::ink_faint);
                     }
-                    line_y += draw_wrapped(line.text, role, text_x, line_y, text_w,
-                                           turn.who.empty() ? Colour::ink_mute : Colour::ink_body);
+                    line_y += std::max(when_h, draw_wrapped(line.text, role, text_x, line_y, text_w,
+                                                            turn.who.empty() ? Colour::ink_mute : Colour::ink_body));
                   }
                   y = std::max(y + name_h, line_y) + pad;
                   if (turn.own) {
@@ -10477,6 +10481,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.line(inner_x, y, inner_w, Colour::rule);
                 const float text_y = y + std::round((fact_h - line_height(TypeRole::ui, s)) / 2);
                 const float small_y = y + std::round((fact_h - line_height(TypeRole::ui_sm, s)) / 2);
+                const float ui_lh = std::round(line_height(TypeRole::ui, s));
                 if (checks) {
                   // A check: its state in words and its colour, its label, and its detail after them.
                   const std::string state = words(*item, "state");
@@ -10486,20 +10491,31 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                      : state == "fail" ? Colour::rot : Colour::ink_faint;
                   const float word_w = std::round(110 * s);
                   c.text(word, TypeRole::ui_sm, inner_x, small_y, word_w - std::round(8 * s), ink);
-                  const float label_w = c.text(words(*item, "label"), TypeRole::ui, inner_x + word_w, text_y,
-                                               inner_w - word_w, Colour::ink_body);
-                  if (const std::string detail = words(*item, "detail"); !detail.empty()) {
-                    const float dx = inner_x + word_w + label_w + std::round(16 * s);
-                    c.text(detail, TypeRole::ui_sm, dx, small_y, std::max(0.0f, inner_x + inner_w - dx), Colour::ink_mute);
+                  // Its detail after its label where both have the room, else under it, wrapped: a card in a column is
+                  // narrow (D426).
+                  const std::string label = words(*item, "label");
+                  const std::string detail = words(*item, "detail");
+                  const float label_x = inner_x + word_w;
+                  const float label_room = inner_w - word_w;
+                  const float label_w = c.width(label, TypeRole::ui);
+                  const float detail_x = label_w + std::round(16 * s);
+                  const bool one = detail.empty() || detail_x + c.width(detail, TypeRole::ui_sm) <= label_room;
+                  float grown = draw_wrapped(label, TypeRole::ui, label_x, text_y, label_room, Colour::ink_body) - ui_lh;
+                  if (one && !detail.empty()) {
+                    c.text(detail, TypeRole::ui_sm, label_x + detail_x, small_y, label_room - detail_x + 1, Colour::ink_mute);
+                  } else if (!one) {
+                    grown += draw_wrapped(detail, TypeRole::ui_sm, label_x, text_y + grown + ui_lh, label_room,
+                                          Colour::ink_mute);
                   }
+                  y += std::max(0.0f, grown);
                 } else {
-                  // A key and its value: the label at the left, the value after the first third.
-                  c.text(words(*item, "label"), TypeRole::ui, inner_x, text_y, inner_w / 3 - std::round(12 * s),
-                         Colour::ink_hi);
-                  // Its value wrapped to its two thirds (D261), the row growing by a line for each after the first.
+                  // A key and its value: the label at the left, the value after the first third, each wrapped to its own
+                  // part (D261), the row growing by a line for each after the first.
+                  const float label_h = draw_wrapped(words(*item, "label"), TypeRole::ui, inner_x, text_y,
+                                                     inner_w / 3 - std::round(12 * s), Colour::ink_hi);
                   const float h = draw_wrapped(words(*item, "value"), TypeRole::ui_sm, inner_x + inner_w / 3, small_y,
                                                inner_w * 2 / 3, Colour::ink_body);
-                  y += std::max(0.0f, h - std::round(line_height(TypeRole::ui_sm, s)));
+                  y += std::max({0.0f, h - std::round(line_height(TypeRole::ui_sm, s)), label_h - ui_lh});
                 }
                 y += fact_h;
               }
@@ -11231,13 +11247,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const auto stands_with = [&](std::size_t k) {  // whether the key after this one stands on this one's row
             const Setting& own = settings_[by_key_.at(keys[k])];
             const Setting* next = k + 1 < keys.size() ? &settings_[by_key_.at(keys[k + 1])] : nullptr;
-            return !shortcut && own.type == SettingType::bool_ && next != nullptr && next->with && next->with->key == own.key;
+            // Only while there is nothing to say of it but that the switch is off, which stands beside it.
+            return !shortcut && own.type == SettingType::bool_ && next != nullptr && next->with && next->with->key == own.key &&
+                   (next->availability == "live" || next->availability == "requires:" + own.key) && effect_words(*next).empty();
           };
+          const float switch_w = std::round(40 * s);
           float beside_label = 0;
+          float lead_label = 0;
           float value_room = std::round(64 * s);  // a slider's value, the block's widest, so that their tracks end alike
           for (std::size_t k = 0; k < keys.size(); ++k) {
             if (stands_with(k)) {
               beside_label = std::max(beside_label, c.width(settings_[by_key_.at(keys[k + 1])].with->label, TypeRole::ui));
+              lead_label = std::max(lead_label, c.width(settings_[by_key_.at(keys[k])].label, TypeRole::ui));
             }
             if (const Setting& one = settings_[by_key_.at(keys[k])]; numeric(one.type)) {
               value_room = std::max(value_room, std::ceil(c.width(widest_number(one), TypeRole::num) + std::round(8 * s)));
@@ -11247,7 +11268,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const float halves_gap = std::round(32 * s);
           const float beside_w = std::ceil(beside_label) + std::round(24 * s) + control_w;
           const float lead_half = whole_row - halves_gap - beside_w;
-          const bool halves = beside_label > 0 && lead_half >= 288 * s;
+          const bool halves = beside_label > 0 && lead_half >= std::max(288 * s, std::ceil(lead_label) + 25 * s + switch_w);
           bool leads = false;  // this row's setting has the next on its row
           float lead_h = 0;    // and how tall it is
           for (std::size_t k = 0; k < keys.size(); ++k) {
@@ -11321,7 +11342,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             // Segments take the room of their words, in a row that has it beside its own (D421); every other control its
             // column.
-            float own_w = control_w;
+            float own_w = st.type == SettingType::bool_ && st.availability != "later" && !shortcut ? switch_w : control_w;
             if (!segments.empty()) {
               float words_w = 0;
               for (const float need : segment_need) {

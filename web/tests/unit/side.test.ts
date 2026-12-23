@@ -7,7 +7,8 @@ import type { PageSection, Setting } from "../../src/protocol.ts";
 
 test("a setting stands on the row of the switch right before it that its `with` names, and nowhere else (D425)", () => {
   const settings: { [key: string]: Partial<Setting> } = {
-    bell: { type: "bool" }, gap: { type: "duration_s", with: { key: "bell", label: "Every" } },
+    bell: { type: "bool" },
+    gap: { type: "duration_s", availability: "live", effect: "now", with: { key: "bell", label: "Every" } },
     fog: { type: "bool" }, lost: { type: "integer", with: { key: "nobody", label: "Every" } },
     tone: { type: "choice" }, after: { type: "integer", with: { key: "tone", label: "Every" } },
   };
@@ -17,6 +18,14 @@ test("a setting stands on the row of the switch right before it that its `with` 
   assert.deepEqual(rows("fog", "lost", "tone", "after"),
                    [{ key: "fog" }, { key: "lost" }, { key: "tone" }, { key: "after" }]);  // a switch alone holds one
   assert.deepEqual(rows("bell", "unknown"), [{ key: "bell" }, { key: "unknown" }]);
+  // Nothing else is to be said of it: not a check it waits on, another setting it needs, or the next launch.
+  const gap = settings.gap!;
+  for (const [change, stands] of [[{ availability: "requires:bell" }, true], [{ availability: "requires:fog" }, false],
+                                  [{ availability: "check:u1" }, false], [{ availability: "later" }, false],
+                                  [{ effect: "next_launch" }, false], [{ effect: "next_request" }, true]] as const) {
+    settings.gap = { ...gap, ...change } as Partial<Setting>;
+    assert.equal(rows("bell", "gap").length === 1, stands, JSON.stringify(change));
+  }
 });
 
 test("sections in columns: runs of 1 then 2 are two sides, one side alone is none (D426)", () => {

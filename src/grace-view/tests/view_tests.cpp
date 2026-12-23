@@ -6463,6 +6463,85 @@ TEST_CASE("what stands beside what (protocol 1.35): a number on its switch's row
   CHECK(row("section:roster").w < row("section:bells").w);
 }
 
+// The first words a list cuts short for want of room, or none.
+std::string cut_words(const DisplayList& list) {
+  for (const Item& item : list.items) {
+    if (item.text_width > 0) {
+      return std::string(words_of(list, item));
+    }
+  }
+  return {};
+}
+
+TEST_CASE("a switch's row is halved only where its name has the room and nothing else is to be said of its number; a long "
+          "time leaves a line its words (D425, D427)") {
+  auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+  const auto whole = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings);
+  DisplayList list;
+  std::string why;
+  const auto drawn = [&](const auto& change, float w, float s) {
+    auto settings = whole;
+    for (grace::protocol::Setting& one : settings.settings) {
+      change(one);
+    }
+    PageView view;
+    REQUIRE_MESSAGE(view.load(pages, settings, why), why);
+    REQUIRE(view.open("demo.watch"));
+    view.layout(Viewport{w, 1080, s}, test::fonts(), list);
+    return view.bounds_of("setting:lantern.hour_gap_s").row.y == view.bounds_of("setting:lantern.hour_bell").row.y;
+  };
+  const std::string name = "Rings the hour, and the half, and the quarter";
+  bool halved = false;
+  bool stacked = false;
+  for (const float w : {760.0f, 860.0f, 1000.0f, 1100.0f, 1280.0f, 1440.0f, 1920.0f}) {
+    for (const float s : {1.0f, 1.25f, 1.35f}) {
+      CAPTURE(w);
+      CAPTURE(s);
+      (drawn([&](grace::protocol::Setting& one) { one.label = one.key == "lantern.hour_bell" ? name : one.label; }, w, s)
+           ? halved : stacked) = true;
+      REQUIRE(item_with(list, name) != nullptr);
+      CHECK(item_with(list, name)->text_width == 0);  // whole
+    }
+  }
+  CHECK((halved && stacked));
+  const auto with_words = [&](const std::string& availability) {
+    return drawn([&](grace::protocol::Setting& one) {
+      one.availability = one.key == "lantern.hour_gap_s" ? availability : one.availability;
+    }, 1920, 1);
+  };
+  CHECK(with_words("live"));
+  CHECK(with_words("requires:lantern.hour_bell"));
+  CHECK_FALSE(with_words("check:u1"));
+  CHECK(item_with(list, "Waits on a game check") != nullptr);
+  CHECK_FALSE(with_words("requires:lantern.fog_bell"));
+  CHECK_FALSE(with_words("version:0.4"));
+  CHECK_FALSE(drawn([](grace::protocol::Setting& one) {
+    if (one.key == "lantern.hour_gap_s") {
+      one.effect = grace::protocol::SettingEffect::next_launch;
+    }
+  }, 1920, 1));
+  CHECK(item_with(list, "At the next launch") != nullptr);
+
+  PageView view = loaded("demo", "demo.watch");
+  Json talk = demo_topic("lantern.talk");
+  talk["lines"][0]["when"] = "On the second evening of the great fog, a little after the harbour bell had rung";
+  talk["lines"][0]["text"] = "Fog by the second bell, or I never kept a lamp in all my years on this wall.";
+  view.set_topic("lantern.talk", talk);
+  for (const float w : {900.0f, 1366.0f, 1920.0f}) {
+    CAPTURE(w);
+    view.layout(Viewport{w, 1080, 1.25f}, test::fonts(), list);
+    const auto first = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::text && words_of(list, item).rfind("Fog by the second", 0) == 0;
+    });
+    REQUIRE(first != list.items.end());  // its first words on one line, not one to a line
+    const auto when = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::text && words_of(list, item).rfind("On the second", 0) == 0;
+    });
+    REQUIRE(when != list.items.end());
+    CHECK(when->rect.x > first->rect.right());
+  }
+}
+
 TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long time beside its slider, wide segments with a "
           "link, a column of tags (D419, D421)") {
   DisplayList list;
@@ -6479,7 +6558,7 @@ TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long tim
       CAPTURE(w);
       CAPTURE(s);
       lay(lamps, w, 1080, s);
-      CHECK(item_with(list, "WWWW conversations 0kept") != nullptr);
+      CHECK(cut_words(list) == "");  // on one line in the half's own room, or on two in one column
     }
   }
   // A setting in seconds to three hours, and one of four long choices.
@@ -6512,6 +6591,7 @@ TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long tim
     lay(view, w, 1080, 1.25f);
     CHECK(item_with(list, "At the next launch") != nullptr);
     CHECK(item_with(list, "Flame colour") != nullptr);
+    CHECK(cut_words(list) == "");
   }
   press(view, Key::next_tab);
   view.set_values(Json{{"lantern.gap_s", 7190}});
