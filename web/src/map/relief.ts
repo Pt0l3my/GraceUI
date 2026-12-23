@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // relief.ts: the map's 3D relief in the browser (DESIGN §4.13, G27 (a), D98), on WebGL2. The ground is drawn one patch
-// a image tile, its heights from the map's height tiles and its colour from the tile's image; where a map has no image
-// tile there, the patch is styled in GraceUI's own map tokens (a ramp by height, contour lines and hillshade). It draws
+// an image tile, its heights from the map's height tiles and its colour from the tile's image; a map shown without its
+// image is styled in GraceUI's own map tokens (a ramp by height, contour lines and hillshade). Where a tile's image is
+// see-through there is no land, whatever its heights say, and the ground behind shows through what is so in part (D402). It draws
 // only when asked (a change of the view or a tile come), never in a loop (invariant 14). Holes, where there is no ground
 // or the space showed none, are left out: nothing is drawn that the space did not hand over (D90).
 import { EXAGGERATION, levelFor, mayShow, metresPerPixel, viewProjection, type Mat4, type Orbit } from "./camera.ts";
@@ -35,6 +36,7 @@ in float v_hole;
 in float v_height;
 uniform sampler2D u_image;
 uniform bool u_has_image;
+uniform vec3 u_ground;
 uniform vec3 u_light;
 uniform vec3 u_sea;
 uniform vec3 u_low;
@@ -49,7 +51,9 @@ void main() {
   float lit = max(dot(normalize(v_normal), u_light), 0.0);
   vec3 base;
   if (u_has_image) {
-    base = texture(u_image, v_uv).rgb * (0.55 + 0.6 * lit);
+    vec4 image = texture(u_image, v_uv);  // its colours by its alpha, so that no colour bleeds in from outside the map
+    if (image.a < 0.004) discard;
+    base = image.rgb * (0.55 + 0.6 * lit) + u_ground * (1.0 - image.a);
   } else {
     float t = clamp(v_height / max(u_top, 1.0), 0.0, 1.0);
     vec3 ramp = v_height <= 0.05 ? u_sea : (t < 0.5 ? mix(u_low, u_high, t * 2.0) : mix(u_high, u_peak, t * 2.0 - 1.0));
@@ -91,6 +95,7 @@ export class Relief {
   private readonly indexCount: number;
   private readonly patches = new Map<string, Patch>();
   private readonly textures = new Map<string, WebGLTexture>();
+  private readonly nones = new Set<string>();  // image tiles answered "none"
   private readonly locations: Record<string, WebGLUniformLocation | null>;
   private colours: ReliefColours;
   private top = 1;
@@ -107,7 +112,7 @@ export class Relief {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     this.locations = {};
-    for (const name of ["u_vp", "u_image", "u_has_image", "u_light", "u_sea", "u_low", "u_high", "u_peak", "u_contour",
+    for (const name of ["u_vp", "u_image", "u_has_image", "u_ground", "u_light", "u_sea", "u_low", "u_high", "u_peak", "u_contour",
       "u_top", "u_step"]) {
       this.locations[name] = gl.getUniformLocation(this.program, name);
     }
@@ -140,12 +145,16 @@ export class Relief {
       }
       return;
     }
-    if (tile.kind !== "image") return;  // "none": nothing is drawn there
+    if (tile.kind !== "image") {  // "none": nothing is drawn there
+      this.nones.add(`${key.level}/${key.x}/${key.y}`);
+      return;
+    }
     const gl = this.gl;
     const texture = must(gl.createTexture(), "a texture");
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TILE_PX, TILE_PX, 0, gl.RGBA, gl.UNSIGNED_BYTE, tile.pixels);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TILE_PX, TILE_PX, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+                  byAlpha(tile.pixels));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -276,6 +285,7 @@ export class Relief {
     const m = this.viewOf(o, width / Math.max(1, height));
     const loc = this.locations;
     gl.uniformMatrix4fv(loc["u_vp"] ?? null, false, m);
+    gl.uniform3fv(loc["u_ground"] ?? null, this.colours.ground);
     gl.uniform3fv(loc["u_light"] ?? null, normalise3(LIGHT));
     gl.uniform3fv(loc["u_sea"] ?? null, this.colours.sea);
     gl.uniform3fv(loc["u_low"] ?? null, this.colours.low);
@@ -289,18 +299,30 @@ export class Relief {
     return m;
   }
 
-  /** Draws the view: the coarsest image level beneath as it has come, the chosen level over it. */
+  /** Whether everything the view needs of a level has come, its tiles and the heights under them. */
+  private whole(level: number, o: Orbit, aspect: number, heightLevel: number): boolean {
+    return this.tilesAt(level, o, aspect).every(({ key }) => {
+      const text = `${level}/${key.x}/${key.y}`;
+      const e = imageExtent(this.map, level, key.x, key.y);
+      return this.nones.has(text) || (this.textures.has(text) && e !== null && this.fieldFor(e, heightLevel) !== null);
+    });
+  }
+
+  /** Draws the view: the coarsest image level beneath as it has come, the chosen level over it; that alone once it is
+   * whole, for the coarse image's edge is wider than the fine one's and would show round it (D402). */
   draw(o: Orbit, width: number, height: number): void {
     this.begin(o, width, height, true);
     const gl = this.gl;
     const { level } = this.visible(o, width, height);
     const k = this.heightLevel(o, height);
     const coarsest = this.map.levels.length - 1;
-    // The coarsest level first, pushed back, so the finer one wins where both have come.
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(4, 16);
-    this.drawLevel(coarsest, o, width / Math.max(1, height), k);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
+    if (level === coarsest || !this.whole(level, o, width / Math.max(1, height), k)) {
+      // The coarsest level first, pushed back, so the finer one wins where both have come.
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(4, 16);
+      this.drawLevel(coarsest, o, width / Math.max(1, height), k);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
     if (level !== coarsest) {
       this.drawLevel(level, o, width / Math.max(1, height), k);
     }
@@ -391,6 +413,7 @@ export class Relief {
     }
     this.patches.clear();
     this.textures.clear();
+    this.nones.clear();
     this.fields = this.newFields();
     this.top = 1;
   }
@@ -401,6 +424,21 @@ export class Relief {
     this.gl.deleteBuffer(this.indices);
     this.gl.deleteProgram(this.program);
   }
+}
+
+/** An image's colours multiplied by its alpha, as a texture sampled between its texels needs them: a see-through texel
+ * then weighs nothing, whatever colour it holds. The same bytes where every one is opaque. */
+export function byAlpha(pixels: Uint8Array): Uint8Array {
+  let out = pixels;
+  for (let k = 3; k < pixels.length; k += 4) {
+    const a = pixels[k] ?? 0;
+    if (a === 255) continue;
+    if (out === pixels) out = pixels.slice();
+    for (let c = k - 3; c < k; ++c) {
+      out[c] = Math.round(((pixels[c] ?? 0) * a) / 255);
+    }
+  }
+  return out;
 }
 
 function normalise3(v: [number, number, number]): [number, number, number] {

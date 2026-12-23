@@ -11,6 +11,7 @@ import type {
 } from "../protocol.ts";
 import { formatValue, isNumeric } from "./format.ts";
 import { pageById, placeOf, railOrder, sectionsOf, tabCount, withShown, withinIncrement } from "./layout.ts";
+import { keepPlace, takePlace } from "./place.ts";
 import type { Answer, Ended, Transport, TransportEvents } from "../transport/transport.ts";
 import { PAGES_TOPIC, SETTINGS_TOPIC } from "../transport/transport.ts";
 
@@ -50,8 +51,10 @@ export type Connection = "connecting" | "open" | "lost" | "ended";
 export interface SessionOptions {
   /** A transport for each connection; called again to reconnect after the connection is lost. */
   transport: () => Transport;
-  /** Loads the page again for a new cookie (§6.7's unauthorised); the browser's, once, by default. */
+  /** Loads the page again for a new cookie (§6.7's unauthorised); the browser's own by default. */
   reload?: () => void;
+  /** Whether the player holds something here that a load would lose: unsaved edits, or a field being typed in. */
+  holding?: () => boolean;
   /** Delay before reconnecting, in ms; none to stay disconnected. */
   reconnectDelay?: (attempt: number) => number | null;
 }
@@ -127,6 +130,8 @@ export class Session {
   readonly railSpace = signal<string | null>(null);
   /** A notice for the whole page (a reload needed, the page out of date). */
   readonly notice = signal<string | null>(null);
+  /** Whether that notice waits for the player to load the page, which a button then does (D404). */
+  readonly reloadable = signal(false);
   /** Whether a flow whose state says start may still land the view on it (D278): from the page the view starts on,
    * for LAND_WITHIN_MS, until the player opens a page or a tab; once a page load. */
   readonly landing = signal(false);
@@ -140,6 +145,10 @@ export class Session {
   private attempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  private trying = false;    // a connection is being made
+  private welcomed = false;  // this load of the page has been connected once
+  private place = takePlace();  // the page this load goes back to, once its space's pages are here
+  private closed = false;    // the server said it was closing: its words stay until it, or another, is back
 
   constructor(options: SessionOptions) {
     this.options = options;
@@ -149,7 +158,10 @@ export class Session {
 
   start(): Promise<boolean> {
     this.stopped = false;
-    this.connection.value = "connecting";
+    this.trying = true;
+    if (this.connection.value !== "lost") {
+      this.connection.value = "connecting";  // a lost one stays so until it is back, its banner with it
+    }
     const transport = this.options.transport();
     this.transport = transport;
     const events: TransportEvents = {
@@ -177,7 +189,7 @@ export class Session {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.connection.value === "lost") {
+    if (this.connection.value === "lost" && !this.trying) {
       void this.start();
     }
   }
@@ -187,6 +199,9 @@ export class Session {
       return;
     }
     this.attempt = 0;
+    this.trying = false;
+    this.welcomed = true;
+    this.closed = false;
     const known = new Map(this.spaces.value.map((s) => [s.info.id, s]));
     const views: SpaceView[] = welcome.spaces.map((info) => {
       const old = known.get(info.id);
@@ -220,20 +235,32 @@ export class Session {
     if (transport !== this.transport) {
       return;
     }
+    this.trying = false;
+    const signedOut = ended.reason === "unauthorised" && this.connection.value === "open";
+    if (ended.reason === "shutdown" && !this.stopped) {
+      this.closed = true;
+    }
+    // A server that closed, as with the game, may be back, or another at its address (D404): waited for as a lost one.
+    const again = ended.reason === "lost" || (ended.reason === "shutdown" && !this.stopped);
     batch(() => {
-      this.ended.value = ended;
-      this.connection.value = ended.reason === "lost" ? "lost" : "ended";
+      this.ended.value = again && this.closed ? { reason: "shutdown" } : ended;
+      this.connection.value = again ? "lost" : "ended";
       // Edits on their way were answered as lost by the transport; nothing else waits.
     });
+    if (signedOut && this.welcome.value?.view !== "device") {
+      // Told so while connected: the player had every browser disconnected, and it stays so until they load the page.
+      this.ask("This page was disconnected: load the page again to go on.");
+      return;
+    }
     if (ended.reason === "unauthorised") {
-      this.reloadOnce();
+      this.renew("This page's sign-in has ended: load the page again.");
       return;
     }
     if (ended.reason === "version") {
-      this.notice.value = "This page needs updating: reload it.";
+      this.outOfDate();
       return;
     }
-    if (ended.reason === "lost" && !this.stopped) {
+    if (again && !this.stopped) {
       const delay = (this.options.reconnectDelay ?? ((n: number) => Math.min(1000 * 2 ** n, 10000)))(this.attempt++);
       if (delay !== null) {
         this.reconnectTimer = setTimeout(() => {
@@ -244,26 +271,54 @@ export class Session {
     }
   }
 
-  private reloadOnce(): void {
-    if (this.options.reload) {
-      this.options.reload();
-      return;
-    }
-    // Once per load: a page that was itself reloaded asks the player instead, so it never loops (and keeps nothing in
-    // browser storage to know it, PV3).
+  /** Loads the page again, for the cookie and the files of the server that answers now: the game's after the closed
+   * game's, or the next session's (D404). A page that a server has connected once does so by itself, any number of
+   * times; one that was itself reloaded and refused all the same asks the player, so it never loops (and keeps nothing
+   * in browser storage to know it, PV3). What the player holds here is never lost by it: they are asked. */
+  private renew(words: string): void {
     const navigation = globalThis.performance?.getEntriesByType?.("navigation")[0] as { type?: string } | undefined;
-    if (navigation?.type === "reload") {
-      this.notice.value = "This page's sign-in has ended: load the page again.";
+    if (this.options.holding?.() === true) {
+      this.ask("The menu is back. Load the page to go on; what you typed here and did not save is lost then.");
+    } else if (this.options.reload) {
+      this.options.reload();
+    } else if (!this.welcomed && navigation?.type === "reload") {
+      this.ask(words);
     } else {
-      globalThis.location.reload();
+      this.reload();
+    }
+  }
+
+  /** Leaves the load to the player, with a button for it. */
+  private ask(words: string): void {
+    batch(() => {
+      this.notice.value = words;
+      this.reloadable.value = true;
+    });
+  }
+
+  /** Loads the page again, to open where it is (D404). */
+  reload(): void {
+    if (this.route.value) {
+      keepPlace(this.route.value);
+    }
+    globalThis.location.reload();
+  }
+
+  /** Another protocol than this page's: the files are renewed if they worked before; else a reload brought the same. */
+  private outOfDate(): void {
+    const words = "This page needs updating: reload it.";
+    if (this.welcomed) {
+      this.renew(words);
+    } else {
+      this.notice.value = words;
     }
   }
 
   private onError(code: ErrorCode, space?: string): void {
     if (code === "unauthorised") {
-      this.reloadOnce();
+      this.renew("This page's sign-in has ended: load the page again.");
     } else if (code === "version") {
-      this.notice.value = "This page needs updating: reload it.";
+      this.outOfDate();
     }
     void space;  // a topic a space does not have is simply not shown (invariant 2)
   }
@@ -430,6 +485,18 @@ export class Session {
   private chooseStart(): void {
     if (this.route.value) {
       return;
+    }
+    if (this.place !== null) {
+      const { space, page, tab } = this.place;
+      const view = this.view(space);
+      if (view !== undefined && view.pages.value === null) {
+        return;  // its pages are on their way
+      }
+      this.place = null;
+      if (view !== undefined && this.show(space, page, tab)) {
+        this.landed = true;  // where the player was, so no flow lands over it (D278)
+        return;
+      }
     }
     for (const view of this.contentSpaces()) {
       const pages = view.pages.value;
@@ -625,7 +692,7 @@ export class Session {
       this.askFocus(space, key);
     });
     if (answer.error === "unauthorised") {
-      this.reloadOnce();
+      this.renew("This page's sign-in has ended: load the page again.");
     }
   }
 

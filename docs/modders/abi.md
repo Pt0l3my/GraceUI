@@ -482,7 +482,10 @@ its `size`, then `status`, `bytes` and `length`, copied before it returns.
 | `GRACEUI_TILE_NONE` | None: nothing of it is shown, or the space has nothing yet |
 | `GRACEUI_TILE_STALE` | None: `rev` is no longer the map's revision |
 
-An image tile is 256 by 256 pixels of RGBA8, rows top first, with no padding. A height tile is 65 by 65 samples of
+An image tile is 256 by 256 pixels of RGBA8, rows top first, with no padding, its alpha straight. Where your map ends
+inside a tile, give the pixels past its edge alpha 0, and answer none for a tile with none of the map in it: a map with
+an image is drawn where its image is and nowhere else, whatever its heights say, and the menu's ground shows past it
+(0.2.150, D402). A height tile is 65 by 65 samples of
 int16, little-endian, rows top first, each the ground's height in decimetres; its edges are shared with the tiles
 beside it, so that the land joins. `GRACEUI_HEIGHT_NOT_SHOWN` (−32768) marks a sample the player has not been shown,
 which is never drawn, and `GRACEUI_HEIGHT_NO_GROUND` (−32767) one the space has no ground for, which is drawn level with

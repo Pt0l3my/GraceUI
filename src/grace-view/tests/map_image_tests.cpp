@@ -214,17 +214,21 @@ TEST_CASE("the island at revision 0 and 1: the piece not held is clear, the rest
   // The east quarter: nothing at revision 0 (invariant 2), the land at revision 1.
   int clear_before = 0;
   int drawn_after = 0;
+  int past_the_edge = 0;
   for (std::uint32_t y = 0; y < 1024; y += 32) {
     for (std::uint32_t x = 800; x < 1024; x += 32) {
+      const bool on_map = dev::island::on_map(static_cast<int>(x), static_cast<int>(y), 1024);
       clear_before += texel(before, 1024, x, y)[3] == 0 ? 1 : 0;
-      drawn_after += texel(after, 1024, x, y)[3] == 255 ? 1 : 0;
+      drawn_after += on_map && texel(after, 1024, x, y)[3] == 255 ? 1 : 0;
+      past_the_edge += !on_map && texel(after, 1024, x, y)[3] == 0 ? 1 : 0;  // its heights go on; its image does not
     }
   }
   CHECK(clear_before == 32 * 7);
-  CHECK(drawn_after == 32 * 7);
+  CHECK(drawn_after + past_the_edge == 32 * 7);
+  CHECK(past_the_edge > 32);
   // The west, held at both: drawn the same.
-  for (std::uint32_t x : {50u, 350u, 650u}) {
-    for (std::uint32_t y : {50u, 500u, 950u}) {
+  for (std::uint32_t x : {90u, 350u, 650u}) {
+    for (std::uint32_t y : {300u, 500u, 700u}) {
       CAPTURE(x);
       CAPTURE(y);
       CHECK(texel(before, 1024, x, y)[3] == 255);
@@ -242,6 +246,59 @@ TEST_CASE("the island at revision 0 and 1: the piece not held is clear, the rest
     }
   }
   CHECK(differs > 100);
+}
+
+TEST_CASE("a map with an image is drawn where its image is alone: no land outside, no dark edge (D402)") {
+  // Two tiles of image over heights that go on under all of it: the first cut to a disc, the second none.
+  protocol::MapInfo map;
+  map.id = "cut";
+  map.levels = {{{2, 1}, 1.0}};
+  map.heights = protocol::MapHeights{{2, 1}, 1};
+  map.metres = std::vector<double>{800.0, 400.0};
+  map.revision = "cut.revision";
+  MapImage image;
+  REQUIRE(image.plan(map, 1));
+  std::vector<std::uint8_t> cut(view::kMapImageTileBytes);
+  for (int y = 0; y < 256; ++y) {
+    for (int x = 0; x < 256; ++x) {
+      std::uint8_t* t = &cut[(static_cast<std::size_t>(y) * 256 + static_cast<std::size_t>(x)) * 4];
+      if (dev::island::on_map(x, y, 256)) {
+        t[0] = 200;
+        t[1] = 150;
+        t[2] = 100;
+        t[3] = 255;
+      } else {
+        t[1] = 255;  // a colour of its own past the edge, which must not show
+      }
+    }
+  }
+  const std::vector<std::int16_t> hills(std::size_t{65} * 65, 3000);  // flat land 300 m up, everywhere
+  for (const MapTileWant& want : image.wants()) {
+    REQUIRE(image.put(want, want.height ? height_bytes(hills) : want.x == 0 ? cut : std::vector<std::uint8_t>{}));
+  }
+  std::vector<std::uint8_t> pixels;
+  image.compose(colours(), pixels);
+  const std::uint8_t* middle = texel(pixels, 512, 128, 128);
+  CHECK(middle[3] == 255);
+  int land_outside = 0;
+  int off_colour = 0;
+  int beside = 0;
+  for (std::uint32_t y = 0; y < 256; ++y) {
+    for (std::uint32_t x = 0; x < 512; ++x) {
+      const bool on = x < 256 && dev::island::on_map(static_cast<int>(x), static_cast<int>(y), 256);
+      const std::uint8_t* t = texel(pixels, 512, x, y);
+      land_outside += !on && t[3] != 0 ? 1 : 0;
+      // What a sample between two texels meets: the map's own colour, on it and one texel past its edge.
+      const bool next_to = !on && x + 1 < 256 &&
+                           (dev::island::on_map(static_cast<int>(x) + 1, static_cast<int>(y), 256) ||
+                            (x > 0 && dev::island::on_map(static_cast<int>(x) - 1, static_cast<int>(y), 256)));
+      beside += next_to ? 1 : 0;
+      off_colour += (on || next_to) && (t[0] != middle[0] || t[1] != middle[1] || t[2] != middle[2]) ? 1 : 0;
+    }
+  }
+  CHECK(land_outside == 0);
+  CHECK(beside > 200);
+  CHECK(off_colour == 0);
 }
 
 TEST_CASE("where the space gives heights and no image, the land is styled in the map tokens (D301, D300)") {

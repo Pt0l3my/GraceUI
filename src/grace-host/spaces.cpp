@@ -48,6 +48,17 @@ constinit std::atomic<grace::spaces::OwnSpace*> g_own{nullptr};  // published on
 constinit bool g_own_failed = false;
 constinit grace::serve::Server* g_server = nullptr;
 constinit std::atomic<bool> g_start_failed{false};
+// A port another program holds (D403): tried again while a space wants the browser view, every 5 s for two minutes and
+// every 30 s after, and said in game only once it has been held for 15 s, for a dashboard that closes as the game
+// starts lets it go in less.
+constexpr std::int64_t kPortAgainMs = 5000;
+constexpr std::int64_t kPortLaterMs = 30000;
+constexpr std::int64_t kPortSoonForMs = 120000;
+constexpr std::int64_t kPortSaidAfterMs = 15000;
+constinit std::atomic<bool> g_port_held{false};
+constinit std::int64_t g_port_held_since_ms = 0;  // GraceUI's thread
+constinit std::int64_t g_port_next_ms = 0;        // GraceUI's thread
+constinit bool g_port_said = false;               // GraceUI's thread
 constinit std::uint64_t g_kept_revision = 1;  // the own space's revision last written to user\settings.json (GraceUI's thread)
 constinit std::uint64_t g_kept_quiet = 1;     // the quiet mods' revision last written there (D181)
 constinit std::uint64_t g_kept_pictures = 1;  // the mods with pictures off: the revision last written there (D369),
@@ -159,6 +170,25 @@ TestPort test_port(std::uint16_t& port) noexcept {
 }
 #endif
 
+// A port that is held: when it is tried next, and what the player is told, once.
+void wait_for_port(std::uint16_t port, std::string_view why) {
+  const std::int64_t now = steady_ms();
+  if (!g_port_held.exchange(true, std::memory_order_relaxed)) {
+    g_port_held_since_ms = now;
+    log_line("the browser view could not start: %.*s; it is tried again every few seconds",
+             static_cast<int>(why.size()), why.data());
+  }
+  const std::int64_t held_for = now - g_port_held_since_ms;
+  g_port_next_ms = now + (held_for < kPortSoonForMs ? kPortAgainMs : kPortLaterMs);
+  if (held_for >= kPortSaidAfterMs && !g_port_said) {
+    g_port_said = true;
+    session::own_notice(session::kOwnKeyPort, GRACEUI_TONE_WARNING,
+                        "The browser view waits for port %u: another program holds it. It opens once that lets go, or "
+                        "choose another port in GraceUI \u203A Browser view.",
+                        static_cast<unsigned>(port));
+  }
+}
+
 void start(const grace::spaces::OwnSpace& own) {
   std::wstring folder;
   if (!atlas::own_folder(folder)) {
@@ -172,6 +202,7 @@ void start(const grace::spaces::OwnSpace& own) {
   config.graceui_version = version_text();
   config.folder = std::filesystem::path(folder);
   config.log = &server_log;
+  config.again = g_port_held.load(std::memory_order_relaxed);
   config.paired_wake = [] { hooks::wake(); };  // the sheet shows the device paired, and the file keeps it (G9)
   // A mod's pictures for this PC's pages (D370): read on the server's worker, none while the player has them off.
   config.pictures = [](std::string_view space, std::string_view key, std::string& out) {
@@ -214,14 +245,27 @@ void start(const grace::spaces::OwnSpace& own) {
              static_cast<unsigned>(config.port));
   }
 #endif
-  if (result != grace::serve::StartResult::ok) {
-    g_start_failed.store(true, std::memory_order_relaxed);  // not tried again this session: the port's setting takes effect at the next launch
-    const std::string_view why = grace::serve::to_string(result);
-    log_line("the browser view could not start: %.*s", static_cast<int>(why.size()), why.data());
-    session::own_notice(0, GRACEUI_TONE_WARNING, "The browser view could not start on port %u: %s.",
-                        static_cast<unsigned>(config.port),
-                        result == grace::serve::StartResult::port_taken ? "another program holds it" : "see the log");
+  const std::string_view why = grace::serve::to_string(result);
+  if (result == grace::serve::StartResult::port_taken || result == grace::serve::StartResult::port_reserved) {
+    wait_for_port(config.port, why);  // Windows may name a port held for one program alone either way
     return;
+  }
+  const bool held = g_port_held.exchange(false, std::memory_order_relaxed);
+  if (result != grace::serve::StartResult::ok) {
+    g_start_failed.store(true, std::memory_order_relaxed);  // not tried again this session: waiting mends none of these
+    log_line("the browser view could not start: %.*s", static_cast<int>(why.size()), why.data());
+    session::own_notice(0, GRACEUI_TONE_WARNING, "The browser view could not start on port %u: see the log.",
+                        static_cast<unsigned>(config.port));
+    return;
+  }
+  if (held) {
+    log_line("the browser view's port was let go after %lld ms",
+             static_cast<long long>(steady_ms() - g_port_held_since_ms));
+    if (g_port_said) {
+      session::own_notice(session::kOwnKeyPort, GRACEUI_TONE_NORMAL, "The browser view is served now, on port %u.",
+                          static_cast<unsigned>(config.port));
+    }
+    g_port_said = false;
   }
   g_port.store(config.port, std::memory_order_relaxed);
   g_running.store(true, std::memory_order_release);
@@ -717,6 +761,11 @@ protocol::Json dashboard_body(const grace::spaces::OwnSpace& own) {
     address = "Off: the browser view is switched off";
   } else if (g_start_failed.load(std::memory_order_relaxed)) {
     address = "Not served: it could not start (the log says why)";
+  } else if (g_port_held.load(std::memory_order_relaxed)) {
+    address = "Waiting: another program holds port " +
+              std::to_string(own.store().held("dashboard.port").is_number_integer()
+                                 ? own.store().held("dashboard.port").get<std::int64_t>()
+                                 : 8642);
   } else {
     address = "Not served: no mod's pages ask for the browser view";
   }
@@ -1333,7 +1382,12 @@ void serve() noexcept {
       }
     }
     const bool want = wanted(*own_space);
-    if (want && !g_server->running() && !g_start_failed.load(std::memory_order_relaxed)) {
+    if (!want) {
+      g_port_held.store(false, std::memory_order_relaxed);  // nothing is waited for; asked again, it starts afresh
+      g_port_said = false;
+    }
+    if (want && !g_server->running() && !g_start_failed.load(std::memory_order_relaxed) &&
+        (!g_port_held.load(std::memory_order_relaxed) || steady_ms() >= g_port_next_ms)) {
       start(*own_space);
     } else if (!want && g_server->running()) {
       g_server->stop();
@@ -1365,8 +1419,10 @@ void serve() noexcept {
 }
 
 bool wants_timer() noexcept {
-  // While the server runs (its commands' deadlines, D169), and while the in-game map's tiles wait (theirs, D302).
-  return g_running.load(std::memory_order_acquire) || registry().game_tiles_waiting() > 0;
+  // While the server runs (its commands' deadlines, D169), while its port is held (the next try, D403), and while the
+  // in-game map's tiles wait (theirs, D302).
+  return g_running.load(std::memory_order_acquire) || g_port_held.load(std::memory_order_relaxed) ||
+         registry().game_tiles_waiting() > 0;
 }
 
 void close_for_anti_cheat(const char* source) noexcept {

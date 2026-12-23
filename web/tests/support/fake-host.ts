@@ -78,7 +78,8 @@ export interface FakeHost {
   /** Holds a topic's first answers until release (a space slow to answer: what a view shows before a topic comes). */
   hold(space: string, topic: string): void;
   release(space: string, topic: string): void;
-  close(): Promise<void>;
+  /** Stops serving; with `bye`, each page is told so first, as GraceUI's server does when it stops. */
+  close(bye?: "shutdown"): Promise<void>;
 }
 
 function token(): string {
@@ -144,7 +145,8 @@ function decodeFrames(buffer: Buffer): { frames: { opcode: number; payload: Buff
   return { frames, rest: buffer.subarray(at) };
 }
 
-export async function startHost(root: string, data: FixtureSpaceData[]): Promise<FakeHost> {
+/** A host on a port of the system's, or on `at`: the one another host left, as a game started again takes its own. */
+export async function startHost(root: string, data: FixtureSpaceData[], at = 0): Promise<FakeHost> {
   const files = listFiles(root);
   const cookie = token();
   const tickets = new Set<string>();
@@ -435,7 +437,7 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
     socket.on("error", () => socket.destroy());
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(at, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
   host = `127.0.0.1:${port}`;
   origin = `http://${host}`;
@@ -477,11 +479,21 @@ export async function startHost(root: string, data: FixtureSpaceData[]): Promise
         answer();
       }
     },
-    close: () => new Promise<void>((resolve) => {
-      for (const socket of sockets) {
-        socket.destroy();
+    close: (bye) => new Promise<void>((resolve) => {
+      if (bye !== undefined) {
+        for (const w of watchers) {
+          w.send({ v: 1, t: "bye", reason: bye });
+        }
       }
       server.close(() => resolve());
+      for (const socket of sockets) {
+        if (bye !== undefined) {
+          socket.end();
+        } else {
+          socket.destroy();
+        }
+      }
+      server.closeAllConnections();
     }),
   };
 }

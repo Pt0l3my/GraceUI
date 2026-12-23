@@ -88,6 +88,12 @@ bool hidden(double u, std::uint32_t rev) {
   return rev < 1 && u >= 0.75;
 }
 
+bool on_map(int px, int py, int across) {
+  const std::int64_t dx = 2 * std::int64_t{px} + 1 - across;
+  const std::int64_t dy = 2 * std::int64_t{py} + 1 - across;
+  return (dx * dx + dy * dy) * 65536 <= 62000 * std::int64_t{across} * across;
+}
+
 std::optional<std::vector<std::int16_t>> height_tile(int level, int x, int y, std::uint32_t rev) {
   if (level < 0 || level >= kHeightLevels) {
     return std::nullopt;
@@ -131,8 +137,13 @@ std::optional<std::vector<std::uint8_t>> image_tile(int level, int x, int y, std
   const int sw = kHeightTiles * (kSamples - 1);
   const int sh = kHeightTiles * (kSamples - 1);
   std::vector<std::uint8_t> out(static_cast<std::size_t>(kTilePx) * kTilePx * 4);
+  bool shown = false;
   for (int py = 0; py < kTilePx; ++py) {
     for (int px = 0; px < kTilePx; ++px) {
+      if (!on_map(x * kTilePx + px, y * kTilePx + py, cols * kTilePx)) {
+        continue;
+      }
+      shown = true;
       const double u = (x + (px + 0.5) / kTilePx) / cols;
       const double v = (y + (py + 0.5) / kTilePx) / rows;
       // JavaScript's Math.round, halves up; each product its own statement, so that no compiler fuses it with the add.
@@ -150,6 +161,9 @@ std::optional<std::vector<std::uint8_t>> image_tile(int level, int x, int y, std
       out[k + 2] = c.b;
       out[k + 3] = 255;
     }
+  }
+  if (!shown) {
+    return std::nullopt;
   }
   return out;
 }

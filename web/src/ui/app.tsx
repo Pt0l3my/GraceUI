@@ -44,19 +44,28 @@ function Banner({ session }: { session: Session }) {
   const ended = session.ended.value;
   const notice = session.notice.value;
   if (notice !== null) {
-    return <div class="banner banner--ember" role="alert">{notice}</div>;
+    return (
+      <div class="banner banner--ember" role="alert">
+        <span>{notice}</span>
+        {session.reloadable.value && (
+          <button type="button" class="button button--quiet button--small" data-reload=""
+                  onClick={() => session.reload()}>Load the page</button>
+        )}
+      </div>
+    );
   }
   if (connection === "lost") {
     return (
       <div class="banner banner--glint" role="status">
-        <span>Reconnecting</span>
+        <span>{ended?.reason === "shutdown"
+          ? "The browser view has closed. This page goes on by itself once it is back." : "Reconnecting"}</span>
         <button type="button" class="button button--quiet button--small" onClick={() => session.retry()}>Retry</button>
       </div>
     );
   }
   if (connection === "ended" && ended && ended.reason !== "lost") {
     const words = ended.reason === "superseded" ? "Another tab took this one's place. Load this page to use it here."
-      : ended.reason === "shutdown" ? "The browser view has closed. Load this page again once it is back."
+      : ended.reason === "shutdown" ? "The browser view has closed."
       : ended.reason === "version" ? "This page needs updating: reload it."
       : ended.reason === "unauthorised" ? "This page's sign-in has ended: load the page again."
       : "Something went wrong; the log has the details.";

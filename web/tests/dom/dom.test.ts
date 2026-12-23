@@ -47,6 +47,26 @@ async function openFlow(page: PwPage, host: FakeHost): Promise<void> {
 }
 
 /** A flow's step, as its space publishes it, drawn. */
+/** A screenshot's pixels at these places, each a fraction across and down: read on a page of their own. */
+async function pixelsOf(page: PwPage, shot: Buffer, places: number[][]): Promise<number[][]> {
+  const reader = await page.context().newPage();
+  try {
+    return await reader.evaluate(async ({ png, places }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [image.width, image.height];
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      return places.map(([x, y]) => [...ctx.getImageData(Math.floor(x! * image.width), Math.floor(y! * image.height),
+                                                         1, 1).data.slice(0, 3)]);
+    }, { png: shot.toString("base64"), places });
+  } finally {
+    await reader.close();
+  }
+}
+
 async function stepTo(page: PwPage, host: FakeHost, step: string, body: { [key: string]: unknown } = {}): Promise<void> {
   host.push("demo", "lantern.setup", { step, ...body } as never);
   await page.locator(`.flow-step.is-current[data-step="${step}"]`).waitFor();
@@ -1628,6 +1648,23 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(pages().at(-1)?.scope, "autumn");
       await page.locator("[data-section='season'] .kv__value", { hasText: "20" }).waitFor();
       assert.deepEqual(await violations(page), []);
+      // A space's long choice (EldenNet's K432) is cut in the bar, not the page widened, on a phone and beside it.
+      const size = page.viewportSize()!;
+      await scope.evaluate((s: HTMLSelectElement) => {
+        s.options[1]!.textContent = "Save slot 3, the second journey, forty-one hours, last lit on the twentieth of December";
+      });
+      for (const width of [390, 820, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        // The page fits itself to the new width a frame or two later (its list and tables watch their own size).
+        const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+        for (let i = 0; i < 50 && await wide() !== width; ++i) {
+          await page.waitForTimeout(20);
+        }
+        assert.equal(await wide(), width, `no page scrolls sideways at ${width}`);
+        const right = await scope.evaluate((s) => s.closest(".topbar__scope")!.getBoundingClientRect().right);
+        assert.ok(right! <= width, `the chooser ends within the window at ${width}: ${right}`);
+      }
+      await page.setViewportSize(size);
       // A page with no scope has no chooser.
       await openFromRail(page, "records", "demo.lamps");
       assert.equal(await page.locator("select[data-scope]").count(), 0);
@@ -1964,6 +2001,53 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       });
     } finally {
       await close();
+    }
+  });
+
+  test("a tab lives through the game's closing and its next start, again and again, and never loses what is typed " +
+       "(D404)", async () => {
+    let served = await startHost(DIST, builtinSpaces());
+    const port = Number(new URL(served.origin).port);
+    const { page, close } = await openPage(browser, served);
+    const mark = () => page.evaluate(() => { (window as unknown as { kept?: boolean }).kept = true; });
+    const loaded = () => page.waitForFunction(() => (window as unknown as { kept?: boolean }).kept === undefined &&
+      document.querySelector("main.page h1") !== null && document.querySelector(".banner") === null, null,
+      { timeout: 15000 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      for (const bye of ["shutdown", undefined, "shutdown"] as const) {
+        await mark();
+        await served.close(bye);
+        await page.locator(".banner").waitFor();
+        const said = await page.locator(".banner").textContent();
+        assert.match(said ?? "", bye === undefined ? /^Reconnecting/
+          : /^The browser view has closed\. This page goes on/);
+        served = await startHost(DIST, builtinSpaces(), port);  // another server at the address, its cookie its own
+        await loaded();
+        assert.equal(await page.locator("main").getAttribute("data-page"), "demo.keepers");  // the same page again
+      }
+      // Words in a field: the page waits for the player, and says what a load would lose.
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      await page.locator("[role=tab]").nth(2).click();
+      const field = page.locator("[data-row='setting:lantern.keeper'] input");
+      await field.fill("The south keeper");
+      await mark();
+      await served.close();
+      served = await startHost(DIST, builtinSpaces(), port);
+      const button = page.locator(".banner [data-reload]");
+      await button.waitFor({ timeout: 15000 });
+      assert.match((await page.locator(".banner").textContent()) ?? "", /^The menu is back\./);
+      assert.equal(await field.inputValue(), "The south keeper");
+      assert.deepEqual(await violations(page), []);
+      await button.click();
+      await loaded();
+      await field.waitFor();  // the same page on the same tab
+      assert.equal(await field.inputValue(), "The north keeper");
+      assert.equal(await page.evaluate(() => JSON.stringify(history.state)), "null");  // nothing left of where it was
+      assert.equal(new URL(page.url()).pathname + new URL(page.url()).hash, "/");
+    } finally {
+      await close();
+      await served.close();
     }
   });
 
@@ -2586,6 +2670,18 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.waitForTimeout(500);
       const shot = await canvas.screenshot({}) as Buffer;
       assert.ok(shot.length > 20000, `the map's canvas looks empty (${shot.length} bytes)`);
+      // The isle's image ends in a round edge though its heights go on (D402): past it there is only the ground behind.
+      // Seen whole from above, the map's square is a little over nine tenths of the canvas's height; two fifths of it
+      // from the middle each way is inside the square's corner and outside the round edge.
+      const box = await canvas.boundingBox();
+      assert.ok(box !== null);
+      const aside = (0.4 * box.height) / box.width;
+      const [middle, frame, ...corners] = await pixelsOf(page, shot,
+        [[0.5, 0.5], [0.01, 0.01], [0.5 - aside, 0.1], [0.5 + aside, 0.1], [0.5 - aside, 0.9], [0.5 + aside, 0.9]]);
+      assert.notDeepEqual(middle, frame, "the middle is land");
+      for (const corner of corners) {
+        assert.deepEqual(corner, frame, `the ground alone past the edge: ${JSON.stringify(corners)}`);
+      }
       // The keys, on the focused map: turn, tilt, then back to the whole map.
       await canvas.focus();
       await page.keyboard.press("e");

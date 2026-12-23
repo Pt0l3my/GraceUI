@@ -69,7 +69,9 @@ page (D389). A GraceUI before 0.2.146 draws the words alone.
 A map the space's pages draw with a `map` block (1.24, D295 to D300): GraceUI asks the space for its tiles one at a
 time, as a view shows them ([The C ABI](abi.md#map-tiles)), and keeps none on disk. GraceUI's demo space declares one,
 `isle`, of three levels (16, 8 and 4 tiles a side, at scales 1, 0.5 and 0.25), 8 by 8 height tiles in 3 levels over
-8,000 metres a side, and `isle.revision` as its revision topic.
+8,000 metres a side, and `isle.revision` as its revision topic. Its image ends in a round edge inside its tiles while its
+heights go on, as a game's map may (0.2.150, D402). A map whose image is answered none everywhere is styled from its
+heights; there, mark the samples outside the map as not shown.
 
 | Field | Meaning |
 |---|---|
