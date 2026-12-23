@@ -1655,9 +1655,13 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       });
       for (const width of [390, 820, 1280]) {
         await page.setViewportSize({ width, height: 844 });
-        const [page_, right] = await scope.evaluate((s) => [document.documentElement.scrollWidth,
-          s.closest(".topbar__scope")!.getBoundingClientRect().right]);
-        assert.equal(page_, width, `no page scrolls sideways at ${width}`);
+        // The page fits itself to the new width a frame or two later (its list and tables watch their own size).
+        const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+        for (let i = 0; i < 50 && await wide() !== width; ++i) {
+          await page.waitForTimeout(20);
+        }
+        assert.equal(await wide(), width, `no page scrolls sideways at ${width}`);
+        const right = await scope.evaluate((s) => s.closest(".topbar__scope")!.getBoundingClientRect().right);
         assert.ok(right! <= width, `the chooser ends within the window at ${width}: ${right}`);
       }
       await page.setViewportSize(size);
