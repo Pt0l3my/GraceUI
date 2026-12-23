@@ -194,14 +194,25 @@ std::vector<RowGroup> grouped(const Json& rows, const std::vector<std::size_t>& 
     return out;
   }
   std::map<std::string, std::size_t, std::less<>> at;
-  for (const Json& row : rows) {
-    if (row.is_object() && at.emplace(filter_words(row, member), out.size()).second) {
-      out.push_back({filter_words(row, member), {}});
+  std::vector<std::size_t> group_of(rows.size());
+  std::size_t last = 0;  // the row before's: a space gives its rows group by group, so most need no look-up
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    if (!rows[i].is_object()) {
+      continue;
     }
+    std::string words = filter_words(rows[i], member);
+    if (out.empty() || out[last].words != words) {
+      const auto [found, fresh] = at.emplace(words, out.size());
+      last = found->second;
+      if (fresh) {
+        out.push_back({std::move(words), {}});
+      }
+    }
+    group_of[i] = last;
   }
   for (const std::size_t index : order) {
     if (index < rows.size() && rows[index].is_object()) {
-      out[at.find(filter_words(rows[index], member))->second].rows.push_back(index);
+      out[group_of[index]].rows.push_back(index);
     }
   }
   std::erase_if(out, [](const RowGroup& group) { return group.rows.empty(); });

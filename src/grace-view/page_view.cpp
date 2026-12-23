@@ -7840,12 +7840,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       std::vector<float> tops(rows.size());
       std::vector<std::string> heads(rows.size());
       float down = 0;
+      std::string under;  // the words the row before stands under
       for (std::size_t i = 0; i < rows.size(); ++i) {
         if (m->group) {
-          const std::string words = cell_words(*rows[i].second, *m->group);
-          if (!words.empty() && (i == 0 || words != cell_words(*rows[i - 1].second, *m->group))) {
-            heads[i] = words;
-            down += head_hm;
+          if (std::string words = cell_words(*rows[i].second, *m->group); words != under) {
+            under = std::move(words);
+            heads[i] = under;
+            down += under.empty() ? 0.0f : head_hm;
           }
         }
         tops[i] = down;
