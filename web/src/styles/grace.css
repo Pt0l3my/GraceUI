@@ -3625,10 +3625,14 @@ ol.doc__list {
     white-space: normal;
   }
 
-  /* A tag's words go on to a second line, but none is cut in two while the row has room for it: it counts towards its
-     column's least width, as the words beside it don't (D407). */
-  .table .tag--cell {
+  /* A tag's words go on to a second line, but none is cut in two: it counts towards its column's least width, as the
+     words beside it don't, unless the table then has no way left to fit its card (D407). */
+  .table-box:not([data-tight]) .tag--cell {
     overflow-wrap: break-word;
+  }
+
+  .table-box[data-tight] .tag--cell {
+    letter-spacing: 0;  /* its letters close up first */
   }
 
   .table__below-part {

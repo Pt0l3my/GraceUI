@@ -2346,7 +2346,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("a tag's words are never cut in two on a phone (D407)", async () => {
+  test("a tag's words are not cut in two on a phone, down to 340 px, and its table fits its card all the same (D407)",
+       async () => {
     const spaces = JSON.parse(JSON.stringify(builtinSpaces())) as FixtureSpaceData[];
     const demo = spaces.find((s) => s.pages.space === "demo")!;
     for (const r of (demo.topics["lantern.signals"] as { rows: JsonObject[] }).rows) {
@@ -2364,7 +2365,13 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           words.selectNodeContents(document.querySelector(".table--opens .tag--cell")!);
           return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size;
         });
-        assert.equal(lines, 1, `at ${width}`);
+        if (width >= 340) {  // narrower, a word this long has no room for itself
+          assert.equal(lines, 1, `at ${width}`);
+        }
+        assert.ok(await page.evaluate(() => {
+          const table = document.querySelector<HTMLElement>(".table--opens")!;
+          return table.offsetWidth <= table.parentElement!.clientWidth;
+        }), `the table in its card at ${width}`);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `at ${width}`);
       }
     } finally {

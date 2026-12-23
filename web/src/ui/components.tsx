@@ -521,7 +521,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       {spec && <FilterBar spec={spec} rows={rows} state={bar.state} shown={bar.order.length} set={bar.set} label=""
                           own={own} name={barName(block)} />}
       {paged && <PagingTop paged={paged} name={base} />}
-      {bar.order.length > 0 && <div class="table-box" data-scroll={fit.scroll ? "" : undefined}>
+      {bar.order.length > 0 && <div class="table-box" data-tight={fit.tight ? "" : undefined}
+                                      data-scroll={fit.scroll ? "" : undefined}>
         <table class={detail !== null ? "table table--opens" : "table"} ref={setTable}
                data-moved={moving > 0 ? moving : undefined}>
         <thead>
