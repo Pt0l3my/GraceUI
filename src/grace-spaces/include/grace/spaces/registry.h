@@ -134,7 +134,7 @@ class Registry {
   // command, from the browser (on the server's I/O thread) or the menu. It takes no lock and must never wait: the host
   // sets the mod's wait handle (D212). Set once, before any space is added.
   using OwnerWake = void (*)(std::uint64_t owner) noexcept;
-  void set_owner_wake(OwnerWake wake) noexcept { owner_wake_.store(wake, std::memory_order_release); }
+  void set_owner_wake(OwnerWake wake) noexcept { owner_wake_->store(wake, std::memory_order_release); }
   // The spaces that asked for the game's view, in the order they registered.
   std::vector<GameSpace> game_spaces() const;
   // open_page's check (D375): the space `owner` registered has the game's view and a page `page` the game's menu shows
@@ -196,14 +196,18 @@ class Registry {
   std::vector<GameResult> game_results_;
   std::function<void()> game_wake_;
   void wake_game() const;
-  std::atomic<OwnerWake> owner_wake_{nullptr};
-  void wake_owner(std::uint64_t owner) const noexcept {
-    if (const OwnerWake wake = owner_wake_.load(std::memory_order_acquire); wake != nullptr) {
+  // Shared with each space's wake, which the server's thread may call while a registry goes (a test's or a tool's: the
+  // game's lives as long as the process).
+  using SharedWake = std::shared_ptr<std::atomic<OwnerWake>>;
+  SharedWake owner_wake_ = std::make_shared<std::atomic<OwnerWake>>(nullptr);
+  void wake_owner(std::uint64_t owner) const noexcept { signal(*owner_wake_, owner); }
+  static void signal(const std::atomic<OwnerWake>& held, std::uint64_t owner) noexcept {
+    if (const OwnerWake wake = held.load(std::memory_order_acquire); wake != nullptr) {
       wake(owner);
     }
   }
   serve::SpaceWake wake_of(std::uint64_t owner) const {
-    return [this, owner] { wake_owner(owner); };  // the registry lives as long as the process (it is never destroyed)
+    return [held = owner_wake_, owner] { signal(*held, owner); };
   }
 };
 

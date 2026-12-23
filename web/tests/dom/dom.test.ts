@@ -1807,6 +1807,59 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("long words give way (D414): a filter's choices to its list's width, a scope's to the top bar's one row", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const long = "Everything that burns behind glass, from the harbour wall to the far lights";
+    const guides = structuredClone(demo.topics!["lantern.guides"]) as { rows: { about: string[] }[] };
+    guides.rows[0]!.about = [long];
+    demo.topics!["lantern.guides"] = guides as never;
+    const seasons = structuredClone(demo.topics![demo.pages.scope!.topic]) as { choices: { label: string }[] };
+    seasons.choices[0]!.label = "This winter, the longest that the lantern's keepers can remember";
+    demo.topics![demo.pages.scope!.topic] = seasons as never;
+    const { page, close } = await fresh(spaces);
+    try {
+      const box = (selector: string) => page.locator(selector).first().evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, right: r.right, middle: (r.top + r.bottom) / 2, width: r.width };
+      });
+      const railOpen = async (open: boolean) => {
+        if ((await page.locator(".rail[data-collapsed]").count() === 0) !== open) {
+          await page.locator(".rail button[aria-label*='rail']").first().click();
+        }
+        await (open ? page.locator(".rail:not([data-collapsed])") : page.locator(".rail[data-collapsed]")).waitFor();
+      };
+      await openFromRail(page, "records", "demo.handbook");
+      await page.locator(".master .filter-bar select").first().waitFor();
+      for (const width of [1440, 1210, 1024, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        const list = await box(".master");
+        for (const control of ["select", "input"]) {
+          const { right } = await box(`.master .filter-bar ${control}`);
+          assert.ok(right <= list.right, `${control} at ${width} px: ${right} past the list's ${list.right}`);
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openFromRail(page, "records", "demo.lightings");
+      await page.locator("select[data-scope]").waitFor();
+      for (const [width, open] of [[1440, true], [1210, true], [1210, false], [1024, false], [820, false]] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await railOpen(open);
+        const middles = await page.locator(".topbar .search, .topbar__right > *").evaluateAll((els) =>
+          els.map((el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+        assert.ok(Math.max(...middles) - Math.min(...middles) < 4, `one row at ${width} px: ${middles.join(" ")}`);
+        assert.ok((await box(".topbar__scope")).width >= 120 && (await box(".search")).width >= 120, `room at ${width}`);
+      }
+      // A phone's two rows keep the room a single one has above it.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await railIs(page, true);
+      assert.ok((await box(".search")).top >= 4);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    } finally {
+      await close();
+    }
+  });
+
   test("a table's row on a phone (D397): its other words under its first, then its key's field and its buttons, which " +
        "work as beside it, and back beside it in a wide window", async () => {
     const { page, close } = await fresh();

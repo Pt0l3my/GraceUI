@@ -712,6 +712,27 @@ TEST_CASE("the menu's watch and the browser's merge: one WATCHED, one UNWATCHED,
   CHECK(poll(registry).kind == EventKind::unwatched);
 }
 
+TEST_CASE("a registry gone before its server: a view's watch ending then touches nothing of it") {
+  Fixture fixture(no_spaces());
+  REQUIRE(fixture.started == serve::StartResult::ok);
+  decltype(fixture.join()) view;
+  {
+    spaces::Registry registry;
+    registry.attach(fixture.server);
+    const std::string pages = demo_pages();
+    const std::string settings = demo_settings();
+    std::string why;
+    REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings, spaces::kViewBrowser), why) == Status::ok);
+    REQUIRE(fixture.wait_files());
+    view = fixture.join();
+    REQUIRE(view != nullptr);
+    REQUIRE(view->send_json(frame("sub", {{"space", "demo"}, {"id", 1}, {"topic", "lantern.status"}})));
+    REQUIRE(wait_event(registry).kind == EventKind::watched);
+  }
+  view.reset();  // the server's thread sees it go, and wakes the mod whose registry has gone
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+}
+
 TEST_CASE("a browser that opens what the menu has open is given what the menu holds: the mod publishes only on a "
           "change (D392)") {
   Fixture fixture(no_spaces());
