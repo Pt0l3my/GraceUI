@@ -37,6 +37,7 @@
 #include "input.h"
 #include "log.h"
 #include "session.h"
+#include "state.h"
 #include "steam.h"
 #include "wake.h"
 

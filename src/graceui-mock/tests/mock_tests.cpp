@@ -1251,7 +1251,11 @@ TEST_CASE("browser_view and stop_serving (ABI 1.22): the state in the game, and 
   for (const char* cap : {GRACEUI_CAP_NOTICES, GRACEUI_CAP_PANELS, GRACEUI_CAP_HOTKEYS, GRACEUI_CAP_PICTURES}) {
     CHECK(api->has_cap(cap, std::strlen(cap)) == 0);
   }
-  CHECK(api->notice(me, GRACEUI_TONE_NORMAL, 0, 1000, "Hello", 5) == GRACEUI_INACTIVE);
+  GraceUiNotice hello{};
+  hello.size = sizeof hello;
+  hello.text = "Hello";
+  hello.text_length = 5;
+  CHECK(api->notice(me, &hello) == GRACEUI_INACTIVE);
   CHECK(api->log(me, GRACEUI_LOG_INFO, "Hello", 5) == GRACEUI_OK);
   CHECK(api->browser_view(me, &view) == GRACEUI_OK);
   CHECK(view.serve_only == 1);
