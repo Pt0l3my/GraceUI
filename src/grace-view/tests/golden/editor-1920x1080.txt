@@ -82,120 +82,120 @@ text    ink.mute      790, 161   39x18   clip1 glyphs 5 "Notes"
 text    gold.hi       852, 161   78x18   clip1 glyphs 9 "Your notes"
 fill    gold          852, 185   77x2    clip1
 line    rule          736, 188 1136x1    clip1
-fill    ground.2      736, 208 1136x1250 r4 clip1
-stroke  rule          736, 208 1136x1250 r4 w1 clip1
+fill    ground.2      736, 208 1136x1090 r4 clip1
+stroke  rule          736, 208 1136x1090 r4 w1 clip1
 text    gold          756, 224   77x16   clip1 glyphs 9 "Your notes"
 segment ink.mute     1843, 230    3x3    w2 clip1 ^
 segment ink.mute     1846, 230    3x3    r1 w2 clip1 v
-circle  moss          756, 258    8x8    clip1
-text    ink.body      772, 252   34x20   clip1 glyphs 5 "Saved"
-fill    gold          756, 282   51x30   r2 clip1
-text    on.gold       768, 287   27x20   clip1 glyphs 4 "Save"
-stroke  edge          817, 282   58x30   r2 w1 clip1
-text    ink.hi        829, 287   34x20   clip1 glyphs 5 "Check"
-stroke  edge          885, 282  213x30   r2 w1 clip1
-text    ink.hi        897, 287  189x20   clip1 glyphs 25 "Restore the previous version"
-fill    rot.fill     1108, 282   85x30   r2 clip1
-text    ink.hi       1120, 287   61x20   clip1 glyphs 8 "Reset all"
-line    rule          756, 326 1096x1    clip1
-text    ink.hi        756, 336  120x22   clip1 glyphs 14 "Your rough notes"
-text    ink.faint    1805, 336   47x20   clip1 glyphs 5 "0 / 400"
-fill    ground.well   756, 364 1096x64   r2 clip1
-stroke  edge          756, 364 1096x64   r2 w1 clip1
-stroke  edge          756, 438   58x30   r2 w1 clip1
-text    ink.hi        768, 443   34x20   clip1 glyphs 5 "Draft"
-text    ink.mute      824, 443  526x20   clip1 glyphs 64 "Your rough notes, and your text when you revise, go to the demo's own drafter."
-line    rule          756, 482 1096x1    clip1
-text    ink.hi        756, 492   75x22   clip1 glyphs 9 "Short name"
-text    ink.faint    1805, 493   47x20   clip1 glyphs 5 "10 / 24"
-text    ink.mute      756, 518  169x20   clip1 glyphs 21 "What the keepers call it."
-fill    ground.well   756, 542 1096x32   r2 clip1
-stroke  edge          756, 542 1096x32   r2 w1 clip1
-text    ink.body      766, 548   68x20   clip1 glyphs 9 "Mouth lamp"
-line    rule          756, 584 1096x1    clip1
-text    ink.hi        756, 594   90x22   clip1 glyphs 10 "How it looks"
-text    ink.faint    1764, 595   88x20   clip1 glyphs 10 "19 / 35 words"
-fill    ground.well   756, 624 1096x64   r2 clip1
-stroke  edge          756, 624 1096x64   r2 w1 clip1
-text    ink.body      766, 634  660x22   clip1 glyphs 70 "A tall lamp behind green glass at the very end of the wall, the first light a boat sees."
-text    ink.mute      756, 694  351x20   clip1 glyphs 41 "The demo's own: A green lamp at the end of the wall."
-line    rule          756, 718 1096x1    clip1
-text    ink.hi        756, 728  165x22   clip1 glyphs 18 "What keepers say of it"
-text    ink.faint    1818, 729   34x20   clip1 glyphs 3 "3 / 4"
-fill    ground.well   756, 758 1096x32   r2 clip1
-stroke  edge          756, 758 1096x32   r2 w1 clip1
-text    ink.body      766, 764  128x20   clip1 glyphs 16 "Never let it gutter"
-fill    ground.well   756, 794 1096x32   r2 clip1
-stroke  edge          756, 794 1096x32   r2 w1 clip1
-text    ink.body      766, 800  135x20   clip1 glyphs 17 "Green for going home"
-fill    ground.well   756, 830 1096x32   r2 a128 clip1
-stroke  edge          756, 830 1096x32   r2 w1 a128 clip1
-text    ink.body      766, 836  115x20   a128 clip1 glyphs 14 "The old ward line"
-text    ink.mute      756, 866  317x20   clip1 glyphs 39 "Locked: Written by hand: change it in the file."
-text    gold          756, 891   34x20   clip1 glyphs 4 "+ Add"
-line    rule          756, 926 1096x1    clip1
-text    ink.hi        756, 936   52x22   clip1 glyphs 7 "Watched"
-text    ink.faint    1818, 937   34x20   clip1 glyphs 3 "1 / 3"
-fill    ground.3      756, 966  220x32   r2 clip1
-text    gold          766, 972   68x20   clip1 glyphs 8 "In a storm"
-fill    ground.well   986, 966  866x32   r2 clip1
-stroke  edge          986, 966  866x32   r2 w1 clip1
-text    ink.body      996, 972   88x20   clip1 glyphs 12 "Trimmed short"
-text    gold          756,1007   34x20   clip1 glyphs 4 "+ Add"
-line    rule          756,1042 1096x1    clip1
-text    ink.hi        756,1052   30x22   clip1 glyphs 4 "Tone"
-fill    ground.well   756,1082  360x32   r2 clip1
-stroke  edge          756,1082  360x32   r2 w1 clip1
-text    ink.body      766,1088   34x20   clip1 glyphs 5 "Plain"
-segment ink.mute     1088,1095    3x3    w2 clip1 ^
-segment ink.mute     1088,1098    3x3    r1 w2 clip1 v
-segment ink.mute     1102,1095    3x3    w2 clip1 v
-segment ink.mute     1102,1098    3x3    r1 w2 clip1 ^
-line    rule          756,1124 1096x1    clip1
-text    ink.hi        756,1134   90x22   clip1 glyphs 10 "Oil it burns"
-fill    ground.well   756,1164  360x32   r2 clip1
-stroke  edge          756,1164  360x32   r2 w1 clip1
-text    ink.body      766,1170   81x20   clip1 glyphs 11 "Rapeseed oil"
-segment ink.mute     1088,1177    3x3    w2 clip1 ^
-segment ink.mute     1088,1180    3x3    r1 w2 clip1 v
-segment ink.mute     1102,1177    3x3    w2 clip1 v
-segment ink.mute     1102,1180    3x3    r1 w2 clip1 ^
-line    rule          756,1206 1096x1    clip1
-text    ink.hi        756,1216  165x22   clip1 glyphs 19 "Longest line, in words"
-fill    ground.well   756,1246  360x32   r2 clip1
-stroke  edge          756,1246  360x32   r2 w1 clip1
-text    ink.body      766,1252   14x20   clip1 glyphs 2 "12"
-segment ink.mute     1088,1259    3x3    w2 clip1 ^
-segment ink.mute     1088,1262    3x3    r1 w2 clip1 v
-segment ink.mute     1102,1259    3x3    w2 clip1 v
-segment ink.mute     1102,1262    3x3    r1 w2 clip1 ^
-line    rule          756,1288 1096x1    clip1
-text    ink.hi        756,1298  112x22   clip1 glyphs 12 "Lit at dawn too"
-fill    ground.well   756,1328  360x32   r2 clip1
-stroke  edge          756,1328  360x32   r2 w1 clip1
-text    ink.body      766,1334   20x20   clip1 glyphs 3 "Off"
-segment ink.mute     1088,1341    3x3    w2 clip1 ^
-segment ink.mute     1088,1344    3x3    r1 w2 clip1 v
-segment ink.mute     1102,1341    3x3    w2 clip1 v
-segment ink.mute     1102,1344    3x3    r1 w2 clip1 ^
-line    rule          756,1370 1096x1    clip1
-text    ink.hi        756,1380   22x22   clip1 glyphs 3 "Met"
-text    ink.body      756,1410  262x22   clip1 glyphs 30 "Harbour mouth, on the first evening"
-fill    ground.2      736,1474 1136x140  r4 clip1
-stroke  rule          736,1474 1136x140  r4 w1 clip1
-text    gold          756,1490   54x16   clip1 glyphs 7 "Related"
-line    rule          756,1514 1096x1    clip1
-text    ink.hi        768,1525   60x22   clip1 glyphs 8 "Overview"
-text    ink.mute     1121,1526  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-segment gold         1826,1536   11x0    w2 clip1 v
-segment gold         1834,1532    4x4    w2 clip1 v
-segment gold         1834,1536    4x4    r1 w2 clip1 ^
-line    rule          756,1558 1096x1    clip1
-text    ink.hi        768,1569   22x22   clip1 glyphs 3 "Log"
-text    ink.mute     1121,1570  418x20   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
-segment gold         1826,1580   11x0    w2 clip1 v
-segment gold         1834,1576    4x4    w2 clip1 v
-segment gold         1834,1580    4x4    r1 w2 clip1 ^
+line    rule          756, 302 1096x1    clip1
+text    ink.hi        756, 312  120x22   clip1 glyphs 14 "Your rough notes"
+text    ink.faint    1805, 312   47x20   clip1 glyphs 5 "0 / 400"
+fill    ground.well   756, 340 1096x64   r2 clip1
+stroke  edge          756, 340 1096x64   r2 w1 clip1
+stroke  edge          756, 414   58x30   r2 w1 clip1
+text    ink.hi        768, 419   34x20   clip1 glyphs 5 "Draft"
+text    ink.mute      824, 419  526x20   clip1 glyphs 64 "Your rough notes, and your text when you revise, go to the demo's own drafter."
+line    rule          756, 458 1096x1    clip1
+text    ink.hi        756, 468   75x22   clip1 glyphs 9 "Short name"
+text    ink.faint    1805, 469   47x20   clip1 glyphs 5 "10 / 24"
+text    ink.mute      756, 494  169x20   clip1 glyphs 21 "What the keepers call it."
+fill    ground.well   756, 518 1096x32   r2 clip1
+stroke  edge          756, 518 1096x32   r2 w1 clip1
+text    ink.body      766, 524   68x20   clip1 glyphs 9 "Mouth lamp"
+line    rule          756, 560 1096x1    clip1
+text    ink.hi        756, 570   90x22   clip1 glyphs 10 "How it looks"
+text    ink.faint    1764, 571   88x20   clip1 glyphs 10 "19 / 35 words"
+fill    ground.well   756, 600 1096x64   r2 clip1
+stroke  edge          756, 600 1096x64   r2 w1 clip1
+text    ink.body      766, 610  660x22   clip1 glyphs 70 "A tall lamp behind green glass at the very end of the wall, the first light a boat sees."
+text    ink.mute      756, 670  351x20   clip1 glyphs 41 "The demo's own: A green lamp at the end of the wall."
+line    rule          756, 694 1096x1    clip1
+text    ink.hi        756, 704  165x22   clip1 glyphs 18 "What keepers say of it"
+text    ink.faint    1818, 705   34x20   clip1 glyphs 3 "3 / 4"
+fill    ground.well   756, 734 1096x32   r2 clip1
+stroke  edge          756, 734 1096x32   r2 w1 clip1
+text    ink.body      766, 740  128x20   clip1 glyphs 16 "Never let it gutter"
+fill    ground.well   756, 770 1096x32   r2 clip1
+stroke  edge          756, 770 1096x32   r2 w1 clip1
+text    ink.body      766, 776  135x20   clip1 glyphs 17 "Green for going home"
+fill    ground.well   756, 806 1096x32   r2 a128 clip1
+stroke  edge          756, 806 1096x32   r2 w1 a128 clip1
+text    ink.body      766, 812  115x20   a128 clip1 glyphs 14 "The old ward line"
+text    ink.mute      756, 842  317x20   clip1 glyphs 39 "Locked: Written by hand: change it in the file."
+text    gold          756, 867   34x20   clip1 glyphs 4 "+ Add"
+line    rule          756, 902 1096x1    clip1
+text    ink.hi        756, 912   52x22   clip1 glyphs 7 "Watched"
+text    ink.faint    1818, 913   34x20   clip1 glyphs 3 "1 / 3"
+fill    ground.3      756, 942  220x32   r2 clip1
+text    gold          766, 948   68x20   clip1 glyphs 8 "In a storm"
+fill    ground.well   986, 942  866x32   r2 clip1
+stroke  edge          986, 942  866x32   r2 w1 clip1
+text    ink.body      996, 948   88x20   clip1 glyphs 12 "Trimmed short"
+text    gold          756, 983   34x20   clip1 glyphs 4 "+ Add"
+line    rule          756,1018 1096x1    clip1
+text    ink.hi        756,1024   30x22   clip1 glyphs 4 "Tone"
+fill    ground.well  1572,1024  280x32   r2 clip1
+stroke  edge         1572,1024  280x32   r2 w1 clip1
+text    ink.body     1582,1030   34x20   clip1 glyphs 5 "Plain"
+segment ink.mute     1824,1037    3x3    w2 clip1 ^
+segment ink.mute     1824,1040    3x3    r1 w2 clip1 v
+segment ink.mute     1838,1037    3x3    w2 clip1 v
+segment ink.mute     1838,1040    3x3    r1 w2 clip1 ^
+line    rule          756,1066 1096x1    clip1
+text    ink.hi        756,1072   90x22   clip1 glyphs 10 "Oil it burns"
+fill    ground.well  1572,1072  280x32   r2 clip1
+stroke  edge         1572,1072  280x32   r2 w1 clip1
+text    ink.body     1582,1078   81x20   clip1 glyphs 11 "Rapeseed oil"
+segment ink.mute     1824,1085    3x3    w2 clip1 ^
+segment ink.mute     1824,1088    3x3    r1 w2 clip1 v
+segment ink.mute     1838,1085    3x3    w2 clip1 v
+segment ink.mute     1838,1088    3x3    r1 w2 clip1 ^
+line    rule          756,1114 1096x1    clip1
+text    ink.hi        756,1120  165x22   clip1 glyphs 19 "Longest line, in words"
+fill    ground.well  1572,1120  280x32   r2 clip1
+stroke  edge         1572,1120  280x32   r2 w1 clip1
+text    ink.body     1582,1126   14x20   clip1 glyphs 2 "12"
+segment ink.mute     1824,1133    3x3    w2 clip1 ^
+segment ink.mute     1824,1136    3x3    r1 w2 clip1 v
+segment ink.mute     1838,1133    3x3    w2 clip1 v
+segment ink.mute     1838,1136    3x3    r1 w2 clip1 ^
+line    rule          756,1162 1096x1    clip1
+text    ink.hi        756,1168  112x22   clip1 glyphs 12 "Lit at dawn too"
+fill    ground.well  1572,1168  280x32   r2 clip1
+stroke  edge         1572,1168  280x32   r2 w1 clip1
+text    ink.body     1582,1174   20x20   clip1 glyphs 3 "Off"
+segment ink.mute     1824,1181    3x3    w2 clip1 ^
+segment ink.mute     1824,1184    3x3    r1 w2 clip1 v
+segment ink.mute     1838,1181    3x3    w2 clip1 v
+segment ink.mute     1838,1184    3x3    r1 w2 clip1 ^
+line    rule          756,1210 1096x1    clip1
+text    ink.hi        756,1220   22x22   clip1 glyphs 3 "Met"
+text    ink.body      756,1250  262x22   clip1 glyphs 30 "Harbour mouth, on the first evening"
+circle  moss          756, 271    8x8    clip1
+text    ink.body      772, 265   34x20   clip1 glyphs 5 "Saved"
+fill    gold         1416, 260   51x30   r2 clip1
+text    on.gold      1428, 265   27x20   clip1 glyphs 4 "Save"
+stroke  edge         1476, 260   58x30   r2 w1 clip1
+text    ink.hi       1488, 265   34x20   clip1 glyphs 5 "Check"
+stroke  edge         1544, 260  213x30   r2 w1 clip1
+text    ink.hi       1556, 265  189x20   clip1 glyphs 25 "Restore the previous version"
+fill    rot.fill     1767, 260   85x30   r2 clip1
+text    ink.hi       1779, 265   61x20   clip1 glyphs 8 "Reset all"
+fill    ground.2      736,1314 1136x110  r4 clip1
+stroke  rule          736,1314 1136x110  r4 w1 clip1
+text    gold          756,1330   54x16   clip1 glyphs 7 "Related"
+line    rule          756,1354  536x1    clip1
+text    ink.hi        768,1362   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute      768,1384  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+segment gold         1266,1373   11x0    w2 clip1 v
+segment gold         1274,1369    4x4    w2 clip1 v
+segment gold         1274,1373    4x4    r1 w2 clip1 ^
+line    rule         1316,1354  536x1    clip1
+text    ink.hi       1328,1362   22x22   clip1 glyphs 3 "Log"
+text    ink.mute     1328,1384  418x20   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
+segment gold         1826,1373   11x0    w2 clip1 v
+segment gold         1834,1369    4x4    w2 clip1 v
+segment gold         1834,1373    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1

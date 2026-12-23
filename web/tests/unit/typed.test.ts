@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Json, Setting } from "../../src/protocol.ts";
+import { formatValue } from "../../src/model/format.ts";
 import { plainNumber, typedValue } from "../../src/model/typed.ts";
 import { ROOT } from "../support/fixtures.ts";
 
 interface Cases {
   settings: Setting[];
   cases: { setting: string; text: string; value?: Json; words?: string; nothing?: boolean }[];
+  written: { setting: string; value: number; words: string }[];
 }
 
 const shared = JSON.parse(readFileSync(join(ROOT, "fixtures", "typed-cases.json"), "utf8")) as Cases;
@@ -37,6 +39,13 @@ test("a typed number: taken on its step within its bounds, or refused in words, 
       assert.equal(c.nothing, true, at);
       assert.deepEqual(got, { ok: false, words: "" }, at);
     }
+  }
+});
+
+test("a number is written with its unit, whole seconds from two minutes up in minutes and hours, as grace-view's (D421)", () => {
+  assert.ok(shared.written.length >= 12);
+  for (const c of shared.written) {
+    assert.equal(formatValue(settings.get(c.setting)!, c.value), c.words, `${c.setting} ${c.value}`);
   }
 });
 

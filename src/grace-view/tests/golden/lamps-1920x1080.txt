@@ -82,8 +82,8 @@ fill    gold          736, 185   30x2    clip1
 text    ink.mute      790, 161   39x18   clip1 glyphs 5 "Notes"
 text    ink.mute      852, 161   78x18   clip1 glyphs 9 "Your notes"
 line    rule          736, 188 1136x1    clip1
-fill    ground.2      736, 208 1136x188  r4 clip1
-stroke  rule          736, 208 1136x188  r4 w1 clip1
+fill    ground.2      736, 208 1136x180  r4 clip1
+stroke  rule          736, 208 1136x180  r4 w1 clip1
 text    gold          756, 224   54x16   clip1 glyphs 7 "Burning"
 segment ink.mute     1843, 230    3x3    w2 clip1 ^
 segment ink.mute     1846, 230    3x3    r1 w2 clip1 v
@@ -94,23 +94,23 @@ fill    ground.3     1310, 258  542x72   r2 clip1
 text    ink.mute     1322, 266   20x20   clip1 glyphs 3 "Oil"
 text    ink.hi       1322, 286   34x28   clip1 glyphs 3 "80%"
 line    rule          756, 336 1096x1    clip1
-text    ink.hi        756, 349   38x22   clip1 glyphs 5 "Glass"
-text    ink.body     1121, 350   34x20   clip1 glyphs 5 "Green"
-fill    ground.2      736, 412 1136x140  r4 clip1
-stroke  rule          736, 412 1136x140  r4 w1 clip1
-text    gold          756, 428   54x16   clip1 glyphs 7 "Related"
-line    rule          756, 452 1096x1    clip1
-text    ink.hi        768, 463   60x22   clip1 glyphs 8 "Overview"
-text    ink.mute     1121, 464  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-segment gold         1826, 474   11x0    w2 clip1 v
-segment gold         1834, 470    4x4    w2 clip1 v
-segment gold         1834, 474    4x4    r1 w2 clip1 ^
-line    rule          756, 496 1096x1    clip1
-text    ink.hi        768, 507   22x22   clip1 glyphs 3 "Log"
-text    ink.mute     1121, 508  418x20   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
-segment gold         1826, 518   11x0    w2 clip1 v
-segment gold         1834, 514    4x4    w2 clip1 v
-segment gold         1834, 518    4x4    r1 w2 clip1 ^
+text    ink.hi        756, 341   38x22   clip1 glyphs 5 "Glass"
+text    ink.body     1121, 342   34x20   clip1 glyphs 5 "Green"
+fill    ground.2      736, 404 1136x110  r4 clip1
+stroke  rule          736, 404 1136x110  r4 w1 clip1
+text    gold          756, 420   54x16   clip1 glyphs 7 "Related"
+line    rule          756, 444  536x1    clip1
+text    ink.hi        768, 452   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute      768, 474  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+segment gold         1266, 463   11x0    w2 clip1 v
+segment gold         1274, 459    4x4    w2 clip1 v
+segment gold         1274, 463    4x4    r1 w2 clip1 ^
+line    rule         1316, 444  536x1    clip1
+text    ink.hi       1328, 452   22x22   clip1 glyphs 3 "Log"
+text    ink.mute     1328, 474  418x20   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
+segment gold         1826, 463   11x0    w2 clip1 v
+segment gold         1834, 459    4x4    w2 clip1 v
+segment gold         1834, 463    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   39x22   r2
 stroke  edge          272,1051   39x22   r2 w1

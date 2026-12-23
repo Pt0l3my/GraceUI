@@ -16,7 +16,7 @@ setting:ui.menu.theme	Theme	Grace
 section:comfort	Comfort		
 setting:ui.menu.reduce_motion	Reduce motion	Off	
 setting:ui.menu.plain_text	Plain text	Off	
-setting:ui.menu.table_rows	Table rows	Comfortable	
+setting:ui.menu.table_rows	Table rows	Compact	
 setting:ui.menu.graphs	Graphs	Full	
 section:screen	Screen		
 setting:ui.hdr	HDR	Automatic	
@@ -149,7 +149,7 @@ tab:keeper	Keeper
 section:flame	Flame		
 setting:lantern.enabled	Lantern lit	On	
 setting:lantern.brightness	Brightness	0.80	
-setting:lantern.colour	Flame colour	Amber	effect: From the next moment
+setting:lantern.colour	Flame colour	Amber	
 setting:lantern.mode	Shutters	Auto	
 setting:lantern.shield	Wind shield	Inherit	
 related:demo.overview	Overview		
@@ -166,8 +166,8 @@ tab:light	Light
 tab:timing	Timing		selected
 tab:keeper	Keeper		
 section:rhythm	Rhythm		
-setting:lantern.gap_s	Time between flickers	2.5 s	effect: From the next moment
-setting:lantern.wicks	Wicks	3	effect: From the next request
+setting:lantern.gap_s	Time between flickers	2.5 s	
+setting:lantern.wicks	Wicks	3	
 advanced:rhythm	Advanced		closed
 setting:lantern.night_only	Only at night	Off	badge: Waits on a game check
 related:demo.overview	Overview		
@@ -186,7 +186,7 @@ tab:keeper	Keeper		selected
 section:keeper	Keeper		
 setting:lantern.keeper	Keeper's name	The north keeper	
 setting:lantern.trim_key	Trim the wick	F9	
-setting:lantern.oil_token	Oil merchant's token	Missing	effect: From the next request
+setting:lantern.oil_token	Oil merchant's token	Missing	
 related:demo.overview	Overview		
 related:demo.festival	Festival		
 == demo demo.log
@@ -247,7 +247,7 @@ field:hire/0/notes	Notes
 submit:hire/0	Hire		
 section:oil	Oil	store	
 section-action:oil/order	Order oil		
-setting:lantern.oil_kind	Oil	rapeseed	nothing to choose; effect: From the next moment
+setting:lantern.oil_kind	Oil	rapeseed	nothing to choose
 section:roster_file	From a roster file		
 related:demo.behaviour	Behaviour		
 related:demo.overview	Overview		
@@ -366,10 +366,7 @@ rail:page:demo.keepers	Keepers
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
-section:before	Before you begin		
 flow:next	Next		
-related:demo.overview	Overview		
-related:demo.behaviour	Behaviour		
 == demo demo.setup#flame
 rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
@@ -378,13 +375,10 @@ rail:page:demo.keepers	Keepers
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
-section:flame	Its colour and brightness		
-shortcut:lantern.colour	Flame colour	Amber	lives in: Behaviour
-shortcut:lantern.brightness	Brightness	0.80	lives in: Behaviour
+shortcut:lantern.colour	Flame colour	Amber	
+shortcut:lantern.brightness	Brightness	0.80	
 flow:back	Back		
 flow:next	Next		
-related:demo.overview	Overview		
-related:demo.behaviour	Behaviour		
 == demo demo.setup#trim
 rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
@@ -393,13 +387,10 @@ rail:page:demo.keepers	Keepers
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
-section:trim	Trim the wick		
 section-action:trim/trim	Trim the wick		
 flow:back	Back		
 flow:skip	Skip		
 flow:next	Next		
-related:demo.overview	Overview		
-related:demo.behaviour	Behaviour		
 == demo demo.setup#ready
 rail:category:lanterns	Lanterns		open
 rail:page:demo.overview	Overview		
@@ -408,7 +399,6 @@ rail:page:demo.keepers	Keepers
 rail:category:records	Records		
 search	Search pages and settings		
 top:quick	Quick switches		
-section:ready	Ready to light		
 flow:back	Back		
 flow:done	Light it		
 related:demo.overview	Overview		

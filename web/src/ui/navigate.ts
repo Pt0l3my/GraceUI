@@ -41,8 +41,14 @@ function afterDraw(fn: () => void): void {
   }
 }
 
-export function focusHeading(): void {
-  afterDraw(() => document.getElementById("page-title")?.focus());
+/** The page's heading, for a reader to go on from. `quiet`: nobody pressed anything, as when a flow opens by itself, so
+ * no ring stands round it (D422). */
+export function focusHeading(quiet = false): void {
+  afterDraw(() => {
+    const title = document.getElementById("page-title");
+    title?.toggleAttribute("data-quiet", quiet);
+    title?.focus();
+  });
 }
 
 export function focusActiveTab(): void {

@@ -97,7 +97,7 @@ availability = "live"
 [[setting]]
 key = "ui.menu.table_rows"
 type = "choice"
-default = "comfortable"
+default = "compact"
 choices = [{ value = "comfortable", label = "Comfortable" }, { value = "compact", label = "Compact" }]
 label = "Table rows"
 help = "Comfortable rows, or compact ones that show more of a table at once. With a pad, rows stay comfortable in game."

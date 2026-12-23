@@ -34,13 +34,52 @@ std::string plain_number(const Setting& s, double n) {
   return text;
 }
 
-std::string format_number(const Setting& s, double n) {
+namespace {
+
+// Whole seconds from two minutes up as a player says them: "10 min", "2 min 30 s", "1 h 30 min" (D421).
+std::string long_seconds(long long n) {
+  std::string out;
+  const auto part = [&out](long long amount, const char* unit) {
+    if (amount > 0) {
+      out += (out.empty() ? "" : " ") + std::to_string(amount) + " " + unit;
+    }
+  };
+  part(n / 3600, "h");
+  part(n % 3600 / 60, "min");
+  part(n % 60, "s");
+  return out;
+}
+
+// A number and its unit as they are typed, a word's after a space: "2.5 s", "600 s", "1.25×".
+std::string with_unit(const Setting& s, double n) {
   std::string out = plain_number(s, n);
   if (s.unit) {
     const bool word = !s.unit->empty() && (*s.unit)[0] >= 'a' && (*s.unit)[0] <= 'z';
     out += (word ? " " : "") + *s.unit;
   }
   return out;
+}
+
+}  // namespace
+
+std::string format_number(const Setting& s, double n) {
+  if (s.unit && *s.unit == "s" && n >= 120 && n < 1e9 && n == std::floor(n)) {
+    return long_seconds(static_cast<long long>(n));
+  }
+  return with_unit(s, n);
+}
+
+std::string widest_number(const Setting& s) {
+  const double lo = s.min_.value_or(0);
+  const double hi = s.max_.value_or(0);
+  if (s.unit && *s.unit == "s" && hi >= 120 && hi < 1e9) {
+    const bool seconds = std::fmod(s.step.value_or(1.0), 60.0) != 0 || std::fmod(lo, 60.0) != 0;
+    const long long hours = static_cast<long long>(hi) / 3600;
+    return (hours > 0 ? std::to_string(hours) + " h " : std::string()) + "59 min" + (seconds ? " 59 s" : "");
+  }
+  const std::string low = format_number(s, lo);
+  const std::string high = format_number(s, hi);
+  return low.size() > high.size() ? low : high;
 }
 
 namespace {
@@ -55,16 +94,16 @@ std::string_view trimmed(std::string_view text) {
   return text;
 }
 
-// The bounds in words, as a refusal says them.
+// The bounds in words, as a refusal says them: in the unit that is typed, so "600 s" and not "10 min".
 std::string bounds_words(const Setting& s) {
   if (s.min_ && s.max_) {
-    return "Type a number from " + format_number(s, *s.min_) + " to " + format_number(s, *s.max_) + ".";
+    return "Type a number from " + with_unit(s, *s.min_) + " to " + with_unit(s, *s.max_) + ".";
   }
   if (s.min_) {
-    return "Type a number of " + format_number(s, *s.min_) + " or more.";
+    return "Type a number of " + with_unit(s, *s.min_) + " or more.";
   }
   if (s.max_) {
-    return "Type a number of " + format_number(s, *s.max_) + " or less.";
+    return "Type a number of " + with_unit(s, *s.max_) + " or less.";
   }
   return "Type a number.";
 }

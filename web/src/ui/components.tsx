@@ -172,13 +172,20 @@ function Feed({ rows, next, newestFirst, live, empty, barKey, spec, barTag }: {
   return <>{strip}{live ? <div role="log" aria-live="polite">{list}</div> : list}</>;
 }
 
+/** Whether a list of facts may stand in two columns, where its card has the room: four or more, each short (D419). The
+ * game's menu reckons the same (page_view.cpp). */
+export function factsPair(items: readonly { label: string; value: string }[]): boolean {
+  return items.length >= 4 && items.every((t) => [...t.label].length <= 24 && [...t.value].length <= 32);
+}
+
 function KeyValues({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
   const items = objects(body.items).filter((t) => text(t.label) !== null && text(t.value) !== null);
   if (items.length === 0) {
     return empty;
   }
+  const pair = factsPair(items.map((t) => ({ label: text(t.label) ?? "", value: text(t.value) ?? "" })));
   return (
-    <dl class="kv">
+    <dl class={pair ? "kv kv--pair" : "kv"}>
       {items.map((t, i) => (
         <div class="kv__row" key={i}>
           <dt class="kv__label">{text(t.label)}</dt>
@@ -380,7 +387,14 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const [capturing, setCapturing] = useState<{ action: RowAction; row: JsonObject } | null>(null);
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;  // a greyed page's switches do nothing (D188)
-  const labelled = objects(body.columns).filter((c) => text(c.id) !== null && text(c.label) !== null);
+  const secretColumn = block.row_secret?.column;
+  // A column none of whose rows has a word is not drawn (D419): its label alone would say that something is missing. A
+  // page's rows come some at a time, so there every column stays.
+  const said = (c: JsonObject) => switchOf(c) !== null || text(c.id) === secretColumn || paged !== undefined ||
+    objects(body.rows).some((row) => (text(row[text(c.id) ?? ""]) ?? "") !== "" || tagWords(row, c) !== null);
+  const titled = objects(body.columns).filter((c) => text(c.id) !== null && text(c.label) !== null);
+  const rowName = titled.find((c) => switchOf(c) === null && c.drawer !== true);  // a row's own name, words or none
+  const labelled = titled.filter((c) => c === rowName || said(c));
   // A column marked `drawer` shows only in its row's drawer (D256), opened by the row's mark, one a table.
   const allColumns = labelled.filter((c) => c.drawer !== true);
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -390,7 +404,6 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // table is wider than its card all the same (D390): a key's field or a long address needs more than the least width.
   // With none left to move the row's controls go under its words (D397), as they always do in a card as narrow as a
   // phone's; one wider still scrolls sideways in a box of its own, and the page does not (a phone, G9).
-  const secretColumn = block.row_secret?.column;
   const plain = (c: JsonObject) => switchOf(c) === null && text(c.id) !== secretColumn;
   const movable = allColumns.filter((c, i) => i > 0 && plain(c));
   const actions = block.row_actions ?? [];
@@ -1055,7 +1068,7 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
       return body ? <StatTiles body={body} empty={empty} /> : empty;
     case "computed_sentence": {
       const line = body ? text(body.sentence) : null;
-      return line !== null ? <p class="sentence">{line}</p> : empty;
+      return line !== null && line !== "" ? <p class="sentence">{line}</p> : empty;
     }
     case "live_feed":
       return <Feed rows={data?.kind === "rows" ? data.rows : []} next={data?.kind === "rows" ? data.next : undefined}

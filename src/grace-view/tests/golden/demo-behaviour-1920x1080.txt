@@ -71,41 +71,40 @@ fill    gold         1584, 342  154x4    r2 clip1
 circle  gold.hi      1731, 337   14x14   clip1
 line    rule          292, 368 1560x1    clip1
 text    ink.hi        292, 381   90x22   clip1 glyphs 11 "Flame colour"
-text    ink.faint     394, 383  135x20   clip1 glyphs 17 "From the next moment"
 stroke  edge         1572, 377  280x30   r2 w1 clip1
-fill    ground.3     1573, 378   91x28   r2 clip1
-text    gold.hi      1602, 382   34x20   clip1 glyphs 5 "Amber"
-text    ink.mute     1695, 382   34x20   clip1 glyphs 5 "White"
-text    ink.mute     1792, 382   27x20   clip1 glyphs 4 "Blue"
+fill    ground.3     1573, 378   94x28   r2 clip1
+text    gold.hi      1603, 382   34x20   clip1 glyphs 5 "Amber"
+text    ink.mute     1699, 382   34x20   clip1 glyphs 5 "White"
+text    ink.mute     1794, 382   27x20   clip1 glyphs 4 "Blue"
 line    rule          292, 416 1560x1    clip1
 text    ink.hi        292, 429   60x22   clip1 glyphs 8 "Shutters"
 stroke  edge         1572, 425  280x30   r2 w1 clip1
-text    ink.mute     1612, 430   14x20   clip1 glyphs 2 "On"
-text    ink.mute     1701, 430   20x20   clip1 glyphs 3 "Off"
-fill    ground.3     1760, 426   91x28   r2 clip1
-text    gold.hi      1792, 430   27x20   clip1 glyphs 4 "Auto"
+text    ink.mute     1609, 430   14x20   clip1 glyphs 2 "On"
+text    ink.mute     1696, 430   20x20   clip1 glyphs 3 "Off"
+fill    ground.3     1753, 426   98x28   r2 clip1
+text    gold.hi      1789, 430   27x20   clip1 glyphs 4 "Auto"
 line    rule          292, 464 1560x1    clip1
 text    ink.hi        292, 477   82x22   clip1 glyphs 10 "Wind shield"
 stroke  edge         1572, 473  280x30   r2 w1 clip1
-text    ink.mute     1612, 478   14x20   clip1 glyphs 2 "On"
-text    ink.mute     1701, 478   20x20   clip1 glyphs 3 "Off"
-fill    ground.3     1760, 474   91x28   r2 clip1
-text    gold.hi      1782, 478   47x20   clip1 glyphs 7 "Inherit"
-fill    ground.2      272, 540 1600x140  r4 clip1
-stroke  rule          272, 540 1600x140  r4 w1 clip1
+text    ink.mute     1605, 478   14x20   clip1 glyphs 2 "On"
+text    ink.mute     1685, 478   20x20   clip1 glyphs 3 "Off"
+fill    ground.3     1739, 474  112x28   r2 clip1
+text    gold.hi      1771, 478   47x20   clip1 glyphs 7 "Inherit"
+fill    ground.2      272, 540 1600x110  r4 clip1
+stroke  rule          272, 540 1600x110  r4 w1 clip1
 text    gold          292, 556   54x16   clip1 glyphs 7 "Related"
-line    rule          292, 580 1560x1    clip1
-text    ink.hi        304, 591   60x22   clip1 glyphs 8 "Overview"
-text    ink.mute      812, 592  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-segment gold         1826, 602   11x0    w2 clip1 v
-segment gold         1834, 598    4x4    w2 clip1 v
-segment gold         1834, 602    4x4    r1 w2 clip1 ^
-line    rule          292, 624 1560x1    clip1
-text    ink.hi        304, 635   60x22   clip1 glyphs 8 "Festival"
-text    ink.mute      812, 636  243x20   clip1 glyphs 31 "Festival lights, in a later version."
-segment gold         1826, 646   11x0    w2 clip1 v
-segment gold         1834, 642    4x4    w2 clip1 v
-segment gold         1834, 646    4x4    r1 w2 clip1 ^
+line    rule          292, 580  768x1    clip1
+text    ink.hi        304, 588   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute      304, 610  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+segment gold         1034, 599   11x0    w2 clip1 v
+segment gold         1042, 595    4x4    w2 clip1 v
+segment gold         1042, 599    4x4    r1 w2 clip1 ^
+line    rule         1084, 580  768x1    clip1
+text    ink.hi       1096, 588   60x22   clip1 glyphs 8 "Festival"
+text    ink.mute     1096, 610  243x20   clip1 glyphs 31 "Festival lights, in a later version."
+segment gold         1826, 599   11x0    w2 clip1 v
+segment gold         1834, 595    4x4    w2 clip1 v
+segment gold         1834, 599    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1

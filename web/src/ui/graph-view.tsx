@@ -467,7 +467,8 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
 
   // Each kind's count within the play-time range, shown or not: what the legend would add (what the space sent).
   const counts = info.kinds.map((k) => nodes.filter((n) => n.kind === k.id && n.t >= from && n.t <= to).length);
-  const summary = info.kinds.map((k, i) => `${counts[i]} ${k.name}`).join(", ");
+  const summary = info.kinds.flatMap((k, i) => (nodes.some((n) => n.kind === k.id) ? [`${counts[i]} ${k.name}`] : []))
+    .join(", ");
   const d = nodes[detail];
   const title = info.name;
   void chosen;
@@ -486,6 +487,26 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
                 onPointerLeave={() => { if (drag.current === null) setHover(-1); }}
                 onContextMenu={(e) => e.preventDefault()} />
         <canvas ref={overlayRef} class="graph__overlay" aria-hidden="true" />
+      </div>
+      <div class="graph__bar">
+        <button type="button" class="button" onClick={() => orbitRef.current && move(zoomed(orbitRef.current, ZOOM))}>
+          Zoom in
+        </button>
+        <button type="button" class="button"
+                onClick={() => orbitRef.current && move(zoomed(orbitRef.current, 1 / ZOOM))}>Zoom out</button>
+        <button type="button" class="button"
+                onClick={() => orbitRef.current && move({ ...orbitRef.current, yaw: orbitRef.current.yaw - TURN })}>
+          Turn left
+        </button>
+        <button type="button" class="button"
+                onClick={() => orbitRef.current && move({ ...orbitRef.current, yaw: orbitRef.current.yaw + TURN })}>
+          Turn right
+        </button>
+        <button type="button" class="button" onClick={() => {
+          const [w, h] = sizeRef.current;
+          move(graphHome(extent, w / Math.max(h, 1)));
+        }}>Whole graph</button>
+        <span class="graph__status" role="status">{status}</span>
       </div>
       <p id={helpId} class="graph__help">
         Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused
@@ -538,7 +559,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
         </div>
       )}
       <div class="graph__legend" role="group" aria-label="Shown in the graph">
-        {info.kinds.map((k, i) => (
+        {info.kinds.map((k, i) => !nodes.some((n) => n.kind === k.id) ? null : (  // of a kind there is none of, no word
           <button type="button" key={k.id} class={`graph__key graph__key--tone${(i % 6) + 1}`}
                   aria-pressed={!hidden.has(k.id)} data-kind={k.id} data-focus={`graph-kind:${info.id}/${k.id}`}
                   onClick={() => toggle(k.id)}>
@@ -590,26 +611,6 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
           <button type="button" class="button" onClick={() => setDetail(-1)}>Close</button>
         </section>
       )}
-      <div class="graph__bar">
-        <button type="button" class="button" onClick={() => orbitRef.current && move(zoomed(orbitRef.current, ZOOM))}>
-          Zoom in
-        </button>
-        <button type="button" class="button"
-                onClick={() => orbitRef.current && move(zoomed(orbitRef.current, 1 / ZOOM))}>Zoom out</button>
-        <button type="button" class="button"
-                onClick={() => orbitRef.current && move({ ...orbitRef.current, yaw: orbitRef.current.yaw - TURN })}>
-          Turn left
-        </button>
-        <button type="button" class="button"
-                onClick={() => orbitRef.current && move({ ...orbitRef.current, yaw: orbitRef.current.yaw + TURN })}>
-          Turn right
-        </button>
-        <button type="button" class="button" onClick={() => {
-          const [w, h] = sizeRef.current;
-          move(graphHome(extent, w / Math.max(h, 1)));
-        }}>Whole graph</button>
-        <span class="graph__status" role="status">{status}</span>
-      </div>
     </div>
   );
 }

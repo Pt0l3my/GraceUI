@@ -477,6 +477,16 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
         <canvas ref={overlayRef} class="map__overlay" aria-hidden="true" />
         {tip !== null && <p ref={tipRef} class="map__tip" role="tooltip">{tip.text}</p>}
       </div>
+      <div class="map__bar">
+        <button type="button" class="button" onClick={press((o) => ({ ...o, distance: o.distance / ZOOM }))}>Zoom in</button>
+        <button type="button" class="button" onClick={press((o) => ({ ...o, distance: o.distance * ZOOM }))}>Zoom out</button>
+        <button type="button" class="button" onClick={press((o) => ({ ...o, yaw: o.yaw - TURN }))}>Turn left</button>
+        <button type="button" class="button" onClick={press((o) => ({ ...o, yaw: o.yaw + TURN }))}>Turn right</button>
+        <button type="button" class="button" onClick={press((o) => ({ ...o, pitch: o.pitch + TILT }))}>Tilt more</button>
+        <button type="button" class="button" onClick={press((o) => ({ ...o, pitch: o.pitch - TILT }))}>Tilt less</button>
+        <button type="button" class="button" onClick={whole}>Whole map</button>
+        <span class="map__status" role="status">{status}</span>
+      </div>
       <p id={helpId} class="map__help">
         Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the
         focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
@@ -507,16 +517,6 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
           <span class="map__timeline-words">{time === null || at >= end ? "Now" : `${playTime(at)} of play`}</span>
         </div>
       )}
-      <div class="map__bar">
-        <button type="button" class="button" onClick={press((o) => ({ ...o, distance: o.distance / ZOOM }))}>Zoom in</button>
-        <button type="button" class="button" onClick={press((o) => ({ ...o, distance: o.distance * ZOOM }))}>Zoom out</button>
-        <button type="button" class="button" onClick={press((o) => ({ ...o, yaw: o.yaw - TURN }))}>Turn left</button>
-        <button type="button" class="button" onClick={press((o) => ({ ...o, yaw: o.yaw + TURN }))}>Turn right</button>
-        <button type="button" class="button" onClick={press((o) => ({ ...o, pitch: o.pitch + TILT }))}>Tilt more</button>
-        <button type="button" class="button" onClick={press((o) => ({ ...o, pitch: o.pitch - TILT }))}>Tilt less</button>
-        <button type="button" class="button" onClick={whole}>Whole map</button>
-        <span class="map__status" role="status">{status}</span>
-      </div>
     </div>
   );
 }

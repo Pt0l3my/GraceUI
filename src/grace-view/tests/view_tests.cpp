@@ -257,8 +257,8 @@ TEST_CASE("the focus ring on the rail falls whole within it, and a related row's
   CHECK(ground.x == 0);
   CHECK(ring.x >= ground.x);
   CHECK(ring.x + ring.w <= ground.x + ground.w);
-  // A related row: the ring round the row, its label at least 10 px (at scale) inside the ring's inner edge (it was 1
-  // px), and the label's middle at the ring's.
+  // A related link: the ring round it, its label at least 10 px (at scale) inside the ring's inner edge (it was 1 px),
+  // at its top with the page's description under it (D419).
   press(view, Key::activate);
   for (int i = 0; i < 30 && view.focused().rfind("related:", 0) != 0; ++i) {
     press(view, Key::down);
@@ -271,7 +271,8 @@ TEST_CASE("the focus ring on the rail falls whole within it, and a related row's
   REQUIRE(label.found);
   const float ring_width = std::round(3 * scale);
   CHECK(label.x - (related.x + ring_width) >= 10 * scale);
-  CHECK(std::fabs((label.y + label.h / 2) - (related.y + related.h / 2)) <= 1.5f);
+  CHECK(label.y >= related.y + ring_width);
+  CHECK(label.y + label.h < related.y + related.h - ring_width - 10 * scale);
 }
 
 TEST_CASE("the keyboard's hints as key caps: each key in a cap on ground.well, its label beside it (§3.8, D246)") {
@@ -2038,7 +2039,7 @@ TEST_CASE("a setting with no effect in this version says that alone, not when it
     }
     return state;
   };
-  CHECK(wicks(false) == std::vector<std::string>{"effect: From the next request"});
+  CHECK(wicks(false).empty());  // from the next call, which is soon enough to say nothing of (D420)
   CHECK(wicks(true) == std::vector<std::string>{"badge: No effect in this version"});
 }
 
@@ -2761,7 +2762,11 @@ TEST_CASE("a long list scrolls in a frame of its own beside its detail, which st
 TEST_CASE("another row's detail is read from its top, and the list stays in sight as the page scrolls (D382)") {
   PageView view = loaded("demo", "demo.lamps");
   view.set_topic("lantern.lamps", many_lamps(500));
-  view.set_topic("lantern.lamp/lamp-0", kHarbour);
+  Json lamp = kHarbour;
+  for (int i = 0; i < 12; ++i) {
+    lamp["facts"]["items"].push_back(Json{{"label", "Note " + std::to_string(i)}, {"value", "What the keeper wrote of it, on that night's page."}});
+  }
+  view.set_topic("lantern.lamp/lamp-0", lamp);
   const Viewport small{1280, 640, 1.25f};  // the detail longer than the page's room
   DisplayList list;
   view.layout(small, test::fonts(), list);
@@ -2772,6 +2777,7 @@ TEST_CASE("another row's detail is read from its top, and the list stays in sigh
   const PageView::Bounds row = view.bounds_of("item:lantern.lamps/lamp-1");
   REQUIRE(row.row.w > 0);  // the list is beside it still
   view.pointer(Pointer{Pointer::Kind::press, row.row.x + 10, row.row.y + 10});
+  view.set_topic("lantern.lamp/lamp-1", lamp);
   view.layout(small, test::fonts(), list);
   CHECK(view.chosen() == "lamp-1");
   CHECK(view.bounds_of("tab:lamp").row.w > 0);
@@ -5982,7 +5988,7 @@ TEST_CASE("a run of words that fits is drawn whole: the blank a wrapped line end
 TEST_CASE("a choice whose labels need more than an equal part each: a wider part, then a second row, each pressed where "
           "it is drawn (D380)") {
   const auto& demo = test::space("demo");
-  const auto laid = [&](const std::vector<std::string>& labels, PageView& view, DisplayList& list) {
+  const auto laid = [&](const std::vector<std::string>& labels, PageView& view, DisplayList& list, int width = 1920) {
     Json settings = Json::parse(demo.settings);
     std::vector<std::string> values;
     for (Json& s : settings["settings"]) {
@@ -6003,7 +6009,7 @@ TEST_CASE("a choice whose labels need more than an equal part each: a wider part
                               test::decoded<grace::protocol::SettingsDescription>(settings.dump()), why),
                     why);
     REQUIRE(view.open("demo.behaviour"));
-    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    view.layout(Viewport{static_cast<float>(width), 1080, 1.0f}, test::fonts(), list);
     return values;
   };
   const auto at = [&](const DisplayList& list, const char* words) {
@@ -6020,9 +6026,15 @@ TEST_CASE("a choice whose labels need more than an equal part each: a wider part
   PageView wide;
   laid({"A warm gold flame", "Red", "Blue"}, wide, list);
   CHECK(at(list, "Blue").y == at(list, "A warm gold flame").y);
+  // More than the settings' own column holds: the control takes the room its words need, all on one row (D421).
+  PageView wider;
+  laid({"A warm gold flame", "A deep red flame, unsteady", "Blue"}, wider, list);
+  CHECK(at(list, "Blue").y == at(list, "A warm gold flame").y);
   PageView rows;
-  const std::vector<std::string> values = laid({"A warm gold flame", "A deep red flame, unsteady", "Blue"}, rows, list);
-  const Rect first = at(list, "A warm gold flame");
+  const char* gold = "A warm gold flame, as tall as the keeper's own hand is long";
+  const std::vector<std::string> values =
+      laid({gold, "A deep red flame, unsteady, as before a storm out of the west", "Blue"}, rows, list, 1000);
+  const Rect first = at(list, gold);
   const Rect last = at(list, "Blue");
   CHECK(last.y > first.y + first.h);
   Pointer press_at;
@@ -6098,6 +6110,345 @@ TEST_CASE("a report preview's Copy and Save in game: greyed until the space shar
   CHECK(shows(laid_out(view), "The reports folder is full."));
   REQUIRE(press(view, Key::activate).kind == Action::Kind::command);  // until Save is pressed again
   CHECK_FALSE(shows(laid_out(view), "The reports folder is full."));
+}
+
+TEST_CASE("pages take the room they need in game (D419, D420, D423): short facts in two columns, no column without a word, "
+          "links side by side, no strip of one tab, and a sentence there is not takes its section with it") {
+  const auto& demo = test::space("demo");
+  Json pages = Json::parse(demo.pages);
+  Json& tabs = page_of(pages, "demo.lamps")["tabs"];
+  tabs.erase(tabs.begin() + 1, tabs.end());
+  tabs[0]["sections"].push_back(Json{{"id", "now"}, {"title", "Now"}, {"blocks", Json::array({Json{
+      {"kind", "component"}, {"component", "computed_sentence"}, {"topic", "lantern.lamp"}, {"props", {{"field", "now"}}}}})}});
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                            test::decoded<grace::protocol::SettingsDescription>(demo.settings), why), why);
+  REQUIRE(view.open("demo.lamps"));
+  view.set_topic("lantern.lamps", many_lamps(3));
+  Json lamp = kHarbour;
+  lamp["facts"]["items"] = Json::array();
+  for (int i = 0; i < 6; ++i) {
+    lamp["facts"]["items"].push_back(Json{{"label", "Fact " + std::to_string(i)}, {"value", "Value " + std::to_string(i)}});
+  }
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  DisplayList list;
+  const auto lay = [&](float width) { view.layout(Viewport{width, 1080, 1.0f}, test::fonts(), list); };
+  const auto at = [&](const char* words) {
+    const Item* item = item_with(list, words);
+    REQUIRE_MESSAGE(item != nullptr, words);
+    return item->rect;
+  };
+  lay(2560);
+  CHECK(at("Fact 1").y == at("Fact 0").y);  // read across
+  CHECK(at("Fact 1").x > at("Value 0").x);
+  CHECK(at("Fact 2").y > at("Fact 0").y);
+  CHECK(at("Fact 2").x == at("Fact 0").x);
+  lay(1280);
+  CHECK(at("Fact 1").y > at("Fact 0").y);  // no room for two
+  lamp["facts"]["items"][3]["value"] = "Longer words than two columns have the room for, whole";
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  lay(2560);
+  CHECK(at("Fact 1").y > at("Fact 0").y);
+  // One tab alone is no choice: no strip, no stop.
+  const auto has_stop = [&](std::string_view prefix) {
+    const auto all = view.structure();
+    return std::any_of(all.begin(), all.end(), [&](const PageView::Element& e) { return e.name.rfind(prefix, 0) == 0; });
+  };
+  CHECK_FALSE(has_stop("tab:"));
+  // The sentence it has none of: its section is not there, until there is one.
+  CHECK_FALSE(has_stop("section:now"));
+  CHECK(item_with(list, "Now") == nullptr);
+  lamp["now"] = Json{{"sentence", "It is being trimmed."}};
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  lay(2560);
+  CHECK(has_stop("section:now"));
+  CHECK(item_with(list, "It is being trimmed.") != nullptr);
+  lamp["now"] = Json{{"sentence", ""}};
+  view.set_topic("lantern.lamp/lamp-0", lamp);
+  lay(2560);
+  CHECK_FALSE(has_stop("section:now"));
+  // A table's column no row has a word for; one word brings it back.
+  REQUIRE(view.open("demo.keepers"));
+  Json keepers = kKeepers;
+  const auto labels = [&] {  // the form's field and the filter are called so too
+    return std::count_if(list.items.begin(), list.items.end(),
+                         [&](const Item& item) { return item.shape == Shape::text && words_of(list, item) == "Post"; });
+  };
+  for (Json& row : keepers["rows"]) {
+    row["post"] = "";
+  }
+  view.set_topic("lantern.keepers", keepers);
+  lay(1920);
+  const auto without = labels();
+  keepers["rows"][0]["post"] = "Harbour wall";
+  view.set_topic("lantern.keepers", keepers);
+  lay(1920);
+  CHECK(labels() == without + 1);
+  CHECK(item_with(list, "Harbour wall") != nullptr);
+}
+
+TEST_CASE("a flow's step in game is read from its top down (D422): no section folds, a section's button after its words, "
+          "no link out of it but on the last step") {
+  PageView view = loaded("demo", "demo.setup");
+  Json setup = Json{{"step", "trim"}, {"done", Json::array()}, {"start", false}};
+  view.set_topic("lantern.setup", setup);
+  view.set_topic("lantern.status", Json{{"tiles", Json::array({Json{{"label", "Flame"}, {"value", "Tall"}}})}});
+  const auto names = [&] {
+    std::vector<std::string> out;
+    for (const PageView::Element& e : view.structure()) {
+      if (e.name.rfind("rail:", 0) != 0 && e.name.rfind("top:", 0) != 0 && e.name != "search") {
+        out.push_back(e.name);
+      }
+    }
+    return out;
+  };
+  CHECK(names() == std::vector<std::string>{"section-action:trim/trim", "flow:back", "flow:skip", "flow:next"});
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Rect button = view.bounds_of("section-action:trim/trim").row;
+  const Item* tile = item_with(list, "Tall");
+  REQUIRE(tile != nullptr);
+  CHECK(button.y > tile->rect.bottom());
+  CHECK(button.bottom() < view.bounds_of("flow:next").row.y);
+  setup["step"] = "flame";
+  view.set_topic("lantern.setup", setup);
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  for (const Item& item : list.items) {
+    CHECK((item.shape != Shape::text || words_of(list, item).rfind("Lives in", 0) != 0));
+  }
+  REQUIRE(move_to(view, "shortcut:lantern.colour"));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);  // its home would lead out of the flow
+  CHECK(view.page() == "demo.setup");
+  setup["step"] = "ready";
+  view.set_topic("lantern.setup", setup);
+  const std::vector<std::string> last = names();
+  CHECK(std::find(last.begin(), last.end(), "related:demo.overview") != last.end());
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  REQUIRE(move_to(view, "related:demo.overview"));
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Rect one = view.bounds_of("related:demo.overview").row;
+  const Rect two = view.bounds_of("related:demo.behaviour").row;
+  CHECK(one.y == two.y);
+  CHECK(two.x > one.right());
+}
+
+TEST_CASE("an editor's buttons stay at the page's top while its fields are read past, and take a press there (D424)") {
+  PageView view = notes_view();
+  Json note{{"target", "harbour-mouth"}, {"rev", 2}, {"fields", Json::array()}};
+  note["state"] = Json{{"word", "Saved"}, {"tone", "moss"}};
+  Json field = Json::parse(R"({"kind": "choice", "nullable": true, "value": null, "reference": "On",
+      "reference_label": "As shipped", "choices": [{"value": "on", "label": "On"}, {"value": "off", "label": "Off"}]})");
+  for (int i = 0; i < 40; ++i) {
+    field["id"] = "f" + std::to_string(i);
+    field["label"] = "Field " + std::to_string(i);
+    note["fields"].push_back(field);
+  }
+  view.set_topic("lantern.note/harbour-mouth", note);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  lay();
+  const auto stop = [&](const std::string& rest) { return "editor:your_notes/0/" + rest; };
+  REQUIRE(move_to(view, stop("f/f0")));
+  lay();
+  // Its choice on its label's line, the shipped one in the choice itself.
+  const PageView::Bounds first = view.bounds_of(stop("f/f0"));
+  CHECK(first.control.x > first.row.x + first.row.w / 2);
+  CHECK(item_with(list, "As shipped: On") != nullptr);
+  CHECK(item_with(list, "Not set here") == nullptr);
+  const float at_rest = view.bounds_of(stop("save")).row.y;
+  for (int i = 0; i < 30; ++i) {
+    press(view, Key::down);
+    lay();
+    const PageView::Bounds field = view.bounds_of(view.focused());
+    const PageView::Bounds save = view.bounds_of(stop("save"));
+    REQUIRE(save.row.h > 0);
+    CHECK(field.row.h > 0);
+    CHECK((save.row.y >= at_rest || field.row.y >= save.row.bottom()));  // never under it
+  }
+  REQUIRE(view.scroll() > 600);
+  const Rect save = view.bounds_of(stop("save")).row;
+  CHECK(save.y < at_rest);
+  const float read = view.scroll();
+  view.pointer(Pointer{Pointer::Kind::press, save.x + 5, save.y + 5});
+  view.pointer(Pointer{Pointer::Kind::release, save.x + 5, save.y + 5});
+  CHECK(view.focused() == stop("save"));
+  lay();
+  CHECK(view.scroll() == read);  // in sight where it is: the page does not go back to it
+}
+
+TEST_CASE("an editor's bar under a press (D424): a choice's words change nothing, a question moves no button, Save over a "
+          "field being typed in, and what comes back is read in the bar") {
+  PageView view = notes_view();
+  Json note{{"target", "harbour-mouth"}, {"rev", 2}, {"fields", Json::array()}};
+  note["state"] = Json{{"word", "Saved"}, {"tone", "moss"}, {"line", "Everybody who passes the lamp reads it"}};
+  const Json choice = Json::parse(R"({"kind": "choice", "nullable": true, "value": null, "reference": "On",
+      "reference_label": "As shipped", "choices": [{"value": "on", "label": "On"}, {"value": "off", "label": "Off"}]})");
+  for (int i = 0; i < 30; ++i) {
+    Json field = i % 5 == 4 ? Json{{"kind", "prose"}, {"value", std::string(900, 'w') + " and more"}} : choice;
+    field["id"] = "f" + std::to_string(i);
+    field["label"] = "Field " + std::to_string(i);
+    note["fields"].push_back(field);
+  }
+  view.set_topic("lantern.note/harbour-mouth", note);
+  DisplayList list;
+  float width = 1920;
+  const auto lay = [&] { view.layout(Viewport{width, 1080, 1.25f}, test::fonts(), list); };
+  const auto stop = [&](const std::string& rest) { return "editor:your_notes/0/" + rest; };
+  const auto click = [&](const Rect& r) {
+    view.pointer(Pointer{Pointer::Kind::press, r.x + 6, r.y + r.h / 2});
+    const Action a = view.pointer(Pointer{Pointer::Kind::release, r.x + 6, r.y + r.h / 2});
+    lay();
+    return a;
+  };
+  lay();
+  // A press on its words takes the focus there and changes nothing; one on its well does.
+  click(view.bounds_of(stop("f/f0")).row);
+  CHECK(view.focused() == stop("f/f0"));
+  CHECK_FALSE(note_state(view).dirty());
+  click(view.bounds_of(stop("f/f0")).control);
+  CHECK(note_state(view).dirty());
+  // Reset all asks: whatever the room, nothing under it moves, and the second press finds it where it was.
+  for (const float w : {1100.0f, 1280.0f, 1366.0f, 1600.0f, 1920.0f, 2560.0f}) {
+    CAPTURE(w);
+    width = w;
+    lay();
+    const Rect reset = view.bounds_of(stop("reset")).row;
+    const Rect field = view.bounds_of(stop("f/f1")).row;
+    const Rect at{reset.right() - 20, reset.y, 12, reset.h};
+    click(at);
+    lay();
+    CHECK(item_with(list, "Press again to confirm") != nullptr);
+    const Rect asks = view.bounds_of(stop("reset")).row;
+    CHECK(asks.y == reset.y);
+    CHECK((asks.x <= at.x && at.x < asks.right()));
+    CHECK(view.bounds_of(stop("f/f1")).row.y == field.y);
+    click(view.bounds_of(stop("f/f1")).row);  // let go of
+    CHECK(item_with(list, "Press again to confirm") == nullptr);
+  }
+  width = 1920;
+  lay();
+  // A long field typed in under the bar: a press on Save is Save's.
+  REQUIRE(move_to(view, stop("f/f14")));
+  lay();
+  press(view, Key::activate);
+  lay();
+  REQUIRE(view.editing());
+  for (int i = 0; i < 40 && view.edit_box().y > view.bounds_of(stop("save")).row.y; ++i) {
+    view.pointer(Pointer{Pointer::Kind::wheel, 1200, 700, -1});
+    lay();
+  }
+  const Rect save = view.bounds_of(stop("save")).row;
+  CHECK(view.edit_box().y >= save.bottom());
+  CHECK(view.pointer(Pointer{Pointer::Kind::press, save.x + 6, save.y + 6}).kind == Action::Kind::command);
+  CHECK(view.focused() == stop("save"));
+  lay();
+  // What the space answers is read where Save was pressed, a conflict's Reload with it.
+  const float read = view.scroll();
+  REQUIRE(read > 400);
+  grace::protocol::Result no;
+  no.error = grace::protocol::ErrorCode::not_now;
+  no.detail = "The lamp's file is in use.";
+  view.editor_answer(stop("save"), no);
+  lay();
+  const Item* words = item_with(list, "The lamp's file is in use.");
+  REQUIRE(words != nullptr);
+  CHECK((words->rect.y > save.y && words->rect.bottom() < 400));
+  REQUIRE(press(view, Key::activate).kind == Action::Kind::command);
+  no.error = grace::protocol::ErrorCode::conflict;
+  no.detail = "Changed in the other view.";
+  view.editor_answer(stop("save"), no);
+  lay();
+  const Item* changed = item_with(list, "Changed in the other view.");
+  REQUIRE(changed != nullptr);
+  CHECK((changed->rect.y >= 0 && changed->rect.bottom() < 400));
+  const Rect reload = view.bounds_of(stop("reload")).row;
+  CHECK((reload.h > 0 && reload.bottom() <= view.bounds_of(stop("save")).row.y));
+}
+
+TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long time beside its slider, wide segments with a "
+          "link, a column of tags (D419, D421)") {
+  DisplayList list;
+  const auto lay = [&](PageView& view, float w, float h, float s) { view.layout(Viewport{w, h, s}, test::fonts(), list); };
+  PageView lamps = loaded("demo", "demo.lamps");
+  lamps.set_topic("lantern.lamps", many_lamps(3));
+  Json lamp{{"facts", Json{{"items", Json::array()}}}};
+  for (int i = 0; i < 5; ++i) {
+    lamp["facts"]["items"].push_back(Json{{"label", "WWWW conversations " + std::to_string(i) + "kept"}, {"value", "A few"}});
+  }
+  lamps.set_topic("lantern.lamp/lamp-0", lamp);
+  for (const float w : {1366.0f, 1600.0f, 1920.0f, 2560.0f}) {
+    for (const float s : {1.0f, 1.25f, 1.5f}) {
+      CAPTURE(w);
+      CAPTURE(s);
+      lay(lamps, w, 1080, s);
+      CHECK(item_with(list, "WWWW conversations 0kept") != nullptr);
+    }
+  }
+  // A setting in seconds to three hours, and one of four long choices.
+  auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+  auto settings = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings);
+  for (grace::protocol::Setting& one : settings.settings) {
+    if (one.key == "lantern.gap_s") {
+      one.min_ = 10;
+      one.max_ = 10790;
+      one.step = 10;
+      one.unit = "s";
+    } else if (one.key == "lantern.colour") {
+      one.choices = std::vector<grace::protocol::Choice>{};
+      for (const char* label : {"Amber as at dusk", "White as at noon", "Blue as at dawn", "Green as the sea"}) {
+        grace::protocol::Choice choice;
+        choice.value = label;
+        choice.label = label;
+        one.choices->push_back(choice);
+      }
+      one.default_ = "Amber as at dusk";
+      one.effect = grace::protocol::SettingEffect::next_launch;
+    }
+  }
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(pages, settings, why), why);
+  REQUIRE(view.open("demo.behaviour"));
+  for (const float w : {1280.0f, 1366.0f, 1920.0f}) {
+    CAPTURE(w);
+    lay(view, w, 1080, 1.25f);
+    CHECK(item_with(list, "At the next launch") != nullptr);
+    CHECK(item_with(list, "Flame colour") != nullptr);
+  }
+  press(view, Key::next_tab);
+  view.set_values(Json{{"lantern.gap_s", 7190}});
+  for (const float w : {1280.0f, 1366.0f, 1920.0f}) {
+    CAPTURE(w);
+    lay(view, w, 1080, 1.25f);
+    const Item* time = item_with(list, "1 h 59 min 50 s");
+    REQUIRE(time != nullptr);
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::circle && item.colour == grace::tokens::Colour::gold_hi && item.rect.y < time->rect.bottom() &&
+          item.rect.bottom() > time->rect.y) {
+        CHECK(item.rect.right() <= time->rect.x);
+      }
+    }
+  }
+  view.set_values(Json{{"lantern.gap_s", 10790}});
+  lay(view, 1920, 1080, 1.25f);
+  CHECK(item_with(list, "2 h 59 min 50 s") != nullptr);
+  REQUIRE(view.open("demo.overview"));
+  // A column whose cells are tags alone is a column with words.
+  Json keepers = kKeepers;
+  for (Json& column : keepers["columns"]) {
+    if (column["id"] == "post") {
+      column["tag"] = "rank";
+    }
+  }
+  for (Json& row : keepers["rows"]) {
+    row["post"] = "";
+    row["rank"] = "Warden";
+  }
+  REQUIRE(view.open("demo.keepers"));
+  view.set_topic("lantern.keepers", keepers);
+  lay(view, 1920, 1080, 1.25f);
+  CHECK(item_with(list, "Warden") != nullptr);
 }
 
 TEST_CASE("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end (D417)") {

@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "86634dcc9ab156f3"
+    "hash": "9c849a36a2dca8a5"
   },
   "settings": [
     {
@@ -54,7 +54,7 @@
     {
       "key": "ui.menu.table_rows",
       "type": "choice",
-      "default": "comfortable",
+      "default": "compact",
       "choices": [
         {
           "value": "comfortable",

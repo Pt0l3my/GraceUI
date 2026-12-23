@@ -11,7 +11,7 @@ A block's `props` shape how its body is read:
 | Prop | Meaning |
 |---|---|
 | `field` | A member of a state topic's body to draw, so that one topic can feed several blocks (D185) |
-| `empty` | The space's own words, 1 to 80 characters, once its topic has spoken and has nothing to show; "Nothing to show." without them (D186, D249) |
+| `empty` | The space's own words, 1 to 80 characters, once its topic has spoken and has nothing to show; "Nothing to show." without them (D186, D249). A section that is one `computed_sentence` without them is not drawn while there is no sentence, title and all (0.2.157, D419) |
 | `newest_first` | A log tail's newest row first (D187) |
 | `text` | A statement's words: a statement takes no topic |
 
@@ -21,7 +21,7 @@ A block's `props` shape how its body is read:
 |---|---|---|
 | `stat_tiles` | state | `{tiles: [{label, value, unit}]}`: a value in the display face, its unit small after it |
 | `computed_sentence` | state | `{sentence}`: one sentence, wrapped |
-| `key_value_list` | state | `{items: [{label, value}]}` |
+| `key_value_list` | state | `{items: [{label, value}]}`; four or more that are all short (a label of at most 24 characters, a value of at most 32) stand in two columns where there is room, read across (0.2.157, D419) |
 | `check_list` | state | `{checks: [{label, state, detail}]}`, `state` one of `pass`, `warn`, `fail`, `wait` (Passed, Warning, Failed, Waiting) |
 | `table` | state, or a page source | `{columns: [...], rows: [...]}`, below |
 | `report_preview` | state | `{parts: [...], share}`, below (1.12, 1.19) |
@@ -53,6 +53,8 @@ A table's body has its `columns` and its `rows`:
     choose the tone, for only you know what is slow; say it in the words too, for not everybody sees a colour (1.33,
     D400).
 - Each row is an object of its members.
+- A column that no row has a word or a tag in is not drawn, but the one that names the row, a switch's and a row
+  secret's; a table read a page at a time keeps all of them (0.2.157, D419).
 - Put the columns most important first. On a narrow screen (a Steam Deck, a narrow browser window) a table's last
   plain columns move into each row's drawer while a column would be narrower than 96 px. The first column, a switch's
   and a row secret's stay (GraceUI 0.2.104, D327).
@@ -86,9 +88,9 @@ On the block:
   [The protocol](protocol.md#rows-a-page-at-a-time-114).
 
 How tall a row is belongs to the player, not the page data:
-- Rows are comfortable by default: 44 px in the browser and 48 in game.
-- GraceUI › Menu's Table rows makes every space's rows compact, 36 px (GraceUI 0.2.80, D290). In game, pad mode keeps
-  them comfortable.
+- Rows are compact by default, 36 px (0.2.157, D419).
+- GraceUI › Menu's Table rows makes every space's rows comfortable: 44 px in the browser and 48 in game (GraceUI 0.2.80,
+  D290). In game, pad mode always has them so.
 - A row's controls keep their size, centred in the row.
 - In game, a press within 32 px of a control drawn smaller still reaches it (0.2.78, D288).
 
@@ -116,7 +118,7 @@ A report preview shows what a report would hold before the player sends or saves
 
 | Block | Its body |
 |---|---|
-| `editor` | A document of fields on a state topic, or a family's member on a master page: edited in the view, saved through the space's commands, a draft beside it (1.7, D217) |
+| `editor` | A document of fields on a state topic, or a family's member on a master page: edited in the view, saved through the space's commands, a draft beside it (1.7, D217). A choice, a pick, a number and a switch stand on their field's own line, the shipped value as the words of a choice not set, and the state and buttons stay at the page's top while the fields are read (0.2.157, D424) |
 | `document` | `{title, blocks}` on a family's member: headings, paragraphs, lists, notes, code and plain tables, with links between documents (1.12, D251), a span's `doc` naming a row of the page's own list, or with `page` a row of another page's: that page opens on it (1.34, D409); a link to a row the list has not, or to a page the view has not, is its words; a code block's lines wrap to the block in both views, what follows a break drawn two characters in, nothing cut or scrolled sideways (GraceUI 0.2.111, D332); from 1.31 a quotation, `{"quote": words, "by": who}`, plain words of at most 2,000 characters set in from the text in the serif's italic, and who said them, one line of at most 64, below (D372); from 1.33 `{"column": true}`, once, between two blocks: what follows it stands beside what came before where each half has 320 px, and after it elsewhere (D400); drawn too under a table's opened row (`row_detail`, above) |
 | `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights (1.24, D300); in game from one texture GraceUI composes from the same tiles and lights by the heights, composed again for each new revision the player opens it at (0.2.84, D301 to D303), and drawn on the same relief in 3D, to drag, turn, tilt and zoom by mouse, keys or pad, with nothing uploaded at a change of view (0.2.85, D305); its layers drawn on the land in both views, with a legend, tooltips, a detail for an item chosen, a timeline and new things (1.25, D307 to D312), every mark in game with its icon and glow (0.2.89, D313), the glow at the level a setting of the space's names (1.26, D314) |
 | `graph` | `{nodes, links}` on a state topic of the space's own: the graph that `props.graph` names, laid out by GraceUI with play time along one axis and drawn in the browser in 3D, its nodes as lit bodies with their kind's icon, its links as tubes of light and its threads in gold, on a floor of rings, to turn, move and zoom by pointer, wheel or keys, with a legend of its kinds, a play-time range, and a node's detail below it or on a card beside it; a plain look, flat discs and lines, by the player's setting (1.28, GraceUI 0.2.131, D361); in game from the same data, its bodies lit sprites of the atlas within a share of the page's vertices, explored with keys, a pad or the mouse (0.2.132, D362); a long one in parts, members of the graph's `family` its body names, drawn once all have come (1.29, D364); on a scoped page a family's member, the scope's (D365); links faint until their node is hovered or chosen (0.2.134, D366); in game a journey of thousands of moments to its end, far nodes as dots and each thread one line (D367); its `chains` as strands, each with a row of its steps below the view that frames the chain on a press (1.30, D368) |

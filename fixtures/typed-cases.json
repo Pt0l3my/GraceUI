@@ -1,5 +1,5 @@
 {
- "_": "A slider's typed entry (D266): grace-view's typed_value and the browser view's typedValue read each text so.",
+ "_": "A slider's typed entry (D266): grace-view's typed_value and the browser view's typedValue read each text so; \"written\" is each value as both views write it (D421).",
  "settings": [
   {
    "key": "scale",
@@ -157,6 +157,22 @@
    "effect": "now",
    "availability": "live",
    "locked": false
+  },
+  {
+   "key": "wait",
+   "type": "duration_s",
+   "default": 600,
+   "label": "Wait",
+   "help": "A case's setting.",
+   "synonyms": [],
+   "home": "cases.page",
+   "effect": "now",
+   "availability": "live",
+   "locked": false,
+   "min": 10,
+   "max": 7200,
+   "step": 10,
+   "unit": "s"
   }
  ],
  "cases": [
@@ -504,6 +520,83 @@
    "setting": "count",
    "text": "-2.5",
    "value": -3
+  },
+  {
+   "setting": "wait",
+   "text": "150",
+   "value": 150.0
+  },
+  {
+   "setting": "wait",
+   "text": "600 s",
+   "value": 600.0
+  },
+  {
+   "setting": "wait",
+   "text": "9",
+   "words": "Type a number from 10 s to 7200 s."
+  }
+ ],
+ "written": [
+  {
+   "setting": "wait",
+   "value": 60,
+   "words": "60 s"
+  },
+  {
+   "setting": "wait",
+   "value": 110,
+   "words": "110 s"
+  },
+  {
+   "setting": "wait",
+   "value": 120,
+   "words": "2 min"
+  },
+  {
+   "setting": "wait",
+   "value": 150,
+   "words": "2 min 30 s"
+  },
+  {
+   "setting": "wait",
+   "value": 600,
+   "words": "10 min"
+  },
+  {
+   "setting": "wait",
+   "value": 3600,
+   "words": "1 h"
+  },
+  {
+   "setting": "wait",
+   "value": 3610,
+   "words": "1 h 10 s"
+  },
+  {
+   "setting": "wait",
+   "value": 5400,
+   "words": "1 h 30 min"
+  },
+  {
+   "setting": "wait",
+   "value": 7200,
+   "words": "2 h"
+  },
+  {
+   "setting": "gap",
+   "value": 2.5,
+   "words": "2.5 s"
+  },
+  {
+   "setting": "scale",
+   "value": 1.25,
+   "words": "1.25×"
+  },
+  {
+   "setting": "wicks",
+   "value": 600,
+   "words": "600"
   }
  ]
 }

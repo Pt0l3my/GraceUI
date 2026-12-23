@@ -9,7 +9,7 @@ import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
 import { memberKey } from "../model/member.ts";
 import { refusalWords } from "../model/session.ts";
 import type { TopicData } from "../model/session.ts";
-import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, useSession } from "./context.ts";
+import { FlowContext, GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
 import type { MapChoice } from "./context.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
@@ -178,6 +178,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const session = useSession();
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
+  const silent = useSaysNothing(space, page, section);
   const [asking, setAsking] = useState<PageAction | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const status = sectionStatus(useLiveTopic(space, section.status?.topic), section.status?.field);
@@ -198,43 +199,56 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const advBody = domId("adv", space, page.id, section.id);
   const advOpen = advancedOpen.value.has(advId);
   const hasAdvanced = (section.advanced ?? []).length > 0;
+  // A flow's step is read from its top down (D422): its sections do not fold unless one starts folded, and a section's
+  // own buttons stand under what they are pressed for.
+  const flow = page.flow !== undefined;
+  const folds = !flow || section.collapsed === true;
+  if (silent) {
+    return null;
+  }
+  const live = status !== null && (
+    <span class="card__status" role="status">
+      <span class={`lamp__dot lamp__dot--${status.tone}`} aria-hidden="true" />
+      <span>{status.word}</span>
+    </span>
+  );
+  const extras = (actions.length > 0 || (!flow && live)) && (
+    <div class={flow ? "card__extras card__extras--foot" : "card__extras"}>
+      {actions.map((action) => (
+        <button type="button" key={action.id} data-section-action={action.id}
+                data-focus={`section-action:${section.id}/${action.id}`}
+                class={`button ${flow ? "" : "button--small "}button--${action.tone === "destructive" ? "danger" : action.tone}`}
+                aria-disabled={inert || undefined}
+                onClick={() => (inert ? undefined
+                  : action.confirm !== undefined || action.tone === "destructive"
+                    ? setAsking(action) : void act(action))}>
+          {action.label}
+        </button>
+      ))}
+      {!flow && live}
+    </div>
+  );
+  const refused = refusal !== null && <p class="row__refusal" role="alert"><Warning /> {refusal}</p>;
+  const name = (
+    <span class="card__name">
+      <span class="eyebrow" data-focus-label="">{section.title}</span>
+      {section.chip !== undefined && <span class="card__chip" data-focus-value="">{section.chip}</span>}
+    </span>
+  );
   return (
     <section class="card" data-section={section.id} aria-labelledby={headId}>
       <div class="card__headrow">
         <h2 class="card__head">
-          <button type="button" id={headId} class="card__toggle" aria-expanded={!collapsed}
+          {!folds ? <span id={headId} class="card__still">{name}</span> : <button type="button" id={headId} class="card__toggle" aria-expanded={!collapsed}
                   data-focus={`section:${section.id}`}
                   aria-controls={collapsed ? undefined : bodyId} onClick={() => toggleSection(space, page.id, section)}>
-            <span class="card__name">
-              <span class="eyebrow" data-focus-label="">{section.title}</span>
-              {section.chip !== undefined && <span class="card__chip" data-focus-value="">{section.chip}</span>}
-            </span>
+            {name}
             <Chevron open={!collapsed} />
-          </button>
+          </button>}
         </h2>
-        {(actions.length > 0 || status !== null) && (
-          <div class="card__extras">
-            {actions.map((action) => (
-              <button type="button" key={action.id} data-section-action={action.id}
-                      data-focus={`section-action:${section.id}/${action.id}`}
-                      class={`button button--small button--${action.tone === "destructive" ? "danger" : action.tone}`}
-                      aria-disabled={inert || undefined}
-                      onClick={() => (inert ? undefined
-                        : action.confirm !== undefined || action.tone === "destructive"
-                          ? setAsking(action) : void act(action))}>
-                {action.label}
-              </button>
-            ))}
-            {status !== null && (
-              <span class="card__status" role="status">
-                <span class={`lamp__dot lamp__dot--${status.tone}`} aria-hidden="true" />
-                <span>{status.word}</span>
-              </span>
-            )}
-          </div>
-        )}
+        {flow ? live : extras}
       </div>
-      {refusal !== null && <p class="row__refusal" role="alert"><Warning /> {refusal}</p>}
+      {!flow && refused}
       <ConfirmDialog space={space} action={asking} onClose={() => setAsking(null)} onConfirm={(a) => void act(a)} />
       {section.description !== undefined && <p class="card__desc">{section.description}</p>}
       {!collapsed && (
@@ -254,10 +268,32 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
               )}
             </div>
           )}
+          {flow && extras}
+          {flow && refused}
         </div>
       )}
     </section>
   );
+}
+
+/** Whether a section is a sentence of the space's alone and there is none now, with no words of its own for that: it is
+ * not drawn, title and all, as nothing is said of what there is not (D419); as page_view.cpp's says_nothing. */
+function useSaysNothing(space: string, page: Page, section: PageSection): boolean {
+  const block = section.blocks[0];
+  const alone = page.flow === undefined && section.blocks.length === 1 && section.status === undefined &&
+    (section.actions ?? []).length === 0 && (section.advanced ?? []).length === 0 && block?.kind === "component" &&
+    block.component === "computed_sentence" && (typeof block.props?.empty !== "string" || block.props.empty === "");
+  const topic = topicFor(useContext(MasterContext), alone ? block?.topic : undefined, useContext(ScopeContext),
+                         useContext(MapChoiceContext));
+  const data = useLiveTopic(space, topic);
+  if (!alone) {
+    return false;
+  }
+  const whole = data?.kind === "state" ? data.body : undefined;
+  const field = typeof block.props?.field === "string" ? block.props.field : undefined;
+  const body = field === undefined ? whole : whole?.[field];
+  const sentence = typeof body === "object" && body !== null && !Array.isArray(body) ? body.sentence : undefined;
+  return typeof sentence !== "string" || sentence === "";
 }
 
 function RelatedCard({ space, page }: { space: string; page: Page }) {
@@ -284,9 +320,8 @@ function RelatedCard({ space, page }: { space: string; page: Page }) {
                         focusHeading();
                       }
                     }}>
-              <span class="related__name" data-focus-label="">{target.name}</span>
+              <span class="related__name"><span data-focus-label="">{target.name}</span> <Arrow /></span>
               <span class="related__desc">{target.description}</span>
-              <Arrow />
             </button>
           </li>
         ))}
@@ -621,6 +656,7 @@ export function PageView() {
   return (
     <LivePage.Provider value={page.live === true}>
     <GreyedContext.Provider value={greyed}>
+    <FlowContext.Provider value={page.flow !== undefined}>
     <main class={pageWords !== null ? "page page--greyed" : "page"} id="page" data-page={page.id} data-space={space}
           aria-labelledby="page-title">
       <header class="page__head">
@@ -682,7 +718,7 @@ export function PageView() {
       } : null}>
       <ScopeContext.Provider value={scoped ? { id: scopeIn, families, ready: scope.come } : null}>
       <MapChoiceContext.Provider value={mapChoice}>
-      {(!master || current !== null) && tabs.length > 0 && (
+      {(!master || current !== null) && tabs.length > 1 && (  // one tab alone is no choice (D423)
         <div class="tabs" role="tablist" aria-label={page.name}>
           {tabs.map((tab, i) => (
             <button type="button" role="tab" key={tab.id} id={domId("tab", space, page.id, tab.id)} class="tab"
@@ -705,12 +741,12 @@ export function PageView() {
         </div>
       )}
       {page.flow && <FlowSteps page={page} body={flowBody} step={step} />}
-      <div class="page__body" id={panelId} role={tabs.length > 0 ? "tabpanel" : undefined}
-           aria-labelledby={tabs.length > 0 ? domId("tab", space, page.id, tabs[route.tab]?.id ?? "") : undefined}>
+      <div class="page__body" id={panelId} role={tabs.length > 1 ? "tabpanel" : undefined}
+           aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, tabs[route.tab]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
           shownSections.map((section) => <SectionCard key={section.id} space={space} page={page} section={section} />)}
         {page.flow && <FlowButtons space={space} page={page} step={step} body={flowBody} inert={pageWords !== null} />}
-        <RelatedCard space={space} page={page} />
+        {(!page.flow || step + 1 >= (page.tabs ?? []).length) && <RelatedCard space={space} page={page} />}
       </div>
       </MapChoiceContext.Provider>
       </ScopeContext.Provider>
@@ -721,6 +757,7 @@ export function PageView() {
       <ConfirmDialog space={space} action={confirming} onClose={() => setConfirming(null)}
                      onConfirm={(action) => void run(action, true)} />
     </main>
+    </FlowContext.Provider>
     </GreyedContext.Provider>
     </LivePage.Provider>
   );

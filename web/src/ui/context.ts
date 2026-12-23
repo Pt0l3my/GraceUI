@@ -13,6 +13,9 @@ export interface Greyed {
 }
 export const GreyedContext = createContext<Greyed>({ page: "", words: () => null });
 
+/** Whether the page is a flow's (D278): a shortcut in it names no home, which would lead out of the flow (D422). */
+export const FlowContext = createContext(false);
+
 /** A master page's detail (D215): the family its blocks may name, and the chosen row's member (null while none); and
  * since D217 every family the space declares, each of which a block on the page draws for the chosen row's key. */
 export interface MasterDetail {
