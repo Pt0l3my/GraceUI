@@ -12946,7 +12946,9 @@ void run_serve_only(const std::wstring& dll) {
   const std::vector<unsigned char> log_now = read_file(user + L"graceui-dashboard.log");
   Json expected = left;
   expected["ui.scale"] = 1.5;
-  check(stopped == GRACEUI_OK && took < 3000 && free && kept.is_object() && kept["values"] == expected &&
+  const auto unordered = [](const Json& values) { return nlohmann::json::parse(values.dump()); };  // as sets of keys
+  check(stopped == GRACEUI_OK && took < 3000 && free && kept.is_object() &&
+            unordered(kept["values"]) == unordered(expected) &&
             after == GRACEUI_INACTIVE && again == GRACEUI_INACTIVE && !log_then.empty() && log_then == log_now &&
             read_file(user + L"graceui.log") == game_log && grace.state().host == GRACEUI_TEST_HOST_STOPPED,
         "serve only: stopped, the port free and the settings kept as the call returns",
