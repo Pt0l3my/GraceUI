@@ -45,9 +45,13 @@ bool OwnSpace::load(std::string& why) {
 namespace {
 
 // What a process that is not the game has no use for (D408): the page of the hotkeys, with the menu's key, and the
-// section of other devices, with its switch.
+// section of other devices, with its switch; their topics, and their commands with the desktop's, which are refused.
 constexpr std::string_view kGamePage = "graceui.hotkeys";
 constexpr std::string_view kGameSection = "other-devices";
+constexpr std::string_view kGameTopics[] = {"graceui.hotkeys", "graceui.devices"};
+constexpr std::string_view kGameCommands[] = {"dashboard.pair", "dashboard.forget_device", "hotkeys.key",
+                                              "hotkeys.chord",  "hotkeys.reset",           "hotkeys.reset_all",
+                                              "desktop.reset_places"};
 constexpr std::string_view kGameSettings[] = {"hotkeys.menu", "dashboard.lan"};
 
 }  // namespace
@@ -58,11 +62,30 @@ void OwnSpace::without_game() {
   for (protocol::Category& category : pages_.categories) {
     std::erase(category.pages, kGamePage);
   }
+  const auto games = [](const std::string& command) {
+    return std::find(std::begin(kGameCommands), std::end(kGameCommands), command) != std::end(kGameCommands);
+  };
   for (protocol::Page& page : pages_.pages) {
     std::erase(page.related, kGamePage);
-    if (page.sections) {
-      std::erase_if(*page.sections, [](const protocol::PageSection& section) { return section.id == kGameSection; });
+    if (!page.sections) {
+      continue;
     }
+    std::erase_if(*page.sections, [](const protocol::PageSection& section) { return section.id == kGameSection; });
+    for (protocol::PageSection& section : *page.sections) {
+      if (section.actions) {
+        std::erase_if(*section.actions, [&](const protocol::PageAction& action) { return games(action.command); });
+        if (section.actions->empty()) {
+          section.actions.reset();
+        }
+      }
+    }
+  }
+  std::erase_if(pages_.topics, [](const protocol::TopicInfo& topic) {
+    return std::find(std::begin(kGameTopics), std::end(kGameTopics), topic.id) != std::end(kGameTopics);
+  });
+  std::erase_if(pages_.commands, games);
+  if (pages_.sensitive_commands) {
+    std::erase_if(*pages_.sensitive_commands, games);
   }
   std::erase_if(settings_.settings, [](const protocol::Setting& setting) {
     return std::find(std::begin(kGameSettings), std::end(kGameSettings), setting.key) != std::end(kGameSettings);

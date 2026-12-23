@@ -1412,6 +1412,15 @@ TEST_CASE("GraceUI's own space with no game: what only the game has is left out,
   for (const grace::protocol::Category& category : own.pages().categories) {
     CHECK(std::find(category.pages.begin(), category.pages.end(), "graceui.hotkeys") == category.pages.end());
   }
+  // Nothing of them is left in what a view is given: no topic, no command, no word.
+  const std::string described = grace::protocol::encode(own.pages()).dump();
+  for (const char* gone : {"graceui.hotkeys", "graceui.devices", "other-devices", "hotkeys.menu", "hotkeys.key",
+                           "dashboard.lan", "dashboard.pair", "dashboard.forget_device", "desktop.reset_places"}) {
+    CAPTURE(gone);
+    CHECK(described.find(gone) == std::string::npos);
+  }
+  CHECK(described.find("dashboard.disconnect") != std::string::npos);
+  CHECK(send("dashboard.pair", Json::object()).error == grace::protocol::ErrorCode::unknown_command);
   const grace::protocol::SettingsBody body = own.settings_body();
   for (const char* key : {"hotkeys.menu", "dashboard.lan"}) {
     CAPTURE(key);
