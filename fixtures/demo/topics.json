@@ -831,6 +831,26 @@
       }
     ]
   },
+  "lantern.watch": {
+    "roster": {
+      "columns": [{"id": "name", "label": "Keeper"}, {"id": "post", "label": "Post"}, {"id": "until", "label": "Until"}],
+      "rows": [
+        {"id": "k1", "name": "Orla Venn", "post": "North light", "until": "Midnight"},
+        {"id": "k2", "name": "Tamsin Reed", "post": "Harbour wall", "until": "Dawn"}
+      ]
+    },
+    "tide": {"items": [{"label": "Now", "value": "Rising"}, {"label": "High water", "value": "In 2 h 10 min"}]}
+  },
+  "lantern.talk": {
+    "lines": [
+      {"who": "Orla Venn", "to": "Tamsin Reed", "text": "Fog by the second bell, or I never kept a lamp.", "when": "21:04"},
+      {"who": "Orla Venn", "to": "Tamsin Reed", "text": "Keep the shutter open to the west.", "when": "21:04"},
+      {"who": "You", "to": "Orla Venn", "text": "I saw a boat with no light, beyond the old crane. She was low in the water and in no hurry.", "when": "21:12", "own": true},
+      {"who": "Orla Venn", "to": "You", "text": "Then ring for her, and go on ringing.", "when": "21:12"},
+      {"text": "The fog came in."},
+      {"who": "Tamsin Reed", "text": "Second bell.", "when": "22:00"}
+    ]
+  },
   "lantern.report": {
     "parts": [
       {

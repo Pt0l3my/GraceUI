@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "21a137dca8af4221"
+    "hash": "8844eabe8c7751e4"
   },
   "settings": [
     {
@@ -272,6 +272,102 @@
         "oil"
       ],
       "home": "demo.keepers",
+      "effect": "next_moment",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "lantern.hour_bell",
+      "type": "bool",
+      "default": true,
+      "label": "Rings the hour",
+      "help": "The bell under the lantern rings while the watch is awake.",
+      "synonyms": [
+        "bell",
+        "hour",
+        "chime"
+      ],
+      "home": "demo.watch",
+      "effect": "next_moment",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "lantern.hour_gap_s",
+      "type": "duration_s",
+      "default": 3600.0,
+      "min": 600.0,
+      "max": 7200.0,
+      "step": 600.0,
+      "unit": "s",
+      "label": "Between two hour bells",
+      "help": "How long the bell is quiet before it rings the hour again.",
+      "synonyms": [
+        "bell",
+        "hour",
+        "how often"
+      ],
+      "home": "demo.watch",
+      "effect": "next_moment",
+      "availability": "requires:lantern.hour_bell",
+      "locked": false,
+      "with": {
+        "key": "lantern.hour_bell",
+        "label": "Every"
+      }
+    },
+    {
+      "key": "lantern.fog_bell",
+      "type": "bool",
+      "default": false,
+      "label": "Rings in fog",
+      "help": "In fog the bell rings to the boats until it lifts.",
+      "synonyms": [
+        "bell",
+        "fog",
+        "boats"
+      ],
+      "home": "demo.watch",
+      "effect": "next_moment",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "lantern.fog_gap_s",
+      "type": "duration_s",
+      "default": 30.0,
+      "min": 10.0,
+      "max": 300.0,
+      "step": 10.0,
+      "unit": "s",
+      "label": "Between two fog bells",
+      "help": "How long the bell is quiet between two strokes in fog.",
+      "synonyms": [
+        "bell",
+        "fog",
+        "how often"
+      ],
+      "home": "demo.watch",
+      "effect": "next_moment",
+      "availability": "requires:lantern.fog_bell",
+      "locked": false,
+      "with": {
+        "key": "lantern.fog_bell",
+        "label": "Every"
+      }
+    },
+    {
+      "key": "lantern.wakes_watch",
+      "type": "bool",
+      "default": true,
+      "label": "Wakes the second watch",
+      "help": "The first keeper knocks on the store room's door before going down.",
+      "synonyms": [
+        "watch",
+        "wake",
+        "turn"
+      ],
+      "home": "demo.watch",
       "effect": "next_moment",
       "availability": "live",
       "locked": false

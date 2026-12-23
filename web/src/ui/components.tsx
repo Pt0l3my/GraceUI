@@ -28,6 +28,7 @@ import { layerItems, layerRules, readLayerBody } from "../map/layers.ts";
 import { defaultTone, glowLevel, type ShownLayer } from "../map/overlay.ts";
 import { CodeBlock } from "./code.tsx";
 import { tagWords } from "../model/tag.ts";
+import { turnsOf } from "../model/transcript.ts";
 import { underWords } from "../model/under-words.ts";
 import { memberKey } from "../model/member.ts";
 import { toneOf } from "../model/tones.ts";
@@ -193,6 +194,38 @@ function KeyValues({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Who said what (D427): a speaker named once, beside or above their lines; the player's own set apart; a line of
+ * nobody's a note between them. */
+function Transcript({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
+  const turns = turnsOf(body);
+  if (turns.length === 0) {
+    return empty;
+  }
+  return (
+    <ol class="transcript">
+      {turns.map((turn, i) => (
+        <li key={i} class={turn.who === "" ? "transcript__note" : turn.own ? "transcript__turn transcript__turn--own"
+          : "transcript__turn"}>
+          {turn.who !== "" && (
+            <p class="transcript__who">
+              <span class="transcript__name">{turn.who}</span>
+              {turn.to !== "" && <> <span aria-hidden="true">›</span><span class="visually-hidden">to</span> {turn.to}</>}
+            </p>
+          )}
+          <div class="transcript__lines">
+            {turn.lines.map((line, k) => (
+              <p class="transcript__line" key={k}>
+                <span class="transcript__text">{line.text}</span>
+                {line.when !== "" && <> <span class="transcript__when">{line.when}</span></>}
+              </p>
+            ))}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -1078,6 +1111,8 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
       return <Feed rows={data?.kind === "rows" ? data.rows : []} newestFirst={props.newest_first === true} live={false}
                    empty={data?.kind === "rows" ? <Empty own={typeof props.empty === "string" ? props.empty : null} /> : empty}
                    barKey={`${space}/${topic ?? ""}`} spec={block.filter_bar} barTag={barName(block)} />;
+    case "transcript":
+      return body ? <Transcript body={body} empty={empty} /> : empty;
     case "key_value_list":
       return body ? <KeyValues body={body} empty={empty} /> : empty;
     case "table":

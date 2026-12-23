@@ -31,6 +31,7 @@ import { PagingFoot, PagingTop, pagedWords, useOwnChoices, usePaged, useScope } 
 import { filters, gatesOpened, openGate } from "./view-state.ts";
 import { railOrder } from "../model/layout.ts";
 import { FRESH, grouped } from "../model/filter.ts";
+import { placed, rowsOf } from "../model/side.ts";
 import { DocumentBlock } from "./document.tsx";
 import { FlowButtons, FlowSteps } from "./flow.tsx";
 import { flowStep } from "../model/flow.ts";
@@ -117,6 +118,7 @@ function TagMark({ tag }: { tag: Page["tag"] }) {
 
 /** A section's blocks; `stops` names a form's focus stops as grace-view's (its section's id, and "a" in Advanced). */
 function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; stops: string }) {
+  const session = useSession();
   return (
     <>
       {blocks.map((block, i) => block.kind === "component"
@@ -139,9 +141,16 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
         ? <div class="block block--document" key={`d${i}`}><DocumentBlock space={space} block={block} /></div>
         : (
           <div class="block block--rows" key={`r${i}`}>
-            {(block.keys ?? []).map((key) => (
-              <SettingRow key={key} space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
-            ))}
+            {block.kind === "shortcuts"
+              ? (block.keys ?? []).map((key) => <SettingRow key={key} space={space} settingKey={key} shortcut />)
+              : rowsOf(block.keys ?? [], (key) => session.setting(space, key)).map(({ key, beside }) => beside === undefined
+                ? <SettingRow key={key} space={space} settingKey={key} shortcut={false} />
+                : (
+                  <div class="row-pair" key={key}>
+                    <SettingRow space={space} settingKey={key} shortcut={false} />
+                    <SettingRow space={space} settingKey={beside} shortcut={false} beside />
+                  </div>
+                ))}
           </div>
         ))}
     </>
@@ -744,7 +753,17 @@ export function PageView() {
       <div class="page__body" id={panelId} role={tabs.length > 1 ? "tabpanel" : undefined}
            aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, tabs[route.tab]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
-          shownSections.map((section) => <SectionCard key={section.id} space={space} page={page} section={section} />)}
+          placed(shownSections).map((place) => "section" in place
+            ? <SectionCard key={place.section.id} space={space} page={page} section={place.section} />
+            : (
+              <div class="columns" key={place.left[0]!.id}>
+                {[place.left, place.right].map((side) => (
+                  <div class="columns__side" key={side[0]!.id}>
+                    {side.map((section) => <SectionCard key={section.id} space={space} page={page} section={section} />)}
+                  </div>
+                ))}
+              </div>
+            ))}
         {page.flow && <FlowButtons space={space} page={page} step={step} body={flowBody} inert={pageWords !== null} />}
         {(!page.flow || step + 1 >= (page.tabs ?? []).length) && <RelatedCard space={space} page={page} />}
       </div>

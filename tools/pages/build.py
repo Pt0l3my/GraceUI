@@ -89,7 +89,7 @@ AVAILABILITY = re.compile(r"live|later|inert|check:[a-z0-9._-]{1,48}|version:\d+
 PAGE_FIELDS = ("id", "category", "name", "description", "help", "related", "increment", "tag", "actions", "tabs",
                "sections", "master", "live", "scoped", "browser_only", "shown_with", "gate", "ribbon", "pc_only", "flow")
 SETTING_FIELDS = ("key", "type", "default", "min", "max", "step", "unit", "choices", "choices_from", "third", "label", "help", "synonyms",
-                  "home", "effect", "availability", "locked", "sensitive")
+                  "home", "effect", "availability", "locked", "sensitive", "with")
 
 
 class PagesError(Exception):
@@ -212,6 +212,39 @@ def lint_setting(space, s, failures):
                         "version:<x.y> or requires:<key>")
     if s["availability"] == "later" and not s.get("locked"):
         failures.append(f"{where}: a later setting is locked")
+
+
+def lint_with(space, s, settings, failures):
+    # A setting on its switch's row (1.35, D425): a number, with a switch of its own page's, one to a switch.
+    held = s["with"]
+    where = f"{space}: setting {s['key']}"
+    switch = settings.get(held.get("key"))
+    if s["type"] not in NUMERIC:
+        failures.append(f"{where}: only a number stands on a switch's row (D425)")
+    if switch is None or switch["type"] != "bool" or switch["home"] != s["home"]:
+        failures.append(f"{where}: its with names a switch of the space's, homed on the same page (D425)")
+    if not 1 <= len(held.get("label", "")) <= 24:
+        failures.append(f"{where}: its words on the switch's row are 1 to 24 characters (D425)")
+    if [k for k, one in settings.items() if one.get("with", {}).get("key") == held.get("key")][0] != s["key"]:
+        failures.append(f"{where}: another setting stands on the row of {held.get('key')} already (D425)")
+
+
+def lint_columns(where, sections, flow, failures):
+    # Sections in two columns (1.35, D426): each run of them gives the left's, then the right's, so that the page's order
+    # is the order it is read in; never in a flow, whose steps are read from their top down (D422).
+    run = []
+    for section in sections + [{}]:
+        column = section.get("column")
+        if column is not None and (column not in (1, 2) or flow):
+            failures.append(f"{where}, section {section['id']}: its column is 1 or 2, and not in a flow (D426)")
+            return
+        if run and (column is None or column < run[-1]):
+            if set(run) != {1, 2}:
+                failures.append(f"{where}: sections in columns come as column 1's, then column 2's, each run with both "
+                                "(D426)")
+            run = []
+        if column is not None:
+            run.append(column)
 
 
 def lint(space_pages, description, fixtures, known_spaces):
@@ -528,6 +561,8 @@ def lint(space_pages, description, fixtures, known_spaces):
             if homed_here:
                 failures.append(f"{where}: a browser-only page is no setting's home, for every setting is reachable "
                                 f"in game ({homed_here[0]}) (D258)")
+        for run in [list(p.get("sections", []))] + [t["sections"] for t in p.get("tabs", [])]:
+            lint_columns(where, run, "flow" in p, failures)
         for section in sections:  # a section's chip, live status and own actions (D202)
             swhere = f"{where}, section {section['id']}"
             if "chip" in section and not 1 <= len(section["chip"]) <= 24:
@@ -699,6 +734,11 @@ def lint(space_pages, description, fixtures, known_spaces):
                             if settings[key]["home"] != pid:
                                 failures.append(f"{bwhere}: {key} is homed on {settings[key]['home']}, not here")
                             homed.setdefault(key, []).append(pid)
+                            beside = settings[key].get("with", {}).get("key")
+                            keys = block["keys"]
+                            if beside is not None and (keys.index(key) == 0 or keys[keys.index(key) - 1] != beside):
+                                failures.append(f"{bwhere}: {key} comes right after {beside}, on whose row it stands "
+                                                "(D425)")
                         elif settings[key]["home"] == pid:
                             failures.append(f"{bwhere}: a shortcut to {key}, which is homed here")
                 else:
@@ -781,6 +821,8 @@ def lint(space_pages, description, fixtures, known_spaces):
                                         "not a command of the space")
     for key, s in settings.items():
         lint_setting(space, s, failures)
+        if "with" in s:
+            lint_with(space, s, settings, failures)
         source = s.get("choices_from")
         if source is not None and (s["type"] != "text" or "choices" in s or source not in topics or
                                    topics[source]["shape"] != "state" or source in ("settings", SPACE_STATE) or

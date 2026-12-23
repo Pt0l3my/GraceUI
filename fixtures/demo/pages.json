@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 34,
+  "minor": 35,
   "categories": [
     {
       "id": "lanterns",
@@ -9,7 +9,8 @@
       "pages": [
         "demo.overview",
         "demo.behaviour",
-        "demo.keepers"
+        "demo.keepers",
+        "demo.watch"
       ],
       "icon": "lamp"
     },
@@ -545,6 +546,88 @@
               "accept": ".toml, .txt"
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "demo.watch",
+      "category": "lanterns",
+      "name": "The watch",
+      "description": "The night's watch: its bells, who stands it, and what was said on the wall.",
+      "help": {
+        "purpose": "Set the watch's bells, and read how the night has gone.",
+        "steps": [
+          "Turn a bell on, and set beside it how often it rings.",
+          "Read who stands the watch, and the tide.",
+          "Read what was said on the wall tonight."
+        ]
+      },
+      "related": [
+        "demo.keepers"
+      ],
+      "increment": "0.2",
+      "sections": [
+        {
+          "id": "bells",
+          "title": "Bells",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "lantern.hour_bell",
+                "lantern.hour_gap_s",
+                "lantern.fog_bell",
+                "lantern.fog_gap_s",
+                "lantern.wakes_watch"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "roster",
+          "title": "On the wall",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "table",
+              "topic": "lantern.watch",
+              "props": {
+                "field": "roster",
+                "empty": "Nobody stands the watch."
+              }
+            }
+          ],
+          "column": 1
+        },
+        {
+          "id": "tide",
+          "title": "The tide",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "key_value_list",
+              "topic": "lantern.watch",
+              "props": {
+                "field": "tide"
+              }
+            }
+          ],
+          "column": 1
+        },
+        {
+          "id": "talk",
+          "title": "What was said",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "transcript",
+              "topic": "lantern.talk",
+              "props": {
+                "empty": "Nothing has been said tonight."
+              }
+            }
+          ],
+          "column": 2
         }
       ]
     },
@@ -1152,6 +1235,14 @@
       "id": "lantern.signal",
       "shape": "state",
       "family": true
+    },
+    {
+      "id": "lantern.watch",
+      "shape": "state"
+    },
+    {
+      "id": "lantern.talk",
+      "shape": "state"
     },
     {
       "id": "lantern.report",

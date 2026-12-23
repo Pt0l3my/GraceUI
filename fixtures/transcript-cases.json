@@ -1,0 +1,32 @@
+{
+ "_": "A transcript's body and its turns (D427): grace-view's transcript.cpp and the browser view's transcript.ts read each so.",
+ "cases": [
+  {"name": "one speaker's lines are one turn, a time said once", "body": {"lines": [
+    {"who": "Orla", "to": "Tamsin", "text": "Fog by the second bell.", "when": "21:04"},
+    {"who": "Orla", "to": "Tamsin", "text": "Keep the shutter open.", "when": "21:04"},
+    {"who": "Orla", "to": "Tamsin", "text": "To the west.", "when": "21:05"}]},
+   "turns": [{"who": "Orla", "to": "Tamsin", "own": false, "lines": [
+     {"text": "Fog by the second bell.", "when": "21:04"}, {"text": "Keep the shutter open.", "when": ""}, {"text": "To the west.", "when": "21:05"}]}]},
+  {"name": "another listener, or the player's own line, begins a turn", "body": {"lines": [
+    {"who": "Orla", "to": "Tamsin", "text": "One."}, {"who": "Orla", "text": "Two."}, {"who": "Orla", "text": "Three.", "own": true}]},
+   "turns": [{"who": "Orla", "to": "Tamsin", "own": false, "lines": [{"text": "One.", "when": ""}]},
+             {"who": "Orla", "to": "", "own": false, "lines": [{"text": "Two.", "when": ""}]},
+             {"who": "Orla", "to": "", "own": true, "lines": [{"text": "Three.", "when": ""}]}]},
+  {"name": "a line of nobody's is a note, each its own, and whose or to whom is not said of it", "body": {"lines": [
+    {"text": "The fog came in.", "to": "Orla", "own": true}, {"text": "It lifted.", "who": "", "when": "23:10"}]},
+   "turns": [{"who": "", "to": "", "own": false, "lines": [{"text": "The fog came in.", "when": ""}]},
+             {"who": "", "to": "", "own": false, "lines": [{"text": "It lifted.", "when": "23:10"}]}]},
+  {"name": "blank text is left out, a break or a tab is a space", "body": {"lines": [
+    {"who": "Orla", "text": " \n "}, {"who": "Orla", "text": "\tOne\r\nword "}, {"who": " Orla\n", "text": "more"}]},
+   "turns": [{"who": "Orla", "to": "", "own": false, "lines": [{"text": "One word", "when": ""}, {"text": "more", "when": ""}]}]},
+  {"name": "what is no line, or words of another kind, is passed over", "body": {"lines": [
+    7, null, ["Orla"], {"who": 3, "text": 4}, {"who": 3, "text": "Said."}, {"who": "Orla", "text": "Yes.", "when": 9, "own": "true", "to": {}}]},
+   "turns": [{"who": "", "to": "", "own": false, "lines": [{"text": "Said.", "when": ""}]},
+             {"who": "Orla", "to": "", "own": false, "lines": [{"text": "Yes.", "when": ""}]}]},
+  {"name": "a time left out between two is not a new one", "body": {"lines": [
+    {"who": "Orla", "text": "One.", "when": "1"}, {"who": "Orla", "text": "Two."}, {"who": "Orla", "text": "Three.", "when": "1"}]},
+   "turns": [{"who": "Orla", "to": "", "own": false, "lines": [{"text": "One.", "when": "1"}, {"text": "Two.", "when": ""}, {"text": "Three.", "when": ""}]}]},
+  {"name": "no lines, no turns", "body": {"lines": {"who": "Orla", "text": "One."}}, "turns": []},
+  {"name": "an empty body", "body": {}, "turns": []}
+ ]
+}

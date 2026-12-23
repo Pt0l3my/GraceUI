@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 34;
-inline constexpr std::string_view kProtocolVersion = "1.34";
+inline constexpr std::uint32_t kProtocolMinor = 35;
+inline constexpr std::string_view kProtocolVersion = "1.35";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -270,6 +270,15 @@ struct Choice {
 bool decode(const Json& in, Choice& out, const std::string& path, DecodeError& e);
 Json encode(const Choice& in);
 
+// The switch whose row a setting shares (1.35, D425): the switch's key, and the setting's own words there.
+struct SettingWith {
+  std::string key{};
+  std::string label{};
+  bool operator==(const SettingWith&) const = default;
+};
+bool decode(const Json& in, SettingWith& out, const std::string& path, DecodeError& e);
+Json encode(const SettingWith& in);
+
 // One entry of a space's settings description (§6.9).
 struct Setting {
   std::string key{};
@@ -290,6 +299,7 @@ struct Setting {
   std::string availability{};
   bool locked{};
   std::optional<bool> sensitive{};
+  std::optional<SettingWith> with{};
   bool operator==(const Setting&) const = default;
 };
 bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& e);
@@ -557,6 +567,7 @@ struct PageSection {
   std::optional<std::string> chip{};
   std::optional<SectionStatus> status{};
   std::optional<std::vector<PageAction>> actions{};
+  std::optional<std::uint32_t> column{};
   bool operator==(const PageSection&) const = default;
 };
 bool decode(const Json& in, PageSection& out, const std::string& path, DecodeError& e);

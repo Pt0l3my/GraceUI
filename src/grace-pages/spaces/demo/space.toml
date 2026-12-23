@@ -80,6 +80,14 @@ shape = "state"
 family = true
 
 [[topic]]
+id = "lantern.watch"  # the night's watch: who stands it, and the tide (D426)
+shape = "state"
+
+[[topic]]
+id = "lantern.talk"  # what was said on the wall tonight, as a transcript (D427)
+shape = "state"
+
+[[topic]]
 id = "lantern.report"  # the lamp report's preview (D251)
 shape = "state"
 
@@ -196,7 +204,7 @@ family = "lantern.year_part"  # its body's parts (D364): winter's spring, as a l
 [[category]]
 id = "lanterns"
 name = "Lanterns"
-pages = ["demo.overview", "demo.behaviour", "demo.keepers"]
+pages = ["demo.overview", "demo.behaviour", "demo.keepers", "demo.watch"]
 icon = "lamp"  # its line icon on the rail (D277), after the category's other fields, in the schema's order
 
 [[category]]
@@ -389,6 +397,71 @@ home = "demo.keepers"
 effect = "next_moment"
 availability = "live"
 
+[[setting]]
+key = "lantern.hour_bell"
+type = "bool"
+default = true
+label = "Rings the hour"
+help = "The bell under the lantern rings while the watch is awake."
+synonyms = ["bell", "hour", "chime"]
+home = "demo.watch"
+effect = "next_moment"
+availability = "live"
+
+[[setting]]
+key = "lantern.hour_gap_s"
+type = "duration_s"
+default = 3600.0
+min = 600.0
+max = 7200.0
+step = 600.0
+unit = "s"
+label = "Between two hour bells"
+help = "How long the bell is quiet before it rings the hour again."
+synonyms = ["bell", "hour", "how often"]
+home = "demo.watch"
+effect = "next_moment"
+availability = "requires:lantern.hour_bell"
+with = { key = "lantern.hour_bell", label = "Every" }  # on its switch's row (1.35, D425)
+
+[[setting]]
+key = "lantern.fog_bell"
+type = "bool"
+default = false
+label = "Rings in fog"
+help = "In fog the bell rings to the boats until it lifts."
+synonyms = ["bell", "fog", "boats"]
+home = "demo.watch"
+effect = "next_moment"
+availability = "live"
+
+[[setting]]
+key = "lantern.fog_gap_s"
+type = "duration_s"
+default = 30.0
+min = 10.0
+max = 300.0
+step = 10.0
+unit = "s"
+label = "Between two fog bells"
+help = "How long the bell is quiet between two strokes in fog."
+synonyms = ["bell", "fog", "how often"]
+home = "demo.watch"
+effect = "next_moment"
+availability = "requires:lantern.fog_bell"
+with = { key = "lantern.fog_bell", label = "Every" }
+
+[[setting]]
+key = "lantern.wakes_watch"
+type = "bool"
+default = true
+label = "Wakes the second watch"
+help = "The first keeper knocks on the store room's door before going down."
+synonyms = ["watch", "wake", "turn"]
+home = "demo.watch"
+effect = "next_moment"
+availability = "live"
+
 # ---- Pages.
 
 [[page]]
@@ -548,6 +621,39 @@ id = "roster_file"
 title = "From a roster file"
 description = "A harbour roster lists several keepers at once; each keeper it names joins the roster."
 blocks = [{ kind = "upload", command = "keepers.import", submit = "Add a roster file", accept = ".toml, .txt" }]
+
+[[page]]
+id = "demo.watch"
+category = "lanterns"
+name = "The watch"
+description = "The night's watch: its bells, who stands it, and what was said on the wall."
+increment = "0.2"
+related = ["demo.keepers"]
+help.purpose = "Set the watch's bells, and read how the night has gone."
+help.steps = ["Turn a bell on, and set beside it how often it rings.", "Read who stands the watch, and the tide.", "Read what was said on the wall tonight."]
+
+[[page.sections]]
+id = "bells"
+title = "Bells"
+blocks = [{ kind = "settings", keys = ["lantern.hour_bell", "lantern.hour_gap_s", "lantern.fog_bell", "lantern.fog_gap_s", "lantern.wakes_watch"] }]
+
+[[page.sections]]
+id = "roster"
+title = "On the wall"
+blocks = [{ kind = "component", component = "table", topic = "lantern.watch", props = { field = "roster", empty = "Nobody stands the watch." } }]
+column = 1  # beside what was said, where there is room (1.35, D426)
+
+[[page.sections]]
+id = "tide"
+title = "The tide"
+blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.watch", props = { field = "tide" } }]
+column = 1
+
+[[page.sections]]
+id = "talk"
+title = "What was said"
+blocks = [{ kind = "component", component = "transcript", topic = "lantern.talk", props = { empty = "Nothing has been said tonight." } }]
+column = 2
 
 [[page]]
 id = "demo.lamps"
