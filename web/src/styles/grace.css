@@ -3725,6 +3725,10 @@ ol.doc__list {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .editor__field--line > .field {
+    min-width: 0;  /* the narrowest phones have less than 11rem for it */
+  }
+
   /* A card's words get more of the window (D397). */
   .card {
     padding-inline: var(--space-12);

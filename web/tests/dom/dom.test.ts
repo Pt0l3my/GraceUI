@@ -2872,6 +2872,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         })();
         assert.deepEqual(under, [], `at ${width}`);
       }
+      // The narrowest phones have less for a choice than it would like: it is as wide as they have.
+      await page.setViewportSize({ width: 320, height: 640 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     } finally {
       host.refuse.delete("note.save");
       await close();
