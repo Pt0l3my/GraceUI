@@ -1,6 +1,6 @@
 # demo: the browser view at increment 0.2, by GraceUI's space check (D265)
 == this PC's browser
-rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
+rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers, demo.watch
 rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.workbench, demo.map, demo.year
 page demo.overview:
   Overview
@@ -104,6 +104,56 @@ page demo.keepers:
   How the lantern burns, how often it flickers, and who keeps it.
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
+page demo.watch:
+  The watch
+  The night's watch: its bells, who stands it, and what was said on the wall.
+  BELLS
+  Rings the hour
+  On
+  Every
+  Between two hour bells
+  1 h
+  Rings in fog
+  Off
+  Every
+  Between two fog bells
+  Off because Rings in fog is off
+  30 s
+  Wakes the second watch
+  On
+  ON THE WALL
+  KEEPER POST UNTIL
+  Orla Venn North light Midnight
+  Tamsin Reed Harbour wall Dawn
+  THE TIDE
+  Now
+  Rising
+  High water
+  In 2 h 10 min
+  WHAT WAS SAID
+  Orla Venn ›
+  to
+  Tamsin Reed
+  Fog by the second bell, or I never kept a lamp.
+  21:04
+  Keep the shutter open to the west.
+  You ›
+  to
+  Orla Venn
+  I saw a boat with no light, beyond the old crane. She was low in the water and in no hurry.
+  21:12
+  Orla Venn ›
+  to
+  You
+  Then ring for her, and go on ringing.
+  21:12
+  The fog came in.
+  Tamsin Reed
+  Second bell.
+  22:00
+  RELATED
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
 page demo.log:
   Log
   Clear the log
@@ -469,7 +519,7 @@ page demo.year:
   Keepers
   Who keeps the lantern, their ward words, and the oil they burn.
 == a paired device
-rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
+rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers, demo.watch
 rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map, demo.year
 page demo.overview:
   Overview
@@ -572,6 +622,56 @@ page demo.keepers:
   How the lantern burns, how often it flickers, and who keeps it.
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
+page demo.watch:
+  The watch
+  The night's watch: its bells, who stands it, and what was said on the wall.
+  BELLS
+  Rings the hour
+  On
+  Every
+  Between two hour bells
+  1 h
+  Rings in fog
+  Off
+  Every
+  Between two fog bells
+  Off because Rings in fog is off
+  30 s
+  Wakes the second watch
+  On
+  ON THE WALL
+  KEEPER POST UNTIL
+  Orla Venn North light Midnight
+  Tamsin Reed Harbour wall Dawn
+  THE TIDE
+  Now
+  Rising
+  High water
+  In 2 h 10 min
+  WHAT WAS SAID
+  Orla Venn ›
+  to
+  Tamsin Reed
+  Fog by the second bell, or I never kept a lamp.
+  21:04
+  Keep the shutter open to the west.
+  You ›
+  to
+  Orla Venn
+  I saw a boat with no light, beyond the old crane. She was low in the water and in no hurry.
+  21:12
+  Orla Venn ›
+  to
+  You
+  Then ring for her, and go on ringing.
+  21:12
+  The fog came in.
+  Tamsin Reed
+  Second bell.
+  22:00
+  RELATED
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
 page demo.log:
   Log
   Clear the log
@@ -999,7 +1099,7 @@ page demo.setup#ready:
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.
 == this PC's browser, lantern.enabled off
-rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers
+rail: Lanterns (icon lamp): demo.overview, demo.behaviour, demo.keepers, demo.watch
 rail: Records (icon book): demo.log, demo.festival, demo.lamps, demo.lightings, demo.handbook, demo.map, demo.year
 page demo.overview:
   Overview
@@ -1103,6 +1203,56 @@ page demo.keepers:
   How the lantern burns, how often it flickers, and who keeps it.
   Overview
   The lantern at a glance: its flame, its oil and its last trim.
+page demo.watch:
+  The watch
+  The night's watch: its bells, who stands it, and what was said on the wall.
+  BELLS
+  Rings the hour
+  On
+  Every
+  Between two hour bells
+  1 h
+  Rings in fog
+  Off
+  Every
+  Between two fog bells
+  Off because Rings in fog is off
+  30 s
+  Wakes the second watch
+  On
+  ON THE WALL
+  KEEPER POST UNTIL
+  Orla Venn North light Midnight
+  Tamsin Reed Harbour wall Dawn
+  THE TIDE
+  Now
+  Rising
+  High water
+  In 2 h 10 min
+  WHAT WAS SAID
+  Orla Venn ›
+  to
+  Tamsin Reed
+  Fog by the second bell, or I never kept a lamp.
+  21:04
+  Keep the shutter open to the west.
+  You ›
+  to
+  Orla Venn
+  I saw a boat with no light, beyond the old crane. She was low in the water and in no hurry.
+  21:12
+  Orla Venn ›
+  to
+  You
+  Then ring for her, and go on ringing.
+  21:12
+  The fog came in.
+  Tamsin Reed
+  Second bell.
+  22:00
+  RELATED
+  Keepers
+  Who keeps the lantern, their ward words, and the oil they burn.
 page demo.log:
   Log
   Clear the log

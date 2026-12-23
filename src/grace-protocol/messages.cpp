@@ -429,6 +429,36 @@ Json encode(const Choice& in) {
   return out;
 }
 
+bool decode(const Json& in, SettingWith& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "key", true, path, e)) {
+    const std::string p = path.empty() ? std::string("key") : path + ".key";
+    if (!read_id(*v, out.key, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "label", true, path, e)) {
+    const std::string p = path.empty() ? std::string("label") : path + ".label";
+    if (!read_string(*v, 24, out.label, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const SettingWith& in) {
+  Json out = Json::object();
+  out["key"] = Json(in.key);
+  out["label"] = Json(in.label);
+  return out;
+}
+
 bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -586,6 +616,15 @@ bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& 
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "with", false, path, e)) {
+    const std::string p = path.empty() ? std::string("with") : path + ".with";
+    out.with.emplace();
+    if (!decode(*v, *out.with, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -626,6 +665,9 @@ Json encode(const Setting& in) {
   out["locked"] = Json(in.locked);
   if (in.sensitive) {
     out["sensitive"] = Json(*in.sensitive);
+  }
+  if (in.with) {
+    out["with"] = encode(*in.with);
   }
   return out;
 }
@@ -2011,6 +2053,15 @@ bool decode(const Json& in, PageSection& out, const std::string& path, DecodeErr
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "column", false, path, e)) {
+    const std::string p = path.empty() ? std::string("column") : path + ".column";
+    out.column.emplace();
+    if (!read_u32(*v, *out.column, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2036,6 +2087,9 @@ Json encode(const PageSection& in) {
   }
   if (in.actions) {
     out["actions"] = [&] { Json a = Json::array(); for (const auto& x : *in.actions) { a.push_back(encode(x)); } return a; }();
+  }
+  if (in.column) {
+    out["column"] = Json(*in.column);
   }
   return out;
 }

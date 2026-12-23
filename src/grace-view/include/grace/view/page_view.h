@@ -854,6 +854,7 @@ class PageView {
   // A section of blocks bound to those families alone, while no item of theirs is chosen: not drawn, no stop (D312).
   bool map_detail_waiting(const protocol::PageSection& section) const;
   bool says_nothing(const protocol::PageSection& section) const;  // a sentence alone, and none now (D419)
+  std::vector<int> sides_of(const std::vector<protocol::PageSection>& list) const;  // D426
   bool map_walk_key(const Input& in, const std::string& map, MapLayerState& st);
   void map_choose(const std::string& map, const MapLayerState& st, int index);
   const protocol::PageBlock* map_block(std::string_view map) const;

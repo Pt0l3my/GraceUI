@@ -144,6 +144,47 @@ class Seeded(unittest.TestCase):
         page(sp, "demo.lightings")["master"]["group"] = "lamp"
         self.expect("only of a list that comes whole", sp, desc, fx)
 
+    def test_a_setting_on_its_switchs_row(self):
+        # The demo's bells have their gaps on their rows (1.35, D425).
+        sp, desc, fx = demo()
+        gap = setting(desc, "lantern.hour_gap_s")
+        self.assertEqual(gap["with"], {"key": "lantern.hour_bell", "label": "Every"})
+        for held in ({"key": "lantern.enabled", "label": "Every"},  # another page's
+                     {"key": "lantern.fog_gap_s", "label": "Every"}, {"key": "lantern.nobody", "label": "Every"}):
+            gap["with"] = held
+            self.expect("its with names a switch of the space's, homed on the same page", sp, desc, fx)
+        gap["with"] = {"key": "lantern.hour_bell", "label": ""}
+        self.expect("its words on the switch's row are 1 to 24 characters", sp, desc, fx)
+        sp, desc, fx = demo()
+        setting(desc, "lantern.fog_gap_s")["with"]["key"] = "lantern.hour_bell"
+        self.expect("another setting stands on the row of lantern.hour_bell already", sp, desc, fx)
+        sp, desc, fx = demo()
+        setting(desc, "lantern.wakes_watch")["with"] = {"key": "lantern.fog_bell", "label": "Too"}
+        self.expect("only a number stands on a switch's row", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.watch")["sections"][0]["blocks"][0]["keys"].reverse()
+        self.expect("lantern.hour_gap_s comes right after lantern.hour_bell", sp, desc, fx)
+
+    def test_sections_in_columns(self):
+        # The demo's watch has two sides (1.35, D426): column 1's sections, then column 2's.
+        sp, desc, fx = demo()
+        sections = page(sp, "demo.watch")["sections"]
+        self.assertEqual([s.get("column") for s in sections], [None, 1, 1, 2])
+        for columns in ([None, 1, 1, 1], [None, 2, 1, 1], [1, None, 1, 2], [2, 2, 2, 2]):
+            for section, column in zip(sections, columns):
+                section.pop("column", None)
+                if column is not None:
+                    section["column"] = column
+            self.expect("sections in columns come as column 1's, then column 2's", sp, desc, fx)
+        for section, column in zip(sections, (1, 2, 1, 2)):  # two runs, one after the other
+            section["column"] = column
+        self.assertEqual(failures(sp, desc, fx), [])
+        sections[3]["column"] = 3
+        self.expect("its column is 1 or 2, and not in a flow", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.setup")["tabs"][0]["sections"][0]["column"] = 1
+        self.expect("its column is 1 or 2, and not in a flow", sp, desc, fx)
+
     def test_filter_bars_elsewhere(self):
         sp, desc, fx = demo()
         page(sp, "demo.overview")["sections"][0]["blocks"][0]["filter_bar"] = {"sort": [{"key": "a", "label": "A"}]}
@@ -1096,6 +1137,15 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.watch].sections[roster].column: column arrived in protocol 1.35, after this page data's minor "
+            "23; build with --minor 35 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
+            "lose it (D331, D264)",
+            "demo: pages[demo.watch].sections[talk].blocks[1].component: component = \"transcript\" arrived in protocol "
+            "1.35, after this page data's minor 23; build with --minor 35 or more, or leave it out, so that an older "
+            "GraceUI refuses the pages rather than lose it (D331, D264)",
+            "demo: settings.settings[17].with: with arrived in protocol 1.35, after this page data's minor "
+            "23; build with --minor 35 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
+            "lose it (D331, D264)",
             "demo: pages[demo.handbook].master.group: group arrived in protocol 1.34, after this page data's minor 23; "
             "build with --minor 34 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
             "lose it (D331, D264)",

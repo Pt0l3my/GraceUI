@@ -663,8 +663,10 @@ TEST_CASE("Page Up and Page Down cross categories in rail order") {
   PageView view = loaded("demo", "demo.behaviour");
   Action a = press(view, Key::next_page);
   CHECK(a.page == "demo.keepers");
+  press(view, Key::next_page);
   a = press(view, Key::next_page);
   CHECK(a.page == "demo.log");
+  press(view, Key::previous_page);
   a = press(view, Key::previous_page);
   CHECK(a.page == "demo.keepers");
   press(view, Key::previous_page);
@@ -916,6 +918,7 @@ namespace {
 std::string structure_of_both(bool published) {
   std::string out;
   DisplayList list;
+  const auto numbers = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings).settings;
   const auto labels_drawn = [&](PageView& view, const std::vector<PageView::Element>& elements,
                                  std::string_view where) {
     view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
@@ -943,7 +946,11 @@ std::string structure_of_both(bool published) {
       line.row.w += line.row.x;
       line.row.x = 0;
       const bool by_value = named && !e.value.empty() && drew_label(list, line, e.value);
-      CHECK_MESSAGE((drew_label(list, at, e.label) || by_row || by_value), where, ": ", e.name, " draws no \"",
+      // A number on its switch's row draws its own words for there (D425).
+      const bool beside = std::any_of(numbers.begin(), numbers.end(), [&](const grace::protocol::Setting& one) {
+        return one.with && name == "setting:" + one.key && drew_label(list, at, one.with->label);
+      });
+      CHECK_MESSAGE((drew_label(list, at, e.label) || by_row || by_value || beside), where, ": ", e.name, " draws no \"",
                     e.label, "\"");
     }
   };
@@ -1654,8 +1661,8 @@ TEST_CASE("a category whose only page has its own name is one row of the rail, t
   };
   PageView view = demo_edited(log_alone, "demo.overview");
   CHECK(rows(view) == std::vector<std::string>{"rail:category:lanterns open", "rail:page:demo.overview selected",
-                                               "rail:page:demo.behaviour", "rail:page:demo.keepers", "rail:page:demo.log",
-                                               "rail:category:records"});
+                                               "rail:page:demo.behaviour", "rail:page:demo.keepers",
+                                               "rail:page:demo.watch", "rail:page:demo.log", "rail:category:records"});
   CHECK(drawn(view, Viewport{}) == 1);
   // From the rail: ↓ past Lanterns' pages to it; Enter opens it and goes in, as any page's row.
   press(view, Key::back);
@@ -6366,6 +6373,175 @@ TEST_CASE("an editor's bar under a press (D424): a choice's words change nothing
   CHECK((reload.h > 0 && reload.bottom() <= view.bounds_of(stop("save")).row.y));
 }
 
+TEST_CASE("what stands beside what (protocol 1.35): a number on its switch's row, sections in two columns, a conversation "
+          "with each speaker named once (D425 to D427)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_topic("lantern.watch", demo_topic("lantern.watch"));
+  view.set_topic("lantern.talk", demo_topic("lantern.talk"));
+  DisplayList list;
+  const auto lay = [&](float w, float s = 1) { view.layout(Viewport{w, 1080, s}, test::fonts(), list); };
+  const auto row = [&](const std::string& name) { return view.bounds_of(name).row; };
+  const auto said = [&](std::string_view words) {
+    return std::count_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::text && words_of(list, item) == words;
+    });
+  };
+  lay(1920);
+  const Rect bell = row("setting:lantern.hour_bell");
+  const Rect gap = row("setting:lantern.hour_gap_s");
+  CHECK((gap.y == bell.y && gap.x >= bell.right()));
+  CHECK(row("setting:lantern.fog_gap_s").x == gap.x);  // each half where every other's is
+  CHECK(row("setting:lantern.wakes_watch").w > bell.w + gap.w);  // one alone has the whole row
+  CHECK(said("Every") == 2);
+  CHECK(item_with(list, "Between two hour bells") == nullptr);
+  const auto quiet = [&] {  // the fog's words and value, quiet while its switch is off
+    const Item* value = item_with(list, "30 s");
+    return value != nullptr && value->colour == grace::tokens::Colour::ink_mute;
+  };
+  CHECK(quiet());
+  view.set_values(Json{{"lantern.fog_bell", true}});
+  lay(1920);
+  CHECK_FALSE(quiet());
+  // The keys go from a switch to its number, and to the next switch; a press on the number's track sets it.
+  REQUIRE(move_to(view, "setting:lantern.hour_bell"));
+  press(view, Key::down);
+  CHECK(view.focused() == "setting:lantern.hour_gap_s");
+  const Action more = press(view, Key::right);
+  CHECK(more.command.args == Json::parse(R"({"key": "lantern.hour_gap_s", "value": 4200.0})"));
+  lay(1920);
+  const auto help = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+    return item.shape == Shape::text && words_of(list, item).rfind("How long the bell is quiet before", 0) == 0;
+  });
+  REQUIRE(help != list.items.end());  // under its own half
+  CHECK((help->rect.x == gap.x && help->rect.right() <= gap.right() + 1));
+  CHECK(row("setting:lantern.hour_bell").y == bell.y);
+  CHECK(row("setting:lantern.fog_bell").y >= row("setting:lantern.hour_gap_s").bottom());
+  press(view, Key::down);
+  CHECK(view.focused() == "setting:lantern.fog_bell");
+  // Two rows where there is no room, the number under its whole name.
+  lay(780);
+  CHECK(row("setting:lantern.hour_gap_s").y > row("setting:lantern.hour_bell").y);
+  CHECK(item_with(list, "Between two fog bells") != nullptr);
+  CHECK(said("Every") == 0);
+
+  // The two sides: the wall over the tide at the left, what was said at the right, and Related under both.
+  lay(1920);
+  const Rect wall = row("section:roster");
+  const Rect tide = row("section:tide");
+  const Rect talk = row("section:talk");
+  CHECK((talk.y == wall.y && talk.x > wall.right()));
+  CHECK((tide.x == wall.x && tide.y > wall.y));
+  CHECK(row("related:demo.keepers").y > std::max(item_with(list, "Second bell.")->rect.bottom(), tide.bottom()));
+  CHECK(row("related:demo.keepers").w > wall.w);
+  // A name once a turn, a time once while it stands; the player's own on a ground; a note between.
+  CHECK(said("Orla Venn") == 3);  // in the watch's table, and two turns
+  CHECK(said("You") == 1);
+  CHECK(said("21:04") == 1);
+  CHECK(item_with(list, "The fog came in.")->colour == grace::tokens::Colour::ink_mute);
+  CHECK(item_with(list, "You")->colour == grace::tokens::Colour::gold_hi);
+  CHECK(item_with(list, "Keep the shutter open to the west.")->rect.y > item_with(list, "21:04")->rect.y);
+  lay(900);
+  CHECK(row("section:talk").y > row("section:tide").y);
+  CHECK(row("section:talk").x == row("section:tide").x);
+  // A side with nothing to draw gives the other the whole width.
+  auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+  for (grace::protocol::Page& page : pages.pages) {
+    if (page.id == "demo.watch") {
+      grace::protocol::PageBlock& block = page.sections->back().blocks.front();
+      block.component = grace::protocol::Component::computed_sentence;
+      block.props.reset();
+    }
+  }
+  std::string why;
+  REQUIRE_MESSAGE(view.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why),
+                  why);
+  REQUIRE(view.open("demo.watch"));
+  lay(1920);
+  CHECK(row("section:roster").w == row("section:bells").w);
+  view.set_topic("lantern.talk", Json{{"sentence", "All quiet."}});
+  lay(1920);
+  CHECK(row("section:roster").w < row("section:bells").w);
+}
+
+// The first words a list cuts short for want of room, or none.
+std::string cut_words(const DisplayList& list) {
+  for (const Item& item : list.items) {
+    if (item.text_width > 0) {
+      return std::string(words_of(list, item));
+    }
+  }
+  return {};
+}
+
+TEST_CASE("a switch's row is halved only where its name has the room and nothing else is to be said of its number; a long "
+          "time leaves a line its words (D425, D427)") {
+  auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+  const auto whole = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings);
+  DisplayList list;
+  std::string why;
+  const auto drawn = [&](const auto& change, float w, float s) {
+    auto settings = whole;
+    for (grace::protocol::Setting& one : settings.settings) {
+      change(one);
+    }
+    PageView view;
+    REQUIRE_MESSAGE(view.load(pages, settings, why), why);
+    REQUIRE(view.open("demo.watch"));
+    view.layout(Viewport{w, 1080, s}, test::fonts(), list);
+    return view.bounds_of("setting:lantern.hour_gap_s").row.y == view.bounds_of("setting:lantern.hour_bell").row.y;
+  };
+  const std::string name = "Rings the hour, and the half, and the quarter";
+  bool halved = false;
+  bool stacked = false;
+  for (const float w : {760.0f, 860.0f, 1000.0f, 1100.0f, 1280.0f, 1440.0f, 1920.0f}) {
+    for (const float s : {1.0f, 1.25f, 1.35f}) {
+      CAPTURE(w);
+      CAPTURE(s);
+      (drawn([&](grace::protocol::Setting& one) { one.label = one.key == "lantern.hour_bell" ? name : one.label; }, w, s)
+           ? halved : stacked) = true;
+      REQUIRE(item_with(list, name) != nullptr);
+      CHECK(item_with(list, name)->text_width == 0);  // whole
+    }
+  }
+  CHECK((halved && stacked));
+  const auto with_words = [&](const std::string& availability) {
+    return drawn([&](grace::protocol::Setting& one) {
+      one.availability = one.key == "lantern.hour_gap_s" ? availability : one.availability;
+    }, 1920, 1);
+  };
+  CHECK(with_words("live"));
+  CHECK(with_words("requires:lantern.hour_bell"));
+  CHECK_FALSE(with_words("check:u1"));
+  CHECK(item_with(list, "Waits on a game check") != nullptr);
+  CHECK_FALSE(with_words("requires:lantern.fog_bell"));
+  CHECK_FALSE(with_words("version:0.4"));
+  CHECK_FALSE(drawn([](grace::protocol::Setting& one) {
+    if (one.key == "lantern.hour_gap_s") {
+      one.effect = grace::protocol::SettingEffect::next_launch;
+    }
+  }, 1920, 1));
+  CHECK(item_with(list, "At the next launch") != nullptr);
+
+  PageView view = loaded("demo", "demo.watch");
+  Json talk = demo_topic("lantern.talk");
+  talk["lines"][0]["when"] = "On the second evening of the great fog, a little after the harbour bell had rung";
+  talk["lines"][0]["text"] = "Fog by the second bell, or I never kept a lamp in all my years on this wall.";
+  view.set_topic("lantern.talk", talk);
+  for (const float w : {900.0f, 1366.0f, 1920.0f}) {
+    CAPTURE(w);
+    view.layout(Viewport{w, 1080, 1.25f}, test::fonts(), list);
+    const auto first = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::text && words_of(list, item).rfind("Fog by the second", 0) == 0;
+    });
+    REQUIRE(first != list.items.end());  // its first words on one line, not one to a line
+    const auto when = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::text && words_of(list, item).rfind("On the second", 0) == 0;
+    });
+    REQUIRE(when != list.items.end());
+    CHECK(when->rect.x > first->rect.right());
+  }
+}
+
 TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long time beside its slider, wide segments with a "
           "link, a column of tags (D419, D421)") {
   DisplayList list;
@@ -6382,7 +6558,7 @@ TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long tim
       CAPTURE(w);
       CAPTURE(s);
       lay(lamps, w, 1080, s);
-      CHECK(item_with(list, "WWWW conversations 0kept") != nullptr);
+      CHECK(cut_words(list) == "");  // on one line in the half's own room, or on two in one column
     }
   }
   // A setting in seconds to three hours, and one of four long choices.
@@ -6415,6 +6591,7 @@ TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long tim
     lay(view, w, 1080, 1.25f);
     CHECK(item_with(list, "At the next launch") != nullptr);
     CHECK(item_with(list, "Flame colour") != nullptr);
+    CHECK(cut_words(list) == "");
   }
   press(view, Key::next_tab);
   view.set_values(Json{{"lantern.gap_s", 7190}});

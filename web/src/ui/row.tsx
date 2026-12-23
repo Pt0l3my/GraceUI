@@ -453,8 +453,11 @@ function helpWithDefault(s: Setting): string {
   return fallback === "" ? s.help : `${s.help} Default: ${fallback}.`;
 }
 
-/** One row, homed here (a setting) or elsewhere (a shortcut, which opens its home with the row focused). */
-export function SettingRow({ space, settingKey, shortcut }: { space: string; settingKey: string; shortcut: boolean }) {
+/** One row, homed here (a setting) or elsewhere (a shortcut, which opens its home with the row focused); or `beside` its
+ * switch, on the switch's row, under its own words for there and quiet while the switch is off (D425). */
+export function SettingRow({ space, settingKey, shortcut, beside }: {
+  space: string; settingKey: string; shortcut: boolean; beside?: boolean;
+}) {
   const inFlow = useContext(FlowContext);
   const session = useSession();
   const greyedPage = useContext(GreyedContext);
@@ -533,6 +536,12 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
   if (refusal) {
     classes.push("row--refused");
   }
+  if (beside) {
+    classes.push("row--beside");
+    if (s.with && session.shown(space, s.with.key) !== true) {
+      classes.push("row--idle");
+    }
+  }
   return (
     <div ref={row} class={classes.join(" ")} data-row={`${rowKind}:${settingKey}`}
          data-focus={`${rowKind}:${settingKey}`} data-space={space}
@@ -544,7 +553,13 @@ export function SettingRow({ space, settingKey, shortcut }: { space: string; set
       <div class="row__text">
         <div class="row__line">
           {changed && <span class="row__changed" title="Changed from its default"><Lozenge filled /></span>}
-          <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>
+          {beside && s.with
+            ? (
+              <span id={labelId} class="row__label">
+                <span class="row__short">{s.with.label}</span> <span class="row__whole" data-focus-label="">{s.label}</span>
+              </span>
+            )
+            : <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>}
           {changed && <span class="visually-hidden">(changed from its default)</span>}
           {inherited && (
             <span class="row__inherited">

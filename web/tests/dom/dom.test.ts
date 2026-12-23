@@ -1264,6 +1264,49 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a page header's switch that is on looks as a setting's that is on: a gold pill, its knob at the right (D256)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const look = (selector: string) => page.locator(selector).evaluate((e) => {
+        const pill = getComputedStyle(e, "::before");
+        const knob = e.querySelector(".switch__knob")!;
+        return [pill.backgroundColor, pill.borderTopColor, getComputedStyle(knob).backgroundColor, getComputedStyle(knob).left,
+                getComputedStyle(e).backgroundColor];
+      });
+      const own = await look("[data-row='setting:lantern.enabled'] .switch[aria-checked='true']");
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator("[data-action='hush'][aria-checked='false']").click();
+      await page.locator("[data-action='hush'][aria-checked='true']").waitFor();
+      await page.waitForTimeout(300);  // its colours have come
+      assert.deepEqual(await look("[data-action='hush'] .header-switch__switch"), own);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a press on a control below a row whose help is open lands on it, though the help closes with the press (D428)",
+       async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const help = page.locator("[data-row='setting:lantern.brightness'] .row__help");
+      const last = page.locator("[data-row='setting:lantern.colour'] [role=radio]").last();
+      for (const below of [last, page.locator("[data-row='setting:lantern.colour'] [role=radio]").first()]) {
+        await page.locator("[data-row='setting:lantern.brightness'] [role=slider]").focus();
+        await help.waitFor();
+        await below.hover();
+        await page.mouse.down();
+        await page.waitForTimeout(90);  // as long as a hand takes
+        await page.mouse.up();
+        await page.waitForFunction((e) => e!.getAttribute("aria-checked") === "true", await below.elementHandle());
+        await help.waitFor({ state: "hidden" });
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("a held key: a slider steps on, a switch turns once, a choice moves once, Enter presses once (D270)", async () => {
     const { page, close } = await fresh();
     try {
@@ -2770,6 +2813,92 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("what stands beside what (protocol 1.35): a number on its switch's row, sections in two columns, and a conversation " +
+       "with each speaker named once (D425 to D427)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.watch");
+      const pair = page.locator("main .row-pair");
+      await pair.first().waitFor();
+      assert.equal(await pair.count(), 2);
+      const tops = (locator: ReturnType<typeof page.locator>) => locator.evaluateAll((els) => els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right) };
+      }));
+      const [bell, gap] = await tops(pair.first().locator("> .row"));
+      assert.ok(bell!.top === gap!.top && gap!.left >= bell!.right, JSON.stringify([bell, gap]));
+      // Seen as "Every", called by its whole name; its own row's words elsewhere.
+      const slider = page.locator("[data-row='setting:lantern.hour_gap_s'] [role=slider]");
+      assert.equal(await page.getByRole("slider", { name: "Every Between two hour bells" }).count(), 1);
+      assert.equal(await slider.getAttribute("aria-valuetext"), "1 h");
+      // Quiet while its switch is off, and to be set all the same.
+      const fog = page.locator("[data-row='setting:lantern.fog_gap_s']");
+      assert.ok(await fog.evaluate((e) => e.classList.contains("row--idle")));
+      await page.locator("[data-row='setting:lantern.fog_bell'] [role=switch]").click();
+      await page.waitForFunction(() =>
+        !document.querySelector("[data-row='setting:lantern.fog_gap_s']")!.classList.contains("row--idle"));
+      // Its help under its own half: the switch stays where it was.
+      const before = await tops(pair.first().locator("> .row"));
+      await slider.focus();
+      assert.equal((await tops(pair.first().locator("[role=switch]")))[0]!.top,
+                   (await tops(pair.first().locator("[role=switch]")))[0]!.top);
+      assert.equal((await tops(pair.first().locator("> .row")))[0]!.top, before[0]!.top);
+      // The two sides: the wall over the tide, and what was said beside them.
+      const cards = () => page.evaluate(() => ["roster", "tide", "talk"].map((id) => {
+        const r = document.querySelector(`[data-section='${id}']`)!.getBoundingClientRect();
+        return { left: Math.round(r.left), top: Math.round(r.top) };
+      }));
+      const [roster, tide, talk] = await cards();
+      assert.ok(roster!.top === talk!.top && talk!.left > roster!.left && tide!.left === roster!.left &&
+                tide!.top > roster!.top, JSON.stringify([roster, tide, talk]));
+      const turns = page.locator("main .transcript > li");
+      assert.equal(await turns.count(), 5);
+      assert.deepEqual(await page.locator("main .transcript__name").allTextContents(),
+                       ["Orla Venn", "You", "Orla Venn", "Tamsin Reed"]);
+      assert.equal(await page.locator("main .transcript__turn--own").count(), 1);
+      assert.equal(await turns.first().locator(".transcript__line").count(), 2);
+      assert.equal(await turns.first().locator(".transcript__when").count(), 1);  // the same minute, said once
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      assert.deepEqual(await lowContrast(page), []);
+      // One under the other, in their order, where there is no room.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const narrow = await cards();
+      assert.ok(narrow[0]!.top < narrow[1]!.top && narrow[1]!.top < narrow[2]!.top &&
+                new Set(narrow.map((c) => c.left)).size === 1, JSON.stringify(narrow));
+      const [over, under] = await tops(pair.first().locator("> .row"));
+      assert.ok(under!.top > over!.top && under!.left === over!.left);
+      await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);  // once its table has fitted
+      // Its number under its whole name there, and a time of many words leaves the line its own.
+      assert.deepEqual(await page.locator(".row--beside .row__label").evaluateAll((els) => els.map((e) =>
+        [...e.children].filter((c) => c.getBoundingClientRect().width > 1).map((c) => c.textContent).join("|"))),
+      ["Between two hour bells", "Between two fog bells"]);
+      const badge = page.locator("[data-row='setting:lantern.fog_gap_s'] .badge--availability");
+      await page.locator("[data-row='setting:lantern.fog_bell'] [role=switch]").click();  // off again
+      await badge.waitFor();
+      assert.ok(await badge.evaluate((e) => e.getBoundingClientRect().width > 40), "why it is quiet is said there");
+      assert.equal(await page.getByRole("slider", { name: "Between two hour bells", exact: true }).count(), 1);
+      const talked = structuredClone((space("demo").topics ?? {})["lantern.talk"]) as { lines: JsonObject[] };
+      talked.lines[0]!.when = "On the second evening of the great fog, a little after the harbour bell had rung";
+      host.push("demo", "lantern.talk", talked as never);
+      for (const width of [390, 760, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.locator(".transcript__when", { hasText: "On the second evening" }).waitFor();
+        const line = await turns.first().locator(".transcript__line").first().evaluate((e) => {
+          const [text, when] = [...e.children].map((c) => c.getBoundingClientRect().width);
+          return { text: text!, when: when!, whole: e.getBoundingClientRect().width };
+        });
+        assert.ok(line.when <= line.whole / 3 + 1 && line.text > line.whole / 2, `${width}: ${JSON.stringify(line)}`);
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+      }
+      // Nothing said: the space's words for that; and a side with nothing to draw gives the other the whole width.
+      host.push("demo", "lantern.talk", { lines: [] } as never);
+      await page.locator("[data-section='talk'] .empty").waitFor();
+    } finally {
+      await close();
+    }
+  });
+
   test("a flow's step is read from its top down (D422): nothing folds, a section's button under its words, no link out " +
        "of it but on its last step; opened by itself, no ring round its title", async () => {
     const demo = structuredClone(space("demo"));
@@ -3478,6 +3607,36 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         ?.getAttribute("aria-label")?.includes("34 Events") === true);
       assert.equal(await page.locator("text=Green, for the harbour mouth").count(), 0);
       assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a map with its chosen item's detail in the other column stays the same map when one is chosen (D426, D312)", async () => {
+    const demo = structuredClone(space("demo"));
+    const sections = demo.pages.pages.find((p) => p.id === "demo.map")!.sections!;
+    sections[0]!.column = 1;
+    sections[1]!.column = 2;
+    const { page, close } = await fresh([space("graceui"), demo], { width: 1600, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.map");
+      const canvas = page.locator("canvas.map__canvas");
+      await page.waitForFunction(() => document.querySelector(".map__status")?.textContent?.startsWith("Facing"));
+      await page.waitForFunction(() => document.querySelectorAll(".map__key").length === 4);
+      const wide = await canvas.evaluate((e) => (e.dataset.first = "yes", e.getBoundingClientRect().width));
+      await page.waitForTimeout(800);
+      await canvas.focus();
+      await page.keyboard.press("f");
+      const status = () => page.locator(".map__status").textContent();
+      for (let i = 0; i < 6 && !(await status())?.startsWith("Lanterns: The harbour-mouth"); ++i) {
+        await page.keyboard.press("ArrowDown");
+      }
+      await page.keyboard.press("Enter");
+      await page.locator("text=The lamp chosen").waitFor();
+      const after = await canvas.evaluate((e) => ({ first: e.dataset.first, focused: document.activeElement === e,
+                                                    width: e.getBoundingClientRect().width }));
+      assert.deepEqual([after.first, after.focused], ["yes", true]);
+      assert.ok(after.width < wide * 0.7, `it gives its detail room: ${after.width} of ${wide}`);
     } finally {
       await close();
     }

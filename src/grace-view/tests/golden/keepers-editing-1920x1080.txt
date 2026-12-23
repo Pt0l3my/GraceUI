@@ -29,6 +29,7 @@ text    ink.mute       54, 146   61x20   glyphs 9 "Behaviour"
 fill    tint.select     0, 172  240x32  
 fill    gold            0, 172    2x32  
 text    gold.hi        54, 178   47x20   glyphs 7 "Keepers"
+text    ink.mute       54, 210   61x20   glyphs 8 "The watch"
 line    rule           24,1016  192x1   
 segment ink.faint      26,1030    7x2    w2 v
 segment ink.faint      33,1030    7x2    r1 w2 ^

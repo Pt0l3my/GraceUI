@@ -612,13 +612,14 @@ ul, ol {
   display: inline-block;
 }
 
-.header-switch[aria-checked="true"] .header-switch__switch {
+/* On as a setting's switch is on: the pill is the switch's own ::before. */
+.header-switch[aria-checked="true"] .header-switch__switch::before {
   background: var(--gold);
   border-color: var(--gold);
 }
 
 .header-switch[aria-checked="true"] .switch__knob {
-  left: calc(100% - 18px);
+  left: 25px;
   background: var(--on-gold);
 }
 
@@ -1229,6 +1230,26 @@ ul, ol {
   gap: var(--space-16);
 }
 
+/* Sections in two columns (D426), one under the other where a side would be narrower than 26rem, or has nothing. */
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-16);
+}
+
+.columns__side {
+  flex: 1 1 min(100%, 26rem);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.columns__side:empty {
+  display: none;
+}
+
 /* ---- Section cards (§3.8). */
 
 .card {
@@ -1377,8 +1398,73 @@ ul, ol {
   transition: background-color var(--dur-state);
 }
 
-.block--rows > .row:first-child {
+.block--rows > .row:first-child, .block--rows > .row-pair:first-child {
   border-top: 0;
+}
+
+/* A setting on its switch's row (D425): the switch's half, then the setting's under its own words, each half where every
+   other row's is. Where there is no room, two rows as any other, the setting under its whole name. */
+.block--rows:has(> .row-pair) {
+  container-type: inline-size;
+}
+
+.row-pair {
+  border-top: var(--size-edge-width) solid var(--rule);
+}
+
+.row-pair > .row:first-child {
+  border-top: 0;
+}
+
+.row__short {
+  display: none;
+}
+
+@container (min-width: 46.5rem) {
+  .row-pair {
+    display: flex;
+    align-items: flex-start;  /* the help under one half leaves the other where it is */
+    column-gap: var(--space-24);
+  }
+
+  .row-pair > .row {
+    flex: 1 1 18rem;
+    min-width: 0;
+    border-top: 0;
+  }
+
+  .row-pair > .row--beside {
+    flex: 0 0 27rem;
+  }
+
+  .row--beside .row__line {
+    flex: 1 1 4rem;
+  }
+
+  .row--beside .row__short {
+    display: inline;
+  }
+
+  .row--beside :is(.row__whole, .badge--availability) {
+    position: absolute;  /* for a screen reader alone, after the short words: the switch is there to be seen */
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.row--idle :is(.row__label, .slider__value) {
+  color: var(--ink-mute);  /* its switch is off: it may be set, and does nothing yet */
+}
+
+.row--idle .slider__fill {
+  background: var(--ink-faint);
+}
+
+.row--idle .slider__thumb {
+  background: var(--ink-mute);
 }
 
 .row--found {
@@ -1462,7 +1548,7 @@ ul, ol {
   color: var(--ink-mute);
 }
 
-.row:focus-within .row__help, .row:hover .row__help, .row--found .row__help {
+.row:focus-within .row__help, .row:hover .row__help, .row--found .row__help, .row[data-held] .row__help {
   display: block;
 }
 
@@ -1990,6 +2076,93 @@ button.lives-in, button.link, button.quick__home {
 
 .kv--pair .kv__row {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+/* Who said what (D427): names at the left and their lines beside them, or under them in a narrow card. */
+.transcript {
+  container-type: inline-size;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transcript__turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--space-16);
+  padding: var(--space-8);
+  border-top: var(--size-edge-width) solid var(--rule);
+}
+
+.transcript > :first-child {
+  border-top: 0;
+}
+
+.transcript__turn--own {
+  background: var(--tint-select);
+}
+
+.transcript__who {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-line);
+  overflow-wrap: anywhere;
+}
+
+.transcript__name {
+  color: var(--ink-hi);
+  font-size: var(--type-ui-size);
+}
+
+.transcript__turn--own .transcript__name {
+  color: var(--gold-hi);
+}
+
+.transcript__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-16);
+  margin: 0;
+}
+
+.transcript__text {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 72ch;
+  color: var(--ink-body);
+  overflow-wrap: anywhere;
+}
+
+.transcript__when {
+  flex: 0 1 auto;
+  max-width: 33%;  /* a longer time takes more lines */
+  overflow-wrap: anywhere;
+  color: var(--ink-faint);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript__note {
+  padding: var(--space-8);
+  border-top: var(--size-edge-width) solid var(--rule);
+}
+
+.transcript__note .transcript__text {
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+}
+
+@container (min-width: 36rem) {
+  .transcript__turn {
+    grid-template-columns: 13rem minmax(0, 1fr);
+  }
+
+  .transcript__note {
+    padding-left: calc(13rem + var(--space-24));
+  }
 }
 
 .kv__row {

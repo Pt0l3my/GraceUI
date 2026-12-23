@@ -55,7 +55,7 @@ function connected(view = "browser") {
   const transport: Transport = {
     connect: (e: TransportEvents) => {
       events = e;
-      e.welcome({ v: 1, t: "welcome", protocol: "1.34", graceui: "0.2.150", view, caps: [],
+      e.welcome({ v: 1, t: "welcome", protocol: "1.35", graceui: "0.2.150", view, caps: [],
                   spaces: [] } as unknown as Parameters<TransportEvents["welcome"]>[0]);
       return Promise.resolve(true);
     },
@@ -290,6 +290,8 @@ test("a setting's home: its tab opened and focus asked for its row; Page Up and 
   assert.equal(session.focusRequest.value?.key, "lantern.night_only");
   assert.equal(session.step(1), true);
   assert.equal(session.route.value?.page, "demo.keepers");
+  assert.equal(session.step(1), true);
+  assert.equal(session.route.value?.page, "demo.watch");
   assert.equal(session.step(1), true);
   assert.equal(session.route.value?.page, "demo.log");
   session.open("demo", "demo.handbook");

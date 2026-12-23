@@ -3358,3 +3358,23 @@ change; what follows is what its pages gain, and what its stored layouts will sh
   nineteen). With that both pass on 0.2.157, at 2f650c6d's pages.
 - **A page's lone tab** has no stop (D423). **A time** from two minutes up is shown in minutes and typed in seconds
   (D421): your settings in `s` need no change.
+
+## 189. A number on its switch's row, sections side by side, a transcript (2026-12-23, D425 to D428; 0.2.158, protocol 1.35, ABI 1.22)
+
+Three things EldenNet's pages may use. A space that uses one builds with `--minor 35`, and names GraceUI 0.2.158 as its
+least; one that uses none has nothing to do.
+
+- **Reactions** (D425): give each `reactions.<id>.cooldown_s` its `with = { key = "reactions.<id>.on", label = "Wait" }`.
+  The keys stand in the order that asks for already. Eight rows for sixteen; the labels ("Wait: enters a fight") stay as
+  they are, for search and a screen reader.
+- **Home** (D426): `column = 1` on Nearby and Happening now, `column = 2` on Recent events, in that order.
+- **Conversations** (D427): the `conversation` family's body becomes `{lines: [{who, to, text, when, own}]}`, and its
+  block's component `transcript`. `own` on the player's lines; `to` where the listener is known; a line without `who` for
+  what ended it, if you wish ("You travelled").
+  A time in many words has at most a third of the line.
+- **A `cooldown_s` that is more than live** or waiting on its own switch keeps a row of its own: GraceUI pairs the two only
+  while there is nothing else to say of the number.
+- **A press in the browser** on a choice or a switch below an open help line did nothing, for the help closed under it
+  (D428). It lands now; nothing to change on your side. Your Home's Pause AI, dark on dark while it was on, is gold.
+- **Your stored layouts** change only where you use one of the three, or where a fact's label or a check's detail had been
+  cut: both wrap now.

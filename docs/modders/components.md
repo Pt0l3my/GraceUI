@@ -23,6 +23,7 @@ A block's `props` shape how its body is read:
 | `computed_sentence` | state | `{sentence}`: one sentence, wrapped |
 | `key_value_list` | state | `{items: [{label, value}]}`; four or more that are all short (a label of at most 24 characters, a value of at most 32) stand in two columns where there is room, read across (0.2.157, D419) |
 | `check_list` | state | `{checks: [{label, state, detail}]}`, `state` one of `pass`, `warn`, `fail`, `wait` (Passed, Warning, Failed, Waiting) |
+| `transcript` | state | `{lines: [{who, to, text, when, own}]}`, a conversation (1.35, D427), below |
 | `table` | state, or a page source | `{columns: [...], rows: [...]}`, below |
 | `report_preview` | state | `{parts: [...], share}`, below (1.12, 1.19) |
 | `live_feed` | stream | Rows `{seq, time, line}`, newest first, moving by themselves; a row that comes while the page is shown is tinted for a moment (D325) |
@@ -123,9 +124,22 @@ A report preview shows what a report would hold before the player sends or saves
 | `map` | `{rev, name}`, the map's revision topic: the map that `props.map` names, drawn in the browser as land in relief from the space's tiles, to move, turn, tilt and zoom by pointer, wheel or keys, flat where it has no heights (1.24, D300); in game from one texture GraceUI composes from the same tiles and lights by the heights, composed again for each new revision the player opens it at (0.2.84, D301 to D303), and drawn on the same relief in 3D, to drag, turn, tilt and zoom by mouse, keys or pad, with nothing uploaded at a change of view (0.2.85, D305); its layers drawn on the land in both views, with a legend, tooltips, a detail for an item chosen, a timeline and new things (1.25, D307 to D312), every mark in game with its icon and glow (0.2.89, D313), the glow at the level a setting of the space's names (1.26, D314) |
 | `graph` | `{nodes, links}` on a state topic of the space's own: the graph that `props.graph` names, laid out by GraceUI with play time along one axis and drawn in the browser in 3D, its nodes as lit bodies with their kind's icon, its links as tubes of light and its threads in gold, on a floor of rings, to turn, move and zoom by pointer, wheel or keys, with a legend of its kinds, a play-time range, and a node's detail below it or on a card beside it; a plain look, flat discs and lines, by the player's setting (1.28, GraceUI 0.2.131, D361); in game from the same data, its bodies lit sprites of the atlas within a share of the page's vertices, explored with keys, a pad or the mouse (0.2.132, D362); a long one in parts, members of the graph's `family` its body names, drawn once all have come (1.29, D364); on a scoped page a family's member, the scope's (D365); links faint until their node is hovered or chosen (0.2.134, D366); in game a journey of thousands of moments to its end, far nodes as dots and each thread one line (D367); its `chains` as strands, each with a row of its steps below the view that frames the chain on a press (1.30, D368) |
 
+A transcript's `lines` are who said what, in order (1.35, D427):
+
+| Member | Meaning |
+|---|---|
+| `text` | The words, one paragraph; the only member a line must have |
+| `who` | Who says them. A line without it is a note between the others, such as "The fog came in." |
+| `to` | To whom, shown after the name: "Orla Venn › Tamsin Reed" |
+| `when` | When, in your words, at the line's right |
+| `own` | `true` for the player's own lines, which stand on a ground of their own |
+
+Lines that follow each other with the same `who`, `to` and `own` are one turn: the name stands once, at the left where the
+card has the room and above the lines elsewhere, and a time that has not changed is said once.
+
 ## Not drawn yet
 
-`card_grid`, `segmented_switch`, `journal`, `transcript` and `action_button` are named in the protocol and drawn by
+`card_grid`, `segmented_switch`, `journal` and `action_button` are named in the protocol and drawn by
 neither view yet. In game a block of them says "Shown in the browser view."; in the browser, "Not shown in this
 version of the browser view." `master_detail` and `filter_bar` are a page's `master` and a table's `filter_bar`
 fields, not blocks. `wizard_steps` is drawn by a flow from its tabs, and the lint refuses it as a block (1.23).
