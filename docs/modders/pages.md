@@ -288,7 +288,7 @@ A header action or a section action:
 | `id`, `label` | Its id and its button's words |
 | `command` | The space's command it sends |
 | `tone` | `primary`, `secondary` or `destructive`; a destructive one has a confirmation and sends `"confirm": true`, and GraceUI refuses its command without it (`confirm_required`) before the space hears of it, from every view |
-| `confirm` | Words asked before it is sent |
+| `confirm` | Words asked before it is sent, in the browser's dialog and, in game, under the header, the section's head or the row until the second press (0.2.153). On a header switch, asked before it is turned on and never before it is turned off (1.34) |
 | `confirm_after_ms` | Its second press counts only this long after the first, 1 to 3000 ms (1.21) |
 | `state` | A header switch: a boolean member of a state topic of the space's, its command sent with `{on}` (1.15) |
 | `opens` | Another page of the space's, opened once its command is answered ok, if the player is still on the page that sent it (1.23) |

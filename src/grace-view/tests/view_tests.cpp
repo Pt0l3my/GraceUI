@@ -1921,7 +1921,8 @@ TEST_CASE("a table's row actions: a focus stop each, a destructive one sent afte
   press(view, Key::down);
   CHECK(view.focused() == "row:lantern.keepers/k2/dismiss");
   CHECK(press(view, Key::activate).kind == Action::Kind::none);
-  // The space's refusal shows under its row.
+  CHECK(press(view, Key::activate).kind == Action::Kind::command);
+  // The space's refusal shows under its row, now that the question is answered (D410).
   view.refused("lantern.keepers/k2/dismiss", "Tamsin is on watch.");
   DisplayList refused;
   view.layout(Viewport{}, test::fonts(), refused);
@@ -5049,6 +5050,65 @@ Json& page_of(Json& pages, std::string_view id) {
   }
   FAIL("no page " << id);
   return pages;
+}
+
+TEST_CASE("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)") {
+  const char* const kWords = "The bell warns of fog. Hush it all the same?";
+  const auto with = [&](const std::function<void(Json&)>& change) {
+    return loaded_changed("demo", "demo.overview", [&](Json& pages) { change(page_of(pages, "demo.overview")); });
+  };
+  PageView view = with([&](Json& page) { page["actions"][1]["confirm"] = kWords; });
+  const auto hushed = [&](bool on) {
+    view.set_topic("lantern.status", Json::object({{"sentence", "Steady."}, {"hushed", on}}));
+  };
+  hushed(false);
+  laid_out(view);
+  REQUIRE(up_to(view, "action:hush"));
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);  // the first press asks, its words under the page's
+  CHECK(shows(laid_out(view), "Press again to confirm"));
+  CHECK(shows(laid_out(view), kWords));
+  press(view, Key::down);  // another key lets the question go
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  REQUIRE(up_to(view, "action:hush"));
+  press(view, Key::activate);
+  const Action sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json::object({{"on", true}}));
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  // Asked, and turned on meanwhile in the other view: the second press turns nothing off.
+  press(view, Key::activate);
+  hushed(true);
+  CHECK_FALSE(shows(laid_out(view), kWords));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  const Action off = press(view, Key::activate);  // off at once, unasked
+  REQUIRE(off.kind == Action::Kind::command);
+  CHECK(off.command.args == Json::object({{"on", false}}));
+}
+
+TEST_CASE("what a confirmation asks is read in game: under a section's head and under a row, till it is let go (D410)") {
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", kKeepers);
+  laid_out(view);
+  const auto reach = [&](std::string_view id, Key key) {
+    for (int i = 0; i < 20 && view.focused() != id; ++i) {
+      press(view, key);
+    }
+    REQUIRE(view.focused() == id);
+  };
+  const char* const kAll = "Every keeper leaves the roster, with their ward words.";
+  const char* const kOne = "The keeper leaves the roster, with their ward word.";
+  reach("section-action:roster/dismiss_all", Key::up);
+  CHECK_FALSE(shows(laid_out(view), kAll));
+  press(view, Key::activate);
+  CHECK(shows(laid_out(view), kAll));
+  reach("row:lantern.keepers/k1/dismiss", Key::down);
+  CHECK_FALSE(shows(laid_out(view), kAll));
+  press(view, Key::activate);
+  CHECK(shows(laid_out(view), kOne));
+  press(view, Key::back);  // the question alone is let go, and the page is as it was
+  CHECK(view.focused() == "row:lantern.keepers/k1/dismiss");
+  CHECK_FALSE(shows(laid_out(view), kOne));
 }
 
 std::size_t count_shape(const DisplayList& l, Shape shape) {

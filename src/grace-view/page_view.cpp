@@ -791,14 +791,15 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     }
   }
   // A header switch (D256): a session switch's form, as a quick switch's, drawn in the page's header; never on a
-  // section, never destructive or confirmed, since it sends {on} at once.
+  // section and never destructive. One with words to confirm asks them before it is turned on (1.34, D410).
   for (const protocol::Page& page : pages.pages) {
     for (const protocol::PageAction& a : page.actions.value_or(std::vector<protocol::PageAction>{})) {
       if (a.state && (!usable(a.command) || a.command == "settings.set" || a.command == "settings.reset" ||
                       std::find(slow.begin(), slow.end(), a.command) != slow.end() || !own_state(a.state->topic) ||
-                      !name_ok(a.state->field) || a.tone == protocol::ActionTone::destructive || a.confirm)) {
+                      !name_ok(a.state->field) || a.tone == protocol::ActionTone::destructive ||
+                      (a.confirm && a.confirm->empty()))) {
         why = page.id + ": action " + a.id + " is a switch: a command of the space's own (not a settings, file or slow "
-              "command), its state a member of a state topic of the space's, neither destructive nor confirmed";
+              "command), its state a member of a state topic of the space's, not destructive, its confirm with words";
         return false;
       }
     }
@@ -6748,6 +6749,15 @@ Action PageView::input_body(const Input& in) {
             if (!on) {
               return {};
             }
+            if (a.confirm && !*on && confirming_ != a.id) {
+              ask(a.id, std::nullopt);  // it asks before it is turned on, never before it is turned off (D410)
+              return {};
+            }
+            const bool asked = confirming_ == a.id;
+            confirming_.clear();
+            if (asked && *on) {
+              return {};  // turned on meanwhile, elsewhere: what was asked is so, and nothing is turned off by it
+            }
             refusals_.erase("action:" + a.id);  // a new try: the last refusal's words go (D278)
             Action action;
             action.kind = Action::Kind::command;
@@ -7660,13 +7670,20 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // The header: title, description, actions, the lozenge rule.
     c.text(page.name, TypeRole::display_lg, x0, y, content_w / 2, Colour::ink_hi);
     float action_x = x0 + content_w;
+    std::string action_asks;  // what an action pressed once asks before it is sent (D410)
     for (std::size_t a = page.actions ? page.actions->size() : 0; a-- > 0;) {
       const protocol::PageAction& act = (*page.actions)[a];
       if (act.state) {
         // A header switch (D256): its label and a switch showing the state the space publishes, or "Not known yet".
         const std::optional<bool> on = header_state(act);
-        const std::string words = on ? act.label : act.label + "  \u00B7  Not known yet";
+        const bool asking = confirming_ == act.id && on && !*on;  // its second press turns it on (D410)
+        const std::string words = asking ? "Press again to confirm"
+                                  : on   ? act.label
+                                         : act.label + "  \u00B7  Not known yet";
         const float knob_w = on ? std::round(40 * s) + std::round(12 * s) : 0.0f;
+        if (asking) {
+          action_asks = *act.confirm;
+        }
         const float w = c.width(words, TypeRole::ui) + std::round(32 * s) + knob_w;
         const Rect button{action_x - w, y + std::round(2 * s), w, std::round(32 * s)};
         const float r = std::round(tokens::radius::control * s);
@@ -7698,6 +7715,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         continue;
       }
       const bool asking = confirming_ == act.id;
+      if (asking) {
+        action_asks = act.confirm.value_or(std::string());
+      }
       const std::string label = running("action:" + act.id) ? "Working…" : asking ? "Press again to confirm" : act.label;
       // Greyed as an off button while its confirmation waits (D274); its words are there at once.
       const std::uint8_t alpha = asking && !armed() ? 128 : 255;
@@ -7728,14 +7748,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // Its description, wrapped to the page's width (D261).
     y += std::max(draw_wrapped(page.description, TypeRole::ui_sm, x0, y, content_w, Colour::ink_mute),
                   std::round(line_height(TypeRole::ui_sm, s)));
-    // A header action the space refused: its words under the description, as the browser's notice (D278).
+    // A header action the space refused: its words under the description, as the browser's notice (D278); and what one
+    // pressed once asks, in the same place (D410).
     std::string action_said;
     for (auto at = refusals_.lower_bound("action:"); at != refusals_.end() && at->first.rfind("action:", 0) == 0; ++at) {
       action_said = at->second;
     }
-    if (!action_said.empty()) {
+    if (const bool asks = !action_asks.empty(); asks || !action_said.empty()) {
       y += std::round(4 * s);
-      y += draw_wrapped(action_said, TypeRole::ui_sm, x0, y, content_w, Colour::rot);
+      y += draw_wrapped(asks ? action_asks : action_said, TypeRole::ui_sm, x0, y, content_w,
+                        asks ? Colour::ink_hi : Colour::rot);
     }
     y += std::round(12 * s);
     c.line(x0, y, content_w, Colour::rule_strong);
@@ -9161,6 +9183,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         right -= ww + dot + std::round(28 * s);
       }
       std::string said;
+      std::string asks;  // what one of them pressed once asks (D410)
       for (std::size_t a = own_actions; a-- > 0;) {
         const protocol::PageAction& act = (*section.actions)[a];
         const std::string id = section.id + "/" + act.id;
@@ -9190,12 +9213,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (const auto refusal = refusals_.find(id); refusal != refusals_.end()) {
           said = refusal->second;
         }
+        if (asking) {
+          asks = act.confirm.value_or(std::string());
+        }
         right = button.x - std::round(12 * s);
       }
       y += std::round(head_h + 4 * s);
-      if (!said.empty()) {  // the space's reason, under the head (§5.7)
-        c.text(said, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad, Colour::rot);
-        y += std::round(line_height(TypeRole::ui_sm, s));
+      if (!asks.empty() || !said.empty()) {  // what it asks, else the space's reason, under the head (§5.7, D410)
+        y += draw_wrapped(asks.empty() ? said : asks, TypeRole::ui_sm, x0 + card_pad, y, content_w - 2 * card_pad,
+                          asks.empty() ? Colour::rot : Colour::ink_hi);
       }
       if (section.description) {
         // Wrapped to the card (D260), as D251's preview fields are.
@@ -10566,6 +10592,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               // Its row actions (D192), right-aligned, the last at the row's end; a switch, if any, before them.
               float right = row.right();
               std::string row_refusal_id;
+              std::string row_asks;  // what an action of the row's pressed once asks (D410)
               for (std::size_t a = row_actions.size(); a-- > 0;) {
                 const protocol::RowAction& act = row_actions[a];
                 if (!line.is_object() || cell_words(line, act.key).empty()) {
@@ -10594,6 +10621,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
                 if (refusals_.count(id) != 0) {
                   row_refusal_id = id;
+                }
+                if (confirming_ == "row:" + id) {
+                  row_asks = act.confirm.value_or(std::string());
                 }
                 right = button.x - std::round(12 * s);
               }
@@ -10666,7 +10696,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               y += row.h;
               const auto said = refusal != refusals_.end() ? refusal : refusals_.find(row_refusal_id);
-              if (said != refusals_.end()) {  // the space's reason, under its row (§5.7)
+              if (!row_asks.empty()) {
+                y += draw_wrapped(row_asks, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::ink_hi);
+              } else if (said != refusals_.end()) {  // the space's reason, under its row (§5.7)
                 y += draw_wrapped(said->second, TypeRole::ui_sm, row.x, y - std::round(8 * s), row.w, Colour::rot);
               }
               if (drawer_shown) {
@@ -11320,7 +11352,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 : f.id.ends_with("/dir")   ? "Enter  Reverse    Esc  Back"
                                            : "← →  Change    Esc  Back";
       } else {
-        hints = "Enter  Open    Esc  Back";
+        hints = f.kind == FocusKind::action && confirming_ == f.id ? "Enter  Confirm    Esc  Back"
+                                                                   : "Enter  Open    Esc  Back";
       }
     } else if (scope_ == Scope::rail) {
       hints = "↑ ↓  Move    Enter  Open    →  Page    Esc  Close";

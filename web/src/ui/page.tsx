@@ -67,9 +67,10 @@ export function greyedSetting(body: { [key: string]: Json } | undefined, page: s
 }
 
 /** A header switch (D256): its label and a switch showing the state the space publishes ("Not known yet" until it has
- * come); a press sends its command with {on} flipped, and nothing changes until the space publishes (invariant 1). */
-function HeaderSwitch({ space, action, inert, onRefusal }: {
-  space: string; action: PageAction; inert: boolean; onRefusal: (words: string) => void;
+ * come); a press sends its command with {on} flipped, and nothing changes until the space publishes (invariant 1). One
+ * with words to confirm asks them before it is turned on, never before it is turned off (1.34, D410). */
+function HeaderSwitch({ space, action, inert, onAsk, onRefusal }: {
+  space: string; action: PageAction; inert: boolean; onAsk: () => void; onRefusal: (words: string) => void;
 }) {
   const session = useSession();
   const data = useTopic(space, action.state?.topic);
@@ -77,6 +78,10 @@ function HeaderSwitch({ space, action, inert, onRefusal }: {
   const on = typeof raw === "boolean" ? raw : null;
   const flip = async () => {
     if (on === null || inert) {
+      return;
+    }
+    if (action.confirm !== undefined && !on) {
+      onAsk();
       return;
     }
     const answer = await session.command(space, action.command, { on: !on });
@@ -88,6 +93,7 @@ function HeaderSwitch({ space, action, inert, onRefusal }: {
     <button type="button" role="switch" class="button button--secondary header-switch" data-action={action.id}
             data-focus={`action:${action.id}`} aria-checked={on ?? false}
             aria-disabled={inert || on === null || undefined}
+            aria-haspopup={action.confirm !== undefined && on === false ? "dialog" : undefined}
             onClick={() => void flip()}>
       <span data-focus-label="">{action.label}</span>
       {on === null
@@ -602,7 +608,8 @@ export function PageView() {
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
-    const answer = await session.action(space, action);
+    const answer = action.state !== undefined ? await session.command(space, action.command, { on: true })  // D410
+      : await session.action(space, action);
     if (!answer.ok && answer.error === "confirm_required" && !confirmed) {
       setConfirming(action);
     } else if (!answer.ok) {
@@ -629,6 +636,7 @@ export function PageView() {
             <div class="page__actions">
               {(page.actions ?? []).map((action) => action.state !== undefined ? (
                 <HeaderSwitch key={action.id} space={space} action={action} inert={pageWords !== null}
+                              onAsk={() => setConfirming(action)}
                               onRefusal={(text) => setNotice({ page: page.id, text })} />
               ) : (
                 <button type="button" key={action.id} data-action={action.id} data-focus={`action:${action.id}`}

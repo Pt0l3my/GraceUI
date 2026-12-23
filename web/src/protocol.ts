@@ -157,7 +157,7 @@ export interface QuickState {
   field: string;
 }
 
-/** A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}. */
+/** A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}, and since 1.34 (D410) its words to confirm asked before it is turned on. */
 export interface PageAction {
   id: string;
   label: string;

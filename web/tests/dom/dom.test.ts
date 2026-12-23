@@ -2141,6 +2141,37 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)",
+       async () => {
+    const spaces = builtinSpaces().map((s) => ({ ...s, pages: structuredClone(s.pages) }));
+    const overview = spaces.flatMap((s) => s.pages.pages).find((p) => p.id === "demo.overview");
+    const words = "The bell warns of fog. Hush it all the same?";
+    overview!.actions!.find((a) => a.id === "hush")!.confirm = words;
+    const served = await startHost(DIST, spaces);
+    const { page, close } = await openPage(browser, served);
+    try {
+      await openFromRail(page, "lanterns", "demo.overview");
+      const hush = page.locator(".page__actions [data-action='hush'][aria-checked='false']");
+      const sent = () => served.received.filter((f) => f.t === "cmd" && f.name === "bell.hush").map((f) => f.args);
+      await hush.click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByText(words).waitFor();
+      assert.deepEqual(await violations(page), []);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      assert.deepEqual(sent(), []);
+      await hush.click();
+      await dialog.getByRole("button", { name: "Hush the bell" }).click();
+      const on = page.locator(".page__actions [data-action='hush'][aria-checked='true']");
+      await on.waitFor();
+      await on.click();  // off at once, unasked
+      await hush.waitFor();
+      assert.deepEqual(sent(), [{ on: true }, { on: false }]);
+    } finally {
+      await close();
+      await served.close();
+    }
+  });
+
   test("a live feed's new rows tinted for a moment, a row's drawer faded in; rows held at first are not (D325)",
        async () => {
     const spaces = builtinSpaces();

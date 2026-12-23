@@ -567,9 +567,10 @@ def lint(space_pages, description, fixtures, known_spaces):
                         name in space_pages.get("slow_commands", [])):
                     failures.append(f"{awhere}: a switch sends a command of the space's own, neither a settings, a "
                                     "file nor a slow command (D256)")
-                if action["tone"] == "destructive" or "confirm" in action or "confirm_after_ms" in action:
-                    failures.append(f"{awhere}: a switch is neither destructive nor confirmed: it sends {{on}} at "
-                                    "once (D256)")
+                if action["tone"] == "destructive" or "confirm_after_ms" in action:
+                    failures.append(f"{awhere}: a switch is never destructive, and its confirmation never waits (D256)")
+                if "confirm" in action and not action["confirm"]:
+                    failures.append(f"{awhere}: its confirm has words, asked before it is turned on (D410)")
                 topic = state.get("topic")
                 if (topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE) or
                         topic in families):

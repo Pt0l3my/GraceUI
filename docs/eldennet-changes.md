@@ -3291,7 +3291,11 @@ What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
   shown, its themes and regions as one line, and "See also" as a list of links, each `{text, doc}`.
 - **A person under Characters**: `{text, doc, page}`, `doc` the key of that page's row. Send it only when the player has
   that row; GraceUI opens the page and chooses it, whatever its list was filtered by.
-- **"Show the whole book"** is a header action with a state (D256) and a `confirm`.
+- **"Show the whole book"** is a header switch (D256), its state the field `whole` of your `encyclopedia.state`, with
+  `confirm` its words: asked once before it is turned on, and never before it is turned off (1.34, D410). Your command
+  gets `{"on": true}` only after the player's yes. A GraceUI before 0.2.153 refuses a switch with `confirm`.
+- **What a confirmation asks is read in game too** (D410): the words of every `confirm` you have, under the header, the
+  section's head or the row, until the second press or another key. Nothing to change on your side.
 - **On a phone** the list comes first and the record under it, as Docs has it.
 - The page data builds with `--minor 34`, and an older GraceUI refuses it (D331).
 - ABI 1.22 is unchanged.

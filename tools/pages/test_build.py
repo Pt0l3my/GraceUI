@@ -419,9 +419,14 @@ class Seeded(unittest.TestCase):
             hush(sp)["command"] = command
             self.expect("a switch sends a command of the space's own, neither a settings, a file nor a slow", sp, desc, fx)
         sp, desc, fx = demo()
+        hush(sp)["confirm"] = "The bell warns of fog. Hush it?"
+        self.assertEqual(failures(sp, desc, fx), [])  # asked before it is turned on (1.34, D410)
+        hush(sp)["confirm"] = ""
+        self.expect("its confirm has words, asked before it is turned on (D410)", sp, desc, fx)
+        sp, desc, fx = demo()
         hush(sp)["tone"] = "destructive"
         hush(sp)["confirm"] = "Sure?"
-        self.expect("a switch is neither destructive nor confirmed", sp, desc, fx)
+        self.expect("a switch is never destructive, and its confirmation never waits", sp, desc, fx)
         for topic in ("lantern.lamp", "settings", "lantern.log", "lantern.nowhere"):
             sp, desc, fx = demo()
             hush(sp)["state"]["topic"] = topic
@@ -534,7 +539,7 @@ class Seeded(unittest.TestCase):
         self.expect("action trim: confirm_after_ms waits on a confirmation", sp, desc, fx)
         sp, desc, fx = demo()
         page(sp, "demo.overview")["actions"][1]["confirm_after_ms"] = 1000  # Hush the bell: a header switch
-        self.expect("a switch is neither destructive nor confirmed", sp, desc, fx)
+        self.expect("a switch is never destructive, and its confirmation never waits", sp, desc, fx)
         sp, desc, fx = demo()
         page(sp, "demo.keepers")["sections"][0]["blocks"][0]["row_actions"][0]["confirm_after_ms"] = 1000
         self.assertEqual(failures(sp, desc, fx), [])  # a destructive row action may wait too
