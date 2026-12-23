@@ -229,8 +229,8 @@ ul, ol {
   width: var(--size-rail-collapsed);
   overflow: visible;
   /* Sticky, the rail is a layer of its own; collapsed, its flyouts reach over the page, whose positioned rows come
-     later and would be drawn over them (D359). */
-  z-index: 2;
+     later and would be drawn over them (D359), and over the top bar's rows (D414). */
+  z-index: 4;
 }
 
 .rail__head {
@@ -535,23 +535,25 @@ ul, ol {
 
 /* ---- The top bar (§4.2.3). */
 
+/* One line of items, the search first and the controls at the right (D414): the search and the scope's chooser are as
+   wide as the others leave room for, so that a second row comes only once both are at their least, whatever the window
+   and the rail leave the bar. Its room above and below is a single row's, in two rows as well. */
 .topbar {
+  container: topbar / inline-size;  /* what it shows goes by its own width (D398, D414) */
+  position: relative;
+  z-index: 3;  /* what it opens lies over the page, and under what the rail opens */
   display: flex;
   flex-wrap: wrap;  /* on a narrow window (a phone, G9) its controls go below the search (D359) */
   align-items: center;
-  gap: var(--space-8) var(--space-16);
-  min-height: var(--size-topbar);
-  padding: 0 var(--size-gutter);
+  gap: var(--space-8) var(--space-12);
+  box-sizing: border-box;
+  min-height: calc(var(--size-topbar) + var(--size-edge-width));
+  padding: calc((var(--size-topbar) - 34px) / 2) var(--size-gutter);
   border-bottom: var(--size-edge-width) solid var(--rule);
 }
 
 .topbar__right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-12);
-  min-width: 0;
-  margin-left: auto;
+  display: contents;
 }
 
 .topbar__control, .lamp {
@@ -781,8 +783,9 @@ ul, ol {
 /* The top bar's scope (D254): its label, then a select of its choices drawn as the control's own words. A select is as
    wide as its longest choice, so it gives way where the bar has no room for that: the list it opens says each whole. */
 .topbar__scope {
+  flex: 1000 1 8rem;  /* the room there is goes to it first, up to its words, then to the search (D414) */
   min-width: 0;
-  max-width: 22rem;
+  max-width: max-content;
   padding-right: var(--space-4);
 }
 
@@ -791,8 +794,9 @@ ul, ol {
 }
 
 .topbar__select {
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: 100%;
+  max-width: 24rem;
   height: 28px;
   padding: 0 var(--space-4);
   background: transparent;
@@ -914,8 +918,11 @@ ul, ol {
   position: relative;
   display: flex;
   align-items: center;
+  flex: 1 1 8rem;
   gap: var(--space-8);
-  max-width: 100%;  /* no wider than the top bar on a narrow window (a phone, G9; D359) */
+  min-width: 0;
+  max-width: min(24rem, 100%);  /* no wider than the top bar on a narrow window (a phone, G9; D359) */
+  margin-right: auto;
   color: var(--ink-faint);
 }
 
@@ -927,8 +934,9 @@ ul, ol {
 
 .search__field {
   box-sizing: border-box;
-  width: 280px;
-  max-width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 280px;
   height: 32px;
   padding: 0 var(--space-32) 0 var(--space-32);
   background: var(--ground-well);
@@ -949,14 +957,19 @@ ul, ol {
 }
 
 .search__clear {
-  position: absolute;
-  left: calc(280px - var(--space-32));
+  flex: none;
+  margin-left: calc(-1 * var(--space-8) - var(--space-32));  /* over the field's end, wherever that is */
 }
 
 .search__count {
+  white-space: nowrap;
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
   color: var(--ink-faint);
+}
+
+.search__count:empty {
+  margin-left: calc(-1 * var(--space-8));  /* no gap before no words: the field reaches the bar's end on a phone */
 }
 
 .search__results {
@@ -2180,6 +2193,7 @@ ol.doc__list {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
+  max-width: 100%;  /* a long choice gives way to the list's width (D414): the list it opens says each whole */
 }
 
 .filter-bar__label {
@@ -2189,8 +2203,10 @@ ol.doc__list {
 }
 
 .filter-bar__select {
+  flex: 0 1 auto;
   width: auto;
-  min-width: 8em;
+  min-width: min(8em, 100%);
+  max-width: 100%;
 }
 
 .filter-bar__search {
@@ -3441,32 +3457,13 @@ ol.doc__list {
   overflow-wrap: anywhere;
 }
 
-/* ---- A tablet's window, or half a screen's (D398): the top bar in one row, its search as wide as is left, the controls
-   with an icon of their own by it alone, their words still their names (Live updates says its words while it holds
-   something back), and the scope by its own words ("Journey 2"). */
-@media (max-width: 1200px) {
-  .search {
-    flex: 1 1 8rem;
-    min-width: 0;
-    max-width: 24rem;
-  }
-
+/* ---- A top bar with little room (D398, D414), by its own width and not the window's: the rail may stand open beside
+   it, and ui.scale may make everything larger. In one row, its search as wide as is left, the controls with an icon of
+   their own by it alone, their words still their names (Live updates says its words while it holds something back), and
+   the scope by its own words ("Journey 2"). */
+@container topbar (max-width: 832px) {
   .search__field {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .search__clear {
-    position: static;
-    flex: none;
-  }
-
-  .search__count {
-    white-space: nowrap;
-  }
-
-  .topbar__right {
-    gap: var(--space-8);
+    max-width: none;
   }
 
   .topbar__control:is([data-shortcut], [data-live="live"], .quick > *) > .topbar__value,
@@ -3531,16 +3528,15 @@ ol.doc__list {
   }
 
   .topbar__right {
+    display: flex;
     flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-4);
-    margin-left: 0;
+    min-width: 0;
   }
 
   /* What it opens stands under it, as wide as the page. */
-  .topbar {
-    position: relative;
-  }
-
   .quick {
     position: static;
   }

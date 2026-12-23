@@ -7544,14 +7544,24 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const std::string id = bar.key + "/" + part;
         const float lw = c.width(label, TypeRole::ui_sm);
         const float vw = std::max(c.width(value, TypeRole::ui_sm) + std::round(44 * s), std::round(96 * s));
-        const Rect all = place(lw + gap + vw);
-        c.text(label, TypeRole::ui_sm, all.x, mid(all, TypeRole::ui_sm), lw + 1, Colour::ink_mute);
-        const Rect box{all.x + lw + gap, all.y, vw, h};
+        // A value too long for a line with its label stands under it, as wide as the bar, its words wrapped (D414).
+        const bool under = lw + gap + vw > w;
+        const Rect all = place(under ? w : lw + gap + vw);
+        c.text(label, TypeRole::ui_sm, all.x, under ? all.y : mid(all, TypeRole::ui_sm), lw + 1, Colour::ink_mute);
+        Rect box{all.x + lw + gap, all.y, vw, h};
+        if (under) {
+          const float lh = std::round(line_height(TypeRole::ui_sm, s));
+          box = Rect{x, all.y + lh + std::round(4 * s), std::min(vw, w), h};
+          box.h += lh * static_cast<float>(
+                            std::max<std::size_t>(1, wrapped_lines(value, TypeRole::ui_sm, box.w - std::round(44 * s))) - 1);
+          cy += box.bottom() - all.bottom();
+        }
         c.fill(box, Colour::ground_well, r);
         c.stroke(box, Colour::edge, edge, r);
         c.chevron(box.x + std::round(11 * s), box.y + box.h / 2, Facing::left, Colour::ink_mute);
-        c.text(value, TypeRole::ui_sm, box.x + std::round(22 * s), mid(box, TypeRole::ui_sm), box.w - std::round(44 * s),
-               Colour::ink_hi);
+        draw_wrapped(value, TypeRole::ui_sm, box.x + std::round(22 * s),
+                     box.y + std::round((h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(44 * s),
+                     Colour::ink_hi);
         c.chevron(box.right() - std::round(11 * s), box.y + box.h / 2, Facing::right, Colour::ink_mute);
         hit(box, Scope::page, focus_index(FocusKind::filter, id));
         if (page_focus(FocusKind::filter, id)) {

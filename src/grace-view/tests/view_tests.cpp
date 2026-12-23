@@ -5429,6 +5429,29 @@ TEST_CASE("a master list under headings: its rows together, the choice moving ov
   CHECK(item_with(list, "Guide 4") != nullptr);
 }
 
+TEST_CASE("a filter's long value stands under its label, wrapped within the bar, what follows below it (D414)") {
+  const std::string words = "Everything that burns behind glass, from the harbour wall to the far lights and home again";
+  PageView view = loaded("demo", "demo.handbook");
+  Json guides = kGuides;
+  guides["rows"][0]["about"] = Json::array({words});
+  view.set_topic("lantern.guides", guides);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1280, 800, 1.0f}, test::fonts(), list); };
+  lay();
+  const std::string filter = "filter:master:lantern.guides/f0";
+  const Rect all = view.bounds_of(filter).row;
+  const float card = view.bounds_of("item:lantern.guides/" + guides["rows"][0]["id"].get<std::string>()).row.right();
+  REQUIRE(up_to(view, filter));
+  press(view, Key::right);
+  lay();
+  const Rect chosen = view.bounds_of(filter).row;
+  CHECK(chosen.right() <= card);
+  CHECK(chosen.y > all.y);       // under its label
+  CHECK(chosen.h > all.h + 10);  // in more lines than one
+  CHECK(view.bounds_of("filter:master:lantern.guides/search").row.y >= chosen.bottom());
+  CHECK(item_with(list, words) == nullptr);  // no line of it runs past the bar
+}
+
 TEST_CASE("a list's groups: no order from a row that opens nothing, and none on a list its own key or paged (D409, D413)") {
   PageView view = loaded("demo", "demo.handbook");
   view.set_topic("lantern.guides", Json{{"columns", kGuides["columns"]},
