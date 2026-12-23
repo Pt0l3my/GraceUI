@@ -739,6 +739,12 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
             "a slow command, and its changes topic is a state topic of its own";
       return false;
     }
+    if (page.master && page.master->group &&
+        (page.master->page || !name_ok(*page.master->group) || *page.master->group == page.master->key)) {
+      why = page.id + ": its master list's group is a member of its rows (a name), not their key, and only of a list "
+            "that comes whole (D409)";
+      return false;
+    }
     if (page.master && page.master->filter_bar &&
         !bar_ok(*page.master->filter_bar, page.id + ": its master list: ", page.master->page.has_value())) {
       return false;
@@ -2606,12 +2612,17 @@ Action PageView::follow_link(const Focus& f) {
   if (!to.page.empty()) {
     // A row of another page's list (1.34, D409): its page opened, every row of its list shown, and the row chosen once
     // the list has it.
+    const auto page = std::find_if(pages_.pages.begin(), pages_.pages.end(),
+                                   [&](const protocol::Page& p) { return p.id == to.page; });
+    if (page != pages_.pages.end() && page->master) {
+      // Before the page is built, whether its list has come or not: every row stands in it, to be pressed and chosen.
+      filters_.erase("master:" + (page->master->topic ? *page->master->topic : page->id + ".list"));
+    }
     expected_[to.page] = to.doc;
     if (!open(to.page)) {
       expected_.erase(to.page);
       return {};
     }
-    filters_.erase(bar_of_master().key);
     settle_expected();
     Action opened;
     opened.kind = Action::Kind::opened_page;
@@ -3579,6 +3590,9 @@ Action PageView::pointer_body(const Pointer& in) {
     return {};  // what was drawn there has gone since (D405)
   }
   follow_ = true;
+  if (target.scope != Scope::page) {
+    confirming_.clear();  // a press in the rail or the top bar lets a question go, as any other key does (D410)
+  }
   if (target.scope == Scope::rail) {
     scope_ = Scope::rail;
     rail_focus_ = target.index;
@@ -4269,7 +4283,8 @@ std::vector<std::pair<std::string, const Json*>> PageView::master_rows() const {
   }
   if (m->group) {  // under headings (1.34, D409): the same rows, put together
     std::vector<std::size_t> together;
-    for (const RowGroup& group : grouped(rows, order, *m->group)) {
+    const auto opens = [&](const Json& row) { return member_key(m->detail, cell_words(row, m->key)); };
+    for (const RowGroup& group : grouped(rows, order, *m->group, opens)) {
       together.insert(together.end(), group.rows.begin(), group.rows.end());
     }
     order = std::move(together);
@@ -5691,6 +5706,7 @@ void PageView::mark_reveal(DisplayList& out, std::string_view what, std::size_t 
 
 void PageView::ask(std::string name, std::optional<std::uint32_t> after_ms) {
   confirming_ = std::move(name);
+  confirm_gone_ = false;
   const std::int64_t wait =
       after_ms ? std::min<std::int64_t>(*after_ms, static_cast<std::int64_t>(protocol::kConfirmAfterMaxMs)) : 0;
   confirm_armed_at_ = wait > 0 ? now_ms_ + wait : 0;
@@ -7683,6 +7699,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (act.state) {
         // A header switch (D256): its label and a switch showing the state the space publishes, or "Not known yet".
         const std::optional<bool> on = header_state(act);
+        if (confirming_ == act.id) {
+          // Turned on elsewhere, or no longer known: the question goes from sight, though a press already on its way
+          // still turns nothing off (D410). Off again, it does not come back (D413).
+          const bool off = on && !*on;
+          if (off && confirm_gone_) {
+            confirming_.clear();
+          }
+          confirm_gone_ = !off;
+        }
         const bool asking = confirming_ == act.id && on && !*on;  // its second press turns it on (D410)
         const std::string words = asking ? "Press again to confirm"
                                   : on   ? act.label
@@ -7691,7 +7716,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (asking) {
           action_asks = *act.confirm;
         }
-        const float w = c.width(words, TypeRole::ui) + std::round(32 * s) + knob_w;
+        // Never narrower than at rest, so that the button beside it does not slide under the pointer (D413).
+        const float w = std::max(c.width(words, TypeRole::ui), c.width(act.label, TypeRole::ui)) + std::round(32 * s) +
+                        knob_w;
         const Rect button{action_x - w, y + std::round(2 * s), w, std::round(32 * s)};
         const float r = std::round(tokens::radius::control * s);
         hit(button, Scope::page, focus_index(FocusKind::action, act.id));
@@ -7728,7 +7755,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const std::string label = running("action:" + act.id) ? "Working…" : asking ? "Press again to confirm" : act.label;
       // Greyed as an off button while its confirmation waits (D274); its words are there at once.
       const std::uint8_t alpha = asking && !armed() ? 128 : 255;
-      const float w = c.width(label, TypeRole::ui) + std::round(32 * s);
+      const float label_w = c.width(label, TypeRole::ui);
+      const float w = std::max(label_w, c.width(act.label, TypeRole::ui)) + std::round(32 * s);  // as a switch's (D413)
       const Rect button{action_x - w, y + std::round(2 * s), w, std::round(32 * s)};
       const float r = std::round(tokens::radius::control * s);
       hit(button, Scope::page, focus_index(FocusKind::action, act.id));
@@ -7744,7 +7772,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), r, alpha);
       }
-      c.text(label, TypeRole::ui, button.x + std::round(16 * s),
+      c.text(label, TypeRole::ui, button.x + std::round((w - label_w) / 2),
              button.y + std::round((button.h - line_height(TypeRole::ui, s)) / 2), w, ink, alpha);
       if (page_focus(FocusKind::action, act.id)) {
         c.focused(button);
@@ -9204,7 +9232,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                   : asking                        ? "Press again to confirm"
                                                                   : act.label;
         const std::uint8_t alpha = asking && !armed() ? 128 : 255;  // its confirmation waits (D274)
-        const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
+        const float words_w = c.width(words, TypeRole::ui_sm);
+        const float w = std::max(words_w, c.width(act.label, TypeRole::ui_sm)) + std::round(24 * s);  // (D413)
         const Rect button{right - w, y + std::round((head_h - 28 * s) / 2), w, std::round(28 * s)};
         const float rr = std::round(tokens::radius::control * s);
         Colour ink = Colour::ink_hi;
@@ -9216,7 +9245,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         } else {
           c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr, alpha);
         }
-        c.text(words, TypeRole::ui_sm, button.x + std::round(12 * s),
+        c.text(words, TypeRole::ui_sm, button.x + std::round((w - words_w) / 2),
                button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, ink, alpha);
         hit(button, Scope::page, focus_index(FocusKind::section_action, id));
         if (page_focus(FocusKind::section_action, id)) {
@@ -10272,12 +10301,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               return running("row:" + id) ? std::string("Working…")
                                           : confirming_ == "row:" + id ? std::string("Press again to confirm") : act.label;
             };
+            // Never narrower than at rest, so that the button beside it does not slide under the pointer (D413).
+            const auto button_width = [&](const protocol::RowAction& act, const std::string& words) {
+              return std::max(c.width(words, TypeRole::ui_sm), c.width(act.label, TypeRole::ui_sm)) +
+                     std::round(24 * s);
+            };
             const auto buttons_of = [&](const Json& line, std::size_t r) {
               float w = 0;
               for (const protocol::RowAction& act : row_actions) {
                 if (!cell_words(line, act.key).empty()) {
-                  w += c.width(button_words(act, row_action_id(block, line, r, act)), TypeRole::ui_sm) +
-                       std::round(24 * s) + gap12;
+                  w += button_width(act, button_words(act, row_action_id(block, line, r, act))) + gap12;
                 }
               }
               if (block.row_secret && cell_words(line, block.row_secret->column) != "none" &&
@@ -10613,7 +10646,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const std::string id = row_action_id(block, line, r, act);
                 const std::string words = button_words(act, id);
                 const std::uint8_t alpha = confirming_ == "row:" + id && !armed() ? 128 : 255;  // it waits (D274)
-                const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
+                const float w = button_width(act, words);
                 const Rect button{right - w, y + std::round((table_row_h - 28 * s) / 2), w, std::round(28 * s)};
                 const float rr = std::round(tokens::radius::control * s);
                 Colour ink = Colour::ink_hi;
@@ -10625,7 +10658,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 } else {
                   c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr, alpha);
                 }
-                c.text(words, TypeRole::ui_sm, button.x + std::round(12 * s),
+                c.text(words, TypeRole::ui_sm, button.x + std::round((w - c.width(words, TypeRole::ui_sm)) / 2),
                        button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, ink, alpha);
                 hit(button, Scope::page, focus_index(FocusKind::row_action, id));
                 if (page_focus(FocusKind::row_action, id)) {

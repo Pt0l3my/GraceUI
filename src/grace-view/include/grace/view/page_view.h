@@ -945,6 +945,7 @@ class PageView {
   // Its second press counts from then (D274: confirm_after_ms, up to 3000): 0, at once.
   std::int64_t confirm_armed_at_ = 0;
   bool confirm_waiting_ = false;  // armed later than now as last ticked: tick() redraws it once it is
+  bool confirm_gone_ = false;  // a header switch asks, but its state is no longer off: drawn no more (D413)
   // Asks for `name`'s second press, counting only after `after_ms` (D274).
   void ask(std::string name, std::optional<std::uint32_t> after_ms);
   // Whether the confirmation asked for counts a press now.

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,7 +58,9 @@ struct RowGroup {
   std::string words;
   std::vector<std::size_t> rows;
 };
+// `counts` says which rows are the list's at all (one whose key opens nothing is not), so that no other sets the order.
 std::vector<RowGroup> grouped(const protocol::Json& rows, const std::vector<std::size_t>& order,
-                              std::string_view member);
+                              std::string_view member,
+                              const std::function<bool(const protocol::Json&)>& counts = {});
 
 }  // namespace grace::view

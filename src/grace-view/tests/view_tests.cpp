@@ -5097,6 +5097,59 @@ TEST_CASE("a header switch with words to confirm asks them before it is turned o
   CHECK(off.command.args == Json::object({{"on", false}}));
 }
 
+TEST_CASE("a button that asks is never narrower than at rest: a second press at one place is the same button's (D413)") {
+  for (const char* label : {"Hush the bell", "Show everything, with what is still to come"}) {
+    CAPTURE(label);
+    PageView view = loaded_changed("demo", "demo.overview", [&](Json& pages) {
+      Json& hush = page_of(pages, "demo.overview")["actions"][1];
+      hush["label"] = label;
+      hush["confirm"] = "The bell warns of fog. Hush it all the same?";
+    });
+    view.set_topic("lantern.status", Json::object({{"sentence", "Steady."}, {"hushed", false}}));
+    laid_out(view);
+    const Rect at_rest = view.bounds_of("action:hush").row;
+    const float x = at_rest.x + 2;  // its far end, where the button beside it would come
+    const float y = at_rest.y + at_rest.h / 2;
+    CHECK(view.pointer(Pointer{Pointer::Kind::press, x, y}).kind == Action::Kind::none);
+    view.pointer(Pointer{Pointer::Kind::release, x, y});
+    CHECK(shows(laid_out(view), "Press again to confirm"));
+    CHECK(view.bounds_of("action:hush").row.x <= at_rest.x);
+    const Action sent = view.pointer(Pointer{Pointer::Kind::press, x, y});
+    REQUIRE(sent.kind == Action::Kind::command);
+    CHECK(sent.command.name == "bell.hush");
+  }
+}
+
+TEST_CASE("a header switch's question, let go of, does not come back (D410, D413)") {
+  const char* const kWords = "The bell warns of fog. Hush it all the same?";
+  PageView view = loaded_changed("demo", "demo.overview", [&](Json& pages) {
+    page_of(pages, "demo.overview")["actions"][1]["confirm"] = kWords;
+  });
+  const auto status = [&](Json hushed) {
+    view.set_topic("lantern.status", Json::object({{"sentence", "Steady."}, {"hushed", std::move(hushed)}}));
+    return laid_out(view);
+  };
+  status(false);
+  // Turned on elsewhere while it asks, or its state lost, and then off again.
+  for (const Json& between : {Json(true), Json("neither")}) {
+    REQUIRE(up_to(view, "action:hush"));
+    press(view, Key::activate);
+    CHECK(shows(laid_out(view), kWords));
+    CHECK_FALSE(shows(status(between), kWords));
+    CHECK_FALSE(shows(status(false), kWords));
+    CHECK(press(view, Key::activate).kind == Action::Kind::none);  // it asks anew
+    press(view, Key::down);
+  }
+  // A press in the top bar lets it go too.
+  REQUIRE(up_to(view, "action:hush"));
+  press(view, Key::activate);
+  CHECK(shows(laid_out(view), kWords));
+  const Rect quick = view.bounds_of("top:quick").row;
+  REQUIRE(quick.w > 0);
+  view.pointer(Pointer{Pointer::Kind::press, quick.x + 4, quick.y + 4});
+  CHECK_FALSE(shows(laid_out(view), kWords));
+}
+
 TEST_CASE("what a confirmation asks is read in game: under a section's head and under a row, till it is let go (D410)") {
   PageView view = loaded("demo", "demo.keepers");
   view.set_topic("lantern.keepers", kKeepers);
@@ -5376,6 +5429,34 @@ TEST_CASE("a master list under headings: its rows together, the choice moving ov
   CHECK(item_with(list, "Guide 4") != nullptr);
 }
 
+TEST_CASE("a list's groups: no order from a row that opens nothing, and none on a list its own key or paged (D409, D413)") {
+  PageView view = loaded("demo", "demo.handbook");
+  view.set_topic("lantern.guides", Json{{"columns", kGuides["columns"]},
+      {"rows", Json::array({Json{{"title", "No key"}, {"part", "Bad weather"}},
+                            Json{{"id", "a"}, {"title", "Guide A"}, {"part", "Every evening"}},
+                            Json{{"id", "b"}, {"title", "Guide B"}, {"part", "Bad weather"}}})}});
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  REQUIRE(item_with(list, "Every evening") != nullptr);
+  REQUIRE(item_with(list, "Bad weather") != nullptr);
+  CHECK(item_with(list, "Every evening")->rect.y < item_with(list, "Bad weather")->rect.y);
+  CHECK(item_with(list, "No key") == nullptr);
+  const auto& s = test::space("demo");
+  const std::pair<const char*, const char*> refused[] = {
+      {"demo.handbook", "id"},        // its rows' key: a heading over every row
+      {"demo.lightings", "place"}};  // read a page at a time (D254): its rows would move as more came
+  for (const auto& [id, group] : refused) {
+    CAPTURE(std::string(id));
+    Json pages = Json::parse(s.pages);
+    page_of(pages, id)["master"]["group"] = group;
+    PageView bad;
+    std::string why;
+    CHECK_FALSE(bad.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                         test::decoded<grace::protocol::SettingsDescription>(s.settings), why));
+    CHECK_MESSAGE(why.find("its master list's group") != std::string::npos, why);
+  }
+}
+
 TEST_CASE("a document's link to a row of another page's list opens it there; to no such page, its words (1.34, D409)") {
   const auto guide = [](const char* page) {
     return Json{{"title", "Lighting the lamp"}, {"blocks", Json::array({Json{{"paragraph", Json::array({
@@ -5406,6 +5487,36 @@ TEST_CASE("a document's link to a row of another page's list opens it there; to 
   REQUIRE(move_to(view, "link:lantern.guide/lighting/0"));
   press(view, Key::activate);
   CHECK(view.chosen() == "old-crane");
+  // A filter left on there, whose list has come or has not: let go of either way, and each row takes focus again (D413).
+  for (const bool come : {true, false}) {
+    CAPTURE(come);
+    PageView left = loaded_changed("demo", "demo.lamps", [](Json& pages) {
+      page_of(pages, "demo.lamps")["master"]["filter_bar"]["filters"] =
+          Json::array({Json{{"column", "place"}, {"label", "Where"}}});
+    });
+    left.set_topic("lantern.lamps", lamps);
+    laid_out(left);
+    REQUIRE(up_to(left, "filter:master:lantern.lamps/f0"));
+    press(left, Key::right);  // West alone: the old crane is out of the list
+    CHECK_FALSE(move_to(left, "item:lantern.lamps/old-crane"));
+    if (!come) {
+      left.set_topic("lantern.lamps", Json::object({{"columns", lamps["columns"]}, {"rows", Json::array()}}));
+    }
+    REQUIRE(left.open("demo.handbook"));
+    left.set_topic("lantern.guides", kGuides);
+    left.set_topic("lantern.guide/lighting", guide("demo.lamps"));
+    laid_out(left);
+    press(left, Key::right);
+    REQUIRE(move_to(left, "link:lantern.guide/lighting/0"));
+    press(left, Key::activate);
+    if (!come) {
+      left.set_topic("lantern.lamps", lamps);
+    }
+    CHECK(left.chosen() == "old-crane");
+    laid_out(left);
+    CHECK(left.bounds_of("item:lantern.lamps/old-crane").row.w > 0);
+    CHECK(left.bounds_of("item:lantern.lamps/harbour-mouth").row.w > 0);
+  }
   // A page the space has not, or one with no list: plain words, and nothing to focus.
   for (const char* page : {"demo.nowhere", "demo.keepers"}) {
     CAPTURE(page);

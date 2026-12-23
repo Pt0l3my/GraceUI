@@ -188,16 +188,18 @@ std::vector<std::size_t> visible_rows(const Json& rows, const protocol::FilterBa
   return out;
 }
 
-std::vector<RowGroup> grouped(const Json& rows, const std::vector<std::size_t>& order, std::string_view member) {
+std::vector<RowGroup> grouped(const Json& rows, const std::vector<std::size_t>& order, std::string_view member,
+                              const std::function<bool(const Json&)>& counts) {
   std::vector<RowGroup> out;
   if (!rows.is_array()) {
     return out;
   }
   std::map<std::string, std::size_t, std::less<>> at;
-  std::vector<std::size_t> group_of(rows.size());
+  constexpr std::size_t kNoGroup = static_cast<std::size_t>(-1);
+  std::vector<std::size_t> group_of(rows.size(), kNoGroup);
   std::size_t last = 0;  // the row before's: a space gives its rows group by group, so most need no look-up
   for (std::size_t i = 0; i < rows.size(); ++i) {
-    if (!rows[i].is_object()) {
+    if (!rows[i].is_object() || (counts && !counts(rows[i]))) {
       continue;
     }
     std::string words = filter_words(rows[i], member);
@@ -211,7 +213,7 @@ std::vector<RowGroup> grouped(const Json& rows, const std::vector<std::size_t>& 
     group_of[i] = last;
   }
   for (const std::size_t index : order) {
-    if (index < rows.size() && rows[index].is_object()) {
+    if (index < rows.size() && group_of[index] != kNoGroup) {
       out[group_of[index]].rows.push_back(index);
     }
   }
