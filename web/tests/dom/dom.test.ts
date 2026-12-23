@@ -1303,7 +1303,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator(lit).getAttribute("aria-checked"), "true");
       assert.deepEqual(sent("lantern.enabled"), [false, true]);
       assert.deepEqual(sent("lantern.colour"), ["white"]);
-      assert.deepEqual(sent("lantern.brightness"), [0.85, 0.9, 0.95]);
+      // Each step is sent, or passed over for the next while the one before it is on its way.
+      const steps = sent("lantern.brightness");
+      assert.deepEqual([steps[0], steps.at(-1)], [0.85, 0.95]);
+      assert.deepEqual(steps, [0.85, 0.9, 0.95].filter((v) => steps.includes(v)));
       // `/` held: its press opens search, and its repeats, now in the field, type nothing there.
       await page.locator(track).focus();
       await page.keyboard.down("/");
@@ -2750,6 +2753,13 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator("main .table tbody tr").first().waitFor();
       const heads = await page.locator("main .table").first().locator("th").allTextContents();
       assert.ok(heads.includes("Keeper") && !heads.includes("Post"), heads.join(" | "));
+      // A tag is a word too.
+      const tagged = structuredClone(keepers) as { columns: JsonObject[]; rows: JsonObject[] };
+      tagged.columns.find((c) => c.id === "post")!.tag = "rank";
+      tagged.rows.forEach((row) => { row.rank = "Warden"; });
+      host.push("demo", "lantern.keepers", tagged as never);
+      await page.locator("main .table th", { hasText: "Post" }).first().waitFor();
+      host.push("demo", "lantern.keepers", keepers as never);
       await openFromRail(page, "lanterns", "demo.behaviour");
       await page.locator("[data-row='setting:lantern.colour']").waitFor();
       assert.equal(await page.locator(".row__effect", { hasText: "From the next" }).count(), 0);
@@ -2777,6 +2787,14 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return [y("main .tiles"), y("[data-section-action='trim']"), y("[data-flow-go='next']")];
       });
       assert.deepEqual([...order].sort((a, b) => a - b), order);
+      host.refuse.set("lantern.trim", "not_now");  // the space's no, under the button and not up at the title
+      await page.locator("[data-section-action='trim']").click();
+      await page.locator("main .card .row__refusal").waitFor();
+      host.refuse.delete("lantern.trim");
+      assert.ok(await page.evaluate(() => {
+        const y = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+        return y("main .card .row__refusal").top >= y("[data-section-action='trim']").bottom;
+      }));
       host.push("demo", "lantern.setup", { ...setup, step: "flame" } as never);
       await page.locator("[data-row='shortcut:lantern.colour']").waitFor();
       assert.equal(await page.locator("main .lives-in").count(), 0);
@@ -2810,7 +2828,52 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         return { top: r.top, reached: hit === e, scrolled: scrollY > 100 };
       });
       assert.ok(at.top >= 0 && at.top < 60 && at.reached && at.scrolled, JSON.stringify(at));
+      // What the space answers a press here is read here.
+      host.refuse.set("note.save", "not_now");
+      await save.click();
+      const said = editor.locator(".editor__top");
+      await said.waitFor();
+      const words = await said.evaluate((e) => e.getBoundingClientRect());
+      assert.ok(words.top >= 0 && words.bottom < 200, `its answer in sight: ${words.top}`);
+      host.refuse.set("note.save", "conflict");
+      await save.click();
+      const reload = editor.locator("[data-editor-part=reload]");
+      await reload.waitFor();
+      const band = await reload.evaluate((e) => e.getBoundingClientRect());
+      assert.ok(band.top >= 0 && band.bottom < 200, `Reload in sight: ${band.top}`);
+      // Back through the fields by Shift+Tab, none of them under the bar, in a window where the bar takes two rows.
+      for (const width of [1440, 1024, 760]) {
+        await page.setViewportSize({ width, height: 600 });
+        await editor.locator(".editor__field").locator("input, select, textarea, button").last().focus();
+        const under = await (async () => {
+          const found: string[] = [];
+          let count = 0;
+          for (let i = 0; i < 24; ++i) {
+            await page.keyboard.press("Shift+Tab");
+            const seen = await page.evaluate(() => {
+              const on = document.activeElement as HTMLElement;
+              const field = on.closest(".editor__field");
+              const bar = document.querySelector(".editor__bar")!.getBoundingClientRect();
+              const at = on.getBoundingClientRect();
+              // A browser brings a tall text's caret in sight, not all of its box.
+              const spared = on.tagName === "TEXTAREA" ? at.height / 2 : 0.5;
+              return field ? { name: on.dataset.focus ?? on.id, over: bar.bottom - at.top - spared } : null;
+            });
+            if (seen === null) {
+              break;
+            }
+            count += 1;
+            if (seen.over > 0) {
+              found.push(`${seen.name} by ${seen.over}`);
+            }
+          }
+          assert.ok(count >= 4, `fields gone through: ${count}`);
+          return found;
+        })();
+        assert.deepEqual(under, [], `at ${width}`);
+      }
     } finally {
+      host.refuse.delete("note.save");
       await close();
     }
   });

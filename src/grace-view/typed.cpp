@@ -69,6 +69,19 @@ std::string format_number(const Setting& s, double n) {
   return with_unit(s, n);
 }
 
+std::string widest_number(const Setting& s) {
+  const double lo = s.min_.value_or(0);
+  const double hi = s.max_.value_or(0);
+  if (s.unit && *s.unit == "s" && hi >= 120 && hi < 1e9) {
+    const bool seconds = std::fmod(s.step.value_or(1.0), 60.0) != 0 || std::fmod(lo, 60.0) != 0;
+    const long long hours = static_cast<long long>(hi) / 3600;
+    return (hours > 0 ? std::to_string(hours) + " h " : std::string()) + "59 min" + (seconds ? " 59 s" : "");
+  }
+  const std::string low = format_number(s, lo);
+  const std::string high = format_number(s, hi);
+  return low.size() > high.size() ? low : high;
+}
+
 namespace {
 
 std::string_view trimmed(std::string_view text) {

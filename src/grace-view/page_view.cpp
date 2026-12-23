@@ -3729,6 +3729,11 @@ Action PageView::pointer_body(const Pointer& in) {
       return toggle_cell(f);
     case FocusKind::master_row:
       return {};  // focused: the row is chosen (D215); Enter would go into the detail
+    case FocusKind::editor:
+      if (c.w > 0 && !on_control) {
+        return {};  // a choice's words, not its well: focus only, as a setting's row (D424)
+      }
+      return input(Input{Key::activate, false});
     case FocusKind::filter:
       // A filter bar's select (D250): a press takes its next choice; its direction, search and Clear filters, as Enter.
       return filter_input(f, f.id.ends_with("/search") || f.id.ends_with("/clear") || f.id.ends_with("/dir")
@@ -9443,27 +9448,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
               }
             };
-            // A conflict: the band and its Reload.
-            if (st.conflict) {
-              const std::string words = words_for("reload", "Reload");
-              const float bw = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
-              const Rect band{ix, y, iw, button_h + std::round(14 * s)};
-              c.fill(band, Colour::rot_fill, rr);
-              c.text(st.top.empty() ? std::string("Changed elsewhere since you opened it.") : st.top, TypeRole::ui,
-                     band.x + std::round(12 * s), band.y + std::round((band.h - body_lh) / 2),
-                     band.w - bw - std::round(36 * s), Colour::ink_hi);
-              button(band.right() - bw - std::round(7 * s), band.y + std::round(7 * s), words, 0, "reload", false);
-              y += band.h + gap;
-            }
             // A document with no fields is its state's words alone (D385): no buttons, and no draft.
             const bool editable = !doc.fields.empty();
-            // Its state, whether it holds unsaved changes, and its buttons: one bar, in one row where they have the room,
-            // which stays at the page's top while the fields are read past (D424). Drawn after them, over them.
+            // Its state, whether it holds unsaved changes, its buttons, a conflict's band and the last answer's words: one
+            // bar, which stays at the page's top while the fields are read past (D424). Drawn after them, over them. Its
+            // state and buttons share a row where there is room for both at their widest, asking or with changes unsaved,
+            // so that neither a first press nor a first letter moves what is under it.
             const float bar_top = y;
             const float bar_pad = std::round(8 * s);
             const float dot_w = doc.state_word.empty() ? 0.0f : std::round(16 * s);
             const char* unsaved = "Unsaved changes";
-            const float unsaved_w = st.dirty() ? c.width(unsaved, TypeRole::ui_sm) + std::round(16 * s) : 0.0f;
+            const float unsaved_most = c.width(unsaved, TypeRole::ui_sm) + std::round(16 * s);
+            const float unsaved_w = st.dirty() ? unsaved_most : 0.0f;
             const float state_w = dot_w + (doc.state_word.empty() ? 0.0f : c.width(doc.state_word, TypeRole::ui_sm) + std::round(12 * s)) +
                                   (doc.state_line.empty() ? 0.0f : c.width(doc.state_line, TypeRole::ui_sm) + std::round(16 * s));
             struct BarButton {
@@ -9473,10 +9469,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             };
             std::vector<BarButton> bar_buttons;
             float bar_buttons_w = 0;
+            float bar_buttons_most = 0;
             const auto on_bar = [&](const char* rest, const char* words, int tone) {
               bar_buttons.push_back({words_for(rest, words), tone, rest});
-              bar_buttons_w += c.width(bar_buttons.back().words, TypeRole::ui_sm) + std::round(24 * s) +
-                               (bar_buttons.size() > 1 ? gap : 0.0f);
+              const float around = std::round(24 * s) + (bar_buttons.size() > 1 ? gap : 0.0f);
+              const float now = c.width(bar_buttons.back().words, TypeRole::ui_sm);
+              bar_buttons_w += now + around;
+              bar_buttons_most += std::max({now, c.width(words, TypeRole::ui_sm),
+                                            tone == 2 ? c.width("Press again to confirm", TypeRole::ui_sm) : 0.0f}) +
+                                  around;
             };
             if (editable) {
               on_bar("save", "Save", 1);
@@ -9485,19 +9486,34 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (ed.reset) on_bar("reset", "Reset all", 2);
             }
             const bool stated = !doc.state_word.empty() || !doc.state_line.empty() || st.dirty();
-            const bool one_row = state_w + unsaved_w + bar_buttons_w <= iw;
-            const float bar_h = editable ? 2 * bar_pad + button_h + (stated && !one_row ? small + bar_pad : 0.0f)
-                                : stated ? small + gap
-                                         : 0.0f;
+            const bool one_row = state_w + unsaved_most + bar_buttons_most <= iw;
+            // A conflict's words and Reload, above it; any other answer's words, below.
+            const std::string conflict = !st.conflict ? std::string()
+                                         : st.top.empty() ? std::string("Changed elsewhere since you opened it.")
+                                                          : st.top;
+            const std::string reload = words_for("reload", "Reload");
+            const float reload_w = st.conflict ? c.width(reload, TypeRole::ui_sm) + std::round(24 * s) : 0.0f;
+            const float conflict_w = iw - reload_w - std::round(36 * s);
+            const float band_h = !st.conflict ? 0.0f
+                                              : std::max(button_h, body_lh * static_cast<float>(std::max<std::size_t>(
+                                                                       1, wrapped_lines(conflict, TypeRole::ui, conflict_w)))) +
+                                                    std::round(14 * s);
+            const bool answered = !st.conflict && !st.top.empty();
+            const float answer_h = answered ? line_height(TypeRole::ui_sm, s) *
+                                                      static_cast<float>(wrapped_lines(st.top, TypeRole::ui_sm, iw)) +
+                                                  (editable ? 0.0f : gap)
+                                            : 0.0f;
+            const float row_top = band_h + (editable ? bar_pad : st.conflict ? gap : 0.0f);
+            const float bar_h = row_top + (editable ? button_h + bar_pad + (stated && !one_row ? small + bar_pad : 0.0f)
+                                           : stated ? small + gap
+                                                    : 0.0f) +
+                                answer_h;
             y += bar_h;
             const std::size_t under_bar = hits_.size();
             const bool focus_before_bar = c.focus_found;
             stop_lead = editable ? bar_h : 0.0f;
-            // The last answer's words, and its messages about the whole file or about a field the document lacks.
             const bool errors = std::any_of(st.messages.begin(), st.messages.end(), [](const EditorMessage& m) { return m.error; });
-            if (!st.conflict && !st.top.empty()) {
-              y += para(st.top, TypeRole::ui_sm, ix, iw, errors ? Colour::rot : Colour::ink_body);
-            }
+            // The answer's messages about the whole file or about a field the document lacks.
             for (const EditorMessage& m : st.messages) {
               if (m.field.empty() || doc.field(m.field) == nullptr) {
                 y += para((m.error ? "Error: " : "Warning: ") + m.words, TypeRole::ui_sm, ix, iw,
@@ -9726,9 +9742,27 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   below(hits_[h].rect);
                   below(hits_[h].reach);
                 }
+                if (edit_.id.rfind(eid + "/", 0) == 0) {
+                  below(edit_box_);  // the field typed into, likewise: a press on Save is Save's
+                }
               }
-              const float state_y = !editable ? bar.y : one_row ? bar.y + bar_pad + std::round((button_h - small) / 2)
-                                                                : bar.y + bar_pad;
+              const float after_bar = y;
+              stop_pinned = held && bar.y >= page_area.y;
+              const bool focus_before = c.focus_found;
+              if (st.conflict) {
+                const Rect band{ix, bar.y, iw, band_h};
+                c.fill(band, Colour::rot_fill, rr);
+                y = band.y + std::round(7 * s) + std::round(std::max(0.0f, button_h - body_lh) / 2);
+                para(conflict, TypeRole::ui, band.x + std::round(12 * s), conflict_w, Colour::ink_hi);
+                button(band.right() - reload_w - std::round(7 * s), band.y + std::round(7 * s), reload, 0, "reload", false);
+              }
+              if (answered) {
+                y = bar.bottom() - answer_h;
+                para(st.top, TypeRole::ui_sm, ix, iw, errors ? Colour::rot : Colour::ink_body);
+              }
+              y = after_bar;
+              const float line_top = bar.y + row_top;
+              const float state_y = editable && one_row ? line_top + std::round((button_h - small) / 2) : line_top;
               const float state_room = one_row ? iw - bar_buttons_w : iw;
               float sx = ix;
               if (!doc.state_word.empty()) {
@@ -9750,11 +9784,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (st.dirty()) {
                 c.text(unsaved, TypeRole::ui_sm, sx, state_y, unsaved_w, Colour::ember, alpha);
               }
-              stop_pinned = held && bar.y >= page_area.y;
-              const bool focus_before = c.focus_found;
               float bx = one_row && stated ? ix + iw - bar_buttons_w : ix;
               for (const BarButton& b_of : bar_buttons) {
-                bx += button(bx, bar.bottom() - bar_pad - button_h, b_of.words, b_of.tone, b_of.rest, false) + gap;
+                bx += button(bx, bar.bottom() - answer_h - bar_pad - button_h, b_of.words, b_of.tone, b_of.rest, false) + gap;
               }
               if (c.focus_found && !focus_before) {
                 focus_pinned = stop_pinned;
@@ -10328,11 +10360,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               // Lines to read, with nothing on them to press, so lower than a row of controls (D419). Four facts or more,
               // each short, stand in two columns where the card has the room, read across, as the browser's.
               const float fact_h = std::round(32 * s);
-              const auto fits = [&](const Json* item) {
-                return count_chars(words(*item, "label")) <= 24 && count_chars(words(*item, "value")) <= 32;
+              const float col_gap = std::round(32 * s);
+              const float col_w = std::floor((inner_w - col_gap) / 2);
+              const auto fits = [&](const Json* item) {  // and none cut in its half
+                const std::string label = words(*item, "label");
+                const std::string value = words(*item, "value");
+                return count_chars(label) <= 24 && count_chars(value) <= 32 &&
+                       c.width(label, TypeRole::ui) <= col_w * 2 / 5 - std::round(12 * s) &&
+                       c.width(value, TypeRole::ui_sm) <= col_w * 3 / 5;
               };
-              if (const float col_gap = std::round(32 * s), col_w = std::floor((inner_w - col_gap) / 2);
-                  !checks && rows.size() >= 4 && col_w >= 416 * s && std::all_of(rows.begin(), rows.end(), fits)) {
+              if (!checks && rows.size() >= 4 && col_w >= 416 * s && std::all_of(rows.begin(), rows.end(), fits)) {
                 for (std::size_t k = 0; k < rows.size(); ++k) {
                   const float x = inner_x + (k % 2 == 0 ? 0.0f : col_w + col_gap);
                   c.line(x, y, col_w, Colour::rule);
@@ -10417,7 +10454,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               } else if (!text_columns.empty() && !block.page &&
                          !(block.row_secret && column["id"] == block.row_secret->column) &&
                          std::none_of((*table)["rows"].begin(), (*table)["rows"].end(), [&](const Json& line) {
-                           return line.is_object() && !cell_words(line, column["id"].get<std::string>()).empty();
+                           return line.is_object() && (!cell_words(line, column["id"].get<std::string>()).empty() ||
+                                                       !tag_words(line, column).empty());
                          })) {
                 // A column none of whose rows has a word is not drawn (D419): its label alone would say that something
                 // is missing. A page's rows come some at a time, so there every column stays.
@@ -10890,10 +10928,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (slotted) {
                 // Each cell in its column's slot, within this row's own controls; an empty one leaves its slot empty.
                 for (std::size_t k = 1; k < cells.size(); ++k) {
-                  if (!cells[k].empty() && slot_room(k) > 0) {
+                  const std::string tag = tag_of(line, text_columns[k]);  // it may be all the cell has
+                  if ((!cells[k].empty() || !tag.empty()) && slot_room(k) > 0) {
                     slot_text(cells[k], k, slot_xs[k - 1], cell_y, slot_room(k),
-                              tone_of(line, text_columns[k], "tone").value_or(Colour::ink_body),
-                              tag_of(line, text_columns[k]), tones_of(line, text_columns[k]));
+                              tone_of(line, text_columns[k], "tone").value_or(Colour::ink_body), tag,
+                              tones_of(line, text_columns[k]));
                   }
                 }
               } else {
@@ -10982,10 +11021,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                     const float cell_y = at.y + std::round((table_row_h - line_height(TypeRole::ui_sm, s)) / 2);
                     for (std::size_t k = 1; slotted && k < cells.size(); ++k) {
                       const float w = std::min(slot_ws[k - 1] - slot_gap(k), limit - slot_xs[k - 1]);
-                      if (!cells[k].empty() && w > 0) {
+                      const std::string tag = tag_of(held, text_columns[k]);
+                      if ((!cells[k].empty() || !tag.empty()) && w > 0) {
                         slot_text(cells[k], k, slot_xs[k - 1], cell_y, w,
-                                  tone_of(held, text_columns[k], "tone").value_or(Colour::ink_body),
-                                  tag_of(held, text_columns[k]), tones_of(held, text_columns[k]));
+                                  tone_of(held, text_columns[k], "tone").value_or(Colour::ink_body), tag,
+                                  tones_of(held, text_columns[k]));
                       }
                     }
                     if (!slotted) {
@@ -11129,26 +11169,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             for (const auto& [words, chosen] : segments) {
               segment_need.push_back(std::ceil(c.width(words, TypeRole::ui_sm)) + std::round(8 * s));
             }
-            // Segments take the room of their words, in a row that has it (D421); every other control its column.
-            float own_w = control_w;
-            if (!segments.empty()) {
-              float words_w = 0;
-              for (const float need : segment_need) {
-                words_w += need + std::round(16 * s);
-              }
-              const float most = content_w - 2 * card_pad - c.width(st.label, TypeRole::ui) - std::round(60 * s);
-              own_w = std::max(control_w, std::min(words_w, most));
-            }
-            const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
-            const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
-            const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines + refusal_lines) +
-                                std::max(0.0f, segments_h - std::round(30 * s));
-            const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, row_h + std::round(extra)};
-            if (hovered(row)) {
-              c.fill(row, Colour::tint_hover);
-            }
-            c.line(row.x, row.y, row.w, Colour::rule);
-            const std::uint8_t alpha = st.locked || greyed(st) ? 128 : 255;  // locked, or greyed by its space (D188)
             // A shortcut row: its home's control, and its link before it (D189).
             std::string link;
             float link_w = 0;
@@ -11161,6 +11181,44 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
               link_w = c.width(link, TypeRole::ui_sm);
             }
+            const std::uint8_t alpha = st.locked || greyed(st) ? 128 : 255;  // locked, or greyed by its space (D188)
+            // Faint words after the label, one after another as the browser's row line has them: what an inherit
+            // resolves to with its source (D163), the availability badge, and on a setting's own row its effect timing
+            // (§4.7, D333).
+            std::array<std::pair<std::string, std::uint8_t>, 3> faint{};
+            if (const auto inherited = inherited_.find(key);
+                st.type == SettingType::tri_state && v == "inherit" && inherited != inherited_.end()) {
+              faint[0] = {(inherited->second.on ? "On, from " : "Off, from ") + inherited->second.source, alpha};
+            }
+            faint[1] = {availability_badge(st), std::uint8_t{255}};
+            if (!shortcut) {
+              faint[2] = {std::string(effect_words(st)), alpha};
+            }
+            // Segments take the room of their words, in a row that has it beside its own (D421); every other control its
+            // column.
+            float own_w = control_w;
+            if (!segments.empty()) {
+              float words_w = 0;
+              for (const float need : segment_need) {
+                words_w += need + std::round(16 * s);
+              }
+              float beside = c.width(st.label, TypeRole::ui) + std::round(60 * s) +
+                             (link.empty() ? 0.0f : link_w + std::round(24 * s));
+              for (const auto& [words, ink] : faint) {
+                beside += words.empty() ? 0.0f : c.width(words, TypeRole::ui_sm) + std::round(12 * s);
+              }
+              const float most = content_w - 2 * card_pad - beside;
+              own_w = std::max(control_w, std::min(words_w, most));
+            }
+            const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
+            const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
+            const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines + refusal_lines) +
+                                std::max(0.0f, segments_h - std::round(30 * s));
+            const Rect row{x0 + card_pad, y, content_w - 2 * card_pad, row_h + std::round(extra)};
+            if (hovered(row)) {
+              c.fill(row, Colour::tint_hover);
+            }
+            c.line(row.x, row.y, row.w, Colour::rule);
             Rect track_rect{};
             std::size_t segment_count = 0;
             Rect value_rect{};  // a slider's value, where a press types one (D266)
@@ -11174,27 +11232,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float label_w = c.text(st.label, TypeRole::ui, row.x, label_y,
                                          row.w - own_w - std::round(24 * s) - (shortcut ? link_w + std::round(24 * s) : 0),
                                          Colour::ink_hi, alpha);
-            // Faint words after the label, one after another as the browser's row line has them: what an inherit
-            // resolves to, the availability badge, and on a setting's own row its effect timing (§4.7, D333).
             float after = row.x + label_w + std::round(12 * s);
             const float line_end = row.right() - own_w - std::round(36 * s);
-            const auto faint = [&](std::string_view words, std::uint8_t a) {
-              if (after < line_end) {
+            for (const auto& [words, ink] : faint) {
+              if (!words.empty() && after < line_end) {
                 after += c.text(words, TypeRole::ui_sm, after, label_y + std::round(2 * s), line_end - after,
-                                Colour::ink_faint, a) +
+                                Colour::ink_faint, ink) +
                          std::round(12 * s);
               }
-            };
-            const auto inherited = inherited_.find(key);
-            if (st.type == SettingType::tri_state && v == "inherit" && inherited != inherited_.end()) {
-              // What the chain resolves to, faint, with its source (D163).
-              faint((inherited->second.on ? "On, from " : "Off, from ") + inherited->second.source, alpha);
-            }
-            if (const std::string badge = availability_badge(st); !badge.empty()) {
-              faint(badge, 255);
-            }
-            if (const std::string_view effect = effect_words(st); !shortcut && !effect.empty()) {
-              faint(effect, alpha);
             }
             float line_y = y + row_h + std::max(0.0f, segments_h - std::round(30 * s)) - std::round(8 * s);
             if (focused_row) {
@@ -11238,8 +11283,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float inset = std::round(12 * s);
               const bool typing = edit_.kind == EditKind::setting && edit_.id == key;
               // Its value, or while typed into (D266) GraceUI's field in its place, wider, the track shorter for it.
-              const bool long_words = st.unit == "s" && st.max_.value_or(0) >= 120;  // "2 min 30 s" (D421)
-              const float value_w = std::round((typing ? 96 : long_words ? 92 : 64) * s);
+              const float widest = c.width(widest_number(st), TypeRole::num) + std::round(8 * s);  // "2 min 30 s" (D421)
+              const float value_w = typing ? std::round(96 * s) : std::max(std::round(64 * s), std::ceil(widest));
               if (typing) {
                 const Rect box{col.right() - inset - value_w, y + std::round((row_h - 28 * s) / 2), value_w,
                                std::round(28 * s)};

@@ -53,8 +53,8 @@ A table's body has its `columns` and its `rows`:
     choose the tone, for only you know what is slow; say it in the words too, for not everybody sees a colour (1.33,
     D400).
 - Each row is an object of its members.
-- A column that no row has a word in is not drawn, but the first, a switch's and a row secret's; a table read a page at
-  a time keeps all of them (0.2.157, D419).
+- A column that no row has a word or a tag in is not drawn, but the one that names the row, a switch's and a row
+  secret's; a table read a page at a time keeps all of them (0.2.157, D419).
 - Put the columns most important first. On a narrow screen (a Steam Deck, a narrow browser window) a table's last
   plain columns move into each row's drawer while a column would be narrower than 96 px. The first column, a switch's
   and a row secret's stay (GraceUI 0.2.104, D327).

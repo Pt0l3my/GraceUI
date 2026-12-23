@@ -22,6 +22,10 @@ int grid_decimals(const protocol::Setting& s);
 // minutes up as "10 min", "2 min 30 s" or "1 h 30 min" (D421).
 std::string format_number(const protocol::Setting& s, double n);
 
+// The widest format_number may write for a value of this setting, for the room a slider's value takes: its bounds', or
+// for a time in minutes and hours every part it may have at two digits ("1 h 59 min 59 s").
+std::string widest_number(const protocol::Setting& s);
+
 // The text a slider's field opens with: the value at its grid's decimals, without its unit ("1.25").
 std::string plain_number(const protocol::Setting& s, double n);
 

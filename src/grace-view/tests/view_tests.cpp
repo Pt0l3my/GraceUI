@@ -6277,6 +6277,180 @@ TEST_CASE("an editor's buttons stay at the page's top while its fields are read 
   CHECK(view.scroll() == read);  // in sight where it is: the page does not go back to it
 }
 
+TEST_CASE("an editor's bar under a press (D424): a choice's words change nothing, a question moves no button, Save over a "
+          "field being typed in, and what comes back is read in the bar") {
+  PageView view = notes_view();
+  Json note{{"target", "harbour-mouth"}, {"rev", 2}, {"fields", Json::array()}};
+  note["state"] = Json{{"word", "Saved"}, {"tone", "moss"}, {"line", "Everybody who passes the lamp reads it"}};
+  const Json choice = Json::parse(R"({"kind": "choice", "nullable": true, "value": null, "reference": "On",
+      "reference_label": "As shipped", "choices": [{"value": "on", "label": "On"}, {"value": "off", "label": "Off"}]})");
+  for (int i = 0; i < 30; ++i) {
+    Json field = i % 5 == 4 ? Json{{"kind", "prose"}, {"value", std::string(900, 'w') + " and more"}} : choice;
+    field["id"] = "f" + std::to_string(i);
+    field["label"] = "Field " + std::to_string(i);
+    note["fields"].push_back(field);
+  }
+  view.set_topic("lantern.note/harbour-mouth", note);
+  DisplayList list;
+  float width = 1920;
+  const auto lay = [&] { view.layout(Viewport{width, 1080, 1.25f}, test::fonts(), list); };
+  const auto stop = [&](const std::string& rest) { return "editor:your_notes/0/" + rest; };
+  const auto click = [&](const Rect& r) {
+    view.pointer(Pointer{Pointer::Kind::press, r.x + 6, r.y + r.h / 2});
+    const Action a = view.pointer(Pointer{Pointer::Kind::release, r.x + 6, r.y + r.h / 2});
+    lay();
+    return a;
+  };
+  lay();
+  // A press on its words takes the focus there and changes nothing; one on its well does.
+  click(view.bounds_of(stop("f/f0")).row);
+  CHECK(view.focused() == stop("f/f0"));
+  CHECK_FALSE(note_state(view).dirty());
+  click(view.bounds_of(stop("f/f0")).control);
+  CHECK(note_state(view).dirty());
+  // Reset all asks: whatever the room, nothing under it moves, and the second press finds it where it was.
+  for (const float w : {1100.0f, 1280.0f, 1366.0f, 1600.0f, 1920.0f, 2560.0f}) {
+    CAPTURE(w);
+    width = w;
+    lay();
+    const Rect reset = view.bounds_of(stop("reset")).row;
+    const Rect field = view.bounds_of(stop("f/f1")).row;
+    const Rect at{reset.right() - 20, reset.y, 12, reset.h};
+    click(at);
+    lay();
+    CHECK(item_with(list, "Press again to confirm") != nullptr);
+    const Rect asks = view.bounds_of(stop("reset")).row;
+    CHECK(asks.y == reset.y);
+    CHECK((asks.x <= at.x && at.x < asks.right()));
+    CHECK(view.bounds_of(stop("f/f1")).row.y == field.y);
+    click(view.bounds_of(stop("f/f1")).row);  // let go of
+    CHECK(item_with(list, "Press again to confirm") == nullptr);
+  }
+  width = 1920;
+  lay();
+  // A long field typed in under the bar: a press on Save is Save's.
+  REQUIRE(move_to(view, stop("f/f14")));
+  lay();
+  press(view, Key::activate);
+  lay();
+  REQUIRE(view.editing());
+  for (int i = 0; i < 40 && view.edit_box().y > view.bounds_of(stop("save")).row.y; ++i) {
+    view.pointer(Pointer{Pointer::Kind::wheel, 1200, 700, -1});
+    lay();
+  }
+  const Rect save = view.bounds_of(stop("save")).row;
+  CHECK(view.edit_box().y >= save.bottom());
+  CHECK(view.pointer(Pointer{Pointer::Kind::press, save.x + 6, save.y + 6}).kind == Action::Kind::command);
+  CHECK(view.focused() == stop("save"));
+  lay();
+  // What the space answers is read where Save was pressed, a conflict's Reload with it.
+  const float read = view.scroll();
+  REQUIRE(read > 400);
+  grace::protocol::Result no;
+  no.error = grace::protocol::ErrorCode::not_now;
+  no.detail = "The lamp's file is in use.";
+  view.editor_answer(stop("save"), no);
+  lay();
+  const Item* words = item_with(list, "The lamp's file is in use.");
+  REQUIRE(words != nullptr);
+  CHECK((words->rect.y > save.y && words->rect.bottom() < 400));
+  REQUIRE(press(view, Key::activate).kind == Action::Kind::command);
+  no.error = grace::protocol::ErrorCode::conflict;
+  no.detail = "Changed in the other view.";
+  view.editor_answer(stop("save"), no);
+  lay();
+  const Item* changed = item_with(list, "Changed in the other view.");
+  REQUIRE(changed != nullptr);
+  CHECK((changed->rect.y >= 0 && changed->rect.bottom() < 400));
+  const Rect reload = view.bounds_of(stop("reload")).row;
+  CHECK((reload.h > 0 && reload.bottom() <= view.bounds_of(stop("save")).row.y));
+}
+
+TEST_CASE("no words cut for the compact pages' sake: facts in halves, a long time beside its slider, wide segments with a "
+          "link, a column of tags (D419, D421)") {
+  DisplayList list;
+  const auto lay = [&](PageView& view, float w, float h, float s) { view.layout(Viewport{w, h, s}, test::fonts(), list); };
+  PageView lamps = loaded("demo", "demo.lamps");
+  lamps.set_topic("lantern.lamps", many_lamps(3));
+  Json lamp{{"facts", Json{{"items", Json::array()}}}};
+  for (int i = 0; i < 5; ++i) {
+    lamp["facts"]["items"].push_back(Json{{"label", "WWWW conversations " + std::to_string(i) + "kept"}, {"value", "A few"}});
+  }
+  lamps.set_topic("lantern.lamp/lamp-0", lamp);
+  for (const float w : {1366.0f, 1600.0f, 1920.0f, 2560.0f}) {
+    for (const float s : {1.0f, 1.25f, 1.5f}) {
+      CAPTURE(w);
+      CAPTURE(s);
+      lay(lamps, w, 1080, s);
+      CHECK(item_with(list, "WWWW conversations 0kept") != nullptr);
+    }
+  }
+  // A setting in seconds to three hours, and one of four long choices.
+  auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+  auto settings = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings);
+  for (grace::protocol::Setting& one : settings.settings) {
+    if (one.key == "lantern.gap_s") {
+      one.min_ = 10;
+      one.max_ = 10790;
+      one.step = 10;
+      one.unit = "s";
+    } else if (one.key == "lantern.colour") {
+      one.choices = std::vector<grace::protocol::Choice>{};
+      for (const char* label : {"Amber as at dusk", "White as at noon", "Blue as at dawn", "Green as the sea"}) {
+        grace::protocol::Choice choice;
+        choice.value = label;
+        choice.label = label;
+        one.choices->push_back(choice);
+      }
+      one.default_ = "Amber as at dusk";
+      one.effect = grace::protocol::SettingEffect::next_launch;
+    }
+  }
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(pages, settings, why), why);
+  REQUIRE(view.open("demo.behaviour"));
+  for (const float w : {1280.0f, 1366.0f, 1920.0f}) {
+    CAPTURE(w);
+    lay(view, w, 1080, 1.25f);
+    CHECK(item_with(list, "At the next launch") != nullptr);
+    CHECK(item_with(list, "Flame colour") != nullptr);
+  }
+  press(view, Key::next_tab);
+  view.set_values(Json{{"lantern.gap_s", 7190}});
+  for (const float w : {1280.0f, 1366.0f, 1920.0f}) {
+    CAPTURE(w);
+    lay(view, w, 1080, 1.25f);
+    const Item* time = item_with(list, "1 h 59 min 50 s");
+    REQUIRE(time != nullptr);
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::circle && item.colour == grace::tokens::Colour::gold_hi && item.rect.y < time->rect.bottom() &&
+          item.rect.bottom() > time->rect.y) {
+        CHECK(item.rect.right() <= time->rect.x);
+      }
+    }
+  }
+  view.set_values(Json{{"lantern.gap_s", 10790}});
+  lay(view, 1920, 1080, 1.25f);
+  CHECK(item_with(list, "2 h 59 min 50 s") != nullptr);
+  REQUIRE(view.open("demo.overview"));
+  // A column whose cells are tags alone is a column with words.
+  Json keepers = kKeepers;
+  for (Json& column : keepers["columns"]) {
+    if (column["id"] == "post") {
+      column["tag"] = "rank";
+    }
+  }
+  for (Json& row : keepers["rows"]) {
+    row["post"] = "";
+    row["rank"] = "Warden";
+  }
+  REQUIRE(view.open("demo.keepers"));
+  view.set_topic("lantern.keepers", keepers);
+  lay(view, 1920, 1080, 1.25f);
+  CHECK(item_with(list, "Warden") != nullptr);
+}
+
 TEST_CASE("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end (D417)") {
   PageView view = loaded("demo", "demo.log");
   Json report = kReport;

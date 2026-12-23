@@ -5,7 +5,7 @@
 // messages show under their fields in its own words; a stale save shows the conflict and Reload; a draft shows beside
 // each field it fills. Prose is one paragraph: a line break typed or pasted is a space (G38 (3)). Every string is text,
 // never markup (D81).
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import type { Json, JsonObject, PageBlock } from "../protocol.ts";
 import type { Answer } from "../transport/transport.ts";
 import { refusalWords } from "../model/session.ts";
@@ -353,6 +353,23 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
       document.querySelector<HTMLElement>(`.editor[data-editor="${CSS.escape(topic ?? "")}"] [data-editor-part=save]`)?.focus();
     }
   }, [refocus, ready, topic]);
+  // How much of the window's top its bar takes while it is held there, for a field come to by a key to stop below it
+  // (D424): the bar wraps in a narrow window, and grows with what the space answers. The page's padding and not the
+  // field's margin, for a text's caret, which a browser brings in sight by itself, knows the first alone.
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!bar) {
+      return undefined;
+    }
+    const page = document.documentElement.style;
+    const sized = new ResizeObserver(() => page.setProperty("scroll-padding-top",
+      getComputedStyle(bar).position === "sticky" ? `${bar.offsetHeight + 8}px` : "0px"));
+    sized.observe(bar);
+    return () => {
+      sized.disconnect();
+      page.removeProperty("scroll-padding-top");
+    };
+  }, [bar]);
   if (!ed || topic === undefined) {
     return null;
   }
@@ -448,50 +465,52 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
   const notesId = domId("editor", key, "notes");
   return (
     <div class="editor" data-editor={topic}>
-      {st.conflict && (
-        <div class="editor__conflict" role="alert">
-          <p>{st.top || "Changed elsewhere since you opened it."}</p>
-          <button type="button" class="button button--secondary button--small" data-editor-part="reload"
-                  data-focus={`editor:${stop}/reload`}
-                  onClick={() => (dirty(st) ? setConfirming(RELOAD) : update(key, cleared))}>Reload</button>
+      {/* Where it stands, its buttons and what the space answered, in reach while its fields are read past (D424). */}
+      <div class="editor__bar" ref={setBar}>
+        {st.conflict && (
+          <div class="editor__conflict" role="alert">
+            <p>{st.top || "Changed elsewhere since you opened it."}</p>
+            <button type="button" class="button button--secondary button--small" data-editor-part="reload"
+                    data-focus={`editor:${stop}/reload`}
+                    onClick={() => (dirty(st) ? setConfirming(RELOAD) : update(key, cleared))}>Reload</button>
+          </div>
+        )}
+        <div class="editor__head">
+          {doc.stateWord !== "" && (
+            <span class="editor__state">
+              <span class={`lamp__dot lamp__dot--${doc.stateTone || "glint"}`} aria-hidden="true" /> {doc.stateWord}
+            </span>
+          )}
+          {doc.stateLine !== "" && <span class="editor__state-line">{doc.stateLine}</span>}
+          {unsaved && <span class="editor__unsaved" role="status">Unsaved changes</span>}
         </div>
-      )}
-      {/* Where it stands and its buttons, in reach while its fields are read past (D424). */}
-      <div class="editor__bar">
-      <div class="editor__head">
-        {doc.stateWord !== "" && (
-          <span class="editor__state">
-            <span class={`lamp__dot lamp__dot--${doc.stateTone || "glint"}`} aria-hidden="true" /> {doc.stateWord}
-          </span>
-        )}
-        {doc.stateLine !== "" && <span class="editor__state-line">{doc.stateLine}</span>}
-        {unsaved && <span class="editor__unsaved" role="status">Unsaved changes</span>}
-      </div>
-      {editable && <div class="editor__actions">
-        <button type="button" class="button button--primary" data-editor-part="save" aria-disabled={inert || undefined}
-                data-focus={`editor:${stop}/save`}
-                aria-busy={running.has("save") || undefined} onClick={() => void save()}>{words("save", "Save")}</button>
-        {ed.check && (
-          <button type="button" class="button button--secondary" data-editor-part="check"
-                  data-focus={`editor:${stop}/check`}
-                  aria-disabled={inert || undefined} onClick={() => void check()}>{words("check", "Check")}</button>
-        )}
-        {ed.restore && (
-          <button type="button" class="button button--secondary" data-editor-part="restore"
-                  data-focus={`editor:${stop}/restore`}
+        {editable && <div class="editor__actions">
+          <button type="button" class="button button--primary button--small" data-editor-part="save"
                   aria-disabled={inert || undefined}
-                  onClick={() => void restore()}>{words("restore", "Restore the previous version")}</button>
+                  data-focus={`editor:${stop}/save`}
+                  aria-busy={running.has("save") || undefined} onClick={() => void save()}>{words("save", "Save")}</button>
+          {ed.check && (
+            <button type="button" class="button button--secondary button--small" data-editor-part="check"
+                    data-focus={`editor:${stop}/check`}
+                    aria-disabled={inert || undefined} onClick={() => void check()}>{words("check", "Check")}</button>
+          )}
+          {ed.restore && (
+            <button type="button" class="button button--secondary button--small" data-editor-part="restore"
+                    data-focus={`editor:${stop}/restore`}
+                    aria-disabled={inert || undefined}
+                    onClick={() => void restore()}>{words("restore", "Restore the previous version")}</button>
+          )}
+          {ed.reset && (
+            <button type="button" class="button button--danger button--small" data-editor-part="reset"
+                    aria-disabled={inert || undefined}
+                    data-focus={`editor:${stop}/reset`}
+                    onClick={() => (inert ? undefined : setConfirming(RESET))}>{words("reset", "Reset all")}</button>
+          )}
+        </div>}
+        {!st.conflict && st.top !== "" && (
+          <p class={errors ? "editor__top editor__top--error" : "editor__top"} role="status">{st.top}</p>
         )}
-        {ed.reset && (
-          <button type="button" class="button button--danger" data-editor-part="reset" aria-disabled={inert || undefined}
-                  data-focus={`editor:${stop}/reset`}
-                  onClick={() => (inert ? undefined : setConfirming(RESET))}>{words("reset", "Reset all")}</button>
-        )}
-      </div>}
       </div>
-      {!st.conflict && st.top !== "" && (
-        <p class={errors ? "editor__top editor__top--error" : "editor__top"} role="status">{st.top}</p>
-      )}
       {fileMessages.length > 0 && (
         <ul class="editor__messages">
           {fileMessages.map((m, i) => (

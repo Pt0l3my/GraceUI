@@ -2826,14 +2826,30 @@ ol.doc__list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8) var(--space-16);
+  justify-content: flex-end;
+  gap: var(--space-8) var(--space-12);
   padding: var(--space-8) 0;
   background: var(--ground-2);
+  border-bottom: var(--size-edge-width) solid var(--rule);
+}
+
+.editor__bar + :is(.editor__draft, .editor__field) {
+  border-top: 0;  /* the bar's own line is there */
+  padding-top: 0;
 }
 
 .editor__bar .editor__head {
-  flex: 1 1 14rem;
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.editor__bar .editor__actions {
+  display: contents;  /* its buttons go beside the state for as long as they fit, so that the bar stays low */
+}
+
+.editor__bar > :is(.editor__conflict, .editor__top) {
+  flex: 1 1 100%;
+  box-sizing: border-box;
 }
 
 .editor__state, .editor__state-line, .editor__help, .editor__reference, .editor__locked, .editor__none,
@@ -2919,10 +2935,6 @@ ol.doc__list {
   gap: var(--space-4);
   padding-top: var(--space-12);
   border-top: 1px solid var(--rule);
-}
-
-.editor__field :is(input, select, textarea, button) {
-  scroll-margin-top: 72px;  /* under its bar */
 }
 
 .editor__words {

@@ -391,9 +391,10 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // A column none of whose rows has a word is not drawn (D419): its label alone would say that something is missing. A
   // page's rows come some at a time, so there every column stays.
   const said = (c: JsonObject) => switchOf(c) !== null || text(c.id) === secretColumn || paged !== undefined ||
-    objects(body.rows).some((row) => (text(row[text(c.id) ?? ""]) ?? "") !== "");
-  const labelled = objects(body.columns).filter((c, i) => text(c.id) !== null && text(c.label) !== null &&
-    (i === 0 || said(c)));
+    objects(body.rows).some((row) => (text(row[text(c.id) ?? ""]) ?? "") !== "" || tagWords(row, c) !== null);
+  const titled = objects(body.columns).filter((c) => text(c.id) !== null && text(c.label) !== null);
+  const rowName = titled.find((c) => switchOf(c) === null && c.drawer !== true);  // a row's own name, words or none
+  const labelled = titled.filter((c) => c === rowName || said(c));
   // A column marked `drawer` shows only in its row's drawer (D256), opened by the row's mark, one a table.
   const allColumns = labelled.filter((c) => c.drawer !== true);
   const [openRow, setOpenRow] = useState<string | null>(null);

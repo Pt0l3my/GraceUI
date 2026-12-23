@@ -206,7 +206,13 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   if (silent) {
     return null;
   }
-  const extras = (actions.length > 0 || status !== null) && (
+  const live = status !== null && (
+    <span class="card__status" role="status">
+      <span class={`lamp__dot lamp__dot--${status.tone}`} aria-hidden="true" />
+      <span>{status.word}</span>
+    </span>
+  );
+  const extras = (actions.length > 0 || (!flow && live)) && (
     <div class={flow ? "card__extras card__extras--foot" : "card__extras"}>
       {actions.map((action) => (
         <button type="button" key={action.id} data-section-action={action.id}
@@ -219,14 +225,10 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
           {action.label}
         </button>
       ))}
-      {status !== null && (
-        <span class="card__status" role="status">
-          <span class={`lamp__dot lamp__dot--${status.tone}`} aria-hidden="true" />
-          <span>{status.word}</span>
-        </span>
-      )}
+      {!flow && live}
     </div>
   );
+  const refused = refusal !== null && <p class="row__refusal" role="alert"><Warning /> {refusal}</p>;
   const name = (
     <span class="card__name">
       <span class="eyebrow" data-focus-label="">{section.title}</span>
@@ -244,9 +246,9 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
             <Chevron open={!collapsed} />
           </button>}
         </h2>
-        {!flow && extras}
+        {flow ? live : extras}
       </div>
-      {refusal !== null && <p class="row__refusal" role="alert"><Warning /> {refusal}</p>}
+      {!flow && refused}
       <ConfirmDialog space={space} action={asking} onClose={() => setAsking(null)} onConfirm={(a) => void act(a)} />
       {section.description !== undefined && <p class="card__desc">{section.description}</p>}
       {!collapsed && (
@@ -267,6 +269,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
             </div>
           )}
           {flow && extras}
+          {flow && refused}
         </div>
       )}
     </section>
