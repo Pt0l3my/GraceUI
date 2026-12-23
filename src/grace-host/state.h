@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cstdint>
 
+#include "grace/abi/serve_only.h"
+
 namespace grace::host {
 
 enum class HostState : std::uint32_t {
@@ -13,6 +15,8 @@ enum class HostState : std::uint32_t {
   hooked = 2,     // the hooks are installed
   failed = 3,     // the init thread gave up; the host stays idle and the game runs untouched
   idle_copy = 4,  // another copy of GraceUI holds the mutex (D72, invariant 18)
+  serving = 5,    // in a process that is not the game: its pages are served, nothing is hooked (D408)
+  stopped = 6,    // stop_serving ended it (D408)
 };
 
 // How the present queue was found (D116).
@@ -27,6 +31,9 @@ enum class QueueMethod : std::uint32_t {
 namespace state {
 
 inline constinit std::atomic<HostState> host{HostState::not_asked};
+// What this process's GraceUI is for (D408): the game's, or serving pages alone.
+inline constinit grace::abi::Purpose purpose{};
+inline bool serve_only() noexcept { return purpose.is_serve_only(); }
 inline constinit std::atomic<std::uint32_t> init_threads_started{0};
 inline constinit std::atomic<std::uint32_t> hook_install_runs{0};
 // The init thread's step (D220), set before each: 1 its fonts, 2 waiting for the game's window, 3 Direct3D bound, 4 the

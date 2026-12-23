@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "graceui.h"
+
 namespace grace::spaces {
 class OwnSpace;
 class Registry;
@@ -40,6 +42,15 @@ void serve() noexcept;
 
 // Whether GraceUI's own thread should wake by itself about once a second: while the server runs (the deadlines).
 bool wants_timer() noexcept;
+
+// The browser view's state for a mod (ABI 1.22, D408), as GraceUI's thread left it at its last wake; any thread.
+void browser_view(GraceUiBrowserView& out) noexcept;
+// stop_serving (D408), from a mod's thread: GraceUI's thread keeps the settings, stops the server and ends its work.
+// GRACEUI_REFUSED in the game and from that thread itself; GRACEUI_FAULT if it did not end in 5 s.
+GraceUiStatus stop() noexcept;
+// GraceUI's thread: whether its serve() took the stop, and the word to whoever waits for it, once its log is written.
+bool stopped() noexcept;
+void tell_stopped() noexcept;
 
 // An anti-cheat found after the first request: a world-state provider's flag, or GraceUI's own module re-check (every
 // 60 s while the server runs). Any thread: the browser view's server stops at GraceUI's next wake and never starts

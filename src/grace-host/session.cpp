@@ -133,8 +133,12 @@ grace::abi::Inactive inactive() noexcept {
   if (notice_only()) {
     return grace::abi::Inactive::anti_cheat;
   }
-  if (state::host.load(std::memory_order_acquire) == HostState::failed) {
+  const HostState host = state::host.load(std::memory_order_acquire);
+  if (host == HostState::failed) {
     return grace::abi::Inactive::host_failed;
+  }
+  if (host == HostState::stopped) {
+    return grace::abi::Inactive::stopped;  // stop_serving's end (D408)
   }
   if (state::render_off.load(std::memory_order_relaxed)) {
     return grace::abi::Inactive::render_dead;
@@ -234,6 +238,7 @@ const char* inactive_name(std::uint32_t reason) noexcept {
     case GRACEUI_INACTIVE_ANTI_CHEAT: return "anti-cheat: notices only";
     case GRACEUI_INACTIVE_HOST_FAILED: return "the overlay could not start";
     case GRACEUI_INACTIVE_RENDER_DEAD: return "the overlay turned itself off";
+    case GRACEUI_INACTIVE_STOPPED: return "it was stopped";
     default: return "inactive";
   }
 }
@@ -282,6 +287,10 @@ bool log_connect_failure() noexcept {
 }  // namespace
 
 bool has_cap(std::string_view name) noexcept {
+  if (state::serve_only()) {  // no game: what is served, and nothing that draws or takes input (D408)
+    return name == GRACEUI_CAP_PAGES || name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_WORLD_STATE ||
+           name == GRACEUI_CAP_WAKE || name == GRACEUI_CAP_LOG || name == GRACEUI_CAP_BROWSER_VIEW;
+  }
   return name == GRACEUI_CAP_NOTICES || name == GRACEUI_CAP_PANELS || name == GRACEUI_CAP_TEXTURES ||
          name == GRACEUI_CAP_FACES || name == GRACEUI_CAP_INPUT || name == GRACEUI_CAP_WORLD_STATE ||
          name == GRACEUI_CAP_HOTKEYS || name == GRACEUI_CAP_PAGES || name == GRACEUI_CAP_HOLDER_EVENTS ||
@@ -291,7 +300,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_PAGE_KEYS || name == GRACEUI_CAP_LOG ||
          name == GRACEUI_CAP_PANEL_BOUNDS || name == GRACEUI_CAP_WINDOWS || name == GRACEUI_CAP_PICTURES ||
          name == GRACEUI_CAP_PICTURE_BYTES || name == GRACEUI_CAP_POINTER ||
-         name == GRACEUI_CAP_OPEN_PAGE || name == GRACEUI_CAP_NOTICE_KEYS;
+         name == GRACEUI_CAP_OPEN_PAGE || name == GRACEUI_CAP_NOTICE_KEYS || name == GRACEUI_CAP_BROWSER_VIEW;
 }
 
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept {
@@ -390,6 +399,9 @@ GraceUiStatus notice(GraceUiConsumer consumer, std::uint32_t tone, std::uint32_t
   const grace::abi::Inactive inactive = session::inactive();
   if (inactive != grace::abi::Inactive::none && inactive != grace::abi::Inactive::anti_cheat) {
     return GRACEUI_INACTIVE;  // nothing can be drawn this session; in the notice-only mode notices still show (D88)
+  }
+  if (state::serve_only()) {
+    return GRACEUI_INACTIVE;  // no game to draw one over (D408)
   }
   if (!text.empty()) {
     // A quiet mod's notice (G32, D181): accepted as any other, so the mod learns nothing, but kept in the Mods page's

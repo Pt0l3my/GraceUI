@@ -42,6 +42,114 @@ bool OwnSpace::load(std::string& why) {
   return true;
 }
 
+namespace {
+
+// What a process that is not the game has no use for (D408): the page of the hotkeys, with the menu's key, and the
+// section of other devices, with its switch; their topics, and their commands with the desktop's, which are refused.
+constexpr std::string_view kGamePage = "graceui.hotkeys";
+constexpr std::string_view kGameSection = "other-devices";
+constexpr std::string_view kGameTopics[] = {"graceui.hotkeys", "graceui.devices"};
+constexpr std::string_view kGameCommands[] = {"dashboard.pair", "dashboard.forget_device", "hotkeys.key",
+                                              "hotkeys.chord",  "hotkeys.reset",           "hotkeys.reset_all",
+                                              "desktop.reset_places"};
+constexpr std::string_view kGameSettings[] = {"hotkeys.menu", "dashboard.lan"};
+
+}  // namespace
+
+void OwnSpace::without_game() {
+  with_game_ = false;
+  std::erase_if(pages_.pages, [](const protocol::Page& page) { return page.id == kGamePage; });
+  for (protocol::Category& category : pages_.categories) {
+    std::erase(category.pages, kGamePage);
+  }
+  const auto games = [](const std::string& command) {
+    return std::find(std::begin(kGameCommands), std::end(kGameCommands), command) != std::end(kGameCommands);
+  };
+  for (protocol::Page& page : pages_.pages) {
+    std::erase(page.related, kGamePage);
+    if (!page.sections) {
+      continue;
+    }
+    std::erase_if(*page.sections, [](const protocol::PageSection& section) { return section.id == kGameSection; });
+    for (protocol::PageSection& section : *page.sections) {
+      if (section.actions) {
+        std::erase_if(*section.actions, [&](const protocol::PageAction& action) { return games(action.command); });
+        if (section.actions->empty()) {
+          section.actions.reset();
+        }
+      }
+    }
+  }
+  std::erase_if(pages_.topics, [](const protocol::TopicInfo& topic) {
+    return std::find(std::begin(kGameTopics), std::end(kGameTopics), topic.id) != std::end(kGameTopics);
+  });
+  std::erase_if(pages_.commands, games);
+  if (pages_.sensitive_commands) {
+    std::erase_if(*pages_.sensitive_commands, games);
+  }
+  std::erase_if(settings_.settings, [](const protocol::Setting& setting) {
+    return std::find(std::begin(kGameSettings), std::end(kGameSettings), setting.key) != std::end(kGameSettings);
+  });
+}
+
+std::vector<std::pair<std::string, std::optional<protocol::Json>>> saved_changes(const protocol::Json& base,
+                                                                                 const protocol::Json& ours,
+                                                                                 const protocol::Json& theirs) {
+  std::vector<std::pair<std::string, std::optional<protocol::Json>>> out;
+  if (!base.is_object() || !ours.is_object() || !theirs.is_object()) {
+    return out;
+  }
+  const auto same = [](const protocol::Json& a, const protocol::Json& b, const std::string& key) {
+    const auto x = a.find(key);
+    const auto y = b.find(key);
+    return (x == a.end()) == (y == b.end()) && (x == a.end() || *x == *y);
+  };
+  for (const auto& [key, value] : theirs.items()) {
+    if (!same(base, theirs, key) && same(base, ours, key)) {
+      out.emplace_back(key, value);
+    }
+  }
+  for (const auto& [key, value] : base.items()) {
+    if (!theirs.contains(key) && same(base, ours, key)) {
+      out.emplace_back(key, std::nullopt);
+    }
+  }
+  return out;
+}
+
+std::vector<std::pair<std::string, bool>> id_changes(const std::vector<std::string>& base,
+                                                     const std::vector<std::string>& ours,
+                                                     const std::vector<std::string>& theirs) {
+  const auto in = [](const std::vector<std::string>& list, const std::string& id) {
+    return std::find(list.begin(), list.end(), id) != list.end();
+  };
+  std::vector<std::pair<std::string, bool>> out;
+  for (const std::string& id : theirs) {
+    if (!in(base, id) && !in(ours, id)) {
+      out.emplace_back(id, true);
+    }
+  }
+  for (const std::string& id : base) {
+    if (!in(theirs, id) && in(ours, id)) {
+      out.emplace_back(id, false);
+    }
+  }
+  return out;
+}
+
+std::size_t OwnSpace::take_saved(const protocol::Json& base, const protocol::Json& theirs) {
+  std::size_t taken = 0;
+  for (auto& [key, value] : saved_changes(base, saved_settings(), theirs)) {
+    protocol::Cmd command;
+    command.space = pages_.space;
+    command.name = value ? "settings.set" : "settings.reset";
+    command.args = value ? protocol::Json::object({{"key", key}, {"value", std::move(*value)}})
+                         : protocol::Json::object({{"scope", "key"}, {"target", key}, {"confirm", true}});
+    taken += apply_any(command).ok ? 1 : 0;
+  }
+  return taken;
+}
+
 bool OwnSpace::declared_command(std::string_view name) const {
   for (const std::string& command : pages_.commands) {
     if (command == name) {
@@ -62,6 +170,36 @@ pages::Outcome OwnSpace::apply(const protocol::Cmd& command) {
     refused.detail = "Not available in this version.";
     return refused;
   }
+  if (with_game_) {
+    return apply_any(command);
+  }
+  // A setting only the game has is not among those shown, so it is no view's to change, by itself or with its page or
+  // all the others (D408).
+  for (const char* named : {"key", "target"}) {
+    if (command.args.is_object() && command.args.contains(named) && command.args[named].is_string() &&
+        std::find(std::begin(kGameSettings), std::end(kGameSettings), command.args[named].get_ref<const std::string&>()) !=
+            std::end(kGameSettings)) {
+      pages::Outcome refused;
+      refused.error = protocol::ErrorCode::unknown_key;
+      refused.detail = "This setting is changed in the game.";
+      return refused;
+    }
+  }
+  std::vector<std::pair<std::string_view, protocol::Json>> held;
+  for (const std::string_view key : kGameSettings) {
+    held.emplace_back(key, store_.held(key));
+  }
+  pages::Outcome outcome = apply_any(command);
+  for (auto& [key, value] : held) {
+    if (store_.held(key) != value) {
+      store_.set(key, value);
+      std::erase(outcome.changed, key);
+    }
+  }
+  return outcome;
+}
+
+pages::Outcome OwnSpace::apply_any(const protocol::Cmd& command) {
   if (command.name == "settings.set" && hooks_.check) {
     if (std::optional<pages::Outcome> refused = hooks_.check(command); refused.has_value()) {
       return *refused;
@@ -184,6 +322,12 @@ protocol::SettingsBody OwnSpace::settings_body() const {
   body.description = settings_.settings;
   body.values = store_.values();
   body.changed = store_.changed();
+  if (!with_game_) {
+    for (const std::string_view key : kGameSettings) {
+      body.values.erase(std::string(key));
+      std::erase(body.changed, key);
+    }
+  }
   return body;
 }
 

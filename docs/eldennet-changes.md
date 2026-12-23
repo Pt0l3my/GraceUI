@@ -3248,5 +3248,30 @@ past one frame. Your K39 is built too: the scoped graph.
 - **A list of small records** (your K453, point 5). The editor's `list` has it, where the second field is a choice: an
   item is `{text, choice, key, locked}`, the choices given in `choices` or by `choices_from`, `max_items` the limit,
   add and remove its own. A third field, or a second that is typed, it has not: put that to GraceUI as a proposal.
-- **The dashboard's program** (your K453 and K454, the owner's answer to O232). GraceUI's part is the next release's.
+- **The dashboard's program** (your K453 and K454, the owner's answer to O232). GraceUI's part is §183's.
 - ABI 1.21 and protocol 1.33 are unchanged.
+
+## 183. The dashboard with the game closed (2026-12-23, D408; 0.2.152, protocol 1.33, ABI 1.22)
+
+What your proposal 0014 §9 asks, after the owner's answer to O232, in the shape of your K454.
+
+- **The program** calls one export, `GraceUI_ServeOnly`, after it has loaded `graceui.dll` by its full path and before
+  it loads `eldennet.dll`. `GRACEUI_OK`; `GRACEUI_TOO_LATE` if a table was asked for already; `GRACEUI_REFUSED` in
+  `eldenring.exe` and `start_protected_game.exe`. Its type is `GraceUiServeOnlyFn`, a function of no arguments that
+  answers a `uint32_t`, if you would rather not carry the header there.
+- **`eldennet.dll`** then connects and registers as in the game. `has_cap` names `pages`, `tiles`, `world-state`,
+  `wake`, `log` and `browser-view`; every other slot answers `GRACEUI_INACTIVE`. Pictures already taken are served, and
+  `forget_pictures` works.
+- **`browser_view`** (cap `browser-view`), in the game too: `port`, `tabs`, `idle_ms` and `serve_only`. Ask it as often
+  as you like; its numbers are at most a second old. A tab is one of this PC's: a phone on the home network could not
+  follow to the program, which serves on loopback alone.
+- **`stop_serving`**, from `eldennet.dll`'s last step: the port is free as it returns, and GraceUI writes no file and
+  calls nothing after it. Then end the process; there is nothing to unload.
+- **GraceUI's pages there** are without Hotkeys and Other devices. "Browser view" switched off for the game does not
+  stop the program.
+- **The settings file** is the game's. A setting changed in the closed dashboard as the game starts is taken by the game
+  once it has the address, unless the player changed the same one in the game meanwhile.
+- **The log** is `graceui-dashboard.log` beside the game's.
+- A held port is tried every 5 s from the start, so four times in the 20 s your program waits.
+- Protocol 1.33 is unchanged. An older GraceUI has no such export: `GetProcAddress` answers null, and your program says
+  that GraceUI is too old.

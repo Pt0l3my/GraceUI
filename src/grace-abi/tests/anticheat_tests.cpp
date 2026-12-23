@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include "grace/abi/anticheat.h"
+#include "grace/abi/serve_only.h"
 
 using namespace grace::abi;
 
@@ -56,3 +57,28 @@ TEST_CASE("a list refused is asked for again for 200 ms, and no longer (D401)") 
 
 static_assert(anti_cheat_module(u"EasyAntiCheat_EOS.dll"));
 static_assert(!anti_cheat_parent(u"eldenring.exe"));
+
+TEST_CASE("the game's own programs, by a file's name alone and in any case (D408)") {
+  using grace::abi::game_program;
+  CHECK(game_program(u"eldenring.exe"));
+  CHECK(game_program(u"EldenRing.EXE"));
+  CHECK(game_program(u"start_protected_game.exe"));
+  CHECK_FALSE(game_program(u"eldenring.exe.bak"));
+  CHECK_FALSE(game_program(u"eldenring"));
+  CHECK_FALSE(game_program(u"example-dashboard.exe"));
+  CHECK_FALSE(game_program(u""));
+}
+
+TEST_CASE("what a process's GraceUI is for is chosen once: before the first request, or by it (D408)") {
+  grace::abi::Purpose game;
+  CHECK_FALSE(game.is_serve_only());
+  game.requested();
+  CHECK_FALSE(game.serve_only());  // too late
+  CHECK_FALSE(game.is_serve_only());
+  grace::abi::Purpose alone;
+  CHECK(alone.serve_only());
+  CHECK(alone.serve_only());  // again, the same
+  alone.requested();
+  CHECK(alone.is_serve_only());
+  CHECK(alone.serve_only());
+}

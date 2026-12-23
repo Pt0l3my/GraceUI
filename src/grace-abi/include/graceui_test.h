@@ -38,7 +38,9 @@ enum {
   GRACEUI_TEST_HOST_STARTED = 1,    /* this copy holds the mutex; its init thread runs */
   GRACEUI_TEST_HOST_HOOKED = 2,     /* the hooks are installed */
   GRACEUI_TEST_HOST_FAILED = 3,     /* the init thread gave up (no window, no vtables, a hook refused) */
-  GRACEUI_TEST_HOST_IDLE_COPY = 4   /* another copy holds the mutex: this one idles (D72) */
+  GRACEUI_TEST_HOST_IDLE_COPY = 4,  /* another copy holds the mutex: this one idles (D72) */
+  GRACEUI_TEST_HOST_SERVING = 5,    /* not the game's process: its pages served, nothing hooked (D408) */
+  GRACEUI_TEST_HOST_STOPPED = 6     /* stop_serving ended it (D408) */
 };
 
 /* How the present queue was found (D116). */

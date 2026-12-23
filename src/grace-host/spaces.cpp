@@ -37,6 +37,7 @@
 #include "input.h"
 #include "log.h"
 #include "session.h"
+#include "state.h"
 #include "steam.h"
 #include "wake.h"
 
@@ -76,6 +77,21 @@ constinit std::atomic<std::int64_t> g_deck_since_ms{0};
 constexpr std::int64_t kDeckWaitMs = 120000;  // Steam not started in two minutes: the environment's word alone
 constinit std::atomic<bool> g_running{false};
 constinit std::atomic<std::uint32_t> g_port{0};
+// What browser_view answers (D408): written by GraceUI's thread at each wake.
+constinit std::atomic<std::uint32_t> g_tabs{0};
+constinit std::atomic<std::int64_t> g_tab_left_ms{0};  // when the last one left, 0 while none has
+// stop_serving (D408).
+constexpr DWORD kStopWaitMs = 5000;
+constinit std::atomic<bool> g_stop_asked{false};
+constinit std::atomic<bool> g_stopped{false};
+constinit std::atomic<HANDLE> g_stopped_event{nullptr};  // never closed
+constinit std::atomic<DWORD> g_thread{0};                // GraceUI's own thread
+// What user\settings.json held when this process last read or wrote it (D408): another may write it meanwhile.
+constinit std::string* g_file_text = nullptr;       // GraceUI's thread
+constinit protocol::Json* g_file_values = nullptr;  // its "values"
+constinit std::vector<std::string>* g_file_quiet = nullptr;
+constinit std::vector<std::string>* g_file_pictures = nullptr;
+constinit bool g_no_game_yet = false;  // no game has run with this folder: its first still asks about a Deck (G6)
 // An anti-cheat found after the first request (§7.2 item 1, D81): the server is closed for the rest of the session.
 constinit std::atomic<bool> g_closed{false};
 constinit std::int64_t g_next_recheck_ms = 0;  // GraceUI's thread: the next module re-check, while the server runs
@@ -141,9 +157,10 @@ void server_log(grace::serve::LogLevel, std::string_view line) {
 }
 
 bool wanted(const grace::spaces::OwnSpace& own) {
+  // With no game (D408) the player has started a program for these pages: the switch is about the game's.
   const protocol::Json& enabled = own.store().held("dashboard.enabled");
   return !session::notice_only() && !g_closed.load(std::memory_order_acquire) && registry().wants_browser() &&
-         enabled.is_boolean() && enabled.get<bool>();
+         (state::serve_only() || (enabled.is_boolean() && enabled.get<bool>()));
 }
 
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -343,14 +360,112 @@ void apply_kept_to_registered() {
   wake::signal_owners(input::hotkeys().changed_owners());
 }
 
+// A first run, whose Menu size a Steam Deck sets (G6, D289); with no game (D408), left for the game's own first.
+void first_run() {
+  if (state::serve_only()) {
+    g_no_game_yet = true;
+    return;
+  }
+  g_first_run.store(true, std::memory_order_relaxed);
+  g_deck_since_ms.store(steady_ms(), std::memory_order_relaxed);
+  g_deck_check.store(1, std::memory_order_release);
+}
+
+// The ids a settings file lists under `name`, those a connect would take.
+std::vector<std::string> ids_in(const protocol::Json& file, const char* name) {
+  std::vector<std::string> ids;
+  if (const auto found = file.find(name); found != file.end() && found->is_array()) {
+    for (const protocol::Json& id : *found) {
+      if (id.is_string() && grace::abi::valid_id(id.get_ref<const std::string&>())) {
+        ids.push_back(id.get<std::string>());
+      }
+    }
+  }
+  return ids;
+}
+
+// What the file holds, known: its text and the parts another process may change (D408).
+void know_file(std::string text, const protocol::Json& file) {
+  if (g_file_text == nullptr) {
+    g_file_text = new std::string();
+    g_file_values = new protocol::Json(protocol::Json::object());
+    g_file_quiet = new std::vector<std::string>();
+    g_file_pictures = new std::vector<std::string>();
+  }
+  *g_file_values = file.contains("values") && file["values"].is_object() ? file["values"] : protocol::Json::object();
+  *g_file_quiet = ids_in(file, "quiet_mods");
+  *g_file_pictures = ids_in(file, "pictures_off");
+  *g_file_text = std::move(text);
+}
+
+// The file as it is now, if it is GraceUI's settings.
+bool read_once(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(path, error)) {
+    return false;
+  }
+  const std::uintmax_t size = std::filesystem::file_size(path, error);
+  if (error || size > kSettingsFileMax) {
+    return false;
+  }
+  std::ifstream in(path, std::ios::binary);
+  text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  file = protocol::Json::parse(text, nullptr, false);
+  return !in.bad() && !file.is_discarded() && file.is_object() && file.contains("values");
+}
+
+// The same, asked again for a moment: another process may be putting its own in place.
+bool read_file(const std::filesystem::path& path, std::string& text, protocol::Json& file) {
+  for (int asked = 0; asked < 3; ++asked) {
+    if (read_once(path, text, file)) {
+      return true;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+      return false;
+    }
+    Sleep(10);
+  }
+  return false;
+}
+
+// What another process wrote there since (D408): the game while a dashboard of the closed game still served, or the
+// other way round. Each setting and each mod's switch it changed is taken, unless it was changed here too. True if
+// another wrote it, whatever was taken. GraceUI's thread.
+bool take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& path) {
+  std::string text;
+  protocol::Json file;
+  if (!read_file(path, text, file) || (g_file_text != nullptr && text == *g_file_text)) {
+    return false;
+  }
+  const protocol::Json base = g_file_values != nullptr ? *g_file_values : protocol::Json::object();
+  const std::vector<std::string> quiet_base = g_file_quiet != nullptr ? *g_file_quiet : std::vector<std::string>();
+  const std::vector<std::string> off_base = g_file_pictures != nullptr ? *g_file_pictures : std::vector<std::string>();
+  std::size_t taken = own.take_saved(base, file["values"]);
+  for (const auto& [id, on] : grace::spaces::id_changes(quiet_base, session::quiet().ids(), ids_in(file, "quiet_mods"))) {
+    taken += session::quiet().set(id, on) ? 1 : 0;
+  }
+  for (const auto& [id, on] : grace::spaces::id_changes(off_base, capture::off_ids(), ids_in(file, "pictures_off"))) {
+    taken += capture::set_off(id, on) ? 1 : 0;
+  }
+  know_file(std::move(text), file);
+  if (taken != 0) {
+    log_line("GraceUI's settings: %u taken from what another GraceUI wrote meanwhile", static_cast<unsigned>(taken));
+  }
+  return true;
+}
+
+// Whether the file, as last read or written, holds what this process has: else it is written anew.
+bool file_is_ours(const grace::spaces::OwnSpace& own) {
+  return g_file_values != nullptr && own.saved_settings() == *g_file_values && session::quiet().ids() == *g_file_quiet &&
+         capture::off_ids() == *g_file_pictures;
+}
+
 void restore_saved(grace::spaces::OwnSpace& own) {
   std::filesystem::path path;
   std::error_code error;
   if (!settings_path(path) || !std::filesystem::is_regular_file(path, error)) {
-    // None yet: the defaults, and a first run, whose Menu size a Steam Deck sets (G6, D289).
-    g_first_run.store(true, std::memory_order_relaxed);
-    g_deck_since_ms.store(steady_ms(), std::memory_order_relaxed);
-    g_deck_check.store(1, std::memory_order_release);
+    first_run();  // none yet: the defaults
     return;
   }
   const std::uintmax_t size = std::filesystem::file_size(path, error);
@@ -364,6 +479,10 @@ void restore_saved(grace::spaces::OwnSpace& own) {
   if (file.is_discarded() || !file.is_object() || !file.contains("values")) {
     log_line("GraceUI's settings were not read: the file is not GraceUI's settings; the defaults stand");
     return;
+  }
+  know_file(text, file);
+  if (file.value("no_game_yet", false)) {
+    first_run();  // written with the game closed, before its first run here
   }
   const grace::pages::SettingsStore::Restored back = own.restore_settings(file["values"]);
   log_line("GraceUI's settings: %u kept from an earlier session, %u left out", static_cast<unsigned>(back.taken),
@@ -484,7 +603,7 @@ void keep_devices() noexcept {
 
 bool lan_on(const grace::spaces::OwnSpace& own) {
   const protocol::Json& lan = own.store().held("dashboard.lan");
-  return lan.is_boolean() && lan.get<bool>();
+  return !state::serve_only() && lan.is_boolean() && lan.get<bool>();  // with no game, this PC alone (G29, D408)
 }
 
 // The PC's local date, as a device's "paired" (YYYY-MM-DD).
@@ -763,7 +882,7 @@ protocol::Json dashboard_body(const grace::spaces::OwnSpace& own) {
     address = "http://127.0.0.1:" + std::to_string(g_port.load(std::memory_order_relaxed)) + "/";
   } else if (session::notice_only() || g_closed.load(std::memory_order_acquire)) {
     address = "Closed for this session: an anti-cheat was found";
-  } else if (!enabled.is_boolean() || !enabled.get<bool>()) {
+  } else if (!state::serve_only() && (!enabled.is_boolean() || !enabled.get<bool>())) {
     address = "Off: the browser view is switched off";
   } else if (g_start_failed.load(std::memory_order_relaxed)) {
     address = "Not served: it could not start (the log says why)";
@@ -785,8 +904,11 @@ protocol::Json dashboard_body(const grace::spaces::OwnSpace& own) {
   } else {
     other = "On: served on this PC's home network too";
   }
-  protocol::Json items = {item("Address", std::move(address)), item("Browsers connected", std::to_string(open)),
-                          item("Other devices", std::move(other))};
+  protocol::Json items = {item("Address", std::move(address)), item("Browsers connected", std::to_string(open))};
+  if (state::serve_only()) {
+    return {{"items", std::move(items)}};  // other devices are the game's (D408)
+  }
+  items.push_back(item("Other devices", std::move(other)));
   if (lan_on(own) || !devices().empty()) {
     const std::size_t connected = running ? g_server->connected_devices().size() : 0;
     items.push_back(item("Devices connected", std::to_string(connected) + " of " + std::to_string(devices().size()) +
@@ -1293,13 +1415,22 @@ void keep_own_settings() noexcept {
     if (!settings_path(path)) {
       throw std::runtime_error("no folder");
     }
+    if (take_written(*own, path)) {  // nothing another process wrote is lost under what is written now (D408)
+      g_kept_revision = own->revision();
+      g_kept_quiet = session::quiet().ids_revision();
+      g_kept_pictures = capture::off_revision();
+    }
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
     std::filesystem::path partial = path;
-    partial += L".partial";
+    partial += state::serve_only() ? L".dashboard.partial" : L".partial";  // each process its own
+    std::string text;
+    protocol::Json file = {{"graceui_settings", 1}, {"values", own->saved_settings()}};
     {
       std::ofstream out(partial, std::ios::binary | std::ios::trunc);
-      protocol::Json file = {{"graceui_settings", 1}, {"values", own->saved_settings()}};
+      if (g_no_game_yet) {
+        file["no_game_yet"] = true;
+      }
       if (const std::vector<std::string> quiet = session::quiet().ids(); !quiet.empty()) {
         file["quiet_mods"] = quiet;  // the mods whose notices the player quieted (D181)
       }
@@ -1317,7 +1448,8 @@ void keep_own_settings() noexcept {
         }
         file["hotkey_bindings"] = std::move(bindings);  // the player's hotkey bindings (D208): ids and key names only
       }
-      out << file.dump(2) << '\n';
+      text = file.dump(2) + '\n';
+      out << text;
       if (!out.flush()) {
         throw std::runtime_error("not written");
       }
@@ -1326,6 +1458,7 @@ void keep_own_settings() noexcept {
     if (MoveFileExW(partial.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE) {
       throw std::runtime_error("not replaced");
     }
+    know_file(std::move(text), file);
     g_keep_failed = false;
   } catch (...) {
     if (!g_keep_failed) {
@@ -1340,7 +1473,11 @@ grace::spaces::OwnSpace* own() noexcept {
     try {
       auto* own = new grace::spaces::OwnSpace();
       std::string why;
-      if (!own->load(why)) {
+      const bool loaded = own->load(why);
+      if (loaded && state::serve_only()) {
+        own->without_game();
+      }
+      if (!loaded) {
         g_own_failed = true;
         log_line("GraceUI's own space does not load: %s", why.c_str());
         delete own;
@@ -1360,9 +1497,91 @@ grace::spaces::OwnSpace* own() noexcept {
 
 grace::spaces::OwnSpace* loaded_own() noexcept { return g_own.load(std::memory_order_acquire); }
 
+namespace {
+
+// What browser_view answers, as the server has it now (D408).
+void count_tabs() noexcept {
+  std::uint32_t tabs = 0;
+  std::int64_t left = 0;
+  if (g_server != nullptr && g_running.load(std::memory_order_relaxed)) {
+    const grace::serve::ServerStats stats = g_server->stats();
+    tabs = static_cast<std::uint32_t>(stats.tabs);
+    left = stats.tab_left_ms;
+  } else if (g_tabs.load(std::memory_order_relaxed) != 0) {
+    left = steady_ms();  // the server stopped, and every tab with it
+  }
+  if (left != 0) {
+    g_tab_left_ms.store(left, std::memory_order_relaxed);
+  }
+  g_tabs.store(tabs, std::memory_order_release);
+}
+
+// stop_serving's work (D408), on GraceUI's thread: what waits is written, the views are told, the port is free.
+void finish() noexcept {
+  if (g_stopped.load(std::memory_order_relaxed)) {
+    return;
+  }
+  keep_own_settings();
+  if (g_server != nullptr) {
+    g_server->stop();
+  }
+  g_running.store(false, std::memory_order_release);
+  g_port_held.store(false, std::memory_order_relaxed);
+  g_port.store(0, std::memory_order_relaxed);
+  count_tabs();
+  state::host.store(HostState::stopped, std::memory_order_release);
+  log_line("GraceUI has stopped: the browser view is closed, and nothing more is written");
+  g_stopped.store(true, std::memory_order_release);
+}
+
+}  // namespace
+
+bool stopped() noexcept { return g_stopped.load(std::memory_order_acquire); }
+
+void tell_stopped() noexcept {
+  if (const HANDLE event = g_stopped_event.load(std::memory_order_acquire); event != nullptr) {
+    SetEvent(event);
+  }
+}
+
+GraceUiStatus stop() noexcept {
+  if (!state::serve_only() || GetCurrentThreadId() == g_thread.load(std::memory_order_acquire)) {
+    return GRACEUI_REFUSED;
+  }
+  HANDLE event = g_stopped_event.load(std::memory_order_acquire);
+  if (event == nullptr) {
+    HANDLE made = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (made == nullptr) {
+      return GRACEUI_FAULT;
+    }
+    if (g_stopped_event.compare_exchange_strong(event, made, std::memory_order_acq_rel)) {
+      event = made;
+    } else {
+      CloseHandle(made);  // another mod's call made it first
+    }
+  }
+  g_stop_asked.store(true, std::memory_order_release);  // after the event is there to be set
+  hooks::wake();
+  return WaitForSingleObject(event, kStopWaitMs) == WAIT_OBJECT_0 ? GRACEUI_OK : GRACEUI_FAULT;
+}
+
+void browser_view(GraceUiBrowserView& out) noexcept {
+  out.port = g_running.load(std::memory_order_acquire) ? g_port.load(std::memory_order_relaxed) : 0;
+  out.tabs = g_tabs.load(std::memory_order_acquire);
+  out.serve_only = state::serve_only() ? 1 : 0;
+  const std::int64_t left = g_tab_left_ms.load(std::memory_order_relaxed);
+  const std::int64_t since = steady_ms() - left;
+  out.idle_ms = out.tabs != 0 ? 0 : left == 0 ? GRACEUI_NO_TAB_YET : static_cast<std::uint64_t>(since > 0 ? since : 0);
+}
+
 void serve() noexcept {
   try {
+    g_thread.store(GetCurrentThreadId(), std::memory_order_release);
     grace::spaces::OwnSpace* own_space = own();
+    if (g_stop_asked.load(std::memory_order_acquire)) {
+      finish();
+      return;
+    }
     if (own_space == nullptr) {
       return;
     }
@@ -1400,6 +1619,14 @@ void serve() noexcept {
     }
     if (due()) {
       start(*own_space);
+      std::filesystem::path path;
+      if (g_running.load(std::memory_order_relaxed) && settings_path(path) && take_written(*own_space, path)) {
+        // The address is this process's now, so whatever held it has written its last (D408).
+        const bool ours = file_is_ours(*own_space);
+        g_kept_revision = ours ? own_space->revision() : 0;  // 0: no revision, so that it is written below
+        g_kept_quiet = ours ? session::quiet().ids_revision() : g_kept_quiet;
+        g_kept_pictures = ours ? capture::off_revision() : g_kept_pictures;
+      }
     } else if (!want && g_server->running()) {
       g_server->stop();
       g_running.store(false, std::memory_order_release);
@@ -1415,11 +1642,14 @@ void serve() noexcept {
     }
     g_lan_applied = lan ? 1 : 0;
     take_paired_devices();
+    count_tabs();
     refresh_topics(*own_space);  // the Mods page: a mod came or went, or a quiet one posted (D181)
     refresh_log(*own_space);     // the Log page's new lines (D328)
     own_space->serve();
     registry().expire(std::chrono::steady_clock::now());
-    check_deck(*own_space);  // a first run on a Steam Deck: its Menu size (G6, D289)
+    if (!state::serve_only()) {
+      check_deck(*own_space);  // a first run on a Steam Deck: its Menu size (G6, D289)
+    }
     // A change from a browser while the menu is closed: the mods hear of it, and the next session keeps it (D179).
     publish_ui_scale(*own_space);
     publish_menu_key(*own_space);  // hotkeys.menu, live since D208

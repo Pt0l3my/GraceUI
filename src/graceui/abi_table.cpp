@@ -1050,6 +1050,45 @@ GraceUiStatus open_page(GraceUiConsumer consumer, const char* page, std::uint64_
   }
 }
 
+// ---- ABI 1.22's slots (D408).
+
+constexpr std::uint32_t kBrowserView10 = 24;
+
+GraceUiStatus browser_view(GraceUiConsumer consumer, GraceUiBrowserView* view) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("browser_view");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);
+    std::uint32_t size = 0;
+    if (!can_write(view, kBrowserView10, size)) {
+      return refused_argument(consumer, "browser_view", "a struct that is null or below its first size");
+    }
+    GraceUiBrowserView out{};
+    const GraceUiStatus status = grace::host::abi1::browser_view(consumer, out);
+    if (status == GRACEUI_OK) {
+      write_out(view, size, out);
+    }
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("browser_view");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus stop_serving(GraceUiConsumer consumer) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("stop_serving");
+    }
+    const grace::host::abi1::Call call(consumer);
+    return grace::host::abi1::stop_serving(consumer);
+  } catch (...) {
+    grace::host::abi1::fault("stop_serving");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1091,6 +1130,8 @@ constinit const GraceUiApi1 kTable = {
     &set_input_wants,
     &set_pointer_shape,
     &open_page,
+    &browser_view,
+    &stop_serving,
 };
 
 }  // namespace

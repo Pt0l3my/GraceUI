@@ -309,6 +309,31 @@ void tell_active_copy() noexcept {
 
 }  // namespace
 
+GraceUiStatus serve_only() noexcept {
+  // This process's program by its file's name alone: whatever started it, the game's is never one that only serves.
+  wchar_t path[1024];
+  const DWORD length = GetModuleFileNameW(nullptr, path, 1024);
+  char16_t name[64];
+  std::size_t count = 0;
+  for (DWORD i = 0; i < length && length < 1024; ++i) {
+    if (path[i] == L'\\' || path[i] == L'/') {
+      count = 0;
+    } else if (count < 64) {
+      name[count++] = static_cast<char16_t>(path[i]);
+    }
+  }
+  if (count == 0 || grace::abi::game_program(std::u16string_view(name, count))) {
+    log_line("GraceUI_ServeOnly was refused: %s",
+             count == 0 ? "this program could not be named" : "this is the game's own process");
+    return GRACEUI_REFUSED;
+  }
+  if (!state::purpose.serve_only()) {
+    log_line("GraceUI_ServeOnly came after the first request: too late");
+    return GRACEUI_TOO_LATE;
+  }
+  return GRACEUI_OK;
+}
+
 Copy request_start() noexcept {
   int expected = 0;
   if (!g_asked.compare_exchange_strong(expected, 1, std::memory_order_acq_rel)) {
@@ -331,6 +356,7 @@ Copy request_start() noexcept {
     }
     return copy;
   }
+  state::purpose.requested();
   const Copy copy = first_request();
   g_copy.store(copy, std::memory_order_release);
   g_asked.store(2, std::memory_order_release);

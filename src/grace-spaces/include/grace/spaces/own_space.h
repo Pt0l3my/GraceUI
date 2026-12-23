@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "grace/pages/settings_store.h"
@@ -39,6 +40,10 @@ class OwnSpace {
   // GraceUI's own space as grace-pages compiled it: false with `why` if it does not load (never, for the built-in one).
   bool load(std::string& why);
   bool loaded() const noexcept { return loaded_; }
+  // For a process that is not the game (D408), after load() and before attach(): what only the game can use is left out
+  // of its pages and its settings' description, and refused by apply: the hotkeys, and other devices at home (G9). The
+  // store keeps those settings' values, so that saved_settings() writes them back as they were.
+  void without_game();
 
   const protocol::SpacePages& pages() const noexcept { return pages_; }
   const protocol::SettingsDescription& settings() const noexcept { return settings_; }
@@ -63,6 +68,12 @@ class OwnSpace {
   // before the space is attached (no view has seen the store yet, so nothing is published and the revision stays).
   protocol::Json saved_settings() const { return store_.saved(); }
   pages::SettingsStore::Restored restore_settings(const protocol::Json& saved) { return store_.restore(saved); }
+
+  // Another process may have written the file since this one last read or wrote it (D408): the game while a dashboard
+  // of the closed game still served, or the other way round. `base` is what this one knew the file to hold, `theirs`
+  // what it holds now, both as saved_settings() gives them. A setting they changed and this process did not is taken,
+  // through apply(), its rules with it; one changed here stays. How many were taken.
+  std::size_t take_saved(const protocol::Json& base, const protocol::Json& theirs);
 
   // A command from the in-game menu: settings.set and settings.reset by the store (on a change the settings topic goes
   // out to every view watching it); another declared command by the host's command hook (D181).
@@ -92,8 +103,10 @@ class OwnSpace {
   void publish_settings();
   void publish_topic(const std::string& topic, Topic& state);
   bool declared_command(std::string_view name) const;
+  pages::Outcome apply_any(const protocol::Cmd& command);  // settings.set and settings.reset, whoever asks
 
   bool loaded_ = false;
+  bool with_game_ = true;
   protocol::SpacePages pages_;
   protocol::SettingsDescription settings_;
   pages::SettingsStore store_;
@@ -105,5 +118,17 @@ class OwnSpace {
   std::shared_ptr<serve::SpacePort> port_;
   Hooks hooks_;
 };
+
+// take_saved's choice, pure: the settings `theirs` changed since `base` and `ours` did not, each with its new value, or
+// none where it is the default again (a default is not saved).
+std::vector<std::pair<std::string, std::optional<protocol::Json>>> saved_changes(const protocol::Json& base,
+                                                                                 const protocol::Json& ours,
+                                                                                 const protocol::Json& theirs);
+
+// The same for a list of ids that stand for "on" (the quiet mods, the mods with pictures off): each id with whether it
+// is on now.
+std::vector<std::pair<std::string, bool>> id_changes(const std::vector<std::string>& base,
+                                                     const std::vector<std::string>& ours,
+                                                     const std::vector<std::string>& theirs);
 
 }  // namespace grace::spaces

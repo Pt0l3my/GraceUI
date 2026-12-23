@@ -1219,3 +1219,53 @@ TEST_CASE("open_page (ABI 1.20): GraceUI's menu on one of the mod's pages, its h
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), open_page));
   CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_OPEN_PAGE, std::strlen(GRACEUI_CAP_OPEN_PAGE)) == 0);
 }
+
+TEST_CASE("browser_view and stop_serving (ABI 1.22): the state in the game, and a process that serves alone") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  REQUIRE(GRACEUI_API1_COVERS(api, stop_serving));
+  CHECK(api->has_cap(GRACEUI_CAP_BROWSER_VIEW, std::strlen(GRACEUI_CAP_BROWSER_VIEW)) == 1);
+  const GraceUiConsumer me = connect("example-mod").answer.consumer;
+  GraceUiBrowserView view{};
+  view.size = sizeof view;
+  CHECK(api->browser_view(me, &view) == GRACEUI_OK);
+  CHECK(view.port == 0);
+  CHECK(view.tabs == 0);
+  CHECK(view.serve_only == 0);
+  CHECK(view.idle_ms == GRACEUI_NO_TAB_YET);
+  graceui_mock_set_browser_view(8642, 1, 0);
+  CHECK(api->browser_view(me, &view) == GRACEUI_OK);
+  CHECK(view.port == 8642);
+  CHECK(view.tabs == 1);
+  CHECK(view.idle_ms == 0);
+  CHECK(api->browser_view(me, nullptr) == GRACEUI_REFUSED);
+  view.size = sizeof view - 1;
+  CHECK(api->browser_view(me, &view) == GRACEUI_REFUSED);
+  view.size = sizeof view;
+  CHECK(api->stop_serving(me) == GRACEUI_REFUSED);  // the game's
+
+  graceui_mock_set_serve_only(1);
+  for (const char* cap : {GRACEUI_CAP_PAGES, GRACEUI_CAP_TILES, GRACEUI_CAP_LOG, GRACEUI_CAP_BROWSER_VIEW}) {
+    CHECK(api->has_cap(cap, std::strlen(cap)) == 1);
+  }
+  for (const char* cap : {GRACEUI_CAP_NOTICES, GRACEUI_CAP_PANELS, GRACEUI_CAP_HOTKEYS, GRACEUI_CAP_PICTURES}) {
+    CHECK(api->has_cap(cap, std::strlen(cap)) == 0);
+  }
+  GraceUiNotice hello{};
+  hello.size = sizeof hello;
+  hello.text = "Hello";
+  hello.text_length = 5;
+  CHECK(api->notice(me, &hello) == GRACEUI_INACTIVE);
+  CHECK(api->log(me, GRACEUI_LOG_INFO, "Hello", 5) == GRACEUI_OK);
+  CHECK(api->browser_view(me, &view) == GRACEUI_OK);
+  CHECK(view.serve_only == 1);
+  CHECK(api->stop_serving(me) == GRACEUI_OK);
+  CHECK(api->browser_view(me, &view) == GRACEUI_INACTIVE);
+  CHECK(api->stop_serving(me) == GRACEUI_INACTIVE);
+  CHECK(connect("another-mod").answer.reason == GRACEUI_INACTIVE_STOPPED);
+
+  graceui_mock_reset();
+  graceui_mock_set_minor(21);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), browser_view));
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_BROWSER_VIEW, std::strlen(GRACEUI_CAP_BROWSER_VIEW)) == 0);
+}

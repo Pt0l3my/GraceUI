@@ -838,6 +838,35 @@ TEST_CASE("a space registered after a view was welcomed: the view connects again
   CHECK(welcome["spaces"][1]["id"] == "demo");
 }
 
+TEST_CASE("this PC's tabs counted, and when the last of them left (D408)") {
+  Fixture fixture;
+  const auto until = [&](std::size_t tabs) {
+    for (int i = 0; i < 100 && fixture.server.stats().tabs != tabs; ++i) {
+      std::this_thread::sleep_for(10ms);
+    }
+    return fixture.server.stats();
+  };
+  CHECK(until(0).tab_left_ms == 0);  // none has come
+  const auto now = [] {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  };
+  auto first = fixture.join();
+  auto second = fixture.join();
+  REQUIRE(first != nullptr);
+  REQUIRE(second != nullptr);
+  CHECK(until(2).tabs == 2);
+  first.reset();
+  CHECK(until(1).tabs == 1);
+  CHECK(fixture.server.stats().tab_left_ms == 0);  // one is there still
+  const std::int64_t before = now();
+  second.reset();
+  const grace::serve::ServerStats left = until(0);
+  CHECK(left.tabs == 0);
+  CHECK(left.tab_left_ms >= before);
+  CHECK(left.tab_left_ms <= now());
+}
+
 TEST_CASE("a space withdrawn: its subscriptions end, and its topics and commands are unknown from then on") {
   Fixture fixture;
   const std::unique_ptr<WsClient> ws = fixture.join();
