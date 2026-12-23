@@ -18,6 +18,7 @@ import { TopBar } from "./topbar.tsx";
 import { expanded, menuWidth } from "./view-state.ts";
 import { noteSent } from "./live.ts";
 import { repeatActs, repeatRegion, repeatTarget } from "../model/repeat.ts";
+import { holdHelp } from "./press.ts";
 
 const THEMES = new Set(["grace", "clear"]);
 
@@ -106,6 +107,7 @@ export function App({ session }: { session: Session }) {
       noteSent();  // a command this view sent: Live updates draws what it held, and holds nothing while it is answered
     }
   });
+  useEffect(() => holdHelp(document), []);
   useEffect(() => {
     const resize = () => {
       menuWidth.value = window.innerWidth / scaleOf(session);

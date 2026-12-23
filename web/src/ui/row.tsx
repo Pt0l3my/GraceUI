@@ -571,7 +571,7 @@ export function SettingRow({ space, settingKey, shortcut, beside }: {
               ) : inherited.source}
             </span>
           )}
-          {badge && <span class={`${beside ? "visually-hidden" : "badge"} badge--availability`}>{badge}</span>}
+          {badge && <span class="badge badge--availability">{badge}</span>}
           {effect && <span class="row__effect">{effect}</span>}
         </div>
         <p id={helpId} class="row__help">{helpWithDefault(s)}</p>

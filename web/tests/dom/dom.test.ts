@@ -1264,6 +1264,28 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a press on a control below a row whose help is open lands on it, though the help closes with the press (D428)",
+       async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const help = page.locator("[data-row='setting:lantern.brightness'] .row__help");
+      const last = page.locator("[data-row='setting:lantern.colour'] [role=radio]").last();
+      for (const below of [last, page.locator("[data-row='setting:lantern.colour'] [role=radio]").first()]) {
+        await page.locator("[data-row='setting:lantern.brightness'] [role=slider]").focus();
+        await help.waitFor();
+        await below.hover();
+        await page.mouse.down();
+        await page.waitForTimeout(90);  // as long as a hand takes
+        await page.mouse.up();
+        await page.waitForFunction((e) => e!.getAttribute("aria-checked") === "true", await below.elementHandle());
+        await help.waitFor({ state: "hidden" });
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("a held key: a slider steps on, a switch turns once, a choice moves once, Enter presses once (D270)", async () => {
     const { page, close } = await fresh();
     try {
@@ -2830,6 +2852,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.deepEqual(await page.locator(".row--beside .row__label").evaluateAll((els) => els.map((e) =>
         [...e.children].filter((c) => c.getBoundingClientRect().width > 1).map((c) => c.textContent).join("|"))),
       ["Between two hour bells", "Between two fog bells"]);
+      const badge = page.locator("[data-row='setting:lantern.fog_gap_s'] .badge--availability");
+      await page.locator("[data-row='setting:lantern.fog_bell'] [role=switch]").click();  // off again
+      await badge.waitFor();
+      assert.ok(await badge.evaluate((e) => e.getBoundingClientRect().width > 40), "why it is quiet is said there");
       assert.equal(await page.getByRole("slider", { name: "Between two hour bells", exact: true }).count(), 1);
       const talked = structuredClone((space("demo").topics ?? {})["lantern.talk"]) as { lines: JsonObject[] };
       talked.lines[0]!.when = "On the second evening of the great fog, a little after the harbour bell had rung";

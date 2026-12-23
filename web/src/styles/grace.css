@@ -1444,8 +1444,8 @@ ul, ol {
     display: inline;
   }
 
-  .row--beside .row__whole {
-    position: absolute;  /* for a screen reader alone, after the short words */
+  .row--beside :is(.row__whole, .badge--availability) {
+    position: absolute;  /* for a screen reader alone, after the short words: the switch is there to be seen */
     width: 1px;
     height: 1px;
     overflow: hidden;
@@ -1547,7 +1547,7 @@ ul, ol {
   color: var(--ink-mute);
 }
 
-.row:focus-within .row__help, .row:hover .row__help, .row--found .row__help {
+.row:focus-within .row__help, .row:hover .row__help, .row--found .row__help, .row[data-held] .row__help {
   display: block;
 }
 
