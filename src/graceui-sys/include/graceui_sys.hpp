@@ -199,7 +199,8 @@ class Api {
   // The mod's next event: GRACEUI_OK with one, its kind GRACEUI_EVENT_NONE once nothing is waiting. Never waits.
   // Hotkeys, and from GraceUI 0.2.1 a holder's events (D176): with no buffer, the space's events wait for a poll that
   // has one (below). GraceUI gives a holder's events and hotkeys before a space's, so a space's event that needs a
-  // buffer (GRACEUI_FULL, kept) means nothing else waits.
+  // buffer (GRACEUI_FULL, kept) means nothing else waits. With no game (D408) there are no hotkeys, and a space's events
+  // come all the same: poll is there where GraceUI has hotkeys or pages.
   GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& event) const noexcept {
     if (!has_cap(GRACEUI_CAP_HOLDER_EVENTS)) {
       return poll(consumer, event, nullptr, 0);
@@ -222,8 +223,9 @@ class Api {
     event.size = buffer != nullptr && has_cap(GRACEUI_CAP_PAGES) ? sizeof event : 16u;
     event.frame = buffer;
     event.frame_capacity = buffer != nullptr ? capacity : 0;
-    return GRACEUI_API1_COVERS(table_, poll) && has_cap(GRACEUI_CAP_HOTKEYS) ? table_->poll(consumer, &event)
-                                                                             : GRACEUI_NOT_YET;
+    return GRACEUI_API1_COVERS(table_, poll) && (has_cap(GRACEUI_CAP_HOTKEYS) || has_cap(GRACEUI_CAP_PAGES))
+               ? table_->poll(consumer, &event)
+               : GRACEUI_NOT_YET;
   }
 
   // ---- A space (D169; has_cap(GRACEUI_CAP_PAGES)): its page data and settings description as JSON, its frames.

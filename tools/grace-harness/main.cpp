@@ -12918,6 +12918,25 @@ void run_serve_only(const std::wstring& dll) {
   const std::string scale = answered(*tab, 1, "settings.set", Json{{"key", "ui.scale"}, {"value", 1.5}});
   const std::string lan = answered(*tab, 2, "settings.set", Json{{"key", "dashboard.lan"}, {"value", false}});
   const bool home = home_listening(port);
+  // A button of the mod's page, heard through the C++ wrapper, whose poll asked for hotkeys once, which no game has.
+  tab->send_json(Json{{"v", 1}, {"t", "cmd"}, {"space", "demo"}, {"id", 3}, {"name", "bell.hush"},
+                      {"args", {{"on", true}}}});
+  const graceui::Api api(served.table);
+  std::vector<char> frame(GRACEUI_FRAME_FROM_PAGE_MAX);
+  GraceUiEvent event{};
+  GraceUiStatus polled = GRACEUI_OK;
+  bool heard = false;
+  for (int i = 0; i < 150 && !heard && polled == GRACEUI_OK; ++i) {
+    polled = api.poll(served.consumer, event, frame.data(), frame.size());
+    heard = polled == GRACEUI_OK && event.kind == GRACEUI_EVENT_COMMAND &&
+            std::string_view(frame.data(), static_cast<std::size_t>(event.frame_length)).find("bell.hush") !=
+                std::string_view::npos;
+    if (event.kind == GRACEUI_EVENT_NONE) {
+      Sleep(20);
+    }
+  }
+  check(heard, "serve only: a page's button reaches the mod through the C++ wrapper", "poll: %s; the command %s",
+        status_name(polled), heard ? "came" : "NEVER CAME");
   tab.reset();
   const GraceUiBrowserView gone = until_tabs(0);
   Sleep(1500);
