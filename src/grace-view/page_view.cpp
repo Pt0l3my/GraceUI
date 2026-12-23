@@ -11234,9 +11234,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             return !shortcut && own.type == SettingType::bool_ && next != nullptr && next->with && next->with->key == own.key;
           };
           float beside_label = 0;
+          float value_room = std::round(64 * s);  // a slider's value, the block's widest, so that their tracks end alike
           for (std::size_t k = 0; k < keys.size(); ++k) {
             if (stands_with(k)) {
               beside_label = std::max(beside_label, c.width(settings_[by_key_.at(keys[k + 1])].with->label, TypeRole::ui));
+            }
+            if (const Setting& one = settings_[by_key_.at(keys[k])]; numeric(one.type)) {
+              value_room = std::max(value_room, std::ceil(c.width(widest_number(one), TypeRole::num) + std::round(8 * s)));
             }
           }
           const float whole_row = content_w - 2 * card_pad;
@@ -11406,8 +11410,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float inset = std::round(12 * s);
               const bool typing = edit_.kind == EditKind::setting && edit_.id == key;
               // Its value, or while typed into (D266) GraceUI's field in its place, wider, the track shorter for it.
-              const float widest = c.width(widest_number(st), TypeRole::num) + std::round(8 * s);  // "2 min 30 s" (D421)
-              const float value_w = typing ? std::round(96 * s) : std::max(std::round(64 * s), std::ceil(widest));
+              const float value_w = typing ? std::round(96 * s) : value_room;
               if (typing) {
                 const Rect box{col.right() - inset - value_w, y + std::round((row_h - 28 * s) / 2), value_w,
                                std::round(28 * s)};
