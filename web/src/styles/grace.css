@@ -612,13 +612,14 @@ ul, ol {
   display: inline-block;
 }
 
-.header-switch[aria-checked="true"] .header-switch__switch {
+/* On as a setting's switch is on: the pill is the switch's own ::before. */
+.header-switch[aria-checked="true"] .header-switch__switch::before {
   background: var(--gold);
   border-color: var(--gold);
 }
 
 .header-switch[aria-checked="true"] .switch__knob {
-  left: calc(100% - 18px);
+  left: 25px;
   background: var(--on-gold);
 }
 

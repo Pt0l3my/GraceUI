@@ -10987,7 +10987,7 @@ void run_master(const std::wstring& dll) {
   check(table->register_pages(mod, &desc) == GRACEUI_OK, "master: register", "the demo space for the game's view");
   press(window, VK_F5, kScanF5);
   GraceUiTestMenu menu = menu_after(game, grace, 0);
-  for (int i = 0; i < 5 && std::strcmp(grace.menu().page, "demo.lamps") != 0; ++i) {
+  for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.lamps") != 0; ++i) {
     press(window, VK_NEXT, 0x51);
     menu = menu_after(game, grace, grace.menu().lists);
   }
@@ -11058,7 +11058,7 @@ void run_master(const std::wstring& dll) {
   // space's cursor and adds the next page below.
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, menu.lists);
-  for (int i = 0; i < 5 && std::strcmp(grace.menu().page, "demo.lightings") != 0; ++i) {
+  for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.lightings") != 0; ++i) {
     press(window, VK_NEXT, 0x51);
     menu = menu_after(game, grace, grace.menu().lists);
   }
@@ -11106,7 +11106,7 @@ void run_master(const std::wstring& dll) {
   // 5. A stream in game (D257): the Log's live feed watched with its page; a row the mod publishes is drawn, newest first.
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, menu.lists);
-  for (int i = 0; i < 6 && std::strcmp(grace.menu().page, "demo.log") != 0; ++i) {
+  for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.log") != 0; ++i) {
     press(window, VK_PRIOR, 0x49);
     menu = menu_after(game, grace, grace.menu().lists);
   }
@@ -11316,7 +11316,7 @@ void run_editor(const std::wstring& dll) {
   const auto open_notes = [&] {
     press(window, VK_F5, kScanF5);
     menu_after(game, grace, 0);
-    for (int i = 0; i < 5 && std::strcmp(grace.menu().page, "demo.lamps") != 0; ++i) {
+    for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.lamps") != 0; ++i) {
       press(window, VK_NEXT, 0x51);
       menu_after(game, grace, grace.menu().lists);
     }

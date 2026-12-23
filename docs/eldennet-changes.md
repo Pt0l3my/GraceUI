@@ -3375,6 +3375,6 @@ least; one that uses none has nothing to do.
 - **A `cooldown_s` that is more than live** or waiting on its own switch keeps a row of its own: GraceUI pairs the two only
   while there is nothing else to say of the number.
 - **A press in the browser** on a choice or a switch below an open help line did nothing, for the help closed under it
-  (D428). It lands now; nothing to change on your side.
+  (D428). It lands now; nothing to change on your side. Your Home's Pause AI, dark on dark while it was on, is gold.
 - **Your stored layouts** change only where you use one of the three, or where a fact's label or a check's detail had been
   cut: both wrap now.

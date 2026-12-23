@@ -1264,6 +1264,27 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a page header's switch that is on looks as a setting's that is on: a gold pill, its knob at the right (D256)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const look = (selector: string) => page.locator(selector).evaluate((e) => {
+        const pill = getComputedStyle(e, "::before");
+        const knob = e.querySelector(".switch__knob")!;
+        return [pill.backgroundColor, pill.borderTopColor, getComputedStyle(knob).backgroundColor, getComputedStyle(knob).left,
+                getComputedStyle(e).backgroundColor];
+      });
+      const own = await look("[data-row='setting:lantern.enabled'] .switch[aria-checked='true']");
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator("[data-action='hush'][aria-checked='false']").click();
+      await page.locator("[data-action='hush'][aria-checked='true']").waitFor();
+      await page.waitForTimeout(300);  // its colours have come
+      assert.deepEqual(await look("[data-action='hush'] .header-switch__switch"), own);
+    } finally {
+      await close();
+    }
+  });
+
   test("a press on a control below a row whose help is open lands on it, though the help closes with the press (D428)",
        async () => {
     const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
