@@ -35,6 +35,12 @@ void answer_pages(PageView& view, const StructureData* data) {
   }
 }
 
+// The moment a page waits for what its space may never publish, over (D431, D432): all it published is given already.
+void wait_over(PageView& view, std::int64_t& now) {
+  view.tick(now += 1000);
+  view.tick(now += 1000);
+}
+
 Action press(PageView& view, Key key, const StructureData* data) {
   Action action = view.input(Input{key, false});
   answer_pages(view, data);
@@ -141,6 +147,8 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
         break;  // absent at this increment (D173), or not shown with its switch at its default (D258)
       }
       answer_pages(view, data);
+      std::int64_t now = 0;
+      wait_over(view, now);
       if (page.flow && page.tabs) {
         // A flow's step is its space's to choose (D278): published, as the space would.
         Json step = data != nullptr && data->topics.contains(page.flow->topic) &&
@@ -149,8 +157,21 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
                         : Json::object();
         step["step"] = (*page.tabs)[t].id;
         view.set_topic(page.flow->topic, step);
-      } else {
-        for (std::size_t i = 0; i < t; ++i) {
+      } else if (page.tabs && !page.tabs->empty()) {
+        // A tab shown with a topic (D432) is there for some of the list's rows alone: the first that has it, or none.
+        const std::string& id = (*page.tabs)[t].id;
+        for (std::string chosen = view.focused(); page.master && !view.tab_there(id);) {
+          press(view, Key::down, data);
+          wait_over(view, now);
+          if (view.focused() == chosen || view.focused().rfind("item:", 0) != 0) {
+            break;  // past the list's last row
+          }
+          chosen = view.focused();
+        }
+        if (!view.tab_there(id)) {
+          continue;
+        }
+        for (std::size_t i = 0; i < t && view.tab() != id; ++i) {
           press(view, Key::next_tab, data);
         }
       }

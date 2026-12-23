@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 35;
-inline constexpr std::string_view kProtocolVersion = "1.35";
+inline constexpr std::uint32_t kProtocolMinor = 36;
+inline constexpr std::string_view kProtocolVersion = "1.36";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -165,6 +165,14 @@ enum class TopicShape : std::uint8_t {
 };
 std::string_view to_string(TopicShape value) noexcept;
 bool from_string(std::string_view text, TopicShape& out) noexcept;
+
+enum class Naming : std::uint8_t {
+  row,
+  scope,
+  both,
+};
+std::string_view to_string(Naming value) noexcept;
+bool from_string(std::string_view text, Naming& out) noexcept;
 
 enum class Component : std::uint8_t {
   stat_tiles,
@@ -345,6 +353,7 @@ struct TopicInfo {
   std::optional<bool> family{};
   std::optional<bool> pc_only{};
   std::optional<bool> private_{};
+  std::optional<Naming> of{};
   bool operator==(const TopicInfo&) const = default;
 };
 bool decode(const Json& in, TopicInfo& out, const std::string& path, DecodeError& e);
@@ -573,11 +582,21 @@ struct PageSection {
 bool decode(const Json& in, PageSection& out, const std::string& path, DecodeError& e);
 Json encode(const PageSection& in);
 
-// A tab of a page and its sections.
+// What a tab is shown with (1.36, D432): a state topic of the space's, read as a block of the page's would be, or a member of its body; the tab is there only while that holds something.
+struct TabShownWith {
+  std::string topic{};
+  std::optional<std::string> field{};
+  bool operator==(const TabShownWith&) const = default;
+};
+bool decode(const Json& in, TabShownWith& out, const std::string& path, DecodeError& e);
+Json encode(const TabShownWith& in);
+
+// A tab of a page and its sections; since 1.36 (D432) one may be there only while a topic has something for it.
 struct PageTab {
   std::string id{};
   std::string name{};
   std::vector<PageSection> sections{};
+  std::optional<TabShownWith> shown_with{};
   bool operator==(const PageTab&) const = default;
 };
 bool decode(const Json& in, PageTab& out, const std::string& path, DecodeError& e);
@@ -603,6 +622,7 @@ struct PageMaster {
   std::optional<FilterBar> filter_bar{};
   std::optional<PageSource> page{};
   std::optional<std::string> group{};
+  std::optional<std::string> unscoped{};
   bool operator==(const PageMaster&) const = default;
 };
 bool decode(const Json& in, PageMaster& out, const std::string& path, DecodeError& e);

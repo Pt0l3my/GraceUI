@@ -313,6 +313,12 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           // A master page's detail, its tabs among it, once its first row is chosen (D215).
           await page.locator(".master__row[aria-selected=true]").waitFor();
         }
+        const tabsOf = space(p.space).pages.pages.find((one) => one.id === p.page)?.tabs ?? [];
+        for (const t of tabsOf) {
+          if (t.shown_with !== undefined) {
+            await page.locator(`[role=tab][data-focus="tab:${t.id}"]`).waitFor();  // it comes with its topic (D432)
+          }
+        }
         const tabs = await page.locator("[role=tab]").count();
         for (let tab = 0; tab < Math.max(tabs, 1); ++tab) {
           if (tabs > 0) {
@@ -337,6 +343,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     const ours: string[] = [];
     const visits = builtinSpaces().flatMap((s) => s.pages.pages.filter((p) => p.browser_only !== true).map((p) => ({
       space: s.pages.space, page: p, tabs: (p.tabs ?? []).map((t) => t.id),
+      comes: new Set((p.tabs ?? []).filter((t) => t.shown_with !== undefined).map((t) => t.id)),
     })));
     for (const v of visits) {
       const flow = v.page.flow !== undefined;
@@ -348,7 +355,15 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           await stepTo(page, host, v.tabs[t]!);
         } else {
           await openFromRail(page, v.page.category, v.page.id);
-          const tab = page.locator("[role=tab]").nth(t);
+          const tab = page.locator(`[role=tab][data-focus="tab:${v.tabs[t] ?? ""}"]`);
+          if (v.comes.has(v.tabs[t] ?? "")) {
+            // One shown with a topic (D432): there once the space published it, for the list's first row in the demo.
+            if (!published) {
+              assert.equal(await tab.count(), 0);
+              continue;
+            }
+            await tab.waitFor();
+          }
           if (v.tabs.length > 0 && (await tab.count()) > 0) {
             await tab.click();
             await page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();
@@ -1756,6 +1771,330 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a list page with a scope (1.36): members of the row, the scope and both (D429), tabs while they have something " +
+       "(D432), the row's own notes open on a read-only season (D430), and the plain list with no season (D431)", async () => {
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    demo.pages.topics.push({ id: "space.state", shape: "state" });
+    const { page, close, problems } = await fresh([space("graceui"), { ...demo,
+      topics: { ...demo.topics, "space.state": {} } }]);
+    const names = () => page.locator(".master__row .master__name").allTextContents();
+    const strip = () => page.evaluate(() => [...document.querySelectorAll("main [role=tab]")]
+      .map((t) => `${t.textContent?.trim()}${t.getAttribute("aria-selected") === "true" ? "*" : ""}`).join(" | "));
+    const until = async (want: string, what = strip) => {
+      for (let i = 0; i < 60 && await what() !== want; ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(await what(), want);
+    };
+    const row = (key: string) => page.locator(`.master__row[data-key='${key}']`);
+    const watched = () => {
+      const on = new Map<unknown, unknown>();
+      for (const f of host.received) {
+        if (f.t === "sub") {
+          on.set(f.id, f.topic);
+        } else if (f.t === "unsub") {
+          on.delete(f.id);
+        }
+      }
+      return [...on.values()].filter((t) => typeof t === "string" && /^lantern\.(met|note|folk)/.test(t)).sort();
+    };
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      await until("How they were* | What was said | Your notes");
+      assert.deepEqual(await names(), ["Ivo Farrow", "Mabel Croft", "Wren Tolley"]);
+      await page.locator("[data-section='met'] .kv__value", { hasText: "Glad of the light" }).waitFor();
+      assert.deepEqual(watched(), ["lantern.folk/winter", "lantern.met/winter.ivo", "lantern.note/ivo"]);
+      // One tab alone: no strip, and nothing said of the others.
+      await row("mabel").click();
+      await page.locator("[data-section='met'] .kv__value", { hasText: "Short of sleep" }).waitFor();
+      await until("");
+      assert.equal(await page.locator("main [role=tabpanel]").count(), 0);
+      await row("wren").click();
+      await page.locator(".editor[data-editor='lantern.note/wren']").waitFor();
+      await until("");
+      // The tab chosen stays chosen, past someone who has it not; Q and E and the arrows go along those there.
+      await row("ivo").click();
+      await until("How they were* | What was said | Your notes");
+      await page.keyboard.press("e");
+      await until("How they were | What was said* | Your notes");
+      await row("mabel").click();
+      await until("");
+      await page.locator("[data-section='met']").waitFor();
+      await row("ivo").click();
+      await until("How they were | What was said* | Your notes");
+      await page.locator("[data-section='said']", { hasText: "Then keep them open for the rocks." }).waitFor();
+      // The space takes the talk back while focus is on its tab: the tab goes, focus on the one shown.
+      const ivo = (space("demo").topics ?? {})["lantern.met/winter.ivo"] as JsonObject;
+      await page.locator("[role=tab]", { hasText: "What was said" }).focus();
+      host.push("demo", "lantern.met/winter.ivo", { ...ivo, talk: {} });
+      await until("How they were* | Your notes");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "How they were");
+      await page.keyboard.press("ArrowRight");
+      await until("How they were | Your notes*");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Your notes");
+      host.push("demo", "lantern.met/winter.ivo", ivo);
+      await until("How they were | What was said | Your notes*");
+      // Last autumn is read only, its words at the top; the notes are no season's, and are written there too.
+      await page.locator("select[data-scope]").selectOption("autumn");
+      await until("How they were | Your notes*");
+      assert.deepEqual(await names(), ["Ivo Farrow", "Sib Harrow"]);
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "ivo");
+      assert.equal(await page.locator("[data-greyed]").textContent(), "Last autumn is read only.");
+      const notes = page.locator(".editor[data-editor='lantern.note/ivo']");
+      await notes.locator("[data-field=brief] input").fill("Ferries at dusk");
+      await notes.locator("[data-editor-part=save]").click();
+      await notes.locator(".editor__state", { hasText: "Saved" }).waitFor();
+      for (let i = 0; i < 40 && !host.received.some((f) => f.t === "cmd" && f.name === "note.save"); ++i) {
+        await page.waitForTimeout(25);
+      }
+      const saved = host.received.find((f) => f.t === "cmd" && f.name === "note.save")?.args as { target: string };
+      assert.equal(saved?.target, "ivo");
+      // The space's own words grey them as well.
+      host.push("demo", "space.state", { greyed: { "demo.folk": "Not while the harbour sleeps." } });
+      await page.locator("[data-greyed]", { hasText: "Not while the harbour sleeps." }).waitFor();
+      assert.equal(await notes.locator("[data-editor-part=save]").getAttribute("aria-disabled"), "true");
+      host.push("demo", "space.state", {});
+      await page.locator("[data-greyed]", { hasText: "Last autumn is read only." }).waitFor();
+      // No season in view: everyone, the same one chosen, and his notes.
+      host.push("demo", "lantern.seasons", { choices: [] });
+      await until("Ivo Farrow, Mabel Croft, Sib Harrow, Wren Tolley", async () => (await names()).join(", "));
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "ivo");
+      await until("");
+      await notes.waitFor();
+      assert.equal(await page.locator("[data-greyed]").count(), 0);
+      assert.deepEqual(watched(), ["lantern.folk_all", "lantern.note/ivo"]);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("focus on what goes for a moment is back on it once it is here, unless the player has moved on (D430 to D432)",
+       async () => {
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    const met = demo.pages.pages.find((p) => p.id === "demo.folk")!.tabs![0]!.sections[0]!;
+    met.blocks[0] = { kind: "component", component: "table", topic: "lantern.met", props: { field: "kept" } };
+    demo.pages.pages.find((p) => p.id === "demo.folk")!.tabs![1]!.sections[0]!.blocks.push(
+      { kind: "form", command: "keepers.hire", fields: [{ id: "word", label: "A word", max: 32 }], submit: "Say" });
+    const topics = demo.topics as { [topic: string]: JsonObject };
+    const kept = { columns: [{ id: "what", label: "What" }, { id: "state", label: "Kept",
+      switch: { on: "On", off: "Off", command: "lantern.trim", key: "id" } }],
+      rows: [{ id: "word", what: "Their word", state: "Off" }] };
+    const winter = { ...topics["lantern.met/winter.ivo"]!, kept };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics: { ...topics,
+      "lantern.met/winter.ivo": winter, "lantern.met/autumn.ivo": { kept } } as { [topic: string]: JsonObject } }]);
+    const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.focus ??
+      document.activeElement?.tagName ?? "");
+    const until = async (want: string) => {
+      for (let i = 0; i < 80 && await focused() !== want; ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(await focused(), want);
+    };
+    const shown = () => page.locator("main [role=tab][aria-selected=true]").textContent();
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      const sw = page.locator("main [data-focus^='cell:']");
+      await sw.waitFor();
+      // The space moves the season on under a focused switch: the same switch, in the season that comes.
+      await sw.focus();
+      const name = await focused();
+      host.push("demo", "lantern.seasons", { ...topics["lantern.seasons"]!, current: "autumn" });
+      await page.locator("[data-greyed]", { hasText: "Last autumn is read only." }).waitFor();
+      await until(name);
+      host.push("demo", "lantern.seasons", topics["lantern.seasons"]!);
+      await page.locator("[role=tab]", { hasText: "What was said" }).waitFor();
+      await until(name);
+      // A tab gone into, and what it is shown with away for a moment: back in it, on the same stop.
+      await page.locator("[role=tab]", { hasText: "What was said" }).click();
+      await page.locator("[data-focus='section:said']").focus();
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      await until("section:said");
+      assert.equal(await shown(), "What was said");
+      // A form's field, whose stop is its row: the field itself again.
+      const typing = () => page.evaluate(() => document.activeElement?.tagName === "INPUT" &&
+        document.activeElement.closest("[data-focus^='field:']") !== null);
+      await page.locator("[data-focus^='field:'] input").focus();
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      for (let i = 0; i < 80 && !await typing(); ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.ok(await typing(), "in the field again");
+      // Where the page stood focus it is the player's from their next key: it goes too, and focus is still somewhere.
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      await page.keyboard.press("Shift");
+      host.push("demo", "lantern.met/winter.ivo", {});
+      await page.locator("main [role=tab]").first().waitFor({ state: "detached" });
+      await page.waitForTimeout(50);
+      assert.notEqual(await focused(), "BODY");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      await page.locator("[role=tab]", { hasText: "What was said" }).click();
+      await page.locator("[data-focus='section:said']").focus();
+      // The player has moved on meanwhile: they stay where they went.
+      host.push("demo", "lantern.met/winter.ivo", { ...winter, talk: {} });
+      await until("tab:met");
+      await page.keyboard.press("ArrowRight");
+      await until("tab:notes");
+      host.push("demo", "lantern.met/winter.ivo", winter);
+      await page.locator("[role=tab]", { hasText: "What was said" }).waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(await focused(), "tab:notes");
+      assert.equal(await shown(), "Your notes");
+      // A press on nothing while the season's list is away: focus is not put into the list when it comes.
+      await page.locator(".master__row[data-key='ivo']").focus();
+      host.hold("demo", "lantern.folk/autumn");
+      host.push("demo", "lantern.seasons", { ...topics["lantern.seasons"]!, current: "autumn" });
+      await page.locator("[data-greyed]", { hasText: "Last autumn is read only." }).waitFor();
+      await page.locator(".page__desc").click();
+      host.release("demo", "lantern.folk/autumn");
+      await page.locator(".master__row[data-key='sib']").waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(await focused(), "BODY");
+      // Someone with nothing left once there is no season, before the list of all seasons is here: the heading
+      // meanwhile, then the list's chosen row.
+      await page.locator(".master__row[data-key='sib']").click();
+      const last = page.locator("main .page__body [data-focus]").first();
+      await last.waitFor();
+      await last.focus();
+      host.hold("demo", "lantern.folk_all");
+      host.push("demo", "lantern.seasons", { choices: [] });
+      await page.locator("main [role=tab]").first().waitFor({ state: "detached" });
+      await until("H1");
+      host.release("demo", "lantern.folk_all");
+      await page.locator(".master__row[data-key='sib'][aria-selected=true]").waitFor();
+      await until(await page.locator(".master__row[data-key='sib']").evaluate((e) => (e as HTMLElement).dataset.focus ?? e.tagName));
+    } finally {
+      await close();
+    }
+  });
+
+  test("tiles as wide as each other, as many a row as fit, and a line each on a phone (D433)", async () => {
+    const demo = space("demo");
+    const status = (demo.topics ?? {})["lantern.status"] as JsonObject;
+    const tiles = [["Calls", "31", ""], ["Tokens in", "21,480", ""], ["Tokens out", "1,322", ""], ["Failures", "3", ""],
+                   ["Unasked lines, this hour", "0", ""], ["Cost, by the provider", "0.0187", "for 19 calls"]]
+      .map(([label, value, unit]) => (unit === "" ? { label, value } : { label, value, unit }));
+    const { page, close } = await fresh([space("graceui"), { ...demo,
+      topics: { ...demo.topics, "lantern.status": { ...status, tiles } as JsonObject } }]);
+    try {
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator(".tile").nth(5).waitFor();
+      const boxes = () => page.locator(".tile").evaluateAll((all) => all.map((t) => {
+        const r = t.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: r.height };
+      }));
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.waitForTimeout(100);
+      const wide = await boxes();
+      assert.equal(new Set(wide.map((b) => b.top)).size, 1, "one row");
+      assert.ok(Math.max(...wide.map((b) => b.width)) - Math.min(...wide.map((b) => b.width)) <= 1, "of one width");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(100);
+      const narrow = await boxes();
+      assert.equal(new Set(narrow.map((b) => b.top)).size, 6, "a line each");
+      assert.ok(narrow.slice(0, 4).every((b) => b.height < 56), `short lines: ${narrow.map((b) => Math.round(b.height))}`);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a list page with a scope (1.36): what comes and goes takes neither the tab nor the focus from the player (D431, " +
+       "D432)", async () => {
+    const demo = space("demo");
+    const topics = demo.topics as { [topic: string]: JsonObject };
+    const { page, close } = await fresh();
+    const strip = () => page.evaluate(() => [...document.querySelectorAll("main [role=tab]")]
+      .map((t) => `${t.textContent?.trim()}${t.getAttribute("aria-selected") === "true" ? "*" : ""}`).join(" | "));
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-focus") ??
+      document.activeElement?.getAttribute("data-key") ?? document.activeElement?.tagName ?? "");
+    const until = async (want: string, what: () => Promise<string>) => {
+      for (let i = 0; i < 60 && await what() !== want; ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(await what(), want);
+    };
+    const row = (key: string) => page.locator(`.master__row[data-key='${key}']`);
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      await until("How they were* | What was said | Your notes", strip);
+      // Someone with notes alone, being written on, is met: the tab comes, and the words go on where they were typed.
+      await row("wren").click();
+      const brief = page.locator(".editor[data-editor='lantern.note/wren'] [data-field=brief] input");
+      await brief.click();
+      await page.keyboard.type("Counts ");
+      host.push("demo", "lantern.met/winter.wren", topics["lantern.met/winter.mabel"]!);
+      await until("How they were | Your notes*", strip);
+      await page.keyboard.type("the carts");
+      assert.equal(await brief.inputValue(), "Counts the carts");
+      // The name of a tab that goes, and the strip with it: the first stop of the one shown.
+      await row("ivo").click();
+      await until("How they were | What was said | Your notes*", strip);
+      await page.locator("[role=tab]", { hasText: "How they were" }).click();
+      const quiet = { facts: topics["lantern.met/winter.ivo"]!.facts! };
+      host.push("demo", "lantern.met/winter.ivo", quiet);
+      await until("How they were* | Your notes", strip);
+      assert.equal(await focused(), "tab:met");
+      host.push("demo", "lantern.note/ivo", {});
+      await until("", strip);
+      await until("section:met", focused);
+      host.push("demo", "lantern.note/ivo", topics["lantern.note/ivo"]!);
+      host.push("demo", "lantern.met/winter.ivo", topics["lantern.met/winter.ivo"]!);
+      await until("How they were* | What was said | Your notes", strip);
+      // Up and down the list, again and again: the detail is never blank, nor the strip gone for a row that has one.
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { blanks: number };
+        w.blanks = 0;
+        new MutationObserver(() => {
+          const shown = document.querySelector("main .detail .card[data-section]") !== null;
+          w.blanks += shown ? 0 : 1;
+        }).observe(document.querySelector("main")!, { childList: true, subtree: true });
+      });
+      for (const key of ["mabel", "ivo", "mabel", "ivo", "wren", "ivo"]) {
+        await row(key).click();
+        await page.locator(`.master__row[data-key='${key}'][aria-selected=true]`).waitFor();
+        await page.waitForTimeout(60);
+      }
+      assert.equal(await page.evaluate(() => (globalThis as unknown as { blanks: number }).blanks), 0);
+      // The season taken away with focus in its list: on the same row of the plain one.
+      await until("item:lantern.folk/ivo", focused);
+      host.push("demo", "lantern.seasons", { choices: [] });
+      await row("sib").waitFor();
+      await until("item:lantern.folk/ivo", focused);
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "ivo");
+    } finally {
+      await close();
+    }
+  });
+
+  test("a list page with a scope before its scope comes (1.36, D431): the plain list after a moment, not at once, and " +
+       "the season's when it does", async () => {
+    host = await startHost(DIST, builtinSpaces());
+    host.hold("demo", "lantern.seasons");
+    const { page, close } = await openPage(browser, host);
+    const names = async () => (await page.locator(".master__row .master__name").allTextContents()).join(", ");
+    try {
+      await openFromRail(page, "records", "demo.folk");
+      await page.locator(".master__row").first().waitFor();
+      assert.equal(await names(), "Ivo Farrow, Mabel Croft, Sib Harrow, Wren Tolley");
+      await page.locator(".master__row[data-key='sib']").click();
+      await page.locator(".master__row[data-key='mabel']").click();
+      host.release("demo", "lantern.seasons");
+      await page.locator("[data-section='met'] .kv__value", { hasText: "Short of sleep" }).waitFor();
+      assert.equal(await names(), "Ivo Farrow, Mabel Croft, Wren Tolley");
+      assert.equal(await page.locator(".master__row[aria-selected=true]").getAttribute("data-key"), "mabel");
+    } finally {
+      await close();
+      await host.close();
+    }
+  });
+
   test("a phone's window (G9, D390): no page of either space scrolls sideways, a setting's control under its label and " +
        "its help the row's whole width", async () => {
     const { page, close } = await fresh(everyPage());
@@ -2973,6 +3312,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       // Back through the fields by Shift+Tab, none of them under the bar, in a window where the bar takes two rows.
       for (const width of [1440, 1024, 760]) {
         await page.setViewportSize({ width, height: 600 });
+        // The page is laid out for the new width, and the room its bar takes with it, within a frame or two.
+        await page.evaluate(() => new Promise<void>((done) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)));
+        }));
         await editor.locator(".editor__field").locator("input, select, textarea, button").last().focus();
         const under = await (async () => {
           const found: string[] = [];
@@ -3691,8 +4034,8 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator(".mark__glyph").count(), 0);
       await page.locator("[data-rail='category:records']").click();
       await page.locator(".flyout").waitFor();
-      // Log, Festival, Lamps, Lightings, Handbook, Workbench, The isle, The year
-      assert.equal(await page.locator(".flyout .flyout__page").count(), 8);
+      // Log, Festival, Lamps, Lightings, Folk, Handbook, Workbench, The isle, The year
+      assert.equal(await page.locator(".flyout .flyout__page").count(), 9);
       await page.waitForFunction(() => document.activeElement?.classList.contains("flyout__page") === true);
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector(".flyout") === null);

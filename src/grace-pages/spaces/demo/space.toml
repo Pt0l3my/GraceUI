@@ -57,9 +57,10 @@ shape = "state"
 family = true
 
 [[topic]]
-id = "lantern.note"
+id = "lantern.note"  # your notes on a lamp, or on one of the folk: the row's alone, whatever the season (D429)
 shape = "state"
 family = true
+of = "row"
 
 [[topic]]
 id = "lantern.guides"  # the handbook's list: each guide's id, title and headings (D251)
@@ -99,6 +100,21 @@ shape = "state"
 id = "lantern.season"  # a season's totals, a member per season (D254)
 shape = "state"
 family = true
+
+[[topic]]
+id = "lantern.folk"  # who the keepers met in a season, a member per season: a scoped page's list (D254)
+shape = "state"
+family = true
+
+[[topic]]
+id = "lantern.folk_all"  # everyone they ever met: the same list while no season is in view (D431)
+shape = "state"
+
+[[topic]]
+id = "lantern.met"  # how one of the folk was in a season: a member per season and person, winter.ivo (D429)
+shape = "state"
+family = true
+of = "both"
 
 [[topic]]
 id = "lantern.lighting"  # one lighting, a member per row of the Lightings list (D254)
@@ -210,7 +226,7 @@ icon = "lamp"  # its line icon on the rail (D277), after the category's other fi
 [[category]]
 id = "records"
 name = "Records"
-pages = ["demo.log", "demo.festival", "demo.lamps", "demo.lightings", "demo.handbook", "demo.workbench", "demo.map",
+pages = ["demo.log", "demo.festival", "demo.lamps", "demo.lightings", "demo.folk", "demo.handbook", "demo.workbench", "demo.map",
          "demo.year"]
 foot = true  # at the rail's foot, under a rule (D248)
 icon = "book"
@@ -726,6 +742,36 @@ blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.l
 id = "season"
 title = "The season"
 blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.season" }]
+
+[[page]]
+id = "demo.folk"
+category = "records"
+name = "Folk"
+description = "Who the keepers met, or only heard of, season by season, and your notes on them."
+increment = "0.2"
+scoped = true  # the season in view (D254): who was met in it, and how they were
+related = ["demo.keepers", "demo.year"]
+help.purpose = "Read about the people the keepers met, and keep your own notes on them."
+help.steps = ["Choose a season in the top bar; a past one is read only.", "Choose someone in the list, and read how they were that season and what was said.", "Write your notes on them on the Your notes tab: they are the same in every season."]
+master = { topic = "lantern.folk", key = "id", detail = "lantern.met", label = "Folk", empty = "Nobody was met this season.", none = "Choose someone to read about them.", unscoped = "lantern.folk_all" }
+
+[[page.tabs]]
+id = "met"
+name = "How they were"
+sections = [{ id = "met", title = "That season", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.met", props = { field = "facts" } }] }]
+shown_with = { topic = "lantern.met" }  # there only for someone met in the season in view (1.36, D432)
+
+[[page.tabs]]
+id = "said"
+name = "What was said"
+sections = [{ id = "said", title = "What was said", blocks = [{ kind = "component", component = "transcript", topic = "lantern.met", props = { field = "talk" } }] }]
+shown_with = { topic = "lantern.met", field = "talk" }
+
+[[page.tabs]]
+id = "notes"
+name = "Your notes"
+sections = [{ id = "folk_notes", title = "Your notes", blocks = [{ kind = "editor", topic = "lantern.note", editor = { save = "note.save", check = "note.check", reset = "note.reset", restore = "note.restore" } }] }]
+shown_with = { topic = "lantern.note", field = "fields" }
 
 [[page]]
 id = "demo.handbook"

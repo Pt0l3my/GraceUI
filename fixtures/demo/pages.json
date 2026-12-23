@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 35,
+  "minor": 36,
   "categories": [
     {
       "id": "lanterns",
@@ -22,6 +22,7 @@
         "demo.festival",
         "demo.lamps",
         "demo.lightings",
+        "demo.folk",
         "demo.handbook",
         "demo.workbench",
         "demo.map",
@@ -966,6 +967,110 @@
       "scoped": true
     },
     {
+      "id": "demo.folk",
+      "category": "records",
+      "name": "Folk",
+      "description": "Who the keepers met, or only heard of, season by season, and your notes on them.",
+      "help": {
+        "purpose": "Read about the people the keepers met, and keep your own notes on them.",
+        "steps": [
+          "Choose a season in the top bar; a past one is read only.",
+          "Choose someone in the list, and read how they were that season and what was said.",
+          "Write your notes on them on the Your notes tab: they are the same in every season."
+        ]
+      },
+      "related": [
+        "demo.keepers",
+        "demo.year"
+      ],
+      "increment": "0.2",
+      "tabs": [
+        {
+          "id": "met",
+          "name": "How they were",
+          "sections": [
+            {
+              "id": "met",
+              "title": "That season",
+              "blocks": [
+                {
+                  "kind": "component",
+                  "component": "key_value_list",
+                  "topic": "lantern.met",
+                  "props": {
+                    "field": "facts"
+                  }
+                }
+              ]
+            }
+          ],
+          "shown_with": {
+            "topic": "lantern.met"
+          }
+        },
+        {
+          "id": "said",
+          "name": "What was said",
+          "sections": [
+            {
+              "id": "said",
+              "title": "What was said",
+              "blocks": [
+                {
+                  "kind": "component",
+                  "component": "transcript",
+                  "topic": "lantern.met",
+                  "props": {
+                    "field": "talk"
+                  }
+                }
+              ]
+            }
+          ],
+          "shown_with": {
+            "topic": "lantern.met",
+            "field": "talk"
+          }
+        },
+        {
+          "id": "notes",
+          "name": "Your notes",
+          "sections": [
+            {
+              "id": "folk_notes",
+              "title": "Your notes",
+              "blocks": [
+                {
+                  "kind": "editor",
+                  "topic": "lantern.note",
+                  "editor": {
+                    "save": "note.save",
+                    "check": "note.check",
+                    "reset": "note.reset",
+                    "restore": "note.restore"
+                  }
+                }
+              ]
+            }
+          ],
+          "shown_with": {
+            "topic": "lantern.note",
+            "field": "fields"
+          }
+        }
+      ],
+      "master": {
+        "topic": "lantern.folk",
+        "key": "id",
+        "detail": "lantern.met",
+        "label": "Folk",
+        "empty": "Nobody was met this season.",
+        "none": "Choose someone to read about them.",
+        "unscoped": "lantern.folk_all"
+      },
+      "scoped": true
+    },
+    {
       "id": "demo.handbook",
       "category": "records",
       "name": "Handbook",
@@ -1216,7 +1321,8 @@
     {
       "id": "lantern.note",
       "shape": "state",
-      "family": true
+      "family": true,
+      "of": "row"
     },
     {
       "id": "lantern.guides",
@@ -1256,6 +1362,21 @@
       "id": "lantern.season",
       "shape": "state",
       "family": true
+    },
+    {
+      "id": "lantern.folk",
+      "shape": "state",
+      "family": true
+    },
+    {
+      "id": "lantern.folk_all",
+      "shape": "state"
+    },
+    {
+      "id": "lantern.met",
+      "shape": "state",
+      "family": true,
+      "of": "both"
     },
     {
       "id": "lantern.lighting",

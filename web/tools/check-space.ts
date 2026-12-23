@@ -360,6 +360,7 @@ async function structure(browser: PwBrowser, data: FixtureSpaceData): Promise<st
         continue;  // the rail's alone (D258), or absent at the increment or with its switch at its default
       }
       const tabs = (p.tabs ?? []).map((t) => t.id);
+      const comes = new Set((p.tabs ?? []).filter((t) => t.shown_with !== undefined).map((t) => t.id));
       if (p.flow !== undefined) {
         const topic = p.flow.topic;
         const asking: FixtureSpaceData = { ...empty, topics: { [topic]: { start: true } } };
@@ -379,8 +380,11 @@ async function structure(browser: PwBrowser, data: FixtureSpaceData): Promise<st
         continue;
       }
       for (let t = 0; t < Math.max(tabs.length, 1); ++t) {
+        if (comes.has(tabs[t] ?? "")) {
+          continue;  // there once its topic is published (D432): not here, as grace-dev --structure leaves it out
+        }
         await openFromRail(opened.page, p.category, p.id);
-        const tab = opened.page.locator("[role=tab]").nth(t);
+        const tab = opened.page.locator(`[role=tab][data-focus="tab:${tabs[t] ?? ""}"]`);
         if (tabs.length > 0 && (await tab.count()) > 0) {
           await tab.click();
           await opened.page.locator("[role=tab][aria-selected=true]").nth(0).waitFor();

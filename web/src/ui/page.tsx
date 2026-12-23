@@ -3,14 +3,20 @@
 // Related), the header actions (a destructive one behind its confirmation), the tabs, the section cards with their
 // Advanced disclosures, the blocks (settings rows, shortcut rows, components) and the Related card. Everything drawn is
 // in the page's description (invariant 12); nothing absent is hinted at (invariant 2).
+import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Json, Page, PageAction, PageBlock, PageSection } from "../protocol.ts";
 import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
-import { memberKey } from "../model/member.ts";
+import { memberKey, namesMember } from "../model/member.ts";
 import { refusalWords } from "../model/session.ts";
 import type { TopicData } from "../model/session.ts";
-import { FlowContext, GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
-import type { MapChoice } from "./context.ts";
+import {
+  FlowContext, FollowContext, followOf, GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession,
+  useTopicHere,
+} from "./context.ts";
+import type { Greyed, MapChoice } from "./context.ts";
+import { usePassed, useTabs } from "./tabs.ts";
+import { useKeptFocus } from "./focus.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
 import { Arrow, Chevron, Cross, HelpMark, Lozenge, Warning } from "./icons.tsx";
@@ -116,13 +122,27 @@ function TagMark({ tag }: { tag: Page["tag"] }) {
   );
 }
 
+/** A block whose family the chosen row alone names, on a page its scope alone greys: no scope's, it stays open (D430). */
+function RowsOwn({ block, children }: { block: PageBlock; children: ComponentChildren }) {
+  const greyed = useContext(GreyedContext);
+  if (block.topic === undefined || !useContext(FollowContext).ofRow.has(block.topic)) {
+    return <>{children}</>;
+  }
+  const open: Greyed = { ...greyed, words: (id) => (id === greyed.page ? null : greyed.words(id)) };
+  return <GreyedContext.Provider value={greyed.scopeAlone === true ? open : greyed}>{children}</GreyedContext.Provider>;
+}
+
 /** A section's blocks; `stops` names a form's focus stops as grace-view's (its section's id, and "a" in Advanced). */
 function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; stops: string }) {
   const session = useSession();
   return (
     <>
       {blocks.map((block, i) => block.kind === "component"
-        ? <div class="block block--component" key={`c${i}`}><ComponentBlock space={space} block={block} /></div>
+        ? (
+          <div class="block block--component" key={`c${i}`}>
+            <RowsOwn block={block}><ComponentBlock space={space} block={block} /></RowsOwn>
+          </div>
+        )
         : block.kind === "form"
         ? (
           <div class="block block--form" key={`f${i}`}>
@@ -132,7 +152,7 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
         : block.kind === "editor"
         ? (
           <div class="block block--editor" key={`e${i}`}>
-            <EditorBlockView space={space} block={block} stop={`${stops}${i}`} />
+            <RowsOwn block={block}><EditorBlockView space={space} block={block} stop={`${stops}${i}`} /></RowsOwn>
           </div>
         )
         : block.kind === "upload"
@@ -292,8 +312,7 @@ function useSaysNothing(space: string, page: Page, section: PageSection): boolea
   const alone = page.flow === undefined && section.blocks.length === 1 && section.status === undefined &&
     (section.actions ?? []).length === 0 && (section.advanced ?? []).length === 0 && block?.kind === "component" &&
     block.component === "computed_sentence" && (typeof block.props?.empty !== "string" || block.props.empty === "");
-  const topic = topicFor(useContext(MasterContext), alone ? block?.topic : undefined, useContext(ScopeContext),
-                         useContext(MapChoiceContext));
+  const topic = useTopicHere(alone ? block?.topic : undefined);
   const data = useLiveTopic(space, topic);
   if (!alone) {
     return false;
@@ -427,9 +446,9 @@ function bringInSight(list: HTMLElement, row: HTMLElement): void {
 /** A page's master list (D215, D36): a listbox of its rows, each by its first column's words and its second's; ↑ ↓,
  * Home and End move the choice, → or Enter go into the detail. Read a page at a time (D254), the space's rows in
  * its order, with Show more at the foot. */
-function MasterList({ space, page, master, body, current, paged }: {
+function MasterList({ space, page, master, body, current, coming, paged }: {
   space: string; page: Page; master: PageMaster; body: { [key: string]: Json } | undefined; current: string | null;
-  paged: Paged | null;
+  coming: boolean; paged: Paged | null;
 }) {
   // Its filter bar (G43, D250): the rows that show, in the order they show; the chosen row stays chosen if hidden.
   const all = masterRows(master, body);
@@ -453,6 +472,15 @@ function MasterList({ space, page, master, body, current, paged }: {
       bringInSight(list.current, row);
     }
   }, [current, rows.length > 0]);
+  const nav = useRef<HTMLElement>(null);
+  const focus = useKeptFocus(`${space}/${page.id}`, () => nav.current);
+  useLayoutEffect(() => {
+    // Another scope's list, or the plain one, in place of the one focus was in (D431): on its chosen row, the same one if
+    // it has it.
+    if (current !== null && focus.lost()) {
+      focus.stand(document.getElementById(optionId(current)));
+    }
+  }, [current, body]);
   const pick = (key: string) => {
     const both = list.current?.closest(".master-detail");
     if (key !== current && both && both.getBoundingClientRect().top < 0) {
@@ -489,7 +517,7 @@ function MasterList({ space, page, master, body, current, paged }: {
     </li>
   );
   return (
-    <nav class="master" aria-label={master.label}>
+    <nav class="master" aria-label={master.label} ref={nav} onFocusCapture={focus.onFocusCapture} onBlurCapture={focus.onBlurCapture}>
       <h2 class="master__label">{master.label}</h2>
       {master.filter_bar && (all.length > 0 || paged !== null) && (
         <FilterBar spec={master.filter_bar} rows={all.map((r) => r.row)} state={bar.state} shown={rows.length}
@@ -499,7 +527,7 @@ function MasterList({ space, page, master, body, current, paged }: {
       {paged !== null && <PagingTop paged={paged} name={listName} />}
       {all.length === 0
         ? <p class="master__empty">{paged !== null && (paged.refused !== null || paged.loading || paged.body === null)
-                                      ? pagedWords(paged, "")
+                                      ? pagedWords(paged, "") : coming ? "\u00a0"
                                       : body !== undefined && master.empty !== undefined ? master.empty : "Nothing to show."}</p>
         : (
           rows.length > 0 && <ul class="master__list" role="listbox" aria-label={master.label} ref={list}>
@@ -539,16 +567,26 @@ export function PageView() {
   const scope = useScope(route?.space ?? "", pages);
   const scoped = page?.scoped === true && scope !== null;
   const scopeIn = scoped ? scope.id : null;
-  const families = (pages?.topics ?? []).filter((t) => t.family === true).map((t) => t.id);
   // A gated page (D258) watches nothing, and asks for no rows, until its gate is opened (D291): its master list's topic
   // and paged rows, and its flow's state, wait with the rest of it.
   const shut = route !== null && page !== undefined && page.gate !== undefined &&
     !gatesOpened.value.has(`${route.space}/${page.id}`);
   // A master list (D215): its rows, and the chosen one (the first, as soon as the list has one); its topic a family's
-  // member on a scoped page, or its rows read a page at a time.
+  // member on a scoped page, or its rows read a page at a time. While no scope is in view a scoped page's list is its
+  // plain one, if it has one (D431): once the scope's topic says there is none, or has not come within a moment.
   const master = shut ? undefined : page?.master;
-  const masterTopic = master?.topic !== undefined && scoped && families.includes(master.topic)
-    ? (scopeIn !== null ? `${master.topic}/${scopeIn}` : undefined) : master?.topic;
+  const ofScope = master?.topic !== undefined && scoped &&
+    (pages?.topics ?? []).some((t) => t.id === master.topic && t.family === true);
+  const byScope = (topic: string | undefined) => {
+    const family = (pages?.topics ?? []).find((t) => t.id === topic && t.family === true);
+    const by = family !== undefined && page !== undefined ? namesMember(family, page) : null;
+    return by === "scope" || by === "both";
+  };
+  const tabsByScope = (page?.tabs ?? []).map((t) => byScope(t.shown_with?.topic));
+  const noScope = usePassed(scoped && !scope.come && (ofScope || tabsByScope.includes(true))
+    ? `${route?.space}/${page?.id}` : null);
+  const masterTopic = !ofScope ? master?.topic : scopeIn !== null ? `${master!.topic}/${scopeIn}`
+    : noScope ? master!.unscoped : undefined;
   const masterData = useLiveTopic(route?.space ?? "", masterTopic, page?.live === true);
   const barKey = route && page && master ? masterBarKey(route.space, page, master) : "";
   const masterPaged = usePaged(route?.space ?? "", `${route?.space ?? ""}/${page?.id ?? ""}.list`, master?.page,
@@ -562,7 +600,33 @@ export function PageView() {
   const flowData = useTopic(route?.space ?? "", shut ? undefined : page?.flow?.topic);
   const held = route && page ? chosen.value.get(`${route.space}/${page.id}`) : undefined;
   const wanted = route && page ? expected.value.get(`${route.space}/${page.id}`) : undefined;
-  const current = master ? rowToShow(masterKeys, held, wanted) : null;
+  // A list on its way (its page just opened, or another scope chosen): the row chosen stays, and nothing is said of an
+  // empty list or of choosing in it, until it is here or its moment is over (D431).
+  const listWaits = master !== undefined && master.page === undefined && masterBody === undefined;
+  const coming = !usePassed(listWaits ? `${route?.space}/${page?.id}\u0000${masterTopic ?? ""}` : null);
+  const current = master ? (listWaits ? held ?? null : rowToShow(masterKeys, held, wanted)) : null;
+  // What the page's families follow (D429), and which of its tabs have something now (D432).
+  const follow = followOf(pages?.topics ?? [], page, scopeIn, current);
+  const tabsNow = useTabs(route?.space ?? "", shut ? undefined : page, follow, route?.tab ?? 0,
+                          noScope ? [] : tabsByScope);
+  const pageAt = `${route?.space ?? ""}/${page?.id ?? ""}`;
+  const detail = useRef<HTMLDivElement>(null);
+  const focus = useKeptFocus(pageAt, () => detail.current);
+  useLayoutEffect(() => {
+    session.tabsThere.value = tabsNow.there;  // for Q and E, which go along them (§5.4)
+  }, [pageAt, tabsNow.there.join()]);
+  useLayoutEffect(() => {
+    // The tab focus was in, or its name, is gone (D432): focus on the one shown now, in the strip; without a strip on the
+    // first stop of the one shown; and with none on the list's chosen row, or the page's heading.
+    if (focus.lost()) {
+      const both = detail.current?.closest(".master-detail, .single");
+      const own = [...detail.current?.querySelectorAll<HTMLElement>(".page__body :is(button, input, select, textarea, a)") ??
+        []].find((el) => el.closest(".related") === null);
+      const to = both?.querySelector<HTMLElement>("[role=tab][aria-selected=true]") ?? own ??
+        both?.querySelector<HTMLElement>("[role=option][aria-selected=true]");
+      focus.stand(to ?? document.getElementById("page-title"), to == null);
+    }
+  }, [pageAt, tabsNow.shown, tabsNow.there.join(), listWaits]);
   useEffect(() => dropDrafts(), [route?.space, page?.id]);  // a draft lives while its page is open (D217)
   useEffect(() => setNotice(null), [route?.space, page?.id]);  // a header action's refusal stays with its visit (D278)
   useEffect(() => release(), [route?.space, page?.id]);  // another page: what was held is drawn (D252)
@@ -615,7 +679,8 @@ export function PageView() {
   // An earlier scope the space marks read only greys the page as the space's own words would (D188, D254).
   const readOnly = scoped && scope.choice?.readOnly === true ? `${scope.choice.label} is read only.` : null;
   const greyed = { page: page.id,
-                   words: (id: string) => greyedWords(stateBody, id) ?? (id === page.id ? readOnly : null) };
+                   words: (id: string) => greyedWords(stateBody, id) ?? (id === page.id ? readOnly : null),
+                   scopeAlone: readOnly !== null && greyedWords(stateBody, page.id) === null };
   const pageWords = greyed.words(page.id);
   const space = route.space;
   // The setting behind its words (D389): one of the space's own, on another of its pages, or there is no link.
@@ -624,8 +689,8 @@ export function PageView() {
   const behind = behindSetting && behindSetting.home !== page.id && pages && pageById(pages, behindSetting.home)
     ? behindSetting : null;
   const flowBody = flowData?.kind === "state" ? flowData.body : undefined;
-  const step = page.flow ? flowStep(page, flowBody) : route.tab;  // a flow's step is its space's (D278)
-  const sections = sectionsOf(page, step);
+  const step = page.flow ? flowStep(page, flowBody) : tabsNow.shown ?? 0;  // a flow's step is its space's (D278)
+  const sections = page.flow || !page.tabs?.length || tabsNow.shown !== null ? sectionsOf(page, step) : [];
   // A map's chosen item (D307): its layer's detail family's blocks draw its member; until one is chosen, a section of
   // such blocks alone is not shown, as a master page's detail waits for its row (D215).
   const pageBlocks = sections.flatMap((s) => [...s.blocks, ...(s.advanced ?? [])]);
@@ -651,7 +716,7 @@ export function PageView() {
   // A section that waits keeps its place in its column (D426), so that the map beside it is the same one once it comes.
   const card = (section: PageSection) =>
     waits(section) ? null : <SectionCard key={section.id} space={space} page={page} section={section} />;
-  const tabs = page.flow ? [] : page.tabs ?? [];
+  const tabs = tabsNow.there.map((i) => ({ i, tab: page.tabs![i]! }));  // none of a flow's: its steps are its space's
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
@@ -718,33 +783,41 @@ export function PageView() {
         )}
       </header>
       <div class={master ? "master-detail" : "single"}>
-      {master && <MasterList space={space} page={page} master={master} body={masterBody} current={current}
+      {master && <MasterList space={space} page={page} master={master} body={masterBody} current={current} coming={coming}
                              paged={master.page !== undefined ? masterPaged : null} />}
-      <div class="detail" id={domId("detail", space, page.id)}>
-      {master && current === null && (
+      <div class="detail" id={domId("detail", space, page.id)} ref={detail}
+           onBlurCapture={focus.onBlurCapture} onFocusCapture={(e) => {
+             focus.onFocusCapture(e);
+             // The tab the player goes into is the one they chose: another that comes later takes nothing (D432).
+             const into = (e.target as Element).closest(".page__body, [role=tab][aria-selected=true]") !== null &&
+               (e.target as Element).closest(".related") === null;
+             if (into && !focus.standing() && !page.flow && tabsNow.shown !== null && tabsNow.shown !== route.tab) {
+               session.setTab(tabsNow.shown);
+             }
+           }}>
+      {master && current === null && !coming && (
         <p class="detail__none" role="status">{master.none ?? "Choose one in the list."}</p>
       )}
       <MasterContext.Provider value={master ? {
-        family: master.detail, member: current !== null ? `${master.detail}/${current}` : null, key: current,
-        families, page: page.id, keys: masterKeys,
+        family: master.detail, key: current, page: page.id, keys: masterKeys,
       } : null}>
-      <ScopeContext.Provider value={scoped ? { id: scopeIn, families, ready: scope.come } : null}>
+      <FollowContext.Provider value={follow}>
+      <ScopeContext.Provider value={scoped ? { id: scopeIn, ready: scope.come } : null}>
       <MapChoiceContext.Provider value={mapChoice}>
       {(!master || current !== null) && tabs.length > 1 && (  // one tab alone is no choice (D423)
         <div class="tabs" role="tablist" aria-label={page.name}>
-          {tabs.map((tab, i) => (
+          {tabs.map(({ tab, i }, at) => (
             <button type="button" role="tab" key={tab.id} id={domId("tab", space, page.id, tab.id)} class="tab"
                     data-focus={`tab:${tab.id}`}
-                    aria-selected={i === route.tab} aria-controls={panelId} tabIndex={i === route.tab ? 0 : -1}
+                    aria-selected={i === step} aria-controls={panelId} tabIndex={i === step ? 0 : -1}
                     onClick={() => session.setTab(i)}
                     onKeyDown={(e) => {
-                      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-                      const to = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : i + step;
-                      if ((step !== 0 || e.key === "Home" || e.key === "End") && to >= 0 && to < tabs.length) {
+                      const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                      const to = tabs[e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : at + by];
+                      if ((by !== 0 || e.key === "Home" || e.key === "End") && to !== undefined) {
                         e.preventDefault();
-                        session.setTab(to);
-                        const el = document.getElementById(domId("tab", space, page.id, tabs[to]?.id ?? ""));
-                        el?.focus();
+                        session.setTab(to.i);
+                        document.getElementById(domId("tab", space, page.id, to.tab.id))?.focus();
                       }
                     }}>
               {tab.name}
@@ -754,7 +827,7 @@ export function PageView() {
       )}
       {page.flow && <FlowSteps page={page} body={flowBody} step={step} />}
       <div class="page__body" id={panelId} role={tabs.length > 1 ? "tabpanel" : undefined}
-           aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, tabs[route.tab]?.id ?? "") : undefined}>
+           aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, page.tabs?.[step]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
           placed(sections).map((place) => "section" in place
             ? card(place.section)
@@ -772,6 +845,7 @@ export function PageView() {
       </div>
       </MapChoiceContext.Provider>
       </ScopeContext.Provider>
+      </FollowContext.Provider>
       </MasterContext.Provider>
       </div>
       </div>

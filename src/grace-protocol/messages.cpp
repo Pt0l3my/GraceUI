@@ -210,6 +210,23 @@ bool from_string(std::string_view text, TopicShape& out) noexcept {
   return false;
 }
 
+std::string_view to_string(Naming value) noexcept {
+  static constexpr std::array<std::string_view, 3> kNames = {"row", "scope", "both"};
+  const auto index = static_cast<std::size_t>(value);
+  return index < kNames.size() ? kNames[index] : std::string_view("");
+}
+
+bool from_string(std::string_view text, Naming& out) noexcept {
+  static constexpr std::array<std::string_view, 3> kNames = {"row", "scope", "both"};
+  for (std::size_t i = 0; i < kNames.size(); ++i) {
+    if (kNames[i] == text) {
+      out = static_cast<Naming>(i);
+      return true;
+    }
+  }
+  return false;
+}
+
 std::string_view to_string(Component value) noexcept {
   static constexpr std::array<std::string_view, 19> kNames = {"stat_tiles", "filter_bar", "table", "master_detail", "card_grid", "segmented_switch", "statement", "journal", "transcript", "live_feed", "check_list", "log_tail", "report_preview", "computed_sentence", "action_button", "wizard_steps", "key_value_list", "map", "graph"};
   const auto index = static_cast<std::size_t>(value);
@@ -869,6 +886,15 @@ bool decode(const Json& in, TopicInfo& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "of", false, path, e)) {
+    const std::string p = path.empty() ? std::string("of") : path + ".of";
+    out.of.emplace();
+    if (!read_enum(*v, *out.of, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -887,6 +913,9 @@ Json encode(const TopicInfo& in) {
   }
   if (in.private_) {
     out["private"] = Json(*in.private_);
+  }
+  if (in.of) {
+    out["of"] = Json(to_string(*in.of));
   }
   return out;
 }
@@ -2094,6 +2123,39 @@ Json encode(const PageSection& in) {
   return out;
 }
 
+bool decode(const Json& in, TabShownWith& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "topic", true, path, e)) {
+    const std::string p = path.empty() ? std::string("topic") : path + ".topic";
+    if (!read_id(*v, out.topic, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "field", false, path, e)) {
+    const std::string p = path.empty() ? std::string("field") : path + ".field";
+    out.field.emplace();
+    if (!read_string(*v, 32, *out.field, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const TabShownWith& in) {
+  Json out = Json::object();
+  out["topic"] = Json(in.topic);
+  if (in.field) {
+    out["field"] = Json(*in.field);
+  }
+  return out;
+}
+
 bool decode(const Json& in, PageTab& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -2122,6 +2184,15 @@ bool decode(const Json& in, PageTab& out, const std::string& path, DecodeError& 
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "shown_with", false, path, e)) {
+    const std::string p = path.empty() ? std::string("shown_with") : path + ".shown_with";
+    out.shown_with.emplace();
+    if (!decode(*v, *out.shown_with, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2130,6 +2201,9 @@ Json encode(const PageTab& in) {
   out["id"] = Json(in.id);
   out["name"] = Json(in.name);
   out["sections"] = [&] { Json a = Json::array(); for (const auto& x : in.sections) { a.push_back(encode(x)); } return a; }();
+  if (in.shown_with) {
+    out["shown_with"] = encode(*in.shown_with);
+  }
   return out;
 }
 
@@ -2245,6 +2319,15 @@ bool decode(const Json& in, PageMaster& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "unscoped", false, path, e)) {
+    const std::string p = path.empty() ? std::string("unscoped") : path + ".unscoped";
+    out.unscoped.emplace();
+    if (!read_id(*v, *out.unscoped, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2270,6 +2353,9 @@ Json encode(const PageMaster& in) {
   }
   if (in.group) {
     out["group"] = Json(*in.group);
+  }
+  if (in.unscoped) {
+    out["unscoped"] = Json(*in.unscoped);
   }
   return out;
 }

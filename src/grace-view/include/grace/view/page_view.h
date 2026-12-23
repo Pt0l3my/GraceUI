@@ -228,8 +228,10 @@ class PageView {
   bool holding() const noexcept { return !pending_.empty(); }
   // Something drawn for a while that tick() ends (a report's "Copied", D263), or a confirmation that waits before its
   // second press counts (D274), drawn live once it does: the host wakes at next_due() for it.
+  // So with a page's scope, its list or its tabs' topics on their way, waited for a moment (D431, D432).
   bool timed() const noexcept {
-    return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0;
+    return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
+           scope_due_ != 0 || list_due_ != 0;
   }
   // When the first of them ends, on tick()'s clock: so that the host wakes then (D274); 0 with none.
   std::int64_t next_due() const noexcept;
@@ -413,6 +415,10 @@ class PageView {
   const EditorState* editor_state(std::string_view topic) const;
 
   std::string_view page() const noexcept;
+  // The id of the tab shown, or empty: a page without tabs, or one none of whose tabs has anything to show now (D432);
+  // and whether the page's tab of that id is there now.
+  std::string_view tab() const noexcept;
+  bool tab_there(std::string_view id) const;
   Scope scope() const noexcept { return scope_; }
   // The focused element, as "rail:<page or category>", "search", "action:<id>", "tab:<id>", "section:<id>",
   // "advanced:<section>", "setting:<key>", "shortcut:<key>", "related:<page>" or "cell:<topic>/<row's key>".
@@ -606,6 +612,9 @@ class PageView {
   std::vector<protocol::Choice> live_choices(const protocol::Setting& s, bool& published) const;
   // A page greyed by its space (D188): the space's words for it, or empty if it is usable.
   std::string greyed_words(std::string_view page_id) const;
+  // Whether a block's controls are inert: its page is greyed, but for a page greyed by its scope alone, read only, and
+  // a block of a family the chosen row alone names, which is no scope's (D430).
+  bool block_greyed(const protocol::PageBlock* block) const;
   bool greyed(const protocol::Setting& setting) const;
   // The setting its space names behind a page it has greyed (D389), or null: none named, none of the space's own, one
   // homed on that page itself, or on a page of a later increment.
@@ -705,6 +714,8 @@ class PageView {
   std::vector<std::pair<std::string, const protocol::Json*>> master_rows() const;
   // The topic a block draws: its own, or for a block bound to the master's family the chosen row's member (empty if none).
   std::string topic_of(const protocol::PageBlock& block) const;
+  std::string topic_here(const std::string& topic) const;  // the same of a topic by its name (D429)
+  bool by_scope(const std::string& topic) const;
   // After a key or the pointer: focus on a row chooses it; a list with rows and none chosen chooses its first.
   void follow_master();
   void choose(const std::string& key);
@@ -917,7 +928,39 @@ class PageView {
   std::set<std::string, std::less<>> collapsed_;
   std::set<std::string, std::less<>> advanced_open_;
   std::size_t page_ = 0;
-  std::size_t tab_ = 0;
+  std::size_t tab_ = 0;         // the tab shown; past the last while none is (D432)
+  std::size_t tab_wanted_ = 0;  // the one the player chose, or the first: shown whenever it has something (D432)
+  // Which of the open page's tabs are there: each, but for one shown with a topic that holds nothing for it (D432).
+  // What a newly chosen row draws comes a frame or two after it, once its mod has heard: until then, or kWithinMs at
+  // most, the tabs are as they were for the row before, so that nothing jumps; and while it is not known whether the one
+  // to be shown is there, none is drawn rather than the wrong one.
+  static constexpr std::int64_t kWithinMs = 250;
+  static constexpr std::int64_t kFromNextTick = -1;  // a wait begun before the host first gave the time
+  std::vector<bool> tab_there_;
+  std::map<std::string, bool, std::less<>> tabs_were_;  // by id, as last known on the page tabs_page_
+  std::string tabs_page_;
+  std::string tabs_wait_;       // the topics waited for
+  std::int64_t tabs_due_ = 0;   // until when; 0: not waiting
+  std::int64_t scope_due_ = 0;  // until when a scoped page's scope is waited for, before its plain list (D431)
+  std::int64_t list_due_ = 0;   // until when a list on its way is waited for, before anything is said of it (D431)
+  std::string list_wait_;       // its page and topic
+  void settle_tabs();
+  std::int64_t wait_from_now() const noexcept { return now_ms_ != 0 ? now_ms_ + kWithinMs : kFromNextTick; }
+  bool tab_shows(std::size_t t) const { return t < tab_there_.size() && tab_there_[t]; }
+  std::size_t tabs_shown() const;
+  void show_tab(std::size_t t);         // the player's, or a reveal's
+  bool focus_tab();  // focus on the tab shown, once the one it was in is gone; false if nothing better than the page's
+                     // first control was there to stand on
+  bool stands_ill_ = false;  // so it was: it is stood anew as more of the page comes
+  // Focus kept on the element named `was` as the page is built again, or put where the player would look for it.
+  void keep_focus(const std::string& was, std::size_t tab_was, bool scope_moved);
+  void settle_waited();
+  bool in_detail(const Focus& f) const;  // a stop of the shown tab's own: past the header, the list and the strip
+  void go_into_tab();                    // the tab the player's focus is in is the one they chose
+  void let_edit_go();                    // the field being typed in is drawn no longer
+  bool drop_empty_item();                // a list's new item left empty, dropped; false if the edit is none
+  void await_tab();
+  bool tab_focus_pending_ = false;       // the page opened with no tab to show yet, and no key has moved focus since
   // A flow (D278): a button's press waiting for its answer, which one; an action that opens a page, by where its answer
   // goes ("action:<id>", or a section action's "<section>/<id>"): the page that sent it and the page it opens.
   // A flow's presses not yet answered, oldest first (D278): the page and step each was sent from, and its go.
@@ -1113,6 +1156,7 @@ class PageView {
   std::vector<ScopeChoice> scope_choices() const;
   std::string scope_choice_;  // the player's choice; empty: the space's current
   bool is_family(std::string_view topic) const;
+  const protocol::TopicInfo* family_of(std::string_view topic) const;  // the family of that name, or null
   // The open page's page sources (D254), each with its key: a table's cell_base, a master list's master_name.
   struct Source {
     std::string key;

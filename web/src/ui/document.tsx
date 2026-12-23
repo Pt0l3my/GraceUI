@@ -8,7 +8,7 @@ import { useContext, useEffect } from "preact/hooks";
 import type { PageBlock } from "../protocol.ts";
 import { parseDocument } from "../model/document.ts";
 import type { DocBlock, DocumentView, Span } from "../model/document.ts";
-import { MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
+import { MasterContext, useSession, useTopicHere } from "./context.ts";
 import { useLiveTopic } from "./components.tsx";
 import { chooseByHand, domId, expectChoice, unfilter } from "./view-state.ts";
 import { CodeBlock } from "./code.tsx";
@@ -173,7 +173,7 @@ export function RowDocument({ space, topic }: { space: string; topic: string }) 
 
 export function DocumentBlock({ space, block }: { space: string; block: PageBlock }) {
   const master = useContext(MasterContext);
-  const topic = topicFor(master, block.topic, useContext(ScopeContext), useContext(MapChoiceContext));
+  const topic = useTopicHere(block.topic);
   const data = useLiveTopic(space, topic);
   const body = data?.kind === "state" ? data.body : undefined;
   const view = parseDocument(body);

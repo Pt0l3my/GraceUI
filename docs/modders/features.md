@@ -57,6 +57,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.33 | 0.2.149 | D400 | A table's row opens a document under it (`row_detail`); a column's `tone`, `dot` and `tag_tone`; a document's second column |
 | 1.34 | 0.2.153 | D409 | A master list under headings (`master.group`); a filter and a search over a member that holds a list; a document's link to a row of another page's list |
 | 1.35 | 0.2.158 | D425 to D427 | A number on its switch's row (a setting's `with`); sections in two columns (`column`); the `transcript` component |
+| 1.36 | 0.2.159 | D429 to D432 | What a family follows (`of`: the row, the scope or both); a scoped list's plain one while no scope is in view (`master.unscoped`); a tab there while a topic has something for it (`shown_with`) |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI

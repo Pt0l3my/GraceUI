@@ -2502,6 +2502,14 @@ TEST_CASE("master and detail in game: the list's rows, the first chosen, its mem
   CHECK_FALSE(watches(view, "lantern.lamp"));  // a family is never watched itself
   DisplayList before;
   view.layout(Viewport{}, test::fonts(), before);
+  // Nothing is said of it while it may be on its way (D431), and its own words once it has had its moment.
+  CHECK(before.dump().find("Nothing to show.") == std::string::npos);
+  CHECK(before.dump().find("Choose a lamp to see how it burns.") == std::string::npos);
+  CHECK(view.timed());
+  view.tick(1000);
+  CHECK(view.tick(1250));
+  CHECK_FALSE(view.timed());
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), before);
   CHECK(before.dump().find("Nothing to show.") != std::string::npos);
   CHECK(before.dump().find("Choose a lamp to see how it burns.") != std::string::npos);
   // An empty list: the space's own words.
@@ -8185,4 +8193,752 @@ TEST_CASE("the graph in game is drawn from the atlas's lit bodies within its sha
   DisplayList many;
   view.layout(Viewport{1920, 1080, 1.0f}, fonts, many);
   CHECK(count(many, Shape::sprite) < static_cast<std::ptrdiff_t>(kGraphVertices / 4 + 200));
+}
+
+// ---- What a page follows (1.36, D429 to D432): a list page with a scope.
+
+namespace {
+
+// The host's part (menu.cpp): every topic the open page wants is given as the space holds it, until nothing new is; then
+// the moment a page waits for what may not come is over.
+void serve(PageView& view, const std::map<std::string, Json>& held, bool wait = true) {
+  std::set<std::string> given;
+  for (bool more = true; more;) {
+    more = false;
+    for (const std::string& topic : view.component_topics()) {
+      if (const auto at = held.find(topic); at != held.end() && given.insert(topic).second) {
+        view.set_topic(topic, at->second);
+        more = true;
+      }
+    }
+  }
+  static std::int64_t now = 1000;
+  for (int i = 0; wait && i < 2; ++i) {
+    view.tick(now += 300);
+  }
+}
+
+std::map<std::string, Json> folk_topics() {
+  std::ifstream file(std::string(GRACE_FIXTURES) + "/demo/topics.json");
+  REQUIRE(file);
+  const Json all = Json::parse(file);
+  std::map<std::string, Json> out;
+  for (const auto& [topic, body] : all.items()) {
+    out.emplace(topic, body);
+  }
+  return out;
+}
+
+// The tabs the player can go to now, as the focus order has them: "met said*" for What was said shown.
+std::string tabs_of(PageView& view) {
+  std::string out;
+  for (const char* id : {"met", "said", "notes"}) {
+    if (view.tab_there(id)) {
+      out += (out.empty() ? "" : " ") + std::string(id) + (view.tab() == id ? "*" : "");
+    }
+  }
+  return out;
+}
+
+// The scope's chooser pressed, as many times as given, and back to the page.
+void next_scope(PageView& view, const std::map<std::string, Json>& held) {
+  press(view, Key::search);
+  view.edit(EditInput{EditKey::escape});
+  for (int i = 0; i < 4 && view.focused() != "top:scope"; ++i) {
+    press(view, Key::right);
+  }
+  REQUIRE(view.focused() == "top:scope");
+  press(view, Key::activate);
+  serve(view, held);
+}
+
+}  // namespace
+
+TEST_CASE("a list page with a scope in game: its members of the row, of the scope and of both (D429), its tabs while "
+          "they have something (D432)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  // The season's list; the first of them chosen, how he was in it, and the notes on him, which are no season's.
+  CHECK(view.chosen() == "ivo");
+  CHECK(has(view.component_topics(), "lantern.folk/winter"));
+  CHECK(has(view.component_topics(), "lantern.met/winter.ivo"));
+  CHECK(has(view.component_topics(), "lantern.note/ivo"));
+  CHECK(tabs_of(view) == "met* said notes");
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "Glad of the light"));
+  CHECK(shows(dump, "How they were"));
+  CHECK_FALSE(shows(dump, "Sib Harrow"));  // another season's
+  // One tab alone: it is shown with no strip (D423), and nothing says that others might be there.
+  press(view, Key::down);
+  serve(view, held);
+  CHECK(view.focused() == "item:lantern.folk/mabel");
+  CHECK(tabs_of(view) == "met*");
+  dump = laid_out(view);
+  CHECK(shows(dump, "Short of sleep"));
+  CHECK_FALSE(shows(dump, "How they were"));
+  CHECK_FALSE(shows(dump, "Your notes"));
+  // Someone only heard of: the page's first tab that is there, the notes'.
+  press(view, Key::down);
+  serve(view, held);
+  CHECK(view.chosen() == "wren");
+  CHECK(tabs_of(view) == "notes*");
+  CHECK(shows(laid_out(view), "In short"));
+  // A tab the player chose stays chosen, past a row that has it not.
+  press(view, Key::up);
+  press(view, Key::up);
+  serve(view, held);
+  CHECK(tabs_of(view) == "met* said notes");  // none chosen yet: the first
+  press(view, Key::next_tab);
+  CHECK(view.focused() == "tab:said");
+  CHECK(shows(laid_out(view), "Then keep them open for the rocks."));
+  press(view, Key::left);
+  REQUIRE(view.focused() == "item:lantern.folk/ivo");
+  press(view, Key::down);
+  serve(view, held);
+  CHECK(tabs_of(view) == "met*");
+  press(view, Key::up);
+  serve(view, held);
+  CHECK(tabs_of(view) == "met said* notes");
+}
+
+TEST_CASE("a list page with a scope in game: another scope keeps the row and leaves the row's own blocks open; none, the "
+          "plain list (D430, D431)") {
+  auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  REQUIRE(view.chosen() == "ivo");
+  press(view, Key::next_tab);
+  press(view, Key::next_tab);
+  REQUIRE(view.focused() == "tab:notes");
+  next_scope(view, held);
+  // Last autumn is read only: its words are on the page; the notes are no season's, and open still.
+  CHECK(view.scope_id() == "autumn");
+  CHECK(view.chosen() == "ivo");
+  CHECK(has(view.component_topics(), "lantern.met/autumn.ivo"));
+  CHECK_FALSE(has(view.component_topics(), "lantern.met/winter.ivo"));
+  CHECK(tabs_of(view) == "met notes*");
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "Last autumn is read only."));
+  press(view, Key::down);
+  CHECK(view.focused() == "tab:notes");  // where it was left, through the change of season
+  REQUIRE(down_to(view, "editor:folk_notes/0/f/brief"));
+  CHECK_FALSE(shows(laid_out(view), "Not available now"));
+  press(view, Key::activate);
+  type(view, "!");
+  press(view, Key::activate);
+  REQUIRE(up_to(view, "editor:folk_notes/0/save"));
+  const Action save = press(view, Key::activate);
+  CHECK(save.command.name == "note.save");
+  CHECK(save.command.args["target"] == "ivo");
+  // Its space's own words grey it as any page's, that block too.
+  view.set_topic("space.state", Json{{"greyed", {{"demo.folk", "Not while the harbour sleeps."}}}});
+  CHECK(shows(laid_out(view), "Not available now"));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  view.set_topic("space.state", Json::object());
+  // The space takes back what it said of him that season: his tab goes, silently.
+  view.set_topic("lantern.met/autumn.ivo", Json::object());
+  CHECK(tabs_of(view) == "notes*");
+  // No season in view any more: everyone, their notes alone, and the same one chosen.
+  held["lantern.seasons"] = Json{{"choices", Json::array()}};
+  view.set_topic("lantern.seasons", held["lantern.seasons"]);
+  serve(view, held);
+  CHECK(view.scope_id().empty());
+  CHECK(view.chosen() == "ivo");
+  CHECK(tabs_of(view) == "notes*");
+  dump = laid_out(view);
+  CHECK(shows(dump, "Sib Harrow"));
+  CHECK(shows(dump, "Mabel Croft"));
+  CHECK_FALSE(shows(dump, "Last autumn is read only."));
+  CHECK_FALSE(has(view.component_topics(), "lantern.met/autumn.ivo"));
+  // Before the seasons come at all, the same list, once they have had their moment.
+  PageView early = loaded("demo", "demo.folk");
+  held.erase("lantern.seasons");
+  serve(early, held, false);
+  CHECK(early.chosen().empty());
+  CHECK_FALSE(has(early.component_topics(), "lantern.folk_all"));
+  CHECK(early.timed());
+  serve(early, held);
+  serve(early, held);
+  CHECK_FALSE(early.timed());
+  CHECK(early.chosen() == "ivo");
+  CHECK(shows(laid_out(early), "Sib Harrow"));
+  held = folk_topics();
+  serve(early, held);
+  CHECK(early.scope_id() == "winter");
+  CHECK(early.chosen() == "ivo");
+  CHECK(tabs_of(early) == "met* said notes");
+  CHECK_FALSE(shows(laid_out(early), "Sib Harrow"));
+}
+
+TEST_CASE("a tab that goes under the player's focus leaves it on the tab shown, or on the list's row (D432)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::next_tab);
+  REQUIRE(down_to(view, "section:said"));
+  Json quiet = held.at("lantern.met/winter.ivo");
+  quiet["talk"] = Json::object();
+  view.set_topic("lantern.met/winter.ivo", quiet);
+  CHECK(tabs_of(view) == "met* notes");
+  CHECK(view.focused() == "tab:met");
+  view.set_topic("lantern.met/winter.ivo", held.at("lantern.met/winter.ivo"));
+  CHECK(tabs_of(view) == "met said* notes");  // there again, and the player where they were
+  CHECK(view.focused() == "section:said");
+  // Once a key has moved on, it stays where the player went.
+  view.set_topic("lantern.met/winter.ivo", quiet);
+  press(view, Key::down);
+  CHECK(view.focused() == "tab:notes");
+  press(view, Key::up);
+  view.set_topic("lantern.met/winter.ivo", held.at("lantern.met/winter.ivo"));
+  CHECK(tabs_of(view) == "met* said notes");
+  CHECK(view.focused() == "tab:met");
+  press(view, Key::next_tab);
+  REQUIRE(down_to(view, "section:said"));
+  view.set_topic("lantern.note/ivo", Json::object());
+  CHECK(view.focused() == "section:said");
+  view.set_topic("lantern.met/winter.ivo", Json::object());
+  CHECK(tabs_of(view).empty());
+  CHECK(view.focused() == "item:lantern.folk/ivo");  // nothing of him at all: the row
+  (void)laid_out(view);
+  press(view, Key::next_tab);
+  press(view, Key::previous_tab);
+  CHECK(tabs_of(view).empty());
+}
+
+TEST_CASE("focus on a list's row stays on it as the scope's list gives way to the plain one (D431)") {
+  auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  REQUIRE(view.focused() == "item:lantern.folk/ivo");
+  view.set_topic("lantern.seasons", Json{{"choices", Json::array()}});
+  (void)laid_out(view);
+  view.set_topic("lantern.note/ivo", held.at("lantern.note/ivo"));  // something else first
+  view.set_topic("lantern.folk_all", held.at("lantern.folk_all"));
+  CHECK(view.focused() == "item:lantern.folk/ivo");
+  CHECK(view.chosen() == "ivo");
+}
+
+TEST_CASE("the tabs of a newly chosen row stay as they were while its members are on their way, a moment at most (D432)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  std::int64_t now = 500000;
+  view.tick(now);
+  const auto give = [&](const char* topic) { view.set_topic(topic, held.at(topic)); };
+  give("lantern.seasons");
+  give("lantern.folk/winter");
+  CHECK(view.chosen() == "ivo");
+  CHECK(tabs_of(view).empty());  // a page just opened: none, rather than the wrong one
+  CHECK(view.timed());
+  CHECK(view.next_due() == now + 250);
+  give("lantern.note/ivo");
+  CHECK(tabs_of(view).empty());
+  give("lantern.met/winter.ivo");
+  CHECK(tabs_of(view) == "met* said notes");
+  CHECK_FALSE(view.timed());
+  press(view, Key::down);  // Mabel's own on their way: the strip stays, and what she has comes under it
+  CHECK(view.chosen() == "mabel");
+  CHECK(tabs_of(view) == "met* said notes");
+  CHECK(shows(laid_out(view), "How they were"));
+  CHECK_FALSE(shows(laid_out(view), "Glad of the light"));  // never the last one's words
+  view.tick(now += 100);
+  give("lantern.met/winter.mabel");
+  CHECK(tabs_of(view) == "met* notes");  // the talk she has not is known of; her notes may come yet
+  CHECK(view.next_due() == now + 150);
+  CHECK_FALSE(view.tick(now + 149));
+  CHECK(view.tick(now + 150));
+  CHECK(tabs_of(view) == "met*");
+  CHECK_FALSE(view.timed());
+  CHECK(view.focused() == "item:lantern.folk/mabel");
+  give("lantern.note/ivo");  // late, and another's
+  CHECK(tabs_of(view) == "met*");
+}
+
+TEST_CASE("a table's switch in a family's member, turned in game (D181, D215)") {
+  PageView view = loaded_changed("demo", "demo.lamps", [](Json& pages) {
+    page_of(pages, "demo.lamps")["tabs"][0]["sections"][0]["blocks"][0] =
+        Json{{"kind", "component"}, {"component", "table"}, {"topic", "lantern.lamp"}, {"props", {{"field", "glass"}}}};
+  });
+  view.set_topic("lantern.lamps", kLamps);
+  view.set_topic("lantern.lamp/harbour-mouth",
+                 Json::parse(R"({"glass": {"columns": [{"id": "pane", "label": "Pane"}, {"id": "state", "label": "Clean",
+                   "switch": {"on": "On", "off": "Off", "command": "lantern.trim", "key": "id"}}],
+                   "rows": [{"id": "north", "pane": "North pane", "state": "Off"}]}})"));
+  press(view, Key::right);  // into the detail
+  REQUIRE(move_to(view, "cell:lantern.lamp#glass/north"));
+  const Action turned = press(view, Key::activate);
+  CHECK(turned.command.name == "lantern.trim");
+  CHECK(turned.command.args == Json{{"id", "north"}, {"on", true}});
+  view.refused("lantern.lamp#glass/north", "The pane is stuck.");
+  CHECK(shows(laid_out(view), "The pane is stuck."));
+  view.set_topic("lantern.lamp/harbour-mouth",
+                 Json::parse(R"({"glass": {"columns": [{"id": "pane", "label": "Pane"}], "rows": []}})"));
+  CHECK_FALSE(shows(laid_out(view), "The pane is stuck."));  // the member's next body answers it
+}
+
+TEST_CASE("what a page follows at registration: of on a family where it is chosen, a plain list, a tab's topic (D429 to "
+          "D432)") {
+  const auto settings = test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings);
+  const auto why_not = [&](const std::function<void(Json&)>& change) {
+    Json pages = Json::parse(test::space("demo").pages);
+    change(pages);
+    PageView view;
+    std::string why;
+    return view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()), settings, why) ? std::string("ok") : why;
+  };
+  const auto of = [&](std::string_view topic, const char* by) {
+    return why_not([&](Json& pages) {
+      for (Json& t : pages["topics"]) {
+        if (t["id"] == topic) {
+          t["of"] = by;
+        }
+      }
+    });
+  };
+  const auto says = [](const std::string& why, std::string_view words) {
+    CAPTURE(why);
+    CAPTURE(words);
+    CHECK(why.find(words) != std::string::npos);
+  };
+  CHECK(why_not([](Json&) {}) == "ok");
+  CHECK(of("lantern.season", "scope") == "ok");
+  CHECK(of("lantern.folk", "scope") == "ok");
+  CHECK(of("lantern.lighting", "row") == "ok");
+  CHECK(of("lantern.lighting", "both") == "ok");
+  says(of("lantern.lamps", "row"), "is no family");
+  says(of("lantern.lamp", "row"), "named by a row, a map or a graph");
+  says(of("lantern.signal", "row"), "named by a row, a map or a graph");
+  says(of("lantern.year", "row"), "on a page with no master list");
+  says(of("lantern.year", "both"), "on a page with no master list");
+  says(of("lantern.note", "both"), "on a page that is not scoped");
+  says(of("lantern.folk", "both"), "its master list is the scope's member");
+  says(of("lantern.met", "scope"), "its detail follows the chosen row");
+  const auto folk = [&](const std::function<void(Json&)>& change) {
+    return why_not([&](Json& pages) { change(page_of(pages, "demo.folk")); });
+  };
+  says(folk([](Json& p) { p["master"]["unscoped"] = "lantern.folk"; }), "unscoped is a plain state topic");
+  says(folk([](Json& p) { p["master"]["unscoped"] = "lantern.nowhere"; }), "unscoped is a plain state topic");
+  says(folk([](Json& p) { p["master"]["topic"] = "lantern.folk_all"; }), "unscoped is a plain state topic");
+  for (const char* topic : {"lantern.nowhere", "lantern.journal", "space.state", "settings"}) {
+    says(folk([&](Json& p) { p["tabs"][0]["shown_with"]["topic"] = topic; }), "is shown with a state topic");
+  }
+  says(folk([](Json& p) { p["tabs"][0]["shown_with"]["field"] = "a field"; }), "is shown with a state topic");
+  says(folk([](Json& p) {
+         p["tabs"][0]["sections"][0]["blocks"][0] = Json{{"kind", "settings"}, {"keys", {"lantern.enabled"}}};
+       }),
+       "a setting's home on a tab that may not be shown");
+  says(why_not([](Json& pages) {
+         for (Json& t : pages["topics"]) {
+           if (t["id"] == "lantern.folk_all") {
+             t["pc_only"] = true;
+           }
+         }
+       }),
+       "draws a topic on this PC alone");
+  says(why_not([](Json& pages) {
+         Json& year = page_of(pages, "demo.year");
+         Json sections = year["sections"];
+         year.erase("sections");
+         year["tabs"] = Json::array({{{"id", "one"}, {"name", "One"}, {"sections", sections},
+                                      {"shown_with", {{"topic", "lantern.lamp"}}}}});
+       }),
+       "a map or a graph on the page chooses");
+  says(why_not([](Json& pages) {
+         page_of(pages, "demo.setup")["tabs"][0]["shown_with"] = Json{{"topic", "lantern.status"}};
+       }),
+       "is no flow's step");
+}
+
+TEST_CASE("a list page entered from the rail is entered at its list, whatever came while focus was on the rail (D215, "
+          "D430)") {
+  const auto held = folk_topics();
+  for (const auto& [page, first] : std::vector<std::pair<const char*, const char*>>{
+           {"demo.lamps", "filter:master:lantern.lamps/"}, {"demo.handbook", "filter:master:lantern.guides/"},
+           {"demo.folk", "item:lantern.folk/ivo"}}) {
+    CAPTURE(page);
+    PageView view = loaded("demo", "demo.overview");
+    view.focus_rail(false);
+    for (int i = 0; i < 16 && view.page() != page; ++i) {
+      press(view, Key::next_page);
+    }
+    REQUIRE(view.page() == page);
+    REQUIRE(view.scope() == Scope::rail);
+    serve(view, held);
+    press(view, Key::right);
+    CHECK(view.focused().rfind(first, 0) == 0);
+  }
+}
+
+TEST_CASE("another scope's list later than its moment, or without the row focus was on (D431)") {
+  auto held = folk_topics();
+  held["lantern.folk/autumn"] = held["lantern.folk_all"];  // ivo, mabel, sib, wren
+  Json& rows = held["lantern.folk/autumn"]["rows"];
+  std::reverse(rows.begin(), rows.end());                   // wren, sib, mabel, ivo
+  for (const bool slow : {false, true}) {
+    CAPTURE(slow);
+    PageView view = loaded("demo", "demo.folk");
+    serve(view, held);
+    press(view, Key::down);
+    serve(view, held);
+    REQUIRE(view.focused() == "item:lantern.folk/mabel");
+    Json autumn = held.at("lantern.seasons");
+    autumn["current"] = "autumn";
+    view.set_topic("lantern.seasons", autumn);
+    std::map<std::string, Json> later = held;
+    later["lantern.seasons"] = autumn;
+    if (slow) {
+      serve(view, {});  // the moment over, nothing come
+    }
+    serve(view, later);
+    CHECK(view.chosen() == "mabel");
+    CHECK(view.focused() == "item:lantern.folk/mabel");
+  }
+  // A list without the row: its first, chosen and focused, and that stays so as the list moves under it.
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::down);
+  press(view, Key::down);
+  serve(view, held);
+  REQUIRE(view.focused() == "item:lantern.folk/wren");
+  held["lantern.seasons"]["current"] = "autumn";
+  held["lantern.folk/autumn"]["rows"] = Json::array({rows[1], rows[3], rows[2]});  // sib, ivo, mabel
+  view.set_topic("lantern.seasons", held["lantern.seasons"]);
+  serve(view, held);
+  CHECK(view.chosen() == "sib");
+  CHECK(view.focused() == "item:lantern.folk/sib");
+  Json one_more = held["lantern.folk/autumn"];
+  one_more["rows"].insert(one_more["rows"].begin(), Json{{"id", "ada"}, {"name", "Ada Marsh"}});
+  view.set_topic("lantern.folk/autumn", one_more);
+  CHECK(view.chosen() == "sib");
+  CHECK(view.focused() == "item:lantern.folk/sib");
+}
+
+TEST_CASE("a tab not known of yet keeps nothing from the player on a page without a list (D432)") {
+  const auto with_tab = [](bool first) {
+    return loaded_changed("demo", "demo.behaviour", [&](Json& pages) {
+      Json& tabs = page_of(pages, "demo.behaviour")["tabs"];
+      Json tab = {{"id", "late"}, {"name", "Late"}, {"shown_with", {{"topic", "lantern.watch"}, {"field", "tide"}}},
+                  {"sections", Json::array({{{"id", "late"}, {"title", "Late"}, {"blocks", Json::array({{
+                      {"kind", "component"}, {"component", "key_value_list"}, {"topic", "lantern.watch"},
+                      {"props", {{"field", "tide"}}}}})}}})}};
+      tabs.insert(first ? tabs.begin() : tabs.end(), tab);
+    });
+  };
+  const Json watch = demo_topic("lantern.watch");
+  // Behind the tab shown: the page as it is, and one tab more once it is known.
+  PageView view = with_tab(false);
+  CHECK(view.focused() == "setting:lantern.enabled");
+  view.set_topic("lantern.watch", watch);
+  CHECK(view.focused() == "setting:lantern.enabled");
+  CHECK(view.tab_there("late"));
+  // In front of them, where it may yet be the one shown: nothing for a moment, then the first control of the one that is.
+  PageView front = with_tab(true);
+  CHECK(front.tab().empty());
+  front.set_topic("lantern.watch", watch);
+  CHECK(front.tab() == "late");
+  CHECK(front.focused() == "tab:late");  // with no control of its own, at its top (D256)
+  PageView without = with_tab(true);
+  without.tick(1000);
+  without.tick(1300);
+  CHECK(without.tab() == "light");
+  CHECK(without.focused() == "setting:lantern.enabled");
+  // A setting searched for is found on its own tab at once.
+  PageView sought = with_tab(true);
+  sought.reveal("lantern.night_only");
+  CHECK(sought.focused() == "setting:lantern.night_only");
+  sought.set_topic("lantern.watch", watch);
+  CHECK(sought.focused() == "setting:lantern.night_only");
+}
+
+TEST_CASE("a tab that comes takes nothing from a player in another (D432)") {
+  auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::down);
+  press(view, Key::down);
+  serve(view, held);
+  REQUIRE(tabs_of(view) == "notes*");
+  press(view, Key::right);
+  REQUIRE(down_to(view, "editor:folk_notes/0/f/brief"));
+  press(view, Key::activate);
+  type(view, "Counts");
+  REQUIRE(view.editing());
+  view.set_topic("lantern.met/winter.wren", held.at("lantern.met/winter.mabel"));
+  CHECK(tabs_of(view) == "met notes*");
+  CHECK(view.editing());
+  CHECK(view.focused() == "editor:folk_notes/0/f/brief");
+  // The tab itself taken away under the words being typed: they are kept, and the keys are the page's again.
+  view.set_topic("lantern.note/wren", Json::object());
+  CHECK_FALSE(view.editing());
+  CHECK(tabs_of(view) == "met*");
+  CHECK(view.focused() == "section:met");  // no strip: the first stop of the tab shown
+  view.set_topic("lantern.note/wren", held.at("lantern.note/wren"));
+  const grace::view::EditorState* st = view.editor_state("lantern.note/wren");
+  REQUIRE(st != nullptr);
+  CHECK(st->dirty());
+}
+
+TEST_CASE("the season comes while the player is in the notes of the plain list: they stay there (D431, D432)") {
+  auto held = folk_topics();
+  auto early = held;
+  early.erase("lantern.seasons");
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, early);
+  serve(view, early);
+  REQUIRE(tabs_of(view) == "notes*");
+  press(view, Key::right);
+  REQUIRE(down_to(view, "editor:folk_notes/0/f/brief"));
+  press(view, Key::activate);
+  REQUIRE(view.editing());
+  view.set_topic("lantern.seasons", held.at("lantern.seasons"));
+  CHECK(tabs_of(view) == "notes*");
+  serve(view, held);
+  CHECK(tabs_of(view) == "met said notes*");
+  CHECK(view.focused() == "editor:folk_notes/0/f/brief");
+  CHECK(view.editing());
+}
+
+TEST_CASE("the name of a tab that goes, with the strip or without it, leaves focus on the tab shown (D432)") {
+  auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::right);
+  REQUIRE(view.focused() == "tab:met");
+  press(view, Key::down);
+  REQUIRE(view.focused() == "tab:said");  // its name alone: How they were is shown still
+  Json quiet = held.at("lantern.met/winter.ivo");
+  quiet.erase("talk");
+  view.set_topic("lantern.met/winter.ivo", quiet);
+  CHECK(view.focused() == "tab:met");
+  view.set_topic("lantern.note/ivo", Json::object());
+  CHECK(tabs_of(view) == "met*");
+  CHECK(view.focused() == "section:met");
+}
+
+TEST_CASE("a change of scope the space makes brings focus back to the same element (D430)") {
+  PageView view = loaded_changed("demo", "demo.folk", [](Json& pages) {
+    page_of(pages, "demo.folk")["tabs"][0]["sections"][0]["blocks"][0] =
+        Json{{"kind", "component"}, {"component", "table"}, {"topic", "lantern.met"}, {"props", {{"field", "facts"}}}};
+  });
+  auto held = folk_topics();
+  const Json table = Json::parse(R"({"facts": {"columns": [{"id": "what", "label": "What"}, {"id": "state", "label": "Kept",
+      "switch": {"on": "On", "off": "Off", "command": "lantern.trim", "key": "id"}}],
+      "rows": [{"id": "word", "what": "Their word", "state": "Off"}]}})");
+  held["lantern.met/winter.ivo"] = table;
+  held["lantern.met/autumn.ivo"] = table;
+  serve(view, held);
+  press(view, Key::right);
+  REQUIRE(down_to(view, "cell:lantern.met#facts/word"));
+  held["lantern.seasons"]["current"] = "autumn";
+  view.set_topic("lantern.seasons", held["lantern.seasons"]);
+  serve(view, held);
+  CHECK(view.scope_id() == "autumn");
+  CHECK(view.focused() == "cell:lantern.met#facts/word");
+  // The chooser pressed twice before anything of the seasons comes: the same element still.
+  press(view, Key::search);
+  view.edit(EditInput{EditKey::escape});
+  for (int i = 0; i < 4 && view.focused() != "top:scope"; ++i) {
+    press(view, Key::right);
+  }
+  press(view, Key::activate);
+  press(view, Key::activate);
+  serve(view, held);
+  press(view, Key::down);
+  CHECK(view.focused() == "cell:lantern.met#facts/word");
+  // And with the mouse.
+  DisplayList list;
+  for (int i = 0; i < 2; ++i) {
+    view.layout(Viewport{}, test::fonts(), list);
+    const Rect at = view.bounds_of("top:scope").row;
+    REQUIRE(at.w > 0);
+    view.pointer(Pointer{Pointer::Kind::press, at.x + at.w / 2, at.y + at.h / 2});
+    view.pointer(Pointer{Pointer::Kind::release, at.x + at.w / 2, at.y + at.h / 2});
+  }
+  serve(view, held);
+  press(view, Key::down);
+  CHECK(view.focused() == "cell:lantern.met#facts/word");
+}
+
+TEST_CASE("while another scope's members are on their way focus stands by name, and chooses no other row (D430)") {
+  // A list page with a scope and nothing of protocol 1.36: its list the season's, its table too.
+  const auto plain = [](Json& pages) {
+    Json& p = page_of(pages, "demo.folk");
+    p["master"].erase("unscoped");
+    p["master"]["detail"] = "lantern.lighting";
+    p["tabs"] = Json::array({{{"id", "one"}, {"name", "One"}, {"sections", Json::array({{{"id", "season"}, {"title", "Season"},
+        {"blocks", Json::array({{{"kind", "component"}, {"component", "table"}, {"topic", "lantern.season"}}})}}})}}});
+    p["related"] = Json::array({"demo.keepers"});
+  };
+  auto held = folk_topics();
+  const Json table = Json::parse(R"({"columns": [{"id": "what", "label": "What"}, {"id": "state", "label": "Kept",
+      "switch": {"on": "On", "off": "Off", "command": "lantern.trim", "key": "id"}}],
+      "rows": [{"id": "word", "what": "Their word", "state": "Off"}]})");
+  held["lantern.season/winter"] = table;
+  held["lantern.season/autumn"] = table;
+  Json rows = Json::array({Json{{"id", "ivo"}, {"name", "Ivo Farrow"}}});
+  for (int i = 0; i < 12; ++i) {
+    rows.push_back(Json{{"id", "a" + std::to_string(i)}, {"name", "Someone"}});
+  }
+  held["lantern.folk/autumn"]["rows"] = rows;
+  PageView view = loaded_changed("demo", "demo.folk", plain);
+  serve(view, held);
+  press(view, Key::right);
+  REQUIRE(down_to(view, "cell:lantern.season/word"));
+  Json autumn = held.at("lantern.seasons");
+  autumn["current"] = "autumn";
+  view.set_topic("lantern.seasons", autumn);
+  CHECK(view.chosen() == "ivo");
+  view.set_topic("lantern.folk/autumn", held["lantern.folk/autumn"]);
+  CHECK(view.chosen() == "ivo");
+  CHECK(view.focused().rfind("item:", 0) != 0);
+  // Rows come and go at the head of the list meanwhile: nothing is chosen by it.
+  rows.insert(rows.begin(), Json{{"id", "b"}, {"name", "Someone"}});
+  view.set_topic("lantern.folk/autumn", Json{{"columns", Json::array()}, {"rows", rows}});
+  CHECK(view.chosen() == "ivo");
+  view.set_topic("lantern.season/autumn", table);
+  CHECK(view.focused() == "cell:lantern.season/word");
+  CHECK(view.chosen() == "ivo");
+}
+
+TEST_CASE("what a page's focus waited for stays with it: another page is opened as ever (D306, D430)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::right);
+  REQUIRE(view.focused() == "tab:met");
+  next_scope(view, held);
+  view.set_topic("lantern.seasons", Json{{"choices", Json::array()}});
+  REQUIRE(view.open("demo.keepers"));
+  const std::string first(view.focused());
+  serve(view, held);
+  CHECK(view.focused().rfind("tab:", 0) != 0);
+  CHECK(view.focused().rfind("section:", 0) != 0);
+  CAPTURE(first);
+  // And the plain list gone back to is at the row it chose, not at its first.
+  auto none = held;
+  none["lantern.seasons"] = Json{{"choices", Json::array()}};
+  REQUIRE(view.open("demo.folk"));
+  serve(view, none);
+  serve(view, none);
+  for (int i = 0; i < 8 && view.focused() != "item:lantern.folk/sib"; ++i) {
+    press(view, Key::down);
+  }
+  REQUIRE(view.chosen() == "sib");
+  REQUIRE(view.open("demo.keepers"));
+  REQUIRE(view.open("demo.folk"));
+  serve(view, none);
+  serve(view, none);
+  CHECK(view.chosen() == "sib");
+  CHECK(view.focused() == "item:lantern.folk/sib");
+  view.focus_rail(false);
+  press(view, Key::previous_page);
+  press(view, Key::next_page);
+  REQUIRE(view.page() == "demo.folk");
+  serve(view, none);
+  serve(view, none);
+  CHECK(view.chosen() == "sib");
+  press(view, Key::right);
+  CHECK(view.focused() == "item:lantern.folk/sib");
+}
+
+TEST_CASE("a field whose tab goes ends its edit as it stands: no change made of a field not typed in (D432)") {
+  const auto held = folk_topics();
+  const auto in_notes = [&](PageView& view) {
+    serve(view, held);
+    press(view, Key::next_tab);
+    press(view, Key::next_tab);
+    REQUIRE(down_to(view, "editor:folk_notes/0/f/brief"));
+    press(view, Key::activate);
+    REQUIRE(view.editing());
+  };
+  // Opened, nothing typed, and the document published again with new words: they stand.
+  PageView view = loaded("demo", "demo.folk");
+  in_notes(view);
+  Json newer = held.at("lantern.note/ivo");
+  newer["rev"] = 2;
+  newer["fields"][0]["value"] = "Ferries at dawn";
+  view.set_topic("lantern.note/ivo", newer);
+  REQUIRE(view.open("demo.keepers"));
+  CHECK_FALSE(view.editing());
+  const grace::view::EditorState* st = view.editor_state("lantern.note/ivo");
+  CHECK((st == nullptr || !st->dirty()));
+  // A form's field, its tab gone under it: the keys are the page's, and its words are there when it is back.
+  PageView form = loaded_changed("demo", "demo.folk", [](Json& pages) {
+    page_of(pages, "demo.folk")["tabs"][1]["sections"][0]["blocks"][0] =
+        Json{{"kind", "form"}, {"command", "keepers.hire"}, {"submit", "Hire"},
+             {"fields", Json::array({{{"id", "name"}, {"label", "Name"}, {"max", 32}}})}};
+  });
+  serve(form, held);
+  press(form, Key::next_tab);
+  REQUIRE(down_to(form, "field:said/0/name"));
+  press(form, Key::activate);
+  type(form, "Ada");
+  Json quiet = held.at("lantern.met/winter.ivo");
+  quiet.erase("talk");
+  form.set_topic("lantern.met/winter.ivo", quiet);
+  CHECK_FALSE(form.editing());
+  CHECK(form.focused() == "tab:met");
+  press(form, Key::down);
+  CHECK(form.focused() == "tab:notes");
+  form.set_topic("lantern.met/winter.ivo", held.at("lantern.met/winter.ivo"));
+  press(form, Key::up);
+  CHECK(shows(laid_out(form), "Ada") == (form.tab() == "said"));
+}
+
+TEST_CASE("what focus stands on meanwhile is chosen anew as more of the page comes (D430, D432)") {
+  auto held = folk_topics();
+  held["lantern.seasons"]["current"] = "autumn";
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  press(view, Key::down);
+  serve(view, held);
+  REQUIRE(view.chosen() == "sib");
+  press(view, Key::right);
+  REQUIRE(tabs_of(view) == "met* said");
+  held["lantern.seasons"] = Json{{"choices", Json::array()}};
+  view.set_topic("lantern.seasons", held["lantern.seasons"]);
+  serve(view, held);
+  CHECK(tabs_of(view).empty());  // nothing of him without a season
+  CHECK(view.focused() == "item:lantern.folk/sib");
+}
+
+TEST_CASE("the page changed under a setting's typed words ends its edit (D375)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  press(view, Key::next_tab);
+  press(view, Key::next_tab);
+  move_to(view, "setting:lantern.keeper");
+  REQUIRE(view.focused() == "setting:lantern.keeper");
+  press(view, Key::activate);
+  REQUIRE(view.editing());
+  type(view, "x");
+  REQUIRE(view.open("demo.keepers"));
+  CHECK_FALSE(view.editing());
+}
+
+TEST_CASE("a scoped page without a list opened before its scope is here shows no wrong tab first (D432)") {
+  const auto held = folk_topics();
+  const auto seasons_first = [](Json& pages) {
+    Json& year = page_of(pages, "demo.year");
+    Json season = {{"id", "season"}, {"name", "Season"}, {"shown_with", {{"topic", "lantern.season"}}},
+                   {"sections", Json::array({{{"id", "totals"}, {"title", "Totals"}, {"blocks", Json::array({{
+                       {"kind", "component"}, {"component", "key_value_list"}, {"topic", "lantern.season"}}})}}})}};
+    Json plain = {{"id", "plain"}, {"name", "Plain"}, {"sections", Json::array({{{"id", "words"}, {"title", "Words"},
+                   {"blocks", Json::array({{{"kind", "component"}, {"component", "statement"},
+                                            {"props", {{"text", "The year in short."}}}}})}}})}};
+    year.erase("sections");
+    year["tabs"] = Json::array({season, plain});
+    pages.erase("graphs");
+  };
+  PageView view = loaded_changed("demo", "demo.year", seasons_first);
+  CHECK(view.tab().empty());
+  CHECK(view.timed());
+  view.set_topic("lantern.seasons", held.at("lantern.seasons"));
+  CHECK(view.tab().empty());
+  view.set_topic("lantern.season/winter", held.at("lantern.season/winter"));
+  CHECK(view.tab() == "season");
+  // None comes: the plain one, after the moment.
+  PageView without = loaded_changed("demo", "demo.year", seasons_first);
+  serve(without, {});
+  CHECK(without.tab() == "plain");
+  CHECK_FALSE(without.timed());
 }

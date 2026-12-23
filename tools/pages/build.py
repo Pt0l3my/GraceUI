@@ -61,6 +61,11 @@ are checked against the protocol's schema as grace-protocol's decoders check the
      is whole (an id once across the body and its parts, a declared kind, a one-line label of at most 64 characters, a
      whole t of 0 or more), at most 4096 nodes and 16384 links counted across its parts, at most 64 parts, and each
      body, the topic's and each part's, at most 256 KiB as JSON (one frame, §6.8).
+ 12. What a page follows (1.36, D429 to D432): a family's `of` goes on a family alone, drawn by a page's blocks: "row"
+     and "both" on a page with a master list, "scope" and "both" on a scoped page, and never a family of a map's, a
+     graph's or a table's own; a member of both is <family>/<scope>.<key> in the fixtures. A master list's `unscoped`
+     is a plain state topic, on a scoped page whose list is a family. A tab's shown_with names a state topic a block of
+     the page could draw, and the tab is no setting's home, for a setting is always reachable; a flow's steps have none.
 Exit status 0 when every space passes (and, with --check, nothing has drifted).
 """
 import argparse
@@ -229,6 +234,28 @@ def lint_with(space, s, settings, failures):
         failures.append(f"{where}: another setting stands on the row of {held.get('key')} already (D425)")
 
 
+def names_member(topic, page):
+    """What names the member a block of `page` draws of family `topic` (D215, D254, D429), as both views read it: the
+    family's own `of`; else on a scoped page the scope, but for its list's detail; else its list's chosen row."""
+    if "of" in topic:
+        return topic["of"]
+    master = page.get("master")
+    if page.get("scoped") and (master is None or topic["id"] != master.get("detail")):
+        return "scope"
+    return "row" if master is not None else None
+
+
+def lint_of(where, topic, page, failures):
+    """A family that says what names its members (1.36, D429) is drawn where that is chosen."""
+    of = topic.get("of")
+    if of in ("row", "both") and "master" not in page:
+        failures.append(f"{where}: family {topic['id']} follows the chosen row (of = \"{of}\"), on a page with no "
+                        "master list (D429)")
+    if of in ("scope", "both") and not page.get("scoped"):
+        failures.append(f"{where}: family {topic['id']} follows the scope (of = \"{of}\"), on a page that is not "
+                        "scoped (D429)")
+
+
 def lint_columns(where, sections, flow, failures):
     # Sections in two columns (1.35, D426): each run of them gives the left's, then the right's, so that the page's order
     # is the order it is read in; never in a flow, whose steps are read from their top down (D422).
@@ -347,6 +374,9 @@ def lint(space_pages, description, fixtures, known_spaces):
             failures.append(f"{space}: topic {SPACE_STATE} is a state topic (D188)")
         if t.get("family") and (t["shape"] != "state" or t["id"] in ("settings", SPACE_STATE)):
             failures.append(f"{space}: topic {t['id']}: a family is a state topic of the space's own (D215)")
+        if "of" in t and not t.get("family"):
+            failures.append(f"{space}: topic {t['id']}: of says what names a family's members, and it is no family "
+                            "(D429)")
     families = {tid for tid, t in topics.items() if t.get("family")}
 
     # 2. The rail.
@@ -490,8 +520,20 @@ def lint(space_pages, description, fixtures, known_spaces):
                   (mt in families and not p.get("scoped"))):
                 failures.append(f"{where}: its master list's topic is a state topic of the space's own; a family only "
                                 "on a scoped page, whose scope names its member (D215, D254)")
+            if mt in families and topics[mt].get("of", "scope") != "scope":
+                failures.append(f"{where}: its master list is the scope's member of its family, which says "
+                                f"of = \"{topics[mt]['of']}\" (D429)")
             if master.get("detail") not in families:
                 failures.append(f"{where}: its master list's detail is a family the space declares (D215)")
+            elif topics[master["detail"]].get("of") == "scope":
+                failures.append(f"{where}: its master list's detail follows the chosen row, alone or with the scope, "
+                                "not the scope alone (D429)")
+            else:
+                lint_of(f"{where}: its master list's detail", topics[master["detail"]], p, failures)
+            if "unscoped" in master and (not p.get("scoped") or mt not in families or
+                                         not own_state(master["unscoped"], topics, families)):
+                failures.append(f"{where}: its master list's unscoped is a plain state topic of the space's own, in "
+                                "place of a scoped page's family while no scope is in view (D431)")
             if not FIELD_NAME.fullmatch(master.get("key", "")) or not master.get("label"):
                 failures.append(f"{where}: its master list has a key column (a name) and a label")
             if "group" in master and ("page" in master or not FIELD_NAME.fullmatch(master["group"]) or
@@ -540,6 +582,28 @@ def lint(space_pages, description, fixtures, known_spaces):
             if homed_here:
                 failures.append(f"{where}: a flow is no setting's home, for every setting's is on the rail "
                                 f"({homed_here[0]}); a step links to it with a shortcut (invariant 12, D278)")
+        for tab in p.get("tabs", []):
+            # A tab shown while a topic has something for it (1.36, D432): one a block of the page could draw.
+            shown = tab.get("shown_with")
+            if shown is None:
+                continue
+            twhere = f"{where}: tab {tab['id']}"
+            topic = shown.get("topic")
+            if flow is not None:
+                failures.append(f"{twhere}: a flow's steps are its space's, never shown with a topic (D432)")
+            elif topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE):
+                failures.append(f"{twhere}: it is shown with a state topic of the space's (D432)")
+            elif topic in families and (topic in map_details or names_member(topics[topic], p) is None):
+                failures.append(f"{twhere}: it is shown with family {topic}, whose member neither a chosen row nor the "
+                                "scope names on this page (D432)")
+            elif topic in families:
+                lint_of(twhere, topics[topic], p, failures)
+            if "field" in shown and not FIELD_NAME.fullmatch(shown["field"]):
+                failures.append(f"{twhere}: its shown_with's field is a name (a-z, 0-9, _; 1 to 32)")
+            for key in sorted(k for sec in tab["sections"] for b in sec["blocks"] + sec.get("advanced", [])
+                              if b["kind"] == "settings" for k in b.get("keys", [])):
+                failures.append(f"{twhere}: {key} is homed on a tab that may not be shown; a setting is always "
+                                "reachable (invariant 12, D432)")
         # (A block may draw any family on a page with a master list: the chosen row's key names its member, D215.)
         unique("tab", [t["id"] for t in p.get("tabs", [])], where)
         unique("section", [s["id"] for s in sections], where)
@@ -616,6 +680,11 @@ def lint(space_pages, description, fixtures, known_spaces):
             for block in section["blocks"] + section.get("advanced", []):
                 kind = block["kind"]
                 bwhere = f"{where}, section {section['id']}"
+                if block.get("topic") in families and block["topic"] not in map_details:
+                    lint_of(bwhere, topics[block["topic"]], p, failures)
+                if "row_detail" in block and "of" in topics.get(block["row_detail"].get("family"), {}):
+                    failures.append(f"{bwhere}: family {block['row_detail']['family']} is a table row's, which its key "
+                                    "alone names, and says of (D400, D429)")
                 preview = kind == "component" and block.get("component") == "report_preview"
                 if kind not in ("form", "upload") and any(k in block for k in ("fields", "submit")):
                     failures.append(f"{bwhere}: command, fields and submit belong to a form block (D195)")
@@ -798,7 +867,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                                             "(D361)")
                         scoped_family = p.get("scoped") and topic in families and \
                             topics[topic]["shape"] == "state" and not topics[topic].get("private") and \
-                            (master is None or topic != master.get("detail")) and \
+                            names_member(topics[topic], p) == "scope" and \
                             topic not in ((named or {}).get("family"), (named or {}).get("detail_family"))
                         if not own_state(topic, topics, families) and not scoped_family:
                             failures.append(f"{bwhere}: a graph block's topic is a state topic of the space's own, "
@@ -864,6 +933,7 @@ def lint(space_pages, description, fixtures, known_spaces):
         for tid in fixtures:
             if tid not in topics and tid.rpartition("/")[0] not in families:
                 failures.append(f"{space}: fixture {tid} is for no declared topic or family")
+        lint_members(space, scope, topics, fixtures, failures)
         state = fixtures.get(SPACE_STATE) if SPACE_STATE in topics else None
         if isinstance(state, dict):
             # The space's greyed pages (D188): a view draws no words over 200 bytes, and so leaves such a page usable;
@@ -910,6 +980,28 @@ def lint(space_pages, description, fixtures, known_spaces):
 
 
 MAP_ID = re.compile(r"^[a-z0-9._-]{1,32}$")
+
+
+def lint_members(space, scope, topics, fixtures, failures):
+    """In the fixtures, the scopes a family of both is named by (D429): a choice's id with no dot, so that no two pairs
+    of a scope and a key name one member, and every member <family>/<scope>.<key> of one of them."""
+    both = sorted(tid for tid, t in topics.items() if t.get("of") == "both")
+    body = fixtures.get((scope or {}).get("topic"))
+    if scope is not None and "field" in scope and isinstance(body, dict):
+        body = body.get(scope["field"])
+    if not both or not isinstance(body, dict) or not isinstance(body.get("choices"), list):
+        return
+    ids = [c.get("id") for c in body["choices"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    for one in ids:
+        if "." in one:
+            failures.append(f"{space}: fixture {scope['topic']}: scope {one} has a dot, which parts a scope from a key in "
+                            f"a member of {both[0]} (D429)")
+    for tid in both:
+        for name in sorted(k for k in fixtures if k.startswith(tid + "/")):
+            of, dot, key = name[len(tid) + 1:].partition(".")
+            if of not in ids or not key:
+                failures.append(f"{space}: fixture {name}: a member of {tid} is {tid}/<scope>.<key>, its scope one the "
+                                "scope's topic lists (D429)")
 
 
 def lint_maps(space, space_pages, topics, families, fixtures, failures, settings=None, commands=None):
@@ -1031,6 +1123,10 @@ def lint_graphs(space, space_pages, topics, families, fixtures, failures):
         detail = g.get("detail_family")
         if detail is not None and detail not in families:
             failures.append(f"{where}: its detail family {detail} is a family topic of the space's (D361)")
+        for own in (detail, g.get("family")):
+            if "of" in topics.get(own, {}):
+                failures.append(f"{where}: family {own} is the graph's own, which its nodes and parts name, and says of "
+                                "(D429)")
         family = g.get("family")
         if family is not None and (family not in families or topics.get(family, {}).get("private") or
                                    family == detail):
@@ -1221,6 +1317,9 @@ def lint_map_layers(space, m, topics, families, fixtures, failures, settings, co
         detail = layer.get("detail_family")
         if detail is not None and detail not in families:
             failures.append(f"{lwhere}: detail_family names a family of the space's (D307, D215)")
+        for own in (detail, layer.get("family")):
+            if "of" in topics.get(own, {}):
+                failures.append(f"{lwhere}: family {own} is the layer's own, which its items name, and says of (D429)")
         family = layer.get("family")
         if family is not None and (kind != "lines" or family not in families or family == detail):
             failures.append(f"{lwhere}: a family of parts is a lines layer's, a family of the space's other than "
@@ -1397,7 +1496,7 @@ def topics_named(node):
     out = set()
     if isinstance(node, dict):
         for key, value in node.items():
-            if key in ("topic", "changes") and isinstance(value, str):
+            if key in ("topic", "changes", "unscoped") and isinstance(value, str):
                 out.add(value)
             elif key == "choices_from" and isinstance(value, str):
                 out.add(value)

@@ -165,6 +165,74 @@ class Seeded(unittest.TestCase):
         page(sp, "demo.watch")["sections"][0]["blocks"][0]["keys"].reverse()
         self.expect("lantern.hour_gap_s comes right after lantern.hour_bell", sp, desc, fx)
 
+    def test_what_a_family_follows(self):  # D429
+        def with_of(tid, of):
+            sp, desc, fx = demo()
+            next(t for t in sp["topics"] if t["id"] == tid)["of"] = of
+            return sp, desc, fx
+
+        # Said outright, what each family of the demo follows already is no change.
+        for tid, of in (("lantern.lamp", "row"), ("lantern.season", "scope"), ("lantern.year", "scope"),
+                        ("lantern.folk", "scope"), ("lantern.lighting", "row")):
+            sp, desc, fx = with_of(tid, of)
+            if tid == "lantern.lamp":  # a map's and a graph's own detail family here: their items name its members
+                self.expect("family lantern.lamp is the graph's own", sp, desc, fx)
+                self.expect("family lantern.lamp is the layer's own", sp, desc, fx)
+                continue
+            self.assertEqual(failures(sp, desc, fx), [], tid)
+        self.expect("says what names a family's members, and it is no family", *with_of("lantern.lamps", "row"))
+        self.expect("is a table row's, which its key alone names", *with_of("lantern.signal", "row"))
+        self.expect("a graph block's topic is", *with_of("lantern.year", "both"))
+        self.expect("its master list is the scope's member of its family", *with_of("lantern.folk", "both"))
+        self.expect("its master list's detail follows the chosen row, alone or with the scope",
+                    *with_of("lantern.met", "scope"))
+        self.expect("follows the chosen row (of = \"row\"), on a page with no master", *with_of("lantern.year", "row"))
+        self.expect("follows the scope (of = \"both\"), on a page that is not scoped", *with_of("lantern.note", "both"))
+        self.expect("follows the scope (of = \"scope\"), on a page that is not scoped", *with_of("lantern.note", "scope"))
+
+    def test_a_member_of_both(self):  # D429
+        sp, desc, fx = demo()
+        fx["lantern.met/ivo"] = fx.pop("lantern.met/winter.ivo")
+        self.expect("a member of lantern.met is lantern.met/<scope>.<key>", sp, desc, fx)
+        sp, desc, fx = demo()
+        fx["lantern.met/spring.ivo"] = {}
+        self.expect("fixture lantern.met/spring.ivo: a member of lantern.met is", sp, desc, fx)
+        sp, desc, fx = demo()
+        fx["lantern.seasons"]["choices"].append({"id": "last.winter"})
+        self.expect("scope last.winter has a dot", sp, desc, fx)
+
+    def test_a_list_without_a_scope(self):  # D431
+        for change in (lambda p: p["master"].update(unscoped="lantern.folk"),
+                       lambda p: p["master"].update(unscoped="lantern.journal"),
+                       lambda p: p["master"].update(unscoped="space.state"),
+                       lambda p: p["master"].update(topic="lantern.folk_all"),
+                       lambda p: p.pop("scoped")):
+            sp, desc, fx = demo()
+            change(page(sp, "demo.folk"))
+            self.expect("its master list's unscoped is a plain state topic", sp, desc, fx)
+
+    def test_a_tab_shown_with_a_topic(self):  # D432
+        def with_tab(change, pid="demo.folk"):
+            sp, desc, fx = demo()
+            change(page(sp, pid)["tabs"][0])
+            return sp, desc, fx
+
+        self.assertEqual(failures(*with_tab(lambda t: t.update(shown_with={"topic": "lantern.status"}))), [])
+        self.assertEqual(failures(*with_tab(lambda t: t.update(shown_with={"topic": "lantern.season"}))), [])
+        for topic in ("lantern.nowhere", "lantern.journal", "space.state", "settings"):
+            self.expect("it is shown with a state topic of the space's",
+                        *with_tab(lambda t, topic=topic: t.update(shown_with={"topic": topic})))
+        self.expect("follows the scope (of = \"both\"), on a page that is not scoped",
+                    *with_tab(lambda t: t.update(shown_with={"topic": "lantern.met"}), "demo.lamps"))
+        self.expect("whose member neither a chosen row nor the scope names",
+                    *with_tab(lambda t: t.update(shown_with={"topic": "lantern.season"}), "demo.behaviour"))
+        self.expect("its shown_with's field is a name",
+                    *with_tab(lambda t: t.update(shown_with={"topic": "lantern.met", "field": "a field"})))
+        self.expect("a flow's steps are its space's, never shown with a topic",
+                    *with_tab(lambda t: t.update(shown_with={"topic": "lantern.status"}), "demo.setup"))
+        self.expect("is homed on a tab that may not be shown",
+                    *with_tab(lambda t: t.update(shown_with={"topic": "lantern.status"}), "demo.behaviour"))
+
     def test_sections_in_columns(self):
         # The demo's watch has two sides (1.35, D426): column 1's sections, then column 2's.
         sp, desc, fx = demo()
@@ -1137,6 +1205,15 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.folk].tabs[met].shown_with: shown_with arrived in protocol 1.36, after this page data's "
+            "minor 23; build with --minor 36 or more, or leave it out, so that an older GraceUI refuses the pages rather "
+            "than lose it (D331, D264)",
+            "demo: pages[demo.folk].master.unscoped: unscoped arrived in protocol 1.36, after this page data's minor 23; "
+            "build with --minor 36 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose "
+            "it (D331, D264)",
+            "demo: topics[lantern.note].of: of arrived in protocol 1.36, after this page data's minor 23; build with "
+            "--minor 36 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose it (D331, "
+            "D264)",
             "demo: pages[demo.watch].sections[roster].column: column arrived in protocol 1.35, after this page data's minor "
             "23; build with --minor 35 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
             "lose it (D331, D264)",

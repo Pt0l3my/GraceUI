@@ -25,21 +25,22 @@ segment ink.faint      29,  68    0x0    r1 w1 v
 segment ink.faint      29,  68    0x0    r1 w1 v
 segment ink.faint      29,  69    0x0    r1 w1 v
 text    ink.mute       45,  64   57x20   glyphs 8 "Lanterns"
-line    rule           20, 478  160x1   
-segment gold.hi        22, 490    6x1    w1 v
-segment gold.hi        28, 490    6x1    r1 w1 ^
-segment gold.hi        33, 490    0x9    r1 w1 v
-segment gold.hi        28, 499    6x1    r1 w1 ^
-segment gold.hi        22, 499    6x1    r1 w1 v
-segment gold.hi        22, 490    0x9    r1 w1 ^
-segment gold.hi        28, 491    0x9    w1 v
-text    ink.hi         45, 485   50x20   glyphs 7 "Records"
-text    ink.mute       45, 516   17x17   glyphs 3 "Log"
-text    ink.mute       45, 543   45x17   glyphs 8 "Festival"
-fill    tint.select     0, 565  200x27  
-fill    gold            0, 565    2x27  
-text    gold.hi        45, 570   28x17   glyphs 5 "Lamps"
-text    ink.mute       45, 597   51x17   glyphs 9 "Lightings"
+line    rule           20, 451  160x1   
+segment gold.hi        22, 463    6x1    w1 v
+segment gold.hi        28, 463    6x1    r1 w1 ^
+segment gold.hi        33, 463    0x9    r1 w1 v
+segment gold.hi        28, 472    6x1    r1 w1 ^
+segment gold.hi        22, 472    6x1    r1 w1 v
+segment gold.hi        22, 463    0x9    r1 w1 ^
+segment gold.hi        28, 464    0x9    w1 v
+text    ink.hi         45, 458   50x20   glyphs 7 "Records"
+text    ink.mute       45, 489   17x17   glyphs 3 "Log"
+text    ink.mute       45, 516   45x17   glyphs 8 "Festival"
+fill    tint.select     0, 538  200x27  
+fill    gold            0, 538    2x27  
+text    gold.hi        45, 543   28x17   glyphs 5 "Lamps"
+text    ink.mute       45, 570   51x17   glyphs 9 "Lightings"
+text    ink.mute       45, 597   22x17   glyphs 4 "Folk"
 text    ink.mute       45, 624   45x17   glyphs 8 "Handbook"
 text    ink.mute       45, 651   45x17   glyphs 7 "The isle"
 text    ink.mute       45, 678   45x17   glyphs 7 "The year"
@@ -135,4 +136,4 @@ stroke  edge          381, 696   28x18   r2 w1
 text    ink.body      386, 697   18x17   glyphs 3 "Esc"
 text    ink.faint     414, 697   22x17   glyphs 4 "Back"
 stroke  gold.hi       232, 226  340x51   r3 w2 clip1
-# 136 items, 4128 vertices, 11592 indices, 4 commands; check_draw_list: passes
+# 137 items, 4144 vertices, 11616 indices, 4 commands; check_draw_list: passes

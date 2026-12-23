@@ -1999,17 +1999,19 @@ button.lives-in, button.link, button.quick__home {
 
 /* ---- Components (§3.8, §4.2.4). */
 
+/* Tiles beside each other, each as wide as the others, as the game draws them; where only one would fit across, a line
+ * each, its words at the left and its figure at the right (D433). */
 .tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-16);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: var(--space-12);
 }
 
 .tile {
   display: flex;
   flex-direction: column-reverse;
-  min-width: 140px;
-  padding: var(--space-12) var(--space-16);
+  justify-content: flex-end;
+  padding: var(--space-12);
   background: var(--ground-1);
   border: var(--size-edge-width) solid var(--rule);
   border-radius: var(--radius-card);
@@ -2039,6 +2041,39 @@ button.lives-in, button.link, button.quick__home {
   letter-spacing: var(--type-eyebrow-tracking);
   text-transform: var(--type-eyebrow-case);
   color: var(--ink-faint);
+}
+
+.block--component:has(> .tiles) {
+  container-type: inline-size;
+}
+
+@container (max-width: 235px) {
+  .tiles {
+    gap: 0;
+  }
+
+  .tile {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-12);
+    padding: var(--space-4) 0;
+    background: none;
+    border: 0;
+    border-top: var(--size-edge-width) solid var(--rule);
+    border-radius: 0;
+  }
+
+  .tile__value {
+    flex: 0 0 auto;  /* a figure with its unit on one line, its words around it */
+    max-width: 62%;
+    text-align: right;
+  }
+}
+
+/* A block that is a sentence alone (D433): its card's own air is enough. */
+.block--component:has(> :is(.sentence, .statement, .empty__line)) {
+  padding-top: 0;
 }
 
 .feed__row {

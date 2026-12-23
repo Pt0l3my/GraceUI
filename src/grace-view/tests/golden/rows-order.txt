@@ -20,6 +20,9 @@ demo demo.lamps#yours:
 demo demo.map: setting:isle.walk_shown setting:isle.glow
 demo demo.year:
 demo demo.lightings:
+demo demo.folk#met:
+demo demo.folk#said:
+demo demo.folk#notes:
 demo demo.handbook:
 demo demo.setup#welcome:
 demo demo.setup#flame: shortcut:lantern.colour shortcut:lantern.brightness

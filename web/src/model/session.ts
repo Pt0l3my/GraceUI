@@ -615,6 +615,26 @@ export class Session {
     this.focusRequest.value = { space, key, seq: ++this.focusSeq };
   }
 
+  /** Whether something this view sent is still waiting for its turn (the protocol's pace, D203). */
+  sending(): boolean {
+    return this.transport?.sending?.() ?? false;
+  }
+
+  /** The open page's tabs that are there now, by their place in it (D432), as the page view last worked them out. */
+  readonly tabsThere = signal<readonly number[]>([]);
+
+  /** The next or the previous of them (Q and E, grace-view's previous_tab and next_tab); false past the last. */
+  stepTab(by: 1 | -1): boolean {
+    const there = this.tabsThere.value;
+    const wanted = this.route.value?.tab ?? 0;
+    const at = there.indexOf(there.includes(wanted) ? wanted : there[0] ?? -1);
+    const next = at < 0 ? undefined : there[at + by];
+    if (next !== undefined) {
+      this.setTab(next);
+    }
+    return next !== undefined;
+  }
+
   /** The sections of the route's page and tab. */
   sections() {
     const route = this.route.value;

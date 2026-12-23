@@ -9,12 +9,13 @@ import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import type { Json, JsonObject, PageBlock } from "../protocol.ts";
 import type { Answer } from "../transport/transport.ts";
 import { refusalWords } from "../model/session.ts";
+import { memberKey } from "../model/member.ts";
 import type { Choice, EditorDocument, EditorField, EditorMessage, EditorState } from "../model/editor.ts";
 import {
   cleared, countChars, countWords, dirty, docOf, draftOf, editorKey, listItem, listJson, messagesOf, oneParagraph,
   parseDocument, setValue, stateOf, update, valueOf,
 } from "../model/editor.ts";
-import { GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession } from "./context.ts";
+import { FollowContext, GreyedContext, MapChoiceContext, MasterContext, topicFor, useSession } from "./context.ts";
 import { useTopic } from "./components.tsx";
 import { ConfirmDialog } from "./modal.tsx";
 import type { Confirmable } from "./modal.tsx";
@@ -324,7 +325,9 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
   const master = useContext(MasterContext);
-  const topic = topicFor(master, block.topic, useContext(ScopeContext), useContext(MapChoiceContext));
+  const follow = useContext(FollowContext);
+  const map = useContext(MapChoiceContext);
+  const topic = topicFor(follow, block.topic, map);
   const data = useTopic(space, topic);
   const [running, setRunning] = useState<ReadonlySet<Part>>(new Set());
   const [confirming, setConfirming] = useState<Confirmable | null>(null);
@@ -413,9 +416,9 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
       update(key, cleared);  // the space publishes the document again, with its new revision
       // The row its page's list should choose next (D218), once listed; Save keeps focus across the change.
       const next = answer.body?.chosen;
-      if (master !== null && typeof next === "string" && /^[a-z0-9._-]+$/.test(next) &&
-          master.family.length + 1 + next.length <= 64 && next !== master.key) {
-        setRefocus(block.topic !== undefined && master.families.includes(block.topic) ? `${block.topic}/${next}` : null);
+      if (master !== null && typeof next === "string" && memberKey(master.family, next) && next !== master.key) {
+        const then = topicFor({ ...follow, key: next }, block.topic, map);
+        setRefocus(then !== topic ? then ?? null : null);
         expectChoice(space, greyed.page, next);
       }
     } else if (answer.error === "conflict") {

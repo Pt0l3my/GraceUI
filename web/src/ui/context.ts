@@ -3,38 +3,62 @@
 import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type { Session } from "../model/session.ts";
+import { memberTopic, namesMember } from "../model/member.ts";
+import type { Naming, Page, TopicInfo } from "../protocol.ts";
 
 export const SessionContext = createContext<Session | null>(null);
 
-/** The open page and its space's greyed pages (D188): a page's words, or null while it is usable. */
+/** The open page and its space's greyed pages (D188): a page's words, or null while it is usable. `scopeAlone`: the open
+ * page's are its scope's, read only, which leave the blocks of the chosen row's own open (D430). */
 export interface Greyed {
   page: string;
   words: (page: string) => string | null;
+  scopeAlone?: boolean;
 }
 export const GreyedContext = createContext<Greyed>({ page: "", words: () => null });
 
 /** Whether the page is a flow's (D278): a shortcut in it names no home, which would lead out of the flow (D422). */
 export const FlowContext = createContext(false);
 
-/** A master page's detail (D215): the family its blocks may name, and the chosen row's member (null while none); and
- * since D217 every family the space declares, each of which a block on the page draws for the chosen row's key. */
+/** What the open page follows (D429): its list's chosen row's key (null while none is), the scope in view (null while its
+ * topic has not come or lists none), and what names the members of each family the space declares, for this page. */
+export interface Follow {
+  key: string | null;
+  scope: string | null;
+  named: ReadonlyMap<string, Naming>;
+  /** The families that say the chosen row alone names their members: a read-only scope is not theirs (D430). */
+  ofRow: ReadonlySet<string>;
+}
+export const FollowContext = createContext<Follow>({ key: null, scope: null, named: new Map(), ofRow: new Set() });
+
+/** What a page's families follow. */
+export function followOf(topics: readonly TopicInfo[], page: Page | undefined, scope: string | null,
+                         key: string | null): Follow {
+  const families = page === undefined ? [] : topics.filter((t) => t.family === true);
+  return {
+    key, scope,
+    named: new Map(families.flatMap((t) => {
+      const by = namesMember(t, page!);
+      return by !== null ? [[t.id, by] as const] : [];
+    })),
+    ofRow: new Set(families.filter((t) => t.of === "row").map((t) => t.id)),
+  };
+}
+
+/** A master page's detail (D215): the family its list's rows open, the chosen row's key, the page, and its list's keys
+ * as published (D251: a document's links go only to these). */
 export interface MasterDetail {
   family: string;
-  member: string | null;
   key: string | null;
-  families: readonly string[];
-  /** The page, and its list's keys as published (D251: a document's links go only to these). */
   page: string;
   keys: readonly string[];
 }
 export const MasterContext = createContext<MasterDetail | null>(null);
 
-/** A scoped page's scope (G45, D254): the one in view (null while its topic has not come or lists none), and the
- * families a block of the page may name, each of which draws the scope's member but the master's detail family. */
+/** A scoped page's scope (G45, D254), for its rows read a page at a time: the one in view, and whether its topic has
+ * come, for they are asked for only then. */
 export interface ScopeInPage {
   id: string | null;
-  families: readonly string[];
-  /** Its topic has come: the page's paged rows are asked for only then. */
   ready: boolean;
 }
 export const ScopeContext = createContext<ScopeInPage | null>(null);
@@ -49,22 +73,20 @@ export interface MapChoice {
 }
 export const MapChoiceContext = createContext<MapChoice | null>(null);
 
-/** The topic a block draws: its own, or on a master page for a block bound to a family the chosen row's member
- * (undefined while no row is chosen); on a scoped page a family's member for the scope in view (D254), save the
- * master's detail family, which follows the chosen row. */
-export function topicFor(master: MasterDetail | null, topic: string | undefined,
-                         scope: ScopeInPage | null = null, map: MapChoice | null = null): string | undefined {
+/** The topic a block or a tab draws: its own, or for a family the member its page draws (undefined while what names it
+ * is not chosen): the chosen item's of a map's or a graph's own family, else the chosen row's, the scope's or both's
+ * (D215, D254, D429). */
+export function topicFor(follow: Follow, topic: string | undefined, map: MapChoice | null): string | undefined {
   if (topic !== undefined && map !== null && map.families.includes(topic)) {
     return map.chosen !== null && map.chosen.family === topic ? `${topic}/${map.chosen.key}` : undefined;
   }
-  if (topic !== undefined && scope !== null && scope.families.includes(topic) &&
-      (master === null || topic !== master.family)) {
-    return scope.id !== null ? `${topic}/${scope.id}` : undefined;
-  }
-  if (master === null || topic === undefined || !master.families.includes(topic)) {
-    return topic;
-  }
-  return master.key !== null ? `${topic}/${master.key}` : undefined;
+  const by = topic !== undefined ? follow.named.get(topic) : undefined;
+  return by !== undefined ? memberTopic(topic!, by, follow.scope, follow.key) : topic;
+}
+
+/** The topic a block of the open page draws. */
+export function useTopicHere(topic: string | undefined): string | undefined {
+  return topicFor(useContext(FollowContext), topic, useContext(MapChoiceContext));
 }
 
 export function useSession(): Session {

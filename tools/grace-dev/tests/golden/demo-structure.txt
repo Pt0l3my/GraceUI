@@ -80,6 +80,7 @@ rail:page:demo.log	Log		selected
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -106,6 +107,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		selected
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -162,6 +164,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -176,6 +179,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -190,6 +194,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		selected
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -204,6 +209,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		selected
 rail:page:demo.year	The year		
@@ -222,6 +228,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		selected
@@ -237,6 +244,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		selected
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
@@ -255,6 +263,7 @@ rail:page:demo.log	Log
 rail:page:demo.festival	Festival		
 rail:page:demo.lamps	Lamps		
 rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		
 rail:page:demo.handbook	Handbook		selected
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		

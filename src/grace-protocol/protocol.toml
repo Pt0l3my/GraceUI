@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 35 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 36 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -62,6 +62,9 @@ protocol = { major = 1, minor = 35 }  # 1.1 (D172): result.detail; a stream clea
                                      # before it is turned on (D410)
                                      # 1.35: a setting on its switch's row, a page's sections in two columns, and the
                                      # transcript drawn (D425 to D427)
+                                     # 1.36: whom a family follows, the row, the scope or both; a scoped list's plain
+                                     # one while no scope is in view; a tab shown while a topic has something (D429
+                                     # to D432)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -119,6 +122,11 @@ values = ["line", "thread"]
 
 [enums.topic_shape]
 values = ["state", "stream"]
+
+# What names a family's member on a page (1.36, D429): its list's chosen row, <family>/<key>; the scope in view,
+# <family>/<scope>; or both, <family>/<scope>.<key>.
+[enums.naming]
+values = ["row", "scope", "both"]
 
 # The components a page's block may draw (§2.5), versioned with the protocol's minor (§6.4): only GraceUI adds one.
 # Settings rows, shortcut rows, sections, tabs, the header, help and the Related card are the page's own structure.
@@ -244,6 +252,9 @@ fields = [
   # 1.21 (D274): its text (chat, a model's words) stays in the blocks that draw it: never a status, a switch's state, a
   # choice, the scope or a quick switch, nor anything GraceUI searches, titles, logs or keeps
   { name = "private", type = "bool", optional = true, since = 21 },
+  # 1.36 (D429): on a family alone, what names its member: the list's chosen row, the scope in view, or both. Without it
+  # a scoped page's families follow the scope and its list's detail the row, as before
+  { name = "of", type = "enum.naming", optional = true, since = 36 },
 ]
 
 [types.page_action]
@@ -434,12 +445,20 @@ fields = [
   { name = "column", type = "u32", optional = true, since = 35 },  # 1.35 (D426): 1 or 2, beside its neighbours' other
 ]
 
+[types.tab_shown_with]
+doc = "What a tab is shown with (1.36, D432): a state topic of the space's, read as a block of the page's would be, or a member of its body; the tab is there only while that holds something"
+fields = [
+  { name = "topic", type = "id", since = 36 },
+  { name = "field", type = "string", max = 32, optional = true, since = 36 },
+]
+
 [types.page_tab]
-doc = "A tab of a page and its sections"
+doc = "A tab of a page and its sections; since 1.36 (D432) one may be there only while a topic has something for it"
 fields = [
   { name = "id", type = "id" },
   { name = "name", type = "string", max = 32 },
   { name = "sections", type = "list.type.page_section", max = 32 },
+  { name = "shown_with", type = "type.tab_shown_with", optional = true, since = 36 },  # 1.36 (D432)
 ]
 
 [types.page_help]
@@ -461,6 +480,8 @@ fields = [
   { name = "filter_bar", type = "type.filter_bar", optional = true, since = 11 },  # 1.11 (D250)
   { name = "page", type = "type.page_source", optional = true, since = 14 },  # 1.14 (D254): its rows a page at a time
   { name = "group", type = "id", optional = true, since = 34 },  # 1.34 (D409): the member of its rows whose words head them
+  # 1.36 (D431): a scoped page's list while no scope is in view: a plain state topic, its rows' keys the scoped list's
+  { name = "unscoped", type = "id", optional = true, since = 36 },
 ]
 
 [types.page]
