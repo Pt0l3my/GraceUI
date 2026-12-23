@@ -2689,6 +2689,67 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     assert.deepEqual([...even, ...wide, ...rows].filter((p) => p.cut), []);
   });
 
+  test("a long report's Copy and Save stay at the page's foot while it is read, and rest at its end; a form's words " +
+       "have its whole width (D417, D418)", async () => {
+    const demo = space("demo");
+    const report = structuredClone((demo.topics ?? {})["lantern.report"]) as { parts: JsonObject[]; share: JsonObject };
+    const lines = Array.from({ length: 220 }, (_, i) => `19:44  Line ${i} of the lamp's own log.`).join("\n");
+    for (const part of report.parts) {
+      if (part.optional === true) {
+        Object.assign(part, { included: true, fields: [{ label: "Lines", value: lines, code: true }] });
+      }
+    }
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      const { page, close } = await fresh([space("graceui"), { ...demo, topics: { ...demo.topics, "lantern.report": report } }],
+                                          { width, height });
+      try {
+        await openFromRail(page, "records", "demo.log");
+        const bar = page.locator("[data-section='report'] [data-share]");
+        await bar.waitFor();
+        // Where the bar is on the screen, and whether a press on Copy's middle would reach Copy.
+        const seen = () => page.evaluate(() => {
+          const at = document.querySelector("[data-share]")!.getBoundingClientRect();
+          const parts = [...document.querySelectorAll("[data-section='report'] [data-part]")];
+          const end = parts.at(-1)!.getBoundingClientRect().bottom;
+          const copy = document.querySelector("[data-share-part='copy']")!.getBoundingClientRect();
+          const hit = document.elementFromPoint(copy.x + copy.width / 2, copy.y + copy.height / 2);
+          return { top: at.top, bottom: at.bottom, end, room: innerHeight,
+                   pressed: hit?.closest("[data-share-part='copy']") != null };
+        });
+        const part = page.locator("[data-section='report'] [data-part]").nth(1);
+        await part.evaluate((e) => e.scrollIntoView({ block: "start" }));
+        const reading = await seen();
+        assert.ok(reading.end > reading.room * 2, "the report goes on well past the page's foot");
+        assert.ok(Math.abs(reading.bottom - reading.room) <= 1, `held at the foot: ${JSON.stringify(reading)}`);
+        assert.equal(reading.pressed, true);
+        assert.deepEqual(await violations(page), []);
+        assert.deepEqual(await lowContrast(page), []);
+        await bar.evaluate((e) => e.parentElement!.scrollIntoView({ block: "end" }));
+        await page.evaluate(() => scrollBy(0, 40));
+        const ended = await seen();
+        assert.ok(ended.top >= ended.end && ended.top - ended.end < 24, `at rest at its end: ${JSON.stringify(ended)}`);
+        assert.equal(ended.pressed, true);
+        // A switch come to by Tab is above the bar, never under it.
+        await page.locator("[data-section='report'] [role='switch']").first().focus();
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.locator("[data-section='report'] [role='switch']").first().evaluate((e) =>
+          e.scrollIntoView({ block: "nearest" }));
+        const clear = await page.evaluate(() => document.activeElement!.getBoundingClientRect().bottom <=
+          document.querySelector("[data-share]")!.getBoundingClientRect().top);
+        assert.equal(clear, true);
+        // The words of a form: under their label, as wide as the form.
+        await openFromRail(page, "lanterns", "demo.keepers");
+        const prose = page.locator(".form textarea[data-prose]").first();
+        await prose.waitFor();
+        const wide = await prose.evaluate((e) => [e.getBoundingClientRect().width,
+                                                  e.closest(".form")!.getBoundingClientRect().width]);
+        assert.ok(wide[0]! > wide[1]! - 40, `as wide as the form: ${wide.map(Math.round).join(" of ")}`);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("a report's Copy and Save: the space's text on the clipboard, a download of it, nothing sent; greyed while " +
        "blocked; neither on a paired device (D263)", async () => {
     const demo = space("demo");

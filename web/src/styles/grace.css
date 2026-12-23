@@ -1491,6 +1491,15 @@ ul, ol {
   min-width: 0;
 }
 
+/* Several lines of words take the form's whole width, under their label (D418). */
+.form__row .row__control:has(> .field--prose) {
+  flex-basis: 100%;
+}
+
+.form__row:has(.field--prose) .row__label {
+  padding-left: 0;
+}
+
 /* A switch takes its own room alone, so its row keeps to one line for as long as its label does (D398). */
 .row__control:has(> .switch-wrap) {
   flex-basis: auto;
@@ -2152,13 +2161,23 @@ ol.doc__list {
   color: var(--ink-hi);
 }
 
-/* A report's Copy and Save (D263): greyed by colour, which keeps 4.5:1, until the space shares a text. */
+/* A report's Copy and Save (D263): greyed by colour, which keeps 4.5:1, until the space shares a text. Their bar stays
+   at the page's foot while the report is read, and comes to rest at its end (D417). */
 .preview__share {
+  position: sticky;
+  bottom: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-12);
-  margin-top: var(--space-8);
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-8) 0;
+  background: var(--ground-2);
+  border-top: var(--size-edge-width) solid var(--rule);
+}
+
+/* A part's switch comes in sight above that bar. */
+.preview__head .switch {
+  scroll-margin-bottom: 96px;
 }
 
 .preview__share .button:disabled {

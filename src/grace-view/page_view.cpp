@@ -6249,8 +6249,11 @@ bool PageView::read_on(int way, bool followed) {
   const Stop& here = stops_[page_focus_];
   const bool down = way > 0;
   const auto bring = [&] {  // the page as its next layout has it, this stop in sight: presses may come before one does
-    if (here.bottom + margin > scroll_ + room_.h) {
-      scroll_ = here.bottom + margin - room_.h;
+    if (here.pinned) {
+      return;  // held at the page's foot, so in sight as it is (D417)
+    }
+    if (here.bottom + here.foot + margin > scroll_ + room_.h) {
+      scroll_ = here.bottom + here.foot + margin - room_.h;
     } else if (here.top - margin < scroll_) {
       scroll_ = here.top - margin;
     }
@@ -6265,7 +6268,8 @@ bool PageView::read_on(int way, bool followed) {
     if (next < stops_.size() && !stops_[next].laid) {
       return false;
     }
-    reach = next < stops_.size() ? stops_[next].bottom + margin - (scroll_ + room_.h) : scroll_most_ - scroll_;
+    reach = next < stops_.size() ? stops_[next].bottom + stops_[next].foot + margin - (scroll_ + room_.h)
+                                 : scroll_most_ - scroll_;
     if (next == stops_.size() && reach <= std::round(40.0f * scale_)) {
       // The page's end: it stays, whether or not its last stop is in sight. What is left below may be a card's foot and
       // the page's margin, with nothing in them to read.
@@ -6275,7 +6279,7 @@ bool PageView::read_on(int way, bool followed) {
     if (next < stops_.size() && reach <= far) {
       return false;
     }
-  } else if (here.bottom <= scroll_) {
+  } else if (here.bottom <= scroll_ && !here.pinned) {
     // Read down from here: back up to it, before any move.
     reach = scroll_ - (here.top - margin);
     if (reach <= far) {
@@ -6310,7 +6314,8 @@ bool PageView::focus_unseen() const {
       page_focus_ == pinned_stop_) {
     return false;
   }
-  return stops_[page_focus_].bottom <= scroll_ || stops_[page_focus_].top >= scroll_ + room_.h;
+  const Stop& stop = stops_[page_focus_];
+  return !stop.pinned && (stop.bottom <= scroll_ || stop.top >= scroll_ + room_.h - stop.foot);
 }
 
 // The first control of the page's focus order: past the section labels where there is one (§5.7).
@@ -7039,6 +7044,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     float stop_lead = 0;   // what lies over a stop's row at the page's top: a table's labels (D384)
     float focus_lead = 0;  // the same of the focused one
+    float stop_foot = 0;   // what lies over a stop at the page's foot: a report's Copy and Save (D417)
+    float focus_foot = 0;  // the same of the focused one
+    bool stop_pinned = false;   // the stop being drawn is in that bar, held at the page's foot
+    bool focus_pinned = false;  // so is the focused one: in sight as it is, with nothing to scroll to
     const auto add_hit = [&](Rect rect, Rect reach, Scope scope, std::size_t index, Rect control, Rect track,
                              std::size_t segments, Rect value) {
       if (scope == Scope::page && c.clip == 1 && index < stops_.size()) {
@@ -7047,6 +7056,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const float from = rect.y - stop_lead - room_.y + scroll_;
         stop.top = stop.laid ? std::min(stop.top, from) : from;
         stop.bottom = stop.laid ? std::max(stop.bottom, from + stop_lead + rect.h) : from + stop_lead + rect.h;
+        stop.foot = stop_foot;
+        stop.pinned = stop_pinned;
         stop.laid = true;
       }
       const Rect at = clipped(rect);
@@ -9971,6 +9982,32 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   continue;
                 }
                 const float edge_w = std::round(tokens::kGrace.size.edge_width * s);
+                // Its Copy and Save (D263): greyed, with the space's blocked words under them if any, until it has
+                // published a text to share; then the space's words after a Save, or its refusal's. Their bar stays at
+                // the page's foot while the report is read, and comes to rest at its end (D417).
+                const bool shares = block.share && block.topic;
+                std::string under;
+                const Json* share = shares ? shared(block, under) : nullptr;
+                Colour under_ink = Colour::ink_mute;
+                if (shares && block.share->save && share != nullptr) {
+                  const std::string id = *block.topic + "/save";
+                  if (const auto refusal = share_refused_.find(id); refusal != share_refused_.end()) {
+                    under = refusal->second;
+                    under_ink = Colour::rot;
+                  } else if (const auto said = share_said_.find(id); said != share_said_.end()) {
+                    under = said->second;
+                  }
+                }
+                const float bh = std::round(28 * s);
+                const float under_h = static_cast<float>(wrapped_lines(under, TypeRole::ui_sm, inner_w)) *
+                                      std::round(line_height(TypeRole::ui_sm, s));
+                const float bar_h = !shares ? 0.0f
+                                            : std::round(8 * s) + bh + std::round(8 * s) +
+                                                  (under.empty() ? 0.0f : under_h + std::round(6 * s));
+                const float parts_from = y;
+                const std::size_t parts_hits = hits_.size();
+                const bool focus_before = c.focus_found;
+                stop_foot = bar_h;
                 for (const Json* part : parts) {
                   const std::string id = words(*part, "id");
                   const std::string label = words(*part, "label");
@@ -10072,18 +10109,31 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   }
                   y += std::round(6 * s);
                 }
-                if (block.share && block.topic) {
-                  // Its Copy and Save (D263): greyed, with the space's blocked words under them if any, until it has
-                  // published a text to share; then the space's words after a Save, or its refusal's.
-                  std::string blocked;
-                  const Json* share = shared(block, blocked);
+                stop_foot = 0;
+                if (c.focus_found && !focus_before) {
+                  focus_foot = bar_h;
+                }
+                if (shares) {
+                  const float rest = std::max(parts_from, std::min(y, page_area.bottom() - bar_h));
+                  const Rect bar{x0 + edge_w, rest, content_w - 2 * edge_w, bar_h};
+                  const bool held = bar.y < y;  // over the parts, none of which takes a press under it
+                  if (held) {
+                    c.fill(bar, Colour::ground_2);
+                    const auto above = [&](Rect& r) { r.h = std::max(0.0f, std::min(r.bottom(), bar.y) - r.y); };
+                    for (std::size_t i = parts_hits; i < hits_.size(); ++i) {
+                      above(hits_[i].rect);
+                      above(hits_[i].reach);
+                    }
+                  }
+                  c.line(inner_x, bar.y, inner_w, Colour::rule);
+                  stop_pinned = held && bar.bottom() <= page_area.bottom();
                   const bool inert = share == nullptr || !greyed_words(current().id).empty();
-                  const float bh = std::round(28 * s);
                   const float rr = std::round(tokens::radius::control * s);
                   float bx = inner_x;
+                  const float by = bar.y + std::round(8 * s);
                   const auto share_button = [&](const std::string& id, const std::string& label) {
                     const float w = c.width(label, TypeRole::ui_sm) + std::round(24 * s);
-                    const Rect button{bx, y, w, bh};
+                    const Rect button{bx, by, w, bh};
                     c.stroke(button, inert ? Colour::rule : Colour::edge, edge_w, rr);
                     c.text(label, TypeRole::ui_sm, button.x + std::round(12 * s),
                            button.y + std::round((bh - line_height(TypeRole::ui_sm, s)) / 2), w,
@@ -10092,12 +10142,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                       hit(button, Scope::page, focus_index(FocusKind::share, id));
                       if (page_focus(FocusKind::share, id)) {
                         c.focused(button);
+                        focus_pinned = stop_pinned;
                       }
                     }
                     bx += w + std::round(12 * s);
                   };
-                  std::string under = blocked;
-                  Colour under_ink = Colour::ink_mute;
                   if (block.share->copy.value_or(false)) {
                     const std::string id = *block.topic + "/copy";
                     const auto until = copied_until_.find(id);
@@ -10106,17 +10155,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   if (block.share->save) {
                     const std::string id = *block.topic + "/save";
                     share_button(id, share_busy_.contains(id) ? "Saving…" : "Save");
-                    if (const auto refusal = share_refused_.find(id); refusal != share_refused_.end() && share != nullptr) {
-                      under = refusal->second;
-                      under_ink = Colour::rot;
-                    } else if (const auto said = share_said_.find(id); said != share_said_.end() && share != nullptr) {
-                      under = said->second;
-                    }
                   }
-                  y += bh + std::round(8 * s);
-                  if (!under.empty()) {
-                    y += draw_wrapped(under, TypeRole::ui_sm, inner_x, y, inner_w, under_ink) + std::round(6 * s);
-                  }
+                  stop_pinned = false;
+                  draw_wrapped(under, TypeRole::ui_sm, inner_x, by + bh + std::round(8 * s), inner_w, under_ink);
+                  y += bar_h;
                 }
                 continue;
               }
@@ -11850,9 +11892,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     if (pass == (regrouped ? 1 : 0)) {
       const float margin = std::round(24 * s);
       float next = scroll_;
-      if (follow_ && scope_ == Scope::page && c.focus_found) {
-        if (c.focus.bottom() + margin > page_area.bottom()) {
-          next += c.focus.bottom() + margin - page_area.bottom();
+      if (follow_ && scope_ == Scope::page && c.focus_found && !focus_pinned) {
+        if (c.focus.bottom() + focus_foot + margin > page_area.bottom()) {
+          next += c.focus.bottom() + focus_foot + margin - page_area.bottom();
         } else if (c.focus.y - focus_lead - margin < page_area.y) {
           next -= page_area.y - (c.focus.y - focus_lead - margin);
         }
