@@ -3275,3 +3275,27 @@ What your proposal 0014 §9 asks, after the owner's answer to O232, in the shape
 - A held port is tried every 5 s from the start, so four times in the 20 s your program waits.
 - Protocol 1.33 is unchanged. An older GraceUI has no such export: `GetProcAddress` answers null, and your program says
   that GraceUI is too old.
+
+## 184. The Encyclopedia's page format (2026-12-23, D409; 0.2.153, protocol 1.34, ABI 1.22)
+
+What your proposal 0011 §5 needs of GraceUI, after the owner's approval of it.
+
+- **Its place.** A row of its own in the rail, "Encyclopedia", after History: a category with one page of its own name
+  is one row (D387).
+- **The list.** `master = { topic = ..., key = "id", detail = ..., label = "Encyclopedia", group = "kind", filter_bar =
+  { filters = [{ column = "themes", label = "Theme" }, { column = "regions", label = "Region" }], search = { columns =
+  ["title", "words"], label = "Find a subject" } } }`. The rows stand under their kind's words, in the order you send
+  the kinds, and rows with no kind come first, under none; `themes` and `regions` are lists of strings, in the words the player reads; `words` holds the open lines for
+  the search and is drawn nowhere. The body stays under 256 KiB.
+- **The record** is a `document`: its open lines as paragraphs, "Later in the story" as a heading when the whole book is
+  shown, its themes and regions as one line, and "See also" as a list of links, each `{text, doc}`.
+- **A person under Characters**: `{text, doc, page}`, `doc` the key of that page's row. Send it only when the player has
+  that row; GraceUI opens the page and chooses it, whatever its list was filtered by.
+- **"Show the whole book"** is a header switch (D256), its state the field `whole` of your `encyclopedia.state`, with
+  `confirm` its words: asked once before it is turned on, and never before it is turned off (1.34, D410). Your command
+  gets `{"on": true}` only after the player's yes. A GraceUI before 0.2.153 refuses a switch with `confirm`.
+- **What a confirmation asks is read in game too** (D410): the words of every `confirm` you have, under the header, the
+  section's head or the row, until the second press or another key. Nothing to change on your side.
+- **On a phone** the list comes first and the record under it, as Docs has it.
+- The page data builds with `--minor 34`, and an older GraceUI refuses it (D331).
+- ABI 1.22 is unchanged.
