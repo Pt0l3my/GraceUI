@@ -3400,3 +3400,23 @@ of them builds with `--minor 36` and names GraceUI 0.2.159 as its least.
   (D433).
 - **Tiles below 236 px** in the browser: 0.2.160 has them in one column with a long unit under its figure (your ESG12).
 - **The hint "Not available now"** no longer stands on a read-only page's list rows, filters and links, which act as ever.
+
+## 191. A kept picture in your own panel, for the portrait (2026-12-23, D434, G48; 0.2.161, protocol 1.36, ABI 1.23)
+
+For your K536 and K547, under your O243. The whole of it, with a drawing for your side, is
+[proposal 0022](proposals/0022-panel-picture.md); the calls are in the guide's
+[Pictures](modders/pictures.md#in-your-own-panels).
+
+- **What changed.** `capture` takes `GRACEUI_CAPTURE_PANEL`, which also keeps the picture's pixels for your panels.
+  `show_picture` puts one of them in a texture that is yours for the session. `GRACEUI_EVENT_PICTURE` tells how it went.
+  Behind `has_cap("panel-picture")` and an event of ABI 1.23's size (232 bytes).
+- **What to do.** Ask her portrait's capture with the flag, under your key. When a talk with her opens, call
+  `show_picture` once, with the side you draw it at; submit your panel with the id it answers when the event says ready,
+  and let it go with an empty key when the talk ends. On not there, off and gone, draw the box as today and say nothing.
+- **Good to know.** The id never changes, so a list you submitted before draws the new picture once it is there. A
+  picture captured again under the key is drawn from your next ask. Ask again when the box's size changes the
+  portrait's; not while a corner is dragged.
+- **The mock** answers at once: `graceui_mock_keep_picture` puts a picture of an earlier session in the store,
+  `graceui_mock_set_pictures_off` is the player's switch, `graceui_mock_shown_picture` says what is drawn.
+- **Also in 0.2.161** (D435): in the game's menu a list's row with nothing under its name is one line high, as in the
+  browser. Named NPCs' stored layouts change where somebody has no second word.
