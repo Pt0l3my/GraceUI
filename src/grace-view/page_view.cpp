@@ -2389,9 +2389,12 @@ std::string PageView::of_page(std::string_view id, std::string_view page) {
 }
 
 std::pair<std::string_view, std::string_view> PageView::page_of(std::string_view where) const {
-  const std::size_t at = where.find('\n');
-  return at == std::string_view::npos ? std::pair(where, std::string_view(current().id))
-                                      : std::pair(where.substr(0, at), where.substr(at + 1));
+  const std::size_t at = where.rfind('\n');
+  const std::string_view page = at == std::string_view::npos ? std::string_view() : where.substr(at + 1);
+  const bool named = std::any_of(pages_.pages.begin(), pages_.pages.end(),
+                                 [&](const protocol::Page& p) { return p.id == page; });
+  return named ? std::pair(where.substr(0, at), page)  // else a row's, whose key may hold anything
+               : std::pair(where, std::string_view(current().id));
 }
 
 // An element as a slow command's sender is kept: a header's, a section's and a form's button with its page, whose names

@@ -5154,6 +5154,12 @@ TEST_CASE("what a form holds, and what a page's own buttons were refused, are th
   CHECK_FALSE(drawn("Not while the lamp is lit."));
   view.refused(asked("hire/ask"), "Not while the lamp is lit.");  // and on its own page it is said
   CHECK(drawn("Not while the lamp is lit."));
+  // A row's refusal names no page, whatever its key holds.
+  REQUIRE(view.open("demo.keepers"));
+  view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"}],
+    "rows": [{"id": "k\n1", "name": "Orla Venn"}]})"));
+  view.refused("lantern.keepers/k\n1/dismiss", "Orla is on watch.");
+  CHECK(drawn("Orla is on watch."));
 }
 
 TEST_CASE("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)") {
