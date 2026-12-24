@@ -3473,3 +3473,21 @@ mouse, your chat box and its sheet among them.
   free, as on the title screen: the cursor waits in a corner and is back where the pointer stood at the end.
 - **In play**, where the game keeps its cursor at its centre for the camera, nothing changes.
 - The log says once a session which of the two it met. The first run in the real game is worth reading for it.
+
+## 197. The provider pages: a section that comes and goes, a model beside its server (2026-12-24, D443 to D445; 0.2.165)
+
+Protocol 1.37, ABI 1.23 unchanged. Engine Support's ESG19 and ESG20, for the owner's new provider pages. Every space may
+use them; the page data's `minor` is 37 with `shown_with` on a section, `with` on a picker or an `example`.
+
+- **A section `shown_with` a topic**, as a tab's (§190), in a flow's step too. It holds no `settings` block. Publish the
+  topic with an empty body where there is nothing, for until it is known the page ends above that section, a quarter
+  of a second at most.
+- **A picker on another's row**: `with = { key = "slots.<job>.provider", label = "Model" }` on `slots.<job>.model`, right
+  after it in a `settings` block, plain or `advanced`, and in a `shortcuts` block, First light's included.
+- **`empty`** beside `choices` in a choices topic: 1 to 120 characters on what to do, such as "Connect the server to list
+  its models.", in place of "Nothing to choose from yet". An older GraceUI passes over it.
+- **A form field's `example`**: 1 to 60 characters, faint while the field is empty, never sent.
+- **A field of more than 32 characters** in the browser is as wide as in game, up to 560 px on its label's line, so that an
+  address is read whole.
+- **A picker's help** no longer ends "Default: Default." where its default is empty (ESG21): your help says it, or nothing
+  does (D198). Alike in both views.
