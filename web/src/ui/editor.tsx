@@ -271,6 +271,15 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
       break;
     }
   }
+  // Why it is locked, and its reference: beside a control on its line with the other words (D452), else under it.
+  const after = (
+    <>
+      {locked && <p class="editor__locked">Locked: {field.locked}</p>}
+      {field.reference.length > 0 && !(value === null && unset !== "Not set here") && (
+        <p class="editor__reference">{field.referenceLabel || "For reference"}: {reference}</p>
+      )}
+    </>
+  );
   return (
     <div class={onLine ? "editor__field editor__field--line" : "editor__field"} data-field={field.id}>
       <div class="editor__words">
@@ -282,12 +291,10 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
         <Count field={field} value={value} />
       </div>
       {field.help !== "" && <p class="editor__help">{field.help}</p>}
+      {onLine && after}
       </div>
       {control}
-      {locked && <p class="editor__locked">Locked: {field.locked}</p>}
-      {field.reference.length > 0 && !(value === null && unset !== "Not set here") && (
-        <p class="editor__reference">{field.referenceLabel || "For reference"}: {reference}</p>
-      )}
+      {!onLine && after}
       <Messages messages={st.messages} field={field.id} />
       {proposal !== undefined && (
         <div class="editor__proposal" data-proposal={field.id}>

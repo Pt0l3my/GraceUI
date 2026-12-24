@@ -9,7 +9,6 @@ import { LIMITS } from "../protocol.ts";
 import { refusalWords } from "../model/session.ts";
 import { GreyedContext, useSession } from "./context.ts";
 import { Warning } from "./icons.tsx";
-import { domId } from "./view-state.ts";
 
 type Status =
   | { kind: "idle" }
@@ -80,7 +79,6 @@ export function UploadBlock({ space, block }: { space: string; block: PageBlock 
     const answer = await session.upload(space, command, {}, file);
     setStatus(answer.ok ? { kind: "sent", name } : { kind: "refused", words: refusalWords(answer) });
   };
-  const id = domId("upload", space, command);
   return (
     <div class={`upload${over ? " upload--over" : ""}`} data-upload={command} aria-disabled={inert || undefined}
          onDragOver={(e) => {
@@ -99,7 +97,7 @@ export function UploadBlock({ space, block }: { space: string; block: PageBlock 
       <p class="upload__hint">
         {extensions.length > 0 ? `Drop ${extensionWords(extensions)} here, or choose one.` : "Drop a file here, or choose one."}
       </p>
-      <input id={id} ref={input} type="file" class="visually-hidden" tabIndex={-1} aria-hidden="true"
+      <input ref={input} type="file" class="visually-hidden" tabIndex={-1} aria-hidden="true"
              accept={extensions.length > 0 ? extensions.join(",") : undefined} disabled={inert}
              onChange={(e) => {
                const element = e.currentTarget as HTMLInputElement;

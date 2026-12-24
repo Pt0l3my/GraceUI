@@ -5,6 +5,10 @@
  * these functions with the ones made here: the device is the adapter's one device, the game's own if it has made it
  * (Direct3D 12 hands out one per adapter); and every DirectInput device of a kind shares its class's vtable.
  *
+ * Where another mod stands in D3D12CreateDevice no device, queue or swap chain is made here at all (G50, D457): such a
+ * mod sets itself up inside the first calls, and the game's own device may be under way. The functions are then read
+ * from the swap chain and the queue the game makes, in the detours of the factory's two functions that make one.
+ *
  * graceui.dll imports no Direct3D DLL (D170): CreateDXGIFactory1, D3D12CreateDevice and D3DCompile are bound here, on
  * the init thread once the game's window exists, from the modules the game has loaded or else from System32 alone.
  * Under Wine, loading dxgi.dll before the game's first window, while other threads make USER calls, can hang in the
@@ -82,6 +86,21 @@ HRESULT WINAPI D3DCompile(LPCVOID data, SIZE_T size, LPCSTR name, const D3D_SHAD
 
 static const wchar_t kWindowClass[] = L"GraceUI.HookProbe";
 
+/* What grace_host_read_hook_targets was doing last, and the answer it got: for the log, on the init thread alone. */
+static const char* g_probe_step = "nothing";
+static HRESULT g_probe_result = S_OK;
+
+const char* grace_host_probe_step(long* result) {
+  *result = g_probe_result;
+  return g_probe_step;
+}
+
+static int probe(const char* step, HRESULT result) {
+  g_probe_step = step;
+  g_probe_result = result;
+  return SUCCEEDED(result);
+}
+
 int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]) {
   HINSTANCE module = (HINSTANCE)&__ImageBase; /* SAFETY: the linker's symbol for this module's base */
   WNDCLASSEXW window_class;
@@ -101,23 +120,25 @@ int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS])
   window_class.hInstance = module;
   window_class.lpszClassName = kWindowClass;
   if (!RegisterClassExW(&window_class)) {
+    probe("its window's class", HRESULT_FROM_WIN32(GetLastError()));
     return 0;
   }
   /* Never shown: no WS_VISIBLE, and never ShowWindow. */
   window = CreateWindowExW(0, kWindowClass, L"", WS_OVERLAPPED, 0, 0, 64, 64, NULL, NULL, module, NULL);
   if (window == NULL) {
+    probe("its window", HRESULT_FROM_WIN32(GetLastError()));
     goto done;
   }
   if (g_create_factory == NULL || g_create_device == NULL ||
-      FAILED(g_create_factory(&IID_IDXGIFactory2, (void**)&factory))) {
+      !probe("a DXGI factory", g_create_factory(&IID_IDXGIFactory2, (void**)&factory))) {
     goto done;
   }
-  if (FAILED(g_create_device(NULL, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void**)&device))) {
+  if (!probe("a device", g_create_device(NULL, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void**)&device))) {
     goto done;
   }
   ZeroMemory(&queue_desc, sizeof queue_desc);
   queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-  if (FAILED(ID3D12Device_CreateCommandQueue(device, &queue_desc, &IID_ID3D12CommandQueue, (void**)&queue))) {
+  if (!probe("a queue", ID3D12Device_CreateCommandQueue(device, &queue_desc, &IID_ID3D12CommandQueue, (void**)&queue))) {
     goto done;
   }
   ZeroMemory(&chain_desc, sizeof chain_desc);
@@ -128,11 +149,11 @@ int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS])
   chain_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
   chain_desc.BufferCount = 2;
   chain_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-  if (FAILED(IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown*)queue, window, &chain_desc, NULL, NULL,
-                                                  &chain1))) {
+  if (!probe("a swap chain", IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown*)queue, window, &chain_desc, NULL,
+                                                                  NULL, &chain1))) {
     goto done;
   }
-  if (FAILED(IDXGISwapChain1_QueryInterface(chain1, &IID_IDXGISwapChain3, (void**)&chain3))) {
+  if (!probe("an IDXGISwapChain3", IDXGISwapChain1_QueryInterface(chain1, &IID_IDXGISwapChain3, (void**)&chain3))) {
     goto done;
   }
   /* SAFETY: each entry is a function of the implementation's; stored as a function pointer of one type, never called. */
@@ -163,6 +184,48 @@ done:
     DestroyWindow(window);
   }
   UnregisterClassW(kWindowClass, module);
+  return found;
+}
+
+grace_host_fn grace_host_create_device_function(void) { return (grace_host_fn)g_create_device; }
+
+grace_host_fn grace_host_create_factory_function(void) { return (grace_host_fn)g_create_factory; }
+
+int grace_host_read_factory_targets(grace_host_fn targets[GRACE_HOST_FACTORY_HOOKS]) {
+  IDXGIFactory2* factory = NULL;
+  if (g_create_factory == NULL || FAILED(g_create_factory(&IID_IDXGIFactory2, (void**)&factory))) {
+    return 0;
+  }
+  /* SAFETY: each entry is a function of the implementation's; stored as a function pointer of one type, never called. */
+  targets[GRACE_HOST_HOOK_CREATE_SWAP_CHAIN] = (grace_host_fn)factory->lpVtbl->CreateSwapChain;
+  targets[GRACE_HOST_HOOK_CREATE_SWAP_CHAIN_FOR_HWND] = (grace_host_fn)factory->lpVtbl->CreateSwapChainForHwnd;
+  IDXGIFactory2_Release(factory);
+  return 1;
+}
+
+int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]) {
+  /* SAFETY: the interface pointers a factory's function was given and answered, alive for the detour that passes them. */
+  IUnknown* device_side = (IUnknown*)device;
+  IUnknown* chain_side = (IUnknown*)chain;
+  ID3D12CommandQueue* queue = NULL;
+  IDXGISwapChain3* chain3 = NULL;
+  int found = 0;
+
+  if (device_side == NULL || chain_side == NULL ||
+      FAILED(IUnknown_QueryInterface(device_side, &IID_ID3D12CommandQueue, (void**)&queue))) {
+    return 0;
+  }
+  if (SUCCEEDED(IUnknown_QueryInterface(chain_side, &IID_IDXGISwapChain3, (void**)&chain3))) {
+    /* SAFETY: as in grace_host_read_hook_targets: functions of the implementation's, stored and never called. */
+    targets[GRACE_HOST_HOOK_PRESENT] = (grace_host_fn)chain3->lpVtbl->Present;
+    targets[GRACE_HOST_HOOK_PRESENT1] = (grace_host_fn)chain3->lpVtbl->Present1;
+    targets[GRACE_HOST_HOOK_RESIZE_BUFFERS] = (grace_host_fn)chain3->lpVtbl->ResizeBuffers;
+    targets[GRACE_HOST_HOOK_RESIZE_BUFFERS1] = (grace_host_fn)chain3->lpVtbl->ResizeBuffers1;
+    targets[GRACE_HOST_HOOK_EXECUTE_COMMAND_LISTS] = (grace_host_fn)queue->lpVtbl->ExecuteCommandLists;
+    IDXGISwapChain3_Release(chain3);
+    found = 1;
+  }
+  ID3D12CommandQueue_Release(queue);
   return found;
 }
 

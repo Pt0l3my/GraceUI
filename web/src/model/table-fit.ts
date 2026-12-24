@@ -37,16 +37,21 @@ export const WIDER_BY = 24;
 /** A card narrower than this many least columns, a phone's, stacks a row's controls under its words (D397). */
 export const STACKED_UNDER = 4;
 
+/** With every other column under the first, a first column narrower than this many least columns beside the row's
+ * controls holds a row's words in too little: the controls go under them (D453). */
+export const WORDS_BESIDE = 2;
+
 /** The columns moved: as many as leave each of the others table.column.min, and no fewer than `least`. With `stack`, the
  * last of `movable` is not a column but the row's own controls (a switch, a key's field, its actions) going under its
- * words: the last step, and one a narrow card always takes. */
+ * words: the last step, and one that a narrow card always takes, and one whose controls leave the words too little. */
 export function columnsMoved(fit: TableFit, columns: number, movable: number, min: number, stack = false): number {
   let moving = 0;
   if (fit.box > 0) {
     for (let shown = columns; moving < movable && shown > 1 && (fit.box - fit.fixed) / shown < min; --shown) {
       ++moving;
     }
-    if (stack && moving === movable - 1 && fit.box < STACKED_UNDER * min) {
+    if (stack && moving === movable - 1 &&
+        (fit.box < STACKED_UNDER * min || (moving > 0 && fit.box - fit.fixed < WORDS_BESIDE * min))) {
       ++moving;
     }
   }

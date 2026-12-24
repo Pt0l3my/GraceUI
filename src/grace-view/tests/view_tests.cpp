@@ -6393,6 +6393,45 @@ TEST_CASE("an editor's buttons stay at the page's top while its fields are read 
   CHECK(view.scroll() == read);  // in sight where it is: the page does not go back to it
 }
 
+TEST_CASE("a locked choice says why under its name, beside its control, and clear of the next row (D452)") {
+  PageView view = notes_view();
+  Json note{{"target", "harbour-mouth"}, {"rev", 2}, {"fields", Json::array()}};
+  Json field = Json::parse(R"({"kind": "choice", "nullable": true, "value": null, "reference": "Off",
+      "reference_label": "As shipped", "choices": [{"value": "on", "label": "On"}, {"value": "off", "label": "Off"}]})");
+  for (const char* id : {"bell", "horn", "lamp"}) {
+    field["id"] = id;
+    field["label"] = std::string("Rings the ") + id;
+    if (id == std::string_view("lamp")) {
+      field["value"] = "on";  // set, so that its reference is said beside it
+    }
+    field["locked"] = std::string("the ") + id + " waits for spring.";
+    note["fields"].push_back(field);
+  }
+  view.set_topic("lantern.note/harbour-mouth", note);
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const auto control = [&](const char* id) { return view.bounds_of(std::string("editor:your_notes/0/f/") + id).control; };
+  for (const char* id : {"bell", "horn", "lamp"}) {
+    const Item* name = item_with(list, std::string("Rings the ") + id);
+    const Item* why = item_with(list, std::string("Locked: the ") + id + " waits for spring.");
+    REQUIRE(name != nullptr);
+    REQUIRE(why != nullptr);
+    CHECK(why->rect.y - name->rect.y < 32);  // the next line, with no hole between them
+    CHECK(control(id).y < why->rect.bottom());
+    CHECK(control(id).bottom() > why->rect.y);  // the control beside the two, not above
+    CHECK(control(id).x > why->rect.right());
+  }
+  const Item* horn = item_with(list, "Rings the horn");
+  const Item* bell = item_with(list, "Locked: the bell waits for spring.");
+  for (const Item& item : list.items) {  // the rule between the two rows stands clear of both
+    if (item.rect.h <= 2 && item.rect.w > 600 && item.rect.y > bell->rect.y && item.rect.y < horn->rect.y) {
+      CHECK(item.rect.y - bell->rect.bottom() >= 6);
+    }
+  }
+  const Item* said = item_with(list, "As shipped: Off");
+  REQUIRE(said != nullptr);
+}
+
 TEST_CASE("an editor's bar under a press (D424): a choice's words change nothing, a question moves no button, Save over a "
           "field being typed in, and what comes back is read in the bar") {
   PageView view = notes_view();

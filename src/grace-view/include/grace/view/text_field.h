@@ -93,6 +93,39 @@ std::string utf8_of(char32_t code_point);
 // Whether `at` is at a character's boundary of `text` (its end included).
 bool at_boundary(std::string_view text, std::size_t at) noexcept;
 
+// What `wrap` gave, for words that are read and not typed into: a last line of one short word, a third of the width at
+// the most, takes the last word of the line before with it, if that line stays the longer of the two: "Answers in" and
+// "0.6 s", not "Answers in 0.6" and "s" (D451). Never a line more or fewer.
+template <class Measure>
+void keep_last_word_company(std::string_view text, std::vector<TextField::Line>& lines, float width,
+                            Measure&& measure) {
+  if (lines.size() < 2) {
+    return;
+  }
+  TextField::Line& last = lines.back();
+  TextField::Line& before = lines[lines.size() - 2];
+  const auto words = [&](std::size_t from, std::size_t to) {  // without the spaces that end them
+    while (to > from && text[to - 1] == ' ') {
+      --to;
+    }
+    return text.substr(from, to - from);
+  };
+  const std::string_view alone = words(last.begin, last.end);
+  const std::string_view line = words(before.begin, before.end);
+  if (alone.empty() || alone.find(' ') != std::string_view::npos || before.begin + line.size() == before.end) {
+    return;  // more than a word, or a word broken between its letters
+  }
+  const std::size_t space = line.rfind(' ');
+  if (space == std::string_view::npos || measure(alone) > width / 3) {
+    return;
+  }
+  const std::size_t moved = before.begin + space + 1;
+  const float joined = measure(words(moved, last.end));
+  if (joined <= width && joined <= measure(words(before.begin, moved))) {
+    before.end = last.begin = moved;
+  }
+}
+
 template <class Measure>
 std::vector<TextField::Line> TextField::wrap(float width, Measure&& measure) const {
   std::vector<Line> lines;

@@ -72,6 +72,30 @@ describe("the browser view's accessibility", { skip: built ? false : "build dist
     }
   });
 
+  test("two forms and two uploads of one command on one page: each field has its own id, and its label is its own (D456)",
+       async () => {
+    host = await startHost(DIST, builtinSpaces().map((s) => ({ ...s, pages: { ...s.pages, pages: s.pages.pages.map((p) =>
+      p.id !== "demo.keepers" ? p : { ...p, sections: (p.sections ?? []).flatMap((x) =>
+        x.id === "hire" || x.id === "roster_file" ? [x, { ...x, id: `${x.id}_too`, title: `${x.title}, too` }] : [x]) }) } })));
+    const { page, close } = await openPage(browser, host);
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      await unfoldAll(page);
+      assert.equal(await page.locator("main form.form").count(), 2);
+      assert.equal(await page.locator("main .upload").count(), 2);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      // A press on the second form's label is the second form's.
+      const second = page.locator("main form.form").nth(1);
+      await second.locator("label", { hasText: "Name" }).first().click();
+      await page.keyboard.type("Orla");
+      assert.equal(await second.locator("input").first().inputValue(), "Orla");
+      assert.equal(await page.locator("main form.form").first().locator("input").first().inputValue(), "");
+    } finally {
+      await close();
+      await host.close();
+    }
+  });
+
   test("what opens over a page passes it too: search, quick switches, help, a confirmation, a gate, a flow, a flyout",
        async () => {
     host = await startHost(DIST, builtinSpaces().map((s) => ({ ...s, increment: "0.6" })));

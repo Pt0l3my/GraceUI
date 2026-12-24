@@ -7735,10 +7735,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const auto draw_wrapped = [&c, s](std::string_view words, TypeRole role, float x, float y, float w, Colour ink,
                                       std::uint8_t alpha = 255) {
       const TextField wrapped(words, words.size() + 4);
+      const auto measure = [&c, role](std::string_view run) { return c.width(run, role); };
+      std::vector<TextField::Line> lines = wrapped.wrap(w, measure);
+      keep_last_word_company(wrapped.text(), lines, w, measure);
       const float lh = std::round(line_height(role, s));
       float h = 0;
-      for (const TextField::Line& line :
-           wrapped.wrap(w, [&c, role](std::string_view run) { return c.width(run, role); })) {
+      for (const TextField::Line& line : lines) {
         if (line.end > line.begin) {
           c.text(std::string_view(wrapped.text()).substr(line.begin, line.end - line.begin), role, x, y + h, w + 1, ink,
                  alpha);
@@ -10158,9 +10160,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             // Words wrapped to a width from y, drawn; the height they took.
             const auto para = [&](std::string_view words, TypeRole role, float x, float w, Colour ink) {
               const TextField wrapped(words, words.size() + 4);
+              std::vector<TextField::Line> lines = wrapped.wrap(w, measure_in(role));
+              keep_last_word_company(wrapped.text(), lines, w, measure_in(role));
               const float lh = line_height(role, s);
               float h = 0;
-              for (const TextField::Line& line : wrapped.wrap(w, measure_in(role))) {
+              for (const TextField::Line& line : lines) {
                 c.text(std::string_view(wrapped.text()).substr(line.begin, line.end - line.begin), role, x, y + h, w + 1,
                        ink, alpha);
                 h += lh;
@@ -10406,7 +10410,21 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               if (!field.help.empty()) {
                 y += para(field.help, TypeRole::ui_sm, ix, tw, Colour::ink_mute);
               }
-              y += on_line ? 0.0f : std::round(4 * s);
+              // Why it is locked, and its reference, read-only and never sent, where its unset choice does not say it:
+              // beside a control on its line with the other words (D452), else under it.
+              const auto after_words = [&](float w) {
+                if (locked) {
+                  y += para("Locked: " + field.locked, TypeRole::ui_sm, ix, w, Colour::ink_mute);
+                }
+                if (!reference.empty() && !(v.is_null() && unset_said)) {
+                  y += para(reference_label + ": " + reference, TypeRole::ui_sm, ix, w, Colour::ink_mute);
+                }
+              };
+              if (on_line) {
+                after_words(tw);
+              } else {
+                y += std::round(4 * s);
+              }
               // Its control.
               if (field.kind == FieldKind::shown) {
                 y += para(value_words(field, v), TypeRole::ui, ix, iw, Colour::ink_body);
@@ -10487,12 +10505,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
               }
               y += std::round(6 * s);
-              if (locked) {
-                y += para("Locked: " + field.locked, TypeRole::ui_sm, ix, iw, Colour::ink_mute);
-              }
-              // Its reference, read-only and never sent, where its unset choice does not say it.
-              if (!reference.empty() && !(v.is_null() && unset_said)) {
-                y += para(reference_label + ": " + reference, TypeRole::ui_sm, ix, iw, Colour::ink_mute);
+              if (!on_line) {
+                after_words(iw);
               }
               message_lines(field.id, std::nullopt, ix, iw);
               // A draft's proposal for it: its words, then Use this and Keep mine.
@@ -11581,8 +11595,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 return cell;
               }
               const TextField field(words, words.size() + 4);
-              for (const TextField::Line& line :
-                   field.wrap(w, [&c, role](std::string_view run) { return c.width(run, role); })) {
+              const auto measure = [&c, role](std::string_view run) { return c.width(run, role); };
+              std::vector<TextField::Line> lines = field.wrap(w, measure);
+              keep_last_word_company(field.text(), lines, w, measure);
+              for (const TextField::Line& line : lines) {
                 const bool last = cell.lines.size() + 1 == kCellLines;
                 std::string run = field.text().substr(line.begin, last ? std::string::npos : line.end - line.begin);
                 run.erase(run.find_last_not_of(' ') + 1);

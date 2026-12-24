@@ -49,7 +49,8 @@ enum {
   GRACEUI_TEST_QUEUE_SWAP_CHAIN = 1,  /* the swap chain answered GetDevice for ID3D12CommandQueue */
   GRACEUI_TEST_QUEUE_RESIZE1 = 2,     /* the game named it in ResizeBuffers1 */
   GRACEUI_TEST_QUEUE_PRESENT = 3,     /* a direct queue executed inside the original Present */
-  GRACEUI_TEST_QUEUE_ONLY_DIRECT = 4  /* the swap chain's device's only direct queue seen executing */
+  GRACEUI_TEST_QUEUE_ONLY_DIRECT = 4, /* the swap chain's device's only direct queue seen executing */
+  GRACEUI_TEST_QUEUE_MADE = 5         /* the call that made the swap chain gave it (D457) */
 };
 
 /* GraceUiTestState.hdr_path and .display_space (D321). */
@@ -242,7 +243,7 @@ typedef struct GraceUiTestInput {
   uint64_t frames_fed;         /* frames whose input came from a holder */
   uint64_t window;             /* the window whose filter is active, as a number (0 for none) */
   uint32_t windows_filtered;   /* windows given a filter so far: the first found, then the bound swap chain's */
-  uint32_t reserved;
+  uint32_t factory_hooks;      /* the DXGI factory's two, beside a mod that stands in D3D12CreateDevice alone (D457) */
   /* Appended for the in-game spikes (D175). Input of a device the holder takes that still reached the game, by kind
    * (Alt+F4's press, which always does, left out): */
   uint32_t passed_presses;     /* key presses */

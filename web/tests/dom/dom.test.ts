@@ -753,6 +753,30 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a locked choice says why under its name, beside its control (D452)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1280, height: 900 });
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator(".master__row[aria-selected=true]").waitFor();
+      await page.locator("[role=tab]", { hasText: "Your notes" }).click();
+      host.push("demo", "lantern.note/harbour-mouth", {
+        target: "harbour-mouth", rev: 9, fields: [{ id: "bell", label: "Rings the bell", kind: "choice", nullable: true,
+          value: "on", reference: "Off", reference_label: "As shipped", locked: "the bell waits for spring.",
+          choices: [{ value: "on", label: "On" }, { value: "off", label: "Off" }] }],
+      } as never);
+      const field = page.locator(".editor__field[data-field=bell]");
+      await field.waitFor();
+      assert.deepEqual(await field.locator(".editor__words > p").allTextContents(),
+                       ["Locked: the bell waits for spring.", "As shipped: Off"]);
+      const [words, control] = [await field.locator(".editor__words").boundingBox(), await field.locator("select").boundingBox()];
+      assert.ok(words !== null && control !== null && control.x >= words.x + words.width &&
+                control.y >= words.y && control.y + control.height <= words.y + words.height, JSON.stringify([words, control]));
+      assert.deepEqual(await accessibilityProblems(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("the editor in the browser: fields drawn, an edit Unsaved and kept per row, check's messages under their " +
        "fields, a save, a draft's Use this, prose one paragraph (D217)", async () => {
     const { page, close } = await fresh();
@@ -2078,11 +2102,12 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("tiles as wide as each other, as many a row as fit, and a line each on a phone (D433)", async () => {
+  test("tiles as wide as each other, as many a row as fit, and a line each on a phone; a figure and its unit never " +
+       "broken (D433, D454)", async () => {
     const demo = space("demo");
     const status = (demo.topics ?? {})["lantern.status"] as JsonObject;
     const tiles = [["Calls", "31", ""], ["Tokens in", "21,480", ""], ["Tokens out", "1,322", ""], ["Failures", "3", ""],
-                   ["Unasked lines, this hour", "0", ""], ["Cost, in the provider\u2019s unit", "0.0187", "for 19 calls"]]
+                   ["Half the answers start within", "1.24 s", ""], ["Cost, in the provider\u2019s unit", "0.0187", "for 19 calls"]]
       .map(([label, value, unit]) => (unit === "" ? { label, value } : { label, value, unit }));
     const { page, close } = await fresh([space("graceui"), { ...demo,
       topics: { ...demo.topics, "lantern.status": { ...status, tiles } as JsonObject } }]);
@@ -2116,8 +2141,14 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           const lines = getComputedStyle(tiles[0]!).flexDirection === "row";
           const over = tiles.some((t) => t.scrollWidth > t.clientWidth + 1 || [t, ...t.children].some((e) =>
             e.getBoundingClientRect().right > right + 1));
-          if (over || (lines && columns !== 1) || lines !== w < 236) {
-            out.push(`${w}: ${lines ? "lines" : "tiles"}, ${columns} column(s)${over ? ", over" : ""}`);
+          // A figure on one line, and its unit on one: that line or the next.
+          const broken = [...block.querySelectorAll(".tile__value")].some((v) => [v.firstChild!, v.querySelector(".tile__unit")]
+            .some((n) => {
+              const range = document.createRange();
+              return n !== null && (range.selectNodeContents(n), new Set([...range.getClientRects()].map((q) => q.top)).size > 1);
+            }));
+          if (over || broken || (lines && columns !== 1) || lines !== w < 236) {
+            out.push(`${w}: ${lines ? "lines" : "tiles"}, ${columns} column(s)${over ? ", over" : ""}${broken ? ", broken" : ""}`);
           }
         }
         block.style.width = "";
@@ -3074,6 +3105,80 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
       const [box, card] = [await field.boundingBox(), await page.locator("[data-section='roster']").boundingBox()];
       assert.ok(box !== null && card !== null && box.x + box.width <= card.x + card.width - 8, JSON.stringify([box, card]));
+    } finally {
+      await close();
+    }
+  });
+
+  test("a cell of a few letters is never two lines, and what stands under it is as before (D455)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1280, height: 900 });
+    const long = "Asked which oil burns longest in a storm, and listened to the whole of the answer twice over.";
+    const rows = [{ id: "k1", name: "41 min", post: long, ward: "set", more: "Line 12" }];
+    const columns = [{ id: "name", label: "At" }, { id: "post", label: "Post" }, { id: "more", label: "In" }, { id: "ward", label: "Ward word" }];
+    try {
+      host.push("demo", "lantern.keepers", { columns, rows } as never);
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("td", { hasText: "41 min" }).waitFor();
+      const lines = (words: string) => table.locator("td", { hasText: words }).first().evaluate((td, w) => {
+        const walk = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+          if (n.textContent!.includes(w)) {
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            return new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size;
+          }
+        }
+        return 0;
+      }, words);
+      for (const width of [1280, 1100, 1000]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(100);
+        assert.equal(await lines("41 min"), 1, `at ${width} px`);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => document.querySelector("main .table .table__under") !== null &&
+                                 document.documentElement.scrollWidth <= innerWidth);
+      assert.equal(await lines("41 min"), 1);
+      assert.ok(await lines(long.slice(0, 20)) >= 2);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a key's cell is as wide as its words and its button, and no last line is one short word (D450, D451)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1280, height: 900 });
+    const rows = [{ id: "k1", name: "Orla Venn", post: "Answers in 0.6 s", ward: "set" },
+                  { id: "k2", name: "Tamsin Reed", post: "Harbour wall", ward: "refused" }];
+    const columns = [{ id: "name", label: "Keeper" }, { id: "post", label: "Post" }, { id: "ward", label: "Ward word" }];
+    try {
+      host.push("demo", "lantern.keepers", { columns, rows } as never);
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const cells = page.locator("main .table .table__secret");
+      await page.waitForFunction(() => document.querySelectorAll("main .table .table__secret button").length === 2);
+      // The wider of the two, "Refused" and its button, fills its cell; the buttons stand under each other.
+      const spare = await cells.nth(1).evaluate((td) => {
+        const [badge, button] = [td.querySelector(".badge")!, td.querySelector("button")!].map((e) => e.getBoundingClientRect());
+        return button!.left - badge!.right;
+      });
+      assert.ok(spare > 0 && spare <= 16, `the key's cell keeps ${spare} px of nothing`);
+      const lefts = await cells.locator("button").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().left)));
+      assert.equal(lefts[0], lefts[1]);
+      // Words that take two lines take the number and its unit to the second together.
+      const lines = await page.locator("main .card").first().evaluate((card) => {
+        const words = card.appendChild(document.createElement("span"));
+        words.textContent = "Answers in 0.6 s";
+        words.style.display = "inline-block";
+        words.style.width = `${words.offsetWidth - 4}px`;  // not its rectangle, which the menu's size scales
+        const top = (at: number) => {
+          const range = document.createRange();
+          range.setStart(words.firstChild!, at);
+          range.setEnd(words.firstChild!, at + 1);
+          return Math.round(range.getBoundingClientRect().top);
+        };
+        return { first: top(0), number: top(11), unit: top(15) };
+      });
+      assert.ok(lines.number > lines.first && lines.unit === lines.number, JSON.stringify(lines));
     } finally {
       await close();
     }

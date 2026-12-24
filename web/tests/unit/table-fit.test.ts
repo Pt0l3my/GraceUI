@@ -2,7 +2,7 @@
 // table-fit.test.ts: how many of a table's columns go into its rows' drawers (§4.2.5, D327, D390, D395, D397, D446).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnsMoved, NOT_FITTED, STACKED_UNDER, tableFit, WIDER_BY, type TableFit } from "../../src/model/table-fit.ts";
+import { columnsMoved, NOT_FITTED, STACKED_UNDER, tableFit, WIDER_BY, WORDS_BESIDE, type TableFit } from "../../src/model/table-fit.ts";
 
 const MIN = 96;
 
@@ -98,6 +98,12 @@ test("a row's controls go under its words last of all, before the table would sc
   assert.equal(one(STACKED_UNDER * MIN), 0);
   assert.equal(one(STACKED_UNDER * MIN - 1), 1);
   assert.equal(settle(() => 200, 1, 0, fits).moving, 0);  // with nothing to go under, nothing does
+  // Every other column under the first, which its row's buttons leave 91 px, or 191: they go under; 192 px will do (D453).
+  const buttons = (moving: number, box: number) => ({ fixed: moving < 4 ? 400 : 0, table: box });
+  const beside = (box: number) => settle(() => box, 4, 4, buttons, NOT_FITTED, true).moving;
+  assert.equal(beside(400 + 91), 4);
+  assert.equal(beside(400 + WORDS_BESIDE * MIN - 1), 4);
+  assert.equal(beside(400 + WORDS_BESIDE * MIN), 2);  // room for two columns of the least width: two moved
 });
 
 test("a card with no width is not measured: the page's own as a window narrows (0.2.146's freeze, D395)", () => {

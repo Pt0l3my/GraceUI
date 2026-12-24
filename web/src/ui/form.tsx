@@ -46,7 +46,7 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
   return (
     <form class="form" onSubmit={(e) => void submit(e)} noValidate>
       {fields.map((f) => {
-        const id = domId("form", space, command, f.id);
+        const id = domId("form", space, stop, f.id);  // by its place: two forms may send one command (D456)
         return (
           <div class="row form__row" key={f.id} data-focus={`field:${stop}/${f.id}`}>
             <div class="row__text"><label class="row__label" for={id} data-focus-label="">{f.label}</label></div>

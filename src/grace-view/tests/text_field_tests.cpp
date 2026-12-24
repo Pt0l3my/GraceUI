@@ -172,6 +172,37 @@ TEST_CASE("wrapping: after spaces, a long word broken, and the caret's line") {
   CHECK(typed("abc").wrap(1, tens).size() == 3);
 }
 
+TEST_CASE("a last line of one short word takes the word before it with it (D451)") {
+  const auto told = [](std::string_view words, float width) {
+    const TextField f(words, words.size() + 4);
+    std::vector<TextField::Line> lines = f.wrap(width, tens);
+    const std::size_t before = lines.size();
+    keep_last_word_company(f.text(), lines, width, tens);
+    CHECK(lines.size() == before);
+    std::string all;
+    std::size_t at = 0;
+    for (const TextField::Line& line : lines) {
+      CHECK(line.begin == at);  // nothing lost, nothing twice
+      at = line.end;
+      all += (all.empty() ? "" : "|") + f.text().substr(line.begin, line.end - line.begin);
+    }
+    CHECK(at == f.text().size());
+    return all;
+  };
+  CHECK(told("Answers in 0.6 s", 150) == "Answers in |0.6 s");
+  CHECK(told("one for each job, each under its own name.", 240) == "one for each job, each |under its own name.");
+  CHECK(told("give one to each job under its name", 310) == "give one to each job under |its name");
+  // Left as they are: a line's worth, a word over a third of the width, two words, and a line of one word before.
+  CHECK(told("Answers in", 150) == "Answers in");
+  CHECK(told("Answers at once", 110) == "Answers at |once");
+  CHECK(told("a boat to the far landing", 170) == "a boat to the far |landing");
+  CHECK(told("lantern-keeper a", 140) == "lantern-keeper |a");
+  // Never a last line longer than the one before, nor wider than the room; and no part of a broken word.
+  CHECK(told("a riverwarden s", 135) == "a riverwarden |s");
+  CHECK(told("lanternlight", 100) == "lanternlig|ht");
+  CHECK(told("", 100) == "");
+}
+
 namespace {
 
 // The wrapping as it was before 2026-11-29, measuring the run at every character: the reference the faster one must

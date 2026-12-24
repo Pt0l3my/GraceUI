@@ -109,7 +109,7 @@ function StatTiles({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
           <dt class="tile__caption">{text(t.label)}</dt>
           <dd class="tile__value">
             {text(t.value)}
-            {text(t.unit) !== null && <span class="tile__unit"> {text(t.unit)}</span>}
+            {text(t.unit) !== null && <>{" "}<span class="tile__unit">{text(t.unit)}</span></>}
           </dd>
         </div>
       ))}
@@ -382,6 +382,13 @@ function tallRow(table: HTMLTableElement): boolean {
   return [...table.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")].some((row) => row.offsetHeight > two);
 }
 
+/** Words so short, "41 min" or "Line 12", that breaking them saves nothing: never on two lines (D455). */
+const SHORT_WORDS = 8;
+function shortWords(value: Json | undefined): boolean {
+  const words = text(value);
+  return words !== null && words !== "" && words.length <= SHORT_WORDS;
+}
+
 /** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). In a table's
  * line (`lined`) a dot's room is kept where its row has none, so that the column's words line up. */
 function CellWords({ row, column, lined = false }: { row: JsonObject; column: JsonObject; lined?: boolean }) {
@@ -634,7 +641,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             const drawn = member !== null ||
               drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
             const open = drawn && openRow === rowKey;
-            const drawerId = domId("drawer", space, block.topic ?? "", rowKey);
+            const drawerId = domId("drawer", space, base, rowKey);
             const rowName = first ? text(r[text(first.id) ?? ""]) : null;
             const keyName = text(allColumns.find((c) => text(c.id) === secretColumn)?.label) ?? "";
             const secretName = `${keyName}${rowName !== null ? `: ${rowName}` : ""}`;
@@ -741,7 +748,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                 }
                 if (sw === null) {
                   return (
-                    <td key={id} class={c.numeric === true ? "num" : undefined}>
+                    <td key={id} class={c.numeric === true ? "num" : shortWords(r[id]) ? "table__short" : undefined}>
                       <CellWords row={r} column={c} lined />
                       {at === leadAt && below()}
                     </td>
