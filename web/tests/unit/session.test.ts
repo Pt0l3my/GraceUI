@@ -4,6 +4,7 @@
 // focus on its row; a locked setting sends nothing; edits made while one is on its way coalesce; a secret is never held.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { effect } from "@preact/signals";
 import { Session, refusalWords } from "../../src/model/session.ts";
 import { FixtureTransport } from "../../src/transport/fixture.ts";
 import type { Ended, Transport, TransportEvents } from "../../src/transport/transport.ts";
@@ -237,6 +238,28 @@ test("settings.set and settings.reset: grace-view's shapes; pending until the an
     { space: "demo", name: "settings.set", args: { key: "lantern.gap_s", value: 3 } },
     { space: "demo", name: "settings.reset", args: { scope: "key", target: "lantern.gap_s" } },
   ]);
+});
+
+test("a change stays shown until the space has it, whichever other setting's state comes first (D439)", async () => {
+  // Answered after 40 ms and in the space's state after 80: the switch is turned between a slider's answer and its state,
+  // so that a newer state without the switch's change stands when the switch is answered.
+  const { session } = await started(40);
+  const seen: unknown[] = [];
+  const stop = effect(() => {
+    const now = session.shown("demo", "lantern.enabled");
+    if (now !== seen.at(-1)) {
+      seen.push(now);
+    }
+  });
+  const was = session.stored("demo", "lantern.enabled") === true;
+  session.set("demo", "lantern.gap_s", 3);
+  await tick(60);
+  session.set("demo", "lantern.enabled", !was);
+  await tick(200);
+  assert.deepEqual(seen, [was, !was], "never back to its old state");
+  assert.equal(session.stored("demo", "lantern.enabled"), !was);
+  assert.equal(session.edit("demo", "lantern.enabled"), undefined);
+  stop();
 });
 
 test("a refusal: the reason in words, the value as the space holds it, focus asked for the row", async () => {

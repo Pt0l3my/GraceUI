@@ -3440,3 +3440,5 @@ Protocol 1.36 and ABI 1.23, unchanged. Nothing to change on your side; it mends 
 - **In the browser**, what is typed into a form is kept while the player looks at another tab or page, as in game, until
   your answer takes it. It is kept in the page's memory only.
 - A key's field says "Type a new one", which fits it at every width.
+- A switch turned in the browser just after a slider moved no longer jumps back for a moment before it stays (D439). A
+  press in that moment turned it the wrong way.
