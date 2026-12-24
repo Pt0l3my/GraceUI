@@ -1911,6 +1911,26 @@ button.lives-in, button.link, button.quick__home {
   min-width: 4.5em;
 }
 
+/* A row's secret typed anew, on a line of its own under the row (D449). */
+.table__keying .secret {
+  flex-wrap: wrap;
+}
+
+.secret__name {
+  flex: none;
+  padding-right: var(--space-8);
+  color: var(--ink-mute);
+}
+
+.table__keying .field {
+  flex: 0 1 var(--size-settings-control);
+  min-width: 0;
+}
+
+.table__keying > td > .drawer {
+  padding-right: var(--space-8);  /* room for the focus's outline within it */
+}
+
 .keycapture {
   display: flex;
   flex-direction: column;
@@ -2587,7 +2607,7 @@ ol.doc__list {
   margin-left: var(--space-8);
 }
 
-.table .table__secret {
+.table .table__secret:has(input) {
   min-width: 18rem;
 }
 

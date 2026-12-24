@@ -3022,6 +3022,63 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a row's secret that is set or refused has a Change button, and its field on a line of its own under the row once " +
+       "it is pressed (D449)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1280, height: 900 });
+    const wards = () => host.received.filter((f) => f.t === "cmd" && f.name === "keepers.ward");
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const cell = page.locator(".table__secret").first();
+      const change = cell.getByRole("button", { name: "Change: Ward word: Orla Venn" });
+      await change.waitFor();
+      assert.equal(await cell.locator("input").count(), 0);
+      assert.equal(await change.getAttribute("aria-expanded"), "false");
+      const heads = () => page.locator("main .table").first().locator("thead th").allTextContents();
+      const before = await heads();
+      const line = page.locator(".table__keying");
+      const field = line.getByRole("textbox", { name: "Ward word: Orla Venn" });
+      const focused = (name: string) => page.waitForFunction((n) => document.activeElement?.getAttribute("aria-label") === n, name);
+      // Pressed, it opens the field, which has the focus; the row's columns stay as they were.
+      await change.click();
+      await focused("Ward word: Orla Venn");
+      assert.deepEqual(await heads(), before);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      // Escape and Cancel close it with nothing sent, and the focus is on its button again.
+      await field.fill("half-typed-words");
+      await page.keyboard.press("Escape");
+      await focused("Change: Ward word: Orla Venn");
+      assert.equal(await line.count(), 0);
+      await change.click();
+      assert.equal(await field.inputValue(), "");
+      await line.getByRole("button", { name: "Cancel" }).click();
+      await focused("Change: Ward word: Orla Venn");
+      assert.equal(wards().length, 0);
+      // A refused value keeps the line open, emptied, with the space's reason; an accepted one closes it.
+      host.refuse.set("keepers.ward", "invalid_value");
+      await change.click();
+      await field.fill("an-invented-word");
+      await field.press("Enter");
+      await page.locator(".table__notice[role=alert]").waitFor();
+      assert.equal(await field.inputValue(), "");
+      host.refuse.delete("keepers.ward");
+      await field.fill("another-invented-word");
+      await line.getByRole("button", { name: "Save" }).click();
+      await line.waitFor({ state: "detached" });
+      await focused("Change: Ward word: Orla Venn");
+      assert.deepEqual(wards().at(-1)?.args, { id: "k1", value: "another-invented-word" });
+      assert.equal((await page.content()).includes("another-invented-word"), false);
+      // One still missing has its field beside it, as before.
+      assert.equal(await page.locator(".table__secret").nth(1).locator("input").count(), 1);
+      await change.click();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+      const [box, card] = [await field.boundingBox(), await page.locator("[data-section='roster']").boundingBox()];
+      assert.ok(box !== null && card !== null && box.x + box.width <= card.x + card.width - 8, JSON.stringify([box, card]));
+    } finally {
+      await close();
+    }
+  });
+
   test("a list page with no row to choose has no tabs, and its body names none (D215, D397)", async () => {
     const { page, close } = await fresh();
     try {

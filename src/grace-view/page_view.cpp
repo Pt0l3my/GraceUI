@@ -7870,6 +7870,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       return kNone;
     };
+    // What a field could hold: faint while nothing is typed, and never sent (D445, D448).
+    const auto draw_example = [&](const Rect& box, std::string_view words, std::uint8_t alpha) {
+      c.text(words, TypeRole::ui_sm, box.x + std::round(10 * s),
+             box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s), Colour::ink_faint,
+             alpha);
+    };
     // A text field (§5.6, D57): its well, its edge and its text. The one being edited shows its selection and its caret
     // (steady: nothing loops, invariant 14), its text scrolled so that the caret stays in view; a masked one is drawn
     // as discs, one a character, so that no glyph of a secret is laid out.
@@ -10630,10 +10636,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const Rect box{row.right() - field_w, y + std::round((row_h - 28 * s) / 2), field_w, std::round(28 * s)};
               draw_field(box, form_value(id), Colour::ink_body, edit_.kind == EditKind::form_field && edit_.id == id,
                          alpha, TypeRole::ui_sm);
-              if (field.example && form_value(id).empty()) {  // faint while nothing is typed, and never sent (D445)
-                c.text(*field.example, TypeRole::ui_sm, box.x + std::round(10 * s),
-                       box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s),
-                       Colour::ink_faint, alpha);
+              if (field.example && form_value(id).empty()) {
+                draw_example(box, *field.example, alpha);
               }
               hit(row, Scope::page, focus_index(FocusKind::form_field, id), box);
               if (page_focus(FocusKind::form_field, id)) {
@@ -12332,7 +12336,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float w = st.type == SettingType::key_name ? c.width(shown, role) + std::round(20 * s) : control_w;
               control = Rect{col.right() - w, y + std::round((row_h - 28 * s) / 2), w, std::round(28 * s)};
               const Colour ink = st.type == SettingType::secret && shown == "Set" ? Colour::moss : Colour::ink_body;
-              draw_field(control, shown, ink, edit_.kind == EditKind::setting && edit_.id == key, alpha, role);
+              const bool typing = edit_.kind == EditKind::setting && edit_.id == key;
+              draw_field(control, shown, ink, typing, alpha, role);
+              if (st.example && st.type == SettingType::text && (typing ? edit_.field.text().empty() : shown.empty())) {  // as a form's field's (D448)
+                draw_example(control, *st.example, alpha);
+              }
             }
             hit(row, Scope::page, focus_index(shortcut ? FocusKind::shortcut : FocusKind::setting, key), control, track_rect,
                 segment_count, shortcut ? Rect{} : value_rect);

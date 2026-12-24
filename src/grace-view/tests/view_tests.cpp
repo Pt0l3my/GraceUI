@@ -9503,6 +9503,29 @@ TEST_CASE("a table's first column gives way to its own words before another wrap
   }
 }
 
+TEST_CASE("a text setting shows its example while it is empty, typed in or not, and never as its value (1.38, D448)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  press(view, Key::next_tab);
+  press(view, Key::next_tab);
+  move_to(view, "setting:lantern.keeper");
+  REQUIRE(view.focused() == "setting:lantern.keeper");
+  CHECK_FALSE(draws(view, "Ada Wickward"));  // it has a value
+  press(view, Key::activate);
+  view.edit(EditInput{EditKey::select_all});
+  view.edit(EditInput{EditKey::backspace});
+  CHECK(draws(view, "Ada Wickward"));  // emptied while it is typed in
+  type(view, "I");
+  CHECK_FALSE(draws(view, "Ada Wickward"));
+  view.edit(EditInput{EditKey::backspace});
+  const Action sent = view.edit(EditInput{EditKey::enter});
+  CHECK(sent.command.args == Json{{"key", "lantern.keeper"}, {"value", ""}});
+  DisplayList list;
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const Item* words = item_with(list, "Ada Wickward");
+  REQUIRE(words != nullptr);
+  CHECK(words->colour == grace::tokens::Colour::ink_faint);
+}
+
 TEST_CASE("a form's field shows its example while it is empty, and never sends it (D445)") {
   PageView view = loaded("demo", "demo.keepers");
   REQUIRE(move_to(view, "field:hire/0/name"));

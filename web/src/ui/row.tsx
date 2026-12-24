@@ -283,7 +283,7 @@ function TextControl({ s, space, shown, labelId, helpId, disabled }: ControlProp
     setDraft(null);
   };
   return (
-    <input type="text" class="field" value={value} spellcheck={false} autocomplete="off" aria-labelledby={labelId}
+    <input type="text" class="field" value={value} placeholder={s.example} spellcheck={false} autocomplete="off" aria-labelledby={labelId}
            aria-describedby={helpId} disabled={disabled} data-control=""
            onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}
            onKeyDown={(e) => {

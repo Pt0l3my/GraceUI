@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "28f91a2e0571548f"
+    "hash": "108bbe4a6114ab59"
   },
   "settings": [
     {
@@ -166,7 +166,8 @@
       "home": "demo.behaviour",
       "effect": "now",
       "availability": "live",
-      "locked": false
+      "locked": false,
+      "example": "Ada Wickward"
     },
     {
       "key": "lantern.trim_key",

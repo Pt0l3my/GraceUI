@@ -27,6 +27,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `locked` | It does not change in this version |
 | `sensitive` | It is set or reset from this PC alone, never from a paired device (1.8) |
 | `with` | A number's or a picker's: `{key, label}`, the setting on whose row it stands, and its own words there, at most 24 characters, such as "Every" (1.35, D425; a picker's 1.37, D444; below) |
+| `example` | A text setting's that is no picker: one line of 1 to 60 characters, faint while its field is empty, never its value and never sent (1.38, D448) |
 
 **A number on its switch's row** (1.35, D425). Where one switch turns a thing on and a number says how often, or how much,
 give the number `with`. The two are one row then: the switch's label and the switch, and at the right the number under

@@ -73,7 +73,7 @@ page demo.keepers:
   ACTIONS
   Orla Venn HEAD KEEPER North light
   Set
-  Save
+  Change
   Dismiss
   Tamsin Reed APPRENTICE Harbour wall
   Missing
@@ -627,7 +627,7 @@ page demo.keepers:
   ACTIONS
   Orla Venn HEAD KEEPER North light
   Set
-  Save
+  Change
   Dismiss
   Tamsin Reed APPRENTICE Harbour wall
   Missing
@@ -1252,7 +1252,7 @@ page demo.keepers:
   ACTIONS
   Orla Venn HEAD KEEPER North light
   Set
-  Save
+  Change
   Dismiss
   Tamsin Reed APPRENTICE Harbour wall
   Missing

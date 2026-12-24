@@ -259,19 +259,48 @@ function stopKey(row: JsonObject, column: string, place: number): string {
 }
 
 // A row secret's cell (D194, D197): its status as the space published it ("set", "refused", "none" for a row that needs
-// none, or empty), a field typed into and sent once, then cleared at once; never bound to state, kept or shown again
-// (invariant 5).
-function SecretCell({ space, secret, row, status, label, inert, onRefusal, stop }: {
+// none, or empty). One still missing has its field beside it; one that is set or was refused a Change button, as in game,
+// which opens the field on a line of its own under the row (D449): the row keeps its room for its words.
+function SecretCell({ space, secret, row, status, label, inert, onRefusal, stop, open, onOpen }: {
   space: string; secret: RowSecret; row: JsonObject; status: string | null; label: string; inert: boolean;
-  onRefusal: (words: string | null) => void; stop: string | undefined;
+  onRefusal: (words: string | null) => void; stop: string | undefined; open: boolean; onOpen: (open: boolean) => void;
+}) {
+  if (status === "none") {
+    return <span class="secret"><span class="badge">Not needed</span></span>;  // no key for this row (D197)
+  }
+  const set = status === "set";
+  const refused = status === "refused";  // sent, and refused by whom it was for (D197)
+  return (
+    <span class="secret" data-focus={stop} data-focus-named={stop !== undefined ? label : undefined}>
+      <span class={set ? "badge badge--set" : refused ? "badge badge--refused" : "badge"} data-focus-value="">
+        {set ? "Set" : refused ? "Refused" : "Missing"}
+      </span>
+      {set || refused
+        ? <button type="button" class="button button--secondary button--small" aria-label={`Change: ${label}`}
+                  aria-expanded={open} disabled={inert} data-control="" onClick={() => onOpen(!open)}>Change</button>
+        : <SecretField space={space} secret={secret} row={row} label={label} inert={inert} onRefusal={onRefusal} />}
+    </span>
+  );
+}
+
+// The field of a row's secret and its Save: typed into and sent once, then cleared at once; never bound to state, kept or
+// shown again (invariant 5). With `onDone`, one opened by its Change button: it has the focus, and Cancel, Escape and an
+// accepted value close it.
+function SecretField({ space, secret, row, label, inert, onRefusal, onDone }: {
+  space: string; secret: RowSecret; row: JsonObject; label: string; inert: boolean;
+  onRefusal: (words: string | null) => void; onDone?: () => void;
 }) {
   const session = useSession();
   const field = useRef<HTMLInputElement>(null);
-  const set = status === "set";
-  useEffect(() => () => {
-    if (field.current) {
-      field.current.value = "";
+  useEffect(() => {
+    if (onDone !== undefined) {
+      field.current?.focus();
     }
+    return () => {
+      if (field.current) {
+        field.current.value = "";
+      }
+    };
   }, []);
   const save = async () => {
     const el = field.current;
@@ -285,29 +314,30 @@ function SecretCell({ space, secret, row, status, label, inert, onRefusal, stop 
     const answer = await session.command(space, secret.command, { [secret.key]: name, value });
     if (!answer.ok) {
       onRefusal(refusalWords(answer));
+    } else {
+      onDone?.();
     }
   };
-  if (status === "none") {
-    return <span class="secret"><span class="badge">Not needed</span></span>;  // no key for this row (D197)
-  }
-  const refused = status === "refused";  // sent, and refused by whom it was for (D197)
   return (
-    <span class="secret" data-focus={stop} data-focus-named={stop !== undefined ? label : undefined}>
-      <span class={set ? "badge badge--set" : refused ? "badge badge--refused" : "badge"} data-focus-value="">
-        {set ? "Set" : refused ? "Refused" : "Missing"}
-      </span>
+    <>
       <input ref={field} type="text" class="field field--secret field--small" autocomplete="off" spellcheck={false}
              autocapitalize="off" aria-label={label} disabled={inert} data-control=""
-             placeholder={set || refused ? "Type a new one" : "Type it here"}
+             placeholder={onDone !== undefined ? "Type a new one" : "Type it here"}
              onKeyDown={(e) => {
                if (e.key === "Enter") {
                  e.preventDefault();
                  void save();
+               } else if (e.key === "Escape" && onDone !== undefined) {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 onDone();
                }
              }} />
       <button type="button" class="button button--secondary button--small" disabled={inert}
               onClick={() => void save()}>Save</button>
-    </span>
+      {onDone !== undefined &&
+        <button type="button" class="button button--secondary button--small" onClick={onDone}>Cancel</button>}
+    </>
   );
 }
 
@@ -443,6 +473,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // A column marked `drawer` shows only in its row's drawer (D256), opened by the row's mark, one a table.
   const allColumns = labelled.filter((c) => c.drawer !== true);
   const [openRow, setOpenRow] = useState<string | null>(null);
+  const [keying, setKeying] = useState<string | null>(null);  // the row whose secret's field is open under it (D449)
   // A narrow table (§4.2.5, D327): its last plain columns go into each row's drawer, one at a time from the end, while
   // its columns would be narrower than table.column.min; the first stays, and so do a switch's and a row secret's,
   // whose controls are in the row. By the width its table has, measured as it changes. And one more at a time while the
@@ -605,12 +636,20 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             const open = drawn && openRow === rowKey;
             const drawerId = domId("drawer", space, block.topic ?? "", rowKey);
             const rowName = first ? text(r[text(first.id) ?? ""]) : null;
+            const keyName = text(allColumns.find((c) => text(c.id) === secretColumn)?.label) ?? "";
+            const secretName = `${keyName}${rowName !== null ? `: ${rowName}` : ""}`;
+            const doneKeying = () => {  // and the focus back on its button
+              setKeying(null);
+              const line = document.activeElement?.closest("tr")?.previousElementSibling;
+              requestAnimationFrame(() => line?.querySelector<HTMLElement>(".secret [data-control]")?.focus());
+            };
             const secretCell = (label: string) => {
               const keyed = secret !== null ? text(r[secret.key]) : null;
               return secret !== null && (
                 <SecretCell space={space} secret={secret} row={r} status={text(r[secret.column])}
                             label={`${label}${rowName !== null ? `: ${rowName}` : ""}`} inert={inert}
-                            onRefusal={setRefusal}
+                            onRefusal={setRefusal} open={keying === rowKey}
+                            onOpen={(to) => setKeying(to ? rowKey : null)}
                             stop={keyed !== null && keyed !== "" ? `secret:${base}/${keyed}` : undefined} />
               );
             };
@@ -712,6 +751,19 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
               })}
               {actions.length > 0 && !stacked && <td class="table__actions">{buttons}</td>}
             </tr>
+            {keying === rowKey && secret !== null && (
+              <tr class="table__drawer table__keying">
+                <td colSpan={shown.length + (marked ? 1 : 0) + (actions.length > 0 && !stacked ? 1 : 0)}>
+                  <div class="drawer">
+                    <div class="secret">
+                      <span class="secret__name" aria-hidden="true">{secretName}</span>
+                      <SecretField space={space} secret={secret} row={r} label={secretName} inert={inert}
+                                   onRefusal={setRefusal} onDone={doneKeying} />
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            )}
             {open && (
               <tr class="table__drawer" id={drawerId}>
                 <td colSpan={shown.length + 1 + (actions.length > 0 && !stacked ? 1 : 0)}>
