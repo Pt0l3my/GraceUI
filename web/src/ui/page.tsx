@@ -173,8 +173,13 @@ function RowsBlock({ space, keys, shortcuts }: { space: string; keys: string[]; 
   const pages = session.space(space)?.pages.value;
   const words = pairWords(rows, settingOf, (s) => (
     shortcuts && !inFlow ? `  Lives in ${pages ? pageById(pages, s.home)?.name ?? "" : ""}` : ""));
+  const block = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {  // CSSOM, which the CSP allows (no inline style)
+    block.current?.style.setProperty("--lead", String(words?.lead ?? 0));
+    block.current?.style.setProperty("--beside", String(words?.beside ?? 0));
+  }, [words?.lead, words?.beside]);
   return (
-    <div class="block block--rows" style={words ? { "--lead": words.lead, "--beside": words.beside } : undefined}>
+    <div ref={block} class="block block--rows">
       {rows.map(({ key, beside }) => beside === undefined
         ? <SettingRow key={key} space={space} settingKey={key} shortcut={shortcuts} />
         : (
