@@ -2,7 +2,7 @@
 
 **Status: written on 2026-12-23 for EldenNet's K536. The need is the owner's: EldenNet's O243 (2026-12-23), a portrait
 beside the chat box while one character talks, in version 1 ("Picture beside chat"). Part A is GraceUI's, ABI 1.23, in
-GraceUI 0.2.161. Part B is a proposal for EldenNet's own surface, which lives in EldenNet (G20); GraceUI ships nothing
+GraceUI 0.2.161. Part B, agreed by EldenNet's session (K550), is for EldenNet's own surface, which lives in EldenNet (G20); GraceUI ships nothing
 of it.**
 
 ## 1. The need
@@ -62,10 +62,11 @@ Sizes are pixels at 1080 lines and a content scale of 1, as the box's own are.
 | Coming | With her first words in a talk: 240 ms, a fade alone |
 | While others talk, or the player types | It stays, at 0.6 of its strength; 240 ms each way |
 | Going | With the box, 160 ms. At once when danger closes the box |
-| Without a box (a line of her own accord) | The same place it has beside the box, so that it does not jump when the box opens |
 | No picture | No frame, nothing said, and the box is as it is today |
 
 **No name on it.** The box's rows name who speaks.
+
+**With the box alone** (EldenNet's K550): a line of her own accord with the box shut stays as it is.
 
 **Taking it** is EldenNet's (K547): the camera and her place from one snapshot, the band above her feet that holds head
 and shoulders, square, at least 256 pixels on a side, with the player's own character not before it. Once one is taken
