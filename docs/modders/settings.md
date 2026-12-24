@@ -17,7 +17,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `min`, `max`, `step` | A number's bounds and step, each of at most four decimals; numbers alone have them |
 | `unit` | A number's unit after its value, at most 16 characters ("s", "%") |
 | `choices` | A choice's `{value, label}`, two or more, its default one of them |
-| `choices_from` | A text setting's picker: a state topic of the space's whose body is `{choices: [{value, label}]}` (1.2). While it has none, its `empty` is said, 1 to 120 characters of your own on what to do about it, or else "Nothing to choose from yet" (0.2.165, D445) |
+| `choices_from` | A text setting's picker: a state topic of the space's whose body is `{choices: [{value, label}]}` (1.2). While it has none, its `empty` is said, 1 to 120 characters of your own on what to do about it, or else "Nothing to choose from yet" (0.2.165, D445): in the box itself while nothing is chosen and the words fit it, so keep them under 30 characters or so (0.2.166, D447) |
 | `third` | A tri-state's third value: `auto` (the space decides at the moment) or `inherit` (taken from a chain the space resolves) |
 | `label`, `help` | Its row's label (at most 128) and its help, which ends with the default as the view words it |
 | `synonyms` | Other words search finds it by |

@@ -9453,6 +9453,56 @@ TEST_CASE("a picker with nothing to choose from says its topic's own words, whol
   CHECK_FALSE(draws(view, "The store has no grades"));  // it has some
 }
 
+TEST_CASE("a picker with nothing chosen and nothing to choose from says why in its box, and its row is no taller (D447)") {
+  const auto held = folk_topics();
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.oils", held.at("lantern.oils"));
+  DisplayList list;
+  const auto row_of = [&](const char* words) {  // the item with those words, and where the next section's title is
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    const Item* item = item_with(list, words);
+    const Item* next = item_with(list, "From a roster file");
+    REQUIRE(next != nullptr);
+    return std::pair<const Item*, float>{item, next->rect.y};
+  };
+  view.set_topic("lantern.grades", held.at("lantern.grades"));
+  const float plain = row_of("Grade").second;
+  view.set_topic("lantern.grades", Json{{"choices", Json::array()}, {"empty", "Order some oil first"}});
+  const auto [words, inside] = row_of("Order some oil first");
+  REQUIRE(words != nullptr);
+  CHECK(words->colour == grace::tokens::Colour::ink_mute);
+  CHECK(inside == plain);
+  const Item* label = item_with(list, "Grade");
+  REQUIRE(label != nullptr);
+  CHECK(words->rect.x > label->rect.right());  // in the box, not under the label
+  // Too long for the box: under the row, as beside a value.
+  view.set_topic("lantern.grades", Json{{"choices", Json::array()},
+                                        {"empty", "Order some oil first, on the harbour's page, and wait for it"}});
+  CHECK(row_of("Grade").second > plain);
+}
+
+TEST_CASE("a table's first column gives way to its own words before another wraps or goes (D446)") {
+  // A service's row: a key, how it stands and its models beside four buttons' room, on a Steam Deck.
+  const Json services = Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"}, {"id": "post", "label": "Post"},
+    {"id": "state", "label": "How it stands"}, {"id": "lamps", "label": "Lamps"}],
+    "rows": [{"id": "k1", "name": "Orla Venn", "post": "North", "state": "Cooling down, 42 s left", "lamps": "214 lamps"}]})");
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", services);
+  DisplayList list;
+  float first_room = 0;
+  for (const auto& [w, h] : {std::pair<int, int>{1920, 1080}, {1280, 800}, {1000, 700}}) {
+    view.layout(Viewport{static_cast<float>(w), static_cast<float>(h), 1.0f}, test::fonts(), list);
+    const Item* name = item_with(list, "Orla Venn");
+    const Item* post = item_with(list, "North");
+    const Item* state = item_with(list, "Cooling down, 42 s left");  // whole, on one line
+    REQUIRE_MESSAGE((name != nullptr && post != nullptr && state != nullptr), w);
+    CHECK(item_with(list, "214 lamps") != nullptr);
+    CHECK(post->rect.x >= name->rect.right());
+    CHECK((first_room == 0 || post->rect.x - name->rect.x <= first_room));
+    first_room = post->rect.x - name->rect.x;
+  }
+}
+
 TEST_CASE("a form's field shows its example while it is empty, and never sends it (D445)") {
   PageView view = loaded("demo", "demo.keepers");
   REQUIRE(move_to(view, "field:hire/0/name"));

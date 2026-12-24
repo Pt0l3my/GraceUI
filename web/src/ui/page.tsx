@@ -37,7 +37,7 @@ import { PagingFoot, PagingTop, pagedWords, useOwnChoices, usePaged, useScope } 
 import { filters, gatesOpened, openGate } from "./view-state.ts";
 import { railOrder } from "../model/layout.ts";
 import { FRESH, grouped } from "../model/filter.ts";
-import { picks, placed, rowsOf } from "../model/side.ts";
+import { pairWords, picks, placed, rowsOf } from "../model/side.ts";
 import { DocumentBlock } from "./document.tsx";
 import { FlowButtons, FlowSteps } from "./flow.tsx";
 import { flowStep } from "../model/flow.ts";
@@ -159,20 +159,31 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
         ? <div class="block block--upload" key={`u${i}`}><UploadBlock space={space} block={block} /></div>
         : block.kind === "document"
         ? <div class="block block--document" key={`d${i}`}><DocumentBlock space={space} block={block} /></div>
+        : <RowsBlock key={`r${i}`} space={space} keys={block.keys ?? []} shortcuts={block.kind === "shortcuts"} />)}
+    </>
+  );
+}
+
+/** A block of settings, or of shortcuts to them, a row each, but for one that stands on another's (D425, D444). */
+function RowsBlock({ space, keys, shortcuts }: { space: string; keys: string[]; shortcuts: boolean }) {
+  const session = useSession();
+  const inFlow = useContext(FlowContext);
+  const settingOf = (key: string) => session.setting(space, key);
+  const rows = rowsOf(keys, settingOf, shortcuts);
+  const pages = session.space(space)?.pages.value;
+  const words = pairWords(rows, settingOf, (s) => (
+    shortcuts && !inFlow ? `  Lives in ${pages ? pageById(pages, s.home)?.name ?? "" : ""}` : ""));
+  return (
+    <div class="block block--rows" style={words ? { "--lead": words.lead, "--beside": words.beside } : undefined}>
+      {rows.map(({ key, beside }) => beside === undefined
+        ? <SettingRow key={key} space={space} settingKey={key} shortcut={shortcuts} />
         : (
-          <div class="block block--rows" key={`r${i}`}>
-            {rowsOf(block.keys ?? [], (key) => session.setting(space, key), block.kind === "shortcuts")
-              .map(({ key, beside }) => beside === undefined
-                ? <SettingRow key={key} space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
-                : (
-                  <div class={picks(session.setting(space, key)) ? "row-pair row-pair--pickers" : "row-pair"} key={key}>
-                    <SettingRow space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
-                    <SettingRow space={space} settingKey={beside} shortcut={block.kind === "shortcuts"} beside />
-                  </div>
-                ))}
+          <div class={picks(settingOf(key)) ? "row-pair row-pair--pickers" : "row-pair"} key={key}>
+            <SettingRow space={space} settingKey={key} shortcut={shortcuts} />
+            <SettingRow space={space} settingKey={beside} shortcut={shortcuts} beside />
           </div>
         ))}
-    </>
+    </div>
   );
 }
 

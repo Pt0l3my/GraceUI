@@ -29,6 +29,22 @@ export function rowsOf(keys: readonly string[], settingOf: (key: string) => Sett
   return rows;
 }
 
+/** The longest words a block's paired pickers have beside them, in characters: the first ones' own, a shortcut's link to
+ * its home (`after` its label) among them, and the second ones' for there. Their boxes share what these leave (D447). */
+export function pairWords(rows: readonly { key: string; beside?: string }[], settingOf: (key: string) => Setting | undefined,
+                          after: (s: Setting) => string): { lead: number; beside: number } | null {
+  let lead = 0;
+  let beside = 0;
+  for (const row of rows) {
+    const first = settingOf(row.key);
+    if (row.beside !== undefined && first !== undefined && picks(first)) {
+      lead = Math.max(lead, [...first.label].length + [...after(first)].length);
+      beside = Math.max(beside, [...(settingOf(row.beside)?.with?.label ?? "")].length);
+    }
+  }
+  return beside > 0 ? { lead, beside } : null;
+}
+
 export type Placed = { section: PageSection } | { left: PageSection[]; right: PageSection[] };
 
 /** A page's sections in order, each run of column 1's then column 2's as the two sides of one place. A side with no

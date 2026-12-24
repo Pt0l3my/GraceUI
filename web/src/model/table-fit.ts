@@ -24,6 +24,8 @@ export interface TableMeasure {
   readonly fixed: number;
   readonly table: number;
   readonly drawn: number;
+  /** A row's buttons leave its words so little that one of its cells takes more than two lines (D446). */
+  readonly tall?: boolean;
 }
 
 export const NOT_FITTED: TableFit = { box: 0, fixed: 0, least: 0, tight: false, scroll: false };
@@ -62,7 +64,8 @@ export function tableFit(was: TableFit, now: TableMeasure, columns: number, mova
   }
   const kept: TableFit = { ...was, box: Math.min(was.box, now.box), fixed: Math.max(was.fixed, now.fixed) };
   const moving = columnsMoved(kept, columns, movable, min, stack);
-  const next: TableFit = moving !== now.drawn || now.table <= now.box + 1 ? kept  // to be drawn first, or it fits
+  const squeezed = now.tall === true && moving < movable - (stack ? 1 : 0);  // a column more goes, never the buttons
+  const next: TableFit = moving !== now.drawn || (now.table <= now.box + 1 && !squeezed) ? kept  // drawn first, or it fits
     : moving < movable ? { ...kept, least: moving + 1 }
     : kept.tight ? { ...kept, scroll: true } : { ...kept, tight: true };
   return next.box === was.box && next.fixed === was.fixed && next.least === was.least && next.tight === was.tight &&

@@ -341,6 +341,17 @@ function columnMin(): number {
   return columnMinPx;
 }
 
+/** Whether a row of a table's is taller than two lines of its words. */
+function tallRow(table: HTMLTableElement): boolean {
+  const cell = table.querySelector<HTMLElement>("tbody > tr:not(.table__drawer) > td:not(.table__mark, .table__actions)");
+  if (cell === null) {
+    return false;
+  }
+  const style = getComputedStyle(cell);
+  const two = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2.5 * parseFloat(style.lineHeight);
+  return [...table.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")].some((row) => row.offsetHeight > two);
+}
+
 /** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). In a table's
  * line (`lined`) a dot's room is kept where its row has none, so that the column's words line up. */
 function CellWords({ row, column, lined = false }: { row: JsonObject; column: JsonObject; lined?: boolean }) {
@@ -435,7 +446,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // A narrow table (§4.2.5, D327): its last plain columns go into each row's drawer, one at a time from the end, while
   // its columns would be narrower than table.column.min; the first stays, and so do a switch's and a row secret's,
   // whose controls are in the row. By the width its table has, measured as it changes. And one more at a time while the
-  // table is wider than its card all the same (D390): a key's field or a long address needs more than the least width.
+  // table is wider than its card all the same (D390): a key's field or a long address needs more than the least width;
+  // or while its rows' buttons leave its words so little that one takes three lines (D446).
   // With none left to move the row's controls go under its words (D397), as they always do in a card as narrow as a
   // phone's; one wider still scrolls sideways in a box of its own, and the page does not (a phone, G9).
   const plain = (c: JsonObject) => switchOf(c) === null && text(c.id) !== secretColumn;
@@ -459,7 +471,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     for (const cell of table.querySelectorAll<HTMLElement>("th.table__mark, th.table__actions")) {
       fixed += cell.offsetWidth;
     }
-    const now = { box: box.clientWidth, fixed, table: table.offsetWidth, drawn: Number(table.dataset.moved ?? 0) };
+    const now = { box: box.clientWidth, fixed, table: table.offsetWidth, drawn: Number(table.dataset.moved ?? 0),
+      tall: actions.length > 0 && !stacked && !under && tallRow(table) };
     setFit((was) => tableFit(was, now, allColumns.length, most, columnMin(), stacks));
   };
   const latest = useRef(measure);

@@ -3491,3 +3491,17 @@ use them; the page data's `minor` is 37 with `shown_with` on a section, `with` o
   address is read whole.
 - **A picker's help** no longer ends "Default: Default." where its default is empty (ESG21): your help says it, or nothing
   does (D198). Alike in both views.
+
+## 198. Your new Models and servers, read in both views (2026-12-24, D446 and D447; 0.2.166)
+
+Read from `feat/support` at 6545a4c8, over its title, world and starting states: in game at 1920 × 1080 and 1280 × 800, in
+the browser from 390 to 1920 px. Nothing for a page to change, no new `minor` and no new ABI.
+
+- **"How it stands" stays on a Steam Deck.** The table of services lost it and "Models" to the drawer there, though its
+  first column stood mostly empty. A first column now gives way to the others before one of them goes (D446).
+- **Before a key is set** the six jobs showed "Default" twelve times and your two sentences six times each. The sentences
+  now stand in the boxes, in place of "Default" (D447). They do so up to about 30 characters; a longer one stands under
+  its row as before. Yours fit.
+- **In the browser** a server's box and its model's are as wide as the row allows, the model's words right before it, and
+  a long model id ends in an ellipsis with the whole in its title; "Conversation: stand-in's server" stands on one line;
+  a table whose three buttons squeezed "lantern-keeper loaded, 1 more" into four lines moves that column into the drawer.

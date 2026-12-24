@@ -2340,6 +2340,25 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.equal(await page.locator(`${row} .picker--empty`).textContent(), "lamp");
       host.push("demo", "lantern.grades", { choices: [], empty: "x".repeat(121) } as never);
       await page.locator(`${row} .row__none`, { hasText: "Nothing to choose from yet" }).waitFor();
+      assert.ok(await page.locator(`${row} .row__none`).isVisible(), "beside a value, the words are under it");
+      // With nothing chosen the words stand in the box, in GraceUI's face, and once alone; too long for it, under the row
+      // as before (D447).
+      await page.locator(`${row} .reset`).click();
+      await page.locator(`${row} select[data-says]`).waitFor();
+      assert.equal(await page.locator(`${row} select`).textContent(), "Nothing to choose from yet");
+      assert.equal(await page.locator(`${row} .row__none`).isVisible(), false);
+      const own = await page.locator(`${row} .row__none`).getAttribute("id") ?? "";
+      assert.ok(!(await page.locator(`${row} select`).getAttribute("aria-describedby"))?.split(" ").includes(own));
+      assert.match(await page.locator(`${row} select`).evaluate((e) => getComputedStyle(e).fontFamily), /Noto Sans/);
+      const wide = await place(`${row} select`);
+      assert.ok(wide.width >= 280, `the boxes share what the words leave: ${wide.width}`);
+      host.push("demo", "lantern.grades", { choices: [], empty: "Order some on the harbour's own page, and it lists them here." } as never);
+      await page.locator(`${row} select:not([data-says])`).waitFor();
+      assert.equal(await page.locator(`${row} select`).textContent(), "Default");
+      assert.ok(await page.locator(`${row} .row__none`).isVisible());
+      assert.ok((await page.locator(`${row} select`).getAttribute("aria-describedby"))?.split(" ").includes(own));
+      host.push("demo", "lantern.grades", { choices: [], empty: "Order some first." } as never);
+      await page.locator(`${row} select[data-says]`, { hasText: "Order some first." }).waitFor();
       // The example, and a long field as wide as in game on its label's line.
       const [name, post] = ["name", "post"].map((id) => `[data-focus='field:hire/0/${id}'] input`) as [string, string];
       assert.equal(await page.locator(name).getAttribute("placeholder"), "Ada Wickward");
@@ -2997,6 +3016,42 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         await drawer.waitFor();
         assert.ok((await drawer.locator(".drawer__label").allTextContents()).includes("Col 8"));
         assert.ok((await drawer.locator(".drawer__value").allTextContents()).includes("80"));
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  test("a table whose rows' buttons squeeze its words moves its last column rather than wrap them over three lines; a " +
+       "form after a table has one rule between them (D446, D447)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.pages = structuredClone(demo.pages);
+    const sections = demo.pages.pages.find((p) => p.id === "demo.keepers")!.sections!;
+    const table = sections.find((s) => s.id === "roster")!.blocks.find((b) => b.topic === "lantern.keepers")!;
+    const act = (id: string, label: string) => ({ id, label, command: "keepers.dismiss", key: "id", tone: "secondary" as const });
+    table.row_actions = [act("look", "Look again"), act("all", "Use for every lamp"), act("gone", "Dismiss them")];
+    delete table.filter_bar;
+    sections.find((s) => s.id === "roster")!.blocks = [table, ...sections.find((s) => s.id === "hire")!.blocks];
+    sections.splice(sections.findIndex((s) => s.id === "hire"), 1);
+    demo.topics = { ...demo.topics, "lantern.keepers": {
+      columns: [{ id: "name", label: "Keeper" }, { id: "post", label: "Post" }, { id: "state", label: "How they are" },
+                { id: "lamps", label: "Lamps" }],
+      rows: [{ id: "k1", name: "Orla Venn", post: "north-harbour-light/v1", state: "Answers at once",
+               lamps: "the great lamp lit, one more" }] } };
+    for (const [width, moved] of [[1440, "1"], [1920, null]] as const) {
+      const { page, close } = await fresh(spaces, { width, height: 900 });
+      try {
+        await openFromRail(page, "lanterns", "demo.keepers");
+        const line = page.locator("main .table tbody tr").first();
+        await line.waitFor();
+        await page.waitForTimeout(200);  // measured, then laid out again
+        assert.equal(await page.locator("main .table").first().getAttribute("data-moved"), moved);
+        const tall = await line.evaluate((e) => (e as HTMLElement).offsetHeight);
+        assert.ok(tall <= 72, `at ${width}: a row of two lines at most, ${tall} px`);
+        assert.equal(await page.locator("main .table__drawer-toggle").count(), moved === null ? 0 : 1);
+        assert.equal(await page.locator(".block--form .form__row").first().evaluate((e) => getComputedStyle(e).borderTopWidth),
+                     "0px");
       } finally {
         await close();
       }

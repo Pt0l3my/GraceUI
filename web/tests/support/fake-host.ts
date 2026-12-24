@@ -161,6 +161,7 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
   const spaces = new Map(data.map((d) => [d.pages.space, new FixtureSpace(d)]));
   const refuse = new Map<string, string>();
   const bodies = new Map<string, JsonObject>();
+  const pushed = new Map<string, { rev: number; body: JsonObject }>();  // a topic's state since a test's push, as a space's stays
   const sockets = new Set<Socket>();
   const watchers = new Set<{ subs: Map<number, { space: string; topic: string }>; send: (frame: object) => void }>();
   let pushRev = 1000;
@@ -388,8 +389,11 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
             if (subs.get(id)?.topic !== topic) {
               return;  // let go before a held answer was released: nothing for it
             }
+            const kept = pushed.get(`${space.id}\n${topic}`);
             const first = space.subscribe(topic, since);
-            if (first && "error" in first) {
+            if (kept !== undefined) {
+              send({ v: 1, t: "state", space: space.id, topic, ...kept });
+            } else if (first && "error" in first) {
               send({ v: 1, t: "error", space: space.id, code: first.error, detail: "no such topic" });
             } else if (first) {
               send(first);
@@ -456,6 +460,9 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
     },
     push: (space, topic, body) => {
       pushRev += 1;
+      if (topic !== "settings") {  // whose state the fixture keeps, as its commands change it
+        pushed.set(`${space}\n${topic}`, { rev: pushRev, body });
+      }
       for (const w of watchers) {
         if ([...w.subs.values()].some((sub) => sub.space === space && sub.topic === topic)) {
           w.send({ v: 1, t: "state", space, topic, rev: pushRev, body });

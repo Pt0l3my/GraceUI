@@ -134,8 +134,8 @@ fill    ground.well   292, 639 1560x64   r2 clip1
 stroke  edge          292, 639 1560x64   r2 w1 clip1
 fill    gold         1790, 725   62x32   r2 clip1
 text    on.gold      1806, 730   30x22   clip1 glyphs 4 "Hire"
-fill    ground.2      272, 795 1600x138  r4 clip1
-stroke  rule          272, 795 1600x138  r4 w1 clip1
+fill    ground.2      272, 795 1600x118  r4 clip1
+stroke  rule          272, 795 1600x118  r4 w1 clip1
 text    gold          292, 818   23x16   clip1 glyphs 3 "Oil"
 text    ink.faint     327, 816   34x20   clip1 glyphs 5 "store"
 segment ink.mute     1843, 824    3x3    w2 clip1 ^
@@ -149,32 +149,31 @@ fill    ground.well  1198, 863  280x28   r2 clip1
 stroke  edge         1198, 863  280x28   r2 w1 clip1
 text    ink.body     1208, 867   54x20   clip1 glyphs 8 "rapeseed"
 text    ink.hi       1510, 866   38x22   clip1 glyphs 5 "Grade"
-text    ink.faint    1510, 893  176x20   clip1 glyphs 22 "Nothing to choose from yet"
 fill    ground.well  1572, 863  280x28   r2 clip1
 stroke  edge         1572, 863  280x28   r2 w1 clip1
-text    ink.body     1582, 867   47x20   clip1 glyphs 7 "Default"
-fill    ground.2      272, 949 1600x124  r4 clip1
-stroke  rule          272, 949 1600x124  r4 w1 clip1
-text    gold          292, 965  138x16   clip1 glyphs 15 "From a roster file"
-segment ink.mute     1843, 972    3x3    w2 clip1 ^
-segment ink.mute     1846, 972    3x3    r1 w2 clip1 v
-text    ink.mute      292, 985  580x20   clip1 glyphs 72 "A harbour roster lists several keepers at once; each keeper it names joins the roster."
-text    ink.mute      292,1025  338x20   clip1 glyphs 40 "Add a roster file: in the browser view on this PC."
-fill    ground.2      272,1089 1600x110  r4 clip1
-stroke  rule          272,1089 1600x110  r4 w1 clip1
-text    gold          292,1105   54x16   clip1 glyphs 7 "Related"
-line    rule          292,1129  768x1    clip1
-text    ink.hi        304,1137   68x22   clip1 glyphs 9 "Behaviour"
-text    ink.mute      304,1159  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
-segment gold         1034,1148   11x0    w2 clip1 v
-segment gold         1042,1144    4x4    w2 clip1 v
-segment gold         1042,1148    4x4    r1 w2 clip1 ^
-line    rule         1084,1129  768x1    clip1
-text    ink.hi       1096,1137   60x22   clip1 glyphs 8 "Overview"
-text    ink.mute     1096,1159  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
-segment gold         1826,1148   11x0    w2 clip1 v
-segment gold         1834,1144    4x4    w2 clip1 v
-segment gold         1834,1148    4x4    r1 w2 clip1 ^
+text    ink.mute     1582, 867  176x20   clip1 glyphs 22 "Nothing to choose from yet"
+fill    ground.2      272, 929 1600x124  r4 clip1
+stroke  rule          272, 929 1600x124  r4 w1 clip1
+text    gold          292, 945  138x16   clip1 glyphs 15 "From a roster file"
+segment ink.mute     1843, 952    3x3    w2 clip1 ^
+segment ink.mute     1846, 952    3x3    r1 w2 clip1 v
+text    ink.mute      292, 965  580x20   clip1 glyphs 72 "A harbour roster lists several keepers at once; each keeper it names joins the roster."
+text    ink.mute      292,1005  338x20   clip1 glyphs 40 "Add a roster file: in the browser view on this PC."
+fill    ground.2      272,1069 1600x110  r4 clip1
+stroke  rule          272,1069 1600x110  r4 w1 clip1
+text    gold          292,1085   54x16   clip1 glyphs 7 "Related"
+line    rule          292,1109  768x1    clip1
+text    ink.hi        304,1117   68x22   clip1 glyphs 9 "Behaviour"
+text    ink.mute      304,1139  425x20   clip1 glyphs 52 "How the lantern burns, how often it flickers, and who keeps it."
+segment gold         1034,1128   11x0    w2 clip1 v
+segment gold         1042,1124    4x4    w2 clip1 v
+segment gold         1042,1128    4x4    r1 w2 clip1 ^
+line    rule         1084,1109  768x1    clip1
+text    ink.hi       1096,1117   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute     1096,1139  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+segment gold         1826,1128   11x0    w2 clip1 v
+segment gold         1834,1124    4x4    w2 clip1 v
+segment gold         1834,1128    4x4    r1 w2 clip1 ^
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1

@@ -40,7 +40,7 @@ body {
   font-weight: var(--type-ui-weight);
 }
 
-button, input {
+button, input, select {
   font: inherit;
   color: inherit;
 }
@@ -1357,6 +1357,11 @@ ul, ol {
   padding: var(--space-8) 0;
 }
 
+/* A form's first row has a rule of its own, as a table's last row has: one is enough between them. */
+.block--component:has(> .table-box) + .block--form .form__row:first-child {
+  border-top: 0;
+}
+
 .block--component + .block--rows, .block--rows + .block--component {
   border-top: var(--size-edge-width) solid var(--rule);
 }
@@ -1441,17 +1446,24 @@ ul, ol {
     flex: 1 1 4rem;
   }
 
-  /* A picker beside a picker (D444): each half its words and a picker of one width, so that they stand in columns. */
+  /* A picker beside a picker (D444): the boxes, all of one width, share what the block's longest words leave them, so
+     that they stand in columns with the second's words close before it (D447). A character is taken as 0.95ch. */
+  .row-pair--pickers {
+    --words: calc((var(--lead) + var(--beside)) * 0.95ch + 2 * var(--space-4) + 2 * var(--pick-gap));
+    --pick-gap: calc(32px + 2 * var(--space-12));  /* a changed row's reset, and the gaps on both sides of it */
+    --pick: clamp(10rem, calc((100cqi - var(--words) - var(--space-24)) / 2), var(--size-settings-control));
+  }
+
   .row-pair--pickers > .row--beside {
-    flex-basis: min(27rem, 50%);
+    flex-basis: calc(var(--beside) * 0.95ch + var(--space-4) + var(--pick-gap) + var(--pick));
   }
 
   .row-pair--pickers .row__line {
-    flex: 1 1 6rem;
+    flex: 1 1 4rem;
   }
 
   .row-pair--pickers .row__control {
-    flex: 0 0 clamp(10rem, 26cqi, var(--size-settings-control));
+    flex: 0 0 var(--pick);
   }
 
   .row--beside .row__short {
@@ -2693,12 +2705,21 @@ ol.doc__list {
 /* A picker (D193): a list of the space's choices; while it has none, the value, and a line under the row (D445). */
 .picker {
   cursor: pointer;
+  text-overflow: ellipsis;  /* a long name's end, whole in the list and in its title */
 }
 
 .picker--empty {  /* its value, with no list to open */
   appearance: none;
   border-color: var(--rule);
   cursor: default;
+}
+
+.picker[data-says] {  /* no value either: why, in its place (D447) */
+  color: var(--ink-mute);
+}
+
+.row:has(.picker[data-says]) .row__none {
+  display: none;
 }
 
 .table .num {

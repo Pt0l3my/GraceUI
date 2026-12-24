@@ -39,22 +39,22 @@ text    ink.hi        365, 272  122x28   clip1 glyphs 11 "Open the menu"
 fill    ground.well  1812, 269   42x35   r3 clip1
 stroke  edge         1812, 269   42x35   r3 w1 clip1
 text    ink.body     1826, 274   18x25   clip1 glyphs 2 "F5"
-fill    ground.2      340, 351 1540x268  r5 clip1
-stroke  rule          340, 351 1540x268  r5 w1 clip1
+fill    ground.2      340, 351 1540x243  r5 clip1
+stroke  rule          340, 351 1540x243  r5 w1 clip1
 text    gold          365, 371  182x20   clip1 glyphs 17 "Every mod's hotkeys"
 segment ink.mute     1843, 379    4x4    w2 clip1 ^
 segment ink.mute     1847, 379    4x4    r1 w2 clip1 v
 text    ink.mute      365, 414   25x25   clip1 glyphs 3 "Mod"
-text    ink.mute      862, 414   51x25   clip1 glyphs 6 "Action"
-text    ink.mute     1038, 414   25x25   clip1 glyphs 3 "Key"
-text    ink.mute     1104, 414   76x25   clip1 glyphs 8 "Pad chord"
-text    ink.mute     1271, 414   42x25   clip1 glyphs 5 "State"
+text    ink.mute      797, 414   51x25   clip1 glyphs 6 "Action"
+text    ink.mute      973, 414   25x25   clip1 glyphs 3 "Key"
+text    ink.mute     1039, 414   76x25   clip1 glyphs 8 "Pad chord"
+text    ink.mute     1206, 414   42x25   clip1 glyphs 5 "State"
 line    rule          365, 444 1490x1    clip1
 text    ink.hi        365, 453   66x28   clip1 glyphs 7 "GraceUI"
-text    ink.body      862, 454  110x25   clip1 glyphs 11 "Open the menu"
-text    ink.body     1038, 454   17x25   clip1 glyphs 2 "F5"
-text    ink.body     1104, 454  101x25   clip1 glyphs 10 "No pad chord"
-text    ink.body     1271, 454   42x25   clip1 glyphs 5 "Bound"
+text    ink.body      797, 454  110x25   clip1 glyphs 11 "Open the menu"
+text    ink.body      973, 454   17x25   clip1 glyphs 2 "F5"
+text    ink.body     1039, 454  101x25   clip1 glyphs 10 "No pad chord"
+text    ink.body     1206, 454   42x25   clip1 glyphs 5 "Bound"
 line    rule          365, 489 1490x1    clip1
 text    ink.hi        365, 498  103x28   clip1 glyphs 10 "Tide Charts"
 stroke  edge         1783, 494   72x35   r3 w1 clip1
@@ -63,10 +63,10 @@ stroke  edge         1603, 494  165x35   r3 w1 clip1
 text    ink.hi       1618, 499  135x25   clip1 glyphs 14 "Change pad chord"
 stroke  edge         1473, 494  114x35   r3 w1 clip1
 text    ink.hi       1488, 499   84x25   clip1 glyphs 9 "Change key"
-text    ink.body      862, 499  160x25   clip1 glyphs 16 "Show the tide table"
-text    ink.body     1038, 499   51x25   clip1 glyphs 6 "Ctrl+T"
-text    ink.body     1104, 499  152x25   clip1 glyphs 15 "D-pad Down, then A"
-text    ink.body     1271, 499   42x25   clip1 glyphs 5 "Bound"
+text    ink.body      797, 499  160x25   clip1 glyphs 16 "Show the tide table"
+text    ink.body      973, 499   51x25   clip1 glyphs 6 "Ctrl+T"
+text    ink.body     1039, 499  152x25   clip1 glyphs 15 "D-pad Down, then A"
+text    ink.body     1206, 499   42x25   clip1 glyphs 5 "Bound"
 line    rule          365, 534 1490x1    clip1
 text    ink.hi        365, 543   94x28   clip1 glyphs 9 "Quiet Camp"
 stroke  edge         1783, 539   72x35   r3 w1 clip1
@@ -75,28 +75,27 @@ stroke  edge         1603, 539  165x35   r3 w1 clip1
 text    ink.hi       1618, 544  135x25   clip1 glyphs 14 "Change pad chord"
 stroke  edge         1473, 539  114x35   r3 w1 clip1
 text    ink.hi       1488, 544   84x25   clip1 glyphs 9 "Change key"
-text    ink.body      862, 544  118x25   clip1 glyphs 12 "Pitch the tent"
-text    ink.body     1038, 544   51x25   clip1 glyphs 5 "No key"
-text    ink.body     1104, 544  101x25   clip1 glyphs 10 "No pad chord"
-text    ink.body     1271, 544  152x25   clip1 glyphs 15 "Unbound: no key or"
-text    ink.body     1271, 569   76x25   clip1 glyphs 8 "pad chord"
-fill    ground.2      340, 639 1540x163  r5 clip1
-stroke  rule          340, 639 1540x163  r5 w1 clip1
-text    gold          365, 659   67x20   clip1 glyphs 7 "Related"
-line    rule          365, 689  730x1    clip1
-text    ink.hi        380, 699   38x28   clip1 glyphs 4 "Menu"
-text    ink.mute      380, 727  683x25   clip1 glyphs 66 "How the menu looks: its size, its theme, its motion, its type, its tables' rows, "
-text    ink.mute      380, 752  202x25   clip1 glyphs 20 "its HDR and its windows."
-segment gold         1063, 713   14x0    w2 clip1 v
-segment gold         1072, 708    5x5    w2 clip1 v
-segment gold         1072, 713    5x5    r1 w2 clip1 ^
-line    rule         1125, 689  730x1    clip1
-text    ink.hi       1140, 699  131x28   clip1 glyphs 13 "Installed mods"
-text    ink.mute     1140, 727  683x25   clip1 glyphs 68 "Every mod connected to GraceUI this session, what each uses, whether its notices "
-text    ink.mute     1140, 752  321x25   clip1 glyphs 32 "show and whether it may take pictures."
-segment gold         1823, 713   14x0    w2 clip1 v
-segment gold         1832, 708    5x5    w2 clip1 v
-segment gold         1832, 713    5x5    r1 w2 clip1 ^
+text    ink.body      797, 544  118x25   clip1 glyphs 12 "Pitch the tent"
+text    ink.body      973, 544   51x25   clip1 glyphs 5 "No key"
+text    ink.body     1039, 544  101x25   clip1 glyphs 10 "No pad chord"
+text    ink.body     1206, 544  236x25   clip1 glyphs 23 "Unbound: no key or pad chord"
+fill    ground.2      340, 614 1540x163  r5 clip1
+stroke  rule          340, 614 1540x163  r5 w1 clip1
+text    gold          365, 634   67x20   clip1 glyphs 7 "Related"
+line    rule          365, 664  730x1    clip1
+text    ink.hi        380, 674   38x28   clip1 glyphs 4 "Menu"
+text    ink.mute      380, 702  683x25   clip1 glyphs 66 "How the menu looks: its size, its theme, its motion, its type, its tables' rows, "
+text    ink.mute      380, 727  202x25   clip1 glyphs 20 "its HDR and its windows."
+segment gold         1063, 688   14x0    w2 clip1 v
+segment gold         1072, 683    5x5    w2 clip1 v
+segment gold         1072, 688    5x5    r1 w2 clip1 ^
+line    rule         1125, 664  730x1    clip1
+text    ink.hi       1140, 674  131x28   clip1 glyphs 13 "Installed mods"
+text    ink.mute     1140, 702  683x25   clip1 glyphs 68 "Every mod connected to GraceUI this session, what each uses, whether its notices "
+text    ink.mute     1140, 727  321x25   clip1 glyphs 32 "show and whether it may take pictures."
+segment gold         1823, 688   14x0    w2 clip1 v
+segment gold         1832, 683    5x5    w2 clip1 v
+segment gold         1832, 688    5x5    r1 w2 clip1 ^
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   53x28   r3
 stroke  edge          340,1044   53x28   r3 w1

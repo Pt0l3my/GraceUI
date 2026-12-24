@@ -14,6 +14,7 @@
 #include <limits>
 #include <cstdio>
 #include <functional>
+#include <numeric>
 #include <optional>
 #include <unordered_map>
 
@@ -11419,40 +11420,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             for (const std::size_t r : shown_lines) {
               widest_controls = std::max(widest_controls, controls_of(rows[r]));
             }
-            const float slots_x = table_x + table_w / 3;
-            const float slots_w = table_x + table_w - widest_controls - slots_x;
-            // A narrow table (§4.2.5, D327): its last text columns go into each row's drawer, one at a time from the
-            // end, while its slots would be narrower than table.column.min; the first column stays, and so does a row
-            // secret's, whose status is read beside its control. Which went is kept for the focus list, so that a row
-            // with a drawer has its focus stop; a change of them lays the page out again.
-            {
-              std::vector<std::string> moved;
-              std::size_t shown_count = text_columns.size();
-              const float column_min = std::round(size::table_column_min * s);
-              for (std::size_t k = text_columns.size(); k-- > 1 && shown_count > 1;) {
-                if (std::floor(slots_w / static_cast<float>(shown_count - 1)) >= column_min) {
-                  break;
-                }
-                if (block.row_secret && text_columns[k] == block.row_secret->column) {
-                  continue;
-                }
-                moved.insert(moved.begin(), text_columns[k]);
-                drawer_columns.insert(drawer_columns.begin(), {text_columns[k], text_labels[k]});
-                text_columns.erase(text_columns.begin() + static_cast<std::ptrdiff_t>(k));
-                text_labels.erase(text_labels.begin() + static_cast<std::ptrdiff_t>(k));
-                text_numeric.erase(text_numeric.begin() + static_cast<std::ptrdiff_t>(k));
-                --shown_count;
-              }
-              auto& kept_moved = narrow_moved_[cell_base(block)];
-              if (kept_moved != moved) {
-                kept_moved = std::move(moved);
-                drawers_moved = true;
-              }
-            }
-            const float lead_w = drawer_columns.empty() && !block.row_detail ? 0.0f : std::round(20 * s);
-            const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
-            const float even_w = slot_count > 0 ? std::floor(slots_w / static_cast<float>(slot_count)) : 0.0f;
-            const bool slotted = slot_count > 0 && even_w >= std::round(64 * s);
             // A cell's words in its slot: a row secret's status in words alone, its label in the header (D194, D260).
             const auto slot_words = [&](const Json& line, std::size_t k) {
               std::string words = line.is_object() ? cell_words(line, text_columns[k]) : std::string();
@@ -11490,24 +11457,84 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                          ? dot_w
                          : 0.0f;
             };
-            // Each slot as wide as its column's widest words, label or cell, where the room allows (D262): a narrow
-            // column takes what it needs, the wider ones share what is left, and room to spare goes to all alike. The
-            // slots follow the rows held, so a live table's may widen as a wider value comes.
+            // What a column needs for its widest words, label or cell, on one line, in whole pixels so that a slot,
+            // floored below, still holds them; a cell's tag and its dot with its words (D380, D400).
+            const TypeRole lead_role = block.row_detail ? TypeRole::ui_sm : TypeRole::ui;
+            const auto needed = [&](std::size_t k) {
+              const TypeRole role = k == 0 ? lead_role : TypeRole::ui_sm;
+              const float gap = k == 0 ? gap12 : slot_gap(k);
+              float need = std::ceil(c.width(text_labels[k], TypeRole::ui_sm)) + gap;
+              for (const std::size_t r : shown_lines) {
+                const std::string words = slot_words(rows[r], k);
+                const std::string tag = rows[r].is_object() ? tag_of(rows[r], text_columns[k]) : std::string();
+                const float chip = (tag.empty() ? 0.0f : chip_width(tag) + (words.empty() ? 0.0f : std::round(8 * s))) +
+                                   dot_room(text_columns[k]);
+                need = std::max(need, std::ceil(c.width(words, role) + chip) + gap);
+              }
+              return need;
+            };
+            // The first column has the row's left third (D260), or less where the others need the room: down to its own
+            // widest words, before one of them has to wrap or to go (D446).
+            const float third = table_w / 3;
+            const float free_w = table_w - widest_controls;  // what the columns share
+            const float column_min = std::round(size::table_column_min * s);
+            const float first_need =
+                text_columns.empty() ? third : std::min(third, needed(0) + std::round(20 * s));  // with a drawer's mark
+            std::vector<float> needs;  // each other column's
+            const auto measure_needs = [&] {
+              needs.clear();
+              for (std::size_t k = 1; k < text_columns.size(); ++k) {
+                needs.push_back(needed(k));
+              }
+            };
+            measure_needs();
+            const auto first_width = [&] {
+              const float wanted = std::max(std::accumulate(needs.begin(), needs.end(), 0.0f),
+                                            column_min * static_cast<float>(needs.size()));
+              return std::clamp(std::floor(free_w - wanted), std::floor(first_need), third);
+            };
+            // A narrow table (§4.2.5, D327): its last text columns go into each row's drawer, one at a time from the
+            // end, while its slots would be narrower than table.column.min even so; the first column stays, and so does
+            // a row secret's, whose status is read beside its control. Which went is kept for the focus list, so that a
+            // row with a drawer has its focus stop; a change of them lays the page out again.
+            {
+              std::vector<std::string> moved;
+              for (std::size_t k = text_columns.size(); k-- > 1 && text_columns.size() > 1;) {
+                if (std::floor((free_w - first_width()) / static_cast<float>(needs.size())) >= column_min) {
+                  break;
+                }
+                if (block.row_secret && text_columns[k] == block.row_secret->column) {
+                  continue;
+                }
+                moved.insert(moved.begin(), text_columns[k]);
+                drawer_columns.insert(drawer_columns.begin(), {text_columns[k], text_labels[k]});
+                text_columns.erase(text_columns.begin() + static_cast<std::ptrdiff_t>(k));
+                text_labels.erase(text_labels.begin() + static_cast<std::ptrdiff_t>(k));
+                text_numeric.erase(text_numeric.begin() + static_cast<std::ptrdiff_t>(k));
+                needs.erase(needs.begin() + static_cast<std::ptrdiff_t>(k) - 1);
+              }
+              if (!moved.empty()) {
+                measure_needs();  // the room after a number's column is by the one after it
+              }
+              auto& kept_moved = narrow_moved_[cell_base(block)];
+              if (kept_moved != moved) {
+                kept_moved = std::move(moved);
+                drawers_moved = true;
+              }
+            }
+            const float first_w = needs.empty() ? third : first_width();
+            const float slots_x = table_x + first_w;
+            const float slots_w = free_w - first_w;
+            const float lead_w = drawer_columns.empty() && !block.row_detail ? 0.0f : std::round(20 * s);
+            const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
+            const float even_w = slot_count > 0 ? std::floor(slots_w / static_cast<float>(slot_count)) : 0.0f;
+            const bool slotted = slot_count > 0 && even_w >= std::round(64 * s);
+            // Each slot as wide as its column needs, where the room allows (D262): a narrow column takes what it needs, the
+            // wider ones share what is left, and room to spare goes to all alike. The slots follow the rows held, so a
+            // live table's may widen as a wider value comes.
             std::vector<float> slot_xs(slot_count, slots_x);
             std::vector<float> slot_ws(slot_count, even_w);
             if (slotted) {
-              std::vector<float> need(slot_count, 0.0f);
-              for (std::size_t k = 1; k < text_columns.size(); ++k) {
-                // Whole pixels, so that the slot, floored below, still holds them; a cell's tag with its words (D380).
-                need[k - 1] = std::ceil(c.width(text_labels[k], TypeRole::ui_sm)) + slot_gap(k);
-                for (const std::size_t r : shown_lines) {
-                  const std::string words = slot_words(rows[r], k);
-                  const std::string tag = rows[r].is_object() ? tag_of(rows[r], text_columns[k]) : std::string();
-                  const float chip = (tag.empty() ? 0.0f : chip_width(tag) + (words.empty() ? 0.0f : std::round(8 * s))) +
-                                     dot_room(text_columns[k]);
-                  need[k - 1] = std::max(need[k - 1], std::ceil(c.width(words, TypeRole::ui_sm) + chip) + slot_gap(k));
-                }
-              }
               std::vector<bool> settled(slot_count, false);
               float room = slots_w;
               std::size_t open = slot_count;
@@ -11515,9 +11542,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 changed = false;
                 const float share = room / static_cast<float>(open);
                 for (std::size_t k = 0; k < slot_count; ++k) {
-                  if (!settled[k] && need[k] <= share) {
-                    slot_ws[k] = need[k];
-                    room -= need[k];
+                  if (!settled[k] && needs[k] <= share) {
+                    slot_ws[k] = needs[k];
+                    room -= needs[k];
                     settled[k] = true;
                     --open;
                     changed = true;
@@ -11619,7 +11646,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             };
             const auto draw_heads = [&](float top) {
               const float hy = top + std::round(6 * s);
-              c.text(text_labels[0], TypeRole::ui_sm, table_x + lead_w, hy, table_w / 3 - gap12 - lead_w, Colour::ink_mute);
+              c.text(text_labels[0], TypeRole::ui_sm, table_x + lead_w, hy, first_w - gap12 - lead_w, Colour::ink_mute);
               for (std::size_t k = 1; k < text_columns.size(); ++k) {
                 slot_text(text_labels[k], k, slot_xs[k - 1], hy, slot_ws[k - 1] - slot_gap(k), Colour::ink_mute);
               }
@@ -11644,7 +11671,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             // Rows that open a document (D400) are always so, a line each, their words in the small face.
             const float table_row_h =
                 (compact_rows_ || block.row_detail) && !pad_mode_ ? std::round(size::row_compact * s) : row_h;
-            const TypeRole lead_role = block.row_detail ? TypeRole::ui_sm : TypeRole::ui;
             for (const std::size_t r : shown_lines) {
               const Json& line = rows[r];
               if (!line.is_object()) {
@@ -11659,7 +11685,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float buttons_w = buttons_of(line, r);
               const float limit = x0 + content_w - card_pad - buttons_w - (sw != nullptr ? control_w : 0.0f) - gap12;
               const float label_x = x0 + card_pad + lead_w;
-              const float label_room = text_columns.size() > 1 ? table_x + table_w / 3 - gap12 - label_x : limit - label_x;
+              const float label_room = text_columns.size() > 1 ? slots_x - gap12 - label_x : limit - label_x;
               const std::string label = text_columns.empty() ? std::string() : cell_words(line, text_columns[0]);
               const std::string label_tag = text_columns.empty() ? std::string() : tag_of(line, text_columns[0]);
               std::vector<std::string> cells(text_columns.size());
@@ -12146,10 +12172,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (pick && (beside || leads)) {
               own_w = pick_w;
             }
-            // A picker with nothing to choose from says so (D193, D445): after its name where there is room, else under it.
+            // A picker with nothing to choose from says so (D193, D445): in its box where nothing is chosen and the words fit
+            // (D447), else after its name where there is room, else under it.
             const std::string none = pick && st.availability != "later" ? nothing_to_choose(st) : std::string();
             const float none_w = none.empty() ? 0.0f : c.width(none, TypeRole::ui_sm) + 1;
-            const bool none_under = none_w > row_w - own_w - c.width(label, TypeRole::ui) -
+            const float pick_pad = std::round(10 * s);
+            const bool none_inside = none_w > 0 && v == Json("") && none_w <= own_w - 2 * pick_pad;
+            const bool none_under = !none_inside && none_w > row_w - own_w - c.width(label, TypeRole::ui) -
                                                  (link.empty() ? 0.0f : link_w + std::round(24 * s)) - std::round(48 * s);
             const std::size_t none_lines = none_w > 0 && none_under ? wrapped_lines(none, TypeRole::ui_sm, row_w) : 0;
             const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
@@ -12189,7 +12218,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (none_lines > 0) {
               draw_wrapped(none, TypeRole::ui_sm, row.x, line_y, row.w, Colour::ink_faint);
               line_y += line_height(TypeRole::ui_sm, s) * static_cast<float>(none_lines);
-            } else if (!none.empty()) {
+            } else if (!none.empty() && !none_inside) {
               c.text(none, TypeRole::ui_sm, row.x + label_w + std::round(12 * s), label_y + std::round(2 * s), none_w,
                      Colour::ink_faint);
             }
@@ -12285,12 +12314,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               control = Rect{col.x, y + std::round((row_h - 28 * s) / 2), own_w, std::round(28 * s)};
               c.fill(control, Colour::ground_well, r, alpha);
               c.stroke(control, Colour::edge, edge, r, alpha);
-              const std::string shown = format(key, v);
-              const float pad = std::round(10 * s);
+              const std::string shown = none_inside ? none : format(key, v);
+              const float pad = pick_pad;
               const float arrow_w = std::round(4 * s);
               c.text(shown, TypeRole::ui_sm, control.x + pad + (any ? arrow_w + pad : 0),
                      control.y + std::round((control.h - line_height(TypeRole::ui_sm, s)) / 2),
-                     control.w - 2 * pad - (any ? 2 * (arrow_w + pad) : 0), Colour::ink_body, alpha);
+                     control.w - 2 * pad - (any ? 2 * (arrow_w + pad) : 0),
+                     none_inside ? Colour::ink_mute : Colour::ink_body, alpha);
               if (any) {
                 c.chevron(control.x + pad + arrow_w / 2, control.y + control.h / 2, Facing::left, Colour::ink_mute, alpha);
                 c.chevron(control.right() - pad - arrow_w / 2, control.y + control.h / 2, Facing::right, Colour::ink_mute,
