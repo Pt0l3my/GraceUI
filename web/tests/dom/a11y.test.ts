@@ -119,8 +119,13 @@ describe("the browser view's accessibility", { skip: built ? false : "build dist
         await audit("the workbench");
 
         await openFromRail(page, "lanterns", "demo.overview");
+        const watched = () => host.received.filter((f) => f.t === "sub" && f.topic === "lantern.setup").length;
+        const before = watched();
         await page.locator(".page__actions [data-action='setup']").click();
         await page.locator("main.page[data-page='demo.setup']").waitFor({ timeout: 5000 });
+        for (let i = 0; i < 100 && watched() === before; ++i) {
+          await page.waitForTimeout(20);  // a page's watches go a batch a second (D203): a step pushed before is lost
+        }
         const setup = builtinSpaces().flatMap((s) => s.pages.pages).find((p) => p.id === "demo.setup");
         for (const step of (setup?.tabs ?? []).map((t) => t.id)) {
           host.push("demo", "lantern.setup", { step } as never);
