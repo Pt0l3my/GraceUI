@@ -15743,7 +15743,8 @@ void run_hello_space(const std::wstring& dll) {
   }
   bool connected = false;
   GraceUiTestServer server = grace.server();
-  for (int i = 0; i < 250 && !(connected && server.running == 1 && server.spaces == 1); ++i) {
+  // (A port the scenario before still held for a moment is tried again by GraceUI, seconds later.)
+  for (int i = 0; i < 1000 && !(connected && server.running == 1 && server.spaces == 1); ++i) {
     frames(game, 1);
     Sleep(20);
     for (const GraceUiTestConsumer& consumer : grace.consumers()) {
