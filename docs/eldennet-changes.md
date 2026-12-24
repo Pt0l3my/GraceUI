@@ -3442,3 +3442,13 @@ Protocol 1.36 and ABI 1.23, unchanged. Nothing to change on your side; it mends 
 - A key's field says "Type a new one", which fits it at every width.
 - A switch turned in the browser just after a slider moved no longer jumps back for a moment before it stays (D439). A
   press in that moment turned it the wrong way.
+
+## 194. A slider in game no longer slips back (2026-12-24, D440; 0.2.163)
+
+Protocol 1.36 and ABI 1.23, unchanged. Nothing to change on your side.
+
+- **A slider held or dragged in the menu** kept taking your settings state for an earlier step, and went on from there,
+  wherever your answer took longer than its next step (40 ms at the fastest). It shows the player's choice now until the
+  last change has its answer, then your value.
+- **Where you make something else of a value** than was sent, publish the settings state after your answer, or with it,
+  and it is shown at once; published before the answer, it is shown within a second.
