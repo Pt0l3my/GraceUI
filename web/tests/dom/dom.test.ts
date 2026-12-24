@@ -1975,6 +1975,66 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("neither Restore nor Reset where nothing is saved, and focus on Save when they go (D436)", async () => {
+    const demo = space("demo");
+    const note = (demo.topics ?? {})["lantern.note/harbour-mouth"] as JsonObject;
+    const { page, close } = await fresh([space("graceui"), demo]);
+    const parts = () => page.locator("[data-editor-part]").evaluateAll((all) =>
+      all.map((b) => (b as HTMLElement).dataset.editorPart).filter((p) => ["save", "check", "restore", "reset"].includes(p!)));
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator("[role=tab]", { hasText: "Your notes" }).click();
+      await page.locator("[data-editor-part=reset]").focus();
+      assert.deepEqual(await parts(), ["save", "check", "restore", "reset"]);
+      // The player's file gone, by their own press or another's: the two buttons go, and focus stays in the bar.
+      host.push("demo", "lantern.note/harbour-mouth", { ...note, saved: false });
+      await page.locator("[data-editor-part=reset]").waitFor({ state: "detached" });
+      assert.deepEqual(await parts(), ["save", "check"]);
+      assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.editorPart), "save");
+      // Something typed can be let go of all the same.
+      await page.locator(".editor input.field").first().fill("Another name");
+      await page.locator("[data-editor-part=reset]").waitFor();
+      assert.deepEqual(await parts(), ["save", "check", "reset"]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a page says nothing of what is on its way for a moment, and then does (D437)", async () => {
+    const demo = space("demo");
+    const topics = { ...demo.topics } as { [topic: string]: JsonObject };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }]);
+    const seen = () => page.locator("main .empty__line").evaluateAll((all) =>
+      all.filter((e) => getComputedStyle(e).visibility === "visible" && /Nothing to show/.test(e.textContent!)).length);
+    try {
+      await page.evaluate(() => {
+        // Every "Nothing to show." drawn visible at a frame's end, from now on.
+        const w = window as unknown as { __said: number };
+        w.__said = 0;
+        const look = () => {
+          w.__said += [...document.querySelectorAll("main .empty__line")].filter((e) =>
+            getComputedStyle(e).visibility === "visible" && /Nothing to show/.test(e.textContent!)).length;
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      for (const [category, id] of [["records", "demo.log"], ["lanterns", "demo.overview"], ["lanterns", "demo.keepers"],
+                                    ["lanterns", "demo.overview"]] as const) {
+        await openFromRail(page, category, id);
+        await page.waitForTimeout(400);
+      }
+      assert.equal(await page.evaluate(() => (window as unknown as { __said: number }).__said), 0);
+      // One that does not come: said, after the moment.
+      await openFromRail(page, "lanterns", "demo.keepers");
+      host.hold("demo", "lantern.status");
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.waitForTimeout(500);
+      assert.ok(await seen() > 0);
+    } finally {
+      await close();
+    }
+  });
+
   test("tiles as wide as each other, as many a row as fit, and a line each on a phone (D433)", async () => {
     const demo = space("demo");
     const status = (demo.topics ?? {})["lantern.status"] as JsonObject;

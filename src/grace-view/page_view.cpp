@@ -2105,6 +2105,16 @@ PageView::Drawn PageView::drawn(const protocol::PageBlock& block) const {
   return out;
 }
 
+// Whether nothing is said yet of `topic`, drawn and not published: its mod answers a frame or two after the page asks, and
+// "Nothing to show." for that long is a flicker at every opening (D437). For kWithinMs from its first drawing, once the
+// host's clock runs; said then, for as long as the page stays open.
+bool PageView::unsaid(const std::string& topic) {
+  if (now_ms_ == 0 || topic.empty() || topics_.find(topic) != topics_.end()) {
+    return false;
+  }
+  return unsaid_.try_emplace(topic, now_ms_ + kWithinMs).first->second != 0;
+}
+
 std::string PageView::empty_words(const protocol::PageBlock& block, bool published) const {
   const std::string own = prop_text(block, "empty");
   return published && !own.empty() ? own : std::string("Nothing to show.");  // the space's words once it spoke (D186)
@@ -2350,6 +2360,7 @@ void PageView::arrive() {
   detail_offset_ = 0;
   tab_ = tab_wanted_ = flow_step();
   refocus_name_.clear();  // what the last page's focus waited for stays with it
+  unsaid_.clear();
   // A scope still on its way is waited for a moment, where the page would be drawn otherwise without one: its plain list
   // (D431), or a tab shown with a member the scope names (D432).
   const protocol::PageMaster* m = master();
@@ -3285,8 +3296,19 @@ void PageView::rebuild() {
   aim_again();
 }
 
+// An editor's Reset came or went with what the player typed or let go of since the stops were built (D436).
+void PageView::follow_edits() {
+  if (std::any_of(editors_.begin(), editors_.end(),
+                  [](const auto& e) { return e.second.reset_shown && *e.second.reset_shown != e.second.dirty(); })) {
+    rebuild();
+  }
+}
+
 void PageView::build_stops() {
   using Kind = RailEntry::Kind;
+  for (auto& [topic, st] : editors_) {
+    st.reset_shown.reset();  // the open page's are set below
+  }
   stops_.clear();  // where they are is the next layout's word (D383)
   settle_tabs();  // a tab may come and go with what it is shown with (D432)
   if (const protocol::PageMaster* m = master(); m == nullptr || m->page || master_body() != nullptr) {
@@ -3400,7 +3422,10 @@ void PageView::build_stops() {
           if (topic.empty() || body == topics_.end() || !EditorDocument::parse(body->second, doc)) {
             continue;  // nothing published yet: nothing to focus
           }
-          const EditorState& st = editors_[topic];
+          EditorState& st = editors_[topic];
+          st.reset_shown = doc.nothing_saved && !doc.fields.empty() && block.editor->reset
+                               ? std::optional<bool>(st.dirty())
+                               : std::nullopt;
           const auto stop = [&](EditorPart part, const std::string& rest, std::size_t index = 0, std::size_t sub = 0) {
             Focus f{FocusKind::editor, eid + "/" + rest, index, &block, sub};
             f.part = static_cast<std::uint8_t>(part);
@@ -3415,8 +3440,8 @@ void PageView::build_stops() {
           }
           stop(EditorPart::save, "save");
           if (ed.check) stop(EditorPart::check, "check");
-          if (ed.restore) stop(EditorPart::restore, "restore");
-          if (ed.reset) stop(EditorPart::reset, "reset");
+          if (ed.restore && !doc.nothing_saved) stop(EditorPart::restore, "restore");
+          if (ed.reset && (!doc.nothing_saved || st.dirty())) stop(EditorPart::reset, "reset");  // (D436)
           if (ed.draft) {
             stop(EditorPart::notes, "notes");
             stop(EditorPart::draft, "draft");
@@ -4906,6 +4931,7 @@ void PageView::settle_expected() {
 }
 
 Action PageView::input(const Input& in) {
+  follow_edits();
   pad_mode_ = in.pad;             // the key hints follow the last device used (§3.8, D242)
   focus_shown_ = true;            // a key or the pad: the ring shows where they act (G42)
   if (in.key == Key::toggle_hints) {
@@ -6085,6 +6111,9 @@ std::int64_t PageView::next_due() const noexcept {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
   }
+  for (const auto& [topic, until] : unsaid_) {
+    due = until == 0 || topics_.find(topic) != topics_.end() ? due : due == 0 ? until : std::min(due, until);
+  }
   return due;
 }
 
@@ -6217,6 +6246,12 @@ bool PageView::tick(std::int64_t now_ms) {
       *wait = 0;
       settle_waited();
       ended = true;
+    }
+  }
+  for (auto& [topic, until] : unsaid_) {
+    if (until != 0 && now_ms_ >= until) {
+      until = 0;
+      ended = ended || topics_.find(topic) == topics_.end();  // still nothing of it: said from now (D437)
     }
   }
   // Every 5 s releases its held bodies on time even in a wake that also ended something above.
@@ -7424,6 +7459,7 @@ Action PageView::input_body(const Input& in) {
 // ---- Layout (§3.6, §3.16, §4.2, §4.7).
 
 void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList& out) {
+  follow_edits();
   forget_members();
   for (auto& [topic, seen] : feeds_) {
     seen.drawn = false;
@@ -9462,6 +9498,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (found == topics_.end() || doc.error != DocumentView::Error::none) {
         c.text(doc.error == DocumentView::Error::too_large   ? "This document is too large to show."
                : found == topics_.end() && !titled ? "Loading…"  // a row just opened: its member is on its way
+               : unsaid(topic)                     ? ""
                                                    : "Nothing to show.",
                TypeRole::ui_sm, left, y + std::round((titled ? 12 : 4) * s), room, Colour::ink_mute);
         y += titled ? row_h : std::round(28 * s);
@@ -9840,7 +9877,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const auto body = topics_.find(topic);
             EditorDocument doc;
             if (topic.empty() || body == topics_.end() || !EditorDocument::parse(body->second, doc)) {
-              c.text(empty_words(block, body != topics_.end()), TypeRole::ui_sm, ix, y + std::round(12 * s), iw,
+              c.text(unsaid(topic) ? std::string() : empty_words(block, body != topics_.end()), TypeRole::ui_sm, ix,
+                     y + std::round(12 * s), iw,
                      Colour::ink_mute);
               y += row_h;
               continue;
@@ -9976,8 +10014,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (editable) {
               on_bar("save", "Save", 1);
               if (ed.check) on_bar("check", "Check", 0);
-              if (ed.restore) on_bar("restore", "Restore the previous version", 0);
-              if (ed.reset) on_bar("reset", "Reset all", 2);
+              // Neither where it would do nothing (D436): nothing saved, and for Reset nothing typed either.
+              if (ed.restore && !doc.nothing_saved) on_bar("restore", "Restore the previous version", 0);
+              if (ed.reset && (!doc.nothing_saved || st.dirty())) on_bar("reset", "Reset all", 2);
             }
             const bool stated = !doc.state_word.empty() || !doc.state_line.empty() || st.dirty();
             const bool one_row = state_w + unsaved_most + bar_buttons_most <= iw;
@@ -10471,7 +10510,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             const Drawn shown = drawn(block);
             const Json* body = shown.body;
-            const std::string none = empty_words(block, shown.published);  // D186
+            const std::string none = !shown.published && unsaid(topic_of(block)) ? std::string()
+                                                                                 : empty_words(block, shown.published);  // D186
             if (is_stream(block)) {
               // A stream (D257): the newest rows the menu holds, each its time and its line, the line wrapped; a live
               // feed newest first, a log tail so if it says so (D187); filtered by its bar, if it has one.

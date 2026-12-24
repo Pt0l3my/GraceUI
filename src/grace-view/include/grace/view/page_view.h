@@ -231,7 +231,10 @@ class PageView {
   // So with a page's scope, its list or its tabs' topics on their way, waited for a moment (D431, D432).
   bool timed() const noexcept {
     return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
-           scope_due_ != 0 || list_due_ != 0;
+           scope_due_ != 0 || list_due_ != 0 ||
+           std::any_of(unsaid_.begin(), unsaid_.end(), [&](const auto& t) {
+             return t.second != 0 && topics_.find(t.first) == topics_.end();
+           });
   }
   // When the first of them ends, on tick()'s clock: so that the host wakes then (D274); 0 with none.
   std::int64_t next_due() const noexcept;
@@ -943,6 +946,10 @@ class PageView {
   std::int64_t tabs_due_ = 0;   // until when; 0: not waiting
   std::int64_t scope_due_ = 0;  // until when a scoped page's scope is waited for, before its plain list (D431)
   std::int64_t list_due_ = 0;   // until when a list on its way is waited for, before anything is said of it (D431)
+  // The topics drawn on the open page before they were published, each until when nothing is said of it; 0 once said.
+  std::map<std::string, std::int64_t, std::less<>> unsaid_;
+  bool unsaid(const std::string& topic);
+  void follow_edits();
   std::string list_wait_;       // its page and topic
   void settle_tabs();
   std::int64_t wait_from_now() const noexcept { return now_ms_ != 0 ? now_ms_ + kWithinMs : kFromNextTick; }

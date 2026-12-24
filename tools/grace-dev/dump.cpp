@@ -86,6 +86,10 @@ bool dump_page(const SpaceData& space, const DumpRequest& request, DumpResult& o
   const view::Fonts fonts = view::test::fonts();
   view::DisplayList list;
   view.layout(view::Viewport{request.width, request.height, scale}, fonts, list);
+  if (view.timed()) {
+    view.tick(now += 1000);  // what the page draws and nobody published is said to be nothing after a moment (D437)
+    view.layout(view::Viewport{request.width, request.height, scale}, fonts, list);
+  }
 
   constexpr draw::Atlas atlas{view::test::kAtlas, 0.5f / 64, 0.5f / 64};
   abi::DrawListData data;

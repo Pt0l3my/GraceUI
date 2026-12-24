@@ -3078,7 +3078,10 @@ TEST_CASE("a section's chip, live status and own actions: drawn in its head, a d
     press(view, Key::up);
   }
   REQUIRE(view.focused() == "section-action:roster/dismiss_all");
-  view.tick(5000);
+  for (const std::int64_t now : {4000, 4300, 5000}) {  // what the page draws and nobody published is waited for (D437)
+    view.tick(now);
+    view.layout(Viewport{}, test::fonts(), after);
+  }
   CHECK_FALSE(view.timed());
   CHECK(press(view, Key::activate).kind == Action::Kind::none);  // it asks first
   // Its confirmation waits 1 s (D274): its words at once, greyed, and a press before then does nothing.
@@ -6082,10 +6085,13 @@ TEST_CASE("a report preview's Copy and Save in game: greyed until the space shar
   const std::string text = "Lamp report\n\nSummary\nLamp: North light\n";
   report["share"] = Json{{"text", text}, {"file", "lamp-report-2026-11-25.txt"}};
   view.set_topic("lantern.report", report);
-  view.tick(10'000);
+  REQUIRE(view.open("demo.log"));  // focus at the page's top again, after the walks above
+  for (const std::int64_t now : {9'000, 9'300, 10'000}) {  // what nobody published is waited for before (D437)
+    view.tick(now);
+    laid_out(view);
+  }
   std::string copied;
   CHECK_FALSE(view.take_clipboard(copied));
-  REQUIRE(view.open("demo.log"));  // focus at the page's top again, after the walks above
   REQUIRE(move_to(view, "share:lantern.report/copy"));
   laid_out(view);
   CHECK(view.footer().find("Enter  Copy") != std::string::npos);
@@ -7638,6 +7644,9 @@ TEST_CASE("a live feed's new rows in game: each arrival tinted under its rows un
     }
     view.set_topic("lantern.log", Json::object({{"rows", all}}));
   };
+  view.tick(500);
+  lay();
+  view.tick(750);  // what the page draws and nobody published: its moment over (D437)
   view.tick(1000);
   rows(2);
   lay();
@@ -8940,6 +8949,63 @@ TEST_CASE("a list's row with nothing under its name is one line high, and the li
     lay();
     REQUIRE_MESSAGE(in_sight(i), i);
   }
+}
+
+TEST_CASE("nothing is said of a topic on its way for a moment, then it is, and at once where it was empty (D437)") {
+  PageView view = loaded("demo", "demo.overview");
+  DisplayList list;
+  const auto says = [&] {
+    view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+    return list.dump().find("Nothing to show.") != std::string::npos;
+  };
+  view.tick(5000);
+  REQUIRE(view.open("demo.overview"));
+  CHECK_FALSE(says());
+  CHECK(view.timed());  // the host wakes for it
+  CHECK(view.next_due() == 5250);
+  CHECK_FALSE(view.tick(5200));
+  CHECK_FALSE(says());
+  CHECK(view.tick(5250));
+  CHECK(says());
+  CHECK_FALSE(view.timed());
+  // Here in time: never said. Gone to another page and back: a new wait.
+  REQUIRE(view.open("demo.keepers"));
+  view.tick(6000);
+  REQUIRE(view.open("demo.overview"));
+  CHECK_FALSE(says());
+  for (const std::string& topic : view.component_topics()) {
+    view.set_topic(topic, Json::object({{"tiles", Json::array()}, {"sentence", "The lamp is lit."}}));
+  }
+  CHECK_FALSE(view.tick(6300));
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  CHECK(list.dump().find("The lamp is lit.") != std::string::npos);
+}
+
+TEST_CASE("the editor in game: neither Restore nor Reset where nothing is saved, Reset for what is typed (D436)") {
+  PageView view = notes_view();
+  Json note = demo_topic("lantern.note/harbour-mouth");
+  const auto has = [&](const char* name) {
+    DisplayList list;
+    view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+    const std::string stop = std::string("editor:your_notes/0/") + name;
+    return view.bounds_of(stop).control.w > 0;
+  };
+  view.set_topic("lantern.note/harbour-mouth", note);
+  CHECK(has("restore"));
+  CHECK(has("reset"));
+  note["saved"] = true;
+  view.set_topic("lantern.note/harbour-mouth", note);
+  CHECK(has("restore"));
+  note["saved"] = false;
+  view.set_topic("lantern.note/harbour-mouth", note);
+  CHECK(has("save"));
+  CHECK_FALSE(has("restore"));
+  CHECK_FALSE(has("reset"));
+  REQUIRE(move_to(view, "editor:your_notes/0/f/brief"));
+  press(view, Key::activate);
+  type(view, "x");
+  CHECK(has("reset"));  // what is typed can be let go of
+  CHECK_FALSE(has("restore"));
 }
 
 TEST_CASE("the page changed under a setting's typed words ends its edit (D375)") {
