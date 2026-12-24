@@ -38,11 +38,16 @@ body {
   font-size: var(--type-ui-size);
   line-height: var(--type-ui-line);
   font-weight: var(--type-ui-weight);
+  text-wrap: pretty;  /* no last line of one short word, as in game (D451) */
 }
 
 button, input, select {
   font: inherit;
   color: inherit;
+}
+
+textarea {
+  text-wrap: wrap;  /* what is typed never moves a word of the line above */
 }
 
 button {
@@ -1908,7 +1913,11 @@ button.lives-in, button.link, button.quick__home {
 
 .secret .badge {
   flex: none;
-  min-width: 4.5em;
+}
+
+/* Its button at the cell's end, so that those of rows with other words stand under each other. */
+.secret > .button {
+  margin-left: auto;
 }
 
 /* A row's secret typed anew, on a line of its own under the row (D449). */
@@ -2607,6 +2616,12 @@ ol.doc__list {
   margin-left: var(--space-8);
 }
 
+/* As wide as its words and its button: the room is the other columns' (D450). A field takes what it needs. */
+.table .table__secret {
+  width: 1%;
+  white-space: nowrap;
+}
+
 .table .table__secret:has(input) {
   min-width: 18rem;
 }
@@ -2652,6 +2667,10 @@ ol.doc__list {
 
 .table__below .secret {
   display: contents;  /* its badge after the label, its field on a line of its own, its button with the row's own */
+}
+
+.table__below .secret > .button {
+  margin-left: 0;  /* beside its words here, with the row's own buttons after it */
 }
 
 .table__below .field {
