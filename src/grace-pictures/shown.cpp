@@ -128,20 +128,9 @@ std::uint64_t Shown::drawn(std::uint32_t slot, std::uint32_t serial) noexcept {
   }
   Entry& e = slots_[slot];
   e.phase = Phase::shown;
-  if (e.told_ready) {
-    return 0;  // drawn again after the device went
-  }
   e.told_ready = true;
   e.event = ShownEvent{ShownEnd::ready, e.width, e.height};
   return e.mod;
-}
-
-void Shown::device_lost() noexcept {
-  for (Entry& e : slots_) {
-    if (e.phase == Phase::coming || e.phase == Phase::shown) {
-      e.phase = Phase::asked;
-    }
-  }
 }
 
 std::uint32_t Shown::wanted(std::uint32_t slot) const noexcept {

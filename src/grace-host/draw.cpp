@@ -846,7 +846,6 @@ struct MapSlot {
   std::uint32_t next_height = 0;
 };
 constinit MapSlot g_maps[kTextureSlots];
-constinit std::atomic<std::uint32_t> g_maps_lost{0};  // how often they all went with the device
 
 UINT map_descriptor(std::uint32_t slot, int buffer) noexcept {
   return 1 + kTextureDescriptors + 2 * slot + static_cast<UINT>(buffer);
@@ -942,7 +941,6 @@ void release_maps() noexcept {
     map.next = -1;
     map.drawable.store(0, std::memory_order_release);  // the menu composes it again when it is next shown
   }
-  g_maps_lost.fetch_add(1, std::memory_order_release);  // a mod's picture is handed over again by itself (D434)
 }
 
 // Every texture waiting, recorded into the upload list (reset by the caller); answers how many.
@@ -2616,8 +2614,6 @@ std::uint32_t map_drawable(std::uint32_t slot) noexcept {
 std::uint32_t map_failed(std::uint32_t slot) noexcept {
   return slot < kTextureSlots ? g_maps[slot].failed.load(std::memory_order_acquire) : 0;
 }
-
-std::uint32_t maps_lost() noexcept { return g_maps_lost.load(std::memory_order_acquire); }
 
 void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept {
   if (slot >= kPanelSlot && slot < kTextureSlots) {

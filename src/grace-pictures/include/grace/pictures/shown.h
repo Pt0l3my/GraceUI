@@ -69,9 +69,6 @@ class Shown {
   // What the present thread draws in the slot now is `serial` (0, nothing): a picture on its way is ready once it is
   // that. Answers the mod to be told, 0 for none.
   std::uint64_t drawn(std::uint32_t slot, std::uint32_t serial) noexcept;
-  // The graphics device went, and every texture with it: each picture drawn or on its way is read and handed over
-  // again, without a word to its mod.
-  void device_lost() noexcept;
   // The serial the present thread may draw in the slot: 0 for none.
   [[nodiscard]] std::uint32_t wanted(std::uint32_t slot) const noexcept;
 

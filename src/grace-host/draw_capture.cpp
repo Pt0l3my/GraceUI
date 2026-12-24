@@ -1238,7 +1238,6 @@ std::vector<Handing>& handing() {
   return *all;
 }
 constinit std::uint64_t g_handing_since = 0;
-constinit std::uint32_t g_lost_seen = 0;
 constexpr std::uint64_t kHandingMs = 5000;  // how long GraceUI's thread keeps awake for a slot, frames not coming
 
 void tell_shown(std::uint64_t mod) noexcept {
@@ -1249,11 +1248,6 @@ void tell_shown(std::uint64_t mod) noexcept {
 
 void serve_shown() {
   draw::reclaim_maps();
-  if (const std::uint32_t lost = draw::maps_lost(); lost != g_lost_seen) {
-    g_lost_seen = lost;
-    const Locked locked;
-    mods().shown.device_lost();
-  }
   for (std::uint32_t slot = 0; slot < pic::kShownSlots; ++slot) {
     const std::uint32_t drawn = draw::map_drawable(draw::kPanelSlot + slot);
     const std::uint32_t failed = draw::map_failed(draw::kPanelSlot + slot);

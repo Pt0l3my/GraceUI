@@ -36,8 +36,7 @@ picture is taken later, or lies on the disk from another day.
   present thread copies them in the textures' batch, as it does a map's, and waits for nothing.
 - **Invariant 11** says no texture is uploaded after load, but for the map's (G26) and a graph's batch (G47), each by
   the owner's decision. This is a third, needed by O243: one picture, uploaded once each time the mod asks, never by
-  itself, and counted by the upload counter apart from the others. A graphics device lost and made again uploads the
-  picture shown once more, as it does the maps'.
+  itself, and counted by the upload counter apart from the others.
 - **PV rules.** The picture stays on this PC, in GraceUI's store. Its key is never logged, and nothing of it goes into
   a report.
 

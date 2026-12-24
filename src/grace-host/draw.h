@@ -86,8 +86,6 @@ bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint3
 std::uint32_t map_drawable(std::uint32_t slot) noexcept;
 // The serial of slot `slot`'s last offer that could not be made on the GPU, which is never drawn: 0 for none.
 std::uint32_t map_failed(std::uint32_t slot) noexcept;
-// How often every slot's texture went with the graphics device: what was drawn, or on its way, is to be offered again.
-std::uint32_t maps_lost() noexcept;
 // A panel picture's slot (kPanelSlot and after) draws the offer of serial `serial` alone; 0, nothing: any other is let
 // go of at the next frame. From any thread; the present thread reads it.
 void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept;

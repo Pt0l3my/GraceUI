@@ -129,30 +129,6 @@ TEST_CASE("a picture forgotten or turned off has gone if the mod knew it was dra
   CHECK(told(shown, 7) == ShownEnd::gone);
 }
 
-TEST_CASE("after the graphics device goes a picture is read and drawn again without a word") {
-  Shown shown;
-  const std::uint32_t slot = shown.ask(7, "mod.one", "a", 512);
-  const std::uint32_t serial = draw(shown);
-  CHECK(told(shown, 7) == ShownEnd::ready);
-  shown.device_lost();
-  CHECK(shown.wanted(slot) == serial);  // the same ask
-  CHECK(draw(shown) == serial);
-  CHECK(told(shown, 7) == ShownEnd::none);
-  // Lost while on its way: told ready once it is drawn at last. Its file gone meanwhile, after it was drawn: gone.
-  shown.ask(7, "mod.one", "b", 512);
-  ShownJob job;
-  REQUIRE(shown.next(job));
-  REQUIRE(shown.coming(job.slot, job.serial, 9, 9));
-  shown.device_lost();
-  CHECK_FALSE(shown.on_its_way(job.slot, job.serial));
-  draw(shown);
-  CHECK(told(shown, 7) == ShownEnd::ready);
-  shown.device_lost();
-  REQUIRE(shown.next(job));
-  CHECK(shown.failed(job.slot, job.serial, ShownEnd::not_there) == 7);
-  CHECK(told(shown, 7) == ShownEnd::gone);
-}
-
 TEST_CASE("a few mods at once, each its own slot until it goes") {
   Shown shown;
   for (std::uint64_t mod = 1; mod <= kShownSlots; ++mod) {
