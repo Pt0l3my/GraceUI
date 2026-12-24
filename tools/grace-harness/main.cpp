@@ -12724,12 +12724,20 @@ void run_menu_cursor(const std::wstring& dll) {
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, 0);
   int worst = 0;
-  for (int i = 0; i < 40; ++i) {
+  int judged = 0;  // the moves until it is found free and put aside, by its looks' own time and not a count of frames
+  const auto fight = [&] {
     SetCursor(arrow);
     inject_mouse(-3, 2, MOUSEEVENTF_MOVE);
     title(1);
+  };
+  while (judged < 80 && grace.input().cursor_aside == 0) {
+    fight();
+    ++judged;
+  }
+  for (int i = 0; i < 20; ++i) {
+    fight();
     const POINT at = place();
-    worst = i < 20 ? 0 : std::max<int>(worst, std::max<int>(1279 - at.x, 719 - at.y));
+    worst = std::max<int>(worst, std::max<int>(1279 - at.x, 719 - at.y));
   }
   const GraceUiTestInput fought = grace.input();
   // 5. An Alt+Tab: the cursor is the player's again at once, where the pointer stood, and aside again on the return.
@@ -12752,9 +12760,10 @@ void run_menu_cursor(const std::wstring& dll) {
             away.cursor_confined == 0 && std::abs(away_at.x - fought.imgui_mouse_x) <= 2 &&
             std::abs(away_at.y - fought.imgui_mouse_y) <= 2 && back.cursor_aside == 1 && back.cursor_off == 1,
         "menu cursor: a game that sets its own, and an Alt+Tab (D442)",
-        "set in every frame: %s, %d pixels from the corner at most; away: %s, at %ld,%ld (the pointer stood at %d,%d); back: "
-        "%s",
-        fought.cursor_aside == 1 ? "aside" : "NOT ASIDE", worst, away.cursor_aside == 0 ? "given back" : "STILL ASIDE",
+        "set in every frame: %s after %d moves, then %d pixels from the corner at most; away: %s, at %ld,%ld (the pointer "
+        "stood at %d,%d); back: %s",
+        fought.cursor_aside == 1 ? "aside" : "NOT ASIDE", judged, worst,
+        away.cursor_aside == 0 ? "given back" : "STILL ASIDE",
         away_at.x, away_at.y, fought.imgui_mouse_x, fought.imgui_mouse_y, back.cursor_aside == 1 ? "aside" : "NOT ASIDE");
 
   // 5b. A window comes over that corner, as a player's own clock or video may: the cursor goes to a corner that is the
