@@ -3022,6 +3022,23 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a list page with no row to choose has no tabs, and its body names none (D215, D397)", async () => {
+    const { page, close } = await fresh();
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator("[role=tabpanel]").waitFor();
+      assert.equal(await page.locator("main [role=tab]").count(), 3);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      const lamps = (space("demo").topics ?? {})["lantern.lamps"] as JsonObject;
+      host.push("demo", "lantern.lamps", { ...lamps, rows: [] } as never);
+      await page.locator("main [role=tab]").first().waitFor({ state: "detached" });
+      assert.equal(await page.locator("[role=tabpanel]").count(), 0);
+      assert.deepEqual(await accessibilityProblems(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a table whose rows' buttons squeeze its words moves its last column rather than wrap them over three lines; a " +
        "form after a table has one rule between them (D446, D447)", async () => {
     const spaces = builtinSpaces();

@@ -756,6 +756,8 @@ export function PageView() {
   const card = (section: PageSection) =>
     waits(section) ? null : <SectionCard key={`${page.id}/${section.id}`} space={space} page={page} section={section} />;
   const tabs = tabsNow.there.map((i) => ({ i, tab: page.tabs![i]! }));  // none of a flow's: its steps are its space's
+  // Its tabs are drawn: one alone is no choice (D423), and a list page has them with a row chosen.
+  const choice = tabs.length > 1 && (!master || current !== null);
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
@@ -843,7 +845,7 @@ export function PageView() {
       <FollowContext.Provider value={follow}>
       <ScopeContext.Provider value={scoped ? { id: scopeIn, ready: scope.come } : null}>
       <MapChoiceContext.Provider value={mapChoice}>
-      {(!master || current !== null) && tabs.length > 1 && (  // one tab alone is no choice (D423)
+      {choice && (
         <div class="tabs" role="tablist" aria-label={page.name}>
           {tabs.map(({ tab, i }, at) => (
             <button type="button" role="tab" key={tab.id} id={domId("tab", space, page.id, tab.id)} class="tab"
@@ -865,8 +867,8 @@ export function PageView() {
         </div>
       )}
       {page.flow && <FlowSteps page={page} body={flowBody} step={step} />}
-      <div class="page__body" id={panelId} data-waits={sectionsWait ? "" : undefined} role={tabs.length > 1 ? "tabpanel" : undefined}
-           aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, page.tabs?.[step]?.id ?? "") : undefined}>
+      <div class="page__body" id={panelId} data-waits={sectionsWait ? "" : undefined} role={choice ? "tabpanel" : undefined}
+           aria-labelledby={choice ? domId("tab", space, page.id, page.tabs?.[step]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
           placed(sections).map((place) => "section" in place
             ? card(place.section)

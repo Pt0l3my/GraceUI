@@ -3505,3 +3505,4 @@ the browser from 390 to 1920 px. Nothing for a page to change, no new `minor` an
 - **In the browser** a server's box and its model's are as wide as the row allows, the model's words right before it, and
   a long model id ends in an ellipsis with the whole in its title; "Conversation: stand-in's server" stands on one line;
   a table whose three buttons squeezed "lantern-keeper loaded, 1 more" into four lines moves that column into the drawer.
+- **NPC types before any content is loaded**: the page's body named a tab that was not drawn, for a screen reader.
