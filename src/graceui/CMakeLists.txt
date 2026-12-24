@@ -16,7 +16,9 @@ gu_dll_module(graceui)
 find_package(Python3 3.11 COMPONENTS Interpreter)
 set(GU_WEB_COPY "")
 if(EXISTS ${CMAKE_SOURCE_DIR}/web/dist/index.html)
-  set(GU_WEB_COPY COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/web/dist ${CMAKE_BINARY_DIR}/GraceUI/web)
+  # An earlier build's files go first: each has its content's hash in its name, so they would stay beside the new ones.
+  set(GU_WEB_COPY COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/GraceUI/web
+                  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/web/dist ${CMAKE_BINARY_DIR}/GraceUI/web)
 elseif(GRACEUI_TEST_EXPORTS)
   set(GU_WEB_COPY COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/tools/grace-harness/web
                   ${CMAKE_BINARY_DIR}/GraceUI/web)

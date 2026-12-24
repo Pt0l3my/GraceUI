@@ -441,11 +441,18 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       if (decision.to_holder && !input::pointer_by_motion()) {
         push_mouse(HolderEvent::Type::mouse_move, 0, false, low_signed(lparam), high_signed(lparam));
       }
+      input::cursor_moved(low_signed(lparam), high_signed(lparam));  // put aside, it stays there (D442)
       out.route = decision.route;
       out.device = grace::input::want_mouse;
       out.passed = 3;
       return out;
     }
+    case WM_SETCURSOR:
+      if ((bits & 0xFFFFu) == HTCLIENT && input::take_system_cursor()) {
+        out.route = Route::consume;  // the holder's pointer is GraceUI's to draw: no cursor of the system's (D442)
+        out.result = TRUE;
+      }
+      return out;
     case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL: {
       const Decision decision = rules.mouse_motion();
@@ -540,6 +547,10 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       g_utf8.reset();
       return out;
     default:
+      if (message >= 0xC000u && message == input::cursor_message()) {
+        input::follow_system_cursor();
+        out.route = Route::consume;  // GraceUI's own (D442)
+      }
       return out;
   }
 }

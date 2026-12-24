@@ -292,7 +292,7 @@ struct State {
   std::uint64_t page_keys_seen = ~std::uint64_t{0};
   std::uint64_t page_spaces_seen = ~std::uint64_t{0};
   std::int64_t opened_ms = 0;
-  bool away = false;                    // let go of input at an Alt+Tab, kept for the focus's return (G40)
+  bool away = false;                    // let go of input at an Alt+Tab, kept and drawn for the focus's return (G49)
   bool focus_shown = false;             // the focus ring drawn: after a key or the pad, until the mouse (G42)
   bool focus_drawn = false;             // the last published layout's, under g_view_lock (the tests')
   bool pad_mode = false;                // the key hints as the pad's: the last device used (D242)
@@ -354,6 +354,9 @@ grace::spaces::OwnSpace& own_space() {
 
 grace::view::PageView& active_view(State& m) { return m.spaces[m.active]->view; }
 SpaceView& own_view(State& m) { return *m.spaces.back(); }
+
+// Whether the menu is drawn: open, or away and kept on the screen (G49).
+bool on_screen(const State& m) noexcept { return m.open || m.away; }
 
 // A space's categories as links to their first pages, in the increment the space runs (D173, D245): a category with
 // no page present is left out, as the space's own rail leaves it out, and each links to its first page present.
@@ -563,7 +566,7 @@ void activate(State& m, const std::string& id, const std::string& page, From fro
     if (from != From::open) {
       m.spaces[i]->view.focus_rail(from == From::switcher);
     }
-    if (m.open) {
+    if (on_screen(m)) {
       watch(m, true);
     }
     return;
@@ -1283,8 +1286,8 @@ void publish(State& m) {
 #endif
   // The IME's composition window at the edited field's caret, in the back buffer's pixels (§5.6, D57); none otherwise.
   // While a window has the focus the caret is its mod's to give (set_caret, D378).
-  if (desk::window_focused()) {
-    // kept as it is
+  if (!m.open || desk::window_focused()) {
+    // kept as it is; away, none (G49)
   } else if (const grace::view::Rect caret = active_view(m).caret(); caret.w > 0) {
     input::set_caret(static_cast<std::int32_t>(caret.x + place.x), static_cast<std::int32_t>(caret.y + place.y),
                      static_cast<std::int32_t>(caret.h));
@@ -1324,7 +1327,7 @@ void drain() noexcept {
 // it judges. Its answer is no one's.
 void seen_maps(State& m, std::int64_t now, bool closing) {
   std::set<std::string> showing;
-  if (!closing && m.open && !m.spaces.empty() && !m.spaces[m.active]->own) {
+  if (!closing && on_screen(m) && !m.spaces.empty() && !m.spaces[m.active]->own) {
     const SpaceView& space = *m.spaces[m.active];
     for (const grace::view::PageView::MapWant& want : space.view.map_wants()) {
       showing.insert(space.id + '\x01' + want.map);
@@ -1368,11 +1371,18 @@ void close_view(State& m) {
   active_view(m).cancel_confirmation();
 }
 
+// The menu goes from the screen: closed, or its return from an Alt+Tab refused or cut short (G40, G49).
+void stop_showing(State& m) {
+  watch(m, false);            // a mod builds nothing the menu no longer shows
+  m.pictures.wanted = false;  // its next showing of a graph is an opening (G47, D371)
+  close_view(m);
+}
+
 // Rows read a page at a time (D254): what the open page asks of its space, sent as the view's own commands are, each
 // answer going back by where it was asked from. True if anything was asked.
 bool send_page_requests(State& m) {
   SpaceView& space = *m.spaces[m.active];
-  if (space.own || !m.open) {
+  if (space.own || !on_screen(m)) {
     return false;
   }
   bool any = false;
@@ -1440,7 +1450,7 @@ bool serve_pictures(State& m) {
       draw::offer_map(draw::kPictureSlot, w.pixels, pic::kBatchWidth, pic::kBatchHeight, w.serial)) {
     w.offered = true;
   }
-  SpaceView* space = m.open && !m.spaces.empty() ? m.spaces[m.active].get() : nullptr;
+  SpaceView* space = on_screen(m) && !m.spaces.empty() ? m.spaces[m.active].get() : nullptr;
   std::vector<grace::view::PageView::GraphPictureWant> wants;
   if (space != nullptr && !space->own) {
     wants = space->view.graph_picture_wants();
@@ -1555,7 +1565,7 @@ bool serve_maps(State& m, std::int64_t now) {
       w->offered = true;
     }
   }
-  if (!m.open || m.spaces.empty()) {
+  if (!on_screen(m) || m.spaces.empty()) {
     return changed;
   }
   SpaceView& space = *m.spaces[m.active];
@@ -1823,6 +1833,7 @@ void serve_menu() {
   }
   arm_page_keys(m);  // a page key's page came or went, open or not (D306)
   const bool desk_moved = serve_desktop(m, holder);  // the desktop's windows, open or not (G46)
+  bool let_go = false;  // away from this wake on: drawn once more without its hover and its field's caret
   if (!ours(holder)) {
     g_page_key.store(0, std::memory_order_release);   // a page key's opening that did not last is not kept for the next
     input::messages().set_shown_page_key(0);         // and no page key closes a menu that is not open
@@ -1830,30 +1841,32 @@ void serve_menu() {
     if (m.open) {
       m.open = false;
       m.away = away;
+      let_go = away;
       g_editing.store(false, std::memory_order_release);  // no key reaches a field while nothing holds input
       g_timer.store(false, std::memory_order_release);    // and nothing is applied on time while it is closed
       g_due.store(0, std::memory_order_release);
       input::set_caret(0, 0, 0);
       keyboard_let_go(m);  // Steam's floating keyboard closes with the menu (D275)
       active_view(m).pointer(grace::view::Pointer{grace::view::Pointer::Kind::leave, 0, 0, 0});  // no hover, no drag
-      watch(m, false);                       // a mod builds nothing the menu no longer shows
-      m.pictures.wanted = false;             // its next showing of a graph is an opening (G47, D371)
       if (!away) {
-        close_view(m);
+        stop_showing(m);
       }
     } else if (m.away && !away) {
       m.away = false;  // the return was refused, or danger or loading came while away: the close it was spared
-      close_view(m);
+      stop_showing(m);
     }
     drain();
-    return;
+    if (!m.away) {
+      return;
+    }
+    // Away, it stays on the screen as it is (G49): its settings, topics and size are followed below, and nothing is taken.
   }
   if (!m.loaded) {
     load(m);
     take_effects(m);
     sync_spaces(m);
   }
-  bool dirty = desk_moved;
+  bool dirty = desk_moved || let_go;
   // The time, for Live updates' Every 5 s (D252): given before this wake's topics, which a view may then hold.
   const std::int64_t now = input::now_ms();
   for (const auto& space : m.spaces) {
@@ -1868,7 +1881,7 @@ void serve_menu() {
   if (take_topics(m)) {
     dirty = true;  // a mod came or went, or a switch turned (D181)
   }
-  if (!m.open || m.generation != holder.generation) {
+  if (ours(holder) && (!m.open || m.generation != holder.generation)) {
     m.open = true;
     m.generation = holder.generation;
     if (!m.ever_opened && m.spaces.size() > 1) {
@@ -1890,7 +1903,7 @@ void serve_menu() {
   if (const std::uint32_t key = g_page_key.exchange(0, std::memory_order_acq_rel); key != 0 && open_page_key(m, key)) {
     dirty = true;  // a page key's press: its page (D306)
   }
-  if (open_target(m, holder)) {
+  if (m.open && open_target(m, holder)) {
     dirty = true;  // a mod's open_page: its page (D375)
   }
   if (take_from_spaces(m)) {
@@ -1956,16 +1969,16 @@ void serve_menu() {
   // A mod's answer may have closed the capture, or the menu closed with it open (D209).
   g_awaiting_key.store(m.open && active_view(m).awaiting_key(), std::memory_order_release);
   g_editing.store(m.open && active_view(m).editing(), std::memory_order_release);
-  if (dirty && m.open) {
+  if (dirty) {
     publish(m);
   }
   // Every 5 s holding bodies: GraceUI's thread wakes once a second to apply them on time (D252). Read after the
   // layout, which is when a live feed's new rows are first drawn, their tints' end with them (D325).
-  g_timer.store(m.open && ((active_view(m).holding() &&
-                             active_view(m).live_mode() == grace::view::PageView::LiveMode::every_5s) ||
-                            active_view(m).timed()),  // a report's "Copied", ended on time (D263)
+  g_timer.store((active_view(m).holding() &&
+                 active_view(m).live_mode() == grace::view::PageView::LiveMode::every_5s) ||
+                    active_view(m).timed(),  // a report's "Copied", ended on time (D263)
                 std::memory_order_release);
-  g_due.store(m.open ? active_view(m).next_due() : 0, std::memory_order_release);  // a confirmation's wait (D274)
+  g_due.store(active_view(m).next_due(), std::memory_order_release);  // a confirmation's wait (D274)
 }
 
 void push_pad(Key key, std::uint32_t generation, bool& any, bool repeat = false) noexcept {
@@ -2628,9 +2641,12 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
   }
   const std::int64_t now = now_us();
   const grace::input::Holder holder = input::capture().holder();
+  const std::uint32_t shown = ours(holder) ? holder.generation : input::menu_shown();  // away, it stays drawn (G49)
   grace::abi::DrawListBuffers* lists = g_lists.load(std::memory_order_acquire);
   if (!ours(holder)) {
     g_pad_seen.generation = 0;
+  }
+  if (shown == 0) {
     if (g_fade.drawn && g_fade.to > 0.0f) {
       if (holder.phase == grace::input::Phase::closing && holder.generation == g_fade.generation) {
         return faded(lists, now, false);  // its close is under way, its record not yet written: decided next frame
@@ -2657,22 +2673,23 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
     }
     return g_fade.drawn ? faded(lists, now, true) : Frame{};
   }
-  pad_inputs(holder.generation);
+  if (ours(holder)) {
+    pad_inputs(holder.generation);
+  }
   if (lists == nullptr) {
     return {};
   }
   grace::abi::DrawListData& data = lists->read();
-  if (data.serial == 0 || data.panel_generation != holder.generation || data.commands.empty()) {
-    // The first list for this holder is still being laid out; a list still fading out goes on meanwhile, so that
-    // reopening it during its fade does not blink.
-    return g_fade.drawn && g_fade.to == 0.0f && g_fade.generation != holder.generation ? faded(lists, now, true)
-                                                                                         : Frame{};
+  if (data.serial == 0 || data.panel_generation != shown || data.commands.empty()) {
+    // The first list for this holder is still being laid out; the last one goes on meanwhile, whole where it stood
+    // across an Alt+Tab (G49), or fading out still, so that neither blinks.
+    return g_fade.drawn && g_fade.generation != shown ? faded(lists, now, g_fade.to == 0.0f) : Frame{};
   }
-  if (!g_fade.drawn || g_fade.generation != holder.generation || g_fade.to < 1.0f) {
+  if (!g_fade.drawn || g_fade.generation != shown || g_fade.to < 1.0f) {
     // Its first list drawn: a fade in over 120 ms, from what still shows of a list fading out, or at once.
     const bool still = g_reduce_motion.load(std::memory_order_relaxed);  // read after its list: Reduce motion's own
     const float from = g_fade.drawn ? alpha_of(g_fade, now) : 0.0f;
-    g_fade.generation = holder.generation;
+    g_fade.generation = shown;
     g_fade.drawn = true;
     g_fade.from = still ? 1.0f : from;
     g_fade.to = 1.0f;
@@ -2682,8 +2699,8 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
   const float alpha = alpha_of(g_fade, now);
   // The page's body (D272): another page than the last list's fades in over 120 ms, the rail, the top bar and the key
   // hints staying still; the open's own fade covers its first page.
-  if (g_body.generation != holder.generation) {
-    g_body = BodyFade{holder.generation, data.page_serial, now, false};
+  if (g_body.generation != shown) {
+    g_body = BodyFade{shown, data.page_serial, now, false};
   } else if (data.page_serial != g_body.page_serial) {
     g_body.page_serial = data.page_serial;
     g_body.start_us = now;
@@ -2692,8 +2709,8 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
   const float body = body_alpha(now);
   // What has just opened (D325): a section's body, a drawer, the Quick switches menu or a modal fades in over 100 ms;
   // the list that first shows a new opening's serial starts it, and Reduce motion draws it whole at once.
-  if (g_reveal.generation != holder.generation) {
-    g_reveal = RevealFade{holder.generation, data.reveal_serial, now, false};
+  if (g_reveal.generation != shown) {
+    g_reveal = RevealFade{shown, data.reveal_serial, now, false};
   } else if (data.reveal_serial != g_reveal.serial) {
     g_reveal.serial = data.reveal_serial;
     g_reveal.start_us = now;

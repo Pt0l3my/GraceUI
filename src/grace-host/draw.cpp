@@ -1976,12 +1976,12 @@ void gather_panels(PanelLayers& layers) noexcept {
       layers.lists[layer][layers.counts[layer]++] = list;
     }
   }
-  // The desktop (G46): while the menu's holder is the one its snapshot is for, each open window's frame and content,
-  // back to front, at the place GraceUI's thread gave it; and the windowed area's frame.
+  // The desktop (G46): while the menu its snapshot is for is drawn, each open window's frame and content, back to front,
+  // at the place GraceUI's thread gave it; and the windowed area's frame. Back from an Alt+Tab, the menu's last list
+  // stays until its new holder's is there (G49), and its windows with it.
   const desk::Snapshot& snap = desk::snapshot();
-  const grace::input::Holder holder = input::capture().holder();
-  if (snap.generation == 0 || holder.generation != snap.generation || holder.kind != grace::input::Kind::menu ||
-      holder.owner != 0 || holder.phase != grace::input::Phase::active) {
+  const std::uint32_t shown = input::menu_shown();
+  if (snap.generation == 0 || shown == 0 || (snap.generation != shown && snap.generation != menu::drawing_generation())) {
     return;
   }
   if (snap.windowed) {

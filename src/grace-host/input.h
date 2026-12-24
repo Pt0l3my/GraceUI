@@ -94,6 +94,19 @@ void window_moved() noexcept;
 // its earlier confinement put back once none does (§5.2). The one place it changes (G46 §3.5, D352's P2).
 void follow_cursor() noexcept;  // WM_SIZE or WM_MOVE: the cursor's confinement follows the window
 
+// ---- The game's own cursor while a holder has the mouse (D442): GraceUI draws the pointer, so the game's goes. The
+// system's is taken off the window (WM_SETCURSOR), and one the game leaves free, as on its title screen, is put aside at
+// the client area's far corner, so that one the game draws at its position leaves the screen too; both are given back as
+// they were, the cursor where the pointer stood. One the game keeps at its centre is its camera's, and is left to it.
+// The window's thread, at WM_SETCURSOR over the client area: true if it is a holder's, and the system's cursor is off.
+bool take_system_cursor() noexcept;
+std::uint32_t cursor_message() noexcept;  // GraceUI's own message to the game's window, never the game's to see
+void follow_system_cursor() noexcept;     // the window's thread, at that message: the cursor off, or given back
+void cursor_moved(std::int32_t x, std::int32_t y) noexcept;  // the window's thread, at WM_MOUSEMOVE, in client pixels
+std::uint32_t cursor_wait_ms() noexcept;  // how soon GraceUI's thread should look at it again; 0 for no look
+bool cursor_aside() noexcept;             // it is at the corner now
+bool system_cursor_off() noexcept;
+
 // ---- The pointer by the mouse's own motion while a holder has the mouse (D232). A game that turns its camera by the
 // mouse puts the system cursor back at its centre (SetCursorPos, ClipCursor) whatever holds input, so the cursor's
 // position, which WM_MOUSEMOVE reports, is pulled back too. While raw input or DirectInput gives the mouse's relative
@@ -107,6 +120,9 @@ enum class MotionSource : std::uint8_t { raw_input, direct_input };
 // (invariant 9), it closes as any close would.
 void set_menu_away() noexcept;   // the window's thread, at the focus's loss, before the menu's close
 bool menu_away() noexcept;
+// The menu as it is drawn (G49, D441): the generation of its holder, or, while it is away, of the one the focus's loss
+// ended, whose list and windows stay on the screen; 0 while it is closed. Any thread.
+std::uint32_t menu_shown() noexcept;
 // The window's thread: the game's window lost the focus, or has it again. Behind another application no holder is
 // granted, a mod's request answered not now (D378).
 void set_in_front(bool in_front) noexcept;
