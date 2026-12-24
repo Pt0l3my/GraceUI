@@ -1034,6 +1034,108 @@ TEST_CASE("pictures (ABI 1.17, 1.18): kept by key, or for their bytes, taken onc
   CHECK(api->take_capture(me, a, whole, sizeof whole, &length) == GRACEUI_REFUSED);
 }
 
+TEST_CASE("a kept picture in the mod's own panels (ABI 1.23): one at a time, its texture the mod's own, told once") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  REQUIRE(GRACEUI_API1_COVERS(api, show_picture));
+  CHECK(api->has_cap(GRACEUI_CAP_PANEL_PICTURE, std::strlen(GRACEUI_CAP_PANEL_PICTURE)) == 1);
+  const GraceUiConsumer me = connect("portrait-mod").answer.consumer;
+  const auto show = [&](GraceUiConsumer who, const std::string& key, std::uint64_t& texture, std::uint32_t side = 0) {
+    GraceUiPictureRequest request{};
+    request.size = sizeof request;
+    request.longest_side = side;
+    request.key = key.c_str();
+    request.key_length = key.size();
+    return api->show_picture(who, &request, &texture);
+  };
+  // Captured for its panels: ready with its size, scaled to the side asked, never enlarged.
+  GraceUiCaptureRequest kept{};
+  kept.size = sizeof kept;
+  kept.flags = GRACEUI_CAPTURE_PANEL;
+  kept.key = "j1.p.a";
+  kept.key_length = 6;
+  std::uint64_t ticket = 0;
+  REQUIRE(api->capture(me, &kept, &ticket) == GRACEUI_OK);
+  REQUIRE(graceui_mock_end_capture(ticket, GRACEUI_CAPTURE_OK, 512, 384) == 1);
+  (void)poll(me);
+  std::uint64_t texture = 0;
+  REQUIRE(show(me, "j1.p.a", texture, 256) == GRACEUI_OK);
+  CHECK(texture != 0);
+  CHECK(std::string(graceui_mock_shown_picture(me)) == "j1.p.a");
+  Polled told = poll(me);
+  CHECK(told.event.kind == GRACEUI_EVENT_PICTURE);
+  CHECK(told.event.picture_status == GRACEUI_PICTURE_READY);
+  CHECK(told.event.picture_width == 256);
+  CHECK(told.event.picture_height == 192);
+  CHECK(poll(me).event.kind == GRACEUI_EVENT_NONE);
+  // Another, not there: the texture the same, the first gone at once and untold; and one kept without the flag.
+  std::uint64_t again = 0;
+  REQUIRE(show(me, "j1.p.b", again) == GRACEUI_OK);
+  CHECK(again == texture);
+  CHECK(std::string(graceui_mock_shown_picture(me)).empty());
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_NOT_THERE);
+  REQUIRE(graceui_mock_keep_picture(me, "plain", 512, 512, 0) == 1);
+  REQUIRE(show(me, "plain", again) == GRACEUI_OK);
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_NOT_THERE);
+  // An older word not polled is not told once another was asked.
+  REQUIRE(graceui_mock_keep_picture(me, "old", 300, 300, 1) == 1);
+  REQUIRE(show(me, "plain", again) == GRACEUI_OK);
+  REQUIRE(show(me, "old", again) == GRACEUI_OK);
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_READY);
+  CHECK(poll(me).event.kind == GRACEUI_EVENT_NONE);
+  // Forgotten while shown, and turned off: gone; asked while off: off.
+  CHECK(api->forget_pictures(me, "ol", 2) == GRACEUI_OK);
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_GONE);
+  REQUIRE(show(me, "j1.p.a", again) == GRACEUI_OK);
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_READY);
+  graceui_mock_set_pictures_off(me, 1);
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_GONE);
+  REQUIRE(show(me, "j1.p.a", again) == GRACEUI_OK);
+  CHECK(poll(me).event.picture_status == GRACEUI_PICTURE_OFF);
+  graceui_mock_set_pictures_off(me, 0);
+  // Let go: nothing shown, nothing told, the texture's id still the mod's.
+  REQUIRE(show(me, "j1.p.a", again) == GRACEUI_OK);
+  REQUIRE(show(me, "", again) == GRACEUI_OK);
+  CHECK(again == texture);
+  CHECK(std::string(graceui_mock_shown_picture(me)).empty());
+  CHECK(poll(me).event.kind == GRACEUI_EVENT_NONE);
+  // Refused: a key or a side that is not valid, nulls, a mod built before 1.23; full past four mods; a small event
+  // never gets the word.
+  CHECK(show(me, "J1", again) == GRACEUI_REFUSED);
+  CHECK(show(me, "old", again, 15) == GRACEUI_REFUSED);
+  CHECK(show(me, "old", again, 513) == GRACEUI_REFUSED);
+  CHECK(api->show_picture(me, nullptr, &again) == GRACEUI_REFUSED);
+  const GraceUiConsumer older = connect("older-portrait", 0, 22).answer.consumer;
+  CHECK(show(older, "old", again) == GRACEUI_REFUSED);
+  kept.flags = GRACEUI_CAPTURE_PANEL | GRACEUI_CAPTURE_BYTES;
+  CHECK(api->capture(me, &kept, &ticket) == GRACEUI_REFUSED);
+  kept.flags = GRACEUI_CAPTURE_PANEL;
+  CHECK(api->capture(older, &kept, &ticket) == GRACEUI_REFUSED);
+  GraceUiConsumer others[4] = {};
+  for (int i = 0; i < 4; ++i) {
+    others[i] = connect(("other-" + std::to_string(i)).c_str()).answer.consumer;
+    CHECK(show(others[i], "none", again) == (i < 3 ? GRACEUI_OK : GRACEUI_FULL));
+  }
+  CHECK(api->disconnect(me) == GRACEUI_OK);
+  CHECK(show(others[3], "none", again) == GRACEUI_OK);
+  // A very flat picture is a pixel high at least. An older GraceUI refuses the flag and has no such slot, whatever the
+  // mod was built for.
+  REQUIRE(graceui_mock_keep_picture(others[0], "flat", 512, 9, 1) == 1);
+  REQUIRE(show(others[0], "flat", again, 16) == GRACEUI_OK);
+  Polled flat = poll(others[0]);
+  while (flat.event.kind == GRACEUI_EVENT_PICTURE && flat.event.picture_status == GRACEUI_PICTURE_NOT_THERE) {
+    flat = poll(others[0]);
+  }
+  CHECK(flat.event.picture_width == 16);
+  CHECK(flat.event.picture_height == 1);
+  graceui_mock_reset();
+  graceui_mock_set_minor(22);
+  CHECK_FALSE(GRACEUI_API1_COVERS(api, show_picture));
+  CHECK(api->has_cap(GRACEUI_CAP_PANEL_PICTURE, std::strlen(GRACEUI_CAP_PANEL_PICTURE)) == 0);
+  const GraceUiConsumer newer = connect("portrait-mod").answer.consumer;
+  CHECK(api->capture(newer, &kept, &ticket) == GRACEUI_REFUSED);
+}
+
 TEST_CASE("the holder's pointer (ABI 1.19): where it starts, the mouse dropped and taken back, and its shape") {
   graceui_mock_reset();
   const GraceUiApi1* api = graceui_mock_api();

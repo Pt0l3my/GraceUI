@@ -588,6 +588,10 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.menu_opening_max_us = (counters::menu_opening_max_ns.load(std::memory_order_relaxed) + 500u) / 1000u;
   out.picture_uploads = state::picture_uploads.load(std::memory_order_relaxed);
   out.pictures_drawn = draw::map_drawable(draw::kPictureSlot) != 0 ? 1u : 0u;
+  out.panel_picture_uploads = state::panel_picture_uploads.load(std::memory_order_relaxed);
+  for (std::uint32_t slot = draw::kPanelSlot; slot < draw::kTextureSlots; ++slot) {
+    out.panel_pictures_drawn += draw::map_drawable(slot) != 0 ? 1u : 0u;
+  }
   out.faces = session::registry().faces();
   out.faces_baked = atlas::faces_baked();
   out.atlas_generation = atlas::generation();

@@ -42,6 +42,7 @@
 #include <system_error>
 #include <utility>
 
+#include "draw.h"
 #include "draw_atlas.h"
 #include "grace/abi/consumers.h"
 #include "grace/serve/pictures.h"
@@ -150,6 +151,7 @@ struct Mods {
   std::set<std::string, std::less<>> asked;  // ids that asked for a capture this session
   pic::Held held;  // bytes captures' JPEGs, until their mods take them (ABI 1.18, D373)
   std::map<std::string, std::uint64_t, std::less<>> bytes_read;  // by mod id: pictures taken as bytes this session
+  pic::Shown shown;  // the kept picture each mod shows in its own panels (ABI 1.23, D434)
   // The capture in flight's mod, and whether its picture is still to be kept (not forgotten, its mod not gone).
   std::string flight_id;
   std::uint32_t flight_owner = 0;
@@ -195,7 +197,15 @@ std::uint32_t unread_locked(const Mods& m, std::uint32_t owner, GraceUiConsumer 
   return count;
 }
 
-// ---- The store's files: Game\GraceUI\user\pictures\<mod id>\<key>.jpg and <key>.thumb. Ids and keys are of
+// Each slot's picture the present thread may draw, as the mods' asks stand. Under g_lock, after any change of them.
+void want_shown_locked(const Mods& m) noexcept {
+  for (std::uint32_t slot = 0; slot < pic::kShownSlots; ++slot) {
+    draw::want_picture(draw::kPanelSlot + slot, m.shown.wanted(slot));
+  }
+}
+
+// ---- The store's files: Game\GraceUI\user\pictures\<mod id>\<key>.jpg and <key>.thumb, and <key>.panel for a picture
+// kept for the mod's own panels too (D434). Ids and keys are of
 // a-z, 0-9, '.', '_' and '-' (connect's and grace-pictures' checks), so that they name nothing but those files.
 
 bool folder_of(std::string_view id, std::filesystem::path& out) {
@@ -207,7 +217,9 @@ bool folder_of(std::string_view id, std::filesystem::path& out) {
   return true;
 }
 
-// A mod's store as its folder holds it: each key's two files' sizes together.
+// A mod's store as its folder holds it: each key's files' sizes together. A picture is its JPEG: what lies there without
+// one (a part left by a process that ended while it wrote, a file that could not be deleted when its picture was let go)
+// is no picture, and is deleted. Under g_files_lock, so that no part being written is taken for one left.
 pic::Store read_store(std::string_view id) {
   pic::Store store;
   std::filesystem::path folder;
@@ -216,6 +228,8 @@ pic::Store read_store(std::string_view id) {
     return store;
   }
   std::map<std::string, std::uint64_t, std::less<>> sizes;
+  std::set<std::string, std::less<>> pictures;           // the keys whose JPEG is there
+  std::vector<std::pair<std::string, std::filesystem::path>> strays;  // a key's other files, and parts (of no key)
   for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
     std::error_code entry;  // an entry's own: one gone mid-scan is skipped, never counted as 2^64 - 1 bytes
     if (!it->is_regular_file(entry)) {
@@ -231,14 +245,26 @@ pic::Store read_store(std::string_view id) {
       name.push_back(static_cast<char>(c));
     }
     std::string_view key = name;
-    if (key.size() > 4 && key.substr(key.size() - 4) == ".jpg") {
+    const bool part = key.ends_with(".part");
+    if (part) {
+      key.remove_suffix(5);
+    }
+    const bool jpeg = key.ends_with(".jpg");
+    if (jpeg) {
       key.remove_suffix(4);
-    } else if (key.size() > 6 && key.substr(key.size() - 6) == ".thumb") {
+    } else if (key.ends_with(".thumb") || key.ends_with(".panel")) {
       key.remove_suffix(6);
     } else {
-      continue;  // a part being written, or not GraceUI's
+      continue;  // not GraceUI's
     }
-    if (pic::valid_key(key)) {
+    if (pic::valid_key(key) && part) {
+      strays.emplace_back(std::string(), it->path());
+    } else if (pic::valid_key(key)) {
+      if (jpeg) {
+        pictures.emplace(key);
+      } else {
+        strays.emplace_back(std::string(key), it->path());
+      }
       const std::uintmax_t size = it->file_size(entry);
       if (!entry) {
         sizes[std::string(key)] += size;
@@ -246,19 +272,32 @@ pic::Store read_store(std::string_view id) {
     }
   }
   for (const auto& [key, bytes] : sizes) {
-    store.put(key, bytes);
+    if (pictures.find(key) != pictures.end()) {
+      store.put(key, bytes);
+    }
+  }
+  for (const auto& [key, path] : strays) {
+    if (pictures.find(key) == pictures.end()) {
+      std::error_code ignored;
+      std::filesystem::remove(path, ignored);
+    }
   }
   return store;
 }
 
 // The mod's store, read at its first use: outside the lock (it reads the disk), then kept unless another thread kept
-// one meanwhile. Call without g_lock held.
+// one meanwhile. Call with neither g_lock nor g_files_lock held.
 void ensure_store(std::string_view id) {
-  {
+  const auto read = [id] {
     const Locked locked;
-    if (mods().stores.find(id) != mods().stores.end()) {
-      return;
-    }
+    return mods().stores.find(id) != mods().stores.end();
+  };
+  if (read()) {
+    return;
+  }
+  const Files files;
+  if (read()) {
+    return;  // another thread read it while this one waited
   }
   pic::Store store = read_store(id);
   const Locked locked;
@@ -297,6 +336,7 @@ void delete_files(std::string_view id, const std::vector<std::string>& keys) {
     std::error_code ignored;
     std::filesystem::remove(folder / std::filesystem::path(key + ".jpg"), ignored);
     std::filesystem::remove(folder / std::filesystem::path(key + ".thumb"), ignored);
+    std::filesystem::remove(folder / std::filesystem::path(key + ".panel"), ignored);
   }
 }
 
@@ -665,6 +705,7 @@ void give_up(Gpu& gpu) noexcept {
 bool keep(const pic::Image& picture) {
   std::string id;
   std::string key;
+  bool for_panel = false;
   {
     const Locked locked;
     const Mods& m = mods();
@@ -673,12 +714,14 @@ bool keep(const pic::Image& picture) {
     }
     id = m.flight_id;
     key = m.queue.flight().key;
+    for_panel = m.queue.flight().panel;
   }
   const std::vector<std::uint8_t> jpeg = pic::encode_jpeg(picture);
   const std::vector<std::uint8_t> thumb = pic::encode_thumb(pic::thumbnail(picture));
+  const std::vector<std::uint8_t> panel = for_panel ? pic::encode_panel(picture) : std::vector<std::uint8_t>();
   std::filesystem::path folder;
   std::error_code error;
-  if (jpeg.empty() || thumb.empty() || !folder_of(id, folder)) {
+  if (jpeg.empty() || thumb.empty() || (for_panel && panel.empty()) || !folder_of(id, folder)) {
     return false;
   }
   std::filesystem::create_directories(folder, error);
@@ -688,21 +731,31 @@ bool keep(const pic::Image& picture) {
   jpg_part += L".part";
   std::filesystem::path thumb_part = thumb_file;
   thumb_part += L".part";
+  const std::filesystem::path panel_file = folder / std::filesystem::path(key + ".panel");
+  std::filesystem::path panel_part = panel_file;
+  panel_part += L".part";
   std::error_code ignored;
+  std::error_code held;
+  ensure_store(id);
   const Files files;  // a forget of this key waits until the store counts it, and deletes it then (D378)
-  // Both parts written before either is moved: a key's two files are its new picture's, or its earlier one's, or gone
-  // with the key from the store, never a picture with another's thumbnail.
-  if (error || !write_part(jpg_part, jpeg) || !write_part(thumb_part, thumb) || !move_into(jpg_part, jpg)) {
+  // Every part written before any is moved, and the earlier picture's pixels for panels gone before its JPEG is
+  // replaced: a key's files are its new picture's, or its earlier one's, or gone with the key from the store, never a
+  // picture with another's thumbnail or pixels, even if the process ends in the middle.
+  if (error || !write_part(jpg_part, jpeg) || !write_part(thumb_part, thumb) ||
+      (for_panel && !write_part(panel_part, panel)) || (std::filesystem::remove(panel_file, held), held) ||
+      !move_into(jpg_part, jpg)) {
     std::filesystem::remove(jpg_part, ignored);
     std::filesystem::remove(thumb_part, ignored);
+    std::filesystem::remove(panel_part, ignored);
     log_line("a picture of %s's could not be written to GraceUI's store", id.c_str());
     return false;
   }
-  ensure_store(id);
-  if (!move_into(thumb_part, thumb_file)) {
+  if (!move_into(thumb_part, thumb_file) || (for_panel && !move_into(panel_part, panel_file))) {
     std::filesystem::remove(thumb_part, ignored);
+    std::filesystem::remove(panel_part, ignored);
     std::filesystem::remove(jpg, ignored);
     std::filesystem::remove(thumb_file, ignored);
+    std::filesystem::remove(panel_file, ignored);
     {
       const Locked locked;
       mods().stores[id].drop(key);  // the earlier picture's files went with it
@@ -714,7 +767,7 @@ bool keep(const pic::Image& picture) {
     const Locked locked;
     Mods& m = mods();
     if (m.flight_kept) {
-      m.stores[id].put(key, jpeg.size() + thumb.size());
+      m.stores[id].put(key, jpeg.size() + thumb.size() + panel.size());
       return true;
     }
   }
@@ -888,7 +941,7 @@ bool record_list(Gpu& gpu, ID3D12Resource* buffer, pic::Source source, float fac
 // ---- The mods' threads.
 
 GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id, std::string_view key,
-                  const pic::Crop* crop, std::uint64_t& ticket) noexcept {
+                  const pic::Crop* crop, bool panel, std::uint64_t& ticket) noexcept {
   ticket = 0;
   try {
     // A mod id of a name Windows keeps for a device before its first '.' (con, nul, com1) names no folder: a key's
@@ -905,7 +958,7 @@ GraceUiStatus ask(GraceUiConsumer consumer, std::uint32_t owner, const char* id,
       if (m.stores[id].full()) {
         return GRACEUI_REFUSED;
       }
-      answer = m.queue.ask(consumer, key, crop, ticket, unread_locked(m, owner, consumer));
+      answer = m.queue.ask(consumer, key, crop, ticket, unread_locked(m, owner, consumer), panel);
     }
     if (answer == pic::Ask::ok) {
       hooks::wake();  // GraceUI's thread starts it
@@ -996,7 +1049,15 @@ GraceUiStatus forget(GraceUiConsumer consumer, std::uint32_t owner, const char* 
       }
     }
     delete_files(id, gone);
-    if (!dropped.empty()) {
+    bool untold = !dropped.empty();
+    {
+      // A picture of them that the mod shows goes with its files (D434): after them, so that no read finds them again.
+      const Locked locked;
+      Mods& m = mods();
+      untold = m.shown.forgotten(consumer, prefix) || untold;
+      want_shown_locked(m);
+    }
+    if (untold) {
       wake::signal(owner);
     }
     return GRACEUI_OK;
@@ -1033,6 +1094,8 @@ void forget_mod(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
       m.ends_of[owner] = 0;
     }
     m.held.drop_mod(consumer);  // its bytes not taken, let go (D373)
+    m.shown.drop_mod(consumer);  // its picture leaves its slot (D434)
+    want_shown_locked(m);
   } catch (...) {
     // A drop allocates nothing; nothing to undo.
   }
@@ -1045,6 +1108,7 @@ bool off(std::string_view id) noexcept {
 }
 
 bool set_off(std::string_view id, bool now_off) noexcept {
+  std::uint64_t untold = 0;  // the mod whose picture goes with the switch
   try {
     const Locked locked;
     Mods& m = mods();
@@ -1057,14 +1121,19 @@ bool set_off(std::string_view id, bool now_off) noexcept {
         return false;
       }
       m.off.emplace_back(id);
+      untold = m.shown.turned_off(id);  // the picture it shows goes too (D434)
+      want_shown_locked(m);
     } else {
       m.off.erase(found);
     }
     ++m.off_revision;
-    return true;
   } catch (...) {
     return false;
   }
+  if (untold != 0) {
+    wake::signal_consumer(untold);
+  }
+  return true;
 }
 
 std::vector<std::string> off_ids() {
@@ -1153,28 +1222,178 @@ std::vector<std::uint64_t> stamps(std::string_view id, const std::vector<std::st
   return out;
 }
 
-bool read_thumb(std::string_view id, std::string_view key, pic::Image& out) noexcept {
+namespace {
+
+// The file of the mod `id`'s picture `key` with GraceUI's own ending `ending`, at most `most` bytes, read whole and
+// checked by `decode`: false for none.
+bool read_own(std::string_view id, std::string_view key, const char* ending, std::size_t most,
+              bool (*decode)(const std::uint8_t*, std::size_t, pic::Image&), pic::Image& out) noexcept {
   out = pic::Image{};
   try {
     std::filesystem::path folder;
     if (!pic::valid_key(id) || !pic::valid_key(key) || off(id) || !folder_of(id, folder)) {
       return false;
     }
-    const std::filesystem::path file = folder / std::filesystem::path(std::string(key) + ".thumb");
+    const std::filesystem::path file = folder / std::filesystem::path(std::string(key) + ending);
     const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
       return false;
     }
-    std::vector<std::uint8_t> bytes(pic::kThumbFile + 1);  // one more, so that a longer file is seen as not whole
+    std::vector<std::uint8_t> bytes(most + 1);  // one more, so that a longer file is seen as not whole
     DWORD got = 0;
     const bool read = ReadFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr) != 0;
     CloseHandle(handle);
-    return read && pic::decode_thumb(bytes.data(), got, out);
+    return read && decode(bytes.data(), got, out);
   } catch (...) {
     out = pic::Image{};
     return false;
   }
+}
+
+// ---- GraceUI's thread: the pictures mods show in their own panels (D434).
+
+// A picture's pixels, read and waiting for their slot (its last offer may still be copied).
+struct Handing {
+  std::uint32_t slot = 0;
+  std::uint32_t serial = 0;
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::vector<std::uint8_t> pixels;
+};
+std::vector<Handing>& handing() {
+  static std::vector<Handing>* const all = new std::vector<Handing>();  // never freed: GraceUI never unloads
+  return *all;
+}
+constinit std::uint64_t g_handing_since = 0;
+constexpr std::uint64_t kHandingMs = 5000;  // how long GraceUI's thread keeps awake for a slot, frames not coming
+
+void tell_shown(std::uint64_t mod) noexcept {
+  if (mod != 0) {
+    wake::signal_consumer(mod);
+  }
+}
+
+void serve_shown() {
+  draw::reclaim_maps();
+  for (std::uint32_t slot = 0; slot < pic::kShownSlots; ++slot) {
+    const std::uint32_t drawn = draw::map_drawable(draw::kPanelSlot + slot);
+    const std::uint32_t failed = draw::map_failed(draw::kPanelSlot + slot);
+    std::uint64_t mod = 0;
+    {
+      const Locked locked;
+      Mods& m = mods();
+      mod = m.shown.drawn(slot, drawn);
+      if (mod == 0 && failed != 0 && m.shown.on_its_way(slot, failed)) {
+        mod = m.shown.failed(slot, failed, pic::ShownEnd::not_there);
+        want_shown_locked(m);
+      }
+    }
+    tell_shown(mod);
+  }
+  for (;;) {
+    pic::ShownJob job;
+    {
+      const Locked locked;
+      if (!mods().shown.next(job)) {
+        break;
+      }
+    }
+    const bool is_off = off(job.id);
+    Handing made;
+    try {
+      // The store says which pictures there are, never the folder alone: a file that could not be deleted when its
+      // picture was forgotten or replaced is none.
+      ensure_store(job.id);
+      bool there = false;
+      {
+        const Locked locked;
+        there = mods().stores[job.id].has(job.key);
+      }
+      pic::Image picture;
+      if (there && !is_off && read_own(job.id, job.key, ".panel", pic::kPanelFileMax, pic::decode_panel, picture)) {
+        picture = pic::scaled(picture, job.side);
+        handing().reserve(pic::kShownSlots);
+        made = Handing{job.slot, job.serial, picture.width, picture.height, pic::to_rgba(picture)};
+      }
+    } catch (...) {
+      made.pixels.clear();  // no memory for it: not there, and its mod is told so
+    }
+    std::uint64_t mod = 0;
+    bool coming = false;
+    {
+      const Locked locked;
+      Mods& m = mods();
+      coming = !made.pixels.empty() && m.shown.coming(job.slot, job.serial, made.width, made.height);
+      if (made.pixels.empty()) {
+        mod = m.shown.failed(job.slot, job.serial, is_off ? pic::ShownEnd::off : pic::ShownEnd::not_there);
+        want_shown_locked(m);
+      }
+    }
+    tell_shown(mod);
+    if (coming) {
+      std::erase_if(handing(), [&](const Handing& h) { return h.slot == job.slot; });
+      handing().push_back(std::move(made));
+      g_handing_since = GetTickCount64();
+    }
+  }
+  std::erase_if(handing(), [](Handing& h) {
+    {
+      const Locked locked;
+      if (!mods().shown.on_its_way(h.slot, h.serial)) {
+        return true;  // another was asked meanwhile, or none
+      }
+    }
+    return draw::offer_map(draw::kPanelSlot + h.slot, h.pixels, h.width, h.height, h.serial);
+  });
+}
+
+}  // namespace
+
+bool read_thumb(std::string_view id, std::string_view key, pic::Image& out) noexcept {
+  return read_own(id, key, ".thumb", pic::kThumbFile, pic::decode_thumb, out);
+}
+
+GraceUiStatus show(GraceUiConsumer consumer, const char* id, std::string_view key, std::uint32_t side,
+                   std::uint64_t& texture) noexcept {
+  texture = 0;
+  try {
+    if (id == nullptr || !pic::valid_key(id) || (!key.empty() && !pic::valid_key(key))) {
+      return GRACEUI_REFUSED;
+    }
+    std::uint32_t slot = pic::kShownSlots;
+    {
+      const Locked locked;
+      Mods& m = mods();
+      if (key.empty()) {
+        m.shown.let_go(consumer);
+        slot = m.shown.slot_of(consumer);
+      } else {
+        m.asked.emplace(id);  // the Mods page shows its switch from now
+        slot = m.shown.ask(consumer, id, key, side);
+      }
+      want_shown_locked(m);
+    }
+    if (!key.empty() && slot == pic::kShownSlots) {
+      return GRACEUI_FULL;
+    }
+    texture = slot == pic::kShownSlots ? 0 : draw::kMapTextureBase + draw::kPanelSlot + slot;
+    hooks::wake();  // GraceUI's thread reads it
+    return GRACEUI_OK;
+  } catch (...) {
+    return GRACEUI_FAULT;
+  }
+}
+
+std::uint64_t shown_texture(GraceUiConsumer consumer) noexcept {
+  const Locked locked;
+  const std::uint32_t slot = mods().shown.slot_of(consumer);
+  return slot == pic::kShownSlots ? 0 : draw::kMapTextureBase + draw::kPanelSlot + slot;
+}
+
+bool take_shown(GraceUiConsumer consumer, pic::ShownEvent& out) noexcept {
+  const Locked locked;
+  return mods().shown.take(consumer, out);
 }
 
 // ---- The present thread.
@@ -1225,6 +1444,7 @@ void serve() noexcept {
     if (g_phase.load(std::memory_order_acquire) == kIdle) {
       start_next();  // the next at once, after one ended
     }
+    serve_shown();  // the pictures mods show in their own panels (D434)
   } catch (...) {
     log_line("a capture failed: an exception in GraceUI's thread");
     // A flight left with its phase idle (an allocation failed while it was kept or started) is ended, so that the
@@ -1243,7 +1463,8 @@ void serve() noexcept {
 }
 
 bool busy() noexcept {
-  if (g_phase.load(std::memory_order_acquire) != kIdle) {
+  if (g_phase.load(std::memory_order_acquire) != kIdle ||
+      (!handing().empty() && GetTickCount64() - g_handing_since < kHandingMs)) {
     return true;
   }
   const Locked locked;

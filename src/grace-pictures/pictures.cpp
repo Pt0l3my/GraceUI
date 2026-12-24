@@ -108,7 +108,7 @@ std::uint32_t Queue::count_of(std::uint64_t mod) const noexcept {
 }
 
 Ask Queue::ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::uint64_t& ticket,
-               std::uint32_t unread) {
+               std::uint32_t unread, bool panel) {
   ticket = 0;
   if (!valid_key(key) || (crop != nullptr && !valid_crop(*crop))) {
     return Ask::refused;
@@ -122,6 +122,7 @@ Ask Queue::ask(std::uint64_t mod, std::string_view key, const Crop* crop, std::u
   job.cropped = crop != nullptr;
   job.crop = crop != nullptr ? *crop : Crop{};
   job.key.assign(key);
+  job.panel = panel;
   ticket = job.ticket;
   waiting_.push_back(std::move(job));
   return Ask::ok;

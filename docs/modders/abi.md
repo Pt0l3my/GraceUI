@@ -142,6 +142,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `open-page` | `open_page`, `GRACEUI_CLOSED_OPEN_PAGE` (D375) | 1.20 |
 | `notice-keys` | `{menu_key}` in a notice's text (D393) | 1.21 |
 | `browser-view` | `browser_view`, `stop_serving` (D408) | 1.22 |
+| `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture`, `GRACEUI_EVENT_PICTURE` (D434) | 1.23 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -445,8 +446,16 @@ field of the mod's that holds input, or with a null keyboard closes the one Grac
 - **`take_capture(consumer, ticket, buffer, capacity, &length)`** (1.18): the JPEG copied into the mod's buffer and let
   go: `GRACEUI_OK`; `GRACEUI_FULL` with `length` its size for a buffer too small (kept); `GRACEUI_REFUSED` for a
   ticket not held (taken, past its 10 s, not a bytes capture) or a null `length`.
+- **`GRACEUI_CAPTURE_PANEL`** (1.23, cap `panel-picture`, D434): `capture`'s flag for a picture kept so that the mod can
+  draw it in its own panels too. Not with `GRACEUI_CAPTURE_BYTES`; refused from a mod built before 1.23.
+- **`show_picture(consumer, &request, &texture_id)`** (1.23): one of the mod's kept pictures in a texture of its own, one
+  at a time. The request (24 bytes) has the `key` and a `longest_side` (16 to 512; 0 as kept); a `key_length` of 0 shows
+  none. `GRACEUI_OK` with the id, the same for as long as the mod is connected; `GRACEUI_FULL` (four mods show one
+  already); `GRACEUI_REFUSED` (a key or a side GraceUI does not take, a null argument, a mod built before 1.23, or a
+  call from inside a callback). How it went comes to `poll` as `GRACEUI_EVENT_PICTURE`, with `picture_status` and, ready,
+  the size.
 
-All four are in [Pictures of the game's screen](pictures.md).
+All six are in [Pictures of the game's screen](pictures.md).
 
 ### The holder's pointer
 

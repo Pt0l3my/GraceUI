@@ -124,6 +124,56 @@ TEST_CASE("a thumbnail's file is written and read back, and a damaged one is ref
   CHECK(pic::encode_thumb(filled(95, 96, 0, 0, 0)).empty());
 }
 
+TEST_CASE("a picture kept for a panel is written and read back whole, and a damaged one is refused (D434)") {
+  Image picture = filled(512, 288, 1, 2, 3);
+  picture.rgb[7000] = 77;
+  const auto file = pic::encode_panel(picture);
+  REQUIRE(file.size() == pic::kThumbHeader + 512u * 288 * 3);
+  CHECK(std::string(file.begin(), file.begin() + 4) == "GUPP");
+  Image back;
+  REQUIRE(pic::decode_panel(file.data(), file.size(), back));
+  CHECK(back.width == 512);
+  CHECK(back.height == 288);
+  CHECK(back.rgb == picture.rgb);
+  const auto refused = [&](std::size_t at, std::uint8_t value) {
+    auto damaged = file;
+    damaged[at] = value;
+    const bool read = pic::decode_panel(damaged.data(), damaged.size(), back);
+    return !read && back.rgb.empty();
+  };
+  CHECK(refused(3, 'B'));           // a thumbnail's mark
+  CHECK(refused(4, 2));             // another version
+  CHECK(refused(6, 255));           // other sides than its pixels
+  CHECK(refused(9, 255));           // a side past the largest
+  CHECK(refused(9000, 9));          // its pixels
+  CHECK_FALSE(pic::decode_panel(file.data(), file.size() - 1, back));
+  CHECK_FALSE(pic::decode_panel(file.data(), pic::kThumbHeader, back));
+  CHECK_FALSE(pic::decode_panel(nullptr, 0, back));
+  CHECK(pic::encode_panel(filled(513, 1, 0, 0, 0)).empty());
+  CHECK(pic::encode_panel(Image{}).empty());
+  const auto thumb = pic::encode_thumb(filled(96, 96, 1, 2, 3));
+  CHECK_FALSE(pic::decode_panel(thumb.data(), thumb.size(), back));
+}
+
+TEST_CASE("a picture scaled whole keeps its shape, and one small enough stays as it is (D434)") {
+  const Image wide = filled(512, 256, 10, 200, 90);
+  const Image half = pic::scaled(wide, 300);
+  CHECK(half.width == 300);
+  CHECK(half.height == 150);
+  CHECK(half.rgb.size() == 300u * 150 * 3);
+  CHECK(at(half, 299, 149)[1] == 200);
+  CHECK(pic::scaled(wide, 512).rgb == wide.rgb);
+  CHECK(pic::scaled(wide, 2000).width == 512);  // never enlarged
+  CHECK(pic::scaled(Image{}, 300).rgb.empty());
+  CHECK(pic::scaled(wide, 0).rgb.empty());
+  const auto texture = pic::to_rgba(filled(3, 2, 1, 2, 3));
+  REQUIRE(texture.size() == 24);
+  CHECK(texture[20] == 1);
+  CHECK(texture[22] == 3);
+  CHECK(texture[23] == 255);
+  CHECK(pic::to_rgba(Image{}).empty());
+}
+
 TEST_CASE("a picture's JPEG is a JPEG") {
   const Image picture = filled(512, 288, 200, 120, 40);
   const auto jpeg = pic::encode_jpeg(picture);

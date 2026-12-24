@@ -8902,6 +8902,46 @@ TEST_CASE("what focus stands on meanwhile is chosen anew as more of the page com
   CHECK(view.focused() == "item:lantern.folk/sib");
 }
 
+TEST_CASE("a list's row with nothing under its name is one line high, and the list still follows its focus (D435)") {
+  auto held = folk_topics();
+  Json rows = Json::array();
+  for (int i = 0; i < 60; ++i) {
+    Json row{{"id", "p" + std::to_string(i)}, {"name", "Someone " + std::to_string(i)}};
+    if (i % 3 != 0) {
+      row["place"] = i % 3 == 1 ? "The net loft" : "";
+    }
+    rows.push_back(row);
+  }
+  held["lantern.folk/winter"]["rows"] = rows;
+  PageView view = loaded("demo", "demo.folk");
+  serve(view, held);
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1280, 720}, test::fonts(), list); };
+  lay();
+  const auto row_of = [&](int i) { return view.bounds_of("item:lantern.folk/p" + std::to_string(i)).row; };
+  CHECK(row_of(0).h < row_of(1).h - 10);
+  CHECK(row_of(2).h == row_of(0).h);  // an empty word is none
+  CHECK(row_of(1).y == doctest::Approx(row_of(0).bottom()));
+  CHECK(row_of(3).y == doctest::Approx(row_of(2).bottom()));
+  // Down the whole list and back: the row in focus is in sight whole, whatever its height.
+  const auto in_sight = [&](int i) {
+    const Rect r = row_of(i);
+    return view.focused() == "item:lantern.folk/p" + std::to_string(i) && r.h > 0 && r.y >= 0 && r.bottom() <= 720;
+  };
+  for (int i = 1; i < 60; ++i) {
+    press(view, Key::down);
+    serve(view, held);
+    lay();
+    REQUIRE_MESSAGE(in_sight(i), i);
+  }
+  for (int i = 58; i >= 0; --i) {
+    press(view, Key::up);
+    serve(view, held);
+    lay();
+    REQUIRE_MESSAGE(in_sight(i), i);
+  }
+}
+
 TEST_CASE("the page changed under a setting's typed words ends its edit (D375)") {
   PageView view = loaded("demo", "demo.behaviour");
   press(view, Key::next_tab);

@@ -8409,6 +8409,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // Where each row stands down the list, below its group's words where it begins one (1.34, D409).
       const float head_hm = std::round(18 * s + line_height(TypeRole::eyebrow, s));
       std::vector<float> tops(rows.size());
+      // As high as its words: a row with nothing to say under its name is one line (D435).
+      std::vector<float> highs(rows.size(), row_hm);
       std::vector<std::string> heads(rows.size());
       float down = 0;
       std::string under;  // the words the row before stands under
@@ -8421,7 +8423,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           }
         }
         tops[i] = down;
-        down += row_hm;
+        if (second_column.empty() || cell_words(*rows[i].second, second_column).empty()) {
+          highs[i] = std::round(14 * s + line_height(TypeRole::ui, s));
+        }
+        down += highs[i];
       }
       const float rows_y = my;
       const float tail = std::round(12 * s);  // the card's own, under its last row
@@ -8453,14 +8458,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           } else if (at != rows.end()) {
             const std::size_t index = static_cast<std::size_t>(at - rows.begin());
             const float top = tops[index];
+            const float high = highs[index];
             // Half a row more of what comes before and after, or all of its group's words where it is their first.
             const float sight = std::max(0.0f, std::min(std::max(row_hm / 2, heads[index].empty() ? 0.0f : head_hm),
-                                                        (view_h - row_hm) / 2));
-            if (top + row_hm < master_scroll_ || top > master_scroll_ + view_h) {
-              master_scroll_ = top - (view_h - row_hm) / 2;
+                                                        (view_h - high) / 2));
+            if (top + high < master_scroll_ || top > master_scroll_ + view_h) {
+              master_scroll_ = top - (view_h - high) / 2;
             } else {
               master_scroll_ = std::min(master_scroll_, top - sight);
-              master_scroll_ = std::max(master_scroll_, top + row_hm + sight - view_h);
+              master_scroll_ = std::max(master_scroll_, top + high + sight - view_h);
             }
           }
         }
@@ -8474,7 +8480,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& [key, row] = rows[i];
         const std::string id = master_name(*m) + "/" + key;
-        const Rect r{x0 + std::round(8 * s), rows_top + tops[i], mw - std::round(16 * s), row_hm};
+        const Rect r{x0 + std::round(8 * s), rows_top + tops[i], mw - std::round(16 * s), highs[i]};
         if (const float head_y = r.y - head_hm;
             !heads[i].empty() && (!master_over_ || (r.y > rows_y && head_y < rows_y + view_h))) {
           c.text(heads[i], TypeRole::eyebrow, r.x + std::round(12 * s), head_y + std::round(12 * s),

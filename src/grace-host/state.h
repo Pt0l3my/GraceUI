@@ -92,6 +92,7 @@ inline constinit std::atomic<std::uint32_t> textures_uploaded{0};
 inline constinit std::atomic<std::uint64_t> hdr_composites{0};  // frames composited in HDR (D321), for the test build
 inline constinit std::atomic<std::uint32_t> map_uploads{0};  // the in-game map's textures copied (G26's counter, D301)
 inline constinit std::atomic<std::uint32_t> picture_uploads{0};  // a graph's picture batches copied (G47, D371)
+inline constinit std::atomic<std::uint32_t> panel_picture_uploads{0};  // pictures for mods' panels copied (D434)
 
 }  // namespace state
 }  // namespace grace::host

@@ -14,6 +14,7 @@ namespace grace::pictures {
 namespace {
 
 constexpr std::array<std::uint8_t, 4> kThumbMark = {'G', 'U', 'T', 'B'};
+constexpr std::array<std::uint8_t, 4> kPanelMark = {'G', 'U', 'P', 'P'};
 constexpr std::uint8_t kThumbVersion = 1;
 
 void put16(std::uint8_t* at, std::uint32_t value) noexcept {
@@ -64,6 +65,60 @@ std::uint8_t byte_of(float c) noexcept {
   return static_cast<std::uint8_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * 255.0f));
 }
 
+bool whole(const Image& picture) noexcept {
+  return picture.width != 0 && picture.height != 0 &&
+         picture.rgb.size() == std::size_t{picture.width} * picture.height * 3;
+}
+
+// The part of `picture` at (x0, y0), `w` by `h` pixels, scaled to `out_w` by `out_h` by the area each pixel covers, in
+// linear light. The part is within the picture, which is whole; no side is 0.
+Image resampled(const Image& picture, std::uint32_t x0, std::uint32_t y0, std::uint32_t w, std::uint32_t h,
+                std::uint32_t out_w, std::uint32_t out_h) {
+  std::array<float, 256> linear{};
+  for (std::size_t i = 0; i < linear.size(); ++i) {
+    linear[i] = srgb_to_linear(static_cast<float>(i) / 255.0f);
+  }
+  const std::vector<Cover> across = covers(w, out_w);
+  const std::vector<Cover> down = covers(h, out_h);
+  // Across first, each source row, into linear light.
+  std::vector<float> rows(std::size_t{h} * out_w * 3, 0.0f);
+  for (std::uint32_t y = 0; y < h; ++y) {
+    const std::uint8_t* row = picture.rgb.data() + (std::size_t{y0 + y} * picture.width + x0) * 3;
+    for (std::uint32_t d = 0; d < out_w; ++d) {
+      float* to = rows.data() + (std::size_t{y} * out_w + d) * 3;
+      const Cover& cover = across[d];
+      for (std::size_t k = 0; k < cover.weights.size(); ++k) {
+        const std::uint8_t* px = row + (cover.first + k) * 3;
+        for (int c = 0; c < 3; ++c) {
+          to[c] += linear[px[c]] * cover.weights[k];
+        }
+      }
+    }
+  }
+  // Then down.
+  Image out;
+  out.width = out_w;
+  out.height = out_h;
+  out.rgb.resize(std::size_t{out_w} * out_h * 3);
+  for (std::uint32_t d = 0; d < out_h; ++d) {
+    const Cover& cover = down[d];
+    for (std::uint32_t x = 0; x < out_w; ++x) {
+      float sum[3] = {0.0f, 0.0f, 0.0f};
+      for (std::size_t k = 0; k < cover.weights.size(); ++k) {
+        const float* from = rows.data() + ((cover.first + k) * out_w + x) * 3;
+        for (int c = 0; c < 3; ++c) {
+          sum[c] += from[c] * cover.weights[k];
+        }
+      }
+      std::uint8_t* to = out.rgb.data() + (std::size_t{d} * out_w + x) * 3;
+      for (int c = 0; c < 3; ++c) {
+        to[c] = byte_of(linear_to_srgb(sum[c]));
+      }
+    }
+  }
+  return out;
+}
+
 void append(void* context, void* data, int size) {
   auto* out = static_cast<std::vector<std::uint8_t>*>(context);
   const auto* bytes = static_cast<const std::uint8_t*>(data);
@@ -90,55 +145,21 @@ Image from_rgba_rows(const std::uint8_t* rows, std::size_t row_pitch, std::uint3
 }
 
 Image thumbnail(const Image& picture, std::uint32_t side) {
-  Image out;
-  if (picture.width == 0 || picture.height == 0 || side == 0 ||
-      picture.rgb.size() != std::size_t{picture.width} * picture.height * 3) {
-    return out;
+  if (!whole(picture) || side == 0) {
+    return Image{};
   }
   const std::uint32_t square = std::min(picture.width, picture.height);
-  const std::uint32_t x0 = (picture.width - square) / 2;
-  const std::uint32_t y0 = (picture.height - square) / 2;
-  std::array<float, 256> linear{};
-  for (std::size_t i = 0; i < linear.size(); ++i) {
-    linear[i] = srgb_to_linear(static_cast<float>(i) / 255.0f);
+  return resampled(picture, (picture.width - square) / 2, (picture.height - square) / 2, square, square, side, side);
+}
+
+Image scaled(const Image& picture, std::uint32_t longest) {
+  if (!whole(picture) || longest == 0) {
+    return Image{};
   }
-  const std::vector<Cover> across = covers(square, side);
-  // Across first, each source row of the square, into linear light.
-  std::vector<float> rows(std::size_t{square} * side * 3, 0.0f);
-  for (std::uint32_t y = 0; y < square; ++y) {
-    const std::uint8_t* row = picture.rgb.data() + (std::size_t{y0 + y} * picture.width + x0) * 3;
-    for (std::uint32_t d = 0; d < side; ++d) {
-      float* to = rows.data() + (std::size_t{y} * side + d) * 3;
-      const Cover& cover = across[d];
-      for (std::size_t k = 0; k < cover.weights.size(); ++k) {
-        const std::uint8_t* px = row + (cover.first + k) * 3;
-        for (int c = 0; c < 3; ++c) {
-          to[c] += linear[px[c]] * cover.weights[k];
-        }
-      }
-    }
-  }
-  // Then down.
-  out.width = side;
-  out.height = side;
-  out.rgb.resize(std::size_t{side} * side * 3);
-  for (std::uint32_t d = 0; d < side; ++d) {
-    const Cover& cover = across[d];  // the square is as tall as it is wide
-    for (std::uint32_t x = 0; x < side; ++x) {
-      float sum[3] = {0.0f, 0.0f, 0.0f};
-      for (std::size_t k = 0; k < cover.weights.size(); ++k) {
-        const float* from = rows.data() + ((cover.first + k) * side + x) * 3;
-        for (int c = 0; c < 3; ++c) {
-          sum[c] += from[c] * cover.weights[k];
-        }
-      }
-      std::uint8_t* to = out.rgb.data() + (std::size_t{d} * side + x) * 3;
-      for (int c = 0; c < 3; ++c) {
-        to[c] = byte_of(linear_to_srgb(sum[c]));
-      }
-    }
-  }
-  return out;
+  const Size size = picture_size(picture.width, picture.height, longest);
+  return size.w == picture.width && size.h == picture.height
+             ? picture
+             : resampled(picture, 0, 0, picture.width, picture.height, size.w, size.h);
 }
 
 std::uint32_t fnv1a(const std::uint8_t* bytes, std::size_t length) noexcept {
@@ -179,6 +200,53 @@ bool decode_thumb(const std::uint8_t* bytes, std::size_t length, Image& out) {
   out.height = kThumbSide;
   out.rgb.assign(pixels, pixels + (kThumbFile - kThumbHeader));
   return true;
+}
+
+std::vector<std::uint8_t> encode_panel(const Image& picture) {
+  if (!whole(picture) || picture.width > kPictureSide || picture.height > kPictureSide) {
+    return {};
+  }
+  std::vector<std::uint8_t> out(kThumbHeader + picture.rgb.size(), 0);
+  std::memcpy(out.data(), kPanelMark.data(), kPanelMark.size());
+  out[4] = kThumbVersion;
+  put16(out.data() + 6, picture.width);
+  put16(out.data() + 8, picture.height);
+  put32(out.data() + 12, fnv1a(picture.rgb.data(), picture.rgb.size()));
+  std::memcpy(out.data() + kThumbHeader, picture.rgb.data(), picture.rgb.size());
+  return out;
+}
+
+bool decode_panel(const std::uint8_t* bytes, std::size_t length, Image& out) {
+  out = Image{};
+  if (bytes == nullptr || length <= kThumbHeader || length > kPanelFileMax ||
+      std::memcmp(bytes, kPanelMark.data(), kPanelMark.size()) != 0 || bytes[4] != kThumbVersion || bytes[5] != 0 ||
+      get16(bytes + 10) != 0) {
+    return false;
+  }
+  const std::uint32_t width = get16(bytes + 6);
+  const std::uint32_t height = get16(bytes + 8);
+  const std::uint8_t* pixels = bytes + kThumbHeader;
+  const std::size_t size = length - kThumbHeader;
+  if (width == 0 || height == 0 || width > kPictureSide || height > kPictureSide ||
+      size != std::size_t{width} * height * 3 || fnv1a(pixels, size) != get32(bytes + 12)) {
+    return false;
+  }
+  out.width = width;
+  out.height = height;
+  out.rgb.assign(pixels, pixels + size);
+  return true;
+}
+
+std::vector<std::uint8_t> to_rgba(const Image& picture) {
+  if (!whole(picture)) {
+    return {};
+  }
+  const std::size_t count = std::size_t{picture.width} * picture.height;
+  std::vector<std::uint8_t> out(count * 4, 255);
+  for (std::size_t i = 0; i < count; ++i) {
+    std::memcpy(out.data() + i * 4, picture.rgb.data() + i * 3, 3);
+  }
+  return out;
 }
 
 std::vector<std::uint8_t> encode_jpeg(const Image& picture, int quality) {

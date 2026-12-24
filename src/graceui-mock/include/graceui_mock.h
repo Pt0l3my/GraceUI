@@ -71,7 +71,8 @@ extern "C" {
 #define GRACEUI_MOCK_OPEN_PAGE 36u          /* ABI 1.20 */
 #define GRACEUI_MOCK_BROWSER_VIEW 37u       /* ABI 1.22 */
 #define GRACEUI_MOCK_STOP_SERVING 38u       /* ABI 1.22 */
-#define GRACEUI_MOCK_SLOTS 39u
+#define GRACEUI_MOCK_SHOW_PICTURE 39u       /* ABI 1.23 */
+#define GRACEUI_MOCK_SLOTS 40u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -272,6 +273,21 @@ int graceui_mock_end_capture_bytes(uint64_t ticket, uint32_t width, uint32_t hei
                                    uint64_t length);
 /* Lets go every held capture's bytes, as GraceUI does 10 s after their ends; answers how many. */
 uint32_t graceui_mock_expire_bytes(void);
+
+/* ---- A kept picture in the mod's own panels (ABI 1.23, D434). show_picture checks its request as GraceUI does, gives
+ * the mod its texture's id, the same for as long as it is connected, and answers its next poll: ready with the size, for
+ * a picture of the mock's store captured with GRACEUI_CAPTURE_PANEL; not there for any other; off while its pictures are
+ * off (below). forget_pictures of the picture shown tells gone. The event goes to a poll whose event is ABI 1.23's size,
+ * never a smaller one. The call's record holds the texture and the side asked. */
+
+/* A picture under `key` in `consumer`'s store with no capture, as one kept in an earlier session: of `width` by
+ * `height`, and for its panels too when `panel` is not 0. Answers 1, or 0 for a key that is not valid. */
+int graceui_mock_keep_picture(GraceUiConsumer consumer, const char* key, uint32_t width, uint32_t height, int panel);
+/* The player's Pictures switch for `consumer` (GraceUI's Installed mods page): off, the picture it shows goes, and
+ * show_picture tells off. On by default, and again when the mod connects. */
+void graceui_mock_set_pictures_off(GraceUiConsumer consumer, int off);
+/* The key of the picture `consumer`'s texture draws now, or an empty string. */
+const char* graceui_mock_shown_picture(GraceUiConsumer consumer);
 
 #ifdef __cplusplus
 }

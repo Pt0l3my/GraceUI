@@ -88,6 +88,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.20 | 0.2.140 | D375 | `open-page` | `open_page` and `GRACEUI_CLOSED_OPEN_PAGE`: GraceUI's menu opened on one of the mod's own pages, its holder handing input over ([Input](input.md#your-page-in-graceuis-menu)) |
 | 1.21 | 0.2.147 | D393 | `notice-keys` | `{menu_key}` in a notice's text: the name of the key that opens GraceUI's menu, as the player set it ([Notices](abi.md#notices)) |
 | 1.22 | 0.2.152 | D408 | `browser-view` | `browser_view`: the port, this PC's tabs and how long since the last one left; `GraceUI_ServeOnly` and `stop_serving`: a mod's pages served with the game closed ([Pages with no game](abi.md#pages-with-no-game)) |
+| 1.23 | 0.2.161 | D434 | `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture` and `GRACEUI_EVENT_PICTURE`: one of the mod's kept pictures in its own panels ([Pictures](pictures.md#in-your-own-panels)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.
