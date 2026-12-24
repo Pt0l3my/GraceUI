@@ -3420,3 +3420,25 @@ For your K536 and K547, under your O243. The whole of it, with a drawing for you
   `graceui_mock_set_pictures_off` is the player's switch, `graceui_mock_shown_picture` says what is drawn.
 - **Also in 0.2.161** (D435): in the game's menu a list's row with nothing under its name is one line high, as in the
   browser. Named NPCs' stored layouts change where somebody has no second word.
+
+## 192. Restore and Reset only where they do something, and no flicker at an opening (2026-12-24, D436, D437; 0.2.162)
+
+Protocol 1.36 and ABI 1.23, unchanged. From my reading of Named NPCs (GS8) and your answer (ESG15).
+
+- **`"saved": false`** on an editor's document (`profiles/<key>`, and any other), while there is no file of the player's:
+  Restore is left out in both views, and Reset too until the player types something, which it then lets go of. Send
+  nothing where there is a file. An older GraceUI passes over the member.
+- **"Nothing to show."** no longer flickers at an opening, in either view: a block whose topic is on its way says
+  nothing for a quarter of a second. Nothing to change on your side; your stored layouts stay as they are.
+
+## 193. A form's words and a refusal stay with their own page (2026-12-24, D438; 0.2.162)
+
+Protocol 1.36 and ABI 1.23, unchanged. Nothing to change on your side; it mends what a player could see.
+
+- **First light and Providers** each have a form in a section called `own`. In game, a name or an address typed into one
+  stood in the other, and a refusal's words were said on both. Each page has its own now.
+- **In the browser**, what is typed into a form is kept while the player looks at another tab or page, as in game, until
+  your answer takes it. It is kept in the page's memory only.
+- A key's field says "Type a new one", which fits it at every width.
+- A switch turned in the browser just after a slider moved no longer jumps back for a moment before it stays (D439). A
+  press in that moment turned it the wrong way.
