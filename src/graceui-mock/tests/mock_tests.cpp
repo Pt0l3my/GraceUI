@@ -1118,6 +1118,22 @@ TEST_CASE("a kept picture in the mod's own panels (ABI 1.23): one at a time, its
   }
   CHECK(api->disconnect(me) == GRACEUI_OK);
   CHECK(show(others[3], "none", again) == GRACEUI_OK);
+  // A very flat picture is a pixel high at least. An older GraceUI refuses the flag and has no such slot, whatever the
+  // mod was built for.
+  REQUIRE(graceui_mock_keep_picture(others[0], "flat", 512, 9, 1) == 1);
+  REQUIRE(show(others[0], "flat", again, 16) == GRACEUI_OK);
+  Polled flat = poll(others[0]);
+  while (flat.event.kind == GRACEUI_EVENT_PICTURE && flat.event.picture_status == GRACEUI_PICTURE_NOT_THERE) {
+    flat = poll(others[0]);
+  }
+  CHECK(flat.event.picture_width == 16);
+  CHECK(flat.event.picture_height == 1);
+  graceui_mock_reset();
+  graceui_mock_set_minor(22);
+  CHECK_FALSE(GRACEUI_API1_COVERS(api, show_picture));
+  CHECK(api->has_cap(GRACEUI_CAP_PANEL_PICTURE, std::strlen(GRACEUI_CAP_PANEL_PICTURE)) == 0);
+  const GraceUiConsumer newer = connect("portrait-mod").answer.consumer;
+  CHECK(api->capture(newer, &kept, &ticket) == GRACEUI_REFUSED);
 }
 
 TEST_CASE("the holder's pointer (ABI 1.19): where it starts, the mouse dropped and taken back, and its shape") {

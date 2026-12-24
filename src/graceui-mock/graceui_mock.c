@@ -1726,13 +1726,14 @@ static GraceUiStatus mock_capture(GraceUiConsumer consumer, const GraceUiCapture
             ? request->longest_side
             : 0u;
     side = asked == 0 ? 1280u : asked;
-    if (mod->abi_minor < 18 || (request->flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_BYTES)) != 0 ||
+    if (mod->abi_minor < 18 || g.minor < 18 ||
+        (request->flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_BYTES)) != 0 ||
         side < 64u || side > 2048u || ((request->flags & GRACEUI_CAPTURE_CROP) != 0 && !crop_whole(request))) {
       status = GRACEUI_REFUSED;
     }
   } else if (status == GRACEUI_OK &&
              (mod->abi_minor < 17 || (request->flags & ~(GRACEUI_CAPTURE_CROP | GRACEUI_CAPTURE_PANEL)) != 0 ||
-              ((request->flags & GRACEUI_CAPTURE_PANEL) != 0 && mod->abi_minor < 23) ||
+              ((request->flags & GRACEUI_CAPTURE_PANEL) != 0 && (mod->abi_minor < 23 || g.minor < 23)) ||
               !valid_picture_key(request->key, request->key_length) ||
               ((request->flags & GRACEUI_CAPTURE_CROP) != 0 && !crop_whole(request)))) {
     status = GRACEUI_REFUSED;
@@ -1984,8 +1985,9 @@ static GraceUiStatus mock_show_picture(GraceUiConsumer consumer, const GraceUiPi
         const uint32_t longer = p->width > p->height ? p->width : p->height;
         const uint32_t most = side == 0 || side > longer ? longer : side;
         memcpy(mod->picture_key, key, sizeof key);
-        tell_picture(mod, GRACEUI_PICTURE_READY, p->width == longer ? most : (p->width * most + longer / 2) / longer,
-                     p->height == longer ? most : (p->height * most + longer / 2) / longer);
+        const uint32_t width = (p->width * most + longer / 2) / longer;
+        const uint32_t height = (p->height * most + longer / 2) / longer;
+        tell_picture(mod, GRACEUI_PICTURE_READY, width != 0 ? width : 1u, height != 0 ? height : 1u);
       }
     }
     id = mod->picture_place ? MOCK_PICTURE_TEXTURE + (uint64_t)(mod - g.mods) : 0;

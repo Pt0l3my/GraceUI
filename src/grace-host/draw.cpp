@@ -859,6 +859,11 @@ std::uint32_t record_maps() {
     if (map.next >= 0 || map.phase.load(std::memory_order_acquire) != 1 || map.pixels == nullptr) {
       continue;
     }
+    if (slot >= kPanelSlot && map.serial != map.wanted.load(std::memory_order_acquire)) {
+      map.phase.store(2, std::memory_order_release);  // its mod shows another by now, or none: never copied (D434)
+      hooks::wake();
+      continue;
+    }
     const int buffer = map.shown == 0 ? 1 : 0;
     GpuTexture& gpu = map.gpu[buffer];
     if (gpu.releasing) {

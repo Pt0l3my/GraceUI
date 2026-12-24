@@ -9742,6 +9742,33 @@ void run_panel_picture(const std::wstring& dll) {
   constexpr Colour kA{200, 90, 40};
   constexpr Colour kB{40, 160, 120};
   constexpr Colour kGround{30, 30, 34};
+  // What an earlier session left: a picture whole; one with a damaged panel's file; a panel's file with no JPEG, as one
+  // that could not be deleted when its picture was forgotten; and a part of a process that ended as it wrote.
+  std::filesystem::create_directories(folder, ignored);
+  const auto leave = [&](const char* name, const wchar_t* ending, const std::vector<std::uint8_t>& bytes) {
+    std::ofstream(std::filesystem::path(picture_file(folder, name, ending)), std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  };
+  grace::pictures::Image earlier;
+  earlier.width = 512;
+  earlier.height = 192;
+  for (int y = 0; y < 192; ++y) {
+    for (int x = 0; x < 512; ++x) {
+      const Colour c = x < 256 ? kB : kA;
+      earlier.rgb.insert(earlier.rgb.end(), {static_cast<std::uint8_t>(c.r), static_cast<std::uint8_t>(c.g),
+                                             static_cast<std::uint8_t>(c.b)});
+    }
+  }
+  const std::vector<std::uint8_t> earlier_jpeg = grace::pictures::encode_jpeg(earlier);
+  const std::vector<std::uint8_t> earlier_panel = grace::pictures::encode_panel(earlier);
+  std::vector<std::uint8_t> damaged = earlier_panel;
+  damaged[5000] ^= 1;
+  leave("p.old", L".jpg", earlier_jpeg);
+  leave("p.old", L".panel", earlier_panel);
+  leave("p.bad", L".jpg", earlier_jpeg);
+  leave("p.bad", L".panel", damaged);
+  leave("p.stray", L".panel", earlier_panel);
+  leave("p.cut", L".panel.part", damaged);
   Game game(false, 1600, 600);
   GraceUi grace;
   if (!grace.load(dll)) {
@@ -9833,8 +9860,8 @@ void run_panel_picture(const std::wstring& dll) {
         second_ready.empty() ? 0u : second_ready[0].picture_height, why.c_str(), why_same.c_str(), second_uploads,
         why_newest.c_str());
 
-  // 3. Not there: no such key, one kept without the flag, a key captured again without it, a damaged file. A file from
-  // an earlier session (a copy under another key) is.
+  // 3. Not there: no such key, one kept without the flag, a key captured again without it, a damaged file, a file with no
+  // picture, which is deleted with the part. One of an earlier session is there.
   std::uint64_t other = 0;
   std::vector<std::uint32_t> words;
   const auto word_of = [&](const char* key) {
@@ -9851,38 +9878,36 @@ void run_panel_picture(const std::wstring& dll) {
   words.push_back(word_of("p.plain"));
   std::string why_none;
   const bool none_drawn = halves(kGround, kGround, why_none);
-  CopyFileW(picture_file(folder, "p.one", L".panel").c_str(), picture_file(folder, "p.old", L".panel").c_str(), FALSE);
   words.push_back(word_of("p.old"));
   std::string why_old;
-  const bool old_drawn = halves(kA, kB, why_old);
-  std::vector<unsigned char> damaged = read_file(picture_file(folder, "p.old", L".panel"));
-  if (damaged.size() > 5000) {
-    damaged[5000] ^= 1;
-    const HANDLE file = CreateFileW(picture_file(folder, "p.bad", L".panel").c_str(), GENERIC_WRITE, 0, nullptr,
-                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    DWORD written = 0;
-    WriteFile(file, damaged.data(), static_cast<DWORD>(damaged.size()), &written, nullptr);
-    CloseHandle(file);
-  }
+  const bool old_drawn = halves(kB, kA, why_old);
   words.push_back(word_of("p.bad"));
   ask_kept(table, me, "p.two", 0, other);
   capture_ends(game, table, me, 1, kA);
   const bool two_gone = !file_there(picture_file(folder, "p.two", L".panel"));
   words.push_back(word_of("p.two"));
+  words.push_back(word_of("p.stray"));
+  const bool swept = !file_there(picture_file(folder, "p.stray", L".panel")) &&
+                     !file_there(picture_file(folder, "p.cut", L".panel.part")) && jpeg_there(folder, "p.old");
   check(words == std::vector<std::uint32_t>{GRACEUI_PICTURE_NOT_THERE, GRACEUI_PICTURE_NOT_THERE,
                                             GRACEUI_PICTURE_READY, GRACEUI_PICTURE_NOT_THERE,
-                                            GRACEUI_PICTURE_NOT_THERE} &&
-            none_drawn && old_drawn && two_gone,
+                                            GRACEUI_PICTURE_NOT_THERE, GRACEUI_PICTURE_NOT_THERE} &&
+            none_drawn && old_drawn && two_gone && swept,
         "panel picture: not there, and one of an earlier session",
         "no such key %u, kept without the flag %u (the panel %s), an earlier session's %u (%s), damaged %u, taken "
-        "again without the flag %u (its pixels gone %s)",
-        words[0], words[1], why_none.c_str(), words[2], why_old.c_str(), words[3], words[4], two_gone ? "yes" : "NO");
+        "again without the flag %u (its pixels gone %s), a file with no picture %u (it and a part deleted %s)",
+        words[0], words[1], why_none.c_str(), words[2], why_old.c_str(), words[3], words[4], two_gone ? "yes" : "NO",
+        words[5], swept ? "yes" : "NO");
 
   // 4. Forgotten while shown: gone, its file with it, and nothing drawn; let go: nothing drawn and nothing told.
   word_of("p.one");
   const GraceUiStatus forgot = table->forget_pictures(me, "p.on", 4);
   const std::vector<GraceUiEvent> gone = shown_words(game, table, me, kGround);
   const bool forgot_drawn = halves(kGround, kGround, why);
+  const bool forgot_files = !file_there(picture_file(folder, "p.one", L".panel")) &&
+                            !file_there(picture_file(folder, "p.one", L".jpg"));
+  leave("p.one", L".panel", earlier_panel);  // as if it could not have been deleted
+  const std::uint32_t still = word_of("p.one");
   word_of("p.old");
   std::uint64_t let = 0;
   const GraceUiStatus let_go = ask_shown(table, me, "", 0, let);
@@ -9890,12 +9915,12 @@ void run_panel_picture(const std::wstring& dll) {
   std::string why_let;
   const bool let_drawn = halves(kGround, kGround, why_let);
   check(forgot == GRACEUI_OK && gone.size() == 1 && gone[0].picture_status == GRACEUI_PICTURE_GONE && forgot_drawn &&
-            !file_there(picture_file(folder, "p.one", L".panel")) &&
-            !file_there(picture_file(folder, "p.one", L".jpg")) && let_go == GRACEUI_OK && let == texture &&
+            forgot_files && still == GRACEUI_PICTURE_NOT_THERE && let_go == GRACEUI_OK && let == texture &&
             untold.empty() && let_drawn && grace.state().panel_pictures_drawn == 0,
         "panel picture: forgotten, and let go",
-        "forget %u, %zu words (status %u), the panel %s; let go %u, %zu words, the panel %s; %u drawn", forgot,
-        gone.size(), gone.empty() ? 0u : gone[0].picture_status, why.c_str(), let_go, untold.size(), why_let.c_str(),
+        "forget %u, %zu words (status %u), the panel %s; a file left of it %u; let go %u, %zu words, the panel %s; %u "
+        "drawn",
+        forgot, gone.size(), gone.empty() ? 0u : gone[0].picture_status, why.c_str(), still, let_go, untold.size(), why_let.c_str(),
         grace.state().panel_pictures_drawn);
 
   // 5. Refused: a key or a side that is not valid, null arguments, a mod built before ABI 1.23, and a list of another

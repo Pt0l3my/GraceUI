@@ -217,7 +217,9 @@ bool folder_of(std::string_view id, std::filesystem::path& out) {
   return true;
 }
 
-// A mod's store as its folder holds it: each key's files' sizes together.
+// A mod's store as its folder holds it: each key's files' sizes together. A picture is its JPEG: what lies there without
+// one (a part left by a process that ended while it wrote, a file that could not be deleted when its picture was let go)
+// is no picture, and is deleted. Under g_files_lock, so that no part being written is taken for one left.
 pic::Store read_store(std::string_view id) {
   pic::Store store;
   std::filesystem::path folder;
@@ -226,6 +228,8 @@ pic::Store read_store(std::string_view id) {
     return store;
   }
   std::map<std::string, std::uint64_t, std::less<>> sizes;
+  std::set<std::string, std::less<>> pictures;           // the keys whose JPEG is there
+  std::vector<std::pair<std::string, std::filesystem::path>> strays;  // a key's other files, and parts (of no key)
   for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
     std::error_code entry;  // an entry's own: one gone mid-scan is skipped, never counted as 2^64 - 1 bytes
     if (!it->is_regular_file(entry)) {
@@ -241,14 +245,26 @@ pic::Store read_store(std::string_view id) {
       name.push_back(static_cast<char>(c));
     }
     std::string_view key = name;
-    if (key.size() > 4 && key.substr(key.size() - 4) == ".jpg") {
+    const bool part = key.ends_with(".part");
+    if (part) {
+      key.remove_suffix(5);
+    }
+    const bool jpeg = key.ends_with(".jpg");
+    if (jpeg) {
       key.remove_suffix(4);
-    } else if (key.size() > 6 && (key.substr(key.size() - 6) == ".thumb" || key.substr(key.size() - 6) == ".panel")) {
+    } else if (key.ends_with(".thumb") || key.ends_with(".panel")) {
       key.remove_suffix(6);
     } else {
-      continue;  // a part being written, or not GraceUI's
+      continue;  // not GraceUI's
     }
-    if (pic::valid_key(key)) {
+    if (pic::valid_key(key) && part) {
+      strays.emplace_back(std::string(), it->path());
+    } else if (pic::valid_key(key)) {
+      if (jpeg) {
+        pictures.emplace(key);
+      } else {
+        strays.emplace_back(std::string(key), it->path());
+      }
       const std::uintmax_t size = it->file_size(entry);
       if (!entry) {
         sizes[std::string(key)] += size;
@@ -256,19 +272,32 @@ pic::Store read_store(std::string_view id) {
     }
   }
   for (const auto& [key, bytes] : sizes) {
-    store.put(key, bytes);
+    if (pictures.find(key) != pictures.end()) {
+      store.put(key, bytes);
+    }
+  }
+  for (const auto& [key, path] : strays) {
+    if (pictures.find(key) == pictures.end()) {
+      std::error_code ignored;
+      std::filesystem::remove(path, ignored);
+    }
   }
   return store;
 }
 
 // The mod's store, read at its first use: outside the lock (it reads the disk), then kept unless another thread kept
-// one meanwhile. Call without g_lock held.
+// one meanwhile. Call with neither g_lock nor g_files_lock held.
 void ensure_store(std::string_view id) {
-  {
+  const auto read = [id] {
     const Locked locked;
-    if (mods().stores.find(id) != mods().stores.end()) {
-      return;
-    }
+    return mods().stores.find(id) != mods().stores.end();
+  };
+  if (read()) {
+    return;
+  }
+  const Files files;
+  if (read()) {
+    return;  // another thread read it while this one waited
   }
   pic::Store store = read_store(id);
   const Locked locked;
@@ -706,23 +735,22 @@ bool keep(const pic::Image& picture) {
   std::filesystem::path panel_part = panel_file;
   panel_part += L".part";
   std::error_code ignored;
+  std::error_code held;
+  ensure_store(id);
   const Files files;  // a forget of this key waits until the store counts it, and deletes it then (D378)
-  // Every part written before any is moved: a key's files are its new picture's, or its earlier one's, or gone with the
-  // key from the store, never a picture with another's thumbnail or panel's pixels.
+  // Every part written before any is moved, and the earlier picture's pixels for panels gone before its JPEG is
+  // replaced: a key's files are its new picture's, or its earlier one's, or gone with the key from the store, never a
+  // picture with another's thumbnail or pixels, even if the process ends in the middle.
   if (error || !write_part(jpg_part, jpeg) || !write_part(thumb_part, thumb) ||
-      (for_panel && !write_part(panel_part, panel)) || !move_into(jpg_part, jpg)) {
+      (for_panel && !write_part(panel_part, panel)) || (std::filesystem::remove(panel_file, held), held) ||
+      !move_into(jpg_part, jpg)) {
     std::filesystem::remove(jpg_part, ignored);
     std::filesystem::remove(thumb_part, ignored);
     std::filesystem::remove(panel_part, ignored);
     log_line("a picture of %s's could not be written to GraceUI's store", id.c_str());
     return false;
   }
-  ensure_store(id);
-  std::error_code kept_open;
-  if (!for_panel) {
-    std::filesystem::remove(panel_file, kept_open);  // the earlier picture's pixels, if it had them
-  }
-  if (kept_open || !move_into(thumb_part, thumb_file) || (for_panel && !move_into(panel_part, panel_file))) {
+  if (!move_into(thumb_part, thumb_file) || (for_panel && !move_into(panel_part, panel_file))) {
     std::filesystem::remove(thumb_part, ignored);
     std::filesystem::remove(panel_part, ignored);
     std::filesystem::remove(jpg, ignored);
@@ -1272,11 +1300,24 @@ void serve_shown() {
       }
     }
     const bool is_off = off(job.id);
-    pic::Image picture;
     Handing made;
-    if (!is_off && read_own(job.id, job.key, ".panel", pic::kPanelFileMax, pic::decode_panel, picture)) {
-      picture = pic::scaled(picture, job.side);
-      made = Handing{job.slot, job.serial, picture.width, picture.height, pic::to_rgba(picture)};
+    try {
+      // The store says which pictures there are, never the folder alone: a file that could not be deleted when its
+      // picture was forgotten or replaced is none.
+      ensure_store(job.id);
+      bool there = false;
+      {
+        const Locked locked;
+        there = mods().stores[job.id].has(job.key);
+      }
+      pic::Image picture;
+      if (there && !is_off && read_own(job.id, job.key, ".panel", pic::kPanelFileMax, pic::decode_panel, picture)) {
+        picture = pic::scaled(picture, job.side);
+        handing().reserve(pic::kShownSlots);
+        made = Handing{job.slot, job.serial, picture.width, picture.height, pic::to_rgba(picture)};
+      }
+    } catch (...) {
+      made.pixels.clear();  // no memory for it: not there, and its mod is told so
     }
     std::uint64_t mod = 0;
     bool coming = false;

@@ -87,7 +87,8 @@ D371). A key you have not captured, or have forgotten, shows the node's body: no
 ## In your own panels
 
 From GraceUI 0.2.161 (ABI 1.23, cap `panel-picture`, D434), a mod may draw one of its kept pictures in its own panels
-and windows, one at a time. Keep it for that, with a flag on its capture:
+and windows, one at a time. Check the cap first: an older GraceUI refuses the flag, and its table has no
+`show_picture`. Keep the picture for it with a flag on its capture:
 
 ```c
 request.flags = GRACEUI_CAPTURE_PANEL;  /* with GRACEUI_CAPTURE_CROP too for a crop */
@@ -112,7 +113,7 @@ your lists may name it from then on: a command with it draws nothing until the p
 | `picture_status` | Means |
 |---|---|
 | `GRACEUI_PICTURE_READY` | It is drawn from now; `picture_width` and `picture_height` give the texture's size |
-| `GRACEUI_PICTURE_NOT_THERE` | No such picture, one kept without the flag, or its file is not whole |
+| `GRACEUI_PICTURE_NOT_THERE` | No such picture, one kept without the flag, its file is not whole, or the graphics device refused its texture |
 | `GRACEUI_PICTURE_OFF` | The player turned the mod's pictures off |
 | `GRACEUI_PICTURE_GONE` | It was ready and is drawn no more: you forgot it, or the player turned the mod's pictures off |
 

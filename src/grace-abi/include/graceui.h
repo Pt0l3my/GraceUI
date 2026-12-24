@@ -815,11 +815,12 @@ typedef struct GraceUiEvent {
 /* How show_picture went (GraceUiEvent.picture_status, ABI 1.23, D434). A newer ask's word alone is told, and nothing is
  * told of a picture the mod let go. */
 #define GRACEUI_PICTURE_READY 1u     /* drawn from now wherever the mod's lists name its texture */
-#define GRACEUI_PICTURE_NOT_THERE 2u /* no picture of that key, one kept without GRACEUI_CAPTURE_PANEL, or its file not
-                                        whole */
+#define GRACEUI_PICTURE_NOT_THERE 2u /* no picture of that key, one kept without GRACEUI_CAPTURE_PANEL, its file not
+                                        whole, or its texture refused by the graphics device */
 #define GRACEUI_PICTURE_OFF 3u       /* the player turned the mod's pictures off on GraceUI's Mods page */
 #define GRACEUI_PICTURE_GONE 4u      /* it was ready, and is drawn no more: forgotten (forget_pictures), or the player
-                                        turned the mod's pictures off */
+                                        turned the mod's pictures off. (GraceUI's drawing off for the session answers
+                                        GRACEUI_INACTIVE to every call, as ever) */
 
 /* ---- Pictures (ABI 1.17, D369; proposal 0021 §3): a capture of the game's frame, or a crop of it, as it was before
  * GraceUI's own overlay drew (no menu, panel, notice or chat box in it), kept in GraceUI's store,
