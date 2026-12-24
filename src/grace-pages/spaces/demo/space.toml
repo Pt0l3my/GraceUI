@@ -342,6 +342,7 @@ key = "lantern.keeper"
 type = "text"
 default = "The north keeper"
 label = "Keeper's name"
+example = "Ada Wickward"  # faint while the field is empty (1.38, D448)
 help = "The name the log gives the keeper."
 synonyms = ["name", "keeper"]
 home = "demo.behaviour"

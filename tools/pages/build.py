@@ -95,7 +95,7 @@ AVAILABILITY = re.compile(r"live|later|inert|check:[a-z0-9._-]{1,48}|version:\d+
 PAGE_FIELDS = ("id", "category", "name", "description", "help", "related", "increment", "tag", "actions", "tabs",
                "sections", "master", "live", "scoped", "browser_only", "shown_with", "gate", "ribbon", "pc_only", "flow")
 SETTING_FIELDS = ("key", "type", "default", "min", "max", "step", "unit", "choices", "choices_from", "third", "label", "help", "synonyms",
-                  "home", "effect", "availability", "locked", "sensitive", "with")
+                  "home", "effect", "availability", "locked", "sensitive", "with", "example")
 
 
 class PagesError(Exception):
@@ -902,6 +902,10 @@ def lint(space_pages, description, fixtures, known_spaces):
         lint_setting(space, s, failures)
         if "with" in s:
             lint_with(space, s, settings, failures)
+        if "example" in s and (s["type"] != "text" or "choices_from" in s or not 1 <= len(s["example"]) <= 60 or
+                               "\n" in s["example"]):
+            failures.append(f"{space}: setting {key}: an example is on a text setting that is no picker, one line of 1 to 60 "
+                            "characters (D448)")
         source = s.get("choices_from")
         if source is not None and (s["type"] != "text" or "choices" in s or source not in topics or
                                    topics[source]["shape"] != "state" or source in ("settings", SPACE_STATE) or

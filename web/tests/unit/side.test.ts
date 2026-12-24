@@ -2,7 +2,7 @@
 // What stands beside what (protocol 1.35, D425, D426), as grace-view's view_tests.cpp has it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placed, rowsOf } from "../../src/model/side.ts";
+import { pairWords, placed, rowsOf } from "../../src/model/side.ts";
 import type { PageSection, Setting } from "../../src/protocol.ts";
 
 test("a setting stands on the row of the switch right before it that its `with` names, and nowhere else (D425)", () => {
@@ -26,6 +26,22 @@ test("a setting stands on the row of the switch right before it that its `with` 
     settings.gap = { ...gap, ...change } as Partial<Setting>;
     assert.equal(rows("bell", "gap").length === 1, stands, JSON.stringify(change));
   }
+});
+
+test("paired pickers' boxes share what their block's longest words leave: a switch's pair and a row alone say none (D447)", () => {
+  const pick = (label: string, more: Partial<Setting> = {}): Partial<Setting> =>
+    ({ type: "text", choices_from: "topic", availability: "live", effect: "now", home: "here", label, ...more });
+  const settings: { [key: string]: Partial<Setting> } = {
+    talk: pick("Talk"), talk_model: pick("Talk: model", { with: { key: "talk", label: "Model" } }),
+    letters: pick("Long letters"), letters_hand: pick("Letters: hand", { with: { key: "letters", label: "Hand" } }),
+    alone: pick("A list on a row of its own"), bell: { type: "bool", home: "here", label: "The bell of the harbour" },
+    gap: { type: "duration_s", home: "here", availability: "live", effect: "now", with: { key: "bell", label: "Every night" } },
+  };
+  const of = (key: string) => settings[key] as Setting | undefined;
+  const words = (after: string, ...keys: string[]) => pairWords(rowsOf(keys, of), of, () => after);
+  assert.deepEqual(words("", "talk", "talk_model", "letters", "letters_hand", "alone", "bell", "gap"), { lead: 12, beside: 5 });
+  assert.deepEqual(words("  Lives in Here", "talk", "talk_model"), { lead: 19, beside: 5 });
+  assert.equal(words("", "alone", "bell", "gap"), null);
 });
 
 test("a picker stands on the row of the picker right before it that its `with` names, among shortcuts too (D444)", () => {

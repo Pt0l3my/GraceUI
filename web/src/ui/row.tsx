@@ -283,7 +283,7 @@ function TextControl({ s, space, shown, labelId, helpId, disabled }: ControlProp
     setDraft(null);
   };
   return (
-    <input type="text" class="field" value={value} spellcheck={false} autocomplete="off" aria-labelledby={labelId}
+    <input type="text" class="field" value={value} placeholder={s.example} spellcheck={false} autocomplete="off" aria-labelledby={labelId}
            aria-describedby={helpId} disabled={disabled} data-control=""
            onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}
            onKeyDown={(e) => {
@@ -398,18 +398,37 @@ function choicesOf(data: TopicData | undefined): { value: string; label: string 
   return choices;
 }
 
-/** What a picker's row says while it has nothing to choose from: the space's own words if its topic has some (1.37,
- * D445), under the row at its whole width, as in game; nothing for a topic on its way but after a moment (D437). */
+/** What a picker says while it has nothing to choose from: the space's own words if its topic has some (1.37, D445). */
+function nothingWords(data: TopicData | undefined): string {
+  const own = data?.kind === "state" && typeof data.body.empty === "string" ? data.body.empty : "";
+  return own !== "" && [...own].length <= 120 ? own : "Nothing to choose from yet";
+}
+
+/** Those words under the row at its whole width, as in game, for a picker whose box has no room for them or has a value
+ * to show (the stylesheet leaves them out otherwise, D447); nothing for a topic on its way but after a moment (D437). */
 function NothingToChoose({ space, s }: { space: string; s: Setting }) {
   const data = useTopic(space, s.choices_from);
   if (choicesOf(data).length > 0) {
     return null;
   }
-  const own = data?.kind === "state" && typeof data.body.empty === "string" ? data.body.empty : "";
-  const words = own !== "" && [...own].length <= 120 ? own : "Nothing to choose from yet";
+  const words = nothingWords(data);
   return (
     <p id={domId("none", space, s.key)} class={data === undefined ? "row__none row__none--yet" : "row__none"}>{words}</p>
   );
+}
+
+let ruler: CanvasRenderingContext2D | null = null;
+
+/** Whether `words` fit on a line in `el`'s box, in its own face. */
+function fitsIn(el: HTMLElement, words: string): boolean {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (ruler === null) {
+    return false;
+  }
+  const style = getComputedStyle(el);
+  ruler.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  return ruler.measureText(words).width + 4 <= room;  // and a select's own inset
 }
 
 // A picker (D193): a text setting whose choices the space publishes on a topic. The value stays shown even when the list
@@ -417,15 +436,36 @@ function NothingToChoose({ space, s }: { space: string; s: Setting }) {
 // choices to come. The space checks that a value is one of its choices (invariant 3).
 function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlProps) {
   const session = useSession();
-  const choices = choicesOf(useTopic(space, s.choices_from));
+  const data = useTopic(space, s.choices_from);
+  const choices = choicesOf(data);
   const value = typeof shown === "string" ? shown : "";
   // A default that is none of the choices (an empty one: the space's own, D199) is offered first, as "Default".
   const ownDefault = s.default === "";
   const none = choices.length === 0;
   const listed = (ownDefault && value === "") || choices.some((c) => c.value === value);
+  // With nothing chosen and nothing to choose, "Default" says nothing: its topic's words stand in the box, where they
+  // have the room (D447).
+  const box = useRef<HTMLSelectElement>(null);
+  const words = none && value === "" && data !== undefined ? nothingWords(data) : null;
+  const [says, setSays] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (words === null || el === null) {
+      setSays(false);
+      return undefined;
+    }
+    const look = () => setSays(fitsIn(el, words));
+    look();
+    const observer = new ResizeObserver(look);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [words]);
+  const inside = says && words !== null;
   return (
-    <select class={none ? "field picker picker--empty" : "field picker"} value={value} aria-labelledby={labelId}
-            aria-describedby={none ? `${domId("none", space, s.key)} ${helpId}` : helpId} disabled={disabled}
+    <select ref={box} class={none ? "field picker picker--empty" : "field picker"} value={value}
+            aria-labelledby={labelId} title={choices.find((c) => c.value === value)?.label ?? (value || undefined)}
+            data-says={inside ? (ownDefault ? "Default" : "") : undefined}
+            aria-describedby={none && !inside ? `${domId("none", space, s.key)} ${helpId}` : helpId} disabled={disabled}
             data-control=""
             onChange={(e) => {
               const next = (e.currentTarget as HTMLSelectElement).value;
@@ -433,7 +473,7 @@ function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlPr
                 session.set(space, s.key, next);
               }
             }}>
-      {(none ? value === "" : ownDefault) && <option value="">{ownDefault ? "Default" : ""}</option>}
+      {(none ? value === "" : ownDefault) && <option value="">{inside ? words : ownDefault ? "Default" : ""}</option>}
       {!listed && value !== "" && <option value={value}>{value}</option>}
       {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
     </select>

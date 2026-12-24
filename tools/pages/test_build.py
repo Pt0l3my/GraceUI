@@ -425,6 +425,11 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         setting(desc, "lantern.keeper")["choices_from"] = "lantern.oils"
         self.assertEqual([f for f in failures(sp, desc, fx) if "choices_from" in f], [])
+        for key, example in (("lantern.keeper", ""), ("lantern.keeper", "two\nlines"), ("lantern.oil_kind", "Tallow"),
+                             ("lantern.wicks", "3")):
+            sp, desc, fx = demo()
+            setting(desc, key)["example"] = example
+            self.expect("an example is on a text setting that is no picker, one line of 1 to 60 characters (D448)", sp, desc, fx)
         sp, desc, fx = demo()
         setting(desc, "lantern.wicks")["choices_from"] = "lantern.oils"
         self.expect("choices_from is on a text setting", sp, desc, fx)
@@ -1252,9 +1257,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
-            "demo: pages[demo.keepers].sections[hire].blocks[1].fields[name].example: example arrived in protocol 1.37, "
-            "after this page data's minor 23; build with --minor 37 or more, or leave it out, so that an older GraceUI "
-            "refuses the pages rather than lose it (D331, D264)",
+            "demo: settings.settings[9].example: example arrived in protocol 1.38, after this page data's minor 23; build "
+            "with --minor 38 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose it "
+            "(D331, D264)",
             "demo: pages[demo.keepers].sections[order].shown_with: shown_with arrived in protocol 1.37, after this page "
             "data's minor 23; build with --minor 37 or more, or leave it out, so that an older GraceUI refuses the pages "
             "rather than lose it (D331, D264)",

@@ -26,8 +26,9 @@ export async function readStructure(page: PwPage, space: string): Promise<{ fram
       if (control.querySelector(".badge--later")) {
         return "Later version";
       }
-      if (control.querySelector(".picker--empty")) {
-        return words(control.querySelector(".picker--empty"));  // its row's words on it are a state
+      const none = control.querySelector(".picker--empty");
+      if (none) {
+        return none.getAttribute("data-says") ?? words(none);  // the words on it, in its box or its row, are a state (D447)
       }
       const sw = control.querySelector<HTMLElement>("[role=switch]");
       if (sw) {

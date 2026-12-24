@@ -3491,3 +3491,23 @@ use them; the page data's `minor` is 37 with `shown_with` on a section, `with` o
   address is read whole.
 - **A picker's help** no longer ends "Default: Default." where its default is empty (ESG21): your help says it, or nothing
   does (D198). Alike in both views.
+
+## 198. Your new Models and servers, read in both views, and a setting's example (2026-12-24, D446 to D449; 0.2.166)
+
+Protocol 1.38, ABI 1.23 unchanged. Read from `feat/support` at 6545a4c8 and `wip/title` at 51028377, over the title, world
+and starting states: in game at 1920 × 1080 and 1280 × 800, in the browser from 390 to 1920 px.
+
+- **`example` on a text setting** (your ESG22; page data's `minor` 38): one line of 1 to 60 characters, faint while the
+  field is empty, never sent; for `slots.<job>.model`, the title the job has while its field is empty. Not on a picker.
+
+The rest asks nothing of a page:
+
+- **"How it stands" stays on a Steam Deck.** The table of services lost it and "Models" to the drawer there, though its
+  first column stood mostly empty. A first column now gives way to the others before one of them goes (D446).
+- **Before a key is set** each job showed "Default" and your sentence under it. The sentence now stands in the box, in
+  place of "Default" (D447), up to about 30 characters; a longer one stands under its row as before. Yours fits.
+- **A key that is set or refused has a Change button in the browser**, as in game, and its field opens on a line under
+  the row (D449): at 1280 px each service has its state and its models in one line.
+- **In the browser** paired lists are as wide as the row allows, and a long name ends in an ellipsis with the whole in its
+  title; a table whose buttons squeeze a cell over two lines moves its last column into the drawer.
+- **NPC types before any content is loaded**: the page's body named a tab that was not drawn, for a screen reader.

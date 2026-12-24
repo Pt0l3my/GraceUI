@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 37;
-inline constexpr std::string_view kProtocolVersion = "1.37";
+inline constexpr std::uint32_t kProtocolMinor = 38;
+inline constexpr std::string_view kProtocolVersion = "1.38";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -308,6 +308,7 @@ struct Setting {
   bool locked{};
   std::optional<bool> sensitive{};
   std::optional<SettingWith> with{};
+  std::optional<std::string> example{};
   bool operator==(const Setting&) const = default;
 };
 bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& e);

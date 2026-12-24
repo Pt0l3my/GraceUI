@@ -37,7 +37,7 @@ import { PagingFoot, PagingTop, pagedWords, useOwnChoices, usePaged, useScope } 
 import { filters, gatesOpened, openGate } from "./view-state.ts";
 import { railOrder } from "../model/layout.ts";
 import { FRESH, grouped } from "../model/filter.ts";
-import { picks, placed, rowsOf } from "../model/side.ts";
+import { pairWords, picks, placed, rowsOf } from "../model/side.ts";
 import { DocumentBlock } from "./document.tsx";
 import { FlowButtons, FlowSteps } from "./flow.tsx";
 import { flowStep } from "../model/flow.ts";
@@ -159,20 +159,36 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
         ? <div class="block block--upload" key={`u${i}`}><UploadBlock space={space} block={block} /></div>
         : block.kind === "document"
         ? <div class="block block--document" key={`d${i}`}><DocumentBlock space={space} block={block} /></div>
+        : <RowsBlock key={`r${i}`} space={space} keys={block.keys ?? []} shortcuts={block.kind === "shortcuts"} />)}
+    </>
+  );
+}
+
+/** A block of settings, or of shortcuts to them, a row each, but for one that stands on another's (D425, D444). */
+function RowsBlock({ space, keys, shortcuts }: { space: string; keys: string[]; shortcuts: boolean }) {
+  const session = useSession();
+  const inFlow = useContext(FlowContext);
+  const settingOf = (key: string) => session.setting(space, key);
+  const rows = rowsOf(keys, settingOf, shortcuts);
+  const pages = session.space(space)?.pages.value;
+  const words = pairWords(rows, settingOf, (s) => (
+    shortcuts && !inFlow ? `  Lives in ${pages ? pageById(pages, s.home)?.name ?? "" : ""}` : ""));
+  const block = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {  // CSSOM, which the CSP allows (no inline style)
+    block.current?.style.setProperty("--lead", String(words?.lead ?? 0));
+    block.current?.style.setProperty("--beside", String(words?.beside ?? 0));
+  }, [words?.lead, words?.beside]);
+  return (
+    <div ref={block} class="block block--rows">
+      {rows.map(({ key, beside }) => beside === undefined
+        ? <SettingRow key={key} space={space} settingKey={key} shortcut={shortcuts} />
         : (
-          <div class="block block--rows" key={`r${i}`}>
-            {rowsOf(block.keys ?? [], (key) => session.setting(space, key), block.kind === "shortcuts")
-              .map(({ key, beside }) => beside === undefined
-                ? <SettingRow key={key} space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
-                : (
-                  <div class={picks(session.setting(space, key)) ? "row-pair row-pair--pickers" : "row-pair"} key={key}>
-                    <SettingRow space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
-                    <SettingRow space={space} settingKey={beside} shortcut={block.kind === "shortcuts"} beside />
-                  </div>
-                ))}
+          <div class={picks(settingOf(key)) ? "row-pair row-pair--pickers" : "row-pair"} key={key}>
+            <SettingRow space={space} settingKey={key} shortcut={shortcuts} />
+            <SettingRow space={space} settingKey={beside} shortcut={shortcuts} beside />
           </div>
         ))}
-    </>
+    </div>
   );
 }
 
@@ -740,6 +756,8 @@ export function PageView() {
   const card = (section: PageSection) =>
     waits(section) ? null : <SectionCard key={`${page.id}/${section.id}`} space={space} page={page} section={section} />;
   const tabs = tabsNow.there.map((i) => ({ i, tab: page.tabs![i]! }));  // none of a flow's: its steps are its space's
+  // Its tabs are drawn: one alone is no choice (D423), and a list page has them with a row chosen.
+  const choice = tabs.length > 1 && (!master || current !== null);
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
@@ -827,7 +845,7 @@ export function PageView() {
       <FollowContext.Provider value={follow}>
       <ScopeContext.Provider value={scoped ? { id: scopeIn, ready: scope.come } : null}>
       <MapChoiceContext.Provider value={mapChoice}>
-      {(!master || current !== null) && tabs.length > 1 && (  // one tab alone is no choice (D423)
+      {choice && (
         <div class="tabs" role="tablist" aria-label={page.name}>
           {tabs.map(({ tab, i }, at) => (
             <button type="button" role="tab" key={tab.id} id={domId("tab", space, page.id, tab.id)} class="tab"
@@ -849,8 +867,8 @@ export function PageView() {
         </div>
       )}
       {page.flow && <FlowSteps page={page} body={flowBody} step={step} />}
-      <div class="page__body" id={panelId} data-waits={sectionsWait ? "" : undefined} role={tabs.length > 1 ? "tabpanel" : undefined}
-           aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, page.tabs?.[step]?.id ?? "") : undefined}>
+      <div class="page__body" id={panelId} data-waits={sectionsWait ? "" : undefined} role={choice ? "tabpanel" : undefined}
+           aria-labelledby={choice ? domId("tab", space, page.id, page.tabs?.[step]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
           placed(sections).map((place) => "section" in place
             ? card(place.section)

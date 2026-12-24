@@ -17,7 +17,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `min`, `max`, `step` | A number's bounds and step, each of at most four decimals; numbers alone have them |
 | `unit` | A number's unit after its value, at most 16 characters ("s", "%") |
 | `choices` | A choice's `{value, label}`, two or more, its default one of them |
-| `choices_from` | A text setting's picker: a state topic of the space's whose body is `{choices: [{value, label}]}` (1.2). While it has none, its `empty` is said, 1 to 120 characters of your own on what to do about it, or else "Nothing to choose from yet" (0.2.165, D445) |
+| `choices_from` | A text setting's picker: a state topic of the space's whose body is `{choices: [{value, label}]}` (1.2). While it has none, its `empty` is said, 1 to 120 characters of your own on what to do about it, or else "Nothing to choose from yet" (0.2.165, D445): in the box itself while nothing is chosen and the words fit it, so keep them under 30 characters or so (0.2.166, D447) |
 | `third` | A tri-state's third value: `auto` (the space decides at the moment) or `inherit` (taken from a chain the space resolves) |
 | `label`, `help` | Its row's label (at most 128) and its help, which ends with the default as the view words it |
 | `synonyms` | Other words search finds it by |
@@ -27,6 +27,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `locked` | It does not change in this version |
 | `sensitive` | It is set or reset from this PC alone, never from a paired device (1.8) |
 | `with` | A number's or a picker's: `{key, label}`, the setting on whose row it stands, and its own words there, at most 24 characters, such as "Every" (1.35, D425; a picker's 1.37, D444; below) |
+| `example` | A text setting's that is no picker: one line of 1 to 60 characters, faint while its field is empty, never its value and never sent (1.38, D448) |
 
 **A number on its switch's row** (1.35, D425). Where one switch turns a thing on and a number says how often, or how much,
 give the number `with`. The two are one row then: the switch's label and the switch, and at the right the number under

@@ -59,6 +59,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.35 | 0.2.158 | D425 to D427 | A number on its switch's row (a setting's `with`); sections in two columns (`column`); the `transcript` component |
 | 1.36 | 0.2.159 | D429 to D432 | What a family follows (`of`: the row, the scope or both); a scoped list's plain one while no scope is in view (`master.unscoped`); a tab there while a topic has something for it (`shown_with`) |
 | 1.37 | 0.2.165 | D443 to D445 | A section there while a topic has something for it (`shown_with`), in a flow's step too; a picker on another picker's row (`with`); a picker's own words for no choices (`empty`); a form field's `example` |
+| 1.38 | 0.2.166 | D448 | A text setting's `example` |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI

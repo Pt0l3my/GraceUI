@@ -642,6 +642,15 @@ bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& 
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "example", false, path, e)) {
+    const std::string p = path.empty() ? std::string("example") : path + ".example";
+    out.example.emplace();
+    if (!read_string(*v, 60, *out.example, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -685,6 +694,9 @@ Json encode(const Setting& in) {
   }
   if (in.with) {
     out["with"] = encode(*in.with);
+  }
+  if (in.example) {
+    out["example"] = Json(*in.example);
   }
   return out;
 }
