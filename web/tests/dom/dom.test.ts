@@ -1870,6 +1870,49 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("what is typed into a form stays for its own page until the space takes it, and a refusal stays with its " +
+       "visit (D438)", async () => {
+    // Two pages whose sections and forms have the same names, as EldenNet's First light and Providers have.
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    const at = (id: string) => demo.pages.pages.find((p) => p.id === id)!;
+    const hire = structuredClone(at("demo.keepers").sections!.find((s) => s.id === "hire")!);
+    at("demo.behaviour").tabs![0]!.sections.push(hire);
+    const { page, close } = await fresh([space("graceui"), demo]);
+    const name = page.locator(".form input").first();
+    const send = page.locator("[data-form='keepers.hire']");
+    const sent = () => host.received.filter((f) => f.t === "cmd" && f.name === "keepers.hire").length;
+    try {
+      await openFromRail(page, "demo", "demo.keepers");
+      await name.fill("Orla Venn");
+      await openFromRail(page, "demo", "demo.behaviour");
+      assert.equal(await name.inputValue(), "");
+      await name.fill("Wren Halloway");
+      await openFromRail(page, "demo", "demo.keepers");
+      assert.equal(await name.inputValue(), "Orla Venn");
+      host.refuse.set("keepers.hire", "invalid_value");
+      await send.click();
+      await page.locator(".form .row__refusal").waitFor();
+      await openFromRail(page, "demo", "demo.behaviour");
+      assert.equal(await page.locator(".row__refusal").count(), 0);
+      await openFromRail(page, "demo", "demo.keepers");
+      assert.equal(await page.locator(".row__refusal").count(), 0);
+      assert.equal(await name.inputValue(), "Orla Venn");
+      host.refuse.delete("keepers.hire");
+      const before = sent();
+      await send.click();
+      await page.waitForFunction(() => document.querySelector<HTMLInputElement>(".form input")?.value === "");
+      assert.equal(sent(), before + 1);
+      await openFromRail(page, "demo", "demo.behaviour");
+      assert.equal(await name.inputValue(), "Wren Halloway");
+      const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+      assert.equal(stored.includes("Halloway"), false);
+    } finally {
+      host.refuse.delete("keepers.hire");
+      await close();
+    }
+  });
+
   test("focus on what goes for a moment is back on it once it is here, unless the player has moved on (D430 to D432)",
        async () => {
     const demo = space("demo");
@@ -1970,6 +2013,66 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       host.release("demo", "lantern.folk_all");
       await page.locator(".master__row[data-key='sib'][aria-selected=true]").waitFor();
       await until(await page.locator(".master__row[data-key='sib']").evaluate((e) => (e as HTMLElement).dataset.focus ?? e.tagName));
+    } finally {
+      await close();
+    }
+  });
+
+  test("neither Restore nor Reset where nothing is saved, and focus on Save when they go (D436)", async () => {
+    const demo = space("demo");
+    const note = (demo.topics ?? {})["lantern.note/harbour-mouth"] as JsonObject;
+    const { page, close } = await fresh([space("graceui"), demo]);
+    const parts = () => page.locator("[data-editor-part]").evaluateAll((all) =>
+      all.map((b) => (b as HTMLElement).dataset.editorPart).filter((p) => ["save", "check", "restore", "reset"].includes(p!)));
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await page.locator("[role=tab]", { hasText: "Your notes" }).click();
+      await page.locator("[data-editor-part=reset]").focus();
+      assert.deepEqual(await parts(), ["save", "check", "restore", "reset"]);
+      // The player's file gone, by their own press or another's: the two buttons go, and focus stays in the bar.
+      host.push("demo", "lantern.note/harbour-mouth", { ...note, saved: false });
+      await page.locator("[data-editor-part=reset]").waitFor({ state: "detached" });
+      assert.deepEqual(await parts(), ["save", "check"]);
+      assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.editorPart), "save");
+      // Something typed can be let go of all the same.
+      await page.locator(".editor input.field").first().fill("Another name");
+      await page.locator("[data-editor-part=reset]").waitFor();
+      assert.deepEqual(await parts(), ["save", "check", "reset"]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a page says nothing of what is on its way for a moment, and then does (D437)", async () => {
+    const demo = space("demo");
+    const topics = { ...demo.topics } as { [topic: string]: JsonObject };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }]);
+    const seen = () => page.locator("main .empty__line").evaluateAll((all) =>
+      all.filter((e) => getComputedStyle(e).visibility === "visible" && /Nothing to show/.test(e.textContent!)).length);
+    try {
+      await page.evaluate(() => {
+        // Every "Nothing to show." drawn visible at a frame's end, from now on.
+        const w = window as unknown as { __said: number };
+        w.__said = 0;
+        const look = () => {
+          w.__said += [...document.querySelectorAll("main .empty__line")].filter((e) =>
+            getComputedStyle(e).visibility === "visible" && /Nothing to show/.test(e.textContent!)).length;
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      for (const [category, id] of [["records", "demo.log"], ["lanterns", "demo.overview"], ["lanterns", "demo.keepers"],
+                                    ["lanterns", "demo.overview"]] as const) {
+        await openFromRail(page, category, id);
+        await page.waitForTimeout(400);
+      }
+      assert.equal(await page.evaluate(() => (window as unknown as { __said: number }).__said), 0);
+      // One that does not come: said, after the moment.
+      await openFromRail(page, "lanterns", "demo.keepers");
+      host.hold("demo", "lantern.status");
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.waitForTimeout(500);
+      assert.ok(await seen() > 0);
     } finally {
       await close();
     }

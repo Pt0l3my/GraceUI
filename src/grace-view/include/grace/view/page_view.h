@@ -173,8 +173,9 @@ class PageView {
   // where the wheel left it until a key moves focus; a move changes only what is hovered. Hover tints are drawn only
   // while the pointer is over the menu.
   Action pointer(const Pointer& pointer);
-  // A command the space refused: the reason, in words, under its control, focus back on it (§5.7).
-  void refused(std::string_view key, std::string_view reason);
+  // A command the space refused: the reason, in words, under its control, focus back on it (§5.7), or nothing where the
+  // page it was pressed on has been left (of_page).
+  void refused(std::string_view where, std::string_view reason);
 
   // ---- Capture (G37, D209). A row action that captures (protocol 1.4), or a key's setting (hotkeys.menu), opens a
   // small modal over the page. A key capture waits for the next key press, which the host gives by its name with its
@@ -231,7 +232,10 @@ class PageView {
   // So with a page's scope, its list or its tabs' topics on their way, waited for a moment (D431, D432).
   bool timed() const noexcept {
     return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
-           scope_due_ != 0 || list_due_ != 0;
+           scope_due_ != 0 || list_due_ != 0 ||
+           std::any_of(unsaid_.begin(), unsaid_.end(), [&](const auto& t) {
+             return t.second != 0 && topics_.find(t.first) == topics_.end();
+           });
   }
   // When the first of them ends, on tick()'s clock: so that the host wakes then (D274); 0 with none.
   std::int64_t next_due() const noexcept;
@@ -319,6 +323,9 @@ class PageView {
   // report's Save its words under it (D263); a flow's button takes presses again, Done opening the flow's next page,
   // and an action that opens a page opens it if the page that sent it is still open (D278).
   void accepted(std::string_view where, std::string_view words = {});
+  // `where` with the page it was pressed on: a header's, a section's and a form's button, whose names another page of
+  // the space may use too (D438). Without a page, accepted() and refused() take the open one.
+  static std::string of_page(std::string_view id, std::string_view page);
   // A form field's text as the view holds it (tests).
   std::string form_value(std::string_view field) const;
 
@@ -661,6 +668,7 @@ class PageView {
     std::size_t offset = 0;                      // the first byte drawn, so that the caret stays in view
     const protocol::PageBlock* block = nullptr;  // a form's or a row secret's
     protocol::Json row_key;                      // a row secret's row
+    std::string page;                            // the page it began on
     std::string topic;                           // an editor's document's topic
     std::string editor_field;                    // an editor's field
     std::size_t item = static_cast<std::size_t>(-1);  // a list's item, or none
@@ -673,7 +681,7 @@ class PageView {
   void end_edit();  // the field gone, a masked one's text overwritten first
   void edited();    // after a change: a form field's or an editor's text kept, search's hits found again
   void editor_store();  // the edited editor text into its document's edits (or the draft's notes)
-  std::map<std::string, std::string, std::less<>> form_values_;  // a form field's text, by its focus id
+  std::map<std::string, std::string, std::less<>> form_values_;  // a form field's, by page and focus id
   std::map<std::string, FilterState, std::less<>> filters_;      // each filter bar's choices, by its key (D250)
   struct DocLink {
     std::string doc;
@@ -736,6 +744,8 @@ class PageView {
   bool on_master_row() const;
   std::map<std::string, std::vector<std::string>, std::less<>> running_;  // a slow command's senders, oldest first
   void note_running(const Action& action, const std::string& sender);
+  std::string sender_name(std::string_view element) const;  // with its page, where another page may use the name (D438)
+  std::pair<std::string_view, std::string_view> page_of(std::string_view where) const;  // the name, and its page
 
   // The editor block (D217).
   enum class EditorPart : std::uint8_t { save, check, reset, restore, reload, notes, draft, use_all, field, item, add,
@@ -918,6 +928,7 @@ class PageView {
   std::map<std::string, std::size_t, std::less<>> by_key_;
   protocol::Json values_ = protocol::Json::object();
   std::map<std::string, std::string, std::less<>> refusals_;
+  std::set<std::string, std::less<>> visit_refusals_;  // those of a form or a section, gone with the visit (D438)
   std::set<std::string, std::less<>> changed_;  // the space's own changed keys (D198)
   bool changed_known_ = false;
   std::map<std::string, protocol::InheritedValue, std::less<>> inherited_;
@@ -943,6 +954,10 @@ class PageView {
   std::int64_t tabs_due_ = 0;   // until when; 0: not waiting
   std::int64_t scope_due_ = 0;  // until when a scoped page's scope is waited for, before its plain list (D431)
   std::int64_t list_due_ = 0;   // until when a list on its way is waited for, before anything is said of it (D431)
+  // The topics drawn on the open page before they were published, each until when nothing is said of it; 0 once said.
+  std::map<std::string, std::int64_t, std::less<>> unsaid_;
+  bool unsaid(const std::string& topic);
+  void follow_edits();
   std::string list_wait_;       // its page and topic
   void settle_tabs();
   std::int64_t wait_from_now() const noexcept { return now_ms_ != 0 ? now_ms_ + kWithinMs : kFromNextTick; }
@@ -1119,6 +1134,7 @@ class PageView {
   // "quick", "capture" or "sheet", and the serial its fade in game goes by, counted up at each opening.
   std::string reveal_;
   std::uint64_t reveal_serial_ = 0;
+  std::uint64_t reveal_drawn_ = 0;  // the last one something was drawn for: what the lists carry
   void opened(std::string what) {
     reveal_ = std::move(what);
     ++reveal_serial_;

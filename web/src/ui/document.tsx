@@ -190,7 +190,7 @@ export function DocumentBlock({ space, block }: { space: string; block: PageBloc
     wanted.value = null;
   }, [body, want, space, page, doc]);
   if (body === undefined) {
-    return <p class="empty__line">Nothing to show.</p>;
+    return <p class={data === undefined ? "empty__line empty__line--yet" : "empty__line"}>Nothing to show.</p>;
   }
   if (view.error === "too_large") {
     return <p class="empty__line">This document is too large to show.</p>;

@@ -2739,6 +2739,17 @@ ol.doc__list {
   color: var(--ink-mute);
 }
 
+/* A topic on its way is here within a frame or two: "Nothing to show." for that long is a flicker at every opening. Its
+ * room is kept, and the words come after a moment, once, if nothing else has (D437). With no animations they are there
+ * at once. */
+.empty--yet, .empty__line--yet {
+  animation: grace-not-yet calc(var(--dur-open) + var(--dur-page)) step-end;
+}
+
+@keyframes grace-not-yet {
+  from { visibility: hidden; }
+}
+
 .empty__hint {
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);

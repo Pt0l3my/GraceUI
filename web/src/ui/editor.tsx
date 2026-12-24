@@ -5,7 +5,7 @@
 // messages show under their fields in its own words; a stale save shows the conflict and Reload; a draft shows beside
 // each field it fills. Prose is one paragraph: a line break typed or pasted is a space (G38 (3)). Every string is text,
 // never markup (D81).
-import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Json, JsonObject, PageBlock } from "../protocol.ts";
 import type { Answer } from "../transport/transport.ts";
 import { refusalWords } from "../model/session.ts";
@@ -350,6 +350,16 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
     return () => globalThis.removeEventListener("beforeunload", ask);
   }, [unsaved]);
   const ready = doc !== null;
+  // Neither Restore nor Reset where it would do nothing (D436): nothing saved, and for Reset nothing typed either. One
+  // that goes under the focus, as Reset does once it is done, leaves it on Save.
+  const canRestore = doc !== null && !doc.nothingSaved;
+  const canReset = doc !== null && (!doc.nothingSaved || unsaved);
+  const inBar = useRef(false);
+  useLayoutEffect(() => {
+    if (inBar.current && ready && (document.activeElement === null || document.activeElement === document.body)) {
+      document.querySelector<HTMLElement>(`.editor[data-editor="${CSS.escape(topic ?? "")}"] [data-editor-part=save]`)?.focus();
+    }
+  }, [canRestore, canReset]);
   useEffect(() => {
     if (refocus !== null && refocus === topic && ready) {
       setRefocus(null);
@@ -379,7 +389,7 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
   if (!doc) {
     return (
       <div class="empty">
-        <p class="empty__line">{data !== undefined && typeof block.props?.empty === "string" ? block.props.empty : "Nothing to show."}</p>
+        <p class={data === undefined ? "empty__line empty__line--yet" : "empty__line"}>{data !== undefined && typeof block.props?.empty === "string" ? block.props.empty : "Nothing to show."}</p>
       </div>
     );
   }
@@ -487,7 +497,8 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
           {doc.stateLine !== "" && <span class="editor__state-line">{doc.stateLine}</span>}
           {unsaved && <span class="editor__unsaved" role="status">Unsaved changes</span>}
         </div>
-        {editable && <div class="editor__actions">
+        {editable && <div class="editor__actions" onFocusCapture={() => { inBar.current = true; }}
+                          onBlurCapture={(e) => { inBar.current = e.relatedTarget === null; }}>
           <button type="button" class="button button--primary button--small" data-editor-part="save"
                   aria-disabled={inert || undefined}
                   data-focus={`editor:${stop}/save`}
@@ -497,13 +508,13 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
                     data-focus={`editor:${stop}/check`}
                     aria-disabled={inert || undefined} onClick={() => void check()}>{words("check", "Check")}</button>
           )}
-          {ed.restore && (
+          {ed.restore && canRestore && (
             <button type="button" class="button button--secondary button--small" data-editor-part="restore"
                     data-focus={`editor:${stop}/restore`}
                     aria-disabled={inert || undefined}
                     onClick={() => void restore()}>{words("restore", "Restore the previous version")}</button>
           )}
-          {ed.reset && (
+          {ed.reset && canReset && (
             <button type="button" class="button button--danger button--small" data-editor-part="reset"
                     aria-disabled={inert || undefined}
                     data-focus={`editor:${stop}/reset`}

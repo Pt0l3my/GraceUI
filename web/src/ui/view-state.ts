@@ -113,6 +113,21 @@ export function domId(...parts: string[]): string {
   return parts.join("-").replace(/[^A-Za-z0-9-]/g, "_");
 }
 
+/** What the player typed into each form (D195), by "space/page/section and block", kept as in game until the space
+ * accepts it, whatever tab or page they go to (G38 (2), D438): for the session only, never stored. */
+export const forms = signal<ReadonlyMap<string, { readonly [field: string]: string }>>(new Map());
+
+/** A form's words: a change of some of its fields, or null for an empty form again. */
+export function setForm(key: string, words: { readonly [field: string]: string } | null): void {
+  const next = new Map(forms.value);
+  if (words === null) {
+    next.delete(key);
+  } else {
+    next.set(key, { ...next.get(key), ...words });
+  }
+  forms.value = next;
+}
+
 /** Each filter bar's choices (G43, D250), by "space/topic" (a master list's by "space/master/topic"), for the session
  * only: never sent to the space, put in the address or stored (proposal 0012); on a table read a page at a time the
  * space filters, so its choices go with each page asked for (D254). */

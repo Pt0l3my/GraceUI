@@ -906,17 +906,18 @@ void run(State& m, const grace::protocol::Cmd& command) {
     sent.space = space.id;
     sent.id = m.next_command++;
     // Where its answer's words go: the row of a table's switch or row action that sent it (D181, D192), else the
-    // setting it names.
+    // setting it names. A form's, a section's and the header's go with their page: another may use their names (D438).
     const std::string focused = space.view.focused();
+    const auto here = [&](std::string_view id) { return grace::view::PageView::of_page(id, space.view.page()); };
     const std::string where = focused.rfind("cell:", 0) == 0             ? focused.substr(5)
                               : focused.rfind("row:", 0) == 0            ? focused.substr(4)
-                              : focused.rfind("section-action:", 0) == 0 ? focused.substr(15)
-                              : focused.rfind("submit:", 0) == 0         ? focused.substr(7)  // a form's (D195)
+                              : focused.rfind("section-action:", 0) == 0 ? here(focused.substr(15))
+                              : focused.rfind("submit:", 0) == 0         ? here(focused.substr(7))  // a form's (D195)
                               : focused.rfind("secret:", 0) == 0         ? focused.substr(7)  // a row secret's (D194)
                               : focused.rfind("editor:", 0) == 0         ? focused  // an editor's, whole (D217)
                               : focused.rfind("share:", 0) == 0          ? focused.substr(6)  // a report's Save (D263)
                               : focused.rfind("flow:", 0) == 0           ? focused  // a flow's button, whole (D278)
-                              : focused.rfind("action:", 0) == 0         ? focused  // a header action's (D278)
+                              : focused.rfind("action:", 0) == 0         ? here(focused)  // a header's (D278)
                                                                          : key_of(command);
     std::uint64_t ticket = 0;
     const bool capture = space.view.capture_open();
@@ -978,7 +979,10 @@ void run(State& m, const grace::protocol::Cmd& command) {
     if (!start.ok) {
       g_refusals.fetch_add(1, std::memory_order_relaxed);
       const std::string focused = own_view(m).view.focused();
-      own_view(m).view.refused(focused.rfind("section-action:", 0) == 0 ? focused.substr(15) : focused, start.words);
+      own_view(m).view.refused(
+          grace::view::PageView::of_page(focused.rfind("section-action:", 0) == 0 ? focused.substr(15) : focused,
+                                         own_view(m).view.page()),
+          start.words);
       return;
     }
     m.pairing = true;

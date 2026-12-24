@@ -36,6 +36,8 @@ export interface EditorField {
 export interface EditorDocument {
   target: string;
   rev: number;
+  /** `"saved": false`: there is nothing of the player's to restore or reset (D436). */
+  nothingSaved: boolean;
   stateWord: string;
   stateTone: string;
   stateLine: string;
@@ -119,6 +121,7 @@ export function parseDocument(body: JsonObject | undefined): EditorDocument | nu
   const doc: EditorDocument = {
     target,
     rev: typeof body.rev === "number" && Number.isInteger(body.rev) && body.rev >= 0 ? body.rev : 0,
+    nothingSaved: body.saved === false,
     stateWord: textOf(state, "word", 64),
     stateTone: textOf(state, "tone", 16),
     stateLine: textOf(state, "line", 256),

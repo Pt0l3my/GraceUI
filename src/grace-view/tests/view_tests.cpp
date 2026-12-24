@@ -3078,7 +3078,10 @@ TEST_CASE("a section's chip, live status and own actions: drawn in its head, a d
     press(view, Key::up);
   }
   REQUIRE(view.focused() == "section-action:roster/dismiss_all");
-  view.tick(5000);
+  for (const std::int64_t now : {4000, 4300, 5000}) {  // what the page draws and nobody published is waited for (D437)
+    view.tick(now);
+    view.layout(Viewport{}, test::fonts(), after);
+  }
   CHECK_FALSE(view.timed());
   CHECK(press(view, Key::activate).kind == Action::Kind::none);  // it asks first
   // Its confirmation waits 1 s (D274): its words at once, greyed, and a press before then does nothing.
@@ -5073,6 +5076,92 @@ Json& page_of(Json& pages, std::string_view id) {
   return pages;
 }
 
+TEST_CASE("what a form holds, and what a page's own buttons were refused, are that page's alone (D438)") {
+  // Two pages whose sections, forms and buttons have the same names, as EldenNet's First light and Providers have.
+  PageView view = loaded_changed("demo", "demo.keepers", [](Json& pages) {
+    Json hire = Json::object();
+    for (const Json& section : page_of(pages, "demo.keepers")["sections"]) {
+      if (section["id"] == "hire") {
+        hire = section;
+      }
+    }
+    REQUIRE(hire.contains("blocks"));
+    hire["actions"] = Json::parse(
+        R"([{"id": "ask", "label": "Ask around", "command": "keepers.hire", "tone": "secondary"}])");
+    for (Json& section : page_of(pages, "demo.keepers")["sections"]) {
+      if (section["id"] == "hire") {
+        section = hire;
+      }
+    }
+    page_of(pages, "demo.behaviour")["tabs"][0]["sections"].push_back(hire);
+    pages["slow_commands"].push_back("keepers.hire");
+  });
+  const auto drawn = [&](std::string_view words) {
+    DisplayList list;
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    return list.dump().find(words) != std::string::npos;
+  };
+  const auto fill = [&](std::string_view words) {
+    REQUIRE(down_to(view, "field:hire/0/name"));
+    press(view, Key::activate);
+    type(view, words);
+    view.edit(EditInput{EditKey::enter});
+  };
+  const auto asked = [&](std::string_view id) { return PageView::of_page(id, view.page()); };
+  fill("Orla Venn");
+  REQUIRE(view.open("demo.behaviour"));
+  CHECK(view.form_value("hire/0/name").empty());
+  CHECK_FALSE(drawn("Orla Venn"));
+  fill("Wren Halloway");
+  REQUIRE(view.open("demo.keepers"));
+  CHECK(view.form_value("hire/0/name") == "Orla Venn");  // as it was left
+  CHECK(drawn("Orla Venn"));
+  // Sent, and the page left: the other page's button works, and its words are its own when the answer comes.
+  REQUIRE(down_to(view, "submit:hire/0"));
+  REQUIRE(press(view, Key::activate).kind == Action::Kind::command);
+  const std::string first = asked("hire/0");
+  CHECK(view.running("submit:hire/0"));
+  REQUIRE(view.open("demo.behaviour"));
+  CHECK_FALSE(view.running("submit:hire/0"));
+  CHECK_FALSE(drawn("Working…"));
+  view.finished("keepers.hire");
+  view.accepted(first);
+  CHECK(view.form_value("hire/0/name") == "Wren Halloway");
+  REQUIRE(view.open("demo.keepers"));
+  CHECK(view.form_value("hire/0/name").empty());  // taken
+  // Refused while its page is open: its words under it, gone with the visit, and never on the other page.
+  fill("Orla Venn");
+  REQUIRE(down_to(view, "submit:hire/0"));
+  press(view, Key::activate);
+  view.finished("keepers.hire");
+  view.refused(first, "A keeper of that name is on the roster.");
+  CHECK(drawn("A keeper of that name is on the roster."));
+  REQUIRE(view.open("demo.behaviour"));
+  CHECK_FALSE(drawn("A keeper of that name is on the roster."));
+  REQUIRE(view.open("demo.keepers"));
+  CHECK_FALSE(drawn("A keeper of that name is on the roster."));
+  CHECK(view.form_value("hire/0/name") == "Orla Venn");  // what was typed is kept (D195)
+  // Refused once the page has been left, a form, a section's button and the header's alike: nothing is said here, and
+  // focus stays where it is.
+  const std::string button = asked("hire/ask");
+  const std::string header = asked("action:ask");
+  REQUIRE(view.open("demo.behaviour"));
+  const std::string stood = view.focused();
+  for (const std::string& where : {first, button, header}) {
+    view.refused(where, "Not while the lamp is lit.");
+  }
+  CHECK(view.focused() == stood);
+  CHECK_FALSE(drawn("Not while the lamp is lit."));
+  view.refused(asked("hire/ask"), "Not while the lamp is lit.");  // and on its own page it is said
+  CHECK(drawn("Not while the lamp is lit."));
+  // A row's refusal names no page, whatever its key holds.
+  REQUIRE(view.open("demo.keepers"));
+  view.set_topic("lantern.keepers", Json::parse(R"({"columns": [{"id": "name", "label": "Keeper"}],
+    "rows": [{"id": "k\n1", "name": "Orla Venn"}]})"));
+  view.refused("lantern.keepers/k\n1/dismiss", "Orla is on watch.");
+  CHECK(drawn("Orla is on watch."));
+}
+
 TEST_CASE("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)") {
   const char* const kWords = "The bell warns of fog. Hush it all the same?";
   const auto with = [&](const std::function<void(Json&)>& change) {
@@ -6082,10 +6171,13 @@ TEST_CASE("a report preview's Copy and Save in game: greyed until the space shar
   const std::string text = "Lamp report\n\nSummary\nLamp: North light\n";
   report["share"] = Json{{"text", text}, {"file", "lamp-report-2026-11-25.txt"}};
   view.set_topic("lantern.report", report);
-  view.tick(10'000);
+  REQUIRE(view.open("demo.log"));  // focus at the page's top again, after the walks above
+  for (const std::int64_t now : {9'000, 9'300, 10'000}) {  // what nobody published is waited for before (D437)
+    view.tick(now);
+    laid_out(view);
+  }
   std::string copied;
   CHECK_FALSE(view.take_clipboard(copied));
-  REQUIRE(view.open("demo.log"));  // focus at the page's top again, after the walks above
   REQUIRE(move_to(view, "share:lantern.report/copy"));
   laid_out(view);
   CHECK(view.footer().find("Enter  Copy") != std::string::npos);
@@ -7638,6 +7730,9 @@ TEST_CASE("a live feed's new rows in game: each arrival tinted under its rows un
     }
     view.set_topic("lantern.log", Json::object({{"rows", all}}));
   };
+  view.tick(500);
+  lay();
+  view.tick(750);  // what the page draws and nobody published: its moment over (D437)
   view.tick(1000);
   rows(2);
   lay();
@@ -8940,6 +9035,96 @@ TEST_CASE("a list's row with nothing under its name is one line high, and the li
     lay();
     REQUIRE_MESSAGE(in_sight(i), i);
   }
+}
+
+TEST_CASE("nothing is said of a topic on its way for a moment, then it is, and at once where it was empty (D437)") {
+  PageView view = loaded("demo", "demo.overview");
+  DisplayList list;
+  const auto says = [&] {
+    view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+    return list.dump().find("Nothing to show.") != std::string::npos;
+  };
+  view.tick(5000);
+  REQUIRE(view.open("demo.overview"));
+  CHECK_FALSE(says());
+  CHECK(view.timed());  // the host wakes for it
+  CHECK(view.next_due() == 5250);
+  CHECK_FALSE(view.tick(5200));
+  CHECK_FALSE(says());
+  CHECK(view.tick(5250));
+  CHECK(says());
+  CHECK_FALSE(view.timed());
+  // Here in time: never said. Gone to another page and back: a new wait.
+  REQUIRE(view.open("demo.keepers"));
+  view.tick(6000);
+  REQUIRE(view.open("demo.overview"));
+  CHECK_FALSE(says());
+  for (const std::string& topic : view.component_topics()) {
+    view.set_topic(topic, Json::object({{"tiles", Json::array()}, {"sentence", "The lamp is lit."}}));
+  }
+  CHECK_FALSE(view.tick(6300));
+  view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+  CHECK(list.dump().find("The lamp is lit.") != std::string::npos);
+}
+
+TEST_CASE("a section opened before its topic is there fades in when it is, or as its words are said (D325, D437)") {
+  DisplayList list;
+  for (const bool answered : {true, false}) {
+    PageView view = loaded("demo", "demo.log");
+    view.tick(5000);
+    REQUIRE(view.open("demo.log"));
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    const std::uint64_t serial = list.reveal_serial;
+    REQUIRE(down_to(view, "section:journal"));
+    press(view, Key::activate);
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    CHECK(list.reveal_end == list.reveal_first);
+    CHECK(list.reveal_serial == serial);  // nothing to fade yet: the present thread's fade does not begin
+    if (answered) {
+      view.set_topic("lantern.journal", Json::parse(R"({"rows": [{"line": "The wick was trimmed."}]})"));
+    } else {
+      REQUIRE(view.tick(5250));
+    }
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    CHECK(list.reveal_serial == serial + 1);
+    bool within = false;  // its own words, not another section's
+    for (std::uint32_t i = list.reveal_first; i < list.reveal_end; ++i) {
+      const Item& item = list.items[i];
+      within = within || (item.shape == Shape::text &&
+                          std::string_view(list.text).substr(item.text_first, item.text_size) ==
+                              (answered ? "The wick was trimmed." : "Nothing to show."));
+    }
+    CHECK(within);
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    CHECK(list.reveal_serial == serial + 1);
+  }
+}
+
+TEST_CASE("the editor in game: neither Restore nor Reset where nothing is saved, Reset for what is typed (D436)") {
+  PageView view = notes_view();
+  Json note = demo_topic("lantern.note/harbour-mouth");
+  const auto has = [&](const char* name) {
+    DisplayList list;
+    view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
+    const std::string stop = std::string("editor:your_notes/0/") + name;
+    return view.bounds_of(stop).control.w > 0;
+  };
+  view.set_topic("lantern.note/harbour-mouth", note);
+  CHECK(has("restore"));
+  CHECK(has("reset"));
+  note["saved"] = true;
+  view.set_topic("lantern.note/harbour-mouth", note);
+  CHECK(has("restore"));
+  note["saved"] = false;
+  view.set_topic("lantern.note/harbour-mouth", note);
+  CHECK(has("save"));
+  CHECK_FALSE(has("restore"));
+  CHECK_FALSE(has("reset"));
+  REQUIRE(move_to(view, "editor:your_notes/0/f/brief"));
+  press(view, Key::activate);
+  type(view, "x");
+  CHECK(has("reset"));  // what is typed can be let go of
+  CHECK_FALSE(has("restore"));
 }
 
 TEST_CASE("the page changed under a setting's typed words ends its edit (D375)") {

@@ -46,13 +46,14 @@ function objects(value: Json | undefined): JsonObject[] {
     ? value.filter((v): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v)) : [];
 }
 
-// The empty state: the space's own words once its topic has published an empty body (D186), else the framework's.
-function Empty({ own }: { own?: string | null }) {
+// The empty state: the space's own words once its topic has published an empty body (D186), else the framework's: for a
+// topic on its way (`yet`), after a moment alone (D437).
+function Empty({ own, yet }: { own?: string | null; yet?: boolean }) {
   if (own) {
     return <div class="empty"><p class="empty__line">{own}</p></div>;
   }
   return (
-    <div class="empty">
+    <div class={yet ? "empty empty--yet" : "empty"}>
       <p class="empty__line">Nothing to show.</p>
       <p class="empty__hint">It appears here as soon as there is something to show.</p>
     </div>
@@ -297,7 +298,7 @@ function SecretCell({ space, secret, row, status, label, inert, onRefusal, stop 
       </span>
       <input ref={field} type="text" class="field field--secret field--small" autocomplete="off" spellcheck={false}
              autocapitalize="off" aria-label={label} disabled={inert} data-control=""
-             placeholder={set || refused ? "Type a new one to replace it" : "Type it here"}
+             placeholder={set || refused ? "Type a new one" : "Type it here"}
              onKeyDown={(e) => {
                if (e.key === "Enter") {
                  e.preventDefault();
@@ -1090,7 +1091,7 @@ export function ComponentBlock({ space, block }: { space: string; block: PageBlo
   const body = typeof member === "object" && member !== null && !Array.isArray(member) ? member as JsonObject : undefined;
   // D186: the space's own words for an empty block, once its topic has spoken.
   const own = whole !== undefined && typeof props.empty === "string" ? props.empty : null;
-  const empty = <Empty own={own} />;
+  const empty = <Empty own={own} yet={data === undefined} />;
   switch (block.component) {
     case "statement": {
       const line = text(props.text);

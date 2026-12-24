@@ -9,7 +9,7 @@ import type { Signal } from "@preact/signals";
 import type {
   ErrorCode, Json, JsonObject, PageAction, Rows, Setting, SettingsBody, SpaceInfo, SpacePages, State, Welcome,
 } from "../protocol.ts";
-import { formatValue, isNumeric } from "./format.ts";
+import { formatValue, isNumeric, sameJson } from "./format.ts";
 import { pageById, placeOf, railOrder, sectionsOf, tabCount, withShown, withinIncrement } from "./layout.ts";
 import { keepPlace, takePlace } from "./place.ts";
 import type { Answer, Ended, Transport, TransportEvents } from "../transport/transport.ts";
@@ -38,6 +38,8 @@ export interface Edit {
   /** An edit made while another was on its way: sent when the first is answered (the newest wins). */
   next?: { kind: "set" | "reset"; value: Json };
   revAtSend: number;
+  /** The space's own value as it was sent: a newer state that still has it may be another setting's (D439). */
+  was: Json | undefined;
 }
 
 export interface Route {
@@ -697,8 +699,12 @@ export class Session {
       this.setEdit(space, key, { ...edit, shown, next: { kind, value } });
       return;
     }
-    this.setEdit(space, key, { shown, waiting: true, revAtSend: this.view(space)?.settingsRev ?? 0 });
+    this.setEdit(space, key, { shown, waiting: true, ...this.asSent(space, key) });
     void this.transmit(space, key, kind, value, false);
+  }
+
+  private asSent(space: string, key: string): { revAtSend: number; was: Json | undefined } {
+    return { revAtSend: this.view(space)?.settingsRev ?? 0, was: this.stored(space, key) };
   }
 
   private async transmit(space: string, key: string, kind: "set" | "reset", value: Json, retried: boolean): Promise<void> {
@@ -719,14 +725,16 @@ export class Session {
     }
     if (edit.next) {
       const next = edit.next;
-      this.setEdit(space, key, { shown: edit.shown, waiting: true, revAtSend: this.view(space)?.settingsRev ?? 0 });
+      this.setEdit(space, key, { shown: edit.shown, waiting: true, ...this.asSent(space, key) });
       void this.transmit(space, key, next.kind, next.value, false);
       return;
     }
     if (answer.ok) {
-      if ((this.view(space)?.settingsRev ?? 0) > edit.revAtSend) {
-        this.setEdit(space, key, undefined);  // the space's state already holds it
-      } else {
+      const now = this.stored(space, key);
+      if ((this.view(space)?.settingsRev ?? 0) > edit.revAtSend &&
+          (sameJson(now, edit.shown) || !sameJson(now, edit.was))) {
+        this.setEdit(space, key, undefined);  // the space's state already holds it, or what the space made of it
+      } else {  // no newer state, or one made for another setting before this one was taken (D439)
         this.setEdit(space, key, { ...edit, waiting: false });  // shown until the space's next state
       }
       return;

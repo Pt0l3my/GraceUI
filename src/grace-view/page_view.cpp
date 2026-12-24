@@ -2105,6 +2105,16 @@ PageView::Drawn PageView::drawn(const protocol::PageBlock& block) const {
   return out;
 }
 
+// Whether nothing is said yet of `topic`, drawn and not published: its mod answers a frame or two after the page asks, and
+// "Nothing to show." for that long is a flicker at every opening (D437). For kWithinMs from its first drawing, once the
+// host's clock runs; said then, for as long as the page stays open.
+bool PageView::unsaid(const std::string& topic) {
+  if (now_ms_ == 0 || topic.empty() || topics_.find(topic) != topics_.end()) {
+    return false;
+  }
+  return unsaid_.try_emplace(topic, now_ms_ + kWithinMs).first->second != 0;
+}
+
 std::string PageView::empty_words(const protocol::PageBlock& block, bool published) const {
   const std::string own = prop_text(block, "empty");
   return published && !own.empty() ? own : std::string("Nothing to show.");  // the space's words once it spoke (D186)
@@ -2329,7 +2339,7 @@ Action PageView::section_action(const Focus& f) {
   confirming_.clear();
   refusals_.erase(f.id);
   if (a.opens) {
-    opens_[f.id] = Opening{current().id, *a.opens};  // opened once the space answers it ok (D278)
+    opens_[of_page(f.id, current().id)] = Opening{current().id, *a.opens};  // opened once answered ok (D278)
   }
   Action action;
   action.kind = Action::Kind::command;
@@ -2350,6 +2360,7 @@ void PageView::arrive() {
   detail_offset_ = 0;
   tab_ = tab_wanted_ = flow_step();
   refocus_name_.clear();  // what the last page's focus waited for stays with it
+  unsaid_.clear();
   // A scope still on its way is waited for a moment, where the page would be drawn otherwise without one: its plain list
   // (D431), or a tab shown with a member the scope names (D432).
   const protocol::PageMaster* m = master();
@@ -2367,6 +2378,34 @@ void PageView::arrive() {
       at = refusals_.erase(at);
     }
   }
+  for (const std::string& id : visit_refusals_) {
+    refusals_.erase(id);  // a form's and a section action's as well: another page may use the same names (D438)
+  }
+  visit_refusals_.clear();
+}
+
+std::string PageView::of_page(std::string_view id, std::string_view page) {
+  return std::string(id) + '\n' + std::string(page);
+}
+
+std::pair<std::string_view, std::string_view> PageView::page_of(std::string_view where) const {
+  const std::size_t at = where.rfind('\n');
+  const std::string_view page = at == std::string_view::npos ? std::string_view() : where.substr(at + 1);
+  const bool named = std::any_of(pages_.pages.begin(), pages_.pages.end(),
+                                 [&](const protocol::Page& p) { return p.id == page; });
+  return named ? std::pair(where.substr(0, at), page)  // else a row's, whose key may hold anything
+               : std::pair(where, std::string_view(current().id));
+}
+
+// An element as a slow command's sender is kept: a header's, a section's and a form's button with its page, whose names
+// another page may use too (D438); a table's row or an editor's as it is, which its topic names wherever it is drawn.
+std::string PageView::sender_name(std::string_view element) const {
+  for (const char* prefix : {"action:", "section-action:", "submit:"}) {
+    if (element.rfind(prefix, 0) == 0) {
+      return of_page(element, current().id);
+    }
+  }
+  return std::string(element);
 }
 
 namespace {
@@ -3285,8 +3324,19 @@ void PageView::rebuild() {
   aim_again();
 }
 
+// An editor's Reset came or went with what the player typed or let go of since the stops were built (D436).
+void PageView::follow_edits() {
+  if (std::any_of(editors_.begin(), editors_.end(),
+                  [](const auto& e) { return e.second.reset_shown && *e.second.reset_shown != e.second.dirty(); })) {
+    rebuild();
+  }
+}
+
 void PageView::build_stops() {
   using Kind = RailEntry::Kind;
+  for (auto& [topic, st] : editors_) {
+    st.reset_shown.reset();  // the open page's are set below
+  }
   stops_.clear();  // where they are is the next layout's word (D383)
   settle_tabs();  // a tab may come and go with what it is shown with (D432)
   if (const protocol::PageMaster* m = master(); m == nullptr || m->page || master_body() != nullptr) {
@@ -3400,7 +3450,10 @@ void PageView::build_stops() {
           if (topic.empty() || body == topics_.end() || !EditorDocument::parse(body->second, doc)) {
             continue;  // nothing published yet: nothing to focus
           }
-          const EditorState& st = editors_[topic];
+          EditorState& st = editors_[topic];
+          st.reset_shown = doc.nothing_saved && !doc.fields.empty() && block.editor->reset
+                               ? std::optional<bool>(st.dirty())
+                               : std::nullopt;
           const auto stop = [&](EditorPart part, const std::string& rest, std::size_t index = 0, std::size_t sub = 0) {
             Focus f{FocusKind::editor, eid + "/" + rest, index, &block, sub};
             f.part = static_cast<std::uint8_t>(part);
@@ -3415,8 +3468,8 @@ void PageView::build_stops() {
           }
           stop(EditorPart::save, "save");
           if (ed.check) stop(EditorPart::check, "check");
-          if (ed.restore) stop(EditorPart::restore, "restore");
-          if (ed.reset) stop(EditorPart::reset, "reset");
+          if (ed.restore && !doc.nothing_saved) stop(EditorPart::restore, "restore");
+          if (ed.reset && (!doc.nothing_saved || st.dirty())) stop(EditorPart::reset, "reset");  // (D436)
           if (ed.draft) {
             stop(EditorPart::notes, "notes");
             stop(EditorPart::draft, "draft");
@@ -4172,7 +4225,15 @@ Action PageView::pointer_body(const Pointer& in) {
   }
 }
 
-void PageView::refused(std::string_view key, std::string_view reason) {
+void PageView::refused(std::string_view where, std::string_view reason) {
+  const auto [key, page] = page_of(where);
+  opens_.erase(of_page(key, page));  // a refused action opens nothing
+  if (page != current().id) {
+    return;  // the page that asked has been left: its words are not this one's (D278, D438)
+  }
+  if (key.size() < where.size()) {
+    visit_refusals_.insert(std::string(key));
+  }
   if (key.rfind("action:", 0) == 0) {
     for (auto at = refusals_.lower_bound("action:"); at != refusals_.end() && at->first.rfind("action:", 0) == 0;) {
       at = refusals_.erase(at);  // the header shows its latest refusal alone (D278)
@@ -4198,14 +4259,11 @@ void PageView::refused(std::string_view key, std::string_view reason) {
     // A flow's press refused (D278): its words above the buttons, which take presses again, if it was on the step shown;
     // a refusal of an earlier step's press says nothing here.
     const std::optional<FlowPress> press = flow_answered(key);
-    const protocol::Page& page = current();
-    if (!press || !page.flow || !page.tabs || tab_ >= page.tabs->size() || press->page != page.id ||
-        press->step != (*page.tabs)[tab_].id) {
+    const protocol::Page& open = current();
+    if (!press || !open.flow || !open.tabs || tab_ >= open.tabs->size() || press->page != open.id ||
+        press->step != (*open.tabs)[tab_].id) {
       refusals_.erase(std::string(key));
     }
-  }
-  if (const auto opening = opens_.find(key); opening != opens_.end()) {
-    opens_.erase(opening);  // a refused action opens nothing
   }
 }
 
@@ -4906,6 +4964,7 @@ void PageView::settle_expected() {
 }
 
 Action PageView::input(const Input& in) {
+  follow_edits();
   pad_mode_ = in.pad;             // the key hints follow the last device used (§3.8, D242)
   focus_shown_ = true;            // a key or the pad: the ring shows where they act (G42)
   if (in.key == Key::toggle_hints) {
@@ -5030,7 +5089,7 @@ void PageView::note_running(const Action& action, const std::string& sender) {
   }
   const auto& slow = pages_.slow_commands;
   if (slow && std::find(slow->begin(), slow->end(), action.command.name) != slow->end()) {
-    running_[action.command.name].push_back(sender);
+    running_[action.command.name].push_back(sender_name(sender));
   }
 }
 
@@ -5045,8 +5104,12 @@ void PageView::finished(std::string_view command) {
 }
 
 bool PageView::running(std::string_view element) const {
+  if (running_.empty()) {
+    return false;
+  }
+  const std::string name = sender_name(element);
   for (const auto& [command, senders] : running_) {
-    if (std::find(senders.begin(), senders.end(), element) != senders.end()) {
+    if (std::find(senders.begin(), senders.end(), name) != senders.end()) {
       return true;
     }
   }
@@ -5626,6 +5689,7 @@ void PageView::start_edit(EditKind kind, std::string id, std::string_view text, 
   edit_.masked = masked;
   edit_.offset = 0;
   edit_.block = block;
+  edit_.page = current().id;
   edit_.row_key = std::move(row_key);
   refusals_.erase(edit_.id);  // a new try: the last refusal's line goes
 }
@@ -5678,7 +5742,8 @@ void PageView::editor_store() {
 
 void PageView::edited() {
   if (edit_.kind == EditKind::form_field) {
-    form_values_[edit_.id] = edit_.field.text();  // kept in the view until the space accepts the form (G38 (2))
+    // Kept in the view until the space accepts the form (G38 (2)), for its page alone (D438).
+    form_values_[of_page(edit_.page, edit_.id)] = edit_.field.text();
   } else if (edit_.kind == EditKind::editor_text || edit_.kind == EditKind::editor_notes) {
     editor_store();  // kept at each change, so that no close path loses it (G38 (2))
   } else if (edit_.kind == EditKind::search) {
@@ -5747,7 +5812,7 @@ Action PageView::finish_edit(bool keep, int move_on) {
       }
       break;
     case EditKind::form_field:
-      form_values_[edit_.id] = text;
+      form_values_[of_page(edit_.page, edit_.id)] = text;
       break;
     case EditKind::row_secret:
       if (keep && !text.empty() && edit_.block != nullptr && edit_.block->row_secret) {
@@ -5997,16 +6062,19 @@ bool PageView::take_clipboard(std::string& out) {
   return true;
 }
 
-void PageView::accepted(std::string_view where, std::string_view words) {
+void PageView::accepted(std::string_view asked, std::string_view words) {
+  const auto [where, page] = page_of(asked);
   if (const auto busy = share_busy_.find(where); busy != share_busy_.end()) {
     share_busy_.erase(busy);
     share_said_[std::string(where)] = std::string(words.size() <= kShareWordsMax ? words : std::string_view());
   }
-  const std::string prefix = std::string(where) + "/";
+  const std::string prefix = of_page(page, where) + "/";
   for (auto at = form_values_.lower_bound(prefix); at != form_values_.end() && at->first.rfind(prefix, 0) == 0;) {
     at = form_values_.erase(at);  // the form the space took: its fields empty again (D195)
   }
-  refusals_.erase(std::string(where));
+  if (page == current().id) {
+    refusals_.erase(std::string(where));
+  }
   if (where.rfind("flow:", 0) == 0) {
     // A flow's button (D278): it takes presses again; Done, answered, leaves the flow for its next page if the player is
     // still on the flow that sent it, whatever step its space published meanwhile.
@@ -6015,7 +6083,7 @@ void PageView::accepted(std::string_view where, std::string_view words) {
       flow_done();
     }
   }
-  if (const auto opening = opens_.find(where); opening != opens_.end()) {
+  if (const auto opening = opens_.find(of_page(where, page)); opening != opens_.end()) {
     const Opening o = opening->second;
     opens_.erase(opening);
     if (o.from == current().id && present(o.to)) {
@@ -6025,7 +6093,7 @@ void PageView::accepted(std::string_view where, std::string_view words) {
 }
 
 std::string PageView::form_value(std::string_view field) const {
-  const auto found = form_values_.find(field);
+  const auto found = form_values_.find(of_page(current().id, field));
   return found != form_values_.end() ? found->second : std::string();
 }
 
@@ -6084,6 +6152,9 @@ std::int64_t PageView::next_due() const noexcept {
   for (const std::int64_t end : {tint_due(), tabs_due_, scope_due_, list_due_}) {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
+  }
+  for (const auto& [topic, until] : unsaid_) {
+    due = until == 0 || topics_.find(topic) != topics_.end() ? due : due == 0 ? until : std::min(due, until);
   }
   return due;
 }
@@ -6217,6 +6288,12 @@ bool PageView::tick(std::int64_t now_ms) {
       *wait = 0;
       settle_waited();
       ended = true;
+    }
+  }
+  for (auto& [topic, until] : unsaid_) {
+    if (until != 0 && now_ms_ >= until) {
+      until = 0;
+      ended = ended || topics_.find(topic) == topics_.end();  // still nothing of it: said from now (D437)
     }
   }
   // Every 5 s releases its held bodies on time even in a wake that also ended something above.
@@ -7282,7 +7359,7 @@ Action PageView::input_body(const Input& in) {
           confirming_.clear();
           refusals_.erase("action:" + a.id);
           if (a.opens) {
-            opens_["action:" + a.id] = Opening{current().id, *a.opens};  // opened once answered ok (D278)
+            opens_[of_page("action:" + a.id, current().id)] = Opening{current().id, *a.opens};  // once answered ok
           }
           Action action;
           action.kind = Action::Kind::command;
@@ -7424,6 +7501,7 @@ Action PageView::input_body(const Input& in) {
 // ---- Layout (§3.6, §3.16, §4.2, §4.7).
 
 void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList& out) {
+  follow_edits();
   forget_members();
   for (auto& [topic, seen] : feeds_) {
     seen.drawn = false;
@@ -9462,6 +9540,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (found == topics_.end() || doc.error != DocumentView::Error::none) {
         c.text(doc.error == DocumentView::Error::too_large   ? "This document is too large to show."
                : found == topics_.end() && !titled ? "Loading…"  // a row just opened: its member is on its way
+               : unsaid(topic)                     ? ""
                                                    : "Nothing to show.",
                TypeRole::ui_sm, left, y + std::round((titled ? 12 : 4) * s), room, Colour::ink_mute);
         y += titled ? row_h : std::round(28 * s);
@@ -9840,7 +9919,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const auto body = topics_.find(topic);
             EditorDocument doc;
             if (topic.empty() || body == topics_.end() || !EditorDocument::parse(body->second, doc)) {
-              c.text(empty_words(block, body != topics_.end()), TypeRole::ui_sm, ix, y + std::round(12 * s), iw,
+              c.text(unsaid(topic) ? std::string() : empty_words(block, body != topics_.end()), TypeRole::ui_sm, ix,
+                     y + std::round(12 * s), iw,
                      Colour::ink_mute);
               y += row_h;
               continue;
@@ -9976,8 +10056,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             if (editable) {
               on_bar("save", "Save", 1);
               if (ed.check) on_bar("check", "Check", 0);
-              if (ed.restore) on_bar("restore", "Restore the previous version", 0);
-              if (ed.reset) on_bar("reset", "Reset all", 2);
+              // Neither where it would do nothing (D436): nothing saved, and for Reset nothing typed either.
+              if (ed.restore && !doc.nothing_saved) on_bar("restore", "Restore the previous version", 0);
+              if (ed.reset && (!doc.nothing_saved || st.dirty())) on_bar("reset", "Reset all", 2);
             }
             const bool stated = !doc.state_word.empty() || !doc.state_line.empty() || st.dirty();
             const bool one_row = state_w + unsaved_most + bar_buttons_most <= iw;
@@ -10471,7 +10552,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             const Drawn shown = drawn(block);
             const Json* body = shown.body;
-            const std::string none = empty_words(block, shown.published);  // D186
+            const std::string none = !shown.published && unsaid(topic_of(block)) ? std::string()
+                                                                                 : empty_words(block, shown.published);  // D186
             if (is_stream(block)) {
               // A stream (D257): the newest rows the menu holds, each its time and its line, the line wrapped; a live
               // feed newest first, a log tail so if it says so (D187); filtered by its bar, if it has one.
@@ -12716,7 +12798,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
              Colour::ink_faint);
     }
     mark_reveal(out, "sheet", sheet_from);
-    out.reveal_serial = reveal_serial_;
+    if (out.reveal_end > out.reveal_first) {
+      reveal_drawn_ = reveal_serial_;
+    }
+    out.reveal_serial = reveal_drawn_;  // an opening whose body is on its way fades in as it comes (D437)
     // Keep the focused element in view, unless the wheel has scrolled since a key last moved focus; within the page's
     // length either way. Then lay out once more.
     if (!regrouped && drawers_moved) {

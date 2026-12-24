@@ -3,7 +3,7 @@
 // block's topic, read tolerantly (a malformed field is left out, never guessed at), and the player's unsaved edits over
 // it, which the view keeps in memory for the session, never on disk (G38 (2)). Pure: no ImGui, no Win32.
 //
-// The document: {"target", "rev", "state": {word, tone, line}, "draft_blocked", "draft_help", "fields": [...]}. A field:
+// The document: {"target", "rev", "state": {word, tone, line}, "draft_blocked", "draft_help", "saved", "fields": [...]}. A field:
 // {id (dotted ids allowed), label, kind, help, value, reference, reference_label, max_words, max_chars, max_items, min,
 // max, choices: [{value, label}], choices_from, locked (words), nullable}. Its kinds: line, prose (one paragraph), list
 // (items of words, or {text, choice, key, locked}), choice, pick (choices from a topic), number, switch, shown (read
@@ -46,6 +46,7 @@ struct EditorField {
 struct EditorDocument {
   std::string target;
   std::uint64_t rev = 0;
+  bool nothing_saved = false;  // "saved": false: there is nothing of the player's to restore or reset (D436)
   std::string state_word;
   std::string state_tone;  // moss, ember, glint or rot
   std::string state_line;
@@ -80,6 +81,9 @@ struct EditorState {
   std::string notice;                                        // a draft's notice (one discarded for safety)
   std::string notes;                                         // the draft's notes, as typed
   bool conflict = false;                                     // the last save found the document changed
+  // With nothing saved its Reset is there while something is typed alone (D436): whether the open page's stops were
+  // built with it; none for a document that is not the page's, or whose Reset is always there.
+  std::optional<bool> reset_shown;
 
   bool dirty() const noexcept { return !edits.empty(); }
   // A field's value as the view shows it: the player's edit, or as published.

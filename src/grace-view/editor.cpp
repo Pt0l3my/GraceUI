@@ -81,6 +81,7 @@ bool EditorDocument::parse(const Json& body, EditorDocument& out) {
     out.state_tone = text_of(body["state"], "tone", 16);
     out.state_line = text_of(body["state"], "line", 256);
   }
+  out.nothing_saved = body.contains("saved") && body["saved"].is_boolean() && !body["saved"].get<bool>();
   out.draft_blocked = text_of(body, "draft_blocked", 256);
   out.draft_help = text_of(body, "draft_help", 512);
   for (const Json& item : body["fields"]) {

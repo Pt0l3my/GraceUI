@@ -713,9 +713,10 @@ export function PageView() {
     const detailOnly = blocks.length > 0 && blocks.every((b) => b.topic !== undefined && mapFamilies.includes(b.topic));
     return mapChoice !== null && detailOnly && !blocks.some((b) => b.topic === mapChoice.chosen?.family);
   };
-  // A section that waits keeps its place in its column (D426), so that the map beside it is the same one once it comes.
+  // A section is its page's own, whatever another page calls one of its (D438). One that waits keeps its place in its
+  // column (D426), so that the map beside it is the same one once it comes.
   const card = (section: PageSection) =>
-    waits(section) ? null : <SectionCard key={section.id} space={space} page={page} section={section} />;
+    waits(section) ? null : <SectionCard key={`${page.id}/${section.id}`} space={space} page={page} section={section} />;
   const tabs = tabsNow.there.map((i) => ({ i, tab: page.tabs![i]! }));  // none of a flow's: its steps are its space's
   const panelId = domId("panel", space, page.id);
   const run = async (action: PageAction, confirmed: boolean) => {
