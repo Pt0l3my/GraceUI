@@ -3452,3 +3452,24 @@ Protocol 1.36 and ABI 1.23, unchanged. Nothing to change on your side.
   last change has its answer, then your value.
 - **Where you make something else of a value** than was sent, publish the settings state after your answer, or with it,
   and it is shown at once; published before the answer, it is shown within a second.
+
+## 195. The menu stays on the screen while the game is behind another window (2026-12-24, G49, D441; 0.2.164)
+
+Protocol 1.36 and ABI 1.23, unchanged. The owner's word after their first play (your K659, point 2).
+
+- **The menu and the desktop's windows stay drawn** at an Alt+Tab, live, with no pointer; the mouse and the keys are let go
+  and taken again on the return. Your topics it shows stay watched meanwhile.
+- **Your chat box is your own holder's**: it is told `GRACEUI_CLOSED_FOCUS_LOST` as before, and what it does then is
+  yours to choose. To be in a picture of the screen it has to keep its panel shown, and ask for input again on the
+  return (`request_input` answers `not_now`, not ready, until the game is in front).
+
+## 196. The game's own cursor goes while GraceUI has the mouse (2026-12-24, D442; 0.2.164)
+
+Your K659, point 1. Nothing to change on your side; it holds for the menu, its windows and every holder that takes the
+mouse, your chat box and its sheet among them.
+
+- **Windows' cursor** is off the game's window while a holder has the mouse, and back as it was at its end.
+- **A cursor the game draws itself** at the cursor's position leaves the screen too, where the game lets its cursor go
+  free, as on the title screen: the cursor waits in a corner and is back where the pointer stood at the end.
+- **In play**, where the game keeps its cursor at its centre for the camera, nothing changes.
+- The log says once a session which of the two it met. The first run in the real game is worth reading for it.

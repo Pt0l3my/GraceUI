@@ -1014,6 +1014,8 @@ closes it (invariant 9). (b): nothing.
 **Owner's words.** The report: "using ALT + TAB cuases GraceUI to close."; the choice, in EldenNet's question dialog:
 "Stay open, resume on return (Recommended)". Relayed by EldenNet's session the same day.
 
+*Later (2026-12-24):* it stays drawn meanwhile as well (G49).
+
 ## G41
 
 **Tab in the menu** · *Raised by the owner and decided 2026-11-23 (EldenNet's spike package, run A5)*
@@ -1254,3 +1256,19 @@ asks and counted by the upload counter. The upload itself was not put to the own
 part of what they chose, and told them so.
 
 **Owner's words** (relayed in O243). "Picture beside chat".
+
+## G49
+
+**The menu on the screen while the player is in another window** · *Decided by the owner on 2026-12-24, after their first
+play of EldenNet's package, relayed by EldenNet's session (K659)*
+
+**Question.** G40 kept the menu across an Alt+Tab: it let go of the mouse and keys, and was where it stood on the return.
+Meanwhile it was not drawn. The owner takes pictures of the screen with other programs, which takes the focus from the
+game, and the menu was not in them.
+
+**Decision (2026-12-24).** It stays drawn, on the page and at the scroll it had, while the game's window is behind; the
+input is let go and taken again on the return, as G40 has it. Danger and loading still close it at once (invariant 9),
+as G40 says. Built in GraceUI 0.2.164 (DESIGN D441).
+
+**Owner's words** (relayed in K659). "when I tab out of the game, grace UI does not persist so I can't take screenshots
+reliably."
