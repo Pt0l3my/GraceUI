@@ -49,7 +49,8 @@ enum {
   GRACEUI_TEST_QUEUE_SWAP_CHAIN = 1,  /* the swap chain answered GetDevice for ID3D12CommandQueue */
   GRACEUI_TEST_QUEUE_RESIZE1 = 2,     /* the game named it in ResizeBuffers1 */
   GRACEUI_TEST_QUEUE_PRESENT = 3,     /* a direct queue executed inside the original Present */
-  GRACEUI_TEST_QUEUE_ONLY_DIRECT = 4  /* the swap chain's device's only direct queue seen executing */
+  GRACEUI_TEST_QUEUE_ONLY_DIRECT = 4, /* the swap chain's device's only direct queue seen executing */
+  GRACEUI_TEST_QUEUE_MADE = 5         /* the call that made the swap chain gave it (D457) */
 };
 
 /* GraceUiTestState.hdr_path and .display_space (D321). */

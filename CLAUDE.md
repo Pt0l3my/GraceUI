@@ -152,8 +152,9 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
 16. **GraceUI's functions have one owner.** `grace-host` in `graceui.dll` is the only code holding MinHook or hooking
     the functions GraceUI hooks: the swap chain's `Present`, `Present1`, `ResizeBuffers` and `ResizeBuffers1`, the
     command queue's `ExecuteCommandLists`, the game's window procedure, DirectInput's `GetDeviceState` and XInput's
-    `XInputGetState`, a list GraceUI publishes (D102). No consumer links a hook library, hooks one of those functions or
-    hands GraceUI an ImGui context; EldenNet's own hooks on other functions follow its R12 (EldenNet O65); the pure
+    `XInputGetState`, and, beside a mod that stands in `D3D12CreateDevice` alone, the DXGI factory's `CreateSwapChain` and
+    `CreateSwapChainForHwnd` (G50, D457), a list GraceUI publishes (D102). No consumer links a hook library, hooks one
+    of those functions or hands GraceUI an ImGui context; EldenNet's own hooks on other functions follow its R12 (EldenNet O65); the pure
     modules take no Win32 (G15 (a); CI checks the module graph, `graceui.dll`'s imports against a reviewed allowlist,
     and EldenNet's hook targets against the published list).
 17. **Honest focus.** One input holder at a time; `request_input` is answered at once: `granted`, `refused` naming the

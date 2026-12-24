@@ -26,6 +26,7 @@ enum class QueueMethod : std::uint32_t {
   resize1 = 2,      // the game named it in ResizeBuffers1
   present = 3,      // a direct queue executed inside the original Present, on its thread
   only_direct = 4,  // the only direct queue of the swap chain's device seen executing
+  made = 5,         // the call that made the swap chain gave it, beside a mod in D3D12CreateDevice (D457)
 };
 
 namespace state {

@@ -86,6 +86,21 @@ HRESULT WINAPI D3DCompile(LPCVOID data, SIZE_T size, LPCSTR name, const D3D_SHAD
 
 static const wchar_t kWindowClass[] = L"GraceUI.HookProbe";
 
+/* What grace_host_read_hook_targets was doing last, and the answer it got: for the log, on the init thread alone. */
+static const char* g_probe_step = "nothing";
+static HRESULT g_probe_result = S_OK;
+
+const char* grace_host_probe_step(long* result) {
+  *result = g_probe_result;
+  return g_probe_step;
+}
+
+static int probe(const char* step, HRESULT result) {
+  g_probe_step = step;
+  g_probe_result = result;
+  return SUCCEEDED(result);
+}
+
 int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]) {
   HINSTANCE module = (HINSTANCE)&__ImageBase; /* SAFETY: the linker's symbol for this module's base */
   WNDCLASSEXW window_class;
@@ -105,23 +120,25 @@ int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS])
   window_class.hInstance = module;
   window_class.lpszClassName = kWindowClass;
   if (!RegisterClassExW(&window_class)) {
+    probe("its window's class", HRESULT_FROM_WIN32(GetLastError()));
     return 0;
   }
   /* Never shown: no WS_VISIBLE, and never ShowWindow. */
   window = CreateWindowExW(0, kWindowClass, L"", WS_OVERLAPPED, 0, 0, 64, 64, NULL, NULL, module, NULL);
   if (window == NULL) {
+    probe("its window", HRESULT_FROM_WIN32(GetLastError()));
     goto done;
   }
   if (g_create_factory == NULL || g_create_device == NULL ||
-      FAILED(g_create_factory(&IID_IDXGIFactory2, (void**)&factory))) {
+      !probe("a DXGI factory", g_create_factory(&IID_IDXGIFactory2, (void**)&factory))) {
     goto done;
   }
-  if (FAILED(g_create_device(NULL, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void**)&device))) {
+  if (!probe("a device", g_create_device(NULL, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void**)&device))) {
     goto done;
   }
   ZeroMemory(&queue_desc, sizeof queue_desc);
   queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-  if (FAILED(ID3D12Device_CreateCommandQueue(device, &queue_desc, &IID_ID3D12CommandQueue, (void**)&queue))) {
+  if (!probe("a queue", ID3D12Device_CreateCommandQueue(device, &queue_desc, &IID_ID3D12CommandQueue, (void**)&queue))) {
     goto done;
   }
   ZeroMemory(&chain_desc, sizeof chain_desc);
@@ -132,11 +149,11 @@ int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS])
   chain_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
   chain_desc.BufferCount = 2;
   chain_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-  if (FAILED(IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown*)queue, window, &chain_desc, NULL, NULL,
-                                                  &chain1))) {
+  if (!probe("a swap chain", IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown*)queue, window, &chain_desc, NULL,
+                                                                  NULL, &chain1))) {
     goto done;
   }
-  if (FAILED(IDXGISwapChain1_QueryInterface(chain1, &IID_IDXGISwapChain3, (void**)&chain3))) {
+  if (!probe("an IDXGISwapChain3", IDXGISwapChain1_QueryInterface(chain1, &IID_IDXGISwapChain3, (void**)&chain3))) {
     goto done;
   }
   /* SAFETY: each entry is a function of the implementation's; stored as a function pointer of one type, never called. */

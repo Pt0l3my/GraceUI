@@ -286,6 +286,10 @@ bool direct_queue_of(ID3D12CommandQueue* queue, ID3D12Device* device) noexcept {
 constinit std::atomic<ID3D12CommandQueue*> g_named_queue{nullptr};
 constinit std::atomic<IDXGISwapChain*> g_named_chain{nullptr};
 
+// The queue the call that made a swap chain gave it, likewise, beside a mod in D3D12CreateDevice (D457).
+constinit std::atomic<ID3D12CommandQueue*> g_made_queue{nullptr};
+constinit std::atomic<IDXGISwapChain*> g_made_chain{nullptr};
+
 // The direct queue last seen executing inside the original Present of a swap chain, with a reference of ours (D116's
 // third way).
 constinit std::atomic<ID3D12CommandQueue*> g_present_queue{nullptr};
@@ -362,6 +366,11 @@ void offer_queue(ID3D12CommandQueue* queue, ID3D12Device* device, QueueMethod me
     draw::set_queue(queue, method);
   } else {
     queue->Release();
+    static constinit bool told = false;
+    if (!told) {
+      told = true;
+      log_line("a queue was named that is no direct queue of the swap chain's device: another way is tried");
+    }
   }
 }
 
@@ -386,6 +395,13 @@ void find_present_queue(IDXGISwapChain* chain) noexcept {
       return;
     }
   }
+  // Beside a mod in D3D12CreateDevice: the queue given to the call that made this swap chain (D457).
+  if ((queue = take_queue(g_made_queue, g_made_chain, chain)) != nullptr) {
+    offer_queue(queue, device, QueueMethod::made);
+    if (draw::has_queue()) {
+      return;
+    }
+  }
   // 3. A direct queue the runtime executed inside the original Present of this swap chain, on its thread.
   if ((queue = take_queue(g_present_queue, g_present_chain, chain)) != nullptr) {
     offer_queue(queue, device, QueueMethod::present);
@@ -403,7 +419,7 @@ void find_present_queue(IDXGISwapChain* chain) noexcept {
 
 // The queues held for D116's ways, let go once nothing will be drawn (L3).
 void drop_held_queues() noexcept {
-  for (std::atomic<ID3D12CommandQueue*>* slot : {&g_named_queue, &g_present_queue, &g_confirmed}) {
+  for (std::atomic<ID3D12CommandQueue*>* slot : {&g_named_queue, &g_made_queue, &g_present_queue, &g_confirmed}) {
     if (ID3D12CommandQueue* held = slot->exchange(nullptr, std::memory_order_acq_rel)) {
       held->Release();
     }
@@ -726,9 +742,18 @@ constinit std::atomic<std::uint32_t> g_made_count{0};    // slots taken, the det
 constinit std::uint32_t g_made_read = 0;                 // GraceUI's own thread's
 constinit std::atomic<bool> g_watch_made{false};         // from the factory's hooks until the rest are installed
 constinit thread_local std::uint32_t t_making = 0;
+constinit thread_local bool t_made_inside = false;  // a call inside the outermost one named its queue already
 
-// On the thread that made it, inside the factory's detour: read, never waited on, and no reference kept.
+// On the thread that made it, inside the factory's detour: read, never waited on, and no reference kept but the
+// queue's, which the swap chain's first Present takes.
 void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, std::uint32_t depth) noexcept {
+  ID3D12CommandQueue* queue = nullptr;
+  if (!t_made_inside && !host_failed() && !state::render_off.load(std::memory_order_relaxed) && device != nullptr &&
+      SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&queue)))) {
+    hold_queue(g_made_queue, g_made_chain, queue, chain);
+    queue->Release();  // hold_queue took its own reference
+    t_made_inside = depth > 1;
+  }
   if (!g_watch_made.load(std::memory_order_acquire)) {
     return;
   }
@@ -755,7 +780,11 @@ void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, s
 
 class Making {
  public:
-  Making() noexcept : depth_(++t_making) {}
+  Making() noexcept : depth_(++t_making) {
+    if (depth_ == 1) {
+      t_made_inside = false;
+    }
+  }
   ~Making() { --t_making; }
   Making(const Making&) = delete;
   Making& operator=(const Making&) = delete;
@@ -1276,6 +1305,9 @@ void run_init() noexcept {
   step(4);
   GRACE_SAY("the start: reading the hook targets from a device and swap chain of GraceUI's own");
   if (!grace_host_read_hook_targets(render)) {
+    long result = 0;
+    const char* const made = grace_host_probe_step(&result);
+    log_line("the start: %s could not be made (0x%08lx)", made, static_cast<unsigned long>(result));
     give_up("the hook targets could not be read from a Direct3D 12 swap chain of GraceUI's own");
     return;
   }

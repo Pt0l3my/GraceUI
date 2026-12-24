@@ -3525,3 +3525,19 @@ Protocol 1.38 and ABI 1.23 unchanged; nothing asked of a page. Read from `feat/s
   browser's structure dump the reason comes before the choice, so a reference that holds such a row changes there.
 - **Your two `providers.add` forms** each have their own field ids (D456, your ESG25): a press on "Address" under Your
   own servers puts the cursor there.
+
+## 200. GraceUI beside ERSS and mods like it (2026-12-24, G50, D457, D458; 0.2.168)
+
+Protocol 1.38 and ABI 1.23 unchanged; nothing asked of EldenNet's code.
+
+- **What it mends.** Up to 0.2.167 GraceUI made a Direct3D 12 device of its own at the game's window. Beside ERSS (6.3.0,
+  frame generation), which stands in `D3D12CreateDevice`, that took the game down at its start (the owner's report).
+  GraceUI now makes none beside such a mod and takes its hooks from the swap chain the game makes.
+- **D102's list has two more names**, used there alone: the DXGI factory's `CreateSwapChain` and
+  `CreateSwapChainForHwnd`. EldenNet's check of its own hook targets against the list gains them.
+- **Start GraceUI early.** Beside such a mod GraceUI must be there before the game makes its swap chain, about 3.5 s
+  after its window in the owner's logs. EldenNet's launcher starts it well before.
+- **`graceui.log`** now says each step of the start before it is taken, which graphics and input DLLs are loaded, and
+  who else has hooked what GraceUI hooks, each line with its time. For a crash at the start, ask for it first.
+- **For the compatibility matrix**: ERSS with DLSS frame generation (to be tried), Streamline, ReShade loaded by another
+  mod, RivaTuner's overlay.

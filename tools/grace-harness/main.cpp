@@ -1105,6 +1105,7 @@ const char* method_name(std::uint32_t method) {
     case GRACEUI_TEST_QUEUE_RESIZE1: return "named in ResizeBuffers1";
     case GRACEUI_TEST_QUEUE_PRESENT: return "executed inside the original Present";
     case GRACEUI_TEST_QUEUE_ONLY_DIRECT: return "the device's only direct queue seen executing";
+    case GRACEUI_TEST_QUEUE_MADE: return "given to the call that made the swap chain";
     default: return "not found";
   }
 }
@@ -14579,8 +14580,10 @@ void run_bindings(const std::wstring& dll) {
 
 // ---- Beside a mod that stands in D3D12CreateDevice (G50, D457; the owner's crash beside ERSS): GraceUI makes no device
 // of its own, before the game's or after, and takes its hooks from the swap chain the game makes. `late`: the game made
-// its swap chain before GraceUI started, so GraceUI waits, the game untouched, until it makes another.
-void run_beside_mod(const std::wstring& dll, bool late) {
+// its swap chain before GraceUI started, so GraceUI waits, the game untouched, until it makes another. With
+// `second_queue` another direct queue executes each frame, as a frame generator's does, and GraceUI still draws on the
+// one the swap chain was made with.
+void run_beside_mod(const std::wstring& dll, bool late, bool second_queue) {
   std::unique_ptr<Game> game;
   if (late) {
     game = std::make_unique<Game>(false);
@@ -14623,12 +14626,13 @@ void run_beside_mod(const std::wstring& dll, bool late) {
         "init step %u, host %u, %u hooks listed, %d calls of D3D12CreateDevice; the log names the mod in it", grace.init_step(),
         state.host, state.hooks_installed, g_device_layer.calls.load());
   if (late) {
-    check(untouched(frame, kUntouched, why) && state.presents == 0, "beside a mod: the game untouched",
+    const bool as_it_was = untouched(frame, kUntouched, why);
+    check(as_it_was && state.presents == 0, "beside a mod: the game untouched",
           "%s; %llu Present calls seen", why.c_str(), static_cast<unsigned long long>(state.presents));
     game->destroy_swap_chain();
     game->create_swap_chain();
   } else {
-    game->start_graphics(false);
+    game->start_graphics(second_queue);
   }
   const int games_calls = g_device_layer.calls;
   start_host(*game, grace);
@@ -14644,7 +14648,7 @@ void run_beside_mod(const std::wstring& dll, bool late) {
     drawn = panel_drawn(frame, kPresent, why);
   }
   state = grace.state();
-  check(drawn && state.bound == 1 && state.queue_method != GRACEUI_TEST_QUEUE_NONE, "beside a mod: drawn",
+  check(drawn && state.bound == 1 && state.queue_method == GRACEUI_TEST_QUEUE_MADE, "beside a mod: drawn",
         "present queue: %s; %s", method_name(state.queue_method), why.c_str());
   // A frame generator presents from a thread of its own.
   const std::uint64_t before = state.frames_drawn;
@@ -14655,7 +14659,8 @@ void run_beside_mod(const std::wstring& dll, bool late) {
   }).join();
   frame = game->frame_and_read(kPresent1, PresentWith::present1);
   state = grace.state();
-  check(panel_drawn(frame, kPresent1, why) && state.frames_drawn - before == 11, "beside a mod: another thread's Present",
+  drawn = panel_drawn(frame, kPresent1, why);
+  check(drawn && state.frames_drawn - before == 11, "beside a mod: another thread's Present",
         "%llu of 11 frames drawn; %s", static_cast<unsigned long long>(state.frames_drawn - before), why.c_str());
   // The game's next swap chain, as a change of mode makes one.
   game->destroy_swap_chain();
@@ -14665,8 +14670,10 @@ void run_beside_mod(const std::wstring& dll, bool late) {
     frame = game->frame_and_read(kResize, PresentWith::present);
     drawn = panel_drawn(frame, kResize, why);
   }
-  check(drawn && grace.state().hook_install_runs == 1, "beside a mod: the next swap chain", "%s; %u install run", why.c_str(),
-        grace.state().hook_install_runs);
+  state = grace.state();
+  check(drawn && state.hook_install_runs == 1 && state.queue_method == GRACEUI_TEST_QUEUE_MADE,
+        "beside a mod: the next swap chain", "%s; present queue: %s; %u install run", why.c_str(),
+        method_name(state.queue_method), state.hook_install_runs);
   check(g_device_layer.strangers == 0 && g_device_layer.calls == games_calls && games_calls == (late ? 0 : 1),
         "beside a mod: no device of GraceUI's", "D3D12CreateDevice: %d calls, all the game's own (%d from another thread)",
         g_device_layer.calls.load(), g_device_layer.strangers.load());
@@ -16741,10 +16748,12 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-away") {
     std::printf("-- scenario: the menu across an Alt+Tab, and Tab in it (G40, G41)\n");
     run_menu_away(dll);
-  } else if (scenario == L"beside-mod" || scenario == L"beside-mod-late") {
+  } else if (scenario == L"beside-mod" || scenario == L"beside-mod-late" || scenario == L"beside-mod-queues") {
     std::printf("-- scenario: beside a mod that stands in D3D12CreateDevice%s (G50, D457)\n",
-                scenario == L"beside-mod" ? "" : ", the game's swap chain made before GraceUI starts");
-    run_beside_mod(dll, scenario == L"beside-mod-late");
+                scenario == L"beside-mod"        ? ""
+                : scenario == L"beside-mod-late" ? ", the game's swap chain made before GraceUI starts"
+                                                 : ", with a second direct queue, as a frame generator has");
+    run_beside_mod(dll, scenario == L"beside-mod-late", scenario == L"beside-mod-queues");
   } else if (scenario == L"menu-recentred") {
     std::printf("-- scenario: the menu's pointer in a game that recentres its cursor (D232)\n");
     run_menu_recentred(dll);
@@ -16942,7 +16951,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
-            L"decoy-window", L"beside-mod", L"beside-mod-late", L"atlas-full", L"slow-first", L"long-name", L"device-change",
+            L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());

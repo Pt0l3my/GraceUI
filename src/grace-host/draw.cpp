@@ -376,6 +376,7 @@ const char* method_name(QueueMethod method) noexcept {
     case QueueMethod::resize1: return "the game named it in ResizeBuffers1";
     case QueueMethod::present: return "it executed inside the original Present";
     case QueueMethod::only_direct: return "the device's only direct queue seen executing";
+    case QueueMethod::made: return "the call that made the swap chain gave it";
     case QueueMethod::none: break;
   }
   return "none";

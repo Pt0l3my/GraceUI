@@ -32,6 +32,8 @@ enum {
 int grace_host_bind_d3d(void);
 /* Fills `targets` and answers 1, or answers 0 and fills nothing it could not read. Runs on the init thread only. */
 int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]);
+/* What it did last and, in `result`, the HRESULT that got: where a 0 from it came from. */
+const char* grace_host_probe_step(long* result);
 
 /* D3D12CreateDevice and CreateDXGIFactory1 as bound, never called through this: for where they lead (hooks_lead.h). */
 grace_host_fn grace_host_create_device_function(void);

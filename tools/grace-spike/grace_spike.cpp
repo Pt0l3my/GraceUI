@@ -569,6 +569,7 @@ const char* queue_word(std::uint32_t method) {
     case GRACEUI_TEST_QUEUE_RESIZE1: return "resize1";
     case GRACEUI_TEST_QUEUE_PRESENT: return "present";
     case GRACEUI_TEST_QUEUE_ONLY_DIRECT: return "only_direct";
+    case GRACEUI_TEST_QUEUE_MADE: return "made";
     default: return "unknown";
   }
 }

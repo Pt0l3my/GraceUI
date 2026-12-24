@@ -142,7 +142,7 @@ bool common(const wchar_t* name) noexcept {
 // the log would take for an address (D348).
 void version_of(HMODULE module, char (&out)[48]) noexcept {
   out[0] = '\0';
-  const HRSRC found = FindResourceW(module, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
+  const HRSRC found = FindResourceW(module, MAKEINTRESOURCEW(VS_VERSION_INFO), MAKEINTRESOURCEW(16));
   const HGLOBAL loaded = found != nullptr ? LoadResource(module, found) : nullptr;
   const void* data = loaded != nullptr ? LockResource(loaded) : nullptr;
   const DWORD size = found != nullptr ? SizeofResource(module, found) : 0;
