@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 36;
-inline constexpr std::string_view kProtocolVersion = "1.36";
+inline constexpr std::uint32_t kProtocolMinor = 37;
+inline constexpr std::string_view kProtocolVersion = "1.37";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -278,7 +278,7 @@ struct Choice {
 bool decode(const Json& in, Choice& out, const std::string& path, DecodeError& e);
 Json encode(const Choice& in);
 
-// The switch whose row a setting shares (1.35, D425): the switch's key, and the setting's own words there.
+// The setting whose row another shares (1.35, D425): a number's switch, or since 1.37 (D444) a picker's picker; its key, and the other's own words there.
 struct SettingWith {
   std::string key{};
   std::string label{};
@@ -423,6 +423,7 @@ struct FormField {
   std::string label{};
   std::uint32_t max_{};
   std::optional<bool> prose{};
+  std::optional<std::string> example{};
   bool operator==(const FormField&) const = default;
 };
 bool decode(const Json& in, FormField& out, const std::string& path, DecodeError& e);
@@ -565,6 +566,15 @@ struct QuickSwitch {
 bool decode(const Json& in, QuickSwitch& out, const std::string& path, DecodeError& e);
 Json encode(const QuickSwitch& in);
 
+// What a tab (1.36, D432) or a section (1.37, D443) is shown with: a state topic of the space's, read as a block of the page's would be, or a member of its body; it is there only while that holds something.
+struct TabShownWith {
+  std::string topic{};
+  std::optional<std::string> field{};
+  bool operator==(const TabShownWith&) const = default;
+};
+bool decode(const Json& in, TabShownWith& out, const std::string& path, DecodeError& e);
+Json encode(const TabShownWith& in);
+
 // A section: a card with a label, an optional line, its blocks and an Advanced disclosure; a chip, a live status and actions of its own (D202).
 struct PageSection {
   std::string id{};
@@ -577,19 +587,11 @@ struct PageSection {
   std::optional<SectionStatus> status{};
   std::optional<std::vector<PageAction>> actions{};
   std::optional<std::uint32_t> column{};
+  std::optional<TabShownWith> shown_with{};
   bool operator==(const PageSection&) const = default;
 };
 bool decode(const Json& in, PageSection& out, const std::string& path, DecodeError& e);
 Json encode(const PageSection& in);
-
-// What a tab is shown with (1.36, D432): a state topic of the space's, read as a block of the page's would be, or a member of its body; the tab is there only while that holds something.
-struct TabShownWith {
-  std::string topic{};
-  std::optional<std::string> field{};
-  bool operator==(const TabShownWith&) const = default;
-};
-bool decode(const Json& in, TabShownWith& out, const std::string& path, DecodeError& e);
-Json encode(const TabShownWith& in);
 
 // A tab of a page and its sections; since 1.36 (D432) one may be there only while a topic has something for it.
 struct PageTab {

@@ -27,6 +27,11 @@ using tokens::Colour;
 using tokens::TypeRole;
 namespace size = tokens::size;
 
+// A picker (D193): a text setting whose choices a topic publishes.
+bool picks(const Setting& s) {
+  return s.type == SettingType::text && s.choices_from.has_value();
+}
+
 bool numeric(SettingType type) {
   return type == SettingType::integer || type == SettingType::number || type == SettingType::duration_s;
 }
@@ -642,8 +647,8 @@ void hints_line(Cursor& c, std::string_view hints, bool pad, float x, float top,
 
 // What a page follows (1.36, D429 to D432), checked at registration as the page lint checks it: a family's `of`, on a
 // family alone, drawn by blocks and tabs of pages with what it names; a master list's `unscoped`, a plain topic in place
-// of a scoped page's family; and a tab's `shown_with`, a state topic a block of the page could draw, on a tab that is no
-// setting's home.
+// of a scoped page's family; and a tab's `shown_with`, or a section's (1.37, D443), a state topic a block of the page
+// could draw, on a tab or a section that is no setting's home.
 template <typename OwnState, typename NameOk>
 bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state, const NameOk& name_ok,
                    std::string& why) {
@@ -739,8 +744,29 @@ bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state,
         return false;
       }
     }
+    // What a tab or a section is shown with: a state topic, or a member of its body by name, as a block could draw it.
+    const auto shown_ok = [&](const protocol::TabShownWith& with, const std::string& where, bool may_be,
+                              const std::string& entry) {
+      const protocol::TopicInfo* topic = topic_of(with.topic);
+      if (topic != nullptr && chosen_there(page, topic->id)) {
+        why = where + " is shown with family " + topic->id + ", whose member a map or a graph on the page chooses, not the "
+              "page (" + entry + ")";
+        return false;
+      }
+      if (!may_be || topic == nullptr || topic->shape != protocol::TopicShape::state || topic->id == "settings" ||
+          topic->id == "space.state" || (topic->family.value_or(false) && !names_member(*topic, page)) ||
+          (with.field && !name_ok(*with.field))) {
+        why = where + " is shown with a state topic of the space's a block of the page could draw, or a member of it by "
+              "name" + (may_be ? "" : ", and is no flow's step") + " (" + entry + ")";
+        return false;
+      }
+      return here(topic, where);
+    };
     const auto sections_ok = [&](const std::vector<protocol::PageSection>& sections, bool may_go) {
       for (const protocol::PageSection& section : sections) {
+        if (section.shown_with && !shown_ok(*section.shown_with, page.id + ": section " + section.id, true, "D443")) {
+          return false;
+        }
         for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
           for (std::size_t b = 0; blocks != nullptr && b < blocks->size(); ++b) {
             const protocol::PageBlock& block = (*blocks)[b];
@@ -754,8 +780,9 @@ bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state,
               why = page.id + ": a graph draws its scope's member of a family, never the chosen row's (D365, D429)";
               return false;
             }
-            if (may_go && block.kind == protocol::BlockKind::settings) {
-              why = page.id + ": section " + section.id + " is a setting's home on a tab that may not be shown (D432)";
+            if ((may_go || section.shown_with) && block.kind == protocol::BlockKind::settings) {
+              why = page.id + ": section " + section.id + " is a setting's home" +
+                    (may_go ? " on a tab that may not be shown (D432)" : ", and may not be shown (D443)");
               return false;
             }
           }
@@ -767,23 +794,8 @@ bool check_follows(const protocol::SpacePages& pages, const OwnState& own_state,
       return false;
     }
     for (const protocol::PageTab& tab : page.tabs.value_or(std::vector<protocol::PageTab>{})) {
-      if (tab.shown_with) {
-        const protocol::TopicInfo* topic = topic_of(tab.shown_with->topic);
-        if (topic != nullptr && chosen_there(page, topic->id)) {
-          why = page.id + ": tab " + tab.id + " is shown with family " + topic->id + ", whose member a map or a graph on "
-                "the page chooses, not the page (D432)";
-          return false;
-        }
-        if (page.flow || topic == nullptr || topic->shape != protocol::TopicShape::state || topic->id == "settings" ||
-            topic->id == "space.state" || (topic->family.value_or(false) && !names_member(*topic, page)) ||
-            (tab.shown_with->field && !name_ok(*tab.shown_with->field))) {
-          why = page.id + ": tab " + tab.id + " is shown with a state topic of the space's a block of the page could "
-                "draw, or a member of it by name, and is no flow's step (D432)";
-          return false;
-        }
-        if (!here(topic, page.id + ": tab " + tab.id)) {
-          return false;
-        }
+      if (tab.shown_with && !shown_ok(*tab.shown_with, page.id + ": tab " + tab.id, !page.flow.has_value(), "D432")) {
+        return false;
       }
       if (!sections_ok(tab.sections, tab.shown_with.has_value())) {
         return false;
@@ -1547,6 +1559,24 @@ const std::vector<protocol::PageSection>& PageView::sections() const {
   return page.sections ? *page.sections : no_sections_;
 }
 
+// Whether what a tab or a section is shown with, read here as `topic`, holds something (D432, D443); nullopt while that
+// is on its way: the member itself, waited for until `due`, or the scope that names it.
+std::optional<bool> PageView::has_something(const protocol::TabShownWith& with, const std::string& topic,
+                                            std::int64_t due) const {
+  if (topic.empty()) {
+    return scope_due_ != 0 && by_scope(with.topic) ? std::nullopt : std::optional<bool>(false);
+  }
+  const auto body = topics_.find(topic);
+  if (body == topics_.end()) {
+    return due != 0 ? std::nullopt : std::optional<bool>(false);  // nothing published of it
+  }
+  if (!with.field) {
+    return holds_something(&body->second);
+  }
+  const auto member = body->second.is_object() ? body->second.find(*with.field) : body->second.end();
+  return member != body->second.end() && holds_something(&*member);
+}
+
 // Which of the open page's tabs are there, and the one shown (D432): one shown with a topic, while that holds something,
 // as a block of the page's reads it.
 void PageView::settle_tabs() {
@@ -1586,26 +1616,16 @@ void PageView::settle_tabs() {
     if (!tab.shown_with) {
       continue;
     }
-    const auto body = topics[t].empty() ? topics_.end() : topics_.find(topics[t]);
-    // On its way: the member itself, or the scope that names it.
-    const bool waits = topics[t].empty() ? scope_due_ != 0 && by_scope(tab.shown_with->topic)
-                                         : body == topics_.end() && tabs_due_ != 0;
-    if (waits) {
+    const std::optional<bool> here = has_something(*tab.shown_with, topics[t], tabs_due_);
+    if (!here) {
       const auto was = tabs_were_.find(tab.id);
       unknown[t] = was == tabs_were_.end();
       tab_there_[t] = was != tabs_were_.end() && was->second;
       continue;
     }
-    bool here = false;  // nothing published of it, or no row and no scope to name it
-    if (body != topics_.end() && !tab.shown_with->field) {
-      here = holds_something(&body->second);
-    } else if (body != topics_.end() && body->second.is_object()) {
-      const auto member = body->second.find(*tab.shown_with->field);
-      here = member != body->second.end() && holds_something(&*member);
-    }
-    tab_there_[t] = here;
+    tab_there_[t] = *here;
     if (chosen_row) {
-      tabs_were_[tab.id] = here;
+      tabs_were_[tab.id] = *here;
     }
   }
   // The one wanted, else the first there; none yet if that one, or one before it, may still turn out to be there.
@@ -1623,15 +1643,92 @@ void PageView::settle_tabs() {
   }
 }
 
+// Which of the shown sections are there (D443): one shown with a topic, as a tab is (D432), in a flow's step too. While
+// it is not known of one, the page ends above it for that moment, so that nothing comes in over what is being read.
+void PageView::settle_sections() {
+  const protocol::Page& page = current();
+  const std::vector<protocol::PageSection>& list = sections();
+  const std::string at = page.id + "/" + std::string(tab());
+  const std::vector<bool> before = at == sections_at_ ? section_there_ : std::vector<bool>();
+  if (sections_at_.rfind(page.id + "/", 0) != 0) {
+    sections_were_.clear();  // another page's
+  }
+  sections_at_ = at;
+  section_there_.assign(list.size(), true);
+  section_went_ = false;
+  sections_unknown_ = false;
+  std::vector<std::string> topics(list.size());
+  std::string all;
+  bool coming = false;
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    if (list[i].shown_with) {
+      topics[i] = topic_here(list[i].shown_with->topic);
+      all += topics[i] + "\n";
+      coming = coming || (!topics[i].empty() && topics_.find(topics[i]) == topics_.end());
+    }
+  }
+  if (!coming) {
+    sections_wait_.clear();
+    sections_due_ = 0;
+  } else if (sections_wait_ != at + "\n" + all) {
+    sections_wait_ = at + "\n" + all;
+    sections_due_ = wait_from_now();
+  }
+  const bool chosen_row = master() == nullptr || !chosen().empty();
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    bool shows = true;
+    if (list[i].shown_with) {
+      const std::string name = at + "/" + list[i].id;
+      const std::optional<bool> here = has_something(*list[i].shown_with, topics[i], sections_due_);
+      const auto was = sections_were_.find(name);
+      sections_unknown_ = sections_unknown_ || (!here && was == sections_were_.end());
+      shows = here.value_or(was != sections_were_.end() && was->second);
+      if (here && chosen_row) {
+        sections_were_[name] = *here;
+      }
+    }
+    section_there_[i] = shows && !sections_unknown_;
+    section_went_ = section_went_ || (i < before.size() && before[i] && !section_there_[i]);
+  }
+}
+
+// Whether a section of the shown ones is drawn: there (D443), and neither a map's chosen item's detail with none chosen
+// yet (D312) nor a sentence there is not (D419).
+bool PageView::draws(const protocol::PageSection& section) const {
+  return section_there(section) && !map_detail_waiting(section) && !says_nothing(section);
+}
+
+bool PageView::section_there(const protocol::PageSection& section) const {
+  const std::vector<protocol::PageSection>& list = sections();
+  const std::less<const protocol::PageSection*> before;
+  if (list.empty() || before(&section, list.data()) || !before(&section, list.data() + list.size())) {
+    return true;  // none of the shown ones
+  }
+  const std::size_t i = static_cast<std::size_t>(&section - list.data());
+  return i >= section_there_.size() || section_there_[i];
+}
+
 std::size_t PageView::tabs_shown() const {
   return static_cast<std::size_t>(std::count(tab_there_.begin(), tab_there_.end(), true));
 }
 
-// A page opened before it is known whether its tab is there (D432): its first control once it is, if no key has moved
-// focus since, as a list's first row is (D215).
+// A page, or a flow's step, opened before it is known whether its tab (D432) or its first sections (D443) are there: its
+// first control once it is, if no key has moved focus since, as a list's first row is (D215).
 void PageView::await_tab() {
-  tab_focus_pending_ = master() == nullptr && current().tabs && !current().tabs->empty() && !current().flow &&
-                       !tab_shows(tab_);
+  tab_focus_pending_ = master() == nullptr && !opens_settled();
+}
+
+bool PageView::tab_known() const {
+  const protocol::Page& page = current();
+  return page.flow || !page.tabs || page.tabs->empty() || tab_shows(tab_);
+}
+
+bool PageView::opens_settled() const {
+  if (!tab_known()) {
+    return false;
+  }
+  return !sections_unknown_ || (page_focus_ < focus_.size() && in_detail(focus_[page_focus_]) &&
+                                focus_[page_focus_].kind != FocusKind::section);
 }
 
 void PageView::show_tab(std::size_t t) {
@@ -1653,7 +1750,7 @@ void PageView::settle_waited() {
 // Focus on the element it was on, wherever that now is, or on the one a new row's choice took it from, once the new member
 // draws it (D218); as rows come and go (D181, D192), scopes change (D430, D431) and tabs come and go (D432).
 void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scope_moved) {
-  if (tab_focus_pending_ && tab_shows(tab_)) {
+  if (tab_focus_pending_ && !sections_unknown_ && tab_known()) {
     tab_focus_pending_ = false;
     focus_first_control();  // the page's first control, as an open with its tab there gives, or its picture (D381)
     await_picture();
@@ -1694,6 +1791,23 @@ void PageView::keep_focus(const std::string& was, std::size_t tab_was, bool scop
   }
   if (scope_moved || tab_ != tab_was || want.rfind("tab:", 0) == 0 || (row && master_body() == nullptr)) {
     refocus_name_ = want;  // it may come back, with the scope's members, its list or its tab: until a key, or another page
+  }
+  if (section_went_ && want == was) {
+    // Its section went (D443): the next stop of the page's own, or the one before; and back in it if it comes back
+    // before a key.
+    refocus_name_ = want;
+    const std::size_t from = std::min(page_focus_, focus_.size());
+    const auto own = [&](const Focus& f) { return in_detail(f); };
+    const auto next = std::find_if(focus_.begin() + static_cast<std::ptrdiff_t>(from), focus_.end(), own);
+    const auto last = std::find_if(focus_.rbegin() + static_cast<std::ptrdiff_t>(focus_.size() - from), focus_.rend(), own);
+    if (next != focus_.end()) {
+      page_focus_ = static_cast<std::size_t>(next - focus_.begin());
+    } else if (last != focus_.rend()) {
+      page_focus_ = static_cast<std::size_t>(focus_.rend() - last) - 1;
+    } else {
+      focus_first_control();
+    }
+    return;
   }
   if (refocus_name_.empty()) {
     return;  // a row or a control of the page's own went: the one in its place, as ever
@@ -2002,6 +2116,7 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   if (stepped) {
     if (scope_ == Scope::page) {
       focus_first_control();  // a new step: its first control, as a page's
+      await_tab();
     }
   } else if (landing && !map_focus_pending_) {
     // A page key's map came, and focus landed on it (D306): where focus was before is not kept.
@@ -2332,6 +2447,25 @@ std::vector<protocol::Choice> PageView::live_choices(const protocol::Setting& s,
   return out;
 }
 
+// What a picker with nothing to choose from says of it: its topic's own words, if it has any (1.37, D445); empty while
+// it has choices, or while they are on their way (D437).
+std::string PageView::nothing_to_choose(const protocol::Setting& s) {
+  bool published = false;
+  if (!live_choices(s, published).empty() || (!published && unsaid(s.choices_from.value_or(std::string())))) {
+    return {};
+  }
+  if (published) {
+    const Json& body = topics_.find(*s.choices_from)->second;
+    const std::string own = body.contains("empty") && body["empty"].is_string() ? body["empty"].get<std::string>()
+                                                                               : std::string();
+    const auto characters = std::count_if(own.begin(), own.end(), [](char ch) { return (ch & 0xC0) != 0x80; });
+    if (characters > 0 && characters <= 120) {
+      return own;
+    }
+  }
+  return "Nothing to choose from yet";
+}
+
 Action PageView::section_action(const Focus& f) {
   const auto& list = sections();
   if (f.index >= list.size() || !list[f.index].actions || f.sub >= list[f.index].actions->size() ||
@@ -2373,12 +2507,16 @@ void PageView::arrive() {
   refocus_name_.clear();  // what the last page's focus waited for stays with it
   unsaid_.clear();
   // A scope still on its way is waited for a moment, where the page would be drawn otherwise without one: its plain list
-  // (D431), or a tab shown with a member the scope names (D432).
+  // (D431), or a tab or a section shown with a member the scope names (D432, D443).
   const protocol::PageMaster* m = master();
   const auto& tabs = current().tabs;
-  const bool needs = (m != nullptr && m->unscoped) ||
+  const auto by_it = [&](const auto& one) { return one.shown_with && by_scope(one.shown_with->topic); };
+  const auto held = [&](const std::vector<protocol::PageSection>& list) {
+    return std::any_of(list.begin(), list.end(), by_it);  // (D443)
+  };
+  const bool needs = (m != nullptr && m->unscoped) || (current().sections && held(*current().sections)) ||
                      (tabs && std::any_of(tabs->begin(), tabs->end(), [&](const protocol::PageTab& tab) {
-                        return tab.shown_with && by_scope(tab.shown_with->topic);
+                        return by_it(tab) || held(tab.sections);
                       }));
   scope_due_ = needs && current().scoped.value_or(false) && pages_.scope && latest(pages_.scope->topic) == nullptr
                    ? wait_from_now()
@@ -2738,6 +2876,9 @@ std::vector<std::string> PageView::component_topics() const {
     }
   };
   for (const protocol::PageSection& section : sections()) {
+    if (section.shown_with) {
+      want(topic_here(section.shown_with->topic));  // whether it is there (D443); what it draws comes with it
+    }
     add(section.blocks);
     if (section.advanced) {
       add(*section.advanced);
@@ -3350,6 +3491,7 @@ void PageView::build_stops() {
   }
   stops_.clear();  // where they are is the next layout's word (D383)
   settle_tabs();  // a tab may come and go with what it is shown with (D432)
+  settle_sections();  // and a section of the one shown (D443)
   if (const protocol::PageMaster* m = master(); m == nullptr || m->page || master_body() != nullptr) {
     list_due_ = 0;
     list_wait_.clear();
@@ -3431,8 +3573,8 @@ void PageView::build_stops() {
   const auto& list = detail ? sections() : no_sections_;
   for (std::size_t i = 0; i < list.size(); ++i) {
     const protocol::PageSection& section = list[i];
-    if (map_detail_waiting(section) || says_nothing(section)) {
-      continue;  // a map's chosen item's detail, none chosen yet (D312); or a sentence there is not (D419)
+    if (!draws(section)) {
+      continue;
     }
     if (folds(section)) {
       focus_.push_back({FocusKind::section, section.id, i});
@@ -5169,6 +5311,9 @@ void PageView::await_picture() {
   // below it: the page would open scrolled down to that, its picture out of view. So a page whose first block of
   // controls is a picture not published yet waits at its top, and focus lands on the picture as it comes (D381).
   for (const protocol::PageSection& section : sections()) {
+    if (!section_there(section)) {
+      continue;
+    }
     for (const protocol::PageBlock& block : section.blocks) {
       if (block.kind != protocol::BlockKind::component) {
         return;  // its controls come first
@@ -5938,12 +6083,18 @@ void PageView::focus_setting(std::string_view key) {
     open_in(*page.sections);
   }
   rebuild();
+  bool found = false;
   for (std::size_t i = 0; i < focus_.size(); ++i) {
     if (focus_[i].kind == FocusKind::setting && focus_[i].id == key) {
       page_focus_ = i;
       scope_ = Scope::page;
       tab_focus_pending_ = false;  // found: nothing that comes later moves it
+      found = true;
     }
+  }
+  if (!found && sections_unknown_) {
+    refocus_name_ = "setting:" + std::string(key);  // under where the page ends for a moment (D443): once it is drawn
+    tab_focus_pending_ = false;
   }
 }
 
@@ -6192,7 +6343,7 @@ std::int64_t PageView::next_due() const noexcept {
   for (const auto& [name, until] : copied_until_) {
     due = due == 0 ? until : std::min(due, until);
   }
-  for (const std::int64_t end : {tint_due(), tabs_due_, scope_due_, list_due_}) {
+  for (const std::int64_t end : {tint_due(), tabs_due_, sections_due_, scope_due_, list_due_}) {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
   }
@@ -6326,8 +6477,8 @@ bool PageView::tick(std::int64_t now_ms) {
       ended = true;
     }
   }
-  // What a page waited for a moment has not come (D431, D432): it is drawn without it.
-  for (std::int64_t* wait : {&tabs_due_, &scope_due_, &list_due_}) {
+  // What a page waited for a moment has not come (D431, D432, D443): it is drawn without it.
+  for (std::int64_t* wait : {&tabs_due_, &sections_due_, &scope_due_, &list_due_}) {
     if (*wait == kFromNextTick) {
       *wait = now_ms_ + kWithinMs;
     } else if (*wait != 0 && now_ms_ >= *wait) {
@@ -9869,8 +10020,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     for (std::size_t at_section = 0; at_section < shown_sections.size(); ++at_section) {
       const protocol::PageSection& section = shown_sections[at_section];
-      if (map_detail_waiting(section) || says_nothing(section)) {
-        continue;  // a map's chosen item's detail, none chosen yet (D312); or a sentence there is not (D419)
+      if (!draws(section)) {
+        continue;
       }
       to_side(sides.empty() ? 0 : sides[at_section]);
       const float card_top = y;
@@ -10462,7 +10613,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.text(field.label, TypeRole::ui, rx, y + std::round(10 * s), rw, Colour::ink_hi, alpha);
                 const float wy = y + std::round(10 * s + line_height(TypeRole::ui, s) + 6 * s);
                 const float h = prose_well(rx, wy, rw, form_value(id),
-                                           edit_.kind == EditKind::form_field && edit_.id == id, "", alpha,
+                                           edit_.kind == EditKind::form_field && edit_.id == id,
+                                           field.example.value_or(""), alpha,
                                            FocusKind::form_field, id);
                 y = wy + h + std::round(12 * s);
                 continue;
@@ -10477,6 +10629,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const Rect box{row.right() - field_w, y + std::round((row_h - 28 * s) / 2), field_w, std::round(28 * s)};
               draw_field(box, form_value(id), Colour::ink_body, edit_.kind == EditKind::form_field && edit_.id == id,
                          alpha, TypeRole::ui_sm);
+              if (field.example && form_value(id).empty()) {  // faint while nothing is typed, and never sent (D445)
+                c.text(*field.example, TypeRole::ui_sm, box.x + std::round(10 * s),
+                       box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s),
+                       Colour::ink_faint, alpha);
+              }
               hit(row, Scope::page, focus_index(FocusKind::form_field, id), box);
               if (page_focus(FocusKind::form_field, id)) {
                 c.focused(box);
@@ -11851,8 +12008,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             continue;
           }
-          // A setting on its switch's row (D425): the switch in the row's left half, the setting in the right under its
-          // own words, each half where every other such row's is; two rows as any other where there is no room.
+          // A setting on another's row: a number on its switch's (D425), a picker on a picker's (D444), in the row's right
+          // half after its own words, each half where every other such row's is; two rows as any other where there is no
+          // room.
           const std::vector<std::string> no_keys;
           const std::vector<std::string>& keys = block.keys ? *block.keys : no_keys;
           const bool shortcut = block.kind == protocol::BlockKind::shortcuts;
@@ -11860,15 +12018,31 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const Setting& own = settings_[by_key_.at(keys[k])];
             const Setting* next = k + 1 < keys.size() ? &settings_[by_key_.at(keys[k + 1])] : nullptr;
             // Only while there is nothing to say of it but that the switch is off, which stands beside it.
-            return !shortcut && own.type == SettingType::bool_ && next != nullptr && next->with && next->with->key == own.key &&
+            return next != nullptr && next->with && next->with->key == own.key && next->home == own.home &&
+                   (picks(own) ? picks(*next) : !shortcut && own.type == SettingType::bool_ && numeric(next->type)) &&
                    (next->availability == "live" || next->availability == "requires:" + own.key) && effect_words(*next).empty();
+          };
+          // A shortcut's link to its home, on the first of two that share a row: it is both's.
+          const auto lives_in = [&](const Setting& one) {
+            const auto home = std::find_if(pages_.pages.begin(), pages_.pages.end(),
+                                           [&](const protocol::Page& p) { return p.id == one.home; });
+            return !shortcut || page.flow ? std::string()
+                                          : "Lives in " + (home != pages_.pages.end() ? home->name : std::string());
           };
           const float switch_w = std::round(40 * s);
           float beside_label = 0;
           float lead_label = 0;
+          float pick_label = 0;  // the same of two pickers
+          float pick_lead = 0;
           float value_room = std::round(64 * s);  // a slider's value, the block's widest, so that their tracks end alike
           for (std::size_t k = 0; k < keys.size(); ++k) {
-            if (stands_with(k)) {
+            if (stands_with(k) && picks(settings_[by_key_.at(keys[k])])) {
+              const Setting& lead = settings_[by_key_.at(keys[k])];
+              const std::string link = lives_in(lead);
+              pick_label = std::max(pick_label, c.width(settings_[by_key_.at(keys[k + 1])].with->label, TypeRole::ui));
+              pick_lead = std::max(pick_lead, c.width(lead.label, TypeRole::ui) +
+                                                  (link.empty() ? 0.0f : c.width(link, TypeRole::ui_sm) + std::round(24 * s)));
+            } else if (stands_with(k)) {
               beside_label = std::max(beside_label, c.width(settings_[by_key_.at(keys[k + 1])].with->label, TypeRole::ui));
               lead_label = std::max(lead_label, c.width(settings_[by_key_.at(keys[k])].label, TypeRole::ui));
             }
@@ -11879,8 +12053,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const float whole_row = content_w - 2 * card_pad;
           const float halves_gap = std::round(32 * s);
           const float beside_w = std::ceil(beside_label) + std::round(24 * s) + control_w;
-          const float lead_half = whole_row - halves_gap - beside_w;
-          const bool halves = beside_label > 0 && lead_half >= std::max(288 * s, std::ceil(lead_label) + 25 * s + switch_w);
+          const bool halves = beside_label > 0 && whole_row - halves_gap - beside_w >=
+                                                      std::max(288 * s, std::ceil(lead_label) + 25 * s + switch_w);
+          // Two pickers share what their words leave, neither wider than its column nor too narrow to read.
+          const float pick_words = std::ceil(pick_label) + std::ceil(pick_lead) + 2 * std::round(24 * s);
+          const float pick_w = std::min(control_w, std::floor((whole_row - halves_gap - pick_words) / 2));
+          const float pick_beside_w = std::ceil(pick_label) + std::round(24 * s) + pick_w;
+          const bool pick_halves = pick_label > 0 && pick_w >= std::round(160 * s);
           bool leads = false;  // this row's setting has the next on its row
           float lead_h = 0;    // and how tall it is
           for (std::size_t k = 0; k < keys.size(); ++k) {
@@ -11890,10 +12069,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               continue;  // a shortcut to a page of a later increment
             }
             const bool beside = leads;
-            leads = halves && !beside && stands_with(k);
-            const float row_x = x0 + card_pad + (beside ? lead_half + halves_gap : 0.0f);
-            const float row_w = beside ? beside_w : leads ? lead_half : whole_row;
-            const bool idle = beside && value(keys[k - 1]) != true;  // its switch is off: it may be set, and does nothing
+            const bool pick = picks(st);
+            leads = !beside && (pick ? pick_halves : halves) && stands_with(k);
+            const float right_w = pick ? pick_beside_w : beside_w;
+            const float row_x = x0 + card_pad + (beside ? whole_row - right_w : 0.0f);
+            const float row_w = beside ? right_w : leads ? whole_row - halves_gap - right_w : whole_row;
+            // Its switch is off: it may be set, and does nothing.
+            const bool idle = beside && !pick && value(keys[k - 1]) != true;
             const std::string& label = beside ? st.with->label : st.label;
             const Colour quiet = Colour::ink_mute;
             const bool focused_row = page_focus(shortcut ? FocusKind::shortcut : FocusKind::setting, key);
@@ -11902,7 +12084,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             // space's help says it, if it must (D198). Wrapped to the row (D261), which grows to hold it.
             std::string help;
             if (focused_row) {
-              const std::string fallback = format(key, st.default_);
+              // (A picker's own default is its first choice, "Default": nothing to add.)
+              const bool own = pick && st.default_ == Json("");
+              const std::string fallback = own ? std::string() : format(key, st.default_);
               help = fallback.empty() ? st.help : st.help + " Default: " + fallback + ".";
             }
             const std::size_t help_lines =
@@ -11926,17 +12110,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               segment_need.push_back(std::ceil(c.width(words, TypeRole::ui_sm)) + std::round(8 * s));
             }
             // A shortcut row: its home's control, and its link before it (D189).
-            std::string link;
-            float link_w = 0;
-            if (shortcut && !page.flow) {
-              link = "Lives in ";
-              for (const protocol::Page& p : pages_.pages) {
-                if (p.id == st.home) {
-                  link += p.name;
-                }
-              }
-              link_w = c.width(link, TypeRole::ui_sm);
-            }
+            const std::string link = beside ? std::string() : lives_in(st);
+            const float link_w = link.empty() ? 0.0f : c.width(link, TypeRole::ui_sm);
             const std::uint8_t alpha = st.locked || greyed(st) ? 128 : 255;  // locked, or greyed by its space (D188)
             // Faint words after the label, one after another as the browser's row line has them: what an inherit
             // resolves to with its source (D163), the availability badge, and on a setting's own row its effect timing
@@ -11968,9 +12143,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const float most = row_w - others;
               own_w = std::max(control_w, std::min(words_w, most));
             }
+            if (pick && (beside || leads)) {
+              own_w = pick_w;
+            }
+            // A picker with nothing to choose from says so (D193, D445): after its name where there is room, else under it.
+            const std::string none = pick && st.availability != "later" ? nothing_to_choose(st) : std::string();
+            const float none_w = none.empty() ? 0.0f : c.width(none, TypeRole::ui_sm) + 1;
+            const bool none_under = none_w > row_w - own_w - c.width(label, TypeRole::ui) -
+                                                 (link.empty() ? 0.0f : link_w + std::round(24 * s)) - std::round(48 * s);
+            const std::size_t none_lines = none_w > 0 && none_under ? wrapped_lines(none, TypeRole::ui_sm, row_w) : 0;
             const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
             const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
-            const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines + refusal_lines) +
+            const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(none_lines + help_lines + refusal_lines) +
                                 std::max(0.0f, segments_h - std::round(30 * s));
             const Rect row{row_x, y, row_w, row_h + std::round(extra)};
             if (hovered(row)) {
@@ -11990,7 +12174,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                         Colour::gold_deep);
             }
             const float label_w = c.text(label, TypeRole::ui, row.x, label_y,
-                                         row.w - own_w - std::round(24 * s) - (shortcut ? link_w + std::round(24 * s) : 0),
+                                         row.w - own_w - std::round(24 * s) - (!link.empty() ? link_w + std::round(24 * s) : 0),
                                          idle ? quiet : Colour::ink_hi, alpha);
             float after = row.x + label_w + std::round(12 * s);
             const float line_end = row.right() - own_w - std::round(36 * s);
@@ -12002,6 +12186,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               }
             }
             float line_y = y + row_h + std::max(0.0f, segments_h - std::round(30 * s)) - std::round(8 * s);
+            if (none_lines > 0) {
+              draw_wrapped(none, TypeRole::ui_sm, row.x, line_y, row.w, Colour::ink_faint);
+              line_y += line_height(TypeRole::ui_sm, s) * static_cast<float>(none_lines);
+            } else if (!none.empty()) {
+              c.text(none, TypeRole::ui_sm, row.x + label_w + std::round(12 * s), label_y + std::round(2 * s), none_w,
+                     Colour::ink_faint);
+            }
             if (focused_row) {
               draw_wrapped(help, TypeRole::ui_sm, row.x, line_y, row.w, Colour::ink_mute);
               line_y += line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines);
@@ -12014,7 +12205,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float r = std::round(tokens::radius::control * s);
             const float edge = std::round(tokens::kGrace.size.edge_width * s);
             Rect control = col;
-            if (shortcut) {
+            if (!link.empty()) {
               c.text(link, TypeRole::ui_sm, col.x - std::round(24 * s) - link_w,
                      y + std::round((row_h - line_height(TypeRole::ui_sm, s)) / 2), link_w + 1, Colour::gold);
             }
@@ -12087,11 +12278,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                        segments[i].second ? Colour::gold_hi : Colour::ink_mute, alpha);
                 segment_rects_.push_back(seg);
               }
-            } else if (st.type == SettingType::text && st.choices_from) {
+            } else if (pick) {
               // A picker (D193): the chosen value's label in a field, a chevron at each end while there are choices.
               bool published = false;
               const bool any = !live_choices(st, published).empty();
-              control = Rect{col.x, y + std::round((row_h - 28 * s) / 2), control_w, std::round(28 * s)};
+              control = Rect{col.x, y + std::round((row_h - 28 * s) / 2), own_w, std::round(28 * s)};
               c.fill(control, Colour::ground_well, r, alpha);
               c.stroke(control, Colour::edge, edge, r, alpha);
               const std::string shown = format(key, v);
@@ -12104,10 +12295,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.chevron(control.x + pad + arrow_w / 2, control.y + control.h / 2, Facing::left, Colour::ink_mute, alpha);
                 c.chevron(control.right() - pad - arrow_w / 2, control.y + control.h / 2, Facing::right, Colour::ink_mute,
                           alpha);
-              } else {
-                const char* none = "Nothing to choose from yet";
-                c.text(none, TypeRole::ui_sm, row.x + label_w + std::round(12 * s), label_y + std::round(2 * s),
-                       row.w - control_w - label_w - std::round(48 * s), Colour::ink_faint);
               }
             } else {  // a key, a text, a secret, in a field: a text and a secret edited in GraceUI's own (G38 (a))
               const std::string shown = format(key, v);
@@ -12935,6 +13122,9 @@ const protocol::PageBlock* PageView::map_block(std::string_view map) const {
 std::vector<PageView::MapWant> PageView::map_wants() const {
   std::vector<MapWant> out;
   for (const protocol::PageSection& section : sections()) {
+    if (!section_there(section)) {
+      continue;  // none shown (D443): no picture is loaded for it
+    }
     for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
       if (blocks == nullptr) {
         continue;
@@ -13373,7 +13563,7 @@ std::vector<int> PageView::sides_of(const std::vector<protocol::PageSection>& li
     for (const std::uint32_t column : {1u, 2u}) {
       for (; i < list.size() && list[i].column == column; ++i) {
         out[i] = static_cast<int>(column);
-        found[column - 1] = found[column - 1] || !(map_detail_waiting(list[i]) || says_nothing(list[i]));
+        found[column - 1] = found[column - 1] || draws(list[i]);
       }
     }
     if (!found[0] || !found[1]) {
@@ -13837,6 +14027,9 @@ std::vector<PageView::GraphPictureWant> PageView::graph_picture_wants() const {
     return out;  // drawn plain, the graph wears no faces: nothing composed, nothing uploaded
   }
   for (const protocol::PageSection& section : sections()) {
+    if (!section_there(section)) {
+      continue;  // none shown (D443): no picture is loaded for it
+    }
     for (const auto* blocks : {&section.blocks, section.advanced ? &*section.advanced : nullptr}) {
       if (blocks == nullptr) {
         continue;

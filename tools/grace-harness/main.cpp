@@ -7740,6 +7740,43 @@ void run_menu_flow(const std::wstring& dll) {
         next.is_object() ? next.dump().c_str() : "NO COMMAND", status_name(next_answered), status_name(moved),
         menu.page, menu.focused);
 
+  // 2b. A section of the step comes and goes with what its topic has (1.37, D443), its two pickers on one row (D444);
+  // nothing of it before, and the step's buttons stay under it.
+  std::uint64_t oils_rev = 0;
+  const auto oils = [&](const char* stock) {
+    const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":"lantern.oils","rev":)" +
+                              std::to_string(++oils_rev) +
+                              R"(,"body":{"choices":[{"value":"rapeseed","label":"Rapeseed oil"}],"stock":)" + stock + "}}";
+    return table->publish(demo.answer.consumer, frame.data(), frame.size());
+  };
+  const auto shown_within = [&](bool wanted) {
+    for (int i = 0; i < 150 && (grace.menu_shows("Its oil") != 0) != wanted; ++i) {
+      frames(game, 1);
+      Sleep(20);
+    }
+    return grace.menu_shows("Its oil") != 0;
+  };
+  const bool silent = grace.menu_shows("Its oil") == 0;
+  const GraceUiStatus stocked = oils(R"({"word":"Low","tone":"ember"})");
+  const bool came = shown_within(true);
+  frames(game, 5);
+  float kind_at[8] = {};
+  float grade_at[8] = {};
+  float back_at[8] = {};
+  const bool both = grace.get_menu_bounds("shortcut:lantern.oil_kind", kind_at) != 0 &&
+                    grace.get_menu_bounds("shortcut:lantern.oil_grade", grade_at) != 0 &&
+                    grace.get_menu_bounds("flow:back", back_at) != 0;
+  const std::string kept_focus = grace.menu().focused;
+  const GraceUiStatus emptied = oils("null");
+  const bool went = !shown_within(false);
+  check(silent && stocked == GRACEUI_OK && came && both && kind_at[1] == grade_at[1] && grade_at[0] > kind_at[0] &&
+            back_at[1] > grade_at[1] && kept_focus == "shortcut:lantern.colour" && emptied == GRACEUI_OK && went &&
+            std::strcmp(grace.menu().focused, "shortcut:lantern.colour") == 0,
+        "menu flow: a section of a step while there is something for it (D443, D444)",
+        "before: %s; published %s: %s, its pickers at %.0f,%.0f and %.0f,%.0f, Back at %.0f; focus %s; with none: %s",
+        silent ? "nothing said" : "SHOWN", status_name(stocked), came ? "there" : "NOT THERE", kind_at[0], kind_at[1],
+        grade_at[0], grade_at[1], back_at[1], kept_focus.c_str(), went ? "gone" : "STILL THERE");
+
   // 3. The last step: Done, by the flow's own label; answered, the flow's then (Overview).
   const GraceUiStatus last = state(R"({"step":"ready","done":["welcome","flame"],"start":true})");
   menu = until([](const GraceUiTestMenu& m) { return std::strcmp(m.focused, "flow:done") == 0; });

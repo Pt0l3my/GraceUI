@@ -29,6 +29,7 @@ demo	isle.walk_shown	default=Off	right={"key":"isle.walk_shown","value":true}|On
 demo	isle.glow	default=Full	right={"key":"isle.glow","value":"soft"}|Soft	left={"key":"isle.glow","value":"off"}|Off	shift_right={"key":"isle.glow","value":"soft"}|Soft	shift_left={"key":"isle.glow","value":"off"}|Off
 demo	lantern.festival	default=Off	right=none	left=none	shift_right=none	shift_left=none
 demo	lantern.oil_kind	default=rapeseed	right=none	left=none	shift_right=none	shift_left=none
+demo	lantern.oil_grade	default=Default	right=none	left=none	shift_right=none	shift_left=none
 demo	lantern.hour_bell	default=On	right={"key":"lantern.hour_bell","value":false}|Off	left={"key":"lantern.hour_bell","value":false}|Off	shift_right={"key":"lantern.hour_bell","value":false}|Off	shift_left={"key":"lantern.hour_bell","value":false}|Off
 demo	lantern.hour_gap_s	default=1 h	right={"key":"lantern.hour_gap_s","value":4200.0}|1 h 10 min	left={"key":"lantern.hour_gap_s","value":3000.0}|50 min	shift_right={"key":"lantern.hour_gap_s","value":7200.0}|2 h	shift_left={"key":"lantern.hour_gap_s","value":600.0}|10 min
 demo	lantern.fog_bell	default=Off	right={"key":"lantern.fog_bell","value":true}|On	left={"key":"lantern.fog_bell","value":true}|On	shift_right={"key":"lantern.fog_bell","value":true}|On	shift_left={"key":"lantern.fog_bell","value":true}|On

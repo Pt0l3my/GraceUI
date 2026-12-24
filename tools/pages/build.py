@@ -64,8 +64,9 @@ are checked against the protocol's schema as grace-protocol's decoders check the
  12. What a page follows (1.36, D429 to D432): a family's `of` goes on a family alone, drawn by a page's blocks: "row"
      and "both" on a page with a master list, "scope" and "both" on a scoped page, and never a family of a map's, a
      graph's or a table's own; a member of both is <family>/<scope>.<key> in the fixtures. A master list's `unscoped`
-     is a plain state topic, on a scoped page whose list is a family. A tab's shown_with names a state topic a block of
-     the page could draw, and the tab is no setting's home, for a setting is always reachable; a flow's steps have none.
+     is a plain state topic, on a scoped page whose list is a family. A tab's shown_with, and a section's (1.37, D443),
+     names a state topic a block of the page could draw, and the tab or the section is no setting's home, for a setting
+     is always reachable; a flow's steps have none, though their sections may.
 Exit status 0 when every space passes (and, with --check, nothing has drifted).
 """
 import argparse
@@ -220,16 +221,21 @@ def lint_setting(space, s, failures):
 
 
 def lint_with(space, s, settings, failures):
-    # A setting on its switch's row (1.35, D425): a number, with a switch of its own page's, one to a switch.
+    # A setting on another's row: a number on its switch's (1.35, D425), or a picker on a picker's (1.37, D444); both on
+    # the same page, one to a row.
     held = s["with"]
     where = f"{space}: setting {s['key']}"
-    switch = settings.get(held.get("key"))
-    if s["type"] not in NUMERIC:
-        failures.append(f"{where}: only a number stands on a switch's row (D425)")
-    if switch is None or switch["type"] != "bool" or switch["home"] != s["home"]:
-        failures.append(f"{where}: its with names a switch of the space's, homed on the same page (D425)")
+    lead = settings.get(held.get("key"))
+    picker = "choices_from" in s
+    if not picker and s["type"] not in NUMERIC:
+        failures.append(f"{where}: only a number stands on a switch's row (D425), and only a picker, a text with "
+                        "choices_from, on a picker's (D444)")
+    elif lead is None or lead["home"] != s["home"] or lead is s or (
+            "choices_from" not in lead or "with" in lead if picker else lead["type"] != "bool"):
+        failures.append(f"{where}: its with names a {'picker with a row of its own' if picker else 'switch'} of the "
+                        f"space's, homed on the same page ({'D444' if picker else 'D425'})")
     if not 1 <= len(held.get("label", "")) <= 24:
-        failures.append(f"{where}: its words on the switch's row are 1 to 24 characters (D425)")
+        failures.append(f"{where}: its words on that row are 1 to 24 characters (D425)")
     if [k for k, one in settings.items() if one.get("with", {}).get("key") == held.get("key")][0] != s["key"]:
         failures.append(f"{where}: another setting stands on the row of {held.get('key')} already (D425)")
 
@@ -582,28 +588,29 @@ def lint(space_pages, description, fixtures, known_spaces):
             if homed_here:
                 failures.append(f"{where}: a flow is no setting's home, for every setting's is on the rail "
                                 f"({homed_here[0]}); a step links to it with a shortcut (invariant 12, D278)")
-        for tab in p.get("tabs", []):
-            # A tab shown while a topic has something for it (1.36, D432): one a block of the page could draw.
-            shown = tab.get("shown_with")
-            if shown is None:
-                continue
-            twhere = f"{where}: tab {tab['id']}"
+        # A tab shown while a topic has something for it (1.36, D432), and a section (1.37, D443), in a flow's step too:
+        # one a block of the page could draw.
+        follows = [("tab", t, t["sections"], "D432") for t in p.get("tabs", []) if "shown_with" in t]
+        follows += [("section", s, [s], "D443") for s in sections if "shown_with" in s]
+        for what, held, holds, why in follows:
+            shown = held["shown_with"]
+            twhere = f"{where}: {what} {held['id']}"
             topic = shown.get("topic")
-            if flow is not None:
+            if flow is not None and what == "tab":
                 failures.append(f"{twhere}: a flow's steps are its space's, never shown with a topic (D432)")
             elif topic not in topics or topics[topic]["shape"] != "state" or topic in ("settings", SPACE_STATE):
-                failures.append(f"{twhere}: it is shown with a state topic of the space's (D432)")
+                failures.append(f"{twhere}: it is shown with a state topic of the space's ({why})")
             elif topic in families and (topic in map_details or names_member(topics[topic], p) is None):
                 failures.append(f"{twhere}: it is shown with family {topic}, whose member neither a chosen row nor the "
-                                "scope names on this page (D432)")
+                                f"scope names on this page ({why})")
             elif topic in families:
                 lint_of(twhere, topics[topic], p, failures)
             if "field" in shown and not FIELD_NAME.fullmatch(shown["field"]):
                 failures.append(f"{twhere}: its shown_with's field is a name (a-z, 0-9, _; 1 to 32)")
-            for key in sorted(k for sec in tab["sections"] for b in sec["blocks"] + sec.get("advanced", [])
+            for key in sorted(k for sec in holds for b in sec["blocks"] + sec.get("advanced", [])
                               if b["kind"] == "settings" for k in b.get("keys", [])):
-                failures.append(f"{twhere}: {key} is homed on a tab that may not be shown; a setting is always "
-                                "reachable (invariant 12, D432)")
+                failures.append(f"{twhere}: {key} is homed on a {what} that may not be shown; a setting is "
+                                f"always reachable (invariant 12, {why})")
         # (A block may draw any family on a page with a master list: the chosen row's key names its member, D215.)
         unique("tab", [t["id"] for t in p.get("tabs", [])], where)
         unique("section", [s["id"] for s in sections], where)
@@ -792,6 +799,9 @@ def lint(space_pages, description, fixtures, known_spaces):
                         most = 2000 if f.get("prose") else 200  # a prose field takes several lines (D251)
                         if not f.get("label") or not 1 <= f.get("max", 0) <= most:
                             failures.append(f"{bwhere}: form field {f['id']} has a label and a max of 1 to {most}")
+                        if "example" in f and (not 1 <= len(f["example"]) <= 60 or "\n" in f["example"]):
+                            failures.append(f"{bwhere}: form field {f['id']}'s example is one line of 1 to 60 "
+                                            "characters (D445)")
                     continue
                 if kind in ("settings", "shortcuts"):
                     if not block.get("keys") or "component" in block or "topic" in block:
@@ -1628,9 +1638,12 @@ def lint_minor(schema, space_pages, description):
     found = protocol.newer_than(schema, space_pages, "type.space_pages", minor)
     found += [(f"settings.{where}", what, since)
               for where, what, since in protocol.newer_than(schema, description, "type.settings_description", minor)]
-    # Five a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
+    # Six a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
     # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251), a graph's private detail family
-    # (1.30, proposal 0021 §2.6) and more than 64 topics (1.32, D379).
+    # (1.30, proposal 0021 §2.6), more than 64 topics (1.32, D379) and a picker on another's row (1.37, D444).
+    for s in description["settings"]:
+        if "with" in s and "choices_from" in s:
+            found.append((f"settings[{s['key']}].with", "a picker on another's row", 37))
     if len(space_pages["topics"]) > 64:
         found.append(("topics", f"{len(space_pages['topics'])} topics, more than 64,", 32))
     streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}

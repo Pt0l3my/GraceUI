@@ -48,6 +48,10 @@ id = "lantern.oils"
 shape = "state"
 
 [[topic]]
+id = "lantern.grades"
+shape = "state"
+
+[[topic]]
 id = "lantern.lamps"
 shape = "state"
 
@@ -414,6 +418,19 @@ effect = "next_moment"
 availability = "live"
 
 [[setting]]
+key = "lantern.oil_grade"
+type = "text"
+choices_from = "lantern.grades"
+with = { key = "lantern.oil_kind", label = "Grade" }  # beside the oil it is a grade of (1.37, D444)
+default = ""
+label = "The oil's grade"
+help = "How the oil was pressed, from what the store has of it."
+synonyms = ["pressing"]
+home = "demo.keepers"
+effect = "next_moment"
+availability = "live"
+
+[[setting]]
 key = "lantern.hour_bell"
 type = "bool"
 default = true
@@ -622,12 +639,12 @@ actions = [{ id = "dismiss_all", label = "Dismiss all", command = "keepers.dismi
 [[page.sections]]
 id = "hire"
 title = "Hire a keeper"
-blocks = [{ kind = "form", command = "keepers.hire", fields = [{ id = "name", label = "Name", max = 32 }, { id = "post", label = "Post", max = 64 }, { id = "notes", label = "Notes", max = 400, prose = true }], submit = "Hire" }]
+blocks = [{ kind = "form", command = "keepers.hire", fields = [{ id = "name", label = "Name", max = 32, example = "Ada Wickward" }, { id = "post", label = "Post", max = 64, example = "The harbour wall, by night" }, { id = "notes", label = "Notes", max = 400, prose = true }], submit = "Hire" }]
 
 [[page.sections]]
 id = "oil"
 title = "Oil"
-blocks = [{ kind = "settings", keys = ["lantern.oil_kind"] }]
+blocks = [{ kind = "settings", keys = ["lantern.oil_kind", "lantern.oil_grade"] }]
 chip = "store"
 status = { topic = "lantern.oils", field = "stock" }
 actions = [{ id = "order", label = "Order oil", command = "oil.order", tone = "secondary" }]
@@ -637,6 +654,12 @@ id = "roster_file"
 title = "From a roster file"
 description = "A harbour roster lists several keepers at once; each keeper it names joins the roster."
 blocks = [{ kind = "upload", command = "keepers.import", submit = "Add a roster file", accept = ".toml, .txt" }]
+
+[[page.sections]]
+id = "order"
+title = "On its way"
+blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.oils", props = { field = "order" } }]
+shown_with = { topic = "lantern.oils", field = "order" }  # there only while some is (1.37, D443)
 
 [[page]]
 id = "demo.watch"
@@ -830,7 +853,7 @@ sections = [{ id = "before", title = "Before you begin", description = "Nothing 
 [[page.tabs]]
 id = "flame"
 name = "The flame"
-sections = [{ id = "flame", title = "Its colour and brightness", blocks = [{ kind = "shortcuts", keys = ["lantern.colour", "lantern.brightness"] }] }]
+sections = [{ id = "flame", title = "Its colour and brightness", blocks = [{ kind = "shortcuts", keys = ["lantern.colour", "lantern.brightness"] }] }, { id = "oil", title = "Its oil", blocks = [{ kind = "shortcuts", keys = ["lantern.oil_kind", "lantern.oil_grade"] }], shown_with = { topic = "lantern.oils", field = "stock" } }]
 
 [[page.tabs]]
 id = "trim"

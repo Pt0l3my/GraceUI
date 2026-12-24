@@ -17,7 +17,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `min`, `max`, `step` | A number's bounds and step, each of at most four decimals; numbers alone have them |
 | `unit` | A number's unit after its value, at most 16 characters ("s", "%") |
 | `choices` | A choice's `{value, label}`, two or more, its default one of them |
-| `choices_from` | A text setting's picker: a state topic of the space's whose body is `{choices: [{value, label}]}` (1.2) |
+| `choices_from` | A text setting's picker: a state topic of the space's whose body is `{choices: [{value, label}]}` (1.2). While it has none, its `empty` is said, 1 to 120 characters of your own on what to do about it, or else "Nothing to choose from yet" (0.2.165, D445) |
 | `third` | A tri-state's third value: `auto` (the space decides at the moment) or `inherit` (taken from a chain the space resolves) |
 | `label`, `help` | Its row's label (at most 128) and its help, which ends with the default as the view words it |
 | `synonyms` | Other words search finds it by |
@@ -26,7 +26,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `availability` | `live`; `later` (locked, "Later version"); `inert` ("No effect in this version"); `check:<id>` ("Waits on a game check"); `version:<x.y>` ("Takes effect in vX.Y"); `requires:<key>` ("Off because … is off") |
 | `locked` | It does not change in this version |
 | `sensitive` | It is set or reset from this PC alone, never from a paired device (1.8) |
-| `with` | A number's: `{key, label}`, the switch on whose row it stands, and its own words there, at most 24 characters, such as "Every" (1.35, D425; below) |
+| `with` | A number's or a picker's: `{key, label}`, the setting on whose row it stands, and its own words there, at most 24 characters, such as "Every" (1.35, D425; a picker's 1.37, D444; below) |
 
 **A number on its switch's row** (1.35, D425). Where one switch turns a thing on and a number says how often, or how much,
 give the number `with`. The two are one row then: the switch's label and the switch, and at the right the number under
@@ -37,6 +37,14 @@ its own words, quiet while the switch is off.
   reader says it after the short one.
 - The number stands there while it is `live` or `requires:` that switch, and takes hold before the next launch. Anything
   else to be said of it, such as "Waits on a game check", needs a row of its own, and it has one until then.
+
+**A picker on another's row** (1.37, D444). Where one choice depends on another, such as a server and the model it runs,
+give the second picker `with`: the first one's label and list stand at the left, the second's list under its own words
+at the right, and rows of such pairs line up.
+- Both are `text` settings with `choices_from`, of the same `home`, the second right after the first in its `settings`
+  block. A picker holds one other, and one that stands on another's row holds none.
+- In a `shortcuts` block, a flow's step included, two such keys one after the other share a row too.
+- Write the second one's `label` in full all the same, as a number's.
 
 A secret's default is empty, never a value: a secret is write-only, and every view sees only whether one is set.
 

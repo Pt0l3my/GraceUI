@@ -33,9 +33,10 @@ export function useKeptFocus(at: string, root: () => Element | null | undefined)
   const placing = useRef(false);
   // A stop's name may be on the row around its control (a form's field, a filter's list): the control then.
   const control = "button, input, select, textarea, a[href], [tabindex]";
+  const controlOf = (el: HTMLElement) => (el.matches(control) ? el : el.querySelector<HTMLElement>(control));
   const place = (el: HTMLElement) => {
     placing.current = true;
-    (el.matches(control) ? el : el.querySelector<HTMLElement>(control) ?? el).focus();
+    (controlOf(el) ?? el).focus();
     placing.current = false;
   };
   const end = () => {
@@ -59,7 +60,7 @@ export function useKeptFocus(at: string, root: () => Element | null | undefined)
         return;
       }
       const again = [...root()?.querySelectorAll<HTMLElement>("[data-focus]") ?? []].find((e) => e.dataset.focus === now.name);
-      if (again !== undefined) {
+      if (again !== undefined && controlOf(again) !== null) {  // (a list's comes with its choices, a moment later)
         end();
         place(again);
         kept.current = { at, el: document.activeElement ?? again, name: now.name };

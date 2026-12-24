@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "8844eabe8c7751e4"
+    "hash": "28f91a2e0571548f"
   },
   "settings": [
     {
@@ -275,6 +275,25 @@
       "effect": "next_moment",
       "availability": "live",
       "locked": false
+    },
+    {
+      "key": "lantern.oil_grade",
+      "type": "text",
+      "default": "",
+      "choices_from": "lantern.grades",
+      "label": "The oil's grade",
+      "help": "How the oil was pressed, from what the store has of it.",
+      "synonyms": [
+        "pressing"
+      ],
+      "home": "demo.keepers",
+      "effect": "next_moment",
+      "availability": "live",
+      "locked": false,
+      "with": {
+        "key": "lantern.oil_kind",
+        "label": "Grade"
+      }
     },
     {
       "key": "lantern.hour_bell",

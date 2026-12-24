@@ -154,7 +154,7 @@ class Seeded(unittest.TestCase):
             gap["with"] = held
             self.expect("its with names a switch of the space's, homed on the same page", sp, desc, fx)
         gap["with"] = {"key": "lantern.hour_bell", "label": ""}
-        self.expect("its words on the switch's row are 1 to 24 characters", sp, desc, fx)
+        self.expect("its words on that row are 1 to 24 characters", sp, desc, fx)
         sp, desc, fx = demo()
         setting(desc, "lantern.fog_gap_s")["with"]["key"] = "lantern.hour_bell"
         self.expect("another setting stands on the row of lantern.hour_bell already", sp, desc, fx)
@@ -164,6 +164,25 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         page(sp, "demo.watch")["sections"][0]["blocks"][0]["keys"].reverse()
         self.expect("lantern.hour_gap_s comes right after lantern.hour_bell", sp, desc, fx)
+
+    def test_a_picker_on_a_pickers_row(self):
+        # The demo's oil has its grade beside it (1.37, D444).
+        sp, desc, fx = demo()
+        grade = setting(desc, "lantern.oil_grade")
+        self.assertEqual(grade["with"], {"key": "lantern.oil_kind", "label": "Grade"})
+        words = "its with names a picker with a row of its own of the space's, homed on the same page"
+        for key in ("lantern.hour_bell", "lantern.keeper", "lantern.nobody", "lantern.oil_grade"):
+            grade["with"] = {"key": key, "label": "Grade"}
+            self.expect(words, sp, desc, fx)
+        sp, desc, fx = demo()
+        setting(desc, "lantern.oil_kind")["with"] = {"key": "lantern.oil_grade", "label": "Oil"}
+        self.expect(words, sp, desc, fx)  # one to a row: never a third, nor each on the other's
+        sp, desc, fx = demo()
+        setting(desc, "lantern.keeper")["with"] = {"key": "lantern.oil_kind", "label": "Keeper"}
+        self.expect("only a picker, a text with choices_from, on a picker's", sp, desc, fx)
+        sp, desc, fx = demo()
+        page(sp, "demo.keepers")["sections"][2]["blocks"][0]["keys"].reverse()
+        self.expect("lantern.oil_grade comes right after lantern.oil_kind", sp, desc, fx)
 
     def test_what_a_family_follows(self):  # D429
         def with_of(tid, of):
@@ -232,6 +251,30 @@ class Seeded(unittest.TestCase):
                     *with_tab(lambda t: t.update(shown_with={"topic": "lantern.status"}), "demo.setup"))
         self.expect("is homed on a tab that may not be shown",
                     *with_tab(lambda t: t.update(shown_with={"topic": "lantern.status"}), "demo.behaviour"))
+
+    def test_a_section_shown_with_a_topic(self):  # D443
+        def with_section(change, pid="demo.keepers", at=3):
+            sp, desc, fx = demo()
+            p = page(sp, pid)
+            sections = p["sections"] if "sections" in p else p["tabs"][1]["sections"]
+            change(sections[at])
+            return sp, desc, fx
+
+        def shown(topic, **more):
+            return lambda s: s.update(shown_with={"topic": topic, **more})
+
+        self.assertEqual(failures(*with_section(shown("lantern.status"))), [])
+        self.assertEqual(failures(*with_section(shown("lantern.status", field="hushed"), "demo.setup", 0)), [])
+        for topic in ("lantern.nowhere", "lantern.journal", "space.state", "settings"):
+            self.expect("section roster_file: it is shown with a state topic of the space's (D443)",
+                        *with_section(shown(topic)))
+        self.expect("section roster_file: it is shown with family lantern.season, whose member neither a chosen row nor "
+                    "the scope names on this page (D443)", *with_section(shown("lantern.season")))
+        self.expect("follows the scope (of = \"both\"), on a page that is not scoped", *with_section(shown("lantern.met")))
+        self.expect("section roster_file: its shown_with's field is a name",
+                    *with_section(shown("lantern.status", field="a field")))
+        self.expect("lantern.oil_kind is homed on a section that may not be shown; a setting is always reachable",
+                    *with_section(shown("lantern.status"), at=2))
 
     def test_sections_in_columns(self):
         # The demo's watch has two sides (1.35, D426): column 1's sections, then column 2's.
@@ -369,6 +412,10 @@ class Seeded(unittest.TestCase):
         sp, desc, fx = demo()
         keepers(sp)[1]["blocks"][0]["fields"][1]["max"] = 201
         self.expect("form field post has a label and a max of 1 to 200", sp, desc, fx)
+        for example in ("", "two\nlines"):
+            sp, desc, fx = demo()
+            page(sp, "demo.keepers")["sections"][1]["blocks"][0]["fields"][1]["example"] = example
+            self.expect("form field post's example is one line of 1 to 60 characters (D445)", sp, desc, fx)
         sp, desc, fx = demo()
         keepers(sp)[2]["blocks"][0]["submit"] = "Go"
         self.expect("command, fields and submit belong to a form block", sp, desc, fx)
@@ -1205,9 +1252,15 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
-            "demo: pages[demo.folk].tabs[met].shown_with: shown_with arrived in protocol 1.36, after this page data's "
-            "minor 23; build with --minor 36 or more, or leave it out, so that an older GraceUI refuses the pages rather "
-            "than lose it (D331, D264)",
+            "demo: pages[demo.keepers].sections[hire].blocks[1].fields[name].example: example arrived in protocol 1.37, "
+            "after this page data's minor 23; build with --minor 37 or more, or leave it out, so that an older GraceUI "
+            "refuses the pages rather than lose it (D331, D264)",
+            "demo: pages[demo.keepers].sections[order].shown_with: shown_with arrived in protocol 1.37, after this page "
+            "data's minor 23; build with --minor 37 or more, or leave it out, so that an older GraceUI refuses the pages "
+            "rather than lose it (D331, D264)",
+            "demo: settings[lantern.oil_grade].with: a picker on another's row arrived in protocol 1.37, after this page "
+            "data's minor 23; build with --minor 37 or more, or leave it out, so that an older GraceUI refuses the pages "
+            "rather than lose it (D331, D264)",
             "demo: pages[demo.folk].master.unscoped: unscoped arrived in protocol 1.36, after this page data's minor 23; "
             "build with --minor 36 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose "
             "it (D331, D264)",
@@ -1220,7 +1273,7 @@ class MinorFloor(unittest.TestCase):
             "demo: pages[demo.watch].sections[talk].blocks[1].component: component = \"transcript\" arrived in protocol "
             "1.35, after this page data's minor 23; build with --minor 35 or more, or leave it out, so that an older "
             "GraceUI refuses the pages rather than lose it (D331, D264)",
-            "demo: settings.settings[17].with: with arrived in protocol 1.35, after this page data's minor "
+            "demo: settings.settings[16].with: with arrived in protocol 1.35, after this page data's minor "
             "23; build with --minor 35 or more, or leave it out, so that an older GraceUI refuses the pages rather than "
             "lose it (D331, D264)",
             "demo: pages[demo.handbook].master.group: group arrived in protocol 1.34, after this page data's minor 23; "

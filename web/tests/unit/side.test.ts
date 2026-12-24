@@ -28,6 +28,29 @@ test("a setting stands on the row of the switch right before it that its `with` 
   }
 });
 
+test("a picker stands on the row of the picker right before it that its `with` names, among shortcuts too (D444)", () => {
+  const pick = (more: Partial<Setting> = {}): Partial<Setting> =>
+    ({ type: "text", choices_from: "topic", availability: "live", effect: "now", home: "here", ...more });
+  const settings: { [key: string]: Partial<Setting> } = {
+    server: pick(), model: pick({ with: { key: "server", label: "Model" } }),
+    word: pick({ choices_from: undefined, with: { key: "server", label: "Word" } } as Partial<Setting>),
+    away: pick({ home: "there", with: { key: "server", label: "Model" } }),
+    bell: { type: "bool", home: "here" }, bells: pick({ with: { key: "bell", label: "Model" } }),
+    gap: { type: "duration_s", home: "here", availability: "live", effect: "now", with: { key: "bell", label: "Every" } },
+  };
+  const rows = (shortcuts: boolean, ...keys: string[]) =>
+    rowsOf(keys, (key) => settings[key] as Setting | undefined, shortcuts).map((r) => r.beside ?? "").join();
+  for (const shortcuts of [false, true]) {
+    assert.equal(rows(shortcuts, "server", "model"), "model");
+    assert.equal(rows(shortcuts, "model", "server"), ",");
+    assert.equal(rows(shortcuts, "server", "word"), ",");  // no choices: typed, on a row of its own
+    assert.equal(rows(shortcuts, "server", "away"), ",");
+    assert.equal(rows(shortcuts, "bell", "bells"), ",");  // a switch holds a number alone
+  }
+  assert.equal(rows(false, "bell", "gap"), "gap");
+  assert.equal(rows(true, "bell", "gap"), ",");  // a number among shortcuts has its own row (D425)
+});
+
 test("sections in columns: runs of 1 then 2 are two sides, one side alone is none (D426)", () => {
   const list = (...columns: (number | undefined)[]) =>
     columns.map((column, i) => ({ id: `s${i}`, title: "", blocks: [], ...(column !== undefined ? { column } : {}) })) as PageSection[];
