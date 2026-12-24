@@ -109,7 +109,7 @@ function StatTiles({ body, empty }: { body: JsonObject; empty: JSX.Element }) {
           <dt class="tile__caption">{text(t.label)}</dt>
           <dd class="tile__value">
             {text(t.value)}
-            {text(t.unit) !== null && <span class="tile__unit"> {text(t.unit)}</span>}
+            {text(t.unit) !== null && <>{" "}<span class="tile__unit">{text(t.unit)}</span></>}
           </dd>
         </div>
       ))}
@@ -380,6 +380,13 @@ function tallRow(table: HTMLTableElement): boolean {
   const style = getComputedStyle(cell);
   const two = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2.5 * parseFloat(style.lineHeight);
   return [...table.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")].some((row) => row.offsetHeight > two);
+}
+
+/** Words so short, "41 min" or "Line 12", that breaking them saves nothing: never on two lines (D455). */
+const SHORT_WORDS = 8;
+function shortWords(value: Json | undefined): boolean {
+  const words = text(value);
+  return words !== null && words !== "" && words.length <= SHORT_WORDS;
 }
 
 /** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). In a table's
@@ -741,7 +748,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                 }
                 if (sw === null) {
                   return (
-                    <td key={id} class={c.numeric === true ? "num" : undefined}>
+                    <td key={id} class={c.numeric === true ? "num" : shortWords(r[id]) ? "table__short" : undefined}>
                       <CellWords row={r} column={c} lined />
                       {at === leadAt && below()}
                     </td>

@@ -2092,6 +2092,7 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .tile__unit {
+  display: inline-block;  /* a line of its own where it does not fit after the value, never half of it */
   font-family: var(--stack-sans);
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
@@ -2136,7 +2137,7 @@ button.lives-in, button.link, button.quick__home {
   }
 
   .tile__value {
-    flex: 0 1 auto;  /* a figure and its unit on one line while they fit it; a unit of a few words goes under */
+    flex: none;  /* a figure whole on its line, whatever its words take; a unit of a few words goes under */
     max-width: 62%;
     text-align: right;
   }
@@ -2643,6 +2644,14 @@ ol.doc__list {
 .table td.num > :is(.table__under, .table__below) {
   font-family: var(--stack-sans);
   text-align: left;
+}
+
+/* A few letters are never two lines (D455); what stands under them is on as many as it needs. */
+.table td.table__short {
+  white-space: nowrap;
+}
+
+.table td:is(.num, .table__short) > :is(.table__under, .table__below) {
   white-space: normal;
 }
 

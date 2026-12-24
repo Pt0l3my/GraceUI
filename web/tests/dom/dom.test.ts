@@ -2102,11 +2102,12 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("tiles as wide as each other, as many a row as fit, and a line each on a phone (D433)", async () => {
+  test("tiles as wide as each other, as many a row as fit, and a line each on a phone; a figure and its unit never " +
+       "broken (D433, D454)", async () => {
     const demo = space("demo");
     const status = (demo.topics ?? {})["lantern.status"] as JsonObject;
     const tiles = [["Calls", "31", ""], ["Tokens in", "21,480", ""], ["Tokens out", "1,322", ""], ["Failures", "3", ""],
-                   ["Unasked lines, this hour", "0", ""], ["Cost, in the provider\u2019s unit", "0.0187", "for 19 calls"]]
+                   ["Half the answers start within", "1.24 s", ""], ["Cost, in the provider\u2019s unit", "0.0187", "for 19 calls"]]
       .map(([label, value, unit]) => (unit === "" ? { label, value } : { label, value, unit }));
     const { page, close } = await fresh([space("graceui"), { ...demo,
       topics: { ...demo.topics, "lantern.status": { ...status, tiles } as JsonObject } }]);
@@ -2140,8 +2141,14 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
           const lines = getComputedStyle(tiles[0]!).flexDirection === "row";
           const over = tiles.some((t) => t.scrollWidth > t.clientWidth + 1 || [t, ...t.children].some((e) =>
             e.getBoundingClientRect().right > right + 1));
-          if (over || (lines && columns !== 1) || lines !== w < 236) {
-            out.push(`${w}: ${lines ? "lines" : "tiles"}, ${columns} column(s)${over ? ", over" : ""}`);
+          // A figure on one line, and its unit on one: that line or the next.
+          const broken = [...block.querySelectorAll(".tile__value")].some((v) => [v.firstChild!, v.querySelector(".tile__unit")]
+            .some((n) => {
+              const range = document.createRange();
+              return n !== null && (range.selectNodeContents(n), new Set([...range.getClientRects()].map((q) => q.top)).size > 1);
+            }));
+          if (over || broken || (lines && columns !== 1) || lines !== w < 236) {
+            out.push(`${w}: ${lines ? "lines" : "tiles"}, ${columns} column(s)${over ? ", over" : ""}${broken ? ", broken" : ""}`);
           }
         }
         block.style.width = "";
@@ -3098,6 +3105,42 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
       const [box, card] = [await field.boundingBox(), await page.locator("[data-section='roster']").boundingBox()];
       assert.ok(box !== null && card !== null && box.x + box.width <= card.x + card.width - 8, JSON.stringify([box, card]));
+    } finally {
+      await close();
+    }
+  });
+
+  test("a cell of a few letters is never two lines, and what stands under it is as before (D455)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1280, height: 900 });
+    const long = "Asked which oil burns longest in a storm, and listened to the whole of the answer twice over.";
+    const rows = [{ id: "k1", name: "41 min", post: long, ward: "set", more: "Line 12" }];
+    const columns = [{ id: "name", label: "At" }, { id: "post", label: "Post" }, { id: "more", label: "In" }, { id: "ward", label: "Ward word" }];
+    try {
+      host.push("demo", "lantern.keepers", { columns, rows } as never);
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("td", { hasText: "41 min" }).waitFor();
+      const lines = (words: string) => table.locator("td", { hasText: words }).first().evaluate((td, w) => {
+        const walk = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+          if (n.textContent!.includes(w)) {
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            return new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size;
+          }
+        }
+        return 0;
+      }, words);
+      for (const width of [1280, 1100, 1000]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(100);
+        assert.equal(await lines("41 min"), 1, `at ${width} px`);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => document.querySelector("main .table .table__under") !== null &&
+                                 document.documentElement.scrollWidth <= innerWidth);
+      assert.equal(await lines("41 min"), 1);
+      assert.ok(await lines(long.slice(0, 20)) >= 2);
     } finally {
       await close();
     }

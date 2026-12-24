@@ -3512,13 +3512,14 @@ The rest asks nothing of a page:
   title; a table whose buttons squeeze a cell over two lines moves its last column into the drawer.
 - **NPC types before any content is loaded**: the page's body named a tab that was not drawn, for a screen reader.
 
-## 199. Your pages in narrow windows (2026-12-24, D450 to D453; 0.2.167)
+## 199. Your pages in narrow windows (2026-12-24, D450 to D455; 0.2.167)
 
 Protocol 1.38 and ABI 1.23 unchanged; nothing asked of a page. Read from `feat/support` at 59b1c438 on 0.2.166.
 
 - **At 1280 px in the browser** OpenRouter's row is one line: the key's column is as wide as its words and its button
   (D450). In a narrow window a server's address, state and models have the row to themselves, its buttons under them
   (D453), and on a phone Change stands beside the key's state.
+- **A figure and its unit stay together**: Payloads' cost, Traces' times on a phone, Memories' "41 min" (D454, D455).
 - **No line ends in a lone short word** in either view (D451): "Answers in" and "0.6 s", not "Answers in 0.6" and "s".
 - **NPC types' locked rows** (Spoken voice, Acts, Gestures) say why under their names, beside the choice (D452). In the
   browser's structure dump the reason comes before the choice, so a reference that holds such a row changes there.
