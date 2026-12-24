@@ -12113,7 +12113,11 @@ void run_menu_away(const std::wstring& dll) {
         "F5 after WM_ACTIVATEAPP off: %s; after it on: %s", behind ? "OPEN" : "closed", in_front ? "open" : "CLOSED");
 
   // 6. The same with the menu open: it takes input again, never left on the screen without it; and danger that came and
-  // went between two frames while it was away has closed it (invariant 9).
+  // went between two frames while it was away has closed it (invariant 9). Its fade in is over first, so that what is
+  // drawn while away is the whole menu, however quick the frames.
+  for (int i = 0; i < 100 && grace.menu().alpha_milli < 1000; ++i) {
+    frames(game, 1);
+  }
   SendMessageW(window, WM_ACTIVATEAPP, FALSE, 0);
   frames(game, 5);
   const GraceUiTestMenu kept_there = grace.menu();

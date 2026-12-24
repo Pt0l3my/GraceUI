@@ -518,7 +518,7 @@ TEST_CASE("the menu's side, with no server: the space listed, a watch, its state
   CHECK(listed[0].id == "demo");
   CHECK(listed[0].name == "Demo space");
   CHECK(listed[0].pages->pages.size() == 14);  // its setup flow (D278), the isle (D300) and the year (D361)
-  CHECK(listed[0].settings->settings.size() == 20);  // the isle's walk shown (D307) and its glow (D314) among them
+  CHECK(listed[0].settings->settings.size() == 21);  // the isle's walk (D307) and glow (D314), the oil's grade (D444)
 
   registry.game_watch("demo", "settings", true);
   registry.game_watch("demo", "settings", true);  // twice: still one watch, one event

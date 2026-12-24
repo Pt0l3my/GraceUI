@@ -95,10 +95,20 @@ page demo.keepers:
   Rapeseed oil
   Olive oil
   Tallow
+  Grade
+  The oil's grade
+  Default
+  First pressing
+  Lamp grade
   FROM A ROSTER FILE
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Drop a .toml or .txt file here, or choose one.
   Add a roster file
+  ON ITS WAY
+  What
+  Two casks of olive oil
+  When
+  With the morning boat
   RELATED
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.
@@ -639,9 +649,19 @@ page demo.keepers:
   Rapeseed oil
   Olive oil
   Tallow
+  Grade
+  The oil's grade
+  Default
+  First pressing
+  Lamp grade
   FROM A ROSTER FILE
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Add a roster file: only on the PC the game runs on. Open the browser view there to add a file.
+  ON ITS WAY
+  What
+  Two casks of olive oil
+  When
+  With the morning boat
   RELATED
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.
@@ -1096,6 +1116,16 @@ page demo.setup#flame:
   Blue
   Brightness
   0.80
+  ITS OIL
+  Oil
+  Rapeseed oil
+  Olive oil
+  Tallow
+  Grade
+  The oil's grade
+  Default
+  First pressing
+  Lamp grade
   Back
   Next
 page demo.setup#trim:
@@ -1244,10 +1274,20 @@ page demo.keepers:
   Rapeseed oil
   Olive oil
   Tallow
+  Grade
+  The oil's grade
+  Default
+  First pressing
+  Lamp grade
   FROM A ROSTER FILE
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Drop a .toml or .txt file here, or choose one.
   Add a roster file
+  ON ITS WAY
+  What
+  Two casks of olive oil
+  When
+  With the morning boat
   RELATED
   Behaviour
   How the lantern burns, how often it flickers, and who keeps it.
