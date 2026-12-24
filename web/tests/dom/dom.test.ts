@@ -893,7 +893,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.locator(".form .row__refusal[role=alert]").waitFor();
       assert.equal(await inputs.nth(0).inputValue(), "Wren Halloway");
       // A picker: the space's choices, its value one of them; a choice sends settings.set.
-      const picker = page.locator("select.picker");
+      const picker = page.locator("[data-row='setting:lantern.oil_kind'] select.picker");
       assert.deepEqual(await picker.locator("option").allTextContents(), ["Rapeseed oil", "Olive oil", "Tallow"]);
       assert.equal(await picker.inputValue(), "rapeseed");
       await picker.selectOption("olive");
@@ -2216,6 +2216,146 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     } finally {
       await close();
       await host.close();
+    }
+  });
+
+  test("a section that comes and goes with its topic (1.37, D443): silent without, the page's end waiting for it a moment " +
+       "alone, and focus kept through it", async () => {
+    // The demo's own, moved over the roster, so that something stands under it.
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.pages = structuredClone(demo.pages);
+    const sections = demo.pages.pages.find((p) => p.id === "demo.keepers")!.sections!;
+    sections.splice(1, 0, sections.pop()!);
+    assert.equal(sections[1]!.id, "order");
+    const oils = structuredClone((demo.topics ?? {})["lantern.oils"]) as JsonObject;
+    host = await startHost(DIST, spaces);
+    host.hold("demo", "lantern.oils");
+    const { page, close } = await openPage(browser, host);
+    const cards = () => page.locator("main [data-section]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.section).join());
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const all = "roster,order,hire,oil,roster_file";
+      const without = "roster,hire,oil,roster_file";
+      await page.waitForFunction((want) =>
+        [...document.querySelectorAll<HTMLElement>("main [data-section]")].map((e) => e.dataset.section).join() === want, without);
+      host.release("demo", "lantern.oils");
+      await page.locator("[data-section='order']").waitFor();
+      assert.equal(await cards(), all);
+      for (const nothing of [null, false, 0, "", [], {}]) {
+        host.push("demo", "lantern.oils", { ...oils, order: nothing } as never);
+        await page.locator("[data-section='order']").waitFor({ state: "detached" });
+        assert.equal(await cards(), without);
+        host.push("demo", "lantern.oils", oils as never);
+        await page.locator("[data-section='order']").waitFor();
+      }
+      // A setting searched for is found under where the page ends, and focus waits in its list for the choices.
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      host.hold("demo", "lantern.oils");
+      await page.keyboard.press("/");
+      await page.keyboard.type("oil");
+      await page.locator("#search-results [role=option]").first().waitFor();
+      await page.locator("#search-results [role=option]", { hasText: "Keepers › OilDemo" }).first().click();
+      const at = () => page.evaluate(() => (document.activeElement?.closest<HTMLElement>("[data-focus]"))?.dataset.focus ?? "");
+      const focusOn = (name: string) => page.waitForFunction((n) =>
+        document.activeElement?.closest<HTMLElement>("[data-focus]")?.dataset.focus === n, name);
+      await focusOn("setting:lantern.oil_kind");
+      host.release("demo", "lantern.oils");
+      await page.waitForFunction(() => document.querySelectorAll("[data-row='setting:lantern.oil_kind'] option").length === 3);
+      assert.equal(await at(), "setting:lantern.oil_kind");
+      // Known already, the page opens whole, and never without what it ends above.
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { seen: string[] }).seen = seen;
+        new MutationObserver(() => {
+          const page = document.querySelector<HTMLElement>("main[data-page='demo.keepers']");
+          if (page !== null) {
+            seen.push([...page.querySelectorAll<HTMLElement>("[data-section]")].map((e) => e.dataset.section).join());
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await openFromRail(page, "lanterns", "demo.keepers");
+      await page.locator("[data-section='order']").waitFor();
+      const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+      assert.ok(!seen.includes(without), `never drawn without it first: ${JSON.stringify([...new Set(seen)])}`);
+      // Focus in one that goes, in a flow's step: the next stop of the page's own or the one before, and back in it.
+      await openFlow(page, host);
+      await stepTo(page, host, "flame");
+      const grade = page.locator("[data-row='shortcut:lantern.oil_grade'] [data-control]");
+      await grade.waitFor();
+      await grade.focus();
+      host.push("demo", "lantern.oils", { ...oils, stock: null } as never);
+      await page.locator("[data-section='oil']").waitFor({ state: "detached" });
+      const stood = await at();
+      assert.ok(stood !== "" && !stood.startsWith("flow:"), `focus stands on the page's own: "${stood}"`);
+      host.push("demo", "lantern.oils", oils as never);
+      await grade.waitFor();
+      await focusOn("shortcut:lantern.oil_grade");
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+      await host.close();
+    }
+  });
+
+  test("a picker beside a picker, a picker's own words for no choices, and a field's example (1.37, D444, D445)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    const place = (selector: string) => page.locator(selector).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) };
+    });
+    const oils = structuredClone((space("demo").topics ?? {})["lantern.grades"]) as JsonObject;
+    try {
+      for (const kind of ["setting", "shortcut"]) {
+        if (kind === "setting") {
+          await openFromRail(page, "lanterns", "demo.keepers");
+        } else {
+          await openFlow(page, host);
+          await stepTo(page, host, "flame");
+        }
+        const [first, second] = ["oil_kind", "oil_grade"].map((key) => `[data-row='${kind}:lantern.${key}']`) as [string, string];
+        await page.locator(`${second} select`).waitFor();
+        const [a, b] = [await place(first), await place(second)];
+        assert.ok(a.top === b.top && b.left >= a.right, JSON.stringify([kind, a, b]));
+        const [one, two] = [await place(`${first} select`), await place(`${second} select`)];
+        assert.ok(one.top === two.top && one.width === two.width && one.width >= 160, JSON.stringify([kind, one, two]));
+        assert.equal(await page.locator(`${second} .lives-in`).count(), 0);
+        assert.equal(await page.getByRole("combobox", { name: "Grade The oil's grade" }).count(), 1);
+        assert.deepEqual(await accessibilityProblems(page), []);
+        await page.setViewportSize({ width: 390, height: 844 });
+        const [over, under] = [await place(first), await place(second)];
+        assert.ok(under.top > over.top, JSON.stringify([kind, over, under]));
+        assert.equal(await page.getByRole("combobox", { name: "The oil's grade", exact: true }).count(), 1);
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const row = "[data-row='setting:lantern.oil_grade']";
+      await page.locator(`${row} select`).selectOption("lamp");
+      await page.waitForFunction((r) => document.querySelector<HTMLSelectElement>(`${r} select`)?.value === "lamp", row);
+      host.push("demo", "lantern.grades", { ...oils, choices: [] } as never);
+      await page.locator(`${row} .row__none`).waitFor();
+      assert.equal(await page.locator(`${row} .row__none`).textContent(), "The store has no grades of this oil.");
+      assert.equal(await page.locator(`${row} .picker--empty`).textContent(), "lamp");
+      host.push("demo", "lantern.grades", { choices: [], empty: "x".repeat(121) } as never);
+      await page.locator(`${row} .row__none`, { hasText: "Nothing to choose from yet" }).waitFor();
+      // The example, and a long field as wide as in game on its label's line.
+      const [name, post] = ["name", "post"].map((id) => `[data-focus='field:hire/0/${id}'] input`) as [string, string];
+      assert.equal(await page.locator(name).getAttribute("placeholder"), "Ada Wickward");
+      const [short, long, label] = [await place(name), await place(post), await place("[data-focus='field:hire/0/post'] label")];
+      assert.ok(long.width > 1.5 * short.width && long.width <= 2 * short.width + 1 && label.right <= long.left && long.right === short.right,
+                JSON.stringify([short, long, label]));
+      await page.locator("[data-form='keepers.hire']").click();
+      for (let i = 0; i < 100 && !host.received.some((f) => f.t === "cmd" && f.name === "keepers.hire"); ++i) {
+        await page.waitForTimeout(20);
+      }
+      const sent = host.received.find((f) => f.t === "cmd" && f.name === "keepers.hire") as { args?: JsonObject } | undefined;
+      assert.deepEqual(sent?.args, { name: "", post: "", notes: "" });
+      assert.deepEqual(await lowContrast(page), []);
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
     }
   });
 
@@ -3731,8 +3871,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await stepTo(page, host, "flame", { done: ["welcome"] });
       assert.equal(await page.locator(".flow-step.is-done").getAttribute("data-step"), "welcome");
       assert.match((await page.locator(".flow-step.is-done").textContent()) ?? "", /\(done\)/);
+      await page.locator("[data-section='oil']").waitFor();  // it comes with its topic (D443)
       assert.deepEqual(await page.locator("main [data-row]").evaluateAll((els) => els.map((e) => e.getAttribute("data-row"))),
-                       ["shortcut:lantern.colour", "shortcut:lantern.brightness"]);
+                       ["colour", "brightness", "oil_kind", "oil_grade"].map((key) => `shortcut:lantern.${key}`));
       assert.equal(await page.locator("[data-flow-go='back']").count(), 1);
       // An optional step: Skip; what Next waits for, in the space's words, and Next sends nothing.
       await stepTo(page, host, "trim", { blocked: "Trim the wick first." });

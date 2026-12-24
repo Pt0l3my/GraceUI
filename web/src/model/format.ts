@@ -131,8 +131,12 @@ export function formatValue(s: Setting, v: Json | undefined): string {
     }
     case "secret":
       return typeof v === "string" && v.length > 0 ? "Set" : "Missing";  // §4.2.4's words
-    case "key_name":
     case "text":
+      if (s.choices_from !== undefined && v === "" && s.default === "") {
+        return "Default";  // a picker whose default is none of its choices: the space's own (D199)
+      }
+      return typeof v === "string" ? v : "";
+    case "key_name":
       return typeof v === "string" ? v : "";
   }
   return "";

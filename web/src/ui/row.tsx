@@ -9,10 +9,12 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact
 import type { Json, Setting } from "../protocol.ts";
 import { formatValue, gridDecimals, isNumeric, nextValue, roundHalfAway, sameJson, triLabels, triValues } from "../model/format.ts";
 import { BROWSER_KEYS, LEAVES_CAPTURE, keyName } from "../model/keys.ts";
+import { picks } from "../model/side.ts";
 import { TYPED_NUMBER_MAX, plainNumber, typedValue } from "../model/typed.ts";
 import { pageById, parseLink } from "../model/layout.ts";
 import { FlowContext, GreyedContext, useSession } from "./context.ts";
 import { useTopic } from "./components.tsx";
+import type { TopicData } from "../model/session.ts";
 import { Lozenge, ResetMark, Warning } from "./icons.tsx";
 import { revealSetting } from "./navigate.ts";
 import { domId, found } from "./view-state.ts";
@@ -382,11 +384,8 @@ function KeyControl({ s, space, shown, labelId, helpId, disabled }: ControlProps
   );
 }
 
-// A picker (D193): a text setting whose choices the space publishes on a topic. The value stays shown even when the list
-// no longer has it; an empty list says so. The space checks that a value is one of its choices (invariant 3).
-function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlProps) {
-  const session = useSession();
-  const data = useTopic(space, s.choices_from);
+/** A picker's choices as its topic publishes them (D193). */
+function choicesOf(data: TopicData | undefined): { value: string; label: string }[] {
   const body = data?.kind === "state" ? data.body : undefined;
   const raw = body !== undefined && Array.isArray(body.choices) ? body.choices : [];
   const choices: { value: string; label: string }[] = [];
@@ -396,20 +395,37 @@ function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlPr
       choices.push({ value: c.value, label: typeof c.label === "string" && c.label !== "" ? c.label : c.value });
     }
   }
+  return choices;
+}
+
+/** What a picker's row says while it has nothing to choose from: the space's own words if its topic has some (1.37,
+ * D445), under the row at its whole width, as in game; nothing for a topic on its way but after a moment (D437). */
+function NothingToChoose({ space, s }: { space: string; s: Setting }) {
+  const data = useTopic(space, s.choices_from);
+  if (choicesOf(data).length > 0) {
+    return null;
+  }
+  const own = data?.kind === "state" && typeof data.body.empty === "string" ? data.body.empty : "";
+  const words = own !== "" && [...own].length <= 120 ? own : "Nothing to choose from yet";
+  return (
+    <p id={domId("none", space, s.key)} class={data === undefined ? "row__none row__none--yet" : "row__none"}>{words}</p>
+  );
+}
+
+// A picker (D193): a text setting whose choices the space publishes on a topic. The value stays shown even when the list
+// no longer has it, or has nothing: the same element then, its value alone in it, so that focus waits in it for the
+// choices to come. The space checks that a value is one of its choices (invariant 3).
+function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlProps) {
+  const session = useSession();
+  const choices = choicesOf(useTopic(space, s.choices_from));
   const value = typeof shown === "string" ? shown : "";
   // A default that is none of the choices (an empty one: the space's own, D199) is offered first, as "Default".
   const ownDefault = s.default === "";
-  if (choices.length === 0) {
-    return (
-      <span class="picker picker--empty">
-        {(value !== "" || ownDefault) && <span class="picker__value">{value !== "" ? value : "Default"}</span>}
-        <span class="picker__none">Nothing to choose from yet</span>
-      </span>
-    );
-  }
+  const none = choices.length === 0;
   const listed = (ownDefault && value === "") || choices.some((c) => c.value === value);
   return (
-    <select class="field picker" value={value} aria-labelledby={labelId} aria-describedby={helpId} disabled={disabled}
+    <select class={none ? "field picker picker--empty" : "field picker"} value={value} aria-labelledby={labelId}
+            aria-describedby={none ? `${domId("none", space, s.key)} ${helpId}` : helpId} disabled={disabled}
             data-control=""
             onChange={(e) => {
               const next = (e.currentTarget as HTMLSelectElement).value;
@@ -417,7 +433,7 @@ function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlPr
                 session.set(space, s.key, next);
               }
             }}>
-      {ownDefault && <option value="">Default</option>}
+      {(none ? value === "" : ownDefault) && <option value="">{ownDefault ? "Default" : ""}</option>}
       {!listed && value !== "" && <option value={value}>{value}</option>}
       {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
     </select>
@@ -426,7 +442,7 @@ function PickerControl({ s, space, shown, labelId, helpId, disabled }: ControlPr
 
 function Control(props: ControlProps) {
   const { s } = props;
-  if (s.type === "text" && s.choices_from !== undefined) {
+  if (picks(s)) {
     return <PickerControl {...props} />;
   }
   if (s.type === "bool") {
@@ -447,14 +463,26 @@ function Control(props: ControlProps) {
   return <TextControl {...props} />;
 }
 
-/** The help line ending with the default, unless the default formats to nothing (D198): then the space's help says it. */
+/** The help line ending with the default, unless the default formats to nothing (D198), or is a picker's own, its first
+ * choice, "Default": then the space's help says it. */
 function helpWithDefault(s: Setting): string {
-  const fallback = formatValue(s, s.default);
+  const fallback = picks(s) && s.default === "" ? "" : formatValue(s, s.default);
   return fallback === "" ? s.help : `${s.help} Default: ${fallback}.`;
 }
 
+/** The words on a row for the setting that stands beside another: its own for there, then its whole label for a screen
+ * reader and the narrow window where it has a row of its own. */
+function BesideLabel({ s, id }: { s: Setting; id: string }) {
+  return (
+    <span id={id} class="row__label">
+      <span class="row__short">{s.with?.label}</span> <span class="row__whole" data-focus-label="">{s.label}</span>
+    </span>
+  );
+}
+
 /** One row, homed here (a setting) or elsewhere (a shortcut, which opens its home with the row focused); or `beside` its
- * switch, on the switch's row, under its own words for there and quiet while the switch is off (D425). */
+ * switch, on the switch's row, under its own words for there and quiet while the switch is off (D425); or beside a
+ * picker, a picker of its own (D444), whose link is the first one's. */
 export function SettingRow({ space, settingKey, shortcut, beside }: {
   space: string; settingKey: string; shortcut: boolean; beside?: boolean;
 }) {
@@ -492,18 +520,20 @@ export function SettingRow({ space, settingKey, shortcut, beside }: {
     // Its home's control and its link (§4.7, D189), as grace-view draws it.
     const inert = s.locked || s.availability === "later" || greyed;
     return (
-      <div ref={row} class={inert ? "row row--shortcut row--locked" : "row row--shortcut"}
+      <div ref={row} class={`row row--shortcut${inert ? " row--locked" : ""}${beside ? " row--beside" : ""}`}
            data-row={`${rowKind}:${settingKey}`} data-focus={`${rowKind}:${settingKey}`} data-space={space}>
         <div class="row__text">
           <div class="row__line">
-            <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>
-            {home && !inFlow && (
+            {beside ? <BesideLabel s={s} id={labelId} />
+              : <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>}
+            {home && !inFlow && !beside && (
               <button type="button" class="lives-in" aria-describedby={labelId}
                       onClick={() => revealSetting(session, space, settingKey)}>
                 Lives in {home.name}
               </button>
             )}
           </div>
+          {picks(s) && s.availability !== "later" && <NothingToChoose space={space} s={s} />}
           <p id={helpId} class="row__help">{helpWithDefault(s)}</p>
           {refusal && (
             <p class="row__refusal" role="alert"><Warning /> {refusal}</p>
@@ -538,7 +568,7 @@ export function SettingRow({ space, settingKey, shortcut, beside }: {
   }
   if (beside) {
     classes.push("row--beside");
-    if (s.with && session.shown(space, s.with.key) !== true) {
+    if (s.with && !picks(s) && session.shown(space, s.with.key) !== true) {
       classes.push("row--idle");
     }
   }
@@ -553,12 +583,7 @@ export function SettingRow({ space, settingKey, shortcut, beside }: {
       <div class="row__text">
         <div class="row__line">
           {changed && <span class="row__changed" title="Changed from its default"><Lozenge filled /></span>}
-          {beside && s.with
-            ? (
-              <span id={labelId} class="row__label">
-                <span class="row__short">{s.with.label}</span> <span class="row__whole" data-focus-label="">{s.label}</span>
-              </span>
-            )
+          {beside ? <BesideLabel s={s} id={labelId} />
             : <span id={labelId} class="row__label" data-focus-label="">{s.label}</span>}
           {changed && <span class="visually-hidden">(changed from its default)</span>}
           {inherited && (
@@ -574,6 +599,7 @@ export function SettingRow({ space, settingKey, shortcut, beside }: {
           {badge && <span class="badge badge--availability">{badge}</span>}
           {effect && <span class="row__effect">{effect}</span>}
         </div>
+        {picks(s) && s.availability !== "later" && <NothingToChoose space={space} s={s} />}
         <p id={helpId} class="row__help">{helpWithDefault(s)}</p>
         {edit && (
           <p class="row__pending" role="status"><span class="dots" aria-hidden="true">···</span> Saving…</p>

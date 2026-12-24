@@ -15,7 +15,7 @@ import {
   useTopicHere,
 } from "./context.ts";
 import type { Greyed, MapChoice } from "./context.ts";
-import { usePassed, useTabs } from "./tabs.ts";
+import { usePassed, useSections, useTabs } from "./tabs.ts";
 import { useKeptFocus } from "./focus.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
@@ -37,7 +37,7 @@ import { PagingFoot, PagingTop, pagedWords, useOwnChoices, usePaged, useScope } 
 import { filters, gatesOpened, openGate } from "./view-state.ts";
 import { railOrder } from "../model/layout.ts";
 import { FRESH, grouped } from "../model/filter.ts";
-import { placed, rowsOf } from "../model/side.ts";
+import { picks, placed, rowsOf } from "../model/side.ts";
 import { DocumentBlock } from "./document.tsx";
 import { FlowButtons, FlowSteps } from "./flow.tsx";
 import { flowStep } from "../model/flow.ts";
@@ -161,14 +161,13 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
         ? <div class="block block--document" key={`d${i}`}><DocumentBlock space={space} block={block} /></div>
         : (
           <div class="block block--rows" key={`r${i}`}>
-            {block.kind === "shortcuts"
-              ? (block.keys ?? []).map((key) => <SettingRow key={key} space={space} settingKey={key} shortcut />)
-              : rowsOf(block.keys ?? [], (key) => session.setting(space, key)).map(({ key, beside }) => beside === undefined
-                ? <SettingRow key={key} space={space} settingKey={key} shortcut={false} />
+            {rowsOf(block.keys ?? [], (key) => session.setting(space, key), block.kind === "shortcuts")
+              .map(({ key, beside }) => beside === undefined
+                ? <SettingRow key={key} space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
                 : (
-                  <div class="row-pair" key={key}>
-                    <SettingRow space={space} settingKey={key} shortcut={false} />
-                    <SettingRow space={space} settingKey={beside} shortcut={false} beside />
+                  <div class={picks(session.setting(space, key)) ? "row-pair row-pair--pickers" : "row-pair"} key={key}>
+                    <SettingRow space={space} settingKey={key} shortcut={block.kind === "shortcuts"} />
+                    <SettingRow space={space} settingKey={beside} shortcut={block.kind === "shortcuts"} beside />
                   </div>
                 ))}
           </div>
@@ -583,7 +582,9 @@ export function PageView() {
     return by === "scope" || by === "both";
   };
   const tabsByScope = (page?.tabs ?? []).map((t) => byScope(t.shown_with?.topic));
-  const noScope = usePassed(scoped && !scope.come && (ofScope || tabsByScope.includes(true))
+  const sectionsByScope = [...(page?.sections ?? []), ...(page?.tabs ?? []).flatMap((t) => t.sections)]
+    .some((s) => byScope(s.shown_with?.topic));
+  const noScope = usePassed(scoped && !scope.come && (ofScope || tabsByScope.includes(true) || sectionsByScope)
     ? `${route?.space}/${page?.id}` : null);
   const masterTopic = !ofScope ? master?.topic : scopeIn !== null ? `${master!.topic}/${scopeIn}`
     : noScope ? master!.unscoped : undefined;
@@ -610,6 +611,14 @@ export function PageView() {
   const tabsNow = useTabs(route?.space ?? "", shut ? undefined : page, follow, route?.tab ?? 0,
                           noScope ? [] : tabsByScope);
   const pageAt = `${route?.space ?? ""}/${page?.id ?? ""}`;
+  const flowBody = flowData?.kind === "state" ? flowData.body : undefined;
+  const step = page?.flow ? flowStep(page, flowBody) : tabsNow.shown ?? 0;  // a flow's step is its space's (D278)
+  const itsSections = page === undefined || shut || (!page.flow && page.tabs?.length && tabsNow.shown === null) ? []
+    : sectionsOf(page, step);
+  // And which of the sections shown (D443).
+  const { shown: sections, waits: sectionsWait } =
+    useSections(route?.space ?? "", page, `${pageAt}/${step}`, itsSections, follow,
+                noScope ? [] : itsSections.map((s) => byScope(s.shown_with?.topic)));
   const detail = useRef<HTMLDivElement>(null);
   const focus = useKeptFocus(pageAt, () => detail.current);
   useLayoutEffect(() => {
@@ -627,6 +636,22 @@ export function PageView() {
       focus.stand(to ?? document.getElementById("page-title"), to == null);
     }
   }, [pageAt, tabsNow.shown, tabsNow.there.join(), listWaits]);
+  const sectionsWere = useRef<{ at: string; ids: string[] }>({ at: "", ids: [] });
+  useLayoutEffect(() => {
+    // The section focus was in is gone (D443): the next stop of the page's own, or the one before; never a flow's button.
+    const was = sectionsWere.current;
+    const at = `${pageAt}/${step}`;
+    const ids = sections.map((s) => s.id);
+    sectionsWere.current = { at, ids };
+    const gone = was.at === at ? was.ids.findIndex((id) => !ids.includes(id)) : -1;
+    if (gone >= 0 && focus.lost()) {
+      const stops = [...detail.current?.querySelectorAll<HTMLElement>(
+        "[data-section] :is(button, input, select, textarea, a[href]):not(:disabled)") ?? []];
+      const after = new Set(was.ids.slice(gone + 1));
+      const to = stops.find((el) => after.has(el.closest<HTMLElement>("[data-section]")!.dataset.section!)) ?? stops.at(-1);
+      focus.stand(to ?? document.getElementById("page-title"), to === undefined);
+    }
+  }, [pageAt, step, sections.map((s) => s.id).join()]);
   useEffect(() => dropDrafts(), [route?.space, page?.id]);  // a draft lives while its page is open (D217)
   useEffect(() => setNotice(null), [route?.space, page?.id]);  // a header action's refusal stays with its visit (D278)
   useEffect(() => release(), [route?.space, page?.id]);  // another page: what was held is drawn (D252)
@@ -688,9 +713,6 @@ export function PageView() {
   const behindSetting = behindKey !== null ? session.setting(space, behindKey) : undefined;
   const behind = behindSetting && behindSetting.home !== page.id && pages && pageById(pages, behindSetting.home)
     ? behindSetting : null;
-  const flowBody = flowData?.kind === "state" ? flowData.body : undefined;
-  const step = page.flow ? flowStep(page, flowBody) : tabsNow.shown ?? 0;  // a flow's step is its space's (D278)
-  const sections = page.flow || !page.tabs?.length || tabsNow.shown !== null ? sectionsOf(page, step) : [];
   // A map's chosen item (D307): its layer's detail family's blocks draw its member; until one is chosen, a section of
   // such blocks alone is not shown, as a master page's detail waits for its row (D215).
   const pageBlocks = sections.flatMap((s) => [...s.blocks, ...(s.advanced ?? [])]);
@@ -827,7 +849,7 @@ export function PageView() {
         </div>
       )}
       {page.flow && <FlowSteps page={page} body={flowBody} step={step} />}
-      <div class="page__body" id={panelId} role={tabs.length > 1 ? "tabpanel" : undefined}
+      <div class="page__body" id={panelId} data-waits={sectionsWait ? "" : undefined} role={tabs.length > 1 ? "tabpanel" : undefined}
            aria-labelledby={tabs.length > 1 ? domId("tab", space, page.id, page.tabs?.[step]?.id ?? "") : undefined}>
         {(!master || current !== null) &&
           placed(sections).map((place) => "section" in place

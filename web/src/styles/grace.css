@@ -1402,7 +1402,7 @@ ul, ol {
   border-top: 0;
 }
 
-/* A setting on its switch's row (D425): the switch's half, then the setting's under its own words, each half where every
+/* A setting on another's row (D425, D444): that one's half, then the setting's under its own words, each half where every
    other row's is. Where there is no room, two rows as any other, the setting under its whole name. */
 .block--rows:has(> .row-pair) {
   container-type: inline-size;
@@ -1439,6 +1439,19 @@ ul, ol {
 
   .row--beside .row__line {
     flex: 1 1 4rem;
+  }
+
+  /* A picker beside a picker (D444): each half its words and a picker of one width, so that they stand in columns. */
+  .row-pair--pickers > .row--beside {
+    flex-basis: min(27rem, 50%);
+  }
+
+  .row-pair--pickers .row__line {
+    flex: 1 1 6rem;
+  }
+
+  .row-pair--pickers .row__control {
+    flex: 0 0 clamp(10rem, 26cqi, var(--size-settings-control));
   }
 
   .row--beside .row__short {
@@ -1499,7 +1512,7 @@ ul, ol {
   min-height: 32px;
 }
 
-.row__help, .row__pending, .row .row__refusal {
+.row__none, .row__help, .row__pending, .row .row__refusal {
   order: 1;
   flex: 1 0 100%;
   box-sizing: border-box;
@@ -1539,6 +1552,12 @@ ul, ol {
 
 .row__value {
   color: var(--ink-body);
+}
+
+.row__none {
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-mute);
 }
 
 .row__help {
@@ -1600,6 +1619,11 @@ ul, ol {
 
 .form__row:has(.field--prose) .row__label {
   padding-left: 0;
+}
+
+/* A field of more than 32 characters (an address) is as wide on its label's line as the game's menu has it (D445). */
+.row__control--wide {
+  flex-basis: min(60%, 35rem);
 }
 
 /* A switch takes its own room alone, so its row keeps to one line for as long as its label does (D398); segments the
@@ -2666,25 +2690,15 @@ ol.doc__list {
   display: none;
 }
 
-/* A picker (D193): a list of the space's choices; while it has none, the value and a faint line. */
+/* A picker (D193): a list of the space's choices; while it has none, the value, and a line under the row (D445). */
 .picker {
   cursor: pointer;
 }
 
-.picker--empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-4);
-}
-
-.picker__value {
-  color: var(--ink-body);
-}
-
-.picker__none {
-  color: var(--ink-mute);
-  font-size: var(--type-ui-sm-size);
+.picker--empty {  /* its value, with no list to open */
+  appearance: none;
+  border-color: var(--rule);
+  cursor: default;
 }
 
 .table .num {
@@ -2742,7 +2756,7 @@ ol.doc__list {
 /* A topic on its way is here within a frame or two: "Nothing to show." for that long is a flicker at every opening. Its
  * room is kept, and the words come after a moment, once, if nothing else has (D437). With no animations they are there
  * at once. */
-.empty--yet, .empty__line--yet {
+.empty--yet, .empty__line--yet, .row__none--yet {
   animation: grace-not-yet calc(var(--dur-open) + var(--dur-page)) step-end;
 }
 

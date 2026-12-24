@@ -255,6 +255,7 @@ submit:hire/0	Hire
 section:oil	Oil	store	
 section-action:oil/order	Order oil		
 setting:lantern.oil_kind	Oil	rapeseed	nothing to choose
+setting:lantern.oil_grade	The oil's grade	Default	nothing to choose
 section:roster_file	From a roster file		
 related:demo.behaviour	Behaviour		
 related:demo.overview	Overview		

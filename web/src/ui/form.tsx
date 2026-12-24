@@ -50,11 +50,11 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
         return (
           <div class="row form__row" key={f.id} data-focus={`field:${stop}/${f.id}`}>
             <div class="row__text"><label class="row__label" for={id} data-focus-label="">{f.label}</label></div>
-            <div class="row__control">
+            <div class={f.prose !== true && f.max > 32 ? "row__control row__control--wide" : "row__control"}>
               {f.prose === true
                 ? (  // several lines (D251), as the editor's prose fields are
                   <textarea id={id} class="field field--prose" rows={4} value={values[f.id] ?? ""} maxLength={f.max}
-                            spellcheck={false} disabled={inert} data-prose=""
+                            placeholder={f.example} spellcheck={false} disabled={inert} data-prose=""
                             onInput={(e) => {
                               const value = (e.currentTarget as HTMLTextAreaElement).value;
                               setForm(key, { [f.id]: value });
@@ -62,7 +62,7 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
                 )
                 : (
                   <input id={id} type="text" class="field" value={values[f.id] ?? ""} maxLength={f.max}
-                         spellcheck={false} autocomplete="off" disabled={inert}
+                         placeholder={f.example} spellcheck={false} autocomplete="off" disabled={inert}
                          onInput={(e) => {
                            const value = (e.currentTarget as HTMLInputElement).value;
                            setForm(key, { [f.id]: value });

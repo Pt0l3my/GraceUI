@@ -12,7 +12,7 @@ demo demo.behaviour#timing: setting:lantern.gap_s setting:lantern.wicks setting:
 demo demo.behaviour#keeper: setting:lantern.keeper setting:lantern.trim_key setting:lantern.oil_token
 demo demo.log:
 demo demo.festival: setting:lantern.festival
-demo demo.keepers: setting:lantern.oil_kind
+demo demo.keepers: setting:lantern.oil_kind setting:lantern.oil_grade
 demo demo.watch: setting:lantern.hour_bell setting:lantern.hour_gap_s setting:lantern.fog_bell setting:lantern.fog_gap_s setting:lantern.wakes_watch
 demo demo.lamps#lamp:
 demo demo.lamps#notes:
@@ -25,6 +25,6 @@ demo demo.folk#said:
 demo demo.folk#notes:
 demo demo.handbook:
 demo demo.setup#welcome:
-demo demo.setup#flame: shortcut:lantern.colour shortcut:lantern.brightness
+demo demo.setup#flame: shortcut:lantern.colour shortcut:lantern.brightness shortcut:lantern.oil_kind shortcut:lantern.oil_grade
 demo demo.setup#trim:
 demo demo.setup#ready:

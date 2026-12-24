@@ -275,7 +275,8 @@ there only while that topic, or that member of its body, has something: not whil
 or an empty text, list or object. To take a tab away, publish the topic with an empty body, `{}`. The topic is read as
 a block of the page reads it, so with a family of the row's it differs from row to row. The page opens on its first tab
 that is there, and a tab the player chose, or went into, is shown again for the next row that has it. Leave `field` out
-for the whole body. No setting is homed on such a tab, and a flow's steps have none.
+for the whole body. No setting is homed on such a tab, and a flow's steps have none. A section may come and go in the
+same way (below).
 
 **A list with a scope** (1.36, D431). A scoped page's `master` may read a family, one list for each scope. With `unscoped`
 it has a list before there is a scope as well: a plain state topic of the same form, with the same keys, drawn while the
@@ -296,12 +297,20 @@ on them that are the same in every season (`row`).
 | `status` | A live status, `{word, tone}`, from a state topic of the space's or a member of its body (1.3) |
 | `actions` | Up to two actions of its own, as a header's (1.3) |
 | `column` | 1 or 2: beside its neighbours of the other column (1.35, D426; below) |
+| `shown_with` | It is there only while a topic has something for it (1.37, D443; below) |
 
 **Sections side by side** (1.35, D426). Sections with a `column` that follow each other stand in two columns, those of 1 at
 the left and those of 2 at the right, each in their order. Give those of 1 first: that is the order the keys take, and
 the order of a narrow window, where they stand one under the other. The two are apart where each has 416 px. A side with
 nothing to draw gives the other the whole width. Use them for short sections read together; a wide table wants the
 page's width. A flow's steps have none.
+
+**A section that comes and goes** (1.37, D443). `shown_with = { topic, field }` on a section is read as a tab's is (above):
+the section is there while that has something, and otherwise neither it nor a word of it. Use it for what belongs to a
+state the player is in: the key a chosen server asks for, an order on its way. It may stand in a flow's step.
+- No `settings` block goes in it, for a setting can always be reached; `shortcuts`, components, forms and editors may.
+- Publish the topic as the page is watched, with an empty body where there is nothing: until it is known, the page ends
+  above the section, for a quarter of a second at most, so that nothing comes in over what the player reads.
 
 ### Blocks
 
@@ -310,7 +319,7 @@ page's width. A flow's steps have none.
 | `settings` | `keys`: the rows of settings homed on this page; each setting appears on exactly one settings block, on its home page (rule 4) |
 | `shortcuts` | `keys`: rows of settings homed elsewhere, editable in place, each with a "Lives in" link to its home |
 | `component` | A `component` bound to a `topic`, with its `props`; a table's `row_actions`, `row_secret`, `row_detail`, `filter_bar` and `page` source ([Components](components.md)) |
-| `form` | A small form: a `command`, one to four `fields` (each an id, a label and its most bytes; `prose` for several lines) and a `submit` label |
+| `form` | A small form: a `command`, one to four `fields` (each an id, a label and its most bytes; `prose` for several lines; `example`, 1 to 60 characters, faint while nothing is typed and never sent, 1.37) and a `submit` label |
 | `editor` | A document on a state topic, edited field by field, with its own save, check, reset, restore and draft commands (1.7) |
 | `upload` | A file command's drop zone in the browser: its `command`, a `submit` label and an `accept` hint (1.9) |
 | `document` | A family's member drawn as a document, on a page with a master list (1.12) |

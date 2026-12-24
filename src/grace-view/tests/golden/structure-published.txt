@@ -294,7 +294,9 @@ submit:hire/0	Hire
 section:oil	Oil	store	
 section-action:oil/order	Order oil		
 setting:lantern.oil_kind	Oil	Rapeseed oil	
+setting:lantern.oil_grade	The oil's grade	Default	
 section:roster_file	From a roster file		
+section:order	On its way		
 related:demo.behaviour	Behaviour		
 related:demo.overview	Overview		
 == demo demo.watch
@@ -638,6 +640,8 @@ search	Search pages and settings
 top:quick	Quick switches		
 shortcut:lantern.colour	Flame colour	Amber	
 shortcut:lantern.brightness	Brightness	0.80	
+shortcut:lantern.oil_kind	Oil	Rapeseed oil	
+shortcut:lantern.oil_grade	The oil's grade	Default	
 flow:back	Back		
 flow:next	Next		
 == demo demo.setup#trim

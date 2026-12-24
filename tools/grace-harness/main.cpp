@@ -7740,6 +7740,43 @@ void run_menu_flow(const std::wstring& dll) {
         next.is_object() ? next.dump().c_str() : "NO COMMAND", status_name(next_answered), status_name(moved),
         menu.page, menu.focused);
 
+  // 2b. A section of the step comes and goes with what its topic has (1.37, D443), its two pickers on one row (D444);
+  // nothing of it before, and the step's buttons stay under it.
+  std::uint64_t oils_rev = 0;
+  const auto oils = [&](const char* stock) {
+    const std::string frame = R"({"v":1,"t":"state","space":"demo","topic":"lantern.oils","rev":)" +
+                              std::to_string(++oils_rev) +
+                              R"(,"body":{"choices":[{"value":"rapeseed","label":"Rapeseed oil"}],"stock":)" + stock + "}}";
+    return table->publish(demo.answer.consumer, frame.data(), frame.size());
+  };
+  const auto shown_within = [&](bool wanted) {
+    for (int i = 0; i < 150 && (grace.menu_shows("Its oil") != 0) != wanted; ++i) {
+      frames(game, 1);
+      Sleep(20);
+    }
+    return grace.menu_shows("Its oil") != 0;
+  };
+  const bool silent = grace.menu_shows("Its oil") == 0;
+  const GraceUiStatus stocked = oils(R"({"word":"Low","tone":"ember"})");
+  const bool came = shown_within(true);
+  frames(game, 5);
+  float kind_at[8] = {};
+  float grade_at[8] = {};
+  float back_at[8] = {};
+  const bool both = grace.get_menu_bounds("shortcut:lantern.oil_kind", kind_at) != 0 &&
+                    grace.get_menu_bounds("shortcut:lantern.oil_grade", grade_at) != 0 &&
+                    grace.get_menu_bounds("flow:back", back_at) != 0;
+  const std::string kept_focus = grace.menu().focused;
+  const GraceUiStatus emptied = oils("null");
+  const bool went = !shown_within(false);
+  check(silent && stocked == GRACEUI_OK && came && both && kind_at[1] == grade_at[1] && grade_at[0] > kind_at[0] &&
+            back_at[1] > grade_at[1] && kept_focus == "shortcut:lantern.colour" && emptied == GRACEUI_OK && went &&
+            std::strcmp(grace.menu().focused, "shortcut:lantern.colour") == 0,
+        "menu flow: a section of a step while there is something for it (D443, D444)",
+        "before: %s; published %s: %s, its pickers at %.0f,%.0f and %.0f,%.0f, Back at %.0f; focus %s; with none: %s",
+        silent ? "nothing said" : "SHOWN", status_name(stocked), came ? "there" : "NOT THERE", kind_at[0], kind_at[1],
+        grade_at[0], grade_at[1], back_at[1], kept_focus.c_str(), went ? "gone" : "STILL THERE");
+
   // 3. The last step: Done, by the flow's own label; answered, the flow's then (Overview).
   const GraceUiStatus last = state(R"({"step":"ready","done":["welcome","flame"],"start":true})");
   menu = until([](const GraceUiTestMenu& m) { return std::strcmp(m.focused, "flow:done") == 0; });
@@ -12076,7 +12113,11 @@ void run_menu_away(const std::wstring& dll) {
         "F5 after WM_ACTIVATEAPP off: %s; after it on: %s", behind ? "OPEN" : "closed", in_front ? "open" : "CLOSED");
 
   // 6. The same with the menu open: it takes input again, never left on the screen without it; and danger that came and
-  // went between two frames while it was away has closed it (invariant 9).
+  // went between two frames while it was away has closed it (invariant 9). Its fade in is over first, so that what is
+  // drawn while away is the whole menu, however quick the frames.
+  for (int i = 0; i < 100 && grace.menu().alpha_milli < 1000; ++i) {
+    frames(game, 1);
+  }
   SendMessageW(window, WM_ACTIVATEAPP, FALSE, 0);
   frames(game, 5);
   const GraceUiTestMenu kept_there = grace.menu();
@@ -12683,12 +12724,20 @@ void run_menu_cursor(const std::wstring& dll) {
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, 0);
   int worst = 0;
-  for (int i = 0; i < 40; ++i) {
+  int judged = 0;  // the moves until it is found free and put aside, by its looks' own time and not a count of frames
+  const auto fight = [&] {
     SetCursor(arrow);
     inject_mouse(-3, 2, MOUSEEVENTF_MOVE);
     title(1);
+  };
+  while (judged < 80 && grace.input().cursor_aside == 0) {
+    fight();
+    ++judged;
+  }
+  for (int i = 0; i < 20; ++i) {
+    fight();
     const POINT at = place();
-    worst = i < 20 ? 0 : std::max<int>(worst, std::max<int>(1279 - at.x, 719 - at.y));
+    worst = std::max<int>(worst, std::max<int>(1279 - at.x, 719 - at.y));
   }
   const GraceUiTestInput fought = grace.input();
   // 5. An Alt+Tab: the cursor is the player's again at once, where the pointer stood, and aside again on the return.
@@ -12711,9 +12760,10 @@ void run_menu_cursor(const std::wstring& dll) {
             away.cursor_confined == 0 && std::abs(away_at.x - fought.imgui_mouse_x) <= 2 &&
             std::abs(away_at.y - fought.imgui_mouse_y) <= 2 && back.cursor_aside == 1 && back.cursor_off == 1,
         "menu cursor: a game that sets its own, and an Alt+Tab (D442)",
-        "set in every frame: %s, %d pixels from the corner at most; away: %s, at %ld,%ld (the pointer stood at %d,%d); back: "
-        "%s",
-        fought.cursor_aside == 1 ? "aside" : "NOT ASIDE", worst, away.cursor_aside == 0 ? "given back" : "STILL ASIDE",
+        "set in every frame: %s after %d moves, then %d pixels from the corner at most; away: %s, at %ld,%ld (the pointer "
+        "stood at %d,%d); back: %s",
+        fought.cursor_aside == 1 ? "aside" : "NOT ASIDE", judged, worst,
+        away.cursor_aside == 0 ? "given back" : "STILL ASIDE",
         away_at.x, away_at.y, fought.imgui_mouse_x, fought.imgui_mouse_y, back.cursor_aside == 1 ? "aside" : "NOT ASIDE");
 
   // 5b. A window comes over that corner, as a player's own clock or video may: the cursor goes to a corner that is the

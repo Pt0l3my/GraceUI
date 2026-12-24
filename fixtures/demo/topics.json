@@ -67,7 +67,32 @@
     "stock": {
       "word": "Low",
       "tone": "ember"
+    },
+    "order": {
+      "items": [
+        {
+          "label": "What",
+          "value": "Two casks of olive oil"
+        },
+        {
+          "label": "When",
+          "value": "With the morning boat"
+        }
+      ]
     }
+  },
+  "lantern.grades": {
+    "choices": [
+      {
+        "value": "first",
+        "label": "First pressing"
+      },
+      {
+        "value": "lamp",
+        "label": "Lamp grade"
+      }
+    ],
+    "empty": "The store has no grades of this oil."
   },
   "lantern.lamps": {
     "columns": [

@@ -1245,6 +1245,15 @@ bool decode(const Json& in, FormField& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "example", false, path, e)) {
+    const std::string p = path.empty() ? std::string("example") : path + ".example";
+    out.example.emplace();
+    if (!read_string(*v, 60, *out.example, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1255,6 +1264,9 @@ Json encode(const FormField& in) {
   out["max"] = Json(in.max_);
   if (in.prose) {
     out["prose"] = Json(*in.prose);
+  }
+  if (in.example) {
+    out["example"] = Json(*in.example);
   }
   return out;
 }
@@ -2000,6 +2012,39 @@ Json encode(const QuickSwitch& in) {
   return out;
 }
 
+bool decode(const Json& in, TabShownWith& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "topic", true, path, e)) {
+    const std::string p = path.empty() ? std::string("topic") : path + ".topic";
+    if (!read_id(*v, out.topic, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "field", false, path, e)) {
+    const std::string p = path.empty() ? std::string("field") : path + ".field";
+    out.field.emplace();
+    if (!read_string(*v, 32, *out.field, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const TabShownWith& in) {
+  Json out = Json::object();
+  out["topic"] = Json(in.topic);
+  if (in.field) {
+    out["field"] = Json(*in.field);
+  }
+  return out;
+}
+
 bool decode(const Json& in, PageSection& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -2091,6 +2136,15 @@ bool decode(const Json& in, PageSection& out, const std::string& path, DecodeErr
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "shown_with", false, path, e)) {
+    const std::string p = path.empty() ? std::string("shown_with") : path + ".shown_with";
+    out.shown_with.emplace();
+    if (!decode(*v, *out.shown_with, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -2120,38 +2174,8 @@ Json encode(const PageSection& in) {
   if (in.column) {
     out["column"] = Json(*in.column);
   }
-  return out;
-}
-
-bool decode(const Json& in, TabShownWith& out, const std::string& path, DecodeError& e) {
-  if (!in.is_object()) {
-    return fail(e, path, "not an object");
-  }
-  if (const Json* v = field(in, "topic", true, path, e)) {
-    const std::string p = path.empty() ? std::string("topic") : path + ".topic";
-    if (!read_id(*v, out.topic, p, e)) {
-      return false;
-    }
-  } else if (!e.field.empty()) {
-    return false;
-  }
-  if (const Json* v = field(in, "field", false, path, e)) {
-    const std::string p = path.empty() ? std::string("field") : path + ".field";
-    out.field.emplace();
-    if (!read_string(*v, 32, *out.field, p, e)) {
-      return false;
-    }
-  } else if (!e.field.empty()) {
-    return false;
-  }
-  return true;
-}
-
-Json encode(const TabShownWith& in) {
-  Json out = Json::object();
-  out["topic"] = Json(in.topic);
-  if (in.field) {
-    out["field"] = Json(*in.field);
+  if (in.shown_with) {
+    out["shown_with"] = encode(*in.shown_with);
   }
   return out;
 }

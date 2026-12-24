@@ -108,8 +108,10 @@ export async function openFromRail(page: PwPage, category: string, pageId: strin
   await page.locator(`main.page[data-page="${pageId}"]`).waitFor();
 }
 
-/** Opens every folded section and every Advanced disclosure of the page as it is drawn now. */
+/** Opens every folded section and every Advanced disclosure of the page as it is drawn now, once each section shown with
+ * a topic is known to be there or not (D443): until then the page ends above it. */
 export async function unfoldAll(page: PwPage): Promise<void> {
+  await page.locator("[data-waits]").first().waitFor({ state: "detached" });
   for (const selector of [".card__toggle[aria-expanded=false]", ".advanced__toggle[aria-expanded=false]"]) {
     for (let guard = 0; guard < 20 && (await page.locator(selector).count()) > 0; ++guard) {
       await page.locator(selector).first().click();

@@ -27,7 +27,7 @@ export async function readStructure(page: PwPage, space: string): Promise<{ fram
         return "Later version";
       }
       if (control.querySelector(".picker--empty")) {
-        return words(control.querySelector(".picker__value"));  // its note is a state
+        return words(control.querySelector(".picker--empty"));  // its row's words on it are a state
       }
       const sw = control.querySelector<HTMLElement>("[role=switch]");
       if (sw) {
@@ -114,7 +114,7 @@ export async function readStructure(page: PwPage, space: string): Promise<{ fram
         if (badge) {
           state.push(`badge: ${words(badge)}`);
         }
-        if (el.querySelector(".picker__none")) {
+        if (el.querySelector(".row__none")) {
           state.push("nothing to choose");
         }
         const effect = el.querySelector(".row__effect");
@@ -166,7 +166,8 @@ async function settled(page: PwPage, space: string, activity?: () => number): Pr
   for (let waited = 0; waited < 15000 && (same < 4 || (activity !== undefined && quiet < 1200)); waited += 100) {
     await page.waitForTimeout(100);
     const now = JSON.stringify(await readStructure(page, space));
-    same = now === last ? same + 1 : 1;
+    const waits = (await page.locator("[data-waits]").count()) > 0;  // a section not known of yet, and all below it (D443)
+    same = now === last && !waits ? same + 1 : 1;
     last = now;
     const at = activity?.() ?? 0;
     quiet = at === sent ? quiet + 100 : 0;

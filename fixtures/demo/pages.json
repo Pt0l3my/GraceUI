@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 36,
+  "minor": 37,
   "categories": [
     {
       "id": "lanterns",
@@ -492,12 +492,14 @@
                 {
                   "id": "name",
                   "label": "Name",
-                  "max": 32
+                  "max": 32,
+                  "example": "Ada Wickward"
                 },
                 {
                   "id": "post",
                   "label": "Post",
-                  "max": 64
+                  "max": 64,
+                  "example": "The harbour wall, by night"
                 },
                 {
                   "id": "notes",
@@ -517,7 +519,8 @@
             {
               "kind": "settings",
               "keys": [
-                "lantern.oil_kind"
+                "lantern.oil_kind",
+                "lantern.oil_grade"
               ]
             }
           ],
@@ -547,6 +550,24 @@
               "accept": ".toml, .txt"
             }
           ]
+        },
+        {
+          "id": "order",
+          "title": "On its way",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "key_value_list",
+              "topic": "lantern.oils",
+              "props": {
+                "field": "order"
+              }
+            }
+          ],
+          "shown_with": {
+            "topic": "lantern.oils",
+            "field": "order"
+          }
         }
       ]
     },
@@ -1226,6 +1247,23 @@
                   ]
                 }
               ]
+            },
+            {
+              "id": "oil",
+              "title": "Its oil",
+              "blocks": [
+                {
+                  "kind": "shortcuts",
+                  "keys": [
+                    "lantern.oil_kind",
+                    "lantern.oil_grade"
+                  ]
+                }
+              ],
+              "shown_with": {
+                "topic": "lantern.oils",
+                "field": "stock"
+              }
             }
           ]
         },
@@ -1307,6 +1345,10 @@
     },
     {
       "id": "lantern.oils",
+      "shape": "state"
+    },
+    {
+      "id": "lantern.grades",
       "shape": "state"
     },
     {

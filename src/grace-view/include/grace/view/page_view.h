@@ -233,10 +233,11 @@ class PageView {
   bool holding() const noexcept { return !pending_.empty(); }
   // Something drawn for a while that tick() ends (a report's "Copied", D263), or a confirmation that waits before its
   // second press counts (D274), drawn live once it does: the host wakes at next_due() for it.
-  // So with a page's scope, its list or its tabs' topics on their way, waited for a moment (D431, D432).
+  // So with a page's scope, its list or its tabs' and sections' topics on their way, waited for a moment (D431, D432,
+  // D443).
   bool timed() const noexcept {
     return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
-           scope_due_ != 0 || list_due_ != 0 ||
+           sections_due_ != 0 || scope_due_ != 0 || list_due_ != 0 ||
            std::any_of(unsaid_.begin(), unsaid_.end(), [&](const auto& t) {
              return t.second != 0 && topics_.find(t.first) == topics_.end();
            }) ||
@@ -622,6 +623,7 @@ class PageView {
   // A text setting's choices from its topic (D193): each {value, label} it publishes, at most 256; `published` once
   // the topic has a state.
   std::vector<protocol::Choice> live_choices(const protocol::Setting& s, bool& published) const;
+  std::string nothing_to_choose(const protocol::Setting& s);  // a picker's words with none (D445); empty with some
   // A page greyed by its space (D188): the space's words for it, or empty if it is usable.
   std::string greyed_words(std::string_view page_id) const;
   // Whether a block's controls are inert: its page is greyed, but for a page greyed by its scope alone, read only, and
@@ -968,6 +970,14 @@ class PageView {
   std::string tabs_page_;
   std::string tabs_wait_;       // the topics waited for
   std::int64_t tabs_due_ = 0;   // until when; 0: not waiting
+  // Which of the shown tab's, or the page's, sections are there, as its tabs are (D443).
+  std::vector<bool> section_there_;
+  std::map<std::string, bool, std::less<>> sections_were_;  // by "page/tab/section", as last known on the open page
+  std::string sections_at_;         // the page and tab they are of
+  std::string sections_wait_;       // and the topics waited for
+  std::int64_t sections_due_ = 0;   // until when; 0: not waiting
+  bool sections_unknown_ = false;   // one of them is not known of yet: the page ends above it meanwhile
+  bool section_went_ = false;       // one that was there is not since the stops were last built
   std::int64_t scope_due_ = 0;  // until when a scoped page's scope is waited for, before its plain list (D431)
   std::int64_t list_due_ = 0;   // until when a list on its way is waited for, before anything is said of it (D431)
   // The topics drawn on the open page before they were published, each until when nothing is said of it; 0 once said.
@@ -975,7 +985,11 @@ class PageView {
   bool unsaid(const std::string& topic);
   void follow_edits();
   std::string list_wait_;       // its page and topic
+  std::optional<bool> has_something(const protocol::TabShownWith& with, const std::string& topic, std::int64_t due) const;
   void settle_tabs();
+  void settle_sections();
+  bool section_there(const protocol::PageSection& section) const;
+  bool draws(const protocol::PageSection& section) const;
   std::int64_t wait_from_now() const noexcept { return now_ms_ != 0 ? now_ms_ + kWithinMs : kFromNextTick; }
   bool tab_shows(std::size_t t) const { return t < tab_there_.size() && tab_there_[t]; }
   std::size_t tabs_shown() const;
@@ -991,6 +1005,8 @@ class PageView {
   void let_edit_go();                    // the field being typed in is drawn no longer
   bool drop_empty_item();                // a list's new item left empty, dropped; false if the edit is none
   void await_tab();
+  bool tab_known() const;      // whether the tab to show is there, or the page has none to wait for
+  bool opens_settled() const;  // whether the page's first control is known by now
   bool tab_focus_pending_ = false;       // the page opened with no tab to show yet, and no key has moved focus since
   // A flow (D278): a button's press waiting for its answer, which one; an action that opens a page, by where its answer
   // goes ("action:<id>", or a section action's "<section>/<id>"): the page that sent it and the page it opens.

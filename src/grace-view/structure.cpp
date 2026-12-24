@@ -157,6 +157,7 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
                         : Json::object();
         step["step"] = (*page.tabs)[t].id;
         view.set_topic(page.flow->topic, step);
+        wait_over(view, now);  // its sections shown with a topic (D443)
       } else if (page.tabs && !page.tabs->empty()) {
         // A tab shown with a topic (D432) is there for some of the list's rows alone: the first that has it, or none.
         const std::string& id = (*page.tabs)[t].id;
@@ -174,6 +175,7 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
         for (std::size_t i = 0; i < t && view.tab() != id; ++i) {
           press(view, Key::next_tab, data);
         }
+        wait_over(view, now);
       }
       const std::string where =
           pages.space + " " + page.id + (page.tabs && !page.tabs->empty() ? "#" + (*page.tabs)[t].id : std::string());
