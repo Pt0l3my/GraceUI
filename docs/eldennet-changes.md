@@ -3398,4 +3398,5 @@ of them builds with `--minor 36` and names GraceUI 0.2.159 as its least.
   your side.
 - **Your stored layouts** change once more, by a few px, wherever a sentence, a statement or an empty block's words stand
   (D433).
+- **Tiles below 236 px** in the browser: 0.2.160 has them in one column with a long unit under its figure (your ESG12).
 - **The hint "Not available now"** no longer stands on a read-only page's list rows, filters and links, which act as ever.
