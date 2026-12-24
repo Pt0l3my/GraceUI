@@ -3512,7 +3512,7 @@ The rest asks nothing of a page:
   title; a table whose buttons squeeze a cell over two lines moves its last column into the drawer.
 - **NPC types before any content is loaded**: the page's body named a tab that was not drawn, for a screen reader.
 
-## 199. Your pages in narrow windows (2026-12-24, D450 to D455; 0.2.167)
+## 199. Your pages in narrow windows (2026-12-24, D450 to D456; 0.2.167)
 
 Protocol 1.38 and ABI 1.23 unchanged; nothing asked of a page. Read from `feat/support` at 59b1c438 on 0.2.166.
 
@@ -3523,3 +3523,5 @@ Protocol 1.38 and ABI 1.23 unchanged; nothing asked of a page. Read from `feat/s
 - **No line ends in a lone short word** in either view (D451): "Answers in" and "0.6 s", not "Answers in 0.6" and "s".
 - **NPC types' locked rows** (Spoken voice, Acts, Gestures) say why under their names, beside the choice (D452). In the
   browser's structure dump the reason comes before the choice, so a reference that holds such a row changes there.
+- **Your two `providers.add` forms** each have their own field ids (D456, your ESG25): a press on "Address" under Your
+  own servers puts the cursor there.

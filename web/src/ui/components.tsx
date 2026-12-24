@@ -641,7 +641,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             const drawn = member !== null ||
               drawerColumns.some((c) => { const v = text(r[text(c.id) ?? ""]); return v !== null && v !== ""; });
             const open = drawn && openRow === rowKey;
-            const drawerId = domId("drawer", space, block.topic ?? "", rowKey);
+            const drawerId = domId("drawer", space, base, rowKey);
             const rowName = first ? text(r[text(first.id) ?? ""]) : null;
             const keyName = text(allColumns.find((c) => text(c.id) === secretColumn)?.label) ?? "";
             const secretName = `${keyName}${rowName !== null ? `: ${rowName}` : ""}`;
