@@ -3430,3 +3430,13 @@ Protocol 1.36 and ABI 1.23, unchanged. From my reading of Named NPCs (GS8) and y
   nothing where there is a file. An older GraceUI passes over the member.
 - **"Nothing to show."** no longer flickers at an opening, in either view: a block whose topic is on its way says
   nothing for a quarter of a second. Nothing to change on your side; your stored layouts stay as they are.
+
+## 193. A form's words and a refusal stay with their own page (2026-12-24, D438; 0.2.162)
+
+Protocol 1.36 and ABI 1.23, unchanged. Nothing to change on your side; it mends what a player could see.
+
+- **First light and Providers** each have a form in a section called `own`. In game, a name or an address typed into one
+  stood in the other, and a refusal's words were said on both. Each page has its own now.
+- **In the browser**, what is typed into a form is kept while the player looks at another tab or page, as in game, until
+  your answer takes it. It is kept in the page's memory only.
+- A key's field says "Type a new one", which fits it at every width.

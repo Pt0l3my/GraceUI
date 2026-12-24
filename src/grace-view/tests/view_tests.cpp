@@ -5076,6 +5076,85 @@ Json& page_of(Json& pages, std::string_view id) {
   return pages;
 }
 
+TEST_CASE("what a form holds, and what a page's own buttons were refused, are that page's alone (D438)") {
+  // Two pages whose sections, forms and buttons have the same names, as EldenNet's First light and Providers have.
+  PageView view = loaded_changed("demo", "demo.keepers", [](Json& pages) {
+    Json hire = Json::object();
+    for (const Json& section : page_of(pages, "demo.keepers")["sections"]) {
+      if (section["id"] == "hire") {
+        hire = section;
+      }
+    }
+    REQUIRE(hire.contains("blocks"));
+    hire["actions"] = Json::array({Json::object({{"id", "ask"}, {"label", "Ask around"}, {"command", "keepers.hire"}})});
+    for (Json& section : page_of(pages, "demo.keepers")["sections"]) {
+      if (section["id"] == "hire") {
+        section = hire;
+      }
+    }
+    page_of(pages, "demo.behaviour")["tabs"][0]["sections"].push_back(hire);
+    pages["slow_commands"] = Json::array({"keepers.hire"});
+  });
+  const auto drawn = [&](std::string_view words) {
+    DisplayList list;
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    return list.dump().find(words) != std::string::npos;
+  };
+  const auto fill = [&](std::string_view words) {
+    REQUIRE(down_to(view, "field:hire/0/name"));
+    press(view, Key::activate);
+    type(view, words);
+    view.edit(EditInput{EditKey::enter});
+  };
+  const auto asked = [&](std::string_view id) { return PageView::of_page(id, view.page()); };
+  fill("Orla Venn");
+  REQUIRE(view.open("demo.behaviour"));
+  CHECK(view.form_value("hire/0/name").empty());
+  CHECK_FALSE(drawn("Orla Venn"));
+  fill("Wren Halloway");
+  REQUIRE(view.open("demo.keepers"));
+  CHECK(view.form_value("hire/0/name") == "Orla Venn");  // as it was left
+  CHECK(drawn("Orla Venn"));
+  // Sent, and the page left: the other page's button works, and its words are its own when the answer comes.
+  REQUIRE(down_to(view, "submit:hire/0"));
+  REQUIRE(press(view, Key::activate).kind == Action::Kind::command);
+  const std::string first = asked("hire/0");
+  CHECK(view.running("submit:hire/0"));
+  REQUIRE(view.open("demo.behaviour"));
+  CHECK_FALSE(view.running("submit:hire/0"));
+  CHECK_FALSE(drawn("Working…"));
+  view.finished("keepers.hire");
+  view.accepted(first);
+  CHECK(view.form_value("hire/0/name") == "Wren Halloway");
+  REQUIRE(view.open("demo.keepers"));
+  CHECK(view.form_value("hire/0/name").empty());  // taken
+  // Refused while its page is open: its words under it, gone with the visit, and never on the other page.
+  fill("Orla Venn");
+  REQUIRE(down_to(view, "submit:hire/0"));
+  press(view, Key::activate);
+  view.finished("keepers.hire");
+  view.refused(first, "A keeper of that name is on the roster.");
+  CHECK(drawn("A keeper of that name is on the roster."));
+  REQUIRE(view.open("demo.behaviour"));
+  CHECK_FALSE(drawn("A keeper of that name is on the roster."));
+  REQUIRE(view.open("demo.keepers"));
+  CHECK_FALSE(drawn("A keeper of that name is on the roster."));
+  CHECK(view.form_value("hire/0/name") == "Orla Venn");  // what was typed is kept (D195)
+  // Refused once the page has been left, a form, a section's button and the header's alike: nothing is said here, and
+  // focus stays where it is.
+  const std::string button = asked("hire/ask");
+  const std::string header = asked("action:ask");
+  REQUIRE(view.open("demo.behaviour"));
+  const std::string stood = view.focused();
+  for (const std::string& where : {first, button, header}) {
+    view.refused(where, "Not while the lamp is lit.");
+  }
+  CHECK(view.focused() == stood);
+  CHECK_FALSE(drawn("Not while the lamp is lit."));
+  view.refused(asked("hire/ask"), "Not while the lamp is lit.");  // and on its own page it is said
+  CHECK(drawn("Not while the lamp is lit."));
+}
+
 TEST_CASE("a header switch with words to confirm asks them before it is turned on, never before it is off (1.34, D410)") {
   const char* const kWords = "The bell warns of fog. Hush it all the same?";
   const auto with = [&](const std::function<void(Json&)>& change) {
@@ -8979,6 +9058,33 @@ TEST_CASE("nothing is said of a topic on its way for a moment, then it is, and a
   CHECK_FALSE(view.tick(6300));
   view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
   CHECK(list.dump().find("The lamp is lit.") != std::string::npos);
+}
+
+TEST_CASE("a section opened before its topic is there fades in when it is, or as its words are said (D325, D437)") {
+  DisplayList list;
+  for (const bool answered : {true, false}) {
+    PageView view = loaded("demo", "demo.log");
+    view.tick(5000);
+    REQUIRE(view.open("demo.log"));
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    const std::uint64_t serial = list.reveal_serial;
+    REQUIRE(down_to(view, "section:journal"));
+    press(view, Key::activate);
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    CHECK(list.reveal_end == list.reveal_first);
+    CHECK(list.reveal_serial == serial);  // nothing to fade yet: the present thread's fade does not begin
+    if (answered) {
+      view.set_topic("lantern.journal", Json::parse(R"({"rows": [{"line": "The wick was trimmed."}]})"));
+    } else {
+      REQUIRE(view.tick(5250));
+    }
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    CHECK(list.reveal_serial == serial + 1);
+    CHECK(in_run(list, index_of(list, answered ? "The wick was trimmed." : "Nothing to show."), list.reveal_first,
+                 list.reveal_end));
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    CHECK(list.reveal_serial == serial + 1);
+  }
 }
 
 TEST_CASE("the editor in game: neither Restore nor Reset where nothing is saved, Reset for what is typed (D436)") {

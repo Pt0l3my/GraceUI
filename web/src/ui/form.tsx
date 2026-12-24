@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT
 // form.tsx: a small form (G34, D195): one to four text fields sent together as one command to the space, which checks
 // them at its one entry point and answers in words (invariant 3). Its fields are cleared once the space accepts them;
-// a refusal's words show under the form and the fields stay as typed. On a greyed page it does nothing (D188).
+// a refusal's words show under the form and the fields stay as typed. On a greyed page it does nothing (D188). What is
+// typed is kept for the session, for its own page, until the space accepts it, as in game (D438).
 import { useContext, useState } from "preact/hooks";
 import type { JsonObject, PageBlock } from "../protocol.ts";
 import { refusalWords } from "../model/session.ts";
 import { GreyedContext, useSession } from "./context.ts";
 import { Warning } from "./icons.tsx";
-import { domId } from "./view-state.ts";
+import { domId, forms, setForm } from "./view-state.ts";
 
 /** A form (D195); `stop` is its name among grace-view's focus stops ("<section>/<block>", U6). */
 export function FormBlock({ space, block, stop }: { space: string; block: PageBlock; stop: string }) {
   const session = useSession();
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
-  const [values, setValues] = useState<{ [field: string]: string }>({});
+  const key = `${space}/${greyed.page}/${stop}`;
+  const values = forms.value.get(key) ?? {};
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const fields = block.fields ?? [];
@@ -36,7 +38,7 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
     const answer = await session.command(space, command, args);
     setBusy(false);
     if (answer.ok) {
-      setValues({});
+      setForm(key, null);  // even from another tab or page by now
     } else {
       setRefusal(refusalWords(answer));
     }
@@ -55,7 +57,7 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
                             spellcheck={false} disabled={inert} data-prose=""
                             onInput={(e) => {
                               const value = (e.currentTarget as HTMLTextAreaElement).value;
-                              setValues((v) => ({ ...v, [f.id]: value }));
+                              setForm(key, { [f.id]: value });
                             }} />
                 )
                 : (
@@ -63,7 +65,7 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
                          spellcheck={false} autocomplete="off" disabled={inert}
                          onInput={(e) => {
                            const value = (e.currentTarget as HTMLInputElement).value;
-                           setValues((v) => ({ ...v, [f.id]: value }));
+                           setForm(key, { [f.id]: value });
                          }} />
                 )}
             </div>

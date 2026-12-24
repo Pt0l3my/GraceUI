@@ -1870,6 +1870,49 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("what is typed into a form stays for its own page until the space takes it, and a refusal stays with its " +
+       "visit (D438)", async () => {
+    // Two pages whose sections and forms have the same names, as EldenNet's First light and Providers have.
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    const at = (id: string) => demo.pages.pages.find((p) => p.id === id)!;
+    const hire = structuredClone(at("demo.keepers").sections!.find((s) => s.id === "hire")!);
+    at("demo.behaviour").tabs![0]!.sections.push(hire);
+    const { page, close } = await fresh([space("graceui"), demo]);
+    const name = page.locator(".form input").first();
+    const send = page.locator("[data-form='keepers.hire']");
+    const sent = () => host.received.filter((f) => f.t === "cmd" && f.name === "keepers.hire").length;
+    try {
+      await openFromRail(page, "demo", "demo.keepers");
+      await name.fill("Orla Venn");
+      await openFromRail(page, "demo", "demo.behaviour");
+      assert.equal(await name.inputValue(), "");
+      await name.fill("Wren Halloway");
+      await openFromRail(page, "demo", "demo.keepers");
+      assert.equal(await name.inputValue(), "Orla Venn");
+      host.refuse.set("keepers.hire", "invalid_value");
+      await send.click();
+      await page.locator(".form .row__refusal").waitFor();
+      await openFromRail(page, "demo", "demo.behaviour");
+      assert.equal(await page.locator(".row__refusal").count(), 0);
+      await openFromRail(page, "demo", "demo.keepers");
+      assert.equal(await page.locator(".row__refusal").count(), 0);
+      assert.equal(await name.inputValue(), "Orla Venn");
+      host.refuse.delete("keepers.hire");
+      const before = sent();
+      await send.click();
+      await page.waitForFunction(() => document.querySelector<HTMLInputElement>(".form input")?.value === "");
+      assert.equal(sent(), before + 1);
+      await openFromRail(page, "demo", "demo.behaviour");
+      assert.equal(await name.inputValue(), "Wren Halloway");
+      const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+      assert.equal(stored.includes("Halloway"), false);
+    } finally {
+      host.refuse.delete("keepers.hire");
+      await close();
+    }
+  });
+
   test("focus on what goes for a moment is back on it once it is here, unless the player has moved on (D430 to D432)",
        async () => {
     const demo = space("demo");

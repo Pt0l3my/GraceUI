@@ -298,7 +298,7 @@ function SecretCell({ space, secret, row, status, label, inert, onRefusal, stop 
       </span>
       <input ref={field} type="text" class="field field--secret field--small" autocomplete="off" spellcheck={false}
              autocapitalize="off" aria-label={label} disabled={inert} data-control=""
-             placeholder={set || refused ? "Type a new one to replace it" : "Type it here"}
+             placeholder={set || refused ? "Type a new one" : "Type it here"}
              onKeyDown={(e) => {
                if (e.key === "Enter") {
                  e.preventDefault();

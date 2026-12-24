@@ -322,7 +322,7 @@ function SecretControl({ s, space, shown, labelId, helpId, disabled }: ControlPr
       <span class={status === "Set" ? "badge badge--set" : "badge"}>{status}</span>
       <input ref={field} type="text" class="field field--secret" autocomplete="off" spellcheck={false}
              autocapitalize="off" aria-labelledby={labelId} aria-describedby={helpId} disabled={disabled}
-             placeholder={status === "Set" ? "Type a new one to replace it" : "Type it here"} data-control=""
+             placeholder={status === "Set" ? "Type a new one" : "Type it here"} data-control=""
              onKeyDown={(e) => {
                if (e.key === "Enter") {
                  e.preventDefault();

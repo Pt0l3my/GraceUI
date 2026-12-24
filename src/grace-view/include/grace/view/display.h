@@ -121,7 +121,8 @@ struct DisplayList {
   std::uint32_t ring_end = 0;
   // What has just opened, items[reveal_first, reveal_end) (§3.10, D325): a section's body, a row's drawer, the Quick
   // switches menu or a modal. In game it fades in over 100 ms from the frame the present thread first draws its serial,
-  // which the view counts up at each opening; empty while it is not drawn.
+  // which the view counts up at each opening; empty while it is not drawn, and an opening with nothing to draw yet keeps
+  // the last serial until it has (D437).
   std::uint32_t reveal_first = 0;
   std::uint32_t reveal_end = 0;
   std::uint64_t reveal_serial = 0;

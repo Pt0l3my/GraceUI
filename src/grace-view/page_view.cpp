@@ -2339,7 +2339,7 @@ Action PageView::section_action(const Focus& f) {
   confirming_.clear();
   refusals_.erase(f.id);
   if (a.opens) {
-    opens_[f.id] = Opening{current().id, *a.opens};  // opened once the space answers it ok (D278)
+    opens_[of_page(f.id, current().id)] = Opening{current().id, *a.opens};  // opened once answered ok (D278)
   }
   Action action;
   action.kind = Action::Kind::command;
@@ -2378,6 +2378,31 @@ void PageView::arrive() {
       at = refusals_.erase(at);
     }
   }
+  for (const std::string& id : visit_refusals_) {
+    refusals_.erase(id);  // a form's and a section action's as well: another page may use the same names (D438)
+  }
+  visit_refusals_.clear();
+}
+
+std::string PageView::of_page(std::string_view id, std::string_view page) {
+  return std::string(id) + '\n' + std::string(page);
+}
+
+std::pair<std::string_view, std::string_view> PageView::page_of(std::string_view where) const {
+  const std::size_t at = where.find('\n');
+  return at == std::string_view::npos ? std::pair(where, std::string_view(current().id))
+                                      : std::pair(where.substr(0, at), where.substr(at + 1));
+}
+
+// An element as a slow command's sender is kept: a header's, a section's and a form's button with its page, whose names
+// another page may use too (D438); a table's row or an editor's as it is, which its topic names wherever it is drawn.
+std::string PageView::sender_name(std::string_view element) const {
+  for (const char* prefix : {"action:", "section-action:", "submit:"}) {
+    if (element.rfind(prefix, 0) == 0) {
+      return of_page(element, current().id);
+    }
+  }
+  return std::string(element);
 }
 
 namespace {
@@ -4197,7 +4222,15 @@ Action PageView::pointer_body(const Pointer& in) {
   }
 }
 
-void PageView::refused(std::string_view key, std::string_view reason) {
+void PageView::refused(std::string_view where, std::string_view reason) {
+  const auto [key, page] = page_of(where);
+  opens_.erase(of_page(key, page));  // a refused action opens nothing
+  if (page != current().id) {
+    return;  // the page that asked has been left: its words are not this one's (D278, D438)
+  }
+  if (key.size() < where.size()) {
+    visit_refusals_.insert(std::string(key));
+  }
   if (key.rfind("action:", 0) == 0) {
     for (auto at = refusals_.lower_bound("action:"); at != refusals_.end() && at->first.rfind("action:", 0) == 0;) {
       at = refusals_.erase(at);  // the header shows its latest refusal alone (D278)
@@ -4223,14 +4256,11 @@ void PageView::refused(std::string_view key, std::string_view reason) {
     // A flow's press refused (D278): its words above the buttons, which take presses again, if it was on the step shown;
     // a refusal of an earlier step's press says nothing here.
     const std::optional<FlowPress> press = flow_answered(key);
-    const protocol::Page& page = current();
-    if (!press || !page.flow || !page.tabs || tab_ >= page.tabs->size() || press->page != page.id ||
-        press->step != (*page.tabs)[tab_].id) {
+    const protocol::Page& open = current();
+    if (!press || !open.flow || !open.tabs || tab_ >= open.tabs->size() || press->page != open.id ||
+        press->step != (*open.tabs)[tab_].id) {
       refusals_.erase(std::string(key));
     }
-  }
-  if (const auto opening = opens_.find(key); opening != opens_.end()) {
-    opens_.erase(opening);  // a refused action opens nothing
   }
 }
 
@@ -5056,7 +5086,7 @@ void PageView::note_running(const Action& action, const std::string& sender) {
   }
   const auto& slow = pages_.slow_commands;
   if (slow && std::find(slow->begin(), slow->end(), action.command.name) != slow->end()) {
-    running_[action.command.name].push_back(sender);
+    running_[action.command.name].push_back(sender_name(sender));
   }
 }
 
@@ -5071,8 +5101,12 @@ void PageView::finished(std::string_view command) {
 }
 
 bool PageView::running(std::string_view element) const {
+  if (running_.empty()) {
+    return false;
+  }
+  const std::string name = sender_name(element);
   for (const auto& [command, senders] : running_) {
-    if (std::find(senders.begin(), senders.end(), element) != senders.end()) {
+    if (std::find(senders.begin(), senders.end(), name) != senders.end()) {
       return true;
     }
   }
@@ -5652,6 +5686,7 @@ void PageView::start_edit(EditKind kind, std::string id, std::string_view text, 
   edit_.masked = masked;
   edit_.offset = 0;
   edit_.block = block;
+  edit_.page = current().id;
   edit_.row_key = std::move(row_key);
   refusals_.erase(edit_.id);  // a new try: the last refusal's line goes
 }
@@ -5704,7 +5739,8 @@ void PageView::editor_store() {
 
 void PageView::edited() {
   if (edit_.kind == EditKind::form_field) {
-    form_values_[edit_.id] = edit_.field.text();  // kept in the view until the space accepts the form (G38 (2))
+    // Kept in the view until the space accepts the form (G38 (2)), for its page alone (D438).
+    form_values_[of_page(edit_.page, edit_.id)] = edit_.field.text();
   } else if (edit_.kind == EditKind::editor_text || edit_.kind == EditKind::editor_notes) {
     editor_store();  // kept at each change, so that no close path loses it (G38 (2))
   } else if (edit_.kind == EditKind::search) {
@@ -5773,7 +5809,7 @@ Action PageView::finish_edit(bool keep, int move_on) {
       }
       break;
     case EditKind::form_field:
-      form_values_[edit_.id] = text;
+      form_values_[of_page(edit_.page, edit_.id)] = text;
       break;
     case EditKind::row_secret:
       if (keep && !text.empty() && edit_.block != nullptr && edit_.block->row_secret) {
@@ -6023,16 +6059,19 @@ bool PageView::take_clipboard(std::string& out) {
   return true;
 }
 
-void PageView::accepted(std::string_view where, std::string_view words) {
+void PageView::accepted(std::string_view asked, std::string_view words) {
+  const auto [where, page] = page_of(asked);
   if (const auto busy = share_busy_.find(where); busy != share_busy_.end()) {
     share_busy_.erase(busy);
     share_said_[std::string(where)] = std::string(words.size() <= kShareWordsMax ? words : std::string_view());
   }
-  const std::string prefix = std::string(where) + "/";
+  const std::string prefix = of_page(page, where) + "/";
   for (auto at = form_values_.lower_bound(prefix); at != form_values_.end() && at->first.rfind(prefix, 0) == 0;) {
     at = form_values_.erase(at);  // the form the space took: its fields empty again (D195)
   }
-  refusals_.erase(std::string(where));
+  if (page == current().id) {
+    refusals_.erase(std::string(where));
+  }
   if (where.rfind("flow:", 0) == 0) {
     // A flow's button (D278): it takes presses again; Done, answered, leaves the flow for its next page if the player is
     // still on the flow that sent it, whatever step its space published meanwhile.
@@ -6041,7 +6080,7 @@ void PageView::accepted(std::string_view where, std::string_view words) {
       flow_done();
     }
   }
-  if (const auto opening = opens_.find(where); opening != opens_.end()) {
+  if (const auto opening = opens_.find(of_page(where, page)); opening != opens_.end()) {
     const Opening o = opening->second;
     opens_.erase(opening);
     if (o.from == current().id && present(o.to)) {
@@ -6051,7 +6090,7 @@ void PageView::accepted(std::string_view where, std::string_view words) {
 }
 
 std::string PageView::form_value(std::string_view field) const {
-  const auto found = form_values_.find(field);
+  const auto found = form_values_.find(of_page(current().id, field));
   return found != form_values_.end() ? found->second : std::string();
 }
 
@@ -7317,7 +7356,7 @@ Action PageView::input_body(const Input& in) {
           confirming_.clear();
           refusals_.erase("action:" + a.id);
           if (a.opens) {
-            opens_["action:" + a.id] = Opening{current().id, *a.opens};  // opened once answered ok (D278)
+            opens_[of_page("action:" + a.id, current().id)] = Opening{current().id, *a.opens};  // once answered ok
           }
           Action action;
           action.kind = Action::Kind::command;
@@ -12756,7 +12795,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
              Colour::ink_faint);
     }
     mark_reveal(out, "sheet", sheet_from);
-    out.reveal_serial = reveal_serial_;
+    if (out.reveal_end > out.reveal_first) {
+      reveal_drawn_ = reveal_serial_;
+    }
+    out.reveal_serial = reveal_drawn_;  // an opening whose body is on its way fades in as it comes (D437)
     // Keep the focused element in view, unless the wheel has scrolled since a key last moved focus; within the page's
     // length either way. Then lay out once more.
     if (!regrouped && drawers_moved) {
