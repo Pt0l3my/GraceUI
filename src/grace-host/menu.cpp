@@ -927,6 +927,8 @@ void run(State& m, const grace::protocol::Cmd& command) {
       m.command_names[ticket] = name;
       if (capture) {
         m.captures.insert(ticket);
+      } else if (name == "settings.set" || name == "settings.reset") {
+        space.view.change_sent(where);  // its row shows the player's choice until the mod's answer (D440)
       }
     } else {
       g_refusals.fetch_add(1, std::memory_order_relaxed);
@@ -940,6 +942,7 @@ void run(State& m, const grace::protocol::Cmd& command) {
         space.view.editor_answer(where, busy);
       } else {
         space.view.refused(where, "Not now: the space has too many commands waiting.");
+        space.view.restore(where, space.values.contains(where) ? space.values[where] : grace::protocol::Json());
       }
     }
     return;

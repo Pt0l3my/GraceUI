@@ -124,8 +124,12 @@ class PageView {
  public:
   // The space's pages and settings, which the page lint has checked; false with `why` if they disagree all the same.
   bool load(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings, std::string& why);
-  // The settings topic's values (an object of key to value); a key not in it shows its default.
+  // The settings topic's values (an object of key to value); a key not in it shows its default. One the player has
+  // changed, whose answer is on its way (change_sent), stays as they chose it.
   void set_values(const protocol::Json& values);
+  // A change of a setting given to a space that answers later: its value stays the player's until accepted() or
+  // refused() by the setting's key, once for each change sent (D440).
+  void change_sent(std::string_view key);
   // The keys the space says are changed from their defaults (the settings body's `changed`, D198): the lozenge follows
   // them. Until a space has said, a row is changed when its value differs from its default.
   void set_changed(const std::vector<std::string>& keys);
@@ -235,7 +239,8 @@ class PageView {
            scope_due_ != 0 || list_due_ != 0 ||
            std::any_of(unsaid_.begin(), unsaid_.end(), [&](const auto& t) {
              return t.second != 0 && topics_.find(t.first) == topics_.end();
-           });
+           }) ||
+           std::any_of(changes_.begin(), changes_.end(), [](const auto& c) { return c.second.waiting == 0; });  // (D440)
   }
   // When the first of them ends, on tick()'s clock: so that the host wakes then (D274); 0 with none.
   std::int64_t next_due() const noexcept;
@@ -927,6 +932,17 @@ class PageView {
   std::vector<protocol::Setting> settings_;
   std::map<std::string, std::size_t, std::less<>> by_key_;
   protocol::Json values_ = protocol::Json::object();
+  // The settings the player has changed whose space has not answered yet, or a moment ago (D440): how many answers are
+  // on their way, the space's own value as it came meanwhile, and until when it is waited for once all are here.
+  struct Chosen {
+    int waiting = 0;
+    std::optional<protocol::Json> stored;
+    std::int64_t until = 0;
+  };
+  static constexpr std::int64_t kChosenMs = 1000;
+  std::map<std::string, Chosen, std::less<>> changes_;
+  void change_answered(std::string_view key, bool ok);
+  void follow_values();  // the pages shown with a setting, as the values stand now
   std::map<std::string, std::string, std::less<>> refusals_;
   std::set<std::string, std::less<>> visit_refusals_;  // those of a form or a section, gone with the visit (D438)
   std::set<std::string, std::less<>> changed_;  // the space's own changed keys (D198)

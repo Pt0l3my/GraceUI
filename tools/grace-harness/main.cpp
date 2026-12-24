@@ -7491,6 +7491,50 @@ void run_menu_space(const std::wstring& dll) {
         menu.focused, again.frame.c_str(), status_name(accepted));
   save_shot(shot, "menu-space-1920x1080.bmp");
 
+  // 3b. A mod a step or two behind (D440): → three times, the mod's state of the first coming before the third; the
+  // third steps on from the second, which the row has gone on showing, and once all are answered the mod's own stands.
+  std::vector<double> stepped;
+  std::vector<std::uint64_t> replies;
+  const auto step_on = [&] {
+    press(window, VK_RIGHT, 0x4D);
+    const SpaceEvent sent = wait_kind(game, table, demo.answer.consumer, GRACEUI_EVENT_COMMAND);
+    const Json body = sent.kind == GRACEUI_EVENT_COMMAND ? Json::parse(sent.frame, nullptr, false) : Json();
+    stepped.push_back(body.is_object() && body["args"]["value"].is_number() ? body["args"]["value"].get<double>() : -1);
+    replies.push_back(sent.reply);
+  };
+  const auto say = [&](int rev, const char* value) {
+    const std::string state = R"({"v":1,"t":"state","space":"demo","topic":"settings","rev":)" + std::to_string(rev) +
+                              R"(,"body":{"values":{"lantern.brightness":)" + value + "}}}";
+    table->publish(demo.answer.consumer, state.data(), state.size());
+    for (int i = 0; i < 15; ++i) {
+      frames(game, 1);
+      Sleep(10);
+    }
+  };
+  step_on();
+  step_on();
+  say(5, "0.6");
+  step_on();
+  for (const std::uint64_t reply : replies) {
+    table->answer(demo.answer.consumer, reply, ok.data(), ok.size());
+  }
+  say(6, "0.55");
+  for (int i = 0; i < 300 && grace.menu_shows("0.55") == 0; ++i) {  // the mod's own, once no newer state has come
+    frames(game, 1);
+    Sleep(10);
+  }
+  step_on();
+  table->answer(demo.answer.consumer, replies.back(), ok.data(), ok.size());
+  say(7, "0.55");
+  const auto near_to = [&](std::size_t i, double want) {
+    return i < stepped.size() && std::fabs(stepped[i] - want) < 1e-6;
+  };
+  check(near_to(0, 0.6) && near_to(1, 0.65) && near_to(2, 0.7) && near_to(3, 0.6),
+        "menu space: a held slider and a mod a step behind (D440)",
+        "→ → sent %.2f and %.2f, unanswered; the mod's state of the first; → sent %.2f; all answered, the mod's own 0.55; "
+        "→ sent %.2f",
+        stepped[0], stepped[1], stepped[2], stepped[3]);
+
   // 4. A second mod's space for the game's view, registered while the menu is open: a switcher heads the rail, and →
   // on it opens the other space; the menu stops watching the first's settings and watches the second's.
   std::string other_pages = std::string(space.pages);

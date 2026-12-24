@@ -1386,10 +1386,21 @@ void PageView::set_inherited(const std::vector<protocol::InheritedValue>& inheri
 void PageView::set_values(const Json& values) {
   if (values.is_object()) {
     for (auto it = values.begin(); it != values.end(); ++it) {
+      if (const auto chosen = changes_.find(it.key()); chosen != changes_.end()) {
+        if (chosen->second.waiting > 0) {
+          chosen->second.stored = it.value();  // of an earlier choice, or another's: the player's newest stays shown (D440)
+          continue;
+        }
+        changes_.erase(chosen);
+      }
       values_[it.key()] = it.value();
     }
   }
-  // A page shown with a setting comes and goes with it (D258).
+  follow_values();
+}
+
+// A page shown with a setting comes and goes with it (D258).
+void PageView::follow_values() {
   if (std::any_of(pages_.pages.begin(), pages_.pages.end(), [](const protocol::Page& p) { return p.shown_with.has_value(); })) {
     leave_absent_page();
     rebuild();
@@ -4239,6 +4250,7 @@ void PageView::refused(std::string_view where, std::string_view reason) {
       at = refusals_.erase(at);  // the header shows its latest refusal alone (D278)
     }
   }
+  change_answered(key, false);
   refusals_[std::string(key)] = std::string(reason);
   if (const auto busy = share_busy_.find(key); busy != share_busy_.end()) {
     share_busy_.erase(busy);  // a report's Save refused: its words under it until the next press (D263)
@@ -4612,7 +4624,37 @@ std::vector<PageView::Element> PageView::frame() const {
   return out;
 }
 
+void PageView::change_sent(std::string_view key) {
+  Chosen& chosen = changes_[std::string(key)];
+  if (chosen.waiting++ == 0) {
+    chosen.stored.reset();  // a state from before it says nothing of it
+  }
+}
+
+// One of the player's changes of a setting has its answer (D440). The newest answered: what the space has published since
+// is shown at its next state, or, where that came before its answer, in a moment; an earlier one's changes nothing.
+void PageView::change_answered(std::string_view key, bool ok) {
+  const auto at = changes_.find(key);
+  if (at == changes_.end() || at->second.waiting == 0 || --at->second.waiting > 0) {
+    return;
+  }
+  std::optional<Json> stored = std::move(at->second.stored);
+  if (ok && stored && *stored != value(at->first) && now_ms_ != 0) {
+    at->second.stored = std::move(stored);
+    at->second.until = now_ms_ + kChosenMs;  // its own state may be behind its answer
+    return;
+  }
+  if (stored) {
+    values_[at->first] = std::move(*stored);
+    follow_values();
+  }
+  changes_.erase(at);
+}
+
 void PageView::restore(std::string_view key, const Json& value) {
+  if (const auto chosen = changes_.find(key); chosen != changes_.end() && chosen->second.waiting > 0) {
+    return;  // the player has chosen again since: that one's answer decides
+  }
   const std::string name(key);
   if (value.is_null()) {
     values_.erase(name);
@@ -6072,6 +6114,7 @@ void PageView::accepted(std::string_view asked, std::string_view words) {
   for (auto at = form_values_.lower_bound(prefix); at != form_values_.end() && at->first.rfind(prefix, 0) == 0;) {
     at = form_values_.erase(at);  // the form the space took: its fields empty again (D195)
   }
+  change_answered(where, true);
   if (page == current().id) {
     refusals_.erase(std::string(where));
   }
@@ -6152,6 +6195,9 @@ std::int64_t PageView::next_due() const noexcept {
   for (const std::int64_t end : {tint_due(), tabs_due_, scope_due_, list_due_}) {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
+  }
+  for (const auto& [key, chosen] : changes_) {
+    due = chosen.waiting > 0 ? due : due == 0 ? chosen.until : std::min(due, chosen.until);
   }
   for (const auto& [topic, until] : unsaid_) {
     due = until == 0 || topics_.find(topic) != topics_.end() ? due : due == 0 ? until : std::min(due, until);
@@ -6289,6 +6335,22 @@ bool PageView::tick(std::int64_t now_ms) {
       settle_waited();
       ended = true;
     }
+  }
+  bool settled = false;
+  for (auto at = changes_.begin(); at != changes_.end();) {
+    if (at->second.waiting == 0 && now_ms_ >= at->second.until) {
+      if (at->second.stored) {
+        values_[at->first] = std::move(*at->second.stored);  // no newer state came: what the space made of it (D440)
+        settled = true;
+      }
+      at = changes_.erase(at);
+    } else {
+      ++at;
+    }
+  }
+  if (settled) {
+    follow_values();
+    ended = true;
   }
   for (auto& [topic, until] : unsaid_) {
     if (until != 0 && now_ms_ >= until) {
