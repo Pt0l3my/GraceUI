@@ -269,9 +269,13 @@ void tell_modules() noexcept {
     std::vector<HMODULE> modules(512);
     DWORD needed = 0;
     const DWORD bytes = static_cast<DWORD>(modules.size() * sizeof(HMODULE));
-    if (!EnumProcessModules(process, modules.data(), bytes, &needed)) {
-      log_line("the loaded DLLs could not be listed (error %lu)", static_cast<unsigned long>(GetLastError()));
-      return;
+    // Refused for a moment while another thread loads a DLL, as at a busy start: asked again, a few times.
+    for (int tries = 1; !EnumProcessModules(process, modules.data(), bytes, &needed); ++tries) {
+      if (tries == 5) {
+        log_line("the loaded DLLs could not be listed (error %lu)", static_cast<unsigned long>(GetLastError()));
+        return;
+      }
+      Sleep(20);
     }
     modules.resize(std::min<std::size_t>(modules.size(), needed / sizeof(HMODULE)));
     wchar_t windows[kPathUnits] = {};

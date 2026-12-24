@@ -4,11 +4,12 @@
 // (hooks_input.cpp), installs them all with MinHook from one table, at once, then filters the game's window procedure
 // (D125); nothing is ever removed (D107). Where another mod stands in D3D12CreateDevice (an upscaler, a frame
 // generator: G50, D457) it makes no device: it hooks the DXGI factory's two functions that make a swap chain, and
-// installs the rest from the swap chain and queue the game makes. It then stays as GraceUI's own thread, asleep until woken: it bakes the
-// shared atlas (draw.cpp), moves the filter to the bound swap chain's window when that is another, and passes the log
-// to the debugger, none of which a game thread may wait on. Then the render half's detours: Present and Present1 drive the
-// render path (draw.cpp), ResizeBuffers and ResizeBuffers1 keep it off the buffers they replace, and ExecuteCommandLists
-// notes which queues execute, to find the present queue (D116). The input half's are hooks_input.cpp's.
+// installs the rest from the swap chain and queue the game makes. It then stays as GraceUI's own thread, asleep until
+// woken: it bakes the shared atlas (draw.cpp), moves the filter to the bound swap chain's window when that is another,
+// and passes the log to the debugger, none of which a game thread may wait on. Then the render half's detours: Present
+// and Present1 drive the render path (draw.cpp), ResizeBuffers and ResizeBuffers1 keep it off the buffers they replace,
+// and ExecuteCommandLists notes which queues execute, to find the present queue (D116). The input half's are
+// hooks_input.cpp's.
 //
 // SAFETY: every function here that the game reaches is a detour: noexcept, with its own work in a catch-all, and the
 // original called with the arguments it was given, exactly once. The pointers the game hands the detours are used only
