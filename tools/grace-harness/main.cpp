@@ -9902,7 +9902,7 @@ void run_panel_picture(const std::wstring& dll) {
   // mod's with this one's picture. A disconnect lets the picture go, and another mod is given its place.
   std::uint64_t unused = 0;
   const GraceUiStatus upper = ask_shown(table, me, "Bad", 0, unused);
-  const GraceUiStatus small = ask_shown(table, me, "p.old", 15, unused);
+  const GraceUiStatus slight = ask_shown(table, me, "p.old", 15, unused);
   const GraceUiStatus nothing = table->show_picture(me, nullptr, &unused);
   const GraceUiStatus old_ask = ask_shown(table, older.answer.consumer, "p.old", 0, unused);
   const GraceUiStatus old_capture = ask_kept(table, older.answer.consumer, "o", GRACEUI_CAPTURE_PANEL, unused);
@@ -9920,14 +9920,14 @@ void run_panel_picture(const std::wstring& dll) {
   std::uint64_t next_texture = 0;
   const GraceUiStatus next_ask = ask_shown(table, next.answer.consumer, "p.old", 0, next_texture);
   const std::vector<GraceUiEvent> next_word = shown_words(game, table, next.answer.consumer, kGround);
-  check(upper == GRACEUI_REFUSED && small == GRACEUI_REFUSED && nothing == GRACEUI_REFUSED &&
+  check(upper == GRACEUI_REFUSED && slight == GRACEUI_REFUSED && nothing == GRACEUI_REFUSED &&
             old_ask == GRACEUI_REFUSED && old_capture == GRACEUI_REFUSED && not_its == GRACEUI_REFUSED && with == 1 &&
             left == GRACEUI_OK && without == 0 && next_ask == GRACEUI_OK && next_texture == texture &&
             next_word.size() == 1 && next_word[0].picture_status == GRACEUI_PICTURE_NOT_THERE,
         "panel picture: refused, and a mod that goes",
         "a capital %u, a side of 15 %u, no request %u, a mod of ABI 1.22 %u and its capture %u, another mod's list %u; "
         "drawn %u, then %u after its mod went (%u); the next mod's ask %u, in the same place %s, told %u",
-        upper, small, nothing, old_ask, old_capture, not_its, with, without, left, next_ask,
+        upper, slight, nothing, old_ask, old_capture, not_its, with, without, left, next_ask,
         next_texture == texture ? "yes" : "NO", next_word.empty() ? 0u : next_word[0].picture_status);
 }
 
