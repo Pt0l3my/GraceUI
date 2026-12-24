@@ -51,7 +51,9 @@ EldenNet is in [eldennet-changes.md](eldennet-changes.md).
   recommended.
 - **2026-11-24.** G44 (documents, a multi-line form field and the report preview) put with proposal 0013 and
   decided the same day, as recommended.
-- **Open.** None.
+- **2026-12-24.** G49 (the menu stays on the screen while the player is in another window) decided after the owner's
+  first play; G50 (GraceUI beside upscaling and frame-generation mods) put after their crash report.
+- **Open.** G50.
 
 ## G1
 
@@ -1272,3 +1274,35 @@ as G40 says. Built in GraceUI 0.2.164 (DESIGN D441).
 
 **Owner's words** (relayed in K659). "when I tab out of the game, grace UI does not persist so I can't take screenshots
 reliably."
+
+## G50
+
+**GraceUI beside upscaling and frame-generation mods** · *Open since 2026-12-24*
+
+**Question.** To find the functions it hooks, GraceUI makes a short-lived Direct3D 12 device, queue and swap chain of
+its own as soon as the game's window exists (`hooks_vtable.c`). The owner's crash report of 2026-12-24 shows what that
+does beside ERSS, an upscaling and frame-generation mod: ERSS stands in `D3D12CreateDevice` and sets itself up inside
+the first call, the game's own device comes about 2 s after its window, so GraceUI's call and the game's were in there
+together, and ERSS crashed the game. A device of GraceUI's own is never safe behind such a mod, early or late. How does
+GraceUI find the functions there?
+
+**Options.** (a) **From the game's own swap chain.** Where another mod's code stands in `D3D12CreateDevice`, GraceUI
+makes no device and no swap chain; it hooks two more functions, the DXGI factory's `CreateSwapChain` and
+`CreateSwapChainForHwnd`, whose addresses need no device, passes each call through unchanged, and takes the functions
+of its published list from the swap chain and the queue the game makes. The two join that list (D102). Everywhere else
+the start stays as it is, which the owner has played with. (b) **No menu in game there.** GraceUI sees the other mod,
+hooks nothing and says so in its log; the mods' pages open in the browser alone. (c) **A ReShade add-on**, as the
+report's Test Bench 1.1.0 is: no hook, but ReShade 6.8.0 must be there, with its own Dear ImGui (1.92.5), beside which
+GraceUI's 1.93.0 draw lists do not work as they are.
+
+**Recommendation.** (a), with (b) as what happens until it is built, and wherever the game's swap chain is not seen in
+time. (a) alone keeps the menu, the chat box and the panels beside such a mod. It cannot be proven in the stand-in game:
+under frame generation the swap chain that reaches the screen is the other mod's, so it takes a try or two on a PC with
+one.
+
+**What each answer changes.** (a) D102's list gains two functions, which no consumer may hook; `grace-host` a second way
+to its targets, and the harness a stand-in for such a mod. (b) and (c) no hook target; (c) a second host beside
+`grace-host`, and a dependency on ReShade where it is used.
+
+**Follows from.** The owner's crash report (ERSS 6.3.0, DLSS frame generation, ReShade 6.8.0, GraceUI 0.2.166); D86,
+D102, D170; invariant 16.
