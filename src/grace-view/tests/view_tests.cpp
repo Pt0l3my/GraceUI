@@ -5086,14 +5086,15 @@ TEST_CASE("what a form holds, and what a page's own buttons were refused, are th
       }
     }
     REQUIRE(hire.contains("blocks"));
-    hire["actions"] = Json::array({Json::object({{"id", "ask"}, {"label", "Ask around"}, {"command", "keepers.hire"}})});
+    hire["actions"] = Json::parse(
+        R"([{"id": "ask", "label": "Ask around", "command": "keepers.hire", "tone": "secondary"}])");
     for (Json& section : page_of(pages, "demo.keepers")["sections"]) {
       if (section["id"] == "hire") {
         section = hire;
       }
     }
     page_of(pages, "demo.behaviour")["tabs"][0]["sections"].push_back(hire);
-    pages["slow_commands"] = Json::array({"keepers.hire"});
+    pages["slow_commands"].push_back("keepers.hire");
   });
   const auto drawn = [&](std::string_view words) {
     DisplayList list;
@@ -9080,8 +9081,14 @@ TEST_CASE("a section opened before its topic is there fades in when it is, or as
     }
     view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
     CHECK(list.reveal_serial == serial + 1);
-    CHECK(in_run(list, index_of(list, answered ? "The wick was trimmed." : "Nothing to show."), list.reveal_first,
-                 list.reveal_end));
+    bool within = false;  // its own words, not another section's
+    for (std::uint32_t i = list.reveal_first; i < list.reveal_end; ++i) {
+      const Item& item = list.items[i];
+      within = within || (item.shape == Shape::text &&
+                          std::string_view(list.text).substr(item.text_first, item.text_size) ==
+                              (answered ? "The wick was trimmed." : "Nothing to show."));
+    }
+    CHECK(within);
     view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
     CHECK(list.reveal_serial == serial + 1);
   }
