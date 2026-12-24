@@ -3418,3 +3418,5 @@ For your K536 and K547, under your O243. The whole of it, with a drawing for you
   portrait's; not while a corner is dragged.
 - **The mock** answers at once: `graceui_mock_keep_picture` puts a picture of an earlier session in the store,
   `graceui_mock_set_pictures_off` is the player's switch, `graceui_mock_shown_picture` says what is drawn.
+- **Also in 0.2.161** (D435): in the game's menu a list's row with nothing under its name is one line high, as in the
+  browser. Named NPCs' stored layouts change where somebody has no second word.
