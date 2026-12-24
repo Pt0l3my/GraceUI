@@ -737,14 +737,20 @@ class Game {
   // A game that turns its camera by the mouse (D232's case): it reads the mouse as raw input, and puts the cursor back
   // at its window's centre before every frame, whatever holds input.
   void recentre() {
+    read_raw_mouse(true);
+    recentre_ = true;
+  }
+
+  // The mouse read as raw input, or no longer.
+  void read_raw_mouse(bool on) {
     RAWINPUTDEVICE mouse{};
     mouse.usUsagePage = 0x01;  // generic desktop
     mouse.usUsage = 0x02;      // mouse
-    mouse.hwndTarget = window_;
+    mouse.hwndTarget = on ? window_ : nullptr;
+    mouse.dwFlags = on ? 0 : RIDEV_REMOVE;
     if (!RegisterRawInputDevices(&mouse, 1, sizeof mouse)) {
       fatal("RegisterRawInputDevices for the mouse");
     }
-    recentre_ = true;
   }
   ID3D12Device* device() const { return device_; }
   IDXGISwapChain3* swap_chain() const { return swap_chain_; }
@@ -1797,12 +1803,16 @@ void settle() {
 // a click elsewhere would hand the focus to whatever is under the cursor (the desktop, under Xvfb). Wine brings its key
 // state into line with the X server's on X focus and pointer-grab events, releasing any key injected before them (the
 // X server never saw it), so those events are let pass before any key is injected.
-void cursor_into(HWND window) {
+void cursor_to_centre(HWND window) {
   RECT client{};
   GetClientRect(window, &client);
   POINT middle{(client.left + client.right) / 2, (client.top + client.bottom) / 2};
   ClientToScreen(window, &middle);
   SetCursorPos(middle.x, middle.y);
+}
+
+void cursor_into(HWND window) {
+  cursor_to_centre(window);
   if (GetForegroundWindow() != window) {
     SetForegroundWindow(window);
   }
@@ -2079,12 +2089,14 @@ void run_input(const std::wstring& dll) {
         other_released ? "TAKEN" : "ignored");
 
   // 3. While the holder has input: the game reads nothing, and the holder's view gets the keys. The button goes down
-  // before the key: under Xvfb, Wine releases a key injected before a click (see cursor_into).
+  // before the key: under Xvfb, Wine releases a key injected before a click (see cursor_into). The cursor goes back to
+  // its centre as in play, so that it is not put aside (D442): under Xvfb that too would release the key.
   frames(game, 3);
   cursor_into(window);
   g_seen = Seen{};
   reads.mouse();
   inject_mouse(25, 10, MOUSEEVENTF_MOVE);
+  cursor_to_centre(window);
   inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
   Sleep(100);
   settle();
@@ -7183,24 +7195,33 @@ void run_desktop(const std::wstring& dll) {
   frames(game, 4);
   const std::vector<GraceUiEvent> behind_events = drain(one.me);
   const std::uint32_t kept_open = grace.desktop().open;
+  const std::array<float, 8> away_at = where(first);  // its content, on the screen as the menu is (G49)
+  std::string away_why;
+  const Frame away_shot = game.frame_and_read(kInputColour, PresentWith::present);
+  const auto drawn_in = [&](const Frame& shot) {
+    return pixel_is(shot, static_cast<UINT>(away_at[4] + 30), static_cast<UINT>(away_at[5] + away_at[7] - 30), kOne, "away",
+                    away_why, 12);
+  };
+  const bool still_drawn = drawn_in(away_shot);
   DestroyWindow(other);
   cursor_into(window);
   pump_messages();
-  for (int i = 0; i < 100 && grace.menu().open == 0; ++i) {
-    frames(game, 1);
+  int without = 0;  // the return's frames that lack it
+  for (int i = 0; i < 100 && (i < 12 || grace.menu().open == 0); ++i) {
+    without += drawn_in(game.frame_and_read(kInputColour, PresentWith::present)) ? 0 : 1;
   }
   frames(game, 4);
   const GraceUiTestDesktop returned = grace.desktop();
   const std::vector<GraceUiEvent> returned_events = drain(one.me);
   check(keys_told(away_events, 'D', 0) == 1 && behind.answer == GRACEUI_INPUT_NOT_NOW &&
-            behind.why == GRACEUI_NOT_NOW_NOT_READY && kept_open == 1 && returned.open == 1 &&
+            behind.why == GRACEUI_NOT_NOW_NOT_READY && kept_open == 1 && still_drawn && without == 0 && returned.open == 1 &&
             returned.focus == first && !has(away_events, GRACEUI_WINDOW_CLOSED) && !has(behind_events, GRACEUI_WINDOW_CLOSED) &&
             !has(returned_events, GRACEUI_WINDOW_CLOSED),
         "desktop: an Alt+Tab with a window open (D378)",
-        "away: D's release told %d time(s), %s; open_window behind another app: %s (why %u), %u kept; back: %u open, "
-        "focus %s, told %s",
+        "away: D's release told %d time(s), %s; open_window behind another app: %s (why %u), %u kept, %s; back: %d frame(s) "
+        "without it, %u open, focus %s, told %s",
         keys_told(away_events, 'D', 0), describe_events(away_events).c_str(), answer_name(behind.answer), behind.why,
-        kept_open, returned.open, returned.focus == first ? "the window" : "NOT IT",
+        kept_open, still_drawn ? "still drawn" : "NOT DRAWN", without, returned.open, returned.focus == first ? "the window" : "NOT IT",
         describe_events(returned_events).c_str());
   press(window, VK_F5, kScanF5);
   frames(game, 4);
@@ -11949,14 +11970,64 @@ void run_menu_away(const std::wstring& dll) {
     pump_messages();
     frames(game, 3);
   };
+  const auto alike = [](const Frame& a, const Frame& b, UINT width, UINT height) {  // the share of the pixels unchanged
+    std::size_t same = 0;
+    for (UINT y = 0; y < height; ++y) {
+      for (UINT x = 0; x < width; ++x) {
+        same += a.at(x, y) == b.at(x, y) ? 1u : 0u;
+      }
+    }
+    return static_cast<double>(same) / (static_cast<double>(width) * height);
+  };
+  const Frame open_shot = game.frame_and_read(kInputColour, PresentWith::present);
   const GraceUiTestInput before_away = grace.input();
   HWND other = take_focus();
   const GraceUiTestMenu away = grace.menu();
   const GraceUiTestInput away_input = grace.input();
+  // 2b. Away, it stays on the screen (G49): the same picture but for its pointer and its field's caret, and laid out
+  // again for the display's size; no frame without it, on the way there or back.
+  Sleep(300);
+  frames(game, 10);
+  const Frame away_shot = game.frame_and_read(kInputColour, PresentWith::present);
+  const double kept = alike(open_shot, away_shot, 1280, 720);
+  const GraceUiTestMenu away_later = grace.menu();
+  game.resize(960, 540);
+  GraceUiTestMenu smaller = away_later;
+  for (int i = 0; i < 100 && smaller.lists == away_later.lists; ++i) {
+    frames(game, 1);
+    Sleep(10);
+    smaller = grace.menu();
+  }
+  frames(game, 3);
+  const Frame small_shot = game.frame_and_read(kInputColour, PresentWith::present);
+  game.resize(1280, 720);
+  for (int i = 0; i < 100 && grace.menu().lists == smaller.lists; ++i) {
+    frames(game, 1);
+    Sleep(10);
+  }
+  frames(game, 3);
+  const double again = alike(open_shot, game.frame_and_read(kInputColour, PresentWith::present), 1280, 720);
+  const GraceUiTestMenu resized = grace.menu();
   // 3. Back: the menu takes input again, on the same page and row.
-  give_back(other);
-  menu = menu_after(game, grace, away.lists);
+  if (other != nullptr) {
+    DestroyWindow(other);
+  }
+  cursor_into(window);
+  pump_messages();
+  std::uint32_t faintest = 1000;
+  for (int i = 0; i < 200 && (i < 20 || grace.menu().open == 0); ++i) {
+    frames(game, 1);
+    faintest = std::min(faintest, grace.menu().alpha_milli);
+  }
+  menu = menu_after(game, grace, resized.lists);
   const GraceUiTestInput back_input = grace.input();
+  check(kept > 0.9 && away.alpha_milli == 1000 && away_later.alpha_milli == 1000 && small_shot.width == 960 &&
+            smaller.scale < away_later.scale && again > 0.9 && faintest == 1000,
+        "menu away: it stays on the screen meanwhile (G49)",
+        "away: %.2f%% of the picture as it was, alpha %u and %u; the display at 960x540: laid out at %.2f (was %.2f); back "
+        "at 1280x720: %.2f%%; the faintest frame of the return: %u of 1000",
+        kept * 100, away.alpha_milli, away_later.alpha_milli, static_cast<double>(smaller.scale),
+        static_cast<double>(away_later.scale), again * 100, faintest);
   const bool back = menu.open == 1 && page == menu.page && row == menu.focused &&
                     back_input.holder_kind == GRACEUI_TEST_KIND_MENU;
   check(away.open == 0 && away_input.holder_kind == 0 && away_input.last_close_reason == GRACEUI_TEST_CLOSED_FOCUS_LOST &&
@@ -11980,14 +12051,15 @@ void run_menu_away(const std::wstring& dll) {
   other = take_focus();
   grace.set_world(GRACEUI_TEST_WORLD_DANGER);
   frames(game, 3);
+  const std::uint32_t in_danger = grace.menu().alpha_milli;
   grace.set_world(0);
   frames(game, 2);
   give_back(other);
   frames(game, 3);
   const GraceUiTestMenu after_danger = grace.menu();
   const GraceUiTestInput after_input = grace.input();
-  check(after_danger.open == 0 && after_input.holder_kind == 0, "menu away: danger while away closes it",
-        "after danger while away and the focus's return: menu %s, holder %u",
+  check(after_danger.open == 0 && after_input.holder_kind == 0 && in_danger == 0, "menu away: danger while away closes it",
+        "in danger while away: drawn at %u of 1000; after the focus's return: menu %s, holder %u", in_danger,
         after_danger.open == 1 ? "OPEN AGAIN" : "closed", after_input.holder_kind);
 
   // 5. The application told it is behind, then in front, and no WM_SETFOCUS with it: nothing opens behind, and the menu
@@ -12002,6 +12074,31 @@ void run_menu_away(const std::wstring& dll) {
   const bool in_front = grace.menu().open == 1;
   check(!behind && in_front, "menu away: no menu behind, and one in front again without a focus message (D378)",
         "F5 after WM_ACTIVATEAPP off: %s; after it on: %s", behind ? "OPEN" : "closed", in_front ? "open" : "CLOSED");
+
+  // 6. The same with the menu open: it takes input again, never left on the screen without it; and danger that came and
+  // went between two frames while it was away has closed it (invariant 9).
+  SendMessageW(window, WM_ACTIVATEAPP, FALSE, 0);
+  frames(game, 5);
+  const GraceUiTestMenu kept_there = grace.menu();
+  SendMessageW(window, WM_ACTIVATEAPP, TRUE, 0);
+  for (int i = 0; i < 100 && grace.menu().open == 0; ++i) {
+    frames(game, 1);
+  }
+  const GraceUiTestMenu taken_again = grace.menu();
+  SendMessageW(window, WM_ACTIVATEAPP, FALSE, 0);
+  frames(game, 5);
+  grace.set_world(GRACEUI_TEST_WORLD_DANGER);
+  grace.set_world(0);
+  frames(game, 1);
+  const std::uint32_t after_moment = grace.menu().alpha_milli;
+  SendMessageW(window, WM_ACTIVATEAPP, TRUE, 0);
+  frames(game, 10);
+  const bool stays_closed = grace.menu().open == 0;
+  check(kept_there.open == 0 && kept_there.alpha_milli == 1000 && taken_again.open == 1 && after_moment == 0 && stays_closed,
+        "menu away: back in front without a focus message, and a moment of danger (G49)",
+        "away: %s, drawn at %u of 1000; WM_ACTIVATEAPP on: %s; danger for a moment while away: drawn at %u, then %s",
+        kept_there.open == 0 ? "let go" : "HOLDING", kept_there.alpha_milli, taken_again.open == 1 ? "open" : "NOT OPEN",
+        after_moment, stays_closed ? "closed" : "OPEN AGAIN");
 }
 
 // ---- G42: the menu's focus ring shows after a key or the pad and goes with the mouse; the focus stays. Read from the
@@ -12423,6 +12520,9 @@ void run_menu_recentred(const std::wstring& dll) {
   // 2. No motion for a dozen frames: the game goes on recentring, and the pointer stays.
   frames(game, 12);
   const GraceUiTestInput kept = grace.input();
+  POINT game_keeps{};
+  GetCursorPos(&game_keeps);
+  ScreenToClient(window, &game_keeps);
   // 2b. No motion for 1.5 s, past a second of stillness (the owner's spikes.5: the pointer snapped back to the centre
   // about a second after the mouse stopped): the game still recentring, the pointer stays.
   const ULONGLONG still_from = GetTickCount64();
@@ -12446,8 +12546,287 @@ void run_menu_recentred(const std::wstring& dll) {
         "after 1.5 s of it %d,%d; then 800 counts left: %d (the client area's edge 0)",
         start.imgui_mouse_x, start.imgui_mouse_y, moved.imgui_mouse_x, moved.imgui_mouse_y, right, down,
         kept.imgui_mouse_x, kept.imgui_mouse_y, still.imgui_mouse_x, still.imgui_mouse_y, edge.imgui_mouse_x);
+  // 4. Its cursor is the camera's: left where the game keeps it, never put aside (D442).
+  check(moved.cursor_aside == 0 && still.cursor_aside == 0 && edge.cursor_aside == 0 && still.cursor_off == 1 &&
+            std::abs(game_keeps.x - 640) <= 1 && std::abs(game_keeps.y - 360) <= 1,
+        "menu recentred: the game's cursor left at its centre (D442)", "put aside: %s; it is at %ld,%ld of 1280x720",
+        moved.cursor_aside + still.cursor_aside + edge.cursor_aside != 0 ? "YES" : "no", game_keeps.x, game_keeps.y);
   press(window, VK_F5, kScanF5);
   frames(game, 2);
+}
+
+// ---- The game's own cursor on a title screen (D442; the owner's first play of EldenNet, 2026-12-24): Windows' arrow over
+// the game's window, or one the game draws at the cursor's position, both of which followed the menu's pointer. While the
+// menu is open neither is seen, the pointer goes by the mouse's motion, and the close gives both back where it stood.
+void run_menu_cursor(const std::wstring& dll) {
+  Game game(false, 1280, 720);
+  const HWND window = game.window();
+  const HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW);
+  SetClassLongPtrW(window, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(arrow));
+  cursor_into(window);
+  game.read_raw_mouse(true);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  constexpr Colour kDrawn{255, 0, 255};
+  const auto place = [&] {
+    POINT at{};
+    GetCursorPos(&at);
+    ScreenToClient(window, &at);
+    return at;
+  };
+  // A frame of the title's: its own cursor drawn at the cursor's position, 24 pixels each way, as far as the screen goes.
+  const auto title = [&](int count) {
+    UINT last = 0;
+    for (int i = 0; i < count; ++i) {
+      const POINT at = place();
+      const LONG x = std::clamp<LONG>(at.x, 0, 1279);
+      const LONG y = std::clamp<LONG>(at.y, 0, 719);
+      const Patch patch{D3D12_RECT{x, y, std::min<LONG>(x + 24, 1280), std::min<LONG>(y + 24, 720)}, kDrawn};
+      last = game.frame(kInputColour, PresentWith::present, &patch);
+      Sleep(8);
+      pump_messages();
+    }
+    return last;
+  };
+  const auto drawn = [&](UINT index) {  // the game's cursor's pixels in the frame, seen through the menu's ground or not
+    const Frame shot = game.read_back(index);
+    int count = 0;
+    for (std::uint32_t pixel : shot.pixels) {
+      count += channel(pixel, 0) > channel(pixel, 8) + 24 && channel(pixel, 16) > channel(pixel, 8) + 24 ? 1 : 0;
+    }
+    return count;
+  };
+  const auto move = [&](LONG dx, LONG dy, int times) {
+    for (int i = 0; i < times; ++i) {
+      inject_mouse(dx, dy, MOUSEEVENTF_MOVE);
+      title(1);
+    }
+    title(3);
+  };
+  POINT start{300, 200};
+  ClientToScreen(window, &start);
+  SetCursorPos(start.x, start.y);
+  move(1, 0, 4);
+  const POINT before = place();
+  const HCURSOR shown_before = GetCursor();
+  const int drawn_before = drawn(title(1));
+  RECT clip_before{};
+  GetClipCursor(&clip_before);
+
+  // 1. The menu open and the mouse moved.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  title(20);
+  move(6, 3, 30);
+  title(20);
+  const GraceUiTestInput open = grace.input();
+  const POINT aside = place();
+  const HCURSOR shown_open = GetCursor();
+  const int drawn_open = drawn(title(1));
+  check(shown_before == arrow && drawn_before == 24 * 24 && open.cursor_off == 1 && shown_open == nullptr &&
+            open.cursor_aside == 1 && aside.x >= 1277 && aside.y >= 717 && drawn_open <= 16 &&
+            std::abs(open.imgui_mouse_x - (before.x + 180)) <= 12 && std::abs(open.imgui_mouse_y - (before.y + 90)) <= 12,
+        "menu cursor: the game's goes while the menu is open (D442)",
+        "before: at %ld,%ld, Windows' %s, the game's own of %d pixels; open and moved by 180,90: Windows' %s, the cursor "
+        "at %ld,%ld, the game's own of %d pixels, GraceUI's pointer at %d,%d",
+        before.x, before.y, shown_before == arrow ? "arrow" : "NOT ITS ARROW", drawn_before,
+        shown_open == nullptr ? "off" : "SHOWN", aside.x, aside.y, drawn_open, open.imgui_mouse_x, open.imgui_mouse_y);
+
+  // 2. The menu by the mouse all the same: to the theme's second choice, and a press on it.
+  const MenuBounds theme = menu_bounds(grace, "setting:ui.menu.theme");
+  const int tx = static_cast<int>(theme.control[0] + theme.control[2] * 0.75f);
+  const int ty = static_cast<int>(theme.control[1] + theme.control[3] / 2);
+  for (int i = 0; i < 400; ++i) {
+    const GraceUiTestInput now = grace.input();
+    const int dx = tx - now.imgui_mouse_x;
+    const int dy = ty - now.imgui_mouse_y;
+    if (std::abs(dx) <= 3 && std::abs(dy) <= 3) {
+      break;
+    }
+    inject_mouse(std::clamp(dx, -6, 6), std::clamp(dy, -6, 6), MOUSEEVENTF_MOVE);
+    title(1);
+  }
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  title(3);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  title(6);
+  menu = menu_after(game, grace, 0);
+  const std::string chosen = grace.setting("ui.menu.theme");
+  check(theme.found && chosen == "\"clear\"", "menu cursor: a press lands where the pointer is (D442)",
+        "the theme's second choice at %d,%d; pressed: %s", tx, ty, chosen.c_str());
+
+  // 3. Closed: the cursor where the pointer stood, Windows' arrow and the game's own there again, and its confinement as
+  // it was.
+  const GraceUiTestInput last = grace.input();
+  press(window, VK_F5, kScanF5);
+  title(40);
+  const GraceUiTestInput closed = grace.input();
+  const POINT given = place();
+  const HCURSOR shown_after = GetCursor();
+  const int drawn_after = drawn(title(1));
+  RECT clip_after{};
+  GetClipCursor(&clip_after);
+  check(closed.cursor_off == 0 && closed.cursor_aside == 0 && closed.cursor_confined == 0 && shown_after == arrow &&
+            std::abs(given.x - last.imgui_mouse_x) <= 2 && std::abs(given.y - last.imgui_mouse_y) <= 2 &&
+            drawn_after == 24 * 24 && EqualRect(&clip_before, &clip_after),
+        "menu cursor: given back at the close (D442)",
+        "the pointer stood at %d,%d; closed: the cursor at %ld,%ld, Windows' %s, the game's own of %d pixels, its "
+        "confinement %s",
+        last.imgui_mouse_x, last.imgui_mouse_y, given.x, given.y, shown_after == arrow ? "arrow" : "NOT ITS ARROW",
+        drawn_after, EqualRect(&clip_before, &clip_after) ? "as it was" : "NOT AS IT WAS");
+
+  // 4. A game that sets its cursor itself in every frame: still put aside, a few of its pixels at most in the corner.
+  press(window, VK_F5, kScanF5);
+  menu = menu_after(game, grace, 0);
+  int worst = 0;
+  for (int i = 0; i < 40; ++i) {
+    SetCursor(arrow);
+    inject_mouse(-3, 2, MOUSEEVENTF_MOVE);
+    title(1);
+    const POINT at = place();
+    worst = i < 20 ? 0 : std::max<int>(worst, std::max<int>(1279 - at.x, 719 - at.y));
+  }
+  const GraceUiTestInput fought = grace.input();
+  // 5. An Alt+Tab: the cursor is the player's again at once, where the pointer stood, and aside again on the return.
+  const HWND other = CreateWindowExW(0, L"GraceHarness", L"other", WS_OVERLAPPEDWINDOW, 700, 400, 200, 120, nullptr,
+                                     nullptr, GetModuleHandleW(nullptr), nullptr);
+  ShowWindow(other, SW_SHOW);
+  SetForegroundWindow(other);
+  SetFocus(other);
+  pump_messages();
+  title(10);
+  const GraceUiTestInput away = grace.input();
+  const POINT away_at = place();
+  DestroyWindow(other);
+  cursor_into(window);
+  title(20);
+  move(6, 0, 40);
+  title(20);
+  const GraceUiTestInput back = grace.input();
+  check(fought.cursor_aside == 1 && worst <= 6 && away.cursor_aside == 0 && away.cursor_off == 0 &&
+            away.cursor_confined == 0 && std::abs(away_at.x - fought.imgui_mouse_x) <= 2 &&
+            std::abs(away_at.y - fought.imgui_mouse_y) <= 2 && back.cursor_aside == 1 && back.cursor_off == 1,
+        "menu cursor: a game that sets its own, and an Alt+Tab (D442)",
+        "set in every frame: %s, %d pixels from the corner at most; away: %s, at %ld,%ld (the pointer stood at %d,%d); back: "
+        "%s",
+        fought.cursor_aside == 1 ? "aside" : "NOT ASIDE", worst, away.cursor_aside == 0 ? "given back" : "STILL ASIDE",
+        away_at.x, away_at.y, fought.imgui_mouse_x, fought.imgui_mouse_y, back.cursor_aside == 1 ? "aside" : "NOT ASIDE");
+
+  // 5b. A window comes over that corner, as a player's own clock or video may: the cursor goes to a corner that is the
+  // game's still, so that a press is never that window's; and to the first again once it has gone.
+  POINT far_corner{1240, 680};
+  ClientToScreen(window, &far_corner);
+  const HWND over = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"GraceHarness", L"over", WS_POPUP,
+                                    far_corner.x, far_corner.y, 80, 80, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  ShowWindow(over, SW_SHOWNOACTIVATE);
+  title(30);
+  const GraceUiTestInput covered = grace.input();
+  const POINT elsewhere = place();
+  POINT there{};
+  GetCursorPos(&there);
+  const bool the_games = WindowFromPoint(there) == window;
+  DestroyWindow(over);
+  title(10);
+  check(covered.cursor_aside == 1 && the_games && elsewhere.x <= 3 && elsewhere.y >= 716,
+        "menu cursor: a window over its corner (D442)", "%s, at %ld,%ld of 1280x720, over %s window",
+        covered.cursor_aside == 1 ? "aside" : "NOT ASIDE", elsewhere.x, elsewhere.y, the_games ? "the game's" : "ANOTHER");
+
+  // 5c. The game hangs with the menu open and the player goes to another program: the game has not heard of it, and
+  // GraceUI's own thread leaves the player's cursor alone, neither moved nor confined.
+  std::atomic<HWND> theirs{nullptr};
+  std::atomic<bool> leave{false};
+  std::thread program([&] {  // a window of another thread's: the game's own hears nothing while it pumps no message
+    const HWND own = CreateWindowExW(0, L"GraceHarness", L"program", WS_OVERLAPPEDWINDOW, 700, 400, 300, 200, nullptr,
+                                     nullptr, GetModuleHandleW(nullptr), nullptr);
+    ShowWindow(own, SW_SHOW);
+    SetForegroundWindow(own);
+    theirs.store(own);
+    MSG message{};
+    while (!leave.load()) {
+      while (PeekMessageW(&message, own, 0, 0, PM_REMOVE)) {
+        DispatchMessageW(&message);
+      }
+      Sleep(5);
+    }
+    DestroyWindow(own);
+  });
+  while (theirs.load() == nullptr) {
+    Sleep(5);
+  }
+  Sleep(300);
+  const bool in_theirs = GetForegroundWindow() == theirs.load();
+  const bool held_still = grace.input().holder_kind != 0;
+  ClipCursor(nullptr);  // as Windows does when another program comes to the front
+  POINT mine{640, 200};
+  ClientToScreen(window, &mine);
+  SetCursorPos(mine.x, mine.y);
+  int moved_by = 0;
+  LONG narrowest = 100000;
+  for (int i = 0; i < 60; ++i) {
+    Sleep(10);
+    POINT at{};
+    RECT clip{};
+    GetCursorPos(&at);
+    GetClipCursor(&clip);
+    moved_by = std::max<int>(moved_by, std::max<int>(std::abs(at.x - mine.x), std::abs(at.y - mine.y)));
+    narrowest = std::min(narrowest, clip.right - clip.left);
+  }
+  leave.store(true);
+  program.join();
+  cursor_into(window);  // before the menu has input again: a cursor set to the centre then would be a camera's
+  const auto menu_used = [&] {  // open again if 2 s without a frame ended it (§5.1), and its pointer moved
+    title(10);
+    if (grace.menu().open == 0) {
+      press(window, VK_F5, kScanF5);
+      menu = menu_after(game, grace, 0);
+    }
+    move(6, 0, 40);
+    title(20);
+  };
+  menu_used();
+  // And one that hangs in front: after 2 s without a frame the cursor is let go, and is put aside again as the menu is
+  // used again.
+  const bool aside_before = grace.input().cursor_aside == 1;
+  Sleep(2400);
+  const GraceUiTestInput hung = grace.input();
+  const POINT hung_at = place();
+  RECT hung_clip{};
+  GetClipCursor(&hung_clip);
+  menu_used();
+  const GraceUiTestInput again = grace.input();
+  check(in_theirs && held_still && aside_before && moved_by <= 1 && narrowest >= 1280 && hung.cursor_aside == 0 &&
+            hung_clip.right - hung_clip.left >= 1280 && hung_at.x < 1270 && again.cursor_aside == 1,
+        "menu cursor: a game that hangs, the player elsewhere (D442)",
+        "the other program in front: %s, the menu held still: %s; the player's cursor moved by %d pixels in 600 ms, "
+        "confined to %ld pixels at the least; then hung in front for 2.4 s: the cursor %s, at %ld,%ld, confined to %ld "
+        "pixels; aside before %s, and with the menu used again %s",
+        in_theirs ? "yes" : "NO", held_still ? "yes" : "NO", moved_by, narrowest,
+        hung.cursor_aside == 0 ? "let go" : "STILL ASIDE", hung_at.x, hung_at.y, hung_clip.right - hung_clip.left,
+        aside_before ? "yes" : "NO", again.cursor_aside == 1 ? "yes" : "NO");
+
+  // 6. The game stops reading the mouse's motion with the menu open: the cursor comes back out of its corner, and the
+  // pointer follows its position, Windows' arrow still off.
+  game.read_raw_mouse(false);
+  move(-6, -3, 60);
+  title(20);
+  const GraceUiTestInput without = grace.input();
+  const POINT follows = place();
+  move(-6, -3, 10);
+  const GraceUiTestInput after = grace.input();
+  const POINT followed = place();
+  check(without.cursor_aside == 0 && without.cursor_off == 1 && std::abs(without.imgui_mouse_x - follows.x) <= 2 &&
+            std::abs(after.imgui_mouse_x - followed.x) <= 2 && std::abs(after.imgui_mouse_y - followed.y) <= 2 &&
+            followed.x < follows.x,
+        "menu cursor: no motion given any more, the pointer follows the cursor (D442)",
+        "%s; the pointer at %d,%d, the cursor at %ld,%ld; moved on: %d,%d and %ld,%ld",
+        without.cursor_aside == 0 ? "out of its corner" : "STILL ASIDE", without.imgui_mouse_x, without.imgui_mouse_y,
+        follows.x, follows.y, after.imgui_mouse_x, after.imgui_mouse_y, followed.x, followed.y);
+  press(window, VK_F5, kScanF5);
+  title(10);
 }
 
 // ---- The menu's mouse (§5.5): a press focuses and acts on what it is on, a held button's moves set a slider, the rail
@@ -16166,6 +16545,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-recentred") {
     std::printf("-- scenario: the menu's pointer in a game that recentres its cursor (D232)\n");
     run_menu_recentred(dll);
+  } else if (scenario == L"menu-cursor") {
+    std::printf("-- scenario: the game's own cursor while the menu is open (D442)\n");
+    run_menu_cursor(dll);
   } else if (scenario == L"menu-mouse") {
     std::printf("-- scenario: the in-game menu by mouse (§5.5)\n");
     run_menu_mouse(dll);
@@ -16358,7 +16740,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

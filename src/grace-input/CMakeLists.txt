@@ -19,6 +19,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/main.cpp
     tests/chars_tests.cpp
     tests/chords_tests.cpp
+    tests/cursor_tests.cpp
     tests/devices_tests.cpp
     tests/holder_tests.cpp
     tests/holder_mail_tests.cpp

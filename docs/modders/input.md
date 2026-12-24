@@ -47,6 +47,8 @@ While a mod holds input, the menu key shows "‹Mod› has the controls" and ope
 
 A holder that takes the mouse is shown GraceUI's pointer, the Grace pointer (D178), moved by the mouse's motion. From
 ABI 1.19 (cap `pointer`, D374) a mod shapes three things of it, as EldenNet's chat box does.
+The game's own cursor, where it shows one, goes for as long as a holder has the mouse, and comes back where the pointer
+stood (GraceUI 0.2.164, D442).
 
 **Where it starts.** Without more, the pointer starts where the system cursor is, which this game keeps at the screen's
 centre. With `GRACEUI_INPUT_POINTER_AT` and the mouse in `wants`, it starts at `pointer_x`, `pointer_y`, in the panel's
@@ -111,7 +113,7 @@ held until it is released, and tells the holder why (D77, invariant 7). A mod wi
 | `GRACEUI_CLOSED_MENU_KEY` | The menu key |
 | `GRACEUI_CLOSED_DANGER` | A world-state provider's danger (invariant 9) |
 | `GRACEUI_CLOSED_LOADING` | A loading screen |
-| `GRACEUI_CLOSED_FOCUS_LOST` | The game's window lost focus, as at Alt+Tab: every holder but the menu ends (D233) |
+| `GRACEUI_CLOSED_FOCUS_LOST` | The game's window lost focus, as at Alt+Tab: every holder but the menu ends (D233). The menu and its windows stay on the screen meanwhile (D441); your own panel does if you leave it shown |
 | `GRACEUI_CLOSED_NO_RENDER` | No overlay frame for 2 s |
 | `GRACEUI_CLOSED_FAULT` | A fault |
 | `GRACEUI_CLOSED_PLAYER` | The player's exit |

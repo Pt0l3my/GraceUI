@@ -298,6 +298,9 @@ typedef struct GraceUiTestInput {
   /* Appended for the holder's pointer (ABI 1.19, D374): */
   uint32_t pointer_shape;      /* the shape the last frame drew the pointer in (GRACEUI_POINTER_*), 0xFFFFFFFF none */
   uint32_t cursor_confined;    /* 1 while GraceUI confines the cursor to the game's window (a holder of the mouse) */
+  /* Appended for the game's own cursor (D442): */
+  uint32_t cursor_off;         /* 1 while the system's cursor is off the game's window for a holder of the mouse */
+  uint32_t cursor_aside;       /* 1 while the cursor is put aside at the client area's far corner */
 } GraceUiTestInput;
 
 /* request_input (D77): fills *out; answers 1, or 0 if `out` is null. */

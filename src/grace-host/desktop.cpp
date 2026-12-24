@@ -631,8 +631,9 @@ bool serve(const Wake& wake) {
     s.places_dirty = false;
     places_text = s.places.write();
   }
-  // The windows' panels: shown where the model puts them while their desktop is drawn, hidden otherwise.
-  const bool drawn = s.generation != 0 && !s.kept_away;
+  // The windows' panels: shown where the model puts them while their desktop is drawn, as it is while the menu is away
+  // (G49), hidden otherwise.
+  const bool drawn = s.generation != 0 && (!s.kept_away || wake.away);
   for (std::size_t slot = 0; slot < kMaxWindows; ++slot) {
     Placed& was = s.placed[slot];
     const bool used = s.desktop.used(slot);

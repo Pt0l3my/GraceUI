@@ -929,9 +929,10 @@ void move_filter() noexcept {
       // While the menu waits on a deadline of the open page's (D274), until then.
       const DWORD timer = menu::wants_timer() ? menu::timer_wait_ms() : 1000;
       // A capture under way (D369): every 16 ms, to follow its phases and its fence.
-      WaitForSingleObject(g_wake, capture::busy() ? 16
-                                  : spaces::wants_timer() || menu::wants_timer() ? timer
-                                                                                 : idle);
+      const DWORD wait = capture::busy() ? 16 : spaces::wants_timer() || menu::wants_timer() ? timer : idle;
+      // The game's cursor looked at while a holder has the mouse (D442).
+      const DWORD look = input::cursor_wait_ms();
+      WaitForSingleObject(g_wake, look != 0 ? std::min(wait, look) : wait);
     } else {
       Sleep(50);
     }
