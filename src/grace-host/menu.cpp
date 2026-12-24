@@ -2609,8 +2609,8 @@ void store_alpha(float alpha) noexcept {
 }
 
 // The list of the holder g_fade is for, at the fade's alpha now; nothing, and the fade over, once it has faded out or
-// its list is gone. `out`: drawn fading out, counted as such.
-Frame faded(grace::abi::DrawListBuffers* lists, std::int64_t now, bool out) noexcept {
+// its list is gone. `out`: drawn fading out, counted as such. `closing`: its holder's close, its desktop gone with it.
+Frame faded(grace::abi::DrawListBuffers* lists, std::int64_t now, bool out, bool closing = true) noexcept {
   const float alpha = alpha_of(g_fade, now);
   if (lists != nullptr && alpha > 0.0f) {
     grace::abi::DrawListData& data = lists->read();
@@ -2623,7 +2623,7 @@ Frame faded(grace::abi::DrawListBuffers* lists, std::int64_t now, bool out) noex
       const float reveal = g_reveal.generation == g_fade.generation ? reveal_alpha(now) : 1.0f;
       const std::int64_t ms = input::now_ms();
       store_alpha(alpha * body);
-      return {&data, alpha, true, body, reveal, ms, tinting(data, ms)};
+      return {&data, alpha, closing, body, reveal, ms, tinting(data, ms)};
     }
   }
   g_fade.drawn = false;
@@ -2682,8 +2682,9 @@ Frame frame(std::uint32_t width, std::uint32_t height) noexcept {
   grace::abi::DrawListData& data = lists->read();
   if (data.serial == 0 || data.panel_generation != shown || data.commands.empty()) {
     // The first list for this holder is still being laid out; the last one goes on meanwhile, whole where it stood
-    // across an Alt+Tab (G49), or fading out still, so that neither blinks.
-    return g_fade.drawn && g_fade.generation != shown ? faded(lists, now, g_fade.to == 0.0f) : Frame{};
+    // across an Alt+Tab (G49), its desktop's windows with it, or fading out still, so that neither blinks.
+    const bool out = g_fade.to == 0.0f;
+    return g_fade.drawn && g_fade.generation != shown ? faded(lists, now, out, out) : Frame{};
   }
   if (!g_fade.drawn || g_fade.generation != shown || g_fade.to < 1.0f) {
     // Its first list drawn: a fade in over 120 ms, from what still shows of a list fading out, or at once.
@@ -2767,6 +2768,7 @@ void serve() noexcept {
     if (ours(holder)) {
       input::close_holder(grace::input::Closed::fault, holder.generation);  // §5.1: a fault in the menu
     }
+    input::close_away("a fault in the menu");
   }
 }
 

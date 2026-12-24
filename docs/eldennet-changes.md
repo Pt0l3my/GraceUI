@@ -3470,6 +3470,6 @@ mouse, your chat box and its sheet among them.
 
 - **Windows' cursor** is off the game's window while a holder has the mouse, and back as it was at its end.
 - **A cursor the game draws itself** at the cursor's position leaves the screen too, where the game lets its cursor go
-  free, as on the title screen: the cursor waits in the far corner and is back where the pointer stood at the end.
+  free, as on the title screen: the cursor waits in a corner and is back where the pointer stood at the end.
 - **In play**, where the game keeps its cursor at its centre for the camera, nothing changes.
 - The log says once a session which of the two it met. The first run in the real game is worth reading for it.

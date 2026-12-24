@@ -96,9 +96,12 @@ class MotionWatch {
  public:
   static constexpr std::int64_t kFreshMs = 50;    // motion this lately is the same move's
   static constexpr std::int64_t kMissingMs = 200;  // a move this long without any: none comes
+  static constexpr std::int64_t kApartMs = 500;    // moves this far apart are not one: the first says nothing of the next
 
   // The cursor moved from its place at `now`; the last motion came at `motion`. False once motion is missing.
   bool moved(std::int64_t now, std::int64_t motion) noexcept {
+    since_ = now - last_ > kApartMs ? 0 : since_;
+    last_ = now;
     if (now - motion <= kFreshMs || (since_ != 0 && motion >= since_)) {
       since_ = 0;
       return true;
@@ -113,6 +116,7 @@ class MotionWatch {
 
  private:
   std::int64_t since_ = 0;  // the first move no motion came for
+  std::int64_t last_ = 0;   // the last move
 };
 
 }  // namespace grace::input

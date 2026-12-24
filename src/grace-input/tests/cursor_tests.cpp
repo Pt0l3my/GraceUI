@@ -70,4 +70,7 @@ TEST_CASE("motion that no longer comes while the cursor still moves is missed af
   watch.moved(20000, 9390);
   watch.forget();
   CHECK(watch.moved(20300, 9390));
+  CHECK(watch.moved(30000, 9390));  // one long after the last, as from a game that hung between: a first move again
+  CHECK(watch.moved(30100, 9390));
+  CHECK_FALSE(watch.moved(30200, 9390));
 }

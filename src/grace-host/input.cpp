@@ -82,6 +82,7 @@ constexpr std::int64_t kMotionLiveMs = 1000;  // which source to read: raw input
 constinit std::atomic<std::uint32_t> g_motion_holder{0};
 
 constinit std::atomic<bool> g_in_front{true};   // the game's window has the focus, as its own messages say (D378)
+constinit std::atomic<std::uint32_t> g_menu_away_of{0};  // the menu's generation that was let go so
 constinit std::atomic<bool> g_menu_away{false};        // G40: let go at the focus's loss, kept for its return
 constinit std::atomic<std::int64_t> g_menu_return{0};  // when the focus came back while away; 0 while it has not
 constexpr std::int64_t kMenuReturnMs = 5000;           // the frames the menu waits for to take input again (EST)
@@ -117,13 +118,15 @@ constinit std::atomic<bool> g_motion_seen{false};
 
 // The game's cursor put aside (D442). GraceUI's own thread alone puts it there and brings it back (follow_cursor); the
 // window's thread, which sees it move, puts it back in its place and says what it met.
-constexpr LONG kAsideSide = 8;   // the pixels each way it may move in, at the client area's far corner
+constexpr LONG kAsideSide = 8;   // the pixels each way it may move in, at a corner of the client area
 constexpr LONG kAsidePlace = 2;  // its place there, from the edges: a pixel or two of one the game draws
+constexpr std::uint32_t kHeldLookMs = 1000;  // once its cursor is judged: whether the game still draws at all
 constexpr LONG kAsideNear = 1;   // still its place: a scaled display's rounding (a cursor set there may land beside it)
 enum class AsideEnd : std::uint8_t { none, no_motion, absolute };
 constinit std::atomic<bool> g_aside{false};
 constinit std::atomic<std::uint64_t> g_aside_at{0};          // its place, screen pixels: x above, y below
 constinit std::atomic<std::uint64_t> g_aside_client{0};      // the same in client pixels
+constinit std::atomic<std::uint64_t> g_aside_origin{0};      // the client area's own place then, for the way back
 constinit std::atomic<AsideEnd> g_aside_end{AsideEnd::none};  // asked for by the window's thread
 constinit std::atomic<std::uint64_t> g_pointer_client{0};    // the pointer as the present thread last moved it, client pixels
 constinit std::atomic<std::uint32_t> g_cursor_wait{0};
@@ -131,6 +134,7 @@ constinit std::atomic<bool> g_system_cursor_off{false};
 struct CursorLook {  // GraceUI's thread's alone
   std::uint32_t generation = 0;
   bool left = false;  // judged the game's to keep, for this holder
+  bool loose = false;  // let go while the game draws nothing
   std::int64_t since = 0;
   std::int64_t next = 0;
   int doubt = 0;  // looks left to tell a game that sets its cursor from a mouse whose motion no longer comes
@@ -280,8 +284,28 @@ void note_grant_point(std::uint32_t generation, float x, float y) noexcept {
   }
 }
 
+// Whether the player is in the game's window: behind another program's the cursor is not GraceUI's to move or confine,
+// whatever the game has yet to hear of it (a game that hangs hears nothing).
+bool player_here(HWND target) noexcept {
+  return target != nullptr && GetForegroundWindow() == GetAncestor(target, GA_ROOT);
+}
+
 void restore_cursor() noexcept {
   if (!g_clipped.exchange(false, std::memory_order_acq_rel)) {
+    return;
+  }
+  const HWND target = g_window.load(std::memory_order_acquire);
+  if (!player_here(target)) {
+    // The system gives a confinement up as another window comes to the front, and the game's own is for its return:
+    // only what may still stand of GraceUI's is taken off.
+    RECT now{};
+    RECT client{};
+    POINT origin{};
+    if (GetClipCursor(&now) && target != nullptr && GetClientRect(target, &client) && ClientToScreen(target, &origin) &&
+        now.left >= origin.x && now.top >= origin.y && now.right <= origin.x + client.right &&
+        now.bottom <= origin.y + client.bottom) {
+      ClipCursor(nullptr);
+    }
     return;
   }
   const RECT saved{g_saved_clip[0].load(std::memory_order_relaxed), g_saved_clip[1].load(std::memory_order_relaxed),
@@ -764,31 +788,73 @@ void ask_window_thread() noexcept {
   }
 }
 
-// The cursor to the client area's far corner, kept within a few pixels there (D442). False if the system refuses.
+// A place for the cursor in a corner of what is seen of the client area on its monitor, the far one first: one where a
+// press reaches the game's window, not another over it (D442).
+bool free_corner(HWND target, RECT& seen, POINT& place) noexcept {
+  RECT client{};
+  POINT origin{};
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof monitor;
+  if (!GetClientRect(target, &client) || !ClientToScreen(target, &origin) ||
+      !GetMonitorInfoW(MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    return false;
+  }
+  const RECT area{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
+  if (!IntersectRect(&seen, &area, &monitor.rcMonitor) || seen.right - seen.left < 8 * kAsideSide ||
+      seen.bottom - seen.top < 8 * kAsideSide) {
+    return false;
+  }
+  const LONG left = seen.left + kAsidePlace;
+  const LONG right = seen.right - kAsidePlace;
+  const LONG top = seen.top + kAsidePlace;
+  const LONG bottom = seen.bottom - kAsidePlace;
+  const HWND root = GetAncestor(target, GA_ROOT);
+  for (const POINT corner : {POINT{right, bottom}, POINT{left, bottom}, POINT{right, top}, POINT{left, top}}) {
+    if (const HWND on = WindowFromPoint(corner); on != nullptr && GetAncestor(on, GA_ROOT) == root) {
+      place = corner;
+      return true;
+    }
+  }
+  return false;
+}
+
+// The cursor to a free corner of the client area, kept within a few pixels there (D442). False, and nothing done, if
+// there is none, the system refuses, or the player is in another program.
 bool put_aside() noexcept {
   const HWND target = g_window.load(std::memory_order_acquire);
-  RECT client{};
-  if (target == nullptr || !GetClientRect(target, &client) || client.right < 8 * kAsideSide ||
-      client.bottom < 8 * kAsideSide) {
+  RECT seen{};
+  POINT place{};
+  POINT origin{};
+  POINT at{};
+  if (!player_here(target) || !free_corner(target, seen, place) || !ClientToScreen(target, &origin) ||
+      !GetCursorPos(&at)) {
     return false;
   }
-  POINT corner{client.right, client.bottom};
-  POINT place{client.right - kAsidePlace, client.bottom - kAsidePlace};
-  g_aside_client.store(packed(place.x, place.y), std::memory_order_relaxed);
-  if (!ClientToScreen(target, &corner) || !ClientToScreen(target, &place)) {
-    return false;
-  }
+  const bool before = g_aside.load(std::memory_order_relaxed);
+  const std::uint64_t was[3] = {g_aside_at.load(std::memory_order_relaxed), g_aside_client.load(std::memory_order_relaxed),
+                                g_aside_origin.load(std::memory_order_relaxed)};
+  g_aside_client.store(packed(place.x - origin.x, place.y - origin.y), std::memory_order_relaxed);
+  g_aside_origin.store(packed(origin.x, origin.y), std::memory_order_relaxed);
   g_aside_at.store(packed(place.x, place.y), std::memory_order_relaxed);
   g_aside.store(true, std::memory_order_release);  // before it moves: the move is not the pointer's
-  if (POINT at{}; GetCursorPos(&at)) {
-    g_echo_lock.lock();
-    g_echo.moved(place.x - at.x, place.y - at.y, now_ms());
-    g_echo_lock.unlock();
+  g_echo_lock.lock();
+  g_echo.moved(place.x - at.x, place.y - at.y, now_ms());
+  g_echo_lock.unlock();
+  RECT clip{};
+  clip.left = std::clamp(place.x - kAsideSide / 2, seen.left, seen.right - kAsideSide);
+  clip.top = std::clamp(place.y - kAsideSide / 2, seen.top, seen.bottom - kAsideSide);
+  clip.right = clip.left + kAsideSide;
+  clip.bottom = clip.top + kAsideSide;
+  if (ClipCursor(&clip) && SetCursorPos(place.x, place.y) && GetCursorPos(&at) &&
+      std::abs(at.x - place.x) <= kAsideSide && std::abs(at.y - place.y) <= kAsideSide) {
+    return true;
   }
-  const RECT clip{corner.x - kAsideSide, corner.y - kAsideSide, corner.x, corner.y};
-  ClipCursor(&clip);
-  SetCursorPos(place.x, place.y);
-  return true;
+  g_aside_at.store(was[0], std::memory_order_relaxed);
+  g_aside_client.store(was[1], std::memory_order_relaxed);
+  g_aside_origin.store(was[2], std::memory_order_relaxed);
+  g_aside.store(before, std::memory_order_release);
+  confine_cursor(false);
+  return false;
 }
 
 // Where the pointer stands, on the screen, for a cursor that comes back; only one still at its corner is moved, so that
@@ -797,21 +863,27 @@ void bring_back() noexcept {
   if (!g_aside.load(std::memory_order_acquire)) {
     return;
   }
-  const HWND target = g_window.load(std::memory_order_acquire);
   const POINT place = unpacked(g_aside_at.load(std::memory_order_relaxed));
-  POINT at{};
-  POINT pointer = unpacked(g_pointer_client.load(std::memory_order_relaxed));
-  if (target != nullptr && GetCursorPos(&at) && std::abs(at.x - place.x) <= kAsideSide &&
-      std::abs(at.y - place.y) <= kAsideSide && ClientToScreen(target, &pointer)) {
-    SetCursorPos(pointer.x, pointer.y);
+  const POINT origin = unpacked(g_aside_origin.load(std::memory_order_relaxed));
+  const POINT pointer = unpacked(g_pointer_client.load(std::memory_order_relaxed));
+  if (POINT at{}; GetCursorPos(&at) && std::abs(at.x - place.x) <= kAsideSide && std::abs(at.y - place.y) <= kAsideSide) {
+    SetCursorPos(origin.x + pointer.x, origin.y + pointer.y);  // by where the window was: it may be minimised by now
   }
   g_aside.store(false, std::memory_order_release);
+}
+
+// The cursor to a corner that is free now, or back to the pointer if there is none.
+void put_aside_again() noexcept {
+  if (!put_aside()) {
+    confine_cursor(false);
+    bring_back();
+  }
 }
 
 // The pointer follows the cursor's position from now on, for this holder.
 void follow_position(const char* why) noexcept {
   g_look.left = true;
-  g_cursor_wait.store(0, std::memory_order_relaxed);
+  g_cursor_wait.store(kHeldLookMs, std::memory_order_relaxed);
   absolute_motion();
   g_motion_seen.store(false, std::memory_order_relaxed);
   log_line("the pointer follows the game's cursor: %s", why);
@@ -829,15 +901,40 @@ void look_at_cursor(const Holder& holder, bool moved_window) noexcept {
       g_motion_holder.store(holder.generation, std::memory_order_relaxed);
     }
   }
+  const HWND target = g_window.load(std::memory_order_acquire);
+  if (!player_here(target)) {
+    // Another program is in front, and the game has not heard of it yet: nothing of the player's cursor is touched.
+    if (moved_window) {
+      g_reclip.store(true, std::memory_order_release);
+    }
+    g_look.next = now + grace::input::kCursorSlowMs;
+    g_cursor_wait.store(static_cast<std::uint32_t>(grace::input::kCursorSlowMs), std::memory_order_relaxed);
+    return;
+  }
+  if (const std::int64_t drawn = g_capture.last_render(); now - drawn > grace::input::kNoRenderMs) {
+    // A game that hangs, or loads long: its menu can't be used, and the player's mouse is theirs until it draws again.
+    if (!g_look.loose) {
+      g_look.loose = true;
+      ClipCursor(nullptr);
+      bring_back();
+    }
+    g_look.next = now + grace::input::kCursorSlowMs;
+    g_cursor_wait.store(static_cast<std::uint32_t>(grace::input::kCursorSlowMs), std::memory_order_relaxed);
+    return;
+  }
+  if (g_look.loose) {
+    g_look.loose = false;
+    confine_cursor(false);
+  }
   const AsideEnd end = g_aside_end.exchange(AsideEnd::none, std::memory_order_acq_rel);
   const bool aside = g_aside.load(std::memory_order_relaxed);
-  if (aside && (end != AsideEnd::none || moved_window)) {
+  if (aside && end == AsideEnd::none && moved_window) {
+    put_aside_again();  // the window has moved: its corner with it
+    return;
+  }
+  if (aside && end != AsideEnd::none) {
     confine_cursor(false);
     bring_back();
-    if (end == AsideEnd::none) {
-      put_aside();  // the window has moved: its corner with it
-      return;
-    }
     if (end == AsideEnd::absolute) {
       follow_position("a tablet's or a remote desktop's");
       return;
@@ -851,17 +948,19 @@ void look_at_cursor(const Holder& holder, bool moved_window) noexcept {
     return;
   }
   if (aside) {
-    // Its confinement is the system's to give up (another program's, the game's own): put back if it has gone.
+    // Its confinement is the system's to give up (another program's, the game's own), and a window may come over its
+    // corner, where a press would be that window's: put aside again then.
     RECT clip{};
     const POINT place = unpacked(g_aside_at.load(std::memory_order_relaxed));
-    if (GetClipCursor(&clip) && (clip.right - clip.left > 2 * kAsideSide || !PtInRect(&clip, place))) {
-      put_aside();
+    const HWND on = WindowFromPoint(place);
+    if ((GetClipCursor(&clip) && (clip.right - clip.left > 2 * kAsideSide || !PtInRect(&clip, place))) ||
+        on == nullptr || GetAncestor(on, GA_ROOT) != GetAncestor(target, GA_ROOT)) {
+      put_aside_again();
     }
     g_look.next = now + grace::input::kCursorSlowMs;
     g_cursor_wait.store(static_cast<std::uint32_t>(grace::input::kCursorSlowMs), std::memory_order_relaxed);
     return;
   }
-  const HWND target = g_window.load(std::memory_order_acquire);
   POINT at{};
   RECT client{};
   const std::int32_t dx = g_look_x.exchange(0, std::memory_order_relaxed);
@@ -870,7 +969,7 @@ void look_at_cursor(const Holder& holder, bool moved_window) noexcept {
   if (seen && g_look.doubt > 0) {
     if (std::abs(at.x - client.right / 2) <= 2 && std::abs(at.y - client.bottom / 2) <= 2) {
       g_look.left = true;  // its camera's
-      g_cursor_wait.store(0, std::memory_order_relaxed);
+      g_cursor_wait.store(kHeldLookMs, std::memory_order_relaxed);
       log_line("the game keeps its cursor at its centre: it is left there");
       return;
     }
@@ -906,7 +1005,7 @@ void follow_cursor() noexcept {
     g_reclip.store(false, std::memory_order_relaxed);
   } else if (wanted && g_reclip.exchange(false, std::memory_order_acq_rel)) {
     moved = true;
-    if (!g_aside.load(std::memory_order_acquire)) {
+    if (!g_aside.load(std::memory_order_acquire) && player_here(g_window.load(std::memory_order_acquire))) {
       confine_cursor(false);
     }
   } else if (!wanted && clipped) {
@@ -915,6 +1014,8 @@ void follow_cursor() noexcept {
     ask_window_thread();
     g_look = CursorLook{};
     g_cursor_wait.store(0, std::memory_order_relaxed);
+  } else if (!wanted && g_system_cursor_off.load(std::memory_order_acquire)) {
+    ask_window_thread();  // taken for a holder gone before it was confined for it: given back all the same
   }
   if (wanted) {
     look_at_cursor(now, moved);
@@ -1123,7 +1224,21 @@ bool release(std::uint16_t owner) noexcept {
   return true;
 }
 
-void world_changed() noexcept { closed(g_capture.settle(&read_conditions, nullptr, now_ms())); }  // invariant 9
+// The menu is away no longer: it closes as any close would (G40), GraceUI's thread woken to do its part.
+void close_away(const char* why) noexcept {
+  g_menu_return.store(0, std::memory_order_relaxed);
+  if (g_menu_away.exchange(false, std::memory_order_acq_rel)) {
+    log_line("the menu closes while away: %s", why);
+    hooks::wake();
+  }
+}
+
+void world_changed() noexcept {  // invariant 9
+  closed(g_capture.settle(&read_conditions, nullptr, now_ms()));
+  if (danger_or_loading()) {
+    close_away("danger or loading");  // it is drawn all the same while the player is elsewhere (G49)
+  }
+}
 
 bool danger_or_loading() noexcept { return (world_flags() & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING)) != 0; }
 
@@ -1164,28 +1279,22 @@ void closed(const Holder& holder, grace::input::Closed known) noexcept {
   }
 }
 
-namespace {
-
-// The menu is away no longer: it closes as any close would (G40), its thread woken to do its part.
-void menu_back_closed(const char* why) noexcept {
-  g_menu_return.store(0, std::memory_order_relaxed);
-  if (g_menu_away.exchange(false, std::memory_order_acq_rel)) {
-    log_line("the menu closes while away: %s", why);
-    hooks::wake();
-  }
-}
-
-}  // namespace
-
 void tick() noexcept {
   const std::int64_t now = now_ms();
   closed(g_capture.tick(now));
   if (!g_menu_away.load(std::memory_order_acquire)) {
     return;
   }
+  if (const Holder held = g_capture.holder(); held.kind == Kind::menu && held.owner == 0 && held.phase == Phase::active &&
+                                              held.generation != g_menu_away_of.load(std::memory_order_relaxed)) {
+    g_menu_return.store(0, std::memory_order_relaxed);
+    g_menu_away.store(false, std::memory_order_release);  // opened anew by its key meanwhile: away no longer
+    hooks::wake();
+    return;
+  }
   // Danger or loading while the menu is away closes it as it would have closed it there (invariant 9, G40).
   if ((world_flags() & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING)) != 0) {
-    menu_back_closed("danger or loading");
+    close_away("danger or loading");
     return;
   }
   // The focus is back: the menu takes input again once GraceUI draws, as any holder is granted it (a game may draw
@@ -1202,16 +1311,17 @@ void tick() noexcept {
       hooks::wake();  // the menu's thread goes on where it was
     }
   } else if (again.answer == grace::input::Answer::refused) {
-    menu_back_closed("another holder has input");
+    close_away("another holder has input");
   } else if (again.why != grace::input::NotNow::not_ready || now - back >= kMenuReturnMs) {
-    menu_back_closed(again.why == grace::input::NotNow::game_menu ? "a game menu is open" : "GraceUI is not drawing");
+    close_away(again.why == grace::input::NotNow::game_menu ? "a game menu is open" : "GraceUI is not drawing");
   }
 }
 
 void set_in_front(bool in_front) noexcept { g_in_front.store(in_front, std::memory_order_release); }
 
-void set_menu_away() noexcept {
+void set_menu_away(std::uint32_t generation) noexcept {
   g_menu_return.store(0, std::memory_order_relaxed);
+  g_menu_away_of.store(generation, std::memory_order_relaxed);
   g_menu_away.store(true, std::memory_order_release);
 }
 
@@ -1244,6 +1354,7 @@ void fault(const char* why) noexcept {
     log_line("input is off for this session: %s", why);
   }
   closed(g_capture.settle(&read_conditions, nullptr, now_ms()));  // off: any holder ends (fault)
+  close_away("GraceUI's input is off");
 }
 
 void turn_off(const char* why) noexcept {
@@ -1251,6 +1362,7 @@ void turn_off(const char* why) noexcept {
     log_line("input is off for this session: %s", why);
   }
   closed(g_capture.settle(&read_conditions, nullptr, now_ms()));
+  close_away("GraceUI's input is off");
 }
 
 bool off() noexcept { return g_off.load(std::memory_order_acquire); }
@@ -1345,6 +1457,7 @@ void pad_pointer(ImGuiIO& io, const Holder& holder, std::uint32_t width, std::ui
     g_fed.cursor_pending = false;
     g_motion_x = std::clamp(g_motion_x + dx, 0.0f, static_cast<float>(client_width - 1));
     g_motion_y = std::clamp(g_motion_y + dy, 0.0f, static_cast<float>(client_height - 1));
+    g_pointer_client.store(packed(static_cast<LONG>(g_motion_x), static_cast<LONG>(g_motion_y)), std::memory_order_relaxed);
     HolderEvent motion;
     motion.type = HolderEvent::Type::mouse_move;
     motion.a = static_cast<std::int32_t>(g_motion_x);
@@ -1446,6 +1559,7 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       g_fed.cursor_pending = false;  // the window's position is newer than the grant's (D343)
       g_motion_x = static_cast<float>(event.a);  // a position the window gave: the motion pointer goes on from it (D232)
       g_motion_y = static_cast<float>(event.b);
+      g_pointer_client.store(packed(event.a, event.b), std::memory_order_relaxed);
       continue;
     }
     if (moved) {
@@ -1466,9 +1580,6 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
     if (menu_holds(holder)) {
       to_menu(move, width, height);
     }
-  }
-  if (moved) {
-    g_pointer_client.store(packed(static_cast<LONG>(g_motion_x), static_cast<LONG>(g_motion_y)), std::memory_order_relaxed);
   }
   // The mouse's own motion (D232), once a frame: raw input's where it came lately, else DirectInput's.
   if (holder.takes(grace::input::want_mouse)) {

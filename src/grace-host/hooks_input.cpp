@@ -271,7 +271,8 @@ void lost_focus(std::int64_t now) noexcept {
   input::focus_gone();
   const grace::input::Holder before = input::capture().holder();
   if (before.kind == grace::input::Kind::menu && before.owner == 0 && before.phase == grace::input::Phase::active) {
-    input::set_menu_away();  // G40: the menu lets go of input but stays, and asks again when the focus comes back
+    // G40: the menu lets go of input but stays, and asks again when the focus comes back.
+    input::set_menu_away(before.generation);
   }
   input::closed(input::messages().focus_lost(now));
   char32_t dropped[2];
@@ -530,8 +531,9 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
         lost_focus(now);
       } else {
         // In front again, whether or not WM_SETFOCUS follows: a game that keeps its focus to itself must not leave the
-        // menu shut for good (D378).
+        // menu shut for good (D378), nor on the screen without its input (G49).
         input::set_in_front(true);
+        input::focus_back();
       }
       return out;
     case WM_SIZE:
@@ -547,10 +549,6 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       g_utf8.reset();
       return out;
     default:
-      if (message >= 0xC000u && message == input::cursor_message()) {
-        input::follow_system_cursor();
-        out.route = Route::consume;  // GraceUI's own (D442)
-      }
       return out;
   }
 }
@@ -597,6 +595,10 @@ void note_read(counters::Poll kind, std::int64_t now_ticks) noexcept {
 
 template <bool kUnicode, int kSlot>
 LRESULT CALLBACK window_filter(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
+  if (message >= 0xC000u && message == input::cursor_message() && window == input::window()) {
+    input::follow_system_cursor();  // GraceUI's own (D442), with input off too: what was taken is given back
+    return 0;
+  }
   Outcome outcome;
   // A window the filter has left (the bound swap chain's window turned out to be another, M2) passes untouched; so
   // does every window once input is off.

@@ -118,15 +118,16 @@ enum class MotionSource : std::uint8_t { raw_input, direct_input };
 // as they were. When the game's window has the focus again it asks for input again; granted, it goes on where it was
 // (the keys held then do nothing until released, invariant 8); refused, or if danger or loading came meanwhile
 // (invariant 9), it closes as any close would.
-void set_menu_away() noexcept;   // the window's thread, at the focus's loss, before the menu's close
+void set_menu_away(std::uint32_t generation) noexcept;  // the window's thread, at the focus's loss, before its close
 bool menu_away() noexcept;
+void close_away(const char* why) noexcept;  // it closes while away, as any close would: danger, a load, a fault
 // The menu as it is drawn (G49, D441): the generation of its holder, or, while it is away, of the one the focus's loss
 // ended, whose list and windows stay on the screen; 0 while it is closed. Any thread.
 std::uint32_t menu_shown() noexcept;
 // The window's thread: the game's window lost the focus, or has it again. Behind another application no holder is
 // granted, a mod's request answered not now (D378).
 void set_in_front(bool in_front) noexcept;
-void focus_back() noexcept;      // the window's thread, at WM_SETFOCUS: the next frames ask again, if it was away
+void focus_back() noexcept;      // the window's thread, in front again: the next frames ask again, if it was away
 void focus_gone() noexcept;      // the window's thread, at any loss of the focus: a return not yet taken is off
 // Any thread (the window's for raw input, the game's reading thread for DirectInput), while a holder has the mouse:
 // motion of the mouse, in counts. Raw input is preferred where both come, so that nothing counts twice.
