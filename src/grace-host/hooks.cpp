@@ -2,7 +2,9 @@
 // window of the game's, reads the render half's five targets from the vtables of a short-lived device, queue and swap
 // chain of its own (hooks_vtable.c) and the input half's from the DirectInput and XInput DLLs already loaded
 // (hooks_input.cpp), installs them all with MinHook from one table, at once, then filters the game's window procedure
-// (D125); nothing is ever removed (D107). It then stays as GraceUI's own thread, asleep until woken: it bakes the
+// (D125); nothing is ever removed (D107). Where another mod stands in D3D12CreateDevice (an upscaler, a frame
+// generator: G50, D457) it makes no device: it hooks the DXGI factory's two functions that make a swap chain, and
+// installs the rest from the swap chain and queue the game makes. It then stays as GraceUI's own thread, asleep until woken: it bakes the
 // shared atlas (draw.cpp), moves the filter to the bound swap chain's window when that is another, and passes the log
 // to the debugger, none of which a game thread may wait on. Then the render half's detours: Present and Present1 drive the
 // render path (draw.cpp), ResizeBuffers and ResizeBuffers1 keep it off the buffers they replace, and ExecuteCommandLists
@@ -32,6 +34,7 @@
 #include "draw_capture.h"
 #include "folder.h"
 #include "hooks_input.h"
+#include "hooks_lead.h"
 #include "hooks_vtable.h"
 #include "input.h"
 #include "log.h"
@@ -56,14 +59,18 @@ enum class HookName : int {
   window_procedure = 5,
   get_device_state = 6,
   xinput_get_state = 7,
+  create_swap_chain = 8,           // these two beside a mod that stands in D3D12CreateDevice alone (G50, D457)
+  create_swap_chain_for_hwnd = 9,
 };
 constexpr const char* kHookNames[] = {"IDXGISwapChain::Present", "IDXGISwapChain1::Present1",
                                       "IDXGISwapChain::ResizeBuffers", "IDXGISwapChain3::ResizeBuffers1",
                                       "ID3D12CommandQueue::ExecuteCommandLists", "the game's window procedure",
-                                      "IDirectInputDevice8::GetDeviceState", "XInputGetState"};
+                                      "IDirectInputDevice8::GetDeviceState", "XInputGetState",
+                                      "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd"};
 
 constexpr int kRenderHooks = GRACE_HOST_RENDER_HOOKS;
-constexpr int kMaxHooks = kRenderHooks + hooks_input::kDirectInputTargets + hooks_input::kXInputDlls;
+constexpr int kFactoryHooks = GRACE_HOST_FACTORY_HOOKS;
+constexpr int kMaxHooks = kRenderHooks + hooks_input::kDirectInputTargets + hooks_input::kXInputDlls + kFactoryHooks;
 
 struct Hook {
   HookName name;
@@ -80,17 +87,6 @@ constinit Hook g_installed[kMaxHooks + 1] = {};
 constinit std::atomic<int> g_installed_count{0};
 constinit std::atomic<std::uint32_t> g_present_prologue{0};  // 0 unknown, 1 plain, 2 a jump (D86)
 
-// Whether a function's first bytes already hold a jump: another hook's, most likely (D86: a cue, never a refusal).
-bool starts_with_jump(const void* target) noexcept {
-  // SAFETY: the first 13 bytes of a function's code in a loaded module, read as MinHook itself reads them.
-  const auto* b = static_cast<const std::uint8_t*>(target);
-  return b[0] == 0xE9 || b[0] == 0xEB ||                                              // jmp rel32, jmp rel8
-         (b[0] == 0xFF && b[1] == 0x25) ||                                           // jmp [rip+disp32]
-         (b[0] == 0x48 && b[1] == 0xB8 && b[10] == 0xFF && b[11] == 0xE0) ||         // mov rax, imm64; jmp rax
-         (b[0] == 0x49 && b[1] == 0xBB && b[10] == 0x41 && b[11] == 0xFF && b[12] == 0xE3) ||  // mov r11; jmp r11
-         (b[0] == 0x68 && b[5] == 0xC3);                                             // push imm32; ret
-}
-
 using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
 using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*);
 using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
@@ -104,6 +100,15 @@ constinit Present1Fn g_present1 = nullptr;
 constinit ResizeBuffersFn g_resize_buffers = nullptr;
 constinit ResizeBuffers1Fn g_resize_buffers1 = nullptr;
 constinit ExecuteCommandListsFn g_execute_command_lists = nullptr;
+
+using CreateSwapChainFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*,
+                                                      IDXGISwapChain**);
+using CreateSwapChainForHwndFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND,
+                                                             const DXGI_SWAP_CHAIN_DESC1*,
+                                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*,
+                                                             IDXGISwapChain1**);
+constinit CreateSwapChainFn g_create_swap_chain = nullptr;
+constinit CreateSwapChainForHwndFn g_create_swap_chain_for_hwnd = nullptr;
 
 // Per thread: how deep in Present calls it is (DXGI may implement one present by calling the other, and only the
 // outermost draws) and which swap chain's original Present is running on it (D116's third way).
@@ -700,7 +705,96 @@ void STDMETHODCALLTYPE execute_command_lists_detour(ID3D12CommandQueue* queue, U
   g_execute_command_lists(queue, count, lists);
 }
 
+// ---- Beside another mod in D3D12CreateDevice (G50, D457): the swap chains made, handed to GraceUI's own thread.
+
+// What one creation showed. A mod between the game and DXGI makes a swap chain of its own inside the game's call, on
+// the same function: the innermost answers first, the one whose frames reach the screen, and is noted first.
+struct Made {
+  std::atomic<bool> ready;
+  bool usable;  // Direct3D 12's, with an IDXGISwapChain3, on a window of this process: its functions are in `targets`
+  grace_host_fn targets[kRenderHooks];
+  std::uintptr_t caller;  // where the call came from
+  std::uint32_t depth;    // 1 for the outermost call on its thread
+  UINT width;
+  UINT height;
+  UINT buffers;
+  DXGI_FORMAT format;
+};
+constexpr std::uint32_t kMadeKept = 16;
+constinit Made g_made[kMadeKept]{};
+constinit std::atomic<std::uint32_t> g_made_count{0};    // slots taken, the detours'
+constinit std::uint32_t g_made_read = 0;                 // GraceUI's own thread's
+constinit std::atomic<bool> g_watch_made{false};         // from the factory's hooks until the rest are installed
+constinit thread_local std::uint32_t t_making = 0;
+
+// On the thread that made it, inside the factory's detour: read, never waited on, and no reference kept.
+void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, std::uint32_t depth) noexcept {
+  if (!g_watch_made.load(std::memory_order_acquire)) {
+    return;
+  }
+  const std::uint32_t slot = g_made_count.fetch_add(1, std::memory_order_acq_rel);
+  if (slot >= kMadeKept) {
+    return;
+  }
+  Made& made = g_made[slot];
+  made.caller = caller;
+  made.depth = depth;
+  DXGI_SWAP_CHAIN_DESC desc{};
+  bool ours = false;
+  if (SUCCEEDED(chain->GetDesc(&desc))) {
+    made.width = desc.BufferDesc.Width;
+    made.height = desc.BufferDesc.Height;
+    made.buffers = desc.BufferCount;
+    made.format = desc.BufferDesc.Format;
+    ours = desc.OutputWindow != nullptr && window_of_this_process(desc.OutputWindow);
+  }
+  made.usable = grace_host_targets_of(device, chain, made.targets) != 0 && ours;
+  made.ready.store(true, std::memory_order_release);
+  wake();
+}
+
+class Making {
+ public:
+  Making() noexcept : depth_(++t_making) {}
+  ~Making() { --t_making; }
+  Making(const Making&) = delete;
+  Making& operator=(const Making&) = delete;
+  std::uint32_t depth() const noexcept { return depth_; }
+
+ private:
+  std::uint32_t depth_;
+};
+
+HRESULT STDMETHODCALLTYPE create_swap_chain_detour(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc,
+                                                   IDXGISwapChain** chain) noexcept {
+  // SAFETY: the caller's address as a number, for the log to name the DLL it lies in.
+  const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+  const Making making;
+  const HRESULT made = g_create_swap_chain(factory, device, desc, chain);
+  if (SUCCEEDED(made) && chain != nullptr && *chain != nullptr) {
+    note_made(device, *chain, caller, making.depth());
+  }
+  return made;
+}
+
+HRESULT STDMETHODCALLTYPE create_swap_chain_for_hwnd_detour(IDXGIFactory2* factory, IUnknown* device, HWND window,
+                                                            const DXGI_SWAP_CHAIN_DESC1* desc,
+                                                            const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen,
+                                                            IDXGIOutput* output, IDXGISwapChain1** chain) noexcept {
+  // SAFETY: the caller's address as a number, for the log to name the DLL it lies in.
+  const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+  const Making making;
+  const HRESULT made = g_create_swap_chain_for_hwnd(factory, device, window, desc, fullscreen, output, chain);
+  if (SUCCEEDED(made) && chain != nullptr && *chain != nullptr) {
+    note_made(device, *chain, caller, making.depth());
+  }
+  return made;
+}
+
 // ---- The init thread.
+
+// A line of the start, in the file before the step it names (D457): a start that takes the game down leaves its log.
+#define GRACE_SAY(...) (log_line(__VA_ARGS__), log_drain())
 
 void give_up(const char* why) noexcept {
   state::host.store(HostState::failed, std::memory_order_release);
@@ -768,6 +862,37 @@ HWND wait_for_game_window() noexcept {
   return nullptr;
 }
 
+// MinHook, started once; every hook of `table` made, or none left (and why said).
+bool make_hooks(const Hook* table, int count) noexcept {
+  if (const MH_STATUS started = MH_Initialize(); started != MH_OK && started != MH_ERROR_ALREADY_INITIALIZED) {
+    give_up("MinHook could not start");
+    return false;
+  }
+  int created = 0;
+  for (; created < count; ++created) {
+    if (MH_CreateHook(table[created].target, table[created].detour, table[created].original) != MH_OK) {
+      log_line("MinHook refused %s", name_of(table[created].name));
+      break;
+    }
+  }
+  if (created != count) {
+    // None of these is enabled yet: removing the ones created unhooks nothing.
+    for (int i = 0; i < created; ++i) {
+      MH_RemoveHook(table[i].target);
+    }
+    give_up("not every hook could be created");
+    return false;
+  }
+  // All at once, with the process's other threads held still by MinHook while their code is patched. Never undone.
+  if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
+    give_up("MinHook could not enable the hooks");
+    return false;
+  }
+  return true;
+}
+
+constinit Hook g_factory[kFactoryHooks] = {};  // the factory's two, once made: listed with the rest at the install
+
 void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Targets& input_targets,
              HWND window) noexcept {
   if (state::hook_install_runs.fetch_add(1, std::memory_order_acq_rel) != 0) {
@@ -823,8 +948,12 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
     }
   }
   for (int i = 0; i < count; ++i) {
+    lead::tell(name_of(table[i].name), lead::of(table[i].target));  // who is there before GraceUI (D86, D457)
+  }
+  log_drain();
+  for (int i = 0; i < count; ++i) {
     if (table[i].name == HookName::present) {
-      const bool jump = starts_with_jump(table[i].target);
+      const bool jump = lead::starts_with_jump(table[i].target);
       g_present_prologue.store(jump ? 2u : 1u, std::memory_order_relaxed);
       if (jump) {
         log_line("Present already starts with a jump: another overlay may have hooked it first (D86); GraceUI hooks "
@@ -832,28 +961,7 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
       }
     }
   }
-  if (MH_Initialize() != MH_OK) {
-    give_up("MinHook could not start");
-    return;
-  }
-  int created = 0;
-  for (; created < count; ++created) {
-    if (MH_CreateHook(table[created].target, table[created].detour, table[created].original) != MH_OK) {
-      log_line("MinHook refused %s", name_of(table[created].name));
-      break;
-    }
-  }
-  if (created != count) {
-    // None is enabled yet: removing the ones created unhooks nothing.
-    for (int i = 0; i < created; ++i) {
-      MH_RemoveHook(table[i].target);
-    }
-    give_up("not every hook could be created");
-    return;
-  }
-  // All at once, with the process's other threads held still by MinHook while their code is patched. Never undone.
-  if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
-    give_up("MinHook could not enable the hooks");
+  if (!make_hooks(table, count)) {
     return;
   }
   std::uint32_t dinput_hooks = 0;
@@ -862,6 +970,13 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
     g_installed[i] = table[i];
     dinput_hooks += table[i].name == HookName::get_device_state ? 1u : 0u;
     xinput_hooks += table[i].name == HookName::xinput_get_state ? 1u : 0u;
+  }
+  std::uint32_t factory_hooks = 0;
+  for (const Hook& hook : g_factory) {
+    if (hook.target != nullptr) {
+      g_installed[count++] = hook;
+      ++factory_hooks;
+    }
   }
   // The filter on the game's window procedure, once (D125). Without it the render half still runs, but no holder can
   // have input (the input half answers not_now).
@@ -873,11 +988,13 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
   state::render_hooks.store(kRenderHooks, std::memory_order_relaxed);
   state::dinput_hooks.store(dinput_hooks, std::memory_order_relaxed);
   state::xinput_hooks.store(xinput_hooks, std::memory_order_relaxed);
+  state::factory_hooks.store(factory_hooks, std::memory_order_relaxed);
   state::hooks_installed.store(static_cast<std::uint32_t>(count), std::memory_order_relaxed);
   state::init_step.store(7, std::memory_order_release);  // done (D220), before the host reads as hooked
   state::host.store(HostState::hooked, std::memory_order_release);
-  log_line("%d hooks installed: the render half's %d, GetDeviceState %u, XInputGetState %u, the window procedure %u",
-           count, kRenderHooks, dinput_hooks, xinput_hooks, filtered ? 1u : 0u);
+  log_line("%d hooks installed: the render half's %d, GetDeviceState %u, XInputGetState %u, the window procedure %u%s",
+           count, kRenderHooks, dinput_hooks, xinput_hooks, filtered ? 1u : 0u,
+           factory_hooks != 0 ? ", the DXGI factory's 2" : "");
   for (int i = 0; i < count; ++i) {
     if (g_installed[i].module != nullptr) {
       log_line("XInputGetState hooked in %s", g_installed[i].module);
@@ -916,6 +1033,117 @@ void move_filter() noexcept {
   }
 }
 
+// ---- Beside another mod in D3D12CreateDevice: GraceUI's own thread's part (G50, D457).
+
+constinit HWND g_beside_window = nullptr;       // the game's window, as the init found it
+constinit ULONGLONG g_beside_since = 0;         // when the wait for the swap chain began, then when it was hooked
+constinit std::uint32_t g_beside_told = 0;      // lines said since
+constexpr ULONGLONG kBesideLate = 30'000;       // ms without a swap chain before the log says what that means (EST)
+constexpr ULONGLONG kBesideStep = 5'000;        // ms between the first minute's lines (EST)
+constexpr std::uint32_t kBesideLines = 12;
+
+// The factory's two functions hooked, and the wait begun; false (given up, and why said) if they could not be.
+bool hook_factory() noexcept {
+  grace_host_fn targets[kFactoryHooks] = {};
+  if (!grace_host_read_factory_targets(targets)) {
+    give_up("the DXGI factory's functions could not be read");
+    return false;
+  }
+  // SAFETY: each detour has its target's exact signature, as in install(): a COM method of the factory's.
+  Hook table[kFactoryHooks] = {
+      {HookName::create_swap_chain, nullptr, reinterpret_cast<void*>(&create_swap_chain_detour),
+       reinterpret_cast<void**>(&g_create_swap_chain), nullptr},
+      {HookName::create_swap_chain_for_hwnd, nullptr, reinterpret_cast<void*>(&create_swap_chain_for_hwnd_detour),
+       reinterpret_cast<void**>(&g_create_swap_chain_for_hwnd), nullptr}};
+  for (int i = 0; i < kFactoryHooks; ++i) {
+    if (targets[i] == nullptr || (i > 0 && targets[i] == targets[i - 1])) {
+      give_up("the DXGI factory's functions could not be told apart");
+      return false;
+    }
+    // SAFETY: the target is a function of the runtime's, read from a vtable by hooks_vtable.c.
+    table[i].target = reinterpret_cast<void*>(targets[i]);
+    hooks_input::pin_module_of(table[i].target);
+    lead::tell(name_of(table[i].name), lead::of(table[i].target));
+  }
+  log_drain();
+  g_watch_made.store(true, std::memory_order_release);  // before a detour can run
+  if (!make_hooks(table, kFactoryHooks)) {
+    g_watch_made.store(false, std::memory_order_release);
+    return false;
+  }
+  for (int i = 0; i < kFactoryHooks; ++i) {
+    g_factory[i] = table[i];
+  }
+  return true;
+}
+
+// The swap chains made since the last look, each said; the first that is usable gives the rest of the hooks.
+void follow_made() noexcept {
+  if (!g_watch_made.load(std::memory_order_acquire)) {
+    return;
+  }
+  for (; g_made_read < kMadeKept && g_made[g_made_read].ready.load(std::memory_order_acquire); ++g_made_read) {
+    const Made& made = g_made[g_made_read];
+    char caller[lead::kNameBytes];
+    lead::module_of(made.caller, caller, sizeof caller);
+    log_line("a swap chain was made: %u x %u, %u buffers, format %u, asked for by %s, call %u deep%s", made.width,
+             made.height, made.buffers, static_cast<unsigned>(made.format), caller[0] != '\0' ? caller : "no DLL",
+             made.depth, made.usable ? "" : "; not one GraceUI can draw on");
+    log_drain();
+    if (!made.usable) {
+      continue;
+    }
+    g_watch_made.store(false, std::memory_order_release);
+    hooks_input::Targets input_targets;
+    state::init_step.store(5, std::memory_order_release);
+    hooks_input::find_targets(input_targets);
+    state::init_step.store(6, std::memory_order_release);
+    install(made.targets, input_targets, g_beside_window);
+    g_beside_since = GetTickCount64();
+    g_beside_told = 0;
+    return;
+  }
+}
+
+// How long GraceUI's thread may sleep beside such a mod: until its next line, for the first minute; INFINITE otherwise.
+DWORD beside_wait_ms() noexcept {
+  if (g_beside_since == 0) {
+    return INFINITE;
+  }
+  const ULONGLONG next = g_watch_made.load(std::memory_order_relaxed) ? (g_beside_told == 0 ? kBesideLate : 0)
+                         : g_beside_told < kBesideLines               ? (g_beside_told + 1) * kBesideStep
+                                                                      : 0;
+  if (next == 0) {
+    return INFINITE;
+  }
+  const ULONGLONG passed = GetTickCount64() - g_beside_since;
+  return passed >= next ? 1 : static_cast<DWORD>(next - passed);
+}
+
+// The lines that say how the start goes on, so that a log that stops says when (D457).
+void tell_beside() noexcept {
+  if (g_beside_since == 0) {
+    return;
+  }
+  const ULONGLONG passed = GetTickCount64() - g_beside_since;
+  if (g_watch_made.load(std::memory_order_relaxed)) {
+    if (g_beside_told == 0 && passed >= kBesideLate) {
+      g_beside_told = 1;
+      log_line("no swap chain of the game's was made in %llu s: if the game made it before GraceUI started, GraceUI "
+               "shows nothing in game until it makes another",
+               static_cast<unsigned long long>(passed / 1000));
+    }
+    return;
+  }
+  if (g_beside_told < kBesideLines && passed >= (g_beside_told + 1) * kBesideStep) {
+    ++g_beside_told;
+    log_line("%llu s after the hooks: %llu Present calls, %llu frames GraceUI drew",
+             static_cast<unsigned long long>(passed / 1000),
+             static_cast<unsigned long long>(state::presents.load(std::memory_order_relaxed)),
+             static_cast<unsigned long long>(state::frames_drawn.load(std::memory_order_relaxed)));
+  }
+}
+
 [[noreturn]] void serve() noexcept {
   for (;;) {
     if (g_wake != nullptr) {
@@ -932,7 +1160,7 @@ void move_filter() noexcept {
       const DWORD wait = capture::busy() ? 16 : spaces::wants_timer() || menu::wants_timer() ? timer : idle;
       // The game's cursor looked at while a holder has the mouse (D442).
       const DWORD look = input::cursor_wait_ms();
-      WaitForSingleObject(g_wake, look != 0 ? std::min(wait, look) : wait);
+      WaitForSingleObject(g_wake, std::min(look != 0 ? std::min(wait, look) : wait, beside_wait_ms()));
     } else {
       Sleep(50);
     }
@@ -940,6 +1168,8 @@ void move_filter() noexcept {
     draw_alloc::check_heap_when_due();
 #endif
     log_drain();
+    follow_made();  // beside another mod (D457): the rest of the hooks, once the game has made its swap chain
+    tell_beside();
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
     draw::serve_present();  // the mods whose on_present callbacks the present thread suspended (D259)
@@ -980,6 +1210,20 @@ void move_filter() noexcept {
   }
 }
 
+double seconds_since_start() noexcept {
+  FILETIME created{};
+  FILETIME exited{};
+  FILETIME kernel{};
+  FILETIME user{};
+  FILETIME now{};
+  if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+    return 0;
+  }
+  GetSystemTimeAsFileTime(&now);
+  const auto of = [](const FILETIME& t) { return (static_cast<std::int64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+  return static_cast<double>(of(now) - of(created)) / 1e7;
+}
+
 void run_init() noexcept {
   // The anti-cheat check ran in the first request, before this thread started (D133); in its notice-only mode the
   // hooks go in all the same, input off from the start (D88).
@@ -992,29 +1236,55 @@ void run_init() noexcept {
     step(7);
     return;
   }
+  GRACE_SAY("the start: %.1f s after the game's process began", seconds_since_start());
   folder::check();          // GraceUI's own files against graceui.toml, before any is read (§2.9's table, D335)
   atlas::load_own_fonts();  // GraceUI's notices' face, read here so that warm-up reads no file (§3.16)
   step(2);
+  GRACE_SAY("the start: waiting for the game's window");
   const HWND window = wait_for_game_window();
   if (window == nullptr) {
     give_up("no window of this process appeared within 120 s");
     return;
   }
   step(3);
+  GRACE_SAY("the start: the game has a window, %.1f s after its process began", seconds_since_start());
+  lead::tell_modules();
+  log_drain();
   if (!grace_host_bind_d3d()) {
     give_up("Direct3D 12, DXGI or the shader compiler (d3dcompiler_47.dll) could not be found in System32");
     return;
   }
+  // SAFETY: the two functions as addresses, to see where they lead; neither is called through them.
+  const lead::Lead device = lead::of(reinterpret_cast<const void*>(grace_host_create_device_function()));
+  lead::tell("D3D12CreateDevice", device);
+  lead::tell("CreateDXGIFactory1", lead::of(reinterpret_cast<const void*>(grace_host_create_factory_function())));
+  if (lead::another_stands_in(device)) {
+    // G50, D457: a device of GraceUI's own would set that mod up a second time, perhaps while the game's own device is
+    // being made (the owner's crash beside ERSS): none is made, now or later.
+    GRACE_SAY("the start: another mod stands in D3D12CreateDevice, so GraceUI makes no device of its own and waits for "
+              "the game's swap chain");
+    g_beside_window = window;
+    if (!hook_factory()) {
+      return;
+    }
+    g_beside_since = GetTickCount64();
+    step(8);
+    GRACE_SAY("the start: watching for the game's swap chain");
+    return;  // follow_made() goes on from here, on this same thread
+  }
   grace_host_fn render[kRenderHooks] = {};
   step(4);
+  GRACE_SAY("the start: reading the hook targets from a device and swap chain of GraceUI's own");
   if (!grace_host_read_hook_targets(render)) {
     give_up("the hook targets could not be read from a Direct3D 12 swap chain of GraceUI's own");
     return;
   }
   hooks_input::Targets input_targets;
   step(5);
+  GRACE_SAY("the start: reading the input half's");
   hooks_input::find_targets(input_targets);
   step(6);
+  GRACE_SAY("the start: installing the hooks");
   install(render, input_targets, window);  // 7 once it has hooked; a give-up in it leaves 6
 }
 
@@ -1043,76 +1313,6 @@ void wake() noexcept {
   }
 }
 
-namespace {
-
-static_assert(sizeof(void*) == 8, "the jumps followed are x64's");
-
-// Whether `size` bytes from `at` are committed and readable now, across regions if need be (D240).
-bool readable(std::uintptr_t at, std::size_t size) noexcept {
-  constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
-                              PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-  while (size > 0) {
-    MEMORY_BASIC_INFORMATION info{};
-    // SAFETY: VirtualQuery takes any address and only describes the region that holds it.
-    if (VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof info) != sizeof info ||
-        info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0 ||
-        (info.Protect & kReadable) == 0) {
-      return false;
-    }
-    // SAFETY: the region's base as a number, for the arithmetic of its end only.
-    const std::uintptr_t end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
-    const std::size_t here = end - at < size ? end - at : size;
-    at += here;
-    size -= here;
-  }
-  return true;
-}
-
-template <typename T>
-T read_at(std::uintptr_t at) noexcept {
-  T value{};
-  // SAFETY: `at` was found readable for these bytes just before; code is read as MinHook itself reads it.
-  std::memcpy(&value, reinterpret_cast<const void*>(at), sizeof value);
-  return value;
-}
-
-// Follows the jumps at a function's entry, at most four, of the forms starts_with_jump knows but the push and ret, and
-// answers where they end; `through` says whether the chain reached `detour` (a detour behind a linker's thunk counts).
-std::uintptr_t follow(std::uintptr_t at, std::uintptr_t detour, std::uint32_t& jumps, bool& through) noexcept {
-  jumps = 0;
-  through = detour != 0 && at == detour;
-  for (int step = 0; step < 4 && !through && readable(at, 13); ++step) {
-    const auto b0 = read_at<std::uint8_t>(at);
-    const auto b1 = read_at<std::uint8_t>(at + 1);
-    std::uintptr_t next = 0;
-    if (b0 == 0xE9) {  // jmp rel32
-      next = at + 5 + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(read_at<std::int32_t>(at + 1)));
-    } else if (b0 == 0xEB) {  // jmp rel8: MinHook's short jump to the five bytes above a function too short to patch
-      next = at + 2 + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(static_cast<std::int8_t>(b1)));
-    } else if (b0 == 0xFF && b1 == 0x25) {  // jmp [rip+disp32]: MinHook's relay, an import's thunk
-      const std::uintptr_t slot =
-          at + 6 + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(read_at<std::int32_t>(at + 2)));
-      if (!readable(slot, 8)) {
-        break;
-      }
-      next = read_at<std::uintptr_t>(slot);
-    } else if ((b0 == 0x48 && b1 == 0xB8 && read_at<std::uint8_t>(at + 10) == 0xFF &&
-                read_at<std::uint8_t>(at + 11) == 0xE0) ||  // mov rax, imm64; jmp rax
-               (b0 == 0x49 && b1 == 0xBB && read_at<std::uint8_t>(at + 10) == 0x41 &&
-                read_at<std::uint8_t>(at + 11) == 0xFF && read_at<std::uint8_t>(at + 12) == 0xE3)) {  // mov r11
-      next = read_at<std::uintptr_t>(at + 2);
-    } else {
-      break;
-    }
-    at = next;
-    ++jumps;
-    through = detour != 0 && at == detour;
-  }
-  return at;
-}
-
-}  // namespace
-
 // Whether Present and Present1 still lead to this copy's detours, as installed (proposal 0021 §3.2, D369): a hook put
 // on either after GraceUI's runs before it, and may have drawn into the frame a capture would take. On GraceUI's own
 // thread, at each capture; it reads code, as MinHook does, and never waits on the game.
@@ -1127,7 +1327,8 @@ bool present_leads_here() noexcept {
     std::uint32_t jumps = 0;
     bool here = false;
     // SAFETY: the hook's target and detour as numbers: code addresses MinHook was given, read for their jumps only.
-    follow(reinterpret_cast<std::uintptr_t>(hook.target), reinterpret_cast<std::uintptr_t>(hook.detour), jumps, here);
+    lead::follow(reinterpret_cast<std::uintptr_t>(hook.target), reinterpret_cast<std::uintptr_t>(hook.detour), jumps,
+                 here);
     if (!here) {
       return false;
     }
@@ -1148,39 +1349,6 @@ bool installed_hook(std::uint32_t index, const char*& name, const char*& module)
 
 std::uint32_t present_prologue() noexcept { return g_present_prologue.load(std::memory_order_relaxed); }
 
-namespace {
-
-// The module that holds `at`, answered as its handle, with its base name, UTF-8, in `out`; 0 and "" if no module does
-// (memory of no image, or none at all).
-std::uintptr_t module_of(std::uintptr_t at, char* out, std::uint32_t capacity) noexcept {
-  out[0] = '\0';
-  HMODULE module = nullptr;
-  // SAFETY: GetModuleHandleExW's FROM_ADDRESS form takes the address in its name argument's type, and only finds the
-  // module by it.
-  if (at == 0 || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                     reinterpret_cast<LPCWSTR>(at), &module)) {
-    return 0;
-  }
-  // SAFETY: a module's handle is its base address; answered as a number, for a test to compare with its own handle.
-  const auto base = reinterpret_cast<std::uintptr_t>(module);
-  constexpr DWORD kUnits = 1024;
-  wchar_t path[kUnits];
-  const DWORD length = GetModuleFileNameW(module, path, kUnits);
-  if (length == 0 || length >= kUnits) {
-    return base;
-  }
-  const wchar_t* name = path;
-  for (DWORD i = 0; i < length; ++i) {
-    name = path[i] == L'\\' || path[i] == L'/' ? path + i + 1 : name;
-  }
-  if (WideCharToMultiByte(CP_UTF8, 0, name, -1, out, static_cast<int>(capacity), nullptr, nullptr) <= 0) {
-    out[0] = '\0';  // too long for `capacity`: no name rather than part of one
-  }
-  return base;
-}
-
-}  // namespace
-
 bool hook_lead(std::uint32_t index, bool& here, std::uint32_t& jumps, std::uintptr_t& base, char* module,
                std::uint32_t capacity) noexcept {
   if (capacity == 0 || index >= static_cast<std::uint32_t>(g_installed_count.load(std::memory_order_acquire))) {
@@ -1198,10 +1366,10 @@ bool hook_lead(std::uint32_t index, bool& here, std::uint32_t& jumps, std::uintp
     end = reinterpret_cast<std::uintptr_t>(procedure);
   } else {
     // SAFETY: the hook's target and detour as numbers: code addresses MinHook was given, read for their jumps only.
-    end = follow(reinterpret_cast<std::uintptr_t>(hook.target), reinterpret_cast<std::uintptr_t>(hook.detour), jumps,
-                 here);
+    end = lead::follow(reinterpret_cast<std::uintptr_t>(hook.target), reinterpret_cast<std::uintptr_t>(hook.detour),
+                       jumps, here);
   }
-  base = module_of(end, module, capacity);
+  base = lead::module_of(end, module, capacity);
   return true;
 }
 #endif

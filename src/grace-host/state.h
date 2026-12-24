@@ -38,7 +38,8 @@ inline constinit std::atomic<std::uint32_t> init_threads_started{0};
 inline constinit std::atomic<std::uint32_t> hook_install_runs{0};
 // The init thread's step (D220), set before each: 1 its fonts, 2 waiting for the game's window, 3 Direct3D bound, 4 the
 // hook targets read from a swap chain of GraceUI's own, 5 the input targets, 6 the install, 7 hooked (a give-up stays at
-// its step). Read from any thread, so that an init that stops says where; 0 before the thread starts.
+// its step); beside another mod that stands in D3D12CreateDevice (G50, D457) 8 in 4's place, waiting for the game's
+// swap chain. Read from any thread, so that an init that stops says where; 0 before the thread starts.
 inline constinit std::atomic<std::uint32_t> init_step{0};
 // How far GraceUI's first frames got (D230), each step reached once and never undone: 1 a Present through GraceUI's
 // detour, 2 the game's swap chain bound, 3 the present queue found, 4 the atlas asked of GraceUI's thread, 5 the atlas
@@ -56,6 +57,7 @@ inline constinit std::atomic<std::uint32_t> hooks_installed{0};  // every hook: 
 inline constinit std::atomic<std::uint32_t> render_hooks{0};
 inline constinit std::atomic<std::uint32_t> dinput_hooks{0};
 inline constinit std::atomic<std::uint32_t> xinput_hooks{0};
+inline constinit std::atomic<std::uint32_t> factory_hooks{0};  // the DXGI factory's, beside such a mod alone (D457)
 
 // Present and Present1 calls, outermost only; command lists executed between two presents are stamped with it.
 inline constinit std::atomic<std::uint64_t> presents{0};

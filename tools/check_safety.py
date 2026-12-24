@@ -75,6 +75,8 @@ PUBLISHED_HOOKS = {
     "the game's window procedure",
     "IDirectInputDevice8::GetDeviceState",
     "XInputGetState",
+    "IDXGIFactory::CreateSwapChain",
+    "IDXGIFactory2::CreateSwapChainForHwnd",
 }
 
 EXCLUDED_PROJECTS = re.compile(r"\bme3\b|fromsoftware-rs|fromsoftware_rs", re.IGNORECASE)

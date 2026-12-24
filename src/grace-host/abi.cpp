@@ -805,6 +805,7 @@ void test_fill_input(GraceUiTestInput& out) noexcept {
   // SAFETY: a window handle is a value, given to the harness as a number to compare with its own windows'.
   out.window = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(input::window()));
   out.windows_filtered = static_cast<std::uint32_t>(hooks_input::windows_filtered());
+  out.factory_hooks = state::factory_hooks.load(std::memory_order_relaxed);
   const auto passed = [](counters::Passed kind) { return counters::passed_held[kind].load(std::memory_order_relaxed); };
   out.passed_presses = passed(counters::press);
   out.passed_releases = passed(counters::release);

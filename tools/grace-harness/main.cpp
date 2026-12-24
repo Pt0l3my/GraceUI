@@ -42,6 +42,8 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -428,6 +430,14 @@ class Game {
   // `width` by `height`: the window's client area and the swap chain's buffers (640 by 360 unless a scenario asks).
   explicit Game(bool second_queue, UINT width = 640, UINT height = 360) : width_(width), height_(height) {
     create_window(0);
+    start_graphics(second_queue);
+  }
+
+  // The window alone, as the real game has it for seconds before its device (D457): start_graphics() makes the rest.
+  struct WindowFirst {};
+  explicit Game(WindowFirst) : width_(640), height_(360) { create_window(0); }
+
+  void start_graphics(bool second_queue) {
     require(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory_)), "CreateDXGIFactory2");
     require(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_)), "D3D12CreateDevice");
     D3D12_COMMAND_QUEUE_DESC queue_desc{};
@@ -1103,7 +1113,8 @@ const char* method_name(std::uint32_t method) {
 constexpr const char* kPublishedHooks[] = {"IDXGISwapChain::Present", "IDXGISwapChain1::Present1",
                                            "IDXGISwapChain::ResizeBuffers", "IDXGISwapChain3::ResizeBuffers1",
                                            "ID3D12CommandQueue::ExecuteCommandLists", "the game's window procedure",
-                                           "IDirectInputDevice8::GetDeviceState", "XInputGetState"};
+                                           "IDirectInputDevice8::GetDeviceState", "XInputGetState",
+                                           "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd"};
 
 // Every installed hook is named in D102's list (its name up to " in <DLL>"); answers the list, for the report.
 bool hooks_published(const GraceUi& grace, std::string& text) {
@@ -1166,7 +1177,8 @@ bool hooks_as_expected(const GraceUi& grace, std::uint32_t xinput, std::string& 
   return published && here && state.hook_install_runs == 1 && grace.init_step() == 7 && input.render_hooks == 5 &&
          input.dinput_hooks >= 1 &&
          input.dinput_hooks <= 2 && input.xinput_hooks == xinput && input.window_filter == 1 &&
-         state.hooks_installed == input.render_hooks + input.dinput_hooks + input.xinput_hooks + input.window_filter;
+         state.hooks_installed == input.render_hooks + input.dinput_hooks + input.xinput_hooks + input.window_filter +
+                                      input.factory_hooks;
 }
 
 std::wstring folder_of_this_program() {
@@ -1858,6 +1870,45 @@ bool write_code(void* at, const std::uint8_t* bytes, std::size_t size, std::uint
   VirtualProtect(at, size, old, &old);
   FlushInstructionCache(GetCurrentProcess(), at, size);
   return true;
+}
+
+// A mod that stands in D3D12CreateDevice, as an upscaler or a frame generator does (D457): a jump of the harness's own at
+// the function's entry, which counts every call and those of another thread than the game's, and answers each by the
+// function itself, its first bytes put back for the call.
+struct DeviceLayer {
+  std::mutex guard;
+  void* target = nullptr;
+  std::uint8_t jump[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};  // mov rax, imm64; jmp rax
+  std::uint8_t saved[12] = {};
+  DWORD game_thread = 0;
+  std::atomic<int> calls{0};
+  std::atomic<int> strangers{0};
+};
+DeviceLayer g_device_layer;
+
+using CreateDeviceFn = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
+
+HRESULT WINAPI layered_create_device(IUnknown* adapter, D3D_FEATURE_LEVEL level, REFIID iid, void** device) {
+  DeviceLayer& layer = g_device_layer;
+  const std::lock_guard<std::mutex> held(layer.guard);
+  ++layer.calls;
+  if (GetCurrentThreadId() != layer.game_thread) {
+    ++layer.strangers;
+  }
+  write_code(layer.target, layer.saved, sizeof layer.saved, nullptr);
+  const HRESULT made = reinterpret_cast<CreateDeviceFn>(layer.target)(adapter, level, iid, device);
+  write_code(layer.target, layer.jump, sizeof layer.jump, nullptr);
+  return made;
+}
+
+bool lay_device_layer() {
+  DeviceLayer& layer = g_device_layer;
+  const HMODULE d3d12 = LoadLibraryW(L"d3d12.dll");
+  layer.target = d3d12 != nullptr ? reinterpret_cast<void*>(GetProcAddress(d3d12, "D3D12CreateDevice")) : nullptr;
+  layer.game_thread = GetCurrentThreadId();
+  const auto detour = reinterpret_cast<std::uintptr_t>(&layered_create_device);
+  std::memcpy(layer.jump + 2, &detour, sizeof detour);
+  return layer.target != nullptr && write_code(layer.target, layer.jump, sizeof layer.jump, layer.saved);
 }
 
 // Every pad's answer through every XInput DLL loaded, and the states they filled.
@@ -14489,7 +14540,9 @@ void run_bindings(const std::wstring& dll) {
       const std::size_t end = text.find('\n', at);
       const std::string line = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
       at = end == std::string::npos ? text.size() : end + 1;
-      if (line.rfind("GraceUI: ", 0) != 0 || line.find(":\\") != std::string::npos ||
+      // Its time first, "19:46:37.174  " (D457).
+      if (line.size() < 14 || line[2] != ':' || line[5] != ':' || line[8] != '.' || line.rfind("GraceUI: ", 14) != 14 ||
+          line.find(":\\") != std::string::npos ||
           line.find("\\\\") != std::string::npos || line.find("/home/") != std::string::npos) {
         return false;
       }
@@ -14522,6 +14575,102 @@ void run_bindings(const std::wstring& dll) {
         appended ? " (after earlier sessions': the previous file was held)" : "", before_lines,
         before_ok ? "each GraceUI's own and naming no place" : "NOT ALL GRACEUI'S OWN OR ONE NAMES A PLACE",
         write_kept ? "kept" : "LOST");
+}
+
+// ---- Beside a mod that stands in D3D12CreateDevice (G50, D457; the owner's crash beside ERSS): GraceUI makes no device
+// of its own, before the game's or after, and takes its hooks from the swap chain the game makes. `late`: the game made
+// its swap chain before GraceUI started, so GraceUI waits, the game untouched, until it makes another.
+void run_beside_mod(const std::wstring& dll, bool late) {
+  std::unique_ptr<Game> game;
+  if (late) {
+    game = std::make_unique<Game>(false);
+  } else {
+    game = std::make_unique<Game>(Game::WindowFirst{});
+  }
+  if (!lay_device_layer()) {
+    fatal("no jump could be laid over D3D12CreateDevice");
+  }
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    grace.print_log();
+    fatal("GraceUI_RequestApi(1) answered null: no table");
+  }
+  for (int i = 0; i < 1500 && grace.init_step() != 8; ++i) {
+    pump_messages();
+    Sleep(20);
+  }
+  // While it waits: a second and more of the game's own time, with frames of its own where it has a swap chain.
+  Frame frame;
+  std::string why;
+  for (int i = 0; i < 60; ++i) {
+    if (late) {
+      frame = game->frame_and_read(kUntouched, PresentWith::present);
+    } else {
+      pump_messages();
+    }
+    Sleep(20);
+  }
+  GraceUiTestState state = grace.state();
+  check(grace.init_step() == 8 && state.host == GRACEUI_TEST_HOST_STARTED && state.hooks_installed == 0 &&
+            g_device_layer.calls == 0 && grace.times_logged("another mod stands in D3D12CreateDevice") == 1 &&
+            grace.times_logged("D3D12CreateDevice is d3d12.dll+0x") == 1 &&
+            grace.times_logged("1 jump, to grace-harness.exe+0x") >= 1,
+        "beside a mod: waiting",
+        "init step %u, host %u, %u hooks listed, %d calls of D3D12CreateDevice; the log names the mod in it", grace.init_step(),
+        state.host, state.hooks_installed, g_device_layer.calls.load());
+  if (late) {
+    check(untouched(frame, kUntouched, why) && state.presents == 0, "beside a mod: the game untouched",
+          "%s; %llu Present calls seen", why.c_str(), static_cast<unsigned long long>(state.presents));
+    game->destroy_swap_chain();
+    game->create_swap_chain();
+  } else {
+    game->start_graphics(false);
+  }
+  const int games_calls = g_device_layer.calls;
+  start_host(*game, grace);
+  std::string hooks_why;
+  const bool hooked = hooks_as_expected(grace, 0, hooks_why);
+  check(hooked && grace.input().factory_hooks == 2 && grace.times_logged("a swap chain was made: 640 x 360, 2 buffers") == 1,
+        "beside a mod: hooked", "from the game's own swap chain: %s", hooks_why.c_str());
+  grace.set_panel(1);
+  until_atlas(*game, grace);
+  bool drawn = false;
+  for (int i = 0; i < 60 && !drawn; ++i) {
+    frame = game->frame_and_read(kPresent, PresentWith::present);
+    drawn = panel_drawn(frame, kPresent, why);
+  }
+  state = grace.state();
+  check(drawn && state.bound == 1 && state.queue_method != GRACEUI_TEST_QUEUE_NONE, "beside a mod: drawn",
+        "present queue: %s; %s", method_name(state.queue_method), why.c_str());
+  // A frame generator presents from a thread of its own.
+  const std::uint64_t before = state.frames_drawn;
+  std::thread([&] {
+    for (int i = 0; i < 10; ++i) {
+      game->frame(kPresent1, PresentWith::present);
+    }
+  }).join();
+  frame = game->frame_and_read(kPresent1, PresentWith::present1);
+  state = grace.state();
+  check(panel_drawn(frame, kPresent1, why) && state.frames_drawn - before == 11, "beside a mod: another thread's Present",
+        "%llu of 11 frames drawn; %s", static_cast<unsigned long long>(state.frames_drawn - before), why.c_str());
+  // The game's next swap chain, as a change of mode makes one.
+  game->destroy_swap_chain();
+  game->create_swap_chain();
+  drawn = false;
+  for (int i = 0; i < 60 && !drawn; ++i) {
+    frame = game->frame_and_read(kResize, PresentWith::present);
+    drawn = panel_drawn(frame, kResize, why);
+  }
+  check(drawn && grace.state().hook_install_runs == 1, "beside a mod: the next swap chain", "%s; %u install run", why.c_str(),
+        grace.state().hook_install_runs);
+  check(g_device_layer.strangers == 0 && g_device_layer.calls == games_calls && games_calls == (late ? 0 : 1),
+        "beside a mod: no device of GraceUI's", "D3D12CreateDevice: %d calls, all the game's own (%d from another thread)",
+        g_device_layer.calls.load(), g_device_layer.strangers.load());
+  grace.print_log();
 }
 
 // ---- A wait handle for each mod's events (D212, ABI 1.5): set once when asked for, then whenever something is kept for
@@ -16592,6 +16741,10 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-away") {
     std::printf("-- scenario: the menu across an Alt+Tab, and Tab in it (G40, G41)\n");
     run_menu_away(dll);
+  } else if (scenario == L"beside-mod" || scenario == L"beside-mod-late") {
+    std::printf("-- scenario: beside a mod that stands in D3D12CreateDevice%s (G50, D457)\n",
+                scenario == L"beside-mod" ? "" : ", the game's swap chain made before GraceUI starts");
+    run_beside_mod(dll, scenario == L"beside-mod-late");
   } else if (scenario == L"menu-recentred") {
     std::printf("-- scenario: the menu's pointer in a game that recentres its cursor (D232)\n");
     run_menu_recentred(dll);
@@ -16789,7 +16942,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
-            L"decoy-window", L"atlas-full", L"slow-first", L"long-name", L"device-change",
+            L"decoy-window", L"beside-mod", L"beside-mod-late", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());

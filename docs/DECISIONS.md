@@ -52,8 +52,9 @@ EldenNet is in [eldennet-changes.md](eldennet-changes.md).
 - **2026-11-24.** G44 (documents, a multi-line form field and the report preview) put with proposal 0013 and
   decided the same day, as recommended.
 - **2026-12-24.** G49 (the menu stays on the screen while the player is in another window) decided after the owner's
-  first play; G50 (GraceUI beside upscaling and frame-generation mods) put after their crash report.
-- **Open.** G50.
+  first play; G50 (GraceUI beside upscaling and frame-generation mods) put after their crash report and
+  decided the same day, as recommended.
+- **Open.** None.
 
 ## G1
 
@@ -1277,7 +1278,8 @@ reliably."
 
 ## G50
 
-**GraceUI beside upscaling and frame-generation mods** · *Open since 2026-12-24*
+**GraceUI beside upscaling and frame-generation mods** · *Open since 2026-12-24 · Decided by the owner 2026-12-24, as
+recommended*
 
 **Question.** To find the functions it hooks, GraceUI makes a short-lived Direct3D 12 device, queue and swap chain of
 its own as soon as the game's window exists (`hooks_vtable.c`). The owner's crash report of 2026-12-24 shows what that
@@ -1306,3 +1308,8 @@ to its targets, and the harness a stand-in for such a mod. (b) and (c) no hook t
 
 **Follows from.** The owner's crash report (ERSS 6.3.0, DLSS frame generation, ReShade 6.8.0, GraceUI 0.2.166); D86,
 D102, D170; invariant 16.
+
+**Decision (2026-12-24).** (a), as recommended: the two hooks, only where another mod's code stands in
+`D3D12CreateDevice`, and no device of GraceUI's own there. Built in GraceUI 0.2.168 (DESIGN D457).
+
+**Owner's words.** "Add the two hooks".

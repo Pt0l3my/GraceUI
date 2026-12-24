@@ -19,12 +19,30 @@ enum {
   GRACE_HOST_RENDER_HOOKS = 5
 };
 
+/* The two of the DXGI factory's, hooked only beside another mod that stands in D3D12CreateDevice (G50, D457). */
+enum {
+  GRACE_HOST_HOOK_CREATE_SWAP_CHAIN = 0,
+  GRACE_HOST_HOOK_CREATE_SWAP_CHAIN_FOR_HWND = 1,
+  GRACE_HOST_FACTORY_HOOKS = 2
+};
+
 /* Binds CreateDXGIFactory1, D3D12CreateDevice and D3DCompile from the modules the game has loaded, or else System32's
  * (D170): graceui.dll imports no Direct3D DLL. Answers 1 if all three are bound. The init thread, once the game's window
  * exists, before grace_host_read_hook_targets. */
 int grace_host_bind_d3d(void);
 /* Fills `targets` and answers 1, or answers 0 and fills nothing it could not read. Runs on the init thread only. */
 int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]);
+
+/* D3D12CreateDevice and CreateDXGIFactory1 as bound, never called through this: for where they lead (hooks_lead.h). */
+grace_host_fn grace_host_create_device_function(void);
+grace_host_fn grace_host_create_factory_function(void);
+/* The factory's two functions, from the vtable of a short-lived DXGI factory, which needs no device: answers 1, or 0
+ * with nothing filled. Runs on GraceUI's own thread only. */
+int grace_host_read_factory_targets(grace_host_fn targets[GRACE_HOST_FACTORY_HOOKS]);
+/* The render half's targets from a swap chain just made, `chain`, and what it was made with, `device`: the queue, for
+ * Direct3D 12. Both are interface pointers (IUnknown), used within the call. Answers 1, or 0 for a swap chain of another
+ * API or one without IDXGISwapChain3. Runs on the thread that made it, inside the factory's detour. */
+int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]);
 
 /* DirectInput's GetDeviceState as the keyboard and the mouse have it (D69): `create` is DirectInput8Create, found by
  * name in the dinput8.dll already loaded; a short-lived IDirectInput8W makes a keyboard and a mouse device, and their

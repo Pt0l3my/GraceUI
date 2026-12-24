@@ -242,7 +242,7 @@ typedef struct GraceUiTestInput {
   uint64_t frames_fed;         /* frames whose input came from a holder */
   uint64_t window;             /* the window whose filter is active, as a number (0 for none) */
   uint32_t windows_filtered;   /* windows given a filter so far: the first found, then the bound swap chain's */
-  uint32_t reserved;
+  uint32_t factory_hooks;      /* the DXGI factory's two, beside a mod that stands in D3D12CreateDevice alone (D457) */
   /* Appended for the in-game spikes (D175). Input of a device the holder takes that still reached the game, by kind
    * (Alt+F4's press, which always does, left out): */
   uint32_t passed_presses;     /* key presses */
