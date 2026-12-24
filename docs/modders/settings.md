@@ -62,3 +62,7 @@ GraceUI serves the space's `settings` topic from what the space publishes:
 GraceUI refuses a sensitive setting's change from a paired device itself, before the space hears of it (1.8). A refusal
 names its reason in the space's own words (`detail`), and the view puts them under the row and returns focus to it
 (§5.7).
+
+Answer the command, then publish the settings state with the value as you keep it. Until your answer, a view shows what
+the player chose, whatever state comes; after it, your next state is what it shows. If you keep another value than the
+one sent (rounded, say), a state that came before the answer is shown within a second (D440).

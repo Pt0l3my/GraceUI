@@ -9127,6 +9127,62 @@ TEST_CASE("the editor in game: neither Restore nor Reset where nothing is saved,
   CHECK_FALSE(has("restore"));
 }
 
+TEST_CASE("a change stays as the player chose it until its mod has answered, whatever state comes first (D440)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  const std::string key = "lantern.brightness";
+  const auto is = [&](double want) { return view.value(key) == Json(want); };
+  const auto state = [&](double at) { view.set_values(Json{{key, at}, {"lantern.gap_s", 2.5}}); };
+  const auto step = [&] {
+    const Action sent = view.input(Input{Key::right, false});
+    REQUIRE(sent.kind == Action::Kind::command);
+    view.change_sent(key);
+    return sent.command.args["value"].get<double>();
+  };
+  view.tick(1000);
+  state(0.5);
+  move_to(view, "setting:" + key);
+  REQUIRE(view.focused() == "setting:" + key);
+  // A slider held against a mod two steps behind: each step is from the last, and the older states change nothing.
+  CHECK(step() == doctest::Approx(0.55));
+  CHECK(step() == doctest::Approx(0.6));
+  state(0.55);
+  view.accepted(key);
+  CHECK(is(0.6));
+  CHECK(step() == doctest::Approx(0.65));
+  state(0.6);
+  view.accepted(key);
+  CHECK(is(0.65));
+  // The last one answered before its state: still shown, then the state's own, and nothing waits any more.
+  view.accepted(key);
+  CHECK(is(0.65));
+  CHECK(view.timed());
+  state(0.65);
+  CHECK(is(0.65));
+  CHECK_FALSE(view.timed());
+  state(0.3);
+  CHECK(is(0.3));
+  // The mod makes something else of it, and says so before its answer: shown in a moment, there being no newer state.
+  CHECK(step() == doctest::Approx(0.35));
+  state(0.4);
+  view.accepted(key);
+  CHECK(is(0.35));
+  CHECK(view.next_due() == 2000);
+  CHECK_FALSE(view.tick(1900));
+  CHECK(view.tick(2000));
+  CHECK(is(0.4));
+  // Refused, with a newer choice on its way: that one stands; refused as well: the mod's own again.
+  CHECK(step() == doctest::Approx(0.45));
+  CHECK(step() == doctest::Approx(0.5));
+  view.refused(key, "Not now: the keeper is trimming the wick.");
+  view.restore(key, Json(0.4));
+  CHECK(is(0.5));
+  view.refused(key, "Not now: the keeper is trimming the wick.");
+  view.restore(key, Json(0.4));
+  CHECK(is(0.4));
+  state(0.45);
+  CHECK(is(0.45));  // nothing holds the mod's own values back
+}
+
 TEST_CASE("the page changed under a setting's typed words ends its edit (D375)") {
   PageView view = loaded("demo", "demo.behaviour");
   press(view, Key::next_tab);
