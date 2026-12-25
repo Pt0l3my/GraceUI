@@ -2041,6 +2041,10 @@ game's own menu is open, and comes back without losing the player's binding.
 Roadmap line, if you take it: "Talk key paused while a game menu is open (GraceUI 0.2.72, ABI 1.11, D280;
 eldennet-changes §105): set_hotkey_enabled on menu open and close, after each connect; a press under way stays whole."
 
+*2026-12-25 (EldenNet's K805):* EldenNet calls it from play.7 on: its bare keys (B, Tab) are live only while the player
+walks about in the world, and paused at the title, on the name screen, in the game's menus, on the map and on loading
+screens.
+
 ## 106. The space check names your categories' icons (2026-11-28, D265 amended; GraceUI's tools after 0.2.72)
 
 As you asked (your WHY§712): `check:space`'s rail lines now name the icon the browser view draws for each category, by its
