@@ -3661,15 +3661,15 @@ ABI and protocol as in §204; nothing to change in your code.
 ABI and protocol as in §204; nothing to change in your code.
 
 - **In the browser, the page just opened is asked for first.** The view sends 16 frames a second at most, and a player
-  going quickly from page to page spent them on letting go of the pages left. Your fuller pages (Voice, Logs, Connection)
-  showed it most: up to a second or two empty, with "Nothing to show." meanwhile.
+  going quickly from page to page spent them on letting go of the pages left. Your fuller pages (Voice, Logs,
+  Connection) showed it most: up to a second or two empty, with "Nothing to show." meanwhile.
 - **Your space sees a page's topics opened before the last page's are closed**, when that happens. A topic both pages
   show is not closed and opened again in between.
-- **A picture of a page in your tests** taken right after its opening no longer says "Nothing to show." for data that has
-  not been asked for yet. It still does, after a quarter of a second, for a topic your space never publishes.
-- **From a review of everything since 0.2.150 (D475)**: `answer` and `answer_file` now answer "refused" where the browser
-  view could not take the words or the file (past a frame's size, or too much waiting there), and the command still
-  waits for your next answer; until now they said "ok" and the page waited in vain. Nothing typed into a form or an
-  editor of yours is lost to an answer that comes late, or to the page loading itself anew after a restart.
-- **A stress test for your pages** (D476): `GRACE_FUZZ_SPACE=<your space's folder> grace_pages_fuzz` plays random sessions
-  over them, as BUILD.md says. 5,007 sessions over your pages at wip/b28 found nothing wrong.
+- **A picture of a page in your tests** taken right after its opening no longer says "Nothing to show." for data that
+  has not been asked for yet. It still does, after a quarter of a second, for a topic your space never publishes.
+- **From a review of everything since 0.2.150 (D475)**: `answer` and `answer_file` now answer "refused" where the
+  browser view could not take the words or the file (past a frame's size, or too much waiting there), and the command
+  still waits for your next answer; until now they said "ok" and the page waited in vain. Nothing typed into a form or
+  an editor of yours is lost to an answer that comes late, or to the page loading itself anew after a restart.
+- **A stress test for your pages** (D476): `GRACE_FUZZ_SPACE=<your space's folder> grace_pages_fuzz` plays random
+  sessions over them, as BUILD.md says. 5,007 sessions over your pages at wip/b28 found nothing wrong.
