@@ -79,6 +79,13 @@ function byteLength(text: string): number {
   return text.length * 3 <= LIMITS.frameToPage ? text.length : new TextEncoder().encode(text).length;
 }
 
+interface Waiting {
+  text: string;
+  sub?: number;       // a sub's own number: taken out again if it is let go of before it is sent
+  watched?: string;   // that sub's topic, if the server has it already: an unsub that waited for it was taken back
+  leaves?: string;    // an unsub's topic
+}
+
 // What a page sends a second: the server's limit less a margin, since frames sent a second apart may arrive closer.
 const PACE = LIMITS.commandsPerSecond - 4;
 
@@ -94,7 +101,10 @@ export class WebSocketTransport implements Transport {
   private readonly pending = new Map<number, { resolve: (answer: Answer) => void; timer: ReturnType<typeof setTimeout> }>();
   private readonly tickets = new Map<number, (ticket: string | null) => void>();  // an upload's, by its command's id
   private readonly sentAt: number[] = [];
-  private readonly queue: { text: string; sub?: number }[] = [];
+  // What waits for its turn under the pace. A topic let go of waits behind all else, so that a page just opened is
+  // filled before the one just left is taken leave of (D474).
+  private readonly queue: Waiting[] = [];
+  private asking = false;  // whether a sub waits there, as the view was last told
   private queueTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -205,6 +215,7 @@ export class WebSocketTransport implements Transport {
     this.pending.clear();
     this.tickets.clear();
     this.queue.length = 0;
+    this.tellAsking();
     this.resolveConnect?.(false);
     this.resolveConnect = null;
     const socket = this.socket;
@@ -353,8 +364,15 @@ export class WebSocketTransport implements Transport {
   // Subs, unsubs and commands keep to that rate, with a margin for the network's unevenness (D203): past it they wait
   // their turn, in order, so that a page opening many topics at once loses none (the server drops what is over the
   // rate unread). Hello and pongs go at once.
-  private sendPaced(text: string, sub?: number): void {
-    this.queue.push(sub !== undefined ? { text, sub } : { text });
+  private sendPaced(next: Waiting): void {
+    const leaving = this.queue.findIndex((q) => q.leaves !== undefined);
+    // Before the topics let go of, unless the server has no room for one more until they are.
+    const room = next.sub === undefined || this.subs.size + this.queue.length - leaving <= LIMITS.subscriptions;
+    if (leaving >= 0 && next.leaves === undefined && room) {
+      this.queue.splice(leaving, 0, next);
+    } else {
+      this.queue.push(next);
+    }
     this.drain();
   }
 
@@ -374,6 +392,15 @@ export class WebSocketTransport implements Transport {
         this.queueTimer = null;
         this.drain();
       }, Math.max(1, 1000 - (now - (this.sentAt[0] ?? now))));
+    }
+    this.tellAsking();
+  }
+
+  private tellAsking(): void {
+    const asking = this.queue.some((q) => q.sub !== undefined);
+    if (asking !== this.asking) {
+      this.asking = asking;
+      this.events?.asking?.(asking);
     }
   }
 
@@ -399,7 +426,14 @@ export class WebSocketTransport implements Transport {
     const text = this.frame(sub);
     if (text !== null) {
       this.subs.add(id);
-      this.sendPaced(text, id);
+      // The server knows a watch by its topic: an unsub of it still waiting would end this one, so it is taken back, and
+      // the sub asks for the newest state again.
+      const key = `${space}\u0000${topic}`;
+      const waiting = this.queue.findIndex((q) => q.leaves === key);
+      if (waiting >= 0) {
+        this.queue.splice(waiting, 1);
+      }
+      this.sendPaced(waiting >= 0 ? { text, sub: id, watched: key } : { text, sub: id });
     }
     return id;
   }
@@ -410,13 +444,16 @@ export class WebSocketTransport implements Transport {
     }
     const waiting = this.queue.findIndex((q) => q.sub === id);
     if (waiting >= 0) {
-      this.queue.splice(waiting, 1);  // never sent: nothing to take back, and nothing spent
-      return;
+      const [never] = this.queue.splice(waiting, 1);
+      if (never?.watched === undefined) {
+        this.tellAsking();
+        return;  // never sent: nothing to take back, and nothing spent
+      }
     }
     const unsub: Unsub = { v: PROTOCOL.major, t: "unsub", space, id, topic };
     const text = this.frame(unsub);
     if (text !== null) {
-      this.sendPaced(text);
+      this.sendPaced({ text, leaves: `${space}\u0000${topic}` });
     }
   }
 
@@ -437,7 +474,7 @@ export class WebSocketTransport implements Transport {
         }
       }, slow ? (this.options.slowAnswerTimeout ?? 95000) : (this.options.answerTimeout ?? 15000));
       this.pending.set(id, { resolve, timer });
-      this.sendPaced(text);
+      this.sendPaced({ text });
     });
   }
 
@@ -500,7 +537,7 @@ export class WebSocketTransport implements Transport {
           }
         });
       });
-      this.sendPaced(text);
+      this.sendPaced({ text });
     });
   }
 

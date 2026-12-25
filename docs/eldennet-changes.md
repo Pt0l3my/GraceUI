@@ -3655,3 +3655,15 @@ ABI and protocol as in §204; nothing to change in your code.
   taken**. Your guides can send a player there before asking for a log: "Open GraceUI › Compatibility in your browser".
 - **GraceUI's part of your soak's growth** (your ESG35) is none that goes on: the harness plays a minute of the same
   rounds and holds GraceUI's blocks to the same number after each (D473). Its Log page fills up to 500 lines at first.
+
+## 210. A page turned to in a hurry (2026-12-25, D474; 0.2.175)
+
+ABI and protocol as in §204; nothing to change in your code.
+
+- **In the browser, the page just opened is asked for first.** The view sends 16 frames a second at most, and a player
+  going quickly from page to page spent them on letting go of the pages left. Your fuller pages (Voice, Logs, Connection)
+  showed it most: up to a second or two empty, with "Nothing to show." meanwhile.
+- **Your space sees a page's topics opened before the last page's are closed**, when that happens. A topic both pages
+  show is not closed and opened again in between.
+- **A picture of a page in your tests** taken right after its opening no longer says "Nothing to show." for data that has
+  not been asked for yet. It still does, after a quarter of a second, for a topic your space never publishes.

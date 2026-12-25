@@ -62,7 +62,7 @@ function harness(options: { status?: number; ticket?: unknown; protocol?: string
   const sockets: FakeSocket[] = [];
   const fetches: { path: string; init: RequestInit }[] = [];
   const ended: Ended[] = [];
-  const got: { [kind: string]: unknown[] } = { welcome: [], state: [], rows: [], error: [] };
+  const got: { [kind: string]: unknown[] } = { welcome: [], state: [], rows: [], error: [], asking: [] };
   const transport = new WebSocketTransport({
     bundle: "0.2.0",
     location: { protocol: options.protocol ?? "http:", host: "127.0.0.1:8642" },
@@ -93,6 +93,7 @@ function harness(options: { status?: number; ticket?: unknown; protocol?: string
     state: (s) => got.state?.push(s),
     rows: (r) => got.rows?.push(r),
     error: (code, space) => got.error?.push(`${space ?? ""}:${code}`),
+    asking: (waiting) => got.asking?.push(waiting),
     ended: (e) => ended.push(e),
   };
   return { transport, sockets, fetches, ended, got, events };
@@ -308,6 +309,120 @@ test("subs and unsubs keep to the same pace, so a page opening many topics loses
     assert.equal(subs.length, 29);
     assert.ok(subs.every((f) => f.t === "sub"));
     assert.deepEqual(subs.map((f) => f.topic), Array.from({ length: 29 }, (_, i) => `topic.${i}`));
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+/** A page of ten topics under the pace: its topics asked for, and all but four of the second's frames spent. */
+async function onAPage(): Promise<{ transport: WebSocketTransport; socket: FakeSocket; ids: number[]; before: number }> {
+  const { transport, socket } = await connected();
+  const ids = Array.from({ length: 12 }, (_, i) => transport.subscribe("demo", `old.${i}`));
+  return { transport, socket, ids, before: socket.sent.length };
+}
+
+test("a page turned to is asked for before the one left is taken leave of, and a command with it (D474)", async () => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  try {
+    const { transport, socket, ids, before } = await onAPage();
+    ids.forEach((id, i) => transport.unsubscribe("demo", id, `old.${i}`));  // more than the second has room for
+    transport.subscribe("demo", "new.a");
+    transport.subscribe("demo", "new.b");
+    void transport.command("demo", "lantern.trim", {});
+    mock.timers.tick(1000);
+    mock.timers.tick(1000);
+    const sent = socket.frames().slice(before).map((f) => `${f.t} ${f.topic ?? f.name}`);
+    const last = Math.max(...["sub new.a", "sub new.b", "cmd lantern.trim"].map((f) => sent.indexOf(f)));
+    assert.deepEqual(sent.filter((f) => !f.startsWith("unsub")), ["sub new.a", "sub new.b", "cmd lantern.trim"]);
+    assert.ok(sent.slice(last + 1).every((f) => f.startsWith("unsub")) && sent.length - last - 1 >= 6, sent.join(", "));
+    assert.equal(sent.filter((f) => f.startsWith("unsub")).length, 12);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a topic both pages show keeps its watch: its unsub, still waiting, is taken back (D474)", async () => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  try {
+    const { transport, socket, ids, before } = await onAPage();
+    ids.forEach((id, i) => transport.unsubscribe("demo", id, `old.${i}`));
+    const again = transport.subscribe("demo", "old.11");  // the server has it: the sub asks for its newest state
+    const dropped = transport.subscribe("demo", "old.10");
+    transport.unsubscribe("demo", dropped, "old.10");  // and this one is let go of after all, before its turn
+    for (let i = 0; i < 3; ++i) {
+      mock.timers.tick(1000);
+    }
+    const sent = socket.frames().slice(before);
+    assert.deepEqual(sent.filter((f) => f.topic === "old.11").map((f) => [f.t, f.id]), [["sub", again]]);
+    assert.deepEqual(sent.filter((f) => f.topic === "old.10").map((f) => f.t), ["unsub"]);
+    assert.equal(sent.filter((f) => f.t === "unsub").length, 11);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a server with no room for one more watch is told of those let go of first (D474)", async () => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  try {
+    const { transport, socket } = await connected();
+    const before = socket.sent.length;
+    const ids = Array.from({ length: LIMITS.subscriptions }, (_, i) => transport.subscribe("demo", `full.${i}`));
+    for (let i = 0; i < 8; ++i) {
+      mock.timers.tick(1000);
+    }
+    assert.equal(socket.frames().slice(before).length, LIMITS.subscriptions);
+    for (let i = 0; i < 16; ++i) {
+      void transport.command("demo", "lantern.trim", {});  // the second's frames are spent: what follows waits
+    }
+    for (let i = 0; i < 5; ++i) {
+      transport.unsubscribe("demo", ids[i] ?? 0, `full.${i}`);
+    }
+    const more = ["one.more", "two.more", "three.more"];
+    for (const topic of more) {
+      transport.subscribe("demo", topic);
+    }
+    for (let i = 0; i < 3; ++i) {
+      mock.timers.tick(1000);
+    }
+    let held = 0;
+    for (const f of socket.frames().slice(before)) {
+      held += f.t === "sub" ? 1 : f.t === "unsub" ? -1 : 0;
+      assert.ok(held <= LIMITS.subscriptions, `${held} watched at ${f.topic}`);
+    }
+    assert.equal(held, LIMITS.subscriptions - 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a page is told while a topic waits to be asked for, and once none does (D474)", async () => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  try {
+    const { transport, socket, got } = await connected();
+    for (let i = 0; i < 12; ++i) {
+      transport.subscribe("demo", `old.${i}`);  // within the pace: nothing to tell
+    }
+    assert.deepEqual(got.asking, []);
+    for (let i = 0; i < 6; ++i) {
+      void transport.command("demo", "lantern.trim", {});  // spends the rest, and two wait: no topic does
+    }
+    assert.deepEqual(got.asking, []);
+    const first = transport.subscribe("demo", "new.a");
+    const second = transport.subscribe("demo", "new.b");
+    assert.deepEqual(got.asking, [true]);
+    transport.unsubscribe("demo", first, "new.a");
+    assert.deepEqual(got.asking, [true]);
+    transport.unsubscribe("demo", second, "new.b");  // the last of them let go of, never sent
+    assert.deepEqual(got.asking, [true, false]);
+    transport.subscribe("demo", "new.c");
+    mock.timers.tick(1000);
+    assert.deepEqual(got.asking, [true, false, true, false]);
+    assert.equal(socket.frames().filter((f) => f.topic === "new.c").length, 1);
+    for (let i = 0; i < 20; ++i) {
+      transport.subscribe("demo", `more.${i}`);
+    }
+    transport.close();  // and none once it has ended
+    assert.deepEqual(got.asking, [true, false, true, false, true, false]);
   } finally {
     mock.timers.reset();
   }

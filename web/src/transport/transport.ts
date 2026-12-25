@@ -34,6 +34,9 @@ export interface TransportEvents {
   /** A protocol-level error not tied to a command (§6.7). */
   error(code: ErrorCode, space?: string): void;
   ended(ended: Ended): void;
+  /** A topic asked for waits for its turn at the protocol's pace (true), or none does any more (false): what a page says
+   * of a topic it has not been able to ask for would not be true yet (D474). Never told by a transport with no pace. */
+  asking?(waiting: boolean): void;
 }
 
 export interface Transport {

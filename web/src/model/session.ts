@@ -128,6 +128,8 @@ export class Session {
   readonly route = signal<Route | null>(null);
   /** Counts the commands this view has sent: Live updates holds nothing for 3 s after one (D252). */
   readonly sent = signal(0);
+  /** Whether a topic this view shows is still to be asked for, at the protocol's pace (D474). */
+  readonly asking = signal(false);
   readonly edits = signal<ReadonlyMap<string, Edit>>(new Map());
   readonly refusals = signal<ReadonlyMap<string, string>>(new Map());
   readonly focusRequest = signal<FocusRequest | null>(null);
@@ -176,7 +178,13 @@ export class Session {
       rows: (r) => this.onRows(r),
       error: (code, space) => this.onError(code, space),
       ended: (e) => this.onEnded(transport, e),
+      asking: (waiting) => {
+        if (transport === this.transport) {
+          this.asking.value = waiting;
+        }
+      },
     };
+    this.asking.value = false;
     return transport.connect(events);
   }
 

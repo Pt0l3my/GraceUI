@@ -2154,6 +2154,39 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("nor of what it has yet to ask for, when pages are turned faster than the pace lets it ask (D474)", async () => {
+    const { page, close } = await fresh([space("graceui"), space("demo")]);
+    try {
+      await page.evaluate(() => {
+        const w = window as unknown as { __said: number; __asking: number };
+        w.__said = 0;
+        w.__asking = 0;  // the longest the page waited with a topic to ask for, in ms
+        let since = 0;
+        const look = (now: number) => {
+          w.__said += [...document.querySelectorAll("main .empty__line")].filter((e) =>
+            getComputedStyle(e).visibility === "visible" && /Nothing to show/.test(e.textContent!)).length;
+          since = document.documentElement.hasAttribute("data-asking") ? since || now : 0;
+          w.__asking = Math.max(w.__asking, since ? now - since : 0);
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      const waited = () => page.evaluate(() => (window as unknown as { __asking: number }).__asking);
+      const pages = [["records", "demo.log"], ["lanterns", "demo.keepers"], ["lanterns", "demo.overview"]] as const;
+      for (let i = 0; i < 12 && await waited() < 400; ++i) {
+        await openFromRail(page, ...pages[i % 3]!);
+        await page.waitForTimeout(i > 2 && await page.locator("[data-asking]").count() > 0 ? 500 : 0);
+      }
+      assert.ok(await waited() >= 400, "a page was turned to with the second's frames spent, and waited to ask");
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator("main .tiles").waitFor();
+      assert.equal(await page.locator("[data-asking]").count(), 0);
+      assert.equal(await page.evaluate(() => (window as unknown as { __said: number }).__said), 0);
+    } finally {
+      await close();
+    }
+  });
+
   test("tiles as wide as each other, as many a row as fit, and a line each on a phone; a figure and its unit never " +
        "broken (D433, D454)", async () => {
     const demo = space("demo");
