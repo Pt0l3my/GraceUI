@@ -3622,3 +3622,13 @@ ABI and protocol as in §204; nothing asked of your colours.
   at the very most.
 - **`graceui.log`** says "the game's swap chain was seen as it was made: … its colour space is followed from there", and
   "bound a Direct3D 12 swap chain: … the game's picture: SDR" or "HDR10".
+
+## 207. The game's end, and grace-dev --reach (2026-12-25, D469, D470; 0.2.172)
+
+ABI and protocol as in §204; nothing to change in your code.
+
+- **`graceui.dll` leaves the C++ runtime out as the process ends** (your ESG33): with a thread opening files, 35 of 40
+  processes in our harness ended with 0xC0000409 before, none after. An unload of the DLL alone goes through the runtime
+  as before.
+- **`grace-dev --reach`** no longer reads freed memory (your ESG32): a copied `PageView` shares the pages of the view it
+  was made from. It can go back into your page tests.
