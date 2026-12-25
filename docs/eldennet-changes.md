@@ -3632,3 +3632,15 @@ ABI and protocol as in §204; nothing to change in your code.
   as before.
 - **`grace-dev --reach`** no longer reads freed memory (your ESG32): a copied `PageView` shares the pages of the view it
   was made from. It can go back into your page tests.
+
+## 208. The colours beside ERSS (2026-12-25, D471; 0.2.173)
+
+ABI and protocol as in §204; nothing to change in your code.
+
+- **Beside a mod in `D3D12CreateDevice`** the first swap chain made, and any made before GraceUI's `SetColorSpace1` hook
+  was in, counted as "not known", and Automatic went by the display: with the game in SDR on a display in HDR, faded
+  colours again. 0.2.171 and 0.2.172 have this fault beside ERSS, and are right without it.
+- **0.2.173 holds the call that makes the first swap chain** until the hook is in: some milliseconds, a second at the
+  very most, once in a start.
+- **`graceui.log`** then says "the game's picture: SDR" or "HDR10" beside such a mod too, in the line "bound a Direct3D
+  12 swap chain". "not known" remains for a swap chain older than GraceUI.
