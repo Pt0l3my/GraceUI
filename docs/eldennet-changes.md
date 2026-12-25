@@ -3683,3 +3683,5 @@ ABI and protocol as in §204; nothing to change in your code.
   page as it is scrolled.
 - **A long path in a section's words** (`%APPDATA%\EldenNet\voices`, on Text-to-speech) no longer makes the page scroll
   sideways on a narrow phone: it breaks where the line ends.
+- **Table rows of two lines have room** over and under their words in the browser, and a time such as "41 h 12 min"
+  stays on one line (D478). Your Events in half a screen, beside the game, showed both.

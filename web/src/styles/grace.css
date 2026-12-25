@@ -2599,9 +2599,16 @@ ol.doc__list {
 }
 
 .table td {
+  box-sizing: border-box;
   height: var(--size-row);
+  padding-block: var(--space-4);  /* a row's least height holds one line and this; two lines keep it too (D478) */
   border-bottom: var(--size-edge-width) solid var(--rule);
   color: var(--ink-body);
+}
+
+/* A control has its own air: it takes the row's height alone. */
+.table td:is(.table__mark, .table__switch, .table__actions, .table__secret) {
+  padding-block: 0;
 }
 
 /* Table rows: compact (§3.6, D290), GraceUI's ui.menu.table_rows, for every space's tables. */

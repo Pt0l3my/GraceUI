@@ -4760,6 +4760,40 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a table's row of two lines has room over and under them, one of one line its least height; a time is never " +
+       "broken (D478)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const topics = structuredClone(demo.topics) as { [topic: string]: JsonObject };
+    const columns = [["when", "Watch"], ["who", "Keeper"], ["what", "What came"], ["kind", "Kind"], ["knows", "Who else knows"]]
+      .map(([id, label]) => ({ id: id!, label: label! }));
+    topics["lantern.keepers"] = { columns, rows: [
+      { id: "a", when: "41 h 12 min", who: "Wren Halloway of the Causeway", what: "Carried the lamp down the north stair",
+        kind: "Storms and lamps that failed", knows: "Orla Venn and Pell Harrow" },
+      { id: "b", when: "7 min", who: "Orla", what: "Slept", kind: "Rest", knows: "" },
+    ] };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }], { width: 900, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const rows = await page.locator("main .table tbody > tr:not(.table__drawer)").evaluateAll((all) => all.map((row) =>
+        [...row.querySelectorAll("td:not(.table__actions)")].filter((td) => (td.textContent ?? "") !== "").map((td) => {
+          const range = document.createRange();
+          range.selectNodeContents(td);
+          const [cell, words] = [td.getBoundingClientRect(), range.getBoundingClientRect()];
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          return { words: td.textContent, lines, over: words.top - cell.top, under: cell.bottom - words.bottom,
+                   row: (td as HTMLElement).offsetHeight };
+        })));
+      const [two, one] = [rows[0]!, rows[1]!];
+      assert.equal(two.find((c) => c.words === "41 h 12 min")!.lines, 1);
+      assert.ok(two.some((c) => c.lines >= 2), JSON.stringify(two));
+      assert.ok(two.every((c) => c.over >= 3.5 && c.under >= 3.5), JSON.stringify(two));
+      assert.ok(one.every((c) => c.lines === 1 && c.row === 36), JSON.stringify(one));  // compact rows' least height
+    } finally {
+      await close();
+    }
+  });
+
   test("a word longer than its line breaks, and never widens the page (D477)", async () => {
     const spaces = builtinSpaces();
     const demo = spaces.find((s) => s.pages.space === "demo")!;

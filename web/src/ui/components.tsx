@@ -383,11 +383,13 @@ function tallRow(table: HTMLTableElement): boolean {
   return [...table.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")].some((row) => row.offsetHeight > two);
 }
 
-/** Words so short, "41 min" or "Line 12", that breaking them saves nothing: never on two lines (D455). */
+/** Words so short, "41 min" or "Line 12", that breaking them saves nothing: never on two lines (D455). Nor a time or a
+ * date, "41 h 12 min", which reads as one thing (D478). */
 const SHORT_WORDS = 8;
+const TIME = /^\d[\d.,:]*( ?[A-Za-z]{1,3}\.?)?( \d[\d.,:]*( ?[A-Za-z]{1,3}\.?)?){0,2}$/;
 function shortWords(value: Json | undefined): boolean {
   const words = text(value);
-  return words !== null && words !== "" && words.length <= SHORT_WORDS;
+  return words !== null && words !== "" && (words.length <= SHORT_WORDS || (words.length <= 12 && TIME.test(words)));
 }
 
 /** A cell's words, with the dot before them, the colour and the chip its column asks for (D360, D400). In a table's
