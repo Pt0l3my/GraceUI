@@ -76,6 +76,7 @@ std::string_view usage() noexcept {
          "  grace-dev --structure SPACE [--increment X.Y] [--space-dir DIR]...\n"
          "  grace-dev --cut-words SPACE --fonts DIR [--size WxH] [--scale S] [--plain-text] [--increment X.Y]\n"
          "            [--space-dir DIR]...\n"
+         "  grace-dev --reach SPACE --fonts DIR [--cut-words' other options]\n"
          "\n"
          "  --space ID         a built-in space: graceui or demo (with none given, both)\n"
          "  --space-dir DIR    an author's space: pages.json, settings.json, and topics.json and scenario.json if any\n"
@@ -96,8 +97,10 @@ std::string_view usage() noexcept {
          "\n"
          "  --cut-words SPACE  list the words the game's menu cuts short on every page of a space, its fixtures\n"
          "                     published, and exit: page, room/whole width in pixels, words; 1 if there are any\n"
-         "  --fonts DIR        for --cut-words: GraceUI's fonts folder, for its faces' true widths\n"
-         "  --plain-text       for --cut-words: with GraceUI's Plain text on (ui.plain_text)\n"
+         "  --reach SPACE      list the stops of a space's pages that the directions and Enter alone cannot come to\n"
+         "                     in the game's menu, its fixtures published, and exit: page, stop, label; 1 if any\n"
+         "  --fonts DIR        for --cut-words and --reach: GraceUI's fonts folder, for its faces' true widths\n"
+         "  --plain-text       for --cut-words and --reach: with GraceUI's Plain text on (ui.plain_text)\n"
          "\n"
          "Stop it with Ctrl+C. It never prints a setting's value, a cookie or a ticket.\n";
 }
@@ -206,6 +209,12 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       }
       out.mode = Cli::Mode::cut_words;
       out.dump_space = args[++i];
+    } else if (flag == "--reach") {
+      if (!value()) {
+        return false;
+      }
+      out.mode = Cli::Mode::reach;
+      out.dump_space = args[++i];
     } else if (flag == "--fonts") {
       if (!value()) {
         return false;
@@ -255,13 +264,14 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       return false;
     }
   }
-  if (out.mode == Cli::Mode::cut_words) {
+  if (out.mode == Cli::Mode::cut_words || out.mode == Cli::Mode::reach) {
+    const std::string mode = out.mode == Cli::Mode::reach ? "--reach" : "--cut-words";
     if (serving_only || themed) {
-      why = "--cut-words takes --fonts, --size, --scale, --plain-text, --increment and --space-dir alone";
+      why = mode + " takes --fonts, --size, --scale, --plain-text, --increment and --space-dir alone";
       return false;
     }
     if (out.cut.fonts.empty()) {
-      why = "--cut-words needs --fonts DIR, GraceUI's fonts folder";
+      why = mode + " needs --fonts DIR, GraceUI's fonts folder";
       return false;
     }
     if (sized) {
@@ -273,7 +283,7 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
     return true;
   }
   if (cut_only) {
-    why = "--fonts and --plain-text are for --cut-words";
+    why = "--fonts and --plain-text are for --cut-words and --reach";
     return false;
   }
   if (out.mode == Cli::Mode::structure) {
@@ -293,7 +303,7 @@ bool parse_cli(const std::vector<std::string>& args, Cli& out, std::string& why)
       return false;
     }
   } else if (dump_only) {
-    why = "--size, --scale and --theme are for --dump (--size and --scale for --cut-words too)";
+    why = "--size, --scale and --theme are for --dump (--size and --scale for --cut-words and --reach too)";
     return false;
   }
   return true;

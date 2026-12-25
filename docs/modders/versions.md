@@ -107,9 +107,9 @@ commit, which says why (D132).
 | Dear ImGui's core at 1.93.0, if it draws with a Dear ImGui of its own | A Dear ImGui backend, renderer or platform (D76) |
 | Its own faces: OFL, each with its licence file (below) | A font not from its publisher: a game's font, or one taken out of another mod (§3.4, §3.17) |
 
-The functions GraceUI hooks, which no mod hooks (D102): the swap chain's `Present`, `Present1`, `ResizeBuffers` and
-`ResizeBuffers1`, the command queue's `ExecuteCommandLists`, the game's window procedure, DirectInput's
-`GetDeviceState` and XInput's `XInputGetState`. Beside a mod that stands in `D3D12CreateDevice`, an upscaler or a frame
+The functions GraceUI hooks, which no mod hooks (D102): the swap chain's `Present`, `Present1`, `ResizeBuffers`,
+`ResizeBuffers1` and `SetColorSpace1`, the command queue's `ExecuteCommandLists`, the game's window procedure,
+DirectInput's `GetDeviceState` and XInput's `XInputGetState`. Beside a mod that stands in `D3D12CreateDevice`, an upscaler or a frame
 generator, also the DXGI factory's `CreateSwapChain` and `CreateSwapChainForHwnd` (D457): GraceUI then makes no Direct3D
 device of its own and draws once the game has made its swap chain, so start GraceUI as early as your mod is loaded.
 

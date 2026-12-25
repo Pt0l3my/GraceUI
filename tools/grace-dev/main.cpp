@@ -18,6 +18,7 @@
 #include "grace/view/structure.h"
 #include "host.h"
 #include "json_text.h"
+#include "reach.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -125,6 +126,23 @@ int run_cut_words(const grace::dev::Cli& cli) {
   return result.cut.empty() ? 0 : 1;
 }
 
+// The stops a player without a mouse cannot come to on a space's pages (D462). 1 if there are any.
+int run_reach(const grace::dev::Cli& cli) {
+  grace::dev::SpaceData space;
+  std::string why;
+  if (!named_space(cli, space, why)) {
+    return failed("--reach: " + why);
+  }
+  grace::dev::ReachResult result;
+  if (!grace::dev::reach(space, cli.cut, result, why)) {
+    return failed("--reach: " + why);
+  }
+  const std::string text = grace::dev::reach_text(space, cli.cut, result);
+  std::fwrite(text.data(), 1, text.size(), stdout);
+  std::fflush(stdout);
+  return result.unreached.empty() && result.sends.empty() ? 0 : 1;
+}
+
 #ifdef _WIN32
 std::atomic<bool> g_stop{false};
 
@@ -193,6 +211,9 @@ int run(const std::vector<std::string>& args) {
   }
   if (cli.mode == grace::dev::Cli::Mode::cut_words) {
     return run_cut_words(cli);
+  }
+  if (cli.mode == grace::dev::Cli::Mode::reach) {
+    return run_reach(cli);
   }
   if (cli.mode == grace::dev::Cli::Mode::structure) {
     return run_structure(cli);

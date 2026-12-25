@@ -6773,8 +6773,8 @@ bool PageView::repeat_acts(const Input& in) {
   }
   const Focus& f = focus_[page_focus_];
   if (const protocol::PageMaster* m = master(); m != nullptr) {
-    // Master and detail (D215): ↑ ↓ along the list, but not up from its first row to its filter bar, nor down into it
-    // from the stop above, nor from the detail's first stop back to the chosen row; → from a row goes into the detail.
+    // Master and detail (D215): ↑ ↓ along the list, but not up from its first row to the stop above, nor down into it
+    // from there, nor from the detail's first stop back to the chosen row; → from a row goes into the detail.
     const auto of_list = [&](const Focus& one) { return of_master_list(*m, one); };
     std::size_t first = focus_.size();
     std::size_t last = 0;
@@ -7397,9 +7397,8 @@ Action PageView::input_body(const Input& in) {
     if (of_list(f) && (in.key == Key::up || in.key == Key::down)) {
       if (in.key == Key::up && page_focus_ > first) {
         --page_focus_;
-      } else if (in.key == Key::up && page_focus_ == first && first > 0 &&
-                 focus_[first - 1].kind == FocusKind::filter) {
-        --page_focus_;  // up from the first row to the list's filter bar (D250)
+      } else if (in.key == Key::up && page_focus_ == first && first > 0) {
+        --page_focus_;  // up from the first row to what stands above it: the filter bar (D250), the page's actions (D461)
       } else if (in.key == Key::down && page_focus_ < last) {
         ++page_focus_;
       }

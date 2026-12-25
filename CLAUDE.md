@@ -150,9 +150,9 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
     that fails its check is refused (D76); a failed connect leaves the consumer headless with a log line, and EldenNet's
     launcher checks GraceUI before start (D88) (the ABI, handshake and draw-list tests).
 16. **GraceUI's functions have one owner.** `grace-host` in `graceui.dll` is the only code holding MinHook or hooking
-    the functions GraceUI hooks: the swap chain's `Present`, `Present1`, `ResizeBuffers` and `ResizeBuffers1`, the
-    command queue's `ExecuteCommandLists`, the game's window procedure, DirectInput's `GetDeviceState` and XInput's
-    `XInputGetState`, and, beside a mod that stands in `D3D12CreateDevice` alone, the DXGI factory's `CreateSwapChain` and
+    the functions GraceUI hooks: the swap chain's `Present`, `Present1`, `ResizeBuffers`, `ResizeBuffers1` and
+    `SetColorSpace1` (G51, D463: listened to alone), the command queue's `ExecuteCommandLists`, the game's window
+    procedure, DirectInput's `GetDeviceState` and XInput's `XInputGetState`, and, beside a mod that stands in `D3D12CreateDevice` alone, the DXGI factory's `CreateSwapChain` and
     `CreateSwapChainForHwnd` (G50, D457), a list GraceUI publishes (D102). No consumer links a hook library, hooks one
     of those functions or hands GraceUI an ImGui context; EldenNet's own hooks on other functions follow its R12 (EldenNet O65); the pure
     modules take no Win32 (G15 (a); CI checks the module graph, `graceui.dll`'s imports against a reviewed allowlist,

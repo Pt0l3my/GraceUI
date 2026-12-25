@@ -15,6 +15,9 @@ namespace grace::view {
 enum class BufferFormat : std::uint8_t { rgba8, rgb10a2, rgba16f, other };
 // The colour space of the display the swap chain is on, as its output reports it.
 enum class DisplaySpace : std::uint8_t { sdr, hdr10, unknown };
+// How the game says its own picture is encoded, by the swap chain's SetColorSpace1 (G51, D463): in SDR also where it has
+// never said, which is DXGI's rule; unknown where GraceUI may have missed its word.
+enum class GameSpace : std::uint8_t { unknown, sdr, hdr10 };
 // ui.hdr: auto, off or on.
 enum class HdrSetting : std::uint8_t { automatic, off, on };
 // ui.menu.backdrop: auto (opaque in HDR), dim or opaque (D26).
@@ -33,13 +36,16 @@ struct HdrChoice {
   bool hdr = false;                // the frame is drawn in HDR (the backdrop's auto, the Menu page's word)
 };
 
-// The path for a buffer's format on a display, under ui.hdr and ui.paper_white_nits:
+// The path for a buffer's format on a display, under ui.hdr and ui.paper_white_nits, for a game's picture in `game`:
 // - a 16-bit float buffer holds linear light whatever the setting (scRGB): at paper white in HDR (the display in HDR on
 //   auto, or ui.hdr on), else at sRGB's own 80 nits, so that it looks as it does in SDR: an SDR display clips scRGB
 //   above 1.0 (D324);
-// - a 10-bit buffer is HDR10 when the display is in HDR (auto) or ui.hdr is on, and otherwise SDR, drawn into directly;
+// - a 10-bit buffer holds either: on auto it is what the game says it is, whatever the display, for Windows shows an SDR
+//   picture right on a display in HDR (D463), and with no word of the game's HDR10 when the display is in HDR; with
+//   ui.hdr on it is HDR10; and otherwise SDR, drawn into directly;
 // - an 8-bit buffer, or one of any other format, is drawn into directly.
-HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, HdrSetting setting, float paper_white) noexcept;
+HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, GameSpace game, HdrSetting setting,
+                     float paper_white) noexcept;
 
 // ui.paper_white_nits held to 80–400; a value that is not a number is the default.
 float clamp_paper_white(float nits) noexcept;

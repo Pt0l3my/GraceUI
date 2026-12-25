@@ -3,7 +3,7 @@
 #include <windows.h>
 
 #include <d3d12.h>
-#include <dxgi1_4.h>
+#include <dxgi1_6.h>
 #include <stddef.h>
 
 #include "vtable_places.h"
@@ -26,6 +26,8 @@ const VtablePlaces kVtablePlaces = {
     PLACE(ID3D12CommandQueueVtbl, GetDevice),
     PLACE(ID3D12CommandQueueVtbl, ExecuteCommandLists),
     PLACE(ID3D12ResourceVtbl, GetDevice),
+    PLACE(IDXGIOutput6Vtbl, GetDesc1),
+    PLACE(IDXGISwapChain3Vtbl, SetColorSpace1),
     PLACE(ID3D12DeviceVtbl, CreateCommandList),
     PLACE(ID3D12DeviceVtbl, CreateCommittedResource),
     PLACE(ID3D12DeviceVtbl, CreateFence),

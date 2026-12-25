@@ -12,6 +12,7 @@ typedef struct VtablePlaces {
   unsigned chain_present, chain_present1, chain_get_buffer, chain_get_desc, chain_get_desc1, chain_resize_buffers,
       chain_resize_buffers1, chain_index;
   unsigned queue_get_device, queue_execute, resource_get_device;
+  unsigned output_get_desc1, chain_set_color_space1;
   unsigned device_create_command_list, device_create_committed_resource, device_create_fence, device_create_heap;
 } VtablePlaces;
 

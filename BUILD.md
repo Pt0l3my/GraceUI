@@ -571,7 +571,8 @@ for good ("anti-cheat-asked-again", "anti-cheat-unknown", D401); two example mod
 found before the game's ("decoy-window"), a mod that stands in `D3D12CreateDevice`, before the game's swap chain is made,
 after it and with a second queue ("beside-mod", "beside-mod-late", "beside-mod-queues", D457), beside a frame generator whose own swap chain is the
 one shown ("beside-generator", "beside-generator-factory", "beside-generator-under", "beside-generator-told",
-"beside-generator-hidden", "hdr-generator", D459), the shared atlas running out of room ("atlas-full"), a request made while
+"beside-generator-hidden", "hdr-generator", D459), the game's picture in SDR or HDR10 by its own word, on a display in
+HDR ("game-space", "game-space-generator", D463), the shared atlas running out of room ("atlas-full"), a request made while
 the first is still running ("slow-first"), a second copy with a long name ("long-name") and the game moving to a new
 device ("device-change"); a mod of EldenNet's kind beside a second copy, each way round ("copy-beside-mod", "copy-beside-mod-reversed",
 D240); the menu by pad alone ("menu-pad", D242); and GraceUI's folder against its `graceui.toml`, from copies of the

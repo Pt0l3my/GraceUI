@@ -159,6 +159,7 @@ first showed (`grace-view`'s `structure_dump`, `structure.h`). The browser view'
 ```sh
 build-linux/bin/grace-dev --cut-words tidepool --space-dir path/to/tidepool --increment 0.3 --fonts path/to/GraceUI/fonts
 build-linux/bin/grace-dev --cut-words demo --fonts build-linux/bin/fonts --size 1280x800 --scale 1.35 --plain-text
+build-linux/bin/grace-dev --reach demo --fonts build-linux/bin/fonts
 ```
 
 `--cut-words SPACE` lists the words the in-game menu cuts short (D380): every page and tab laid out at `--size` (1920x1080
@@ -167,6 +168,13 @@ true widths of GraceUI's own faces, read from the fonts folder `--fonts` names. 
 room is a line: its page, the room and the whole width in pixels, and the words; a last line counts them. A master list's
 second line is left out, as it sums up what the detail beside it shows. It exits with 0 if there are none, 1 if there are
 any and 2 for a bad argument. `--plain-text` measures with GraceUI's Plain text on.
+
+`--reach SPACE`, with `--cut-words`' other options, lists the stops of a space's pages that a player without a mouse
+cannot come to (D462): every page and tab is laid out as above, and from where it opens each of the four directions is
+pressed from every stop they lead to, while the structure's walk opens each folded part with Enter. A stop neither
+focuses is a line: its page, its name as `--structure` has it, and its label; so is a stop where ↑ or ↓ alone sent the
+space a command. The rail's and the top bar's stops are left out, and so are B, the tab keys and held keys. It exits as
+`--cut-words` does.
 
 The C mock of the ABI and a consumer played over it come later, with the ABI's protocol slots (D169).
 
