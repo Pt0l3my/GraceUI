@@ -50,7 +50,7 @@ namespace grace::host::hooks {
 namespace {
 
 // ---- The one table (D102, D120): every hook GraceUI installs is an entry of it, named from D102's published list
-// (tools/check_safety.py reads these names): the render half's five, whose order is hooks_vtable.h's
+// (tools/check_safety.py reads these names): the render half's five that draw, whose order is hooks_vtable.h's
 // (GRACE_HOST_HOOK_*), then the input half's. The window procedure's is a filter, not a MinHook hook (D125), made once
 // after the others are enabled.
 enum class HookName : int {
@@ -64,12 +64,14 @@ enum class HookName : int {
   xinput_get_state = 7,
   create_swap_chain = 8,           // these two beside a mod that stands in D3D12CreateDevice alone (G50, D457)
   create_swap_chain_for_hwnd = 9,
+  set_color_space1 = 10,           // the game's word on how its picture is encoded: listened to, never changed (G51)
 };
 constexpr const char* kHookNames[] = {"IDXGISwapChain::Present", "IDXGISwapChain1::Present1",
                                       "IDXGISwapChain::ResizeBuffers", "IDXGISwapChain3::ResizeBuffers1",
                                       "ID3D12CommandQueue::ExecuteCommandLists", "the game's window procedure",
                                       "IDirectInputDevice8::GetDeviceState", "XInputGetState",
-                                      "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd"};
+                                      "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd",
+                                      "IDXGISwapChain3::SetColorSpace1"};
 
 constexpr int kRenderHooks = GRACE_HOST_RENDER_HOOKS;
 constexpr int kFactoryHooks = 2 * GRACE_HOST_FACTORY_HOOKS;  // DXGI's own two, then a mod's before them (D459)
@@ -103,6 +105,9 @@ constinit Present1Fn g_present1 = nullptr;
 constinit ResizeBuffersFn g_resize_buffers = nullptr;
 constinit ResizeBuffers1Fn g_resize_buffers1 = nullptr;
 constinit ExecuteCommandListsFn g_execute_command_lists = nullptr;
+
+using SetColorSpace1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE);
+constinit SetColorSpace1Fn g_set_color_space1 = nullptr;
 
 using CreateSwapChainFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*,
                                                       IDXGISwapChain**);
@@ -559,6 +564,45 @@ void drop_held_queues() noexcept {
   g_candidate.store(nullptr, std::memory_order_release);
 }
 
+// ---- How the game's picture is encoded (G51, D463). DXGI has no function that says it; the game's own call does, and a
+// swap chain for which none was made is in SDR. The word is kept on the swap chain itself, as private data, so that it
+// ends with it: 0 for one watched from its making, else the colour space named, plus one.
+
+// {2f0c7a51-6d38-4e9b-8c14-a7e35b90d162}: GraceUI's own private-data id.
+constexpr GUID kColourId = {0x2f0c7a51, 0x6d38, 0x4e9b, {0x8c, 0x14, 0xa7, 0xe3, 0x5b, 0x90, 0xd1, 0x62}};
+constinit std::atomic<bool> g_colour_live{false};   // the hook is in: no call is missed from here on
+constinit std::atomic<bool> g_colour_said{false};   // a call since the last look
+constinit std::atomic<ULONGLONG> g_colour_since{0};  // when the hook went in
+
+void keep_colour(IDXGISwapChain* chain, std::uint32_t word) noexcept {
+  chain->SetPrivateData(kColourId, sizeof word, &word);
+}
+
+// A swap chain first seen at its first Present: watched from its making if nothing was presented on it before and the
+// hook has been in for longer than a game takes from making a swap chain to its first frame (EST; the owner's: 2 s).
+void watch_colour(IDXGISwapChain* chain) noexcept {
+  constexpr ULONGLONG kMadeToShown = 3'000;  // ms
+  std::uint32_t word = 0;
+  UINT size = sizeof word;
+  if (!g_colour_live.load(std::memory_order_acquire) || SUCCEEDED(chain->GetPrivateData(kColourId, &size, &word))) {
+    return;
+  }
+  UINT presented = 0;
+  if (GetTickCount64() - g_colour_since.load(std::memory_order_relaxed) >= kMadeToShown &&
+      SUCCEEDED(chain->GetLastPresentCount(&presented)) && presented == 0) {
+    keep_colour(chain, 0);
+  }
+}
+
+HRESULT STDMETHODCALLTYPE set_color_space1_detour(IDXGISwapChain3* chain, DXGI_COLOR_SPACE_TYPE space) noexcept {
+  const HRESULT set = g_set_color_space1(chain, space);
+  if (SUCCEEDED(set)) {
+    keep_colour(chain, static_cast<std::uint32_t>(space) + 1);
+    g_colour_said.store(true, std::memory_order_release);
+  }
+  return set;
+}
+
 // ---- Classifying a swap chain at its first Present.
 
 bool window_of_this_process(HWND window) noexcept {
@@ -630,6 +674,7 @@ SwapChainTag* classify(IDXGISwapChain* chain) {
     device->Release();
     return pass_through(tag, chain, "not on a window of this process");
   }
+  watch_colour(chain);
   if (!tag->attach(chain, TagKind::bound)) {
     device->Release();
     if (!g_told_tag_refused) {
@@ -639,7 +684,7 @@ SwapChainTag* classify(IDXGISwapChain* chain) {
     return nullptr;
   }
   g_bound_tag = tag;
-  draw::bind(chain3, device, desc, window);
+  draw::bind(chain3, device, desc, window);  // which reads the game's colour space (game_space)
   state::reach_frame_step(2);  // D230
   want_window(window);
   return tag;
@@ -899,6 +944,9 @@ void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, s
     keep_made(chain, queue, before);
     queue->Release();  // keep_made took its own reference
   }
+  if (g_colour_live.load(std::memory_order_acquire) && dxgi::dxgis_own(chain)) {
+    keep_colour(chain, 0);  // no one has it yet: every word on it will be heard
+  }
   if (slot < kMadeKept) {
     Made& made = g_made[slot];
     made.caller = caller;
@@ -1038,11 +1086,10 @@ HWND wait_for_game_window() noexcept {
   return nullptr;
 }
 
-// MinHook, started once; every hook of `table` made, or none left (and why said).
-bool make_hooks(const Hook* table, int count) noexcept {
+// MinHook, started once; every hook of `table` made, answered with null, or none left, with why.
+const char* make_hooks(const Hook* table, int count) noexcept {
   if (const MH_STATUS started = MH_Initialize(); started != MH_OK && started != MH_ERROR_ALREADY_INITIALIZED) {
-    give_up("MinHook could not start");
-    return false;
+    return "MinHook could not start";
   }
   int created = 0;
   for (; created < count; ++created) {
@@ -1056,27 +1103,55 @@ bool make_hooks(const Hook* table, int count) noexcept {
     for (int i = 0; i < created; ++i) {
       MH_RemoveHook(table[i].target);
     }
-    give_up("not every hook could be created");
-    return false;
+    return "not every hook could be created";
   }
   // All at once, with the process's other threads held still by MinHook while their code is patched. Never undone.
-  if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
-    give_up("MinHook could not enable the hooks");
-    return false;
-  }
-  return true;
+  return MH_EnableHook(MH_ALL_HOOKS) == MH_OK ? nullptr : "MinHook could not enable the hooks";
 }
 
 constinit Hook g_factory[kFactoryHooks] = {};  // the factory's, once made: listed with the rest at the install
+constinit Hook g_colour = {};                  // SetColorSpace1's likewise, made before the rest
+
+// SetColorSpace1's hook, by itself and first: beside a frame generator the swap chain shown is made, and its colour
+// space named, within a tenth of a second of the first one (D463). Without it the colours go by the display, as before,
+// so a refusal ends nothing.
+void hook_colour(const grace_host_fn (&render)[kRenderHooks]) noexcept {
+  const grace_host_fn function = render[GRACE_HOST_HOOK_SET_COLOR_SPACE1];
+  int same = 0;
+  for (const grace_host_fn other : render) {
+    same += other == function ? 1 : 0;
+  }
+  if (function == nullptr || same != 1) {
+    log_line("SetColorSpace1 is not hooked: it is no function of its own here");
+    return;
+  }
+  // SAFETY: as in install(): the detour has its target's exact signature, and the target is the runtime's.
+  const Hook hook = {HookName::set_color_space1, reinterpret_cast<void*>(function),
+                     reinterpret_cast<void*>(&set_color_space1_detour), reinterpret_cast<void**>(&g_set_color_space1),
+                     nullptr};
+  hooks_input::pin_module_of(hook.target);
+  lead::tell(name_of(hook.name), lead::of(hook.target));
+  if (const char* const why = make_hooks(&hook, 1)) {
+    log_line("%s: on Automatic, HDR goes by the display", why);
+    return;
+  }
+  g_colour_since.store(GetTickCount64(), std::memory_order_relaxed);
+  g_colour_live.store(true, std::memory_order_release);
+  g_colour = hook;
+}
 
 void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Targets& input_targets,
              HWND window) noexcept {
   if (state::hook_install_runs.fetch_add(1, std::memory_order_acq_rel) != 0) {
     return;  // once per process: D72's mutex lets one copy here, and this guard lets it here once
   }
+  if (g_colour.target == nullptr) {
+    hook_colour(render);
+  }
+  constexpr int kDrawHooks = kRenderHooks - 1;  // without SetColorSpace1's, made by itself just now
   // SAFETY: each detour has its target's exact signature; MinHook stores each trampoline in the matching original, a
   // function-pointer variable of the right type.
-  const Hook render_hooks[kRenderHooks] = {
+  const Hook render_hooks[kDrawHooks] = {
       {HookName::present, nullptr, reinterpret_cast<void*>(&present_detour), reinterpret_cast<void**>(&g_present),
        nullptr},
       {HookName::present1, nullptr, reinterpret_cast<void*>(&present1_detour), reinterpret_cast<void**>(&g_present1),
@@ -1089,7 +1164,7 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
        reinterpret_cast<void**>(&g_execute_command_lists), nullptr}};
   Hook table[kMaxHooks] = {};
   int count = 0;
-  for (int i = 0; i < kRenderHooks; ++i) {
+  for (int i = 0; i < kDrawHooks; ++i) {
     if (render[i] == nullptr) {
       give_up("a hook target was not found");
       return;
@@ -1137,7 +1212,8 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
       }
     }
   }
-  if (!make_hooks(table, count)) {
+  if (const char* const why = make_hooks(table, count)) {
+    give_up(why);
     return;
   }
   std::uint32_t dinput_hooks = 0;
@@ -1154,6 +1230,10 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
       ++factory_hooks;
     }
   }
+  const int colour = g_colour.target != nullptr ? 1 : 0;
+  if (colour != 0) {
+    g_installed[count++] = g_colour;
+  }
   // The filter on the game's window procedure, once (D125). Without it the render half still runs, but no holder can
   // have input (the input half answers not_now).
   const bool filtered = hooks_input::filter_window(window);
@@ -1161,7 +1241,7 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
     g_installed[count++] = Hook{HookName::window_procedure, nullptr, nullptr, nullptr, nullptr};
   }
   g_installed_count.store(count, std::memory_order_release);
-  state::render_hooks.store(kRenderHooks, std::memory_order_relaxed);
+  state::render_hooks.store(static_cast<std::uint32_t>(kDrawHooks + colour), std::memory_order_relaxed);
   state::dinput_hooks.store(dinput_hooks, std::memory_order_relaxed);
   state::xinput_hooks.store(xinput_hooks, std::memory_order_relaxed);
   state::factory_hooks.store(factory_hooks, std::memory_order_relaxed);
@@ -1170,7 +1250,7 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
   state::host.store(HostState::hooked, std::memory_order_release);
   log_line("%d hooks installed: the render half's %d, GetDeviceState %u, XInputGetState %u, the window procedure %u, the "
            "DXGI factory's %u",
-           count, kRenderHooks, dinput_hooks, xinput_hooks, filtered ? 1u : 0u, factory_hooks);
+           count, kDrawHooks + colour, dinput_hooks, xinput_hooks, filtered ? 1u : 0u, factory_hooks);
   for (int i = 0; i < count; ++i) {
     if (g_installed[i].module != nullptr) {
       log_line("XInputGetState hooked in %s", g_installed[i].module);
@@ -1279,7 +1359,8 @@ bool hook_factory() noexcept {
   }
   log_drain();
   g_watch_made.store(true, std::memory_order_release);  // before a detour can run
-  if (!make_hooks(table, count)) {
+  if (const char* const why = make_hooks(table, count)) {
+    give_up(why);
     g_watch_made.store(false, std::memory_order_release);
     return false;
   }
@@ -1291,6 +1372,7 @@ bool hook_factory() noexcept {
 
 void install_from(const Made& made) noexcept {
   g_watch_made.store(false, std::memory_order_release);
+  hook_colour(made.targets);  // before all else: the swap chain shown may be made while the rest are looked for
   hooks_input::Targets input_targets;
   state::init_step.store(5, std::memory_order_release);
   hooks_input::find_targets(input_targets);
@@ -1546,6 +1628,23 @@ DWORD WINAPI init_thread_main(LPVOID) noexcept {
 bool prepare_wake() noexcept {
   g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   return g_wake != nullptr;
+}
+
+grace::view::GameSpace game_space(IDXGISwapChain3* chain) noexcept {
+  std::uint32_t word = 0;
+  UINT size = sizeof word;
+  if (chain == nullptr || FAILED(chain->GetPrivateData(kColourId, &size, &word)) || size != sizeof word) {
+    return grace::view::GameSpace::unknown;
+  }
+  // PQ over BT.2020, full or studio range: HDR10. Every other colour space of a 10-bit buffer is drawn in SDR.
+  return word == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 + 1u ||
+                 word == DXGI_COLOR_SPACE_RGB_STUDIO_G2084_NONE_P2020 + 1u
+             ? grace::view::GameSpace::hdr10
+             : grace::view::GameSpace::sdr;
+}
+
+bool take_game_space_said() noexcept {
+  return g_colour_said.load(std::memory_order_relaxed) && g_colour_said.exchange(false, std::memory_order_acq_rel);
 }
 
 bool beside_mod() noexcept { return g_beside.load(std::memory_order_acquire); }

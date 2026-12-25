@@ -15,7 +15,7 @@ TEST_CASE("the path: a float buffer is scRGB, a 10-bit one HDR10 on an HDR displ
   using F = BufferFormat;
   using D = DisplaySpace;
   using S = HdrSetting;
-  const auto path = [](F f, D d, S s) { return hdr_choice(f, d, s, 203.0f).path; };
+  const auto path = [](F f, D d, S s) { return hdr_choice(f, d, GameSpace::unknown, s, 203.0f).path; };
   for (const D d : {D::sdr, D::hdr10, D::unknown}) {
     CHECK(path(F::rgba16f, d, S::automatic) == HdrPath::scrgb);  // linear light in every case
     CHECK(path(F::rgba16f, d, S::on) == HdrPath::scrgb);
@@ -29,24 +29,43 @@ TEST_CASE("the path: a float buffer is scRGB, a 10-bit one HDR10 on an HDR displ
   CHECK(path(F::rgb10a2, D::sdr, S::automatic) == HdrPath::direct);
   CHECK(path(F::rgb10a2, D::unknown, S::automatic) == HdrPath::direct);
   // A float buffer with ui.hdr off: sRGB white at 80 nits, as on an SDR screen, and not called HDR.
-  const HdrChoice off = hdr_choice(F::rgba16f, D::hdr10, S::off, 300.0f);
+  const HdrChoice off = hdr_choice(F::rgba16f, D::hdr10, GameSpace::unknown, S::off, 300.0f);
   CHECK(off.paper_white == doctest::Approx(80.0));
   CHECK_FALSE(off.hdr);
-  const HdrChoice on = hdr_choice(F::rgba16f, D::hdr10, S::automatic, 300.0f);
+  const HdrChoice on = hdr_choice(F::rgba16f, D::hdr10, GameSpace::unknown, S::automatic, 300.0f);
   CHECK(on.paper_white == doctest::Approx(300.0));
   CHECK(on.hdr);
   // On auto, a float buffer on a display not in HDR is drawn as SDR: scRGB above 1.0 would clip (D324).
   for (const D d : {D::sdr, D::unknown}) {
-    const HdrChoice sdr = hdr_choice(F::rgba16f, d, S::automatic, 300.0f);
+    const HdrChoice sdr = hdr_choice(F::rgba16f, d, GameSpace::unknown, S::automatic, 300.0f);
     CHECK(sdr.path == HdrPath::scrgb);
     CHECK(sdr.paper_white == doctest::Approx(80.0));
     CHECK_FALSE(sdr.hdr);
   }
   // ui.hdr on: at paper white whatever the display says.
-  const HdrChoice forced = hdr_choice(F::rgba16f, D::sdr, S::on, 300.0f);
+  const HdrChoice forced = hdr_choice(F::rgba16f, D::sdr, GameSpace::unknown, S::on, 300.0f);
   CHECK(forced.paper_white == doctest::Approx(300.0));
   CHECK(forced.hdr);
-  CHECK_FALSE(hdr_choice(F::rgba8, D::hdr10, S::on, 203.0f).hdr);
+  CHECK_FALSE(hdr_choice(F::rgba8, D::hdr10, GameSpace::unknown, S::on, 203.0f).hdr);
+}
+
+TEST_CASE("a 10-bit buffer goes by the game's own word, and by the display only without one (G51, D463)") {
+  const auto path = [](DisplaySpace display, GameSpace game, HdrSetting setting) {
+    return hdr_choice(BufferFormat::rgb10a2, display, game, setting, 203.0f).path;
+  };
+  for (const DisplaySpace display : {DisplaySpace::hdr10, DisplaySpace::sdr, DisplaySpace::unknown}) {
+    CHECK(path(display, GameSpace::sdr, HdrSetting::automatic) == HdrPath::direct);
+    CHECK(path(display, GameSpace::hdr10, HdrSetting::automatic) == HdrPath::hdr10);
+    for (const GameSpace game : {GameSpace::unknown, GameSpace::sdr, GameSpace::hdr10}) {
+      CHECK(path(display, game, HdrSetting::off) == HdrPath::direct);
+      CHECK(path(display, game, HdrSetting::on) == HdrPath::hdr10);
+      // The other formats say themselves what they hold.
+      CHECK(hdr_choice(BufferFormat::rgba8, display, game, HdrSetting::on, 203.0f).path == HdrPath::direct);
+      CHECK(hdr_choice(BufferFormat::rgba16f, display, game, HdrSetting::automatic, 203.0f).path == HdrPath::scrgb);
+    }
+  }
+  CHECK(path(DisplaySpace::hdr10, GameSpace::unknown, HdrSetting::automatic) == HdrPath::hdr10);
+  CHECK(path(DisplaySpace::sdr, GameSpace::unknown, HdrSetting::automatic) == HdrPath::direct);
 }
 
 TEST_CASE("paper white is held to 80 to 400 nits, its default 203; the backdrop is opaque in HDR on auto (D26)") {
@@ -54,8 +73,8 @@ TEST_CASE("paper white is held to 80 to 400 nits, its default 203; the backdrop 
   CHECK(clamp_paper_white(20.0f) == doctest::Approx(80.0));
   CHECK(clamp_paper_white(1000.0f) == doctest::Approx(400.0));
   CHECK(clamp_paper_white(std::numeric_limits<float>::quiet_NaN()) == doctest::Approx(203.0));
-  const HdrChoice hdr = hdr_choice(BufferFormat::rgb10a2, DisplaySpace::hdr10, HdrSetting::automatic, 203.0f);
-  const HdrChoice sdr = hdr_choice(BufferFormat::rgba8, DisplaySpace::sdr, HdrSetting::automatic, 203.0f);
+  const HdrChoice hdr = hdr_choice(BufferFormat::rgb10a2, DisplaySpace::hdr10, GameSpace::unknown, HdrSetting::automatic, 203.0f);
+  const HdrChoice sdr = hdr_choice(BufferFormat::rgba8, DisplaySpace::sdr, GameSpace::unknown, HdrSetting::automatic, 203.0f);
   CHECK(opaque_backdrop(Backdrop::automatic, hdr));
   CHECK_FALSE(opaque_backdrop(Backdrop::automatic, sdr));
   CHECK_FALSE(opaque_backdrop(Backdrop::dim, hdr));
@@ -82,8 +101,8 @@ TEST_CASE("the theme's ceiling: ink.hi about 154 nits at the default paper white
 }
 
 TEST_CASE("the composite: scRGB is linear light at paper white / 80; HDR10 is BT.2020 in PQ; premultiplied (D321)") {
-  const HdrChoice scrgb = hdr_choice(BufferFormat::rgba16f, DisplaySpace::hdr10, HdrSetting::automatic, 203.0f);
-  const HdrChoice hdr10 = hdr_choice(BufferFormat::rgb10a2, DisplaySpace::hdr10, HdrSetting::automatic, 203.0f);
+  const HdrChoice scrgb = hdr_choice(BufferFormat::rgba16f, DisplaySpace::hdr10, GameSpace::unknown, HdrSetting::automatic, 203.0f);
+  const HdrChoice hdr10 = hdr_choice(BufferFormat::rgb10a2, DisplaySpace::hdr10, GameSpace::unknown, HdrSetting::automatic, 203.0f);
   CHECK(composite_scale(scrgb) == doctest::Approx(203.0 / 80.0));
   CHECK(composite_scale(hdr10) == doctest::Approx(203.0));
   // White, opaque: paper white.

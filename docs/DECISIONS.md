@@ -1317,3 +1317,39 @@ D102, D170; invariant 16.
 **Note (2026-12-25).** The owner's try with 0.2.168 beside ERSS: no crash, and nothing drawn, for the mod's own two
 functions stand before DXGI's and gave the game a stand-in for its swap chain. The two hooks are now on DXGI's own, under
 the mod's (DESIGN D459); no other function joins the list.
+
+## G51
+
+**How GraceUI knows whether the game's picture is HDR** · *Open since 2026-12-25 · Decided by the owner 2026-12-25, as
+recommended*
+
+**Question.** The owner's picture of the chat box of 2026-12-25 shows it faded: grey words, gold names nearly grey, a milky
+ground. Measured, its five text colours are GraceUI's HDR10 signal (BT.2020 in PQ) shown as an SDR picture, within 4 of
+255; no dimming of the right colours comes nearer than 13. So the game was drawing in SDR while Windows' display was in
+HDR. A 10-bit swap chain may hold either, DXGI has no function that says which, and on Automatic GraceUI takes it for HDR
+wherever the display is (D321, which names this case and leaves it to the HDR setting). On the same PC the menu was
+right beside ERSS, with the game in HDR. How should GraceUI know?
+
+**Options.** (a) **From the game's own word.** A game says how its buffers are encoded by calling the swap chain's
+`SetColorSpace1`, and one that never calls it is in SDR by DXGI's rule. GraceUI hooks that one function too, passes each
+call through unchanged and remembers the colour space named. Automatic is then right in both cases and follows a change
+in the game's options at once. Where the game's word cannot have been seen, Automatic stays as it is. (b) **The setting
+alone.** The player turns HDR off on GraceUI's Menu page when the menu looks washed out, and on again when the game goes
+back to HDR. (c) **A guess from the picture**: GraceUI reads a few of the game's pixels now and then; a dark scene looks
+the same either way.
+
+**Recommendation.** (a), the setting staying as it is for whoever wants it. It is one more function on the object that
+GraceUI already hooks four of, it only listens, and the right colours then need nothing of the player.
+
+**What each answer changes.** (a) D102's list gains `IDXGISwapChain3::SetColorSpace1`, which no consumer may hook; the
+harness's HDR scenario gains a game in SDR on an HDR display, and one that changes. (b) nothing but a clearer help text.
+(c) a copy of a few pixels each second, and wrong now and then.
+
+**Follows from.** The owner's picture and words ("the UI and text seems rather faded, can you make it more sharp and
+colorful?"); D102, D321, D324.
+
+**Decision (2026-12-25).** (a), as recommended: `IDXGISwapChain3::SetColorSpace1` hooked, to be listened to only. Built in
+GraceUI 0.2.170 (DESIGN D463).
+
+**Owner's words.** "Add the colour hook". With a second picture the same day, of EldenNet's subtitles: "it seems
+everything is faded. including the subtitles."

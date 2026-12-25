@@ -162,6 +162,7 @@ int grace_host_read_hook_targets(grace_host_fn targets[GRACE_HOST_RENDER_HOOKS])
   targets[GRACE_HOST_HOOK_RESIZE_BUFFERS] = (grace_host_fn)chain3->lpVtbl->ResizeBuffers;
   targets[GRACE_HOST_HOOK_RESIZE_BUFFERS1] = (grace_host_fn)chain3->lpVtbl->ResizeBuffers1;
   targets[GRACE_HOST_HOOK_EXECUTE_COMMAND_LISTS] = (grace_host_fn)queue->lpVtbl->ExecuteCommandLists;
+  targets[GRACE_HOST_HOOK_SET_COLOR_SPACE1] = (grace_host_fn)chain3->lpVtbl->SetColorSpace1;
   found = 1;
 
 done:
@@ -266,6 +267,7 @@ int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE
     targets[GRACE_HOST_HOOK_RESIZE_BUFFERS] = (grace_host_fn)chain3->lpVtbl->ResizeBuffers;
     targets[GRACE_HOST_HOOK_RESIZE_BUFFERS1] = (grace_host_fn)chain3->lpVtbl->ResizeBuffers1;
     targets[GRACE_HOST_HOOK_EXECUTE_COMMAND_LISTS] = (grace_host_fn)queue->lpVtbl->ExecuteCommandLists;
+    targets[GRACE_HOST_HOOK_SET_COLOR_SPACE1] = (grace_host_fn)chain3->lpVtbl->SetColorSpace1;
     IDXGISwapChain3_Release(chain3);
     found = 1;
   }

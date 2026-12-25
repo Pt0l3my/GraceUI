@@ -77,6 +77,7 @@ PUBLISHED_HOOKS = {
     "XInputGetState",
     "IDXGIFactory::CreateSwapChain",
     "IDXGIFactory2::CreateSwapChainForHwnd",
+    "IDXGISwapChain3::SetColorSpace1",
 }
 
 EXCLUDED_PROJECTS = re.compile(r"\bme3\b|fromsoftware-rs|fromsoftware_rs", re.IGNORECASE)

@@ -16,7 +16,8 @@ enum {
   GRACE_HOST_HOOK_RESIZE_BUFFERS = 2,
   GRACE_HOST_HOOK_RESIZE_BUFFERS1 = 3,
   GRACE_HOST_HOOK_EXECUTE_COMMAND_LISTS = 4,
-  GRACE_HOST_RENDER_HOOKS = 5
+  GRACE_HOST_HOOK_SET_COLOR_SPACE1 = 5, /* only listened to (G51, D463) */
+  GRACE_HOST_RENDER_HOOKS = 6
 };
 
 /* The two of the DXGI factory's, hooked only beside another mod that stands in D3D12CreateDevice (G50, D457). */

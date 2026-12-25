@@ -49,8 +49,10 @@ add_library(grace_dev_core STATIC
   island.cpp
   json_text.cpp
   pictures.cpp
+  reach.cpp
   scenario.cpp
   space_data.cpp
+  widths.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/embedded.cpp)
 target_include_directories(grace_dev_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The layout tests' fake face (dump.h says why).
@@ -81,6 +83,7 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     tests/cut_words_tests.cpp
     tests/dump_tests.cpp
     tests/host_tests.cpp
+    tests/reach_tests.cpp
     tests/scenario_tests.cpp
     ${CMAKE_SOURCE_DIR}/src/grace-serve/io/tests/client.cpp
     ${CMAKE_SOURCE_DIR}/src/grace-serve/io/tests/harness.cpp)
@@ -111,6 +114,9 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     if(GU_FONTS_DIR)
       add_test(NAME grace_dev_cli_cut_words COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
         "-DARGS=--cut-words|demo|--fonts|${GU_FONTS_DIR}" -DSTATUS=0 -P ${_gu_dev_cli})
+      # And the stops out of reach without a mouse (D462): none either.
+      add_test(NAME grace_dev_cli_reach COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
+        "-DARGS=--reach|demo|--fonts|${GU_FONTS_DIR}" -DSTATUS=0 -P ${_gu_dev_cli})
     endif()
     add_test(NAME grace_dev_cli_bad_space COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:grace_dev>
       "-DARGS=--space-dir|${CMAKE_CURRENT_SOURCE_DIR}/tests/bad-space" -DSTATUS=2

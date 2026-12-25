@@ -231,6 +231,7 @@ struct Renderer {
 
   // The HDR path (D321): GraceUI's frame drawn into a frame of its own and composited into the back buffer.
   grace::view::DisplaySpace display;  // the colour space of the display the swap chain is on
+  grace::view::GameSpace game;        // the game's picture's, as the game says (D463)
   grace::view::HdrChoice hdr;         // the path drawn now
   bool hdr_pending;                   // the path, the size or the format changed: rebuilt once our frames are done
   bool hdr_broken;                    // its shaders or objects could not be made: drawn directly for the session
@@ -276,6 +277,15 @@ const char* display_word(grace::view::DisplaySpace display) noexcept {
     case grace::view::DisplaySpace::unknown: break;
   }
   return "unknown";
+}
+
+const char* game_word(grace::view::GameSpace game) noexcept {
+  switch (game) {
+    case grace::view::GameSpace::hdr10: return "HDR10";
+    case grace::view::GameSpace::sdr: return "SDR";
+    case grace::view::GameSpace::unknown: break;
+  }
+  return "not known";
 }
 
 // Warm-up's own: one ImDrawList for each panel slot, which lends itself a panel's newest list each frame, and the
@@ -535,14 +545,15 @@ grace::view::HdrChoice wanted_hdr() noexcept {
   if (g.hdr_broken) {
     return {};
   }
-  return grace::view::hdr_choice(buffer_format(g.format), g.display, menu::hdr_setting(), menu::paper_white_nits());
+  return grace::view::hdr_choice(buffer_format(g.format), g.display, g.game, menu::hdr_setting(),
+                                 menu::paper_white_nits());
 }
 
 // What the game's own frame is, for a mod's capture (D378): as the buffer and the display say, or as the player says by
 // turning HDR on where they do not; HDR off is GraceUI's own drawing's alone, and says nothing of the game's frame.
 grace::view::HdrChoice frame_hdr() noexcept {
   const grace::view::HdrSetting asked = menu::hdr_setting();
-  return grace::view::hdr_choice(buffer_format(g.format), g.display,
+  return grace::view::hdr_choice(buffer_format(g.format), g.display, g.game,
                                  asked == grace::view::HdrSetting::on ? asked : grace::view::HdrSetting::automatic,
                                  menu::paper_white_nits());
 }
@@ -1468,10 +1479,13 @@ void reread_swap_chain() noexcept {
     g.format_pending = g.ready;
   }
   g.display = display_space(g.swap_chain, g.window);  // a game's HDR switch resizes its buffers, often anew (D321)
+  g.game = hooks::game_space(g.swap_chain);
   publish_hdr();
   // Which format and colour space a game uses with its HDR option on and off is read from here (D322).
-  log_line("the swap chain's buffers after ResizeBuffers: %ux%u, %u buffers, format %d, display %s", desc.Width,
-           desc.Height, desc.BufferCount, static_cast<int>(desc.Format), display_word(g.display));
+  log_line("the swap chain's buffers after ResizeBuffers: %ux%u, %u buffers, format %d, display %s; the game's picture: "
+           "%s",
+           desc.Width, desc.Height, desc.BufferCount, static_cast<int>(desc.Format), display_word(g.display),
+           game_word(g.game));
 }
 
 bool notice_showing(const grace::abi::NoticeList& notices, std::int64_t now_ms) noexcept {
@@ -2489,13 +2503,14 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
   g.buffer_count = desc.BufferCount;
   g.format = desc.Format;
   g.display = display_space(swap_chain, window);  // for the HDR path (D321, D324)
+  g.game = hooks::game_space(swap_chain);
   publish_hdr();
   forget_back_buffers();
   g_buffers_stale.store(false, std::memory_order_relaxed);
   state::bound.store(true, std::memory_order_relaxed);
   state::binds.fetch_add(1, std::memory_order_relaxed);
-  log_line("bound a Direct3D 12 swap chain: %ux%u, %u buffers, format %d, display %s", desc.Width, desc.Height,
-           desc.BufferCount, static_cast<int>(desc.Format), display_word(g.display));
+  log_line("bound a Direct3D 12 swap chain: %ux%u, %u buffers, format %d, display %s; the game's picture: %s", desc.Width,
+           desc.Height, desc.BufferCount, static_cast<int>(desc.Format), display_word(g.display), game_word(g.game));
 }
 
 void unbind() noexcept {
@@ -2547,6 +2562,12 @@ void render() {
   }
   if (g_buffers_stale.exchange(false, std::memory_order_acquire)) {
     reread_swap_chain();
+  }
+  if (hooks::take_game_space_said()) {
+    if (const grace::view::GameSpace said = hooks::game_space(g.swap_chain); said != g.game) {
+      g.game = said;
+      log_line("the game's picture is %s now, by its own word", game_word(said));
+    }
   }
   if (g.queue == nullptr) {
     return;

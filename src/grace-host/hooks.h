@@ -5,6 +5,10 @@
 
 #include <cstdint>
 
+#include "grace/view/hdr.h"
+
+struct IDXGISwapChain3;
+
 namespace grace::host::hooks {
 
 // Waits for the game's window, reads the hook targets and installs the hooks, once; then stays for the session as
@@ -20,6 +24,11 @@ void wake() noexcept;
 // Whether another mod stands in D3D12CreateDevice, so that GraceUI's hooks come from a swap chain made for the game
 // (G50, D457) and its objects need a device of its present queue's own layer (D460).
 bool beside_mod() noexcept;
+
+// How the game says the picture on `chain` is encoded (G51, D463), and whether it has said so of any since the last look.
+// Present thread; never in a frame but after such a call.
+grace::view::GameSpace game_space(IDXGISwapChain3* chain) noexcept;
+bool take_game_space_said() noexcept;
 
 // Whether Present and Present1 still lead to GraceUI's detours, as installed: false once a hook put on either after
 // GraceUI's leads to it (it runs first, and may draw into the frame), or before they are installed (D369).

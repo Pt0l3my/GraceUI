@@ -23,7 +23,8 @@ constexpr float k709To2020[3][3] = {{0.6274039f, 0.3292830f, 0.0433131f},
 
 }  // namespace
 
-HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, HdrSetting setting, float paper_white) noexcept {
+HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, GameSpace game, HdrSetting setting,
+                     float paper_white) noexcept {
   const float white = clamp_paper_white(paper_white);
   switch (format) {
     case BufferFormat::rgba16f:
@@ -34,7 +35,9 @@ HdrChoice hdr_choice(BufferFormat format, DisplaySpace display, HdrSetting setti
       }
       return {HdrPath::scrgb, kSrgbWhite, false};
     case BufferFormat::rgb10a2:
-      if (setting == HdrSetting::on || (setting == HdrSetting::automatic && display == DisplaySpace::hdr10)) {
+      if (setting == HdrSetting::on ||
+          (setting == HdrSetting::automatic &&
+           (game == GameSpace::hdr10 || (game == GameSpace::unknown && display == DisplaySpace::hdr10)))) {
         return {HdrPath::hdr10, white, true};
       }
       return {};

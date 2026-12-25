@@ -94,7 +94,7 @@ TEST_CASE("--cut-words' command line, and a fonts folder without GraceUI's faces
   CHECK_FALSE(parse_cli({"--cut-words", "demo"}, cli, why));
   CHECK(why == "--cut-words needs --fonts DIR, GraceUI's fonts folder");
   CHECK_FALSE(parse_cli({"--dump", "demo", "demo.log", "--size", "800x600", "--fonts", "fonts"}, cli, why));
-  CHECK(why == "--fonts and --plain-text are for --cut-words");
+  CHECK(why == "--fonts and --plain-text are for --cut-words and --reach");
   CHECK_FALSE(parse_cli({"--cut-words", "demo", "--fonts", "fonts", "--theme", "clear"}, cli, why));
   REQUIRE_MESSAGE(parse_cli({"--cut-words", "demo", "--fonts", "no-such-folder", "--size", "1280x800", "--scale",
                              "1.35", "--plain-text", "--increment", "0.3"},

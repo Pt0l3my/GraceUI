@@ -21,7 +21,7 @@
 
 #include <d3d12.h>
 #include <dinput.h>
-#include <dxgi1_4.h>
+#include <dxgi1_6.h>
 #include <imm.h>
 #include <xinput.h>
 
@@ -731,6 +731,9 @@ class Game {
     return result;
   }
 
+  // The game's word on how its buffers are encoded (G51).
+  HRESULT name_space(DXGI_COLOR_SPACE_TYPE space) { return swap_chain_->SetColorSpace1(space); }
+
   HRESULT resize1(UINT count, UINT width, UINT height) {
     wait_idle();
     release_buffers();
@@ -1121,7 +1124,8 @@ constexpr const char* kPublishedHooks[] = {"IDXGISwapChain::Present", "IDXGISwap
                                            "IDXGISwapChain::ResizeBuffers", "IDXGISwapChain3::ResizeBuffers1",
                                            "ID3D12CommandQueue::ExecuteCommandLists", "the game's window procedure",
                                            "IDirectInputDevice8::GetDeviceState", "XInputGetState",
-                                           "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd"};
+                                           "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd",
+                                           "IDXGISwapChain3::SetColorSpace1"};
 
 // Every installed hook is named in D102's list (its name up to " in <DLL>"); answers the list, for the report.
 bool hooks_published(const GraceUi& grace, std::string& text) {
@@ -1163,7 +1167,7 @@ bool hooks_lead_here(const GraceUi& grace, std::string& text) {
   return ok;
 }
 
-// The hooks this process should hold: the render half's five, GetDeviceState where DirectInput is loaded (one function
+// The hooks this process should hold: the render half's six, GetDeviceState where DirectInput is loaded (one function
 // for the keyboard and the mouse under Wine), XInputGetState in each of the `xinput` XInput DLLs loaded before the
 // start, and the window procedure's filter; all of them in D102's list, installed in one run.
 bool hooks_as_expected(const GraceUi& grace, std::uint32_t xinput, std::string& why) {
@@ -1181,7 +1185,7 @@ bool hooks_as_expected(const GraceUi& grace, std::uint32_t xinput, std::string& 
   std::string lead;
   const bool here = hooks_lead_here(grace, lead);
   why = std::string(text) + "; " + lead;
-  return published && here && state.hook_install_runs == 1 && grace.init_step() == 7 && input.render_hooks == 5 &&
+  return published && here && state.hook_install_runs == 1 && grace.init_step() == 7 && input.render_hooks == 6 &&
          input.dinput_hooks >= 1 &&
          input.dinput_hooks <= 2 && input.xinput_hooks == xinput && input.window_filter == 1 &&
          state.hooks_installed == input.render_hooks + input.dinput_hooks + input.xinput_hooks + input.window_filter +
@@ -9727,6 +9731,154 @@ void run_hdr(const std::wstring& dll, bool automatic) {
   DeleteFileW(file.c_str());
 }
 
+// ---- How the game's own picture is encoded (G51, D463; the owner's picture of 2026-12-25: GraceUI drawn for HDR in a
+// game in SDR, on a display in HDR). The display says HDR throughout, and ui.hdr is on Automatic.
+using GetDesc1Fn = HRESULT STDMETHODCALLTYPE(IDXGIOutput6*, DXGI_OUTPUT_DESC1*);
+GetDesc1Fn* g_output_desc = nullptr;
+
+HRESULT STDMETHODCALLTYPE hdr_output_desc(IDXGIOutput6* output, DXGI_OUTPUT_DESC1* desc) {
+  const HRESULT got = g_output_desc(output, desc);
+  desc->ColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+  return got;
+}
+
+HRESULT STDMETHODCALLTYPE take_any_space(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE) { return S_OK; }
+
+// Every swap chain of this process taking any colour space, as Windows' do on a display in HDR: DXGI's entry for it
+// written over, through a swap chain made for this alone, before GraceUI reads it, so that its hook goes on ours.
+void chains_take_any_space() {
+  const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPED, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
+  IDXGIFactory2* factory = nullptr;
+  ID3D12Device* device = nullptr;
+  ID3D12CommandQueue* queue = nullptr;
+  IDXGISwapChain1* chain = nullptr;
+  D3D12_COMMAND_QUEUE_DESC direct{};
+  direct.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+  DXGI_SWAP_CHAIN_DESC1 desc{};
+  desc.Width = desc.Height = 64;
+  desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.SampleDesc.Count = 1;
+  desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  desc.BufferCount = 2;
+  desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))) ||
+      FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))) ||
+      FAILED(device->CreateCommandQueue(&direct, IID_PPV_ARGS(&queue))) ||
+      FAILED(factory->CreateSwapChainForHwnd(queue, window, &desc, nullptr, nullptr, &chain))) {
+    fatal("no swap chain to write over");
+  }
+  layers::write_over(chain, kVtablePlaces.chain_set_color_space1, &take_any_space);
+  chain->Release();
+  queue->Release();
+  device->Release();
+  factory->Release();
+  DestroyWindow(window);
+}
+
+// Every display of this process in HDR.
+void display_in_hdr() {
+  IDXGIFactory1* factory = nullptr;
+  IDXGIAdapter1* adapter = nullptr;
+  IDXGIOutput* output = nullptr;
+  IDXGIOutput6* output6 = nullptr;
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || FAILED(factory->EnumAdapters1(0, &adapter)) ||
+      FAILED(adapter->EnumOutputs(0, &output)) || FAILED(output->QueryInterface(IID_PPV_ARGS(&output6)))) {
+    fatal("no IDXGIOutput6 to stand in for");
+  }
+  g_output_desc = layers::write_over(output6, kVtablePlaces.output_get_desc1, &hdr_output_desc);
+  output6->Release();
+  output->Release();
+  adapter->Release();
+  factory->Release();
+}
+
+// The test panel's pixels on the last frame in `expected`, of its 10240.
+int panel_in(const Frame& frame, Light expected) {
+  int n = 0;
+  for (UINT y = 0; y < frame.height; ++y) {
+    for (UINT x = 0; x < frame.width; ++x) {
+      n += near_light(hdr10_at(frame, x, y), expected, 0.0f, 2.5f / 1023) ? 1 : 0;
+    }
+  }
+  return n;
+}
+
+void run_game_space(const std::wstring& dll) {
+  const std::wstring file = settings_file_of(dll);
+  DeleteFileW(file.c_str());
+  display_in_hdr();
+  chains_take_any_space();
+  const bool beside = layers::on;
+  const std::unique_ptr<Game> made = beside ? std::make_unique<Game>(Game::WindowFirst{}) : std::make_unique<Game>(false);
+  Game& game = *made;
+  GraceUi grace;
+  if (beside) {
+    lay_layers();
+  } else {
+    game.reformat(DXGI_FORMAT_R10G10B10A2_UNORM);
+    frames(game, 5);
+  }
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  if (beside) {
+    wait_beside(grace);
+    game.start_graphics(false);
+  }
+  start_host(game, grace);
+  grace.set_panel(1);
+  until_atlas(game, grace);
+  const Light direct{kPanel.r / 255.0f, kPanel.g / 255.0f, kPanel.b / 255.0f};
+  const Light in_pq = hdr10_of(kPanel, 203.0f);
+  // Frames until the path is `path`, and the panel's pixels in its colour on the last.
+  const auto settles = [&](std::uint32_t path, Light expected, int& pixels) {
+    GraceUiTestState state = grace.state();
+    for (int i = 0; i < 100 && (state.hdr_path != path || state.buffer_format != DXGI_FORMAT_R10G10B10A2_UNORM); ++i) {
+      game.frame(kPresent, PresentWith::present);
+      Sleep(10);
+      state = grace.state();
+    }
+    frames(game, 3);
+    pixels = panel_in(game.frame_and_read(kPresent, PresentWith::present), expected);
+    return grace.state().hdr_path == path && pixels > 9000;
+  };
+  int pixels = 0;
+  if (!beside) {
+    const bool by_display = settles(GRACEUI_TEST_HDR_HDR10, in_pq, pixels);
+    check(by_display && grace.times_logged("display in HDR; the game's picture: not known") == 1,
+          "game space: a swap chain older than GraceUI, with no word", "by the display, HDR10; the panel in PQ on %d pixels",
+          pixels);
+    const HRESULT said = game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    const bool sdr = settles(GRACEUI_TEST_HDR_DIRECT, direct, pixels);
+    check(SUCCEEDED(said) && sdr && grace.times_logged("the game's picture is SDR now, by its own word") == 1,
+          "game space: the game says SDR", "drawn directly; the panel in its own colour on %d pixels", pixels);
+    game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+    const bool hdr = settles(GRACEUI_TEST_HDR_HDR10, in_pq, pixels);
+    check(hdr && grace.times_logged("the game's picture is HDR10 now, by its own word") == 1,
+          "game space: the game says HDR10", "composited; the panel in PQ on %d pixels", pixels);
+  }
+  // A swap chain made while GraceUI listens, of which nothing is said: SDR, by DXGI's rule. (Without another mod, once the
+  // hook is older than any swap chain it could have missed.)
+  const ULONGLONG until = GetTickCount64() + (beside ? 200 : 3500);
+  while (GetTickCount64() < until) {
+    game.frame(kPresent, PresentWith::present);
+    Sleep(10);
+  }
+  game.destroy_swap_chain();
+  game.create_swap_chain();
+  game.reformat(DXGI_FORMAT_R10G10B10A2_UNORM);
+  const bool silent = settles(GRACEUI_TEST_HDR_DIRECT, direct, pixels);
+  check(silent && (!beside || grace.state().hdr_composites == 0),
+        "game space: a new swap chain, with no word", "drawn directly, for SDR; the panel in its own colour on %d pixels",
+        pixels);
+  game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+  const bool hdr = settles(GRACEUI_TEST_HDR_HDR10, in_pq, pixels);
+  check(hdr && grace.state().render_off == 0, "game space: and then HDR10", "composited; the panel in PQ on %d pixels",
+        pixels);
+  grace.print_log();
+  DeleteFileW(file.c_str());
+}
+
 // ---- A mod's pictures (ABI 1.17, D369; proposal 0021 §3): captures of the game's frame, kept in GraceUI's store. On a
 // 1600 by 600 frame of one colour: the whole frame, then a crop holding a patch of another colour; with the menu open,
 // a picture without it; the busy and refused answers; forget by prefix; a hook laid over Present after GraceUI's,
@@ -17025,6 +17177,11 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"editor") {
     std::printf("-- scenario: the editor block in game (G38, D217)\n");
     run_editor(dll);
+  } else if (scenario == L"game-space" || scenario == L"game-space-generator") {
+    layers::on = scenario == L"game-space-generator";
+    std::printf("-- scenario: the game's picture in SDR or HDR10 by its own word, on a display in HDR%s (D463)\n",
+                layers::on ? ", beside a frame generator" : "");
+    run_game_space(dll);
   } else if (scenario == L"hdr-generator") {
     layers::on = true;
     std::printf("-- scenario: the HDR path on the swap chain a frame generator shows (D459)\n");
@@ -17206,7 +17363,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

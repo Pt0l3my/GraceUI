@@ -5485,6 +5485,58 @@ TEST_CASE("a document's word wider than its line breaks, and a link in a row's d
   CHECK(dusk);
 }
 
+TEST_CASE("a page's actions above a master list: ↑ from the first row reaches them, ↓ comes back (D461)") {
+  const auto held = [](PageView& view, Key key) { return view.input(Input{key, false, true, true}); };
+  const auto with_actions = [](bool bar) {
+    return [bar](Json& pages) {
+      Json& page = page_of(pages, "demo.lamps");
+      page["actions"] = Json::parse(R"([{"id": "trim", "label": "Trim the wick", "command": "lantern.trim", "tone": "secondary"},
+        {"id": "clear", "label": "Clear the log", "command": "lantern.clear_log", "tone": "destructive",
+         "confirm": "The log's lines are removed. The journal is kept."}])");
+      if (!bar) {
+        page["master"].erase("filter_bar");
+      }
+    };
+  };
+  // With no filter bar between: the last action, then the first; a page opens on its chosen row all the same.
+  PageView view = loaded_changed("demo", "demo.lamps", with_actions(false));
+  view.set_topic("lantern.lamps", kLamps);
+  view.set_topic("lantern.lamp/harbour-mouth", kHarbour);
+  REQUIRE(view.focused() == "item:lantern.lamps/harbour-mouth");
+  press(view, Key::down);
+  press(view, Key::up);
+  CHECK(view.focused() == "item:lantern.lamps/harbour-mouth");
+  held(view, Key::up);  // a held key stops at the list's first row
+  CHECK(view.focused() == "item:lantern.lamps/harbour-mouth");
+  press(view, Key::up);
+  CHECK(view.focused() == "action:clear");
+  CHECK(view.chosen() == "harbour-mouth");
+  press(view, Key::up);
+  CHECK(view.focused() == "action:trim");
+  press(view, Key::up);  // nothing above it on the page
+  CHECK(view.focused() == "action:trim");
+  CHECK(press(view, Key::activate).command.name == "lantern.trim");
+  press(view, Key::down);
+  held(view, Key::down);  // nor does a held key run on into the list
+  CHECK(view.focused() == "action:clear");
+  press(view, Key::down);
+  CHECK(view.focused() == "item:lantern.lamps/harbour-mouth");
+  // ← and Esc go back to the chosen row, as from the detail.
+  press(view, Key::down);
+  press(view, Key::up);
+  press(view, Key::up);
+  REQUIRE(view.focused() == "action:clear");
+  press(view, Key::left);
+  CHECK(view.focused() == "item:lantern.lamps/harbour-mouth");
+  // With the list's filter bar between, through it.
+  PageView barred = loaded_changed("demo", "demo.lamps", with_actions(true));
+  barred.set_topic("lantern.lamps", kLamps);
+  for (int i = 0; i < 12 && barred.focused() != "action:clear"; ++i) {
+    press(barred, Key::up);
+  }
+  CHECK(barred.focused() == "action:clear");
+}
+
 TEST_CASE("a master list under headings: its rows together, the choice moving over them as over any list (1.34, D409)") {
   PageView view = loaded("demo", "demo.handbook");
   Json guides = Json::object({{"columns", kGuides["columns"]}, {"rows", Json::array()}});

@@ -10,10 +10,12 @@
 #include <string>
 #include <vector>
 
+#include "grace/view/structure.h"
 #include "space_data.h"
 
 namespace grace::dev {
 
+// How a space's pages are laid out for a check over all of them: the words cut short here, and --reach (reach.h).
 struct CutRequest {
   std::filesystem::path fonts;  // GraceUI's fonts folder
   float width = 1920;
@@ -34,6 +36,9 @@ struct CutResult {
   std::vector<CutWords> cut;  // in the pages' order, each text once a page
   std::size_t texts = 0;      // the different texts looked at
 };
+
+// What a space's fixtures publish, as the structure dump takes it (D336).
+view::StructureData published(const SpaceData& space);
 
 // False with `why` for a fonts folder without GraceUI's faces, or a space whose pages do not load.
 bool cut_words(const SpaceData& space, const CutRequest& request, CutResult& out, std::string& why);
