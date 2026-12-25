@@ -12,6 +12,7 @@
 
 #include <windows.h>
 
+#include <d3d12.h>
 #include <dxgi1_4.h>
 
 #include <cstddef>
@@ -176,6 +177,19 @@ bool dxgis_own(IUnknown* object) noexcept {
   // SAFETY: a COM object starts with its vtable's address, read as a number to find the module it lies in.
   const HMODULE module = module_at(*reinterpret_cast<const std::uintptr_t*>(object));
   return module != nullptr && module == dxgi_module();
+}
+
+bool same_device(ID3D12Device* one, ID3D12Device* other) noexcept {
+  if (one == other) {
+    return true;
+  }
+  // SAFETY: a COM object starts with its vtable's address: read as a number, to compare.
+  if (*reinterpret_cast<const std::uintptr_t*>(one) == *reinterpret_cast<const std::uintptr_t*>(other)) {
+    return false;
+  }
+  const LUID a = one->GetAdapterLuid();
+  const LUID b = other->GetAdapterLuid();
+  return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
 }
 
 bool read_factory(FactoryFunctions& out) noexcept {

@@ -2148,6 +2148,11 @@ button.lives-in, button.link, button.quick__home {
   padding-top: 0;
 }
 
+/* After another block it has the air a row has under the line above it (D474), as in game. */
+.block + .block--component:has(> :is(.sentence, .statement)) {
+  padding-top: var(--space-8);
+}
+
 .feed__row {
   display: flex;
   gap: var(--space-16);
@@ -2830,6 +2835,12 @@ ol.doc__list {
  * at once. */
 .empty--yet, .empty__line--yet, .row__none--yet {
   animation: grace-not-yet calc(var(--dur-open) + var(--dur-page)) step-end;
+}
+
+/* That moment begins once the topic has been asked for: under the protocol's pace a page turned to in a hurry may wait
+ * for its turn first, and knows nothing yet (D474). What has been said already stays. */
+[data-asking] :is(.empty--yet, .empty__line--yet, .row__none--yet) {
+  animation-play-state: paused;
 }
 
 @keyframes grace-not-yet {

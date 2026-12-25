@@ -279,22 +279,6 @@ void note_queue(ID3D12CommandQueue* queue) noexcept {
   }
 }
 
-// Whether two pointers name one device. A mod that wraps Direct3D 12's objects, or answers GetDevice itself, gives an
-// object of its own for the runtime's device: another class, on the same adapter, of which the runtime makes one device
-// (D459). Two of one class are two devices.
-bool same_device(ID3D12Device* one, ID3D12Device* other) noexcept {
-  if (one == other) {
-    return true;
-  }
-  // SAFETY: a COM object starts with its vtable's address: read as a number, to compare.
-  if (*reinterpret_cast<const std::uintptr_t*>(one) == *reinterpret_cast<const std::uintptr_t*>(other)) {
-    return false;
-  }
-  const LUID a = one->GetAdapterLuid();
-  const LUID b = other->GetAdapterLuid();
-  return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
-}
-
 // Answers whether `queue` is a direct queue of `device`.
 bool direct_queue_of(ID3D12CommandQueue* queue, ID3D12Device* device) noexcept {
   if (queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT) {
@@ -304,7 +288,7 @@ bool direct_queue_of(ID3D12CommandQueue* queue, ID3D12Device* device) noexcept {
   if (FAILED(queue->GetDevice(IID_PPV_ARGS(&own)))) {
     return false;
   }
-  const bool same = same_device(own, device);
+  const bool same = dxgi::same_device(own, device);
   own->Release();
   return same;
 }
@@ -576,6 +560,16 @@ constinit std::atomic<ULONGLONG> g_colour_since{0};  // when the hook went in
 
 void keep_colour(IDXGISwapChain* chain, std::uint32_t word) noexcept {
   chain->SetPrivateData(kColourId, sizeof word, &word);
+}
+
+// One seen as it is made, whose every word is heard from here on: nothing said yet, unless a mod that stands between
+// GraceUI and DXGI named its colour space inside the very call that made it (D475).
+void begin_colour(IDXGISwapChain* chain) noexcept {
+  std::uint32_t word = 0;
+  UINT size = sizeof word;
+  if (FAILED(chain->GetPrivateData(kColourId, &size, &word))) {
+    keep_colour(chain, 0);
+  }
 }
 
 // A swap chain first seen at its first Present, where the factory's hooks could not go in (D468; with them, one they did
@@ -962,7 +956,7 @@ void note_colour_of(IDXGISwapChain* chain) noexcept {
   const auto function = reinterpret_cast<std::uintptr_t>(grace_host_set_color_space1_of(chain));
   const bool heard = live && function != 0 && function == g_colour_function.load(std::memory_order_relaxed);
   if (heard) {
-    keep_colour(chain, 0);
+    begin_colour(chain);
   }
   if (!g_made_told.exchange(true, std::memory_order_relaxed)) {
     log_line("the game's swap chain was seen as it was made: %u x %u, %u buffers, format %u; its colour space is %s",
@@ -1018,7 +1012,7 @@ void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, s
   // thread takes the hook's place from, so its call waits for it here (D471).
   if (dxgi::dxgis_own(chain) &&
       (gives_hooks ? colour_live_by_now() : g_colour_live.load(std::memory_order_acquire))) {
-    keep_colour(chain, 0);
+    begin_colour(chain);
   }
   under->Release();
   if (queue_under != nullptr) {
@@ -1160,7 +1154,23 @@ const char* make_hooks(const Hook* table, int count) noexcept {
     return "not every hook could be created";
   }
   // All at once, with the process's other threads held still by MinHook while their code is patched. Never undone.
-  return MH_EnableHook(MH_ALL_HOOKS) == MH_OK ? nullptr : "MinHook could not enable the hooks";
+  for (int i = 0; i < count; ++i) {
+    MH_QueueEnableHook(table[i].target);
+  }
+  if (MH_ApplyQueued() == MH_OK) {
+    return nullptr;
+  }
+  // MinHook stops at the first it could not enable. Each of the rest by itself; one refused is not live, and is taken off
+  // MinHook's list, where it would stand in the way of every later hook (D475).
+  int refused = 0;
+  for (int i = 0; i < count; ++i) {
+    if (const MH_STATUS enabled = MH_EnableHook(table[i].target); enabled != MH_OK && enabled != MH_ERROR_ENABLED) {
+      log_line("MinHook could not enable %s", name_of(table[i].name));
+      MH_RemoveHook(table[i].target);
+      ++refused;
+    }
+  }
+  return refused == 0 ? nullptr : "MinHook could not enable the hooks";
 }
 
 constinit Hook g_factory[kFactoryHooks] = {};  // the factory's, once made: listed with the rest at the install

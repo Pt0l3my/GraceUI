@@ -1989,6 +1989,63 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("an answer that comes late lets go of what it answers, never of what was typed since (D475)", async () => {
+    const demo = space("demo");
+    const topics = structuredClone(demo.topics) as { [topic: string]: { rows: JsonObject[] } };
+    const keepers = topics["lantern.keepers"]!.rows;
+    keepers[1]!.ward = keepers[0]!.ward!;  // two rows whose secret is set
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics: topics as { [topic: string]: JsonObject } }]);
+    // A command at work until told otherwise.
+    const slow = (name: string) => {
+      let done = () => {};
+      host.working.set(name, new Promise<void>((resolve) => { done = resolve; }));
+      return () => { host.working.delete(name); done(); };
+    };
+    const sent = (name: string) => host.received.filter((f) => f.t === "cmd" && f.name === name).length;
+    const came = async (name: string, before: number) => {
+      for (let i = 0; i < 100 && sent(name) === before; ++i) {
+        await page.waitForTimeout(20);
+      }
+    };
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      // A form: the field changed since stays, the others are empty again.
+      const [name, post] = [page.locator(".form input").nth(0), page.locator(".form input").nth(1)];
+      await name.fill("Pell Harrow");
+      await post.fill("The west stair");
+      let before = sent("keepers.hire");
+      let done = slow("keepers.hire");
+      await page.locator("[data-form='keepers.hire']").click();
+      await came("keepers.hire", before);
+      await name.fill("Wren Halloway");
+      done();
+      await page.waitForFunction(() => document.querySelectorAll<HTMLInputElement>(".form input")[1]?.value === "");
+      assert.equal(await name.inputValue(), "Wren Halloway");
+      await name.fill("");
+      // A row's secret: another row's field, opened meanwhile, keeps its words and the focus.
+      const changes = page.locator(".table__secret").getByRole("button", { name: /^Change/ });
+      await changes.first().waitFor();
+      before = sent("keepers.ward");
+      done = slow("keepers.ward");
+      await changes.first().click();
+      const field = page.locator(".table__keying input");
+      await field.fill("a-first-word");
+      await field.press("Enter");
+      await came("keepers.ward", before);
+      await changes.nth(1).click();
+      await field.fill("half-a-word");
+      done();
+      await page.waitForTimeout(300);
+      assert.equal(await field.count(), 1);
+      assert.equal(await field.inputValue(), "half-a-word");
+      assert.ok(await field.evaluate((e) => e === document.activeElement));
+      await field.press("Escape");
+    } finally {
+      host.working.clear();
+      await close();
+    }
+  });
+
   test("focus on what goes for a moment is back on it once it is here, unless the player has moved on (D430 to D432)",
        async () => {
     const demo = space("demo");
@@ -2149,6 +2206,39 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await openFromRail(page, "lanterns", "demo.overview");
       await page.waitForTimeout(500);
       assert.ok(await seen() > 0);
+    } finally {
+      await close();
+    }
+  });
+
+  test("nor of what it has yet to ask for, when pages are turned faster than the pace lets it ask (D474)", async () => {
+    const { page, close } = await fresh([space("graceui"), space("demo")]);
+    try {
+      await page.evaluate(() => {
+        const w = window as unknown as { __said: number; __asking: number };
+        w.__said = 0;
+        w.__asking = 0;  // the longest the page waited with a topic to ask for, in ms
+        let since = 0;
+        const look = (now: number) => {
+          w.__said += [...document.querySelectorAll("main .empty__line")].filter((e) =>
+            getComputedStyle(e).visibility === "visible" && /Nothing to show/.test(e.textContent!)).length;
+          since = document.documentElement.hasAttribute("data-asking") ? since || now : 0;
+          w.__asking = Math.max(w.__asking, since ? now - since : 0);
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      const waited = () => page.evaluate(() => (window as unknown as { __asking: number }).__asking);
+      const pages = [["records", "demo.log"], ["lanterns", "demo.keepers"], ["lanterns", "demo.overview"]] as const;
+      for (let i = 0; i < 12 && await waited() < 400; ++i) {
+        await openFromRail(page, ...pages[i % 3]!);
+        await page.waitForTimeout(i > 2 && await page.locator("[data-asking]").count() > 0 ? 500 : 0);
+      }
+      assert.ok(await waited() >= 400, "a page was turned to with the second's frames spent, and waited to ask");
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator("main .tiles").waitFor();
+      assert.equal(await page.locator("[data-asking]").count(), 0);
+      assert.equal(await page.evaluate(() => (window as unknown as { __said: number }).__said), 0);
     } finally {
       await close();
     }
@@ -2910,6 +3000,14 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await served.close();
       served = await startHost(DIST, builtinSpaces(), port);
       await page.locator(".banner [data-reload]").waitFor({ timeout: 15000 });
+      assert.equal(await hired.inputValue(), "Pell Harrow");
+      // And from another page, whose form it is not (D475): a load would lose them all the same.
+      await openFromRail(page, "lanterns", "demo.overview");
+      await mark();
+      await served.close();
+      served = await startHost(DIST, builtinSpaces(), port);
+      await page.locator(".banner [data-reload]").waitFor({ timeout: 15000 });
+      await openFromRail(page, "lanterns", "demo.keepers");
       assert.equal(await hired.inputValue(), "Pell Harrow");
       await hired.fill("");
       await page.locator(".banner [data-reload]").click();

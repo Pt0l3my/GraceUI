@@ -1040,7 +1040,8 @@ typedef struct GraceUiApi1 {
   /* The result frame of the command `reply` names ({"v":1,"t":"result","space":…,"id":…,"ok":true}, or with "error"
    * and an optional "body", whose "detail" gives the reason in words, never a secret): GraceUI sets its space and id
    * and routes it to the one view that asked. GRACEUI_OK; _REFUSED (not a result with ok or an error, too long, or a
-   * reply that is unknown, answered already or past GRACEUI_ANSWER_DEADLINE_MS, which GraceUI answered internal). */
+   * reply that is unknown, answered already or past GRACEUI_ANSWER_DEADLINE_MS, which GraceUI answered internal; or the
+   * browser view could not take it, and the command still waits for another: since GraceUI 0.2.175, D475). */
   GraceUiStatus (*answer)(GraceUiConsumer consumer, uint64_t reply, const char* frame, uint64_t frame_length);
 
   /* A texture, in the mod's registration window: GRACEUI_OK with its id, _REFUSED (a format, size or row length

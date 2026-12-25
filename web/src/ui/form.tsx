@@ -8,7 +8,7 @@ import type { JsonObject, PageBlock } from "../protocol.ts";
 import { refusalWords } from "../model/session.ts";
 import { GreyedContext, useSession } from "./context.ts";
 import { Warning } from "./icons.tsx";
-import { domId, forms, setForm } from "./view-state.ts";
+import { domId, forms, sentForm, setForm } from "./view-state.ts";
 
 /** A form (D195); `stop` is its name among grace-view's focus stops ("<section>/<block>", U6). */
 export function FormBlock({ space, block, stop }: { space: string; block: PageBlock; stop: string }) {
@@ -38,7 +38,7 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
     const answer = await session.command(space, command, args);
     setBusy(false);
     if (answer.ok) {
-      setForm(key, null);  // even from another tab or page by now
+      sentForm(key, args);  // even from another tab or page by now, and never what was typed since
     } else {
       setRefusal(refusalWords(answer));
     }

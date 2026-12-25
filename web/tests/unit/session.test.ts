@@ -376,6 +376,25 @@ test("a stream starts over at a gap, an empty batch past it clears it, and rows 
   watched.release();
 });
 
+test("a stream's replay that comes after newer rows starts it over, and loses none (D475)", async () => {
+  const { session, transport } = await started();
+  const watched = session.watch("demo", "lantern.log");
+  await tick(20);
+  const events = (transport as unknown as { events: TransportEvents }).events;
+  const batch = (from: number, count: number) =>
+    events.rows({ v: 1, t: "rows", space: "demo", topic: "lantern.log", from_seq: from,
+                  rows: Array.from({ length: count }, (_, i) => ({ seq: from + i, text: "A line." })), dropped: 0 });
+  batch(140, 0);
+  batch(140, 1);  // a row of the watch the server still had, before the replay the page asked for anew
+  batch(100, 16);
+  batch(116, 16);
+  batch(132, 9);  // the replay's last batch has the row that came first
+  batch(141, 1);
+  const seqs = watched.data.value?.kind === "rows" ? watched.data.value.rows.map((row) => row.seq) : [];
+  assert.deepEqual(seqs, Array.from({ length: 42 }, (_, i) => 100 + i));
+  watched.release();
+});
+
 test("a refusal's words are the space's own when it gives them (1.1), else the code's", () => {
   assert.equal(refusalWords({ ok: false, error: "not_now", detail: "Not now: the keeper is trimming the wick." }),
                "Not now: the keeper is trimming the wick.");

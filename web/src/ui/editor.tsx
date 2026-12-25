@@ -13,7 +13,7 @@ import { memberKey } from "../model/member.ts";
 import type { Choice, EditorDocument, EditorField, EditorMessage, EditorState } from "../model/editor.ts";
 import {
   cleared, countChars, countWords, dirty, docOf, draftOf, editorKey, listItem, listJson, messagesOf, oneParagraph,
-  parseDocument, setValue, stateOf, update, valueOf,
+  parseDocument, saved, setValue, stateOf, update, valueOf,
 } from "../model/editor.ts";
 import { FollowContext, GreyedContext, MapChoiceContext, MasterContext, topicFor, useSession } from "./context.ts";
 import { useTopic } from "./components.tsx";
@@ -425,12 +425,13 @@ export function EditorBlockView({ space, block, stop }: { space: string; block: 
     }
   };
   const save = async () => {
-    const answer = await send("save", ed.save, { target: doc.target, rev: rev(), doc: docOf(st, doc) });
+    const sent = docOf(st, doc);
+    const answer = await send("save", ed.save, { target: doc.target, rev: rev(), doc: sent });
     if (!answer) {
       return;
     }
     if (answer.ok) {
-      update(key, cleared);  // the space publishes the document again, with its new revision
+      update(key, (s) => saved(s, doc, sent));  // the space publishes the document again, with its new revision
       // The row its page's list should choose next (D218), once listed; Save keeps focus across the change.
       const next = answer.body?.chosen;
       if (master !== null && typeof next === "string" && memberKey(master.family, next) && next !== master.key) {

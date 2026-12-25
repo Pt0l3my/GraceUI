@@ -534,17 +534,8 @@ inline ID3D12CommandQueue* games_queue(IUnknown* device) {
   return queue;
 }
 
-// The mod in the game's way: its device and queue taken over, and DXGI's factory; each reference given back in kind.
-inline void stand_in(IDXGIFactory4*& factory, ID3D12Device* device, ID3D12CommandQueue*& queue) {
-  queues_device = device_before(device, false);
-  buffers_device = device_before(device, true);
-  queue = as<ID3D12CommandQueue>(
-      new StandIn{queue_table().entries, queue, 1,
-                  {&__uuidof(ID3D12CommandQueue), &__uuidof(ID3D12Object), &__uuidof(ID3D12DeviceChild),
-                   &__uuidof(ID3D12Pageable)}});
-  if (own_factory) {
-    factory = factory_before(factory);
-  }
+// Writes over the function that names a buffer's device, for every resource; answers what stood there.
+inline decltype(&buffer_get_device) name_buffers_device(ID3D12Device* device, decltype(&buffer_get_device) function) {
   D3D12_HEAP_PROPERTIES heap{};
   heap.Type = D3D12_HEAP_TYPE_UPLOAD;
   D3D12_RESOURCE_DESC desc{};
@@ -557,8 +548,24 @@ inline void stand_in(IDXGIFactory4*& factory, ID3D12Device* device, ID3D12Comman
   must(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                        IID_PPV_ARGS(&any)),
        "a buffer");
-  write_over(any, kVtablePlaces.resource_get_device, &buffer_get_device);
+  const auto stood = write_over(any, kVtablePlaces.resource_get_device, function);
   any->Release();
+  return stood;
+}
+inline decltype(&buffer_get_device) buffers_own = nullptr;  // the runtime's own, while the mod's stands there
+
+// The mod in the game's way: its device and queue taken over, and DXGI's factory; each reference given back in kind.
+inline void stand_in(IDXGIFactory4*& factory, ID3D12Device* device, ID3D12CommandQueue*& queue) {
+  queues_device = device_before(device, false);
+  buffers_device = device_before(device, true);
+  queue = as<ID3D12CommandQueue>(
+      new StandIn{queue_table().entries, queue, 1,
+                  {&__uuidof(ID3D12CommandQueue), &__uuidof(ID3D12Object), &__uuidof(ID3D12DeviceChild),
+                   &__uuidof(ID3D12Pageable)}});
+  if (own_factory) {
+    factory = factory_before(factory);
+  }
+  buffers_own = name_buffers_device(device, &buffer_get_device);
 }
 
 // Before GraceUI looks at the factory's functions: the mod's in DXGI's own table (own_factory: see main.cpp's jump over
@@ -567,6 +574,33 @@ inline void write_over_factory() {
   IDXGIFactory4* factory = nullptr;
   must(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
   dxgis_for_hwnd = write_over(factory, kVtablePlaces.factory_create_swap_chain_for_hwnd, &factory_for_hwnd);
+  factory->Release();
+}
+
+// From here on a buffer names the runtime's own device, as it is: a mod may stop standing before it.
+inline void leave_buffers() {
+  name_buffers_device(static_cast<ID3D12Device*>(buffers_device->base), buffers_own);
+}
+
+// Another mod, before GraceUI looks at the factory's functions: it makes the game's swap chain an HDR10 one, names its
+// colour space before the game has it, and hands DXGI's own back (D475).
+inline HRESULT STDMETHODCALLTYPE naming_for_hwnd(IDXGIFactory2* self, IUnknown* device, HWND window,
+                                                 const DXGI_SWAP_CHAIN_DESC1* desc,
+                                                 const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen, IDXGIOutput* output,
+                                                 IDXGISwapChain1** out) {
+  const HRESULT made = dxgis_for_hwnd(self, device, window, desc, fullscreen, output, out);
+  IDXGISwapChain3* chain = nullptr;
+  if (SUCCEEDED(made)) {
+    must((*out)->QueryInterface(IID_PPV_ARGS(&chain)), "IDXGISwapChain3");
+    must(chain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020), "SetColorSpace1");
+    chain->Release();
+  }
+  return made;
+}
+inline void write_naming_factory() {
+  IDXGIFactory4* factory = nullptr;
+  must(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
+  dxgis_for_hwnd = write_over(factory, kVtablePlaces.factory_create_swap_chain_for_hwnd, &naming_for_hwnd);
   factory->Release();
 }
 

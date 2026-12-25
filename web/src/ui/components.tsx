@@ -315,8 +315,8 @@ function SecretField({ space, secret, row, label, inert, onRefusal, onDone }: {
     const answer = await session.command(space, secret.command, { [secret.key]: name, value });
     if (!answer.ok) {
       onRefusal(refusalWords(answer));
-    } else {
-      onDone?.();
+    } else if (field.current?.value === "") {
+      onDone?.();  // unless the field has gone, or another is being typed in it by now (D475)
     }
   };
   return (
@@ -650,7 +650,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
             const keyName = text(allColumns.find((c) => text(c.id) === secretColumn)?.label) ?? "";
             const secretName = `${keyName}${rowName !== null ? `: ${rowName}` : ""}`;
             const doneKeying = () => {  // and the focus back on its button
-              setKeying(null);
+              setKeying((k) => (k === rowKey ? null : k));
               const line = document.activeElement?.closest("tr")?.previousElementSibling;
               requestAnimationFrame(() => line?.querySelector<HTMLElement>(".secret [data-control]")?.focus());
             };

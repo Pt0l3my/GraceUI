@@ -646,6 +646,7 @@ Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_vi
   }
   std::shared_ptr<serve::SpacePort> port;
   serve::CommandRef ref;
+  Pending kept;
   bool game = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -671,18 +672,29 @@ Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_vi
     game = it->game;
     result->space = space->id;
     result->id = it->id;
+    kept = *it;
     pending_.erase(it);
     port = space->port;
     if (game) {
       game_results_.push_back(GameResult{reply, std::move(*result)});  // the menu's (D171)
     }
   }
+  bool taken = true;
   if (game) {
     wake_game();
-  } else if (port != nullptr && file != nullptr) {
-    port->answer_file(ref, std::move(*result), file->name, file->bytes);
   } else if (port != nullptr) {
-    port->answer(ref, std::move(*result));
+    taken = file != nullptr ? port->answer_file(ref, std::move(*result), file->name, file->bytes)
+                            : port->answer(ref, std::move(*result));
+  }
+  if (!taken) {
+    // No room for the file's copy, words past a frame's size once the file is named in it, or too much waiting there:
+    // the command goes on waiting for the mod's words, as the interface says of a refused one, within its time (D475).
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (find(owner) != nullptr) {
+      pending_.push_back(std::move(kept));
+    }
+    why = "the browser view could not take it, too long or too many at once: the command still waits for an answer";
+    return Status::refused;
   }
   return Status::ok;
 }

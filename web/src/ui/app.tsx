@@ -91,6 +91,10 @@ export function App({ session }: { session: Session }) {
     root.style.setProperty("--ui-scale", String(scale));  // CSSOM, which the CSP allows
     menuWidth.value = window.innerWidth / scale;
   });
+  // While a topic is still to be asked for, no page says there is nothing to show of it (D474; the stylesheet).
+  useSignalEffect(() => {
+    document.documentElement.toggleAttribute("data-asking", session.asking.value);
+  });
   // The rail's accordion follows the page opened.
   useSignalEffect(() => {
     const route = session.route.value;

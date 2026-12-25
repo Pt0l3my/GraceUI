@@ -280,6 +280,22 @@ Its own seeds found the first fault: the plain look of a full year took 34,840 v
 the menu's. Its first run after that, on 2026-12-21 at GraceUI 0.2.141: 17,145 runs in 601 s, about 28 a second,
 coverage from 21,312 edges to 21,814 and a corpus of 614, none failing.
 
+The whole menu has one (D476), `grace_pages_fuzz` in grace-draw. Its input is a session as bytes: the player opens pages
+and tabs, presses keys, types, pastes and moves the mouse; the mod publishes its topics' own bodies with something in
+them changed, answers commands or refuses them; the menu is copied and goes on as the copy; the clock runs. The page is
+laid out and tessellated after each step, at the windows and Menu sizes a player has, and a list refused is a finding.
+It runs over the two built-in spaces, or over any folder with a space's `pages.json`, `settings.json` and `topics.json`:
+
+```sh
+cmake --build build-linux-fuzz --target grace_pages_fuzz
+build-linux-fuzz/bin/grace_pages_fuzz -max_total_time=600 -max_len=600 -len_control=0 <a corpus folder>
+GRACE_FUZZ_SPACE=<a space's folder> build-linux-fuzz/bin/grace_pages_fuzz -max_total_time=600 -max_len=600 \
+  -len_control=0 <another corpus folder>
+```
+
+Its first run, on 2026-12-25 at GraceUI 0.2.175: 34,392 sessions over the built-in spaces, two at a time for 1,200 s,
+and 5,007 over EldenNet's pages, none failing, refused or leaking.
+
 ### Campaigns
 
 Every fuzzer above, run together on one checkout, each for the same time, two at a time, from its committed seeds and
@@ -573,7 +589,8 @@ after it and with a second queue ("beside-mod", "beside-mod-late", "beside-mod-q
 one shown ("beside-generator", "beside-generator-factory", "beside-generator-under", "beside-generator-told",
 "beside-generator-hidden", "hdr-generator", D459), the game's picture in SDR or HDR10 by its own word, on a display in
 HDR ("game-space", "game-space-generator", D463), its swap chain made as GraceUI starts ("game-space-start",
-"game-space-start-hdr", "game-space-soon", D468; "game-space-beside" and its three others, beside a mod, D471), the shared atlas running out of room ("atlas-full"), a request made while
+"game-space-start-hdr", "game-space-soon", D468; "game-space-by-mod", "game-space-by-mod-soon", named by a mod inside
+the call that makes it, D475; "game-space-beside" and its three others, beside a mod, D471), the shared atlas running out of room ("atlas-full"), a request made while
 the first is still running ("slow-first"), a second copy with a long name ("long-name") and the game moving to a new
 device ("device-change"); a mod of EldenNet's kind beside a second copy, each way round ("copy-beside-mod", "copy-beside-mod-reversed",
 D240); the menu by pad alone ("menu-pad", D242); and GraceUI's folder against its `graceui.toml`, from copies of the
