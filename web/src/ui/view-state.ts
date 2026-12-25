@@ -128,6 +128,20 @@ export function setForm(key: string, words: { readonly [field: string]: string }
   forms.value = next;
 }
 
+/** A form's words sent and taken by its space: empty again, but for what was typed since they were sent (D475). */
+export function sentForm(key: string, sent: { readonly [field: string]: unknown }): void {
+  const since = Object.entries(forms.value.get(key) ?? {}).filter(([field, words]) => words !== (sent[field] ?? ""));
+  setForm(key, null);
+  if (since.length > 0) {
+    setForm(key, Object.fromEntries(since));
+  }
+}
+
+/** Whether a form of any page holds words its space has not taken (D404). */
+export function anyWords(): boolean {
+  return [...forms.value.values()].some((words) => Object.values(words).some((w) => w !== ""));
+}
+
 /** Each filter bar's choices (G43, D250), by "space/topic" (a master list's by "space/master/topic"), for the session
  * only: never sent to the space, put in the address or stored (proposal 0012); on a table read a page at a time the
  * space filters, so its choices go with each page asked for (D254). */

@@ -384,7 +384,10 @@ export class Session {
     if (!topic) {
       return;
     }
-    const before = topic.data.value?.kind === "rows" ? topic.data.value : undefined;
+    const last = topic.data.value?.kind === "rows" ? topic.data.value : undefined;
+    // A batch from before the first row held is the replay this view asked for, come after rows the server sent of a watch
+    // it still had (D474): the stream starts over with it, or its older rows would be taken for held ones (D475).
+    const before = last !== undefined && rows.from_seq < last.next - last.rows.length ? undefined : last;
     // A batch past the row after the last one held is a gap: the stream starts over there, and an empty one clears it
     // (protocol 1.1, §6.3). Rows held already are never shown twice.
     const held = before !== undefined && rows.from_seq <= before.next ? before.rows : [];

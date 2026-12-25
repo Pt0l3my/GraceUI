@@ -312,6 +312,13 @@ export function cleared(st: EditorState): EditorState {
   return { ...FRESH, notes: st.notes };
 }
 
+/** After a save its space took: everything let go, but for what was edited while it was on its way (D475), which stays as
+ * edits over the document as the space publishes it next. */
+export function saved(st: EditorState, doc: EditorDocument, sent: JsonObject): EditorState {
+  const since = doc.fields.filter((f) => f.id in sent && !same(valueOf(st, f), sent[f.id]));
+  return { ...cleared(st), edits: Object.fromEntries(since.map((f) => [f.id, valueOf(st, f)])) };
+}
+
 /** Whether any editor holds unsaved edits (the browser's own prompt before the tab closes). */
 export function anyDirty(): boolean {
   for (const st of editors.value.values()) {

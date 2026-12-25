@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import type { JsonObject, State } from "../../src/protocol.ts";
 import {
   countChars, countWords, dirty, docOf, draftOf, editorKey, listItem, listJson, messagesOf, oneParagraph, parseDocument,
-  setValue, stateOf, valueOf,
+  saved, setValue, stateOf, valueOf,
 } from "../../src/model/editor.ts";
 import { FixtureSpace } from "../../src/transport/fixture-space.ts";
 import { space } from "../support/fixtures.ts";
@@ -65,6 +65,27 @@ test("edits over the document: set, back to as published, the doc sent, and noth
                    [{ field: "brief", item: undefined, error: false, words: "w" }]);
   assert.deepEqual(draftOf(doc, { draft: { brief: "Sea lamp", met: "no", words_max: "x", nowhere: "y" } }),
                    { brief: "Sea lamp" });
+});
+
+test("a save taken lets go of what it sent, and keeps what was edited while it was on its way (D475)", () => {
+  const doc = parseDocument({ target: "t", rev: 3, fields: [
+    { id: "a", label: "A", kind: "line", max_chars: 24, value: "one" },
+    { id: "b", label: "B", kind: "line", max_chars: 24, value: "two" },
+    { id: "c", label: "C", kind: "line", max_chars: 24, value: "three" },
+  ] });
+  assert.ok(doc);
+  const key = editorKey("demo", "a.save");
+  const [a, b, c] = doc.fields as [typeof doc.fields[0], typeof doc.fields[0], typeof doc.fields[0]];
+  setValue(key, doc, a, "ONE");
+  setValue(key, doc, b, "TWO");
+  const sent = docOf(stateOf(key), doc);
+  assert.equal(dirty(saved(stateOf(key), doc, sent)), false, "nothing since: everything let go");
+  setValue(key, doc, b, "TWO and more");
+  setValue(key, doc, a, "one");  // back to the document's old words, which the save has just replaced
+  const after = saved(stateOf(key), doc, sent);
+  assert.deepEqual(after.edits, { a: "one", b: "TWO and more" });
+  assert.equal(after.baseRev, 0, "over the document as published next");
+  assert.equal(valueOf(after, c), "three");
 });
 
 test("the demo's note commands: check's messages, a stale save's conflict, a save, restore, reset and a draft", () => {

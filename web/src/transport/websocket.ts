@@ -86,6 +86,14 @@ interface Waiting {
   leaves?: string;    // an unsub's topic
 }
 
+// The most members of families (D215) the server keeps watched in one space: its kMemberSlots (grace-serve's
+// io/internal.h, which websocket.test.ts compares). One more is refused until another's unsub has come.
+export const MEMBERS_WATCHED = 64;
+
+function topicKey(space: string, topic: string): string {
+  return `${space}\u0000${topic}`;
+}
+
 // What a page sends a second: the server's limit less a margin, since frames sent a second apart may arrive closer.
 const PACE = LIMITS.commandsPerSecond - 4;
 
@@ -97,7 +105,7 @@ export class WebSocketTransport implements Transport {
   private ended = false;
   private nextSub = 1;
   private nextCmd = 1;
-  private readonly subs = new Set<number>();
+  private readonly subs = new Map<number, string>();  // each sub's topic, as topicKey() names it
   private readonly pending = new Map<number, { resolve: (answer: Answer) => void; timer: ReturnType<typeof setTimeout> }>();
   private readonly tickets = new Map<number, (ticket: string | null) => void>();  // an upload's, by its command's id
   private readonly sentAt: number[] = [];
@@ -367,13 +375,24 @@ export class WebSocketTransport implements Transport {
   private sendPaced(next: Waiting): void {
     const leaving = this.queue.findIndex((q) => q.leaves !== undefined);
     // Before the topics let go of, unless the server has no room for one more until they are.
-    const room = next.sub === undefined || this.subs.size + this.queue.length - leaving <= LIMITS.subscriptions;
-    if (leaving >= 0 && next.leaves === undefined && room) {
+    if (leaving >= 0 && next.leaves === undefined && this.roomBefore(next)) {
       this.queue.splice(leaving, 0, next);
     } else {
       this.queue.push(next);
     }
     this.drain();
+  }
+
+  // Whether the server has room for a sub while it still watches every topic let go of whose unsub waits.
+  private roomBefore(next: Waiting): boolean {
+    const asked = next.sub !== undefined ? this.subs.get(next.sub) : undefined;
+    if (asked === undefined) {
+      return true;  // a command
+    }
+    const held = [...this.subs.values(), ...this.queue.flatMap((q) => q.leaves ?? [])];
+    const space = asked.slice(0, asked.indexOf("\u0000") + 1);
+    const members = held.filter((key) => key.startsWith(space) && key.includes("/", space.length));
+    return held.length <= LIMITS.subscriptions && (!asked.includes("/", space.length) || members.length <= MEMBERS_WATCHED);
   }
 
   private drain(): void {
@@ -425,10 +444,10 @@ export class WebSocketTransport implements Transport {
     }
     const text = this.frame(sub);
     if (text !== null) {
-      this.subs.add(id);
+      const key = topicKey(space, topic);
+      this.subs.set(id, key);
       // The server knows a watch by its topic: an unsub of it still waiting would end this one, so it is taken back, and
       // the sub asks for the newest state again.
-      const key = `${space}\u0000${topic}`;
       const waiting = this.queue.findIndex((q) => q.leaves === key);
       if (waiting >= 0) {
         this.queue.splice(waiting, 1);
@@ -453,7 +472,7 @@ export class WebSocketTransport implements Transport {
     const unsub: Unsub = { v: PROTOCOL.major, t: "unsub", space, id, topic };
     const text = this.frame(unsub);
     if (text !== null) {
-      this.sendPaced({ text, leaves: `${space}\u0000${topic}` });
+      this.sendPaced({ text, leaves: topicKey(space, topic) });
     }
   }
 

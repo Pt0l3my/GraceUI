@@ -3,12 +3,13 @@
 // ticket by a same-origin POST, hello first with the ticket, welcome, the frames of every kind, the refusals and the
 // ends (bye, a version mismatch, a refused ticket, a lost socket), liveness, the rate and the frame limit.
 import { afterEach, mock, test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import type { Welcome } from "../../src/protocol.ts";
 import { LIMITS } from "../../src/protocol.ts";
 import type { Ended, TransportEvents } from "../../src/transport/transport.ts";
-import { WebSocketTransport, samePath } from "../../src/transport/websocket.ts";
+import { MEMBERS_WATCHED, WebSocketTransport, samePath } from "../../src/transport/websocket.ts";
 import type { SocketLike, TicketResponse } from "../../src/transport/websocket.ts";
 
 class FakeSocket implements SocketLike {
@@ -390,6 +391,41 @@ test("a server with no room for one more watch is told of those let go of first 
       assert.ok(held <= LIMITS.subscriptions, `${held} watched at ${f.topic}`);
     }
     assert.equal(held, LIMITS.subscriptions - 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("nor one with no room for one more member of a family (D475)", async () => {
+  assert.match(readFileSync(new URL("../../../src/grace-serve/io/internal.h", import.meta.url), "utf8"),
+               new RegExp(`kMemberSlots = ${MEMBERS_WATCHED};`));
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  try {
+    const { transport, socket } = await connected();
+    const before = socket.sent.length;
+    const parts = (scope: string) => Array.from({ length: 50 }, (_, i) => `graph.parts/${scope}-${i}`);
+    const ids = parts("one").map((topic) => transport.subscribe("demo", topic));
+    for (let i = 0; i < 6; ++i) {
+      mock.timers.tick(1000);
+    }
+    parts("one").forEach((topic, i) => transport.unsubscribe("demo", ids[i] ?? 0, topic));  // the scope changed
+    parts("two").forEach((topic) => transport.subscribe("demo", topic));
+    transport.subscribe("demo", "graph");       // of no family, and of another space's: before those let go of
+    transport.subscribe("other", "folk/anna");
+    for (let i = 0; i < 12; ++i) {
+      mock.timers.tick(1000);
+    }
+    let held = 0;
+    const sent = socket.frames().slice(before);
+    for (const f of sent) {
+      if (f.space === "demo" && String(f.topic).includes("/")) {
+        held += f.t === "sub" ? 1 : -1;
+        assert.ok(held <= MEMBERS_WATCHED, `${held} members watched at ${f.topic}`);
+      }
+    }
+    assert.equal(held, 50);
+    const last = sent.findLastIndex((f) => f.t === "unsub");
+    assert.ok(sent.findIndex((f) => f.topic === "graph") < last && sent.findIndex((f) => f.space === "other") < last);
   } finally {
     mock.timers.reset();
   }
