@@ -147,7 +147,7 @@ class PageView {
   bool has_page(std::string_view page_id) const;
   std::vector<std::string> page_ids() const;
   // The space's page data as loaded.
-  const protocol::SpacePages& space_pages() const noexcept { return pages_; }
+  const protocol::SpacePages& space_pages() const noexcept { return *pages_; }
   // Opens a page (its first tab; a flow's, the step its space publishes), focus on its first control; false for no such
   // page, or one absent.
   bool open(std::string_view page_id);
@@ -553,7 +553,7 @@ class PageView {
   };
   Action follow(const RailLink& link) const;
 
-  const protocol::Page& current() const { return pages_.pages[page_]; }
+  const protocol::Page& current() const { return pages_->pages[page_]; }
   const std::vector<protocol::PageSection>& sections() const;
   const protocol::Setting* setting(std::string_view key) const;
   void rebuild();  // the rail's entries and the page's focus order, after a page, tab or disclosure changes
@@ -930,7 +930,9 @@ class PageView {
   std::map<std::string, std::string, std::less<>> share_said_;
   std::map<std::string, std::string, std::less<>> share_refused_;  // a Save's refusal, kept across a republish
 
-  protocol::SpacePages pages_;
+  // Shared by a view's copies, never changed: the focus stops and an open field point into it, and a copy's must
+  // outlive the view it was made from (D469).
+  std::shared_ptr<const protocol::SpacePages> pages_ = std::make_shared<const protocol::SpacePages>();
   std::vector<protocol::Setting> settings_;
   std::map<std::string, std::size_t, std::less<>> by_key_;
   protocol::Json values_ = protocol::Json::object();
@@ -1220,7 +1222,7 @@ class PageView {
   std::string master_topic() const;
   const protocol::Json* master_body() const;
   void structure_editor(const Focus& f, Element& e) const;  // an editor's stop in structure() (U6, D336)
-  bool has_quick() const noexcept { return pages_.quick && !pages_.quick->empty(); }
+  bool has_quick() const noexcept { return pages_->quick && !pages_->quick->empty(); }
   Action quick_input(const Input& in);
   // Whether a held direction's repeat acts where focus is (D270): along the list focus is in (the rail, the top bar's
   // stops, a page's stops, a master's list, the Quick switches, a field's caret), and a slider's or a number field's

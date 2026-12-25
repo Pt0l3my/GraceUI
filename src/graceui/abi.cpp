@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <thread>
 
 #include "graceui_test.h"
 
@@ -421,6 +424,23 @@ GRACEUI_API uint32_t GraceUI_Test_GetInputCosts(uint32_t kind, uint32_t* out, ui
 
 GRACEUI_API void GraceUI_Test_RefuseModuleLists(uint32_t times) {
   grace::host::test_refuse_module_lists(times);
+}
+
+GRACEUI_API uint32_t GraceUI_Test_OpenFiles(const wchar_t* path) {
+  try {
+    if (path == nullptr || path[0] == L'\0') {
+      return 0;
+    }
+    const auto* const file = new std::filesystem::path(path);  // the thread's, until the process ends
+    std::thread([file] {
+      for (;;) {
+        std::ifstream in(*file, std::ios::binary);
+      }
+    }).detach();
+    return 1;
+  } catch (...) {
+    return 0;
+  }
 }
 
 GRACEUI_API void GraceUI_Test_SetAntiCheatNames(const wchar_t* module_prefix, const wchar_t* parent_name) {

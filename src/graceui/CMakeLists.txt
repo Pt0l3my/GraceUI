@@ -1,11 +1,17 @@
 # graceui.dll: the host (D69). Its exports are graceui.h's two (and, in a test build only, graceui_test.h's); ABI 1's
 # table is abi_table.cpp's (D131).
-add_library(graceui SHARED abi.cpp abi_table.cpp dllmain.cpp)
+add_library(graceui SHARED abi.cpp abi_table.cpp dllmain.cpp entry.cpp)
 set_target_properties(graceui PROPERTIES PREFIX "" OUTPUT_NAME graceui)
 target_link_libraries(graceui PRIVATE grace_host)
 target_compile_definitions(graceui PRIVATE GRACEUI_BUILDING_DLL WIN32_LEAN_AND_MEAN NOMINMAX)
 gu_own_code(graceui)
 gu_dll_module(graceui)
+# The loader enters at entry.cpp's function, which leaves the C++ runtime out as the process ends (D470).
+if(MINGW)
+  target_link_options(graceui PRIVATE -Wl,--entry=grace_dll_entry)
+else()
+  target_link_options(graceui PRIVATE /ENTRY:grace_dll_entry)
+endif()
 
 # The GraceUI folder as it is installed (§2.7), laid out beside bin/ after each build: graceui.dll, LICENSE.txt,
 # NOTICE.txt, fonts/ and the graceui.toml that lists them (D52), for a consumer's own tests to install from. A test

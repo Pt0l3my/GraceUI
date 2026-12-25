@@ -1336,17 +1336,17 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
 bool PageView::load(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings, std::string& why) {
   hits_.clear();
   row_families_.clear();
-  pages_ = pages;
+  pages_ = std::make_shared<const protocol::SpacePages>(pages);
   settings_ = settings.settings;
   by_key_.clear();
   for (std::size_t i = 0; i < settings_.size(); ++i) {
     by_key_.emplace(settings_[i].key, i);
   }
-  if (pages_.pages.empty()) {
+  if (pages_->pages.empty()) {
     why = "the space has no page";
     return false;
   }
-  for (const protocol::Page& page : pages_.pages) {
+  for (const protocol::Page& page : pages_->pages) {
     const auto check_sections = [&](const std::vector<protocol::PageSection>& list) {
       for (const protocol::PageSection& section : list) {
         if (section.collapsed.value_or(false)) {
@@ -1383,7 +1383,7 @@ bool PageView::load(const protocol::SpacePages& pages, const protocol::SettingsD
   }
   // The rail's foot (D248): its categories after every other, so that the order given is the order drawn.
   const std::string* foot = nullptr;
-  for (const protocol::Category& category : pages_.categories) {
+  for (const protocol::Category& category : pages_->categories) {
     if (category.foot.value_or(false)) {
       foot = &category.id;
     } else if (foot != nullptr) {
@@ -1391,7 +1391,7 @@ bool PageView::load(const protocol::SpacePages& pages, const protocol::SettingsD
       return false;
     }
   }
-  if (!check_parts(pages_, settings_, why)) {
+  if (!check_parts(*pages_, settings_, why)) {
     return false;
   }
   page_ = 0;
@@ -1433,7 +1433,7 @@ void PageView::set_values(const Json& values) {
 
 // A page shown with a setting comes and goes with it (D258).
 void PageView::follow_values() {
-  if (std::any_of(pages_.pages.begin(), pages_.pages.end(), [](const protocol::Page& p) { return p.shown_with.has_value(); })) {
+  if (std::any_of(pages_->pages.begin(), pages_->pages.end(), [](const protocol::Page& p) { return p.shown_with.has_value(); })) {
     leave_absent_page();
     rebuild();
   }
@@ -1467,7 +1467,7 @@ void PageView::set_increment(std::string_view increment) {
   absent_.clear();
   std::pair<unsigned, unsigned> running{};
   if (parse_increment(increment, running)) {
-    for (const protocol::Page& page : pages_.pages) {
+    for (const protocol::Page& page : pages_->pages) {
       std::pair<unsigned, unsigned> ships{};
       if (page.increment && parse_increment(*page.increment, ships) && ships > running) {
         absent_.insert(page.id);
@@ -1483,7 +1483,7 @@ bool PageView::present(std::string_view page_id) const {
     return false;  // of a later increment (D173)
   }
   // In the browser alone, or shown with a switch that is off (D258): absent in game, from the rail, search and Related.
-  for (const protocol::Page& page : pages_.pages) {
+  for (const protocol::Page& page : pages_->pages) {
     if (page.id != page_id) {
       continue;
     }
@@ -1500,23 +1500,23 @@ bool PageView::present(std::string_view page_id) const {
 }
 
 bool PageView::has_page(std::string_view page_id) const {
-  return std::any_of(pages_.pages.begin(), pages_.pages.end(),
+  return std::any_of(pages_->pages.begin(), pages_->pages.end(),
                      [&](const protocol::Page& page) { return page.id == page_id; });
 }
 
 std::vector<std::string> PageView::page_ids() const {
   std::vector<std::string> out;
-  out.reserve(pages_.pages.size());
-  for (const protocol::Page& page : pages_.pages) {
+  out.reserve(pages_->pages.size());
+  for (const protocol::Page& page : pages_->pages) {
     out.push_back(page.id);
   }
   return out;
 }
 
 void PageView::leave_absent_page() {
-  if (!pages_.pages.empty() && !present(pages_.pages[page_].id)) {
-    for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-      if (present(pages_.pages[p].id)) {
+  if (!pages_->pages.empty() && !present(pages_->pages[page_].id)) {
+    for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+      if (present(pages_->pages[p].id)) {
         page_ = p;  // the open page has gone: the first present one
         tab_ = tab_wanted_ = 0;
         page_focus_ = 0;
@@ -1527,8 +1527,8 @@ void PageView::leave_absent_page() {
 }
 
 bool PageView::open(std::string_view page_id) {
-  for (std::size_t i = 0; i < pages_.pages.size(); ++i) {
-    if (pages_.pages[i].id == page_id && present(page_id)) {
+  for (std::size_t i = 0; i < pages_->pages.size(); ++i) {
+    if (pages_->pages[i].id == page_id && present(page_id)) {
       map_focus_pending_ = false;  // a page key's landing is for the page it opened (D306)
       release_held();  // what the last page held is applied (D252)
       quick_open_ = false;
@@ -1553,11 +1553,11 @@ bool PageView::open(std::string_view page_id) {
 }
 
 std::string_view PageView::page() const noexcept {
-  return pages_.pages.empty() ? std::string_view() : std::string_view(pages_.pages[page_].id);
+  return pages_->pages.empty() ? std::string_view() : std::string_view(pages_->pages[page_].id);
 }
 
 std::string_view PageView::tab() const noexcept {
-  const auto* tabs = !pages_.pages.empty() && pages_.pages[page_].tabs ? &*pages_.pages[page_].tabs : nullptr;
+  const auto* tabs = !pages_->pages.empty() && pages_->pages[page_].tabs ? &*pages_->pages[page_].tabs : nullptr;
   return tabs != nullptr && tab_ < tabs->size() ? std::string_view((*tabs)[tab_].id) : std::string_view();
 }
 
@@ -2116,7 +2116,7 @@ void PageView::set_topic(std::string_view topic, const Json& body) {
   const std::string was = name_of(Scope::page, page_focus_);
   const std::size_t tab_was = tab_;
   const std::string scope_was = scope_id();
-  if (pages_.scope && topic == pages_.scope->topic) {
+  if (pages_->scope && topic == pages_->scope->topic) {
     scope_due_ = 0;  // the scope is here: its list, or the plain one if there is none to choose (D431)
   }
   const bool had = topics_.find(topic) != topics_.end();
@@ -2294,7 +2294,7 @@ constexpr std::size_t kPadButtonCount = sizeof kPadButtons / sizeof kPadButtons[
 Action PageView::capture_command(bool confirm) const {
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = capture_.command;
   action.command.args = Json::object({{capture_.key_field, capture_.key_value}, {"value", capture_.value}});
   if (confirm) {
@@ -2429,7 +2429,7 @@ Action PageView::row_action(const Focus& f) {
   refusals_.erase(f.id);
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = a.command;
   action.command.args = Json::object({{a.key, row.is_object() && row.contains(a.key) ? row[a.key] : Json()}});
   if (a.tone == protocol::ActionTone::destructive) {
@@ -2508,7 +2508,7 @@ Action PageView::section_action(const Focus& f) {
   }
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = a.command;
   action.command.args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}}) : Json::object();
   return action;
@@ -2538,7 +2538,7 @@ void PageView::arrive() {
                      (tabs && std::any_of(tabs->begin(), tabs->end(), [&](const protocol::PageTab& tab) {
                         return by_it(tab) || held(tab.sections);
                       }));
-  scope_due_ = needs && current().scoped.value_or(false) && pages_.scope && latest(pages_.scope->topic) == nullptr
+  scope_due_ = needs && current().scoped.value_or(false) && pages_->scope && latest(pages_->scope->topic) == nullptr
                    ? wait_from_now()
                    : 0;
   flow_sent_.clear();  // an answer to a press of the last visit frees nothing, says nothing and opens nothing here
@@ -2560,7 +2560,7 @@ std::string PageView::of_page(std::string_view id, std::string_view page) {
 std::pair<std::string_view, std::string_view> PageView::page_of(std::string_view where) const {
   const std::size_t at = where.rfind('\n');
   const std::string_view page = at == std::string_view::npos ? std::string_view() : where.substr(at + 1);
-  const bool named = std::any_of(pages_.pages.begin(), pages_.pages.end(),
+  const bool named = std::any_of(pages_->pages.begin(), pages_->pages.end(),
                                  [&](const protocol::Page& p) { return p.id == page; });
   return named ? std::pair(where.substr(0, at), page)  // else a row's, whose key may hold anything
                : std::pair(where, std::string_view(current().id));
@@ -2675,7 +2675,7 @@ Action PageView::flow_press(const Focus& f) {
   flow_sent_.push_back(FlowPress{page.id, (*page.tabs)[tab_].id, f.id});
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = page.flow->command;
   action.command.args = Json::object({{"step", Json((*page.tabs)[tab_].id)}, {"go", Json(f.id)}});
   return action;
@@ -2686,7 +2686,7 @@ void PageView::flow_done() {
   if (page.flow && page.flow->then && present(*page.flow->then) && open(*page.flow->then)) {
     return;
   }
-  for (const protocol::Category& category : pages_.categories) {
+  for (const protocol::Category& category : pages_->categories) {
     for (const std::string& id : category.pages) {
       if (present(id) && open(id)) {
         return;  // the space's first page on the rail
@@ -2696,7 +2696,7 @@ void PageView::flow_done() {
 }
 
 std::string PageView::flow_to_land() const {
-  for (const protocol::Page& p : pages_.pages) {
+  for (const protocol::Page& p : pages_->pages) {
     if (!p.flow || !present(p.id)) {
       continue;
     }
@@ -2753,9 +2753,9 @@ std::string PageView::greyed_words(std::string_view page_id) const {
   if (const auto found = greyed_.find(page_id); found != greyed_.end()) {
     return found->second;
   }
-  if (inactive_.empty() && pages_.scope) {
+  if (inactive_.empty() && pages_->scope) {
     // A scoped page on a scope marked read only (D254): its writing controls greyed, the scope's words.
-    for (const protocol::Page& p : pages_.pages) {
+    for (const protocol::Page& p : pages_->pages) {
       if (p.id == page_id && p.scoped.value_or(false)) {
         const std::string id = scope_id();
         for (const ScopeChoice& c : scope_choices()) {
@@ -2795,12 +2795,12 @@ const Setting* PageView::greyed_setting(std::string_view page_id) const {
 
 std::vector<std::string> PageView::component_topics() const {
   std::vector<std::string> out;
-  for (const protocol::TopicInfo& topic : pages_.topics) {
+  for (const protocol::TopicInfo& topic : pages_->topics) {
     if (topic.id == "space.state" && topic.shape == protocol::TopicShape::state) {
       out.push_back(topic.id);  // its greyed pages (D188), watched with every page
     }
   }
-  for (const protocol::QuickSwitch& q : pages_.quick.value_or(std::vector<protocol::QuickSwitch>{})) {
+  for (const protocol::QuickSwitch& q : pages_->quick.value_or(std::vector<protocol::QuickSwitch>{})) {
     if (q.state && std::find(out.begin(), out.end(), q.state->topic) == out.end()) {
       out.push_back(q.state->topic);  // a session switch's state (D252), on every page: Start opens them anywhere
     }
@@ -2810,7 +2810,7 @@ std::vector<std::string> PageView::component_topics() const {
       out.push_back(a.state->topic);  // a header switch's state (D256)
     }
   }
-  for (const protocol::Page& p : pages_.pages) {
+  for (const protocol::Page& p : pages_->pages) {
     if (p.flow && present(p.id) && std::find(out.begin(), out.end(), p.flow->topic) == out.end()) {
       out.push_back(p.flow->topic);  // a flow's state, on every page: its step, and whether it asks to be shown (D278)
     }
@@ -2820,8 +2820,8 @@ std::vector<std::string> PageView::component_topics() const {
       out.push_back(topic);
     }
   };
-  if (pages_.scope && current().scoped.value_or(false)) {
-    want(pages_.scope->topic);  // the scope's choices, on a page that follows it (D254)
+  if (pages_->scope && current().scoped.value_or(false)) {
+    want(pages_->scope->topic);  // the scope's choices, on a page that follows it (D254)
   }
   for (const protocol::PageTab& tab : current().tabs.value_or(std::vector<protocol::PageTab>{})) {
     if (tab.shown_with) {
@@ -3193,7 +3193,7 @@ bool PageView::leads(const DocSpan& span) const {
   if (span.page.empty() || span.page == current().id) {
     return listed(span.doc);
   }
-  return std::any_of(pages_.pages.begin(), pages_.pages.end(), [&](const protocol::Page& page) {
+  return std::any_of(pages_->pages.begin(), pages_->pages.end(), [&](const protocol::Page& page) {
     return page.id == span.page && page.master && present(page.id);
   });
 }
@@ -3245,9 +3245,9 @@ Action PageView::follow_link(const Focus& f) {
   if (!to.page.empty()) {
     // A row of another page's list (1.34, D409): its page opened, every row of its list shown, and the row chosen once
     // the list has it.
-    const auto page = std::find_if(pages_.pages.begin(), pages_.pages.end(),
+    const auto page = std::find_if(pages_->pages.begin(), pages_->pages.end(),
                                    [&](const protocol::Page& p) { return p.id == to.page; });
-    if (page != pages_.pages.end() && page->master) {
+    if (page != pages_->pages.end() && page->master) {
       // Before the page is built, whether its list has come or not: every row stands in it, to be pressed and chosen.
       filters_.erase("master:" + (page->master->topic ? *page->master->topic : page->id + ".list"));
     }
@@ -3341,7 +3341,7 @@ Action PageView::press_share(const Focus& f) {
   share_busy_.insert(f.id);
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = *f.block->share->save;
   action.command.args = Json::object();  // the space writes the file where it keeps its own (D263)
   return action;
@@ -3360,7 +3360,7 @@ Action PageView::flip_part(const Focus& f) const {
   const bool included = !(part.contains("included") && part["included"] == false);
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = *f.block->command;
   action.command.args = Json::object({{"id", cell_words(part, "id")}, {"on", !included}});
   return action;  // the space's next body shows it (invariant 1)
@@ -3382,7 +3382,7 @@ Action PageView::toggle_cell(const Focus& f) const {
     const bool on = cell_words(row, column["id"].get<std::string>()) == (*sw)["on"].get<std::string>();
     Action action;
     action.kind = Action::Kind::command;
-    action.command.space = pages_.space;
+    action.command.space = pages_->space;
     action.command.name = (*sw)["command"].get<std::string>();
     const std::string key = (*sw)["key"].get<std::string>();
     action.command.args = Json::object({{key, row.contains(key) ? row[key] : Json()}, {"on", !on}});
@@ -3532,11 +3532,11 @@ void PageView::build_stops() {
     rail_.push_back({Kind::head, h});
   }
   const std::string& category = current().category;
-  for (std::size_t c = 0; c < pages_.categories.size(); ++c) {
+  for (std::size_t c = 0; c < pages_->categories.size(); ++c) {
     std::vector<std::size_t> listed;
-    for (const std::string& id : pages_.categories[c].pages) {
-      for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-        if (pages_.pages[p].id == id && present(id)) {
+    for (const std::string& id : pages_->categories[c].pages) {
+      for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+        if (pages_->pages[p].id == id && present(id)) {
           listed.push_back(p);
         }
       }
@@ -3544,12 +3544,12 @@ void PageView::build_stops() {
     if (listed.empty()) {
       continue;  // every page of it ships in a later increment
     }
-    if (listed.size() == 1 && pages_.pages[listed[0]].name == pages_.categories[c].name && !pages_.pages[listed[0]].tag) {
+    if (listed.size() == 1 && pages_->pages[listed[0]].name == pages_->categories[c].name && !pages_->pages[listed[0]].tag) {
       rail_.push_back({Kind::page, listed[0], true, c});  // "Home" once, not "Home" under "Home" (D387)
       continue;
     }
     rail_.push_back({Kind::category, c});
-    if (pages_.categories[c].id == category) {  // the accordion: the open category's pages
+    if (pages_->categories[c].id == category) {  // the accordion: the open category's pages
       for (const std::size_t p : listed) {
         rail_.push_back({Kind::page, p});
       }
@@ -3930,7 +3930,7 @@ std::size_t PageView::rail_index_of_page() const {
     }
   }
   for (std::size_t i = 0; i < rail_.size(); ++i) {
-    if (rail_[i].category() && pages_.categories[rail_[i].index].id == current().category) {
+    if (rail_[i].category() && pages_->categories[rail_[i].index].id == current().category) {
       return i;  // a flow, outside the rail (D278): its category's row
     }
   }
@@ -3954,8 +3954,8 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
     }
     const RailEntry& e = rail_[index];
     switch (e.kind) {
-      case RailEntry::Kind::category: return "rail:" + pages_.categories[e.index].id;
-      case RailEntry::Kind::page: return "rail:" + pages_.pages[e.index].id;
+      case RailEntry::Kind::category: return "rail:" + pages_->categories[e.index].id;
+      case RailEntry::Kind::page: return "rail:" + pages_->pages[e.index].id;
       case RailEntry::Kind::head: return "rail:" + context_.head[e.index].space + "/" + context_.head[e.index].page;
       case RailEntry::Kind::foot: return "rail:" + context_.foot[e.index].space + "/" + context_.foot[e.index].page;
       case RailEntry::Kind::switcher: return "rail:switcher";
@@ -4051,7 +4051,7 @@ Action PageView::set(const Setting& s, Json v) {
   refusals_.erase(s.key);
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = "settings.set";
   action.command.args = Json::object({{"key", s.key}, {"value", std::move(v)}});
   return action;
@@ -4537,7 +4537,7 @@ std::vector<PageView::Element> PageView::structure() const {
             e.state.push_back("effect: " + std::string(words));
           }
         } else if (!page.flow) {  // in a flow no link leads out of it (D422)
-          for (const protocol::Page& p : pages_.pages) {
+          for (const protocol::Page& p : pages_->pages) {
             if (p.id == st.home) {
               e.state.push_back("lives in: " + p.name);
             }
@@ -4546,7 +4546,7 @@ std::vector<PageView::Element> PageView::structure() const {
         break;
       }
       case FocusKind::related:
-        for (const protocol::Page& p : pages_.pages) {
+        for (const protocol::Page& p : pages_->pages) {
           if (p.id == f.id) {
             e.label = p.name;
           }
@@ -4749,14 +4749,14 @@ std::vector<PageView::Element> PageView::frame() const {
   std::vector<Element> out;
   for (const RailEntry& entry : rail_) {
     if (entry.category()) {
-      const protocol::Category& category = pages_.categories[entry.index];
+      const protocol::Category& category = pages_->categories[entry.index];
       Element e{"rail:category:" + category.id, category.name, {}, {}};
       if (category.id == current().category) {
         e.state.emplace_back("open");
       }
       out.push_back(std::move(e));
     } else if (entry.own_page()) {
-      const protocol::Page& p = pages_.pages[entry.index];
+      const protocol::Page& p = pages_->pages[entry.index];
       Element e{"rail:page:" + p.id, p.name, {}, {}};
       if (entry.index == page_) {
         e.state.emplace_back("selected");
@@ -4772,8 +4772,8 @@ std::vector<PageView::Element> PageView::frame() const {
     } else if (stop == kTopLive) {
       e.label = "Updates";
       e.value = live_mode_ == LiveMode::live ? "Live" : live_mode_ == LiveMode::every_5s ? "Every 5 s" : "Paused";
-    } else if (stop == kTopScope && pages_.scope) {
-      e.label = pages_.scope->label;
+    } else if (stop == kTopScope && pages_->scope) {
+      e.label = pages_->scope->label;
       const std::string id = scope_id();
       for (const ScopeChoice& choice : scope_choices()) {
         e.value = choice.id == id ? choice.label : e.value;
@@ -4835,13 +4835,13 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
   }
   const std::string q = lower(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
   const auto has = [&](const std::string& text) { return lower(text).find(q) != std::string::npos; };
-  for (const protocol::Page& p : pages_.pages) {
+  for (const protocol::Page& p : pages_->pages) {
     const int rank = has(p.name) ? 0 : has(p.description) ? 3 : -1;
     if (rank < 0 || !present(p.id)) {
       continue;
     }
     SearchHit hit{std::string(), p.id, p.name, std::string(), std::string(), std::string(), rank};
-    for (const protocol::Category& c : pages_.categories) {
+    for (const protocol::Category& c : pages_->categories) {
       if (c.id == p.category && c.name != p.name) {
         hit.where = c.name;
       }
@@ -4857,7 +4857,7 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
       continue;  // a setting with no page in the view is not shown, so it is not found either
     }
     SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string(), rank};
-    for (const protocol::Page& p : pages_.pages) {
+    for (const protocol::Page& p : pages_->pages) {
       if (p.id == s.home) {
         hit.where = p.name;
       }
@@ -4910,8 +4910,8 @@ void PageView::reveal(std::string_view key) {
   if (setting(key) == nullptr || !present(setting(key)->home)) {
     return;
   }
-  for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-    if (pages_.pages[p].id == setting(key)->home) {
+  for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+    if (pages_->pages[p].id == setting(key)->home) {
       if (p != page_) {
         open_index(p, Scope::page);
       }
@@ -4925,7 +4925,7 @@ void PageView::reveal(std::string_view key) {
 // ---- Master and detail (D215, D36).
 
 const protocol::PageMaster* PageView::master() const {
-  if (pages_.pages.empty()) {
+  if (pages_->pages.empty()) {
     return nullptr;
   }
   const auto& m = current().master;
@@ -5035,10 +5035,10 @@ std::string PageView::topic_here(const std::string& topic) const {
 }
 
 const protocol::TopicInfo* PageView::family_of(std::string_view topic) const {
-  const auto at = std::find_if(pages_.topics.begin(), pages_.topics.end(), [&](const protocol::TopicInfo& t) {
+  const auto at = std::find_if(pages_->topics.begin(), pages_->topics.end(), [&](const protocol::TopicInfo& t) {
     return t.id == topic && t.family.value_or(false);
   });
-  return at != pages_.topics.end() ? &*at : nullptr;
+  return at != pages_->topics.end() ? &*at : nullptr;
 }
 
 bool PageView::is_family(std::string_view topic) const {
@@ -5047,12 +5047,12 @@ bool PageView::is_family(std::string_view topic) const {
 
 std::vector<PageView::ScopeChoice> PageView::scope_choices() const {
   std::vector<ScopeChoice> out;
-  if (!pages_.scope) {
+  if (!pages_->scope) {
     return out;
   }
-  const Json* body = latest(pages_.scope->topic);
-  if (body != nullptr && pages_.scope->field) {
-    body = body->is_object() && body->contains(*pages_.scope->field) ? &(*body)[*pages_.scope->field] : nullptr;
+  const Json* body = latest(pages_->scope->topic);
+  if (body != nullptr && pages_->scope->field) {
+    body = body->is_object() && body->contains(*pages_->scope->field) ? &(*body)[*pages_->scope->field] : nullptr;
   }
   if (body == nullptr || !body->is_object() || !body->contains("choices") || !(*body)["choices"].is_array()) {
     return out;
@@ -5079,9 +5079,9 @@ std::string PageView::scope_id() const {
   if (!scope_choice_.empty() && listed(scope_choice_)) {
     return scope_choice_;
   }
-  const Json* body = pages_.scope ? latest(pages_.scope->topic) : nullptr;
-  if (body != nullptr && pages_.scope->field) {
-    body = body->is_object() && body->contains(*pages_.scope->field) ? &(*body)[*pages_.scope->field] : nullptr;
+  const Json* body = pages_->scope ? latest(pages_->scope->topic) : nullptr;
+  if (body != nullptr && pages_->scope->field) {
+    body = body->is_object() && body->contains(*pages_->scope->field) ? &(*body)[*pages_->scope->field] : nullptr;
   }
   const std::string current = body != nullptr && body->is_object() ? cell_words(*body, "current") : std::string();
   return listed(current) ? current : (choices.empty() ? std::string() : choices.front().id);
@@ -5291,7 +5291,7 @@ void PageView::note_running(const Action& action, const std::string& sender) {
   if (action.kind != Action::Kind::command) {
     return;
   }
-  const auto& slow = pages_.slow_commands;
+  const auto& slow = pages_->slow_commands;
   if (slow && std::find(slow->begin(), slow->end(), action.command.name) != slow->end()) {
     running_[action.command.name].push_back(sender_name(sender));
   }
@@ -5519,7 +5519,7 @@ Action PageView::editor_command(EditorAt& at, EditorPart part, const std::string
   EditorState& st = *at.state;
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   const auto rev = [&] { return st.dirty() && st.base_rev != 0 ? st.base_rev : at.doc.rev; };
   switch (part) {
     case EditorPart::save:
@@ -5815,7 +5815,7 @@ void PageView::editor_answer(std::string_view where, const protocol::Result& res
       st.clear();  // saved: the space publishes the document again, with its new revision
       // The row to choose next (D218): a member's key of the page's master's, taken once the list has it.
       const protocol::Page* on = nullptr;
-      for (const protocol::Page& p : pages_.pages) {
+      for (const protocol::Page& p : pages_->pages) {
         if (p.id == page) {
           on = &p;
         }
@@ -6024,7 +6024,7 @@ Action PageView::finish_edit(bool keep, int move_on) {
     case EditKind::row_secret:
       if (keep && !text.empty() && edit_.block != nullptr && edit_.block->row_secret) {
         action.kind = Action::Kind::command;
-        action.command.space = pages_.space;
+        action.command.space = pages_->space;
         action.command.name = edit_.block->row_secret->command;
         action.command.args = Json::object({{edit_.block->row_secret->key, edit_.row_key}, {"value", text}});
       }
@@ -6129,8 +6129,8 @@ Action PageView::open_hit(const SearchHit& hit) {
     scope_ = Scope::page;
     return action;
   }
-  for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-    if (pages_.pages[p].id == hit.page && present(hit.page)) {
+  for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+    if (pages_->pages[p].id == hit.page && present(hit.page)) {
       Action action = open_index(p, Scope::page);
       if (!hit.key.empty()) {
         focus_setting(hit.key);  // the row focused on its home page, on its tab (§4.3)
@@ -6547,7 +6547,7 @@ bool PageView::hold(std::string_view topic) {
   if (topic == "space.state" || std::find(mine.begin(), mine.end(), topic) == mine.end()) {
     return false;
   }
-  for (const protocol::Page& p : pages_.pages) {
+  for (const protocol::Page& p : pages_->pages) {
     if (p.flow && p.flow->topic == topic) {
       return false;  // a flow's state: never the live page's to hold, nor counted as new (D278)
     }
@@ -6706,7 +6706,7 @@ std::optional<bool> PageView::header_state(const protocol::PageAction& a) const 
 }
 
 Action PageView::flip_quick(std::size_t index, int step) {
-  const auto& quick = pages_.quick.value_or(std::vector<protocol::QuickSwitch>{});
+  const auto& quick = pages_->quick.value_or(std::vector<protocol::QuickSwitch>{});
   if (index >= quick.size()) {
     return {};
   }
@@ -6721,14 +6721,14 @@ Action PageView::flip_quick(std::size_t index, int step) {
   }
   Action action;
   action.kind = Action::Kind::command;
-  action.command.space = pages_.space;
+  action.command.space = pages_->space;
   action.command.name = *q.command;
   action.command.args = Json::object({{"on", !(*body)[q.state->field].get<bool>()}});
   return action;  // the space's next state shows it (invariant 1)
 }
 
 Action PageView::quick_input(const Input& in) {
-  const std::size_t n = pages_.quick ? pages_.quick->size() : 0;
+  const std::size_t n = pages_->quick ? pages_->quick->size() : 0;
   switch (in.key) {
     case Key::up:
     case Key::previous:
@@ -6903,7 +6903,7 @@ Json PageView::page_args(const Source& src) const {
 std::vector<PageView::PageRequest> PageView::take_page_requests() {
   std::vector<PageRequest> out;
   for (const Source& src : page_sources()) {
-    if (current().scoped.value_or(false) && pages_.scope && latest(pages_.scope->topic) == nullptr) {
+    if (current().scoped.value_or(false) && pages_->scope && latest(pages_->scope->topic) == nullptr) {
       continue;  // its scope's topic has not come: nothing is asked until it has; with no choices, none is sent
     }
     if (src.bar != nullptr && edit_.kind == EditKind::filter_search && edit_.id == src.bar_key + "/search") {
@@ -6940,7 +6940,7 @@ std::vector<PageView::PageRequest> PageView::take_page_requests() {
     }
     PageRequest request;
     request.where = "page:" + src.key + "#" + std::to_string(p.serial);
-    request.command.space = pages_.space;
+    request.command.space = pages_->space;
     request.command.name = src.source->command;
     request.command.args = std::move(args);
     out.push_back(std::move(request));
@@ -7202,10 +7202,10 @@ Action PageView::input_body(const Input& in) {
   }
   // Rail order across categories, for Page Up and Page Down.
   std::vector<std::size_t> order;
-  for (const protocol::Category& c : pages_.categories) {
+  for (const protocol::Category& c : pages_->categories) {
     for (const std::string& id : c.pages) {
-      for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-        if (pages_.pages[p].id == id && present(id)) {
+      for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+        if (pages_->pages[p].id == id && present(id)) {
           order.push_back(p);
         }
       }
@@ -7285,9 +7285,9 @@ Action PageView::input_body(const Input& in) {
         }
         if (e.category()) {
           // The accordion: open the category and go to its first page, focus staying on the rail.
-          for (const std::string& id : pages_.categories[e.index].pages) {
-            for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-              if (pages_.pages[p].id == id && present(id)) {
+          for (const std::string& id : pages_->categories[e.index].pages) {
+            for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+              if (pages_->pages[p].id == id && present(id)) {
                 return open_index(p, Scope::rail);
               }
             }
@@ -7494,7 +7494,7 @@ Action PageView::input_body(const Input& in) {
         refusals_.erase(s->key);
         Action action;
         action.kind = Action::Kind::command;
-        action.command.space = pages_.space;
+        action.command.space = pages_->space;
         action.command.name = "settings.reset";
         action.command.args = Json::object({{"scope", "key"}, {"target", s->key}});
         return action;
@@ -7576,7 +7576,7 @@ Action PageView::input_body(const Input& in) {
             refusals_.erase("action:" + a.id);  // a new try: the last refusal's words go (D278)
             Action action;
             action.kind = Action::Kind::command;
-            action.command.space = pages_.space;
+            action.command.space = pages_->space;
             action.command.name = a.command;
             action.command.args = Json::object({{"on", !*on}});
             return action;
@@ -7595,7 +7595,7 @@ Action PageView::input_body(const Input& in) {
           }
           Action action;
           action.kind = Action::Kind::command;
-          action.command.space = pages_.space;
+          action.command.space = pages_->space;
           action.command.name = a.command;
           // A destructive action's command carries its confirmation, after the second press (§7.3, D173).
           action.command.args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}})
@@ -7685,7 +7685,7 @@ Action PageView::input_body(const Input& in) {
           refusals_.erase(f.id);
           Action action;
           action.kind = Action::Kind::command;
-          action.command.space = pages_.space;
+          action.command.space = pages_->space;
           action.command.name = *f.block->command;
           action.command.args = std::move(args);
           return action;
@@ -7712,8 +7712,8 @@ Action PageView::input_body(const Input& in) {
             return {};  // its home would lead out of the flow (D422)
           }
           const std::string target = f.kind == FocusKind::related ? f.id : settings_[f.index].home;
-          for (std::size_t p = 0; p < pages_.pages.size(); ++p) {
-            if (pages_.pages[p].id == target && present(target)) {
+          for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
+            if (pages_->pages[p].id == target && present(target)) {
               Action action = open_index(p, Scope::page);
               if (f.kind != FocusKind::related) {  // the row focused on its home page, on its tab
                 focus_setting(f.id);
@@ -8009,11 +8009,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     float y = pad;
     if (narrow) {
       // The space's name by its first letter, centred (the browser's collapsed head).
-      const std::string letter = first_letter(context_.title.empty() ? pages_.name : context_.title);
+      const std::string letter = first_letter(context_.title.empty() ? pages_->name : context_.title);
       c.text(letter, TypeRole::display_md, menu_x + std::round((rail_w - c.width(letter, TypeRole::display_md)) / 2), y,
              rail_w, Colour::gold);
     } else {
-      c.text(context_.title.empty() ? pages_.name : context_.title, TypeRole::display_md, menu_x + pad, y,
+      c.text(context_.title.empty() ? pages_->name : context_.title, TypeRole::display_md, menu_x + pad, y,
              rail_w - 2 * pad, Colour::gold);
     }
     y += std::round(line_height(TypeRole::display_md, s) + 16 * s);
@@ -8042,7 +8042,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     std::size_t first_foot = rail_.size();
     for (std::size_t i = 0; i < rail_.size() && first_foot == rail_.size(); ++i) {
       if (rail_[i].kind == RailEntry::Kind::foot ||
-          (rail_[i].top() && pages_.categories[rail_[i].in()].foot.value_or(false))) {
+          (rail_[i].top() && pages_->categories[rail_[i].in()].foot.value_or(false))) {
         first_foot = i;
       }
     }
@@ -8057,14 +8057,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // GraceUI's own link at its foot included, as the browser's tree of that space does.
     bool rail_icons = false;
     for (const RailEntry& entry : rail_) {
-      rail_icons = rail_icons || (entry.top() && pages_.categories[entry.in()].icon.has_value());
+      rail_icons = rail_icons || (entry.top() && pages_->categories[entry.in()].icon.has_value());
     }
     const float icon_slot = std::round(30 * s);  // the icon's 18 and the browser's 12 after it
     // The flyout shows while focus is on the open category or one of its pages, the only pages the rail lists (D294).
     const bool flyout = narrow && scope_ == Scope::rail && rail_focus_ < rail_.size() &&
                         (rail_[rail_focus_].nested() ||
                          (rail_[rail_focus_].category() &&
-                          pages_.categories[rail_[rail_focus_].index].id == current().category));
+                          pages_->categories[rail_[rail_focus_].index].id == current().category));
     for (std::size_t i = 0; narrow && i < rail_.size(); ++i) {
       // Collapsed (D294): a mark a row, its icon or its name's first letter centred; the open category's pages wait for
       // the flyout, which shows while focus is on that category or one of its pages.
@@ -8072,7 +8072,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const RailLink* other = e.kind == RailEntry::Kind::head   ? &context_.head[e.index]
                               : e.kind == RailEntry::Kind::foot ? &context_.foot[e.index]
                                                                 : nullptr;
-      const bool open_category = e.top() && pages_.categories[e.in()].id == current().category;
+      const bool open_category = e.top() && pages_->categories[e.in()].id == current().category;
       if (e.nested()) {
         if (flyout) {
           overlay.pages.push_back(i);
@@ -8090,7 +8090,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       hit(row, Scope::rail, i);
       const std::string label = e.kind == RailEntry::Kind::switcher ? context_.switcher
                                 : other != nullptr                ? other->label
-                                                                  : pages_.categories[e.in()].name;
+                                                                  : pages_->categories[e.in()].name;
       if (open_category) {
         c.fill(row, Colour::tint_select);
         c.fill(Rect{menu_x, y, std::round(2 * s), h}, Colour::gold);
@@ -8101,7 +8101,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.fill(row, Colour::tint_hover);
       }
       const std::optional<protocol::Icon> icon = other != nullptr ? (other->category ? other->icon : std::nullopt)
-                                                 : e.top()        ? pages_.categories[e.in()].icon
+                                                 : e.top()        ? pages_->categories[e.in()].icon
                                                                   : std::nullopt;
       const Colour ink = open_category ? Colour::gold_hi : Colour::ink_mute;
       if (icon) {
@@ -8160,7 +8160,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         y += h;
         continue;
       }
-      const bool open_category = e.category() && pages_.categories[e.index].id == current().category;
+      const bool open_category = e.category() && pages_->categories[e.index].id == current().category;
       const bool current_page = e.own_page() && e.index == page_;
       if (current_page) {
         c.fill(row, Colour::tint_select);
@@ -8174,7 +8174,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const std::optional<protocol::Icon> icon =
           !rail_icons    ? std::nullopt
           : other != nullptr ? (other->category ? other->icon : std::nullopt)
-          : e.top()          ? pages_.categories[e.in()].icon
+          : e.top()          ? pages_->categories[e.in()].icon
                              : std::nullopt;
       const float indent = rail_icons ? icon_slot : (is_page ? std::round(16 * s) : 0);
       if (icon) {
@@ -8184,8 +8184,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       const Colour ink = current_page ? Colour::gold_hi : (open_category ? Colour::ink_hi : Colour::ink_mute);
       const std::string& label = other != nullptr ? other->label
-                                 : e.category()  ? pages_.categories[e.index].name
-                                                 : pages_.pages[e.index].name;
+                                 : e.category()  ? pages_->categories[e.index].name
+                                                 : pages_->pages[e.index].name;
       c.text(label, role, menu_x + pad + indent, y + std::round((h - line_height(role, s)) / 2),
              rail_w - 2 * pad - indent, ink);
       if (scope_ == Scope::rail && i == rail_focus_) {
@@ -8237,12 +8237,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (has_quick()) {
         quick_pill = pill("Quick switches", kTopQuick, quick_open_);
       }
-      if (current().scoped.value_or(false) && pages_.scope) {
+      if (current().scoped.value_or(false) && pages_->scope) {
         // The scope's chooser (D254): its label and the choice in view.
         const std::string id = scope_id();
         for (const ScopeChoice& choice : scope_choices()) {
           if (choice.id == id) {
-            pill(pages_.scope->label + ": " + choice.label, kTopScope, false);
+            pill(pages_->scope->label + ": " + choice.label, kTopScope, false);
           }
         }
       }
@@ -12093,10 +12093,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           };
           // A shortcut's link to its home, on the first of two that share a row: it is both's.
           const auto lives_in = [&](const Setting& one) {
-            const auto home = std::find_if(pages_.pages.begin(), pages_.pages.end(),
+            const auto home = std::find_if(pages_->pages.begin(), pages_->pages.end(),
                                            [&](const protocol::Page& p) { return p.id == one.home; });
             return !shortcut || page.flow ? std::string()
-                                          : "Lives in " + (home != pages_.pages.end() ? home->name : std::string());
+                                          : "Lives in " + (home != pages_->pages.end() ? home->name : std::string());
           };
           const float switch_w = std::round(40 * s);
           float beside_label = 0;
@@ -12514,9 +12514,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       std::vector<Link> links;
       for (const std::string& id : page.related) {
         if (present(id)) {
-          const auto to = std::find_if(pages_.pages.begin(), pages_.pages.end(),
+          const auto to = std::find_if(pages_->pages.begin(), pages_->pages.end(),
                                        [&](const protocol::Page& p) { return p.id == id; });
-          links.push_back(to == pages_.pages.end() ? Link{id, id, {}} : Link{id, to->name, to->description});
+          links.push_back(to == pages_->pages.end() ? Link{id, id, {}} : Link{id, to->name, to->description});
         }
       }
       const float row_w = content_w - 2 * card_pad;
@@ -12738,7 +12738,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     if (quick_open_ && has_quick()) {
       // The Quick switches menu's keys (D252): a choice steps, a switch flips.
-      const protocol::QuickSwitch& q = (*pages_.quick)[std::min(quick_focus_, pages_.quick->size() - 1)];
+      const protocol::QuickSwitch& q = (*pages_->quick)[std::min(quick_focus_, pages_->quick->size() - 1)];
       const Setting* st = q.key ? setting(*q.key) : nullptr;
       hints = st != nullptr && st->type == SettingType::choice ? "↑ ↓  Choose    ← →  Change    Esc  Close"
                                                                : "↑ ↓  Choose    Enter  Flip    Esc  Close";
@@ -12790,7 +12790,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         } else if (hovered(row)) {
           c.fill(row, Colour::tint_hover);
         }
-        c.text(pages_.pages[rail_[i].index].name, TypeRole::ui_sm, fly_x + inner,
+        c.text(pages_->pages[rail_[i].index].name, TypeRole::ui_sm, fly_x + inner,
                py + std::round((h - line_height(TypeRole::ui_sm, s)) / 2), fly_w - 2 * inner,
                current_page ? Colour::gold_hi : Colour::ink_mute);
         if (scope_ == Scope::rail && i == rail_focus_) {
@@ -12807,7 +12807,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                                                 : nullptr;
       const std::string& name = e.kind == RailEntry::Kind::switcher ? context_.switcher
                                 : other != nullptr                ? other->label
-                                                                  : pages_.categories[e.in()].name;
+                                                                  : pages_->categories[e.in()].name;
       const float tag_h = std::round(28 * s);
       const float tag_w = c.width(name, TypeRole::ui_sm) + std::round(24 * s);
       const Rect tag{menu_x + rail_w + std::round(4 * s),
@@ -12860,7 +12860,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const std::size_t quick_from = out.items.size();  // what opens over the page fades in, in game (D325)
     if (quick_open_ && has_quick()) {
       c.clip = 0;
-      const auto& quick = *pages_.quick;
+      const auto& quick = *pages_->quick;
       const float card_w = std::min(std::round(480 * s), page_w - 2 * gutter);
       const float pad = std::round(16 * s);
       const float rh = std::round(60 * s);
@@ -12871,7 +12871,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.stroke(card, Colour::rule, std::max(1.0f, std::round(s)), radius);
       hit(card, Scope::top, kQuickRow - 1);  // its ground: a press there keeps it open
       const auto page_name = [&](const std::string& id) {
-        for (const protocol::Page& p : pages_.pages) {
+        for (const protocol::Page& p : pages_->pages) {
           if (p.id == id) {
             return p.name;
           }
@@ -13512,10 +13512,10 @@ bool PageView::map_pointer(const Pointer& in) {
 // ---- A map's layers in game (D312).
 
 const protocol::MapInfo* PageView::map_info(std::string_view map) const {
-  if (!pages_.maps) {
+  if (!pages_->maps) {
     return nullptr;
   }
-  for (const protocol::MapInfo& info : *pages_.maps) {
+  for (const protocol::MapInfo& info : *pages_->maps) {
     if (info.id == map) {
       return &info;
     }
@@ -13601,11 +13601,11 @@ std::vector<std::string> PageView::map_detail_families() const {
       }
       for (const protocol::PageBlock& block : *blocks) {
         if (block.kind == protocol::BlockKind::component && block.component == protocol::Component::graph &&
-            pages_.graphs) {
+            pages_->graphs) {
           // A graph's node opens its detail family's member as a map's mark does (D361); until a node is chosen,
           // in game where the graph is the browser's for now, the detail's section waits unshown.
           const std::string id = prop_text(block, "graph");
-          for (const protocol::GraphInfo& graph : *pages_.graphs) {
+          for (const protocol::GraphInfo& graph : *pages_->graphs) {
             if (graph.id == id && graph.detail_family &&
                 std::find(out.begin(), out.end(), *graph.detail_family) == out.end()) {
               out.push_back(*graph.detail_family);
@@ -13668,7 +13668,7 @@ bool PageView::says_nothing(const protocol::PageSection& section) const {
 }
 
 bool PageView::map_detail_waiting(const protocol::PageSection& section) const {
-  if (!pages_.maps && !pages_.graphs) {
+  if (!pages_->maps && !pages_->graphs) {
     return false;
   }
   const std::vector<std::string> families = map_detail_families();
@@ -13901,10 +13901,10 @@ constexpr float kGraphZoom = 1.25f;
 namespace grace::view {
 
 const protocol::GraphInfo* PageView::graph_info(std::string_view graph) const {
-  if (!pages_.graphs) {
+  if (!pages_->graphs) {
     return nullptr;
   }
-  for (const protocol::GraphInfo& info : *pages_.graphs) {
+  for (const protocol::GraphInfo& info : *pages_->graphs) {
     if (info.id == graph) {
       return &info;
     }
