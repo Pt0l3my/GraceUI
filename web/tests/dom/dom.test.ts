@@ -2355,8 +2355,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         assert.equal(await page.getByRole("combobox", { name: "Grade The oil's grade" }).count(), 1);
         assert.deepEqual(await accessibilityProblems(page), []);
         await page.setViewportSize({ width: 390, height: 844 });
-        const [over, under] = [await place(first), await place(second)];
-        assert.ok(under.top > over.top, JSON.stringify([kind, over, under]));
+        // Once the page has laid itself out again for the phone: the pair one under the other, each its row's width.
+        await page.waitForFunction(([one, two]) => {
+          const [over, under] = [one, two].map((it) => document.querySelector(it!)?.getBoundingClientRect());
+          return over !== undefined && under !== undefined && under.top >= over.bottom && over.left === under.left && over.width > 200;
+        }, [first, second]);
         assert.equal(await page.getByRole("combobox", { name: "The oil's grade", exact: true }).count(), 1);
         await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
         await page.setViewportSize({ width: 1440, height: 900 });
