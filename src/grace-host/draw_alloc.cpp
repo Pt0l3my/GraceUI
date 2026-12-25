@@ -332,6 +332,15 @@ void fill_heap_guard(GraceUiTestHeapGuard& out) noexcept {
   }
 }
 
+std::uint32_t heap_guard_held(std::uint64_t after, GraceUiTestHeapFound* out, std::uint32_t capacity) noexcept {
+  static constinit Found held[256];  // the harness alone asks, from one thread
+  const std::size_t count = g_guard.held_since(after, held, std::min<std::size_t>(capacity, 256));
+  for (std::size_t i = 0; i < count; ++i) {
+    fill_found(held[i], out[i]);
+  }
+  return static_cast<std::uint32_t>(count);
+}
+
 // The probe's block, made as operator new makes one: out of line, so that its maker is the probe, in graceui.dll,
 // wherever the probe itself is inlined.
 GU_NOINLINE void* probe_alloc() noexcept { return guarded_alloc(24, __builtin_return_address(0)); }

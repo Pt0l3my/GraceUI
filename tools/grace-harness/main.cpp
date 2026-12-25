@@ -876,6 +876,7 @@ struct GraceUi {
   decltype(&GraceUI_Test_GetServer) get_server = nullptr;
   decltype(&GraceUI_Test_GetHeapGuard) get_heap_guard = nullptr;      // D235
   decltype(&GraceUI_Test_HeapGuardProbe) heap_guard_probe = nullptr;
+  decltype(&GraceUI_Test_HeapGuardHeld) heap_guard_held = nullptr;  // D473
   decltype(&GraceUI_Test_GetPairingCode) get_pairing_code = nullptr;
   decltype(&GraceUI_Test_SetNetworkAddresses) set_network_addresses = nullptr;
 
@@ -942,9 +943,10 @@ struct GraceUi {
     get_server = function_of<decltype(get_server)>(module, "GraceUI_Test_GetServer");
     get_heap_guard = function_of<decltype(get_heap_guard)>(module, "GraceUI_Test_GetHeapGuard");
     heap_guard_probe = function_of<decltype(heap_guard_probe)>(module, "GraceUI_Test_HeapGuardProbe");
+    heap_guard_held = function_of<decltype(heap_guard_held)>(module, "GraceUI_Test_HeapGuardHeld");
     get_pairing_code = function_of<decltype(get_pairing_code)>(module, "GraceUI_Test_GetPairingCode");
     set_network_addresses = function_of<decltype(set_network_addresses)>(module, "GraceUI_Test_SetNetworkAddresses");
-    return pad_state != nullptr && get_hook_lead != nullptr && get_server != nullptr && get_heap_guard != nullptr && heap_guard_probe != nullptr && get_pairing_code != nullptr && set_network_addresses != nullptr && get_menu != nullptr && get_setting != nullptr && get_topic != nullptr &&
+    return pad_state != nullptr && get_hook_lead != nullptr && get_server != nullptr && get_heap_guard != nullptr && heap_guard_probe != nullptr && heap_guard_held != nullptr && get_pairing_code != nullptr && set_network_addresses != nullptr && get_menu != nullptr && get_setting != nullptr && get_topic != nullptr &&
            refuse_module_lists != nullptr && open_files != nullptr &&
            get_menu_bounds != nullptr && set_anti_cheat_recheck != nullptr && menu_shows != nullptr && menu_page != nullptr &&
            get_desktop != nullptr && get_window != nullptr &&
@@ -16938,6 +16940,186 @@ int run_child(const std::wstring& dll, const wchar_t* scenario, std::wstring pro
   return static_cast<int>(code);
 }
 
+// ---- D473: nothing kept from what is over. The same round played again and again, and the blocks GraceUI holds (the
+// test build's heap guard counts them, D235) read at rest after each: the menu opened, paged through and closed; a
+// browser that loads the page, joins, watches every topic and goes; a mod's states, a notice and a quick list. A long
+// session is then as light as a short one (EldenNet's soak of 2026-12-25 grew by a megabyte an hour, over both DLLs).
+
+struct Held {
+  std::uint64_t blocks = 0;
+  std::uint64_t bytes = 0;
+};
+
+// The least held over a third of a second of the game's frames: GraceUI's threads work a little now and then.
+Held held_at_rest(Game& game, const GraceUi& grace) {
+  frames(game, 5);
+  Sleep(150);
+  Held least{UINT64_MAX, UINT64_MAX};
+  for (int i = 0; i < 20; ++i) {
+    frames(game, 1);
+    Sleep(15);
+    if (const GraceUiTestHeapGuard now = grace.heap_guard(); now.stats_read == 1 && now.live_blocks < least.blocks) {
+      least = {now.live_blocks, now.live_bytes};
+    }
+  }
+  return least;
+}
+
+// Who made the blocks held since block `after`, the commonest first: size, how many, and the makers' places in the DLL.
+void tell_makers(const GraceUi& grace, std::uint64_t after, const std::wstring& dll) {
+  std::vector<GraceUiTestHeapFound> held(256);
+  held.resize(grace.heap_guard_held(after, held.data(), static_cast<std::uint32_t>(held.size())));
+  // SAFETY: the module's base as a number, taken from an address in it for the log.
+  const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(dll.c_str()));
+  std::map<std::string, int> makers;
+  for (const GraceUiTestHeapFound& block : held) {
+    char line[160];
+    std::snprintf(line, sizeof line, "%llu bytes by +0x%llx, +0x%llx, +0x%llx", static_cast<unsigned long long>(block.size),
+                  static_cast<unsigned long long>(block.maker[0] - base),
+                  static_cast<unsigned long long>(block.maker[1] - base),
+                  static_cast<unsigned long long>(block.maker[2] - base));
+    ++makers[line];
+  }
+  std::vector<std::pair<int, std::string>> order;
+  for (const auto& [line, count] : makers) {
+    order.emplace_back(count, line);
+  }
+  std::sort(order.rbegin(), order.rend());
+  for (std::size_t i = 0; i < order.size() && i < 12; ++i) {
+    std::printf("  held since: %d of %s\n", order[i].first, order[i].second.c_str());
+  }
+}
+
+void run_nothing_kept(const std::wstring& dll) {
+  namespace io = grace::serve::iotest;
+  using grace::protocol::Json;
+  SetEnvironmentVariableW(L"GRACEUI_TEST_HEAP_GUARD", L"on");  // it counts the blocks; a full run has it off
+  Game game(false, 1280, 720);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  register_browser_demo(table, demo.answer.consumer);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  for (int i = 0; i < 150 && grace.server().running == 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  io::start_client_network();
+  const auto port = static_cast<std::uint16_t>(grace.server().port);
+  std::uint64_t rev = 0;
+  const auto polled = [&] {  // the mod takes what waits for it, as every mod does
+    for (int i = 0; i < 400 && poll_space(table, mod).kind != GRACEUI_EVENT_NONE; ++i) {
+    }
+  };
+  const auto menu = [&] {
+    press(window, VK_F5, kScanF5);
+    menu_after(game, grace, 0);
+    for (int i = 0; i < 20; ++i) {  // every page of both spaces
+      const std::uint64_t lists = grace.menu().lists;
+      press(window, VK_NEXT, 0x51);
+      menu_after(game, grace, lists);
+    }
+    press(window, VK_F5, kScanF5);
+    for (int i = 0; i < 100 && grace.menu().open != 0; ++i) {
+      frames(game, 1);
+      Sleep(10);
+    }
+    polled();
+  };
+  int joins = 0;
+  int states = 0;
+  const auto browser = [&] {
+    const std::string cookie = io::cookie_from(io::request(port, io::page_load(port)));
+    const std::string ticket = cookie.empty() ? std::string() : io::fetch_ticket(port, cookie);
+    io::WsClient view;
+    if (ticket.empty() || !view.join(port, cookie, ticket)) {
+      return;
+    }
+    ++joins;
+    std::uint32_t id = 0;
+    for (const char* own : {"graceui.mods", "graceui.log", "graceui.compatibility", "graceui.hotkeys", "graceui.about"}) {
+      view.send_json({{"v", 1}, {"t", "sub"}, {"space", "graceui"}, {"id", ++id}, {"topic", own}});
+      states += view.next_of("state", std::chrono::milliseconds(2000)) ? 1 : 0;
+    }
+    view.send_json({{"v", 1}, {"t", "sub"}, {"space", "demo"}, {"id", ++id}, {"topic", "lantern.status"}});
+    frames(game, 3);
+    Sleep(60);
+    polled();
+  };
+  const auto states_and_notice = [&] {
+    for (int i = 0; i < 10; ++i) {
+      ++rev;
+      publish_state(table, mod, "lantern.status", rev,
+                    R"({"sentence":"The lamps burn, round )" + std::to_string(rev % 10) + R"(."})");
+      publish_state(table, mod, "lantern.lamp/round-" + std::to_string(rev), rev, R"({"name":"A lamp of one round"})");
+      frames(game, 1);
+      Sleep(5);
+    }
+    post(table, mod, "The lamps are lit.", GRACEUI_TONE_NORMAL, 0, 1000);
+    frames(game, 5);
+    Sleep(1100);
+    frames(game, 5);
+    polled();
+  };
+  // The Log page keeps the last 500 lines (D328): filled first, by mods that say all they may at once, so that a line
+  // more takes the place of one.
+  int lines = 0;
+  for (int i = 0; i < 40 && lines < 560; ++i) {
+    const std::string id = "teller-" + std::to_string(i);
+    const Connected teller = connect(table, request_for(id.c_str()));
+    for (int k = 0; k < 64; ++k) {
+      const std::string line = "an invented line of the keepers' book, number " + std::to_string(lines);
+      if (table->log(teller.answer.consumer, GRACEUI_LOG_INFO, line.data(), line.size()) != GRACEUI_OK) {
+        break;
+      }
+      ++lines;
+      if (lines % 16 == 0) {  // GraceUI's own ring holds 64 until its thread has read them
+        frames(game, 1);
+        Sleep(60);
+      }
+    }
+  }
+  struct Round {
+    const char* name;
+    std::function<void()> play;
+    int before;  // rounds before the first reading: caches and rings fill
+    int rounds;
+  };
+  for (const Round& round : {Round{"nothing kept: the menu paged through", menu, 2, 3},
+                             Round{"nothing kept: a browser's visits", browser, 3, 8},
+                             Round{"nothing kept: a mod's states and a notice", states_and_notice, 1, 3}}) {
+    for (int i = 0; i < round.before; ++i) {
+      round.play();
+    }
+    const Held first = held_at_rest(game, grace);
+    const std::uint64_t made = grace.heap_guard().made;
+    std::string each;
+    Held last = first;
+    for (int i = 0; i < round.rounds; ++i) {
+      round.play();
+      const Held now = held_at_rest(game, grace);
+      each += (each.empty() ? "" : " ") + std::to_string(static_cast<long long>(now.blocks) - static_cast<long long>(last.blocks));
+      last = now;
+    }
+    const long long blocks = static_cast<long long>(last.blocks) - static_cast<long long>(first.blocks);
+    const long long bytes = static_cast<long long>(last.bytes) - static_cast<long long>(first.bytes);
+    check(grace.heap_guard().on == 1 && first.blocks > 1000 && first.blocks != UINT64_MAX && blocks < round.rounds,
+          round.name, "%d rounds: %lld blocks more (%lld bytes) of %llu; round by round %s", round.rounds,
+          blocks, bytes, static_cast<unsigned long long>(first.blocks), each.c_str());
+    if (blocks >= round.rounds) {
+      tell_makers(grace, made, dll);
+    }
+  }
+  std::printf("%d lines in the log first; %d browser visits, %d of GraceUI's states read\n", lines, joins, states);
+  grace.print_log();
+}
+
 // ---- D470: the process's end. Windows stops every other thread where it stands, then tells each DLL. A file that a
 // thread of GraceUI's was just opening is half made then, and the C++ runtime inside graceui.dll, closing its files,
 // took that for a fault: the game, closed as usual, ended as if it had crashed (0xC0000409). GraceUI's own entry
@@ -17547,6 +17729,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"process-end") {
     std::printf("-- scenario: the process ends while a file is being opened (D470)\n");
     run_process_end(dll);
+  } else if (scenario == L"nothing-kept") {
+    std::printf("-- scenario: the same round again and again, and what GraceUI holds after each (D473)\n");
+    run_nothing_kept(dll);
   } else if (scenario == L"process-end-child") {
     run_process_end_child(dll);
   } else if (scenario == L"heap-guard-seen") {
@@ -17638,6 +17823,7 @@ int wmain(int argc, wchar_t** argv) {
       }
       // pages runs GraceUI from the build's GraceUI folder, whose graceui.toml lists the web page the browser loads.
       run(L"pages", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
+      run(L"nothing-kept", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"anti-cheat-flag", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"anti-cheat-recheck", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"anti-cheat-recheck-refused", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());

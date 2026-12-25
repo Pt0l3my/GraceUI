@@ -63,6 +63,28 @@ TEST_CASE("a sound block is made, used to its last byte and freed with no breach
   CHECK(guard.release(empty).breach == Breach::none);
 }
 
+TEST_CASE("the blocks still held since a number are named, the newest first, with their size and maker (D473)") {
+  static Guard guard;
+  unsigned char* before = make(guard, 8);
+  const std::uint64_t made = guard.stats().made;
+  unsigned char* first = make(guard, 16);
+  unsigned char* gone = make(guard, 24);
+  unsigned char* last = make(guard, 32);
+  guard.release(gone);
+  Found held[4];
+  REQUIRE(guard.held_since(made, held, 4) == 2);
+  CHECK(held[0].size == 32);
+  CHECK(held[1].size == 16);
+  CHECK(held[1].serial == made + 1);
+  CHECK(held[0].maker[0] != nullptr);
+  CHECK(held[0].breach == Breach::none);
+  CHECK(guard.held_since(made, held, 1) == 1);
+  CHECK(guard.held_since(guard.stats().made, held, 4) == 0);
+  for (unsigned char* block : {before, first, last}) {
+    CHECK(guard.release(block).breach == Breach::none);
+  }
+}
+
 TEST_CASE("a byte written past a block's end is found when it is freed, with its size, number and maker") {
   static Guard guard;
   unsigned char* first = make(guard, 8);

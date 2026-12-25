@@ -317,6 +317,17 @@ std::uint64_t Guard::serial_of(const void* block) const noexcept {
   return serial;
 }
 
+std::size_t Guard::held_since(std::uint64_t after, Found* out, std::size_t capacity) const noexcept {
+  std::size_t count = 0;
+  lock();
+  for (const Header* header = live_; header != nullptr && header->serial > after && count < capacity;
+       header = header->next) {  // the newest are first (allocate)
+    out[count++] = found_in(*header, Breach::none);
+  }
+  unlock();
+  return count;
+}
+
 Stats Guard::stats() const noexcept {
   lock();
   const Stats copy = stats_;

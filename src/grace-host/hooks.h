@@ -25,8 +25,8 @@ void wake() noexcept;
 // (G50, D457) and its objects need a device of its present queue's own layer (D460).
 bool beside_mod() noexcept;
 
-// Beside such a mod, why nothing of GraceUI's can show yet (D472): no swap chain of the game's was made in half a minute,
-// or only another mod's stand-in was, with none of DXGI's own under it. For GraceUI › Compatibility.
+// Beside such a mod, why nothing of GraceUI's can show yet (D472): no swap chain of the game's was made in half a
+// minute, or only another mod's stand-in was, with none of DXGI's own under it. For GraceUI › Compatibility.
 enum class NoPicture : std::uint32_t { none, not_seen, hidden };
 NoPicture no_picture() noexcept;
 
