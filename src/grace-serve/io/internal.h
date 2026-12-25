@@ -9,6 +9,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,6 +115,10 @@ struct Outgoing {
   CommandRef reply;
   std::shared_ptr<const std::string> frame;
   std::shared_ptr<const std::string> device_frame;  // a state's for a paired device, where it differs (D263)
+  // A download command's answer (D464), encoded once its ticket is made; its file, and the name it is saved under.
+  std::optional<protocol::Result> result;
+  std::shared_ptr<const std::string> file;
+  std::string file_name;
   TileStatus tile_status = TileStatus::none;          // a tile's answer (D298)
   std::string tile_key;
 };

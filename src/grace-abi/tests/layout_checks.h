@@ -253,12 +253,13 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 328); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 336); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
                                (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
                                open_window in 1.16 (G46); capture and forget_pictures in 1.17 (D369); take_capture in
                                1.18 (D373); set_input_wants and set_pointer_shape in 1.19 (D374); open_page in 1.20
-                               (D375); browser_view and stop_serving in 1.22 (D408); show_picture in 1.23 (D434) */
+                               (D375); browser_view and stop_serving in 1.22 (D408); show_picture in 1.23 (D434);
+                               answer_file in 1.24 (D464) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -302,6 +303,15 @@ GU_AT(GraceUiApi1, open_page, 296);
 GU_AT(GraceUiApi1, browser_view, 304);
 GU_AT(GraceUiApi1, stop_serving, 312);
 GU_AT(GraceUiApi1, show_picture, 320);
+GU_AT(GraceUiApi1, answer_file, 328);
+
+GU_SIZE(GraceUiFile, 40);
+GU_AT(GraceUiFile, size, 0);
+GU_AT(GraceUiFile, reserved, 4);
+GU_AT(GraceUiFile, name, 8);
+GU_AT(GraceUiFile, name_length, 16);
+GU_AT(GraceUiFile, bytes, 24);
+GU_AT(GraceUiFile, length, 32);
 
 GU_SIZE(GraceUiPictureRequest, 24);
 GU_AT(GraceUiPictureRequest, size, 0);
@@ -395,8 +405,11 @@ GU_AT(GraceUiPresentHook, user, 24);
  * and 34th, and the pointer's start in GraceUiInputRequest (D374); 1.20 open_page, the 35th, and a holder's end by it
  * (D375); 1.21 the menu key's name in a notice, with its cap and no new slot (D393); 1.22 browser_view and
  * stop_serving, the 36th and 37th, a process that serves alone, and its end as a reason to be inactive (D408); 1.23
- * show_picture, the 38th, with a capture's flag and the event that says how it went (D434). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 23u, "ABI 1.23");
+ * show_picture, the 38th, with a capture's flag and the event that says how it went (D434); 1.24 answer_file, the
+ * 39th (D464). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 24u, "ABI 1.24");
+GU_ASSERT(GRACEUI_FILE_MAX == 67108864u && GRACEUI_FILE_NAME_MAX == 80u && GRACEUI_FILE_WAIT_MS == 60000u,
+          "a file's bounds (D464)");
 GU_ASSERT(GRACEUI_CAPTURE_PANEL == 4u && GRACEUI_EVENT_PICTURE == 15u && GRACEUI_PICTURE_READY == 1u &&
               GRACEUI_PICTURE_NOT_THERE == 2u && GRACEUI_PICTURE_OFF == 3u && GRACEUI_PICTURE_GONE == 4u,
           "a kept picture in a mod's panels: the flag, the event and how it went (D434)");

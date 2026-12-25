@@ -9,7 +9,8 @@ import type { Json, Page, PageAction, PageBlock, PageSection } from "../protocol
 import { pageById, parseLink, sectionsOf } from "../model/layout.ts";
 import { memberKey, namesMember } from "../model/member.ts";
 import { refusalWords } from "../model/session.ts";
-import type { TopicData } from "../model/session.ts";
+import type { Session, TopicData } from "../model/session.ts";
+import type { Answer } from "../transport/transport.ts";
 import {
   FlowContext, FollowContext, followOf, GreyedContext, MapChoiceContext, MasterContext, ScopeContext, topicFor, useSession,
   useTopicHere,
@@ -218,6 +219,33 @@ function opened(session: ReturnType<typeof useSession>, space: string, from: str
   }
 }
 
+/** The slow commands' actions under way (D216, D466), each by its place and its id, as the game's menu has them: such an
+ * action reads "Working…", and another press of it does nothing, until its answer comes. `during` answers null for a
+ * press it did not send. */
+function useRunning(session: Session) {
+  const now = useRef(new Set<string>());
+  const [, redraw] = useState(0);
+  const is = (at: string, action: PageAction) => now.current.has(`${at}/${action.id}`);
+  return {
+    is,
+    words: (at: string, action: PageAction) => (is(at, action) ? "Working…" : action.label),
+    during: async (space: string, at: string, action: PageAction): Promise<Answer | null> => {
+      if (!session.slow(space, action.command)) {
+        return session.action(space, action);  // a destructive one carries its confirmation (D173)
+      }
+      if (is(at, action)) {
+        return null;
+      }
+      now.current.add(`${at}/${action.id}`);
+      redraw((n) => n + 1);
+      const answer = await session.action(space, action);  // never rejects
+      now.current.delete(`${at}/${action.id}`);
+      redraw((n) => n + 1);
+      return answer;
+    },
+  };
+}
+
 function SectionCard({ space, page, section }: { space: string; page: Page; section: PageSection }) {
   const session = useSession();
   const greyed = useContext(GreyedContext);
@@ -227,9 +255,13 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const [refusal, setRefusal] = useState<string | null>(null);
   const status = sectionStatus(useLiveTopic(space, section.status?.topic), section.status?.field);
   const actions = section.actions ?? [];
+  const running = useRunning(session);
   const act = async (action: PageAction) => {
     setRefusal(null);
-    const answer = await session.action(space, action);  // a destructive one carries its confirmation (D173)
+    const answer = await running.during(space, section.id, action);
+    if (answer === null) {
+      return;
+    }
     if (!answer.ok) {
       setRefusal(refusalWords(answer));
     } else {
@@ -262,11 +294,12 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
         <button type="button" key={action.id} data-section-action={action.id}
                 data-focus={`section-action:${section.id}/${action.id}`}
                 class={`button ${flow ? "" : "button--small "}button--${action.tone === "destructive" ? "danger" : action.tone}`}
-                aria-disabled={inert || undefined}
-                onClick={() => (inert ? undefined
+                aria-disabled={inert || running.is(section.id, action) || undefined}
+                aria-busy={running.is(section.id, action) || undefined}
+                onClick={() => (inert || running.is(section.id, action) ? undefined
                   : action.confirm !== undefined || action.tone === "destructive"
                     ? setAsking(action) : void act(action))}>
-          {action.label}
+          {running.words(section.id, action)}
         </button>
       ))}
       {!flow && live}
@@ -570,6 +603,7 @@ export function PageView() {
   const session = useSession();
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirming, setConfirming] = useState<PageAction | null>(null);
+  const running = useRunning(session);
   const [notice, setNotice] = useState<{ page: string; text: string } | null>(null);
   const [mapChosen, setMapChosen] = useState<{ at: string; chosen: MapChoice["chosen"] }>({ at: "", chosen: null });
   const route = session.route.value;
@@ -762,7 +796,10 @@ export function PageView() {
   const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
     const answer = action.state !== undefined ? await session.command(space, action.command, { on: true })  // D410
-      : await session.action(space, action);
+      : await running.during(space, page.id, action);
+    if (answer === null) {
+      return;
+    }
     if (!answer.ok && answer.error === "confirm_required" && !confirmed) {
       setConfirming(action);
     } else if (!answer.ok) {
@@ -795,11 +832,12 @@ export function PageView() {
               ) : (
                 <button type="button" key={action.id} data-action={action.id} data-focus={`action:${action.id}`}
                         class={`button button--${action.tone === "destructive" ? "danger" : action.tone}`}
-                        aria-disabled={pageWords !== null || undefined}
-                        onClick={() => (pageWords !== null ? undefined
+                        aria-disabled={pageWords !== null || running.is(page.id, action) || undefined}
+                        aria-busy={running.is(page.id, action) || undefined}
+                        onClick={() => (pageWords !== null || running.is(page.id, action) ? undefined
                           : action.confirm !== undefined || action.tone === "destructive"
                             ? setConfirming(action) : void run(action, false))}>
-                  {action.label}
+                  {running.words(page.id, action)}
                 </button>
               ))}
             </div>

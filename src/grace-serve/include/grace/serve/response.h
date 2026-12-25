@@ -37,6 +37,8 @@ struct Response {
   // Retry-After in seconds (RFC 9110 §10.2.3), with a 503: a tile's space busy with as many requests as it may hold
   // (D299). 0: none.
   std::uint32_t retry_after = 0;
+  // Content-Disposition: attachment, with no name (D464): a file a space gave, never shown as a page.
+  bool attachment = false;
 };
 
 // Writes the head (status line, fields, the empty line) into `out`; returns its size, or 0 when the status is not one

@@ -3583,3 +3583,27 @@ Protocol 1.38 and ABI 1.23 unchanged; nothing asked of your colours: every panel
 - **D102's list has one more name**: `IDXGISwapChain3::SetColorSpace1`, which GraceUI only listens to. EldenNet's check
   of its own hook targets against the list gains it.
 - **`graceui.log`** says "the game's picture: SDR", "HDR10" or "not known" where it says the display's.
+
+## 204. A file for the browser: all the logs by a click (2026-12-25, D464, D466; 0.2.171)
+
+ABI 1.24, protocol 1.39. For O258; from K808, K812 and ESG28.
+
+- **`answer_file(consumer, reply, frame, frame_length, &file)`** (cap `files`, with no game too): your ordinary `ok`
+  result, and `GraceUiFile` with a name and bytes. The page that asked saves it under that name as its answer comes.
+- **Bytes, not a path**: they are copied before the call returns, so delete the archive then, or never write it. That
+  takes the place of the event you asked for (gone, or never fetched). At most 64 MiB; held 60 s at the most.
+- **The name**: 1 to 80 letters, digits, spaces, `.`, `_` and `-`, the first a letter or a digit, ending in .7z, .zip,
+  .txt, .json or .toml: `EldenNet-logs-2026-12-25-0130.7z`.
+- **In your page data**, name the command in `download_commands` and `sensitive_commands`, and in `slow_commands` for
+  90 s. It goes on a page's, a section's or a row's action, and nowhere else (the lint says so).
+- **In game** the menu sends the command as any other, its frame's `view` being `game`: open the folder, and answer with
+  `answer`. `answer_file` is refused for it.
+- **A slow action reads "Working…" in the browser** while your answer is on its way, as in game, and takes no second
+  press: the packing needs no sign of its own.
+- **The mock**: `GRACEUI_MOCK_ANSWER_FILE`, `graceui_mock_file_answer`.
+
+## 205. The date in GraceUI's log (2026-12-25, D465; 0.2.171)
+
+- **`graceui.log`**: each line begins "[2026-12-25 01:29:10.685] ", your own form (K812). A tool that reads the old
+  "19:46:37.174  " changes with it.
+- **A feed's or a log's `time`** may hold a date in both views: in game its column is as wide as its widest time needs.

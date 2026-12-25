@@ -44,6 +44,7 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 | `slow_commands` | Commands answered within 90 s, not 10, such as a model's draft (1.6) |
 | `sensitive_commands` | Commands refused from a paired device, from this PC alone (1.8) |
 | `file_commands` | Commands that take one uploaded file, by the upload block alone; each sensitive too (1.9) |
+| `download_commands` | Commands whose answer may give the browser a file to save, on an action alone; each sensitive too (1.39) |
 | `quick` | The top bar's quick switches: a setting's shortcut by its key, or a session switch with its own command and state (1.13) |
 | `scope` | The top bar's chooser on the space's scoped pages, such as a playthrough: its label and a state topic of its choices (1.14) |
 

@@ -4,10 +4,17 @@
 // Two implementations: the fixture transport (fixture.ts: the tests and the dev page) and the WebSocket transport
 // (websocket.ts: grace-serve, in the game or in a host outside it, and grace-dev).
 import type { ByeReason, ErrorCode, JsonObject, Rows, State, Welcome } from "../protocol.ts";
+import { LIMITS } from "../protocol.ts";
 
-/** One command's answer: ok with an optional body, or refused with the space's error code. */
+/** A file a download command's answer gave the page (protocol 1.39, D464), for the browser to save under its name. */
+export interface GivenFile {
+  name: string;
+  blob: Blob;
+}
+
+/** One command's answer: ok with an optional body and file, or refused with the space's error code. */
 export type Answer =
-  | { ok: true; body?: JsonObject }
+  | { ok: true; body?: JsonObject; file?: GivenFile }
   | {
       ok: false;
       error: ErrorCode;
@@ -45,6 +52,13 @@ export interface Transport {
    * name is never sent. */
   upload(space: string, name: string, args: JsonObject, file: Blob): Promise<Answer>;
   close(): void;
+}
+
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]*\.(7z|zip|txt|json|toml)$/;
+
+/** Whether a given file's name is one the browser may save it under: the server's own rule (D464), kept here too. */
+export function fileNameOk(name: unknown): name is string {
+  return typeof name === "string" && name.length <= LIMITS.fileNameMax && FILE_NAME.test(name);
 }
 
 /** The framework's own state topics for every space: its page data and its settings (§2.5, §6.5). */

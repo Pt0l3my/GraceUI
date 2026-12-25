@@ -26,7 +26,7 @@ constexpr char kPrefix[] = "GraceUI: ";
 struct Line {
   // 0 while empty or being written; otherwise the line's number plus one, stored once its text is complete.
   std::atomic<std::uint64_t> number;
-  std::uint32_t at;  // when it was written: milliseconds of the PC's day
+  std::uint64_t at;  // when it was written: a FILETIME of the PC's own clock and zone
   LogText text;
 };
 
@@ -48,12 +48,14 @@ void to_debugger_alone(const char* why) noexcept {
   OutputDebugStringA(line);
 }
 
-void to_file(std::string_view text, std::uint32_t at) noexcept;
+void to_file(std::string_view text, std::uint64_t at) noexcept;
 
-std::uint32_t now_of_day() noexcept {
+std::uint64_t local_now() noexcept {
   SYSTEMTIME now{};
   GetLocalTime(&now);
-  return ((now.wHour * 60u + now.wMinute) * 60u + now.wSecond) * 1000u + now.wMilliseconds;
+  FILETIME file{};
+  return SystemTimeToFileTime(&now, &file) ? static_cast<std::uint64_t>(file.dwHighDateTime) << 32 | file.dwLowDateTime
+                                           : 0;
 }
 
 // Opens the session's file at the first drain, the last session's moved aside; off for the session if it cannot.
@@ -95,18 +97,18 @@ void open_file() noexcept {
       char line[128];
       std::snprintf(line, sizeof line, "%sthe last session's log could not be moved aside: this session's follows it\n",
                     kPrefix);
-      to_file(line, now_of_day());
+      to_file(line, local_now());
     }
   } catch (...) {
     to_debugger_alone("could not be opened");
   }
 }
 
-// One line to the file, as the debugger has it but for the time it was written, "19:46:37.174", before it, so that it
-// reads beside another mod's log (D457): a line that seems to name a place on the player's machine, or an
+// One line to the file, as the debugger has it but for when it was written before it, "[2026-12-25 19:46:37.174] ", so
+// that it reads beside EldenNet's log and another mod's (D457, D465): a line that seems to name a place on the player's machine, or an
 // address, a SteamID or a key (D348), is left out, and said to be (PV3); the file's bound reached, it says so once and
 // takes no more.
-void to_file(std::string_view text, std::uint32_t at) noexcept {
+void to_file(std::string_view text, std::uint64_t at) noexcept {
   if (g_file_state == FileState::unopened) {
     open_file();
   }
@@ -123,14 +125,14 @@ void to_file(std::string_view text, std::uint32_t at) noexcept {
     text = scrubbed;
   }
   char full[96];
-  char line[kLogLineBytes + 16];
-  if (g_file_bytes + text.size() + 16 > kLogFileMax) {
+  constexpr std::size_t kTime = 26;  // "[2026-12-25 19:46:37.174] "
+  char line[kLogLineBytes + kTime + 1];
+  if (g_file_bytes + text.size() + kTime > kLogFileMax) {
     std::snprintf(full, sizeof full, "%sthe log file is full: later lines go to the debugger alone\n", kPrefix);
     text = full;
     g_file_state = FileState::off;
   }
-  const std::uint32_t s = at / 1000;
-  const int length = std::snprintf(line, sizeof line, "%02u:%02u:%02u.%03u  %.*s", s / 3600, s / 60 % 60, s % 60, at % 1000,
+  const int length = std::snprintf(line, sizeof line, "[%s] %.*s", log_time_text(at, true).data(),
                                    static_cast<int>(text.size()), text.data());
   if (length <= 0 || static_cast<std::size_t>(length) >= sizeof line) {
     return;  // no line is this long: kLogLineBytes and the time fit
@@ -144,6 +146,21 @@ void to_file(std::string_view text, std::uint32_t at) noexcept {
 }
 
 }  // namespace
+
+LogTimeText log_time_text(std::uint64_t at, bool milliseconds) noexcept {
+  const FILETIME file{static_cast<DWORD>(at), static_cast<DWORD>(at >> 32)};
+  SYSTEMTIME when{};
+  FileTimeToSystemTime(&file, &when);  // both local: no zone is applied
+  LogTimeText out{};
+  const int length = std::snprintf(out.data(), out.size(), "%04u-%02u-%02u %02u:%02u:%02u", when.wYear % 10000u,
+                                   when.wMonth % 100u, when.wDay % 100u, when.wHour % 100u, when.wMinute % 100u,
+                                   when.wSecond % 100u);
+  if (milliseconds && length > 0) {
+    std::snprintf(out.data() + length, out.size() - static_cast<std::size_t>(length), ".%03u",
+                  when.wMilliseconds % 1000u);
+  }
+  return out;
+}
 
 void log_line(const char* format, ...) noexcept {
   LogText text{};
@@ -177,7 +194,7 @@ void log_line(const char* format, ...) noexcept {
   Line& line = g_lines[number % kLines];
   line.number.store(0, std::memory_order_relaxed);
   std::atomic_thread_fence(std::memory_order_release);
-  line.at = now_of_day();
+  line.at = local_now();
   line.text = text;
   line.number.store(number + 1, std::memory_order_release);
   hooks::wake();  // GraceUI's own thread passes it to the debugger (log_drain)
@@ -191,7 +208,7 @@ void log_drain() noexcept {
     std::snprintf(skipped, sizeof skipped, "%s%llu lines were not passed to the debugger\n", kPrefix,
                   static_cast<unsigned long long>(next - kLines - from));
     OutputDebugStringA(skipped);
-    to_file(skipped, now_of_day());
+    to_file(skipped, local_now());
     from = next - kLines;
   }
   for (; from < next; ++from) {
@@ -200,7 +217,7 @@ void log_drain() noexcept {
       break;  // still being written: the next wake-up passes it on
     }
     LogText text = line.text;
-    const std::uint32_t at = line.at;
+    const std::uint64_t at = line.at;
     std::atomic_thread_fence(std::memory_order_acquire);
     if (line.number.load(std::memory_order_relaxed) != from + 1) {
       continue;  // rewritten while it was copied: lost to the ring
@@ -232,7 +249,7 @@ std::uint64_t log_oldest() noexcept {
 
 std::string_view log_prefix() noexcept { return std::string_view(kPrefix, sizeof kPrefix - 1); }
 
-bool log_copy_number(std::uint64_t number, LogText& out) noexcept {
+bool log_copy_number(std::uint64_t number, LogText& out, std::uint64_t* at) noexcept {
   const std::uint64_t next = g_next.load(std::memory_order_acquire);
   if (number >= next || (next > kLines && number < next - kLines)) {
     return false;
@@ -242,11 +259,15 @@ bool log_copy_number(std::uint64_t number, LogText& out) noexcept {
     return false;
   }
   out = line.text;
+  const std::uint64_t written = line.at;
   std::atomic_thread_fence(std::memory_order_acquire);
   if (line.number.load(std::memory_order_relaxed) != number + 1) {
     return false;  // rewritten while we copied it
   }
   out.back() = '\0';
+  if (at != nullptr) {
+    *at = written;
+  }
   return true;
 }
 

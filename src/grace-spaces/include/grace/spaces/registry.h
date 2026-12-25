@@ -66,6 +66,12 @@ struct FileOut {
   bool takes = false;  // the mod's event has the file's fields: a file command reaches it; else GraceUI answers it
 };
 
+// The file a download command's answer gives the page that asked (ABI 1.24, D464): the mod's own, for the call.
+struct GivenFile {
+  std::string_view name;
+  std::span<const std::uint8_t> bytes;
+};
+
 class Registry {
  public:
   using Log = std::function<void(std::string_view)>;
@@ -101,7 +107,10 @@ class Registry {
               std::uint64_t& length, FileOut& file);
   // The result frame of the command `reply` names: ok, or refused (not a result, not the mod's command, answered
   // already, or past its deadline). Its space and id are set by the registry, whatever the frame held.
-  Status answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why);
+  // With `file`, a download command's alone (D464): refused, and the command still waiting, for any other, an error, or
+  // a file whose name or length the server refuses.
+  Status answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why,
+                const GivenFile* file = nullptr);
   // A tile's answer (D298): ok; refused (no tile request of the mod's waits for this reply, or a length not its kind's,
   // D297); too_late (the request timed out, and its view got none).
   enum class TileAnswered : std::uint8_t { ok, refused, too_late };

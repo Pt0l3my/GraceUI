@@ -8,7 +8,8 @@ import type {
   ByeReason, Cmd, ErrorCode, FrameFromPage, Hello, Json, JsonObject, Rows, State, Sub, Unsub, Upload, Welcome,
 } from "../protocol.ts";
 import { BYE_REASONS, ERROR_CODES, LIMITS, PROTOCOL } from "../protocol.ts";
-import type { Answer, Ended, Transport, TransportEvents } from "./transport.ts";
+import type { Answer, Ended, GivenFile, Transport, TransportEvents } from "./transport.ts";
+import { fileNameOk } from "./transport.ts";
 
 /** What the transport needs of a WebSocket: the browser's, or a test's fake. */
 export interface SocketLike {
@@ -27,6 +28,8 @@ export interface TicketResponse {
   json(): Promise<unknown>;
   /** An upload's answer in words, when it was refused (G28). */
   text?(): Promise<string>;
+  /** A given file's bytes (D464). */
+  blob?(): Promise<Blob>;
 }
 
 export interface WebSocketOptions {
@@ -37,6 +40,7 @@ export interface WebSocketOptions {
   ticketPath?: string;
   socketPath?: string;
   uploadPath?: string;
+  filePath?: string;
   fetch?: (path: string, init: RequestInit) => Promise<TicketResponse>;
   socket?: (url: string) => SocketLike;
   /** The answer a command waits for before the view gives up on it, in ms. */
@@ -52,6 +56,7 @@ const OPEN = 1;
 export const DEFAULT_TICKET_PATH = "/api/ticket";
 export const DEFAULT_SOCKET_PATH = "/api/ws";  // grace-serve's route (D161)
 export const DEFAULT_UPLOAD_PATH = "/upload";  // the upload route, on this PC's loopback listener alone (G28)
+export const DEFAULT_FILE_PATH = "/file";  // and the file route, likewise (D464)
 
 function hex(digest: ArrayBuffer): string {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -100,10 +105,12 @@ export class WebSocketTransport implements Transport {
     const ticket = options.ticketPath ?? DEFAULT_TICKET_PATH;
     const socket = options.socketPath ?? DEFAULT_SOCKET_PATH;
     const upload = options.uploadPath ?? DEFAULT_UPLOAD_PATH;
-    if (!samePath(ticket) || !samePath(socket) || !samePath(upload)) {
+    const file = options.filePath ?? DEFAULT_FILE_PATH;
+    if (!samePath(ticket) || !samePath(socket) || !samePath(upload) || !samePath(file)) {
       throw new Error("the transport reaches only paths on its own origin");  // invariant 6
     }
-    this.options = { ...options, ticketPath: ticket, socketPath: socket, uploadPath: upload };
+    this.options = { ...options, ticketPath: ticket, socketPath: socket, uploadPath: upload,
+                     filePath: file };
   }
 
   private origin(): { protocol: string; host: string } {
@@ -280,7 +287,16 @@ export class WebSocketTransport implements Transport {
       clearTimeout(waiting.timer);
       const body = isObject(frame.body) ? frame.body : undefined;
       if (frame.ok === true && frame.error === undefined) {
-        waiting.resolve(body ? { ok: true, body } : { ok: true });
+        const answer: Answer = body ? { ok: true, body } : { ok: true };
+        if (frame.file === undefined) {
+          waiting.resolve(answer);
+          return;
+        }
+        // The answer gives a file (1.39, D464): it is the page's once its bytes are here.
+        void this.takeFile(frame.file).then((file) => {
+          waiting.resolve(file !== null ? { ...answer, file }
+            : { ok: false, error: "internal", local: "The file did not arrive. Try again." });
+        });
       } else {
         const answer: Answer = { ok: false, error: isCode(frame.error) ? frame.error : "internal" };
         if (body) {
@@ -504,6 +520,26 @@ export class WebSocketTransport implements Transport {
       return words !== "" ? words : "The file did not reach the game.";
     } catch {
       return "The file did not reach the game.";
+    }
+  }
+
+  // A given file (D464): its bytes from this origin's file route, once, with the ticket its answer named, in a field and
+  // never in an address; null if its name, its ticket or its size is not as the answer said, or it did not come.
+  private async takeFile(given: unknown): Promise<GivenFile | null> {
+    if (!isObject(given) || !fileNameOk(given.name) || typeof given.ticket !== "string" || given.ticket.length === 0 ||
+        given.ticket.length > 128 || typeof given.bytes !== "number") {
+      return null;
+    }
+    try {
+      const fetcher = this.options.fetch ?? ((path: string, init: RequestInit) => fetch(path, init));
+      const response = await fetcher(this.options.filePath ?? DEFAULT_FILE_PATH, {
+        method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+        headers: { "Grace-File-Ticket": given.ticket },
+      });
+      const blob = response.status === 200 && response.blob !== undefined ? await response.blob() : null;
+      return blob !== null && blob.size === given.bytes ? { name: given.name, blob } : null;
+    } catch {
+      return null;
     }
   }
 

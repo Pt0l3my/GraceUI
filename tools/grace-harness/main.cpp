@@ -3271,7 +3271,7 @@ void run_abi(const std::wstring& dll) {
       }
       for (const grace::protocol::Json& row : body["rows"]) {
         if (row.value("line", std::string()) == line && row.contains("seq") &&
-            row.value("time", std::string()).size() == 8) {
+            row.value("time", std::string()).size() == 19) {  // "2026-12-25 19:46:37" (D465)
           return true;
         }
       }
@@ -5783,6 +5783,56 @@ void run_pages(const std::wstring& dll) {
         upload_ticket ? "given" : "NOT GIVEN", uploaded.status, status_name(first),
         static_cast<unsigned long long>(no_room.file_length), status_name(second), same ? "whole" : "NOT WHOLE",
         status_name(done), upload_result ? upload_result->dump().c_str() : "NONE");
+
+  // 5b'. A file from the mod (ABI 1.24, D464): the view's download command, refused a file under a bad name and still
+  // waiting, then answered with one; the view fetches it once with the ticket its result names; the menu's, never.
+  view.send_json({{"v", 1}, {"t", "cmd"}, {"space", "demo"}, {"id", 10}, {"name", "keepers.roster"}, {"args", Json::object()}});
+  GraceUiEvent asked{};
+  for (int i = 0; i < 150; ++i) {
+    asked = GraceUiEvent{};
+    asked.size = sizeof asked;
+    asked.frame = frame_buffer.data();
+    asked.frame_capacity = frame_buffer.size();
+    if (table->poll(demo.answer.consumer, &asked) != GRACEUI_OK || asked.kind == GRACEUI_EVENT_COMMAND) {
+      break;
+    }
+    frames(game, 1);
+    Sleep(20);
+  }
+  const std::string given_name = "harbour logs 2026-12-25.7z";
+  GraceUiFile given{};
+  given.size = sizeof given;
+  given.name = "harbour.exe";
+  given.name_length = 11;
+  given.bytes = reinterpret_cast<const std::uint8_t*>(roster.data());
+  given.length = roster.size();
+  const GraceUiStatus bad_name =
+      table->answer_file(demo.answer.consumer, asked.reply, done_frame.data(), done_frame.size(), &given);
+  given.name = given_name.data();
+  given.name_length = given_name.size();
+  const GraceUiStatus gave = table->answer_file(demo.answer.consumer, asked.reply, done_frame.data(), done_frame.size(), &given);
+  const GraceUiStatus gave_again =
+      table->answer_file(demo.answer.consumer, asked.reply, done_frame.data(), done_frame.size(), &given);
+  std::optional<Json> given_result;
+  for (int i = 0; i < 30 && !given_result; ++i) {
+    frames(game, 1);
+    given_result = view.next_of("result", std::chrono::milliseconds(100));
+  }
+  const bool named = given_result && given_result->contains("file") && (*given_result)["file"]["name"] == given_name;
+  const std::string file_get = "GET /file HTTP/1.1\r\nHost: " + io::host_of(port) +
+                               "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty"
+                               "\r\nCookie: en_session=" + cookie + "\r\nGrace-File-Ticket: " +
+                               (named ? (*given_result)["file"]["ticket"].get<std::string>() : std::string()) + "\r\n\r\n";
+  const io::Reply fetched = io::request(port, file_get, std::chrono::milliseconds(10000));
+  const io::Reply fetched_again = io::request(port, file_get, std::chrono::milliseconds(10000));
+  check(GRACEUI_API1_COVERS(table, answer_file) && table->has_cap(GRACEUI_CAP_FILES, std::strlen(GRACEUI_CAP_FILES)) == 1 &&
+            asked.kind == GRACEUI_EVENT_COMMAND && bad_name == GRACEUI_REFUSED && gave == GRACEUI_OK &&
+            gave_again == GRACEUI_REFUSED && named && fetched.status == 200 && fetched.body == roster &&
+            fetched_again.status == 403,
+        "spaces: a file from the mod (D464)",
+        "a program refused: %s; the file: %s, again: %s; the view's result %s it; fetched %d, %zu of %zu bytes; again %d",
+        status_name(bad_name), status_name(gave), status_name(gave_again), named ? "names" : "DOES NOT NAME", fetched.status,
+        fetched.body.size(), roster.size(), fetched_again.status);
 
   // 5c. A map's tile (ABI 1.12, D298, D299): a view's GET asks the mod, which polls GRACEUI_EVENT_TILE with its frame
   // and answers once, held to its kind's length; the bytes reach the view, and the same tile again comes from GraceUI's
@@ -14774,8 +14824,9 @@ void run_bindings(const std::wstring& dll) {
       const std::size_t end = text.find('\n', at);
       const std::string line = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
       at = end == std::string::npos ? text.size() : end + 1;
-      // Its time first, "19:46:37.174  " (D457).
-      if (line.size() < 14 || line[2] != ':' || line[5] != ':' || line[8] != '.' || line.rfind("GraceUI: ", 14) != 14 ||
+      // When it was written first, "[2026-12-25 19:46:37.174] " (D457, D465).
+      if (line.size() < 26 || line[0] != '[' || line[5] != '-' || line[8] != '-' || line[11] != ' ' || line[14] != ':' ||
+          line[17] != ':' || line[20] != '.' || line[24] != ']' || line.rfind("GraceUI: ", 26) != 26 ||
           line.find(":\\") != std::string::npos ||
           line.find("\\\\") != std::string::npos || line.find("/home/") != std::string::npos) {
         return false;

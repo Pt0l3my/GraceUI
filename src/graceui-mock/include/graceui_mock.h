@@ -72,7 +72,8 @@ extern "C" {
 #define GRACEUI_MOCK_BROWSER_VIEW 37u       /* ABI 1.22 */
 #define GRACEUI_MOCK_STOP_SERVING 38u       /* ABI 1.22 */
 #define GRACEUI_MOCK_SHOW_PICTURE 39u       /* ABI 1.23 */
-#define GRACEUI_MOCK_SLOTS 40u
+#define GRACEUI_MOCK_ANSWER_FILE 40u        /* ABI 1.24 */
+#define GRACEUI_MOCK_SLOTS 41u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -185,6 +186,10 @@ size_t graceui_mock_count(uint32_t slot);                 /* calls to one slot *
 const GraceUiMockCall* graceui_mock_last(uint32_t slot);  /* the last call to one slot, NULL if none */
 const char* graceui_mock_answer_to(uint64_t reply);       /* the result frame the mod answered a command with, NULL if
                                                              it has not answered */
+/* The file the mod answered a command with (ABI 1.24, D464): 1 with its name and its bytes (the mock's copies, held until
+ * graceui_mock_reset) and their length; 0 if it has not answered it, or answered without one. The mock checks the file as
+ * GraceUI does, but not that the page data's download_commands names the command. Any pointer may be NULL. */
+int graceui_mock_file_answer(uint64_t reply, const char** name, const uint8_t** bytes, uint64_t* length);
 /* The mod's answer to a tile request: 1 with its GRACEUI_TILE_* status, and with GRACEUI_TILE_BYTES its bytes (the
  * mock's copy, held until graceui_mock_reset) and their length, else NULL and 0; 0 if it has not answered it. */
 int graceui_mock_tile_answer(uint64_t reply, uint32_t* status, const uint8_t** bytes, uint64_t* length);

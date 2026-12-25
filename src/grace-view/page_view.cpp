@@ -817,8 +817,19 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
   const auto is_file = [&](const std::string& command) {
     return std::find(files.begin(), files.end(), command) != files.end();
   };
-  const auto usable = [&](const std::string& command) { return declared(command) && !is_file(command); };
-  const auto file_sent = [&](const std::string& where, const std::string& command) {
+  // A download command's answer may give the browser a file (1.39, D464): an action's alone, a page's, a section's or a
+  // row's. The menu sends it as any other, and the space, told the view, does what suits the game.
+  const std::vector<std::string>& downloads = pages.download_commands.value_or(std::vector<std::string>{});
+  const auto is_download = [&](const std::string& command) {
+    return std::find(downloads.begin(), downloads.end(), command) != downloads.end();
+  };
+  const auto acts = [&](const std::string& command) { return declared(command) && !is_file(command); };
+  const auto usable = [&](const std::string& command) { return acts(command) && !is_download(command); };
+  const auto file_sent = [&](const std::string& where, const std::string& command, bool action = false) {
+    if (!action && is_download(command)) {
+      why = where + command + " is a download command, which only a page's, a section's or a row's action sends";
+      return true;
+    }
     if (!is_file(command)) {
       return false;
     }
@@ -833,6 +844,14 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
         std::find(sensitive.begin(), sensitive.end(), name) == sensitive.end() ||
         std::find(slow.begin(), slow.end(), name) != slow.end()) {
       why = "file command " + name + " is a declared command of the space's own, marked sensitive and not slow";
+      return false;
+    }
+  }
+  for (const std::string& name : downloads) {
+    if (!acts(name) || name == "settings.set" || name == "settings.reset" ||
+        std::find(sensitive.begin(), sensitive.end(), name) == sensitive.end()) {
+      why = "download command " + name + " is a declared command of the space's own, marked sensitive, and takes no "
+            "file itself (D464)";
       return false;
     }
   }
@@ -1014,10 +1033,10 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     }
     std::vector<std::string> ids;
     for (const protocol::RowAction& action : block.row_actions.value_or(std::vector<protocol::RowAction>{})) {
-      if (file_sent(where, action.command)) {
+      if (file_sent(where, action.command, !action.capture)) {
         return false;
       }
-      if (action.label.empty() || !usable(action.command) ||
+      if (action.label.empty() || !acts(action.command) ||
           std::find(ids.begin(), ids.end(), action.id) != ids.end()) {
         why = where + "row action " + action.id + " has no label, a command the space does not declare, or a twin";
         return false;
@@ -1137,7 +1156,7 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
   };
   for (const protocol::Page& page : pages.pages) {
     for (const protocol::PageAction& action : page.actions.value_or(std::vector<protocol::PageAction>{})) {
-      if (file_sent(page.id + ": ", action.command)) {
+      if (file_sent(page.id + ": ", action.command, !action.state)) {
         return false;
       }
     }
@@ -1158,10 +1177,10 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
       // A section's own actions and status (D202), held as header actions and components are.
       std::vector<std::string> action_ids;
       for (const protocol::PageAction& action : section->actions.value_or(std::vector<protocol::PageAction>{})) {
-        if (file_sent(page.id + ": ", action.command)) {
+        if (file_sent(page.id + ": ", action.command, true)) {
           return false;
         }
-        if (action.label.empty() || !usable(action.command) ||
+        if (action.label.empty() || !acts(action.command) ||
             std::find(action_ids.begin(), action_ids.end(), action.id) != action_ids.end()) {
           why = page.id + ": section " + section->id + "'s action " + action.id +
                 " has no label, a command the space does not declare, or a twin";
@@ -10828,7 +10847,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 continue;
               }
               const float lh = std::round(line_height(TypeRole::ui_sm, s));
-              const float time_w = std::round(96 * s);
+              // The times' column: 96 px, or as wide as the widest time needs, one with its date (D465), to two fifths.
+              float time_w = 96 * s;
+              for (const std::size_t r : order) {
+                time_w = std::max(time_w, c.width(cell_words((*rows)[r], "time"), TypeRole::ui_sm) + 16 * s);
+              }
+              time_w = std::round(std::min(time_w, std::max(96 * s, inner_w * 0.4f)));
               y += std::round(6 * s);
               const auto arrival = [&](const Json& row) -> std::ptrdiff_t {
                 const std::optional<std::uint64_t> at = seen != nullptr ? seq_of(row) : std::nullopt;

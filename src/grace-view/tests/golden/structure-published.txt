@@ -296,6 +296,7 @@ section-action:oil/order	Order oil
 setting:lantern.oil_kind	Oil	Rapeseed oil	
 setting:lantern.oil_grade	The oil's grade	Default	
 section:roster_file	From a roster file		
+section-action:roster_file/roster	Save the roster		
 section:order	On its way		
 related:demo.behaviour	Behaviour		
 related:demo.overview	Overview		

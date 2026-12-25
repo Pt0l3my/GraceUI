@@ -101,6 +101,10 @@ typedef struct MockReply {
   uint32_t tile_status;
   uint8_t* tile_bytes;
   uint64_t tile_bytes_length;
+  /* A file it was answered with (ABI 1.24, D464): its name and bytes, owned. */
+  char* file_name;
+  uint8_t* file_bytes;
+  uint64_t file_length;
 } MockReply;
 
 #define MOCK_PICTURE_KEY_MAX 64u
@@ -208,7 +212,7 @@ static const struct {
     {GRACEUI_CAP_WINDOWS, 16},        {GRACEUI_CAP_PICTURES, 17},       {GRACEUI_CAP_PICTURE_BYTES, 18},
     {GRACEUI_CAP_POINTER, 19},
     {GRACEUI_CAP_OPEN_PAGE, 20},      {GRACEUI_CAP_NOTICE_KEYS, 21},     {GRACEUI_CAP_BROWSER_VIEW, 22},
-    {GRACEUI_CAP_PANEL_PICTURE, 23},
+    {GRACEUI_CAP_PANEL_PICTURE, 23},  {GRACEUI_CAP_FILES, 24},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -221,6 +225,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 126), GRACEUI_VERSION_PACK(0, 2, 129), GRACEUI_VERSION_PACK(0, 2, 136),
     GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139), GRACEUI_VERSION_PACK(0, 2, 140),
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
+    GRACEUI_VERSION_PACK(0, 2, 171),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -520,7 +525,8 @@ static uint32_t mock_has_cap(const char* name, uint64_t name_length) {
   has = (uint32_t)has_cap_named(name, name_length);
   if (has && g.serve_only) {
     static const char* const kServed[] = {GRACEUI_CAP_PAGES, GRACEUI_CAP_TILES, GRACEUI_CAP_WORLD_STATE,
-                                          GRACEUI_CAP_WAKE,  GRACEUI_CAP_LOG,   GRACEUI_CAP_BROWSER_VIEW};
+                                          GRACEUI_CAP_WAKE,  GRACEUI_CAP_LOG,   GRACEUI_CAP_BROWSER_VIEW,
+                                          GRACEUI_CAP_FILES};
     size_t i;
     has = 0;
     for (i = 0; i < sizeof kServed / sizeof kServed[0]; ++i) {
@@ -1395,6 +1401,57 @@ static GraceUiStatus mock_pad_keyboard(GraceUiConsumer consumer, const GraceUiPa
                 keyboard != NULL ? keyboard->mode : 0, NULL, 0);
 }
 
+/* answer_file (ABI 1.24, D464): the file checked as GraceUI checks it (grace-serve's file_name_ok). */
+static int file_name_taken(const char* name, uint64_t length) {
+  static const char* const kKinds[] = {".7z", ".zip", ".txt", ".json", ".toml"};
+  uint64_t i;
+  size_t k;
+  if (name == NULL || length == 0 || length > GRACEUI_FILE_NAME_MAX) {
+    return 0;
+  }
+  for (i = 0; i < length; ++i) {
+    const char c = name[i];
+    const int word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    if (!word && (i == 0 || (c != ' ' && c != '.' && c != '_' && c != '-'))) {
+      return 0;
+    }
+  }
+  for (k = 0; k < sizeof kKinds / sizeof kKinds[0]; ++k) {
+    const size_t end = strlen(kKinds[k]);
+    if (length > end && memcmp(name + length - end, kKinds[k], end) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static GraceUiStatus mock_answer_file(GraceUiConsumer consumer, uint64_t reply, const char* frame,
+                                      uint64_t frame_length, const GraceUiFile* file) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_ANSWER_FILE, consumer, &mod, 0);
+  if (status == GRACEUI_OK) {
+    MockReply* known = reply >= 2 && reply - 2 < g.reply_count ? &g.replies[reply - 2] : NULL;
+    if (known == NULL || known->owner != consumer || known->answered || known->tile || frame == NULL ||
+        frame_length == 0 || frame_length > GRACEUI_FRAME_TO_PAGE_MAX || file == NULL ||
+        !fits(file->size, sizeof(GraceUiFile)) || file->bytes == NULL || file->length == 0 ||
+        file->length > GRACEUI_FILE_MAX || !file_name_taken(file->name, file->name_length)) {
+      status = GRACEUI_REFUSED; /* and the command still waits */
+    } else {
+      known->answered = 1;
+      known->frame = copy_text(frame, frame_length);
+      known->file_name = copy_text(file->name, file->name_length);
+      known->file_bytes = malloc((size_t)file->length);
+      if (known->file_bytes == NULL) {
+        abort();
+      }
+      memcpy(known->file_bytes, file->bytes, (size_t)file->length);
+      known->file_length = file->length;
+    }
+  }
+  return record(GRACEUI_MOCK_ANSWER_FILE, status, consumer, reply, 0, frame,
+                within(frame, frame_length, GRACEUI_FRAME_TO_PAGE_MAX));
+}
+
 /* answer_tile (ABI 1.12, D298): checked as abi_table.cpp's and the registry's are. */
 static GraceUiStatus mock_answer_tile(GraceUiConsumer consumer, uint64_t reply, const GraceUiTile* tile) {
   MockMod* mod;
@@ -2233,6 +2290,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 19) return (uint32_t)offsetof(GraceUiApi1, open_page);
   if (minor <= 21) return (uint32_t)offsetof(GraceUiApi1, browser_view);
   if (minor == 22) return (uint32_t)offsetof(GraceUiApi1, show_picture);
+  if (minor == 23) return (uint32_t)offsetof(GraceUiApi1, answer_file);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -2302,6 +2360,7 @@ static void build_table(void) {
     t->stop_serving = mock_stop_serving;
   }
   if (g.minor >= 23) t->show_picture = mock_show_picture;
+  if (g.minor >= 24) t->answer_file = mock_answer_file;
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2319,6 +2378,8 @@ void graceui_mock_reset(void) {
   for (i = 0; i < g.reply_count; ++i) {
     free(g.replies[i].frame);
     free(g.replies[i].tile_bytes);
+    free(g.replies[i].file_name);
+    free(g.replies[i].file_bytes);
   }
   for (c = 0; c < g.call_count; ++c) {
     free(g.chunks[c / MOCK_CALLS_PER_CHUNK][c % MOCK_CALLS_PER_CHUNK].text);
@@ -2609,6 +2670,15 @@ const GraceUiMockCall* graceui_mock_last(uint32_t slot) {
 
 const char* graceui_mock_answer_to(uint64_t reply) {
   return reply >= 2 && reply - 2 < g.reply_count && g.replies[reply - 2].answered ? g.replies[reply - 2].frame : NULL;
+}
+
+int graceui_mock_file_answer(uint64_t reply, const char** name, const uint8_t** bytes, uint64_t* length) {
+  const MockReply* known = reply >= 2 && reply - 2 < g.reply_count ? &g.replies[reply - 2] : NULL;
+  const int given = known != NULL && known->file_bytes != NULL;
+  if (name != NULL) *name = given ? known->file_name : NULL;
+  if (bytes != NULL) *bytes = given ? known->file_bytes : NULL;
+  if (length != NULL) *length = given ? known->file_length : 0;
+  return given;
 }
 
 GraceUiConsumer graceui_mock_input_holder(void) {

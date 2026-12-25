@@ -1023,7 +1023,7 @@ protocol::Json devices_body() {
 }
 
 // GraceUI's log to its Log page (D328): the lines written since the last wake, oldest first, as rows of graceui.log,
-// each at the time it was taken; "GraceUI: " left off, and a line that seems to name a place on this PC said to be left
+// each with the date and time it was written (D465); "GraceUI: " left off, and a line that seems to name a place on this PC said to be left
 // out, as the file has it (PV3). Lines the ring overwrote first are skipped; one still being written waits for the next
 // wake.
 constinit std::uint64_t g_log_fed = 0;
@@ -1034,15 +1034,11 @@ void refresh_log(grace::spaces::OwnSpace& own) {
   if (g_log_fed >= count) {
     return;
   }
-  SYSTEMTIME now{};
-  GetLocalTime(&now);
-  char time[16];
-  std::snprintf(time, sizeof time, "%02u:%02u:%02u", static_cast<unsigned>(now.wHour),
-                static_cast<unsigned>(now.wMinute), static_cast<unsigned>(now.wSecond));
   std::vector<protocol::Json> rows;
   for (; g_log_fed < count; ++g_log_fed) {
     LogText text{};
-    if (!log_copy_number(g_log_fed, text)) {
+    std::uint64_t at = 0;
+    if (!log_copy_number(g_log_fed, text, &at)) {
       break;
     }
     text.back() = '\0';
@@ -1055,7 +1051,8 @@ void refresh_log(grace::spaces::OwnSpace& own) {
                            : grace::abi::names_something_personal(line)
                                ? "a line that named an address, a SteamID or a key was left out"
                                : nullptr;
-    rows.push_back({{"time", time}, {"line", left_out != nullptr ? std::string(left_out) : std::string(line)}});
+    rows.push_back({{"time", log_time_text(at, false).data()},
+                    {"line", left_out != nullptr ? std::string(left_out) : std::string(line)}});
   }
   own.append_rows("graceui.log", std::move(rows));
 #if defined(GRACEUI_TEST_EXPORTS)

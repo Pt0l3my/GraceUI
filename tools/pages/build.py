@@ -131,6 +131,8 @@ def documents(path, schema):
         space_pages["sensitive_commands"] = space["sensitive_commands"]  # D221
     if "file_commands" in space:
         space_pages["file_commands"] = space["file_commands"]  # D226
+    if "download_commands" in space:
+        space_pages["download_commands"] = space["download_commands"]  # D464
     if "quick" in space:
         space_pages["quick"] = space["quick"]  # D252
     if "scope" in space:
@@ -355,6 +357,37 @@ def lint(space_pages, description, fixtures, known_spaces):
         if name in space_pages.get("slow_commands", []):
             failures.append(f"{space}: file command {name} is not a slow command: its bytes are not held 90 s (D226)")
     unique("file command", space_pages.get("file_commands", []), space)
+    downloads = set(space_pages.get("download_commands", []))
+    for name in space_pages.get("download_commands", []):
+        if name not in commands or name in ("settings.set", "settings.reset"):
+            failures.append(f"{space}: download command {name} is a command of the space's own, not a settings command "
+                            "(D464)")
+        if name not in space_pages.get("sensitive_commands", []):
+            failures.append(f"{space}: download command {name} is marked sensitive too: never from a paired device "
+                            "(D464)")
+        if name in space_pages.get("file_commands", []):
+            failures.append(f"{space}: {name} takes a file or gives one, not both (D464)")
+    unique("download command", space_pages.get("download_commands", []), space)
+
+    def download_uses(node, where, acts=False):
+        # A download command is an action's alone (D464): a page's, a section's or a row's; not a switch, nor one that
+        # captures a key first.
+        if isinstance(node, dict):
+            named = [value for key, value in node.items()
+                     if key in ("command", "save", "check", "reset", "restore", "draft", "seen_command")]
+            for name in named:
+                if isinstance(name, str) and name in downloads and (not acts or "state" in node or "capture" in node):
+                    failures.append(f"{where}: {name} is a download command, sent only by a page's, a section's or a "
+                                    "row's action (D464)")
+            where = f"{space}: {node['id']}" if isinstance(node.get("id"), str) and "category" in node else where
+            for key, value in node.items():
+                download_uses(value, where, key in ("actions", "row_actions"))
+        elif isinstance(node, list):
+            for value in node:
+                download_uses(value, where, acts)
+
+    for part in ("pages", "quick", "maps"):
+        download_uses(space_pages.get(part, []), space)
     files = set(space_pages.get("file_commands", []))
 
     def file_uses(node, where):

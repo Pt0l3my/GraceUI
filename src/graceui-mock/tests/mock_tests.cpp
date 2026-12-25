@@ -393,6 +393,51 @@ TEST_CASE("answer: a command's reply taken once, by the mod it was for") {
   CHECK(std::string(graceui_mock_answer_to(reply)) == ok);
 }
 
+TEST_CASE("a command answered with a file: checked as GraceUI checks it, kept for the test (ABI 1.24, D464)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("logs-mod").answer.consumer;
+  CHECK(api->has_cap(GRACEUI_CAP_FILES, std::strlen(GRACEUI_CAP_FILES)) == 1);
+  const std::uint64_t reply = graceui_mock_push_frame(me, GRACEUI_EVENT_COMMAND, "{}");
+  REQUIRE(reply != 0);
+  const std::string ok = R"({"v":1,"t":"result","space":"logs-mod","id":0,"ok":true})";
+  const std::string name = "mod-logs-2026-12-25-0130.7z";
+  const std::vector<std::uint8_t> bytes = {0x37, 0x7A, 0, 1, 2};
+  GraceUiFile file{};
+  file.size = sizeof file;
+  file.name = name.data();
+  file.name_length = name.size();
+  file.bytes = bytes.data();
+  file.length = bytes.size();
+  const auto give = [&](const GraceUiFile* f) { return api->answer_file(me, reply, ok.data(), ok.size(), f); };
+  CHECK(give(nullptr) == GRACEUI_REFUSED);
+  for (const char* bad : {"logs.exe", "../logs.7z", ".7z", "", "logs"}) {
+    CAPTURE(bad);
+    GraceUiFile wrong = file;
+    wrong.name = bad;
+    wrong.name_length = std::strlen(bad);
+    CHECK(give(&wrong) == GRACEUI_REFUSED);
+  }
+  GraceUiFile empty = file;
+  empty.length = 0;
+  CHECK(give(&empty) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_file_answer(reply, nullptr, nullptr, nullptr) == 0);
+  CHECK(graceui_mock_answer_to(reply) == nullptr);  // and it still waits
+  CHECK(give(&file) == GRACEUI_OK);
+  CHECK(give(&file) == GRACEUI_REFUSED);  // once
+  const char* kept = nullptr;
+  const std::uint8_t* held = nullptr;
+  std::uint64_t length = 0;
+  REQUIRE(graceui_mock_file_answer(reply, &kept, &held, &length) == 1);
+  CHECK(std::string(kept) == name);
+  CHECK(std::vector<std::uint8_t>(held, held + length) == bytes);
+  CHECK(std::string(graceui_mock_answer_to(reply)) == ok);
+  graceui_mock_reset();
+  graceui_mock_set_minor(23);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), answer_file));
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FILES, std::strlen(GRACEUI_CAP_FILES)) == 0);
+}
+
 TEST_CASE("a tile request: polled as its frame, answered once by answer_tile, held to its kind's length (D298)") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

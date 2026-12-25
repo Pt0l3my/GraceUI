@@ -4529,6 +4529,33 @@ TEST_CASE("a stream in game: its rows newest first, its time and line; its bar f
   CHECK(shows(laid_out(view), "Nothing matches these filters."));
 }
 
+TEST_CASE("a feed's times with their dates are whole beside their lines, whatever the menu's size (D465)") {
+  PageView view = loaded("demo", "demo.log");
+  view.set_topic("lantern.log", Json::parse(R"({"rows": [
+    {"seq": 1, "time": "19:02", "line": "The lantern was lit.", "level": "info"},
+    {"seq": 2, "time": "2026-12-25 19:40:07.685", "line": "The flame guttered in a draught.", "level": "warning"}]})"));
+  for (const Viewport& size : {Viewport{1920, 1080, 1.0f}, Viewport{1280, 800, 1.0f}}) {
+    CAPTURE(size.width);
+    DisplayList drawn;
+    view.layout(size, test::fonts(), drawn);
+    const Item* time = nullptr;
+    const Item* line = nullptr;
+    const Item* early = nullptr;
+    for (const Item& item : drawn.items) {
+      const std::string_view words = std::string_view(drawn.text).substr(item.text_first, item.text_size);
+      time = words == "2026-12-25 19:40:07.685" ? &item : time;
+      line = words == "The flame guttered in a draught." ? &item : line;
+      early = words == "The lantern was lit." ? &item : early;
+    }
+    REQUIRE(time != nullptr);  // whole, not cut
+    REQUIRE(line != nullptr);
+    REQUIRE(early != nullptr);
+    CHECK(time->text_width == 0);  // nor its end lost to the column's
+    CHECK(line->rect.x >= time->rect.x + time->rect.w);
+    CHECK(early->rect.x == line->rect.x);  // one column, whatever each time says
+  }
+}
+
 TEST_CASE("a browser-only page is absent in game; a page shown with a setting comes and goes with it, its ribbon drawn (D258)") {
   PageView view = loaded("demo", "demo.overview");
   view.set_values(Json::object({{"lantern.enabled", true}}));

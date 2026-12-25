@@ -1173,6 +1173,32 @@ class Seeded(unittest.TestCase):
         table["row_actions"][0]["command"] = "keepers.import"
         self.expect("keepers.import is a file command, sent only by an upload block", sp, desc, fx)
 
+    def test_download_commands(self):  # D464
+        sp, desc, fx = demo()
+        sp["sensitive_commands"].remove("keepers.roster")
+        self.expect("download command keepers.roster is marked sensitive too", sp, desc, fx)
+        sp, desc, fx = demo()
+        sp["download_commands"] = ["keepers.roster", "settings.set"]
+        self.expect("download command settings.set is a command of the space's own, not a settings command", sp, desc, fx)
+        sp, desc, fx = demo()
+        sp["download_commands"] = ["keepers.roster", "keepers.import"]
+        self.expect("keepers.import takes a file or gives one, not both", sp, desc, fx)
+        # A page's, a section's or a row's action sends it, and nothing else does.
+        said = "keepers.roster is a download command, sent only by a page's, a section's or a row's action"
+        table = lambda sp: next(b for s in page(sp, "demo.keepers")["sections"] for b in s["blocks"]
+                                if b.get("row_actions"))
+        form = lambda sp: next(b for s in page(sp, "demo.keepers")["sections"] for b in s["blocks"]
+                               if b.get("kind") == "form")
+        for at in (form, lambda sp: next(q for q in sp["quick"] if "command" in q)):
+            sp, desc, fx = demo()
+            at(sp)["command"] = "keepers.roster"
+            self.expect(said, sp, desc, fx)
+        sp, desc, fx = demo()
+        table(sp)["row_actions"][0]["command"] = "keepers.roster"
+        self.assertEqual([f for f in failures(sp, desc, fx) if "D464" in f], [])
+        table(sp)["row_actions"][0]["capture"] = "key"
+        self.expect(said, sp, desc, fx)
+
     def test_setting_descriptions(self):
         cases = [
             ("lantern.oil_token", "default", "hunter2", "a secret's default is empty"),
@@ -1257,6 +1283,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: download_commands: download_commands arrived in protocol 1.39, after this page data's minor 23; build "
+            "with --minor 39 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose it "
+            "(D331, D264)",
             "demo: settings.settings[9].example: example arrived in protocol 1.38, after this page data's minor 23; build "
             "with --minor 38 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose it "
             "(D331, D264)",

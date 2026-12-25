@@ -3344,6 +3344,15 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "download_commands", false, path, e)) {
+    const std::string p = path.empty() ? std::string("download_commands") : path + ".download_commands";
+    out.download_commands.emplace();
+    if (!read_list(*v, 4, *out.download_commands, p, e, [&](const Json& v, std::string& o, const std::string& p, DecodeError& e) { return read_id(v, o, p, e); })) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   if (const Json* v = field(in, "quick", false, path, e)) {
     const std::string p = path.empty() ? std::string("quick") : path + ".quick";
     out.quick.emplace();
@@ -3401,6 +3410,9 @@ Json encode(const SpacePages& in) {
   if (in.file_commands) {
     out["file_commands"] = [&] { Json a = Json::array(); for (const auto& x : *in.file_commands) { a.push_back(Json(x)); } return a; }();
   }
+  if (in.download_commands) {
+    out["download_commands"] = [&] { Json a = Json::array(); for (const auto& x : *in.download_commands) { a.push_back(Json(x)); } return a; }();
+  }
   if (in.quick) {
     out["quick"] = [&] { Json a = Json::array(); for (const auto& x : *in.quick) { a.push_back(encode(x)); } return a; }();
   }
@@ -3413,6 +3425,45 @@ Json encode(const SpacePages& in) {
   if (in.graphs) {
     out["graphs"] = [&] { Json a = Json::array(); for (const auto& x : *in.graphs) { a.push_back(encode(x)); } return a; }();
   }
+  return out;
+}
+
+bool decode(const Json& in, GivenFile& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "name", true, path, e)) {
+    const std::string p = path.empty() ? std::string("name") : path + ".name";
+    if (!read_string(*v, 80, out.name, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "bytes", true, path, e)) {
+    const std::string p = path.empty() ? std::string("bytes") : path + ".bytes";
+    if (!read_u32(*v, out.bytes, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "ticket", true, path, e)) {
+    const std::string p = path.empty() ? std::string("ticket") : path + ".ticket";
+    if (!read_string(*v, 128, out.ticket, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const GivenFile& in) {
+  Json out = Json::object();
+  out["name"] = Json(in.name);
+  out["bytes"] = Json(in.bytes);
+  out["ticket"] = Json(in.ticket);
   return out;
 }
 
@@ -3887,6 +3938,15 @@ static bool decode_result(Json& in, Result& out, DecodeError& e) {
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "file", false, path, e)) {
+    const std::string p = path.empty() ? std::string("file") : path + ".file";
+    out.file.emplace();
+    if (!decode(*v, *out.file, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -4153,6 +4213,9 @@ Json encode_message(const Message& message) {
       if (in.detail) {
         out["detail"] = Json(*in.detail);
       }
+      if (in.file) {
+        out["file"] = encode(*in.file);
+      }
     } else if constexpr (std::is_same_v<T, Error>) {
       out["t"] = "error";
       if (in.space) {
@@ -4289,6 +4352,9 @@ void encode_text(const Message& message, std::string& out) {
       }
       if (in.detail) {
         append_field(out, "detail", Json(*in.detail));
+      }
+      if (in.file) {
+        append_field(out, "file", encode(*in.file));
       }
     } else if constexpr (std::is_same_v<T, Error>) {
       out += ",\"t\":\"error\"";

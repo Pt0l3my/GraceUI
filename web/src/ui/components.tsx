@@ -31,6 +31,7 @@ import { tagWords } from "../model/tag.ts";
 import { turnsOf } from "../model/transcript.ts";
 import { underWords } from "../model/under-words.ts";
 import { memberKey } from "../model/member.ts";
+import { saveFile } from "./save.ts";
 import { toneOf } from "../model/tones.ts";
 import { RowDocument } from "./document.tsx";
 import { GraphView } from "./graph-view.tsx";
@@ -463,6 +464,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
 }) {
   const session = useSession();
   const [busy, setBusy] = useState<string | null>(null);
+  const [doing, setDoing] = useState<string | null>(null);  // the busy row's slow action, which reads "Working…" (D466)
   const [refusal, setRefusal] = useState<string | null>(null);
   // A row action asking first: a destructive one's second press, or the space's question before a move (D209).
   const [asking, setAsking] = useState<{ action: RowAction; row: JsonObject; value?: string | number } | null>(null);
@@ -584,6 +586,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     }
     setRefusal(null);
     setBusy(String(name));
+    setDoing(session.slow(space, a.command) ? a.id : null);
     const args: JsonObject = { [a.key]: name };
     if (value !== undefined) {
       args.value = value;
@@ -593,6 +596,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     }
     const answer = await session.command(space, a.command, args);
     setBusy(null);
+    setDoing(null);
     if (!answer.ok && answer.error === "confirm_required" && value !== undefined && !confirmed) {
       // The space asks first (another hotkey has it, D208): its words, then the same again with "confirm".
       // Its own question, not the action's: no wait, as in game (D274).
@@ -691,7 +695,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                       data-focus-named={rowName !== null ? `${a.label}: ${rowName}` : a.label}
                       aria-disabled={busy !== null || inert || undefined} data-row-action={a.id}
                       onClick={() => void act(a, r, false)}>
-                {a.label}
+                {busy === String(r[a.key]) && doing === a.id ? "Working…" : a.label}
               </button>
             ));
             // Under the row's first words, in a table with no room beside them: its other words, then its controls.
@@ -881,14 +885,7 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
     if (!("text" in share) || inert) {
       return;
     }
-    const url = URL.createObjectURL(new Blob([share.text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = share.file;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveFile({ name: share.file, blob: new Blob([share.text], { type: "text/plain;charset=utf-8" }) });
     setShareWords(null);
   };
   const under = "blocked" in share ? share.blocked : shareWords;
