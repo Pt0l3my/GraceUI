@@ -9742,7 +9742,14 @@ HRESULT STDMETHODCALLTYPE hdr_output_desc(IDXGIOutput6* output, DXGI_OUTPUT_DESC
   return got;
 }
 
-HRESULT STDMETHODCALLTYPE take_any_space(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE) { return S_OK; }
+std::atomic<int> g_spaces_named{0};
+
+// With a body long enough for a hook: one that only answers S_OK is three bytes, and MinHook refuses it where the
+// compiler leaves no room after it (MinGW's).
+HRESULT STDMETHODCALLTYPE take_any_space(IDXGISwapChain3* chain, DXGI_COLOR_SPACE_TYPE space) {
+  g_spaces_named.fetch_add(1);
+  return chain != nullptr && space != DXGI_COLOR_SPACE_CUSTOM ? S_OK : E_INVALIDARG;
+}
 
 // Every swap chain of this process taking any colour space, as Windows' do on a display in HDR: DXGI's entry for it
 // written over, through a swap chain made for this alone, before GraceUI reads it, so that its hook goes on ours.
@@ -9873,7 +9880,9 @@ void run_game_space(const std::wstring& dll) {
         pixels);
   game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
   const bool hdr = settles(GRACEUI_TEST_HDR_HDR10, in_pq, pixels);
-  check(hdr && grace.state().render_off == 0, "game space: and then HDR10", "composited; the panel in PQ on %d pixels",
+  check(hdr && grace.state().render_off == 0 && g_spaces_named == (beside ? 1 : 3) &&
+            grace.times_logged("MinHook refused") == 0,
+        "game space: and then HDR10", "composited; the panel in PQ on %d pixels",
         pixels);
   grace.print_log();
   DeleteFileW(file.c_str());
