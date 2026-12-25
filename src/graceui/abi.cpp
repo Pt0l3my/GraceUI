@@ -237,6 +237,10 @@ GRACEUI_API uint32_t GraceUI_Test_HeapGuardProbe(uint32_t kind, uint32_t raise) 
   return grace::host::test_heap_guard_probe(kind, raise);
 }
 
+GRACEUI_API uint32_t GraceUI_Test_HeapGuardHeld(uint64_t after, GraceUiTestHeapFound* out, uint32_t capacity) {
+  return out == nullptr ? 0 : grace::host::test_heap_guard_held(after, out, capacity);
+}
+
 GRACEUI_API uint32_t GraceUI_Test_GetSetting(const char* key, char* out, uint32_t capacity) {
   try {
     return grace::host::test_copy_setting(key, out, capacity);

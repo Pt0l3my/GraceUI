@@ -458,6 +458,10 @@ std::uint32_t test_heap_guard_probe(std::uint32_t kind, std::uint32_t raise) noe
   return draw_alloc::heap_guard_probe(kind, raise);
 }
 
+std::uint32_t test_heap_guard_held(std::uint64_t after, GraceUiTestHeapFound* out, std::uint32_t capacity) noexcept {
+  return draw_alloc::heap_guard_held(after, out, capacity);
+}
+
 std::uint32_t test_copy_setting(const char* key, char* out, std::uint32_t capacity) noexcept {
   return menu::test_setting(key, out, capacity);
 }

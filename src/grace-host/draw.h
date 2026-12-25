@@ -94,10 +94,12 @@ void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept;
 void reclaim_maps() noexcept;
 // The map slots drawable now (the test build's), the picture batch's apart.
 std::uint32_t maps_drawn() noexcept;
-// The HDR path drawn now, the display's colour space and the paper white composited at (D321; the test build's).
+// The HDR path drawn now, the display's colour space, the game's picture's as the game says it, and the paper white
+// composited at (D321, D463): for GraceUI › Compatibility (D472) and the test build.
 struct HdrState {
   grace::view::HdrPath path;
   grace::view::DisplaySpace display;
+  grace::view::GameSpace game;
   float paper_white;
 };
 HdrState hdr_state() noexcept;

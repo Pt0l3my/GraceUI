@@ -71,6 +71,8 @@
   "graceui.compatibility": {
     "checks": [
       {"state": "pass", "label": "GraceUI's folder", "detail": "Every file its list names is present and unchanged."},
+      {"state": "pass", "label": "The menu in the game", "detail": "It shows over the game's picture."},
+      {"state": "warn", "label": "The menu's colours", "detail": "GraceUI could not hear whether the game's picture is in HDR, and goes by the display, which is. If the menu looks faded, set HDR to Off on the Menu page."},
       {"state": "pass", "label": "One copy of GraceUI", "detail": "No second copy was found in another folder."},
       {"state": "pass", "label": "Demo space", "detail": "Built for ABI 1.0 and protocol 1.1; this GraceUI has both."},
       {"state": "warn", "label": "Tide Charts", "detail": "Built for GraceUI 0.3; this is 0.2. It runs, without the panels 0.3 adds."},

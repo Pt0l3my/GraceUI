@@ -82,6 +82,10 @@ class Guard {
   // The block's number, or 0 when `block` is not a live or kept block of this guard's (its header is read).
   std::uint64_t serial_of(const void* block) const noexcept;
 
+  // The blocks made after number `after` and still live, the newest first, at most `capacity` of them into `out`: how
+  // many. For a test that finds more held than before, to say who made them (D473).
+  std::size_t held_since(std::uint64_t after, Found* out, std::size_t capacity) const noexcept;
+
   Stats stats() const noexcept;
 
   // As stats, but only if no other thread holds the guard at this moment: for an exception handler, which must not

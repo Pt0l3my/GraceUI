@@ -24,6 +24,7 @@
 #include "anticheat.h"
 #include "desktop.h"
 #include "display.h"
+#include "draw.h"
 #include "draw_atlas.h"
 #include "draw_capture.h"
 #include "folder.h"
@@ -36,6 +37,7 @@
 #include "hooks.h"
 #include "input.h"
 #include "log.h"
+#include "menu.h"
 #include "session.h"
 #include "state.h"
 #include "steam.h"
@@ -936,6 +938,71 @@ protocol::Json about_body() {
             item("Type", "Cinzel, EB Garamond, Noto Sans and Noto Sans Mono, under the SIL Open Font Licence")}}};
 }
 
+// Whether GraceUI shows in the game, and how it takes the game's picture (D472): what graceui.log says, in a player's
+// words. Where the menu can't be shown, the browser is the one place left to say so.
+void add_overlay_checks(protocol::Json& checks) {
+  const auto add = [&checks](const char* label, const char* state, const char* detail) {
+    checks.push_back({{"label", label}, {"state", state}, {"detail", detail}});
+  };
+  constexpr const char* kInGame = "The menu in the game";
+  const HostState host = state::host.load(std::memory_order_acquire);
+  if (state::render_off.load(std::memory_order_acquire)) {
+    add(kInGame, "fail",
+        "GraceUI stopped drawing after a fault, so neither its menu nor other mods' panels show until the game is started "
+        "again. These pages work as before, and the Log page says why.");
+    return;
+  }
+  if (host == HostState::failed) {
+    add(kInGame, "fail",
+        "GraceUI could not join the game's picture this time, so neither its menu nor other mods' panels show. These "
+        "pages work as before, and the Log page says why.");
+    return;
+  }
+  const hooks::NoPicture missing = hooks::no_picture();
+  if (missing == hooks::NoPicture::hidden) {
+    add(kInGame, "fail",
+        "Another mod shows the game's picture in a way GraceUI cannot follow, so neither its menu nor other mods' panels "
+        "show. These pages work as before.");
+    return;
+  }
+  if (missing == hooks::NoPicture::not_seen) {
+    add(kInGame, "warn",
+        "The game's picture was set up before GraceUI could see it. The menu shows once the game sets it up again, as "
+        "a change of its screen mode does. These pages work as before.");
+    return;
+  }
+  if (!state::bound.load(std::memory_order_relaxed) ||
+      state::queue_method.load(std::memory_order_relaxed) == QueueMethod::none) {
+    add(kInGame, "wait", "Waiting for the game's picture.");
+    return;
+  }
+  add(kInGame, "pass", "It shows over the game's picture.");
+
+  constexpr const char* kColours = "The menu's colours";
+  const draw::HdrState hdr = draw::hdr_state();
+  const bool drawn_in_hdr = draw::hdr_now();
+  switch (menu::hdr_setting()) {
+    case grace::view::HdrSetting::on:
+      add(kColours, "pass", drawn_in_hdr ? "They are in HDR, as HDR is set to On on the Menu page."
+                                         : "They are in SDR, as the game's picture is, although HDR is set to On on the "
+                                           "Menu page.");
+      return;
+    case grace::view::HdrSetting::off:
+      add(kColours, "pass", "They are in SDR, as HDR is set to Off on the Menu page.");
+      return;
+    case grace::view::HdrSetting::automatic:
+      break;
+  }
+  if (hdr.game == grace::view::GameSpace::unknown && hdr.path == grace::view::HdrPath::hdr10) {
+    add(kColours, "warn",
+        "GraceUI could not hear whether the game's picture is in HDR, and goes by the display, which is. If the menu "
+        "looks faded, set HDR to Off on the Menu page.");
+    return;
+  }
+  add(kColours, "pass", drawn_in_hdr ? "The game's picture is in HDR, and so are they."
+                                     : "The game's picture is in SDR, and so are they.");
+}
+
 // GraceUI › Compatibility (§2.9, D335): its folder's check against graceui.toml, then each connected mod, the GraceUI
 // it asks for and the ABI it was built against. A mod built against a later ABI minor runs with what this one has,
 // its calls checked by size (D74): a warning, not a failure.
@@ -947,6 +1014,9 @@ protocol::Json compatibility_body() {
   const folder::Outcome own = folder::outcome();
   protocol::Json checks = protocol::Json::array();
   checks.push_back({{"label", "GraceUI's folder"}, {"state", own.state}, {"detail", own.detail}});
+  if (!state::serve_only()) {
+    add_overlay_checks(checks);
+  }
   grace::abi::ConsumerInfo info;
   for (std::uint32_t i = 0; session::consumers().info(i, info); ++i) {
     const bool later = info.abi_minor > GRACEUI_ABI1_MINOR;

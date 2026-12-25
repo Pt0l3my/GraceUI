@@ -26,6 +26,7 @@ void check_heap_when_due() noexcept;
 
 void fill_heap_guard(GraceUiTestHeapGuard& out) noexcept;
 std::uint32_t heap_guard_probe(std::uint32_t kind, std::uint32_t raise) noexcept;
+std::uint32_t heap_guard_held(std::uint64_t after, GraceUiTestHeapFound* out, std::uint32_t capacity) noexcept;
 #endif
 
 }  // namespace grace::host::draw_alloc

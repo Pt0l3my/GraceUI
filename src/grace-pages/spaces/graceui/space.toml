@@ -380,8 +380,8 @@ blocks = [{ kind = "component", component = "table", topic = "graceui.pictures",
 id = "graceui.compatibility"
 category = "graceui"
 name = "Compatibility"
-description = "GraceUI's versions, its folder's check, and each mod's needs."
-increment = "0.6"
+description = "Whether the menu shows in the game, GraceUI's versions and its folder's check, and each mod's needs."
+increment = "0.2"
 related = ["graceui.mods", "graceui.about"]
 help.purpose = "Check that GraceUI and the mods that use it agree on their versions."
 help.steps = ["Look for a check that is not passed.", "Read what it names: a file, a version, a mod.", "Install the GraceUI the line names, or update the mod."]

@@ -253,6 +253,7 @@ constinit Renderer g{};
 constinit std::atomic<bool> g_hdr_now{false};
 constinit std::atomic<std::uint8_t> g_hdr_path{0};
 constinit std::atomic<std::uint8_t> g_display{static_cast<std::uint8_t>(grace::view::DisplaySpace::unknown)};
+constinit std::atomic<std::uint8_t> g_game{static_cast<std::uint8_t>(grace::view::GameSpace::unknown)};
 constinit std::atomic<float> g_paper_white{grace::view::kSrgbWhite};
 constinit std::atomic<std::uint32_t> g_format{0};  // the bound swap chain's DXGI_FORMAT, for the test build
 
@@ -261,6 +262,7 @@ constinit std::atomic<std::uint32_t> g_format{0};  // the bound swap chain's DXG
 void publish_hdr() noexcept {
   g_hdr_path.store(static_cast<std::uint8_t>(g.hdr.path), std::memory_order_relaxed);
   g_display.store(static_cast<std::uint8_t>(g.display), std::memory_order_relaxed);
+  g_game.store(static_cast<std::uint8_t>(g.game), std::memory_order_relaxed);
   g_paper_white.store(g.hdr.paper_white, std::memory_order_relaxed);
   if (!g.format_pending && !g.hdr_pending) {
     g_format.store(static_cast<std::uint32_t>(g.format), std::memory_order_relaxed);
@@ -2566,6 +2568,7 @@ void render() {
   if (hooks::take_game_space_said()) {
     if (const grace::view::GameSpace said = hooks::game_space(g.swap_chain); said != g.game) {
       g.game = said;
+      g_game.store(static_cast<std::uint8_t>(said), std::memory_order_relaxed);
       log_line("the game's picture is %s now, by its own word", game_word(said));
     }
   }
@@ -2774,6 +2777,7 @@ std::uint32_t buffer_format_now() noexcept { return g_format.load(std::memory_or
 HdrState hdr_state() noexcept {
   return {static_cast<grace::view::HdrPath>(g_hdr_path.load(std::memory_order_relaxed)),
           static_cast<grace::view::DisplaySpace>(g_display.load(std::memory_order_relaxed)),
+          static_cast<grace::view::GameSpace>(g_game.load(std::memory_order_relaxed)),
           g_paper_white.load(std::memory_order_relaxed)};
 }
 

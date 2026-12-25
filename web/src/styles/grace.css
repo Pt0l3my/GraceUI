@@ -2800,7 +2800,10 @@ ol.doc__list {
 .check--warn .check__word { color: var(--ember); }
 .check--fail .check__word { color: var(--rot); }
 
+/* A short name stays whole beside a long line of words (D472); a long one keeps to two fifths of the row. */
 .check__label {
+  flex: 0 0 auto;
+  max-width: 40%;
   color: var(--ink-body);
 }
 
@@ -4079,6 +4082,7 @@ ol.doc__list {
   /* One basis for every row's label, so that a list's labels stand all beside their words or all under them. */
   .check__label {
     flex: 1 1 8em;
+    max-width: none;
     min-width: 0;
   }
 

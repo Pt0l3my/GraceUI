@@ -588,6 +588,10 @@ GRACEUI_API uint32_t GraceUI_Test_GetHeapGuard(GraceUiTestHeapGuard* out);
  * breach does. */
 GRACEUI_API uint32_t GraceUI_Test_HeapGuardProbe(uint32_t kind, uint32_t raise);
 
+/* The guard's blocks made after block number `after` (GraceUiTestHeapGuard's `made` at the time) and held still, the
+ * newest first, at most `capacity` into `out`, their breach 0: how many (D473). Waits for the guard. */
+GRACEUI_API uint32_t GraceUI_Test_HeapGuardHeld(uint64_t after, GraceUiTestHeapFound* out, uint32_t capacity);
+
 /* ---- One hook holder in the process (EldenNet's S10.3.d, invariant 16, D240). */
 
 #define GRACEUI_TEST_MODULE_NAME_MAX 63
