@@ -101,6 +101,7 @@ page demo.keepers:
   First pressing
   Lamp grade
   FROM A ROSTER FILE
+  Save the roster
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Drop a .toml or .txt file here, or choose one.
   Add a roster file
@@ -655,6 +656,7 @@ page demo.keepers:
   First pressing
   Lamp grade
   FROM A ROSTER FILE
+  Save the roster
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Add a roster file: only on the PC the game runs on. Open the browser view there to add a file.
   ON ITS WAY
@@ -1280,6 +1282,7 @@ page demo.keepers:
   First pressing
   Lamp grade
   FROM A ROSTER FILE
+  Save the roster
   A harbour roster lists several keepers at once; each keeper it names joins the roster.
   Drop a .toml or .txt file here, or choose one.
   Add a roster file
