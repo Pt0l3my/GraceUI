@@ -89,6 +89,27 @@ bool path_of(HMODULE module, wchar_t (&path)[kPathUnits]) noexcept {
   return length != 0 && length < kPathUnits;
 }
 
+// The module an address lies in, kept loaded for as long as this lives; none if nothing is loaded there.
+class Held {
+ public:
+  explicit Held(LPCWSTR address) noexcept {
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, address, &module_)) {
+      module_ = nullptr;
+    }
+  }
+  ~Held() {
+    if (module_ != nullptr) {
+      FreeLibrary(module_);
+    }
+  }
+  Held(const Held&) = delete;
+  Held& operator=(const Held&) = delete;
+  HMODULE module() const noexcept { return module_; }
+
+ private:
+  HMODULE module_ = nullptr;
+};
+
 // Windows' own, for a Direct3D function: a file of the system's folder, or the Direct3D 12 runtime's core DLL.
 bool windows_own(std::uintptr_t module) noexcept {
   wchar_t path[kPathUnits];
@@ -290,9 +311,13 @@ void tell_modules() noexcept {
       }
     }
     int told = 0;
-    for (const HMODULE module : modules) {
+    for (const HMODULE listed : modules) {
+      // Held while it is read: another thread may unload it at any moment of a start, its version's page with it (D475).
+      // SAFETY: a module's handle is its base address, taken as one inside it; never read through here.
+      const Held held(reinterpret_cast<LPCWSTR>(listed));
+      const HMODULE module = held.module();
       wchar_t path[kPathUnits];
-      if (!path_of(module, path)) {
+      if (module == nullptr || !path_of(module, path)) {
         continue;  // unloaded since
       }
       const wchar_t* const name = base_name(path);

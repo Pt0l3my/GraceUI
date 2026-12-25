@@ -67,6 +67,7 @@
 #include "imgui_impl_win32.h"
 #include "imgui_internal.h"  // ImFontAtlasBuildMain: the atlas baked once, before the first frame (D117)
 #include "hooks.h"
+#include "hooks_dxgi.h"
 #include "hooks_lead.h"
 #include "hooks_vtable.h"
 #include "input.h"
@@ -2473,7 +2474,7 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
     device->Release();  // the render path is off for the session: nothing is made on any device again
     return;
   }
-  if (g.chain_device != nullptr && g.chain_device != device) {
+  if (g.chain_device != nullptr && !dxgi::same_device(g.chain_device, device)) {
     // GraceUI 0.1 draws on the device of the first swap chain it binds; a later version rebuilds on a new one. The old
     // device and everything made on it are let go (L3).
     device->Release();
@@ -2485,7 +2486,10 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
     g.device = device;  // until the present queue is found, which may name another layer's (use_device_of)
     g.device->AddRef();
   } else {
-    device->Release();  // the same device: one reference is enough
+    // The same device, though a mod beside may name it by another object by now (D459, D475): one reference is enough,
+    // on the one that this swap chain's buffers name.
+    g.chain_device->Release();
+    g.chain_device = device;
   }
   if (g.ready && desc.Format != g.format) {
     g.format_pending = true;

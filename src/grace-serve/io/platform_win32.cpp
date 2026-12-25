@@ -265,9 +265,13 @@ Io receive(const Socket& socket, std::span<char> buffer, std::size_t& count) noe
   return would_block(::WSAGetLastError()) ? Io::would_block : Io::failed;
 }
 
+// At most this much in one call: Windows may refuse a much longer one outright (WSAENOBUFS) where it would take a part,
+// and a given file is up to 64 MiB (D464, D475). The caller goes on with the rest.
+constexpr std::size_t kSendAtOnce = std::size_t{256} << 10;
+
 Io transmit(const Socket& socket, std::span<const char> bytes, std::size_t& count) noexcept {
   count = 0;
-  const int want = static_cast<int>(bytes.size() < 0x40000000u ? bytes.size() : 0x40000000u);
+  const int want = static_cast<int>(bytes.size() < kSendAtOnce ? bytes.size() : kSendAtOnce);
   const int sent = ::send(socket.handle(), bytes.data(), want, 0);
   if (sent >= 0) {
     count = static_cast<std::size_t>(sent);

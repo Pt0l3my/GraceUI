@@ -9,6 +9,7 @@
 
 #include "hooks_vtable.h"
 
+struct ID3D12Device;
 struct IUnknown;
 
 namespace grace::host::dxgi {
@@ -25,5 +26,10 @@ bool read_factory(FactoryFunctions& out) noexcept;
 // Whether `object` is DXGI's own, not another mod's before it: its class's table lies in dxgi.dll, Windows' own or, where
 // that is not loaded, the one that takes its place.
 bool dxgis_own(IUnknown* object) noexcept;
+
+// Whether two pointers name one device. A mod that wraps Direct3D 12's objects, or answers GetDevice itself, gives an
+// object of its own for the runtime's device: another class, on the same adapter, of which the runtime makes one device
+// (D459). Two of one class are two devices.
+bool same_device(ID3D12Device* one, ID3D12Device* other) noexcept;
 
 }  // namespace grace::host::dxgi

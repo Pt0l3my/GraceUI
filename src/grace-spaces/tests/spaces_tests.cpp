@@ -1195,6 +1195,12 @@ TEST_CASE("a download command's answer gives its page a file; the menu's, anothe
   CHECK(registry.answer(kMod, roster.reply, ok, why, &nothing) == Status::refused);
   CHECK(registry.answer(kMod + 1, roster.reply, ok, why, &file) == Status::refused);
   CHECK(registry.pending() == 1);
+  // Words that fill a frame, and are past its size once the file is named in it: said so, and it waits on (D475).
+  const std::string start = R"({"v":1,"t":"result","space":"demo","id":0,"ok":true,"body":{"pad":")";
+  const std::string longest = start + std::string(protocol::kFrameToPage - start.size() - 3, 'w') + "\"}}";
+  CHECK(registry.answer(kMod, roster.reply, longest, why, &file) == Status::refused);
+  CHECK(why.find("still waits") != std::string::npos);
+  CHECK(registry.pending() == 1);
   CHECK(registry.answer(kMod, roster.reply, ok, why, &file) == Status::ok);
   CHECK(registry.answer(kMod, roster.reply, ok, why, &file) == Status::refused);  // once
   result = view->next_of("result");
