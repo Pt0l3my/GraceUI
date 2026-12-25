@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <string>
@@ -3788,6 +3789,37 @@ TEST_CASE("a table's filter bar in game: its selects, its sort and direction, it
   const Action sent = press(view, Key::activate);
   REQUIRE(sent.kind == Action::Kind::command);
   CHECK(sent.command.args["id"] == "k3");
+}
+
+// A view's focus stops and its open field name blocks of its pages. grace-dev's --reach walks on copies and lets the
+// views they were made from go; the memory checker of the Linux build reads along.
+TEST_CASE("a copied view stands alone: its keys work once the view it was made from is gone (D469)") {
+  std::optional<PageView> first(loaded("demo", "demo.keepers"));
+  first->set_topic("lantern.keepers", kKeepers);
+  for (int i = 0; i < 40 && first->focused() != "filter:lantern.keepers/f0"; ++i) {
+    press(*first, Key::down);
+  }
+  REQUIRE(first->focused() == "filter:lantern.keepers/f0");
+  PageView copy = *first;
+  CHECK(&copy.space_pages() == &first->space_pages());  // one set of pages, held by both
+  first.reset();
+  press(copy, Key::right);  // the filter's first value: one row left
+  CHECK(copy.focused() == "filter:lantern.keepers/f0");
+  DisplayList drawn;
+  copy.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), drawn);
+  CHECK(drawn.dump().find("\"1 of 4 shown\"") != std::string::npos);
+  // And a copy made while a form's field is open.
+  std::optional<PageView> typing(loaded("demo", "demo.keepers"));
+  move_to(*typing, "field:hire/0/name");
+  REQUIRE(typing->focused() == "field:hire/0/name");
+  press(*typing, Key::activate);
+  type(*typing, "Orla");
+  PageView taken = *typing;
+  typing.reset();
+  type(taken, " Venn");
+  taken.edit(EditInput{EditKey::enter});  // on to the next field, whose form is found by the block
+  CHECK(taken.focused() == "field:hire/0/post");
+  CHECK(taken.form_value("hire/0/name") == "Orla Venn");
 }
 
 TEST_CASE("a master list's filter bar in game: above its rows, and ↑ from the first row reaches it (D250)") {
