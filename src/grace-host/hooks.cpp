@@ -3,8 +3,9 @@
 // chain of its own (hooks_vtable.c) and the input half's from the DirectInput and XInput DLLs already loaded
 // (hooks_input.cpp), installs them all with MinHook from one table, at once, then filters the game's window procedure
 // (D125); nothing is ever removed (D107). Where another mod stands in D3D12CreateDevice (an upscaler, a frame
-// generator: G50, D457) it makes no device: it hooks the DXGI factory's two functions that make a swap chain, and
-// installs the rest from the swap chain and queue the game makes. It then stays as GraceUI's own thread, asleep until
+// generator: G50, D457) it makes no device: it hooks the DXGI factory's two functions that make a swap chain, DXGI's own
+// under whatever the mod laid over them (hooks_dxgi.cpp, D459), and installs the rest from the first swap chain of
+// DXGI's own made for the game, the one shown, and its queue. It then stays as GraceUI's own thread, asleep until
 // woken: it bakes the shared atlas (draw.cpp), moves the filter to the bound swap chain's window when that is another,
 // and passes the log to the debugger, none of which a game thread may wait on. Then the render half's detours: Present
 // and Present1 drive the render path (draw.cpp), ResizeBuffers and ResizeBuffers1 keep it off the buffers they replace,
@@ -34,6 +35,7 @@
 #include "draw_atlas.h"
 #include "draw_capture.h"
 #include "folder.h"
+#include "hooks_dxgi.h"
 #include "hooks_input.h"
 #include "hooks_lead.h"
 #include "hooks_vtable.h"
@@ -70,7 +72,7 @@ constexpr const char* kHookNames[] = {"IDXGISwapChain::Present", "IDXGISwapChain
                                       "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd"};
 
 constexpr int kRenderHooks = GRACE_HOST_RENDER_HOOKS;
-constexpr int kFactoryHooks = GRACE_HOST_FACTORY_HOOKS;
+constexpr int kFactoryHooks = 2 * GRACE_HOST_FACTORY_HOOKS;  // DXGI's own two, then a mod's before them (D459)
 constexpr int kMaxHooks = kRenderHooks + hooks_input::kDirectInputTargets + hooks_input::kXInputDlls + kFactoryHooks;
 
 struct Hook {
@@ -108,8 +110,10 @@ using CreateSwapChainForHwndFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUn
                                                              const DXGI_SWAP_CHAIN_DESC1*,
                                                              const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*,
                                                              IDXGISwapChain1**);
-constinit CreateSwapChainFn g_create_swap_chain = nullptr;
-constinit CreateSwapChainForHwndFn g_create_swap_chain_for_hwnd = nullptr;
+// Each twice: DXGI's own, and another mod's that stands before it (D459).
+enum class Layer : int { dxgi = 0, mods = 1 };
+constinit CreateSwapChainFn g_create_swap_chain[2] = {};
+constinit CreateSwapChainForHwndFn g_create_swap_chain_for_hwnd[2] = {};
 
 // Per thread: how deep in Present calls it is (DXGI may implement one present by calling the other, and only the
 // outermost draws) and which swap chain's original Present is running on it (D116's third way).
@@ -270,6 +274,22 @@ void note_queue(ID3D12CommandQueue* queue) noexcept {
   }
 }
 
+// Whether two pointers name one device. A mod that wraps Direct3D 12's objects, or answers GetDevice itself, gives an
+// object of its own for the runtime's device: another class, on the same adapter, of which the runtime makes one device
+// (D459). Two of one class are two devices.
+bool same_device(ID3D12Device* one, ID3D12Device* other) noexcept {
+  if (one == other) {
+    return true;
+  }
+  // SAFETY: a COM object starts with its vtable's address: read as a number, to compare.
+  if (*reinterpret_cast<const std::uintptr_t*>(one) == *reinterpret_cast<const std::uintptr_t*>(other)) {
+    return false;
+  }
+  const LUID a = one->GetAdapterLuid();
+  const LUID b = other->GetAdapterLuid();
+  return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
+}
+
 // Answers whether `queue` is a direct queue of `device`.
 bool direct_queue_of(ID3D12CommandQueue* queue, ID3D12Device* device) noexcept {
   if (queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT) {
@@ -279,17 +299,14 @@ bool direct_queue_of(ID3D12CommandQueue* queue, ID3D12Device* device) noexcept {
   if (FAILED(queue->GetDevice(IID_PPV_ARGS(&own)))) {
     return false;
   }
+  const bool same = same_device(own, device);
   own->Release();
-  return own == device;
+  return same;
 }
 
 // The queue a ResizeBuffers1 call named, with a reference of ours, and the swap chain it was for (D116's second way).
 constinit std::atomic<ID3D12CommandQueue*> g_named_queue{nullptr};
 constinit std::atomic<IDXGISwapChain*> g_named_chain{nullptr};
-
-// The queue the call that made a swap chain gave it, likewise, beside a mod in D3D12CreateDevice (D457).
-constinit std::atomic<ID3D12CommandQueue*> g_made_queue{nullptr};
-constinit std::atomic<IDXGISwapChain*> g_made_chain{nullptr};
 
 // The direct queue last seen executing inside the original Present of a swap chain, with a reference of ours (D116's
 // third way).
@@ -311,6 +328,94 @@ ID3D12CommandQueue* take_queue(std::atomic<ID3D12CommandQueue*>& slot, std::atom
     return nullptr;
   }
   return slot.exchange(nullptr, std::memory_order_acq_rel);
+}
+
+// Beside a mod in D3D12CreateDevice: the last swap chains made, each with the queue it was made with, with a reference of
+// ours (D457). A start makes several and lets most go at once, and a frame generator's own, the one shown, need not be
+// the first or the last (D459); so each is kept by its identity until the bound swap chain's queue is found.
+struct MadeWith {
+  const IUnknown* chain = nullptr;  // an identity only
+  ID3D12CommandQueue* queue = nullptr;
+  std::uint64_t order = 0;
+};
+constinit MadeWith g_made_with[4]{};
+constinit std::atomic<std::uint64_t> g_made_order{0};
+constinit std::atomic_flag g_made_with_held{};  // held for a few instructions; a Present that finds it held goes on
+
+const IUnknown* identity_of(IUnknown* object) noexcept {
+  IUnknown* same = nullptr;
+  if (FAILED(object->QueryInterface(IID_PPV_ARGS(&same)))) {
+    return nullptr;
+  }
+  same->Release();  // an identity only: the caller's own reference keeps it for the call
+  return same;
+}
+
+// `before`: g_made_order as the call that made it began: a later entry for the same swap chain came from a call inside
+// this one, which was given the queue DXGI itself has, and stays.
+void keep_made(IDXGISwapChain* chain, ID3D12CommandQueue* queue, std::uint64_t before) noexcept {
+  const IUnknown* const identity = identity_of(chain);
+  if (identity == nullptr) {
+    return;
+  }
+  queue->AddRef();
+  ID3D12CommandQueue* let_go = queue;
+  while (g_made_with_held.test_and_set(std::memory_order_acquire)) {
+    YieldProcessor();
+  }
+  MadeWith* entry = &g_made_with[0];
+  for (MadeWith& made : g_made_with) {
+    if (made.chain == identity) {
+      entry = &made;
+      break;
+    }
+    if (made.order < entry->order) {
+      entry = &made;
+    }
+  }
+  if (entry->chain != identity || entry->order <= before) {
+    let_go = entry->queue;
+    *entry = {identity, queue, g_made_order.fetch_add(1, std::memory_order_relaxed) + 1};
+  }
+  g_made_with_held.clear(std::memory_order_release);
+  if (let_go != nullptr) {
+    let_go->Release();
+  }
+}
+
+ID3D12CommandQueue* take_made(IDXGISwapChain* chain) noexcept {
+  const IUnknown* const identity = identity_of(chain);
+  if (identity == nullptr || g_made_with_held.test_and_set(std::memory_order_acquire)) {
+    return nullptr;
+  }
+  ID3D12CommandQueue* queue = nullptr;
+  for (MadeWith& made : g_made_with) {
+    if (made.chain == identity) {
+      queue = made.queue;
+      made = {};
+      break;
+    }
+  }
+  g_made_with_held.clear(std::memory_order_release);
+  return queue;
+}
+
+// Once a queue is found, or nothing will be drawn: no reference of GraceUI's keeps the others, or their device, alive.
+void drop_made() noexcept {
+  ID3D12CommandQueue* held[4] = {};
+  if (g_made_with_held.test_and_set(std::memory_order_acquire)) {
+    return;
+  }
+  for (int i = 0; i < 4; ++i) {
+    held[i] = g_made_with[i].queue;
+    g_made_with[i] = {};
+  }
+  g_made_with_held.clear(std::memory_order_release);
+  for (ID3D12CommandQueue* queue : held) {
+    if (queue != nullptr) {
+      queue->Release();
+    }
+  }
 }
 
 // Presents within which a queue counts as one the game still uses (EST): a queue the game released, or replaced on a
@@ -375,6 +480,27 @@ void offer_queue(ID3D12CommandQueue* queue, ID3D12Device* device, QueueMethod me
   }
 }
 
+// Once in the session, after two seconds or so of frames with no queue: what the log would otherwise only show as frames
+// GraceUI never drew (the owner's run beside ERSS, 2026-12-24).
+void tell_no_queue(IDXGISwapChain* chain, ID3D12Device* device) noexcept {
+  constexpr std::uint32_t kFrames = 120;  // EST
+  static constinit std::uint32_t frames = 0;
+  if (frames >= kFrames || ++frames < kFrames) {
+    return;
+  }
+  int direct = 0;
+  int of_device = 0;
+  for (const SeenQueue& seen : g_seen) {
+    if (seen.kind.load(std::memory_order_acquire) == kDirect) {
+      ++direct;
+      of_device += seen.device.load(std::memory_order_relaxed) == device ? 1 : 0;
+    }
+  }
+  log_line("nothing is drawn yet: no present queue found in %u frames (the swap chain is %s; direct queues seen: %d, on "
+           "its buffers' device: %d)",
+           kFrames, dxgi::dxgis_own(chain) ? "DXGI's own" : "another mod's", direct, of_device);
+}
+
 void find_present_queue(IDXGISwapChain* chain) noexcept {
   ID3D12Device* device = draw::device();
   if (device == nullptr) {
@@ -397,7 +523,7 @@ void find_present_queue(IDXGISwapChain* chain) noexcept {
     }
   }
   // Beside a mod in D3D12CreateDevice: the queue given to the call that made this swap chain (D457).
-  if ((queue = take_queue(g_made_queue, g_made_chain, chain)) != nullptr) {
+  if ((queue = take_made(chain)) != nullptr) {
     offer_queue(queue, device, QueueMethod::made);
     if (draw::has_queue()) {
       return;
@@ -415,12 +541,17 @@ void find_present_queue(IDXGISwapChain* chain) noexcept {
   g_candidate.store(candidate, std::memory_order_release);
   if (candidate != nullptr && (queue = take_confirmed(candidate)) != nullptr) {
     offer_queue(queue, device, QueueMethod::only_direct);
+    if (draw::has_queue()) {
+      return;
+    }
   }
+  tell_no_queue(chain, device);
 }
 
 // The queues held for D116's ways, let go once nothing will be drawn (L3).
 void drop_held_queues() noexcept {
-  for (std::atomic<ID3D12CommandQueue*>* slot : {&g_named_queue, &g_made_queue, &g_present_queue, &g_confirmed}) {
+  drop_made();
+  for (std::atomic<ID3D12CommandQueue*>* slot : {&g_named_queue, &g_present_queue, &g_confirmed}) {
     if (ID3D12CommandQueue* held = slot->exchange(nullptr, std::memory_order_acq_rel)) {
       held->Release();
     }
@@ -539,6 +670,9 @@ bool before_present(IDXGISwapChain* chain) {
   }
   if (!draw::has_queue()) {
     find_present_queue(chain);
+    if (draw::has_queue()) {
+      drop_made();
+    }
   }
   draw::render();
   if (state::render_off.load(std::memory_order_relaxed)) {
@@ -724,11 +858,14 @@ void STDMETHODCALLTYPE execute_command_lists_detour(ID3D12CommandQueue* queue, U
 
 // ---- Beside another mod in D3D12CreateDevice (G50, D457): the swap chains made, handed to GraceUI's own thread.
 
-// What one creation showed. A mod between the game and DXGI makes a swap chain of its own inside the game's call, on
-// the same function: the innermost answers first, the one whose frames reach the screen, and is noted first.
+// What one creation showed. A mod between the game and DXGI makes swap chains of its own inside the game's call and
+// hands the game a stand-in; the frames that reach the screen go through one that is DXGI's own, so the functions to
+// hook are that one's (D459).
 struct Made {
   std::atomic<bool> ready;
   bool usable;  // Direct3D 12's, with an IDXGISwapChain3, on a window of this process: its functions are in `targets`
+  bool own;     // `targets` are of a swap chain of DXGI's own: the one answered, or the one it says it stands before
+  bool stands_before;  // it said so (hooks_vtable.h, grace_host_under)
   grace_host_fn targets[kRenderHooks];
   std::uintptr_t caller;  // where the call came from
   std::uint32_t depth;    // 1 for the outermost call on its thread
@@ -739,74 +876,82 @@ struct Made {
 };
 constexpr std::uint32_t kMadeKept = 16;
 constinit Made g_made[kMadeKept]{};
-constinit std::atomic<std::uint32_t> g_made_count{0};    // slots taken, the detours'
-constinit std::uint32_t g_made_read = 0;                 // GraceUI's own thread's
-constinit std::atomic<bool> g_watch_made{false};         // from the factory's hooks until the rest are installed
+constinit std::atomic<std::uint32_t> g_made_count{0};  // slots taken, the detours'
+constinit std::uint32_t g_made_read = 0;               // GraceUI's own thread's
+constinit std::atomic<bool> g_watch_made{false};       // from the factory's hooks until the rest are installed
 constinit thread_local std::uint32_t t_making = 0;
-constinit thread_local bool t_made_inside = false;  // a call inside the outermost one named its queue already
 
 // On the thread that made it, inside the factory's detour: read, never waited on, and no reference kept but the
 // queue's, which the swap chain's first Present takes.
-void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, std::uint32_t depth) noexcept {
+void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, std::uint32_t depth,
+               std::uint64_t before) noexcept {
+  const std::uint32_t slot = g_made_count.load(std::memory_order_relaxed) < kMadeKept
+                                 ? g_made_count.fetch_add(1, std::memory_order_acq_rel)
+                                 : kMadeKept;
+  unsigned over_chain = 0;
+  unsigned over_queue = 0;
+  auto* const under = static_cast<IUnknown*>(grace_host_under(chain, &over_chain));
+  auto* const queue_under = device != nullptr ? static_cast<IUnknown*>(grace_host_under(device, &over_queue)) : nullptr;
   ID3D12CommandQueue* queue = nullptr;
-  if (!t_made_inside && !host_failed() && !state::render_off.load(std::memory_order_relaxed) && device != nullptr &&
+  // A stand-in's queue is the game's, and never the one its frames are shown with.
+  if (over_chain == 0 && !host_failed() && !state::render_off.load(std::memory_order_relaxed) && device != nullptr &&
       SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&queue)))) {
-    hold_queue(g_made_queue, g_made_chain, queue, chain);
-    queue->Release();  // hold_queue took its own reference
-    t_made_inside = depth > 1;
+    keep_made(chain, queue, before);
+    queue->Release();  // keep_made took its own reference
   }
-  if (!g_watch_made.load(std::memory_order_acquire)) {
-    return;
+  if (slot < kMadeKept) {
+    Made& made = g_made[slot];
+    made.caller = caller;
+    made.depth = depth;
+    DXGI_SWAP_CHAIN_DESC desc{};
+    bool ours = false;
+    if (SUCCEEDED(chain->GetDesc(&desc))) {
+      made.width = desc.BufferDesc.Width;
+      made.height = desc.BufferDesc.Height;
+      made.buffers = desc.BufferCount;
+      made.format = desc.BufferDesc.Format;
+      ours = desc.OutputWindow != nullptr && window_of_this_process(desc.OutputWindow);
+    }
+    made.usable = grace_host_targets_of(queue_under, under, made.targets) != 0 && ours;
+    made.own = dxgi::dxgis_own(under);
+    made.stands_before = over_chain != 0;
+    made.ready.store(true, std::memory_order_release);
+    wake();
   }
-  const std::uint32_t slot = g_made_count.fetch_add(1, std::memory_order_acq_rel);
-  if (slot >= kMadeKept) {
-    return;
+  under->Release();
+  if (queue_under != nullptr) {
+    queue_under->Release();
   }
-  Made& made = g_made[slot];
-  made.caller = caller;
-  made.depth = depth;
-  DXGI_SWAP_CHAIN_DESC desc{};
-  bool ours = false;
-  if (SUCCEEDED(chain->GetDesc(&desc))) {
-    made.width = desc.BufferDesc.Width;
-    made.height = desc.BufferDesc.Height;
-    made.buffers = desc.BufferCount;
-    made.format = desc.BufferDesc.Format;
-    ours = desc.OutputWindow != nullptr && window_of_this_process(desc.OutputWindow);
-  }
-  made.usable = grace_host_targets_of(device, chain, made.targets) != 0 && ours;
-  made.ready.store(true, std::memory_order_release);
-  wake();
 }
 
 class Making {
  public:
-  Making() noexcept : depth_(++t_making) {
-    if (depth_ == 1) {
-      t_made_inside = false;
-    }
-  }
+  Making() noexcept : depth_(++t_making), before_(g_made_order.load(std::memory_order_relaxed)) {}
   ~Making() { --t_making; }
   Making(const Making&) = delete;
   Making& operator=(const Making&) = delete;
   std::uint32_t depth() const noexcept { return depth_; }
+  std::uint64_t before() const noexcept { return before_; }
 
  private:
   std::uint32_t depth_;
+  std::uint64_t before_;
 };
 
+template <Layer L>
 HRESULT STDMETHODCALLTYPE create_swap_chain_detour(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc,
                                                    IDXGISwapChain** chain) noexcept {
   // SAFETY: the caller's address as a number, for the log to name the DLL it lies in.
   const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
   const Making making;
-  const HRESULT made = g_create_swap_chain(factory, device, desc, chain);
+  const HRESULT made = g_create_swap_chain[static_cast<int>(L)](factory, device, desc, chain);
   if (SUCCEEDED(made) && chain != nullptr && *chain != nullptr) {
-    note_made(device, *chain, caller, making.depth());
+    note_made(device, *chain, caller, making.depth(), making.before());
   }
   return made;
 }
 
+template <Layer L>
 HRESULT STDMETHODCALLTYPE create_swap_chain_for_hwnd_detour(IDXGIFactory2* factory, IUnknown* device, HWND window,
                                                             const DXGI_SWAP_CHAIN_DESC1* desc,
                                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen,
@@ -814,9 +959,10 @@ HRESULT STDMETHODCALLTYPE create_swap_chain_for_hwnd_detour(IDXGIFactory2* facto
   // SAFETY: the caller's address as a number, for the log to name the DLL it lies in.
   const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
   const Making making;
-  const HRESULT made = g_create_swap_chain_for_hwnd(factory, device, window, desc, fullscreen, output, chain);
+  const HRESULT made =
+      g_create_swap_chain_for_hwnd[static_cast<int>(L)](factory, device, window, desc, fullscreen, output, chain);
   if (SUCCEEDED(made) && chain != nullptr && *chain != nullptr) {
-    note_made(device, *chain, caller, making.depth());
+    note_made(device, *chain, caller, making.depth(), making.before());
   }
   return made;
 }
@@ -921,7 +1067,7 @@ bool make_hooks(const Hook* table, int count) noexcept {
   return true;
 }
 
-constinit Hook g_factory[kFactoryHooks] = {};  // the factory's two, once made: listed with the rest at the install
+constinit Hook g_factory[kFactoryHooks] = {};  // the factory's, once made: listed with the rest at the install
 
 void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Targets& input_targets,
              HWND window) noexcept {
@@ -1022,9 +1168,9 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
   state::hooks_installed.store(static_cast<std::uint32_t>(count), std::memory_order_relaxed);
   state::init_step.store(7, std::memory_order_release);  // done (D220), before the host reads as hooked
   state::host.store(HostState::hooked, std::memory_order_release);
-  log_line("%d hooks installed: the render half's %d, GetDeviceState %u, XInputGetState %u, the window procedure %u%s",
-           count, kRenderHooks, dinput_hooks, xinput_hooks, filtered ? 1u : 0u,
-           factory_hooks != 0 ? ", the DXGI factory's 2" : "");
+  log_line("%d hooks installed: the render half's %d, GetDeviceState %u, XInputGetState %u, the window procedure %u, the "
+           "DXGI factory's %u",
+           count, kRenderHooks, dinput_hooks, xinput_hooks, filtered ? 1u : 0u, factory_hooks);
   for (int i = 0; i < count; ++i) {
     if (g_installed[i].module != nullptr) {
       log_line("XInputGetState hooked in %s", g_installed[i].module);
@@ -1065,73 +1211,122 @@ void move_filter() noexcept {
 
 // ---- Beside another mod in D3D12CreateDevice: GraceUI's own thread's part (G50, D457).
 
+constinit std::atomic<bool> g_beside{false};    // from here on, for the session
 constinit HWND g_beside_window = nullptr;       // the game's window, as the init found it
 constinit ULONGLONG g_beside_since = 0;         // when the wait for the swap chain began, then when it was hooked
 constinit std::uint32_t g_beside_told = 0;      // lines said since
+constinit ULONGLONG g_beside_other_at = 0;      // when another mod's swap chain was first made, until said or passed
 constexpr ULONGLONG kBesideLate = 30'000;       // ms without a swap chain before the log says what that means (EST)
+constexpr ULONGLONG kBesideOwn = 2'000;         // ms after another mod's in which one of DXGI's own should come (EST)
 constexpr ULONGLONG kBesideStep = 5'000;        // ms between the first minute's lines (EST)
 constexpr std::uint32_t kBesideLines = 12;
 
-// The factory's two functions hooked, and the wait begun; false (given up, and why said) if they could not be.
+// The factory's two functions hooked, and the wait begun; false (given up, and why said) if they could not be. DXGI's
+// own, which every swap chain on a window comes of, whoever asks for it (D459); and, where another mod's stand before
+// them, those too, as 0.2.168 had them: they show who asked, and what they answer may say what it stands before.
 bool hook_factory() noexcept {
-  grace_host_fn targets[kFactoryHooks] = {};
-  if (!grace_host_read_factory_targets(targets)) {
+  dxgi::FactoryFunctions functions;
+  if (!dxgi::read_factory(functions)) {
     give_up("the DXGI factory's functions could not be read");
     return false;
   }
   // SAFETY: each detour has its target's exact signature, as in install(): a COM method of the factory's.
-  Hook table[kFactoryHooks] = {
-      {HookName::create_swap_chain, nullptr, reinterpret_cast<void*>(&create_swap_chain_detour),
-       reinterpret_cast<void**>(&g_create_swap_chain), nullptr},
-      {HookName::create_swap_chain_for_hwnd, nullptr, reinterpret_cast<void*>(&create_swap_chain_for_hwnd_detour),
-       reinterpret_cast<void**>(&g_create_swap_chain_for_hwnd), nullptr}};
-  for (int i = 0; i < kFactoryHooks; ++i) {
-    if (targets[i] == nullptr || (i > 0 && targets[i] == targets[i - 1])) {
+  const Hook detours[2][GRACE_HOST_FACTORY_HOOKS] = {
+      {{HookName::create_swap_chain, nullptr, reinterpret_cast<void*>(&create_swap_chain_detour<Layer::dxgi>),
+        reinterpret_cast<void**>(&g_create_swap_chain[0]), nullptr},
+       {HookName::create_swap_chain_for_hwnd, nullptr,
+        reinterpret_cast<void*>(&create_swap_chain_for_hwnd_detour<Layer::dxgi>),
+        reinterpret_cast<void**>(&g_create_swap_chain_for_hwnd[0]), nullptr}},
+      {{HookName::create_swap_chain, nullptr, reinterpret_cast<void*>(&create_swap_chain_detour<Layer::mods>),
+        reinterpret_cast<void**>(&g_create_swap_chain[1]), nullptr},
+       {HookName::create_swap_chain_for_hwnd, nullptr,
+        reinterpret_cast<void*>(&create_swap_chain_for_hwnd_detour<Layer::mods>),
+        reinterpret_cast<void**>(&g_create_swap_chain_for_hwnd[1]), nullptr}}};
+  Hook table[kFactoryHooks] = {};
+  int count = 0;
+  const auto add = [&](const Hook& detour, grace_host_fn function) {
+    // SAFETY: the target is a function of the runtime's or the mod's, read from a vtable by hooks_vtable.c, or of
+    // dxgi.dll's by its own file.
+    void* const target = reinterpret_cast<void*>(function);
+    for (int i = 0; i < count; ++i) {
+      if (table[i].target == target) {
+        return;
+      }
+    }
+    table[count] = detour;
+    table[count++].target = target;
+    hooks_input::pin_module_of(target);
+    lead::tell(name_of(detour.name), lead::of(target));
+  };
+  const bool found = functions.own[0] != nullptr;
+  if (found) {
+    log_line("DXGI's own functions that make a swap chain: %s", functions.own_from);
+    for (int i = 0; i < GRACE_HOST_FACTORY_HOOKS; ++i) {
+      add(detours[0][i], functions.own[i]);
+    }
+  } else {
+    log_line("DXGI's own functions that make a swap chain were not found: another mod's stand before them");
+  }
+  for (int i = 0; i < GRACE_HOST_FACTORY_HOOKS; ++i) {
+    if (functions.called[i] == nullptr || (i > 0 && functions.called[i] == functions.called[i - 1])) {
+      if (found) {
+        break;  // DXGI's own are enough
+      }
       give_up("the DXGI factory's functions could not be told apart");
       return false;
     }
-    // SAFETY: the target is a function of the runtime's, read from a vtable by hooks_vtable.c.
-    table[i].target = reinterpret_cast<void*>(targets[i]);
-    hooks_input::pin_module_of(table[i].target);
-    lead::tell(name_of(table[i].name), lead::of(table[i].target));
+    add(detours[1][i], functions.called[i]);
   }
   log_drain();
   g_watch_made.store(true, std::memory_order_release);  // before a detour can run
-  if (!make_hooks(table, kFactoryHooks)) {
+  if (!make_hooks(table, count)) {
     g_watch_made.store(false, std::memory_order_release);
     return false;
   }
-  for (int i = 0; i < kFactoryHooks; ++i) {
+  for (int i = 0; i < count; ++i) {
     g_factory[i] = table[i];
   }
   return true;
 }
 
-// The swap chains made since the last look, each said; the first that is usable gives the rest of the hooks.
+void install_from(const Made& made) noexcept {
+  g_watch_made.store(false, std::memory_order_release);
+  hooks_input::Targets input_targets;
+  state::init_step.store(5, std::memory_order_release);
+  hooks_input::find_targets(input_targets);
+  state::init_step.store(6, std::memory_order_release);
+  install(made.targets, input_targets, g_beside_window);
+  g_beside_since = GetTickCount64();
+  g_beside_told = 0;
+}
+
+// The swap chains made since the last look, each said, also once the hooks are in; the first of DXGI's own that is
+// usable gives them. Another mod's never does: what is drawn on a stand-in may never be seen, and a menu that opened
+// there would hold the player's input unseen (the owner's run of 2026-12-25, 00:11).
 void follow_made() noexcept {
-  if (!g_watch_made.load(std::memory_order_acquire)) {
+  if (g_beside_since == 0) {
     return;
   }
   for (; g_made_read < kMadeKept && g_made[g_made_read].ready.load(std::memory_order_acquire); ++g_made_read) {
     const Made& made = g_made[g_made_read];
     char caller[lead::kNameBytes];
     lead::module_of(made.caller, caller, sizeof caller);
-    log_line("a swap chain was made: %u x %u, %u buffers, format %u, asked for by %s, call %u deep%s", made.width,
+    log_line("a swap chain was made: %u x %u, %u buffers, format %u, asked for by %s, call %u deep; %s%s", made.width,
              made.height, made.buffers, static_cast<unsigned>(made.format), caller[0] != '\0' ? caller : "no DLL",
-             made.depth, made.usable ? "" : "; not one GraceUI can draw on");
+             made.depth,
+             made.stands_before ? (made.own ? "a stand-in before DXGI's own" : "a stand-in before another")
+                                : (made.own ? "DXGI's own" : "another mod's"),
+             made.usable ? "" : "; not for GraceUI");
     log_drain();
-    if (!made.usable) {
+    if (!made.usable || !g_watch_made.load(std::memory_order_acquire)) {
       continue;
     }
-    g_watch_made.store(false, std::memory_order_release);
-    hooks_input::Targets input_targets;
-    state::init_step.store(5, std::memory_order_release);
-    hooks_input::find_targets(input_targets);
-    state::init_step.store(6, std::memory_order_release);
-    install(made.targets, input_targets, g_beside_window);
-    g_beside_since = GetTickCount64();
-    g_beside_told = 0;
-    return;
+    if (made.own) {
+      g_beside_other_at = 0;
+      install_from(made);
+    } else if (g_beside_other_at == 0) {
+      g_beside_other_at = GetTickCount64();
+    }
   }
 }
 
@@ -1139,6 +1334,10 @@ void follow_made() noexcept {
 DWORD beside_wait_ms() noexcept {
   if (g_beside_since == 0) {
     return INFINITE;
+  }
+  if (g_beside_other_at != 0 && g_beside_told == 0) {
+    const ULONGLONG waited = GetTickCount64() - g_beside_other_at;
+    return waited >= kBesideOwn ? 1 : static_cast<DWORD>(kBesideOwn - waited);
   }
   const ULONGLONG next = g_watch_made.load(std::memory_order_relaxed) ? (g_beside_told == 0 ? kBesideLate : 0)
                          : g_beside_told < kBesideLines               ? (g_beside_told + 1) * kBesideStep
@@ -1157,7 +1356,13 @@ void tell_beside() noexcept {
   }
   const ULONGLONG passed = GetTickCount64() - g_beside_since;
   if (g_watch_made.load(std::memory_order_relaxed)) {
-    if (g_beside_told == 0 && passed >= kBesideLate) {
+    if (g_beside_told == 0 && g_beside_other_at != 0) {
+      if (GetTickCount64() - g_beside_other_at >= kBesideOwn) {
+        g_beside_told = 1;
+        log_line("the game's swap chain is another mod's stand-in, and none of DXGI's own was seen under it: GraceUI "
+                 "shows nothing in game");
+      }
+    } else if (g_beside_told == 0 && passed >= kBesideLate) {
       g_beside_told = 1;
       log_line("no swap chain of the game's was made in %llu s: if the game made it before GraceUI started, GraceUI "
                "shows nothing in game until it makes another",
@@ -1167,10 +1372,12 @@ void tell_beside() noexcept {
   }
   if (g_beside_told < kBesideLines && passed >= (g_beside_told + 1) * kBesideStep) {
     ++g_beside_told;
-    log_line("%llu s after the hooks: %llu Present calls, %llu frames GraceUI drew",
+    log_line("%llu s after the hooks: %llu Present calls (generated frames count too), %llu frames GraceUI drew, %llu "
+             "left out while the GPU had its last ones",
              static_cast<unsigned long long>(passed / 1000),
              static_cast<unsigned long long>(state::presents.load(std::memory_order_relaxed)),
-             static_cast<unsigned long long>(state::frames_drawn.load(std::memory_order_relaxed)));
+             static_cast<unsigned long long>(state::frames_drawn.load(std::memory_order_relaxed)),
+             static_cast<unsigned long long>(state::frames_skipped_busy.load(std::memory_order_relaxed)));
   }
 }
 
@@ -1293,6 +1500,7 @@ void run_init() noexcept {
     // being made (the owner's crash beside ERSS): none is made, now or later.
     GRACE_SAY("the start: another mod stands in D3D12CreateDevice, so GraceUI makes no device of its own and waits for "
               "the game's swap chain");
+    g_beside.store(true, std::memory_order_release);
     g_beside_window = window;
     if (!hook_factory()) {
       return;
@@ -1339,6 +1547,8 @@ bool prepare_wake() noexcept {
   g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   return g_wake != nullptr;
 }
+
+bool beside_mod() noexcept { return g_beside.load(std::memory_order_acquire); }
 
 void wake() noexcept {
   if (g_wake != nullptr) {

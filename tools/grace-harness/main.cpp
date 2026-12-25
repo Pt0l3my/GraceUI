@@ -65,6 +65,7 @@
 #include "hello_space.h"
 #include "grace_spike.h"
 #include "hello_panel.h"
+#include "layers.h"  // mods between the game and the swap chain shown (D459)
 #include "island.h"  // grace-dev's invented island: the map scenario's mod answers its tiles (D300)
 
 namespace {
@@ -435,7 +436,7 @@ class Game {
 
   // The window alone, as the real game has it for seconds before its device (D457): start_graphics() makes the rest.
   struct WindowFirst {};
-  explicit Game(WindowFirst) : width_(640), height_(360) { create_window(0); }
+  explicit Game(WindowFirst, UINT width = 640, UINT height = 360) : width_(width), height_(height) { create_window(0); }
 
   void start_graphics(bool second_queue) {
     require(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory_)), "CreateDXGIFactory2");
@@ -443,6 +444,9 @@ class Game {
     D3D12_COMMAND_QUEUE_DESC queue_desc{};
     queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     require(device_->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");
+    if (layers::on) {
+      layers::stand_in(factory_, device_, queue_);
+    }
     create_objects(second_queue);
     create_swap_chain();
   }
@@ -622,6 +626,7 @@ class Game {
     rtv.ptr += static_cast<SIZE_T>(index) * rtv_increment_;
     const float colour[4] = {clear.r / 255.0f, clear.g / 255.0f, clear.b / 255.0f, 1.0f};
     list_->ClearRenderTargetView(rtv, colour, 0, nullptr);
+    std::memcpy(layers::scene, colour, sizeof colour);
     if (patch != nullptr) {
       const float second[4] = {patch->colour.r / 255.0f, patch->colour.g / 255.0f, patch->colour.b / 255.0f, 1.0f};
       list_->ClearRenderTargetView(rtv, second, 1, &patch->rect);
@@ -653,10 +658,11 @@ class Game {
   }
 
   // The presented buffer `index`, copied back once the GPU is done with everything before it on the present queue,
-  // GraceUI's drawing included.
-  Frame read_back(UINT index) {
+  // GraceUI's drawing included. Beside a frame generator (layers.h): the buffer shown `back` Presents before the last.
+  Frame read_back(UINT index, UINT back = 0) {
     wait_idle();
-    D3D12_RESOURCE_DESC desc = buffers_[index]->GetDesc();
+    ID3D12Resource* const read = layers::latest != nullptr ? layers::latest->frame(back) : buffers_[index];
+    D3D12_RESOURCE_DESC desc = read->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
     UINT64 bytes = 0;
     device_->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, nullptr, nullptr, &bytes);
@@ -665,17 +671,17 @@ class Game {
     }
     require(readback_allocator_->Reset(), "Reset");
     require(list_->Reset(readback_allocator_, nullptr), "Reset");
-    transition(buffers_[index], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transition(read, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_TEXTURE_COPY_LOCATION target{};
     target.pResource = readback_;
     target.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     target.PlacedFootprint = footprint;
     D3D12_TEXTURE_COPY_LOCATION source{};
-    source.pResource = buffers_[index];
+    source.pResource = read;
     source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     source.SubresourceIndex = 0;
     list_->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
-    transition(buffers_[index], D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
+    transition(read, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
     require(list_->Close(), "Close");
     ID3D12CommandList* lists[] = {list_};
     queue_->ExecuteCommandLists(1, lists);
@@ -1910,6 +1916,62 @@ bool lay_device_layer() {
   const auto detour = reinterpret_cast<std::uintptr_t>(&layered_create_device);
   std::memcpy(layer.jump + 2, &detour, sizeof detour);
   return layer.target != nullptr && write_code(layer.target, layer.jump, sizeof layer.jump, layer.saved);
+}
+
+// A mod in CreateDXGIFactory1, which answers with a factory of its own (layers.h): a jump as above.
+struct FactoryLayer {
+  void* target = nullptr;
+  std::uint8_t jump[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};
+  std::uint8_t saved[12] = {};
+};
+FactoryLayer g_factory_layer;
+
+using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+
+HRESULT WINAPI layered_create_factory(REFIID iid, void** out) {
+  FactoryLayer& layer = g_factory_layer;
+  write_code(layer.target, layer.saved, sizeof layer.saved, nullptr);
+  IDXGIFactory4* made = nullptr;
+  const HRESULT result = reinterpret_cast<CreateFactoryFn>(layer.target)(IID_PPV_ARGS(&made));
+  write_code(layer.target, layer.jump, sizeof layer.jump, nullptr);
+  if (FAILED(result)) {
+    return result;
+  }
+  IDXGIFactory4* const stand_in = layers::factory_before(made);
+  const HRESULT answered = stand_in->QueryInterface(iid, out);
+  stand_in->Release();
+  return answered;
+}
+
+bool lay_factory_layer() {
+  FactoryLayer& layer = g_factory_layer;
+  const HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
+  layer.target = dxgi != nullptr ? reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
+  const auto detour = reinterpret_cast<std::uintptr_t>(&layered_create_factory);
+  std::memcpy(layer.jump + 2, &detour, sizeof detour);
+  return layer.target != nullptr && write_code(layer.target, layer.jump, sizeof layer.jump, layer.saved);
+}
+
+// The mods of layers.h, before GraceUI is loaded.
+void lay_layers() {
+  if (!lay_device_layer() || (layers::own_factory && !lay_factory_layer())) {
+    fatal("no jump could be laid over D3D12CreateDevice or CreateDXGIFactory1");
+  }
+  if (!layers::own_factory) {
+    layers::write_over_factory();
+  }
+}
+
+// GraceUI started, until it watches for the game's swap chain (D457), the game's graphics not yet made.
+void wait_beside(const GraceUi& grace) {
+  if (grace.table() == nullptr) {  // the first request starts GraceUI
+    grace.print_log();
+    fatal("GraceUI_RequestApi(1) answered null: no table");
+  }
+  for (int i = 0; i < 1500 && grace.init_step() != 8; ++i) {
+    pump_messages();
+    Sleep(20);
+  }
 }
 
 // Every pad's answer through every XInput DLL loaded, and the states they filled.
@@ -9482,11 +9544,21 @@ void run_hdr(const std::wstring& dll, bool automatic) {
     CloseHandle(out);
   }
   // 1600 by 600: the menu 1140 wide at its height's 1.9, the game's image beside it on either side.
-  Game game(false, 1600, 600);
+  const std::unique_ptr<Game> made = layers::on ? std::make_unique<Game>(Game::WindowFirst{}, 1600, 600)
+                                                : std::make_unique<Game>(false, 1600, 600);
+  Game& game = *made;
   const HWND window = game.window();
   GraceUi grace;
+  if (layers::on) {
+    lay_layers();
+  }
   if (!grace.load(dll)) {
     fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  if (layers::on) {
+    wait_beside(grace);
+    game.start_graphics(false);
+    layers::generating = true;
   }
   start_host(game, grace);
   until_atlas(game, grace);
@@ -14680,6 +14752,163 @@ void run_beside_mod(const std::wstring& dll, bool late, bool second_queue) {
   grace.print_log();
 }
 
+// ---- Beside a frame generator (D459, D460; the owner's runs beside ERSS): the game's device, queue and swap chain are
+// a mod's stand-ins, and what is shown goes through a swap chain below them, on a queue of the generator's (layers.h).
+// GraceUI draws on the one shown, on every frame the generator makes, with the device of that queue alone.
+void run_beside_layers(const std::wstring& dll) {
+  Game game(Game::WindowFirst{});
+  lay_layers();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  wait_beside(grace);
+  const bool reached = !layers::own_factory || layers::factory_tells || layers::factory_adapters;  // DXGI's own two
+  const char* const found = !reached                ? "DXGI's own functions that make a swap chain were not found"
+                            : !layers::own_factory  ? "make a swap chain: from dxgi.dll's file"
+                            : layers::factory_tells ? "make a swap chain: the factory under it"
+                                                    : "make a swap chain: its adapters' factory";
+  check(grace.init_step() == 8 && g_device_layer.calls == 0 && grace.times_logged(found) == 1, "layers: waiting",
+        "init step %u, %d calls of D3D12CreateDevice; the log has \"%s\"", grace.init_step(), g_device_layer.calls.load(),
+        found);
+  game.start_graphics(false);
+  const int games_calls = g_device_layer.calls;
+  start_host(game, grace);
+  std::string why;
+  const bool hooked = hooks_as_expected(grace, 0, why);
+  const int own = grace.times_logged("; DXGI's own");
+  const int before_own = grace.times_logged("; a stand-in before DXGI's own");
+  // The mod wrote over one of DXGI's two entries, or has both of its own.
+  const std::uint32_t factory_hooks = !reached ? 2 : layers::own_factory ? 4 : 3;
+  const char* const present =
+      layers::overlay ? "IDXGISwapChain::Present is grace-harness.exe+0x" : "IDXGISwapChain::Present is dxgi.dll+0x";
+  check(hooked && grace.input().factory_hooks == factory_hooks && (reached ? own : before_own) >= 1 &&
+            grace.times_logged(present) == 1,
+        "layers: hooked", "on the swap chain shown, %u of the factory's; %s", grace.input().factory_hooks, why.c_str());
+  grace.set_panel(1);
+  until_atlas(game, grace);
+  Frame frame;
+  bool drawn = false;
+  for (int i = 0; i < 60 && !drawn; ++i) {
+    frame = game.frame_and_read(kPresent, PresentWith::present);
+    drawn = panel_drawn(frame, kPresent, why);
+  }
+  GraceUiTestState state = grace.state();
+  const std::uint32_t way = reached ? GRACEUI_TEST_QUEUE_MADE : GRACEUI_TEST_QUEUE_PRESENT;
+  check(drawn && state.bound == 1 && state.queue_method == way, "layers: drawn on the swap chain shown",
+        "present queue: %s; %s", method_name(state.queue_method), why.c_str());
+  // It generates, and stops, as at a loading screen, over and over: the threads that present come and go.
+  DWORD handles = 0;
+  int shown = 0;
+  int with_panel = 0;
+  std::uint64_t frames_drawn = 0;
+  for (int turn = 0; turn < 12; ++turn) {
+    if (turn == 4) {
+      GetProcessHandleCount(GetCurrentProcess(), &handles);
+    }
+    layers::generating = turn % 2 == 0;
+    const int shown_before = layers::shown_frames;
+    const std::uint64_t drawn_before = grace.state().frames_drawn;
+    UINT last = 0;
+    for (int i = 0; i < 5; ++i) {
+      last = game.frame(kPresent1, i % 2 == 0 ? PresentWith::present : PresentWith::present1);
+    }
+    frames_drawn += grace.state().frames_drawn - drawn_before;
+    shown += layers::shown_frames - shown_before;
+    for (UINT back = 0; back < layers::kBurst; ++back) {
+      with_panel += panel_drawn(game.read_back(last, back), kPresent1, why) ? 1 : 0;
+    }
+  }
+  layers::generating = false;
+  DWORD handles_after = 0;
+  GetProcessHandleCount(GetCurrentProcess(), &handles_after);
+  check(shown == 6 * 5 * static_cast<int>(layers::kBurst + 1) && frames_drawn == static_cast<std::uint64_t>(shown) &&
+            with_panel == 12 * static_cast<int>(layers::kBurst),
+        "layers: every frame shown", "%llu of %d frames drawn on, the generated ones too; the panel on %d of the %d read; %s",
+        static_cast<unsigned long long>(frames_drawn), shown, with_panel, 12 * static_cast<int>(layers::kBurst),
+        why.c_str());
+  check(handles_after <= handles + 12, "layers: the presenting threads", "%lu handles, %lu after 20 more threads",
+        static_cast<unsigned long>(handles), static_cast<unsigned long>(handles_after));
+  // What the player does: the menu's key, the menu on the frame shown; the key again, and the frame bare.
+  grace.set_panel(0);
+  cursor_into(game.window());
+  press(game.window(), VK_F5, kScanF5);
+  const GraceUiTestMenu menu = menu_after(game, grace, 0);
+  frame = game.frame_and_read(kPresent, PresentWith::present);
+  const bool open = !untouched(frame, kPresent, why);
+  press(game.window(), VK_F5, kScanF5);
+  bool bare = false;
+  for (int i = 0; i < 60 && !bare; ++i) {
+    frame = game.frame_and_read(kPresent, PresentWith::present);
+    bare = grace.menu().open == 0 && untouched(frame, kPresent, why);
+  }
+  check(menu.open == 1 && open && bare, "layers: F5", "the menu %s, %s on the frame shown; F5 again: %s",
+        menu.open == 1 ? "opened" : "DID NOT OPEN", open ? "drawn" : "NOT DRAWN", bare ? "gone" : "STILL THERE");
+  // The game's own changes: another size, then another swap chain, as a change of mode makes one.
+  grace.set_panel(1);
+  game.resize(800, 450);
+  drawn = false;
+  for (int i = 0; i < 60 && !drawn; ++i) {
+    frame = game.frame_and_read(kResize, PresentWith::present);
+    drawn = frame.width == 800 && panel_drawn(frame, kResize, why);
+  }
+  check(drawn, "layers: another size", "%u x %u: %s", frame.width, frame.height, why.c_str());
+  game.destroy_swap_chain();
+  game.create_swap_chain();
+  drawn = false;
+  for (int i = 0; i < 60 && !drawn; ++i) {
+    frame = game.frame_and_read(kPresent, PresentWith::present);
+    drawn = panel_drawn(frame, kPresent, why);
+  }
+  state = grace.state();
+  check(drawn && state.hook_install_runs == 1 && state.queue_method == way && layers::let_go == 2,
+        "layers: the next swap chain", "%s; present queue: %s; %u install run; %d swap chains let go at once", why.c_str(),
+        method_name(state.queue_method), state.hook_install_runs, layers::let_go.load());
+  check(g_device_layer.strangers == 0 && g_device_layer.calls == games_calls && games_calls == 1 &&
+            layers::made_by_other == 0 && grace.times_logged("the present queue is ") == 1,
+        "layers: one layer's objects",
+        "D3D12CreateDevice: %d call, the game's own; %d objects made by the device the buffers name",
+        g_device_layer.calls.load(), layers::made_by_other.load());
+  grace.print_log();
+}
+
+// The same mod, which hides DXGI's own from GraceUI altogether: GraceUI hooks nothing on the game's stand-in, where a menu
+// would open unseen and hold the player's input, draws nothing, and says so.
+void run_beside_hidden(const std::wstring& dll) {
+  Game game(Game::WindowFirst{});
+  lay_layers();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  wait_beside(grace);
+  game.start_graphics(false);
+  grace.set_panel(1);
+  Frame frame;
+  std::string why;
+  bool bare = true;
+  const ULONGLONG until = GetTickCount64() + 3000;
+  for (int i = 0; GetTickCount64() < until; ++i) {
+    if (i == 60) {
+      cursor_into(game.window());
+      press(game.window(), VK_F5, kScanF5);
+    }
+    layers::generating = i / 30 % 2 == 1;
+    frame = game.frame_and_read(kPresent, PresentWith::present);
+    bare = bare && untouched(frame, kPresent, why);
+  }
+  const GraceUiTestState state = grace.state();
+  check(bare && state.hooks_installed == 0 && state.presents == 0 && state.frames_drawn == 0 && grace.menu().open == 0 &&
+            layers::made_by_other == 0 && g_device_layer.calls == 1,
+        "hidden: the game untouched", "%s; %u hooks listed, %llu frames drawn, the menu %s after F5", why.c_str(),
+        state.hooks_installed, static_cast<unsigned long long>(state.frames_drawn),
+        grace.menu().open != 0 ? "OPEN" : "closed");
+  check(grace.times_logged("; another mod's") >= 1 && grace.times_logged("; DXGI's own") == 0 &&
+            grace.times_logged("none of DXGI's own was seen under it: GraceUI shows nothing in game") == 1,
+        "hidden: said in the log", "once, after 2 s");
+  grace.print_log();
+}
+
 // ---- A wait handle for each mod's events (D212, ABI 1.5): set once when asked for, then whenever something is kept for
 // the mod's poll, timed by a thread that waits on it while this one plays the game's part.
 void run_wake(const std::wstring& dll) {
@@ -16754,6 +16983,27 @@ int wmain(int argc, wchar_t** argv) {
                 : scenario == L"beside-mod-late" ? ", the game's swap chain made before GraceUI starts"
                                                  : ", with a second direct queue, as a frame generator has");
     run_beside_mod(dll, scenario == L"beside-mod-late", scenario == L"beside-mod-queues");
+  } else if (scenario == L"beside-generator" || scenario == L"beside-generator-factory" ||
+             scenario == L"beside-generator-under" || scenario == L"beside-generator-told" ||
+             scenario == L"beside-generator-hidden") {
+    const bool hidden = scenario == L"beside-generator-hidden";
+    layers::on = true;
+    layers::own_factory = scenario != L"beside-generator";
+    layers::factory_tells = scenario == L"beside-generator-under";
+    layers::tells = layers::factory_tells || scenario == L"beside-generator-told";
+    layers::factory_adapters = scenario != L"beside-generator-told" && !hidden;
+    layers::overlay = scenario == L"beside-generator-told";
+    std::printf("-- scenario: beside a frame generator, whose swap chain is the one shown (D459)%s%s%s\n",
+                layers::own_factory ? "; with a factory of its own" : "",
+                layers::factory_tells ? ", which says what it stands before" : "",
+                hidden                      ? ", which hides DXGI's, and nothing says what it stands before"
+                : !layers::factory_adapters ? ", which hides DXGI's; its swap chain says what it stands before"
+                                            : "");
+    if (hidden) {
+      run_beside_hidden(dll);
+    } else {
+      run_beside_layers(dll);
+    }
   } else if (scenario == L"menu-recentred") {
     std::printf("-- scenario: the menu's pointer in a game that recentres its cursor (D232)\n");
     run_menu_recentred(dll);
@@ -16775,6 +17025,10 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"editor") {
     std::printf("-- scenario: the editor block in game (G38, D217)\n");
     run_editor(dll);
+  } else if (scenario == L"hdr-generator") {
+    layers::on = true;
+    std::printf("-- scenario: the HDR path on the swap chain a frame generator shows (D459)\n");
+    run_hdr(dll, false);
   } else if (scenario == L"hdr") {
     std::printf("-- scenario: the HDR path, composited into float and 10-bit buffers (D321)\n");
     run_hdr(dll, false);
@@ -16951,8 +17205,8 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
-            L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

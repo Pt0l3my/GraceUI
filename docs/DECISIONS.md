@@ -1313,3 +1313,7 @@ D102, D170; invariant 16.
 `D3D12CreateDevice`, and no device of GraceUI's own there. Built in GraceUI 0.2.168 (DESIGN D457).
 
 **Owner's words.** "Add the two hooks".
+
+**Note (2026-12-25).** The owner's try with 0.2.168 beside ERSS: no crash, and nothing drawn, for the mod's own two
+functions stand before DXGI's and gave the game a stand-in for its swap chain. The two hooks are now on DXGI's own, under
+the mod's (DESIGN D459); no other function joins the list.

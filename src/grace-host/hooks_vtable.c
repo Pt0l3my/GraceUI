@@ -7,7 +7,7 @@
  *
  * Where another mod stands in D3D12CreateDevice no device, queue or swap chain is made here at all (G50, D457): such a
  * mod sets itself up inside the first calls, and the game's own device may be under way. The functions are then read
- * from the swap chain and the queue the game makes, in the detours of the factory's two functions that make one.
+ * from the swap chain made for the game and its queue, in the detours of the factory's two functions that make one.
  *
  * graceui.dll imports no Direct3D DLL (D170): CreateDXGIFactory1, D3D12CreateDevice and D3DCompile are bound here, on
  * the init thread once the game's window exists, from the modules the game has loaded or else from System32 alone.
@@ -191,16 +191,60 @@ grace_host_fn grace_host_create_device_function(void) { return (grace_host_fn)g_
 
 grace_host_fn grace_host_create_factory_function(void) { return (grace_host_fn)g_create_factory; }
 
-int grace_host_read_factory_targets(grace_host_fn targets[GRACE_HOST_FACTORY_HOOKS]) {
+void* grace_host_make_factory(void) {
   IDXGIFactory2* factory = NULL;
   if (g_create_factory == NULL || FAILED(g_create_factory(&IID_IDXGIFactory2, (void**)&factory))) {
-    return 0;
+    return NULL;
   }
-  /* SAFETY: each entry is a function of the implementation's; stored as a function pointer of one type, never called. */
-  targets[GRACE_HOST_HOOK_CREATE_SWAP_CHAIN] = (grace_host_fn)factory->lpVtbl->CreateSwapChain;
-  targets[GRACE_HOST_HOOK_CREATE_SWAP_CHAIN_FOR_HWND] = (grace_host_fn)factory->lpVtbl->CreateSwapChainForHwnd;
-  IDXGIFactory2_Release(factory);
-  return 1;
+  return factory;
+}
+
+void grace_host_factory_entries(void* factory, const grace_host_fn* entries[GRACE_HOST_FACTORY_HOOKS]) {
+  IDXGIFactory2* from = (IDXGIFactory2*)factory; /* SAFETY: an IDXGIFactory2 of the caller's, alive for the call */
+  /* SAFETY: each entry's place in the factory's vtable, a function of the implementation's; stored, never called. */
+  entries[GRACE_HOST_HOOK_CREATE_SWAP_CHAIN] = (const grace_host_fn*)&from->lpVtbl->CreateSwapChain;
+  entries[GRACE_HOST_HOOK_CREATE_SWAP_CHAIN_FOR_HWND] = (const grace_host_fn*)&from->lpVtbl->CreateSwapChainForHwnd;
+}
+
+void* grace_host_adapters_factory(void* factory) {
+  IDXGIFactory2* from = (IDXGIFactory2*)factory; /* SAFETY: as above */
+  IDXGIAdapter1* adapter = NULL;
+  IDXGIFactory2* parent = NULL;
+  if (FAILED(IDXGIFactory2_EnumAdapters1(from, 0, &adapter)) || adapter == NULL) {
+    return NULL;
+  }
+  if (FAILED(IDXGIAdapter1_GetParent(adapter, &IID_IDXGIFactory2, (void**)&parent))) {
+    parent = NULL;
+  }
+  IDXGIAdapter1_Release(adapter);
+  return parent;
+}
+
+/* {ADEC44E2-61F0-45C3-AD9F-1B37379284FF}: the id NVIDIA publishes for overlays (Streamline's ProgrammingGuide.md, 5.3).
+ * One of Streamline's stand-ins answers it with the object it stands before; anything else does not know it. */
+static const GUID kStandsBefore = {0xADEC44E2, 0x61F0, 0x45C3, {0xAD, 0x9F, 0x1B, 0x37, 0x37, 0x92, 0x84, 0xFF}};
+
+void* grace_host_under(void* object, unsigned* layers) {
+  enum { kMostLayers = 4 };
+  IUnknown* at = (IUnknown*)object; /* SAFETY: a COM object's interface pointer, alive for the call */
+  unsigned passed = 0;
+
+  IUnknown_AddRef(at);
+  while (passed < kMostLayers) {
+    IUnknown* under = NULL;
+    if (FAILED(IUnknown_QueryInterface(at, &kStandsBefore, (void**)&under)) || under == NULL) {
+      break;
+    }
+    if (under == at) { /* one that answers with itself */
+      IUnknown_Release(under);
+      break;
+    }
+    IUnknown_Release(at);
+    at = under;
+    ++passed;
+  }
+  *layers = passed;
+  return at;
 }
 
 int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]) {

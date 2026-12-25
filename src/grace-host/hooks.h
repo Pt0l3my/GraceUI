@@ -17,6 +17,10 @@ DWORD WINAPI init_thread_main(LPVOID unused) noexcept;
 bool prepare_wake() noexcept;
 void wake() noexcept;
 
+// Whether another mod stands in D3D12CreateDevice, so that GraceUI's hooks come from a swap chain made for the game
+// (G50, D457) and its objects need a device of its present queue's own layer (D460).
+bool beside_mod() noexcept;
+
 // Whether Present and Present1 still lead to GraceUI's detours, as installed: false once a hook put on either after
 // GraceUI's leads to it (it runs first, and may draw into the frame), or before they are installed (D369).
 bool present_leads_here() noexcept;
