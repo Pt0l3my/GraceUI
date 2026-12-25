@@ -3644,3 +3644,14 @@ ABI and protocol as in §204; nothing to change in your code.
   very most, once in a start.
 - **`graceui.log`** then says "the game's picture: SDR" or "HDR10" beside such a mod too, in the line "bound a Direct3D
   12 swap chain". "not known" remains for a swap chain older than GraceUI.
+
+## 209. GraceUI › Compatibility (2026-12-25, D472; 0.2.174)
+
+ABI and protocol as in §204; nothing to change in your code.
+
+- **The page is open now** in both views, between Installed mods and Log; it was held back for GraceUI 0.6. A list of
+  GraceUI's own pages in your docs or tests has one more.
+- **It says whether the menu shows in the game**, and why not where it does not, and **how the menu's colours are
+  taken**. Your guides can send a player there before asking for a log: "Open GraceUI › Compatibility in your browser".
+- **GraceUI's part of your soak's growth** (your ESG35) is none that goes on: the harness plays a minute of the same
+  rounds and holds GraceUI's blocks to the same number after each (D473). Its Log page fills up to 500 lines at first.
