@@ -67,6 +67,8 @@
 #include "imgui_impl_win32.h"
 #include "imgui_internal.h"  // ImFontAtlasBuildMain: the atlas baked once, before the first frame (D117)
 #include "hooks.h"
+#include "hooks_lead.h"
+#include "hooks_vtable.h"
 #include "input.h"
 #include "log.h"
 #include "menu.h"
@@ -84,7 +86,9 @@ namespace grace::host {
 namespace draw {
 namespace {
 
-constexpr UINT kSlots = 4;  // frames GraceUI may have on the GPU at once (EST, D119), as many as the DX12 backend's
+// Frames GraceUI may have on the GPU at once (EST, D119), as many as the DX12 backend's. A frame generator shows several
+// for each of the game's, one straight after another (D459): one without the menu would be a flicker.
+constexpr UINT kSlots = 8;
 constexpr UINT kMaxBuffers = DXGI_MAX_SWAP_CHAIN_BUFFERS;
 // The shader-visible heap: the atlas, then one descriptor for each texture slot (1 + its slot), then the DX12 backend's.
 constexpr UINT kTextureDescriptors = grace::abi::kMaxTextures;
@@ -184,7 +188,8 @@ struct Renderer {
   UINT buffer_count;
   DXGI_FORMAT format;
 
-  ID3D12Device* device;              // one reference
+  ID3D12Device* chain_device;        // one reference: the device the bound swap chain's buffers name
+  ID3D12Device* device;              // one reference: the one everything here is made with, its queue's (D460)
   ID3D12CommandQueue* queue;         // one reference, once found (D116)
   ID3D12CommandQueue* retired_queue;  // a former queue, released once the fence passes retired_after
   UINT64 retired_after;
@@ -1739,9 +1744,52 @@ constinit float g_present_delta = 1.0f / 60.0f;
 constinit bool g_present_menu_open = false;  // GraceUI's menu, as this frame finds it
 constexpr float kPresentDeltaMax = 0.25f;  // after a pause, at most this: time_us gives the wall clock
 // The thread that draws frames, for a mod's thread that waits for one to end (present.h's `alive`): a handle of its own,
-// made when a thread first draws, and never closed (a game that changes its present thread does so rarely).
+// made when a thread first draws. A frame generator takes over the swap chain and gives it back at any loading screen
+// (D459), perhaps with a new thread each time: the last few threads' are kept, and one is closed only long after it was
+// last the drawing thread's, when no mod's thread can still be looking at it.
+struct PresentThread {
+  HANDLE handle;
+  DWORD id;
+  ULONGLONG until;  // when it was last the one
+};
+constexpr ULONGLONG kThreadKept = 10'000;  // ms (EST)
+constinit PresentThread g_present_threads[8]{};
 constinit std::atomic<HANDLE> g_present_thread{nullptr};
-constinit DWORD g_present_thread_id = 0;  // this thread's
+constinit DWORD g_present_thread_id = 0;  // the last frame's
+
+HANDLE handle_of_this_thread() noexcept {
+  const DWORD me = GetCurrentThreadId();
+  const ULONGLONG now = GetTickCount64();
+  PresentThread* free = nullptr;
+  for (PresentThread& kept : g_present_threads) {
+    if (kept.id == g_present_thread_id) {
+      kept.until = now;
+    }
+  }
+  for (PresentThread& kept : g_present_threads) {
+    if (kept.handle != nullptr && kept.id == me && WaitForSingleObject(kept.handle, 0) == WAIT_TIMEOUT) {
+      return kept.handle;  // still this thread: a number may be another thread's once its own has ended
+    }
+    if (free == nullptr && (kept.handle == nullptr || now - kept.until >= kThreadKept)) {
+      free = &kept;
+    }
+  }
+  if (free == nullptr) {
+    return nullptr;  // eight threads within ten seconds: a mod's wait goes without this one's
+  }
+  if (free->handle != nullptr) {
+    CloseHandle(free->handle);
+  }
+  *free = {};
+  // SAFETY: rule (1)'s kind, for a kernel handle: kept as said above.
+  if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &free->handle, SYNCHRONIZE, FALSE,
+                      0) == 0) {
+    free->handle = nullptr;
+  }
+  free->id = me;
+  free->until = now;
+  return free->handle;
+}
 
 bool present_thread_alive() noexcept {
   const HANDLE thread = g_present_thread.load(std::memory_order_acquire);
@@ -1752,13 +1800,8 @@ bool present_thread_alive() noexcept {
 void present_frame_starts() noexcept {
   const DWORD me = GetCurrentThreadId();
   if (me != g_present_thread_id) {
+    g_present_thread.store(handle_of_this_thread(), std::memory_order_release);
     g_present_thread_id = me;
-    HANDLE thread = nullptr;
-    // SAFETY: rule (1)'s kind, for a kernel handle: made once for each thread that draws, kept for the session.
-    if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &thread, SYNCHRONIZE, FALSE,
-                        0) != 0) {
-      g_present_thread.store(thread, std::memory_order_release);
-    }
     session::present().set_alive(&present_thread_alive);
   }
   const std::int64_t now = qpc_now();
@@ -2244,6 +2287,65 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
   state::reach_frame_step(10);  // D230
 }
 
+// The module an object's class lives in, by its AddRef: a mod may lay hooks of its own over other entries of the table.
+std::uintptr_t layer_of(IUnknown* object, char (&name)[lead::kNameBytes]) noexcept {
+  // SAFETY: a COM object starts with its vtable's address, whose second entry is AddRef's: read as numbers.
+  return lead::module_of((*reinterpret_cast<const std::uintptr_t* const*>(object))[1], name, sizeof name);
+}
+
+// Everything of GraceUI's is made with the device its present queue names (D460), not with the one the swap chain's
+// buffers name: beside mods that wrap Direct3D 12's objects these are two faces of one device, and a command list made
+// with one mod's reaches another's queue as an object it does not know (the owner's run of 2026-12-24, 23:35: a crash
+// in D3D12Core.dll). Beside such a mod the two are looked at even where they are one, for a mod may answer its own
+// device for a queue that is not its own: the device must be of the queue's own module, or the one it stands before.
+// False, and why said once: nothing is drawn on this queue.
+bool use_device_of(ID3D12CommandQueue* queue) noexcept {
+  ID3D12Device* own = nullptr;
+  if (FAILED(queue->GetDevice(IID_PPV_ARGS(&own))) || own == nullptr) {
+    return false;
+  }
+  if (own == g.device && !hooks::beside_mod()) {
+    own->Release();
+    return true;
+  }
+  char queues[lead::kNameBytes] = {};
+  char named[lead::kNameBytes] = {};
+  const std::uintptr_t layer = layer_of(queue, queues);
+  if (layer_of(own, named) != layer) {
+    unsigned layers = 0;
+    auto* const under = static_cast<IUnknown*>(grace_host_under(own, &layers));
+    own->Release();
+    own = nullptr;
+    char ignored[lead::kNameBytes] = {};
+    if (layers == 0 || FAILED(under->QueryInterface(IID_PPV_ARGS(&own))) || layer_of(own, ignored) != layer) {
+      release(own);
+    }
+    under->Release();
+  }
+  const bool made = g.fence != nullptr || g_bake.load(std::memory_order_acquire) != Bake::none;
+  if (own == nullptr || (own != g.device && made)) {
+    release(own);
+    static constinit bool told = false;
+    if (!told) {
+      told = true;
+      log_line("a present queue of %s's names %s's device%s: GraceUI does not draw on it", queues, named,
+               made ? ", another than GraceUI's objects are made with" : "");
+    }
+    return false;
+  }
+  if (own == g.device) {
+    own->Release();
+    return true;
+  }
+  char buffers[lead::kNameBytes] = {};
+  layer_of(g.chain_device, buffers);
+  log_line("the present queue is %s's, the swap chain's buffers name %s's device: GraceUI draws with the queue's", queues,
+           buffers);
+  release(g.device);
+  g.device = own;
+  return true;
+}
+
 // Warm-up (D117, D139 as amended): the faces sealed and the bake asked of GraceUI's thread; nothing drawn until it is
 // done; then the renderer built on this thread, which records the atlas's one upload. Answers whether it is ready.
 bool warm_up() {
@@ -2308,6 +2410,7 @@ void release_device_objects() {
   forget_back_buffers();
   g.swap_chain = nullptr;
   release(g.device);
+  release(g.chain_device);
   g_baked.device = nullptr;
   state::queue_method.store(QueueMethod::none, std::memory_order_relaxed);
 }
@@ -2354,15 +2457,17 @@ void bind(IDXGISwapChain3* swap_chain, ID3D12Device* device, const DXGI_SWAP_CHA
     device->Release();  // the render path is off for the session: nothing is made on any device again
     return;
   }
-  if (g.device != nullptr && g.device != device) {
+  if (g.chain_device != nullptr && g.chain_device != device) {
     // GraceUI 0.1 draws on the device of the first swap chain it binds; a later version rebuilds on a new one. The old
     // device and everything made on it are let go (L3).
     device->Release();
     begin_teardown("the game's Direct3D 12 device changed");
     return;
   }
-  if (g.device == nullptr) {
-    g.device = device;
+  if (g.chain_device == nullptr) {
+    g.chain_device = device;
+    g.device = device;  // until the present queue is found, which may name another layer's (use_device_of)
+    g.device->AddRef();
   } else {
     device->Release();  // the same device: one reference is enough
   }
@@ -2403,10 +2508,14 @@ void unbind() noexcept {
 
 bool has_queue() noexcept { return g.queue != nullptr; }
 
-ID3D12Device* device() noexcept { return g.device; }
+ID3D12Device* device() noexcept { return g.chain_device; }
 
 void set_queue(ID3D12CommandQueue* queue, QueueMethod method) noexcept {
   if (queue == g.queue) {
+    queue->Release();
+    return;
+  }
+  if (!use_device_of(queue)) {
     queue->Release();
     return;
   }

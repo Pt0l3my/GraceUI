@@ -38,9 +38,16 @@ const char* grace_host_probe_step(long* result);
 /* D3D12CreateDevice and CreateDXGIFactory1 as bound, never called through this: for where they lead (hooks_lead.h). */
 grace_host_fn grace_host_create_device_function(void);
 grace_host_fn grace_host_create_factory_function(void);
-/* The factory's two functions, from the vtable of a short-lived DXGI factory, which needs no device: answers 1, or 0
- * with nothing filled. Runs on GraceUI's own thread only. */
-int grace_host_read_factory_targets(grace_host_fn targets[GRACE_HOST_FACTORY_HOOKS]);
+/* A DXGI factory, which needs no device: an IDXGIFactory2 the caller releases, or NULL. GraceUI's own thread only. */
+void* grace_host_make_factory(void);
+/* Where in the vtable of `factory`, an IDXGIFactory2, the addresses of its two functions stand. */
+void grace_host_factory_entries(void* factory, const grace_host_fn* entries[GRACE_HOST_FACTORY_HOOKS]);
+/* The factory that `factory`'s first adapter names as its parent, an IDXGIFactory2 the caller releases, or NULL: DXGI's
+ * own, where `factory` is another mod's that hands out DXGI's adapters. */
+void* grace_host_adapters_factory(void* factory);
+/* What `object`, any interface pointer, stands before, as far down as it says so by the id NVIDIA publishes for overlays
+ * (D459); `object` itself where it does not. An IUnknown the caller releases; `layers` gets how many were passed. */
+void* grace_host_under(void* object, unsigned* layers);
 /* The render half's targets from a swap chain just made, `chain`, and what it was made with, `device`: the queue, for
  * Direct3D 12. Both are interface pointers (IUnknown), used within the call. Answers 1, or 0 for a swap chain of another
  * API or one without IDXGISwapChain3. Runs on the thread that made it, inside the factory's detour. */

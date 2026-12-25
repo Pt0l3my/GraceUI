@@ -17,6 +17,7 @@ add_library(grace_host STATIC
   folder.cpp
   hooks.cpp
   hooks_input.cpp
+  hooks_dxgi.cpp
   hooks_lead.cpp
   hooks_vtable.c
   input.cpp

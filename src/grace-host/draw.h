@@ -36,7 +36,8 @@ void unbind() noexcept;
 
 bool has_queue() noexcept;
 
-// The bound swap chain's device, borrowed (no reference), or null.
+// The device the bound swap chain's buffers name, borrowed (no reference), or null: to know its queue by, never to make
+// anything with, which is the device the present queue names (D460).
 ID3D12Device* device() noexcept;
 
 // The bound swap chain's present queue, found as D116 says. Takes over `queue`'s reference.
