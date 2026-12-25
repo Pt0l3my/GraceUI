@@ -13,7 +13,7 @@ namespace {
 
 using namespace grace::dev;
 
-SpaceData builtin(const char* id) {
+[[maybe_unused]] SpaceData builtin(const char* id) {  // unused where the fonts are not at hand: Windows
   SpaceData space;
   std::string why;
   REQUIRE_MESSAGE(load_builtin(id, space, why), why);
