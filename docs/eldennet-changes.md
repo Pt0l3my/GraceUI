@@ -3541,3 +3541,21 @@ Protocol 1.38 and ABI 1.23 unchanged; nothing asked of EldenNet's code.
   who else has hooked what GraceUI hooks, each line with its time. For a crash at the start, ask for it first.
 - **For the compatibility matrix**: ERSS with DLSS frame generation (to be tried), Streamline, ReShade loaded by another
   mod, RivaTuner's overlay.
+
+## 201. The menu shown beside ERSS (2026-12-25, D459, D460; 0.2.169)
+
+Protocol 1.38 and ABI 1.23 unchanged; nothing asked of EldenNet's code.
+
+- **The owner's try with 0.2.168**: no crash at the start, and no menu. With frame generation the picture goes through a
+  swap chain under the one the game has, and GraceUI drew for the other. It now hooks DXGI's own functions under the
+  mod's and draws on the one shown, on every generated frame.
+- **Where a mod hides DXGI's own swap chain**, GraceUI shows nothing in game and takes no input, and `graceui.log` says so:
+  a menu opened on a stand-in would hold the player's keys unseen. The pages still open in the browser.
+- **D102's list is the same.** The factory's two functions are DXGI's own now, and the mod's where they stand before them.
+- **`on_present` and panels beside a frame generator**: a frame is each one shown, generated ones too, from two threads
+  in turn, never at once. A count of frames is no measure of the game's; `time_us` and the frame's delta are the clock.
+- **`graceui.log`** names each swap chain made at the start, with who asked and whether it is DXGI's own, and says once
+  if no present queue is found.
+- **For the compatibility matrix**: ERSS 6.3.0 with DLSS frame generation (Streamline 2.14.16), ReShade 6.8.0 loaded by
+  it, Steam's overlay and RivaTuner, in HDR10. The owner's test build on the same swap chain works there; 0.2.169 is to
+  be tried. FSR's and XeSS's frame generation are untried.
