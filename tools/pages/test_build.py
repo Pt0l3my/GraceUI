@@ -1278,6 +1278,21 @@ class MinorFloor(unittest.TestCase):
     def found(self, sp, desc, fx):
         return [f for f in failures(sp, desc, fx) if "(D331, D264)" in f]
 
+    def test_more_sensitive_commands_need_their_minor(self):  # D467
+        sp, desc, fx = demo()
+        del sp["download_commands"]
+        added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
+        sp["commands"] += added
+        sp["sensitive_commands"] += added
+        self.assertEqual(failures(sp, desc, fx), [])  # 24 at the most
+        sp["minor"] = 38
+        self.assertEqual(self.found(sp, desc, fx), [
+            "demo: sensitive_commands: 24 sensitive commands, more than 16, arrived in protocol 1.39, after this page "
+            "data's minor 38; build with --minor 39 or more, or leave it out, so that an older GraceUI refuses the pages "
+            "rather than lose it (D331, D264)"])
+        sp["sensitive_commands"].append("bell.hush")
+        self.assertTrue(any("sensitive_commands" in f and "24" in f for f in failures(sp, desc, fx)))
+
     def test_the_demo_at_its_minor_and_below(self):
         sp, desc, fx = demo()
         self.assertEqual(self.found(sp, desc, fx), [])

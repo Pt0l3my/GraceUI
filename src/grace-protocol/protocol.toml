@@ -68,7 +68,8 @@ protocol = { major = 1, minor = 39 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.37: a section shown while a topic has something, a picker on another's row, and
                                      # a form field's example (D443 to D445)
                                      # 1.38: a text setting's example (D448)
-                                     # 1.39: a command whose answer gives the page a file to save (D464)
+                                     # 1.39: a command whose answer gives the page a file to save (D464); 24 sensitive
+                                     # commands a space, and not 16 (D467)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -557,7 +558,7 @@ fields = [
   { name = "topics", type = "list.type.topic_info", max = 128 },  # 64 before 1.32 (D379)
   { name = "commands", type = "list.id", max = 64 },
   { name = "slow_commands", type = "list.id", max = 8, optional = true, since = 6 },  # 1.6 (D216): answered within 90 s, not 10
-  { name = "sensitive_commands", type = "list.id", max = 16, optional = true, since = 8 },  # 1.8 (D221): from this PC alone, never a paired device
+  { name = "sensitive_commands", type = "list.id", max = 24, optional = true, since = 8 },  # 1.8 (D221): from this PC alone, never a paired device; 16 before 1.39 (D467)
   { name = "file_commands", type = "list.id", max = 4, optional = true, since = 9 },  # 1.9 (D226): each takes one file by the upload route; each sensitive too
   { name = "download_commands", type = "list.id", max = 4, optional = true, since = 39 },  # 1.39 (D464): the answer of each may give the page a file to save; each sensitive too, on an action alone
   { name = "quick", type = "list.type.quick_switch", max = 12, optional = true, since = 13 },  # 1.13 (D252): the top bar's Quick switches

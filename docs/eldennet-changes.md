@@ -3602,8 +3602,9 @@ ABI 1.24, protocol 1.39. For O258; from K808, K812 and ESG28.
   press: the packing needs no sign of its own.
 - **The mock**: `GRACEUI_MOCK_ANSWER_FILE`, `graceui_mock_file_answer`.
 
-## 205. The date in GraceUI's log (2026-12-25, D465; 0.2.171)
+## 205. The date in GraceUI's log, and more sensitive commands (2026-12-25, D465, D467; 0.2.171)
 
+- **`sensitive_commands`**: 24 at the most, 16 before (your ESG29), from protocol 1.39.
 - **`graceui.log`**: each line begins "[2026-12-25 01:29:10.685] ", your own form (K812). A tool that reads the old
   "19:46:37.174  " changes with it.
 - **A feed's or a log's `time`** may hold a date in both views: in game its column is as wide as its widest time needs.

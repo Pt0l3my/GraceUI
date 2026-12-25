@@ -3329,7 +3329,7 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   if (const Json* v = field(in, "sensitive_commands", false, path, e)) {
     const std::string p = path.empty() ? std::string("sensitive_commands") : path + ".sensitive_commands";
     out.sensitive_commands.emplace();
-    if (!read_list(*v, 16, *out.sensitive_commands, p, e, [&](const Json& v, std::string& o, const std::string& p, DecodeError& e) { return read_id(v, o, p, e); })) {
+    if (!read_list(*v, 24, *out.sensitive_commands, p, e, [&](const Json& v, std::string& o, const std::string& p, DecodeError& e) { return read_id(v, o, p, e); })) {
       return false;
     }
   } else if (!e.field.empty()) {

@@ -1675,14 +1675,17 @@ def lint_minor(schema, space_pages, description):
     found = protocol.newer_than(schema, space_pages, "type.space_pages", minor)
     found += [(f"settings.{where}", what, since)
               for where, what, since in protocol.newer_than(schema, description, "type.settings_description", minor)]
-    # Six a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
+    # Seven a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
     # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251), a graph's private detail family
-    # (1.30, proposal 0021 §2.6), more than 64 topics (1.32, D379) and a picker on another's row (1.37, D444).
+    # (1.30, proposal 0021 §2.6), more than 64 topics (1.32, D379), a picker on another's row (1.37, D444) and more than
+    # 16 sensitive commands (1.39, D467).
     for s in description["settings"]:
         if "with" in s and "choices_from" in s:
             found.append((f"settings[{s['key']}].with", "a picker on another's row", 37))
     if len(space_pages["topics"]) > 64:
         found.append(("topics", f"{len(space_pages['topics'])} topics, more than 64,", 32))
+    if len(space_pages.get("sensitive_commands", [])) > 16:
+        found.append(("sensitive_commands", f"{len(space_pages['sensitive_commands'])} sensitive commands, more than 16,", 39))
     streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}
     private = {t["id"] for t in space_pages["topics"] if t.get("private")}
     for g in space_pages.get("graphs", []):

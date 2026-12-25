@@ -162,7 +162,7 @@ press count only after a wait of up to 3000 ms (1.21, D274). `settings.reset` of
 
 ### Sensitive commands (1.8)
 
-A space names in `sensitive_commands`, at most 16, the commands a paired device may not send. GraceUI refuses each from
+A space names in `sensitive_commands`, at most 24, the commands a paired device may not send. GraceUI refuses each from
 a device itself, with `not_now` and "Only on the PC the game runs on.", before any confirmation is asked (D221); so too
 a sensitive setting's change, every secret setting and every row secret's command. The commands that only a `pc_only`
 page names are sensitive as well (D264).
@@ -224,7 +224,7 @@ object of at most 4096 bytes; `changes` is a state topic of the space's, not a f
 | An uploaded file | 32 MiB (`GRACEUI_UPLOAD_MAX`) |
 | A file for the browser | 64 MiB (`GRACEUI_FILE_MAX`), its name 80 characters, held 60 s |
 | An action's `confirm_after_ms` | 3000 ms; a longer one is drawn as 3000 by both views and refused by the lint |
-| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 16 sensitive, 4 file and 4 download commands, 16 categories, 128 pages, 12 quick switches |
+| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 24 sensitive (16 before 1.39), 4 file and 4 download commands, 16 categories, 128 pages, 12 quick switches |
 | Page data and settings description | 1 MiB each at `register_pages` (EST, D169) |
 
 Limits apply per connection and per space (§6.8).

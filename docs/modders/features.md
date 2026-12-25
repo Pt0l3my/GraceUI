@@ -61,6 +61,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.37 | 0.2.165 | D443 to D445 | A section there while a topic has something for it (`shown_with`), in a flow's step too; a picker on another picker's row (`with`); a picker's own words for no choices (`empty`); a form field's `example` |
 | 1.38 | 0.2.166 | D448 | A text setting's `example` |
 | 1.39 | 0.2.171 | D464 | `download_commands`: a command whose answer gives the browser a file to save, and the result's `file` |
+| 1.39 | 0.2.171 | D467 | 24 sensitive commands a space, 16 before |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI

@@ -390,7 +390,8 @@ The lint checks a space against the GraceUI the tool comes with, and against the
 GraceUI 0.2.110 it refuses a field, a block's kind or a component that arrived after that minor, naming each with the
 minor it needs (D331). An older GraceUI ignores a field it does not know, so without this a page would lose it there
 without a word: a category's icon on a floor of 1.21, say, or a filter bar on a stream on 1.15. A space of more than 64
-topics, 128 at the most, needs `--minor 32` (GraceUI 0.2.141, D379).
+topics, 128 at the most, needs `--minor 32` (GraceUI 0.2.141, D379), and one of more than 16 sensitive commands, 24 at
+the most, `--minor 39` (GraceUI 0.2.171, D467).
 
 `examples/hello-space` runs it at its build: its `CMakeLists.txt` writes the space folder and the header into the build
 tree from `space/space.toml`, with `--minor 22` for its floor, GraceUI 0.2.70.
