@@ -9998,6 +9998,60 @@ void run_game_space_start(const std::wstring& dll, MadeWhile when, bool in_hdr) 
   DeleteFileW(file.c_str());
 }
 
+// The same start beside a mod that stands in D3D12CreateDevice (D471), as the owner's beside ERSS: GraceUI reads its
+// functions from the first swap chain made on the game's window, so that one was there before SetColorSpace1 was
+// hooked, and the one shown is made within a tenth of a second of it. `generator`: the game holds stand-ins, and the
+// swap chain shown is the generator's.
+void run_game_space_beside(const std::wstring& dll, bool generator, bool in_hdr) {
+  const std::wstring file = settings_file_of(dll);
+  DeleteFileW(file.c_str());
+  if (!in_hdr) {
+    display_in_hdr();
+  }
+  chains_take_any_space();
+  layers::on = generator;
+  Game game(Game::WindowFirst{});
+  if (generator) {
+    lay_layers();
+  } else if (!lay_device_layer()) {
+    fatal("no jump could be laid over D3D12CreateDevice");
+  }
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  wait_beside(grace);
+  const std::uint32_t before = grace.init_step();
+  game.start_graphics(false, false);
+  const ULONGLONG called = GetTickCount64();
+  game.create_swap_chain();
+  const ULONGLONG held = GetTickCount64() - called;
+  if (in_hdr) {
+    game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+  }
+  game.reformat(DXGI_FORMAT_R10G10B10A2_UNORM);
+  start_host(game, grace);
+  grace.set_panel(1);
+  until_atlas(game, grace);
+  const Light direct{kPanel.r / 255.0f, kPanel.g / 255.0f, kPanel.b / 255.0f};
+  const std::uint32_t path = in_hdr ? GRACEUI_TEST_HDR_HDR10 : GRACEUI_TEST_HDR_DIRECT;
+  frames(game, 5);
+  const Light expected = in_hdr ? hdr10_of(kPanel, 203.0f) : direct;
+  const int pixels = panel_in(game.frame_and_read(kPresent, PresentWith::present), expected);
+  const GraceUiTestState state = grace.state();
+  const bool said = grace.times_logged(in_hdr ? "the game's picture: HDR10" : "the game's picture: SDR") >= 1 &&
+                    grace.times_logged("the game's picture: not known") == 0;
+  check(before == 8 && state.hdr_path == path && pixels > 9000 && said &&
+            state.buffer_format == DXGI_FORMAT_R10G10B10A2_UNORM && state.render_off == 0 && held < 1000,
+        generator ? "game space at the start: beside a frame generator" : "game space at the start: beside a mod",
+        "%s: %s; the panel in its colour on %d pixels; at step %u, the call took %llu ms",
+        in_hdr ? "HDR10 named at once" : "with no word",
+        state.hdr_path == GRACEUI_TEST_HDR_DIRECT ? "drawn for SDR" : "drawn for HDR10", pixels, before,
+        static_cast<unsigned long long>(held));
+  grace.print_log();
+  DeleteFileW(file.c_str());
+}
+
 // ---- A mod's pictures (ABI 1.17, D369; proposal 0021 §3): captures of the game's frame, kept in GraceUI's store. On a
 // 1600 by 600 frame of one colour: the whole frame, then a crop holding a patch of another colour; with the menu open,
 // a picture without it; the busy and refused answers; forget by prefix; a hook laid over Present after GraceUI's,
@@ -17342,6 +17396,12 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("-- scenario: the game's swap chain made as GraceUI starts (G52, D468)\n");
     run_game_space_start(dll, scenario == L"game-space-soon" ? MadeWhile::hooked : MadeWhile::reading,
                          scenario == L"game-space-start-hdr");
+  } else if (scenario == L"game-space-beside" || scenario == L"game-space-beside-hdr" ||
+             scenario == L"game-space-beside-generator" || scenario == L"game-space-beside-generator-hdr") {
+    const bool generator = scenario.find(L"generator") != std::wstring::npos;
+    std::printf("-- scenario: the game's first swap chain beside %s (D471)\n",
+                generator ? "a frame generator" : "a mod in D3D12CreateDevice");
+    run_game_space_beside(dll, generator, scenario.ends_with(L"-hdr"));
   } else if (scenario == L"hdr-generator") {
     layers::on = true;
     std::printf("-- scenario: the HDR path on the swap chain a frame generator shows (D459)\n");
@@ -17528,7 +17588,9 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
+            L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
+            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

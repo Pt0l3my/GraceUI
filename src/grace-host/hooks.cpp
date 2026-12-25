@@ -929,14 +929,27 @@ constinit std::atomic<bool> g_watch_made{false};       // from the factory's hoo
 constinit thread_local std::uint32_t t_making = 0;
 constinit std::atomic<bool> g_beside{false};           // such a mod is there: from here on, for the session
 
-// Without such a mod (G52, D468) the factory's hooks have one use: a swap chain seen as it is made is one of which every
-// word on its colour space is heard, however soon the game shows its first frame. The owner's game makes its own within
-// a tenth of a second of GraceUI's hooks, so a start could go either way before.
+// A swap chain seen as it is made is one of which every word on its colour space is heard, however soon the game
+// shows its first frame (G52, D468): without such a mod, the factory's hooks have this one use. The owner's game
+// makes its own within a tenth of a second of GraceUI's hooks, so a start could go either way before; and beside a
+// mod GraceUI reads SetColorSpace1 from the first swap chain made, so that one was always there before the hook
+// (D471).
 constexpr DWORD kColourSoon = 1'000;                // ms at most that the game's creating call is held for it (EST)
 constinit HANDLE g_colour_settled = nullptr;        // set once SetColorSpace1's hook is in, or will not be; never closed
 constinit thread_local bool t_probing = false;      // GraceUI's own swap chain, made to read the functions from
 constinit std::atomic<bool> g_made_told{false};
 constinit std::atomic<std::uintptr_t> g_colour_function{0};  // the function hooked, as a number to compare
+
+// Whether SetColorSpace1's hook is in, for a swap chain just made. While GraceUI still reads its functions, a few
+// tenths of a second at the start, the call that made it is held until it is, so that no word on that swap chain is
+// missed: once in a session, whether or not the time was enough, and never on a Present.
+bool colour_live_by_now() noexcept {
+  if (!g_colour_live.load(std::memory_order_acquire) && g_colour_settled != nullptr && !host_failed() &&
+      WaitForSingleObject(g_colour_settled, kColourSoon) == WAIT_TIMEOUT) {
+    SetEvent(g_colour_settled);
+  }
+  return g_colour_live.load(std::memory_order_acquire);
+}
 
 void note_colour_of(IDXGISwapChain* chain) noexcept {
   DXGI_SWAP_CHAIN_DESC desc{};
@@ -944,15 +957,10 @@ void note_colour_of(IDXGISwapChain* chain) noexcept {
       !window_of_this_process(desc.OutputWindow)) {
     return;
   }
-  // Made while GraceUI still reads its functions, a few tenths of a second at the start: the game's call returns once
-  // SetColorSpace1 is hooked, so that no word on this swap chain is missed. Once in a session, never on a Present.
-  if (!g_colour_live.load(std::memory_order_acquire) && g_colour_settled != nullptr) {
-    WaitForSingleObject(g_colour_settled, kColourSoon);
-  }
+  const bool live = colour_live_by_now();
   // SAFETY: the function as a number, compared with the one hooked: another layer's own would not be heard.
   const auto function = reinterpret_cast<std::uintptr_t>(grace_host_set_color_space1_of(chain));
-  const bool heard = g_colour_live.load(std::memory_order_acquire) && function != 0 &&
-                     function == g_colour_function.load(std::memory_order_relaxed);
+  const bool heard = live && function != 0 && function == g_colour_function.load(std::memory_order_relaxed);
   if (heard) {
     keep_colour(chain, 0);
   }
@@ -963,8 +971,8 @@ void note_colour_of(IDXGISwapChain* chain) noexcept {
   }
 }
 
-// On the thread that made it, inside the factory's detour: read, never waited on, and no reference kept but the
-// queue's, which the swap chain's first Present takes.
+// On the thread that made it, inside the factory's detour: read, waited on only for SetColorSpace1's hook, once in a
+// session, and no reference kept but the queue's, which the swap chain's first Present takes.
 void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, std::uint32_t depth,
                std::uint64_t before) noexcept {
   if (!g_beside.load(std::memory_order_acquire)) {
@@ -985,9 +993,7 @@ void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, s
     keep_made(chain, queue, before);
     queue->Release();  // keep_made took its own reference
   }
-  if (g_colour_live.load(std::memory_order_acquire) && dxgi::dxgis_own(chain)) {
-    keep_colour(chain, 0);  // no one has it yet: every word on it will be heard
-  }
+  bool gives_hooks = false;  // GraceUI's thread takes its functions from this one, or has them
   if (slot < kMadeKept) {
     Made& made = g_made[slot];
     made.caller = caller;
@@ -1004,8 +1010,15 @@ void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, s
     made.usable = grace_host_targets_of(queue_under, under, made.targets) != 0 && ours;
     made.own = dxgi::dxgis_own(under);
     made.stands_before = over_chain != 0;
+    gives_hooks = made.usable && made.own;
     made.ready.store(true, std::memory_order_release);
     wake();
+  }
+  // DXGI's own, which nobody else has yet: every word on it will be heard. The first of them is the one GraceUI's
+  // thread takes the hook's place from, so its call waits for it here (D471).
+  if (dxgi::dxgis_own(chain) &&
+      (gives_hooks ? colour_live_by_now() : g_colour_live.load(std::memory_order_acquire))) {
+    keep_colour(chain, 0);
   }
   under->Release();
   if (queue_under != nullptr) {
@@ -1411,7 +1424,10 @@ const char* hook_factory() noexcept {
 
 void install_from(const Made& made) noexcept {
   g_watch_made.store(false, std::memory_order_release);
-  hook_colour(made.targets);  // before all else: the swap chain shown may be made while the rest are looked for
+  hook_colour(made.targets);  // before all else: the call that made this swap chain waits for it (D471)
+  if (g_colour_settled != nullptr) {
+    SetEvent(g_colour_settled);
+  }
   hooks_input::Targets input_targets;
   state::init_step.store(5, std::memory_order_release);
   hooks_input::find_targets(input_targets);
@@ -1623,6 +1639,7 @@ void run_init() noexcept {
               "the game's swap chain");
     g_beside.store(true, std::memory_order_release);
     g_beside_window = window;
+    g_colour_settled = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_watch_made.store(true, std::memory_order_release);  // before a detour can run
     if (const char* const why = hook_factory()) {
       give_up(why);
