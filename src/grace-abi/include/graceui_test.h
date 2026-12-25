@@ -342,6 +342,10 @@ GRACEUI_API void GraceUI_Test_SetAntiCheatNames(const wchar_t* module_prefix, co
  * module is being loaded (D401); UINT32_MAX for all of them. At any time. */
 GRACEUI_API void GraceUI_Test_RefuseModuleLists(uint32_t times);
 
+/* A thread of GraceUI's opens and closes this file through the C++ runtime, as GraceUI reads its own files, without a
+ * pause until the process ends, so that the end finds it in the middle of one (D470): 1 once it runs, else 0. */
+GRACEUI_API uint32_t GraceUI_Test_OpenFiles(const wchar_t* path);
+
 /* Steam's floating keyboard (D275) is looked for in this module instead of steam_api64.dll: the harness's stand-in,
  * which exports the flat API's names and records its calls, so that no file of the harness bears Steam's name. Before
  * a pad's first text field; null keeps Steam's name. On a first run (no settings file) it also asks again whether this

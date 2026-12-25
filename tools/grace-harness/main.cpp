@@ -869,6 +869,7 @@ struct GraceUi {
   decltype(&GraceUI_Test_GetWindow) get_window = nullptr;
   decltype(&GraceUI_Test_SetAntiCheatRecheck) set_anti_cheat_recheck = nullptr;
   decltype(&GraceUI_Test_RefuseModuleLists) refuse_module_lists = nullptr;
+  decltype(&GraceUI_Test_OpenFiles) open_files = nullptr;  // D470
   decltype(&GraceUI_Test_MenuShows) menu_shows = nullptr;
   decltype(&GraceUI_Test_MenuPage) menu_page = nullptr;
   decltype(&GraceUI_Test_InitStep) init_step = nullptr;
@@ -934,6 +935,7 @@ struct GraceUi {
     get_window = function_of<decltype(get_window)>(module, "GraceUI_Test_GetWindow");
     set_anti_cheat_recheck = function_of<decltype(set_anti_cheat_recheck)>(module, "GraceUI_Test_SetAntiCheatRecheck");
     refuse_module_lists = function_of<decltype(refuse_module_lists)>(module, "GraceUI_Test_RefuseModuleLists");
+    open_files = function_of<decltype(open_files)>(module, "GraceUI_Test_OpenFiles");
     menu_shows = function_of<decltype(menu_shows)>(module, "GraceUI_Test_MenuShows");
     menu_page = function_of<decltype(menu_page)>(module, "GraceUI_Test_MenuPage");
     init_step = function_of<decltype(init_step)>(module, "GraceUI_Test_InitStep");
@@ -943,7 +945,7 @@ struct GraceUi {
     get_pairing_code = function_of<decltype(get_pairing_code)>(module, "GraceUI_Test_GetPairingCode");
     set_network_addresses = function_of<decltype(set_network_addresses)>(module, "GraceUI_Test_SetNetworkAddresses");
     return pad_state != nullptr && get_hook_lead != nullptr && get_server != nullptr && get_heap_guard != nullptr && heap_guard_probe != nullptr && get_pairing_code != nullptr && set_network_addresses != nullptr && get_menu != nullptr && get_setting != nullptr && get_topic != nullptr &&
-           refuse_module_lists != nullptr &&
+           refuse_module_lists != nullptr && open_files != nullptr &&
            get_menu_bounds != nullptr && set_anti_cheat_recheck != nullptr && menu_shows != nullptr && menu_page != nullptr &&
            get_desktop != nullptr && get_window != nullptr &&
            init_step != nullptr &&
@@ -16844,6 +16846,42 @@ int run_child(const std::wstring& dll, const wchar_t* scenario, std::wstring pro
   return static_cast<int>(code);
 }
 
+// ---- D470: the process's end. Windows stops every other thread where it stands, then tells each DLL. A file that a
+// thread of GraceUI's was just opening is half made then, and the C++ runtime inside graceui.dll, closing its files,
+// took that for a fault: the game, closed as usual, ended as if it had crashed (0xC0000409). GraceUI's own entry
+// (entry.cpp) leaves the runtime out at the process's end.
+
+constexpr DWORD kEndsWith = 7;   // what each process says it ends with
+constexpr int kEnds = 40;        // how many: before entry.cpp, more than half of them ended in the fault
+
+void run_process_end_child(const std::wstring& dll) {
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  if (grace.open_files(dll.c_str()) != 1) {
+    fatal("no thread opens files");
+  }
+  Sleep(20);
+  ExitProcess(kEndsWith);
+}
+
+void run_process_end(const std::wstring& dll) {
+  int others = 0;
+  DWORD other = 0;
+  std::fflush(stdout);
+  for (int i = 0; i < kEnds; ++i) {
+    const auto status = static_cast<DWORD>(run_child(dll, L"process-end-child", this_program()));
+    if (status != kEndsWith) {
+      ++others;
+      other = status;
+    }
+  }
+  check(others == 0, "process end: with a file half opened, the process ends as it says",
+        "%d of %d processes ended with another code%s%#lx", others, kEnds, others == 0 ? "; " : ", the last ",
+        static_cast<unsigned long>(others == 0 ? kEndsWith : other));
+}
+
 // ---- D283: the fourth example mod, hello-space: a space of its own, its pages compiled from its space.toml by
 // GraceUI's page tool at its build, in both views. Its count's step is changed in the in-game menu, its count in the
 // browser; it refuses in its own words a step out of its bounds, and its log keeps each change.
@@ -17408,6 +17446,11 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"heap-guard-off") {
     std::printf("-- scenario: the test build's heap guard turned off (D235)\n");
     run_heap_guard_off(dll);
+  } else if (scenario == L"process-end") {
+    std::printf("-- scenario: the process ends while a file is being opened (D470)\n");
+    run_process_end(dll);
+  } else if (scenario == L"process-end-child") {
+    run_process_end_child(dll);
   } else if (scenario == L"heap-guard-seen") {
     run_heap_guard_child(dll, true);
   } else if (scenario == L"heap-guard-end") {
@@ -17486,7 +17529,7 @@ int wmain(int argc, wchar_t** argv) {
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)
