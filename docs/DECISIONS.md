@@ -1353,3 +1353,37 @@ GraceUI 0.2.170 (DESIGN D463).
 
 **Owner's words.** "Add the colour hook". With a second picture the same day, of EldenNet's subtitles: "it seems
 everything is faded. including the subtitles."
+
+**Note (2026-12-25).** The owner's `graceui.log` of a start by EldenNet's launcher showed that this alone would not have
+mended their colours: see G52.
+
+## G52
+
+**Seeing the game's swap chain made in every start** · *Open since 2026-12-25 · Decided by the owner 2026-12-25, as
+recommended*
+
+**Question.** A game that never names a colour space is in SDR, by DXGI's rule; GraceUI may only say so if it has listened
+since the swap chain was made (G51). 0.2.170 took that for granted where the first frame came 3 s or more after its hooks.
+In the owner's start by EldenNet's launcher it came 2.2 s after them. Their game takes some 2.15 s from its swap chain to
+its first frame, so it makes the swap chain within a tenth of a second of GraceUI's hooks, before them or after: 0.2.170
+would have gone by the display, in HDR, and drawn faded colours again. How does GraceUI know for certain?
+
+**Options.** (a) **By seeing it made.** The DXGI factory's `CreateSwapChain` and `CreateSwapChainForHwnd`, which G50
+allowed beside a mod in `D3D12CreateDevice`, hooked in every start, and first of all, since they need no device. Each
+call is passed through unchanged. If the game makes its swap chain in the tenths of a second in which GraceUI still
+prepares its other hooks, that one call returns to the game once they are in, a second later at the very most. (b) **Only
+beside such a mod, as now.** Automatic may be wrong, and the player sets HDR to Off when the game is not in HDR. (c) **A
+shorter time.** The right answer would then hang on a tenth of a second and could change from one start to the next.
+
+**Recommendation.** (a): it is the only one that knows rather than guesses, and the two functions have been in use beside
+ERSS.
+
+**What each answer changes.** (a) D102's list is the same, without its condition; `grace-host` hooks them in every start.
+(b) nothing. (c) a number.
+
+**Follows from.** The owner's `graceui.log` of 2026-12-25, 03:31, and their words of the same night ("it seems still
+everything is faded and weak color. the whole UI, the subtitles the chatbox"); G50, G51.
+
+**Decision (2026-12-25).** (a), as recommended: watched at every start. Built in GraceUI 0.2.171 (DESIGN D468).
+
+**Owner's words.** The option chosen: "Watch at every start (Recommended)".

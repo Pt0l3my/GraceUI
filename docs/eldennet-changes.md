@@ -3608,3 +3608,17 @@ ABI 1.24, protocol 1.39. For O258; from K808, K812 and ESG28.
 - **`graceui.log`**: each line begins "[2026-12-25 01:29:10.685] ", your own form (K812). A tool that reads the old
   "19:46:37.174  " changes with it.
 - **A feed's or a log's `time`** may hold a date in both views: in game its column is as wide as its widest time needs.
+
+## 206. The colours again: the swap chain seen as it is made (2026-12-25, G52, D468; 0.2.171)
+
+ABI and protocol as in §204; nothing asked of your colours.
+
+- **0.2.170 would not have mended the owner's colours.** Their log of a start by your launcher shows the game's first
+  frame 2.2 s after GraceUI's hooks, where §203's rule needed 3. 0.2.171 sees the swap chain being made and does not go
+  by time.
+- **D102's list is the same**, but the factory's `CreateSwapChain` and `CreateSwapChainForHwnd` are hooked in every start
+  now, not only beside an upscaler. EldenNet hooks neither.
+- **At a start, once**, the game's call that makes its swap chain may return some 0.1 to 0.3 s later than before, a second
+  at the very most.
+- **`graceui.log`** says "the game's swap chain was seen as it was made: … its colour space is followed from there", and
+  "bound a Direct3D 12 swap chain: … the game's picture: SDR" or "HDR10".

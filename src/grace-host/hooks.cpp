@@ -578,13 +578,15 @@ void keep_colour(IDXGISwapChain* chain, std::uint32_t word) noexcept {
   chain->SetPrivateData(kColourId, sizeof word, &word);
 }
 
-// A swap chain first seen at its first Present: watched from its making if nothing was presented on it before and the
-// hook has been in for longer than a game takes from making a swap chain to its first frame (EST; the owner's: 2 s).
+// A swap chain first seen at its first Present, where the factory's hooks could not go in (D468; with them, one they did
+// not see made is older than they are): watched from its making if nothing was presented on it before and the hook has
+// been in for longer than a game takes from making a swap chain to its first frame (EST; the owner's: 2 s).
 void watch_colour(IDXGISwapChain* chain) noexcept {
   constexpr ULONGLONG kMadeToShown = 3'000;  // ms
   std::uint32_t word = 0;
   UINT size = sizeof word;
-  if (!g_colour_live.load(std::memory_order_acquire) || SUCCEEDED(chain->GetPrivateData(kColourId, &size, &word))) {
+  if (state::factory_hooks.load(std::memory_order_acquire) != 0 || !g_colour_live.load(std::memory_order_acquire) ||
+      SUCCEEDED(chain->GetPrivateData(kColourId, &size, &word))) {
     return;
   }
   UINT presented = 0;
@@ -925,11 +927,50 @@ constinit std::atomic<std::uint32_t> g_made_count{0};  // slots taken, the detou
 constinit std::uint32_t g_made_read = 0;               // GraceUI's own thread's
 constinit std::atomic<bool> g_watch_made{false};       // from the factory's hooks until the rest are installed
 constinit thread_local std::uint32_t t_making = 0;
+constinit std::atomic<bool> g_beside{false};           // such a mod is there: from here on, for the session
+
+// Without such a mod (G52, D468) the factory's hooks have one use: a swap chain seen as it is made is one of which every
+// word on its colour space is heard, however soon the game shows its first frame. The owner's game makes its own within
+// a tenth of a second of GraceUI's hooks, so a start could go either way before.
+constexpr DWORD kColourSoon = 1'000;                // ms at most that the game's creating call is held for it (EST)
+constinit HANDLE g_colour_settled = nullptr;        // set once SetColorSpace1's hook is in, or will not be; never closed
+constinit thread_local bool t_probing = false;      // GraceUI's own swap chain, made to read the functions from
+constinit std::atomic<bool> g_made_told{false};
+constinit std::atomic<std::uintptr_t> g_colour_function{0};  // the function hooked, as a number to compare
+
+void note_colour_of(IDXGISwapChain* chain) noexcept {
+  DXGI_SWAP_CHAIN_DESC desc{};
+  if (t_probing || FAILED(chain->GetDesc(&desc)) || desc.OutputWindow == nullptr ||
+      !window_of_this_process(desc.OutputWindow)) {
+    return;
+  }
+  // Made while GraceUI still reads its functions, a few tenths of a second at the start: the game's call returns once
+  // SetColorSpace1 is hooked, so that no word on this swap chain is missed. Once in a session, never on a Present.
+  if (!g_colour_live.load(std::memory_order_acquire) && g_colour_settled != nullptr) {
+    WaitForSingleObject(g_colour_settled, kColourSoon);
+  }
+  // SAFETY: the function as a number, compared with the one hooked: another layer's own would not be heard.
+  const auto function = reinterpret_cast<std::uintptr_t>(grace_host_set_color_space1_of(chain));
+  const bool heard = g_colour_live.load(std::memory_order_acquire) && function != 0 &&
+                     function == g_colour_function.load(std::memory_order_relaxed);
+  if (heard) {
+    keep_colour(chain, 0);
+  }
+  if (!g_made_told.exchange(true, std::memory_order_relaxed)) {
+    log_line("the game's swap chain was seen as it was made: %u x %u, %u buffers, format %u; its colour space is %s",
+             desc.BufferDesc.Width, desc.BufferDesc.Height, desc.BufferCount,
+             static_cast<unsigned>(desc.BufferDesc.Format), heard ? "followed from there" : "not followed");
+  }
+}
 
 // On the thread that made it, inside the factory's detour: read, never waited on, and no reference kept but the
 // queue's, which the swap chain's first Present takes.
 void note_made(IUnknown* device, IDXGISwapChain* chain, std::uintptr_t caller, std::uint32_t depth,
                std::uint64_t before) noexcept {
+  if (!g_beside.load(std::memory_order_acquire)) {
+    note_colour_of(chain);
+    return;
+  }
   const std::uint32_t slot = g_made_count.load(std::memory_order_relaxed) < kMadeKept
                                  ? g_made_count.fetch_add(1, std::memory_order_acq_rel)
                                  : kMadeKept;
@@ -1111,11 +1152,13 @@ const char* make_hooks(const Hook* table, int count) noexcept {
 
 constinit Hook g_factory[kFactoryHooks] = {};  // the factory's, once made: listed with the rest at the install
 constinit Hook g_colour = {};                  // SetColorSpace1's likewise, made before the rest
+constinit bool g_colour_tried = false;
 
 // SetColorSpace1's hook, by itself and first: beside a frame generator the swap chain shown is made, and its colour
 // space named, within a tenth of a second of the first one (D463). Without it the colours go by the display, as before,
 // so a refusal ends nothing.
 void hook_colour(const grace_host_fn (&render)[kRenderHooks]) noexcept {
+  g_colour_tried = true;
   const grace_host_fn function = render[GRACE_HOST_HOOK_SET_COLOR_SPACE1];
   int same = 0;
   for (const grace_host_fn other : render) {
@@ -1136,6 +1179,8 @@ void hook_colour(const grace_host_fn (&render)[kRenderHooks]) noexcept {
     return;
   }
   g_colour_since.store(GetTickCount64(), std::memory_order_relaxed);
+  // SAFETY: the function's address as a number, compared with a swap chain's own (note_colour_of).
+  g_colour_function.store(reinterpret_cast<std::uintptr_t>(hook.target), std::memory_order_relaxed);
   g_colour_live.store(true, std::memory_order_release);
   g_colour = hook;
 }
@@ -1145,7 +1190,7 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
   if (state::hook_install_runs.fetch_add(1, std::memory_order_acq_rel) != 0) {
     return;  // once per process: D72's mutex lets one copy here, and this guard lets it here once
   }
-  if (g_colour.target == nullptr) {
+  if (!g_colour_tried) {
     hook_colour(render);
   }
   constexpr int kDrawHooks = kRenderHooks - 1;  // without SetColorSpace1's, made by itself just now
@@ -1244,7 +1289,6 @@ void install(const grace_host_fn (&render)[kRenderHooks], const hooks_input::Tar
   state::render_hooks.store(static_cast<std::uint32_t>(kDrawHooks + colour), std::memory_order_relaxed);
   state::dinput_hooks.store(dinput_hooks, std::memory_order_relaxed);
   state::xinput_hooks.store(xinput_hooks, std::memory_order_relaxed);
-  state::factory_hooks.store(factory_hooks, std::memory_order_relaxed);
   state::hooks_installed.store(static_cast<std::uint32_t>(count), std::memory_order_relaxed);
   state::init_step.store(7, std::memory_order_release);  // done (D220), before the host reads as hooked
   state::host.store(HostState::hooked, std::memory_order_release);
@@ -1291,7 +1335,6 @@ void move_filter() noexcept {
 
 // ---- Beside another mod in D3D12CreateDevice: GraceUI's own thread's part (G50, D457).
 
-constinit std::atomic<bool> g_beside{false};    // from here on, for the session
 constinit HWND g_beside_window = nullptr;       // the game's window, as the init found it
 constinit ULONGLONG g_beside_since = 0;         // when the wait for the swap chain began, then when it was hooked
 constinit std::uint32_t g_beside_told = 0;      // lines said since
@@ -1301,14 +1344,13 @@ constexpr ULONGLONG kBesideOwn = 2'000;         // ms after another mod's in whi
 constexpr ULONGLONG kBesideStep = 5'000;        // ms between the first minute's lines (EST)
 constexpr std::uint32_t kBesideLines = 12;
 
-// The factory's two functions hooked, and the wait begun; false (given up, and why said) if they could not be. DXGI's
+// The factory's two functions hooked: null, or why they could not be. DXGI's
 // own, which every swap chain on a window comes of, whoever asks for it (D459); and, where another mod's stand before
 // them, those too, as 0.2.168 had them: they show who asked, and what they answer may say what it stands before.
-bool hook_factory() noexcept {
+const char* hook_factory() noexcept {
   dxgi::FactoryFunctions functions;
   if (!dxgi::read_factory(functions)) {
-    give_up("the DXGI factory's functions could not be read");
-    return false;
+    return "the DXGI factory's functions could not be read";
   }
   // SAFETY: each detour has its target's exact signature, as in install(): a COM method of the factory's.
   const Hook detours[2][GRACE_HOST_FACTORY_HOOKS] = {
@@ -1352,22 +1394,19 @@ bool hook_factory() noexcept {
       if (found) {
         break;  // DXGI's own are enough
       }
-      give_up("the DXGI factory's functions could not be told apart");
-      return false;
+      return "the DXGI factory's functions could not be told apart";
     }
     add(detours[1][i], functions.called[i]);
   }
   log_drain();
-  g_watch_made.store(true, std::memory_order_release);  // before a detour can run
   if (const char* const why = make_hooks(table, count)) {
-    give_up(why);
-    g_watch_made.store(false, std::memory_order_release);
-    return false;
+    return why;
   }
   for (int i = 0; i < count; ++i) {
     g_factory[i] = table[i];
   }
-  return true;
+  state::factory_hooks.store(static_cast<std::uint32_t>(count), std::memory_order_release);
+  return nullptr;
 }
 
 void install_from(const Made& made) noexcept {
@@ -1584,7 +1623,10 @@ void run_init() noexcept {
               "the game's swap chain");
     g_beside.store(true, std::memory_order_release);
     g_beside_window = window;
-    if (!hook_factory()) {
+    g_watch_made.store(true, std::memory_order_release);  // before a detour can run
+    if (const char* const why = hook_factory()) {
+      give_up(why);
+      g_watch_made.store(false, std::memory_order_release);
       return;
     }
     g_beside_since = GetTickCount64();
@@ -1592,10 +1634,24 @@ void run_init() noexcept {
     GRACE_SAY("the start: watching for the game's swap chain");
     return;  // follow_made() goes on from here, on this same thread
   }
+  // The factory's first, which need no device (G52, D468): the game may make its swap chain at any moment from here.
+  g_colour_settled = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (const char* const why = hook_factory()) {
+    log_line("%s: the game's swap chain is not seen as it is made", why);
+  }
   grace_host_fn render[kRenderHooks] = {};
   step(4);
   GRACE_SAY("the start: reading the hook targets from a device and swap chain of GraceUI's own");
-  if (!grace_host_read_hook_targets(render)) {
+  t_probing = true;
+  const bool found = grace_host_read_hook_targets(render) != 0;
+  t_probing = false;
+  if (found) {
+    hook_colour(render);  // before all else: a call of the game's may be waiting for it
+  }
+  if (g_colour_settled != nullptr) {
+    SetEvent(g_colour_settled);
+  }
+  if (!found) {
     long result = 0;
     const char* const made = grace_host_probe_step(&result);
     log_line("the start: %s could not be made (0x%08lx)", made, static_cast<unsigned long>(result));
