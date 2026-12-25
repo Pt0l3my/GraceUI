@@ -4700,6 +4700,81 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("the collapsed rail's marks all show in a short window, or with the page scrolled; its flyout stands at the " +
+       "window's foot when it must be lifted (D477)", async () => {
+    // As many categories as EldenNet has: each of Records' pages in one of its own, three of them at the rail's foot.
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const pages = structuredClone(demo.pages);
+    const records = pages.categories.pop()!;
+    records.pages.forEach((id, i) => {
+      pages.categories.push({ id: `shelf-${i}`, name: `Shelf ${i}`, pages: [id], icon: "book",
+                              ...(i > 5 ? { foot: true } : {}) } as never);
+      pages.pages.find((p) => p.id === id)!.category = `shelf-${i}`;
+    });
+    demo.pages = pages;
+    const marks = (page: PwPage) => page.locator(".mark").evaluateAll((all) => all.map((e) => {
+      const box = e.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, room: (e as HTMLElement).offsetHeight, height: innerHeight };
+    }));
+    for (const [width, height] of [[1280, 800], [390, 844], [1000, 700]] as const) {
+      const { page, close } = await fresh(spaces, { width, height });
+      try {
+        await railIs(page, true);
+        const all = await marks(page);
+        assert.equal(all.length, pages.categories.length + 1);
+        assert.ok(all.every((m) => m.top >= 0 && m.bottom <= m.height && m.room >= 24), JSON.stringify([width, height, all]));
+        assert.ok(all.every((m, i) => i === 0 || m.top >= all[i - 1]!.bottom), "none over another");
+      } finally {
+        await close();
+      }
+    }
+    // Shorter than its marks at their least: the last is there once the page is scrolled, on the longest page too.
+    const { page, close } = await fresh(spaces, { width: 1000, height: 420 });
+    try {
+      await railIs(page, true);
+      assert.ok((await marks(page)).at(-1)!.bottom > 420);
+      const past = (await marks(page)).at(-1)!.bottom - 420;
+      await page.evaluate((by) => window.scrollBy(0, by + 24), past);
+      await page.waitForFunction(() => {
+        const last = [...document.querySelectorAll(".mark")].at(-1)!.getBoundingClientRect();
+        return last.bottom <= innerHeight && last.top > innerHeight / 2;
+      });
+      await page.locator("[data-rail='category:graceui']").click();
+      await page.locator(".flyout").waitFor();
+    } finally {
+      await close();
+    }
+    // Lifted by the window's own pixels, whatever the Menu size draws them at.
+    const short = await fresh(builtinSpaces(), { width: 1000, height: 560 });
+    try {
+      await short.page.locator("[data-rail='category:records']").click();
+      await short.page.locator(".flyout").waitFor();
+      const box = await short.page.locator(".flyout").evaluate((e) => {
+        const at = e.getBoundingClientRect();
+        return { top: at.top, below: innerHeight - at.bottom, lift: (e as HTMLElement).style.getPropertyValue("--flyout-lift") };
+      });
+      assert.ok(Number.parseFloat(box.lift) > 0 && box.top >= 8 && Math.abs(box.below - 8) <= 1, JSON.stringify(box));
+    } finally {
+      await short.close();
+    }
+  });
+
+  test("a word longer than its line breaks, and never widens the page (D477)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.pages = structuredClone(demo.pages);
+    const page0 = demo.pages.pages.find((p) => p.id === "demo.keepers")!;
+    page0.sections![0]!.description = "In %HARBOUR%\\lamps\\north-stair\\wardens\\of-the-long-watch: one file a keeper.";
+    const { page, close } = await fresh(spaces);
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      assert.deepEqual(await sideways(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a category whose only page has its own name is one row, and one mark that opens it (D387)", async () => {
     const spaces = builtinSpaces();
     const demo = spaces.find((s) => s.pages.space === "demo")!;

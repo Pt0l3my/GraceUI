@@ -209,6 +209,7 @@ ul, ol {
 
 .frame__main {
   min-width: 0;
+  overflow-wrap: break-word;  /* a word longer than its line, such as a folder's path, breaks; it never widens the page */
 }
 
 .frame[data-stale] .page {
@@ -231,7 +232,13 @@ ul, ol {
 }
 
 .rail[data-collapsed] {
+  /* Its marks give way in a short window, down to 24 px each (WCAG 2.2's least); past that the rail is taller than the
+     window, and goes with the page until its foot shows (D477). It never scrolls by itself: that would cut its flyouts
+     and names. --marks is their number (rail.tsx). */
+  --rail-least: calc(var(--marks, 0) * (24px + var(--space-4)) + 160px);
+  top: min(0px, calc(100vh / var(--ui-scale, 1) - var(--rail-least)));
   width: var(--size-rail-collapsed);
+  min-height: var(--rail-least);
   overflow: visible;
   /* Sticky, the rail is a layer of its own; collapsed, its flyouts reach over the page, whose positioned rows come
      later and would be drawn over them (D359), and over the top bar's rows (D414). */
@@ -298,6 +305,13 @@ ul, ol {
   margin-top: auto;
   padding-bottom: var(--space-16);
   border-top: var(--size-edge-width) solid var(--rule);
+}
+
+.rail[data-collapsed] :is(.rail__body, .rail__foot) {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-height: 0;
 }
 
 .switcher {
@@ -430,11 +444,14 @@ ul, ol {
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
+  min-height: 0;
   padding: var(--space-8) 0;
 }
 
 .marks__item {
   position: relative;
+  flex: 0 1 40px;
+  min-height: 24px;
 }
 
 .mark {
@@ -442,7 +459,7 @@ ul, ol {
   display: grid;
   place-items: center;
   width: 40px;
-  height: 40px;
+  height: 100%;
   border-radius: var(--radius-control);
   color: var(--ink-mute);
   transition: color var(--dur-state), background-color var(--dur-state);

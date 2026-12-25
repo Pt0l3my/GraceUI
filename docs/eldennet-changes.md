@@ -3673,3 +3673,13 @@ ABI and protocol as in §204; nothing to change in your code.
   an editor of yours is lost to an answer that comes late, or to the page loading itself anew after a restart.
 - **A stress test for your pages** (D476): `GRACE_FUZZ_SPACE=<your space's folder> grace_pages_fuzz` plays random
   sessions over them, as BUILD.md says. 5,007 sessions over your pages at wip/b28 found nothing wrong.
+
+## 211. The narrow rail with many categories (2026-12-25, D477; 0.2.176)
+
+ABI and protocol as in §204; nothing to change in your code.
+
+- **Voice is your twelfth category**, and with it the last icons of the browser view's narrow rail (Content packs and
+  GraceUI) were past the foot of a window 1280 by 800. They all show now, and in a shorter window yet they come with the
+  page as it is scrolled.
+- **A long path in a section's words** (`%APPDATA%\EldenNet\voices`, on Text-to-speech) no longer makes the page scroll
+  sideways on a narrow phone: it breaks where the line ends.
