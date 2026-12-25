@@ -2041,6 +2041,10 @@ game's own menu is open, and comes back without losing the player's binding.
 Roadmap line, if you take it: "Talk key paused while a game menu is open (GraceUI 0.2.72, ABI 1.11, D280;
 eldennet-changes §105): set_hotkey_enabled on menu open and close, after each connect; a press under way stays whole."
 
+*2026-12-25 (EldenNet's K805):* EldenNet calls it from play.7 on: its bare keys (B, Tab) are live only while the player
+walks about in the world, and paused at the title, on the name screen, in the game's menus, on the map and on loading
+screens.
+
 ## 106. The space check names your categories' icons (2026-11-28, D265 amended; GraceUI's tools after 0.2.72)
 
 As you asked (your WHY§712): `check:space`'s rail lines now name the icon the browser view draws for each category, by its
@@ -3559,3 +3563,23 @@ Protocol 1.38 and ABI 1.23 unchanged; nothing asked of EldenNet's code.
 - **For the compatibility matrix**: ERSS 6.3.0 with DLSS frame generation (Streamline 2.14.16), ReShade 6.8.0 loaded by
   it, Steam's overlay and RivaTuner, in HDR10. The owner's test build on the same swap chain works there; 0.2.169 is to
   be tried. FSR's and XeSS's frame generation are untried.
+
+## 202. Every stop without a mouse (2026-12-25, D461, D462; 0.2.170)
+
+Protocol 1.38 and ABI 1.23 unchanged; nothing asked of a page. From your ESG26 and ESG27.
+
+- **A page's action above a master list** (your Memories' "Forget this journey") is reached in game: ↑ from the list's
+  first row goes to what stands above it, ↓ comes back.
+- **`grace-dev --reach SPACE --fonts DIR`**, with `--cut-words`' options and exit codes, lists the stops that the
+  directions and Enter alone cannot come to. Your walk, written into the tool: run it beside `--cut-words`.
+
+## 203. The right colours whether the game is in HDR or not (2026-12-25, G51, D463; 0.2.170)
+
+Protocol 1.38 and ABI 1.23 unchanged; nothing asked of your colours: every panel stays in sRGB.
+
+- **What the owner saw**: your chat box and subtitles faded, grey words on a milky ground. Windows' display was in HDR,
+  the game was not, and on Automatic GraceUI drew for HDR. It now goes by the game's own word, so the setting
+  (GraceUI's Menu page, Screen, HDR) can stay on Automatic in both.
+- **D102's list has one more name**: `IDXGISwapChain3::SetColorSpace1`, which GraceUI only listens to. EldenNet's check
+  of its own hook targets against the list gains it.
+- **`graceui.log`** says "the game's picture: SDR", "HDR10" or "not known" where it says the display's.
