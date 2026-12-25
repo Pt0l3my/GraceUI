@@ -157,6 +157,7 @@ Numbers marked EST are estimates.
 | A space's command queue | 32; a full queue drops the newest with a notice | |
 | A frame from a view, to a view | 16 KiB, 256 KiB | `GRACEUI_FRAME_FROM_PAGE_MAX`, `GRACEUI_FRAME_TO_PAGE_MAX` |
 | An uploaded file | 32 MiB | `GRACEUI_UPLOAD_MAX` |
+| A file for the browser | 64 MiB, its name 80 characters, held 60 s | `GRACEUI_FILE_MAX`, `GRACEUI_FILE_NAME_MAX`, `GRACEUI_FILE_WAIT_MS` |
 | An answer's deadline | 10 s (EST); a slow command's 90 s | `GRACEUI_ANSWER_DEADLINE_MS`, `GRACEUI_SLOW_ANSWER_DEADLINE_MS` |
 
 ## Budgets

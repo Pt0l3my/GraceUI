@@ -60,6 +60,8 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.36 | 0.2.159 | D429 to D432 | What a family follows (`of`: the row, the scope or both); a scoped list's plain one while no scope is in view (`master.unscoped`); a tab there while a topic has something for it (`shown_with`) |
 | 1.37 | 0.2.165 | D443 to D445 | A section there while a topic has something for it (`shown_with`), in a flow's step too; a picker on another picker's row (`with`); a picker's own words for no choices (`empty`); a form field's `example` |
 | 1.38 | 0.2.166 | D448 | A text setting's `example` |
+| 1.39 | 0.2.171 | D464 | `download_commands`: a command whose answer gives the browser a file to save, and the result's `file` |
+| 1.39 | 0.2.171 | D467 | 24 sensitive commands a space, 16 before |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI
@@ -91,6 +93,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.21 | 0.2.147 | D393 | `notice-keys` | `{menu_key}` in a notice's text: the name of the key that opens GraceUI's menu, as the player set it ([Notices](abi.md#notices)) |
 | 1.22 | 0.2.152 | D408 | `browser-view` | `browser_view`: the port, this PC's tabs and how long since the last one left; `GraceUI_ServeOnly` and `stop_serving`: a mod's pages served with the game closed ([Pages with no game](abi.md#pages-with-no-game)) |
 | 1.23 | 0.2.161 | D434 | `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture` and `GRACEUI_EVENT_PICTURE`: one of the mod's kept pictures in its own panels ([Pictures](pictures.md#in-your-own-panels)) |
+| 1.24 | 0.2.171 | D464 | `files` | `answer_file`: a file with a command's answer, for the browser to save ([A file for the browser](protocol.md#a-file-for-the-browser-139)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

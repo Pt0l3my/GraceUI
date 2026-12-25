@@ -6,6 +6,8 @@
 #include <utility>
 
 #include "grace/protocol/frame.h"
+#include "grace/serve/downloads.h"
+#include "grace/serve/limits.h"
 #include "grace/serve/websocket.h"
 #include "internal.h"
 
@@ -147,6 +149,11 @@ bool family_member(const SpaceDescription& description, std::string_view topic) 
 
 bool file_command(const SpaceDescription& description, std::string_view command) noexcept {
   return std::find(description.files.begin(), description.files.end(), command) != description.files.end();
+}
+
+bool download_command(const SpaceDescription& description, std::string_view command) noexcept {
+  const std::vector<std::string>& all = description.downloads;
+  return std::find(all.begin(), all.end(), command) != all.end();
 }
 
 const MapBounds* SpaceDescription::map(std::string_view id) const noexcept {
@@ -419,6 +426,14 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
       add(description.files, name);
     }
   }
+  for (const std::string& name : pages.download_commands.value_or(std::vector<std::string>{})) {
+    // As a file command's, the other way (D464): declared, sensitive, and none that takes a file itself.
+    if (std::find(pages.commands.begin(), pages.commands.end(), name) != pages.commands.end() &&
+        std::find(description.sensitive.begin(), description.sensitive.end(), name) != description.sensitive.end() &&
+        !file_command(description, name)) {
+      add(description.downloads, name);
+    }
+  }
   for (const protocol::Setting& setting : settings.settings) {
     if (setting.sensitive.value_or(false) || setting.type == protocol::SettingType::secret) {
       description.sensitive_keys.push_back({setting.key, setting.home});  // a secret is never set from a device
@@ -543,7 +558,7 @@ SpaceDescription describe_space(const protocol::SpacePages& pages, const protoco
           }
         };
     protocol::Json own_fields = protocol::encode(pages);
-    for (const char* field : {"pages", "topics", "commands", "sensitive_commands", "file_commands", "maps"}) {
+    for (const char* field : {"pages", "topics", "commands", "sensitive_commands", "file_commands", "download_commands", "maps"}) {
       own_fields.erase(field);  // the pages are walked one by one; the declarations name every topic and command
     }
     drawn(own_fields, device_drawn);
@@ -890,6 +905,7 @@ bool SpacePort::answer(const CommandRef& reply, protocol::Result result) noexcep
     }
     result.space = state_->description.info.id;
     result.id = reply.id;
+    result.file.reset();  // GraceUI's alone to set (D464): a file goes by answer_file
     if (reply.secret) {
       result.body.reset();  // a row secret's result is ok or a refusal's words, never a body (D194, invariant 5)
     }
@@ -901,6 +917,70 @@ bool SpacePort::answer(const CommandRef& reply, protocol::Result result) noexcep
     if (out.frame == nullptr) {
       return false;
     }
+    std::lock_guard lock(hub_->mutex);
+    if (!registered()) {
+      return false;
+    }
+    if (!hub_->running) {
+      return true;
+    }
+    if (hub_->inbox.size() >= detail::kMaxInbox) {
+      return false;
+    }
+    hub_->inbox.push_back(std::move(out));
+    hub_->signal_locked();
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+namespace {
+
+// A given file's bytes (D464): zeroed before the memory goes back, as an upload's are (D226), once the last holder lets
+// go.
+struct GivenBytes {
+  explicit GivenBytes(std::span<const std::uint8_t> from) : bytes(from.size(), '\0') {
+    std::memcpy(bytes.data(), from.data(), from.size());
+  }
+  ~GivenBytes() {
+    volatile char* each = bytes.data();
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+      each[i] = 0;
+    }
+  }
+  GivenBytes(const GivenBytes&) = delete;
+  GivenBytes& operator=(const GivenBytes&) = delete;
+  std::string bytes;
+};
+
+}  // namespace
+
+bool SpacePort::answer_file(const CommandRef& reply, protocol::Result result, std::string_view name,
+                            std::span<const std::uint8_t> bytes) noexcept {
+  try {
+    static_assert(kMaxFileName == protocol::kFileNameMax, "the schema's own");
+    if (!reply.download || !result.ok.value_or(false) || result.error || !file_name_ok(name) || bytes.empty() ||
+        bytes.size() > protocol::kFileMax) {
+      return false;
+    }
+    result.space = state_->description.info.id;
+    result.id = reply.id;
+    // As it will be sent, with its ticket's room: a body too long for a frame is refused here, not lost later.
+    result.file = protocol::GivenFile{std::string(name), static_cast<std::uint32_t>(bytes.size()),
+                                      std::string(kTokenChars, 'A')};
+    if (detail::encode_to_page(protocol::Message{result}) == nullptr) {
+      return false;
+    }
+    result.file.reset();
+    detail::Outgoing out;
+    out.kind = detail::Outgoing::Kind::result;
+    out.port = state_;
+    out.reply = reply;
+    out.result = std::move(result);
+    out.file_name = std::string(name);
+    const auto kept = std::make_shared<GivenBytes>(bytes);
+    out.file = std::shared_ptr<const std::string>(kept, &kept->bytes);
     std::lock_guard lock(hub_->mutex);
     if (!registered()) {
       return false;

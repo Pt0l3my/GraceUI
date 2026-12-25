@@ -292,6 +292,11 @@ export class FixtureSpace {
     if (flow !== undefined) {
       return this.flowCommand(flow, args);
     }
+    if ((this.data.pages.download_commands ?? []).includes(name)) {
+      // A file with its answer (D464), as the demo space gives it: its roster's lines, invented.
+      return { answer: { ok: true, file: { name: `${this.data.pages.space}-${name.replace(/[^a-z0-9]+/g, "-")}.txt`,
+                                           blob: new Blob(["Ada Wickward, the north wall\n"]) } }, publish: [] };
+    }
     return { answer: { ok: true }, publish: [] };  // the space's own commands: accepted, with nothing to show here
   }
 

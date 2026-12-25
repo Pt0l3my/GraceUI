@@ -10,6 +10,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FakeHost } from "../support/fake-host.ts";
 import { startHost } from "../support/fake-host.ts";
@@ -1008,6 +1009,54 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     } finally {
       await device.close();
       await host.close();
+    }
+  });
+
+  test("a file a space gives is saved by the browser under its name, its action reading Working while it is made; one " +
+       "let go before it was fetched, in words (D464, D466)", async () => {
+    const { page, problems, close } = await fresh();
+    const asked = () => host.received.filter((f) => f.t === "cmd" && f.name === "keepers.roster");
+    const fetched = () => host.requests.filter((r) => r === "GET /file");
+    const button = page.locator("[data-section-action='roster']");
+    try {
+      await openFromRail(page, "demo", "demo.keepers");
+      await button.waitFor();
+      assert.equal(await button.textContent(), "Save the roster");
+      // At work: the button says so, and another press sends nothing.
+      let done = () => {};
+      host.working.set("keepers.roster", new Promise<void>((resolve) => {
+        done = resolve;
+      }));
+      await button.click();
+      await page.waitForFunction(() => document.querySelector("[data-section-action='roster']")?.textContent === "Working…");
+      assert.equal(await button.getAttribute("aria-busy"), "true");
+      assert.equal(await button.getAttribute("aria-disabled"), "true");
+      await button.click({ force: true });
+      assert.equal(asked().length, 1);
+      const saved = page.waitForEvent("download");
+      done();
+      const download = await saved;
+      assert.equal(download.suggestedFilename(), "demo-keepers-roster.txt");
+      assert.equal(await readFile(await download.path(), "utf8"), "Ada Wickward, the north wall\n");
+      await page.waitForFunction(() => document.querySelector("[data-section-action='roster']")?.textContent === "Save the roster");
+      assert.equal(await button.getAttribute("aria-busy"), null);
+      assert.equal(asked().length, 1);
+      assert.equal(fetched().length, 1);
+      assert.equal(await page.locator("[data-section='roster_file'] .row__refusal").count(), 0);
+      // Let go before it was fetched: the page says so, and the browser saves nothing.
+      host.working.delete("keepers.roster");
+      host.keepsFiles = false;
+      await button.click();
+      const refusal = page.locator("[data-section='roster_file'] .row__refusal");
+      await refusal.waitFor();
+      assert.match((await refusal.textContent()) ?? "", /The file did not arrive\. Try again\./);
+      host.keepsFiles = true;
+      assert.deepEqual(problems.filter((p) => !p.includes("403")), []);  // the browser's own line for the refused fetch
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      host.working.clear();
+      host.keepsFiles = true;
+      await close();
     }
   });
 

@@ -109,9 +109,11 @@ commit, which says why (D132).
 
 The functions GraceUI hooks, which no mod hooks (D102): the swap chain's `Present`, `Present1`, `ResizeBuffers`,
 `ResizeBuffers1` and `SetColorSpace1`, the command queue's `ExecuteCommandLists`, the game's window procedure,
-DirectInput's `GetDeviceState` and XInput's `XInputGetState`. Beside a mod that stands in `D3D12CreateDevice`, an upscaler or a frame
-generator, also the DXGI factory's `CreateSwapChain` and `CreateSwapChainForHwnd` (D457): GraceUI then makes no Direct3D
-device of its own and draws once the game has made its swap chain, so start GraceUI as early as your mod is loaded.
+DirectInput's `GetDeviceState`, XInput's `XInputGetState`, and the DXGI factory's `CreateSwapChain` and
+`CreateSwapChainForHwnd` (D457; in every start since 0.2.171, D468). Start GraceUI as early as your mod is loaded: it
+then sees the game's swap chain made, and knows whether the game's picture is HDR. Beside a mod that stands in
+`D3D12CreateDevice`, an upscaler or a frame generator, it makes no Direct3D device of its own and draws once the game has
+made its swap chain.
 
 A mod requires GraceUI and never carries a private copy (D83). EldenNet carries the `GraceUI` folder of the GraceUI
 release current at its own release date, byte for byte, which its launcher installs into `Game\GraceUI\` only where

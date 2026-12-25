@@ -53,6 +53,9 @@ void* grace_host_under(void* object, unsigned* layers);
  * Direct3D 12. Both are interface pointers (IUnknown), used within the call. Answers 1, or 0 for a swap chain of another
  * API or one without IDXGISwapChain3. Runs on the thread that made it, inside the factory's detour. */
 int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE_HOST_RENDER_HOOKS]);
+/* The SetColorSpace1 that a call on `chain`, any interface pointer of a swap chain's, goes to; NULL for one without
+ * IDXGISwapChain3 (D468). On the thread that made it, inside the factory's detour. */
+grace_host_fn grace_host_set_color_space1_of(void* chain);
 
 /* DirectInput's GetDeviceState as the keyboard and the mouse have it (D69): `create` is DirectInput8Create, found by
  * name in the dinput8.dll already loaded; a short-lived IDirectInput8W makes a keyboard and a mouse device, and their

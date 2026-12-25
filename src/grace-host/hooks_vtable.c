@@ -275,6 +275,18 @@ int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE
   return found;
 }
 
+grace_host_fn grace_host_set_color_space1_of(void* chain) {
+  IUnknown* chain_side = (IUnknown*)chain; /* SAFETY: a swap chain just made, alive for the detour that passes it */
+  IDXGISwapChain3* chain3 = NULL;
+  grace_host_fn function = NULL;
+  if (chain_side != NULL && SUCCEEDED(IUnknown_QueryInterface(chain_side, &IID_IDXGISwapChain3, (void**)&chain3))) {
+    /* SAFETY: as in grace_host_read_hook_targets: a function of the implementation's, compared and never called. */
+    function = (grace_host_fn)chain3->lpVtbl->SetColorSpace1;
+    IDXGISwapChain3_Release(chain3);
+  }
+  return function;
+}
+
 typedef HRESULT(WINAPI* direct_input8_create_fn)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
 
 int grace_host_read_dinput_targets(grace_host_fn create, grace_host_fn targets[GRACE_HOST_DINPUT_TARGETS]) {

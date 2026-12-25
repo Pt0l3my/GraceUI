@@ -13,6 +13,7 @@
 
 #include "grace/pages/settings_store.h"
 #include "grace/protocol/frame.h"
+#include "grace/serve/downloads.h"
 #include "grace/view/page_view.h"
 
 namespace grace::spaces {
@@ -630,7 +631,8 @@ Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t 
   return TileAnswered::refused;
 }
 
-Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why) {
+Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why,
+                        const GivenFile* file) {
   protocol::Message message;
   protocol::Refusal refusal;
   if (!protocol::parse_frame(frame, protocol::Direction::to_page, message, refusal)) {
@@ -655,6 +657,16 @@ Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_vi
       why = "no command of the mod's waits for this reply";
       return Status::refused;
     }
+    if (file != nullptr) {
+      // A download command's from the browser alone (D464); checked before the command is taken as answered, so that a
+      // refused file leaves it waiting for the mod's words.
+      if (it->game || !it->ref.download || !result->ok.value_or(false) || !serve::file_name_ok(file->name) ||
+          file->bytes.empty() || file->bytes.size() > protocol::kFileMax) {
+        why = "a file goes with an ok result of a download command's, sent from the browser, under a name and of a "
+              "length a file may have";
+        return Status::refused;
+      }
+    }
     ref = it->ref;
     game = it->game;
     result->space = space->id;
@@ -667,6 +679,8 @@ Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_vi
   }
   if (game) {
     wake_game();
+  } else if (port != nullptr && file != nullptr) {
+    port->answer_file(ref, std::move(*result), file->name, file->bytes);
   } else if (port != nullptr) {
     port->answer(ref, std::move(*result));
   }

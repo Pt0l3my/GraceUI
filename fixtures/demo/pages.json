@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 38,
+  "minor": 39,
   "categories": [
     {
       "id": "lanterns",
@@ -548,6 +548,14 @@
               "command": "keepers.import",
               "submit": "Add a roster file",
               "accept": ".toml, .txt"
+            }
+          ],
+          "actions": [
+            {
+              "id": "roster",
+              "label": "Save the roster",
+              "command": "keepers.roster",
+              "tone": "secondary"
             }
           ]
         },
@@ -1502,18 +1510,24 @@
     "lightings.page",
     "setup.step",
     "setup.restart",
-    "isle.seen"
+    "isle.seen",
+    "keepers.roster"
   ],
   "slow_commands": [
     "oil.order",
-    "note.draft"
+    "note.draft",
+    "keepers.roster"
   ],
   "sensitive_commands": [
     "keepers.import",
-    "report.save"
+    "report.save",
+    "keepers.roster"
   ],
   "file_commands": [
     "keepers.import"
+  ],
+  "download_commands": [
+    "keepers.roster"
   ],
   "quick": [
     {

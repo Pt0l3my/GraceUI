@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 38;
-inline constexpr std::string_view kProtocolVersion = "1.38";
+inline constexpr std::uint32_t kProtocolMinor = 39;
+inline constexpr std::string_view kProtocolVersion = "1.39";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -29,6 +29,9 @@ inline constexpr std::size_t kCommandQueue = 32;
 inline constexpr std::size_t kUploadMax = 33554432;
 inline constexpr std::size_t kConfirmAfterMaxMs = 3000;
 inline constexpr std::size_t kUploadTicketSeconds = 60;
+inline constexpr std::size_t kFileMax = 67108864;
+inline constexpr std::size_t kFileNameMax = 80;
+inline constexpr std::size_t kFileTicketSeconds = 60;
 inline constexpr std::size_t kPingSeconds = 15;
 inline constexpr std::size_t kBadMessagesBeforeClose = 3;
 
@@ -789,6 +792,7 @@ struct SpacePages {
   std::optional<std::vector<std::string>> slow_commands{};
   std::optional<std::vector<std::string>> sensitive_commands{};
   std::optional<std::vector<std::string>> file_commands{};
+  std::optional<std::vector<std::string>> download_commands{};
   std::optional<std::vector<QuickSwitch>> quick{};
   std::optional<SpaceScope> scope{};
   std::optional<std::vector<MapInfo>> maps{};
@@ -797,6 +801,16 @@ struct SpacePages {
 };
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e);
 Json encode(const SpacePages& in);
+
+// A file a space's answer gives the page to save (1.39, D464): fetched once with its ticket by GET /file, within 60 s, from this session alone.
+struct GivenFile {
+  std::string name{};
+  std::uint32_t bytes{};
+  std::string ticket{};
+  bool operator==(const GivenFile&) const = default;
+};
+bool decode(const Json& in, GivenFile& out, const std::string& path, DecodeError& e);
+Json encode(const GivenFile& in);
 
 // ---- The message kinds (§6.3).
 
@@ -909,6 +923,7 @@ struct Result {
   std::optional<ErrorCode> error{};
   std::optional<Json> body{};
   std::optional<std::string> detail{};
+  std::optional<GivenFile> file{};
   bool operator==(const Result&) const = default;
 };
 // A protocol-level error not tied to a command.

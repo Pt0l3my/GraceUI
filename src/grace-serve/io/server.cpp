@@ -159,6 +159,7 @@ StartResult Engine::start() {
   // The largest body a route takes: an upload's (G28, §7.2 item 18); each route caps its own below it (a ticket's 256 B).
   loopback_rules_.max_content_length = kMaxUpload;
   uploads_ = {};
+  downloads_ = {};
   {
     std::lock_guard lock(worker_mutex_);
     hash_jobs_.clear();
@@ -317,6 +318,7 @@ ServerStats Engine::stats() const noexcept {
   stats.pictures_none = stat_pictures_none_.load();
   stats.pictures_refused = stat_pictures_refused_.load();
   stats.pictures_reading = stat_pictures_reading_.load();
+  stats.files_given = stat_files_given_.load();
   stats.tile_cache_bytes = stat_tile_bytes_.load();
   stats.tile_cache_entries = stat_tile_entries_.load();
   stats.wakes = stat_wakes_.load();
@@ -424,6 +426,7 @@ void Engine::loop() {
     take_hashes(now);     // the worker's checked uploads (G28)
     take_pictures(now);   // and its pictures read (D370)
     expire_uploads(now);  // and tickets not used in time
+    expire_downloads(now);  // and files given and not fetched in time (D464)
     follow_addresses(now);
     // Nothing due, nothing to wake for: every other source of work (a space's output, the worker's files and hashes,
     // a stop, a setting) signals the wake, and sockets wake the poll (§8, D345). Page-load tickets expire when used.
@@ -431,6 +434,11 @@ void Engine::loop() {
     for (const UploadTicket& ticket : uploads_) {
       if (ticket.live) {
         next = std::min(next, ticket.issued + config_.timings.upload_ticket);
+      }
+    }
+    for (const Download& one : downloads_) {
+      if (one.bytes != nullptr) {
+        next = std::min(next, one.issued + config_.timings.file_ticket);
       }
     }
     if (network_wanted_) {
@@ -984,6 +992,10 @@ void Engine::route(Connection& c, std::string_view after, Clock::time_point now)
     picture_get(c, now);  // D370: a mod's picture, this PC's alone, under the same checks
     return;
   }
+  if (head.path == kFileRoute) {
+    file_get(c, now);  // D464: a file a space gave this session, this PC's alone, once
+    return;
+  }
   if (head.path == kUploadRoute) {
     if (head.has_query || head.method != Method::post) {
       respond_status(c, 404, kNotFound, false, now);
@@ -1290,7 +1302,9 @@ void Engine::route_network(Connection& c, std::string_view after, Clock::time_po
     return;
   }
   // A paired device: this PC's routes, its cookie for credential; never the session cookie, never an upload.
-  if (head.path.starts_with(kPictureRoutePrefix)) {
+  if (head.path == kFileRoute) {
+    respond_status(c, 404, kNotFound, false, now);  // a given file is this PC's alone (D464)
+  } else if (head.path.starts_with(kPictureRoutePrefix)) {
     stat_pictures_refused_.fetch_add(1);
     respond_status(c, 404, kNotFound, false, now);  // a picture is this PC's alone (D370, proposal 0021 §3.4)
   } else if (head.path.starts_with(kTileRoutePrefix)) {

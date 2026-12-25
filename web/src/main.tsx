@@ -11,6 +11,7 @@ import { Session } from "./model/session.ts";
 import type { Transport } from "./transport/transport.ts";
 import { WebSocketTransport } from "./transport/websocket.ts";
 import { App } from "./ui/app.tsx";
+import { saveFile } from "./ui/save.ts";
 
 async function transport(): Promise<() => Transport> {
   if (import.meta.env.DEV) {
@@ -45,6 +46,7 @@ if (root) {
   // never keep it from drawing (D346).
   void Promise.all([transport(), loadFaces(faceUrls).catch(() => undefined)]).then(([make]) => {
     const session = new Session({ transport: make, holding });
+    session.saveFile = saveFile;  // a file a space gives goes to the browser's downloads (D464)
     render(<App session={session} />, root);
     void session.start();
   });

@@ -58,7 +58,7 @@ inline constinit std::atomic<std::uint32_t> hooks_installed{0};  // every hook: 
 inline constinit std::atomic<std::uint32_t> render_hooks{0};
 inline constinit std::atomic<std::uint32_t> dinput_hooks{0};
 inline constinit std::atomic<std::uint32_t> xinput_hooks{0};
-inline constinit std::atomic<std::uint32_t> factory_hooks{0};  // the DXGI factory's, beside such a mod alone (D457)
+inline constinit std::atomic<std::uint32_t> factory_hooks{0};  // the DXGI factory's (D457, D468)
 
 // Present and Present1 calls, outermost only; command lists executed between two presents are stamped with it.
 inline constinit std::atomic<std::uint64_t> presents{0};

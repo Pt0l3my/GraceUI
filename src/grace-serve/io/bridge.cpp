@@ -92,6 +92,10 @@ void Engine::dispatch(Outgoing& item, Clock::time_point now) {
   if (item.kind == Outgoing::Kind::state) {
     tile_revision(item.port, item.topic, item.rev);  // a map's new revision empties its tiles, watched or not (D299)
   }
+  if (item.kind == Outgoing::Kind::result && item.file != nullptr) {
+    give_file(item, now);  // D464
+    return;
+  }
   if (item.kind == Outgoing::Kind::result) {
     for (const auto& slot : pool_) {
       // To the connection that asked, and to no other (identity bound to the connection, item 11).
@@ -315,6 +319,7 @@ void Engine::close_socket(Connection& c, std::optional<protocol::ByeReason> bye,
 
 void Engine::release(Connection& c) noexcept {
   release_uploads(c);  // a POST's file let go, a session's ticket with it (G28)
+  release_downloads(c);  // and a file given to it and not fetched (D464)
   for (const Subscription& sub : c.subs) {
     if (!sub.port->registered.load()) {
       continue;
@@ -736,7 +741,8 @@ void Engine::command(Connection& c, protocol::Cmd& cmd) {
       event.view = c.network ? protocol::CommandView::device : protocol::CommandView::browser;  // never the view's word
       event.reply = CommandRef{c.serial, cmd.id,
                                std::find(port->description.secret.begin(), port->description.secret.end(), cmd.name) !=
-                                   port->description.secret.end()};
+                                   port->description.secret.end(),
+                               download_command(port->description, cmd.name)};
       port->commands.push_back(std::move(event));
     }
   }

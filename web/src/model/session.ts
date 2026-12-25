@@ -12,7 +12,7 @@ import type {
 import { formatValue, isNumeric, sameJson } from "./format.ts";
 import { pageById, placeOf, railOrder, sectionsOf, tabCount, withShown, withinIncrement } from "./layout.ts";
 import { keepPlace, takePlace } from "./place.ts";
-import type { Answer, Ended, Transport, TransportEvents } from "../transport/transport.ts";
+import type { Answer, Ended, GivenFile, Transport, TransportEvents } from "../transport/transport.ts";
 import { PAGES_TOPIC, SETTINGS_TOPIC } from "../transport/transport.ts";
 
 /** GraceUI's own space, whose pages sit at the rail's foot (D79). */
@@ -752,7 +752,17 @@ export class Session {
       return { ok: false, error: "not_now", local: "Not connected to the game." };
     }
     this.sent.value += 1;
-    return this.transport.command(space, name, args, this.slow(space, name));
+    return this.saved(await this.transport.command(space, name, args, this.slow(space, name)));
+  }
+
+  /** Where a file an answer gave goes (D464): the browser's downloads, which the app hands in. */
+  saveFile: (file: GivenFile) => void = () => {};
+
+  private saved(answer: Answer): Answer {
+    if (answer.ok && answer.file !== undefined) {
+      this.saveFile(answer.file);
+    }
+    return answer;
   }
 
   /** Sends a file with one of a space's file commands (G28): its answer, as for a command. */
@@ -776,7 +786,8 @@ export class Session {
     }
     // A destructive action's command carries its confirmation, given by its second press (§7.3, D173).
     this.sent.value += 1;
-    return this.transport.command(space, action.command, action.tone === "destructive" ? { confirm: true } : {},
-                                  this.slow(space, action.command));
+    return this.saved(await this.transport.command(space, action.command,
+                                                   action.tone === "destructive" ? { confirm: true } : {},
+                                                   this.slow(space, action.command)));
   }
 }

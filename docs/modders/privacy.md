@@ -69,6 +69,7 @@ hears of it and before any confirmation is asked (D221, D264).
 | A setting marked `sensitive`, and every `secret` setting | Its change and reset refused | 1.8 |
 | Every row secret's command | Refused | 1.8 |
 | A command in `file_commands` | Never: a file is sent by the upload block, in the browser on this PC alone | 1.9 |
+| A command in `download_commands` | Refused: a file goes to the browser on this PC alone | 1.39 |
 | A report preview's Copy and Save | Not offered | 1.19 |
 | A page marked `pc_only` | Left out of its page data, with every link to it (a Related link, an action's `opens`, a flow's `then`; since 0.2.81, D291); a category it leaves empty goes too. Its commands, where no page a device sees names them, are sensitive; its settings are left out of the device's settings topic | 1.20 |
 | A topic marked `pc_only`, or drawn on `pc_only` pages alone (since 0.2.81, D291) | Its watch refused and its name left out; the space never hears of it | 1.20 |
@@ -102,6 +103,9 @@ output in release builds, and no analytics (PV3).
   never sees the session cookie, a device's cookie or a ticket ([The protocol](protocol.md)).
 - **An uploaded file** goes to the space with its command; GraceUI keeps no copy once it is written to the mod's event,
   and sends no file name (1.9; [File commands](protocol.md#file-commands-19)).
+- **A file for the browser** is held in memory until its page has it, 60 s at the most, and never written or named in the
+  log (1.39; [A file for the browser](protocol.md#a-file-for-the-browser-139)). What is in it is the mod's to answer for:
+  a player may send it to others, so leave out keys, paths, user and machine names and SteamIDs.
 - **The `log` slot** (1.14, [Log](abi.md#log)) writes a mod's line into GraceUI's log, which a player may send with a
   report: a line names nothing personal, no key, path, user or machine name, and no player's or model's words (PV3).
   GraceUI leaves out of its file, and of its Log page, a line that seems to name a place on the player's PC, as it

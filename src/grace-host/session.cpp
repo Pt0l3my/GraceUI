@@ -289,7 +289,8 @@ bool log_connect_failure() noexcept {
 bool has_cap(std::string_view name) noexcept {
   if (state::serve_only()) {  // no game: what is served, and nothing that draws or takes input (D408)
     return name == GRACEUI_CAP_PAGES || name == GRACEUI_CAP_TILES || name == GRACEUI_CAP_WORLD_STATE ||
-           name == GRACEUI_CAP_WAKE || name == GRACEUI_CAP_LOG || name == GRACEUI_CAP_BROWSER_VIEW;
+           name == GRACEUI_CAP_WAKE || name == GRACEUI_CAP_LOG || name == GRACEUI_CAP_BROWSER_VIEW ||
+           name == GRACEUI_CAP_FILES;
   }
   return name == GRACEUI_CAP_NOTICES || name == GRACEUI_CAP_PANELS || name == GRACEUI_CAP_TEXTURES ||
          name == GRACEUI_CAP_FACES || name == GRACEUI_CAP_INPUT || name == GRACEUI_CAP_WORLD_STATE ||
@@ -301,7 +302,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_PANEL_BOUNDS || name == GRACEUI_CAP_WINDOWS || name == GRACEUI_CAP_PICTURES ||
          name == GRACEUI_CAP_PICTURE_BYTES || name == GRACEUI_CAP_POINTER ||
          name == GRACEUI_CAP_OPEN_PAGE || name == GRACEUI_CAP_NOTICE_KEYS || name == GRACEUI_CAP_BROWSER_VIEW ||
-         name == GRACEUI_CAP_PANEL_PICTURE;
+         name == GRACEUI_CAP_PANEL_PICTURE || name == GRACEUI_CAP_FILES;
 }
 
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept {

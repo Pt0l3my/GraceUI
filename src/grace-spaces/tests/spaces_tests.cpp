@@ -909,6 +909,20 @@ TEST_CASE("G34's parts are checked at registration: row actions, a row secret, a
   pages = demo;
   keepers(pages)[0]["blocks"][0]["row_actions"][0]["command"] = "keepers.import";
   refused(pages, described, "keepers.import is a file command, which only an upload block sends");
+  // A download command is an action's alone, sensitive, and takes no file itself (D464).
+  pages = demo;
+  keepers(pages)[1]["blocks"][0]["command"] = "keepers.roster";
+  refused(pages, described, "keepers.roster is a download command, which only a page's, a section's or a row's action");
+  pages = demo;
+  keepers(pages)[0]["blocks"][0]["row_actions"][0]["command"] = "keepers.roster";
+  keepers(pages)[0]["blocks"][0]["row_actions"][0]["capture"] = "key";
+  refused(pages, described, "keepers.roster is a download command, which only a page's, a section's or a row's action");
+  for (const char* wrong : {"keepers.import", "keepers.hire", "settings.set", "no.such"}) {
+    CAPTURE(wrong);
+    pages = demo;
+    pages["download_commands"] = Json::array({wrong});  // a file command, one not sensitive, a setting's, none
+    refused(pages, described, "is a declared command of the space's own, marked sensitive, and takes no file itself");
+  }
   Json settings = described;
   for (Json& s : settings["settings"]) {
     if (s["key"] == "lantern.oil_kind") {
@@ -1137,6 +1151,75 @@ TEST_CASE("a file command's file reaches the mod beside its frame, once, by ABI 
   REQUIRE(refused.has_value());
   CHECK((*refused)["id"] == 6);
   CHECK((*refused)["error"] == "not_now");
+}
+
+TEST_CASE("a download command's answer gives its page a file; the menu's, another's or a wrong one is refused and still "
+          "waits (D464)") {
+  Fixture fixture(no_spaces());
+  REQUIRE(fixture.started == serve::StartResult::ok);
+  spaces::Registry registry;
+  registry.attach(fixture.server);
+  std::string why;
+  REQUIRE(registry.add(kMod, "demo", demo_registration(demo_pages(), demo_settings(), spaces::kViewBrowser | spaces::kViewGame),
+                       why) == Status::ok);
+  REQUIRE(fixture.wait_files());
+  auto view = fixture.join(nullptr);
+  REQUIRE(view != nullptr);
+  const std::string bytes(70000, 'l');
+  const std::vector<std::uint8_t> packed(bytes.begin(), bytes.end());
+  const spaces::GivenFile file{"harbour logs.7z", packed};
+  const std::string ok = R"({"v":1,"t":"result","space":"demo","id":0,"ok":true,"body":{"lines":3},"file":{"name":"x.txt","bytes":1,"ticket":"t"}})";
+  const auto ask = [&](std::uint32_t id, const char* command) {
+    return view->send_json(frame("cmd", {{"space", "demo"}, {"id", id}, {"name", command}, {"args", Json::object()}}));
+  };
+  // Another command's: refused with a file, answered without.
+  REQUIRE(ask(1, "lantern.trim"));
+  Polled other = wait_event(registry);
+  REQUIRE(other.kind == EventKind::command);
+  CHECK(registry.answer(kMod, other.reply, ok, why, &file) == Status::refused);
+  CHECK(why.find("download command") != std::string::npos);
+  CHECK(registry.answer(kMod, other.reply, ok, why) == Status::ok);
+  std::optional<Json> result = view->next_of("result");
+  REQUIRE(result.has_value());
+  CHECK_FALSE(result->contains("file"));  // never the mod's own word for one
+  // The download command's: an error, a bad name and no bytes are refused; it still waits, and the file goes.
+  REQUIRE(ask(2, "keepers.roster"));
+  const Polled roster = wait_event(registry);
+  REQUIRE(roster.kind == EventKind::command);
+  CHECK(Json::parse(roster.frame)["view"] == "browser");
+  CHECK(registry.answer(kMod, roster.reply, R"({"v":1,"t":"result","space":"demo","id":0,"error":"not_now"})", why, &file) ==
+        Status::refused);
+  const spaces::GivenFile program{"logs.exe", file.bytes};
+  CHECK(registry.answer(kMod, roster.reply, ok, why, &program) == Status::refused);
+  const spaces::GivenFile nothing{"logs.7z", {}};
+  CHECK(registry.answer(kMod, roster.reply, ok, why, &nothing) == Status::refused);
+  CHECK(registry.answer(kMod + 1, roster.reply, ok, why, &file) == Status::refused);
+  CHECK(registry.pending() == 1);
+  CHECK(registry.answer(kMod, roster.reply, ok, why, &file) == Status::ok);
+  CHECK(registry.answer(kMod, roster.reply, ok, why, &file) == Status::refused);  // once
+  result = view->next_of("result");
+  REQUIRE(result.has_value());
+  CHECK((*result)["id"] == 2);
+  CHECK((*result)["body"]["lines"] == 3);
+  CHECK((*result)["file"]["name"] == "harbour logs.7z");
+  CHECK((*result)["file"]["bytes"] == bytes.size());
+  const std::string head = "GET /file HTTP/1.1\r\nHost: " + host_of(fixture.port) +
+                           "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n"
+                           "Cookie: en_session=" + fixture.cookie() + "\r\nGrace-File-Ticket: " +
+                           (*result)["file"]["ticket"].get<std::string>() + "\r\n\r\n";
+  CHECK(request(fixture.port, head).body == bytes);
+  // The menu's: told its view, and answered without a file.
+  std::uint64_t ticket = 0;
+  protocol::Cmd menu;
+  menu.name = "keepers.roster";
+  menu.args = Json::object();
+  REQUIRE(registry.game_command("demo", menu, ticket));
+  const Polled game = wait_event(registry);
+  REQUIRE(game.kind == EventKind::command);
+  CHECK(Json::parse(game.frame)["view"] == "game");
+  CHECK(registry.answer(kMod, game.reply, ok, why, &file) == Status::refused);
+  CHECK(registry.answer(kMod, game.reply, ok, why) == Status::ok);
+  CHECK(registry.take_game_results().size() == 1);
 }
 
 TEST_CASE("a file held on FULL past its deadline is let go, never delivered after the view was answered (D229)") {

@@ -15,10 +15,11 @@ settings_schema = 1
 commands = ["settings.set", "settings.reset", "lantern.trim", "lantern.clear_log", "keepers.dismiss", "keepers.ward",
             "keepers.hire", "keepers.dismiss_all", "oil.order", "note.check", "note.save", "note.reset", "note.restore",
             "note.draft", "keepers.import", "report.part", "report.save", "bell.hush", "lightings.page", "setup.step",
-            "setup.restart", "isle.seen"]
-slow_commands = ["oil.order", "note.draft"]  # the harbour store's oil and a drafted note: within 90 s (D216)
+            "setup.restart", "isle.seen", "keepers.roster"]
+slow_commands = ["oil.order", "note.draft", "keepers.roster"]  # the harbour store's oil, a drafted note, a file made: within 90 s (D216)
 file_commands = ["keepers.import"]  # a roster file, by the upload route from this PC alone (D226)
-sensitive_commands = ["keepers.import", "report.save"]  # report.save: the lamp report written to a file (D263)
+download_commands = ["keepers.roster"]  # the roster as a file, saved by the browser on this PC alone (D464)
+sensitive_commands = ["keepers.import", "report.save", "keepers.roster"]  # report.save: the lamp report written to a file (D263)
 # The top bar's Quick switches (D252): the lantern on and its colour, as shortcuts to their homes; and the bell hushed
 # for this session, the space's own switch, never a setting, its state on lantern.status.
 quick = [{ key = "lantern.enabled" }, { key = "lantern.colour" },
@@ -655,6 +656,7 @@ id = "roster_file"
 title = "From a roster file"
 description = "A harbour roster lists several keepers at once; each keeper it names joins the roster."
 blocks = [{ kind = "upload", command = "keepers.import", submit = "Add a roster file", accept = ".toml, .txt" }]
+actions = [{ id = "roster", label = "Save the roster", command = "keepers.roster", tone = "secondary" }]
 
 [[page.sections]]
 id = "order"

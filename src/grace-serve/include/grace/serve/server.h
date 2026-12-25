@@ -90,6 +90,8 @@ struct Timings {
   std::chrono::milliseconds rate_window{1000};    // the window of the 20 messages a connection may send (§6.8)
   std::chrono::milliseconds upload{30000};         // an upload's body within this of its head (EST; G28)
   std::chrono::milliseconds upload_ticket{60000};  // an upload's ticket, used once within this of its issue (§7.2 item 18)
+  std::chrono::milliseconds file{30000};           // a given file's bytes sent within this of its GET (EST; D464)
+  std::chrono::milliseconds file_ticket{60000};    // and its ticket, used once within this of its issue
   std::chrono::milliseconds tile{10000};           // a tile's answer from its space within this, else none (D298)
 };
 
@@ -167,6 +169,7 @@ struct ServerStats {
   std::size_t pictures_none = 0;     // answered 404: none kept, or the mod's pictures off
   std::size_t pictures_refused = 0;  // refused by a check, a paired device's, or the worker busy (503)
   std::size_t pictures_reading = 0;  // asked of the worker and not yet taken back
+  std::size_t files_given = 0;       // the file route (D464): files fetched by the page they were given to
   std::size_t tile_cache_bytes = 0;  // held in the cache now
   std::size_t tile_cache_entries = 0;  // and its entries, a none's included
   // §8 (D345): the times the I/O thread woke from its wait. With nothing due (no connection, no live upload ticket,

@@ -143,6 +143,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `notice-keys` | `{menu_key}` in a notice's text (D393) | 1.21 |
 | `browser-view` | `browser_view`, `stop_serving` (D408) | 1.22 |
 | `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture`, `GRACEUI_EVENT_PICTURE` (D434) | 1.23 |
+| `files` | `answer_file` (D464) | 1.24 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -478,6 +479,15 @@ All three are in [Input and focus](input.md#the-holders-pointer).
   with why). A holder of the mod's hands its input to the menu in one step and ends with `GRACEUI_CLOSED_OPEN_PAGE`.
   `GRACEUI_OK` with the answer; `GRACEUI_REFUSED` for a page not among the mod's in game, a mod built before 1.20, or a
   null answer. In [Input and focus](input.md#your-page-in-graceuis-menu).
+
+### A file with an answer
+
+- **`answer_file(consumer, reply, frame, frame_length, &file)`** (1.24, cap `files`, D464): `answer`, for a command the
+  page data names in `download_commands`, with a file the browser saves. `GraceUiFile` starts with its `size`, then
+  `name` and `name_length`, `bytes` and `length`, all copied before it returns. `GRACEUI_OK`, also when the page that
+  asked has gone; `GRACEUI_REFUSED` for an error's frame, another command, one the game's menu sent, a reply that waits
+  for nothing, or a name or a length not as below: the command still waits, for `answer` with a reason. The rules are in
+  [A file for the browser](protocol.md#a-file-for-the-browser-139).
 
 ### Map tiles
 

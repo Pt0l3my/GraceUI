@@ -6,6 +6,7 @@
 add_library(grace_serve_core STATIC
   checks.cpp
   codec.cpp
+  downloads.cpp
   frames.cpp
   handshake.cpp
   head.cpp
@@ -25,6 +26,7 @@ gu_dll_module(grace_serve_core)
 # (S11.2.j) and EldenNet's launcher (G29 (a)).
 add_library(grace_serve STATIC
   io/bridge.cpp
+  io/download.cpp
   io/files.cpp
   io/pictures.cpp
   io/server.cpp
@@ -50,6 +52,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/chunking_tests.cpp
     tests/checks_tests.cpp
     tests/codec_tests.cpp
+    tests/downloads_tests.cpp
     tests/frames_tests.cpp
     tests/handshake_tests.cpp
     tests/head_tests.cpp
@@ -73,6 +76,7 @@ if(GRACEUI_UNIT_TESTS OR (WIN32 AND GRACEUI_TEST_EXPORTS))
     io/tests/main.cpp
     io/tests/bridge_tests.cpp
     io/tests/client.cpp
+    io/tests/download_tests.cpp
     io/tests/harness.cpp
     io/tests/http_tests.cpp
     io/tests/lifecycle_tests.cpp

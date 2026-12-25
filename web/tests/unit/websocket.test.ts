@@ -46,7 +46,7 @@ class FakeSocket implements SocketLike {
 
 const TICKET = "x".repeat(43);
 const WELCOME: Welcome = {
-  v: 1, t: "welcome", protocol: "1.38", caps: [], graceui: "0.2.0", session: "s1",
+  v: 1, t: "welcome", protocol: "1.39", caps: [], graceui: "0.2.0", session: "s1",
   spaces: [{ id: "demo", name: "Demo space", version: "0.2.0", increment: "0.2", settings_schema: { number: 1, hash: "h" } }],
 };
 
@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 function harness(options: { status?: number; ticket?: unknown; protocol?: string;
-                          upload?: { status: number; text?: string } } = {}) {
+                          upload?: { status: number; text?: string }; file?: { status: number; bytes?: string } } = {}) {
   const sockets: FakeSocket[] = [];
   const fetches: { path: string; init: RequestInit }[] = [];
   const ended: Ended[] = [];
@@ -72,6 +72,11 @@ function harness(options: { status?: number; ticket?: unknown; protocol?: string
         const upload = options.upload ?? { status: 202 };
         return { ok: upload.status === 202, status: upload.status, json: async () => ({}),
                  text: async () => upload.text ?? "" };
+      }
+      if (path === "/file") {
+        const file = options.file ?? { status: 200, bytes: "roster" };
+        return { ok: file.status === 200, status: file.status, json: async () => ({}),
+                 blob: async () => new Blob([file.bytes ?? ""]) };
       }
       const status = options.status ?? 200;
       return { ok: status === 200, status, json: async () => options.ticket ?? { ticket: TICKET } };
@@ -99,8 +104,9 @@ const settle = async () => {
   }
 };
 
-async function connected(protocol?: string, upload?: { status: number; text?: string }) {
-  const h = harness({ ...(protocol ? { protocol } : {}), ...(upload ? { upload } : {}) });
+async function connected(protocol?: string, upload?: { status: number; text?: string },
+                         file?: { status: number; bytes?: string }) {
+  const h = harness({ ...(protocol ? { protocol } : {}), ...(upload ? { upload } : {}), ...(file ? { file } : {}) });
   const done = h.transport.connect(h.events);
   await settle();
   const socket = h.sockets[0];
@@ -122,7 +128,7 @@ test("the handshake: a same-origin POST for the ticket, the socket on this origi
   assert.deepEqual(request?.init.headers, { "Content-Type": "application/json" });
   assert.equal(socket.url, "ws://127.0.0.1:8642/api/ws");
   assert.deepEqual(socket.frames()[0],
-                   { v: 1, t: "hello", protocol: "1.38", bundle: "0.2.0", caps: [], ticket: TICKET });
+                   { v: 1, t: "hello", protocol: "1.39", bundle: "0.2.0", caps: [], ticket: TICKET });
   assert.equal(got.welcome?.length, 1);
 });
 
@@ -344,6 +350,48 @@ test("an upload: its size and SHA-256 in an upload frame, its bytes POSTed with 
   assert.deepEqual(await answer, { ok: true, body: { added: 1 } });
   assert.ok(!socket.sent.join("").includes("private-roster-name"));
   assert.ok(!JSON.stringify(fetches.map((f) => f.init.headers)).includes("private-roster-name"));
+});
+
+// ---- Files a space gives (1.39, D464)
+
+const FILE_TICKET = "f".repeat(43);
+
+test("a file with an answer: fetched once with its ticket in a field, from this origin; the answer waits for its bytes",
+     async () => {
+  const { transport, socket, fetches } = await connected();
+  const answer = transport.command("demo", "keepers.roster", {}, true);
+  socket.receive({ v: 1, t: "result", space: "demo", id: 1, ok: true, body: { keepers: 3 },
+                   file: { name: "harbour roster.7z", bytes: 6, ticket: FILE_TICKET } });
+  const got = await answer;
+  assert.ok(got.ok && got.file);
+  assert.deepEqual(got.body, { keepers: 3 });
+  assert.equal(got.file.name, "harbour roster.7z");
+  assert.equal(await got.file.blob.text(), "roster");
+  const [sent, ...more] = fetches.filter((f) => f.path !== "/api/ticket");
+  assert.equal(more.length, 0);
+  assert.equal(sent?.path, "/file");
+  assert.deepEqual(sent?.init, { method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+                                 referrerPolicy: "no-referrer", headers: { "Grace-File-Ticket": FILE_TICKET } });
+});
+
+test("a file that does not come as the answer said is an answer refused in words, and nothing is saved", async () => {
+  const cases: [string, unknown, { status: number; bytes?: string } | undefined, number][] = [
+    ["let go meanwhile", { name: "a.txt", bytes: 6, ticket: FILE_TICKET }, { status: 403 }, 1],
+    ["another size", { name: "a.txt", bytes: 7, ticket: FILE_TICKET }, undefined, 1],
+    ["a program", { name: "a.exe", bytes: 6, ticket: FILE_TICKET }, undefined, 0],
+    ["a page", { name: "a.html", bytes: 6, ticket: FILE_TICKET }, undefined, 0],
+    ["a path", { name: "../a.txt", bytes: 6, ticket: FILE_TICKET }, undefined, 0],
+    ["a long name", { name: "a".repeat(LIMITS.fileNameMax) + ".txt", bytes: 6, ticket: FILE_TICKET }, undefined, 0],
+    ["no ticket", { name: "a.txt", bytes: 6 }, undefined, 0],
+    ["no file", "a.txt", undefined, 0],
+  ];
+  for (const [what, file, reply, fetched] of cases) {
+    const { transport, socket, fetches } = await connected(undefined, undefined, reply);
+    const answer = transport.command("demo", "keepers.roster", {}, true);
+    socket.receive({ v: 1, t: "result", space: "demo", id: 1, ok: true, file });
+    assert.deepEqual(await answer, { ok: false, error: "internal", local: "The file did not arrive. Try again." }, what);
+    assert.equal(fetches.filter((f) => f.path === "/file").length, fetched, what);
+  }
 });
 
 test("an upload refused: empty, over 32 MiB or before welcome at once; a refused POST in the server's words; a result " +

@@ -156,6 +156,9 @@ std::size_t write_response_head(const Response& response, std::span<char> out) n
     writer.number(response.retry_after);
     writer.put("\r\n");
   }
+  if (response.attachment) {
+    writer.put("Content-Disposition: attachment\r\n");
+  }
   if (response.status == 405) {
     writer.put("Allow: GET, POST\r\n");
   }

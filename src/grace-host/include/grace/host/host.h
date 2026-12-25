@@ -176,6 +176,9 @@ GraceUiStatus register_pages(GraceUiConsumer consumer, std::uint32_t views, std:
                              std::string_view pages, std::string_view settings, std::string_view increment) noexcept;
 GraceUiStatus publish(GraceUiConsumer consumer, std::string_view frame) noexcept;
 GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, std::string_view frame) noexcept;
+// answer, with the file the page that asked saves (ABI 1.24, D464): the bytes the mod's, copied before it returns.
+GraceUiStatus answer_file(GraceUiConsumer consumer, std::uint64_t reply, std::string_view frame, std::string_view name,
+                          std::span<const std::uint8_t> bytes) noexcept;
 // A tile's answer (ABI 1.12, D298): `status` a GRACEUI_TILE_*, the bytes the mod's, copied before it returns.
 GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, std::uint32_t status,
                           std::span<const std::uint8_t> bytes) noexcept;

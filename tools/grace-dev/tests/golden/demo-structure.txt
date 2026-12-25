@@ -137,6 +137,7 @@ section-action:oil/order	Order oil
 setting:lantern.oil_kind	Oil	rapeseed	nothing to choose
 setting:lantern.oil_grade	The oil's grade	Default	nothing to choose
 section:roster_file	From a roster file		
+section-action:roster_file/roster	Save the roster		
 related:demo.behaviour	Behaviour		
 related:demo.overview	Overview		
 == demo demo.watch

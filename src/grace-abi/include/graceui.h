@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 23u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 24u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -68,7 +68,8 @@ extern "C" {
                                  a mod's own page opened in GraceUI's menu by the mod (GraceUI 0.2.140, D375); 21: the
                                  menu key's name in a notice (GraceUI 0.2.147, D393); 22: the browser view served with
                                  no game, its state and its stop (GraceUI 0.2.152, D408); 23: one of the mod's kept
-                                 pictures in its own panels (GraceUI 0.2.161, D434) */
+                                 pictures in its own panels (GraceUI 0.2.161, D434); 24: a file with a command's
+                                 answer, for the browser to save (GraceUI 0.2.171, D464) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -215,6 +216,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_BROWSER_VIEW "browser-view" /* browser_view and stop_serving: since 0.2.152, ABI 1.22 (D408) */
 #define GRACEUI_CAP_PANEL_PICTURE "panel-picture" /* GRACEUI_CAPTURE_PANEL, show_picture and GRACEUI_EVENT_PICTURE: since
                                                      0.2.161, ABI 1.23 (D434) */
+#define GRACEUI_CAP_FILES "files"     /* answer_file: since 0.2.171, ABI 1.24 (D464) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -893,6 +895,28 @@ typedef struct GraceUiSpaceDesc {
   uint64_t increment_length;
 } GraceUiSpaceDesc;
 
+/* ---- A file for the browser (ABI 1.24, D464). A space whose page data names a command in download_commands (protocol
+ * 1.39; in sensitive_commands too) may answer it with a file: the page that asked gets it, and the browser saves it as
+ * any download. On this PC's browser alone, never a paired device. The game's menu sends the command too, its frame's
+ * "view" being "game" (D224): it has nowhere to save a file, so the mod answers it with answer, having done what suits
+ * the game, such as opening the folder. GraceUI takes the bytes, never a path, holds them in memory alone, and lets
+ * them go once the page has them, after GRACEUI_FILE_WAIT_MS, or when the page closes: a mod that wrote a file to make
+ * them may delete it as soon as answer_file returns. One that takes long to make: name the command in slow_commands
+ * too, for 90 s. */
+#define GRACEUI_FILE_MAX 67108864u    /* a file's bytes, at most 64 MiB */
+#define GRACEUI_FILE_NAME_MAX 80u
+#define GRACEUI_FILE_WAIT_MS 60000u   /* a page fetches its file at once; one it never fetched is let go after this */
+
+typedef struct GraceUiFile {
+  uint32_t size;        /* set by the caller to sizeof(GraceUiFile) */
+  uint32_t reserved;    /* 0 */
+  const char* name;     /* the name the browser saves it under: letters, digits, spaces, '.', '_' and '-', the first a
+                           letter or a digit, ending in .7z, .zip, .txt, .json or .toml; never a path */
+  uint64_t name_length; /* 1 to GRACEUI_FILE_NAME_MAX */
+  const uint8_t* bytes; /* the file's bytes, copied before answer_file returns */
+  uint64_t length;      /* 1 to GRACEUI_FILE_MAX */
+} GraceUiFile;
+
 /* ---- A map's tiles (ABI 1.12, D295 to D299; proposal 0016). A space whose page data declares maps draws each on a
  * page's map block; the view asks for the tiles it shows, and GraceUI asks the space for each one it does not hold, as
  * a GRACEUI_EVENT_TILE, which the mod answers with answer_tile from any of its threads, once. GraceUI has already held
@@ -1239,6 +1263,18 @@ typedef struct GraceUiApi1 {
    * at once, four, show one already); _INACTIVE. From any of the mod's threads; it never waits on the game or the disk.
    * Since GraceUI 0.2.161 (GRACEUI_CAP_PANEL_PICTURE). */
   GraceUiStatus (*show_picture)(GraceUiConsumer consumer, const GraceUiPictureRequest* request, uint64_t* texture_id);
+
+  /* ---- ABI 1.24 (GraceUI 0.2.171, D464). */
+
+  /* answer, with a file (above): the result frame of the download command `reply` names, "ok": true and any "body",
+   * and the file the page that asked saves. GRACEUI_OK, also when that page has gone since; _REFUSED (a frame answer
+   * would refuse or one with an error, a command that download_commands does not name or that came from the game's
+   * menu, a reply that waits for no answer, or a file that is null, below its first size, or whose name or length is
+   * not as above: the command still waits, for answer with an error's words, within its deadline; or called from inside
+   * a callback). A command that made no file is answered by answer, as any other. From any of the mod's threads. Since
+   * GraceUI 0.2.171 (GRACEUI_CAP_FILES). */
+  GraceUiStatus (*answer_file)(GraceUiConsumer consumer, uint64_t reply, const char* frame, uint64_t frame_length,
+                               const GraceUiFile* file);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

@@ -57,6 +57,9 @@ struct SpaceDescription {
   // The commands that take one file by the upload route (D226, §7.2 item 18), each declared and sensitive: never sent
   // as a plain cmd, and never from a paired device.
   std::vector<std::string> files;
+  // The commands whose answer may give the page a file to save (D464), each declared and sensitive: never from a paired
+  // device.
+  std::vector<std::string> downloads;
   // The space's page data (space_pages), which the framework's own topic "pages" carries to a view that subscribes to
   // it: the server answers that sub itself, from this, and the space never sees it (D166, D169). Null: no such topic.
   protocol::Json pages;
@@ -102,6 +105,9 @@ bool family_member(const SpaceDescription& description, std::string_view topic) 
 // Whether `command` takes a file by the upload route (D226).
 bool file_command(const SpaceDescription& description, std::string_view command) noexcept;
 
+// Whether `command`'s answer may give the page a file (D464).
+bool download_command(const SpaceDescription& description, std::string_view command) noexcept;
+
 // A description from a space's page data and settings description, as grace-pages and a mod's register_pages give them.
 SpaceDescription describe_space(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings,
                                 std::string version, std::string increment);
@@ -121,6 +127,7 @@ struct CommandRef {
   std::uint64_t connection = 0;
   std::uint32_t id = 0;
   bool secret = false;  // a row secret's command (D194): its result goes back without a body
+  bool download = false;  // a download command (D464): its result may give the page a file
 };
 
 // An uploaded file's bytes (G28, D226, §7.2 item 18), handed to the space with its command: zeroed when the last holder
@@ -207,6 +214,12 @@ class SpacePort {
   // The result of one command: ok, or an error code, with an optional body. False if it is both or neither, or the
   // space was removed; a result for a view that has gone is dropped.
   bool answer(const CommandRef& reply, protocol::Result result) noexcept;
+
+  // As answer, for a download command that went well (D464): its result, ok, and the file it gives the page that asked,
+  // the bytes copied before this returns. False, and the command still unanswered, for another command's, an error, a
+  // name file_name_ok refuses, or no bytes or more than protocol::kFileMax.
+  bool answer_file(const CommandRef& reply, protocol::Result result, std::string_view name,
+                   std::span<const std::uint8_t> bytes) noexcept;
 
   // The answer to one tile request (D298), from any thread: its bytes, copied before this returns, of exactly the size
   // of the tile's kind with TileStatus::bytes, and none with none or stale. A request is answered once.

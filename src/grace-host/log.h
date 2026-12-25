@@ -27,6 +27,11 @@ inline constexpr std::uint32_t kLogTextBytes = kLogLineBytes - 10;
 // Writes one line, formatted as printf does, cut to fit kLogTextBytes, never inside a UTF-8 character.
 void log_line(const char* format, ...) noexcept GRACE_PRINTF_LIKE;
 
+// When a line was written, by the PC's own clock and zone: the 100 ns of a FILETIME. As "2026-12-25 01:29:10.685", the
+// date before the time as EldenNet's logs have it (D465); without the milliseconds for the Log page.
+using LogTimeText = std::array<char, 24>;
+LogTimeText log_time_text(std::uint64_t at, bool milliseconds) noexcept;
+
 // Copies line `index` (0 the oldest still kept) into `out`, NUL-terminated; answers false past the newest, or if the
 // line is being rewritten at that moment.
 bool log_copy_line(std::uint32_t index, LogText& out) noexcept;
@@ -35,7 +40,7 @@ bool log_copy_line(std::uint32_t index, LogText& out) noexcept;
 // it: false once overwritten, or if it is being written at that moment. A reader that keeps the next number it wants
 // misses no line the ring still holds and repeats none.
 std::uint64_t log_count() noexcept;
-bool log_copy_number(std::uint64_t number, LogText& out) noexcept;
+bool log_copy_number(std::uint64_t number, LogText& out, std::uint64_t* at = nullptr) noexcept;
 // The number of the oldest line the ring still keeps: a reader behind it has lost the lines between (D328).
 std::uint64_t log_oldest() noexcept;
 // What each line begins with ("GraceUI: "), as the debugger shows it; the Log page leaves it off (D328).

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "grace/protocol/frame.h"
+#include "grace/serve/downloads.h"
 #include "grace/serve/head.h"
 #include "grace/serve/limits.h"
 #include "grace/serve/refusal.h"
@@ -172,6 +173,11 @@ class Engine {
   void upload_post(Connection& c, std::string_view after, Clock::time_point now);
   void upload_bytes(Connection& c, std::string_view data, Clock::time_point now);
   void take_hashes(Clock::time_point now);
+  // The file route (download.cpp; D464): a space's answer with its file kept under a ticket, and its GET.
+  void give_file(Outgoing& item, Clock::time_point now);
+  void file_get(Connection& c, Clock::time_point now);
+  void expire_downloads(Clock::time_point now) noexcept;
+  void release_downloads(const Connection& c) noexcept;
   // The picture route (pictures.cpp; D370): a GET checked and its read handed to the worker; the reads taken back.
   void picture_get(Connection& c, Clock::time_point now);
   void take_pictures(Clock::time_point now);
@@ -314,6 +320,15 @@ class Engine {
     Clock::time_point issued{};
   };
   std::array<UploadTicket, kMaxUploads> uploads_;
+  // A file a space gave (D464), waiting for the session that asked to fetch it: its ticket, used once within
+  // timings.file_ticket. No bytes: the slot is free.
+  struct Download {
+    std::array<char, kTokenChars> token{};
+    std::uint64_t session = 0;  // the WebSocket's serial
+    std::shared_ptr<const std::string> bytes;
+    Clock::time_point issued{};
+  };
+  std::array<Download, kMaxDownloads> downloads_;
 
   // The I/O thread's alone.
   std::vector<std::unique_ptr<Connection>> pool_;
@@ -373,6 +388,7 @@ class Engine {
   std::atomic<std::size_t> stat_pictures_sent_{0};
   std::atomic<std::size_t> stat_pictures_none_{0};
   std::atomic<std::size_t> stat_pictures_refused_{0};
+  std::atomic<std::size_t> stat_files_given_{0};       // D464
   std::atomic<std::size_t> stat_pictures_reading_{0};  // pictures_reading_, for stats()
   std::atomic<std::size_t> stat_tile_bytes_{0};
   std::atomic<std::size_t> stat_tile_entries_{0};

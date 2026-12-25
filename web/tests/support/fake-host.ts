@@ -65,6 +65,10 @@ export interface FakeHost {
   bodies: Map<string, JsonObject>;
   /** Every upload's bytes as the space received them (G28), with its command. */
   uploads: { name: string; bytes: Buffer }[];
+  /** What a command's answer waits for, as a space at work: until it settles (D466). */
+  working: Map<string, Promise<void>>;
+  /** Whether the file route still has the files the answers named (D464); false, each fetch is refused. */
+  keepsFiles: boolean;
   /** Every tile asked for (D299), its route's path, and the isle's revision the host answers at. */
   tiles: string[];
   pictures: string[];  // the picture route's requests (D370)
@@ -155,6 +159,8 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
     send: (frame: object) => void;
   }
   const uploadTickets = new Map<string, Pending>();
+  const given_ = new Map<string, Buffer>();  // a given file's bytes by its ticket (D464)
+  const working = new Map<string, Promise<void>>();
   const uploads: { name: string; bytes: Buffer }[] = [];
   const requests: string[] = [];
   const received: Frame[] = [];
@@ -179,7 +185,7 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
     res.end(body);
   };
 
-  const host_ = { tiles: [] as string[], pictures: [] as string[], isleRevision: 1 };
+  const host_ = { tiles: [] as string[], pictures: [] as string[], isleRevision: 1, keepsFiles: true };
   const server = createServer((req, res) => {
     const path = req.url ?? "/";
     requests.push(`${req.method} ${path}`);
@@ -245,6 +251,23 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
       }
       res.writeHead(200, { ...HEADERS, "Content-Type": "application/octet-stream", "Content-Length": bytes.length,
         "Cache-Control": "no-store" });
+      res.end(bytes);
+      return;
+    }
+    if (req.method === "GET" && path === "/file") {
+      // A given file (D464), checked as the server checks it: a script's fetch, the cookie and its ticket, once.
+      const ticket = req.headers["grace-file-ticket"];
+      const bytes = typeof ticket === "string" ? given_.get(ticket) : undefined;
+      const site = req.headers["sec-fetch-site"];
+      if ((site !== undefined && site !== "same-origin") || req.headers["sec-fetch-mode"] === "navigate" ||
+          !hasCookie(req) || bytes === undefined || typeof ticket !== "string" || !host_.keepsFiles) {
+        answer(res, 403, "That file is no longer waiting: ask for it again.", "text/plain; charset=utf-8",
+               { "Cache-Control": "no-store" });
+        return;
+      }
+      given_.delete(ticket);
+      res.writeHead(200, { ...HEADERS, "Content-Type": "application/octet-stream", "Content-Length": bytes.length,
+        "Content-Disposition": "attachment", "Cache-Control": "no-store" });
       res.end(bytes);
       return;
     }
@@ -415,6 +438,24 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
             continue;
           }
           const outcome = space.handle(frame.name, (frame.args ?? {}) as JsonObject);
+          const given = outcome.answer.ok ? outcome.answer.file : undefined;
+          const busy = working.get(frame.name);
+          if (given !== undefined || busy !== undefined) {
+            // At work a while, or a file with its answer (D464): its bytes kept under a one-use ticket the result names.
+            const id = frame.id;
+            void Promise.resolve(busy).then(async () => {
+              const file: JsonObject = {};
+              if (given !== undefined) {
+                const ticket = token();
+                given_.set(ticket, Buffer.from(await given.blob.arrayBuffer()));
+                file.file = { name: given.name, bytes: given.blob.size, ticket };
+              }
+              send(outcome.answer.ok ? { v: 1, t: "result", space: space.id, id, ok: true, ...file }
+                                     : { v: 1, t: "result", space: space.id, id, error: outcome.answer.error });
+              publish(space.id, outcome.publish);
+            });
+            continue;
+          }
           const extra = outcome.answer.ok ? bodies.get(frame.name) : undefined;
           const merged = extra !== undefined ? { ...(outcome.answer.body ?? {}), ...extra } : outcome.answer.body;
           const body = merged !== undefined ? { body: merged } : {};  // D169: to the one view
@@ -446,7 +487,13 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
   host = `127.0.0.1:${port}`;
   origin = `http://${host}`;
   return {
-    origin, requests, received, spaces, refuse, bodies, uploads,
+    origin, requests, received, spaces, refuse, bodies, uploads, working,
+    get keepsFiles() {
+      return host_.keepsFiles;
+    },
+    set keepsFiles(on: boolean) {
+      host_.keepsFiles = on;
+    },
     tiles: host_.tiles,
     pictures: host_.pictures,
     get isleRevision() {

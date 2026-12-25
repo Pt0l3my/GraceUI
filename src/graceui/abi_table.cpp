@@ -1122,6 +1122,41 @@ GraceUiStatus show_picture(GraceUiConsumer consumer, const GraceUiPictureRequest
   }
 }
 
+// ---- ABI 1.24 (D464): a file with a command's answer.
+constexpr std::uint32_t kFile124 = 40;
+static_assert(sizeof(GraceUiFile) == kFile124);
+
+GraceUiStatus answer_file(GraceUiConsumer consumer, std::uint64_t reply, const char* frame, std::uint64_t frame_length,
+                          const GraceUiFile* file) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("answer_file");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    std::string_view text;
+    if (!frame_text(frame, frame_length, GRACEUI_FRAME_TO_PAGE_MAX, text) || text.empty()) {
+      return refused_argument(consumer, "answer_file", "a frame that is null, empty or too long");
+    }
+    GraceUiFile in{};
+    if (!read_in(file, kFile124, in) || in.bytes == nullptr || in.length == 0 || in.length > GRACEUI_FILE_MAX) {
+      return refused_argument(consumer, "answer_file", "a file that is null, below its first size, empty or too long");
+    }
+    char buffer[GRACEUI_FILE_NAME_MAX] = {};
+    std::string_view name;
+    if (!read_text(in.name, in.name_length, buffer, name) || name.empty()) {
+      return refused_argument(consumer, "answer_file", "a file's name that is null, empty or too long");
+    }
+    const std::string copy(text);
+    // SAFETY: the mod's length is at most GRACEUI_FILE_MAX, checked above, and its bytes are there for the call (D464);
+    // the server copies them before this returns.
+    const std::span<const std::uint8_t> bytes(in.bytes, static_cast<std::size_t>(in.length));
+    return grace::host::abi1::answer_file(consumer, reply, copy, name, bytes);
+  } catch (...) {
+    grace::host::abi1::fault("answer_file");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1166,6 +1201,7 @@ constinit const GraceUiApi1 kTable = {
     &browser_view,
     &stop_serving,
     &show_picture,
+    &answer_file,
 };
 
 }  // namespace

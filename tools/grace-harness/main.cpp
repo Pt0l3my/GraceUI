@@ -438,7 +438,7 @@ class Game {
   struct WindowFirst {};
   explicit Game(WindowFirst, UINT width = 640, UINT height = 360) : width_(width), height_(height) { create_window(0); }
 
-  void start_graphics(bool second_queue) {
+  void start_graphics(bool second_queue, bool with_swap_chain = true) {
     require(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory_)), "CreateDXGIFactory2");
     require(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_)), "D3D12CreateDevice");
     D3D12_COMMAND_QUEUE_DESC queue_desc{};
@@ -448,7 +448,9 @@ class Game {
       layers::stand_in(factory_, device_, queue_);
     }
     create_objects(second_queue);
-    create_swap_chain();
+    if (with_swap_chain) {
+      create_swap_chain();
+    }
   }
 
   // A second window, with a swap chain of its own on `shared`'s device and queue.
@@ -3271,7 +3273,7 @@ void run_abi(const std::wstring& dll) {
       }
       for (const grace::protocol::Json& row : body["rows"]) {
         if (row.value("line", std::string()) == line && row.contains("seq") &&
-            row.value("time", std::string()).size() == 8) {
+            row.value("time", std::string()).size() == 19) {  // "2026-12-25 19:46:37" (D465)
           return true;
         }
       }
@@ -5783,6 +5785,56 @@ void run_pages(const std::wstring& dll) {
         upload_ticket ? "given" : "NOT GIVEN", uploaded.status, status_name(first),
         static_cast<unsigned long long>(no_room.file_length), status_name(second), same ? "whole" : "NOT WHOLE",
         status_name(done), upload_result ? upload_result->dump().c_str() : "NONE");
+
+  // 5b'. A file from the mod (ABI 1.24, D464): the view's download command, refused a file under a bad name and still
+  // waiting, then answered with one; the view fetches it once with the ticket its result names; the menu's, never.
+  view.send_json({{"v", 1}, {"t", "cmd"}, {"space", "demo"}, {"id", 10}, {"name", "keepers.roster"}, {"args", Json::object()}});
+  GraceUiEvent asked{};
+  for (int i = 0; i < 150; ++i) {
+    asked = GraceUiEvent{};
+    asked.size = sizeof asked;
+    asked.frame = frame_buffer.data();
+    asked.frame_capacity = frame_buffer.size();
+    if (table->poll(demo.answer.consumer, &asked) != GRACEUI_OK || asked.kind == GRACEUI_EVENT_COMMAND) {
+      break;
+    }
+    frames(game, 1);
+    Sleep(20);
+  }
+  const std::string given_name = "harbour logs 2026-12-25.7z";
+  GraceUiFile given{};
+  given.size = sizeof given;
+  given.name = "harbour.exe";
+  given.name_length = 11;
+  given.bytes = reinterpret_cast<const std::uint8_t*>(roster.data());
+  given.length = roster.size();
+  const GraceUiStatus bad_name =
+      table->answer_file(demo.answer.consumer, asked.reply, done_frame.data(), done_frame.size(), &given);
+  given.name = given_name.data();
+  given.name_length = given_name.size();
+  const GraceUiStatus gave = table->answer_file(demo.answer.consumer, asked.reply, done_frame.data(), done_frame.size(), &given);
+  const GraceUiStatus gave_again =
+      table->answer_file(demo.answer.consumer, asked.reply, done_frame.data(), done_frame.size(), &given);
+  std::optional<Json> given_result;
+  for (int i = 0; i < 30 && !given_result; ++i) {
+    frames(game, 1);
+    given_result = view.next_of("result", std::chrono::milliseconds(100));
+  }
+  const bool named = given_result && given_result->contains("file") && (*given_result)["file"]["name"] == given_name;
+  const std::string file_get = "GET /file HTTP/1.1\r\nHost: " + io::host_of(port) +
+                               "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty"
+                               "\r\nCookie: en_session=" + cookie + "\r\nGrace-File-Ticket: " +
+                               (named ? (*given_result)["file"]["ticket"].get<std::string>() : std::string()) + "\r\n\r\n";
+  const io::Reply fetched = io::request(port, file_get, std::chrono::milliseconds(10000));
+  const io::Reply fetched_again = io::request(port, file_get, std::chrono::milliseconds(10000));
+  check(GRACEUI_API1_COVERS(table, answer_file) && table->has_cap(GRACEUI_CAP_FILES, std::strlen(GRACEUI_CAP_FILES)) == 1 &&
+            asked.kind == GRACEUI_EVENT_COMMAND && bad_name == GRACEUI_REFUSED && gave == GRACEUI_OK &&
+            gave_again == GRACEUI_REFUSED && named && fetched.status == 200 && fetched.body == roster &&
+            fetched_again.status == 403,
+        "spaces: a file from the mod (D464)",
+        "a program refused: %s; the file: %s, again: %s; the view's result %s it; fetched %d, %zu of %zu bytes; again %d",
+        status_name(bad_name), status_name(gave), status_name(gave_again), named ? "names" : "DOES NOT NAME", fetched.status,
+        fetched.body.size(), roster.size(), fetched_again.status);
 
   // 5c. A map's tile (ABI 1.12, D298, D299): a view's GET asks the mod, which polls GRACEUI_EVENT_TILE with its frame
   // and answers once, held to its kind's length; the bytes reach the view, and the same tile again comes from GraceUI's
@@ -9884,6 +9936,62 @@ void run_game_space(const std::wstring& dll) {
             grace.times_logged("MinHook refused") == 0,
         "game space: and then HDR10", "composited; the panel in PQ on %d pixels",
         pixels);
+  grace.print_log();
+  DeleteFileW(file.c_str());
+}
+
+// The owner's start of 2026-12-25 (G52, D468): the game makes its swap chain in the very tenths of a second in which
+// GraceUI reads its functions and hooks them, and shows its first frame soon after, long before any time could tell a
+// swap chain that GraceUI watched from its making from an older one. `Made::reading`: while GraceUI makes its own device
+// and swap chain to read them from; `Made::hooked`: just after its hooks. The game says nothing (SDR, on a display in
+// HDR), or `in_hdr`, names HDR10 the moment its swap chain is there (on a display not in HDR, so that only the game's
+// word can say it).
+enum class MadeWhile { reading, hooked };
+
+void run_game_space_start(const std::wstring& dll, MadeWhile when, bool in_hdr) {
+  const std::wstring file = settings_file_of(dll);
+  DeleteFileW(file.c_str());
+  if (!in_hdr) {
+    display_in_hdr();
+  }
+  chains_take_any_space();
+  Game game(Game::WindowFirst{});
+  game.start_graphics(false, false);  // its device and all but its swap chain
+  GraceUi grace;
+  if (!grace.load(dll) || grace.table() == nullptr) {  // the first request starts GraceUI
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const std::uint32_t wanted = when == MadeWhile::reading ? 4 : 7;
+  const ULONGLONG give_up = GetTickCount64() + 30000;
+  while (grace.init_step() < wanted && GetTickCount64() < give_up) {
+    SwitchToThread();
+  }
+  const std::uint32_t before = grace.init_step();
+  const ULONGLONG called = GetTickCount64();
+  game.create_swap_chain();
+  const ULONGLONG held = GetTickCount64() - called;
+  const std::uint32_t factory_hooks = grace.input().factory_hooks;
+  if (in_hdr) {
+    game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+  }
+  game.reformat(DXGI_FORMAT_R10G10B10A2_UNORM);
+  start_host(game, grace);
+  grace.set_panel(1);
+  until_atlas(game, grace);
+  const Light direct{kPanel.r / 255.0f, kPanel.g / 255.0f, kPanel.b / 255.0f};
+  const std::uint32_t path = in_hdr ? GRACEUI_TEST_HDR_HDR10 : GRACEUI_TEST_HDR_DIRECT;
+  frames(game, 5);
+  const int pixels = panel_in(game.frame_and_read(kPresent, PresentWith::present), in_hdr ? hdr10_of(kPanel, 203.0f) : direct);
+  const bool said = grace.times_logged(in_hdr ? "the game's picture: HDR10" : "the game's picture: SDR") == 1;
+  check(before == wanted && factory_hooks >= 2 && grace.state().hdr_path == path && pixels > 9000 && said &&
+            grace.state().buffer_format == DXGI_FORMAT_R10G10B10A2_UNORM && grace.state().render_off == 0 &&
+            grace.times_logged("its colour space is followed from there") == 1,
+        when == MadeWhile::reading ? "game space at the start: made while GraceUI reads its functions"
+                                   : "game space at the start: made just after GraceUI's hooks",
+        "%s: %s; the panel in its colour on %d pixels; at step %u, the factory's hooks %u, the call held %llu ms",
+        in_hdr ? "HDR10 named at once" : "with no word",
+        grace.state().hdr_path == GRACEUI_TEST_HDR_DIRECT ? "drawn for SDR" : "drawn for HDR10", pixels, before,
+        factory_hooks, static_cast<unsigned long long>(held));
   grace.print_log();
   DeleteFileW(file.c_str());
 }
@@ -14774,8 +14882,9 @@ void run_bindings(const std::wstring& dll) {
       const std::size_t end = text.find('\n', at);
       const std::string line = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
       at = end == std::string::npos ? text.size() : end + 1;
-      // Its time first, "19:46:37.174  " (D457).
-      if (line.size() < 14 || line[2] != ':' || line[5] != ':' || line[8] != '.' || line.rfind("GraceUI: ", 14) != 14 ||
+      // When it was written first, "[2026-12-25 19:46:37.174] " (D457, D465).
+      if (line.size() < 26 || line[0] != '[' || line[5] != '-' || line[8] != '-' || line[11] != ' ' || line[14] != ':' ||
+          line[17] != ':' || line[20] != '.' || line[24] != ']' || line.rfind("GraceUI: ", 26) != 26 ||
           line.find(":\\") != std::string::npos ||
           line.find("\\\\") != std::string::npos || line.find("/home/") != std::string::npos) {
         return false;
@@ -17191,6 +17300,10 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("-- scenario: the game's picture in SDR or HDR10 by its own word, on a display in HDR%s (D463)\n",
                 layers::on ? ", beside a frame generator" : "");
     run_game_space(dll);
+  } else if (scenario == L"game-space-start" || scenario == L"game-space-start-hdr" || scenario == L"game-space-soon") {
+    std::printf("-- scenario: the game's swap chain made as GraceUI starts (G52, D468)\n");
+    run_game_space_start(dll, scenario == L"game-space-soon" ? MadeWhile::hooked : MadeWhile::reading,
+                         scenario == L"game-space-start-hdr");
   } else if (scenario == L"hdr-generator") {
     layers::on = true;
     std::printf("-- scenario: the HDR path on the swap chain a frame generator shows (D459)\n");
@@ -17372,7 +17485,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

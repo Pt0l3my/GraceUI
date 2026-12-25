@@ -1415,6 +1415,27 @@ GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, std::string_
   }
 }
 
+GraceUiStatus answer_file(GraceUiConsumer consumer, std::uint64_t reply, std::string_view frame, std::string_view name,
+                          std::span<const std::uint8_t> bytes) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  if (admitted(consumer, status) == 0) {
+    return status;
+  }
+  try {
+    std::string why;
+    const grace::spaces::GivenFile file{name, bytes};
+    const grace::spaces::Status answered = spaces::registry().answer(consumer, reply, frame, why, &file);
+    if (answered != grace::spaces::Status::ok) {
+      refused("answer_file", "not an ok result, a reply that waits for no file, or a file's name or length not as "
+                             "graceui.h says");
+    }
+    return status_of(answered);
+  } catch (...) {
+    fault("answer_file");
+    return GRACEUI_FAULT;
+  }
+}
+
 GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, std::uint32_t status,
                           std::span<const std::uint8_t> bytes) noexcept {
   GraceUiStatus admitted_status = GRACEUI_OK;

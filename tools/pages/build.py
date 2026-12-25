@@ -131,6 +131,8 @@ def documents(path, schema):
         space_pages["sensitive_commands"] = space["sensitive_commands"]  # D221
     if "file_commands" in space:
         space_pages["file_commands"] = space["file_commands"]  # D226
+    if "download_commands" in space:
+        space_pages["download_commands"] = space["download_commands"]  # D464
     if "quick" in space:
         space_pages["quick"] = space["quick"]  # D252
     if "scope" in space:
@@ -355,6 +357,37 @@ def lint(space_pages, description, fixtures, known_spaces):
         if name in space_pages.get("slow_commands", []):
             failures.append(f"{space}: file command {name} is not a slow command: its bytes are not held 90 s (D226)")
     unique("file command", space_pages.get("file_commands", []), space)
+    downloads = set(space_pages.get("download_commands", []))
+    for name in space_pages.get("download_commands", []):
+        if name not in commands or name in ("settings.set", "settings.reset"):
+            failures.append(f"{space}: download command {name} is a command of the space's own, not a settings command "
+                            "(D464)")
+        if name not in space_pages.get("sensitive_commands", []):
+            failures.append(f"{space}: download command {name} is marked sensitive too: never from a paired device "
+                            "(D464)")
+        if name in space_pages.get("file_commands", []):
+            failures.append(f"{space}: {name} takes a file or gives one, not both (D464)")
+    unique("download command", space_pages.get("download_commands", []), space)
+
+    def download_uses(node, where, acts=False):
+        # A download command is an action's alone (D464): a page's, a section's or a row's; not a switch, nor one that
+        # captures a key first.
+        if isinstance(node, dict):
+            named = [value for key, value in node.items()
+                     if key in ("command", "save", "check", "reset", "restore", "draft", "seen_command")]
+            for name in named:
+                if isinstance(name, str) and name in downloads and (not acts or "state" in node or "capture" in node):
+                    failures.append(f"{where}: {name} is a download command, sent only by a page's, a section's or a "
+                                    "row's action (D464)")
+            where = f"{space}: {node['id']}" if isinstance(node.get("id"), str) and "category" in node else where
+            for key, value in node.items():
+                download_uses(value, where, key in ("actions", "row_actions"))
+        elif isinstance(node, list):
+            for value in node:
+                download_uses(value, where, acts)
+
+    for part in ("pages", "quick", "maps"):
+        download_uses(space_pages.get(part, []), space)
     files = set(space_pages.get("file_commands", []))
 
     def file_uses(node, where):
@@ -1642,14 +1675,17 @@ def lint_minor(schema, space_pages, description):
     found = protocol.newer_than(schema, space_pages, "type.space_pages", minor)
     found += [(f"settings.{where}", what, since)
               for where, what, since in protocol.newer_than(schema, description, "type.settings_description", minor)]
-    # Six a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
+    # Seven a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
     # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251), a graph's private detail family
-    # (1.30, proposal 0021 §2.6), more than 64 topics (1.32, D379) and a picker on another's row (1.37, D444).
+    # (1.30, proposal 0021 §2.6), more than 64 topics (1.32, D379), a picker on another's row (1.37, D444) and more than
+    # 16 sensitive commands (1.39, D467).
     for s in description["settings"]:
         if "with" in s and "choices_from" in s:
             found.append((f"settings[{s['key']}].with", "a picker on another's row", 37))
     if len(space_pages["topics"]) > 64:
         found.append(("topics", f"{len(space_pages['topics'])} topics, more than 64,", 32))
+    if len(space_pages.get("sensitive_commands", [])) > 16:
+        found.append(("sensitive_commands", f"{len(space_pages['sensitive_commands'])} sensitive commands, more than 16,", 39))
     streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}
     private = {t["id"] for t in space_pages["topics"] if t.get("private")}
     for g in space_pages.get("graphs", []):

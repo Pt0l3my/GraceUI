@@ -162,7 +162,7 @@ press count only after a wait of up to 3000 ms (1.21, D274). `settings.reset` of
 
 ### Sensitive commands (1.8)
 
-A space names in `sensitive_commands`, at most 16, the commands a paired device may not send. GraceUI refuses each from
+A space names in `sensitive_commands`, at most 24, the commands a paired device may not send. GraceUI refuses each from
 a device itself, with `not_now` and "Only on the PC the game runs on.", before any confirmation is asked (D221); so too
 a sensitive setting's change, every secret setting and every row secret's command. The commands that only a `pc_only`
 page names are sensitive as well (D264).
@@ -177,6 +177,24 @@ answers `GRACEUI_FULL` with both lengths set, and the event waits for the next p
 written, and no file name is sent. A mod whose event is smaller than ABI 1.6's never gets a file command: GraceUI
 answers it `not_now` itself. The space answers it as any command. A `cmd` that names a file command is refused (`invalid_value`,
 "This takes a file: add it with its button."). The block's `accept` is a hint; the space checks the file.
+
+### A file for the browser (1.39)
+
+A space names in `download_commands`, at most 4, the commands whose answer may give the player a file, such as its logs
+packed in one (D464): each sensitive too, not a settings command, and not one that takes a file. A page's, a section's or
+a table row's action sends it, and nothing else. A file that takes long to make: name the command in `slow_commands` as
+well, for 90 s; its action reads "Working…" until the answer comes.
+
+- The mod answers with **`answer_file`** (ABI 1.24): the result, `ok`, and the file's name and bytes. The browser saves
+  it as any download, with no preview.
+- The name is 1 to 80 letters, digits, spaces, `.`, `_` and `-`, the first a letter or a digit, and ends in `.7z`, `.zip`,
+  `.txt`, `.json` or `.toml`. The bytes are 1 byte to 64 MiB. GraceUI copies them, so a mod that wrote a file to make
+  them may delete it at once.
+- GraceUI holds the file in memory until the page has it, for at most 60 s. A page that closed meanwhile gets nothing,
+  and the mod is not told: the player presses again.
+- The game's menu sends the command too, its `view` being `game`: it can save nothing, so do what suits the game, such as
+  opening the folder, and answer with `answer`. A paired device is refused before the space hears of it.
+- A mod with nothing to give answers with `answer`, an error and its reason.
 
 ### Rows a page at a time (1.14)
 
@@ -204,8 +222,9 @@ object of at most 4096 bytes; `changes` is a state topic of the space's, not a f
 | Each space's command queue | 32 commands; a full queue drops the newest with a notice and never blocks the present thread |
 | An answer | 10 s; a slow command's 90 s |
 | An uploaded file | 32 MiB (`GRACEUI_UPLOAD_MAX`) |
+| A file for the browser | 64 MiB (`GRACEUI_FILE_MAX`), its name 80 characters, held 60 s |
 | An action's `confirm_after_ms` | 3000 ms; a longer one is drawn as 3000 by both views and refused by the lint |
-| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 16 sensitive and 4 file commands, 16 categories, 128 pages, 12 quick switches |
+| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 24 sensitive (16 before 1.39), 4 file and 4 download commands, 16 categories, 128 pages, 12 quick switches |
 | Page data and settings description | 1 MiB each at `register_pages` (EST, D169) |
 
 Limits apply per connection and per space (§6.8).
