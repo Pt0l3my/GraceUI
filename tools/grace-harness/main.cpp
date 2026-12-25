@@ -9853,6 +9853,27 @@ void display_in_hdr() {
   factory->Release();
 }
 
+grace::protocol::Json own_topic(Game& game, const GraceUi& grace, const char* topic,
+                                const std::function<bool(const grace::protocol::Json&)>& until);
+
+// What GraceUI › Compatibility says beside `label` (D472), "state: words", once it says `wanted` or 2 s have passed.
+std::string compatibility_says(Game& game, const GraceUi& grace, const char* label, const char* wanted) {
+  using grace::protocol::Json;
+  std::string out;
+  own_topic(game, grace, "graceui.compatibility", [&](const Json& body) {
+    out.clear();
+    if (body.is_object() && body.contains("checks") && body["checks"].is_array()) {
+      for (const Json& line : body["checks"]) {
+        if (line.value("label", "") == label) {
+          out = line.value("state", "") + ": " + line.value("detail", "");
+        }
+      }
+    }
+    return out.rfind(wanted, 0) == 0;
+  });
+  return out;
+}
+
 // The test panel's pixels on the last frame in `expected`, of its 10240.
 int panel_in(const Frame& frame, Light expected) {
   int n = 0;
@@ -9906,13 +9927,20 @@ void run_game_space(const std::wstring& dll) {
   int pixels = 0;
   if (!beside) {
     const bool by_display = settles(GRACEUI_TEST_HDR_HDR10, in_pq, pixels);
-    check(by_display && grace.times_logged("display in HDR; the game's picture: not known") == 1,
-          "game space: a swap chain older than GraceUI, with no word", "by the display, HDR10; the panel in PQ on %d pixels",
-          pixels);
+    const std::string doubt = compatibility_says(game, grace, "The menu's colours", "warn: GraceUI could not hear");
+    check(by_display && grace.times_logged("display in HDR; the game's picture: not known") == 1 &&
+              doubt.rfind("warn: GraceUI could not hear", 0) == 0,
+          "game space: a swap chain older than GraceUI, with no word",
+          "by the display, HDR10; the panel in PQ on %d pixels; Compatibility says \"%s\"", pixels, doubt.c_str());
     const HRESULT said = game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
     const bool sdr = settles(GRACEUI_TEST_HDR_DIRECT, direct, pixels);
-    check(SUCCEEDED(said) && sdr && grace.times_logged("the game's picture is SDR now, by its own word") == 1,
-          "game space: the game says SDR", "drawn directly; the panel in its own colour on %d pixels", pixels);
+    const std::string shown = compatibility_says(game, grace, "The menu in the game", "pass: ");
+    const std::string sure = compatibility_says(game, grace, "The menu's colours", "pass: The game's picture is in SDR");
+    check(SUCCEEDED(said) && sdr && grace.times_logged("the game's picture is SDR now, by its own word") == 1 &&
+              shown.rfind("pass: ", 0) == 0 && sure.rfind("pass: The game's picture is in SDR", 0) == 0,
+          "game space: the game says SDR",
+          "drawn directly; the panel in its own colour on %d pixels; Compatibility says \"%s\", \"%s\"", pixels,
+          shown.c_str(), sure.c_str());
     game.name_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
     const bool hdr = settles(GRACEUI_TEST_HDR_HDR10, in_pq, pixels);
     check(hdr && grace.times_logged("the game's picture is HDR10 now, by its own word") == 1,
@@ -11846,7 +11874,14 @@ void run_master(const std::wstring& dll) {
   until_atlas(game, grace);
   const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
   const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
-  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  Json with_later = Json::parse(space.pages);  // the demo's, with one page of a later increment than it runs
+  for (Json& page : with_later["pages"]) {
+    if (page["id"] == "demo.year") {
+      page["increment"] = "0.6";
+    }
+  }
+  const std::string pages = with_later.dump();
+  const GraceUiSpaceDesc desc = game_space(pages, space.settings);
   const GraceUiConsumer mod = demo.answer.consumer;
   check(table->register_pages(mod, &desc) == GRACEUI_OK, "master: register", "the demo space for the game's view");
   press(window, VK_F5, kScanF5);
@@ -11860,12 +11895,12 @@ void run_master(const std::wstring& dll) {
   const std::uint32_t log_page = grace.menu_page("demo", "demo.log");
   const std::uint32_t workbench = grace.menu_page("demo", "demo.workbench");
   const std::uint32_t own_menu = grace.menu_page("graceui", "graceui.menu");
-  const std::uint32_t later = grace.menu_page("graceui", "graceui.compatibility");
+  const std::uint32_t later = grace.menu_page("demo", "demo.year");
   const std::uint32_t nowhere = grace.menu_page("demo", "demo.nowhere");
   const std::uint32_t no_space = grace.menu_page("elsewhere", "demo.log");
   check(log_page == 1 && workbench == 0 && own_menu == 1 && later == 0 && nowhere == 2 && no_space == 2,
         "master: a page's presence by its id",
-        "demo.log %u, demo.workbench (the browser's alone) %u, graceui.menu %u, graceui.compatibility (0.6) %u; an "
+        "demo.log %u, demo.workbench (the browser's alone) %u, graceui.menu %u, demo.year (a later increment's) %u; an "
         "unknown page %u, an unknown space %u", log_page, workbench, own_menu, later, nowhere, no_space);
   // 1. The list's topic watched; once the mod publishes it, its first row is chosen and its member watched.
   const bool on_lamps = std::strcmp(grace.menu().page, "demo.lamps") == 0;
@@ -15232,6 +15267,9 @@ void run_beside_hidden(const std::wstring& dll) {
   check(grace.times_logged("; another mod's") >= 1 && grace.times_logged("; DXGI's own") == 0 &&
             grace.times_logged("none of DXGI's own was seen under it: GraceUI shows nothing in game") == 1,
         "hidden: said in the log", "once, after 2 s");
+  const std::string told = compatibility_says(game, grace, "The menu in the game", "fail: Another mod shows");
+  check(told.rfind("fail: Another mod shows the game's picture", 0) == 0, "hidden: said on GraceUI's Compatibility page",
+        "%s", told.c_str());
   grace.print_log();
 }
 

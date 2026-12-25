@@ -339,7 +339,7 @@
       "id": "graceui.compatibility",
       "category": "graceui",
       "name": "Compatibility",
-      "description": "GraceUI's versions, its folder's check, and each mod's needs.",
+      "description": "Whether the menu shows in the game, GraceUI's versions and its folder's check, and each mod's needs.",
       "help": {
         "purpose": "Check that GraceUI and the mods that use it agree on their versions.",
         "steps": [
@@ -352,7 +352,7 @@
         "graceui.mods",
         "graceui.about"
       ],
-      "increment": "0.6",
+      "increment": "0.2",
       "sections": [
         {
           "id": "checks",

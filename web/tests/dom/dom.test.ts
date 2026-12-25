@@ -1481,12 +1481,15 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
   });
 
   test("a page of a later increment is absent from the rail (§4.2.2, D173)", async () => {
-    const { page, close } = await fresh();
+    // No page of GraceUI's own is a later one since D472: Compatibility stands for one here.
+    const spaces = structuredClone(builtinSpaces());
+    spaces[0]!.pages.pages.find((p) => p.id === "graceui.compatibility")!.increment = "0.6";
+    const { page, close } = await fresh(spaces);
     try {
       await openFromRail(page, "graceui", "graceui.menu");
       assert.equal(await page.locator("[data-rail='page:graceui.about']").count(), 1);
       assert.equal(await page.locator("[data-rail='page:graceui.hotkeys']").count(), 1);  // 0.2 since D206
-      assert.equal(await page.locator("[data-rail='page:graceui.compatibility']").count(), 0);  // ships in 0.6
+      assert.equal(await page.locator("[data-rail='page:graceui.compatibility']").count(), 0);
     } finally {
       await close();
     }

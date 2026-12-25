@@ -17,8 +17,9 @@ text    ink.mute       68, 223  101x25   glyphs 11 "Browser view"
 fill    tint.select     0, 255  300x40  
 fill    gold            0, 255    3x40  
 text    gold.hi        68, 263  118x25   glyphs 13 "Installed mods"
-text    ink.mute       68, 303   25x25   glyphs 3 "Log"
-text    ink.mute       68, 343   42x25   glyphs 5 "About"
+text    ink.mute       68, 303  110x25   glyphs 13 "Compatibility"
+text    ink.mute       68, 343   25x25   glyphs 3 "Log"
+text    ink.mute       68, 383   42x25   glyphs 5 "About"
 fill    ground.well   340,  10  350x35   r3
 text    ink.faint     353,  15  211x25   glyphs 22 "Search pages and settings"
 text    ink.faint    1804,  15   76x25   glyphs 7 "F5  Close"
@@ -68,12 +69,19 @@ segment ink.mute     1843, 645    4x4    w2 clip1 ^
 segment ink.mute     1847, 645    4x4    r1 w2 clip1 v
 text    ink.mute      365, 662 1443x25   clip1 glyphs 140 "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
 text    ink.mute      365, 702  135x25   clip1 glyphs 14 "Nothing to show."
-fill    ground.2      340, 772 1540x138  r5 clip1
-stroke  rule          340, 772 1540x138  r5 w1 clip1
+fill    ground.2      340, 772 1540x163  r5 clip1
+stroke  rule          340, 772 1540x163  r5 w1 clip1
 text    gold          365, 792   67x20   clip1 glyphs 7 "Related"
-line    rule          365, 822 1490x1    clip1
-text    ink.hi        380, 832   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute      380, 860  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+line    rule          365, 822  730x1    clip1
+text    ink.hi        380, 832  122x28   clip1 glyphs 13 "Compatibility"
+text    ink.mute      380, 860  700x25   clip1 glyphs 69 "Whether the menu shows in the game, GraceUI's versions and its folder's check, and "
+text    ink.mute      380, 885  143x25   clip1 glyphs 15 "each mod's needs."
+segment gold         1063, 846   14x0    w2 clip1 v
+segment gold         1072, 841    5x5    w2 clip1 v
+segment gold         1072, 846    5x5    r1 w2 clip1 ^
+line    rule         1125, 822  730x1    clip1
+text    ink.hi       1140, 832   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute     1140, 860  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
 segment gold         1823, 846   14x0    w2 clip1 v
 segment gold         1832, 841    5x5    w2 clip1 v
 segment gold         1832, 846    5x5    r1 w2 clip1 ^

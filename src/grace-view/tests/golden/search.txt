@@ -5,12 +5,12 @@ graceui "shield":
 graceui "port": 1:dashboard.port
 graceui "lantern.":
 graceui "wick":
-graceui "menu": 0:page:graceui.menu 1:ui.scale 1:hotkeys.menu 2:ui.menu.backdrop 2:ui.menu.graphs 2:ui.menu.layout 2:ui.menu.plain_text 2:ui.menu.reduce_motion 2:ui.menu.table_rows 2:ui.menu.theme 3:page:graceui.browser 3:dashboard.enabled 3:ui.hdr 3:ui.paper_white_nits 3:page:graceui.hotkeys 3:ui.pad.virtual_mouse
+graceui "menu": 0:page:graceui.menu 1:ui.scale 1:hotkeys.menu 2:ui.menu.backdrop 2:ui.menu.graphs 2:ui.menu.layout 2:ui.menu.plain_text 2:ui.menu.reduce_motion 2:ui.menu.table_rows 2:ui.menu.theme 3:page:graceui.browser 3:dashboard.enabled 3:page:graceui.compatibility 3:ui.hdr 3:ui.paper_white_nits 3:page:graceui.hotkeys 3:ui.pad.virtual_mouse
 graceui "Size": 1:ui.scale 3:ui.menu.layout 3:page:graceui.menu
 graceui "keepers":
 graceui "log": 0:page:graceui.log
 graceui "season":
-graceui " the ": 1:hotkeys.menu 1:dashboard.lan 1:ui.menu.theme 2:ui.menu.backdrop 3:page:graceui.about 3:page:graceui.browser 3:dashboard.enabled 3:ui.hdr 3:ui.paper_white_nits 3:page:graceui.hotkeys 3:page:graceui.mods 3:ui.menu.layout 3:page:graceui.log 3:page:graceui.menu 3:ui.scale 3:ui.pad.virtual_mouse 3:ui.menu.plain_text 3:dashboard.port
+graceui " the ": 1:hotkeys.menu 1:dashboard.lan 1:ui.menu.theme 2:ui.menu.backdrop 3:page:graceui.about 3:page:graceui.browser 3:dashboard.enabled 3:page:graceui.compatibility 3:ui.hdr 3:ui.paper_white_nits 3:page:graceui.hotkeys 3:page:graceui.mods 3:ui.menu.layout 3:page:graceui.log 3:page:graceui.menu 3:ui.scale 3:ui.pad.virtual_mouse 3:ui.menu.plain_text 3:dashboard.port
 graceui "glimmer":
 graceui "zzz":
 demo "light": 0:page:demo.lightings 1:lantern.festival 2:lantern.brightness 2:lantern.enabled 3:page:demo.festival 3:page:demo.handbook 3:lantern.night_only 3:lantern.shield

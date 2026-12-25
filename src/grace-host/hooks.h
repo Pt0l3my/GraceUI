@@ -25,6 +25,11 @@ void wake() noexcept;
 // (G50, D457) and its objects need a device of its present queue's own layer (D460).
 bool beside_mod() noexcept;
 
+// Beside such a mod, why nothing of GraceUI's can show yet (D472): no swap chain of the game's was made in half a minute,
+// or only another mod's stand-in was, with none of DXGI's own under it. For GraceUI › Compatibility.
+enum class NoPicture : std::uint32_t { none, not_seen, hidden };
+NoPicture no_picture() noexcept;
+
 // How the game says the picture on `chain` is encoded (G51, D463), and whether it has said so of any since the last look.
 // Present thread; never in a frame but after such a call.
 grace::view::GameSpace game_space(IDXGISwapChain3* chain) noexcept;

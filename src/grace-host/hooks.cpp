@@ -1356,6 +1356,7 @@ constexpr ULONGLONG kBesideLate = 30'000;       // ms without a swap chain befor
 constexpr ULONGLONG kBesideOwn = 2'000;         // ms after another mod's in which one of DXGI's own should come (EST)
 constexpr ULONGLONG kBesideStep = 5'000;        // ms between the first minute's lines (EST)
 constexpr std::uint32_t kBesideLines = 12;
+constinit std::atomic<NoPicture> g_no_picture{NoPicture::none};
 
 // The factory's two functions hooked: null, or why they could not be. DXGI's
 // own, which every swap chain on a window comes of, whoever asks for it (D459); and, where another mod's stand before
@@ -1424,6 +1425,7 @@ const char* hook_factory() noexcept {
 
 void install_from(const Made& made) noexcept {
   g_watch_made.store(false, std::memory_order_release);
+  g_no_picture.store(NoPicture::none, std::memory_order_relaxed);
   hook_colour(made.targets);  // before all else: the call that made this swap chain waits for it (D471)
   if (g_colour_settled != nullptr) {
     SetEvent(g_colour_settled);
@@ -1496,11 +1498,13 @@ void tell_beside() noexcept {
     if (g_beside_told == 0 && g_beside_other_at != 0) {
       if (GetTickCount64() - g_beside_other_at >= kBesideOwn) {
         g_beside_told = 1;
+        g_no_picture.store(NoPicture::hidden, std::memory_order_relaxed);
         log_line("the game's swap chain is another mod's stand-in, and none of DXGI's own was seen under it: GraceUI "
                  "shows nothing in game");
       }
     } else if (g_beside_told == 0 && passed >= kBesideLate) {
       g_beside_told = 1;
+      g_no_picture.store(NoPicture::not_seen, std::memory_order_relaxed);
       log_line("no swap chain of the game's was made in %llu s: if the game made it before GraceUI started, GraceUI "
                "shows nothing in game until it makes another",
                static_cast<unsigned long long>(passed / 1000));
@@ -1721,6 +1725,8 @@ bool take_game_space_said() noexcept {
 }
 
 bool beside_mod() noexcept { return g_beside.load(std::memory_order_acquire); }
+
+NoPicture no_picture() noexcept { return g_no_picture.load(std::memory_order_relaxed); }
 
 void wake() noexcept {
   if (g_wake != nullptr) {

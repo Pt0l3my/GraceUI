@@ -1328,7 +1328,18 @@ TEST_CASE("a refused change shows the space's own value again, or the default (D
 }
 
 TEST_CASE("a page of a later increment is absent: rail, Page Down, search, related links and open (§4.2.2, D173)") {
-  PageView view = loaded("graceui", "graceui.menu");
+  // No page of GraceUI's own is a later one since D472: Compatibility stands for one here.
+  const auto& own = test::space("graceui");
+  grace::protocol::SpacePages pages = test::decoded<grace::protocol::SpacePages>(own.pages);
+  for (grace::protocol::Page& page : pages.pages) {
+    if (page.id == "graceui.compatibility") {
+      page.increment = "0.6";
+    }
+  }
+  PageView view;
+  std::string why;
+  REQUIRE(view.load(pages, test::decoded<grace::protocol::SettingsDescription>(own.settings), why));
+  REQUIRE(view.open("graceui.menu"));
   view.set_increment("0.2");
   CHECK(view.present("graceui.hotkeys"));  // 0.2 since D206 (every hotkey listed)
   CHECK(view.present("graceui.browser"));  // 0.2
