@@ -403,10 +403,10 @@ ELDEN RING\Game\GraceUI\        beside eldenring.exe
   their own numbers (§2.9, §6.4) (D37). From GraceUI 1.0 its version is its own semantic version (D74).
 - **Integrity, not signatures.** The sizes and hashes catch a corrupt or half-copied folder. They are not a signature:
   whoever can write the game folder can replace `eldennet.dll` too. Release pages publish the files' hashes (D87).
-- **Loaded by whichever consumer asks first** (D70, D71). `graceui.dll`'s `DllMain` does nothing, and the C++ runtime is left out as the process ends (D470); the first
-  `GraceUI_RequestApi` starts the host. Any consumer may load it by its canonical path, and a player may list it as a
-  native in their own loader; both give the same module, and listing it alone starts nothing until a mod asks. A
-  second copy loaded from another folder idles (D72, invariant 18).
+- **Loaded by whichever consumer asks first** (D70, D71). `graceui.dll`'s `DllMain` does nothing, and the C++ runtime is
+  left out as the process ends (D470); the first `GraceUI_RequestApi` starts the host. Any consumer may load it by its
+  canonical path, and a player may list it as a native in their own loader; both give the same module, and listing it
+  alone starts nothing until a mod asks. A second copy loaded from another folder idles (D72, invariant 18).
 
 ### 2.8 Failure contract (what the player sees)
 
