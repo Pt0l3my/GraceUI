@@ -116,8 +116,8 @@ std::string ticket_of(WsClient& ws, std::uint32_t id) {
 }  // namespace
 
 TEST_CASE("a file a space gives: its ticket with the result, its bytes once, for this PC's page (D464)") {
+  Giver giver;  // before the fixture, whose space's thread uses it to the end
   Fixture f;
-  Giver giver;
   giver.file = roster(3 * 1024 * 1024 + 17);
   giver.attach(*f.demo);
   const std::unique_ptr<WsClient> ws = f.join();
@@ -153,8 +153,8 @@ TEST_CASE("a given file's ticket: none, two, unknown, expired, replaced, its ses
   Fixture::Options options;
   options.timings = fast_timings();
   options.timings.file_ticket = 600ms;
-  Fixture f(options);
   Giver giver;
+  Fixture f(options);
   giver.file = roster(4096);
   giver.attach(*f.demo);
   const std::unique_ptr<WsClient> ws = f.join();
@@ -195,9 +195,9 @@ TEST_CASE("a given file's ticket: none, two, unknown, expired, replaced, its ses
 }
 
 TEST_CASE("what a space may not give: a file to another command, under a bad name, empty, or with an error (D464)") {
-  Fixture f;
-  std::mutex mutex;
+  std::mutex mutex;  // these two before the fixture, whose space's thread uses them to the end
   std::vector<std::string> wrong;
+  Fixture f;
   f.demo->set_on_command([&](const SpaceEvent& event) {
     SpacePort& port = *f.demo->port;
     protocol::Result ok;
@@ -246,8 +246,8 @@ TEST_CASE("what a space may not give: a file to another command, under a bad nam
 TEST_CASE("a given file is this PC's alone: never a paired device's (D464)") {
   Fixture::Options options;
   options.network = {kHome};
-  Fixture f(std::move(options));  // moved: GCC 13 at -O3 misreads a copy of the address list (-Warray-bounds)
   Giver giver;
+  Fixture f(std::move(options));  // moved: GCC 13 at -O3 misreads a copy of the address list (-Warray-bounds)
   giver.file = roster(2048);
   giver.attach(*f.demo);
   const std::unique_ptr<WsClient> ws = f.join();
