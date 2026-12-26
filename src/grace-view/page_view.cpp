@@ -333,6 +333,26 @@ struct Cursor {
     }
   }
   float width(std::string_view t, TypeRole role) const { return measure(fonts, role, s, t); }
+  // Words blurred past reading: a bell of faint copies, close enough together to melt into one, wider than it is high as
+  // a line of words is, so that no letter's strokes show (D492). For words that say nothing: what is hidden is never drawn.
+  void blurred(std::string_view t, TypeRole role, float x, float y, Colour c) {
+    constexpr int kAcross = 4;  // copies each way
+    constexpr int kDown = 2;
+    const float apart = 1.1f * s;
+    for (int j = -kDown; j <= kDown; ++j) {
+      for (int i = -kAcross; i <= kAcross; ++i) {
+        const float across = static_cast<float>(i) / 2.4f;
+        const float down = static_cast<float>(j) / 1.4f;
+        const float share = std::exp(-0.5f * (across * across + down * down));
+        const std::size_t before = out.items.size();
+        text(t, role, x + static_cast<float>(i) * apart, y + static_cast<float>(j) * apart, width(t, role) + 1, c,
+             static_cast<std::uint8_t>(std::lround(28.0f * share)));
+        if (out.items.size() > before) {
+          out.items.back().text_width = 0;  // not among the page's words (D380)
+        }
+      }
+    }
+  }
   void focused(Rect r) {
     focus = r;
     focus_found = true;
@@ -3960,7 +3980,9 @@ std::string PageView::name_of(Scope scope, std::size_t index) const {
     return index == kTopLive    ? "top:live"
            : index == kTopQuick ? "top:quick"
            : index == kTopScope ? "top:scope"
-                                : "search";  // the top bar's (D252, D254)
+           : index == kTopBrowser ? "top:browser"
+           : index == kTopAddress ? "top:address"
+                                  : "search";  // the top bar's (D252, D254)
   }
   if (scope == Scope::rail) {
     if (index >= rail_.size()) {
@@ -4297,7 +4319,8 @@ Action PageView::pointer_body(const Pointer& in) {
       hit = hit_at(in.x, in.y);
     }
   }
-  if (quick_open_ && (hit == nullptr || hit->scope != Scope::top || hit->index < kTopQuick)) {
+  if (quick_open_ && (hit == nullptr || hit->scope != Scope::top ||
+                      (hit->index != kTopQuick && hit->index < kQuickRow - 1))) {
     quick_open_ = false;  // a press outside the Quick switches menu closes it, and does nothing else (D252)
     return {};
   }
@@ -4821,6 +4844,11 @@ std::vector<PageView::Element> PageView::frame() const {
       }
     } else if (stop == kTopQuick) {
       e.label = "Quick switches";
+    } else if (stop == kTopBrowser) {
+      e.label = "Open in browser";
+    } else if (stop == kTopAddress) {
+      e.label = "Browser address";
+      e.value = address_shown() ? browser_address_ : std::string("Hidden");
     }
     out.push_back(std::move(e));
   }
@@ -6409,6 +6437,10 @@ std::int64_t PageView::next_due() const noexcept {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
   }
+  if (address_until_ != 0) {
+    const std::int64_t at = address_until_ == kFromNextTick ? now_ms_ + kAddressMs : address_until_;
+    due = due == 0 ? at : std::min(due, at);
+  }
   for (const auto& [key, chosen] : changes_) {
     due = chosen.waiting > 0 ? due : due == 0 ? chosen.until : std::min(due, chosen.until);
   }
@@ -6539,6 +6571,12 @@ bool PageView::tick(std::int64_t now_ms) {
       ended = true;
     }
   }
+  if (address_until_ == kFromNextTick) {
+    address_until_ = now_ms_ + kAddressMs;
+  } else if (address_until_ != 0 && now_ms_ >= address_until_) {
+    address_until_ = 0;  // the browser view's address blurs again (D492)
+    ended = true;
+  }
   // What a page waited for a moment has not come (D431, D432, D443): it is drawn without it.
   for (std::int64_t* wait : {&tabs_due_, &sections_due_, &scope_due_, &list_due_}) {
     if (*wait == kFromNextTick) {
@@ -6630,6 +6668,12 @@ const protocol::Json* PageView::latest(std::string_view topic) const {
 
 std::vector<std::size_t> PageView::top_stops() const {
   std::vector<std::size_t> stops{kTopSearch};
+  if (!browser_address_.empty() && browser_room_ >= 1) {
+    stops.push_back(kTopBrowser);  // D492
+    if (browser_room_ >= 2) {
+      stops.push_back(kTopAddress);
+    }
+  }
   if (current().live.value_or(false)) {
     stops.push_back(kTopLive);
   }
@@ -7378,6 +7422,15 @@ Action PageView::input_body(const Input& in) {
         if (top_focus_ == kTopLive) {
           set_live_mode(live_mode_ == LiveMode::live ? LiveMode::every_5s
                         : live_mode_ == LiveMode::every_5s ? LiveMode::paused : LiveMode::live);
+          return {};
+        }
+        if (top_focus_ == kTopBrowser) {
+          Action open;
+          open.kind = Action::Kind::open_browser;
+          return open;
+        }
+        if (top_focus_ == kTopAddress) {
+          address_until_ = address_until_ != 0 ? 0 : now_ms_ != 0 ? now_ms_ + kAddressMs : kFromNextTick;
           return {};
         }
         if (top_focus_ == kTopQuick) {
@@ -8326,6 +8379,38 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           words += " \u00B7 " + std::to_string(held_new_) + " new";
         }
         pill("Updates: " + words, kTopLive, false);
+      }
+      // The browser view's button and address (D492), after the search, where the page's own pills leave them room.
+      if (!browser_address_.empty()) {
+        const float pad = std::round(12 * s);
+        const float ty = search.y + std::round((search.h - line_height(TypeRole::ui_sm, s)) / 2);
+        const float button_w = c.width(kOpenBrowser, TypeRole::ui_sm) + 2 * pad;
+        const float address_w = std::max(c.width(browser_address_, TypeRole::ui_sm), c.width(kBlurred, TypeRole::ui_sm)) +
+                                2 * pad;
+        const Rect button{search.x + search.w + pad, search.y, button_w, search.h};
+        const Rect address{button.x + button.w + std::round(8 * s), search.y, address_w, search.h};
+        browser_room_ = address.x + address.w <= right ? 2 : button.x + button.w <= right ? 1 : 0;
+        if (browser_room_ >= 1) {
+          c.fill(button, Colour::ground_well, std::round(tokens::radius::control * s));
+          c.text(kOpenBrowser, TypeRole::ui_sm, button.x + pad, ty, button_w, Colour::ink_body);
+          hit(button, Scope::top, kTopBrowser);
+          if (scope_ == Scope::top && top_focus_ == kTopBrowser) {
+            c.focused(button);
+          }
+        }
+        if (browser_room_ >= 2) {
+          c.fill(address, Colour::ground_well, std::round(tokens::radius::control * s));
+          if (address_shown()) {
+            c.text(browser_address_, TypeRole::ui_sm, address.x + pad, ty, address_w, Colour::ink_body);
+          } else {
+            c.blurred(kBlurred, TypeRole::ui_sm, address.x + std::round((address_w - c.width(kBlurred, TypeRole::ui_sm)) / 2),
+                      ty, Colour::ink_body);
+          }
+          hit(address, Scope::top, kTopAddress);
+          if (scope_ == Scope::top && top_focus_ == kTopAddress) {
+            c.focused(address);
+          }
+        }
       }
     }
     c.line(page_x, bar_h, page_w, Colour::rule);
@@ -12767,7 +12852,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     } else if (scope_ == Scope::rail) {
       hints = "↑ ↓  Move    Enter  Open    →  Page    Esc  Close";
     } else if (scope_ == Scope::top) {
-      hints = top_focus_ == kTopLive || top_focus_ == kTopScope
+      hints = top_focus_ == kTopBrowser   ? "Enter  Open    ← →  Move    ↓  Page    Esc  Back"
+              : top_focus_ == kTopAddress ? (address_shown() ? "Enter  Hide    ← →  Move    ↓  Page    Esc  Back"
+                                                             : "Enter  Show    ← →  Move    ↓  Page    Esc  Back")
+              : top_focus_ == kTopLive || top_focus_ == kTopScope
                                         ? "Enter  Change    ← →  Move    ↓  Page    Esc  Back"
               : top_focus_ == kTopQuick ? "Enter  Open    ← →  Move    ↓  Page    Esc  Back"
               : top_stops().size() > 1  ? "Enter  Search    →  Next    ↓  Page    Esc  Back"

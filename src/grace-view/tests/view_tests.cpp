@@ -9928,3 +9928,117 @@ TEST_CASE("a form's field shows its example while it is empty, and never sends i
   type(view, "Orla");
   CHECK_FALSE(draws(view, "Ada Wickward"));
 }
+
+TEST_CASE("the top bar opens the browser view, its address blurred until it is asked for, and for a minute (D492)") {
+  constexpr const char* kAddress = "127.0.0.1:8642";
+  PageView view = loaded("demo", "demo.overview");
+  view.tick(1000);
+  CHECK_FALSE(shows(laid_out(view), "Open in browser"));  // not served: neither
+  view.set_browser(kAddress);
+  std::string dump = laid_out(view);
+  CHECK(shows(dump, "Open in browser"));
+  CHECK(dump.find("8642") == std::string::npos);  // blurred, nothing of it is drawn: what is blurred are words of its own
+  CHECK(dump.find("127.") == std::string::npos);
+  CHECK_FALSE(view.address_shown());
+  const auto value_of = [&](std::string_view name) {
+    for (const PageView::Element& e : view.frame()) {
+      if (e.name == name) {
+        return e.label + ": " + e.value;
+      }
+    }
+    return std::string("none");
+  };
+  CHECK(value_of("top:address") == "Browser address: Hidden");
+  // By the keys: after the search, the button, then the address.
+  press(view, Key::search);
+  view.edit(EditInput{EditKey::escape});
+  REQUIRE(view.focused() == "search");
+  press(view, Key::right);
+  REQUIRE(view.focused() == "top:browser");
+  laid_out(view);
+  CHECK(view.footer() == "Enter  Open    ← →  Move    ↓  Page    Esc  Back");
+  CHECK(press(view, Key::activate).kind == Action::Kind::open_browser);
+  press(view, Key::right);
+  REQUIRE(view.focused() == "top:address");
+  laid_out(view);
+  CHECK(view.footer() == "Enter  Show    ← →  Move    ↓  Page    Esc  Back");
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  CHECK(view.address_shown());
+  CHECK(shows(laid_out(view), kAddress));
+  CHECK(view.footer() == "Enter  Hide    ← →  Move    ↓  Page    Esc  Back");
+  CHECK(value_of("top:address") == std::string("Browser address: ") + kAddress);
+  // A minute, and it blurs again; the host is told when, once nothing else is waited for.
+  CHECK(view.timed());
+  view.tick(5000);
+  CHECK(view.next_due() == 1000 + PageView::kAddressMs);
+  view.tick(1000 + PageView::kAddressMs - 1);
+  CHECK(view.address_shown());
+  CHECK(view.tick(1000 + PageView::kAddressMs));
+  CHECK_FALSE(view.address_shown());
+  CHECK(laid_out(view).find("8642") == std::string::npos);
+  // By the pointer: a press shows it, a second one hides it; the menu's closing hides it.
+  const Rect at = view.bounds_of("top:address").row;
+  REQUIRE(at.w > 0);
+  const auto click = [&](const Rect& r) { return view.pointer(Pointer{Pointer::Kind::press, r.x + 5, r.y + 5}); };
+  click(at);
+  CHECK(shows(laid_out(view), kAddress));
+  click(at);
+  CHECK(laid_out(view).find("8642") == std::string::npos);
+  click(at);
+  CHECK(view.address_shown());
+  view.hide_address();
+  CHECK(laid_out(view).find("8642") == std::string::npos);
+  // Another port: hidden again. No longer served: neither, and the focus goes back to the search.
+  click(at);
+  view.set_browser("127.0.0.1:9000");
+  CHECK_FALSE(view.address_shown());
+  const Rect button = view.bounds_of("top:browser").row;
+  CHECK(click(button).kind == Action::Kind::open_browser);
+  view.set_browser("");
+  CHECK_FALSE(shows(laid_out(view), "Open in browser"));
+  press(view, Key::right);
+  CHECK(view.focused() != "top:browser");
+}
+
+TEST_CASE("the top bar's browser button gives way where the bar is short, the address first (D492)") {
+  PageView view = loaded("demo", "demo.overview");
+  view.set_browser("127.0.0.1:8642");
+  int most = 0;
+  bool alone = false;
+  bool wide = false;
+  for (float w = 640; w <= 1920; w += 40) {
+    DisplayList list;
+    view.layout(Viewport{w, w * 9 / 16, 1.0f}, test::fonts(), list);
+    const Rect button = view.bounds_of("top:browser").row;
+    const Rect address = view.bounds_of("top:address").row;
+    const int here = (button.w > 0 ? 1 : 0) + (address.w > 0 ? 1 : 0);
+    CAPTURE(w);
+    if (w > 1100 && !wide) {
+      wide = true;  // the rail opens out from here, and the bar is shorter for it (§3.13)
+      most = 0;
+    }
+    CHECK(here >= most);  // never fewer in a wider bar
+    CHECK((address.w <= 0 || button.w > 0));
+    const Rect updates = view.bounds_of("top:live").row;
+    REQUIRE(updates.w > 0);
+    CHECK((button.w <= 0 || button.x + button.w <= updates.x));
+    CHECK((address.w <= 0 || address.x + address.w <= updates.x));
+    alone = alone || here == 1;
+    most = here;
+  }
+  CHECK(alone);
+  CHECK(most == 2);
+}
+
+TEST_CASE("a press on the browser button while Quick switches is open closes the switches alone (D252, D492)") {
+  PageView view = loaded("demo", "demo.overview");
+  view.set_browser("127.0.0.1:8642");
+  laid_out(view);
+  press(view, Key::quick);
+  REQUIRE(view.quick_open());
+  laid_out(view);
+  const Rect button = view.bounds_of("top:browser").row;
+  REQUIRE(button.w > 0);
+  CHECK(view.pointer(Pointer{Pointer::Kind::press, button.x + 5, button.y + 5}).kind == Action::Kind::none);
+  CHECK_FALSE(view.quick_open());
+}

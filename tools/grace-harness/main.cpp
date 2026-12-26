@@ -6030,6 +6030,164 @@ void post_mouse(HWND window, UINT message, float x, float y, WPARAM wparam = 0) 
   PostMessageW(window, message, wparam, MAKELPARAM(static_cast<int>(x), static_cast<int>(y)));
 }
 
+// ---- The top bar's Open in browser (D492): Windows is given the browser view's own address and no other, at a press; the
+// address beside the button is blurred, shown at a press and blurred again at the next, or as the menu closes. Under
+// Wine alone the player's browser is this program for the scenario's length: it writes down what it was asked to open.
+int opened_as_browser(const wchar_t* file, const wchar_t* address) {
+  const HANDLE out = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (out == INVALID_HANDLE_VALUE) {
+    return 1;
+  }
+  char text[256] = {};
+  const int length = WideCharToMultiByte(CP_UTF8, 0, address, -1, text, sizeof text, nullptr, nullptr);
+  DWORD wrote = 0;
+  WriteFile(out, text, length > 0 ? static_cast<DWORD>(length - 1) : 0, &wrote, nullptr);
+  CloseHandle(out);
+  return 0;
+}
+
+bool under_wine() {
+  const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+}
+
+constexpr wchar_t kHttpCommand[] = L"Software\\Classes\\http\\shell\\open\\command";
+
+void run_open_browser(const std::wstring& dll) {
+  namespace io = grace::serve::iotest;
+  if (!under_wine()) {
+    std::printf("-- not under Wine: the player's own browser is not opened by a test\n");
+    return;
+  }
+  const std::wstring asked = folder_of_this_program() + L"opened-address.txt";
+  DeleteFileW(asked.c_str());
+  const std::wstring command = L"\"" + this_program() + L"\" --opened-as-browser \"" + asked + L"\" \"%1\"";
+  // Wine reads the machine's own entry, not a user's over it: this one is the test prefix's, and is put back at the end.
+  wchar_t before[1024] = {};
+  DWORD before_size = sizeof before - sizeof(wchar_t);
+  const bool had = RegGetValueW(HKEY_LOCAL_MACHINE, kHttpCommand, nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                                nullptr, before, &before_size) == ERROR_SUCCESS;
+  const auto browser_is = [](const std::wstring& with, DWORD type) {
+    HKEY key = nullptr;
+    const bool set =
+        RegCreateKeyExW(HKEY_LOCAL_MACHINE, kHttpCommand, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS &&
+        RegSetValueExW(key, nullptr, 0, type, reinterpret_cast<const BYTE*>(with.c_str()),
+                       static_cast<DWORD>((with.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+    if (key != nullptr) {
+      RegCloseKey(key);
+    }
+    return set;
+  };
+  const bool stands_in = browser_is(command, REG_SZ);
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", L"free");
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  // Not served yet, with no mod's space that asks for a browser: neither the button nor the address.
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  const bool early = menu_bounds(grace, "top:browser").found || menu_bounds(grace, "top:address").found;
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  GraceUiSpaceDesc desc{};
+  desc.size = sizeof desc;
+  desc.views = GRACEUI_VIEW_GAME | GRACEUI_VIEW_BROWSER;
+  desc.version = GRACEUI_VERSION_PACK(1, 0, 0);
+  desc.pages = space.pages.data();
+  desc.pages_length = space.pages.size();
+  desc.settings = space.settings.data();
+  desc.settings_length = space.settings.size();
+  desc.increment = "0.2";
+  desc.increment_length = 3;
+  const GraceUiStatus registered = table->register_pages(demo.answer.consumer, &desc);
+  GraceUiTestServer server = grace.server();
+  for (int i = 0; i < 150 && server.running == 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
+    server = grace.server();
+  }
+  const std::string shown = "127.0.0.1:" + std::to_string(server.port);
+  const auto until = [&](const auto& done) {
+    for (int i = 0; i < 200 && !done(); ++i) {
+      frames(game, 1);
+      Sleep(10);
+    }
+    return done();
+  };
+  const auto click = [&](const char* name) {
+    const MenuBounds at = menu_bounds(grace, name);
+    if (!at.found) {
+      return false;
+    }
+    const float x = at.row[0] + at.row[2] / 2;
+    const float y = at.row[1] + at.row[3] / 2;
+    post_mouse(window, WM_MOUSEMOVE, x, y);
+    post_mouse(window, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+    post_mouse(window, WM_LBUTTONUP, x, y);
+    return true;
+  };
+  press(window, VK_F5, kScanF5);
+  const bool there = until([&] { return menu_bounds(grace, "top:browser").found && menu_bounds(grace, "top:address").found; });
+  const bool words = grace.menu_shows("Open in browser") != 0;
+  const bool hidden = grace.menu_shows(shown.c_str()) == 0;
+  frames(game, 30);
+  const Frame blurred = game.frame_and_read(kInputColour, PresentWith::present);
+  save_shot(blurred, "menu-browser-blurred-1920x1080.bmp");
+  check(!early && registered == GRACEUI_OK && server.running == 1 && there && words && hidden,
+        "open browser: the button",
+        "before the browser view is served %s; served on port %u, the top bar %s Open in browser and the address, which "
+        "is %s",
+        early ? "IT IS THERE" : "neither is there", server.port, there && words ? "has" : "LACKS",
+        hidden ? "blurred" : "SHOWN");
+
+  // The address: shown at a press, blurred at the next, shown again, and blurred as the menu closes.
+  click("top:address");
+  const bool shows = until([&] { return grace.menu_shows(shown.c_str()) != 0; });
+  frames(game, 5);
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-browser-shown-1920x1080.bmp");
+  click("top:address");
+  const bool blurs = until([&] { return grace.menu_shows(shown.c_str()) == 0; });
+  click("top:address");
+  const bool again = until([&] { return grace.menu_shows(shown.c_str()) != 0; });
+  press(window, VK_F5, kScanF5);
+  until([&] { return grace.menu().open == 0; });
+  press(window, VK_F5, kScanF5);
+  until([&] { return grace.menu().open == 1 && menu_bounds(grace, "top:address").found; });
+  frames(game, 5);
+  const bool closed_hides = grace.menu_shows(shown.c_str()) == 0;
+  check(shows && blurs && again && closed_hides, "open browser: the address",
+        "%s at a press, %s at the next, %s at a third, and after the menu closed and opened %s", shows ? "shown" : "NOT SHOWN",
+        blurs ? "blurred" : "STILL SHOWN", again ? "shown" : "NOT SHOWN", closed_hides ? "blurred" : "STILL SHOWN");
+
+  // The button: Windows is asked to open the view's own address, whole and alone, and the log says so without it.
+  const bool pressed = click("top:browser");
+  std::string opened;
+  until([&] {
+    const std::vector<unsigned char> bytes = read_file(asked);
+    opened.assign(bytes.begin(), bytes.end());
+    return !opened.empty();
+  });
+  const std::string wanted = "http://" + shown + "/";
+  const bool logged = grace.logged("the browser view was opened in the player's browser");
+  const bool private_log = !grace.logged(shown.c_str());
+  check(stands_in && pressed && opened == wanted && logged && private_log, "open browser: opened",
+        "the button %s, and Windows was asked for %s (%s); the log %s, %s", pressed ? "pressed" : "NOT FOUND",
+        opened == wanted ? "the view's own address" : "ANOTHER", opened.empty() ? "nothing" : "with its port",
+        logged ? "says so" : "DOES NOT SAY SO", private_log ? "without the address" : "WITH THE ADDRESS");
+  browser_is(had ? std::wstring(before) : std::wstring(), REG_EXPAND_SZ);
+  DeleteFileW(asked.c_str());
+  SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
+  grace.print_log();
+}
+
 // ---- The in-game map (D301 to D304, G26): the demo space's isle, its revision published once the menu watches it,
 // composed from the mod's tiles into one texture of GraceUI's own, uploaded once a revision and drawn on its relief
 // (D305); reopened with no upload; moved, zoomed and turned with keys, tilted with the right button; a new revision
@@ -17976,6 +18134,9 @@ void run_examples(const std::wstring& dll, bool notice_first) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 4 && std::wcscmp(argv[1], L"--opened-as-browser") == 0) {
+    return opened_as_browser(argv[2], argv[3]);  // Windows started it for an address (the open-browser scenario, D492)
+  }
   std::wstring dll = folder_of_this_program() + L"graceui.dll";
   std::wstring scenario;
   bool heap_guard = false;
@@ -18216,6 +18377,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"deck-kept") {
     std::printf("-- scenario: a run that kept settings asks nothing (D289)\n");
     run_deck_kept(dll);
+  } else if (scenario == L"open-browser") {
+    std::printf("-- scenario: the menu's Open in browser, and the address beside it (D492)\n");
+    run_open_browser(dll);
   } else if (scenario == L"free-port") {
     std::printf("-- scenario: a test build's free port for the browser view (D234)\n");
     run_free_port(dll);
@@ -18357,6 +18521,7 @@ int wmain(int argc, wchar_t** argv) {
       run(L"anti-cheat-recheck-refused", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());
       run(L"pairing", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // G9: the app's page
       run(L"free-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D234
+      run(L"open-browser", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D492
       run(L"held-port", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D403
       run(L"held-port-changed", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D405
       run(L"serve-only", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D408

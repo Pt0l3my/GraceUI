@@ -3775,3 +3775,14 @@ it.
   rounding of either: they move together. `room` round the block has to be 0.29 of the text's size (0.16 and the eighth).
 - **The edge fades with the words**: multiply its 0.8 by the block's alpha, as you do the shadow's.
 - The words at the foot of the screen may use the same tables; the owner has asked for the words over heads alone.
+
+## 217. Open in browser at the top of the menu (2026-12-26, D492; 0.2.181)
+
+The owner's wish. GraceUI's alone: nothing to change in your code.
+
+- **For the player**: while the browser view is served, the top bar in game has Open in browser after the search, and the
+  address beside it, blurred. A press on the address shows it for a minute; another press, or the menu closing, blurs it.
+- **For your guides**: where they tell how to reach the pages in a browser, name the button first: "press F5, then Open in
+  browser at the top". The address and `eldennet-dashboard.exe` stay as they are.
+- **For your picture tests**: pages drawn by `grace-dev` have no address, so they look as before. In the stand-in game the
+  bar has two pills more on a page 1920 wide.
