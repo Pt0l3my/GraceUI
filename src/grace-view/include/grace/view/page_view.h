@@ -673,6 +673,11 @@ class PageView {
   std::vector<std::string> names_of(Scope scope) const;
   Action slide(float x);
   std::size_t rail_index_of_page() const;
+  struct LinkTo {
+    const protocol::Page* page = nullptr;
+    std::string_view space;  // empty for this space's own
+  };
+  LinkTo link_to(std::string_view link) const;  // a Related link's page (D497)
   void focus_first_control();
   bool tabbed() const;                                       // its tabs shown: two or more, on no flow (D423)
   bool folds(const protocol::PageSection& section) const;    // a section with a mark to fold it by (D422)

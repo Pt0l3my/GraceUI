@@ -176,6 +176,7 @@ text    ink.mute     1096,1153  418x20   clip1 glyphs 50 "The lantern at a glanc
 segment gold         1826,1142   11x0    w2 clip1 v
 segment gold         1834,1138    4x4    w2 clip1 v
 segment gold         1834,1142    4x4    r1 w2 clip1 ^
+fill    edge         1914,  49    3x833  r2 clip1
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1

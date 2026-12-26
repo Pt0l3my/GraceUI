@@ -1534,6 +1534,24 @@ bool PageView::present(std::string_view page_id) const {
   return true;
 }
 
+// The page a Related link leads to: one of this space's by its id, another space's by "<space>/<page>" (D497), and none
+// where the menu does not have it, which is then not offered (invariant 2), as in the browser.
+PageView::LinkTo PageView::link_to(std::string_view link) const {
+  const std::size_t slash = link.rfind('/');
+  const std::string_view space = slash == std::string_view::npos ? std::string_view{} : link.substr(0, slash);
+  const std::string_view id = slash == std::string_view::npos ? link : link.substr(slash + 1);
+  const PageView* view = space.empty() || space == pages_->space ? this : nullptr;
+  for (std::size_t i = 0; view == nullptr && i < search_others_.size(); ++i) {
+    view = search_others_[i].id == space ? search_others_[i].view : nullptr;
+  }
+  if (view == nullptr || !view->present(id)) {
+    return {};
+  }
+  const auto& pages = view->pages_->pages;
+  const auto to = std::find_if(pages.begin(), pages.end(), [&](const protocol::Page& p) { return p.id == id; });
+  return to == pages.end() ? LinkTo{} : LinkTo{&*to, view == this ? std::string_view{} : space};
+}
+
 bool PageView::has_page(std::string_view page_id) const {
   return std::any_of(pages_->pages.begin(), pages_->pages.end(),
                      [&](const protocol::Page& page) { return page.id == page_id; });
@@ -3877,7 +3895,7 @@ void PageView::build_stops() {
     focus_.push_back({FocusKind::flow, tab_ + 1 >= page.tabs->size() ? "done" : "next", 2});
   }
   for (std::size_t r = 0; relates() && r < page.related.size(); ++r) {
-    if (!present(page.related[r])) {
+    if (link_to(page.related[r]).page == nullptr) {
       continue;
     }
     focus_.push_back({FocusKind::related, page.related[r], r});
@@ -4233,8 +4251,8 @@ Action PageView::slide(float x) {
   return set(*s, now);
 }
 
-// A press on a scroll bar (D495): its own, whatever lies under it, and neither the focus nor an open field is touched, as
-// with the wheel.
+// A press on a scroll bar (D495): its own, whatever lies under it, and neither the focus nor an open field is touched,
+// as with the wheel.
 bool PageView::take_bar(const Pointer& in) {
   if (in.button != 0) {
     return false;
@@ -4987,6 +5005,9 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
 
 void PageView::set_search_others(std::vector<SearchOther> others) {
   search_others_ = std::move(others);
+  if (!pages_->pages.empty()) {
+    rebuild();  // a Related link to another space's page comes and goes with that space (D497)
+  }
   if (edit_.kind == EditKind::search) {
     edited();  // results open while the spaces change: found again
   }
@@ -7852,7 +7873,17 @@ Action PageView::input_body(const Input& in) {
           if (f.kind == FocusKind::shortcut && current().flow) {
             return {};  // its home would lead out of the flow (D422)
           }
-          const std::string target = f.kind == FocusKind::related ? f.id : settings_[f.index].home;
+          std::string target = f.kind == FocusKind::related ? f.id : settings_[f.index].home;
+          if (f.kind == FocusKind::related) {
+            const LinkTo to = link_to(f.id);
+            if (to.page == nullptr) {
+              return {};  // gone since
+            }
+            if (!to.space.empty()) {
+              return follow(RailLink{to.page->name, std::string(to.space), to.page->id});  // the host opens it (D497)
+            }
+            target = to.page->id;
+          }
           for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
             if (pages_->pages[p].id == target && present(target)) {
               Action action = open_index(p, Scope::page);
@@ -7862,7 +7893,7 @@ Action PageView::input_body(const Input& in) {
               return action;
             }
           }
-          return {};  // another space's page: the host follows a "<space>/<page>" link
+          return {};
         }
       }
       return {};
@@ -8036,18 +8067,19 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     // A scroll bar's thumb (D495): thin and still at rest (invariant 14), wider and brighter under the pointer or held.
     // Its lane is the bar's to press, and a finger's width.
-    const auto draw_scroll = [&](ScrollBar& bar, Held which, const Rect& lane, float top, float room, float seen, float whole,
-                              float scrolled) {
+    const auto draw_scroll = [&](ScrollBar& bar, Held which, const Rect& lane, float top, float room, float seen,
+                                 float whole, float scrolled) {
       bar.lane = lane;
       bar.thumb = std::max(std::round(24 * s), std::round(room * seen / whole));
       bar.top = top;
       bar.run = room - bar.thumb;
       bar.most = whole - seen;
-      const bool over = held_bar_ == which || (held_bar_ == Held::none && drag_.empty() && pointer_in_ &&
-                                               pointer_x_ >= lane.x && pointer_x_ < lane.right() && pointer_y_ >= lane.y &&
-                                               pointer_y_ < lane.bottom());
+      const bool under = pointer_in_ && pointer_x_ >= lane.x && pointer_x_ < lane.right() && pointer_y_ >= lane.y &&
+                         pointer_y_ < lane.bottom();
+      const bool over = held_bar_ == which || (held_bar_ == Held::none && drag_.empty() && under);
       const float thick = std::round((over ? 7 : 3) * s);
-      c.fill(Rect{lane.right() - std::round(3 * s) - thick, std::round(top + bar.run * scrolled / bar.most), thick, bar.thumb},
+      const float down = std::round(top + bar.run * scrolled / bar.most);
+      c.fill(Rect{lane.right() - std::round(3 * s) - thick, down, thick, bar.thumb},
              over ? Colour::gold : Colour::edge, thick / 2);
     };
     const auto focus_index = [&](FocusKind kind, std::string_view id) {
@@ -9048,8 +9080,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (master_over_) {
         // Where the frame is in the list, at its right edge.
         const float lane = std::round(16 * s);
-        draw_scroll(master_bar_, Held::master, Rect{x0 + mw - lane, rows_y, lane, view_h}, rows_y + std::round(4 * s),
-                 view_h - std::round(8 * s), view_h, rows_h, master_scroll_);
+        draw_scroll(master_bar_, Held::master, Rect{x0 + mw - lane, rows_y, lane, view_h},
+                    rows_y + std::round(4 * s), view_h - std::round(8 * s), view_h, rows_h, master_scroll_);
         c.clip = 1;
         my = rows_y + view_h - tail;
       }
@@ -12701,7 +12733,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     // The Related card at the foot.
     if (relates() &&
-        std::any_of(page.related.begin(), page.related.end(), [&](const std::string& id) { return present(id); })) {
+        std::any_of(page.related.begin(), page.related.end(),
+                    [&](const std::string& id) { return link_to(id).page != nullptr; })) {
       const float top = y;
       const std::size_t card_at = out.items.size();
       y += std::round(16 * s);
@@ -12711,15 +12744,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // line of them as tall as its tallest (D380, D419).
       struct Link {
         std::string_view id;
-        std::string_view name;  // another space's page: its id alone, which the host follows
+        std::string_view name;
         std::string_view description;
       };
       std::vector<Link> links;
       for (const std::string& id : page.related) {
-        if (present(id)) {
-          const auto to = std::find_if(pages_->pages.begin(), pages_->pages.end(),
-                                       [&](const protocol::Page& p) { return p.id == id; });
-          links.push_back(to == pages_->pages.end() ? Link{id, id, {}} : Link{id, to->name, to->description});
+        if (const LinkTo to = link_to(id); to.page != nullptr) {
+          links.push_back({id, to.page->name, to.page->description});
         }
       }
       const float row_w = content_w - 2 * card_pad;
@@ -12783,8 +12814,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float lane = std::round(16 * s);
       c.clip = 1;
       draw_scroll(page_bar_, Held::page, Rect{page_area.right() - lane, page_area.y, lane, page_area.h},
-               page_area.y + std::round(4 * s), page_area.h - std::round(8 * s), page_area.h, page_area.h + most,
-               std::min(scroll_, most));
+                  page_area.y + std::round(4 * s), page_area.h - std::round(8 * s), page_area.h, page_area.h + most,
+                  std::min(scroll_, most));
     } else {
       page_bar_ = {};
     }

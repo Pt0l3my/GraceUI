@@ -2819,6 +2819,141 @@ TEST_CASE("another row's detail is read from its top, and the list stays in sigh
   CHECK(view.bounds_of("item:lantern.lamps/lamp-1").row.y == doctest::Approx(row.row.y));  // under the pointer still
 }
 
+// The bar at the page's right edge (D495): the last fill whose right edge is within 8 of the display's.
+const Item* page_bar(const DisplayList& list, float right) {
+  const Item* found = nullptr;
+  for (const Item& item : list.items) {
+    if (item.shape == Shape::fill && item.rect.w < 12 && item.rect.right() > right - 8 && item.rect.right() < right) {
+      found = &item;
+    }
+  }
+  return found;
+}
+
+TEST_CASE("the page's scroll bar is dragged, and a press beside its thumb goes there (D495)") {
+  PageView view = loaded("graceui", "graceui.menu");
+  const Viewport small{1280, 800, 1.5f};
+  DisplayList list;
+  const auto at = [&](Pointer::Kind kind, float x, float y) {
+    const Action done = view.pointer(Pointer{kind, x, y});
+    view.layout(small, test::fonts(), list);
+    CHECK(done.kind == Action::Kind::none);
+  };
+  view.layout(small, test::fonts(), list);
+  const Item* bar = page_bar(list, 1280);
+  REQUIRE(bar != nullptr);
+  const Rect rest = bar->rect;
+  CHECK(bar->colour == grace::tokens::Colour::edge);
+  const std::string focused = view.focused();
+  // Under the pointer it is wider and brighter, and nothing has moved.
+  at(Pointer::Kind::move, 1276, rest.y + 20);
+  bar = page_bar(list, 1280);
+  REQUIRE(bar != nullptr);
+  CHECK(bar->colour == grace::tokens::Colour::gold);
+  CHECK(bar->rect.w > rest.w);
+  CHECK(view.scroll() == 0);
+  // Held by its thumb: it stays under the pointer wherever that goes, off the bar too, and held at the ends.
+  at(Pointer::Kind::press, 1276, rest.y + 20);
+  CHECK(view.scroll() == 0);
+  at(Pointer::Kind::move, 700, rest.y + 60);
+  const float part = view.scroll();
+  CHECK(part > 0);
+  bar = page_bar(list, 1280);
+  REQUIRE(bar != nullptr);
+  CHECK(std::abs(bar->rect.y - (rest.y + 40)) <= 1);
+  CHECK(bar->colour == grace::tokens::Colour::gold);
+  at(Pointer::Kind::move, 700, 5000);
+  const float end = view.scroll();
+  CHECK(end > part);
+  view.layout(small, test::fonts(), list);
+  CHECK(view.scroll() == end);  // no further than the wheel's own end
+  at(Pointer::Kind::move, 700, rest.y + 60);
+  CHECK(view.scroll() == part);
+  at(Pointer::Kind::move, 700, -5000);
+  CHECK(view.scroll() == 0);
+  at(Pointer::Kind::move, 700, rest.y + 60);
+  // Let go: the pointer is the page's again.
+  at(Pointer::Kind::release, 700, rest.y + 60);
+  at(Pointer::Kind::move, 700, rest.y + 300);
+  CHECK(view.scroll() == part);
+  bar = page_bar(list, 1280);
+  REQUIRE(bar != nullptr);
+  CHECK(bar->colour == grace::tokens::Colour::edge);
+  // Beside the thumb: its middle comes under the pointer, and a drag goes on from there.
+  const float middle = rest.y + 40 + rest.h + 30;
+  at(Pointer::Kind::press, 1270, middle);
+  bar = page_bar(list, 1280);
+  REQUIRE(bar != nullptr);
+  CHECK(std::abs(bar->rect.y + bar->rect.h / 2 - middle) <= 1);
+  const float there = view.scroll();
+  at(Pointer::Kind::move, 1270, middle - 30);
+  CHECK(view.scroll() < there);
+  // The pointer gone (another window in front, the menu closed): let go.
+  at(Pointer::Kind::leave, 0, 0);
+  const float left = view.scroll();
+  at(Pointer::Kind::move, 1270, middle);
+  CHECK(view.scroll() == left);
+  // The right button is no hold, the focus has not moved, and the end by the wheel is the bar's.
+  view.pointer(Pointer{Pointer::Kind::press, 1276, rest.y + 20, 0, 1});
+  view.layout(small, test::fonts(), list);
+  CHECK(view.scroll() == left);
+  CHECK(view.focused() == focused);
+  view.pointer(Pointer{Pointer::Kind::wheel, 700, 400, -500});
+  view.layout(small, test::fonts(), list);
+  view.layout(small, test::fonts(), list);
+  CHECK(view.scroll() == end);
+  // A key brings the focus back into sight, as after the wheel.
+  press(view, Key::down);
+  view.layout(small, test::fonts(), list);
+  CHECK(view.bounds_of(view.focused()).row.w > 0);
+}
+
+TEST_CASE("a page that fits has no scroll bar, and a press at its right edge is the page's (D495)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  DisplayList list;
+  view.layout(Viewport{2560, 4000, 1.0f}, test::fonts(), list);
+  CHECK(page_bar(list, 2560) == nullptr);
+  view.pointer(Pointer{Pointer::Kind::press, 2554, 2000});
+  view.pointer(Pointer{Pointer::Kind::move, 2554, 3000});
+  view.layout(Viewport{2560, 4000, 1.0f}, test::fonts(), list);
+  CHECK(view.scroll() == 0);
+}
+
+TEST_CASE("a long list's own scroll bar is dragged from its first row to its last, and the page stays (D495)") {
+  PageView view = loaded("demo", "demo.lamps");
+  view.set_topic("lantern.lamps", many_lamps(500));
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  const PageView::Bounds row = view.bounds_of("item:lantern.lamps/lamp-1");
+  REQUIRE(row.row.w > 0);
+  const float tab_y = view.bounds_of("tab:lamp").row.y;
+  const float x = row.row.right() - 4;  // the bar's lane is at the list's right edge, over its rows
+  const Item* bar = nullptr;
+  for (const Item& item : list.items) {
+    if (item.shape == Shape::fill && item.rect.w < 6 && item.rect.h >= 20 && std::abs(item.rect.right() - x) < 24 &&
+        item.colour == grace::tokens::Colour::edge) {
+      bar = &item;
+    }
+  }
+  REQUIRE(bar != nullptr);
+  const float thumb_x = bar->rect.x + 1;
+  const std::string chosen = view.chosen();
+  view.pointer(Pointer{Pointer::Kind::press, thumb_x, bar->rect.y + 4});
+  view.pointer(Pointer{Pointer::Kind::move, thumb_x - 40, 5000});
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(text_item(list, "Lamp 499") != nullptr);
+  CHECK(view.bounds_of("tab:lamp").row.y == tab_y);
+  CHECK(view.scroll() == 0);
+  CHECK(view.chosen() == chosen);
+  view.pointer(Pointer{Pointer::Kind::move, thumb_x, -5000});
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(text_item(list, "Lamp 0") != nullptr);
+  CHECK(text_item(list, "Lamp 499") == nullptr);
+  view.pointer(Pointer{Pointer::Kind::release, thumb_x, 400});
+  view.pointer(Pointer{Pointer::Kind::press, row.row.x + 10, row.row.y + 10});  // a row takes a click as before
+  CHECK(view.chosen() == "lamp-1");
+}
+
 TEST_CASE("↑ and ↓ read past a long table whose rows are no stops, and nothing out of sight is pressed (D383)") {
   PageView view = loaded("demo", "demo.keepers");
   Json keepers = kKeepers;
@@ -3716,6 +3851,56 @@ TEST_CASE("search across spaces in game: another space's settings found, named b
   for (std::size_t i = 1; i < both.size(); ++i) {
     CHECK((both[i - 1].rank < both[i].rank || both[i - 1].label <= both[i].label));
   }
+}
+
+TEST_CASE("a Related link to another space's page has that page's name, and following it switches (D497)") {
+  const auto& s = test::space("demo");
+  Json pages = Json::parse(s.pages);
+  for (Json& p : pages["pages"]) {
+    if (p["id"] == "demo.overview") {
+      p["related"] = Json::array({"graceui/graceui.menu", "demo/demo.setup", "graceui/graceui.nowhere", "gone/gone.page"});
+    }
+  }
+  PageView demo;
+  std::string why;
+  REQUIRE(demo.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                    test::decoded<grace::protocol::SettingsDescription>(s.settings), why));
+  REQUIRE(demo.open("demo.overview"));
+  PageView own = loaded("graceui", "graceui.menu");
+  DisplayList list;
+  // GraceUI not known yet: its page is not offered, and its id shows nowhere (invariant 2).
+  demo.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), list);
+  CHECK(list.dump().find("graceui.") == std::string::npos);
+  CHECK_FALSE(move_to(demo, "related:graceui/graceui.menu"));
+  demo.set_search_others({{"graceui", "GraceUI", &own}});
+  demo.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), list);
+  CHECK(list.dump().find("graceui.") == std::string::npos);
+  CHECK(list.dump().find("gone") == std::string::npos);
+  for (const std::string& stop : {"related:graceui/graceui.nowhere", "related:gone/gone.page"}) {
+    REQUIRE(demo.open("demo.overview"));
+    CHECK_FALSE(move_to(demo, stop));
+  }
+  REQUIRE(demo.open("demo.overview"));
+  REQUIRE(move_to(demo, "related:graceui/graceui.menu"));
+  REQUIRE(demo.bounds_of("related:graceui/graceui.menu").row.w > 0);
+  const auto named = [&](std::string_view id) {
+    for (const auto& page : own.space_pages().pages) {
+      if (page.id == id) {
+        return page.name;
+      }
+    }
+    return std::string();
+  };
+  REQUIRE(text_item(list, named("graceui.menu")) != nullptr);
+  const Action open = press(demo, Key::activate);
+  CHECK(open.kind == Action::Kind::switch_space);
+  CHECK(open.space == "graceui");
+  CHECK(open.page == "graceui.menu");
+  CHECK(demo.page() == "demo.overview");
+  // Its own space spelled out leads to its own page, as a plain id does.
+  REQUIRE(move_to(demo, "related:demo/demo.setup"));
+  CHECK(press(demo, Key::activate).kind == Action::Kind::opened_page);
+  CHECK(demo.page() == "demo.setup");
 }
 
 TEST_CASE("a table's filter bar in game: its selects, its sort and direction, its search, Clear filters (G43, D250)") {

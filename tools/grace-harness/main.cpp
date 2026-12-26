@@ -13651,6 +13651,202 @@ void run_menu_mouse(const std::wstring& dll) {
   DeleteFileW(settings_file_of(dll).c_str());  // the clicks kept a theme and a size: the next scenario starts afresh
 }
 
+// ---- Another window over the game's takes its mouse (D496; the owner's play of 2026-12-26, a launcher's small window
+// kept on top): while the menu has the mouse the system's cursor is hidden, at the window's centre in a game that
+// recentres it and at its corner in one that does not, and Windows sends the wheel and the buttons to whatever window
+// lies there. The menu takes them from the mouse itself, once each; with nothing in the way that never happens.
+struct Taken {
+  int wheel = 0;
+  int buttons = 0;
+};
+Taken g_taken{};
+
+LRESULT CALLBACK taker_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEWHEEL: ++g_taken.wheel; return 0;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_LBUTTONUP: ++g_taken.buttons; return 0;
+    default: return DefWindowProcW(window, message, wparam, lparam);
+  }
+}
+
+void run_menu_taken(const std::wstring& dll, bool raw) {
+  Game game(false, 1280, 720);
+  const HWND window = game.window();
+  cursor_into(window);
+  GameInput input;
+  if (raw) {
+    game.recentre();  // the camera's cursor, and raw input
+  } else {
+    input.open(window);  // DirectInput alone, and a cursor put aside (D442)
+  }
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  const auto play = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      if (!raw) {
+        input.mouse();
+      }
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(8);
+      pump_messages();
+    }
+  };
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  play(20);
+  const auto point_at = [&](int x, int y) {
+    for (int i = 0; i < 500; ++i) {
+      const GraceUiTestInput now = grace.input();
+      const int dx = x - now.imgui_mouse_x;
+      const int dy = y - now.imgui_mouse_y;
+      if (std::abs(dx) <= 2 && std::abs(dy) <= 2) {
+        return true;
+      }
+      // Six counts at most: Wine doubles an injected move above its first threshold.
+      inject_mouse(std::clamp(dx, -6, 6), std::clamp(dy, -6, 6), MOUSEEVENTF_MOVE);
+      play(1);
+    }
+    return false;
+  };
+  const auto wheel = [&](int notches) {
+    INPUT turn{};
+    turn.type = INPUT_MOUSE;
+    turn.mi.mouseData = static_cast<DWORD>(notches * WHEEL_DELTA);
+    turn.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    SendInput(1, &turn, sizeof turn);
+    play(16);  // past the 60 ms the window's message has to come in
+  };
+  const auto click = [&] {
+    inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+    play(3);
+    inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+    play(16);
+  };
+  // The first page's own stops: how far it is scrolled is where its first setting's row is.
+  const auto first_row = [&] { return static_cast<int>(menu_bounds(grace, "setting:ui.scale").row[1]); };
+  const auto given = [&] { return grace.input().mouse_words_given; };
+  const char* const kSwitch = "setting:ui.menu.reduce_motion";
+  const auto on = [&] { return grace.setting("ui.menu.reduce_motion") == "true"; };
+  const auto over_switch = [&] {
+    const MenuBounds row = menu_bounds(grace, kSwitch);
+    return row.found && point_at(static_cast<int>(row.control[0] + row.control[2] - 12),
+                                 static_cast<int>(row.control[1] + row.control[3] / 2));
+  };
+  constexpr const char* kLine = "another window takes the game's mouse";
+
+  // 1. Nothing in the way: the wheel, a press on a switch and the scroll bar, all by the window's messages.
+  const int top = first_row();
+  const bool there = over_switch();
+  click();
+  const bool turned = on();
+  point_at(700, 400);
+  wheel(-1);
+  const int down = first_row();
+  wheel(1);
+  const int back = first_row();
+  point_at(1274, 300);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  play(3);
+  point_at(1274, 420);
+  const int dragged = first_row();
+  point_at(1274, 200);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  play(16);
+  const int let_go = first_row();
+  const std::uint32_t healthy = given();
+  const int healthy_lines = count_log_lines(grace, kLine);
+  check(there && turned && down < top && back == top && dragged < top && let_go == top && healthy == 0 &&
+            healthy_lines == 0,
+        "menu taken: with nothing in the way, the window's own messages (D495, D496)",
+        "a press on the switch: %s; a notch: the first row from %d to %d, and back at %d; its scroll bar dragged: %d, and "
+        "back up: %d; taken from the mouse itself: %u, log lines %d",
+        turned ? "on" : "NOT ON", top, down, back, dragged, let_go, healthy, healthy_lines);
+
+  // 2. A small window kept on top, over the hidden cursor's place: each turn and press goes to it, and the menu has each
+  // once all the same.
+  WNDCLASSW taker{};
+  taker.lpfnWndProc = &taker_proc;
+  taker.hInstance = GetModuleHandleW(nullptr);
+  taker.lpszClassName = L"GraceTaker";
+  RegisterClassW(&taker);
+  POINT cursor{};
+  GetCursorPos(&cursor);
+  const HWND over = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"GraceTaker", L"steps",
+                                    WS_POPUP, cursor.x - 60, cursor.y - 60, 120, 120, nullptr, nullptr,
+                                    GetModuleHandleW(nullptr), nullptr);
+  ShowWindow(over, SW_SHOWNOACTIVATE);
+  play(10);
+  const bool kept_front = GetForegroundWindow() == window;
+  g_taken = {};
+  const bool over_again = over_switch();
+  click();
+  const bool turned_back = !on();
+  const Taken by_click = g_taken;
+  const std::uint32_t click_given = given();
+  point_at(700, 400);
+  wheel(-1);
+  const int down_taken = first_row();
+  wheel(1);
+  const int back_taken = first_row();
+  const Taken by_wheel = g_taken;
+  const std::uint32_t wheel_given = given() - click_given;
+  point_at(1274, 300);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  play(12);
+  point_at(1274, 420);
+  const int dragged_taken = first_row();
+  point_at(1274, 200);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  play(16);
+  const int let_go_taken = first_row();
+  const std::uint32_t all_given = given();
+  const int lines = count_log_lines(grace, kLine);
+  check(kept_front && over_again && turned_back && by_click.buttons == 2 && click_given == 2 && down_taken == down &&
+            back_taken == top && by_wheel.wheel == 2 && wheel_given == 2 && dragged_taken < top && let_go_taken == top &&
+            all_given == 6 && lines == 1,
+        "menu taken: another window over the cursor, and the menu has the mouse still (D496)",
+        "the game %s; a press on the switch: %s (the other window had %d message(s), the menu %u of the mouse's own); a "
+        "notch: the first row at %d, and back at %d (%d to the other window, %u given); its scroll bar dragged: %d, and "
+        "back up: %d; %u given in all, log lines %d",
+        kept_front ? "in front" : "NOT IN FRONT", turned_back ? "off" : "NOT OFF", by_click.buttons, click_given,
+        down_taken, back_taken, by_wheel.wheel, wheel_given, dragged_taken, let_go_taken, all_given, lines);
+
+  // 3. Gone again: at once each press and turn still counts once, and a moment later the window's messages alone serve.
+  DestroyWindow(over);
+  play(4);
+  const bool over_third = over_switch();
+  click();
+  const bool once = on();
+  point_at(700, 400);
+  wheel(-1);
+  const int down_after = first_row();
+  wheel(1);
+  play(260);  // past the two seconds in which a lost message is not waited for
+  const std::uint32_t before_calm = given();
+  const bool over_fourth = over_switch();
+  click();
+  const bool twice = !on();
+  const std::uint32_t calm = given() - before_calm;
+  check(over_third && once && down_after == down && over_fourth && twice && calm == 0,
+        "menu taken: the other window gone, each press and turn counts once (D496)",
+        "a press at once: %s; a notch: the first row at %d; two seconds later a press: %s, %u taken from the mouse itself",
+        once ? "on" : "NOT ON", down_after, twice ? "off" : "NOT OFF", calm);
+  const GraceUiTestMenu last = grace.menu();
+  check(last.refusals == 0 && last.off == 0, "menu taken: nothing refused", "refusals %u, off %u", last.refusals,
+        last.off);
+  press(window, VK_F5, kScanF5);
+  play(4);
+  UnregisterClassW(L"GraceTaker", GetModuleHandleW(nullptr));
+  DeleteFileW(settings_file_of(dll).c_str());
+}
+
 // ---- Quiet notices (G32, D181): the Mods page's switch quiets a mod's notices, which are kept in its list instead of
 // drawn over the game; the mod learns nothing; GraceUI's own notices still show; the next session keeps the switch.
 
@@ -18378,6 +18574,11 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-cursor") {
     std::printf("-- scenario: the game's own cursor while the menu is open (D442)\n");
     run_menu_cursor(dll);
+  } else if (scenario == L"menu-taken" || scenario == L"menu-taken-dinput") {
+    const bool raw = scenario == L"menu-taken";
+    std::printf("-- scenario: another window over the game's takes its mouse, in a game that reads it %s (D496)\n",
+                raw ? "as raw input" : "by DirectInput");
+    run_menu_taken(dll, raw);
   } else if (scenario == L"menu-mouse") {
     std::printf("-- scenario: the in-game menu by mouse (§5.5)\n");
     run_menu_mouse(dll);
@@ -18610,7 +18811,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
