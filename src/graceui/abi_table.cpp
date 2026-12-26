@@ -258,7 +258,7 @@ GraceUiStatus register_face(GraceUiConsumer consumer, const GraceUiFaceDesc* fac
     const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiFaceDesc in{};
     if (face_id == nullptr || !read_in(face, kFace10, in) || in.data == nullptr ||
-        (in.ranges == nullptr && in.range_count != 0) || (in.flags & ~std::uint32_t{GRACEUI_FACE_SCALED}) != 0) {
+        (in.ranges == nullptr && in.range_count != 0) || (in.flags & ~std::uint32_t{GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE}) != 0) {
       return refused_argument(consumer, "register_face",
                               "a face that is null, below its first size, without data, or with a flag GraceUI does not "
                               "know");
@@ -266,7 +266,7 @@ GraceUiStatus register_face(GraceUiConsumer consumer, const GraceUiFaceDesc* fac
     std::uint32_t id = 0;
     // A face of 1.0's size is read with flags 0: baked at its pixel height, as before (D180).
     const GraceUiStatus status = grace::host::abi1::register_face(
-        consumer, static_cast<float>(in.pixel_height), (in.flags & GRACEUI_FACE_SCALED) != 0, in.data_length,
+        consumer, static_cast<float>(in.pixel_height), in.flags, in.data_length,
         in.ranges == nullptr ? 0 : in.range_count,
         [](const void* context, unsigned char* data, std::uint32_t* ranges) {
           // SAFETY: `context` is the GraceUiFaceDesc copied above, whose length and range count GraceUI bounded before

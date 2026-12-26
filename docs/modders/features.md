@@ -94,6 +94,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.22 | 0.2.152 | D408 | `browser-view` | `browser_view`: the port, this PC's tabs and how long since the last one left; `GraceUI_ServeOnly` and `stop_serving`: a mod's pages served with the game closed ([Pages with no game](abi.md#pages-with-no-game)) |
 | 1.23 | 0.2.161 | D434 | `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture` and `GRACEUI_EVENT_PICTURE`: one of the mod's kept pictures in its own panels ([Pictures](pictures.md#in-your-own-panels)) |
 | 1.24 | 0.2.171 | D464 | `files` | `answer_file`: a file with a command's answer, for the browser to save ([A file for the browser](protocol.md#a-file-for-the-browser-139)) |
+| 1.25 | 0.2.181 | D491 | `face-edges` | `GRACEUI_FACE_EDGE`: a face's soft edges, for words over the game ([Words over the game](panels.md#words-over-the-game-125)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

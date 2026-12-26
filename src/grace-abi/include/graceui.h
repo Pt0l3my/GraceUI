@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 24u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 25u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -69,7 +69,8 @@ extern "C" {
                                  menu key's name in a notice (GraceUI 0.2.147, D393); 22: the browser view served with
                                  no game, its state and its stop (GraceUI 0.2.152, D408); 23: one of the mod's kept
                                  pictures in its own panels (GraceUI 0.2.161, D434); 24: a file with a command's
-                                 answer, for the browser to save (GraceUI 0.2.171, D464) */
+                                 answer, for the browser to save (GraceUI 0.2.171, D464); 25: a face's soft edges
+                                 (GraceUI 0.2.181, D491) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -217,6 +218,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_PANEL_PICTURE "panel-picture" /* GRACEUI_CAPTURE_PANEL, show_picture and GRACEUI_EVENT_PICTURE: since
                                                      0.2.161, ABI 1.23 (D434) */
 #define GRACEUI_CAP_FILES "files"     /* answer_file: since 0.2.171, ABI 1.24 (D464) */
+#define GRACEUI_CAP_FACE_EDGES "face-edges" /* GRACEUI_FACE_EDGE and GRACEUI_FACE_EDGES_OF: since 0.2.181, ABI 1.25 (D491) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -317,6 +319,17 @@ typedef struct GraceUiFaceDesc {
  * (invariant 11): after a later change of the display or of ui.scale, the mod draws its glyphs scaled by
  * content_scale / faces_scale, a little soft, until the next session. Without the flag a face is baked at pixel_height. */
 #define GRACEUI_FACE_SCALED 1u
+
+/* A face with soft edges (ABI 1.25, D491), for text over the game, whose ground may be any colour: each glyph has a
+ * second quad, whole on the letter and at its outline, fading evenly to nothing at 0.16 of the pixel height. Its glyph
+ * table is glyph_table's answer for GRACEUI_FACE_EDGES_OF(face_id): the same code points, advances, pixel height and
+ * ascent, in the same atlas and generation, each quad larger than the glyph's own by the edge. Draw the whole text with
+ * it first, in black at an alpha of about 0.8, then again from the same pens with the face itself, in its ink: two quads
+ * a glyph, with no steps as moved copies of the text have. It counts as no face of its own; glyph_table refuses it for a
+ * face registered without the flag, and for one whose edges found no room in the atlas: draw a shadow then. An older
+ * GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_EDGES) first. */
+#define GRACEUI_FACE_EDGE 2u
+#define GRACEUI_FACE_EDGES_OF(face_id) ((0u + (face_id)) | 0x80000000u)
 
 typedef struct GraceUiGlyph {
   uint32_t code_point;

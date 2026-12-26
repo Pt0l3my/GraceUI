@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "folder.h"
+#include "grace/abi/face_edge.h"
 #include "grace/abi/font_check.h"
 #include "grace/abi/registry.h"
 #include "grace/tokens.h"
@@ -36,7 +37,7 @@ namespace {
 static_assert(std::is_same_v<ImWchar, std::uint32_t>,
               "Dear ImGui's characters are 32-bit (grace_imconfig.h), so a face's ranges reach it as they are");
 
-constexpr std::uint32_t kMaxTables = 1 + grace::abi::kMaxFaces;
+constexpr std::uint32_t kMaxTables = 1 + 2 * grace::abi::kMaxFaces;  // each mod face's, and its soft edges' (D491)
 constexpr DWORD kPathUnits = 32768;
 constexpr wchar_t kNoticeFile[] = L"fonts\\NotoSans-Regular.ttf";
 constexpr char kNoticeFileName[] = "fonts\\NotoSans-Regular.ttf";  // as logged: relative to GraceUI's folder (PV5)
@@ -81,6 +82,7 @@ constinit std::vector<unsigned char>* g_notice_data = nullptr;  // the init thre
 constinit std::atomic<bool> g_notice_loaded{false};
 constinit Table g_tables[kMaxTables] = {};
 constinit std::uint32_t g_table_count = 0;
+constinit std::uint32_t g_edge_tables = 0;  // of those, soft edges' (D491)
 constinit std::atomic<std::uint32_t> g_generation{0};
 constinit ImFont* g_notice_font = nullptr;
 constinit bool g_notice_grace = false;
@@ -98,11 +100,11 @@ constinit float g_white_v = 0.0f;
 constinit float g_menu_scale = 0.0f;
 constinit grace::view::MapSprites* g_map_sprites = nullptr;  // made at the bake, never changed or freed after it
 
-// The map's marks (D313): every sprite grace-view names for the menu's scale, packed into the atlas once its faces are
-// baked, then drawn as coverage in white; false, with the rectangles given back and one log line, where the atlas has
-// no room for them all, and the map draws its marks as shapes (D312). Before the glyph tables are read: a rectangle
-// that grows the atlas repacks it, moving the glyphs.
-bool bake_map_sprites(ImFontAtlas* fonts, float scale) {
+// The map's marks (D313): a rectangle for every sprite grace-view names for the menu's scale, packed into the atlas once
+// its faces are baked; none, with one log line, where the atlas has no room for them all, and the map draws its marks as
+// shapes (D312). Before the glyph tables are read, and with nothing drawn yet: a rectangle that grows the atlas repacks
+// it, moving the glyphs and the other rectangles.
+std::vector<ImFontAtlasRectId> pack_map_sprites(ImFontAtlas* fonts, float scale) {
   const std::vector<grace::view::MapSpriteShape> shapes = grace::view::map_sprite_shapes(scale);
   std::vector<ImFontAtlasRectId> ids;
   ids.reserve(shapes.size());
@@ -114,14 +116,24 @@ bool bake_map_sprites(ImFontAtlas* fonts, float scale) {
     }
     ids.push_back(id);
   }
-  ImTextureData* texture = fonts->TexData;
+  const ImTextureData* texture = fonts->TexData;
   if (ids.size() != shapes.size() || texture == nullptr || texture->Pixels == nullptr ||
       texture->Format != ImTextureFormat_RGBA32) {
     for (const ImFontAtlasRectId id : ids) {
       fonts->RemoveCustomRect(id);
     }
+    ids.clear();
     log_line("the shared atlas has no room for the map's marks: they are drawn as shapes, the walk's item alone with "
              "its icon");
+  }
+  return ids;
+}
+
+// The marks, drawn as coverage in white once every rectangle is in the atlas.
+bool bake_map_sprites(ImFontAtlas* fonts, float scale, const std::vector<ImFontAtlasRectId>& ids) {
+  const std::vector<grace::view::MapSpriteShape> shapes = grace::view::map_sprite_shapes(scale);
+  ImTextureData* texture = fonts->TexData;
+  if (ids.empty() || ids.size() != shapes.size() || texture == nullptr || texture->Pixels == nullptr) {
     return false;
   }
   if (g_map_sprites == nullptr) {
@@ -159,6 +171,124 @@ bool bake_map_sprites(ImFontAtlas* fonts, float scale) {
   }
   g_map_sprites->texture = grace::abi::kAtlasTexture;
   return true;
+}
+
+// A glyph table kept for the session: its glyphs sorted by code point, its measures the bake's. There is room for it: its
+// caller has looked.
+void keep_table(const ImFontBaked* baked, std::uint32_t face_id, std::vector<GraceUiGlyph>* glyphs) {
+  std::stable_sort(glyphs->begin(), glyphs->end(),
+                   [](const GraceUiGlyph& a, const GraceUiGlyph& b) { return a.code_point < b.code_point; });
+  glyphs->erase(std::unique(glyphs->begin(), glyphs->end(),
+                            [](const GraceUiGlyph& a, const GraceUiGlyph& b) { return a.code_point == b.code_point; }),
+                glyphs->end());
+  Table& table = g_tables[g_table_count++];
+  table.face_id = face_id;
+  table.pixel_height = baked->Size;
+  table.ascent = baked->Ascent;
+  table.descent = baked->Descent;
+  table.line_gap = std::max(0.0f, baked->Size - (baked->Ascent - baked->Descent));
+  table.glyphs = glyphs;
+}
+
+// A mod's face whose soft edges are baked beside it (D491): each glyph that draws something, with its edge's quad and its
+// rectangle in the atlas.
+struct EdgedGlyph {
+  int glyph = 0;  // its place among the bake's glyphs
+  grace::abi::EdgeQuad quad;
+  ImFontAtlasRectId rect = ImFontAtlasRectId_Invalid;
+};
+struct EdgedFace {
+  std::uint32_t face_id = 0;
+  ImFontBaked* baked = nullptr;
+  std::vector<EdgedGlyph> glyphs;
+};
+
+// The edges' rectangles, packed once the atlas's glyphs are baked. A rectangle that grows the atlas repacks it, so nothing
+// is drawn or read until every one is in. A face whose edges find no room has none, with one log line: its glyphs stay.
+EdgedFace pack_edges(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
+  EdgedFace edged;
+  edged.face_id = face_id;
+  edged.baked = font != nullptr ? font->GetFontBaked(font->LegacySize) : nullptr;
+  if (edged.baked == nullptr) {
+    return edged;
+  }
+  const float pixels = edged.baked->Size;
+  edged.glyphs.reserve(static_cast<std::size_t>(edged.baked->Glyphs.Size));
+  for (int i = 0; i < edged.baked->Glyphs.Size; ++i) {
+    const ImFontGlyph& glyph = edged.baked->Glyphs[i];
+    const grace::abi::EdgeQuad quad = grace::abi::edge_quad(glyph.X0, glyph.Y0, glyph.X1, glyph.Y1, pixels);
+    if (quad.width == 0) {
+      continue;  // a space
+    }
+    const ImFontAtlasRectId rect = fonts->AddCustomRect(quad.width, quad.height);
+    if (rect == ImFontAtlasRectId_Invalid) {
+      for (const EdgedGlyph& packed : edged.glyphs) {
+        fonts->RemoveCustomRect(packed.rect);
+      }
+      edged.glyphs.clear();
+      edged.baked = nullptr;
+      log_line("the shared atlas has no room for the soft edges of face %u: its mod draws without them (D491)", face_id);
+      return edged;
+    }
+    edged.glyphs.push_back(EdgedGlyph{i, quad, rect});
+  }
+  return edged;
+}
+
+// The edges' coverage, each from its glyph's own in the atlas, in white as the glyphs are; then their glyph table.
+void bake_edges(ImFontAtlas* fonts, const EdgedFace& edged, std::vector<float>& scratch,
+                std::vector<unsigned char>& coverage) {
+  ImTextureData* texture = fonts->TexData;
+  if (edged.baked == nullptr || g_table_count >= kMaxTables || texture == nullptr || texture->Pixels == nullptr ||
+      texture->Format != ImTextureFormat_RGBA32) {
+    return;
+  }
+  const float pixels = edged.baked->Size;
+  auto* glyphs = new std::vector<GraceUiGlyph>();
+  glyphs->reserve(static_cast<std::size_t>(edged.baked->Glyphs.Size));
+  std::size_t next = 0;
+  for (int i = 0; i < edged.baked->Glyphs.Size; ++i) {
+    const ImFontGlyph& glyph = edged.baked->Glyphs[i];
+    GraceUiGlyph edge{glyph.Codepoint, glyph.AdvanceX, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    ImFontAtlasRect rect;
+    if (next < edged.glyphs.size() && edged.glyphs[next].glyph == i) {
+      const EdgedGlyph& packed = edged.glyphs[next++];
+      const int left = static_cast<int>(std::lround(glyph.U0 * static_cast<float>(texture->Width)));
+      const int top = static_cast<int>(std::lround(glyph.V0 * static_cast<float>(texture->Height)));
+      const int right = static_cast<int>(std::lround(glyph.U1 * static_cast<float>(texture->Width)));
+      const int bottom = static_cast<int>(std::lround(glyph.V1 * static_cast<float>(texture->Height)));
+      if (fonts->GetCustomRect(packed.rect, &rect) && left >= 0 && top >= 0 && right > left && bottom > top &&
+          right <= texture->Width && bottom <= texture->Height) {
+        grace::abi::GlyphBitmap bitmap;
+        // SAFETY: the glyph's rectangle lies within the texture's pixels, checked above; its coverage is the alpha.
+        bitmap.coverage = static_cast<const unsigned char*>(texture->GetPixelsAt(left, top)) + 3;
+        bitmap.width = right - left;
+        bitmap.height = bottom - top;
+        bitmap.step = texture->BytesPerPixel;
+        bitmap.pitch = texture->GetPitch();
+        bitmap.x0 = glyph.X0;
+        bitmap.y0 = glyph.Y0;
+        bitmap.x1 = glyph.X1;
+        bitmap.y1 = glyph.Y1;
+        grace::abi::edge_raster(bitmap, packed.quad, pixels, scratch, coverage);
+        for (int y = 0; y < packed.quad.height; ++y) {
+          for (int x = 0; x < packed.quad.width; ++x) {
+            auto* pixel = static_cast<unsigned char*>(texture->GetPixelsAt(rect.x + x, rect.y + y));
+            pixel[0] = 255;
+            pixel[1] = 255;
+            pixel[2] = 255;
+            pixel[3] = coverage[static_cast<std::size_t>(y) * static_cast<std::size_t>(packed.quad.width) +
+                                static_cast<std::size_t>(x)];
+          }
+        }
+        edge = GraceUiGlyph{glyph.Codepoint, glyph.AdvanceX, packed.quad.x0, packed.quad.y0, packed.quad.x1,
+                            packed.quad.y1, rect.uv0.x, rect.uv0.y, rect.uv1.x, rect.uv1.y};
+      }
+    }
+    glyphs->push_back(edge);
+  }
+  keep_table(edged.baked, GRACEUI_FACE_EDGES_OF(edged.face_id), glyphs);
+  ++g_edge_tables;
 }
 
 // GraceUI's folder (the folder of graceui.dll), with its last separator.
@@ -222,18 +352,7 @@ void add_table(ImFont* font, std::uint32_t face_id) {
     glyphs->push_back(GraceUiGlyph{glyph.Codepoint, glyph.AdvanceX, glyph.X0, glyph.Y0, glyph.X1, glyph.Y1, glyph.U0,
                                    glyph.V0, glyph.U1, glyph.V1});
   }
-  std::stable_sort(glyphs->begin(), glyphs->end(),
-                   [](const GraceUiGlyph& a, const GraceUiGlyph& b) { return a.code_point < b.code_point; });
-  glyphs->erase(std::unique(glyphs->begin(), glyphs->end(),
-                            [](const GraceUiGlyph& a, const GraceUiGlyph& b) { return a.code_point == b.code_point; }),
-                glyphs->end());
-  Table& table = g_tables[g_table_count++];
-  table.face_id = face_id;
-  table.pixel_height = baked->Size;
-  table.ascent = baked->Ascent;
-  table.descent = baked->Descent;
-  table.line_gap = std::max(0.0f, baked->Size - (baked->Ascent - baked->Descent));
-  table.glyphs = glyphs;
+  keep_table(baked, face_id, glyphs);
 }
 
 // A menu face from its bake, for grace-view's text layout: its glyphs copied once, sorted by code point.
@@ -328,6 +447,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   grace::abi::Registry& registry = session::registry();  // sealed by the present thread before this runs (D80)
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
   g_table_count = 0;
+  g_edge_tables = 0;
   g_notice_font = nullptr;
   g_notice_grace = false;
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -421,6 +541,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   // are added, its recoverable errors are logged and answered rather than thrown (D121 stays for everything else).
   ImFont* mod_fonts[grace::abi::kMaxFaces] = {};
   std::uint32_t mod_ids[grace::abi::kMaxFaces] = {};
+  bool mod_edged[grace::abi::kMaxFaces] = {};
   std::uint32_t mod_count = 0;
   ImGuiIO& io = ImGui::GetIO();
   const bool asserts = io.ConfigErrorRecoveryEnableAssert;
@@ -443,6 +564,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
     }
     mod_fonts[mod_count] = font;
     mod_ids[mod_count] = face.id;
+    mod_edged[mod_count] = face.edged;
     ++mod_count;
   }
   io.ConfigErrorRecoveryEnableAssert = asserts;
@@ -451,17 +573,37 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   }
 
   ImFontAtlasBuildMain(fonts);  // static mode (D117): every glyph of every range baked now, at each face's own size
-  const bool sprites = menu && bake_map_sprites(fonts, menu_scale);  // the map's marks (D313), before the tables
-  // Marks that did not fit grew the texture, which repacks every glyph into a new one and leaves the atlas marked as
-  // not built; with no texture path of the renderer's (D117) Dear ImGui would then refuse the first frame. The new
-  // texture holds every glyph and every mark, and GraceUI uploads it whole: it is built (0.2.137's italic face made the
-  // menu's atlas full enough to grow at a small display).
+  // The map's marks (D313) and the mods' faces' soft edges (D491): every rectangle first, since one that grows the atlas
+  // moves the others, the marks before the edges where room is short; then what is drawn in them, before the tables.
+  const std::vector<ImFontAtlasRectId> marks =
+      menu ? pack_map_sprites(fonts, menu_scale) : std::vector<ImFontAtlasRectId>();
+  std::vector<EdgedFace> edges;
+  for (std::uint32_t k = 0; k < mod_count; ++k) {
+    if (mod_edged[k]) {
+      edges.push_back(pack_edges(fonts, mod_fonts[k], mod_ids[k]));
+    }
+  }
+  const bool sprites = menu && bake_map_sprites(fonts, menu_scale, marks);
+  // Marks or edges that did not fit grew the texture, which repacks every glyph into a new one and leaves the atlas
+  // marked as not built; with no texture path of the renderer's (D117) Dear ImGui would then refuse the first frame. The
+  // new texture holds every glyph and every mark, and GraceUI uploads it whole: it is built (0.2.137's italic face made
+  // the menu's atlas full enough to grow at a small display).
   if (fonts->TexData != nullptr && fonts->TexData->Pixels != nullptr) {
     fonts->TexIsBuilt = true;
   }
   add_table(g_notice_font, kNoticeFace);
   for (std::uint32_t i = 0; i < mod_count; ++i) {
     add_table(mod_fonts[i], mod_ids[i]);
+  }
+  if (!edges.empty()) {
+    std::vector<float> scratch;
+    std::vector<unsigned char> coverage;
+    for (const EdgedFace& edged : edges) {
+      bake_edges(fonts, edged, scratch, coverage);
+    }
+    if (g_edge_tables > 0) {
+      log_line("the atlas holds the soft edges of %u of the mods' faces", g_edge_tables);
+    }
   }
   g_white_u = fonts->TexUvWhitePixel.x;
   g_white_v = fonts->TexUvWhitePixel.y;
@@ -577,7 +719,7 @@ bool glyph_table(std::uint32_t face_id, GraceUiGlyphTable& out) noexcept {
 
 ImFont* notice_font() noexcept { return g_notice_font; }
 bool notice_face_is_grace() noexcept { return g_generation.load(std::memory_order_acquire) != 0 && g_notice_grace; }
-std::uint32_t faces_baked() noexcept { return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count : 0; }
+std::uint32_t faces_baked() noexcept { return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count - g_edge_tables : 0; }
 
 bool own_folder(std::wstring& out) noexcept {
   try {

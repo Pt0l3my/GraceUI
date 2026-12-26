@@ -621,6 +621,41 @@ TEST_CASE("panels, textures and faces: the registration window, list bounds, war
   CHECK(graceui_mock_api()->register_face(other, &face, &face_id) == GRACEUI_REFUSED);
 }
 
+TEST_CASE("a face's soft edges: their own table, for a face registered with them alone (ABI 1.25, D491)") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FACE_EDGES, std::strlen(GRACEUI_CAP_FACE_EDGES)) == 1);
+  const unsigned char font[4] = {0, 1, 0, 0};
+  GraceUiFaceDesc face{};
+  face.size = sizeof face;
+  face.pixel_height = 20;
+  face.data = font;
+  face.data_length = sizeof font;
+  face.flags = 4;  // no flag of GraceUI's
+  std::uint32_t plain = 0;
+  std::uint32_t edged = 0;
+  CHECK(graceui_mock_api()->register_face(me, &face, &plain) == GRACEUI_REFUSED);
+  face.flags = GRACEUI_FACE_SCALED;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &plain) == GRACEUI_OK);
+  face.flags = GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &edged) == GRACEUI_OK);
+  GraceUiGlyphTable baked{};
+  baked.generation = 1;
+  graceui_mock_set_glyph_table(&baked);
+  GraceUiGlyphTable table{};
+  table.size = sizeof table;
+  CHECK(graceui_mock_api()->glyph_table(me, edged, &table) == GRACEUI_OK);
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_EDGES_OF(edged), &table) == GRACEUI_OK);
+  CHECK(table.face_id == GRACEUI_FACE_EDGES_OF(edged));
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_EDGES_OF(plain), &table) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_EDGES_OF(edged + 1), &table) == GRACEUI_REFUSED);
+  graceui_mock_reset();
+  graceui_mock_set_minor(24);  // an older GraceUI: no capability, and the flag refused
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FACE_EDGES, std::strlen(GRACEUI_CAP_FACE_EDGES)) == 0);
+  const GraceUiConsumer older = connect("a-mod").answer.consumer;
+  CHECK(graceui_mock_api()->register_face(older, &face, &edged) == GRACEUI_REFUSED);
+}
+
 TEST_CASE("input: GraceUI's checks, one holder, and every way it ends") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

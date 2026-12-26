@@ -143,7 +143,8 @@ void graceui_mock_fail_next(uint32_t slot, GraceUiStatus status);
  * GRACEUI_EVENT_INPUT_ENDED, with why, if it asked with GRACEUI_INPUT_EVENTS. */
 void graceui_mock_set_input_answer(uint32_t answer, uint32_t why, const char* holder);
 
-/* GraceUI's warm-up: with `table` given, glyph_table answers GRACEUI_OK and that table for every mod's face (its glyphs
+/* GraceUI's warm-up: with `table` given, glyph_table answers GRACEUI_OK and that table for every mod's face, and for the
+ * soft edges of one registered with GRACEUI_FACE_EDGE (its glyphs
  * the test's own, which must outlive the calls), and register_face answers GRACEUI_TOO_LATE from now; NULL, the
  * default, for before warm-up, when glyph_table is GRACEUI_NOT_READY. */
 void graceui_mock_set_glyph_table(const GraceUiGlyphTable* table);

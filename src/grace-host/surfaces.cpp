@@ -17,6 +17,7 @@
 #include "draw_atlas.h"
 #include "draw_capture.h"
 #include "grace/abi/drawlist.h"
+#include "grace/abi/face_edge.h"
 #include "grace/abi/font_check.h"
 #include "grace/abi/panels.h"
 #include "grace/abi/present.h"
@@ -198,7 +199,7 @@ GraceUiStatus register_texture(GraceUiConsumer consumer, std::uint32_t width, st
   return GRACEUI_OK;
 }
 
-GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool scaled, std::uint64_t data_length,
+GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::uint32_t flags, std::uint64_t data_length,
                             std::uint64_t range_count, CopyFace copy, const void* context, std::uint32_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted_in_game(consumer, status);
@@ -212,9 +213,10 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool s
   grace::abi::ConsumerInfo info;
   const bool eldennet = session::consumers().info_of(owner, info) && std::string_view(info.id) == "eldennet";
   grace::abi::Registry& registry = session::registry();
+  const bool edged = (flags & GRACEUI_FACE_EDGE) != 0;
   std::uint32_t slot = 0;
   switch (registry.begin_face(consumer, eldennet ? grace::abi::kFacesEldenNet : grace::abi::kFacesPerMod,
-                              pixel_height, slot, scaled)) {
+                              pixel_height, slot, (flags & GRACEUI_FACE_SCALED) != 0, edged)) {
     case grace::abi::Registered::ok: break;
     case grace::abi::Registered::invalid:
       refused("register_face", "a size outside 6 to 128 pixels");
@@ -253,7 +255,10 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, bool s
     // bake can then never ask Dear ImGui for more than its largest texture holds.
     const std::uint64_t cells = grace::abi::face_cells(data.data(), data.size(),
                                                        range_count == 0 ? nullptr : ranges.data(), pixel_height);
-    if (registry.reserve_area(slot, grace::abi::face_area(cells, pixel_height), eldennet) !=
+    // Its soft edges' room beside them (D491): the same whatever its size.
+    const std::uint64_t edges =
+        edged ? grace::abi::edge_area(data.data(), data.size(), range_count == 0 ? nullptr : ranges.data()) : 0;
+    if (registry.reserve_area(slot, grace::abi::face_area(cells, pixel_height) + edges, eldennet) !=
         grace::abi::Registered::ok) {
       registry.abort_face(slot);
       refused("register_face", "a face larger than the room left in the shared atlas (its glyphs at its size)");

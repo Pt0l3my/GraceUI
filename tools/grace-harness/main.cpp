@@ -3542,7 +3542,7 @@ struct HarnessMod {
   }
 
   GraceUiStatus face(const std::vector<unsigned char>& data, std::uint32_t pixels, std::uint32_t& id,
-                     const std::vector<std::uint32_t>& ranges = {}) const {
+                     const std::vector<std::uint32_t>& ranges = {}, std::uint32_t flags = 0) const {
     GraceUiFaceDesc desc{};
     desc.size = sizeof desc;
     desc.pixel_height = pixels;
@@ -3550,6 +3550,7 @@ struct HarnessMod {
     desc.data_length = data.size();
     desc.ranges = ranges.empty() ? nullptr : ranges.data();
     desc.range_count = ranges.size() / 2;
+    desc.flags = flags;
     return table->register_face(me, &desc, &id);
   }
 
@@ -4448,7 +4449,8 @@ void run_atlas_full(const std::wstring& dll) {
   const std::vector<unsigned char> noto = read_file(folder_of_this_program() + L"fonts\\NotoSans-Regular.ttf");
   std::uint32_t small_face = 0;
   std::uint32_t large_face = 0;
-  const GraceUiStatus small_status = mod.face(noto, 18, small_face);
+  // The small face with Greek and Cyrillic too, and with soft edges (D491), which alone would fill this atlas.
+  const GraceUiStatus small_status = mod.face(noto, 18, small_face, {0x20, 0x4FF}, GRACEUI_FACE_EDGE);
   const GraceUiStatus large_status = mod.face(noto, 96, large_face);
   GraceUiTestState state{};
   for (int i = 0; i < 1000; ++i) {  // 20 s
@@ -4468,6 +4470,14 @@ void run_atlas_full(const std::wstring& dll) {
   const GraceUiStatus large_glyphs = table->glyph_table(mod.me, large_face, &large_table);
   const bool logged = grace.logged("could not be baked with 2 of the mods' faces") &&
                       grace.logged("leaves out the mods' faces from face");
+  // The 18 px face keeps its glyphs, and has no soft edges: there is no room for them (D491).
+  GraceUiGlyphTable edge_table{};
+  edge_table.size = sizeof edge_table;
+  const GraceUiStatus edge_glyphs = table->glyph_table(mod.me, GRACEUI_FACE_EDGES_OF(small_face), &edge_table);
+  const bool edges_logged = grace.logged("has no room for the soft edges of face");
+  check(edge_glyphs == GRACEUI_REFUSED && edges_logged && small_glyphs == GRACEUI_OK, "atlas fallback: soft edges",
+        "with no room for them the 18 px face's edges are %s (%s), its own glyphs %s", status_name(edge_glyphs),
+        edges_logged ? "logged" : "NOT LOGGED", status_name(small_glyphs));
   check(small_status == GRACEUI_OK && large_status == GRACEUI_OK && state.render_off == 0 &&
             state.atlas_ready == 1 && state.atlas_generation == 1 && state.faces_baked == 2 &&
             state.atlas_width <= 1024 && state.atlas_height <= 1024 && small_glyphs == GRACEUI_OK &&
@@ -16692,7 +16702,7 @@ void run_display(const std::wstring& dll) {
   std::uint32_t unknown_id = 0;
   const GraceUiStatus scaled_status = face_of(table, first.answer.consumer, noto, 16, GRACEUI_FACE_SCALED, scaled_id);
   const GraceUiStatus plain_status = face_of(table, first.answer.consumer, noto, 16, 0, plain_id);
-  const GraceUiStatus unknown_flag = face_of(table, older_answer.consumer, noto, 16, 2u, unknown_id);
+  const GraceUiStatus unknown_flag = face_of(table, older_answer.consumer, noto, 16, 4u, unknown_id);
   // EB Garamond Italic from GraceUI's own fonts\ folder (D241), as a mod reads Regular there for its lines: scaled, at
   // 30 px at 1080 lines, by a mod of its own (each mod but EldenNet has two faces).
   const std::vector<unsigned char> italic = read_file(folder_of_this_program() + L"fonts\\EBGaramond-Italic.ttf");
@@ -16827,6 +16837,225 @@ void run_display(const std::wstring& dll) {
         "its answer: %ux%u, ui.scale %.2f, Plain text %u; its first poll: %s", late.answer.display_width,
         late.answer.display_height, late.answer.ui_scale, late.answer.plain_text, display_text(late_events).c_str());
   DeleteFileW(settings_file_of(dll).c_str());  // the menu kept ui.scale: the next scenario starts from the defaults
+}
+
+// ---- A face's soft edges (ABI 1.25, D491): their glyph table beside the face's own, and words drawn with them over a
+// ground as bright as a sunlit wall: dark at the letters, and no step on the way out.
+
+// Text as a mod lays it out from a glyph table: quads of the shared atlas, the pen at (x, y) at the top of the line.
+struct AtlasText {
+  std::vector<GraceUiDrawVert> vertices;
+  std::vector<std::uint16_t> indices;
+
+  void line(const GraceUiGlyphTable& face, const char* text, float x, float y, float scale, std::uint32_t colour,
+            float tracking = 0.0f) {
+    for (const char* c = text; *c != '\0'; ++c) {
+      const GraceUiGlyph* const end = face.glyphs + face.glyph_count;
+      const GraceUiGlyph* const glyph = std::lower_bound(
+          face.glyphs, end, static_cast<std::uint32_t>(*c),
+          [](const GraceUiGlyph& g, std::uint32_t code_point) { return g.code_point < code_point; });
+      if (glyph == end || glyph->code_point != static_cast<std::uint32_t>(*c)) {
+        continue;
+      }
+      if (glyph->x1 > glyph->x0) {
+        const auto first = static_cast<std::uint16_t>(vertices.size());
+        const float x0 = x + glyph->x0 * scale;
+        const float y0 = y + glyph->y0 * scale;
+        const float x1 = x + glyph->x1 * scale;
+        const float y1 = y + glyph->y1 * scale;
+        vertices.push_back({x0, y0, glyph->u0, glyph->v0, colour});
+        vertices.push_back({x1, y0, glyph->u1, glyph->v0, colour});
+        vertices.push_back({x1, y1, glyph->u1, glyph->v1, colour});
+        vertices.push_back({x0, y1, glyph->u0, glyph->v1, colour});
+        for (const int corner : {0, 1, 2, 0, 2, 3}) {
+          indices.push_back(static_cast<std::uint16_t>(first + corner));
+        }
+      }
+      x += glyph->advance * scale + tracking;
+    }
+  }
+
+  GraceUiStatus submit(const GraceUiApi1* table, GraceUiConsumer me, std::uint64_t panel, const GraceUiGlyphTable& face,
+                       float width, float height) const {
+    GraceUiDrawCommand command{};
+    command.clip_x1 = width;
+    command.clip_y1 = height;
+    command.texture = face.atlas;
+    command.vertex_count = static_cast<std::uint32_t>(vertices.size());
+    command.index_count = static_cast<std::uint32_t>(indices.size());
+    GraceUiDrawList list{};
+    list.size = sizeof list;
+    list.vertex_count = command.vertex_count;
+    list.index_count = command.index_count;
+    list.command_count = 1;
+    list.command_size = sizeof command;
+    list.vertices = vertices.data();
+    list.indices = indices.data();
+    list.commands = &command;
+    list.atlas_generation = face.generation;
+    return table->submit(me, panel, &list);
+  }
+};
+
+void run_face_edges(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  cursor_into(game.window());
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  // 1. Before warm-up: a scaled face of 52 px with edges, as words over the game are drawn from, and one without.
+  const Connected mod = connect(table, request_for("edge-mod", GRACEUI_VERSION_PACK(0, 2, 181), "Edge mod",
+                                                   "faces panels display"));
+  const GraceUiConsumer me = mod.answer.consumer;
+  const std::vector<unsigned char> bold = read_file(folder_of_this_program() + L"fonts\\EBGaramond-SemiBold.ttf");
+  std::uint32_t edged_id = 0;
+  std::uint32_t plain_id = 0;
+  const GraceUiStatus edged_status =
+      bold.empty() ? GRACEUI_FAULT : face_of(table, me, bold, 52, GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE, edged_id);
+  const GraceUiStatus plain_status = bold.empty() ? GRACEUI_FAULT : face_of(table, me, bold, 26, 0, plain_id);
+  constexpr float kWidth = 1000.0f;
+  constexpr float kHeight = 520.0f;
+  GraceUiPanelDesc desc{};
+  desc.size = sizeof desc;
+  desc.layer = GRACEUI_LAYER_HUD;
+  desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+  desc.x = 100.0f;
+  desc.y = 300.0f;
+  desc.width = kWidth;
+  desc.height = kHeight;
+  std::uint64_t panel = 0;
+  const GraceUiStatus panel_status = table->create_panel(me, &desc, &panel);
+  start_host(game, grace);
+  for (int i = 0; i < 300 && grace.state().atlas_generation == 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  until_atlas(game, grace);
+
+  // 2. The two tables: the same glyphs, advances and measures, each edge's quad round its glyph's by 0.16 of the height
+  // or a little more; none for the face without the flag, or for an id that is no face's.
+  const auto table_of = [&](std::uint32_t id, GraceUiGlyphTable& out) {
+    out = GraceUiGlyphTable{};
+    out.size = sizeof out;
+    return table->glyph_table(me, id, &out);
+  };
+  GraceUiGlyphTable face{};
+  GraceUiGlyphTable edge{};
+  GraceUiGlyphTable none{};
+  const GraceUiStatus face_glyphs = table_of(edged_id, face);
+  const GraceUiStatus edge_glyphs = table_of(GRACEUI_FACE_EDGES_OF(edged_id), edge);
+  const GraceUiStatus plain_edges = table_of(GRACEUI_FACE_EDGES_OF(plain_id), none);
+  const GraceUiStatus no_edges = table_of(GRACEUI_FACE_EDGES_OF(9999u), none);
+  bool paired = face_glyphs == GRACEUI_OK && edge_glyphs == GRACEUI_OK && face.glyph_count == edge.glyph_count &&
+                face.glyph_count >= 95 && face.pixel_height == edge.pixel_height && face.ascent == edge.ascent &&
+                face.descent == edge.descent && face.generation == edge.generation && face.atlas == edge.atlas &&
+                edge.face_id == GRACEUI_FACE_EDGES_OF(edged_id);
+  std::uint32_t drawn = 0;
+  for (std::uint32_t i = 0; paired && i < face.glyph_count; ++i) {
+    const GraceUiGlyph& g = face.glyphs[i];
+    const GraceUiGlyph& e = edge.glyphs[i];
+    paired = g.code_point == e.code_point && g.advance == e.advance;
+    if (g.x1 <= g.x0) {
+      paired = paired && e.x1 <= e.x0;
+      continue;
+    }
+    ++drawn;
+    const float reach = 0.16f * face.pixel_height;
+    const float slack = 4.0f * face.pixel_height / 32.0f;
+    paired = paired && g.x0 - e.x0 >= reach && g.x0 - e.x0 <= reach + slack && e.x1 - g.x1 >= reach &&
+             e.x1 - g.x1 <= reach + slack && g.y0 - e.y0 >= reach && g.y0 - e.y0 <= reach + slack &&
+             e.y1 - g.y1 >= reach && e.y1 - g.y1 <= reach + slack && e.u1 > e.u0 && e.v1 > e.v0;
+  }
+  const GraceUiTestState state = grace.state();
+  check(table->has_cap(GRACEUI_CAP_FACE_EDGES, std::strlen(GRACEUI_CAP_FACE_EDGES)) == 1 && edged_status == GRACEUI_OK &&
+            plain_status == GRACEUI_OK && panel_status == GRACEUI_OK && paired && plain_edges == GRACEUI_REFUSED &&
+            no_edges == GRACEUI_REFUSED && state.faces_baked == 3 &&
+            grace.logged("the atlas holds the soft edges of 1 of the mods' faces"),
+        "face edges: their table",
+        "the face %s, one without the flag %s; the edges' table %s: %u glyphs for %u, %u drawn, %s; for the face without "
+        "them %s, for no face %s; %u faces counted in an atlas of %ux%u",
+        status_name(edged_status), status_name(plain_status), status_name(edge_glyphs), edge.glyph_count,
+        face.glyph_count, drawn, paired ? "each round its glyph's quad" : "NOT PAIRED", status_name(plain_edges),
+        status_name(no_edges), state.faces_baked, state.atlas_width, state.atlas_height);
+  if (!paired) {
+    grace.print_log();
+    return;
+  }
+
+  // 3. A capital I alone, twice as large as the face is baked, over a ground as bright as a sunlit wall: from its stem
+  // outwards the ground is darkest at the letter and comes back evenly, to the ground itself where the edge ends.
+  constexpr Colour kWall{186, 126, 102};
+  const std::uint32_t ink = packed(Colour{232, 226, 208});
+  const std::uint32_t gold = packed(Colour{200, 178, 122});
+  const std::uint32_t black = 0xCC000000u;  // an alpha of 0.8
+  const float twice = 104.0f / face.pixel_height;
+  AtlasText alone;
+  alone.line(edge, "I", 200.0f, 200.0f, twice, black);
+  alone.line(face, "I", 200.0f, 200.0f, twice, ink);
+  const GraceUiStatus alone_status = alone.submit(table, me, panel, face, kWidth, kHeight);
+  table->show_panel(me, panel);
+  frames(game, 4);
+  const Frame lone = game.frame_and_read(kWall, PresentWith::present);
+  const auto light = [](std::uint32_t c) {
+    return static_cast<int>((299 * (c & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * ((c >> 16) & 0xFF)) / 1000);
+  };
+  const UINT row = static_cast<UINT>(300.0f + 200.0f + (face.ascent - 0.33f * face.pixel_height) * twice);
+  const int wall = light(packed(kWall));
+  UINT stem = 300;
+  while (stem < 500 && light(lone.at(stem, row)) < 215) {
+    ++stem;  // the first column of the stem's own ink
+  }
+  UINT dark = stem;
+  while (dark > 300 && light(lone.at(dark - 1, row)) < light(lone.at(dark, row))) {
+    --dark;  // past the ink's own soft side, to the darkest
+  }
+  const int darkest = light(lone.at(dark, row));
+  int back = 0;   // the most it went back on the way out
+  int step = 0;   // its largest step
+  UINT end = dark;
+  for (UINT x = dark; x > 200 && end == dark; --x) {
+    const int here = light(lone.at(x, row));
+    const int next = light(lone.at(x - 1, row));
+    back = std::max(back, here - next);
+    step = std::max(step, next - here);
+    if (std::abs(next - wall) <= 1) {
+      end = x - 1;
+    }
+  }
+  const float reach = 0.16f * 104.0f;
+  check(alone_status == GRACEUI_OK && stem < 500 && stem > 300 && darkest * 100 < wall * 40 && back <= 1 &&
+            step * 100 <= (wall - darkest) * 20 && static_cast<float>(dark - end) > reach * 0.6f &&
+            static_cast<float>(stem - end) < reach + 6.0f,
+        "face edges: even",
+        "a capital I of 104 px (%s) over a ground of light %d: beside its ink %d, back to the ground over %u px (the "
+        "edge's reach %.1f), the largest step from one pixel to the next %d, and %d the other way",
+        status_name(alone_status), wall, darkest, dark - end, reach, step, back);
+
+  // 4. Words as they stand over somebody's head, near and far, with the name above them: for the eye.
+  AtlasText words;
+  for (const bool under : {true, false}) {
+    const GraceUiGlyphTable& from = under ? edge : face;
+    float y = 20.0f;
+    for (const float size : {52.0f, 35.0f, 26.0f}) {
+      const float scale = size / face.pixel_height;
+      words.line(from, "BRINE KEEPER", 40.0f, y, scale * 0.72f, under ? black : gold, size * 0.72f * 0.08f);
+      words.line(from, "They say the river took the bridge", 40.0f, y + size * 0.86f, scale, under ? black : ink);
+      words.line(from, "and kept the toll for itself!", 40.0f, y + size * 1.98f, scale, under ? black : ink);
+      y += size * 3.6f;
+    }
+  }
+  const GraceUiStatus words_status = words.submit(table, me, panel, face, kWidth, kHeight);
+  frames(game, 4);
+  const Frame shot = game.frame_and_read(kWall, PresentWith::present);
+  save_shot(shot, "face-edges-1920x1080.bmp");
+  check(words_status == GRACEUI_OK && words.vertices.size() < 2000 && state.render_off == 0, "face edges: words",
+        "three sizes of a name and two lines: %s, %zu vertices", status_name(words_status), words.vertices.size());
+  grace.print_log();
 }
 
 void run_absent() {
@@ -18041,6 +18270,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"display") {
     std::printf("-- scenario: the display at connect and in its event, and scaled faces (D180)\n");
     run_display(dll);
+  } else if (scenario == L"face-edges") {
+    std::printf("-- scenario: a face's soft edges, for words over a bright ground, through ABI 1.25 (D491)\n");
+    run_face_edges(dll);
   } else if (scenario == L"absent") {
     std::printf("-- scenario: graceui-sys with GraceUI not installed\n");
     run_absent();
@@ -18076,7 +18308,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)
