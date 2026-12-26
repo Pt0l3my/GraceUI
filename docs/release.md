@@ -58,7 +58,7 @@ count too.
   the packed logs. That answers U4, and U8's scan runs over the same file.
 - **Testers** (from the first public build): a pad, Proton, a Steam Deck, Windows 10, other overlays.
 - **Without either**: the suites, a review of what changed since the last, and the goldens, on the release candidate; and
-  that a release built twice from one commit is the same, byte for byte (D489).
+  that a release built from one commit on two machines is the same, byte for byte (D489; so it was for 0.2.179).
 
 ## The day itself
 
