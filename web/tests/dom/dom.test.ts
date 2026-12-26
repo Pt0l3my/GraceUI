@@ -1414,6 +1414,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await field.waitFor();
       const is = await field.locator("[role=switch]").getAttribute("aria-checked");
       assert.deepEqual(await look(".editor__field:has([role=switch])"), is === "true" ? on : off);
+      assert.equal(await page.locator(".editor").getByRole("switch", { name: "Lit at dawn too", exact: true }).count(), 1);
       assert.ok(await field.evaluate((e) => {
         const [words, wrap] = [".editor__words", ".switch-wrap"].map((c) => e.querySelector(c)!.getBoundingClientRect());
         return wrap!.left >= words!.right && wrap!.top < words!.bottom;
@@ -2279,10 +2280,16 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         requestAnimationFrame(look);
       });
       const waited = () => page.evaluate(() => (window as unknown as { __asking: number }).__asking);
-      const pages = [["records", "demo.log"], ["lanterns", "demo.keepers"], ["lanterns", "demo.overview"]] as const;
-      for (let i = 0; i < 12 && await waited() < 400; ++i) {
-        await openFromRail(page, ...pages[i % 3]!);
-        await page.waitForTimeout(i > 2 && await page.locator("[data-asking]").count() > 0 ? 500 : 0);
+      // A category's name opens its first page: turned by the page itself, one a frame, so that a slow machine turns
+      // them as fast as a quick one.
+      for (let i = 0; i < 20 && await waited() < 400; ++i) {
+        await page.evaluate(async () => {
+          for (let k = 0; k < 12 && !document.documentElement.hasAttribute("data-asking"); ++k) {
+            document.querySelector<HTMLElement>(`[data-rail='category:${k % 2 === 0 ? "records" : "lanterns"}']`)?.click();
+            await new Promise((done) => requestAnimationFrame(done));
+          }
+        });
+        await page.waitForTimeout(500);
       }
       assert.ok(await waited() >= 400, "a page was turned to with the second's frames spent, and waited to ask");
       await openFromRail(page, "lanterns", "demo.overview");
