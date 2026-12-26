@@ -197,6 +197,7 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
       control = (
         <span class="switch-wrap">
           <button id={id} type="button" role="switch" class="switch" aria-checked={value === true} disabled={off}
+                  aria-labelledby={`${id}-label`}
                   data-focus={mark} data-focus-named={field.label}
                   onClick={() => set(!(value === true))}>
             <span class="switch__knob" />

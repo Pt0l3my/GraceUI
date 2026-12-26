@@ -58,6 +58,9 @@ describe("the browser view's accessibility", { skip: built ? false : "build dist
                 await page.locator("[role=tab]").nth(tab).click();
               }
               await unfoldAll(page);
+              // With what the page shows here, however many pages were turned within a second before it (D474).
+              await page.waitForFunction(() => !document.documentElement.hasAttribute("data-asking"));
+              await page.waitForTimeout(50);
               for (const problem of await accessibilityProblems(page)) {
                 found.push(`${theme} ${p.id} tab ${tab}: ${problem}`);
               }
