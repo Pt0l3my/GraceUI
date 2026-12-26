@@ -2377,7 +2377,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok(await waited() >= 400, "a page was turned to with the second's frames spent, and waited to ask");
       await openFromRail(page, "lanterns", "demo.overview");
       await page.locator("main .tiles").waitFor();
-      assert.equal(await page.locator("[data-asking]").count(), 0);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-asking"));  // each asked for in its turn
       assert.equal(await page.evaluate(() => (window as unknown as { __said: number }).__said), 0);
     } finally {
       await close();
