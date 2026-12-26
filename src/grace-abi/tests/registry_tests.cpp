@@ -423,7 +423,7 @@ TEST_CASE("mapped code points: every code point of the ranges when the map canno
   CHECK(mapped_code_points(other_platform.data(), other_platform.size(), ranges) == points);
   CHECK(mapped_code_points(font_like().data(), font_like().size(), ranges) == points);  // a map with no subtable
   CHECK(mapped_code_points(nullptr, 0, ranges) == points);
-  CHECK(mapped_code_points(nullptr, 0, nullptr) == 95 + 96 + 128 + 112 + 1);
+  CHECK(mapped_code_points(nullptr, 0, nullptr) == 95 + 96 + 128 + 112 + 2 + 1);
 }
 
 TEST_CASE("a face's area, and the atlas's room: EldenNet's faces first, the other mods' within their share") {

@@ -106,7 +106,8 @@ What a showcase build does not do that the real view does:
 - `src/ui/`: the frame (rail, top bar, page), the settings row and its controls, the components, and the keyboard map.
 - `src/faces.ts` and `tools/fonts.ts` (D341): the page's own faces. `tools/fonts.ts` reads GraceUI's fonts folder (the
   publishers' files a build downloads and checks, `cmake/fonts.cmake`), subsets each face to the in-game atlas's
-  ranges with HarfBuzz's subsetter (harfbuzzjs's WebAssembly module, which imports nothing) and writes it as WOFF2
+  ranges with HarfBuzz's subsetter (harfbuzzjs's WebAssembly module, which imports nothing), adds the room between
+  characters that would touch (`tools/letter-room.ts`, its numbers in `letter-room.json`, D493) and writes it as WOFF2
   (`tools/woff2.ts`, our own, with Node's Brotli) into `src/fonts/`, never committed, with each family's OFL beside it.
   The build hashes them into `assets/`; the page loads every face before it first draws. Without them (a tree whose
   fonts were not made) the page draws in its stacks' fallbacks, and the bundle's budget test fails.

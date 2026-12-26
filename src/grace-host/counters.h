@@ -161,6 +161,8 @@ inline constinit std::atomic<std::uint32_t> imgui_draws_cursor{0};
 inline constexpr std::uint32_t kNoPointer = 0xFFFFFFFFu;
 inline constinit std::atomic<std::uint32_t> pointer_shape{kNoPointer};
 inline constinit std::atomic<std::uint64_t> frames_fed{0};
+// The wheel's turns and the buttons' presses and releases given by the mouse's own word (D496).
+inline constinit std::atomic<std::uint32_t> mouse_words_given{0};
 
 inline void record_char(std::uint32_t code_point) noexcept {
   const std::uint32_t n = char_count.load(std::memory_order_relaxed);

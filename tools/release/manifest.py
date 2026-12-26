@@ -62,6 +62,16 @@ class ManifestError(Exception):
     pass
 
 
+def lacking(names):
+    """What a package is never without and `names`, the folder's files, lack: WHOLE, and in web/assets/ each font once
+    more, as the browser view's build cuts it and names it by its content (D341, D494)."""
+    names = set(names)
+    faces = [name[:-len(".ttf")] for name in FONTS if name.endswith(".ttf")]
+    return [name for name in WHOLE if name not in names] + [
+        f"web/assets/{face}-*.woff2" for face in faces
+        if not any(re.fullmatch(rf"web/assets/{face}-[A-Za-z0-9_-]{{8}}\.woff2", name) for name in names)]
+
+
 def graceui_version():
     m = re.search(r"project\(GraceUI VERSION (\d+\.\d+\.\d+)\b", CMAKE.read_text(encoding="utf-8"))
     if not m:
@@ -226,7 +236,7 @@ def pack(folder, out, beside=()):
     folder, out = pathlib.Path(folder), pathlib.Path(out)
     problems = check(folder)
     present = [name for name, _, _ in listing(folder)]
-    problems += [f"{name}: a package is never without it" for name in WHOLE if name not in present]
+    problems += [f"{name}: a package is never without it" for name in lacking(present)]
     if problems:
         raise ManifestError("the folder is not whole: " + "; ".join(problems))
     beside = [pathlib.Path(path) for path in beside]

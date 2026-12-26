@@ -529,6 +529,88 @@ def imported_dlls(dll):
         entry += 20
 
 
+def version_details(dll):
+    """The strings of a DLL's version resource (RT_VERSION, 16), and its fixed file version; {} and None without one."""
+    data = pathlib.Path(dll).read_bytes()
+    optional, offset = pe_sections(data)
+    rva = struct.unpack_from("<I", data, optional + 128)[0]
+    if rva == 0:
+        return {}, None
+    root = offset(rva)
+
+    def entries(directory):
+        named, ids = struct.unpack_from("<HH", data, directory + 12)
+        return [struct.unpack_from("<II", data, directory + 16 + 8 * i) for i in range(named + ids)]
+
+    found = [at for name, at in entries(root) if name == 16]
+    if not found:
+        return {}, None
+    at = found[0]
+    while at & 0x80000000:  # down the tree: the type's names, the name's languages, the data
+        at = entries(root + (at & 0x7FFFFFFF))[0][1]
+    where, size = struct.unpack_from("<II", data, root + at)
+    start = offset(where)
+    block = data[start:start + size]
+    fixed = block.find(struct.pack("<I", 0xFEEF04BD))
+    high, low = struct.unpack_from("<II", block, fixed + 8)
+    strings = {}
+
+    def walk(at, end, depth):  # each node: its length, its value's length, its type, its key, its value, its children
+        while at + 6 < end:
+            length, value_length, kind = struct.unpack_from("<HHH", block, at)
+            if length == 0:
+                return
+            key_end = at + 6
+            while block[key_end:key_end + 2] != b"\0\0":
+                key_end += 2
+            key = block[at + 6:key_end].decode("utf-16-le")
+            value = (key_end + 2 + 3) & ~3
+            if depth == 3:
+                strings[key] = block[value:value + 2 * value_length].decode("utf-16-le").rstrip("\0")
+            else:
+                walk((value + (value_length if kind == 0 else 2 * value_length) + 3) & ~3, at + length, depth + 1)
+            at = (at + length + 3) & ~3
+
+    walk(0, size, 0)
+    return strings, (high >> 16, high & 0xFFFF, low >> 16, low & 0xFFFF)
+
+
+def header_checksum(dll):
+    """The checksum in a PE file's header, and the one its bytes have."""
+    data = pathlib.Path(dll).read_bytes()
+    at = struct.unpack_from("<I", data, 0x3C)[0] + 24 + 64
+    kept = struct.unpack_from("<I", data, at)[0]
+    blank = data[:at] + bytes(4) + data[at + 4:] + bytes(len(data) % 2)
+    total = sum(struct.unpack(f"<{len(blank) // 2}H", blank))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return kept, total + len(data)
+
+
+# What graceui.dll says of itself (D498), as src/graceui/graceui.rc.in writes it.
+DETAILS = {"CompanyName": "GraceUI", "InternalName": "graceui", "OriginalFilename": "graceui.dll", "ProductName": "GraceUI",
+           "LegalCopyright": "MIT licence, see LICENSE.txt"}
+
+
+def check_details(dll, test_build):
+    version = re.search(r"project\(GraceUI VERSION (\d+)\.(\d+)\.(\d+) ",
+                        (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")).groups()
+    strings, fixed = version_details(dll)
+    for key, want in {**DETAILS, "FileVersion": ".".join(version), "ProductVersion": ".".join(version)}.items():
+        if strings.get(key) != want:
+            fail(dll, 0, f"its {key} is {strings.get(key)!r}, not {want!r} (D498)")
+    if fixed != (*map(int, version), 0):
+        fail(dll, 0, f"its file version is {fixed} (D498)")
+    if not strings.get("FileDescription", "").startswith("GraceUI: ") or not strings.get("Comments"):
+        fail(dll, 0, "it does not say what it is (D498)")
+    if ("SpecialBuild" in strings) != test_build:
+        fail(dll, 0, "its SpecialBuild says otherwise than its exports (D498)")
+    kept, own = header_checksum(dll)
+    if kept != own:
+        fail(dll, 0, f"its header's checksum is {kept:#x}, its bytes' {own:#x} (D498)")
+    print(f"{pathlib.Path(dll).name} says: {strings.get('FileDescription')}, {strings.get('FileVersion')}")
+
+
 def exported_names(dll):
     data = pathlib.Path(dll).read_bytes()
     pe = struct.unpack_from("<I", data, 0x3C)[0]
@@ -580,6 +662,7 @@ def check_exports(dll, test_build):
     if unreviewed:
         fail(dll, 0, f"imports DLLs outside the reviewed list (invariant 16, D170): {unreviewed}")
     print(f"{pathlib.Path(dll).name} imports: {', '.join(sorted(imports, key=str.lower))}")
+    check_details(dll, test_build)
 
 
 def main(argv):

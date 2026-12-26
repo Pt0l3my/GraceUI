@@ -13651,6 +13651,236 @@ void run_menu_mouse(const std::wstring& dll) {
   DeleteFileW(settings_file_of(dll).c_str());  // the clicks kept a theme and a size: the next scenario starts afresh
 }
 
+// ---- Another window over the game's takes its mouse (D496; the owner's play of 2026-12-26, a launcher's small window
+// kept on top): while the menu has the mouse the system's cursor is hidden, at the window's centre in a game that
+// recentres it and at its corner in one that does not, and Windows sends the wheel and the buttons to whatever window
+// lies there. The menu takes them from the mouse itself, once each; with nothing in the way that never happens.
+struct Taken {
+  int wheel = 0;
+  int buttons = 0;
+};
+Taken g_taken{};
+
+LRESULT CALLBACK taker_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEWHEEL: ++g_taken.wheel; return 0;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_LBUTTONUP: ++g_taken.buttons; return 0;
+    default: return DefWindowProcW(window, message, wparam, lparam);
+  }
+}
+
+void run_menu_taken(const std::wstring& dll, bool raw) {
+  Game game(false, 1280, 720);
+  const HWND window = game.window();
+  cursor_into(window);
+  GameInput input;
+  if (raw) {
+    game.recentre();  // the camera's cursor, and raw input
+  } else {
+    input.open(window);  // DirectInput alone, and a cursor put aside (D442)
+  }
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  const auto play = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      if (!raw) {
+        input.mouse();
+      }
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(8);
+      pump_messages();
+    }
+  };
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  play(20);
+  const auto point_at = [&](int x, int y) {
+    for (int i = 0; i < 500; ++i) {
+      const GraceUiTestInput now = grace.input();
+      const int dx = x - now.imgui_mouse_x;
+      const int dy = y - now.imgui_mouse_y;
+      if (std::abs(dx) <= 2 && std::abs(dy) <= 2) {
+        return true;
+      }
+      // Six counts at most: Wine doubles an injected move above its first threshold.
+      inject_mouse(std::clamp(dx, -6, 6), std::clamp(dy, -6, 6), MOUSEEVENTF_MOVE);
+      play(std::abs(dx) <= 24 && std::abs(dy) <= 24 ? 3 : 1);  // near it, the last move seen before the next
+    }
+    return false;
+  };
+  const auto wheel = [&](int notches) {
+    INPUT turn{};
+    turn.type = INPUT_MOUSE;
+    turn.mi.mouseData = static_cast<DWORD>(notches * WHEEL_DELTA);
+    turn.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    SendInput(1, &turn, sizeof turn);
+    play(16);  // past the 60 ms the window's message has to come in
+  };
+  const auto click = [&] {
+    inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+    play(3);
+    inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+    play(16);
+  };
+  // The first page's own stops: how far it is scrolled is where its first setting's row is.
+  const auto first_row = [&] { return static_cast<int>(menu_bounds(grace, "setting:ui.scale").row[1]); };
+  const auto given = [&] { return grace.input().mouse_words_given; };
+  const char* const kSwitch = "setting:ui.menu.reduce_motion";
+  const auto on = [&] { return grace.setting("ui.menu.reduce_motion") == "true"; };
+  const auto over_switch = [&] {
+    const MenuBounds row = menu_bounds(grace, kSwitch);
+    return row.found && point_at(static_cast<int>(row.control[0] + row.control[2] - 12),
+                                 static_cast<int>(row.control[1] + row.control[3] / 2));
+  };
+  constexpr const char* kLine = "the game's mouse goes to its other window, ";
+
+  // 1. Nothing in the way: the wheel, a press on a switch and the scroll bar, all by the window's messages.
+  const int top = first_row();
+  const bool there = over_switch();
+  click();
+  const bool turned = on();
+  point_at(700, 400);
+  wheel(-1);
+  const int down = first_row();
+  wheel(1);
+  const int back = first_row();
+  point_at(1274, 300);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  play(3);
+  point_at(1274, 420);
+  const int dragged = first_row();
+  if (raw) {
+    save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-scroll-bar-1280x720.bmp");
+  }
+  point_at(1274, 200);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  play(16);
+  const int let_go = first_row();
+  const std::uint32_t healthy = given();
+  const int healthy_lines = count_log_lines(grace, kLine);
+  check(there && turned && down < top && back == top && dragged < top && let_go == top && healthy == 0 &&
+            healthy_lines == 0,
+        "menu taken: with nothing in the way, the window's own messages (D495, D496)",
+        "a press on the switch: %s; a notch: the first row from %d to %d, and back at %d; its scroll bar dragged: %d, and "
+        "back up: %d; taken from the mouse itself: %u, log lines %d",
+        turned ? "on" : "NOT ON", top, down, back, dragged, let_go, healthy, healthy_lines);
+
+  // 2. A window kept on top, over the hidden cursor's place: each turn and press goes to it, and the menu has each once
+  // all the same. A small one over a recentred cursor; one over the whole of the game's, where a cursor put aside finds
+  // no free corner (a smaller one leaves it another, D442, and takes nothing).
+  WNDCLASSW taker{};
+  taker.lpfnWndProc = &taker_proc;
+  taker.hInstance = GetModuleHandleW(nullptr);
+  taker.lpszClassName = L"GraceTaker";
+  RegisterClassW(&taker);
+  POINT cursor{};
+  GetCursorPos(&cursor);
+  POINT origin{};
+  ClientToScreen(window, &origin);
+  const HWND over = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"GraceTaker", L"steps",
+                                    WS_POPUP, raw ? cursor.x - 60 : origin.x, raw ? cursor.y - 60 : origin.y,
+                                    raw ? 120 : 1280, raw ? 120 : 720, nullptr, nullptr, GetModuleHandleW(nullptr),
+                                    nullptr);
+  ShowWindow(over, SW_SHOWNOACTIVATE);
+  play(raw ? 10 : 150);  // a cursor put aside is looked at now and then: long enough for one look
+  const bool kept_front = GetForegroundWindow() == window;
+  g_taken = {};
+  const bool over_again = over_switch();
+  click();
+  const bool turned_back = !on();
+  const Taken by_click = g_taken;
+  const std::uint32_t click_given = given();
+  point_at(700, 400);
+  wheel(-1);
+  const int down_taken = first_row();
+  wheel(1);
+  const int back_taken = first_row();
+  const Taken by_wheel = g_taken;
+  const std::uint32_t wheel_given = given() - click_given;
+  point_at(1274, 300);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  play(12);
+  point_at(1274, 420);
+  const int dragged_taken = first_row();
+  point_at(1274, 200);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  play(16);
+  const int let_go_taken = first_row();
+  const std::uint32_t all_given = given();
+  check(kept_front && over_again && turned_back && by_click.buttons == 2 && click_given == 2 && down_taken == down &&
+            back_taken == top && by_wheel.wheel == 2 && wheel_given == 2 && dragged_taken < top && let_go_taken == top &&
+            all_given == 6,
+        "menu taken: another window over the cursor, and the menu has the mouse still (D496)",
+        "the game %s; a press on the switch: %s (the other window had %d message(s), the menu %u of the mouse's own); a "
+        "notch: the first row at %d, and back at %d (%d to the other window, %u given); its scroll bar dragged: %d, and "
+        "back up: %d; %u given in all",
+        kept_front ? "in front" : "NOT IN FRONT", turned_back ? "off" : "NOT OFF", by_click.buttons, click_given,
+        down_taken, back_taken, by_wheel.wheel, wheel_given, dragged_taken, let_go_taken, all_given);
+
+  // 3. Gone again: at once each press and turn still counts once, and a moment later the window's messages alone serve.
+  DestroyWindow(over);
+  play(4);
+  const bool over_third = over_switch();
+  click();
+  const bool once = on();
+  point_at(700, 400);
+  wheel(-1);
+  const int down_after = first_row();
+  wheel(1);
+  play(260);  // past the two seconds in which a lost message is not waited for
+  const std::uint32_t before_calm = given();
+  const bool over_fourth = over_switch();
+  click();
+  const bool twice = !on();
+  const std::uint32_t calm = given() - before_calm;
+  const int lines = count_log_lines(grace, kLine);  // told once its message had not come for as long
+  check(over_third && once && down_after == down && over_fourth && twice && calm == 0 && lines == 1,
+        "menu taken: the other window gone, each press and turn counts once (D496)",
+        "a press at once: %s; a notch: the first row at %d; two seconds later a press: %s, %u taken from the mouse itself; log "
+        "lines %d",
+        once ? "on" : "NOT ON", down_after, twice ? "off" : "NOT OFF", calm, lines);
+  // 4. The player in another program's window and back, the menu open all the while (G40): the window's messages serve
+  // again, and none is taken from the mouse itself.
+  const HWND away = CreateWindowExW(0, L"GraceHarness", L"other", WS_OVERLAPPEDWINDOW, 700, 400, 200, 120, nullptr,
+                                    nullptr, GetModuleHandleW(nullptr), nullptr);
+  ShowWindow(away, SW_SHOW);
+  SetForegroundWindow(away);
+  SetFocus(away);
+  pump_messages();
+  play(40);
+  const bool gone = GetForegroundWindow() == away;
+  DestroyWindow(away);
+  cursor_into(window);
+  play(150);
+  const std::uint32_t before_return = given();
+  const bool over_fifth = over_switch();
+  click();
+  const bool on_return = on();
+  point_at(700, 400);
+  wheel(-1);
+  const int down_return = first_row();
+  wheel(1);
+  const std::uint32_t by_return = given() - before_return;
+  check(gone && over_fifth && on_return && down_return == down && by_return == 0,
+        "menu taken: after another program and back, the menu has the mouse (G40, D496)",
+        "the game %s; back: a press: %s; a notch: the first row at %d; %u taken from the mouse itself",
+        gone ? "was behind" : "WAS NOT BEHIND", on_return ? "on" : "NOT ON", down_return, by_return);
+  const GraceUiTestMenu last = grace.menu();
+  check(last.refusals == 0 && last.off == 0, "menu taken: nothing refused", "refusals %u, off %u", last.refusals,
+        last.off);
+  press(window, VK_F5, kScanF5);
+  play(4);
+  UnregisterClassW(L"GraceTaker", GetModuleHandleW(nullptr));
+  DeleteFileW(settings_file_of(dll).c_str());
+}
+
 // ---- Quiet notices (G32, D181): the Mods page's switch quiets a mod's notices, which are kept in its list instead of
 // drawn over the game; the mod learns nothing; GraceUI's own notices still show; the next session keeps the switch.
 
@@ -17008,19 +17238,30 @@ void run_display(const std::wstring& dll) {
 // ---- A face's soft edges (ABI 1.25, D491): their glyph table beside the face's own, and words drawn with them over a
 // ground as bright as a sunlit wall: dark at the letters, and no step on the way out.
 
-// Text as a mod lays it out from a glyph table: quads of the shared atlas, the pen at (x, y) at the top of the line.
+// Text as a mod lays it out from a glyph table: quads of the shared atlas, the pen at (x, y) at the top of the line. The
+// room its pairs need, and fi and fl joined, unless `apart` is off (ABI 1.26, D493).
 struct AtlasText {
   std::vector<GraceUiDrawVert> vertices;
   std::vector<std::uint16_t> indices;
+  std::uint32_t others = 0;  // every second character's colour, if not 0
 
-  void line(const GraceUiGlyphTable& face, const char* text, float x, float y, float scale, std::uint32_t colour,
-            float tracking = 0.0f) {
+  void line(const GraceUiGlyphTable& face, const char* text, float x, float y, float scale, std::uint32_t first_colour,
+            float tracking = 0.0f, bool apart = true) {
     for (const char* c = text; *c != '\0'; ++c) {
+      const std::uint32_t colour = others != 0 && (c - text) % 2 != 0 ? others : first_colour;
+      auto point = static_cast<std::uint32_t>(*c);
+      const GraceUiPair* pair = apart ? graceui::glyph_pair(face, point, static_cast<std::uint32_t>(c[1])) : nullptr;
+      if (pair != nullptr && pair->joined != 0 && tracking <= 0.0f) {
+        point = pair->joined;
+        ++c;
+        pair = graceui::glyph_pair(face, point, static_cast<std::uint32_t>(c[1]));
+      }
       const GraceUiGlyph* const end = face.glyphs + face.glyph_count;
-      const GraceUiGlyph* const glyph = std::lower_bound(
-          face.glyphs, end, static_cast<std::uint32_t>(*c),
-          [](const GraceUiGlyph& g, std::uint32_t code_point) { return g.code_point < code_point; });
-      if (glyph == end || glyph->code_point != static_cast<std::uint32_t>(*c)) {
+      const GraceUiGlyph* const glyph =
+          std::lower_bound(face.glyphs, end, point, [](const GraceUiGlyph& g, std::uint32_t code_point) {
+            return g.code_point < code_point;
+          });
+      if (glyph == end || glyph->code_point != point) {
         continue;
       }
       if (glyph->x1 > glyph->x0) {
@@ -17038,6 +17279,9 @@ struct AtlasText {
         }
       }
       x += glyph->advance * scale + tracking;
+      if (pair != nullptr) {
+        x += std::max(0.0f, pair->room * scale - tracking);
+      }
     }
   }
 
@@ -17215,7 +17459,98 @@ void run_face_edges(const std::wstring& dll) {
         "edge's reach %.1f), the largest step from one pixel to the next %d, and %d the other way",
         status_name(alone_status), wall, darkest, dark - end, reach, step, back);
 
-  // 4. Words as they stand over somebody's head, near and far, with the name above them, in both cuts and on grounds of
+  // 4. Letters and signs that reach into each other by their advances alone stand apart (ABI 1.26, D493): the first in
+  // red and the second in blue, no pixel holds much of both and none of the one stands beside one of the other, at the
+  // size the face is baked at and at half of it, in both cuts; without the room most of them meet. And fl is the font's
+  // own joined letter.
+  GraceUiGlyphTable thin{};
+  GraceUiGlyphTable thin_edge{};
+  thin.size = thin_edge.size = sizeof thin;
+  const bool thin_there = table->glyph_table(other, thin_id, &thin) == GRACEUI_OK &&
+                          table->glyph_table(other, GRACEUI_FACE_EDGES_OF(thin_id), &thin_edge) == GRACEUI_OK;
+  constexpr const char* kPairs[] = {"f!", "f?", "f)", "f]", "f'", "fb", "fh", "fk", "Qg"};
+  constexpr float kCell = 90.0f;
+  const auto lay_pairs = [&](const GraceUiGlyphTable& letters, bool apart) {
+    AtlasText out;
+    out.others = packed(Colour{0, 0, 255});
+    for (std::size_t i = 0; i < std::size(kPairs); ++i) {
+      for (const float size : {52.0f, 26.0f}) {
+        out.line(letters, kPairs[i], 20.0f + kCell * static_cast<float>(i), size > 30.0f ? 20.0f : 120.0f,
+                 size / letters.pixel_height, packed(Colour{255, 0, 0}), 0.0f, apart);
+      }
+    }
+    return out;
+  };
+  const auto meet = [](const Frame& frame, UINT left, UINT top, UINT wide, UINT high) {
+    const auto red = [&](UINT x, UINT y) { return frame.at(x, y) & 0xFF; };
+    const auto blue = [&](UINT x, UINT y) { return (frame.at(x, y) >> 16) & 0xFF; };
+    for (UINT y = top; y < top + high; ++y) {
+      for (UINT x = left; x < left + wide; ++x) {
+        if ((red(x, y) > 80 && blue(x, y) > 80) || (red(x, y) > 128 && (blue(x + 1, y) > 128 || blue(x, y + 1) > 128)) ||
+            (blue(x, y) > 128 && (red(x + 1, y) > 128 || red(x, y + 1) > 128))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  std::string wrong;
+  int merged = 0;  // of the pairs drawn without their room
+  GraceUiStatus pairs_status = thin_there ? GRACEUI_OK : GRACEUI_FAULT;
+  table->show_panel(other, thin_panel);
+  for (const bool apart : {false, true}) {
+    if (!thin_there || pairs_status != GRACEUI_OK) {
+      break;
+    }
+    pairs_status = lay_pairs(face, apart).submit(table, me, panel, face, kWidth, kHeight);
+    if (pairs_status == GRACEUI_OK) {
+      pairs_status = lay_pairs(thin, apart).submit(table, other, thin_panel, thin, kWidth, kHeight);
+    }
+    frames(game, 4);
+    const Frame shot = game.frame_and_read(Colour{0, 0, 0}, PresentWith::present);
+    save_shot(shot, apart ? "letter-room-1920x1080.bmp" : "letter-room-none-1920x1080.bmp");
+    for (const bool heavy : {true, false}) {
+      for (std::size_t i = 0; i < std::size(kPairs); ++i) {
+        for (const bool large : {true, false}) {
+          const auto left = static_cast<UINT>(110.0f + (heavy ? 0.0f : kWidth) + kCell * static_cast<float>(i));
+          if (!meet(shot, left, large ? 315u : 415u, static_cast<UINT>(kCell), large ? 80u : 45u)) {
+            continue;
+          }
+          if (!apart) {
+            ++merged;
+          } else {
+            wrong += std::string(wrong.empty() ? "" : ", ") + kPairs[i] + (heavy ? " SemiBold" : " Regular") +
+                     (large ? " 52 px" : " 26 px");
+          }
+        }
+      }
+    }
+  }
+  const GraceUiPair* const fl = graceui::glyph_pair(face, 'f', 'l');
+  const GraceUiPair* const fi = graceui::glyph_pair(face, 'f', 'i');
+  const auto has_glyph = [&](std::uint32_t point) {
+    return std::any_of(face.glyphs, face.glyphs + face.glyph_count,
+                       [&](const GraceUiGlyph& g) { return g.code_point == point && g.x1 > g.x0; });
+  };
+  GraceUiGlyphTable older{};
+  older.size = offsetof(GraceUiGlyphTable, pair_count);  // a mod built before 1.26: not a byte past its own table
+  older.pair_count = 77;
+  const GraceUiStatus older_status = table->glyph_table(me, edged_id, &older);
+  check(pairs_status == GRACEUI_OK && wrong.empty() && merged >= 20 &&
+            table->has_cap(GRACEUI_CAP_GLYPH_PAIRS, std::strlen(GRACEUI_CAP_GLYPH_PAIRS)) == 1 && face.pair_count > 0 &&
+            edge.pairs == face.pairs && edge.pair_count == face.pair_count && fl != nullptr && fl->joined == 0xFB02 &&
+            fi != nullptr && fi->joined == 0xFB01 && has_glyph(0xFB01) && has_glyph(0xFB02) &&
+            older_status == GRACEUI_OK && older.pair_count == 77 && older.pairs == nullptr &&
+            grace.logged("pairs of characters that would run into each other are set apart"),
+        "letters apart",
+        "%zu pairs in two cuts at two sizes (%s): %s; without their room %d of %zu do; %u pairs in the face's "
+        "table, the edges' %s, fi and fl %s; an older mod's table %s",
+        std::size(kPairs), status_name(pairs_status), wrong.empty() ? "none meets the other" : ("STILL MEETING: " + wrong).c_str(),
+        merged, std::size(kPairs) * 4, face.pair_count, edge.pairs == face.pairs ? "the same" : "NOT THE SAME",
+        fl != nullptr && fl->joined != 0 && fi != nullptr && fi->joined != 0 ? "joined" : "NOT JOINED",
+        older.pair_count == 77 ? "left as long as it is" : "WRITTEN PAST ITS END");
+
+  // 5. Words as they stand over somebody's head, near and far, with the name above them, in both cuts and on grounds of
   // every kind: for the eye.
   const auto words_in = [&](const GraceUiGlyphTable& letters, const GraceUiGlyphTable& edges) {
     AtlasText words;
@@ -17232,16 +17567,10 @@ void run_face_edges(const std::wstring& dll) {
     }
     return words;
   };
-  GraceUiGlyphTable thin{};
-  GraceUiGlyphTable thin_edge{};
-  thin.size = thin_edge.size = sizeof thin;
-  const bool thin_there = table->glyph_table(other, thin_id, &thin) == GRACEUI_OK &&
-                          table->glyph_table(other, GRACEUI_FACE_EDGES_OF(thin_id), &thin_edge) == GRACEUI_OK;
   const AtlasText words = words_in(face, edge);
   const GraceUiStatus words_status = words.submit(table, me, panel, face, kWidth, kHeight);
   const GraceUiStatus thin_words =
       thin_there ? words_in(thin, thin_edge).submit(table, other, thin_panel, thin, kWidth, kHeight) : GRACEUI_FAULT;
-  table->show_panel(other, thin_panel);
   frames(game, 4);
   constexpr struct {
     Colour ground;
@@ -18279,6 +18608,11 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"menu-cursor") {
     std::printf("-- scenario: the game's own cursor while the menu is open (D442)\n");
     run_menu_cursor(dll);
+  } else if (scenario == L"menu-taken" || scenario == L"menu-taken-dinput") {
+    const bool raw = scenario == L"menu-taken";
+    std::printf("-- scenario: another window over the game's takes its mouse, in a game that reads it %s (D496)\n",
+                raw ? "as raw input" : "by DirectInput");
+    run_menu_taken(dll, raw);
   } else if (scenario == L"menu-mouse") {
     std::printf("-- scenario: the in-game menu by mouse (§5.5)\n");
     run_menu_mouse(dll);
@@ -18511,7 +18845,7 @@ int wmain(int argc, wchar_t** argv) {
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
-            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
+            L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {

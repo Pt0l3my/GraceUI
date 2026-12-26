@@ -47,6 +47,8 @@ bool glyph_table(std::uint32_t face_id, GraceUiGlyphTable& out) noexcept;
 // The present thread, after the bake: the notices' font, and whether it is GraceUI's own face (else Dear ImGui's).
 ImFont* notice_font() noexcept;
 bool notice_face_is_grace() noexcept;
+// The room two of its characters need between them, in pixels at its own size: 0 for the most (D493).
+float notice_room(std::uint32_t first, std::uint32_t second) noexcept;
 std::uint32_t faces_baked() noexcept;  // GraceUI's and the mods' faces in the atlas
 
 // GraceUI's own folder (graceui.dll's), as a path with its last separator: false if it cannot be named.

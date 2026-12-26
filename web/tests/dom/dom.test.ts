@@ -183,6 +183,48 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a letter and the sign after it stand apart: an f and its hook, a Q and its tail, in every weight of the serif " +
+       "(D493)", async () => {
+    const { page, problems, close } = await fresh();
+    try {
+      const meeting = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 160;
+        canvas.height = 120;
+        const g = canvas.getContext("2d", { willReadFrequently: true })!;
+        const found: string[] = [];
+        for (const font of ["400 60px", "500 60px", "600 60px", "italic 400 60px"]) {
+          g.font = `${font} "EB Garamond"`;
+          for (const pair of ["f!", "f?", "f)", "f]", "f'", 'f"', "f’", "f”", "fb", "fk", "Q)", "Q]"]) {
+            const [first, second] = [...pair] as [string, string];
+            // Each drawn alone where the pair puts it, the first in red and the second in blue: no pixel has both.
+            const at = g.measureText(pair).width - g.measureText(second).width;
+            g.globalCompositeOperation = "source-over";
+            g.fillStyle = "#000";
+            g.fillRect(0, 0, canvas.width, canvas.height);
+            g.globalCompositeOperation = "lighter";
+            g.fillStyle = "#f00";
+            g.fillText(first, 20, 80);
+            g.fillStyle = "#00f";
+            g.fillText(second, 20 + at, 80);
+            const pixels = g.getImageData(0, 0, canvas.width, canvas.height).data;
+            for (let i = 0; i < pixels.length; i += 4) {
+              if (pixels[i]! > 60 && pixels[i + 2]! > 60) {
+                found.push(`${pair} in ${font}`);
+                break;
+              }
+            }
+          }
+        }
+        return found;
+      });
+      assert.deepEqual(meeting, []);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("§8's browser budgets: first paint within 1 s, and a page switch within 100 ms at the median (D344)",
        async (t) => {
     const { page, problems, close } = await fresh();

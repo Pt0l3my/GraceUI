@@ -145,6 +145,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture`, `GRACEUI_EVENT_PICTURE` (D434) | 1.23 |
 | `files` | `answer_file` (D464) | 1.24 |
 | `face-edges` | `GRACEUI_FACE_EDGE`, `GRACEUI_FACE_EDGES_OF` (D491) | 1.25 |
+| `glyph-pairs` | `GraceUiGlyphTable`'s `pairs` and `pair_count` (D493) | 1.26 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -334,6 +335,8 @@ moves the list where the anchor puts the panel. The checks, the bounds and a mod
   the notices' face), for a mod to lay out its own text in its draw lists. `GRACEUI_OK`; `GRACEUI_NOT_READY` before
   warm-up; `GRACEUI_REFUSED` for an unknown face. A draw list built from a table names its `generation`. With
   `GRACEUI_FACE_EDGES_OF(face_id)`, the face's soft edges ([Words over the game](panels.md#words-over-the-game-125)).
+  From 1.26, with the pairs of characters that need room between them ([Letters that reach into each
+  other](panels.md#letters-that-reach-into-each-other-126)).
 
 The registration window and the budgets are in [Threads and budgets](threads.md).
 

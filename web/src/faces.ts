@@ -25,9 +25,11 @@ export const FACES: readonly Face[] = [
 ];
 
 // The code points each face keeps: the in-game atlas's (Latin, Latin-1, Latin Extended-A, General Punctuation, the
-// four arrows of the key caps and the replacement character), so that both views have the same characters.
+// four arrows of the key caps, the joined fi and fl and the replacement character), so that both views have the same
+// characters.
 export const RANGES: readonly (readonly [number, number])[] = [
-  [0x0020, 0x007e], [0x00a0, 0x00ff], [0x0100, 0x017f], [0x2000, 0x206f], [0x2190, 0x2193], [0xfffd, 0xfffd],
+  [0x0020, 0x007e], [0x00a0, 0x00ff], [0x0100, 0x017f], [0x2000, 0x206f], [0x2190, 0x2193], [0xfb01, 0xfb02],
+  [0xfffd, 0xfffd],
 ];
 
 export function woff2Name(face: Face): string {

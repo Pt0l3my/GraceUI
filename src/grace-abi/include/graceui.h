@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 25u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 26u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -70,7 +70,8 @@ extern "C" {
                                  no game, its state and its stop (GraceUI 0.2.152, D408); 23: one of the mod's kept
                                  pictures in its own panels (GraceUI 0.2.161, D434); 24: a file with a command's
                                  answer, for the browser to save (GraceUI 0.2.171, D464); 25: a face's soft edges
-                                 (GraceUI 0.2.181, D491) */
+                                 (GraceUI 0.2.181, D491); 26: a face's pairs of glyphs that need room between them
+                                 (GraceUI 0.2.182, D493) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -220,6 +221,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_FILES "files"     /* answer_file: since 0.2.171, ABI 1.24 (D464) */
 #define GRACEUI_CAP_FACE_EDGES "face-edges" /* GRACEUI_FACE_EDGE and GRACEUI_FACE_EDGES_OF: since 0.2.181, ABI 1.25
                                                (D491) */
+#define GRACEUI_CAP_GLYPH_PAIRS "glyph-pairs" /* a glyph table's pairs: since 0.2.182, ABI 1.26 (D493) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -339,6 +341,18 @@ typedef struct GraceUiGlyph {
   float u0, v0, u1, v1;  /* its place in the atlas */
 } GraceUiGlyph;
 
+/* Two glyphs whose ink would touch or cross, one after the other, by their advances alone (ABI 1.26, D493): a serif's f
+ * reaches past its own advance, into the sign or the letter after it. GraceUI measures them as it bakes the face.
+ * Between `first` and `second` add `room` to the pen, less the tracking the text already has, and never less than
+ * nothing. Where `joined` is not 0 it is the font's own glyph for both (fi, fl), in the same table: draw it in place of
+ * the two, unless the text has tracking. */
+typedef struct GraceUiPair {
+  uint32_t first;   /* code points */
+  uint32_t second;
+  float room;       /* in pixels at the table's pixel_height: 0 only for a pair that is there to be joined */
+  uint32_t joined;  /* a code point, or 0 */
+} GraceUiPair;
+
 typedef struct GraceUiGlyphTable {
   uint32_t size;               /* set by the caller to sizeof(GraceUiGlyphTable) */
   uint32_t generation;         /* the shared atlas's generation: a draw list built from this table names it */
@@ -350,6 +364,10 @@ typedef struct GraceUiGlyphTable {
   float line_gap;
   uint64_t atlas;              /* the atlas's texture id, for draw commands */
   const GraceUiGlyph* glyphs;  /* GraceUI's, read-only, sorted by code point: valid while `generation` is current */
+  /* From ABI 1.26 (D493). */
+  uint32_t pair_count;
+  uint32_t reserved;           /* 0 */
+  const GraceUiPair* pairs;    /* GraceUI's as the glyphs are, sorted by `first`, then by `second`; null with none */
 } GraceUiGlyphTable;
 /* A glyph's quad is measured from the pen at the top of the line, as Dear ImGui's are: a line's baseline is at the pen's
  * y plus `ascent`; `descent` is below the baseline, negative as fonts give it; the next line is `pixel_height` below.

@@ -199,6 +199,7 @@ text    ink.mute     1328,1384  418x20   clip1 glyphs 52 "What the lantern did, 
 segment gold         1826,1373   11x0    w2 clip1 v
 segment gold         1834,1369    4x4    w2 clip1 v
 segment gold         1834,1373    4x4    r1 w2 clip1 ^
+fill    edge         1914,  49    3x698  r2 clip1
 line    rule          240,1044 1680x1   
 fill    ground.well   272,1051   47x22   r2
 stroke  edge          272,1051   47x22   r2 w1

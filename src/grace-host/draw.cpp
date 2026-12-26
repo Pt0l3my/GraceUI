@@ -1562,6 +1562,28 @@ int lay_out(ImFont* font, float size, float wrap, const char* text, const char* 
   return count;
 }
 
+// A line of a notice, with the room between two characters that would run into each other (D493): the runs between them
+// as Dear ImGui draws them.
+void draw_line(ImDrawList* list, ImFont* font, float size, ImVec2 at, ImU32 colour, const NoticeLine& line) {
+  const std::string_view text(line.begin, static_cast<std::size_t>(line.end - line.begin));
+  std::size_t run = 0;
+  std::uint32_t last = 0;
+  for (std::size_t next = 0; next < text.size();) {
+    const std::size_t here = next;
+    const std::uint32_t point = grace::view::next_code_point(text, next);
+    const float room = last != 0 ? atlas::notice_room(last, point) : 0.0f;
+    last = point;
+    if (room > 0.0f) {
+      const char* begin = line.begin + run;
+      const char* end = line.begin + here;
+      list->AddText(font, size, at, colour, begin, end);
+      at.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, begin, end).x + room;
+      run = here;
+    }
+  }
+  list->AddText(font, size, at, colour, line.begin + run, line.end);
+}
+
 // Ember's icon is a triangle, rot's a circle, each with a mark of exclamation in the ground's colour (D25).
 void draw_icon(ImDrawList* list, std::uint32_t tone, float x, float centre_y) {
   const ImU32 colour = kAccents[tone];
@@ -1675,8 +1697,8 @@ void draw_notices(const grace::abi::NoticeList& notices, std::int64_t now_ms) {
       draw_icon(list, tone, x0 + kNoticeAccent + kNoticePadX, y + kNoticePadY + line_height * 0.5f);
     }
     for (int line = 0; line < count; ++line) {
-      list->AddText(font, size, ImVec2(text_x, y + kNoticePadY + inset + static_cast<float>(line) * line_height),
-                    opaque(kInkHigh), lines[line].begin, lines[line].end);
+      draw_line(list, font, size, ImVec2(text_x, y + kNoticePadY + inset + static_cast<float>(line) * line_height),
+                opaque(kInkHigh), lines[line]);
     }
     y = y1 + kNoticeGap;
   }

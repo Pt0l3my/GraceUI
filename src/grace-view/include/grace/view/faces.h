@@ -52,8 +52,9 @@ constexpr bool has_arrows(MenuFile file) noexcept {
          file == garamond_italic;
 }
 
-// The menu's characters, in Dear ImGui's form (pairs, then 0): the default ranges and the arrows.
+// The menu's characters, in Dear ImGui's form (pairs, then 0): the default ranges (with the joined fi and fl, D493) and
+// the arrows.
 inline constexpr std::uint32_t kMenuRanges[] = {0x0020, 0x007E, 0x00A0, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F,
-                                                0x2190, 0x2193, 0xFFFD, 0xFFFD, 0};
+                                                0x2190, 0x2193, 0xFB01, 0xFB02, 0xFFFD, 0xFFFD, 0};
 
 }  // namespace grace::view

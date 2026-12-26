@@ -132,6 +132,7 @@ text    ink.mute      718,1771  334x30   clip1 glyphs 29 "connected and the devi
 segment gold         1164,1695   16x0    w2 clip1 v
 segment gold         1174,1689    6x6    w2 clip1 v
 segment gold         1174,1695    6x6    r1 w2 clip1 ^
+fill    edge         1270,  73    5x248  r2 clip1
 line    rule           84, 746 1196x1   
 fill    ground.well   132, 757   64x33   r3
 stroke  edge          132, 757   64x33   r3 w2
