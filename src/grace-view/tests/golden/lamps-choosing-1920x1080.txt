@@ -144,7 +144,7 @@ text    ink.hi        768, 248  183x28   glyphs 14 "Change the glass"
 fill    ground.well   768, 292  624x32   r2
 stroke  gold          768, 292  624x32   r2 w1
 fill    gold.hi       778, 298    2x20  
-text    ink.faint     778, 298   40x20   glyphs 6 "Search"
+text    ink.faint     783, 298   40x20   glyphs 6 "Search"
 fill    ground.1      768, 336  624x400  r2
 stroke  rule          768, 336  624x400  r2 w1
 text    ink.hi        782, 345   38x22   clip2 glyphs 5 "Green"

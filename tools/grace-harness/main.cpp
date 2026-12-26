@@ -12606,7 +12606,7 @@ void run_choose(const std::wstring& dll) {
   press(window, VK_RETURN, 0x1C);
   const SpaceEvent first = wait_kind(game, table, mod, GRACEUI_EVENT_COMMAND);
   settle(300);
-  const bool dots = grace.menu_shows("OK") == 0 && ground("pick-ok") == ok_before;  // its words gone, its ground there
+  const bool dots = ok_before != 0 && grace.menu_shows("OK") == 0 && ground("pick-ok") == ok_before;  // its words gone, its ground there
   save_shot(game.frame_and_read(kInputColour, PresentWith::present), "choose-at-work-1920x1080.bmp");
   answer(first, R"("error":"not_now","detail":"That glass is lent out.")");
   const bool refused = until_shows(game, grace, "That glass is lent out.") && grace.menu_shows("Glass 33") != 0;
@@ -12650,7 +12650,7 @@ void run_choose(const std::wstring& dll) {
   const bool marked = grace.menu_shows("Change the glass") == 0;  // the check mark stands where its words were
   save_shot(game.frame_and_read(kInputColour, PresentWith::present), "button-taken-1920x1080.bmp");
   const bool words_back = until_shows(game, grace, "Change the glass");
-  check(cancelled && shut && row_over != row_rest && args_of(second) == R"({"id":"harbour-mouth","value":"g4"})" && gone &&
+  check(cancelled && shut && row_rest != 0 && row_over != row_rest && args_of(second) == R"({"id":"harbour-mouth","value":"g4"})" && gone &&
             marked && words_back,
         "choose: by the mouse, and the button says that it was taken",
         "Cancel closed it: %s; the page under it closed off: %s; a row lit under the pointer: %s; sent %s; the window gone: "

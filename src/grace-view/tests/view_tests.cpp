@@ -7554,6 +7554,22 @@ TEST_CASE("an action that asks for a choice first: a window over the page, a sea
   CHECK(shows(drawn, "Bull's-eye"));
   CHECK(view.editing());  // fourteen choices: its search takes what is typed at once
   golden("lamps-choosing-1920x1080.txt", drawn);
+  // All it has to press, and nothing of the page under it: each 32 px at least, but a row cut by the frame's end, and lit
+  // under the pointer.
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  const std::string unlit = laid_out(view);
+  const auto all = view.all_bounds();
+  CHECK(all.size() >= 13);  // ten rows, the search, OK and Cancel
+  for (const auto& [name, bounds] : all) {
+    CAPTURE(name);
+    CHECK(name.rfind("pick", 0) == 0);
+    CHECK((bounds.row.h >= 32 || name.rfind("pick:", 0) == 0));
+    PageView v = view;
+    v.pointer(at(Pointer::Kind::move, bounds.row));
+    if (name != "pick-search") {  // it has the keys already, and its caret
+      CHECK(laid_out(v) != unlit);
+    }
+  }
 
   // The one in use is chosen: OK closes and sends nothing.
   CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);

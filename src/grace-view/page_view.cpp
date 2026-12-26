@@ -4374,6 +4374,9 @@ std::vector<std::pair<std::string, PageView::Bounds>> PageView::all_bounds() con
   for (const Hit& h : hits_) {
     out.emplace_back(name_of(h.scope, h.index), Bounds{h.rect, h.control.w > 0 ? h.control : h.rect, h.reach});
   }
+  for (const auto& [name, at] : pick_rects_) {
+    out.emplace_back(name, Bounds{at, at, at});  // a window's own, over the page (D502)
+  }
   return out;
 }
 
@@ -8736,9 +8739,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     // What a field could hold: faint while nothing is typed, and never sent (D445, D448).
     const auto draw_example = [&](const Rect& box, std::string_view words, std::uint8_t alpha) {
-      c.text(words, TypeRole::ui_sm, box.x + std::round(10 * s),
-             box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s), Colour::ink_faint,
-             alpha);
+      // Clear of the caret that stands at its start while the field has the keys.
+      const float aside = editing() && edit_box_.w > 0 && edit_box_.x == box.x && edit_box_.y == box.y ? std::round(5 * s) : 0;
+      c.text(words, TypeRole::ui_sm, box.x + std::round(10 * s) + aside,
+             box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s) - aside,
+             Colour::ink_faint, alpha);
     };
     // A text field (§5.6, D57): its well, its edge and its text. The one being edited shows its selection and its caret
     // (steady: nothing loops, invariant 14), its text scrolled so that the caret stays in view; a masked one is drawn
