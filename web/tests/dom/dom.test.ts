@@ -3509,9 +3509,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     demo.topics = { ...demo.topics, "lantern.keepers": {
       columns: [{ id: "name", label: "Keeper" }, { id: "post", label: "Post" }, { id: "state", label: "How they are" },
                 { id: "lamps", label: "Lamps" }],
-      rows: [{ id: "k1", name: "Orla Venn", post: "north-harbour-light/v1", state: "Answers at once",
-               lamps: "the great lamp lit, one more" }] } };
-    for (const [width, moved] of [[1440, "1"], [1920, null]] as const) {
+      rows: [{ id: "k1", name: "Orla Venn of the north stair", post: "north-harbour-light/v1", state: "Answers at once, most days, though never before the second lamp is lit on the stair",
+               lamps: "the great lamp lit, one more by the stair, and a third kept for the winter boats" }] } };
+    for (const [width, moved] of [[1380, "1"], [1920, null]] as const) {
       const { page, close } = await fresh(spaces, { width, height: 900 });
       try {
         await openFromRail(page, "lanterns", "demo.keepers");
@@ -3522,8 +3522,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         const tall = await line.evaluate((e) => (e as HTMLElement).offsetHeight);
         assert.ok(tall <= 72, `at ${width}: a row of two lines at most, ${tall} px`);
         assert.equal(await page.locator("main .table__drawer-toggle").count(), moved === null ? 0 : 1);
-        assert.equal(await page.locator(".block--form .form__row").first().evaluate((e) => getComputedStyle(e).borderTopWidth),
-                     "0px");
+        assert.equal(await line.locator("td").last().evaluate((e) => getComputedStyle(e).borderBottomStyle), "none");
+        assert.equal(await page.locator(".block--form .form__row").first().evaluate((e) => getComputedStyle(e).borderTopStyle),
+                     "solid");
       } finally {
         await close();
       }

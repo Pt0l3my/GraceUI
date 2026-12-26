@@ -176,7 +176,7 @@ ul, ol {
   margin-right: var(--space-8);
   border-radius: 50%;
   background: currentColor;
-  vertical-align: 1px;
+  vertical-align: 0;
 }
 
 .cell-dot--none {
@@ -703,6 +703,7 @@ ul, ol {
   padding-block: 0;
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
+  vertical-align: middle;
 }
 
 /* Its mark no taller than the line: the whole line is pressed. */
@@ -1430,6 +1431,17 @@ ul, ol {
   border-top: var(--size-edge-width) solid var(--rule);
 }
 
+/* A plus while there is more to open, a minus while it is open, as in game; the state itself is the button's. */
+.advanced__toggle::after {
+  content: "+";
+  content: "+" / "";
+}
+
+.advanced__toggle[aria-expanded="true"]::after {
+  content: "\2212";
+  content: "\2212" / "";
+}
+
 .advanced__toggle {
   display: inline-flex;
   align-items: center;
@@ -1698,10 +1710,15 @@ ul, ol {
   flex-basis: auto;
 }
 
+.row__control:has(> .segmented) {
+  min-width: min(100%, var(--size-settings-control));  /* never narrower than the other controls, as in game */
+}
+
 /* A link-like button (a shortcut's home, a Related link): its words as a link's, its target 32 px tall (§3.12). */
 button.lives-in, button.link, button.quick__home {
   display: inline-flex;
   align-items: center;
+  min-width: 32px;
   min-height: 32px;
 }
 
@@ -1835,7 +1852,6 @@ button.lives-in, button.link, button.quick__home {
   height: 4px;
   border-radius: 2px;
   background: var(--ground-well);
-  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
 .slider__fill {
@@ -1904,7 +1920,7 @@ button.lives-in, button.link, button.quick__home {
   display: flex;
   flex-wrap: wrap;
   max-width: 100%;  /* as wide as its words, in a row that has the room (D421) */
-  min-width: min(100%, var(--size-settings-control));
+  min-width: 100%;
   min-height: 30px;
   box-sizing: border-box;
   border: var(--size-edge-width) solid var(--edge);
@@ -2129,16 +2145,18 @@ button.lives-in, button.link, button.quick__home {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: var(--space-12);
+  margin: 6px 0 0;
 }
 
 .tile {
   display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  padding: var(--space-12);
-  background: var(--ground-1);
-  border: var(--size-edge-width) solid var(--rule);
-  border-radius: var(--radius-card);
+  flex-direction: column;
+  justify-content: space-between;  /* a caption of two lines beside one of one: the values keep to a line */
+  box-sizing: border-box;
+  min-height: 72px;
+  padding: var(--space-8) var(--space-12) var(--space-16);
+  background: var(--ground-3);
+  border-radius: var(--radius-control);
 }
 
 .tile__value {
@@ -2156,16 +2174,14 @@ button.lives-in, button.link, button.quick__home {
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
   letter-spacing: var(--type-ui-sm-tracking);
+  font-weight: var(--type-ui-sm-weight);
   color: var(--ink-mute);
 }
 
 .tile__caption {
-  font-size: var(--type-eyebrow-size);
-  line-height: var(--type-eyebrow-line);
-  font-weight: var(--type-eyebrow-weight);
-  letter-spacing: var(--type-eyebrow-tracking);
-  text-transform: var(--type-eyebrow-case);
-  color: var(--ink-faint);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-mute);
 }
 
 .block--component:has(> .tiles) {
@@ -2183,9 +2199,9 @@ button.lives-in, button.link, button.quick__home {
     justify-content: space-between;
     align-items: baseline;
     gap: var(--space-12);
+    min-height: 0;
     padding: var(--space-4) 0;
     background: none;
-    border: 0;
     border-top: var(--size-edge-width) solid var(--rule);
     border-radius: 0;
   }
@@ -2370,8 +2386,10 @@ button.lives-in, button.link, button.quick__home {
 }
 
 /* A document (G44, D251): headings, paragraphs, lists, notes as asides, code in the mono face, plain tables. */
-.doc {
-  max-width: 72ch;
+/* As wide as its card, as in game (G53); what matters in the stronger ink, not in a heavier face. */
+.doc strong {
+  font-weight: inherit;
+  color: var(--ink-hi);
 }
 
 /* A document in two columns (1.33, D400), its card's whole width: one under the other where each would be too narrow. */
@@ -2390,7 +2408,8 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .doc__title {
-  margin: 0 0 var(--space-12);
+  margin: 0;
+  padding: var(--space-8) 0 var(--space-12);
   font-family: var(--stack-display);
   font-size: var(--type-display-md-size);
   line-height: var(--type-display-md-line);
@@ -2400,7 +2419,8 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .doc__h2, .doc__h3 {
-  margin: var(--space-24) 0 var(--space-8);
+  margin: var(--space-20) 0 6px;
+  font-weight: var(--type-ui-weight);
   color: var(--gold);
 }
 
@@ -2423,7 +2443,7 @@ button.lives-in, button.link, button.quick__home {
 
 /* A list's marks, its dots or its numbers (D397): a step without its number cannot be followed by it. */
 .doc__list {
-  padding-left: 1.5em;
+  padding-left: var(--space-24);
   list-style: disc;
 }
 
@@ -2698,6 +2718,12 @@ ol.doc__list {
   padding-left: 0;
 }
 
+@media (min-width: 601px) {
+  .table .table__mark + td:has(> .cell-dot):not(.num) {
+    padding-left: calc(8px + var(--space-8));  /* its dot's room alone (D479) */
+  }
+}
+
 /* Twice the room where a number's column ends at the next one's words, as in game (D399). */
 .table .num + :not(.num) {
   padding-left: var(--space-24);
@@ -2968,10 +2994,10 @@ ol.doc__list {
   align-items: stretch;
   width: 100%;
   min-height: 44px;
-  padding: var(--space-8) 0;
+  padding: var(--space-8) var(--space-12);
   text-align: left;
   border-top: var(--size-edge-width) solid var(--rule);
-  color: var(--ink-faint);
+  color: var(--gold);
   transition: color var(--dur-state), background-color var(--dur-state);
 }
 

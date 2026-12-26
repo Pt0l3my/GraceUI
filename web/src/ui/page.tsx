@@ -341,7 +341,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
               <button type="button" class="advanced__toggle" aria-expanded={advOpen}
                       data-focus={`advanced:${section.id}`}
                       aria-controls={advOpen ? advBody : undefined} onClick={() => toggleAdvanced(advId)}>
-                Advanced <span aria-hidden="true">{advOpen ? "\u2212" : "+"}</span>
+                Advanced
               </button>
               {advOpen && (
                 <div id={advBody} class="advanced__body">
