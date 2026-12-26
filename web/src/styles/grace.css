@@ -485,7 +485,7 @@ ul, ol {
 }
 
 .mark.is-current {
-  background: var(--ground-2);
+  background: var(--tint-select);
   color: var(--gold-hi);
   box-shadow: inset 2px 0 0 var(--gold);
 }
@@ -885,6 +885,7 @@ ul, ol {
 /* The top bar's Quick switches (D252): a panel under its button, a row a switch, where it lives under its words. */
 .quick {
   position: relative;
+  display: flex;
 }
 
 .topbar__control[aria-expanded="true"] {
