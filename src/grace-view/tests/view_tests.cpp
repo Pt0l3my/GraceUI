@@ -9707,6 +9707,32 @@ TEST_CASE("a press on a switch while a field is typed in sends the field's words
   CHECK(view.focused() == name);
 }
 
+TEST_CASE("a page of a later version says so after its name, on the rail and in its header (G7, D482)") {
+  // The demo's Festival arrives later; its neighbours on the rail are there now.
+  const auto tags = [](const DisplayList& list, std::string_view words) {
+    std::vector<Rect> found;
+    for (const Item& item : list.items) {
+      if (item.shape == Shape::text && words_of(list, item) == words) {
+        found.push_back(item.rect);
+      }
+    }
+    return found;
+  };
+  DisplayList list;
+  const Viewport port{1920, 1080, 1.0f};
+  PageView view = loaded("demo", "demo.log");
+  view.layout(port, test::fonts(), list);
+  const std::vector<Rect> row = tags(list, "LATER").empty() ? tags(list, "Later") : tags(list, "LATER");
+  const std::vector<Rect> name = tags(list, "Festival");
+  REQUIRE(row.size() == 1);
+  REQUIRE(name.size() == 1);
+  CHECK(row[0].x > name[0].right());
+  CHECK(row[0].right() < 240);  // within the rail
+  PageView open = loaded("demo", "demo.festival");
+  open.layout(port, test::fonts(), list);
+  CHECK((tags(list, "LATER").size() + tags(list, "Later").size()) == 2);  // the rail's, and the header's
+}
+
 TEST_CASE("a switch says On or Off before it wherever one is drawn, and its knob is a plain grey while it is off (D480)") {
   using grace::tokens::Colour;
   // A setting's row, a header's switch and the Quick switches, each on and off.

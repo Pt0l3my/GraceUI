@@ -35,6 +35,8 @@ segment gold.hi        33, 776    0x10   w2 v
 text    ink.hi         54, 768   60x24   glyphs 7 "Records"
 text    ink.mute       54, 806   20x20   glyphs 3 "Log"
 text    ink.mute       54, 838   54x20   glyphs 8 "Festival"
+stroke  edge          116, 839   47x18   r2 w1
+text    ink.mute      121, 840   38x16   glyphs 5 "Later"
 fill    tint.select     0, 864  240x32  
 fill    gold            0, 864    2x32  
 text    gold.hi        54, 870   34x20   glyphs 5 "Lamps"
