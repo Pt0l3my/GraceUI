@@ -3562,7 +3562,8 @@ Protocol 1.38 and ABI 1.23 unchanged; nothing asked of EldenNet's code.
   if no present queue is found.
 - **For the compatibility matrix**: ERSS 6.3.0 with DLSS frame generation (Streamline 2.14.16), ReShade 6.8.0 loaded by
   it, Steam's overlay and RivaTuner, in HDR10. The owner's test build on the same swap chain works there; 0.2.169 is to
-  be tried. FSR's and XeSS's frame generation are untried.
+  be tried. FSR's and XeSS's frame generation are untried. *(2026-12-26: GraceUI 0.2.176 works there, the F5 menu too,
+  D485; §213.)*
 
 ## 202. Every stop without a mouse (2026-12-25, D461, D462; 0.2.170)
 
@@ -3705,3 +3706,23 @@ ABI and protocol as in §204; nothing to change in your code or your pages.
   page has the WIP tag: it stands on the rail in game too now, and beside the page's name.
 - **A page's words** (a statement, a computed sentence, a document) are in Noto Sans in the browser too, across their
   card. EB Garamond stays on the rail and in quotations.
+
+## 213. A folder without its fonts, and ERSS confirmed (2026-12-26, D484, D485; 0.2.178)
+
+ABI and protocol as in §204; nothing to change in your code.
+
+- **The compatibility matrix has its row on ERSS**: ERSS 6.3.0 with DLSS frame generation, ReShade 6.8.0 loaded by it,
+  Steam's overlay and RivaTuner, in HDR10. In the owner's game on 2026-12-26 GraceUI 0.2.176 drew on every
+  frame but the first few, and F5 opened the menu. EldenNet was not loaded in those runs: its chat box and subtitles are
+  still to be seen there, and so is EldenNet started by ModEngine2.
+- **A package without `fonts/` has no menu.** Yours carries the whole folder and your launcher checks it, so your players
+  do not meet this. When GraceUI is sent alone, make the package with `tools/release/manifest.py zip`, which refuses a
+  folder that is not whole.
+- **What a player sees with a broken folder**: the notice on it stays for a minute from the first frame, F5 says that the
+  fonts are missing, Compatibility's line on the menu fails, and `graceui.log` tells of the press.
+- **HDR's advice**: Off if the menu looks faded or washed out, On if it glares. If your guides or your test sheet name only
+  one of the two, take both.
+- **Before GraceUI 1.1, the launcher remembers the newest GraceUI it has seen** (D486, your question on the game's own
+  folder). A zip unpacked by hand over a newer GraceUI puts an older one there before your launcher runs. Nothing is
+  lost by that while EldenNet is GraceUI's only user; once other mods use it, the launcher is to say so, with both
+  versions, and change nothing without the player's word. Nothing to do for v1.0.

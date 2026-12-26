@@ -16813,6 +16813,69 @@ void run_folder_check(const std::wstring& dll, bool damaged) {
         grace.logged("Cinzel-Bold.ttf is missing or not a font") ? "IT WAS READ" : "it was not");
 }
 
+// GraceUI's folder without its fonts, as a player's was who had put a package without them in its place (D484): the menu
+// cannot open, and that is said wherever they may look. The start's own notice, which has its time from the first frame
+// on; a press of the menu key; GraceUI › Compatibility; and the log.
+void run_no_fonts(const std::wstring& dll) {
+  using grace::protocol::Json;
+  Game game(false);
+  const HWND window = game.window();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  (void)start_host(game, grace);
+  for (int k = 0; k < 400 && !grace.logged("the atlas holds"); ++k) {
+    frames(game, 1);
+    Sleep(5);
+  }
+  frames(game, 5);
+  const auto own_notice = [&](const char* part) {
+    std::string text;
+    for (const GraceUiTestNotice& notice : grace.notices()) {
+      if (notice.owner == 0 && std::strstr(notice.text, part) != nullptr) {
+        text = notice.text;
+      }
+    }
+    return text;
+  };
+  const std::string folder = own_notice("GraceUI's folder");
+  const bool names_menu = folder.find("and its menu cannot open. Install GraceUI again.") != std::string::npos;
+  const bool logged = grace.logged("the menu cannot open this session: fonts/NotoSans-Regular.ttf");
+  check(names_menu && logged, "no fonts: the start says so", "GraceUI's own notice: \"%s\"; the log %s", folder.c_str(),
+        logged ? "says it too" : "SAYS NOTHING");
+  press(window, VK_F5, kScanF5);
+  std::string why;
+  for (int k = 0; k < 100 && why.empty(); ++k) {
+    frames(game, 1);
+    Sleep(5);
+    why = own_notice("cannot open: its fonts are missing");
+  }
+  const bool shut = grace.menu().open == 0 && grace.input().holder_kind == 0;
+  const bool pressed = grace.logged("the menu was asked for and did not open: its fonts are missing or damaged");
+  check(!why.empty() && shut && pressed, "no fonts: a press of the menu key",
+        "the menu %s; the notice: \"%s\"; the log %s", shut ? "stays shut" : "OPENED", why.c_str(),
+        pressed ? "tells of the press" : "SAYS NOTHING OF IT");
+  const auto line = [](const Json& body) {
+    if (body.is_object() && body.contains("checks") && body["checks"].is_array()) {
+      for (const Json& one : body["checks"]) {
+        if (one.value("label", "") == "The menu in the game") {
+          return one;
+        }
+      }
+    }
+    return Json(Json::object());
+  };
+  const Json body = own_topic(game, grace, "graceui.compatibility", [&](const Json& b) {
+    return line(b).value("state", "wait") != "wait";
+  });
+  const std::string state = line(body).value("state", "");
+  const std::string detail = line(body).value("detail", "");
+  check(state == "fail" && detail.starts_with("GraceUI's fonts are missing or damaged, so its menu cannot open."),
+        "no fonts: Compatibility", "its line on the menu: %s, \"%s\"", state.c_str(), detail.c_str());
+  grace.print_log();
+}
+
 // A simulated anti-cheat hit by the module clause (D88, D133): a module of the harness's own, whose name the test build
 // is told to look for, is loaded before GraceUI's first request.
 void run_anti_cheat(const std::wstring& dll) {
@@ -17564,6 +17627,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"found-by-path") {
     std::printf("-- scenario: the example loads GraceUI from the game's folder\n");
     run_found_by_path();
+  } else if (scenario == L"no-fonts") {
+    std::printf("-- scenario: GraceUI's folder without its fonts (D484)\n");
+    run_no_fonts(dll);
   } else if (scenario == L"whole-folder" || scenario == L"half-copied") {
     std::printf("-- scenario: GraceUI's folder against its graceui.toml, %s (U9, D335)\n",
                 scenario == L"whole-folder" ? "whole" : "half-copied");
@@ -17890,12 +17956,12 @@ int wmain(int argc, wchar_t** argv) {
       run(L"serve-only", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D408
       run(L"closed-then-game", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D408
       run(L"hello-space", folder_of_this_program() + L"..\\GraceUI\\graceui.dll", this_program());  // D283
-      // whole-folder and half-copied (U9, D335): GraceUI from a copy of the build's GraceUI folder, whole, then with a
-      // font changed (its size kept) and NOTICE.txt gone.
-      for (const bool damaged : {false, true}) {
+      // whole-folder, half-copied (U9, D335) and no-fonts (D484): GraceUI from a copy of the build's GraceUI folder, whole;
+      // with a font changed (its size kept) and NOTICE.txt gone; and with its fonts folder gone.
+      for (const wchar_t* kind : {L"whole-folder", L"half-copied", L"no-fonts"}) {
+        const bool damaged = std::wcscmp(kind, L"half-copied") == 0;
         const std::filesystem::path built = std::filesystem::path(folder_of_this_program()) / L".." / L"GraceUI";
-        const std::filesystem::path copy =
-            std::filesystem::path(folder_of_this_program()) / (damaged ? L"half-copied" : L"whole-folder");
+        const std::filesystem::path copy = std::filesystem::path(folder_of_this_program()) / kind;
         std::error_code error;
         std::filesystem::remove_all(copy, error);
         error.clear();
@@ -17911,10 +17977,13 @@ int wmain(int argc, wchar_t** argv) {
           font.close();
           std::filesystem::remove(copy / L"NOTICE.txt", error);
         }
+        if (!error && std::wcscmp(kind, L"no-fonts") == 0) {
+          std::filesystem::remove_all(copy / L"fonts", error);
+        }
         if (error) {
-          check(false, damaged ? "half-copied scenario" : "whole-folder scenario", "its folder could not be made");
+          check(false, "GraceUI's folder copied", "%ls: its folder could not be made", kind);
         } else {
-          run(damaged ? L"half-copied" : L"whole-folder", (copy / L"graceui.dll").wstring(), this_program());
+          run(kind, (copy / L"graceui.dll").wstring(), this_program());
         }
         std::filesystem::remove_all(copy, error);
       }

@@ -77,6 +77,35 @@ TEST_CASE("a timed notice goes when its time is up; an untimed one stays") {
   CHECK(restarted->live(kNow + 1900) == 0);
 }
 
+TEST_CASE("a notice that waits has its time from the first frame on, however late that comes (D484)") {
+  auto notices = std::make_unique<Notices>();
+  NoticeIn in;
+  in.owner = 0;
+  in.duration_ms = 20000;
+  in.waits = true;
+  in.text = "of the start";
+  CHECK(notices->post(in, 1000) == Posted::shown);
+  in.key = 7;
+  in.waits = false;
+  in.text = "from the call";
+  CHECK(notices->post(in, 1000) == Posted::shown);
+  CHECK(notices->live(90000) == 1);  // the game took a minute and a half to show anything: the first still waits
+  notices->begin_waiting(90000);
+  CHECK(notices->live(109999) == 1);
+  CHECK(notices->live(110000) == 0);
+  notices->begin_waiting(110000);  // begun once: a second first frame gives it no more
+  CHECK(notices->live(110000) == 0);
+  // Replaced while it waits, by one that does not: its time is from the call.
+  in.key = 8;
+  in.waits = true;
+  in.text = "waits";
+  CHECK(notices->post(in, 200000) == Posted::shown);
+  in.waits = false;
+  CHECK(notices->post(in, 200000) == Posted::replaced);
+  notices->begin_waiting(300000);
+  CHECK(notices->live(300000) == 0);
+}
+
 TEST_CASE("bounds: GRACEUI_NOTICES_PER_MOD a mod, sixteen for the mods together, eight kept for GraceUI's own") {
   auto notices = std::make_unique<Notices>();
   for (std::uint32_t i = 1; i < kNoticesPerMod; ++i) {

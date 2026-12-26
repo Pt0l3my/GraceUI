@@ -16,6 +16,11 @@ void remove_at(NoticeList& list, std::uint32_t index) noexcept {
   list.items[list.count] = Notice{};
 }
 
+void set_duration(Notice& notice, const NoticeIn& in, std::int64_t now_ms) noexcept {
+  notice.waits_ms = in.waits ? in.duration_ms : 0;
+  notice.expires_ms = in.duration_ms == 0 || in.waits ? 0 : now_ms + in.duration_ms;
+}
+
 void write_text(Notice& notice, std::string_view text) noexcept {
   std::memcpy(notice.text, text.data(), text.size());  // valid_notice_text: at most kNoticeTextBytes
   notice.text_length = static_cast<std::uint32_t>(text.size());
@@ -59,7 +64,7 @@ Posted Notices::post(const NoticeIn& in, std::int64_t now_ms) noexcept {
         return Posted::withdrawn;
       }
       notice.tone = in.tone;
-      notice.expires_ms = in.duration_ms == 0 ? 0 : now_ms + in.duration_ms;
+      set_duration(notice, in, now_ms);
       write_text(notice, in.text);
       publish();
       return Posted::replaced;
@@ -78,7 +83,7 @@ Posted Notices::post(const NoticeIn& in, std::int64_t now_ms) noexcept {
   notice.owner = in.owner;
   notice.key = in.key;
   notice.tone = in.tone;
-  notice.expires_ms = in.duration_ms == 0 ? 0 : now_ms + in.duration_ms;
+  set_duration(notice, in, now_ms);
   notice.serial = next_serial_++;
   write_text(notice, in.text);
   publish();
@@ -103,6 +108,22 @@ void Notices::clear(std::int64_t now_ms) noexcept {
     remove_at(master_, master_.count - 1);
   }
   publish();
+}
+
+void Notices::begin_waiting(std::int64_t now_ms) noexcept {
+  const SpinGuard guard(lock_);
+  bool begun = false;
+  for (std::uint32_t i = 0; i < master_.count; ++i) {
+    Notice& notice = master_.items[i];
+    if (notice.waits_ms != 0) {
+      notice.expires_ms = now_ms + notice.waits_ms;
+      notice.waits_ms = 0;
+      begun = true;
+    }
+  }
+  if (begun) {
+    publish();
+  }
 }
 
 std::uint32_t Notices::live(std::int64_t now_ms) const noexcept {

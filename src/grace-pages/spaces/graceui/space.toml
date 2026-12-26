@@ -169,7 +169,7 @@ type = "choice"
 default = "auto"
 choices = [{ value = "auto", label = "Automatic" }, { value = "on", label = "On" }, { value = "off", label = "Off" }]
 label = "HDR"
-help = "In game, whether the menu is drawn for an HDR screen. Automatic follows the game and the display; choose On or Off if the menu looks washed out or glaring."
+help = "In game, whether the menu is drawn for an HDR screen. Automatic follows the game and the display; choose Off if the menu looks faded or washed out, and On if it glares."
 synonyms = ["high dynamic range", "hdr10", "brightness", "nits"]
 home = "graceui.menu"
 effect = "now"

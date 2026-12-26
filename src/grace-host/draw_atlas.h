@@ -58,6 +58,10 @@ bool own_folder(std::wstring& out) noexcept;
 // text was on at the bake (plain_baked), else from the nearest sans bake, scaled.
 const grace::view::Fonts* menu_fonts(bool plain = false) noexcept;
 bool plain_baked() noexcept;
+// Why the menu cannot open in this session (D484), known once the atlas is baked: its font files (all its roles fall back
+// on Noto Sans Regular, so that one is what it cannot do without), or no room for its faces in the atlas.
+enum class MenuLack : std::uint8_t { none, files, room };
+MenuLack menu_lack() noexcept;
 void white_pixel(float& u, float& v) noexcept;
 float menu_scale() noexcept;
 

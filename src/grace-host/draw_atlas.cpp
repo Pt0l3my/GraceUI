@@ -536,13 +536,19 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
     }
     g_menu_scale = whole ? menu_scale : 0.0f;
     if (!whole) {
-      log_line("the menu's faces could not all be baked: the menu cannot open this session");
+      log_line("the menu's faces could not all be baked");
     }
   }
   g_generation.store(1, std::memory_order_release);
   log_line("the atlas holds %s, %s and %u of the mods' faces",
            g_notice_grace ? "GraceUI's notices' face" : "Dear ImGui's own font for notices",
            g_menu_scale > 0.0f ? "the menu's eleven" : "none of the menu's", mod_count);
+  if (menu_lack() == MenuLack::files) {
+    log_line("the menu cannot open this session: fonts/NotoSans-Regular.ttf in GraceUI's folder is missing or damaged "
+             "(D484)");
+  } else if (menu_lack() == MenuLack::room) {
+    log_line("the menu cannot open this session: its faces found no room in the atlas (D484)");
+  }
 }
 
 std::uint32_t generation() noexcept { return g_generation.load(std::memory_order_acquire); }
@@ -592,6 +598,23 @@ const grace::view::Fonts* menu_fonts(bool plain) noexcept {
     return nullptr;
   }
   return plain && g_plain_fonts != nullptr ? g_plain_fonts : g_menu_fonts;
+}
+
+namespace {
+
+// Whether there is a face to draw the menu's roles with: each role's own, or Noto Sans Regular in its place.
+bool menu_files() noexcept {
+  return g_menu_loaded.load(std::memory_order_acquire) &&
+         (g_menu_data[noto_regular] != nullptr || g_notice_loaded.load(std::memory_order_acquire));
+}
+
+}  // namespace
+
+MenuLack menu_lack() noexcept {
+  if (g_generation.load(std::memory_order_acquire) == 0 || g_menu_scale > 0.0f) {
+    return MenuLack::none;
+  }
+  return menu_files() ? MenuLack::room : MenuLack::files;
 }
 
 bool plain_baked() noexcept { return g_generation.load(std::memory_order_acquire) != 0 && g_plain_baked; }
