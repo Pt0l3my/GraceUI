@@ -1123,6 +1123,35 @@ void take(State& m, const MenuInput& in, bool& dirty) {
   g_editing.store(active_view(m).editing(), std::memory_order_release);
 }
 
+// The open page laid out into m.list, as the menu's own state has it: what publish() draws, and what a press given again
+// is tested on (D481).
+grace::view::Viewport lay_out(State& m, const grace::view::Fonts& fonts) {
+  const float scale = static_cast<float>(m.height) / 1080.0f * static_cast<float>(m.ui_scale);  // §3.13
+  active_view(m).set_focus_shown(m.focus_shown);  // the menu's, whichever space's view is drawn (G42)
+  active_view(m).set_pad_mode(m.pad_mode);        // likewise the last device used, and View's toggle (D242)
+  active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
+  active_view(m).set_close_key(grace::input::key_name(input::menu_key()));  // as the player set it (D406)
+  active_view(m).set_plain_graphs(m.plain_graphs);  // and Graphs, full or plain (D362)
+  grace::view::HdrChoice drawn;
+  drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)
+  active_view(m).set_opaque_backdrop(grace::view::opaque_backdrop(m.backdrop, drawn));
+  active_view(m).set_hints_shown(m.hints_shown);
+  active_view(m).set_reduce_motion(g_reduce_motion.load(std::memory_order_relaxed));  // no new rows' tint (D325)
+  if (m.spaces[m.active]->id + "\n" + std::string(active_view(m).page()) != m.shown_page) {
+    active_view(m).forget_feeds();  // another page or space: what its live feeds hold is not new (D325)
+  }
+  active_view(m).set_pad_keyboard(m.pad_keyboard);  // a pad's A types a slider's value where Steam can (D326)
+  // The menu lays out in the desktop's area (G46): the windowed area's content, or the whole display.
+  grace::desktop::Rect place = desk::menu_rect();
+  if (place.w < 1.0f || place.h < 1.0f) {
+    place = grace::desktop::Rect{0.0f, 0.0f, static_cast<float>(m.width), static_cast<float>(m.height)};
+  }
+  m.place = place;
+  const grace::view::Viewport viewport{place.w, place.h, scale};
+  active_view(m).layout(viewport, fonts, m.list);
+  return viewport;
+}
+
 void take_pointer(State& m, const MenuPointer& routed, bool& dirty) {
   if (routed.generation != m.generation) {
     return;  // for an earlier holder
@@ -1148,7 +1177,17 @@ void take_pointer(State& m, const MenuPointer& routed, bool& dirty) {
     g_inputs.fetch_add(1, std::memory_order_relaxed);
   }
   dirty = true;  // a move changes what is hovered
+  grace::view::PageView* const pressed = &active_view(m);
   act(m, action);
+  // A press that ended an edit with its command (D481): once more, on the page without the edited field, and let go at
+  // once, for its release may have come by now.
+  const grace::view::Fonts* const fonts = atlas::menu_fonts(m.plain);
+  if (grace::view::Pointer again; pressed->take_press(again) && m.open && &active_view(m) == pressed && fonts != nullptr &&
+                                  m.width != 0 && m.height != 0) {
+    lay_out(m, *fonts);
+    act(m, pressed->pointer(again));
+    active_view(m).pointer(grace::view::Pointer{grace::view::Pointer::Kind::release, again.x, again.y, 0});
+  }
   if (std::string copied; active_view(m).take_clipboard(copied)) {
     put_on_clipboard(copied);  // a click on a report's Copy (D263), on the click itself, as a key's press is
   }
@@ -1216,29 +1255,9 @@ void publish(State& m) {
     return;
   }
   const std::int64_t started = qpc();
-  const float scale = static_cast<float>(m.height) / 1080.0f * static_cast<float>(m.ui_scale);  // §3.13
-  active_view(m).set_focus_shown(m.focus_shown);  // the menu's, whichever space's view is drawn (G42)
-  active_view(m).set_pad_mode(m.pad_mode);        // likewise the last device used, and View's toggle (D242)
-  active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
-  active_view(m).set_close_key(grace::input::key_name(input::menu_key()));  // as the player set it (D406)
-  active_view(m).set_plain_graphs(m.plain_graphs);  // and Graphs, full or plain (D362)
-  grace::view::HdrChoice drawn;
-  drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)
-  active_view(m).set_opaque_backdrop(grace::view::opaque_backdrop(m.backdrop, drawn));
-  active_view(m).set_hints_shown(m.hints_shown);
-  active_view(m).set_reduce_motion(g_reduce_motion.load(std::memory_order_relaxed));  // no new rows' tint (D325)
-  if (m.spaces[m.active]->id + "\n" + std::string(active_view(m).page()) != m.shown_page) {
-    active_view(m).forget_feeds();  // another page or space: what its live feeds hold is not new (D325)
-  }
-  active_view(m).set_pad_keyboard(m.pad_keyboard);  // a pad's A types a slider's value where Steam can (D326)
-  // The menu lays out in the desktop's area (G46): the windowed area's content, or the whole display.
-  grace::desktop::Rect place = desk::menu_rect();
-  if (place.w < 1.0f || place.h < 1.0f) {
-    place = grace::desktop::Rect{0.0f, 0.0f, static_cast<float>(m.width), static_cast<float>(m.height)};
-  }
-  m.place = place;
-  const grace::view::Viewport viewport{place.w, place.h, scale};
-  active_view(m).layout(viewport, *fonts, m.list);
+  const grace::view::Viewport viewport = lay_out(m, *fonts);
+  const float scale = viewport.scale;
+  const grace::desktop::Rect place = m.place;
   if (follow_keyboard(m)) {  // the field's box as just laid out, before the list is published (D275)
     active_view(m).layout(viewport, *fonts, m.list);  // ... or the entry dropped, with no keyboard for it (D326)
     follow_keyboard(m);

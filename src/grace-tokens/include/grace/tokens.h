@@ -47,6 +47,7 @@ struct Palette {
   Rgba rule;
   Rgba rule_strong;
   Rgba edge;
+  Rgba switch_off;
   Rgba rot;
   Rgba rot_fill;
   Rgba rot_edge;
@@ -123,6 +124,7 @@ inline constexpr Variant kGrace{
         Rgba{201, 166, 90, 36},  // rule
         Rgba{201, 166, 90, 71},  // rule.strong
         Rgba{126, 116, 96, 255},  // edge
+        Rgba{118, 118, 118, 255},  // switch.off
         Rgba{217, 128, 111, 255},  // rot
         Rgba{143, 58, 47, 255},  // rot.fill
         Rgba{158, 59, 50, 255},  // rot.edge
@@ -187,6 +189,7 @@ inline constexpr Variant kClear{
         Rgba{201, 166, 90, 36},  // rule
         Rgba{201, 166, 90, 71},  // rule.strong
         Rgba{126, 116, 96, 255},  // edge
+        Rgba{140, 140, 140, 255},  // switch.off
         Rgba{217, 128, 111, 255},  // rot
         Rgba{143, 58, 47, 255},  // rot.fill
         Rgba{158, 59, 50, 255},  // rot.edge
@@ -250,6 +253,7 @@ enum class Colour : std::uint8_t {
   rule,
   rule_strong,
   edge,
+  switch_off,
   rot,
   rot_fill,
   rot_edge,
@@ -289,7 +293,7 @@ enum class Colour : std::uint8_t {
   graph_tone_5,
   graph_tone_6,
 };
-inline constexpr int kColourCount = 57;
+inline constexpr int kColourCount = 58;
 
 constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
   switch (role) {
@@ -312,6 +316,7 @@ constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
     case Colour::rule: return palette.rule;
     case Colour::rule_strong: return palette.rule_strong;
     case Colour::edge: return palette.edge;
+    case Colour::switch_off: return palette.switch_off;
     case Colour::rot: return palette.rot;
     case Colour::rot_fill: return palette.rot_fill;
     case Colour::rot_edge: return palette.rot_edge;
@@ -374,6 +379,7 @@ inline constexpr const char* kColourName[] = {
     "rule",
     "rule.strong",
     "edge",
+    "switch.off",
     "rot",
     "rot.fill",
     "rot.edge",

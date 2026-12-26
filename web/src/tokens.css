@@ -147,6 +147,7 @@
   --rule: rgb(201 166 90 / 14%);
   --rule-strong: rgb(201 166 90 / 28%);
   --edge: #7E7460;
+  --switch-off: #767676;
   --rot: #D9806F;
   --rot-fill: #8F3A2F;
   --rot-edge: #9E3B32;
@@ -211,6 +212,7 @@
   --rule: rgb(201 166 90 / 14%);
   --rule-strong: rgb(201 166 90 / 28%);
   --edge: #7E7460;
+  --switch-off: #8C8C8C;
   --rot: #D9806F;
   --rot-fill: #8F3A2F;
   --rot-edge: #9E3B32;

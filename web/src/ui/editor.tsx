@@ -19,7 +19,7 @@ import { FollowContext, GreyedContext, MapChoiceContext, MasterContext, topicFor
 import { useTopic } from "./components.tsx";
 import { ConfirmDialog } from "./modal.tsx";
 import type { Confirmable } from "./modal.tsx";
-import { Warning } from "./icons.tsx";
+import { SwitchWord, Warning } from "./icons.tsx";
 import { domId, expectChoice } from "./view-state.ts";
 
 type Part = "save" | "check" | "reset" | "restore" | "draft";
@@ -195,12 +195,15 @@ function FieldView({ space, editor, doc, field, st, inert, stop }: {
       break;
     case "switch":
       control = (
-        <button id={id} type="button" role="switch" class="switch" aria-checked={value === true} disabled={off}
-                data-focus={mark} data-focus-named={field.label}
-                onClick={() => set(!(value === true))}>
-          <span class="switch__thumb" aria-hidden="true" />
-          <span class="visually-hidden">{value === true ? "On" : "Off"}</span>
-        </button>
+        <span class="switch-wrap">
+          <button id={id} type="button" role="switch" class="switch" aria-checked={value === true} disabled={off}
+                  aria-labelledby={`${id}-label`}
+                  data-focus={mark} data-focus-named={field.label}
+                  onClick={() => set(!(value === true))}>
+            <span class="switch__knob" />
+          </button>
+          <SwitchWord on={value === true} />
+        </span>
       );
       break;
     case "list": {

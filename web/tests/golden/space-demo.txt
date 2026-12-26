@@ -6,6 +6,7 @@ page demo.overview:
   Overview
   Trim the wick
   Hush the bell
+  Off
   Set up again
   The lantern at a glance: its flame, its oil and its last trim.
   NOW
@@ -561,6 +562,7 @@ page demo.overview:
   Overview
   Trim the wick
   Hush the bell
+  Off
   Set up again
   The lantern at a glance: its flame, its oil and its last trim.
   NOW
@@ -1187,6 +1189,7 @@ page demo.overview:
   Overview
   Trim the wick
   Hush the bell
+  Off
   Set up again
   The lantern at a glance: its flame, its oil and its last trim.
   NOW

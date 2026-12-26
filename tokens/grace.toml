@@ -33,6 +33,7 @@ name = "Grace"
 "rule" = { mix = "gold", alpha = 0.14 }         # hairlines, row separators (decorative)
 "rule.strong" = { mix = "gold", alpha = 0.28 }  # under column heads and page titles
 "edge" = "#7E7460"          # borders that identify a control
+"switch.off" = "#767676"    # a switch's knob while it is off: a plain grey, no light of the menu's own (D480)
 "rot" = "#D9806F"           # danger text and icons
 "rot.fill" = "#8F3A2F"      # danger button fill
 "rot.edge" = "#9E3B32"      # danger borders; never text
@@ -88,6 +89,7 @@ base = "grace"
 "ink.hi" = "#F4EFE2"
 "ink.mute" = "#C2BAA6"
 "ink.faint" = "#C2BAA6"
+"switch.off" = "#8C8C8C"
 
 [variant.clear.size]
 "edge.width" = 2
@@ -100,7 +102,7 @@ base = "grace"
 text = ["ink.hi", "ink.body", "ink.mute", "ink.faint", "gold", "gold.hi", "gold.name", "rot", "ember", "moss", "glint"]
 grounds = ["ground.well", "ground.0", "ground.1", "ground.2", "ground.3", "ground.4"]
 text_min = 4.5
-edges = ["edge"]
+edges = ["edge", "switch.off"]
 edge_min = 3.0
 pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"], ["map.mark", "map.halo"], ["map.thread", "map.halo"],
          ["map.area", "map.halo"], ["map.label", "map.halo"],  # a layer's words in any tone, on their halo (D311)

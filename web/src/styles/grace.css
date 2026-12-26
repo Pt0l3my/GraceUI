@@ -171,6 +171,22 @@ ul, ol {
   visibility: hidden;
 }
 
+/* The dot stands before the words' first line, and the lines after it under the first (D479). */
+@media (min-width: 601px) {  /* on a phone a line has no room to give */
+  .table td:has(> .cell-dot):not(.num) {
+    padding-left: calc(8px + var(--space-8));
+    text-indent: calc(-8px - var(--space-8));
+  }
+
+  .table td + td:has(> .cell-dot):not(.num) {
+    padding-left: calc(8px + var(--space-8) + var(--space-16));
+  }
+
+  .table td:has(> .cell-dot) > * {
+    text-indent: 0;
+  }
+}
+
 .badge {
   display: inline-block;
   font-size: var(--type-ui-sm-size);
@@ -209,6 +225,7 @@ ul, ol {
 
 .frame__main {
   min-width: 0;
+  overflow-wrap: break-word;  /* a word longer than its line, such as a folder's path, breaks; it never widens the page */
 }
 
 .frame[data-stale] .page {
@@ -231,7 +248,13 @@ ul, ol {
 }
 
 .rail[data-collapsed] {
+  /* Its marks give way in a short window, down to 24 px each (WCAG 2.2's least); past that the rail is taller than the
+     window, and goes with the page until its foot shows (D477). It never scrolls by itself: that would cut its flyouts
+     and names. --marks is their number (rail.tsx). */
+  --rail-least: calc(var(--marks, 0) * (24px + var(--space-4)) + 160px);
+  top: min(0px, calc(100vh / var(--ui-scale, 1) - var(--rail-least)));
   width: var(--size-rail-collapsed);
+  min-height: var(--rail-least);
   overflow: visible;
   /* Sticky, the rail is a layer of its own; collapsed, its flyouts reach over the page, whose positioned rows come
      later and would be drawn over them (D359), and over the top bar's rows (D414). */
@@ -298,6 +321,13 @@ ul, ol {
   margin-top: auto;
   padding-bottom: var(--space-16);
   border-top: var(--size-edge-width) solid var(--rule);
+}
+
+.rail[data-collapsed] :is(.rail__body, .rail__foot) {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-height: 0;
 }
 
 .switcher {
@@ -430,11 +460,14 @@ ul, ol {
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
+  min-height: 0;
   padding: var(--space-8) 0;
 }
 
 .marks__item {
   position: relative;
+  flex: 0 1 40px;
+  min-height: 24px;
 }
 
 .mark {
@@ -442,7 +475,7 @@ ul, ol {
   display: grid;
   place-items: center;
   width: 40px;
-  height: 40px;
+  height: 100%;
   border-radius: var(--radius-control);
   color: var(--ink-mute);
   transition: color var(--dur-state), background-color var(--dur-state);
@@ -1671,6 +1704,7 @@ button.lives-in, button.link, button.quick__home {
 /* Switch (§3.8): 40 × 22, the word beside it; the button its 48 × 32 target around the track (§3.12). */
 .switch-wrap {
   display: inline-flex;
+  flex-direction: row-reverse;  /* the switch at the row's end, its state in words before it, as in game (D480) */
   align-items: center;
   gap: var(--space-12);
 }
@@ -1708,7 +1742,7 @@ button.lives-in, button.link, button.quick__home {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--ink-mute);
+  background: var(--switch-off);  /* a plain grey: only a switch that is on has the menu's own light (D480) */
   transition: left var(--dur-state), background-color var(--dur-state);
 }
 
@@ -1726,11 +1760,22 @@ button.lives-in, button.link, button.quick__home {
   box-shadow: 0 0 0 1px var(--ground-well);
 }
 
+/* A switch's state in words, before it as in game (D480), in the room of the longer word. */
 .switch__word {
-  min-width: 2.5em;
+  min-width: 2em;
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
+  font-weight: var(--type-ui-weight);
   color: var(--ink-body);
+  text-align: right;
+}
+
+.switch__word--on {
+  color: var(--ink-hi);
+}
+
+.switch__word--off {
+  color: var(--ink-mute);
 }
 
 [aria-disabled="true"] {
@@ -2582,9 +2627,16 @@ ol.doc__list {
 }
 
 .table td {
+  box-sizing: border-box;
   height: var(--size-row);
+  padding-block: var(--space-4);  /* a row's least height holds one line and this; two lines keep it too (D478) */
   border-bottom: var(--size-edge-width) solid var(--rule);
   color: var(--ink-body);
+}
+
+/* A control has its own air: it takes the row's height alone. */
+.table td:is(.table__mark, .table__switch, .table__actions, .table__secret) {
+  padding-block: 0;
 }
 
 /* Table rows: compact (§3.6, D290), GraceUI's ui.menu.table_rows, for every space's tables. */
@@ -3274,7 +3326,7 @@ ol.doc__list {
   padding-top: var(--space-8);
 }
 
-.editor__field--line > :not(.editor__words, .field, .switch) {
+.editor__field--line > :not(.editor__words, .field, .switch-wrap) {
   grid-column: 1 / -1;
 }
 

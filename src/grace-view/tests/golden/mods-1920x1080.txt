@@ -43,7 +43,7 @@ text    ink.body     1161, 304   59x25   clip1 glyphs 7 "Notices"
 text    ink.body     1748, 304   42x25   clip1 glyphs 5 "Quiet"
 fill    ground.well  1805, 303   50x28   r14 clip1
 stroke  edge         1805, 303   50x28   r14 w1 clip1
-circle  ink.mute     1809, 307   20x20   clip1
+circle  switch.off   1809, 307   20x20   clip1
 line    rule          365, 339 1490x1    clip1
 text    ink.hi        365, 348   94x28   clip1 glyphs 9 "Demo space"
 text    ink.body     1088, 349   42x25   clip1 glyphs 5 "1.0.0"

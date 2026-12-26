@@ -20,7 +20,7 @@ import { usePassed, useSections, useTabs } from "./tabs.ts";
 import { useKeptFocus } from "./focus.ts";
 import { ComponentBlock, useLiveTopic, useTopic } from "./components.tsx";
 import { LivePage, release } from "./live.ts";
-import { Arrow, Chevron, Cross, HelpMark, Lozenge, Warning } from "./icons.tsx";
+import { Arrow, Chevron, Cross, HelpMark, Lozenge, SwitchWord, Warning } from "./icons.tsx";
 import { focusHeading, revealSetting } from "./navigate.ts";
 import { SettingRow } from "./row.tsx";
 import {
@@ -106,7 +106,12 @@ function HeaderSwitch({ space, action, inert, onAsk, onRefusal }: {
       <span data-focus-label="">{action.label}</span>
       {on === null
         ? <span class="header-switch__unknown">Not known yet</span>
-        : <span class="switch header-switch__switch" aria-hidden="true"><span class="switch__knob" /></span>}
+        : (
+          <>
+            <SwitchWord on={on} />
+            <span class="switch header-switch__switch" aria-hidden="true"><span class="switch__knob" /></span>
+          </>
+        )}
     </button>
   );
 }

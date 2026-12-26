@@ -219,9 +219,9 @@ function RailMarks({ view, label, part = "all" }: { view: SpaceView; label: stri
       return;
     }
     fly.style.setProperty("--flyout-lift", "0px");
-    const box = fly.getBoundingClientRect();
+    const box = fly.getBoundingClientRect();  // the window's pixels, which the Menu size's zoom draws larger
     const over = box.bottom - (window.innerHeight - FLYOUT_MARGIN);
-    const lift = Math.max(0, Math.min(over, box.top - FLYOUT_MARGIN));
+    const lift = Math.max(0, Math.min(over, box.top - FLYOUT_MARGIN)) * fly.offsetHeight / Math.max(1, box.height);
     fly.style.setProperty("--flyout-lift", `${lift}px`);
   }, [flyout]);
   if (!pages) {
@@ -371,11 +371,15 @@ export function Rail() {
   if (route) {
     lastPage.set(route.space, route.page);
   }
+  // How many marks it has, for the least height the stylesheet keeps them (D477); through CSSOM, which the CSP allows.
+  const here = useRef<HTMLElement>(null);
+  const marks = (main?.pages.value?.categories.length ?? 0) + (foot?.pages.value?.categories.length ?? 0);
+  useLayoutEffect(() => here.current?.style.setProperty("--marks", String(marks)));
   if (!main) {
     return <nav class="rail" aria-label="Menu" />;
   }
   return (
-    <nav class="rail" aria-label="Menu" data-collapsed={collapsed ? "" : undefined}>
+    <nav class="rail" aria-label="Menu" data-collapsed={collapsed ? "" : undefined} ref={here}>
       <div class="rail__head">
         <p class="wordmark" title={main.info.name}>
           {collapsed ? <span aria-hidden="true">{main.info.name.slice(0, 1)}</span> : main.info.name}

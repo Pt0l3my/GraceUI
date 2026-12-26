@@ -1373,6 +1373,57 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("every switch says On or Off before it, and its knob is a plain grey while it is off (D480)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      // What a switch looks like in `part`: its words, whether they stand before it on its line, and its knob's colour.
+      const look = async (part: string) => {
+        await page.waitForTimeout(300);  // its colours have come
+        return page.locator(part).evaluate((e) => {
+          const word = e.querySelector(".switch__word")!;
+          const track = e.querySelector(".switch")!;
+          const [w, t] = [word.getBoundingClientRect(), track.getBoundingClientRect()];
+          return { says: word.textContent, before: w.right <= t.left && w.top < t.bottom && w.bottom > t.top,
+                   knob: getComputedStyle(track.querySelector(".switch__knob")!).backgroundColor };
+        });
+      };
+      const off = { says: "Off", before: true, knob: "rgb(118, 118, 118)" };
+      const on = { ...off, says: "On", knob: "rgb(21, 18, 12)" };
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const lit = "[data-row='setting:lantern.enabled']";
+      assert.deepEqual(await look(lit), on);
+      await page.locator(`${lit} [role=switch]`).click();
+      await page.locator(`${lit} [role=switch][aria-checked='false']`).waitFor();
+      assert.deepEqual(await look(lit), off);
+      // A page's header switch, and the top bar's Quick switches.
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator("[data-action='hush'][aria-checked='false']").waitFor();
+      assert.deepEqual(await look("[data-action='hush']"), off);
+      await page.locator("[data-action='hush']").click();
+      await page.locator("[data-action='hush'][aria-checked='true']").waitFor();
+      assert.deepEqual(await look("[data-action='hush']"), on);
+      await page.locator(".quick .topbar__control").click();
+      await page.locator("#quick-switches").waitFor();
+      assert.deepEqual(await look(".quick__row:nth-child(1)"), off);
+      assert.deepEqual(await look(".quick__row:nth-child(3)"), on);
+      await page.keyboard.press("Escape");
+      // And an editor's, on its field's own line.
+      await openFromRail(page, "records", "demo.lamps");
+      await page.getByRole("tab", { name: "Your notes" }).click();
+      const field = page.locator(".editor__field:has([role=switch])").first();
+      await field.waitFor();
+      const is = await field.locator("[role=switch]").getAttribute("aria-checked");
+      assert.deepEqual(await look(".editor__field:has([role=switch])"), is === "true" ? on : off);
+      assert.equal(await page.locator(".editor").getByRole("switch", { name: "Lit at dawn too", exact: true }).count(), 1);
+      assert.ok(await field.evaluate((e) => {
+        const [words, wrap] = [".editor__words", ".switch-wrap"].map((c) => e.querySelector(c)!.getBoundingClientRect());
+        return wrap!.left >= words!.right && wrap!.top < words!.bottom;
+      }), "beside its label");
+    } finally {
+      await close();
+    }
+  });
+
   test("a press on a control below a row whose help is open lands on it, though the help closes with the press (D428)",
        async () => {
     const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
@@ -2229,10 +2280,16 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         requestAnimationFrame(look);
       });
       const waited = () => page.evaluate(() => (window as unknown as { __asking: number }).__asking);
-      const pages = [["records", "demo.log"], ["lanterns", "demo.keepers"], ["lanterns", "demo.overview"]] as const;
-      for (let i = 0; i < 12 && await waited() < 400; ++i) {
-        await openFromRail(page, ...pages[i % 3]!);
-        await page.waitForTimeout(i > 2 && await page.locator("[data-asking]").count() > 0 ? 500 : 0);
+      // A category's name opens its first page: turned by the page itself, one a frame, so that a slow machine turns
+      // them as fast as a quick one.
+      for (let i = 0; i < 20 && await waited() < 400; ++i) {
+        await page.evaluate(async () => {
+          for (let k = 0; k < 12 && !document.documentElement.hasAttribute("data-asking"); ++k) {
+            document.querySelector<HTMLElement>(`[data-rail='category:${k % 2 === 0 ? "records" : "lanterns"}']`)?.click();
+            await new Promise((done) => requestAnimationFrame(done));
+          }
+        });
+        await page.waitForTimeout(500);
       }
       assert.ok(await waited() >= 400, "a page was turned to with the second's frames spent, and waited to ask");
       await openFromRail(page, "lanterns", "demo.overview");
@@ -4695,6 +4752,146 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await page.keyboard.press("Enter");
       await page.locator(".flyout [data-rail='page:demo.log']").click();
       await page.locator("main[data-page='demo.log']").waitFor();
+    } finally {
+      await close();
+    }
+  });
+
+  test("the collapsed rail's marks all show in a short window, or with the page scrolled; its flyout stands at the " +
+       "window's foot when it must be lifted (D477)", async () => {
+    // As many categories as EldenNet has: each of Records' pages in one of its own, three of them at the rail's foot.
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const pages = structuredClone(demo.pages);
+    const records = pages.categories.pop()!;
+    records.pages.forEach((id, i) => {
+      pages.categories.push({ id: `shelf-${i}`, name: `Shelf ${i}`, pages: [id], icon: "book",
+                              ...(i > 5 ? { foot: true } : {}) } as never);
+      pages.pages.find((p) => p.id === id)!.category = `shelf-${i}`;
+    });
+    demo.pages = pages;
+    const marks = (page: PwPage) => page.locator(".mark").evaluateAll((all) => all.map((e) => {
+      const box = e.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, room: (e as HTMLElement).offsetHeight, height: innerHeight };
+    }));
+    for (const [width, height] of [[1280, 800], [390, 844], [1000, 700]] as const) {
+      const { page, close } = await fresh(spaces, { width, height });
+      try {
+        await railIs(page, true);
+        const all = await marks(page);
+        assert.equal(all.length, pages.categories.length + 1);
+        assert.ok(all.every((m) => m.top >= 0 && m.bottom <= m.height && m.room >= 24), JSON.stringify([width, height, all]));
+        assert.ok(all.every((m, i) => i === 0 || m.top >= all[i - 1]!.bottom), "none over another");
+      } finally {
+        await close();
+      }
+    }
+    // Shorter than its marks at their least: the last is there once the page is scrolled, on the longest page too.
+    const { page, close } = await fresh(spaces, { width: 1000, height: 420 });
+    try {
+      await railIs(page, true);
+      assert.ok((await marks(page)).at(-1)!.bottom > 420);
+      const past = (await marks(page)).at(-1)!.bottom - 420;
+      await page.evaluate((by) => window.scrollBy(0, by + 24), past);
+      await page.waitForFunction(() => {
+        const last = [...document.querySelectorAll(".mark")].at(-1)!.getBoundingClientRect();
+        return last.bottom <= innerHeight && last.top > innerHeight / 2;
+      });
+      await page.locator("[data-rail='category:graceui']").click();
+      await page.locator(".flyout").waitFor();
+    } finally {
+      await close();
+    }
+    // Lifted by the window's own pixels, whatever the Menu size draws them at.
+    const short = await fresh(builtinSpaces(), { width: 1000, height: 560 });
+    try {
+      await short.page.locator("[data-rail='category:records']").click();
+      await short.page.locator(".flyout").waitFor();
+      const box = await short.page.locator(".flyout").evaluate((e) => {
+        const at = e.getBoundingClientRect();
+        return { top: at.top, below: innerHeight - at.bottom, lift: (e as HTMLElement).style.getPropertyValue("--flyout-lift") };
+      });
+      assert.ok(Number.parseFloat(box.lift) > 0 && box.top >= 8 && Math.abs(box.below - 8) <= 1, JSON.stringify(box));
+    } finally {
+      await short.close();
+    }
+  });
+
+  test("a table's row of two lines has room over and under them, one of one line its least height; a time is never " +
+       "broken (D478)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    const topics = structuredClone(demo.topics) as { [topic: string]: JsonObject };
+    const columns = [["when", "Watch"], ["who", "Keeper"], ["what", "What came"], ["kind", "Kind"], ["knows", "Who else knows"]]
+      .map(([id, label]) => ({ id: id!, label: label! }));
+    topics["lantern.keepers"] = { columns, rows: [
+      { id: "a", when: "41 h 12 min", who: "Wren Halloway of the Causeway", what: "Carried the lamp down the north stair",
+        kind: "Storms and lamps that failed", knows: "Orla Venn and Pell Harrow" },
+      { id: "b", when: "7 min", who: "Orla", what: "Slept", kind: "Rest", knows: "" },
+    ] };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }], { width: 900, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const rows = await page.locator("main .table tbody > tr:not(.table__drawer)").evaluateAll((all) => all.map((row) =>
+        [...row.querySelectorAll("td:not(.table__actions)")].filter((td) => (td.textContent ?? "") !== "").map((td) => {
+          const range = document.createRange();
+          range.selectNodeContents(td);
+          const [cell, words] = [td.getBoundingClientRect(), range.getBoundingClientRect()];
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          return { words: td.textContent, lines, over: words.top - cell.top, under: cell.bottom - words.bottom,
+                   row: (td as HTMLElement).offsetHeight };
+        })));
+      const [two, one] = [rows[0]!, rows[1]!];
+      assert.equal(two.find((c) => c.words === "41 h 12 min")!.lines, 1);
+      assert.ok(two.some((c) => c.lines >= 2), JSON.stringify(two));
+      assert.ok(two.every((c) => c.over >= 3.5 && c.under >= 3.5), JSON.stringify(two));
+      assert.ok(one.every((c) => c.lines === 1 && c.row === 36), JSON.stringify(one));  // compact rows' least height
+    } finally {
+      await close();
+    }
+  });
+
+  test("a table's narrow last column stays beside long words, and their lines stand under each other beside a dot (D479)",
+       async () => {
+    const demo = space("demo");
+    const topics = structuredClone(demo.topics) as { [topic: string]: JsonObject };
+    const words = "I had a sister once who could name every light along this shore, and she never once got them in the " +
+      "wrong order. If you look for the north stair, it went into the sea.";
+    topics["lantern.keepers"] = {
+      columns: [{ id: "words", label: "What is said", dot: "dot", tag: "mark" }, { id: "length", label: "Length", numeric: true }],
+      rows: [{ id: "a", words, length: "9.4 s", dot: "gold", mark: "In use" }, { id: "b", words: `Hm. ${words}`, length: "10.1 s" }],
+    };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }], { width: 860, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("tbody tr").nth(1).waitFor();
+      await page.waitForTimeout(200);
+      assert.deepEqual(await table.locator("thead th:not(.table__actions)").allTextContents(), ["What is said", "Length"]);
+      assert.equal(await table.locator(".table__mark").count(), 0);
+      const lefts = await table.locator("tbody tr").evaluateAll((rows) => rows.map((row) => {
+        const cell = row.querySelector("td")!;
+        const text = [...cell.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").length > 20)!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return [...new Set([...range.getClientRects()].map((r) => Math.round(r.left)))];
+      }));
+      assert.ok(lefts.every((l) => l.length === 1) && lefts[0]![0] === lefts[1]![0], JSON.stringify(lefts));
+    } finally {
+      await close();
+    }
+  });
+
+  test("a word longer than its line breaks, and never widens the page (D477)", async () => {
+    const spaces = builtinSpaces();
+    const demo = spaces.find((s) => s.pages.space === "demo")!;
+    demo.pages = structuredClone(demo.pages);
+    const page0 = demo.pages.pages.find((p) => p.id === "demo.keepers")!;
+    page0.sections![0]!.description = "In %HARBOUR%\\lamps\\north-stair\\wardens\\of-the-long-watch: one file a keeper.";
+    const { page, close } = await fresh(spaces);
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      assert.deepEqual(await sideways(page), []);
     } finally {
       await close();
     }

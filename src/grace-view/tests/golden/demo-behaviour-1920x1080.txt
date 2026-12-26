@@ -64,6 +64,7 @@ text    ink.hi        292, 265   82x22   clip1 glyphs 10 "Lantern lit"
 text    ink.mute      292, 292  351x20   clip1 glyphs 44 "Whether the north lantern burns at all. Default: On."
 fill    gold         1812, 265   40x22   r11 clip1
 circle  on.gold      1833, 268   16x16   clip1
+text    ink.hi       1786, 266   14x20   clip1 glyphs 2 "On"
 line    rule          292, 320 1560x1    clip1
 text    ink.hi        292, 333   75x22   clip1 glyphs 10 "Brightness"
 text    ink.body     1812, 334   28x20   clip1 glyphs 4 "0.80"

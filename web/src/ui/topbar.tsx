@@ -11,7 +11,7 @@ import type { SearchResult, SearchSpace } from "../model/search.ts";
 import type { TopicData } from "../model/session.ts";
 import { GRACEUI_SPACE } from "../model/session.ts";
 import { useSession } from "./context.ts";
-import { Clock, Cross, Palette, Power, SearchGlass } from "./icons.tsx";
+import { Clock, Cross, Palette, Power, SearchGlass, SwitchWord } from "./icons.tsx";
 import type { Json, QuickSwitch, SpacePages } from "../protocol.ts";
 import { useTopic } from "./components.tsx";
 import { LIVE_WORDS, heldNew, liveMode, nextLiveMode, setLiveMode } from "./live.ts";
@@ -270,7 +270,6 @@ function QuickRow({ space, q, pages, done }: { space: string; q: QuickSwitch; pa
     }
     control = (
       <span class="switch-wrap">
-        {!known && <span class="switch__word">Not known yet</span>}
         <button type="button" role="switch" class="switch" aria-checked={on} aria-labelledby={id}
                 aria-disabled={known ? undefined : "true"}
                 onClick={() => {
@@ -282,6 +281,7 @@ function QuickRow({ space, q, pages, done }: { space: string; q: QuickSwitch; pa
                 }}>
           <span class="switch__knob" />
         </button>
+        {known ? <SwitchWord on={on} /> : <span class="switch__word">Not known yet</span>}
       </span>
     );
   }
