@@ -2009,12 +2009,19 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       }
       return [...on.values()].filter((t) => typeof t === "string" && /^lantern\.(met|note|folk)/.test(t)).sort();
     };
+    // What the page no longer watches it says a moment after it is drawn.
+    const watches = async (...want: string[]) => {
+      for (let i = 0; i < 60 && watched().join() !== want.join(); ++i) {
+        await page.waitForTimeout(25);
+      }
+      assert.deepEqual(watched(), want);
+    };
     try {
       await openFromRail(page, "records", "demo.folk");
       await until("How they were* | What was said | Your notes");
       assert.deepEqual(await names(), ["Ivo Farrow", "Mabel Croft", "Wren Tolley"]);
       await page.locator("[data-section='met'] .kv__value", { hasText: "Glad of the light" }).waitFor();
-      assert.deepEqual(watched(), ["lantern.folk/winter", "lantern.met/winter.ivo", "lantern.note/ivo"]);
+      await watches("lantern.folk/winter", "lantern.met/winter.ivo", "lantern.note/ivo");
       // One tab alone: no strip, and nothing said of the others.
       await row("mabel").click();
       await page.locator("[data-section='met'] .kv__value", { hasText: "Short of sleep" }).waitFor();
@@ -2073,7 +2080,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await until("");
       await notes.waitFor();
       assert.equal(await page.locator("[data-greyed]").count(), 0);
-      assert.deepEqual(watched(), ["lantern.folk_all", "lantern.note/ivo"]);
+      await watches("lantern.folk_all", "lantern.note/ivo");
       assert.deepEqual(problems, []);
     } finally {
       await close();

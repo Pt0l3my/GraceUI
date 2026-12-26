@@ -14169,9 +14169,11 @@ void run_pairing_read(const std::wstring& dll) {
 
 // Until the browser view's own port can be bound: a connection whose server closed it first holds its port for up to a
 // minute after its process (TIME_WAIT). GraceUI, which binds for itself alone, finds it taken and tries again every few
-// seconds, as it should; a scenario started within that minute counts on it at once.
+// seconds, as it should; a scenario started within that minute counts on it at once. Asked for as GraceUI asks, on
+// 127.0.0.1 and on 127.0.0.2, the pairing scenarios' home network.
 void await_port(std::uint16_t port) {
-  for (int i = 0; i < 150 && !grace::serve::iotest::PortHolder(port).held(); ++i) {
+  using grace::serve::iotest::PortHolder;
+  for (int i = 0; i < 150 && !(PortHolder(port).held() && PortHolder(port, 2).held()); ++i) {
     Sleep(500);
   }
 }

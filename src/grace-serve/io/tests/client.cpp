@@ -132,11 +132,20 @@ std::uint16_t free_port() {
   return 0;
 }
 
-PortHolder::PortHolder(std::uint16_t port) {
+PortHolder::PortHolder(std::uint16_t port, std::uint8_t last) {
   start_client_network();
   const Native s = ::socket(AF_INET, SOCK_STREAM, 0);
   int size = 0;
   Address address = loopback(false, port, size);
+  address.v4.sin_addr.s_addr = htonl(0x7F000000u | last);
+#if defined(_WIN32)
+  // As the server asks for it (item 24): taken too while a connection its last holder closed is in TIME_WAIT, which a
+  // plain bind is let past. Without this a harness that waited for the port found it free too soon.
+  const int alone = 1;
+  std::array<char, sizeof(int)> value{};
+  std::memcpy(value.data(), &alone, value.size());
+  ::setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, value.data(), static_cast<int>(value.size()));
+#endif
   if (::bind(s, &address.any, size) == 0 && ::listen(s, 4) == 0) {
     handle_ = static_cast<std::intptr_t>(s);
   } else {
