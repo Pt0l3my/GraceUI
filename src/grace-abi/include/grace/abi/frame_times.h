@@ -106,7 +106,7 @@ class FrameTimes {
 };
 
 // The log's lines for what was counted in `seconds`, each beginning "frame times in N s: ", none for a kind no frame
-// was of; answers how many. The forms are fixed: tools read them (docs/modders/troubleshooting.md).
+// was of; answers how many. The forms are fixed: tools read them (docs/release.md).
 inline constexpr std::size_t kTimeLines = 7;
 inline constexpr std::size_t kTimeLineBytes = 150;
 using TimeLines = char[kTimeLines][kTimeLineBytes];

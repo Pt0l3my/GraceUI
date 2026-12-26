@@ -3727,3 +3727,22 @@ ABI and protocol as in §204; nothing to change in your code.
   folder). A zip unpacked by hand over a newer GraceUI puts an older one there before your launcher runs. Nothing is
   lost by that while EldenNet is GraceUI's only user; once other mods use it, the launcher is to say so, with both
   versions, and change nothing without the player's word. Nothing to do for v1.0.
+
+## 214. What GraceUI costs a frame, in the player's log; how near the release is (2026-12-26, D487 to D489; 0.2.179)
+
+ABI 1.24 and protocol 1.39 as before. The vendored headers are the same; nothing to change in your code.
+
+- **`graceui.log` holds frame times in every build**, after 1, 3, 5 and 10 minutes, then every 10, and once more as the
+  game's window closes. Your System › Logs packs that file already. Each line begins `frame times in N s: ` and counts from
+  the first frame, so the last ones hold for the whole session; the forms are in `docs/release.md`, and they stay. If
+  `tools/calls/play.py` is to read them: `the menu open` and `panels alone` are U4's halves, each with its frames, median,
+  `p99`, worst, the count over the budget and the budget; `the mods' own drawing` is your `on_present` callbacks (F11, the
+  chat box, subtitles, floating words) as GraceUI times them, for your C3.
+- **`docs/release.md`** says of U1 to U9 what has been shown, where, and what is missing, as your `docs/ops/release.md`
+  does of C1 to C14. Yours may point to it.
+- **`tools/release/reproduce.py`** builds a commit's `GraceUI` folder at one place, /tmp/graceui-release, so that its
+  bytes are the same on every PC (your WHY 1916). A package of yours that takes the folder it prints
+  (`src/build-release/GraceUI` there) can be checked whole by anybody.
+- **For the launcher's window** (your proposal 0020): `src/grace-tokens/include/grace/tokens.h` is the theme in one
+  generated header without a dependency. Its text sizes are Dear ImGui's, a face's ascent and descent together; DirectWrite
+  counts the em, as CSS does, so multiply by the face's `font_em` of `tokens/grace.toml` (D482).
