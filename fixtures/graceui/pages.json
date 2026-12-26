@@ -195,7 +195,7 @@
       "help": {
         "purpose": "Open GraceUI's pages in a browser while the game runs: on this PC, and on devices at home once paired.",
         "steps": [
-          "Leave Browser view on, and open the address shown here in a browser on this PC.",
+          "Leave Browser view on, and choose Open in browser at the top of the menu in the game, or open the address shown here in a browser on this PC.",
           "Change the port only if another program holds it.",
           "For a phone or another computer at home, turn on Other devices, then choose Pair a device in game and follow what it shows.",
           "Forget a device to revoke it at once; Disconnect every browser to end every session."

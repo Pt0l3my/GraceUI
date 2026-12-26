@@ -144,6 +144,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `browser-view` | `browser_view`, `stop_serving` (D408) | 1.22 |
 | `panel-picture` | `GRACEUI_CAPTURE_PANEL`, `show_picture`, `GRACEUI_EVENT_PICTURE` (D434) | 1.23 |
 | `files` | `answer_file` (D464) | 1.24 |
+| `face-edges` | `GRACEUI_FACE_EDGE`, `GRACEUI_FACE_EDGES_OF` (D491) | 1.25 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -325,12 +326,14 @@ moves the list where the anchor puts the panel. The checks, the bounds and a mod
   does not take; `GRACEUI_FULL` over the mod's budget or the session's; `GRACEUI_TOO_LATE` after its first submit.
 - **`register_face(consumer, &face, &face_id)`**: a TrueType or OpenType font file for GraceUI's one shared atlas,
   before the overlay's warm-up, with its `pixel_height`, its code-point ranges (pairs of first and last; null for
-  GraceUI's default) and, from 1.2, `flags` (`GRACEUI_FACE_SCALED`: baked at the player's scale). `GRACEUI_OK` with its
-  id; `GRACEUI_REFUSED` for a file that is not TrueType or OpenType, a size outside 6 to 128 pixels, or bad ranges;
-  `GRACEUI_FULL`; `GRACEUI_TOO_LATE` after warm-up.
+  GraceUI's default) and, from 1.2, `flags` (`GRACEUI_FACE_SCALED`: baked at the player's scale; from 1.25,
+  `GRACEUI_FACE_EDGE`: with soft edges, under its cap `face-edges` alone, since an older GraceUI refuses the flag).
+  `GRACEUI_OK` with its id; `GRACEUI_REFUSED` for a file that is not TrueType or OpenType, a size outside 6 to 128
+  pixels, or bad ranges; `GRACEUI_FULL`; `GRACEUI_TOO_LATE` after warm-up.
 - **`glyph_table(consumer, face_id, &table)`**: a face's glyphs in the shared atlas, GraceUI's own among them (face 1:
   the notices' face), for a mod to lay out its own text in its draw lists. `GRACEUI_OK`; `GRACEUI_NOT_READY` before
-  warm-up; `GRACEUI_REFUSED` for an unknown face. A draw list built from a table names its `generation`.
+  warm-up; `GRACEUI_REFUSED` for an unknown face. A draw list built from a table names its `generation`. With
+  `GRACEUI_FACE_EDGES_OF(face_id)`, the face's soft edges ([Words over the game](panels.md#words-over-the-game-125)).
 
 The registration window and the budgets are in [Threads and budgets](threads.md).
 

@@ -77,6 +77,7 @@ struct Action {
     close,        // back from the rail: the menu closes (the host runs its close routine)
     switch_space, // a link on the rail to another space's page: the host opens `page` of `space` (D79, D171)
     sheet_closed, // the sheet's Close (G9): the host ends what it showed (a pairing code)
+    open_browser, // Open in browser, in the top bar (D492): the host opens the browser view's own address
   };
   Kind kind = Kind::none;
   protocol::Cmd command{};
@@ -237,7 +238,7 @@ class PageView {
   // D443).
   bool timed() const noexcept {
     return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
-           sections_due_ != 0 || scope_due_ != 0 || list_due_ != 0 ||
+           sections_due_ != 0 || scope_due_ != 0 || list_due_ != 0 || address_until_ != 0 ||
            std::any_of(unsaid_.begin(), unsaid_.end(), [&](const auto& t) {
              return t.second != 0 && topics_.find(t.first) == topics_.end();
            }) ||
@@ -463,6 +464,19 @@ class PageView {
       close_key_ = std::string(name);
     }
   }
+  // The browser view's address ("127.0.0.1:8642") while it is served, for the top bar (D492): Open in browser after the
+  // search, and the address beside it, blurred until the player shows it; shown, it blurs again after kAddressMs, at a
+  // second press, or when the host says so (the menu closed). Blurred, nothing of it is in what is drawn or listed: the
+  // blur is of words of its own. Empty: neither. A bar with no room for both has the button alone, or neither.
+  static constexpr std::int64_t kAddressMs = 60000;
+  void set_browser(std::string_view address) {
+    if (browser_address_ != address) {
+      browser_address_ = std::string(address);
+      address_until_ = 0;
+    }
+  }
+  void hide_address() noexcept { address_until_ = 0; }
+  bool address_shown() const noexcept { return address_until_ != 0; }
   // ui.menu.graphs is plain (D361, D362): every space's graphs drawn as flat discs and lines, for a weaker PC.
   void set_plain_graphs(bool on) noexcept { plain_graphs_ = on; }
   // Reduce motion (§3.10): a live feed's new rows are drawn untinted (D325).
@@ -1143,6 +1157,8 @@ class PageView {
   static constexpr std::size_t kQuickRow = 2000;
   // The search field's words while empty, as the browser's (U6, D333).
   static constexpr const char* kSearchWords = "Search pages and settings";
+  static constexpr const char* kOpenBrowser = "Open in browser";
+  static constexpr const char* kBlurred = "000.0.0:0000";  // what is drawn blurred in the address's place (D492)
   std::vector<std::size_t> top_stops() const;
   // A page's master list (D215): its name in focus ids (its topic, or for a list read a page at a time its page's id
   // and ".list"), its topic as watched (none for such a list), and its rows' body, wherever they come from (D254).
@@ -1234,6 +1250,11 @@ class PageView {
   const Paged* paged_of(std::string_view key) const;
   void master_changed();  // after its list's rows change: a chosen row it no longer has let go, the first chosen
   static constexpr std::size_t kTopScope = 1002;
+  static constexpr std::size_t kTopBrowser = 1003;  // Open in browser, and the address beside it (D492)
+  static constexpr std::size_t kTopAddress = 1004;
+  std::string browser_address_;
+  std::int64_t address_until_ = 0;  // on tick()'s clock, or kFromNextTick; 0: blurred
+  int browser_room_ = 2;            // of the two, how many the bar had room for as last drawn
   std::string master_topic() const;
   const protocol::Json* master_body() const;
   void structure_editor(const Focus& f, Element& e) const;  // an editor's stop in structure() (U6, D336)

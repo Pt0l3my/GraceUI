@@ -473,5 +473,12 @@ TEST_CASE("a scaled face keeps its mark and its size at a scale of 1, for warm-u
   CHECK(face.pixel_height == 16.0f);
   CHECK(registry->scaled_faces_of(kModA));
   CHECK_FALSE(registry->scaled_faces_of(kModB));
+  CHECK_FALSE(face.edged);
+  REQUIRE(registry->begin_face(kModA, kFacesPerMod, 16.0f, slot, false, true) == Registered::ok);  // D491
+  registry->face_data(slot) = font_like();
+  REQUIRE(registry->commit_face(slot) != 0);
+  REQUIRE(registry->face(1, face));
+  CHECK(face.edged);
+  CHECK_FALSE(face.scaled);
 }
 

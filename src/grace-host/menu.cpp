@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "browser.h"
 #include "desktop.h"
 #include "draw.h"
 #include "draw_atlas.h"
@@ -1017,6 +1018,9 @@ void act(State& m, const grace::view::Action& action) {
     case grace::view::Action::Kind::close:
       input::close_holder(grace::input::Closed::released, m.generation);  // back from the rail (§5.3)
       break;
+    case grace::view::Action::Kind::open_browser:
+      browser::open();  // the top bar's button (D492)
+      break;
     case grace::view::Action::Kind::sheet_closed:
       end_pairing(m);  // its Close: the code is void (G9)
       break;
@@ -1132,6 +1136,9 @@ grace::view::Viewport lay_out(State& m, const grace::view::Fonts& fonts) {
   active_view(m).set_compact_rows(m.compact);     // and Table rows, GraceUI's for every space's tables (D290)
   active_view(m).set_close_key(grace::input::key_name(input::menu_key()));  // as the player set it (D406)
   active_view(m).set_plain_graphs(m.plain_graphs);  // and Graphs, full or plain (D362)
+  GraceUiBrowserView served{};
+  spaces::browser_view(served);  // Open in browser and its address (D492), while it is served
+  active_view(m).set_browser(served.port != 0 ? "127.0.0.1:" + std::to_string(served.port) : std::string());
   grace::view::HdrChoice drawn;
   drawn.hdr = m.hdr;  // and the backdrop: opaque in HDR on auto (D26, D321)
   active_view(m).set_opaque_backdrop(grace::view::opaque_backdrop(m.backdrop, drawn));
@@ -1394,6 +1401,9 @@ void close_view(State& m) {
 
 // The menu goes from the screen: closed, or its return from an Alt+Tab refused or cut short (G40, G49).
 void stop_showing(State& m) {
+  for (const auto& space : m.spaces) {
+    space->view.hide_address();  // the browser view's address blurs as the menu closes, not at an Alt+Tab (D492)
+  }
   watch(m, false);            // a mod builds nothing the menu no longer shows
   m.pictures.wanted = false;  // its next showing of a graph is an opening (G47, D371)
   close_view(m);
