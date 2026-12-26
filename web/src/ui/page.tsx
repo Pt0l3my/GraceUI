@@ -825,6 +825,7 @@ export function PageView() {
     <GreyedContext.Provider value={greyed}>
     <FlowContext.Provider value={page.flow !== undefined}>
     <main class={pageWords !== null ? "page page--greyed" : "page"} id="page" data-page={page.id} data-space={space}
+          data-why={pageWords ?? undefined}
           aria-labelledby="page-title">
       <header class="page__head">
         {page.ribbon !== undefined && <p class="page__ribbon" role="note" data-ribbon="">{page.ribbon}</p>}

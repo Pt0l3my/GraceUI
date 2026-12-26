@@ -230,6 +230,15 @@ class PageView {
   void set_live_mode(LiveMode mode);
   // The time, in milliseconds: the host gives it before each wake's topics; true if it applied held bodies.
   bool tick(std::int64_t now_ms);
+  // ---- What a button answers the player (§3.9, D501): under the pointer, pressed, its command at work, taken or
+  // refused. A host that says when each command is answered turns the last three on; without one (a picture of a page, a
+  // test of something else) a button shows the pointer and the press alone, and takes every press.
+  enum class Answer : std::uint8_t { taken, refused, unsaid };  // unsaid: the space asks something first, say
+  void set_answers(bool on) noexcept { answers_ = on; }
+  // The button whose press sent the command just given, to be named with its answer; empty for a control that shows its
+  // answer itself (a setting, a table's switch).
+  std::string take_sender() { return std::exchange(last_sender_, std::string()); }
+  void answered(const std::string& sender, Answer answer);
   // Whether bodies are held (the host keeps a timer while Every 5 s has some), and how many came while held.
   bool holding() const noexcept { return !pending_.empty(); }
   // Something drawn for a while that tick() ends (a report's "Copied", D263), or a confirmation that waits before its
@@ -238,6 +247,7 @@ class PageView {
   // D443).
   bool timed() const noexcept {
     return !copied_until_.empty() || (!confirming_.empty() && confirm_waiting_) || tint_due() != 0 || tabs_due_ != 0 ||
+           answer_due() != 0 ||
            sections_due_ != 0 || scope_due_ != 0 || list_due_ != 0 || address_until_ != 0 ||
            std::any_of(unsaid_.begin(), unsaid_.end(), [&](const auto& t) {
              return t.second != 0 && topics_.find(t.first) == topics_.end();
@@ -1251,6 +1261,36 @@ class PageView {
   static constexpr std::int64_t kTintMs = tokens::dur::row_tint.ms + tokens::dur::row_fade.ms;
   // When the newest of the feeds' tints ends, or 0 with none: the host wakes then, so that the list drops it.
   std::int64_t tint_due() const noexcept;
+  // A button's answers (D501). The press, by the element's name: shown while the mouse's button is down and for a moment
+  // at least; the commands at work, each by its button; and what was said to a button last, for a moment.
+  static constexpr std::size_t kAnyHit = static_cast<std::size_t>(-1);  // pressed by a key, not by a hit
+  struct Press {
+    std::string name;
+    std::int64_t until = 0;
+    bool down = false;
+    std::size_t index = kAnyHit;  // its hit's, where several share a name (search's results)
+  };
+  struct AtWork {
+    std::int64_t since = 0;
+    bool shown = false;  // drawn at work: only once it takes a while, so that a quick answer does not flicker
+  };
+  struct Said {
+    std::int64_t until = 0;
+    bool taken = false;
+  };
+  enum class ButtonLook : std::uint8_t { rest, over, pressed, at_work, taken, refused };
+  bool answers_ = false;
+  Press press_;
+  std::string last_sender_;
+  std::map<std::string, AtWork, std::less<>> at_work_;
+  std::map<std::string, Said, std::less<>> said_;
+  void pressed(std::string name, bool down, std::size_t index = kAnyHit);
+  void let_go();
+  bool at_work(std::string_view element) const;
+  void note_asked(const Action& action, const std::string& sender);
+  bool answer_tick();                    // true if what a button shows ended or began
+  std::int64_t answer_due() const noexcept;
+  ButtonLook look_of(const std::string& name, bool over) const;
   std::map<std::string, Paged, std::less<>> paged_;
   std::uint64_t page_serial_ = 0;  // every page asked for, across pages and the menu's closes: never reset
   struct ScopeChoice {

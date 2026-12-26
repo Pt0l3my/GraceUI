@@ -311,7 +311,6 @@ ul, ol {
 
 .rail__collapse:hover {
   color: var(--ink-body);
-  background: var(--tint-hover);
 }
 
 .rail[data-collapsed] .rail__collapse .icon {
@@ -443,10 +442,6 @@ ul, ol {
   box-shadow: inset 2px 0 0 var(--gold);
 }
 
-.tree__category:hover:not(.is-alone.is-current), .tree__page:hover:not(.is-current) {
-  background: var(--tint-hover);
-}
-
 .tree__category:focus-visible, .tree__page:focus-visible {
   outline-offset: calc(-1 * var(--size-focus-width) - var(--size-focus-offset));
 }
@@ -491,7 +486,6 @@ ul, ol {
 }
 
 .mark:hover {
-  background: var(--tint-hover);
   color: var(--ink-body);
 }
 
@@ -565,10 +559,6 @@ ul, ol {
   color: var(--ink-body);
 }
 
-.flyout__page:hover {
-  background: var(--tint-hover);
-}
-
 .flyout__page[aria-current="page"] {
   background: var(--tint-select);
   color: var(--gold-hi);
@@ -614,7 +604,6 @@ ul, ol {
 }
 
 .topbar__control:hover {
-  background: var(--ground-3);
   color: var(--ink-hi);
 }
 
@@ -723,10 +712,6 @@ ul, ol {
 
 .table--opens > tbody > tr:not(.table__drawer) {
   cursor: pointer;
-}
-
-.table--opens > tbody > tr:not(.table__drawer):hover > td {
-  background: var(--tint-hover);
 }
 
 .table--opens > tbody > tr.is-open > td {
@@ -1077,7 +1062,6 @@ ul, ol {
 
 .icon-button:hover {
   color: var(--ink-hi);
-  background: var(--tint-hover);
 }
 
 /* ---- Banners inside the menu (§3.8): a 3 px accent and the words. */
@@ -1680,7 +1664,6 @@ ul, ol {
 
 .reset:hover {
   color: var(--gold-hi);
-  background: var(--tint-hover);
 }
 
 .row__control {
@@ -1947,7 +1930,6 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .segmented__part:hover {
-  background: var(--tint-hover);
   color: var(--ink-body);
 }
 
@@ -2091,40 +2073,18 @@ button.lives-in, button.link, button.quick__home {
   color: var(--on-gold);
 }
 
-.button--primary:hover:not(:disabled) {
-  background: var(--gold-hi);
-}
-
 .button--secondary, .badge--later {
   border-color: var(--edge);
   color: var(--ink-hi);
-}
-
-.button--secondary:hover:not(:disabled) {
-  background: var(--tint-hover);
 }
 
 .button--quiet {
   color: var(--gold);
 }
 
-.button--quiet:hover:not(:disabled) {
-  color: var(--gold-hi);
-}
-
 .button--danger {
   background: var(--rot-fill);
   color: var(--ink-hi);
-}
-
-.button--danger:hover:not(:disabled) {
-  background: var(--rot-edge);
-}
-
-/* A confirmation's action while it waits (D274): greyed as the game draws it, at half its alpha, its words there. */
-.modal__actions .button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .badge--later {
@@ -2587,12 +2547,6 @@ ol.doc__list {
   scroll-margin-bottom: 96px;
 }
 
-.preview__share .button:disabled {
-  border-color: var(--rule);
-  color: var(--ink-mute);
-  cursor: default;
-}
-
 .preview__share-words {
   flex-basis: 100%;
   margin: 0;
@@ -3004,7 +2958,6 @@ ol.doc__list {
 
 .related__row:hover, .related__row:focus-visible {
   color: var(--gold-hi);
-  background: var(--tint-hover);
 }
 
 .related__name {
@@ -3176,10 +3129,6 @@ ol.doc__list {
   padding: 9px var(--space-12) 5px 10px;
   border-left: 2px solid transparent;
   cursor: pointer;
-}
-
-.master__row:hover {
-  background: var(--tint-hover);
 }
 
 .master__row:focus-visible {
@@ -3581,10 +3530,6 @@ ol.doc__list {
   flex: 1;
 }
 
-.flow-foot .button[aria-disabled="true"] {
-  opacity: 0.5;
-}
-
 /* ---- A space's map (DESIGN §4.13, D91, G27 (a)): the 3D relief, its help and its buttons. */
 .map {
   display: flex;
@@ -3655,10 +3600,6 @@ ol.doc__list {
 .map__key[aria-pressed="false"] {
   color: var(--ink-faint);
   background: var(--ground-1);
-}
-
-.map__key:hover {
-  background: var(--ground-3);
 }
 
 .map__key:focus-visible {
@@ -3824,10 +3765,6 @@ ol.doc__list {
   background: var(--ground-1);
 }
 
-.graph__key:hover {
-  background: var(--ground-3);
-}
-
 .graph__key:focus-visible {
   outline: var(--size-focus-width) solid var(--gold-hi);
   outline-offset: var(--size-focus-offset);
@@ -3977,10 +3914,6 @@ ol.doc__list {
 .graph__chain-title[aria-pressed="true"] {
   background: var(--ground-3);
   color: var(--ink-hi);
-}
-
-.graph__chain-title:hover {
-  background: var(--ground-3);
 }
 
 .graph__chain-title:focus-visible, .graph__step:focus-visible {
@@ -4320,4 +4253,178 @@ ol.doc__list {
   .graph__chain-title {
     flex-wrap: wrap;
   }
+}
+
+/* ---- What can be pressed answers the player (§3.9, D501), one rule for all of it, so that no button can be forgotten:
+   plainly lighter under the pointer, stronger at once as it is pressed (data-pressed, ui/answers.ts), as the game's
+   menu draws it. The selectors are strong on purpose: a component's own ground never hides its answer. */
+:root :is(button, a[href], select, .field, .result, .flyout__page, .master__row, [role="option"]):not(
+  .button, .switch, :disabled, [aria-disabled="true"]):hover,
+:root .table--opens > tbody > tr:not(.table__drawer):hover > td {
+  background-image: linear-gradient(var(--tint-over), var(--tint-over));
+}
+
+:root :is(button, a[href], select, .result, .flyout__page, .master__row, [role="option"]):not(
+  .button, .switch)[data-pressed],
+:root .table--opens > tbody > tr:not(.table__drawer)[data-pressed] > td {
+  background-image: linear-gradient(var(--tint-press), var(--tint-press));
+  transition: none;
+}
+
+/* The open row's line, kept in sight over its document, on its own opaque ground. */
+.open-line__bar:hover {
+  background: linear-gradient(var(--tint-over), var(--tint-over)), linear-gradient(var(--tint-select), var(--tint-select)),
+    var(--ground-2);
+}
+
+.open-line__bar[data-pressed] {
+  background: linear-gradient(var(--tint-press), var(--tint-press)),
+    linear-gradient(var(--tint-select), var(--tint-select)), var(--ground-2);
+}
+
+/* Words with no box of their own have a little room around them, as in game. */
+:root :is(.link, .lives-in, .quick__home, .advanced__toggle):hover {
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 4px var(--tint-over);
+}
+
+:root :is(.link, .lives-in, .quick__home, .advanced__toggle)[data-pressed] {
+  box-shadow: 0 0 0 4px var(--tint-press);
+}
+
+.tab:hover {
+  box-shadow: -4px 0 0 var(--tint-over), 4px 0 0 var(--tint-over);
+}
+
+.tab[data-pressed][data-pressed] {
+  box-shadow: -4px 0 0 var(--tint-press), 4px 0 0 var(--tint-press);
+}
+
+/* A switch's track and a slider's thumb, not the room around them. */
+.switch:not([aria-disabled="true"], :disabled):hover::before {
+  border-color: var(--gold-hi);
+  background-image: linear-gradient(var(--tint-over), var(--tint-over));
+}
+
+:root .switch[data-pressed][data-pressed]::before {
+  border-color: var(--gold-hi);
+  background-image: linear-gradient(var(--tint-press), var(--tint-press));
+}
+
+.slider__track:not([aria-disabled="true"]):hover .slider__thumb {
+  box-shadow: 0 0 0 2px var(--ground-2), 0 0 0 7px var(--tint-over);
+}
+
+.slider__track:not([aria-disabled="true"])[data-pressed] .slider__thumb {
+  box-shadow: 0 0 0 2px var(--ground-2), 0 0 0 7px var(--tint-press);
+}
+
+/* A button's kinds each have their own: the gold one brighter then deeper, an outlined one lit at its edge then sunk, a
+   red one lighter then darker. */
+.button:not(:disabled, [aria-disabled="true"]):hover {
+  background-color: var(--ground-4);
+  border-color: var(--gold-hi);
+  color: var(--gold-hi);
+}
+
+.button[data-pressed][data-pressed] {
+  background-color: var(--ground-well);
+  border-color: var(--gold-hi);
+  color: var(--gold-hi);
+  transition: none;
+}
+
+.button--primary:not(:disabled, [aria-disabled="true"]):hover {
+  background-color: var(--gold-hi);
+  border-color: transparent;
+  color: var(--on-gold);
+}
+
+.button--primary[data-pressed][data-pressed] {
+  background-color: var(--gold-press);
+  border-color: transparent;
+  color: var(--on-gold);
+}
+
+.button--danger:not(:disabled, [aria-disabled="true"]):hover {
+  background-color: var(--rot-over);
+  border-color: var(--rot);
+  color: var(--ink-hi);
+}
+
+.button--danger[data-pressed][data-pressed] {
+  background-color: var(--rot-press);
+  border-color: var(--rot);
+  color: var(--ink-hi);
+}
+
+/* One that takes no press now is at half, whatever its kind, and says why beside it (.why). */
+.button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A command's answer, on the button that sent it: three still dots while it is at work, then a check mark or a red edge
+   for a moment. The button keeps its width: its words are there, unseen. */
+.button[data-answer] {
+  position: relative;
+  --said: var(--ink-hi);
+  --done: var(--moss);
+}
+
+.button--primary[data-answer] {
+  --said: var(--on-gold);
+  --done: var(--on-gold);
+}
+
+.button--danger[data-answer] {
+  --done: var(--ink-hi);
+}
+
+:root .button:is([data-answer="work"], [data-answer="taken"]):not([aria-busy="true"], [role="switch"]) {
+  color: transparent;
+  transition: none;
+}
+
+.button[data-answer="work"]:not([aria-busy="true"], [role="switch"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 4px;
+  margin: auto;
+  background: radial-gradient(circle at 2px 2px, var(--said) 1.6px, transparent 2.1px) 0 0 / 8px 4px;
+}
+
+.button[data-answer="taken"]:not([role="switch"])::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0 0;
+  width: 5px;
+  height: 10px;
+  margin: auto;
+  border: solid var(--done);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+:root .button[data-answer="refused"] {
+  border-color: var(--rot);
+  box-shadow: inset 0 0 0 1px var(--rot);
+}
+
+.why {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 6px 10px;
+  background: var(--ground-4);
+  border: var(--size-edge-width) solid var(--edge);
+  border-radius: var(--radius-control);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-hi);
+  pointer-events: none;
 }

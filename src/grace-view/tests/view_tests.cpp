@@ -7523,6 +7523,175 @@ TEST_CASE("every target the menu draws reaches 32 by 32 px, a link in running te
   }
 }
 
+TEST_CASE("everything the menu can press changes under the pointer, and changes again as it is pressed (§3.9, D501)") {
+  // Over every page of both built-in spaces, over each element the layout names: nothing new can be drawn without its
+  // answer. A picture to move about in (the map, the graph) is not a thing to press; the quick menu's rows are elsewhere.
+  std::size_t checked = 0;
+  std::string silent;
+  for (const char* id : {"graceui", "demo"}) {
+    const auto pages = test::decoded<grace::protocol::SpacePages>(test::space(id).pages);
+    for (const grace::protocol::Page& page : pages.pages) {
+      if (page.browser_only.value_or(false)) {
+        continue;
+      }
+      const std::size_t tabs = page.tabs ? page.tabs->size() : 1;
+      for (std::size_t t = 0; t < tabs; ++t) {
+        PageView view = loaded(id, page.id);
+        view.set_answers(true);
+        with_fixture_topics(view, id);
+        if (page.flow && page.tabs) {
+          view.set_topic(page.flow->topic, Json::object({{"step", Json((*page.tabs)[t].id)}}));
+        } else {
+          for (std::size_t i = 0; i < t; ++i) {
+            press(view, Key::next_tab);
+          }
+        }
+        view.tick(100'000);
+        const Viewport tall{1920, 4320, 1.0f};
+        const auto drawn = [&](PageView& v) {
+          DisplayList list;
+          v.layout(tall, test::fonts(), list);
+          return list.dump();
+        };
+        // The pointer in the menu's corner, over nothing: the drawing it is compared with has no focus ring either.
+        view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+        const std::string still = drawn(view);
+        for (const auto& [name, bounds] : view.all_bounds()) {
+          if (name.rfind("map:", 0) == 0 || name.rfind("graph:", 0) == 0) {
+            continue;
+          }
+          ++checked;
+          PageView v = view;
+          v.pointer(at(Pointer::Kind::move, bounds.control));
+          if (drawn(v) == still) {
+            silent += "\n  hover  " + page.id + "  " + name;
+          }
+          // The press alone, not what it did: the same moment with the button held and with it let go.
+          v.pointer(at(Pointer::Kind::press, bounds.control));
+          drawn(v);
+          PageView let_go = v;
+          let_go.pointer(at(Pointer::Kind::release, bounds.control));
+          v.tick(100'200);
+          let_go.tick(100'200);
+          const bool answers = drawn(v) != drawn(let_go);
+          if (!answers && v.bounds_of(name).row.w > 0) {  // else it went away with the press: another page, a closed list
+            silent += "\n  press  " + page.id + "  " + name;
+          }
+        }
+      }
+    }
+  }
+  CHECK_MESSAGE(silent.empty(), silent);
+  CHECK(checked > 400);
+}
+
+TEST_CASE("a button says that it is at work, then how it was answered; a second press meanwhile sends nothing (§3.9, D501)") {
+  PageView view = loaded("demo", "demo.overview");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  laid_out(view);
+  const std::string name = "action:trim";
+  const PageView::Bounds button = view.bounds_of(name);
+  REQUIRE(button.row.w > 0);
+  view.set_answers(false);  // pressed once with nobody to answer, so that the resting picture has the focus there already
+  view.pointer(at(Pointer::Kind::press, button.control));
+  view.pointer(at(Pointer::Kind::release, button.control));
+  view.tick(11'000);
+  view.tick(10'000);
+  view.set_answers(true);
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  const std::string rest = laid_out(view);
+  REQUIRE(shows(rest, "Trim the wick"));
+
+  // Pressed: seen at once, and its command goes out with the button's name kept for the answer.
+  const Action sent = view.pointer(at(Pointer::Kind::press, button.control));
+  REQUIRE(sent.kind == Action::Kind::command);
+  const std::string sender = view.take_sender();
+  CHECK_FALSE(sender.empty());
+  CHECK(view.take_sender().empty());  // once
+  CHECK(laid_out(view).find("gold.press") != std::string::npos);
+  view.pointer(at(Pointer::Kind::release, button.control));
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  CHECK(laid_out(view).find("gold.press") != std::string::npos);  // a short press is seen all the same
+  CHECK(view.timed());
+  CHECK(view.tick(10'140));
+  CHECK(laid_out(view) == rest);  // an answer that comes at once shows no work
+
+  // 150 ms on it is at work: three dots where its words were; the button no wider or narrower.
+  CHECK(view.tick(10'150));
+  const std::string busy = laid_out(view);
+  CHECK_FALSE(shows(busy, "Trim the wick"));
+  CHECK(view.bounds_of(name).row.w == button.row.w);
+  // A second press, by the mouse or by a key, does nothing.
+  CHECK(view.pointer(at(Pointer::Kind::press, button.control)).kind == Action::Kind::none);
+  view.pointer(at(Pointer::Kind::release, button.control));
+  CHECK(view.focused() == name);
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  CHECK(laid_out(view) == busy);
+
+  // Taken: a check mark for a second, though nothing else on the page changed; then as before.
+  view.tick(11'000);
+  view.answered(sender, PageView::Answer::taken);
+  const std::string taken = laid_out(view);
+  CHECK(taken != busy);
+  CHECK(taken != rest);
+  CHECK_FALSE(shows(taken, "Trim the wick"));
+  CHECK_FALSE(view.tick(11'999));
+  CHECK(view.tick(12'000));
+  CHECK(laid_out(view) == rest);
+  CHECK_FALSE(view.timed());
+
+  // Refused: its words again, in a red edge; and an answer nobody waits for changes nothing.
+  view.answered(sender, PageView::Answer::taken);
+  CHECK(laid_out(view) == rest);
+  REQUIRE(view.pointer(at(Pointer::Kind::press, button.control)).kind == Action::Kind::command);
+  view.pointer(at(Pointer::Kind::release, button.control));
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  view.tick(12'140);
+  view.answered(view.take_sender(), PageView::Answer::refused);
+  const std::string refused = laid_out(view);
+  CHECK(shows(refused, "Trim the wick"));
+  CHECK(refused != rest);
+  CHECK(view.tick(13'140));
+  CHECK(laid_out(view) == rest);
+
+  // An answer that never comes (its space went away): not at work for ever.
+  REQUIRE(view.pointer(at(Pointer::Kind::press, button.control)).kind == Action::Kind::command);
+  view.pointer(at(Pointer::Kind::release, button.control));
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  view.tick(14'000);
+  CHECK(laid_out(view) != rest);
+  view.tick(14'000 + 100'000);
+  CHECK(laid_out(view) == rest);
+}
+
+TEST_CASE("a button that takes no press now is drawn at half, answers no pointer, and says why beside it (§3.8, D501)") {
+  PageView view = loaded("demo", "demo.overview");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  const std::string why = "The lantern is out at sea.";
+  view.set_topic("space.state", Json{{"greyed", {{"demo.overview", why}}}});
+  view.tick(10'000);
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  const auto times = [&](const std::string& dump) {
+    std::size_t n = 0;
+    for (std::size_t from = 0; (from = dump.find("\"" + why + "\"", from)) != std::string::npos; ++from) {
+      ++n;
+    }
+    return n;
+  };
+  const std::string rest = laid_out(view);
+  const PageView::Bounds button = view.bounds_of("action:trim");
+  REQUIRE(button.row.w > 0);
+  view.pointer(at(Pointer::Kind::move, button.control));
+  const std::string over = laid_out(view);
+  CHECK(times(over) == times(rest) + 1);
+  CHECK(over.find("gold.hi") == rest.find("gold.hi"));
+  CHECK(view.pointer(at(Pointer::Kind::press, button.control)).kind == Action::Kind::none);
+}
+
 TEST_CASE("a press beside a control drawn under 32 px reaches it; a press on what is drawn takes that (§3.12, D288)") {
   PageView view = loaded("demo", "demo.behaviour");
   DisplayList list;

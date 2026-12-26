@@ -16,7 +16,7 @@ export function CaptureDialog({ space, id, kind, title, onPick, onClose }: {
   const [key, setKey] = useState(12);  // D-pad Up, then View: EldenNet's chord, the likeliest one
   const [words, setWords] = useState<string | null>(null);
   return (
-    <Modal open={kind !== null} onClose={() => { setWords(null); onClose(); }} labelledBy={titleId} size="small">
+    <Modal open={kind !== null} onClose={() => { setWords(null); onClose(); }} labelledBy={titleId} size="small" asks>
       {kind === "key" && (
         <>
           <h2 id={titleId} class="modal__title">{title}</h2>

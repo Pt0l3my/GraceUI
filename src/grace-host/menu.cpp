@@ -282,6 +282,7 @@ struct State {
   bool ever_opened = false;
   std::uint32_t next_command = 1;
   std::map<std::uint64_t, std::pair<std::string, std::string>> commands;  // a ticket: its space and its key
+  std::map<std::uint64_t, std::string> senders;  // a ticket: the button that sent it, which shows its answer (D501)
   std::map<std::uint64_t, std::string> command_names;  // a ticket: its command's name, for a slow one's sender (D216)
   std::set<std::uint64_t> captures;  // the tickets the capture's modal sent: their answers go back to it (D209)
   bool pairing = false;                 // Pair a device's sheet is open (G9)
@@ -390,6 +391,7 @@ void load(State& m) {
     throw std::runtime_error("GraceUI's own space does not load");
   }
   view->view.set_increment(spaces::increment_text());  // its later pages absent (§4.2.2, D173)
+  view->view.set_answers(true);                        // run() and take_topics() say how each command was answered (D501)
   view->categories = category_links(own.pages(), view->view);
   if (!view->view.open("graceui.menu")) {
     throw std::runtime_error("GraceUI's own space has no Menu page");
@@ -523,6 +525,7 @@ bool sync_spaces(State& m) {
       std::string why;
       if (kept->view.load(*listed.pages, *listed.settings, why)) {
         kept->view.set_increment(listed.increment);  // its later pages absent (§4.2.2, D173)
+        kept->view.set_answers(true);                // (D501)
       }
       kept->categories = category_links(*listed.pages, kept->view);
       const std::string page = kept->categories.empty() ? std::string() : kept->categories[0].page;
@@ -648,6 +651,18 @@ bool take_from_spaces(State& m) {
     const auto it = m.commands.find(result.ticket);
     if (it == m.commands.end()) {
       continue;
+    }
+    if (const auto asked = m.senders.find(result.ticket); asked != m.senders.end()) {
+      using Answer = grace::view::PageView::Answer;
+      const auto& error = result.result.error;
+      for (auto& view : m.spaces) {
+        if (view->id == it->second.first) {  // the button that sent it says so for a moment (D501)
+          view->view.answered(asked->second, !error.has_value()                                       ? Answer::taken
+                                             : *error == grace::protocol::ErrorCode::confirm_required ? Answer::unsaid
+                                                                                                      : Answer::refused);
+        }
+      }
+      m.senders.erase(asked);
     }
     if (const auto named = m.command_names.find(result.ticket); named != m.command_names.end()) {
       for (auto& view : m.spaces) {
@@ -899,7 +914,7 @@ void end_pairing(State& m) {
 
 // A command from the page view: GraceUI's own space answers it here, at its one entry point (invariant 3); a mod's
 // space's goes to the mod, as a view's command does, and its result comes back to the menu (D171).
-void run(State& m, const grace::protocol::Cmd& command) {
+void run_command(State& m, const grace::protocol::Cmd& command, const std::string& sender) {
   if (command.name == "menu.close") {
     input::close_holder(grace::input::Closed::released, m.generation);
     return;
@@ -929,6 +944,9 @@ void run(State& m, const grace::protocol::Cmd& command) {
     if (spaces::registry().game_command(space.id, std::move(sent), ticket)) {
       m.commands[ticket] = {space.id, where};
       m.command_names[ticket] = name;
+      if (!sender.empty()) {
+        m.senders[ticket] = sender;  // its button says how it was answered (D501)
+      }
       if (capture) {
         m.captures.insert(ticket);
       } else if (name == "settings.set" || name == "settings.reset") {
@@ -937,6 +955,7 @@ void run(State& m, const grace::protocol::Cmd& command) {
     } else {
       g_refusals.fetch_add(1, std::memory_order_relaxed);
       space.view.finished(name);  // never sent: nothing to wait for
+      space.view.answered(sender, grace::view::PageView::Answer::refused);
       if (capture) {
         space.view.capture_answered(false, false, "Not now: the space has too many commands waiting.");
       } else if (where.rfind("editor:", 0) == 0) {
@@ -1008,12 +1027,25 @@ void run(State& m, const grace::protocol::Cmd& command) {
   take_topics(m);
 }
 
+// The same, and the button that sent it told how GraceUI's own space answered it, here and now (D501). A mod's answer
+// comes later, to take_topics().
+void run(State& m, const grace::protocol::Cmd& command, const std::string& sender) {
+  const bool own = m.spaces[m.active]->own;
+  const std::uint32_t refused_before = g_refusals.load(std::memory_order_relaxed);
+  run_command(m, command, sender);
+  if (own && !sender.empty()) {
+    own_view(m).view.answered(sender, g_refusals.load(std::memory_order_relaxed) == refused_before
+                                          ? grace::view::PageView::Answer::taken
+                                          : grace::view::PageView::Answer::refused);
+  }
+}
+
 // What a key, a button or the mouse did in the page view.
 void act(State& m, const grace::view::Action& action) {
   const bool on_switcher = active_view(m).focused() == "rail:switcher";
   switch (action.kind) {
     case grace::view::Action::Kind::command:
-      run(m, action.command);
+      run(m, action.command, active_view(m).take_sender());
       break;
     case grace::view::Action::Kind::close:
       input::close_holder(grace::input::Closed::released, m.generation);  // back from the rail (§5.3)

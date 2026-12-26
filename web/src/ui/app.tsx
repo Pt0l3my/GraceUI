@@ -20,6 +20,7 @@ import { windowScale } from "../model/window-scale.ts";
 import { noteSent } from "./live.ts";
 import { repeatActs, repeatRegion, repeatTarget } from "../model/repeat.ts";
 import { holdHelp } from "./press.ts";
+import { answerPresses } from "./answers.ts";
 
 const THEMES = new Set(["grace", "clear"]);
 
@@ -120,6 +121,7 @@ export function App({ session }: { session: Session }) {
     }
   });
   useEffect(() => holdHelp(document), []);
+  useEffect(() => answerPresses(document, session), [session]);
   useEffect(() => {
     const resize = () => fit(session);
     const keys = (e: KeyboardEvent) => {

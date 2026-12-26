@@ -116,7 +116,7 @@ export function FlowButtons({ space, page, step, body, inert }: {
           </button>
         )}
         <button type="button" class="button button--primary" data-flow-go={forward} data-focus={`flow:${forward}`}
-                aria-disabled={off || blocked !== null || undefined}
+                aria-disabled={off || blocked !== null || undefined} data-why={blocked ?? undefined}
                 aria-describedby={refusal !== null || blocked !== null ? noteId : undefined}
                 onClick={() => void go(forward)}>
           {label(forward, last ? flow.done ?? "Done" : "Next")}
