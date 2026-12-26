@@ -2830,6 +2830,29 @@ const Item* page_bar(const DisplayList& list, float right) {
   return found;
 }
 
+TEST_CASE("a choice's chosen segment stays within the control's border, at any width") {
+  PageView view = loaded("graceui", "graceui.menu");  // Table rows starts on its last choice, Compact
+  DisplayList list;
+  int looked = 0;
+  for (const float scale : {1.0f, 1.25f, 1.5f}) {
+    for (int width = 1180; width < 1240; ++width) {
+      view.layout(Viewport{static_cast<float>(width), 2160, scale}, test::fonts(), list);
+      const Rect control = view.bounds_of("setting:ui.menu.table_rows").control;
+      REQUIRE(control.w > 0);
+      const float edge = std::max(1.0f, std::round(scale));
+      for (const Item& item : list.items) {
+        if (item.shape == Shape::fill && item.colour == grace::tokens::Colour::ground_3 && item.rect.y > control.y &&
+            item.rect.y < control.bottom() && item.rect.x > control.x + control.w / 4) {
+          ++looked;
+          CHECK(item.rect.right() <= control.right() - edge);
+          CHECK(item.rect.right() >= control.right() - edge - 1);
+        }
+      }
+    }
+  }
+  CHECK(looked == 180);
+}
+
 TEST_CASE("the page's scroll bar is dragged, and a press beside its thumb goes there (D495)") {
   PageView view = loaded("graceui", "graceui.menu");
   const Viewport small{1280, 800, 1.5f};

@@ -379,8 +379,9 @@ std::vector<Rect> place_segments(const std::vector<float>& need, float width, fl
     float x = 0;
     for (std::size_t i = first; i < end; ++i) {
       const float one = std::min(need[i], width) + more;
-      out.push_back(Rect{std::round(x), y, std::round(one), row_h});
+      const float left = std::round(x);
       x += one;
+      out.push_back(Rect{left, y, std::round(x) - left, row_h});  // to where the next begins, and never past the control
     }
     y += row_h;
     first = end;
