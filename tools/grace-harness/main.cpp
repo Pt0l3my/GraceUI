@@ -14167,11 +14167,21 @@ void run_pairing_read(const std::wstring& dll) {
         stranger.body.find("Pair this device") != std::string::npos ? "pairing page" : "APP");
 }
 
+// Until the browser view's own port can be bound: a connection whose server closed it first holds its port for up to a
+// minute after its process (TIME_WAIT). GraceUI, which binds for itself alone, finds it taken and tries again every few
+// seconds, as it should; a scenario started within that minute counts on it at once.
+void await_port(std::uint16_t port) {
+  for (int i = 0; i < 150 && !grace::serve::iotest::PortHolder(port).held(); ++i) {
+    Sleep(500);
+  }
+}
+
 void run_pairing(const std::wstring& dll) {
   DeleteFileW(devices_file_of(dll).c_str());
   DeleteFileW(device_note_of(dll).c_str());
   for (const wchar_t* child : {L"pairing-write", L"pairing-read"}) {
     std::fflush(stdout);
+    await_port(8642);
     const int status = run_child(dll, child);
     char name[64];
     std::snprintf(name, sizeof name, "%ls scenario", child);
@@ -17846,6 +17856,7 @@ int wmain(int argc, wchar_t** argv) {
     if (scenario.empty()) {
       const auto run = [&](const wchar_t* child_scenario, const std::wstring& child_dll, const std::wstring& program) {
         std::fflush(stdout);
+        await_port(8642);
         const int child = run_child(child_dll, child_scenario, program);
         char name[64];
         std::snprintf(name, sizeof name, "%ls scenario", child_scenario);

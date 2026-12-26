@@ -35,9 +35,18 @@ function editable(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && !["checkbox", "radio", "button", "range"].includes(target.type);
 }
 
+/** How large the page is drawn: the player's Menu size, and more in a window larger than a full-HD display's, as the menu
+ * in game grows with the display (G53, D483). 900 px is what a browser on such a display leaves of its 1080. */
 function scaleOf(session: Session): number {
   const v = session.stored(GRACEUI_SPACE, "ui.scale");
-  return typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(v, 0.75), 1.5) : 1;
+  const size = typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(v, 0.75), 1.5) : 1;
+  return size * Math.min(Math.max(Math.min(window.innerWidth / 1920, window.innerHeight / 900), 1), 2);
+}
+
+function fit(session: Session): void {
+  const scale = scaleOf(session);
+  document.documentElement.style.setProperty("--ui-scale", String(scale));  // CSSOM, which the CSP allows
+  menuWidth.value = window.innerWidth / scale;
 }
 
 function Banner({ session }: { session: Session }) {
@@ -87,9 +96,7 @@ export function App({ session }: { session: Session }) {
     root.toggleAttribute("data-reduce-motion", session.stored(GRACEUI_SPACE, "ui.menu.reduce_motion") === true);
     root.toggleAttribute("data-plain-text", session.stored(GRACEUI_SPACE, "ui.menu.plain_text") === true);
     root.toggleAttribute("data-compact-rows", session.stored(GRACEUI_SPACE, "ui.menu.table_rows") !== "comfortable");
-    const scale = scaleOf(session);
-    root.style.setProperty("--ui-scale", String(scale));  // CSSOM, which the CSP allows
-    menuWidth.value = window.innerWidth / scale;
+    fit(session);
   });
   // While a topic is still to be asked for, no page says there is nothing to show of it (D474; the stylesheet).
   useSignalEffect(() => {
@@ -113,9 +120,7 @@ export function App({ session }: { session: Session }) {
   });
   useEffect(() => holdHelp(document), []);
   useEffect(() => {
-    const resize = () => {
-      menuWidth.value = window.innerWidth / scaleOf(session);
-    };
+    const resize = () => fit(session);
     const keys = (e: KeyboardEvent) => {
       if (e.defaultPrevented) {
         return;

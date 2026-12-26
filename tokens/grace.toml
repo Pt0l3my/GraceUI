@@ -122,6 +122,15 @@ serif = "EB Garamond"
 sans = "Noto Sans"
 mono = "Noto Sans Mono"
 
+# The part of its token's size a face's em is: 1 / (ascent + descent), from its own hhea table. In game a size is the
+# height from the top of the tallest letter to the foot of the lowest (Dear ImGui's); CSS counts the em, and would draw
+# the same token a third larger. The browser view's sizes are the tokens' times this (G53, D482).
+[font_em]
+display = 0.7418
+serif = 0.7663
+sans = 0.7342
+mono = 0.7342
+
 # ---- Type scale (§3.5): CSS px at 1080p and scale 100%; tracking in em; case "none" or "upper"; style "normal" or
 # "italic", the serif's alone (EB Garamond Italic, D241): a document's quotation (1.31, D372).
 
@@ -164,7 +173,7 @@ steps = [2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64]
 "content.max" = 1600
 "row" = 44
 "row.compact" = 36
-"row.head" = 32
+"row.head" = 30
 "settings.row" = 48
 "settings.control" = 280
 "table.column.min" = 96  # a table's column narrower than this goes into its row's drawer (§4.2.5, D327)

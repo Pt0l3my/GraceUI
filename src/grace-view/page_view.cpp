@@ -8031,6 +8031,24 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float air = std::round(8 * s);
       return Rect{words.x - air, words.y, words.w + 2 * air, words.h};
     };
+    // A page of a later version, or one still being built, says so after its name, on the rail and in its header (G7,
+    // G53), where the room lets it: WIP or Later in a tag, centred on `mid`.
+    const auto page_tag = [&](const protocol::Page& tagged, float x, float mid, float room) {
+      if (!tagged.tag) {
+        return;
+      }
+      const std::string_view words = *tagged.tag == protocol::PageTag::wip ? "WIP" : "Later";
+      const float edge = std::round(tokens::kGrace.size.edge_width * s);
+      const float in = edge + std::round(4 * s);
+      const Rect box{x, mid - std::round((line_height(TypeRole::eyebrow, s) + 2 * s) / 2),
+                     std::ceil(c.width(words, TypeRole::eyebrow)) + 2 * in,
+                     std::round(line_height(TypeRole::eyebrow, s) + 2 * s)};
+      if (box.w > room) {
+        return;
+      }
+      c.stroke(box, Colour::edge, edge, std::round(tokens::radius::control * s));
+      c.text(words, TypeRole::eyebrow, box.x + in, box.y + std::round(1 * s), box.w - in, Colour::ink_mute);
+    };
     const float pad = std::round(size::rail_padding * s);
     float y = pad;
     if (narrow) {
@@ -8212,8 +8230,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const std::string& label = other != nullptr ? other->label
                                  : e.category()  ? pages_->categories[e.index].name
                                                  : pages_->pages[e.index].name;
-      c.text(label, role, menu_x + pad + indent, y + std::round((h - line_height(role, s)) / 2),
-             rail_w - 2 * pad - indent, ink);
+      const float label_w = c.text(label, role, menu_x + pad + indent, y + std::round((h - line_height(role, s)) / 2),
+                                   rail_w - 2 * pad - indent, ink);
+      if (e.own_page()) {
+        const float after = pad + indent + label_w + std::round(8 * s);
+        page_tag(pages_->pages[e.index], menu_x + after, y + std::round(h / 2), rail_w - pad - after);
+      }
       if (scope_ == Scope::rail && i == rail_focus_) {
         c.focused(rail_ring(row));
       }
@@ -8544,7 +8566,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       return paging_foot(p);
     };
     // The header: title, description, actions, the lozenge rule.
-    c.text(page.name, TypeRole::display_lg, x0, y, content_w / 2, Colour::ink_hi);
+    const float name_w = c.text(page.name, TypeRole::display_lg, x0, y, content_w / 2, Colour::ink_hi);
+    page_tag(page, x0 + name_w + std::round(12 * s), y + std::round(line_height(TypeRole::display_lg, s) / 2),
+             content_w / 2);
     float action_x = x0 + content_w;
     std::string action_asks;  // what an action pressed once asks before it is sent (D410)
     for (std::size_t a = page.actions ? page.actions->size() : 0; a-- > 0;) {

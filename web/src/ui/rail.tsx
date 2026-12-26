@@ -381,7 +381,7 @@ export function Rail() {
   return (
     <nav class="rail" aria-label="Menu" data-collapsed={collapsed ? "" : undefined} ref={here}>
       <div class="rail__head">
-        <p class="wordmark" title={main.info.name}>
+        <p class="wordmark" title={`${main.info.name} ${main.info.version}`}>
           {collapsed ? <span aria-hidden="true">{main.info.name.slice(0, 1)}</span> : main.info.name}
           {collapsed && <span class="visually-hidden">{main.info.name}</span>}
         </p>
@@ -393,7 +393,6 @@ export function Rail() {
           <ChevronSide />
         </button>
       </div>
-      {!collapsed && <p class="rail__build">v{main.info.version}</p>}
       {content.length >= 2 && !collapsed && <Switcher spaces={content} current={main.info.id} />}
       <div class="rail__body">
         {collapsed ? <RailMarks view={main} label={main.info.name} part="body" />

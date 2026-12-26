@@ -36,6 +36,8 @@ segment gold.hi        28, 464    0x9    w1 v
 text    ink.hi         45, 458   50x20   glyphs 7 "Records"
 text    ink.mute       45, 489   17x17   glyphs 3 "Log"
 text    ink.mute       45, 516   45x17   glyphs 8 "Festival"
+stroke  edge           97, 517   39x15   r2 w1
+text    ink.mute      101, 518   32x13   glyphs 5 "Later"
 fill    tint.select     0, 538  200x27  
 fill    gold            0, 538    2x27  
 text    gold.hi        45, 543   28x17   glyphs 5 "Lamps"
@@ -136,4 +138,4 @@ stroke  edge          381, 696   28x18   r2 w1
 text    ink.body      386, 697   18x17   glyphs 3 "Esc"
 text    ink.faint     414, 697   22x17   glyphs 4 "Back"
 stroke  gold.hi       232, 226  340x51   r3 w2 clip1
-# 137 items, 4144 vertices, 11616 indices, 4 commands; check_draw_list: passes
+# 139 items, 4212 vertices, 11862 indices, 4 commands; check_draw_list: passes
