@@ -3829,3 +3829,19 @@ nothing to change in your code.
 - **What the file says of itself** (D498, your K1069): a version resource and the header's checksum. No import went:
   each has its use, the list of processes the anti-cheat check's. The sections `memcpy_` and `_RDATA` are the C++
   runtime's own, as in every program linked with it statically.
+
+## 220. Voice files for the chosen character (2026-12-26, D499, D500; 0.2.184, protocol 1.40)
+
+For the owner's O277, your K1079 and K1082. Vendor GraceUI, then build your pages with `--minor 40`; no change of the ABI.
+
+- **`key = "id"`** on the upload block and on the form in the person's detail: the command comes with `{"id": "<row>"}`,
+  the row the player had chosen as they dropped the files or pressed the button, with the form's fields beside it.
+  Check it as any argument: a view is untrusted, and the person may have gone meanwhile.
+- **`several = true`** on the upload block: up to 50 files at once, one command and one answer each, the next sent once the
+  last is answered. Answer a refusal in words that stand after the file's name and a colon: "nobody's voice in it."
+- **`accept`** is a hint: judge each file by its bytes. No name comes with it, so number the files yourself.
+- **`slow_commands`** may name a file command. The 90 s begin when your poll has the bytes; until then GraceUI holds them
+  10 s at the most, so poll as you do now.
+- **What it says**: a prose field, `max = 600`; join its lines as you like.
+- **`voice.remove`**, sensitive, a row action or a section's: a space has room for 32 such commands now.
+- **In game** the upload block says that files are added in the browser view on this PC, as before.
