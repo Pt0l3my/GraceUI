@@ -606,7 +606,10 @@ Each is always paired with an icon or a word, because gold and ember are almost 
 
 ### 3.5 Type scale
 
-CSS px at 1080p and scale 100%; ratio about 1.2.
+Px at 1080p and scale 100%; ratio about 1.2. A size is the height of its face from the top of its tallest letter to the
+foot of its lowest, as Dear ImGui counts it: the em is some three quarters of it (`font_em` in the token file, from each
+face's own table). The browser view counts the em, so its sizes are the tokens' times that, and the same words are as large
+in both views; in a window of 600 px or less, a phone's, the token is the em, a third larger (G53, D482).
 
 | Token | Size / line | Family, weight | Tracking, case | Use |
 |---|---|---|---|---|
@@ -614,13 +617,13 @@ CSS px at 1080p and scale 100%; ratio about 1.2.
 | `display.lg` | 30 / 36 | Cinzel 500 | +0.03 em | Page titles in the header, a named NPC's name; the wordmark at 22 |
 | `display.md` | 22 / 28 | Cinzel 600 | +0.02 em | Stat values, a detail pane's heading |
 | `title` | 19 / 26 | EB Garamond 600 | 0 | Detail-pane card titles, the detail-pane name, a table's NPC name |
-| `prose` | 17 / 26 | EB Garamond 400 and italic | 0 | Summaries, journals, help |
+| `prose` | 17 / 26 | EB Garamond 400 and italic | 0 | Quotations; a page's own words are in `ui` (D482) |
 | `rail` | 17 / 24 | EB Garamond 500 | 0 | Rail items |
-| `ui` | 15 / 22 | Noto Sans 400 or 500 (buttons 600) | 0, sentence case | Settings labels, table cells, buttons |
-| `ui.sm` | 13.5 / 20 | Noto Sans 400 | 0 | Descriptions, sub-lines, rail pages, top-bar values |
+| `ui` | 15 / 22 | Noto Sans 400 | 0, sentence case | Settings labels, a table's first column, a page's words, buttons |
+| `ui.sm` | 13.5 / 20 | Noto Sans 400 | 0 | Descriptions, sub-lines, rail pages, top-bar values, a table's other cells and its column heads |
 | `tab` | 13 / 18 | Noto Sans 600 | +0.10 em, capitals | Tabs |
-| `eyebrow` | 12 / 16 | Noto Sans 600 | +0.14 em, capitals | Section labels and Home card titles (in `gold`, D48); column heads and stat captions (in `ink.faint`) |
-| `num` | 14 / 20 | Noto Sans Mono 400 | 0, tabular | Table numbers; counts 13; key caps 12 |
+| `eyebrow` | 12 / 16 | Noto Sans 600 | +0.14 em, capitals | Section labels and Home card titles (in `gold`, D48); tags |
+| `num` | 14 / 20 | Noto Sans Mono 400 | 0, tabular | A slider's value, key caps, code |
 
 Minimums (D23): prose 16 px or more (EldenNet's NPC §10.7 rule applies to prose), running UI text 13.5 px, eyebrows
 12 px, tags 11 px in capitals.
@@ -633,7 +636,7 @@ Minimums (D23): prose 16 px or more (EldenNet's NPC §10.7 rule applies to prose
   360–420 px; page content capped at 1600 px; the whole menu capped at 1.9 × the screen height and centred on
   ultrawide screens, with the rail attached to its left edge.
 - **Tables**: rows 36 px (compact, the default since 0.2.157, D419) or 44 px (comfortable, a setting; pad mode forces
-  44); column heads 32 px. *(Built in 0.2.80, D290: GraceUI › Menu's Table rows; in game a comfortable row stays 48 px,
+  44); column heads 30 px. *(Built in 0.2.80, D290: GraceUI › Menu's Table rows; in game a comfortable row stays 48 px,
   a settings row's height.)*
 - **Settings rows**: 48 px, label and description on the left, the control right-aligned in a fixed 280 px column so
   controls line up down the page.
@@ -650,7 +653,7 @@ Minimums (D23): prose 16 px or more (EldenNet's NPC §10.7 rule applies to prose
 
 - **Rail** (left, §4.2.2; EldenNet's rail in its PAGES §4.2.1): the wordmark "EldenNet" in Cinzel and `gold` (the
   public name follows EldenNet's
-  O1) with the collapse button, a faint mono build line ("v0.6 · Threshold"), the categories as an accordion with
+  O1), in the browser with the collapse button and the version in its tooltip, the categories as an accordion with
   their pages, and the foot (Settings, Docs, Content packs) pinned under a rule.
 - **Top bar** (§4.2.3): search at the left; at the right the status lamp (one word and a dot, EldenNet DESIGN §4.4's
   levels in words), live updates, the journey in view (the character's name, EldenNet's PV2, and "Journey 2" from
@@ -661,37 +664,37 @@ Minimums (D23): prose 16 px or more (EldenNet's NPC §10.7 rule applies to prose
 
 ### 3.8 Components
 
-- **Rail category row**: rest `ink.mute` with a line icon in `ink.faint` and, if it has pages, a chevron; hover
-  `ink.body` on `tint.hover`; the open category `ink.hi`; the category of the current page carries a 2 px `gold` bar,
-  `ground.2`, the icon in `gold.hi` and the grace glow. **Rail page row**: `ui.sm`, indented 48 px, joined to its
-  category by a 1 px `rule.strong` guide line; the current page `gold.hi` on `tint.select` with the bar. A
-  later-version page is `ink.mute` with an 11 px capital tag, "WIP" (G7). **Collapsed rail**: 56 px of icons; a
+- **Rail category row**: rest `ink.mute` with a line icon in `ink.faint`; hover on `tint.hover`; the open category
+  `ink.hi`, its icon in `gold.hi`; between two, a `rule` as wide as their words' room. **Rail page row**: `ui.sm`,
+  under its category's name; the current page `gold.hi` on `tint.select` with a 2 px `gold` bar. A
+  later-version page is `ink.mute` with a capital tag, "WIP" (G7; in game since 0.2.177). **Collapsed rail**: 56 px of icons; a
   category's flyout is a `ground.2` card with the one shadow, listing its pages. *(Since 2026-11-28, D277: a category's
   icon is protocol 1.22's `icon`, one of GraceUI's own line icons in `tokens/icons.toml`, drawn in both views; a
   category without one shows its initial in the collapsed rail.)*
-- **Top bar controls**: compact selects 32 px tall (an icon, a value in `ui.sm`, a chevron; `ground.2`, an `edge`
-  border); the **status lamp** is an 8 px dot in `moss`, `ember`, `glint` or `rot` with its word in `ui.sm` (colour is
+- **Top bar controls**: 28 px tall, words in `ui.sm` on `ground.well`, no border (G53; in the browser, a narrow bar
+  shows their icons in the words' place); the **status lamp** is an 8 px dot in `moss`, `ember`, `glint` or `rot` with its word in `ui.sm` (colour is
   never the only signal); the **Quick switches** menu is a list of shortcut rows, each with its "lives in …" link.
 - **Section card**: `ground.2`, 4 px radius, a `rule` border; the label an eyebrow in `gold` (D48), a one-line
-  description in `ui.sm` `ink.mute`, a chevron at the right; "Advanced" is a quiet text disclosure with a chevron.
+  description in `ui.sm` `ink.mute`, its own buttons, then a chevron at the right; "Advanced" is a quiet text disclosure
+  with a plus or a minus. A rule over each of its rows, the first one's too, and none under the last.
 - **Home card**: a section card on the grid with its title as a `gold` eyebrow; Enter or a click on the title opens
   its page. In Customise, each card shows a switch and, in game, "Move up" and "Move down".
-- **Filter bar**: a `ground.2` strip holding search, compact selects and a direction button, 40 px tall. **Segmented
+- **Filter bar**: compact selects, a direction button and search in a line, 28 px tall. **Segmented
   switch**: two or three halves, the chosen one `ground.3` with `gold.hi` text.
 - **Related card**: links side by side, as many as have 12rem each (D419): a linked page's title (`ui`, `ink.hi`) and an
   arrow in `ink.faint`, `gold.hi` on focus, over its description (`ui.sm`, `ink.mute`).
 - **Help dialog**: a 560 px modal with the page's purpose, its steps as a numbered list and its Related links.
-- **Statement page**: the header, prose at 72 characters a line, Related links, and a "WIP" tag beside
+- **Statement page**: the header, its words, Related links, and a "WIP" tag beside
   the title, whose tooltip says when (G7); no controls and no greyed rows.
 - **Tabs with counts**: `tab` in `ink.mute` with a `num` count in `ink.faint`; active `gold.hi` with a 2 px `gold`
   underline. Counts count only what the player has reached.
 - **Filter chips**: rectangular, 2 px radius, 28 px tall, an `edge` border and a leading lozenge, hollow when off and
   filled when on; on also gets `gold.hi` text and `tint.select`.
-- **Search**: a `ground.well` field with an `edge` border, an italic `ink.mute` placeholder, a clear button and a
-  result count.
-- **Tables**: eyebrow column heads over `rule.strong` (the sorted one `gold.hi` with an arrow); `rule` separators;
-  names in EB Garamond 17 px `ink.hi` (NPCs in `gold.name`) with a `ui.sm` sub-line; numbers right-aligned `num`;
-  11 px capital tags ("MET", "HERE", "NO LINES YET"); selected rows `ground.3` with a 2 px `gold` bar. Row actions
+- **Search**: a `ground.well` field, with an `edge` border but in the top bar, an `ink.faint` placeholder, a clear button
+  and a result count.
+- **Tables**: column heads in `ui.sm` `ink.mute`; a `rule` over each row; the first column in `ui` `ink.hi`, the others in
+  `ui.sm` `ink.body`, all by the row's first line; numbers right-aligned;
+  capital tags ("MET", "HERE", "NO LINES YET"); selected rows `ground.3` with a 2 px `gold` bar. Row actions
   show on hover or focus, and always for the focused row in pad mode. A column may be a switch (D181): each row's
   switch shows the word the space published and sends the space's command when turned; the view never flips it
   itself. A table's block may give each row buttons (D192), after its switch, and a key field (D194). A section's head
@@ -699,10 +702,10 @@ Minimums (D23): prose 16 px or more (EldenNet's NPC §10.7 rule applies to prose
 - **Detail pane**: `ground.2` cards, 4 px radius, 16 px padding; a title, a row of stat tiles, sections led by
   eyebrows, then actions (primary first; destructive last, on their own row, behind a confirmation). No portraits and
   no game imagery; a lozenge monogram of our own where a picture would go.
-- **Stat tiles**: the value in `display.md` and `gold` (D48), an eyebrow caption in `ink.faint` under it, a unit in
+- **Stat tiles**: the value in `display.md` and `ink.hi`, its caption over it, a unit in
   `ui.sm` `ink.mute`, an optional 3 px meter (`gold` on `ground.well`, `rot` over a limit) with its numbers in text.
-- **Buttons**: 36 px tall (44 in pad mode), Noto Sans 15 px 600, sentence case. Primary: `gold` fill, `on.gold` text.
-  Secondary: `ground.3`, `edge` border. Quiet: `gold` text only. Danger: `rot.edge` border and `rot` text, filling
+- **Buttons**: 32 px tall with words in `ui`, 28 px in `ui.sm` (44 in pad mode), sentence case. Primary: `gold` fill,
+  `on.gold` text. Secondary: an `edge` border. Quiet: `gold` text only. Danger: `rot.edge` border and `rot` text, filling
   `rot.fill` on hover. Disabled buttons give their reason in a tooltip.
 - **Settings controls**: a real two-state **switch** (40 × 22, its state in words before it, On or Off, and a
   plain grey knob while it is off, D480); a **slider** (4 px well track,
@@ -783,7 +786,9 @@ voice previews play through EldenNet's audio path at the player's request, never
 - **One scale for all text**: the effective scale is `(H / 1080) × ui.scale` (NPC §10.7). `ui.scale` is GraceUI's
   setting (D84); EldenNet's subtitles and other text follow it through the host's display-changed event, which carries
   the scale. In game it sets the baked font sizes and the layout units; in the browser it is a root zoom over CSS px.
-  Its default is 1.25 (D177, the owner's look review, 2026-11-20): at 1080 lines, 15 px text is drawn at about 19 px.
+  Its default is 1.25 (D177, the owner's look review, 2026-11-20): at 1080 lines, 15 px text is drawn at about 19 px, its
+  em at about 14. The browser view grows with its window too, past the one a full-HD display gives it, to twice at most:
+  `min(W / 1920, H / 900)`, never under 1 (G53, D483).
   A mod learns the display from GraceUI (D180, proposal 0004): `ui.scale`, its default and the size at connect, and
   `GRACEUI_EVENT_DISPLAY` after warm-up and after each change, with the content scale `(H / 1080) × ui.scale / its
   default`; a face registered with `GRACEUI_FACE_SCALED` is baked at its size times that. GraceUI's settings, this one
@@ -982,7 +987,7 @@ Journey, shown on the pages that say `scoped`) and tables read a page at a time 
 
 In CSS px at the effective scale (§3.13):
 
-- **Rail** 240 px open (232 at a 1280 px menu width, 260 at 1600 px or more), 56 px collapsed. **Content** capped at
+- **Rail** 240 px open at every width (G53), 56 px collapsed. **Content** capped at
   1600 px and centred; the whole menu stays within 1.9 × H on ultrawide screens (§3.6).
 - **Home's grid** has as many 300 px columns as fit, from two to five: three in a 1280 × 720 browser window, five at
   2560 × 1440, two in the drawer layout. A card's width is 1, 2, 3 or full columns; a card wider than the grid takes
@@ -2566,6 +2571,8 @@ the entries above by dated notes; and D154, the harness's frame-cost checks unde
 | D479 | Long words take the room their table has (§3.6, D446, D450, D455; GraceUI 0.2.176; 2026-12-25, the owner: "you don't have to wrap text so aggressively, text can take up more space next to length value") | In game a first column kept to a third of its table while another column could use the rest, though the others' words were a time and a name: a sentence stood on three lines beside empty room. Now, once it is settled which columns stay, the first grows past its third up to its own widest words, and the others keep what their widest words need. In the browser a table with a row of three lines put its last column into the row's drawer to win room; a last column of one line's words, narrower than a column's least width, such as a length or a time, frees less than the drawer's own mark takes, and stays. And lines after the first stand under the first's words, not under the dot before them, save on a phone, where a line has no room to give | A first column always as wide as its words (two long columns would fight, and the last would go); a width given by the page (every mod's pages would have to guess it) | `view_tests.cpp` and `dom.test.ts`, both seen to fail without the change | D446, D450 |
 | D480 | A switch says On or Off, and is grey while it is off (§3.2, §3.8, D256, D252, D181; GraceUI 0.2.176; 2026-12-25, the owner: "when a toggle switch is turned off, make the sphere grey colored", "add status text next to toggle switches: On/Off", "make this global for GraceUI") | In game the knob of a switch that was off had the ink of a title, the brightest thing in its row, so that off read as on. The knob takes a colour of its own now, `switch.off`, a grey with nothing of the menu's gold in it, 3:1 on its track; and each switch has its state in words before it, on a setting's row, in a page's header, in Quick switches and in an editor, in both views, from one drawing in each. A table's switch keeps the words its space gives it. On a row too narrow for both, the name keeps the room and the word is left out | The word after the switch (the switches would no longer stand under each other at the row's end); the word in place of the switch (nothing to press that looks like it) | The view's goldens and a test of every kind in `dom.test.ts`; an editor's switch in the browser had no knob at all, its class misspelt, found on the way | D256, D418 |
 | D481 | A click that ends typing also does what it was made on (§7.3, D266, D428; GraceUI 0.2.176; 2026-12-25, found while the switches were changed) | In game a press elsewhere while a text setting or a form's field was typed in sent the words and nothing more: a click straight on a switch had to be made twice. The page is laid out around the open field, so what stands under the pointer may move once it closes. The menu sends the words, lays the page out without the field, and gives the same press again, once | Testing the press on the old layout (a control that has moved would get it) | The harness's typing scenario, in the stand-in game: the words sent, and the field clicked on opened; a view test | D266 |
+| D482 | One look, the in-game menu's, in both views (§3.5 to §3.8, G53; GraceUI 0.2.177; 2026-12-26) | The same tokens looked unlike in the two views, and not by choice. (1) Text: Dear ImGui sets a face so that its ascent and descent together are the size asked, CSS so that its em is; the browser's words were 1.31 to 1.36 times as large. `font_em` holds each face's part, and the browser's sizes are the tokens' times it. (2) Controls: buttons were filled and semibold, the top bar's bordered, with icons; a placeholder was in italics; a page's words, a document's and a statement's were in EB Garamond; a table's heads were small capitals over a strong rule, its numbers monospaced, all its cells in the larger face and centred by their row; a key and value list's labels dim; a section's fold mark stood before its buttons; the rail had rules from side to side, a guide line, a ground under the open category, and 260 px in a wide window. All are drawn as the game draws them. (3) What the game lacked: the WIP tag of G7, on the rail and beside a page's name. The browser keeps what is a browser's own: the rail's fold, a page's help mark, a real select, 32 px targets, and larger text on a phone | Moving the game to the browser's look (G53 (b)); a second set of sizes for the browser (two truths, and they would drift) | Pictures of the same pages from both views, side by side; the browser suite; `font_em` measured from the faces shipped | G53, D22, D166, D177 |
+| D483 | The browser view grows with a large window (§3.13, G53; GraceUI 0.2.177; 2026-12-26) | The game draws the menu by its display's height, so that it looks alike at 1080 lines and at 2160; the browser by CSS px alone. With text as small as the game's, a window over a whole 1440-line display had words of 14 px in a page 2560 wide. The page's zoom is now Menu size times `min(W / 1920, H / 900)`, from 1 to 2, set again as the window changes: 900 is what a browser leaves of a 1080-line display. In a smaller window nothing changes: it reflows, as before | Scaling down in a small window too (unreadable; a browser reflows instead); leaving it to the browser's own zoom (one more thing for a player to find) | `dom.test.ts` at four windows | D177, D482 |
 
 ---
 

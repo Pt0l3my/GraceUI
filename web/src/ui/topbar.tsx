@@ -11,7 +11,7 @@ import type { SearchResult, SearchSpace } from "../model/search.ts";
 import type { TopicData } from "../model/session.ts";
 import { GRACEUI_SPACE } from "../model/session.ts";
 import { useSession } from "./context.ts";
-import { Clock, Cross, Palette, Power, SearchGlass, SwitchWord } from "./icons.tsx";
+import { Clock, Cross, Palette, Power, SwitchWord } from "./icons.tsx";
 import type { Json, QuickSwitch, SpacePages } from "../protocol.ts";
 import { useTopic } from "./components.tsx";
 import { LIVE_WORDS, heldNew, liveMode, nextLiveMode, setLiveMode } from "./live.ts";
@@ -46,7 +46,6 @@ function Search() {
   const count = results.length === 0 ? "No results" : results.length === 1 ? "1 result" : `${results.length} results`;
   return (
     <div class="search" role="search">
-      <SearchGlass />
       <label class="visually-hidden" for="search">Search every page and setting</label>
       <input id="search" class="search__field" type="text" role="combobox" autocomplete="off" spellcheck={false}
              data-focus="search"
@@ -173,7 +172,7 @@ function ThemeSwitch() {
               }
             }}>
       <Palette />
-      <span class="topbar__value">{label}</span>
+      <span class="topbar__value">Theme: {label}</span>
     </button>
   );
 }

@@ -1423,6 +1423,89 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("words as large as the menu's in game, larger on a phone; its controls, rows and heads drawn as there (G53, D482)",
+       async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      const style = (selector: string, ...names: string[]) => page.locator(selector).first().evaluate((e, all) =>
+        all.map((n) => getComputedStyle(e).getPropertyValue(n)), names);
+      const px = async (selector: string) => Number.parseFloat((await style(selector, "font-size"))[0]!);
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      // 15 px of ascent and descent in Noto Sans, and 17 in EB Garamond: 11.01 and 13.03 px of em.
+      assert.ok(Math.abs(await px(".row__label") - 11.01) < 0.05, `a label at ${await px(".row__label")} px`);
+      assert.ok(Math.abs(await px(".tree__category") - 13.03) < 0.05, `the rail at ${await px(".tree__category")} px`);
+      assert.deepEqual(await style(".quick .topbar__control", "border-top-width"), ["0px"]);
+      assert.equal(await page.locator(".quick .topbar__control .icon").isVisible(), false);
+      assert.equal(await page.locator(".rail").first().evaluate((e) => (e as HTMLElement).offsetWidth), 240);
+      // A table's heads in sentence case, its first column the larger, its numbers in the words' own face.
+      await openFromRail(page, "lanterns", "demo.keepers");
+      await page.locator("main .table tbody td").first().waitFor();
+      assert.deepEqual(await style("main .table th", "text-transform", "font-weight"), ["none", "400"]);
+      const cells = await page.locator("main .table tbody tr").first().locator("td:not(.table__mark)").evaluateAll((all) =>
+        all.slice(0, 2).map((e) => Number.parseFloat(getComputedStyle(e).fontSize)));
+      assert.ok(cells[0]! > cells[1]!, `the first column the larger: ${cells}`);
+      // Under the finger the em is the token's.
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.waitForTimeout(100);
+      assert.ok(Math.abs(await px("main .table tbody td:not(.table__mark)") - 15) < 0.05);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a section's fold mark stands at its head's end, after its buttons, and a press there folds it (G53, D482)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      let found = 0;
+      for (const [category, id] of [["lanterns", "demo.behaviour"], ["lanterns", "demo.keepers"], ["records", "demo.log"]] as const) {
+        await openFromRail(page, category, id);
+        const head = page.locator(".card__headrow:has(button.card__toggle):has(.card__extras .button)").first();
+        if (await head.count() === 0) {
+          continue;
+        }
+        ++found;
+        const at = await head.evaluate((e) => {
+          const mark = e.querySelector(".card__toggle > .icon")!.getBoundingClientRect();
+          const last = [...e.querySelectorAll(".card__extras .button")].at(-1)!.getBoundingClientRect();
+          const middle = (r: DOMRect) => r.top + r.height / 2;
+          return { after: mark.left >= last.right, line: Math.abs(middle(mark) - middle(last)) < 2,
+                   x: mark.left + mark.width / 2, y: middle(mark) };
+        });
+        assert.ok(at.after && at.line, `${id}: ${JSON.stringify(at)}`);
+        const toggle = head.locator(".card__toggle");
+        const open = await toggle.getAttribute("aria-expanded");
+        await page.mouse.click(at.x, at.y);
+        assert.notEqual(await toggle.getAttribute("aria-expanded"), open);
+        await page.mouse.click(at.x, at.y);
+      }
+      assert.ok(found > 0, "a section with buttons of its own");
+    } finally {
+      await close();
+    }
+  });
+
+  test("the view grows with a window larger than a full-HD display's, to twice at most, and reflows in a smaller one " +
+       "(G53, D483)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1920, height: 940 });
+    try {
+      const at = async (width: number, height: number) => {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(80);
+        assert.deepEqual(await sideways(page), []);
+        return Number.parseFloat(await page.evaluate(() =>
+          document.documentElement.style.getPropertyValue("--ui-scale")));
+      };
+      const size = await at(1920, 940);
+      assert.equal(await at(1280, 800), size);
+      assert.ok(Math.abs(await at(2560, 1300) / size - 4 / 3) < 0.001);
+      assert.ok(Math.abs(await at(3440, 1300) / size - 13 / 9) < 0.001, "an ultrawide one by its height");
+      assert.ok(Math.abs(await at(3840, 2000) / size - 2) < 0.001);
+      assert.equal(await at(5120, 2700), 2 * size);
+    } finally {
+      await close();
+    }
+  });
+
   test("a press on a control below a row whose help is open lands on it, though the help closes with the press (D428)",
        async () => {
     const { page, close } = await fresh(undefined, { width: 1440, height: 900 });

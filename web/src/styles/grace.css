@@ -108,13 +108,25 @@ ul, ol {
   color: var(--gold);
 }
 
-.prose, .statement, .sentence {
-  font-family: var(--stack-serif);
-  font-size: var(--type-prose-size);
-  line-height: var(--type-prose-line);
-  font-weight: var(--type-prose-weight);
+/* A page's own words, in the face of the words around them, as in game (G53). */
+.prose, .statement {
+  font-size: var(--type-ui-size);
+  line-height: var(--type-ui-line);
   color: var(--ink-body);
-  max-width: 72ch;
+}
+
+.sentence {
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-body);
+}
+
+.block--component > :is(.prose, .statement, .sentence) {
+  padding-top: var(--space-4);
+}
+
+.block--rows + .block--component {
+  padding-top: var(--space-8);
 }
 
 .tag {
@@ -266,7 +278,7 @@ ul, ol {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-20) var(--space-16) 0 var(--size-rail-padding);
+  padding: var(--size-rail-padding) var(--space-16) var(--space-16) var(--size-rail-padding);
 }
 
 .rail[data-collapsed] .rail__head {
@@ -291,6 +303,7 @@ ul, ol {
   place-items: center;
   width: 32px;
   height: 32px;
+  margin-block: -2px;  /* the head is as tall as the wordmark's line */
   border-radius: var(--radius-control);
   color: var(--ink-faint);
   transition: color var(--dur-state), background-color var(--dur-state);
@@ -305,22 +318,14 @@ ul, ol {
   transform: rotate(180deg);
 }
 
-.rail__build {
-  padding: 0 var(--size-rail-padding) var(--space-16);
-  font-family: var(--stack-mono);
-  font-size: var(--type-ui-sm-size);
-  line-height: var(--type-ui-sm-line);
-  color: var(--ink-faint);
-}
-
 .rail__body {
   flex: 1 0 auto;
 }
 
 .rail__foot {
+  position: relative;
   margin-top: auto;
-  padding-bottom: var(--space-16);
-  border-top: var(--size-edge-width) solid var(--rule);
+  padding-bottom: var(--size-rail-padding);
 }
 
 .rail[data-collapsed] :is(.rail__body, .rail__foot) {
@@ -377,23 +382,31 @@ ul, ol {
   color: var(--ink-mute);
 }
 
-.tree__category + .tree__category, .tree__page + .tree__category {
+/* A hairline between one category and the next, and over the foot, as wide as their words' room (G53). */
+:is(.tree__category, .tree__page) + .tree__category::before, .rail__foot::before {
+  content: "";
+  position: absolute;
+  left: var(--size-rail-padding);
+  right: var(--size-rail-padding);
+  top: 0;
   border-top: var(--size-edge-width) solid var(--rule);
+}
+
+.rail[data-collapsed] .rail__foot::before {
+  left: var(--space-8);
+  right: var(--space-8);
 }
 
 .tree__category.is-open {
   color: var(--ink-hi);
 }
 
-.tree__category.is-current {
-  background: var(--ground-2);
-  box-shadow: inset 2px 0 0 var(--gold);
-}
 
 /* A category's only page, of its own name (D387): the category's row, marked as an open page's when it is open. */
 .tree__category.is-alone.is-current {
   background: var(--tint-select);
   color: var(--gold-hi);
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 
 .tree__icon {
@@ -424,24 +437,14 @@ ul, ol {
   color: var(--ink-mute);
 }
 
-.tree__page::before {
-  content: "";
-  position: absolute;
-  left: var(--space-32);
-  top: 0;
-  bottom: 0;
-  border-left: var(--size-edge-width) solid var(--rule-strong);
-}
-
 .tree__page.is-current {
   background: var(--tint-select);
   color: var(--gold-hi);
   box-shadow: inset 2px 0 0 var(--gold);
 }
 
-.tree__category:hover:not(.is-current), .tree__page:hover:not(.is-current) {
+.tree__category:hover:not(.is-alone.is-current), .tree__page:hover:not(.is-current) {
   background: var(--tint-hover);
-  color: var(--ink-body);
 }
 
 .tree__category:focus-visible, .tree__page:focus-visible {
@@ -586,7 +589,7 @@ ul, ol {
   gap: var(--space-8) var(--space-12);
   box-sizing: border-box;
   min-height: calc(var(--size-topbar) + var(--size-edge-width));
-  padding: calc((var(--size-topbar) - 34px) / 2) var(--size-gutter);
+  padding: calc((var(--size-topbar) - 28px) / 2) var(--size-gutter);
   border-bottom: var(--size-edge-width) solid var(--rule);
 }
 
@@ -598,10 +601,10 @@ ul, ol {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: 32px;
+  min-height: 28px;
   padding: 0 var(--space-12);
-  background: var(--ground-2);
-  border: var(--size-edge-width) solid var(--edge);
+  background: var(--ground-well);
+  border: 0;
   border-radius: var(--radius-control);
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
@@ -648,6 +651,7 @@ ul, ol {
 
 .header-switch__switch {
   display: inline-block;
+  margin: 0 -4px;  /* its track alone counts: the button is the target */
 }
 
 /* On as a setting's switch is on: the pill is the switch's own ::before. */
@@ -965,21 +969,15 @@ ul, ol {
   color: var(--ink-faint);
 }
 
-.search > .icon {
-  position: absolute;
-  left: var(--space-8);
-  pointer-events: none;
-}
-
 .search__field {
   box-sizing: border-box;
   flex: 1 1 0;
   min-width: 0;
   max-width: 280px;
-  height: 32px;
-  padding: 0 var(--space-32) 0 var(--space-32);
+  height: 28px;
+  padding: 0 var(--space-32) 0 10px;
   background: var(--ground-well);
-  border: var(--size-edge-width) solid var(--edge);
+  border: 0;
   border-radius: var(--radius-control);
   color: var(--ink-hi);
   font-size: var(--type-ui-sm-size);
@@ -987,8 +985,7 @@ ul, ol {
 }
 
 .search__field::placeholder {
-  color: var(--ink-mute);
-  font-style: italic;
+  color: var(--ink-faint);
 }
 
 .search__field::-webkit-search-cancel-button {
@@ -1132,7 +1129,7 @@ ul, ol {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  color: var(--ink-mute);
+  color: var(--ink-faint);
   transition: color var(--dur-state);
 }
 
@@ -1193,7 +1190,7 @@ ul, ol {
 .lozenge-rule {
   position: relative;
   height: var(--space-24);
-  margin-top: var(--space-8);
+  margin: 0 0 var(--space-8);
 }
 
 .lozenge-rule::before {
@@ -1291,7 +1288,7 @@ ul, ol {
 /* ---- Section cards (§3.8). */
 
 .card {
-  padding: var(--space-12) var(--space-20) var(--space-12);
+  padding: var(--space-8) var(--space-20) var(--space-12);
   background: var(--ground-2);
   border: var(--size-edge-width) solid var(--rule);
   border-radius: var(--radius-card);
@@ -1303,10 +1300,31 @@ ul, ol {
 
 /* A section's head: its title and chip, then its own actions and live status (D202). */
 .card__headrow {
+  position: relative;
   display: flex;
   flex-wrap: wrap;  /* a section's own actions go below its title rather than squeezing it (D359) */
   align-items: center;
-  gap: var(--space-12);
+  gap: 0 var(--space-12);
+  margin-bottom: -4px;
+}
+
+.card__headrow:has(.card__extras .button) {
+  padding-block: 7px;
+}
+
+/* The fold's mark at the head's end, after its buttons, as in game (G53). */
+.card__toggle > .icon {
+  position: absolute;
+  right: -3px;
+  top: 7px;
+}
+
+.card__headrow:has(.card__extras .button) .card__toggle > .icon {
+  top: 14px;
+}
+
+.card__headrow:has(button.card__toggle) > .card__extras {
+  margin-right: 28px;
 }
 
 .card__headrow .card__head {
@@ -1392,16 +1410,11 @@ ul, ol {
 }
 
 .block--component {
-  padding: var(--space-8) 0;
+  padding-bottom: var(--space-8);
 }
 
-/* A form's first row has a rule of its own, as a table's last row has: one is enough between them. */
-.block--component:has(> .table-box) + .block--form .form__row:first-child {
-  border-top: 0;
-}
-
-.block--component + .block--rows, .block--rows + .block--component {
-  border-top: var(--size-edge-width) solid var(--rule);
+.block--component:has(> .table-box:last-child) {
+  padding-bottom: 0;  /* its last row has air of its own */
 }
 
 .advanced {
@@ -1439,10 +1452,6 @@ ul, ol {
   box-sizing: border-box;
   border-top: var(--size-edge-width) solid var(--rule);
   transition: background-color var(--dur-state);
-}
-
-.block--rows > .row:first-child, .block--rows > .row-pair:first-child {
-  border-top: 0;
 }
 
 /* A setting on another's row (D425, D444): that one's half, then the setting's under its own words, each half where every
@@ -1532,11 +1541,11 @@ ul, ol {
 
 .row--found {
   background: var(--tint-select);
-  box-shadow: inset 2px 0 0 var(--gold);
+  box-shadow: -8px 0 0 var(--tint-select), -10px 0 0 var(--gold);
 }
 
 .row--refused {
-  box-shadow: inset 2px 0 0 var(--rot-edge);
+  box-shadow: -8px 0 0 var(--ground-2), -10px 0 0 var(--rot-edge);
 }
 
 .row__text {
@@ -1547,7 +1556,6 @@ ul, ol {
   box-sizing: border-box;
   flex: 9999 1 calc(11rem + var(--row-reset));  /* all the room its control leaves */
   min-width: 0;
-  padding-left: var(--space-4);
   padding-right: var(--row-reset);
 }
 
@@ -1568,7 +1576,6 @@ ul, ol {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  padding-left: var(--space-4);
 }
 
 .row__line {
@@ -1706,7 +1713,8 @@ button.lives-in, button.link, button.quick__home {
   display: inline-flex;
   flex-direction: row-reverse;  /* the switch at the row's end, its state in words before it, as in game (D480) */
   align-items: center;
-  gap: var(--space-12);
+  gap: var(--space-8);
+  margin-right: -4px;  /* its track ends where the row does, its target past it */
 }
 
 .switch {
@@ -1926,8 +1934,8 @@ button.lives-in, button.link, button.quick__home {
 .field {
   box-sizing: border-box;
   width: 100%;
-  height: 30px;
-  padding: 0 var(--space-8);
+  height: 28px;
+  padding: 0 10px;
   background: var(--ground-well);
   border: var(--size-edge-width) solid var(--edge);
   border-radius: var(--radius-control);
@@ -1937,8 +1945,7 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .field::placeholder {
-  color: var(--ink-mute);
-  font-style: italic;
+  color: var(--ink-faint);
 }
 
 .field:disabled {
@@ -2030,25 +2037,25 @@ button.lives-in, button.link, button.quick__home {
   margin: var(--space-8) 0;
 }
 
-/* Buttons (§3.8): 36 px, Noto Sans 15 600, sentence case. */
+/* Buttons (§3.8, G53): 32 px, 28 px beside words of the small face; an outline, the main one filled; sentence case. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  padding: 0 var(--space-16);
+  min-height: 32px;
+  padding: 0 15px;
   border: var(--size-edge-width) solid transparent;
   border-radius: var(--radius-control);
   font-size: var(--type-ui-size);
   line-height: var(--type-ui-line);
-  font-weight: var(--type-tab-weight);
+  font-weight: var(--type-ui-weight);
   transition: color var(--dur-state), background-color var(--dur-state), border-color var(--dur-state);
   text-align: center;  /* its words, where they take two lines */
 }
 
 .button--small {
-  min-height: 30px;
-  padding: 0 var(--space-12);
+  min-height: 28px;
+  padding: 0 11px;
   font-size: var(--type-ui-sm-size);
   line-height: var(--type-ui-sm-line);
 }
@@ -2063,13 +2070,12 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .button--secondary, .badge--later {
-  background: var(--ground-3);
   border-color: var(--edge);
   color: var(--ink-hi);
 }
 
 .button--secondary:hover:not(:disabled) {
-  background: var(--ground-4);
+  background: var(--tint-hover);
 }
 
 .button--quiet {
@@ -2133,7 +2139,7 @@ button.lives-in, button.link, button.quick__home {
   line-height: var(--type-display-md-line);
   font-weight: var(--type-display-md-weight);
   letter-spacing: var(--type-display-md-tracking);
-  color: var(--gold);
+  color: var(--ink-hi);
 }
 
 .tile__unit {
@@ -2326,21 +2332,28 @@ button.lives-in, button.link, button.quick__home {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: var(--space-16);
-  padding: var(--space-4) 0;
+  padding: var(--space-4) 0 5px;
   border-top: var(--size-edge-width) solid var(--rule);
 }
 
 .kv__label {
-  color: var(--ink-mute);
+  color: var(--ink-hi);
 }
 
 .kv__value {
+  padding-top: 1px;
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
   color: var(--ink-body);
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
+}
+
+.table :is(th, td) {
+  padding-inline: 0;
 }
 
 /* A table too wide for its card with every column moved that can be (D390): it scrolls in its box, not the page. */
@@ -2369,9 +2382,12 @@ button.lives-in, button.link, button.quick__home {
 }
 
 .doc__title {
-  margin: 0 0 var(--space-16);
-  font-size: var(--type-title-size);
-  line-height: var(--type-title-line);
+  margin: 0 0 var(--space-12);
+  font-family: var(--stack-display);
+  font-size: var(--type-display-md-size);
+  line-height: var(--type-display-md-line);
+  font-weight: var(--type-display-md-weight);
+  letter-spacing: var(--type-display-md-tracking);
   color: var(--ink-hi);
 }
 
@@ -2392,8 +2408,8 @@ button.lives-in, button.link, button.quick__home {
 
 .doc__p, .doc__list {
   margin: 0 0 var(--space-12);
-  font-size: var(--type-prose-size);
-  line-height: var(--type-prose-line);
+  font-size: var(--type-ui-size);
+  line-height: var(--type-ui-line);
   color: var(--ink-body);
 }
 
@@ -2563,8 +2579,7 @@ ol.doc__list {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8) var(--space-16);
-  min-height: 40px;
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--space-4);
   padding: var(--space-4) 0;  /* in line with its table (D423) */
 }
 
@@ -2589,8 +2604,8 @@ ol.doc__list {
 }
 
 .filter-bar__search {
-  flex: 1 1 12em;
-  max-width: 20em;
+  flex: 1 1 160px;
+  max-width: 220px;
 }
 
 .filter-bar__count, .filter-bar__none {
@@ -2602,13 +2617,11 @@ ol.doc__list {
 
 .table th {
   height: var(--size-row-head);
-  border-bottom: var(--size-edge-width) solid var(--rule-strong);
-  font-size: var(--type-eyebrow-size);
-  line-height: var(--type-eyebrow-line);
-  font-weight: var(--type-eyebrow-weight);
-  letter-spacing: var(--type-eyebrow-tracking);
-  text-transform: var(--type-eyebrow-case);
-  color: var(--ink-faint);
+  padding-block: 6px 4px;
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  font-weight: var(--type-ui-sm-weight);
+  color: var(--ink-mute);
   text-align: left;
 }
 
@@ -2619,29 +2632,52 @@ ol.doc__list {
   top: 0;
   z-index: 1;
   background: var(--ground-2);
-  box-shadow: inset 0 calc(-1 * var(--size-edge-width)) 0 var(--rule-strong);
+  box-shadow: inset 0 calc(-1 * var(--size-edge-width)) 0 var(--rule);
 }
 
 .table > tbody :is(a, button, input, select, [tabindex]) {
   scroll-margin-top: calc(var(--size-row-head) + var(--space-8));
 }
 
-.table td {
-  box-sizing: border-box;
-  height: var(--size-row);
-  padding-block: var(--space-4);  /* a row's least height holds one line and this; two lines keep it too (D478) */
-  border-bottom: var(--size-edge-width) solid var(--rule);
-  color: var(--ink-body);
-}
-
-/* A control has its own air: it takes the row's height alone. */
-.table td:is(.table__mark, .table__switch, .table__actions, .table__secret) {
-  padding-block: 0;
+/* A row's first line is where a row of one line has it, and longer words go down from there, the air under them as over
+   them (D478); its controls stand by the first line. The first column in the larger face and the stronger ink (G53). */
+.table {
+  --row: var(--size-row);
 }
 
 /* Table rows: compact (§3.6, D290), GraceUI's ui.menu.table_rows, for every space's tables. */
-[data-compact-rows] .table td {
-  height: var(--size-row-compact);
+[data-compact-rows] .table {
+  --row: var(--size-row-compact);
+}
+
+.table td {
+  box-sizing: border-box;
+  height: var(--row);
+  padding-block: calc((var(--row) - var(--type-ui-sm-line)) / 2) calc((var(--row) - var(--type-ui-sm-line)) / 2 - 1px);
+  border-bottom: var(--size-edge-width) solid var(--rule);
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-body);
+  vertical-align: top;
+}
+
+.table > tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+
+.table td:first-child:not(.table__mark), .table .table__mark + td {
+  padding-block: calc((var(--row) - var(--type-ui-line)) / 2) calc((var(--row) - var(--type-ui-line)) / 2 - 1px);
+  font-size: var(--type-ui-size);
+  line-height: var(--type-ui-line);
+  color: var(--ink-hi);
+}
+
+.table td:is(.table__actions, .table__secret) {
+  padding-block: calc((var(--row) - 28px) / 2) calc((var(--row) - 28px) / 2 - 1px);
+}
+
+.table td:is(.table__mark, .table__switch) {
+  padding-block: calc((var(--row) - 32px) / 2) calc((var(--row) - 32px) / 2 - 1px);
 }
 
 /* A gap between columns, none before the first (D191). */
@@ -2831,11 +2867,7 @@ ol.doc__list {
   text-align: right;
 }
 
-/* The numbers in the number face; the column's head stays an eyebrow, as the others (D191). */
 .table td.num {
-  font-family: var(--stack-mono);
-  font-size: var(--type-num-size);
-  line-height: var(--type-num-line);
   white-space: nowrap;  /* "0.12 ms" is one thing (D398) */
 }
 
@@ -2987,10 +3019,11 @@ ol.doc__list {
 }
 
 .modal__title {
-  font-family: var(--stack-serif);
-  font-size: var(--type-title-size);
-  line-height: var(--type-title-line);
-  font-weight: var(--type-title-weight);
+  font-family: var(--stack-display);
+  font-size: var(--type-display-md-size);
+  line-height: var(--type-display-md-line);
+  font-weight: var(--type-display-md-weight);
+  letter-spacing: var(--type-display-md-tracking);
   color: var(--ink-hi);
 }
 
@@ -3035,13 +3068,6 @@ ol.doc__list {
   to { background-color: transparent; }
 }
 
-/* The rail's width at the menu's width (§4.2.5), set by the view as the frame's breakpoint. */
-@media (min-width: 1600px) {
-  .rail:not([data-collapsed]) {
-    width: 260px;
-  }
-}
-
 /* ---- Master and detail (D215, D36): the list at the left, the chosen row's detail at the right; stacked when
    narrow. The chosen row has the gold edge and the select tint, as the rail's open page has. */
 .master-detail {
@@ -3062,14 +3088,14 @@ ol.doc__list {
   flex-direction: column;
   max-height: var(--master-room);
   box-sizing: border-box;
-  padding: var(--space-12) var(--space-8);
+  padding: var(--space-16) var(--space-8) var(--space-12);
   background: var(--ground-2);
   border: var(--size-edge-width) solid var(--rule);
   border-radius: var(--radius-card);
 }
 
 .master__label {
-  margin: 0 var(--space-12) var(--space-8);
+  margin: 0 var(--space-12) var(--space-4);
   font-family: var(--stack-sans);
   font-size: var(--type-eyebrow-size);
   line-height: var(--type-eyebrow-line);
@@ -3107,8 +3133,7 @@ ol.doc__list {
 .master__row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--space-8) var(--space-12);
+  padding: 9px var(--space-12) 5px 10px;
   border-left: 2px solid transparent;
   cursor: pointer;
 }
@@ -3980,7 +4005,15 @@ ol.doc__list {
    it, and ui.scale may make everything larger. In one row, its search as wide as is left, the controls with an icon of
    their own by it alone, their words still their names (Live updates says its words while it holds something back), and
    the scope by its own words ("Journey 2"). */
+.topbar__control > .icon {
+  display: none;  /* its words say it, as in game (G53); a mark alone where a narrow bar has no room for them */
+}
+
 @container topbar (max-width: 832px) {
+  .topbar__control > .icon {
+    display: block;
+  }
+
   .search__field {
     max-width: none;
   }

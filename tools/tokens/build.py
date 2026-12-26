@@ -319,10 +319,11 @@ def build_css(data, variants):
     for token, entry in data["type"].items():
         name = css_name(token)
         common.append(f"  --type-{name}-family: var(--font-{entry['font']});")
-        common.append(f"  --type-{name}-size: {number(entry['size'])}px;")
+        em = data["font_em"][entry["font"]]
+        common.append(f"  --type-{name}-size: {number(round(entry['size'] * em, 2))}px;")
         common.append(f"  --type-{name}-line: {number(entry['line'])}px;")
         common.append(f"  --type-{name}-weight: {entry['weight']};")
-        common.append(f"  --type-{name}-tracking: {number(entry.get('tracking', 0))}em;")
+        common.append(f"  --type-{name}-tracking: {number(round(entry.get('tracking', 0) / em, 3))}em;")
         common.append(f"  --type-{name}-case: {'uppercase' if entry.get('case') == 'upper' else 'none'};")
         common.append(f"  --type-{name}-style: {entry.get('style', 'normal')};")
     for step in data["space"]["steps"]:
@@ -347,6 +348,15 @@ def build_css(data, variants):
             lines.append(f"  --size-{css_name(token)}: {number(value)}px;")
         lines.append("}")
         lines.append("")
+    lines.append("/* On a phone, held in the hand and read at arm's length, a size is the em, larger (D482). */")
+    lines.append("@media (max-width: 600px) {")
+    lines.append("  :root {")
+    for token, entry in data["type"].items():
+        lines.append(f"    --type-{css_name(token)}-size: {number(entry['size'])}px;")
+        if entry.get("tracking", 0):
+            lines.append(f"    --type-{css_name(token)}-tracking: {number(entry['tracking'])}em;")
+    lines.append("  }")
+    lines.append("}")
     reduced_lines = [f"  --dur-{css_name(t)}: {reduced(e, fade_max)}ms;" for t, e in durations.items()]
     lines.append("/* Reduced motion (§3.10): every duration 0, but a fade, which is at most "
                  f"{fade_max} ms. */")
