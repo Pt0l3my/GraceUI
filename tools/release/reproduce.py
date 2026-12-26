@@ -12,9 +12,9 @@ GraceUI folders differ, and in which part of a program.
 
 A program holds a trace of where its sources lay (EldenNet's finding, its WHY 1916): Clang names the types of an unnamed
 namespace after a hash of the source's path as it was given, and a PDB, whose hash every program carries, holds the paths
-of its parts. So a release is built at one place whatever the PC, /tmp/graceui-release: the commit is cloned into src
-there, xwin beside it points at the pinned SDK, and the build is src/build-release. The browser view is built from its
-lock file. The release's date is the commit's, so that graceui.toml is the same on another day.
+of its parts. So a release is built at one place whatever the PC, /tmp/graceui-release: the commit's files are put in
+src there, xwin beside it points at the pinned SDK, and the build is src/build-release. The browser view is built from
+its lock file. The release's date is the commit's, so that graceui.toml is the same on another day.
 
 Nothing is uploaded. The place is this script's own: it refuses one that it did not make, and empties its own first.
 """
@@ -26,6 +26,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -61,6 +62,18 @@ def empty_place(place):
     return place
 
 
+def put_files(commit, source, repo=ROOT):
+    """The commit's files, and nothing else of the checkout. Not a clone: one holds only what a branch of the checkout
+    leads to, and a commit may be known by another name alone, such as origin/main."""
+    with tempfile.TemporaryFile() as kept:
+        done = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", commit], stdout=kept, check=False)
+        if done.returncode != 0:
+            raise Refused(f"git archive failed ({done.returncode})")
+        kept.seek(0)
+        with tarfile.open(fileobj=kept) as tar:
+            tar.extractall(source, filter="data")
+
+
 def run(command, log, cwd=None, env=None):
     with open(log, "ab") as out:
         done = subprocess.run([str(c) for c in command], cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,
@@ -78,9 +91,8 @@ def build(commit="HEAD", jobs=0, place=PLACE):
     place = empty_place(place)
     source, log = place / "src", place / "build.log"
     (place / "xwin").symlink_to(sdk.resolve())
-    run(["git", "clone", "--quiet", "--no-checkout", ROOT, source], log)
-    run(["git", "-C", source, "checkout", "--quiet", "--detach", commit], log)
-    made = subprocess.run(["git", "-C", str(source), "show", "-s", "--format=%ct", commit], capture_output=True,
+    put_files(commit, source)
+    made = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%ct", commit], capture_output=True,
                           text=True, check=True).stdout.strip()
     env = {k: v for k, v in os.environ.items() if k not in FLAGS} | {"XWIN_ROOT": str(place / "xwin"),
                                                                     "SOURCE_DATE_EPOCH": made}

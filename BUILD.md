@@ -456,8 +456,8 @@ python3 -I tools/check_safety.py --exports build-cl-rel/bin/graceui.dll
   its date is
   `SOURCE_DATE_EPOCH`'s, else today's. A test build lays out its folder the same way, test exports and all, for a
   consumer's own tests to install from; it is never a release.
-- **A release** is built by `python3 -I tools/release/reproduce.py build --commit REF` (D489): the same steps, from a
-  clone of the commit at one place, /tmp/graceui-release, since a program holds a trace of its sources' paths; so anybody
+- **A release** is built by `python3 -I tools/release/reproduce.py build --commit REF` (D489): the same steps, from the
+  commit's own files at one place, /tmp/graceui-release, since a program holds a trace of its sources' paths; so anybody
   gets the same bytes. `twice` builds it two times and compares.
 
 ## The test build and the harness
