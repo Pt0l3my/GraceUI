@@ -1387,3 +1387,36 @@ everything is faded and weak color. the whole UI, the subtitles the chatbox"); G
 **Decision (2026-12-25).** (a), as recommended: watched at every start. Built in GraceUI 0.2.171 (DESIGN D468).
 
 **Owner's words.** The option chosen: "Watch at every start (Recommended)".
+
+## G53
+
+**One look for the menu, in game and in the browser** · *Open since 2026-12-25 · Decided by the owner 2026-12-25, as
+recommended*
+
+**Question.** The menu in game (F5) and the browser view show the same pages (invariant 12) and take their colours from
+one token file (invariant 13), but they are drawn by two programs, and look unlike each other: the browser's text is
+about a third larger, its buttons and table heads are heavier, its rows closer. The owner, on a picture of the menu in
+game: "this version of graceUI is the one I prefer, why do we have two versions?", and then: "make the browser version
+the standard and have only one version". The picture was of the menu in game, not of the browser. What should "only one
+version" mean?
+
+**Options.** (a) **One look, from the picture.** F5 in the game and the browser page both stay, but they look the same:
+the look in the picture becomes the standard, and the browser is changed to match it. (b) **One look, from the browser.**
+Both places stay, but the browser's look becomes the standard (larger text, state words, the ? help buttons), and the F5
+menu in the game is changed to match it. (c) **Browser only.** The F5 menu is removed from the game: F5 would open the
+page in the player's web browser, who would tab out of the game to change anything. The chat box, subtitles and notices
+stay in the game.
+
+**Recommendation.** (a): it is the look the owner chose by eye, and both places have a use of their own, the one while
+playing, the other on a second screen or a phone.
+
+**What each answer changes.** (a) the browser view's styles; no page, no protocol, nothing for a mod to do. (b)
+`grace-view`'s drawing, and with it every golden. (c) most of `grace-view` and the menu's input would go, and D115 with
+them.
+
+**Follows from.** The owner's pictures of 2026-12-25, and invariants 12 and 13.
+
+**Decision (2026-12-25).** (a), as recommended. The browser keeps what a browser needs: text that a player can enlarge,
+targets a finger can hit, and its words for a screen reader.
+
+**Owner's words.** The option chosen: "One look, from your picture (Recommended)".
