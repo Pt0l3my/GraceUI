@@ -15,6 +15,7 @@ add_library(grace_host STATIC
   draw_atlas.cpp
   draw_capture.cpp
   folder.cpp
+  frame_times.cpp
   hooks.cpp
   hooks_input.cpp
   hooks_dxgi.cpp

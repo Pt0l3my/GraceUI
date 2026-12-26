@@ -1,6 +1,6 @@
 // What a test build of graceui.dll counts for the harness (GRACEUI_TEST_EXPORTS): allocations and frees on the present
-// thread while the detours run GraceUI's own work (invariant 10's test), and each frame's detour cost. A release build
-// counts nothing, and CountingScope is empty.
+// thread while the detours run GraceUI's own work (invariant 10's test), and each frame's detour cost, one by one. A
+// release build has frame_times.h's counts alone (D487), and CountingScope is empty.
 #pragma once
 
 #include <atomic>
@@ -36,9 +36,6 @@ inline constinit std::atomic<std::uint32_t> costs_total_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint32_t> costs_submit_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint64_t> cost_count{0};
 
-// Ticks spent in the current frame's submission (draw.cpp adds to it; the Present detour reads and clears it).
-inline constinit std::atomic<std::int64_t> frame_submit_ticks{0};
-
 inline std::uint32_t clamp_ns(std::uint64_t ns) noexcept {
   return ns > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<std::uint32_t>(ns);
 }
@@ -49,11 +46,10 @@ inline constinit std::atomic<std::uint32_t> menu_costs_total_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint32_t> menu_costs_submit_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint64_t> menu_cost_count{0};
 // D340: and of the frames that drew at least one mod's panel with the menu not drawn, for U4's menu-closed budget (all
-// panels together). draw.cpp sets the flag in a frame that drew one; the Present detour reads and clears it.
+// panels together).
 inline constinit std::atomic<std::uint32_t> panel_costs_total_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint32_t> panel_costs_submit_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint64_t> panel_cost_count{0};
-inline constinit std::atomic<bool> frame_drew_panels{false};
 // D342: §8's first frames after F5, within 1.5 x the menu's budget: how many times the menu began to be drawn (a frame
 // that drew a list of a holder's other than the last frame's: a reopen while the last holder's list fades out counts,
 // D346), and GraceUI's own work at its worst over the first kOpeningFrames frames of each. `menu` is the generation of

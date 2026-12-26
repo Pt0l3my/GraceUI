@@ -15888,6 +15888,133 @@ void run_on_present(const std::wstring& dll) {
   table->disconnect(mod.me);
 }
 
+// ---- What GraceUI costs the game's frames, told in its log in every build (D487).
+
+// The newest log line that holds `text`, or "".
+std::string newest_line(const GraceUi& grace, const char* text) {
+  std::string found;
+  char line[200];
+  for (std::uint32_t i = 0; grace.log_line(i, line, sizeof line) > 0; ++i) {
+    if (std::strstr(line, text) != nullptr) {
+      found = line;
+    }
+  }
+  return found;
+}
+
+// The number that follows `what` in `line`; -1 without it.
+double number_after(const std::string& line, const char* what) {
+  const std::size_t at = line.find(what);
+  return at == std::string::npos ? -1.0 : std::strtod(line.c_str() + at + std::strlen(what), nullptr);
+}
+
+void run_frame_times(const std::wstring& dll) {
+  SetEnvironmentVariableW(L"GRACEUI_TEST_FRAME_TIMES_MS", L"1500");  // in a player's build after 1 minute, 3, 5, 10
+  Game game(false);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const std::uint32_t white_pixels[16] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+  const Connected connected = connect(table, request_for("timed-mod", GRACEUI_VERSION_PACK(0, 2, 0), "Timed mod",
+                                                         "panels textures on-present"));
+  HarnessMod mod{table, connected.answer.consumer, 0};
+  std::uint64_t panel = 0;
+  mod.texture(4, 4, white_pixels, mod.white);
+  mod.panel(GRACEUI_LAYER_HUD, GRACEUI_ANCHOR_TOP_LEFT, 40, 40, 100, 60, 0, panel);
+  PresentProbe probe;
+  probe.table = table;
+  probe.me = mod.me;
+  probe.white = mod.white;
+  probe.colour.store(packed(Colour{220, 120, 30}));
+  GraceUiPresentHook hook = hook_of(probe);
+  const GraceUiStatus set = table->set_on_present(mod.me, panel, &hook);
+  start_host(game, grace);
+  until_atlas(game, grace);
+  frames(game, 70);  // neither the menu nor a panel
+  table->show_panel(mod.me, panel);
+  frames(game, 120);
+  const std::uint64_t lists = grace.menu().lists;
+  press(window, VK_F5, kScanF5);
+  const GraceUiTestMenu opened = menu_after(game, grace, lists);
+  frames(game, 90);
+  press(window, VK_F5, kScanF5);
+  for (int i = 0; i < 50 && grace.menu().open != 0; ++i) {
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(10);
+  }
+  faded_out(game, grace);
+  frames(game, 30);
+
+  // By itself, a while after the first frame.
+  for (int i = 0; i < 300 && !grace.logged("frame times in"); ++i) {
+    Sleep(10);
+  }
+  const bool by_itself = grace.logged("frame times in");
+  Sleep(1700);  // what is due is told: only the end tells more
+  const int told_before = count_log_lines(grace, "frame times in");
+  Sleep(1700);
+  const int told_idle = count_log_lines(grace, "frame times in") - told_before;
+  frames(game, 70);
+
+  // As the window ends: everything counted, each kind as the test build counts it frame by frame.
+  std::vector<GraceUiTestFrameCost> samples(4096);
+  const std::uint32_t menu_count = grace.menu_frame_costs(samples.data(), static_cast<std::uint32_t>(samples.size()));
+  std::vector<std::uint32_t> own;
+  for (std::uint32_t i = 0; i < menu_count; ++i) {
+    own.push_back(samples[i].total_ns - std::min(samples[i].submit_ns, samples[i].total_ns));
+  }
+  std::sort(own.begin(), own.end());
+  const double was_p99 = own.empty() ? 0.0 : own[(own.size() * 99 + 99) / 100 - 1] / 1e6;  // so many took no longer
+  const std::uint32_t panel_count = panel_cost_frames(grace);
+  const std::uint32_t all_count = frame_costs(grace).count;
+  const int told_at_end = count_log_lines(grace, "frame times in");
+  DestroyWindow(window);
+  pump_messages();
+  for (int i = 0; i < 100 && count_log_lines(grace, "frame times in") < told_at_end + 7; ++i) {
+    Sleep(10);
+  }
+  const std::string start_line = newest_line(grace, ": the start: ");
+  const std::string menu_line = newest_line(grace, ": the menu open: ");
+  const std::string panel_line = newest_line(grace, ": panels alone: ");
+  const std::string rest_line = newest_line(grace, ": neither: ");
+  const std::string opening_line = newest_line(grace, ": the menu's openings: ");
+  const std::string mods_line = newest_line(grace, ": the mods' own drawing: ");
+  const std::string game_line = newest_line(grace, ": the game: ");
+  const double told_start = number_after(start_line, "the start: ");
+  const double told_menu = number_after(menu_line, "the menu open: ");
+  const double told_panels = number_after(panel_line, "panels alone: ");
+  const double told_rest = number_after(rest_line, "neither: ");
+  check(set == GRACEUI_OK && opened.open == 1 && by_itself && told_idle == 0 && told_menu == menu_count &&
+            told_panels == panel_count && told_start >= 1 &&
+            told_start + told_menu + told_panels + told_rest == all_count && menu_count >= 90 &&
+            panel_count >= 120 && told_rest >= 70,
+        "frame times: every frame, by what it drew",
+        "told by itself: %s, with no new frame %d line(s) more; as the window ended \"%s\", \"%s\", \"%s\", \"%s\"; the "
+        "test "
+        "build counted %u with the menu, %u with panels alone, %u in all",
+        by_itself ? "yes" : "NO", told_idle, start_line.c_str(), menu_line.c_str(), panel_line.c_str(),
+        rest_line.c_str(), menu_count, panel_count, all_count);
+  const double told_p99 = number_after(menu_line, "ms median, ");
+  const double driver_p99 = number_after(menu_line, "the driver ");
+  check(told_p99 >= was_p99 - 0.006 && told_p99 <= was_p99 * 1.08 + 0.006 && driver_p99 > 0.0 &&
+            number_after(opening_line, "openings: ") == 1.0 && number_after(mods_line, "drawing: ") >= 120.0 &&
+            number_after(game_line, "the game: ") > 0.0 && game_line.find("with it open") != std::string::npos,
+        "frame times: the numbers",
+        "the menu's 99th in 100 told as %.2f ms, by the test build's own samples %.3f; \"%s\"; \"%s\"; \"%s\"", told_p99,
+        was_p99, opening_line.c_str(), mods_line.c_str(), game_line.c_str());
+  SetEnvironmentVariableW(L"GRACEUI_TEST_FRAME_TIMES_MS", nullptr);
+}
+
 // ---- EldenNet's S10.3.d (D240): a mod of EldenNet's kind (a panel, a hotkey, an input holder and a world-state
 // provider) on the copy asked first, while the other is asked as a mod carrying a private copy would ask it. Two copies:
 // the game's folder's, and one from beside-copy\ loaded before it. In order, the game's folder's is asked first; reversed,
@@ -17895,6 +18022,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"on-present") {
     std::printf("-- scenario: a panel drawn in each frame by its mod's callback through ABI 1.8 (D259)\n");
     run_on_present(dll);
+  } else if (scenario == L"frame-times") {
+    std::printf("-- scenario: what GraceUI costs a frame, told in its log (D487)\n");
+    run_frame_times(dll);
   } else if (scenario == L"chords") {
     std::printf("-- scenario: pad chords for mods' hotkeys through ABI 1.3 (D204)\n");
     run_chords(dll);
@@ -17936,7 +18066,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

@@ -27,6 +27,7 @@
 
 #include "counters.h"
 #include "desktop.h"
+#include "frame_times.h"
 #include "grace/input/chars.h"
 #include "grace/input/keys.h"
 #include "hooks_vtable.h"
@@ -542,6 +543,9 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       return out;
     case WM_MOVE:
       input::window_moved();
+      return out;
+    case WM_DESTROY:
+      frame_times::ending();  // the game ends, or makes its window anew: what its frames cost is told now (D487)
       return out;
     case WM_INPUTLANGCHANGE:
       input::set_keyboard_code_page(keyboard_code_page(window));
