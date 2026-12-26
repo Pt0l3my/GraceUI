@@ -320,10 +320,19 @@ state the player is in: the key a chosen server asks for, an order on its way. I
 | `settings` | `keys`: the rows of settings homed on this page; each setting appears on exactly one settings block, on its home page (rule 4) |
 | `shortcuts` | `keys`: rows of settings homed elsewhere, editable in place, each with a "Lives in" link to its home |
 | `component` | A `component` bound to a `topic`, with its `props`; a table's `row_actions`, `row_secret`, `row_detail`, `filter_bar` and `page` source ([Components](components.md)) |
-| `form` | A small form: a `command`, one to four `fields` (each an id, a label and its most bytes; `prose` for several lines; `example`, 1 to 60 characters, faint while nothing is typed and never sent, 1.37) and a `submit` label |
+| `form` | A small form: a `command`, one to four `fields` (each an id, a label and its most bytes; `prose` for several lines; `example`, 1 to 60 characters, faint while nothing is typed and never sent, 1.37) and a `submit` label; `key` (1.40, below) |
 | `editor` | A document on a state topic, edited field by field, with its own save, check, reset, restore and draft commands (1.7) |
-| `upload` | A file command's drop zone in the browser: its `command`, a `submit` label and an `accept` hint (1.9) |
+| `upload` | A file command's drop zone in the browser: its `command`, a `submit` label and an `accept` hint (1.9); `several` and `key` (1.40, below) |
 | `document` | A family's member drawn as a document, on a page with a master list (1.12) |
+
+**About the chosen row (1.40, D499).** On a page with a master list, a form's or an upload block's `key` names an
+argument, and the chosen row's id goes in it: with `key = "id"` the command comes with `{"id": "<row>", …}`, the form's
+fields beside it. It is no field's own id. What is typed, a refusal and the files' answers are that row's: they stay with
+it when another row is chosen, and are there again when it is.
+
+**Several files (1.40, D499).** With `several = true` an upload block takes up to 50 files at once, dropped or chosen. They
+go one after another, each its own command, once the last is answered; one that is refused doesn't stop the rest. The zone
+says which were taken, and of each refused one why.
 
 ### Actions
 
@@ -390,8 +399,9 @@ The lint checks a space against the GraceUI the tool comes with, and against the
 GraceUI 0.2.110 it refuses a field, a block's kind or a component that arrived after that minor, naming each with the
 minor it needs (D331). An older GraceUI ignores a field it does not know, so without this a page would lose it there
 without a word: a category's icon on a floor of 1.21, say, or a filter bar on a stream on 1.15. A space of more than 64
-topics, 128 at the most, needs `--minor 32` (GraceUI 0.2.141, D379), and one of more than 16 sensitive commands, 24 at
-the most, `--minor 39` (GraceUI 0.2.171, D467).
+topics, 128 at the most, needs `--minor 32` (GraceUI 0.2.141, D379), and one of more than 16 sensitive commands
+`--minor 39` (GraceUI 0.2.171, D467), of more than 24, 32 at the most, or with a file command that is slow, `--minor 40`
+(GraceUI 0.2.184, D500).
 
 `examples/hello-space` runs it at its build: its `CMakeLists.txt` writes the space folder and the header into the build
 tree from `space/space.toml`, with `--minor 22` for its floor, GraceUI 0.2.70.

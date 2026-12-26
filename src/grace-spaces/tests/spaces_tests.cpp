@@ -1272,6 +1272,49 @@ TEST_CASE("a file held on FULL past its deadline is let go, never delivered afte
   CHECK(out.length == 0);
 }
 
+TEST_CASE("a slow file command: its file held no longer than any, its answer waited for 90 s once the mod has it (D500)") {
+  Json pages = Json::parse(demo_pages());
+  pages["slow_commands"].push_back("keepers.import");
+  for (const bool taken : {false, true}) {
+    CAPTURE(taken);
+    Fixture fixture(no_spaces());
+    REQUIRE(fixture.started == serve::StartResult::ok);
+    spaces::Registry registry;
+    registry.attach(fixture.server);
+    std::string why;
+    REQUIRE_MESSAGE(registry.add(kMod, "demo", demo_registration(pages.dump(), demo_settings()), why) == Status::ok, why);
+    REQUIRE(fixture.wait_files());
+    auto view = fixture.join(nullptr);
+    REQUIRE(view != nullptr);
+    const std::string file(4096, 's');
+    REQUIRE(upload(fixture, *view, 8, file) == 202);
+    std::string frame_buffer(16384, '\0');
+    std::vector<std::uint8_t> room(taken ? file.size() : 16);
+    spaces::FileOut out;
+    out.buffer = room.data();
+    out.capacity = room.size();
+    out.takes = true;
+    EventKind kind = EventKind::none;
+    std::uint64_t reply = 0;
+    std::uint64_t length = 0;
+    Status status = Status::ok;
+    for (int i = 0; i < 200 && kind == EventKind::none; ++i) {
+      status = registry.poll(kMod, frame_buffer.data(), frame_buffer.size(), kind, reply, length, out);
+      if (kind == EventKind::none) {
+        std::this_thread::sleep_for(10ms);
+      }
+    }
+    REQUIRE(status == (taken ? Status::ok : Status::full));
+    const auto now = std::chrono::steady_clock::now();
+    CHECK(registry.expire(now + 11s) == (taken ? 0 : 1));  // held, it goes with the 10 s of any other
+    CHECK(registry.expire(now + 60s) == 0);
+    CHECK(registry.expire(now + 91s) == (taken ? 1 : 0));
+    const std::optional<Json> late = view->next_of("result");
+    REQUIRE(late.has_value());
+    CHECK((*late)["error"] == "internal");
+  }
+}
+
 TEST_CASE("the menu never sends a file command: only the upload route does (D229)") {
   spaces::Registry registry;
   const std::string pages = demo_pages();

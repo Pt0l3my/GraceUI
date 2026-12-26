@@ -141,6 +141,9 @@ function RowsOwn({ block, children }: { block: PageBlock; children: ComponentChi
 /** A section's blocks; `stops` names a form's focus stops as grace-view's (its section's id, and "a" in Advanced). */
 function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; stops: string }) {
   const session = useSession();
+  const row = useContext(FollowContext).key;
+  // A form or an upload about the chosen row (D499) is that row's: its own words, its own answers.
+  const stopOf = (block: PageBlock, i: number): string => `${stops}${i}${block.key !== undefined ? `@${row ?? ""}` : ""}`;
   return (
     <>
       {blocks.map((block, i) => block.kind === "component"
@@ -151,8 +154,8 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
         )
         : block.kind === "form"
         ? (
-          <div class="block block--form" key={`f${i}`}>
-            <FormBlock space={space} block={block} stop={`${stops}${i}`} />
+          <div class="block block--form" key={`f${stopOf(block, i)}`}>
+            <FormBlock space={space} block={block} stop={stopOf(block, i)} />
           </div>
         )
         : block.kind === "editor"
@@ -162,7 +165,11 @@ function Blocks({ space, blocks, stops }: { space: string; blocks: PageBlock[]; 
           </div>
         )
         : block.kind === "upload"
-        ? <div class="block block--upload" key={`u${i}`}><UploadBlock space={space} block={block} /></div>
+        ? (
+          <div class="block block--upload" key={`u${stopOf(block, i)}`}>
+            <UploadBlock space={space} block={block} stop={stopOf(block, i)} />
+          </div>
+        )
         : block.kind === "document"
         ? <div class="block block--document" key={`d${i}`}><DocumentBlock space={space} block={block} /></div>
         : <RowsBlock key={`r${i}`} space={space} keys={block.keys ?? []} shortcuts={block.kind === "shortcuts"} />)}

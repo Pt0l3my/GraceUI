@@ -162,15 +162,16 @@ press count only after a wait of up to 3000 ms (1.21, D274). `settings.reset` of
 
 ### Sensitive commands (1.8)
 
-A space names in `sensitive_commands`, at most 24, the commands a paired device may not send. GraceUI refuses each from
+A space names in `sensitive_commands`, at most 32 (24 before 1.40), the commands a paired device may not send. GraceUI refuses each from
 a device itself, with `not_now` and "Only on the PC the game runs on.", before any confirmation is asked (D221); so too
 a sensitive setting's change, every secret setting and every row secret's command. The commands that only a `pc_only`
 page names are sensitive as well (D264).
 
 ### File commands (1.9)
 
-A space names in `file_commands`, at most 4, the commands that take one uploaded file, each sensitive, not slow and not
-a settings command (D226). Only the upload block sends one, in the browser on this PC. GraceUI takes the file by its own
+A space names in `file_commands`, at most 4, the commands that take one uploaded file, each sensitive and not a
+settings command (D226). One may be in `slow_commands` too since 1.40 (D500), for a file that takes long to read: the
+90 s for its answer begin once the space has polled it, and GraceUI holds a file for that poll 10 s at the most, as before. Only the upload block sends one, in the browser on this PC. GraceUI takes the file by its own
 route, checks its size (at most 32 MiB) and its SHA-256, and gives the bytes to the space with the command:
 `GRACEUI_EVENT_COMMAND` writes them into the event's `file` buffer beside the frame (ABI 1.6). A buffer too small
 answers `GRACEUI_FULL` with both lengths set, and the event waits for the next poll; GraceUI keeps no copy once it is
@@ -224,7 +225,7 @@ object of at most 4096 bytes; `changes` is a state topic of the space's, not a f
 | An uploaded file | 32 MiB (`GRACEUI_UPLOAD_MAX`) |
 | A file for the browser | 64 MiB (`GRACEUI_FILE_MAX`), its name 80 characters, held 60 s |
 | An action's `confirm_after_ms` | 3000 ms; a longer one is drawn as 3000 by both views and refused by the lint |
-| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 24 sensitive (16 before 1.39), 4 file and 4 download commands, 16 categories, 128 pages, 12 quick switches |
+| A space's page data | 128 topics (64 before protocol 1.32), 64 commands, 8 slow, 32 sensitive (24 before 1.40, 16 before 1.39), 4 file and 4 download commands, 16 categories, 128 pages, 12 quick switches |
 | Page data and settings description | 1 MiB each at `register_pages` (EST, D169) |
 
 Limits apply per connection and per space (§6.8).

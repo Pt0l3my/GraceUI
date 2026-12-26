@@ -59,8 +59,8 @@ line    rule          162, 733 1040x1    clip1
 text    ink.hi        162, 753  112x33   clip1 glyphs 9 "Table rows"
 stroke  edge          782, 747  420x45   r3 w2 clip1
 text    ink.mute      842, 755  111x30   clip1 glyphs 11 "Comfortable"
-fill    ground.3     1015, 749  186x41   r3 clip1
-text    gold.hi      1073, 755   71x30   clip1 glyphs 7 "Compact"
+fill    ground.3     1015, 749  185x41   r3 clip1
+text    gold.hi      1072, 755   71x30   clip1 glyphs 7 "Compact"
 line    rule          162, 805 1040x1    clip1
 text    ink.hi        162, 825   68x33   clip1 glyphs 6 "Graphs"
 stroke  edge          782, 819  420x45   r3 w2 clip1
@@ -91,7 +91,7 @@ text    ink.hi        162,1179   90x33   clip1 glyphs 8 "Backdrop"
 stroke  edge          782,1173  420x45   r3 w2 clip1
 fill    ground.3      784,1175  157x41   r3 clip1
 text    gold.hi       817,1181   91x30   clip1 glyphs 9 "Automatic"
-text    ink.mute      978,1181   61x30   clip1 glyphs 6 "Dimmed"
+text    ink.mute      977,1181   61x30   clip1 glyphs 6 "Dimmed"
 text    ink.mute     1107,1181   61x30   clip1 glyphs 6 "Opaque"
 fill    ground.2      132,1273 1100x309  r6 clip1
 stroke  rule          132,1273 1100x309  r6 w2 clip1

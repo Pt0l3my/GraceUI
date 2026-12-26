@@ -379,8 +379,9 @@ std::vector<Rect> place_segments(const std::vector<float>& need, float width, fl
     float x = 0;
     for (std::size_t i = first; i < end; ++i) {
       const float one = std::min(need[i], width) + more;
-      out.push_back(Rect{std::round(x), y, std::round(one), row_h});
+      const float left = std::round(x);
       x += one;
+      out.push_back(Rect{left, y, std::round(x) - left, row_h});  // to where the next begins, and never past the control
     }
     y += row_h;
     first = end;
@@ -871,14 +872,14 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     why = where + command + " is a file command, which only an upload block sends";
     return true;
   };
-  // A file command (D226): the space's own, not a settings command, sensitive (never from a paired device), not slow.
+  // A file command (D226): the space's own, not a settings command, sensitive (never from a paired device). It may be
+  // slow since 1.40 (D500): its bytes are the space's once it has polled them, and the wait is for its answer.
   const std::vector<std::string>& sensitive = pages.sensitive_commands.value_or(std::vector<std::string>{});
   const std::vector<std::string>& slow = pages.slow_commands.value_or(std::vector<std::string>{});
   for (const std::string& name : pages.file_commands.value_or(std::vector<std::string>{})) {
     if (!declared(name) || name == "settings.set" || name == "settings.reset" ||
-        std::find(sensitive.begin(), sensitive.end(), name) == sensitive.end() ||
-        std::find(slow.begin(), slow.end(), name) != slow.end()) {
-      why = "file command " + name + " is a declared command of the space's own, marked sensitive and not slow";
+        std::find(sensitive.begin(), sensitive.end(), name) == sensitive.end()) {
+      why = "file command " + name + " is a declared command of the space's own, marked sensitive";
       return false;
     }
   }
@@ -1101,6 +1102,20 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     }
     const bool form = block.kind == protocol::BlockKind::form;
     const bool upload = block.kind == protocol::BlockKind::upload;
+    if (block.key) {
+      // The chosen row's id with a form's command or a file (1.40, D499): on a page that has rows to choose, under a name
+      // that none of the form's own fields has.
+      const auto& fields = block.fields.value_or(std::vector<protocol::FormField>{});
+      if ((!form && !upload) || !page.master ||
+          std::any_of(fields.begin(), fields.end(), [&](const auto& f) { return f.id == *block.key; })) {
+        why = where + "key belongs to a form or an upload block on a page with a master list, and is no field's id (D499)";
+        return false;
+      }
+    }
+    if (block.several && !upload) {
+      why = where + "several belongs to an upload block (D499)";
+      return false;
+    }
     if (upload) {
       // An upload block (D226): one file command of the space's, sensitive, with its button's label; nothing else.
       if (!block.command || std::find(files.begin(), files.end(), *block.command) == files.end() || !block.submit ||
@@ -3800,7 +3815,7 @@ void PageView::build_stops() {
         }
         if (block.kind == protocol::BlockKind::form) {
           // A form (D195): each of its fields a focus stop, then its button (G38 (a)).
-          const std::string form = form_id(section, b, advanced);
+          const std::string form = form_of(block, section, b, advanced);
           for (std::size_t k = 0; block.fields && k < block.fields->size(); ++k) {
             focus_.push_back({FocusKind::form_field, form + "/" + (*block.fields)[k].id, k, &block});
           }
@@ -6018,6 +6033,13 @@ std::string PageView::form_id(const protocol::PageSection& section, std::size_t 
   return section.id + "/" + (advanced ? "a" : "") + std::to_string(index);
 }
 
+// A form about the chosen row (1.40, D499) is that row's: what is typed in it, its refusal and its focus stay there when
+// another row is chosen, and come back with it.
+std::string PageView::form_of(const protocol::PageBlock& block, const protocol::PageSection& section, std::size_t index,
+                              bool advanced) const {
+  return form_id(section, index, advanced) + (block.key ? "@" + chosen() : std::string());
+}
+
 std::string PageView::secret_id(const protocol::PageBlock& block, const Json& row, std::size_t r) {
   const std::string key = row.is_object() && block.row_secret ? cell_words(row, block.row_secret->key) : std::string();
   return cell_base(block) + "/" + (key.empty() ? std::to_string(r) : key);
@@ -7843,6 +7865,9 @@ Action PageView::input_body(const Input& in) {
           Json args = Json::object();
           for (const protocol::FormField& field : f.block->fields.value_or(std::vector<protocol::FormField>{})) {
             args[field.id] = form_value(f.id + "/" + field.id);  // every field, an empty one as ""
+          }
+          if (f.block->key) {
+            args[*f.block->key] = chosen();  // the row it is about (D499)
           }
           refusals_.erase(f.id);
           Action action;
@@ -10884,7 +10909,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (block.kind == protocol::BlockKind::form) {
             // A form (D195): a row a field, its label at the left and GraceUI's own field at the right (G38 (a)), then
             // its button at the right; the space's refusal under it.
-            const std::string form = form_id(section, b, advanced);
+            const std::string form = form_of(block, section, b, advanced);
             const std::uint8_t alpha = block_greyed(&block) ? 128 : 255;
             const float field_w = std::round(std::min((content_w - 2 * card_pad) * 0.6f, 560 * s));
             for (const protocol::FormField& field : block.fields.value_or(std::vector<protocol::FormField>{})) {

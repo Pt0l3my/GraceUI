@@ -53,7 +53,7 @@ export interface Transport {
   /** Sends one file with a file command of a space's (G28, D226): its one-use ticket asked over the connection, then
    * its bytes by POST /upload on this page's own origin. Resolves with the command's answer, never rejects; the file's
    * name is never sent. */
-  upload(space: string, name: string, args: JsonObject, file: Blob): Promise<Answer>;
+  upload(space: string, name: string, args: JsonObject, file: Blob, slow?: boolean): Promise<Answer>;
   close(): void;
 }
 

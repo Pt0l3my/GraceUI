@@ -48,7 +48,7 @@ export interface WebSocketOptions {
   /** A slow command's (D216): the space's 90 s and a margin. */
   slowAnswerTimeout?: number;
   welcomeTimeout?: number;
-  /** An upload's whole wait: its ticket, its bytes and the space's answer (G28). */
+  /** An upload's whole wait: its ticket, its bytes and the space's answer (G28); a slow command's answer besides (D500). */
   uploadTimeout?: number;
 }
 
@@ -497,7 +497,7 @@ export class WebSocketTransport implements Transport {
     });
   }
 
-  async upload(space: string, name: string, args: JsonObject, file: Blob): Promise<Answer> {
+  async upload(space: string, name: string, args: JsonObject, file: Blob, slow = false): Promise<Answer> {
     if (this.ended || !this.welcomed) {
       return { ok: false, error: "not_now", local: "Not connected to the game." };
     }
@@ -539,7 +539,7 @@ export class WebSocketTransport implements Transport {
         if (this.pending.delete(id)) {
           resolve({ ok: false, error: "internal", local: "No answer came." });
         }
-      }, this.options.uploadTimeout ?? 60000);
+      }, (this.options.uploadTimeout ?? 60000) + (slow ? this.options.slowAnswerTimeout ?? 95000 : 0));
       this.pending.set(id, { resolve, timer });
       this.tickets.set(id, (ticket) => {
         if (ticket === null) {

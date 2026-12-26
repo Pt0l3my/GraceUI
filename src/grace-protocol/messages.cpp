@@ -1853,6 +1853,24 @@ bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "key", false, path, e)) {
+    const std::string p = path.empty() ? std::string("key") : path + ".key";
+    out.key.emplace();
+    if (!read_id(*v, *out.key, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "several", false, path, e)) {
+    const std::string p = path.empty() ? std::string("several") : path + ".several";
+    out.several.emplace();
+    if (!read_bool(*v, *out.several, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1903,6 +1921,12 @@ Json encode(const PageBlock& in) {
   }
   if (in.row_detail) {
     out["row_detail"] = encode(*in.row_detail);
+  }
+  if (in.key) {
+    out["key"] = Json(*in.key);
+  }
+  if (in.several) {
+    out["several"] = Json(*in.several);
   }
   return out;
 }
@@ -3329,7 +3353,7 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   if (const Json* v = field(in, "sensitive_commands", false, path, e)) {
     const std::string p = path.empty() ? std::string("sensitive_commands") : path + ".sensitive_commands";
     out.sensitive_commands.emplace();
-    if (!read_list(*v, 24, *out.sensitive_commands, p, e, [&](const Json& v, std::string& o, const std::string& p, DecodeError& e) { return read_id(v, o, p, e); })) {
+    if (!read_list(*v, 32, *out.sensitive_commands, p, e, [&](const Json& v, std::string& o, const std::string& p, DecodeError& e) { return read_id(v, o, p, e); })) {
       return false;
     }
   } else if (!e.field.empty()) {

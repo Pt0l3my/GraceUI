@@ -2731,6 +2731,118 @@ const Item* text_item(const DisplayList& list, std::string_view words) {
 
 }  // namespace
 
+// The demo's pages with a form and an upload about the chosen lamp on its first tab (1.40, D499).
+Json lamp_forms() {
+  Json pages = Json::parse(test::space("demo").pages);
+  for (Json& p : pages["pages"]) {
+    if (p["id"] == "demo.lamps") {
+      Json& blocks = p["tabs"][0]["sections"][0]["blocks"];
+      blocks.push_back(Json::parse(R"({"kind": "form", "command": "keepers.hire", "submit": "Keep it", "key": "id",
+          "fields": [{"id": "says", "label": "What it says", "max": 600, "prose": true}]})"));
+      blocks.push_back(Json::parse(R"({"kind": "upload", "command": "keepers.import", "submit": "Add files", "key": "id",
+          "several": true})"));
+    }
+  }
+  return pages;
+}
+
+TEST_CASE("a form about the chosen row sends its id, and each row keeps its own words and its own refusal (D499)") {
+  const auto& s = test::space("demo");
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(lamp_forms().dump()),
+                            test::decoded<grace::protocol::SettingsDescription>(s.settings), why), why);
+  view.set_topic("lantern.lamps", kLamps);
+  REQUIRE(view.open("demo.lamps"));
+  const auto click = [&](const std::string& stop) {
+    DisplayList list;
+    view.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), list);
+    const PageView::Bounds at = view.bounds_of(stop);
+    const Rect& on = at.control.w > 0 ? at.control : at.row;
+    REQUIRE_MESSAGE(on.w > 0, stop);
+    view.pointer(Pointer{Pointer::Kind::press, on.x + 10, on.y + 10});
+    view.pointer(Pointer{Pointer::Kind::release, on.x + 10, on.y + 10});
+    return view.focused() == stop;
+  };
+  const auto choose = [&](const std::string& row) {
+    click("item:lantern.lamps/" + row);
+    return view.chosen() == row;
+  };
+  const auto to_form = [&](const std::string& row) {
+    REQUIRE(choose(row));
+    return click("field:burning/2@" + row + "/says") && view.editing();
+  };
+  const std::string first = kLamps["rows"][0]["id"].get<std::string>();
+  const std::string second = kLamps["rows"][1]["id"].get<std::string>();
+  REQUIRE(to_form(first));
+  type(view, "Lit by hand");
+  view.edit(EditInput{EditKey::tab});
+  REQUIRE(to_form(second));
+  CHECK(view.form_value("burning/2@" + second + "/says").empty());
+  type(view, "Burns low");
+  view.edit(EditInput{EditKey::tab});
+  while (view.focused() != "submit:burning/2@" + second && view.focused().rfind("related:", 0) != 0) {
+    press(view, Key::down);
+  }
+  REQUIRE(view.focused() == "submit:burning/2@" + second);
+  const Action sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json::object({{"says", "Burns low"}, {"id", second}}));
+  // The other row chosen before the answer comes: its words stay, and the refusal is not said of it.
+  REQUIRE(choose(first));
+  view.refused("burning/2@" + second, "No room for more.");
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(list.dump().find("No room for more.") == std::string::npos);
+  CHECK(list.dump().find("Lit by hand") != std::string::npos);
+  CHECK(list.dump().find("Add files: in the browser view on this PC.") != std::string::npos);
+  view.accepted("burning/2@" + second);
+  CHECK(view.form_value("burning/2@" + first + "/says") == "Lit by hand");
+  CHECK(view.form_value("burning/2@" + second + "/says").empty());
+}
+
+TEST_CASE("a block's key and several are refused where they mean nothing (D499)") {
+  const auto& s = test::space("demo");
+  const auto loads = [&](const Json& pages) {
+    PageView view;
+    std::string why;
+    return view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                     test::decoded<grace::protocol::SettingsDescription>(s.settings), why);
+  };
+  const auto lamps = [](Json& pages) -> Json& {
+    for (Json& p : pages["pages"]) {
+      if (p["id"] == "demo.lamps") {
+        return p["tabs"][0]["sections"][0]["blocks"];
+      }
+    }
+    return pages;
+  };
+  Json pages = lamp_forms();
+  CHECK(loads(pages));
+  lamps(pages)[2]["key"] = "says";  // a field of its own
+  CHECK_FALSE(loads(pages));
+  pages = lamp_forms();
+  lamps(pages)[2]["several"] = true;  // a form is not files
+  CHECK_FALSE(loads(pages));
+  pages = lamp_forms();
+  lamps(pages)[0]["key"] = "id";  // nor are tiles
+  CHECK_FALSE(loads(pages));
+  pages = lamp_forms();
+  for (Json& p : pages["pages"]) {
+    if (!p.contains("sections")) {
+      continue;
+    }
+    for (Json& section : p["sections"]) {
+      for (Json& block : section["blocks"]) {
+        if (block["kind"] == "form") {
+          block["key"] = "id";  // a page with no list to choose from
+        }
+      }
+    }
+  }
+  CHECK_FALSE(loads(pages));
+}
+
 TEST_CASE("a long list scrolls in a frame of its own beside its detail, which stays in sight (D382)") {
   PageView view = loaded("demo", "demo.lamps");
   view.set_topic("lantern.lamps", many_lamps(500));
@@ -2828,6 +2940,29 @@ const Item* page_bar(const DisplayList& list, float right) {
     }
   }
   return found;
+}
+
+TEST_CASE("a choice's chosen segment stays within the control's border, at any width") {
+  PageView view = loaded("graceui", "graceui.menu");  // Table rows starts on its last choice, Compact
+  DisplayList list;
+  int looked = 0;
+  for (const float scale : {1.0f, 1.25f, 1.5f}) {
+    for (int width = 1180; width < 1240; ++width) {
+      view.layout(Viewport{static_cast<float>(width), 2160, scale}, test::fonts(), list);
+      const Rect control = view.bounds_of("setting:ui.menu.table_rows").control;
+      REQUIRE(control.w > 0);
+      const float edge = std::max(1.0f, std::round(scale));
+      for (const Item& item : list.items) {
+        if (item.shape == Shape::fill && item.colour == grace::tokens::Colour::ground_3 && item.rect.y > control.y &&
+            item.rect.y < control.bottom() && item.rect.x > control.x + control.w / 4) {
+          ++looked;
+          CHECK(item.rect.right() <= control.right() - edge);
+          CHECK(item.rect.right() >= control.right() - edge - 1);
+        }
+      }
+    }
+  }
+  CHECK(looked == 180);
 }
 
 TEST_CASE("the page's scroll bar is dragged, and a press beside its thumb goes there (D495)") {

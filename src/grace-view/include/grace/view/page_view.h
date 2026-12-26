@@ -688,6 +688,8 @@ class PageView {
 
   // A form block's id (D195): its section's and its place among the section's blocks ("hire/0", "hire/a0" in Advanced).
   static std::string form_id(const protocol::PageSection& section, std::size_t index, bool advanced);
+  std::string form_of(const protocol::PageBlock& block, const protocol::PageSection& section, std::size_t index,
+                      bool advanced) const;
   // A table's row secret's id (D194): its cell base and the row's key, or the row's index.
   static std::string secret_id(const protocol::PageBlock& block, const protocol::Json& row, std::size_t r);
 

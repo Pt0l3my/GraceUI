@@ -1149,8 +1149,10 @@ class Seeded(unittest.TestCase):
         sp["file_commands"] = ["keepers.import", "settings.set"]
         self.expect("file command settings.set is a command of the space's own, not a settings command", sp, desc, fx)
         sp, desc, fx = demo()
-        sp["slow_commands"].append("keepers.import")
-        self.expect("file command keepers.import is not a slow command", sp, desc, fx)
+        sp["slow_commands"].append("keepers.import")  # its answer may take its time since 1.40 (D500)
+        self.assertEqual(failures(sp, desc, fx), [])
+        sp["minor"] = 39
+        self.expect("slow_commands: keepers.import, a file command that is slow, arrived in protocol 1.40", sp, desc, fx)
         sp, desc, fx = demo()
         roster_block(sp)["command"] = "keepers.hire"
         self.expect("an upload block has a file command of the space's", sp, desc, fx)
@@ -1278,20 +1280,52 @@ class MinorFloor(unittest.TestCase):
     def found(self, sp, desc, fx):
         return [f for f in failures(sp, desc, fx) if "(D331, D264)" in f]
 
-    def test_more_sensitive_commands_need_their_minor(self):  # D467
+    def test_a_blocks_key_and_several(self):  # D499
+        def lamps(sp):
+            return page(sp, "demo.lamps")["tabs"][0]["sections"][0]["blocks"]
+
+        form = {"kind": "form", "command": "keepers.hire", "submit": "Keep it", "key": "id",
+                "fields": [{"id": "says", "label": "What it says", "max": 600, "prose": True}]}
+        files = {"kind": "upload", "command": "keepers.import", "submit": "Add files", "key": "id", "several": True}
+        sp, desc, fx = demo()
+        lamps(sp).extend([form, files])
+        self.assertEqual(failures(sp, desc, fx), [])
+        sp["minor"] = 39
+        found = self.found(sp, desc, fx)
+        self.assertEqual(len(found), 2, found)  # each new field named once
+        self.assertTrue(all("1.40" in f for f in found) and "key" in found[0] and "several" in found[1], found)
+        for block, wrong in ((form, {"key": "says"}), (form, {"several": True}), (files, {"several": False})):
+            sp, desc, fx = demo()
+            lamps(sp).append({**block, **wrong})
+            self.assertTrue(any("D499" in f for f in failures(sp, desc, fx)), wrong)
+        sp, desc, fx = demo()
+        next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "form")["key"] = "id"
+        self.assertTrue(any("master list" in f and "D499" in f for f in failures(sp, desc, fx)))
+
+    def test_more_sensitive_commands_need_their_minor(self):  # D467, D500
         sp, desc, fx = demo()
         del sp["download_commands"]
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
-        self.assertEqual(failures(sp, desc, fx), [])  # 24 at the most
+        self.assertEqual(failures(sp, desc, fx), [])
         sp["minor"] = 38
         self.assertEqual(self.found(sp, desc, fx), [
             "demo: sensitive_commands: 24 sensitive commands, more than 16, arrived in protocol 1.39, after this page "
             "data's minor 38; build with --minor 39 or more, or leave it out, so that an older GraceUI refuses the pages "
             "rather than lose it (D331, D264)"])
+        more = [f"devkit.more{i}" for i in range(8)]
+        sp["commands"] += more
+        sp["sensitive_commands"] += more  # 32 at the most
+        sp["minor"] = 39
+        self.assertEqual(self.found(sp, desc, fx), [
+            "demo: sensitive_commands: 32 sensitive commands, more than 24, arrived in protocol 1.40, after this page "
+            "data's minor 39; build with --minor 40 or more, or leave it out, so that an older GraceUI refuses the pages "
+            "rather than lose it (D331, D264)"])
+        sp["minor"] = 40
+        self.assertEqual(failures(sp, desc, fx), [])
         sp["sensitive_commands"].append("bell.hush")
-        self.assertTrue(any("sensitive_commands" in f and "24" in f for f in failures(sp, desc, fx)))
+        self.assertTrue(any("sensitive_commands" in f and "32" in f for f in failures(sp, desc, fx)))
 
     def test_the_demo_at_its_minor_and_below(self):
         sp, desc, fx = demo()
