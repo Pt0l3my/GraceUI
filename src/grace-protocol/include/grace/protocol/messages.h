@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 40;
-inline constexpr std::string_view kProtocolVersion = "1.40";
+inline constexpr std::uint32_t kProtocolMinor = 41;
+inline constexpr std::string_view kProtocolVersion = "1.41";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -363,6 +363,15 @@ struct TopicInfo {
 bool decode(const Json& in, TopicInfo& out, const std::string& path, DecodeError& e);
 Json encode(const TopicInfo& in);
 
+// The member of a state topic that names which of an action's choices is in use now (1.41, D502): a family's is the chosen row's.
+struct ChosenMember {
+  std::string topic{};
+  std::string member{};
+  bool operator==(const ChosenMember&) const = default;
+};
+bool decode(const Json& in, ChosenMember& out, const std::string& path, DecodeError& e);
+Json encode(const ChosenMember& in);
+
 // A session switch's state (1.13, D252): a boolean at a member of a state topic of the space's.
 struct QuickState {
   std::string topic{};
@@ -382,6 +391,9 @@ struct PageAction {
   std::optional<QuickState> state{};
   std::optional<std::uint32_t> confirm_after_ms{};
   std::optional<std::string> opens{};
+  std::optional<std::string> choices_from{};
+  std::optional<ChosenMember> chosen{};
+  std::optional<std::string> key{};
   bool operator==(const PageAction&) const = default;
 };
 bool decode(const Json& in, PageAction& out, const std::string& path, DecodeError& e);
@@ -397,6 +409,8 @@ struct RowAction {
   std::optional<std::string> confirm{};
   std::optional<RowCapture> capture{};
   std::optional<std::uint32_t> confirm_after_ms{};
+  std::optional<std::string> choices_from{};
+  std::optional<std::string> chosen{};
   bool operator==(const RowAction&) const = default;
 };
 bool decode(const Json& in, RowAction& out, const std::string& path, DecodeError& e);
@@ -545,6 +559,7 @@ struct PageBlock {
   std::optional<RowDetail> row_detail{};
   std::optional<std::string> key{};
   std::optional<bool> several{};
+  std::optional<std::string> file_name{};
   bool operator==(const PageBlock&) const = default;
 };
 bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError& e);

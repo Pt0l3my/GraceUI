@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // upload.tsx: an upload block (G28, D226): a drop zone and a button that send one file with a space's file command, by
-// the upload route on this PC alone (DESIGN §7.2 item 18). The file's name is shown here and never sent; the space's
-// answer shows under the zone, a refusal's words as a form's do. On a paired device, or wherever the page has no secure
+// the upload route on this PC alone (DESIGN §7.2 item 18). The file's name is shown here, and sent only where the block
+// asks for it with `file_name` (D504): the name alone, never its folder. The space's answer shows under the zone, a
+// refusal's words as a form's do. On a paired device, or wherever the page has no secure
 // context, it says where to add the file instead; on a greyed page it does nothing (D188). With `several` it takes more
 // than one file, sent one after another, a command and an answer each; with `key` it is about the page's chosen row,
 // whose id goes with each file, and whose answers stay with it (D499).
 import { useContext, useRef, useState } from "preact/hooks";
 import type { JsonObject, PageBlock } from "../protocol.ts";
 import { LIMITS } from "../protocol.ts";
+import { sentName } from "../model/file-name.ts";
 import { refusalWords } from "../model/session.ts";
 import { FollowContext, GreyedContext, useSession } from "./context.ts";
 import { Warning } from "./icons.tsx";
@@ -29,7 +31,42 @@ export function acceptedExtensions(accept: string | undefined): string[] {
   return (accept ?? "").split(",").map((e) => e.trim().toLowerCase()).filter((e) => e.startsWith("."));
 }
 
-/** A file's name as the zone shows it: at most 60 characters, never sent. */
+/** While files are held over the page, every drop zone stands out (data-files-over, the stylesheet); and a file let go
+ * beside one does nothing, where the browser would leave the page to show it. Its own undoing. */
+export function watchDrags(page: Document): () => void {
+  const files = (e: DragEvent) => e.dataTransfer?.types.includes("Files") === true;
+  const say = (over: boolean) => page.documentElement.toggleAttribute("data-files-over", over);
+  const over = (e: DragEvent) => {
+    if (!files(e)) {
+      return;
+    }
+    say(true);
+    if (!e.defaultPrevented) {
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "none";  // beside a zone
+    }
+  };
+  const leave = (e: DragEvent) => e.relatedTarget === null && say(false);  // out of the window
+  const drop = (e: DragEvent) => {
+    say(false);
+    if (files(e)) {
+      e.preventDefault();
+    }
+  };
+  page.addEventListener("dragover", over);
+  page.addEventListener("dragleave", leave);
+  page.addEventListener("drop", drop);
+  page.addEventListener("dragend", drop);
+  return () => {
+    say(false);
+    page.removeEventListener("dragover", over);
+    page.removeEventListener("dragleave", leave);
+    page.removeEventListener("drop", drop);
+    page.removeEventListener("dragend", drop);
+  };
+}
+
+/** A file's name as the zone shows it: at most 60 characters. */
 function shown(name: string): string {
   return name.length <= 60 ? name : `${name.slice(0, 57)}…`;
 }
@@ -96,7 +133,8 @@ export function UploadBlock({ space, block, stop }: { space: string; block: Page
         refuse(several ? "larger than 32 MiB." : "The file is larger than 32 MiB.");
       } else {
         setUpload(id, { sending: { name, at: i + 1, of: files.length }, taken: [...done], refused: [...not] });
-        const answer = await inTurn(() => session.upload(space, command, args, file));
+        const own: JsonObject = block.file_name !== undefined ? { ...args, [block.file_name]: sentName(file.name) } : args;
+        const answer = await inTurn(() => session.upload(space, command, own, file));
         if (answer.ok) {
           done.push(name);
         } else {
@@ -115,14 +153,18 @@ export function UploadBlock({ space, block, stop }: { space: string; block: Page
            }
            setOver(!inert && !busy);
          }}
-         onDragLeave={() => setOver(false)}
+         onDragLeave={(e) => {
+           if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) {
+             setOver(false);  // out of the zone, not onto its own words or button
+           }
+         }}
          onDrop={(e) => {
            e.preventDefault();
            setOver(false);
            void send(e.dataTransfer?.files ?? null);
          }}>
       <p class="upload__hint">
-        {several
+        {over ? several ? "Let go to add them." : "Let go to add it." : several
           ? `Drop ${extensions.length > 0 ? extensionWords(extensions, true) : "files"} here, or choose them.`
           : `Drop ${extensions.length > 0 ? extensionWords(extensions, false) : "a file"} here, or choose one.`}
       </p>

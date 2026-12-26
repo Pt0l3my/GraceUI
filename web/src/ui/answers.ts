@@ -8,7 +8,7 @@ import type { Answer } from "../transport/transport.ts";
 import type { Session } from "../model/session.ts";
 
 /** What the menu's pages have to press, besides what a component presses for them (a row that opens). */
-export const PRESSABLE = "button, a[href], select, [role='option'], .slider__track, .result, .flyout__page, " +
+export const PRESSABLE = "button, a[href], select, [role='option'], .slider__track, .result, .flyout__page, .choose__row, " +
   ".open-line__bar, .table--opens > tbody > tr:not(.table__drawer)";
 const PRESSED_MS = 140;  // a press is seen at least so long, however short it was
 const AT_WORK_MS = 150;  // a command is shown at work from then on

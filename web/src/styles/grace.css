@@ -2812,9 +2812,22 @@ ol.doc__list {
   transition: border-color var(--dur-state) ease-out, background-color var(--dur-state) ease-out;
 }
 
-.upload--over {
+/* While files are held over the page, a zone that takes them stands out; under them it glows, so that nobody has to guess
+   where to let go. */
+[data-files-over] .upload:not([aria-disabled="true"], .upload--off) {
+  border-color: var(--gold);
+  background-image: linear-gradient(var(--tint-hover), var(--tint-hover));
+}
+
+[data-files-over] .upload.upload--over {
   border-color: var(--gold-hi);
-  background: var(--tint-select);
+  border-style: solid;
+  background-image: linear-gradient(var(--tint-press), var(--tint-press));
+  box-shadow: 0 0 0 3px var(--tint-press), 0 0 28px var(--tint-press);
+}
+
+.upload--over .upload__hint {
+  color: var(--gold-hi);
 }
 
 .upload[aria-disabled="true"] {
@@ -2835,6 +2848,77 @@ ol.doc__list {
 
 .upload__status:empty {
   display: none;
+}
+
+/* The window to choose from (D502): the list in a frame of its own, up to ten rows, each its words and what is said of it. */
+.choose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.choose .modal__actions {
+  margin-top: var(--space-8);
+}
+
+.choose__search {
+  height: 32px;
+}
+
+.choose__list {
+  position: relative;  /* its radios, unseen, scroll with their rows */
+  max-height: min(400px, 50vh);
+  overflow-y: auto;
+  background: var(--ground-1);
+  border: var(--size-edge-width) solid var(--rule);
+  border-radius: var(--radius-control);
+}
+
+.choose__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: var(--space-4) var(--space-16);
+  border-left: 2px solid transparent;
+  cursor: pointer;
+}
+
+.choose__row:has(:checked) {
+  background-color: var(--tint-select);
+  border-left-color: var(--gold);
+}
+
+.choose__row:has(:focus-visible) {
+  outline: var(--size-focus-width) solid var(--gold-hi);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.choose__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-hi);
+}
+
+.choose__row:has(:checked) .choose__label {
+  color: var(--gold-hi);
+}
+
+.choose__note {
+  flex: 0 1 auto;
+  max-width: 50%;
+  text-align: right;
+  font-size: var(--type-ui-sm-size);
+  line-height: var(--type-ui-sm-line);
+  color: var(--ink-mute);
+}
+
+.choose__none {
+  padding: var(--space-8) var(--space-16);
+  color: var(--ink-mute);
 }
 
 /* A picker (D193): a list of the space's choices; while it has none, the value, and a line under the row (D445). */
@@ -4258,13 +4342,13 @@ ol.doc__list {
 /* ---- What can be pressed answers the player (§3.9, D501), one rule for all of it, so that no button can be forgotten:
    plainly lighter under the pointer, stronger at once as it is pressed (data-pressed, ui/answers.ts), as the game's
    menu draws it. The selectors are strong on purpose: a component's own ground never hides its answer. */
-:root :is(button, a[href], select, .field, .result, .flyout__page, .master__row, [role="option"]):not(
+:root :is(button, a[href], select, .field, .result, .flyout__page, .master__row, .choose__row, [role="option"]):not(
   .button, .switch, :disabled, [aria-disabled="true"]):hover,
 :root .table--opens > tbody > tr:not(.table__drawer):hover > td {
   background-image: linear-gradient(var(--tint-over), var(--tint-over));
 }
 
-:root :is(button, a[href], select, .result, .flyout__page, .master__row, [role="option"]):not(
+:root :is(button, a[href], select, .result, .flyout__page, .master__row, .choose__row, [role="option"]):not(
   .button, .switch)[data-pressed],
 :root .table--opens > tbody > tr:not(.table__drawer)[data-pressed] > td {
   background-image: linear-gradient(var(--tint-press), var(--tint-press));

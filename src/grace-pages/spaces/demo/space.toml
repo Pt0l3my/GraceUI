@@ -12,8 +12,8 @@
 id = "demo"
 name = "Demo space"
 settings_schema = 1
-commands = ["settings.set", "settings.reset", "lantern.trim", "lantern.clear_log", "keepers.dismiss", "keepers.ward",
-            "keepers.hire", "keepers.dismiss_all", "oil.order", "note.check", "note.save", "note.reset", "note.restore",
+commands = ["settings.set", "settings.reset", "lantern.trim", "lantern.glass", "lantern.clear_log", "keepers.dismiss",
+            "keepers.ward", "keepers.hire", "keepers.dismiss_all", "oil.order", "note.check", "note.save", "note.reset", "note.restore",
             "note.draft", "keepers.import", "report.part", "report.save", "bell.hush", "lightings.page", "setup.step",
             "setup.restart", "isle.seen", "keepers.roster"]
 slow_commands = ["oil.order", "note.draft", "keepers.roster"]  # the harbour store's oil, a drafted note, a file made: within 90 s (D216)
@@ -60,6 +60,10 @@ shape = "state"
 id = "lantern.lamp"
 shape = "state"
 family = true
+
+[[topic]]
+id = "lantern.glasses"  # the glasses a lamp's Change the glass offers (D502)
+shape = "state"
 
 [[topic]]
 id = "lantern.note"  # your notes on a lamp, or on one of the folk: the row's alone, whatever the season (D429)
@@ -705,13 +709,13 @@ description = "Every lamp on the harbour wall, and how each one burns."
 increment = "0.2"
 related = ["demo.overview", "demo.log"]
 help.purpose = "Look over the harbour wall's lamps, one at a time."
-help.steps = ["Choose a lamp in the list.", "Read how it burns on the Lamp tab, and its keeper's notes on the Notes tab.", "Write your own notes on a lamp on the Your notes tab: check them, then save."]
+help.steps = ["Choose a lamp in the list.", "Read how it burns on the Lamp tab, and its keeper's notes on the Notes tab.", "Press Change the glass, choose one in the window, then OK.", "Write your own notes on a lamp on the Your notes tab: check them, then save."]
 master = { topic = "lantern.lamps", key = "id", detail = "lantern.lamp", label = "Lamps", empty = "No lamp is lit on the wall yet.", none = "Choose a lamp to see how it burns.", filter_bar = { sort = [{ key = "along_m", label = "Along the wall" }, { key = "name", label = "Name" }], search = { columns = ["name", "place"], label = "Find a lamp" } } }
 
 [[page.tabs]]
 id = "lamp"
 name = "Lamp"
-sections = [{ id = "burning", title = "Burning", blocks = [{ kind = "component", component = "stat_tiles", topic = "lantern.lamp" }, { kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }]
+sections = [{ id = "burning", title = "Burning", actions = [{ id = "glass", label = "Change the glass", command = "lantern.glass", tone = "secondary", choices_from = "lantern.glasses", chosen = { topic = "lantern.lamp", member = "glass" }, key = "id" }], blocks = [{ kind = "component", component = "stat_tiles", topic = "lantern.lamp" }, { kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }]
 
 [[page.tabs]]
 id = "notes"

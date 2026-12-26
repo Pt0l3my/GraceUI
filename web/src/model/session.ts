@@ -797,14 +797,15 @@ export class Session {
     return (this.space(space)?.pages.value?.slow_commands ?? []).includes(name);
   }
 
-  /** A header action's command (its confirmation, if it has one, already given). */
-  async action(space: string, action: PageAction): Promise<Answer> {
+  /** A page's action's command (its confirmation, if it has one, already given), with what it carries: the chosen row's
+   * id (D503), or a choice (D502). */
+  async action(space: string, action: PageAction, carried: JsonObject = {}): Promise<Answer> {
     if (!this.transport) {
       return { ok: false, error: "not_now", local: "Not connected to the game." };
     }
     // A destructive action's command carries its confirmation, given by its second press (§7.3, D173).
     this.sent.value += 1;
-    const sent = this.transport.command(space, action.command, action.tone === "destructive" ? { confirm: true } : {},
+    const sent = this.transport.command(space, action.command, action.tone === "destructive" ? { ...carried, confirm: true } : carried,
                                         this.slow(space, action.command));
     this.asked(sent);
     return this.saved(await sent);

@@ -3470,6 +3470,23 @@ TEST_CASE("the Hotkeys page in game (D206): the menu's key, and every hotkey wit
   golden("hotkeys-1920x1080.txt", dump);
 }
 
+namespace {
+
+// A built-in space's fixture topics (fixtures/<id>/topics.json), each set as its space would publish it, so that its
+// tables, filters, documents and editors are drawn.
+void with_fixture_topics(PageView& view, std::string_view id) {
+  std::ifstream file(std::string(GRACE_FIXTURES) + "/" + std::string(id) + "/topics.json");
+  REQUIRE(file);
+  std::stringstream text;
+  text << file.rdbuf();
+  const Json topics = Json::parse(text.str());  // kept: items() refers into it
+  for (const auto& [topic, body] : topics.items()) {
+    view.set_topic(topic, body);
+  }
+}
+
+}  // namespace
+
 TEST_CASE("a row's key captured in game: the next key, sent with the row's key; a taken one asked, then moved (D209)") {
   PageView view = loaded("graceui", "graceui.hotkeys");
   view.set_increment("0.2");
@@ -7466,23 +7483,6 @@ TEST_CASE("this PC alone at registration: a pc_only topic on pc_only pages alone
         std::string::npos);
 }
 
-namespace {
-
-// A built-in space's fixture topics (fixtures/<id>/topics.json), each set as its space would publish it, so that its
-// tables, filters, documents and editors are drawn.
-void with_fixture_topics(PageView& view, std::string_view id) {
-  std::ifstream file(std::string(GRACE_FIXTURES) + "/" + std::string(id) + "/topics.json");
-  REQUIRE(file);
-  std::stringstream text;
-  text << file.rdbuf();
-  const Json topics = Json::parse(text.str());  // kept: items() refers into it
-  for (const auto& [topic, body] : topics.items()) {
-    view.set_topic(topic, body);
-  }
-}
-
-}  // namespace
-
 TEST_CASE("every target the menu draws reaches 32 by 32 px, a link in running text alone excepted (§3.12, D288)") {
   for (const char* id : {"graceui", "demo"}) {
     const auto pages = test::decoded<grace::protocol::SpacePages>(test::space(id).pages);
@@ -7521,6 +7521,225 @@ TEST_CASE("every target the menu draws reaches 32 by 32 px, a link in running te
       }
     }
   }
+}
+
+namespace {
+
+// Tab until an element has the focus: past a list, whose rows ↑ ↓ would choose.
+bool tab_to(PageView& view, std::string_view id) {
+  for (int i = 0; i < 64 && view.focused() != id; ++i) {
+    press(view, Key::next);
+  }
+  return view.focused() == id;
+}
+
+}  // namespace
+
+TEST_CASE("an action that asks for a choice first: a window over the page, a search, OK, the row's id with it (D502, D503)") {
+  PageView view = loaded("demo", "demo.lamps");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  // Its choices and the member that says which is in use are asked for with the page, before the window opens.
+  const std::vector<std::string> topics = view.component_topics();
+  CHECK(std::find(topics.begin(), topics.end(), "lantern.glasses") != topics.end());
+  const std::string button = "section-action:burning/glass";
+  REQUIRE(tab_to(view, button));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);  // nothing sent: the window asks first
+  REQUIRE(view.capture_open());
+  CHECK_FALSE(view.awaiting_key());
+  std::string drawn = laid_out(view);
+  CHECK(shows(drawn, "Change the glass"));
+  CHECK(shows(drawn, "In use · for the inner end"));  // red, by the chosen lamp's own member
+  CHECK(shows(drawn, "Bull's-eye"));
+  CHECK(view.editing());  // fourteen choices: its search takes what is typed at once
+  golden("lamps-choosing-1920x1080.txt", drawn);
+
+  // The one in use is chosen: OK closes and sends nothing.
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+
+  laid_out(view);
+  // By the mouse: the page under it does nothing; a press on one chooses it, and OK sends it with the lamp's id.
+  view.pointer(at(Pointer::Kind::press, view.bounds_of(button).control));
+  REQUIRE(view.capture_open());
+  laid_out(view);
+  CHECK(view.pointer(Pointer{Pointer::Kind::press, 5, 400, 0}).kind == Action::Kind::none);
+  CHECK(view.capture_open());
+  const std::string rest = laid_out(view);
+  view.pointer(at(Pointer::Kind::move, view.bounds_of("pick:clear").row));
+  CHECK(laid_out(view) != rest);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("pick:clear").row));
+  view.pointer(at(Pointer::Kind::release, view.bounds_of("pick:clear").row));
+  laid_out(view);
+  Action sent = view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row));
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.name == "lantern.glass");
+  CHECK(sent.command.args == Json::object({{"id", "old-crane"}, {"value", "clear"}}));
+  const std::string sender = view.take_sender();
+  CHECK_FALSE(sender.empty());
+  laid_out(view);
+  CHECK(view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row)).kind == Action::Kind::none);  // once
+  view.pointer(at(Pointer::Kind::release, view.bounds_of("pick-ok").row));
+  // At work, its OK shows it; refused, the space's words stand in the window, and it waits again.
+  view.tick(10'150);
+  CHECK_FALSE(shows(laid_out(view), "OK"));
+  view.capture_answered(false, false, "The clear glass is lent out.");
+  view.answered(sender, PageView::Answer::refused);
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "The clear glass is lent out."));
+  CHECK(shows(drawn, "OK"));
+  view.tick(12'000);
+  // Typed: what it finds, the first of it chosen, so that Enter takes it. The notes are searched too.
+  for (const char32_t ch : std::u32string(U"LOW")) {
+    view.typed(ch);
+  }
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "Ribbed"));  // "throws the light low"
+  CHECK_FALSE(shows(drawn, "Green"));
+  sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json::object({{"id", "old-crane"}, {"value", "ribbed"}}));
+  CHECK_FALSE(view.take_sender().empty());
+  view.capture_answered(false, true, "Ribbed glass dims the lamp. Use it all the same?");
+  CHECK(shows(laid_out(view), "Yes"));
+  sent = view.edit(EditInput{EditKey::enter});
+  CHECK(sent.command.args == Json::object({{"id", "old-crane"}, {"value", "ribbed"}, {"confirm", true}}));
+  view.capture_answered(true, false, "");
+  view.answered(view.take_sender(), PageView::Answer::taken);
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+
+  // Nothing found: said so, and nothing to take. Escape, and Cancel, close it and send nothing.
+  REQUIRE(tab_to(view, button));
+  press(view, Key::activate);
+  for (const char32_t ch : std::u32string(U"zz")) {
+    view.typed(ch);
+  }
+  CHECK(shows(laid_out(view), "Nothing found"));
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK(view.capture_open());
+  view.edit(EditInput{EditKey::escape});
+  CHECK_FALSE(view.capture_open());
+  press(view, Key::activate);
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-cancel").row));
+  CHECK_FALSE(view.capture_open());
+}
+
+TEST_CASE("the window to choose from with the keys and a pad, long and short, empty, and as its topic changes (D502)") {
+  PageView view = loaded("demo", "demo.lamps");
+  with_fixture_topics(view, "demo");
+  const std::string button = "section-action:burning/glass";
+  const auto choices = [](std::size_t n) {
+    Json list = Json::array();
+    for (std::size_t i = 0; i < n; ++i) {
+      list.push_back(Json{{"value", "g" + std::to_string(i)}, {"label", "Glass " + std::to_string(i)}});
+    }
+    return Json{{"choices", list}};
+  };
+  // Three: no search, nothing in use among them, so that nothing is chosen and OK waits.
+  view.set_topic("lantern.glasses", choices(3));
+  REQUIRE(tab_to(view, button));
+  press(view, Key::activate);
+  REQUIRE(view.capture_open());
+  CHECK_FALSE(view.editing());
+  laid_out(view);
+  CHECK(view.bounds_of("pick-search").row.w == 0);
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  CHECK(view.capture_open());
+  CHECK(view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row)).kind == Action::Kind::none);
+  press(view, Key::down);
+  press(view, Key::down);
+  press(view, Key::up);
+  press(view, Key::up);  // no further than the first
+  Action sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == "g0");
+  view.capture_answered(true, false, "");
+
+  // On a pad: no typing, ↑ ↓ and A, B closes. Two hundred: the chosen one stays in sight, and the wheel and the bar scroll.
+  view.set_topic("lantern.glasses", choices(200));
+  REQUIRE(tab_to(view, button));
+  view.input(Input{Key::activate, false, true});
+  REQUIRE(view.capture_open());
+  CHECK_FALSE(view.editing());
+  for (int i = 0; i < 40; ++i) {
+    view.input(Input{Key::down, false, true});
+  }
+  laid_out(view);
+  const PageView::Bounds chosen = view.bounds_of("pick:g39");
+  CHECK(chosen.row.h > 0);
+  CHECK(view.bounds_of("pick:g0").row.h == 0);  // out of sight: nothing drawn, nothing to press
+  CHECK(view.footer().find("A") != std::string::npos);
+  view.pointer(Pointer{Pointer::Kind::wheel, 900, 500, 100});
+  laid_out(view);
+  CHECK(view.bounds_of("pick:g0").row.h > 0);
+  CHECK(view.bounds_of("pick:g39").row.h == 0);
+  const Rect first = view.bounds_of("pick:g0").row;
+  view.pointer(Pointer{Pointer::Kind::press, first.right() - 4, first.y + 200, 0});  // the bar's lane, at its edge
+  view.pointer(Pointer{Pointer::Kind::move, first.right() - 4, first.y + 4000, 0});
+  view.pointer(Pointer{Pointer::Kind::release, first.right() - 4, first.y + 4000, 0});
+  laid_out(view);
+  CHECK(view.bounds_of("pick:g199").row.h > 0);
+  sent = view.input(Input{Key::activate, false, true});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == "g39");  // scrolling chose nothing
+  view.capture_answered(true, false, "");
+  REQUIRE(tab_to(view, button));
+  view.input(Input{Key::activate, false, true});
+  view.input(Input{Key::down, false, true});
+  view.input(Input{Key::back, false, true});
+  CHECK_FALSE(view.capture_open());
+
+  // The chosen one gone from the list meanwhile: OK waits again. None at all: its topic's own words.
+  press(view, Key::activate);
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("pick:g2").row));
+  view.set_topic("lantern.glasses", choices(2));
+  laid_out(view);
+  CHECK(view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row)).kind == Action::Kind::none);
+  view.set_topic("lantern.glasses", Json{{"choices", Json::array()}, {"empty", "No glass on the shelf."}});
+  CHECK(shows(laid_out(view), "No glass on the shelf."));
+  view.set_topic("lantern.glasses", Json{{"choices", Json::array()}});
+  CHECK(shows(laid_out(view), "Nothing to choose from yet"));
+  view.cancel_confirmation();  // the menu closed under it: it is not there at the next open
+  CHECK_FALSE(view.capture_open());
+
+  // The page left for another, as a mod's open_page does: the window goes with it.
+  view.set_topic("lantern.glasses", choices(12));
+  REQUIRE(tab_to(view, button));
+  press(view, Key::activate);
+  REQUIRE(view.editing());
+  REQUIRE(view.open("demo.log"));
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+}
+
+TEST_CASE("a page's action about the chosen row carries its id, and waits while none is chosen (D503)") {
+  Json pages = Json::parse(test::space("demo").pages);
+  Json& lamps = page_of(pages, "demo.lamps");
+  lamps["actions"] = Json::array({Json{{"id", "tell"}, {"label", "Tell the keeper"}, {"command", "lantern.trim"},
+                                       {"tone", "primary"}, {"key", "id"}}});
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                            test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why), why);
+  REQUIRE(view.open("demo.lamps"));
+  view.set_topic("lantern.lamps", Json{{"columns", Json::array({Json{{"id", "name"}, {"label", "Lamp"}}})},
+                                       {"rows", Json::array()}});
+  view.tick(10'000);
+  view.tick(11'000);
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::move, view.bounds_of("action:tell").control));
+  CHECK(shows(laid_out(view), "Choose one in the list first."));
+  CHECK(view.pointer(at(Pointer::Kind::press, view.bounds_of("action:tell").control)).kind == Action::Kind::none);
+  with_fixture_topics(view, "demo");
+  laid_out(view);
+  const Action sent = view.pointer(at(Pointer::Kind::press, view.bounds_of("action:tell").control));
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json::object({{"id", "harbour-mouth"}}));
 }
 
 TEST_CASE("everything the menu can press changes under the pointer, and changes again as it is pressed (§3.9, D501)") {

@@ -188,7 +188,8 @@ class PageView {
   // Backspace leaves it with no key. A chord capture has two pickers, the button held first and the one pressed then,
   // moved with ↑ ↓ and changed with ← →; Enter uses them, R leaves no chord. The command it makes is answered through
   // capture_answered: done, it closes; `confirm_required` shows the space's words and Enter sends it again with
-  // "confirm"; any other refusal shows its words and waits again.
+  // "confirm"; any other refusal shows its words and waits again. A window to choose from (protocol 1.41, D502) is the
+  // third kind: one of a topic's choices, by a press or ↑ ↓, taken by OK or Enter; Cancel, Escape and B close it.
   bool capture_open() const noexcept { return capture_.kind != CaptureKind::none; }
 
   // ---- A sheet (G9): a modal of the host's own words over the page, such as Pair a device's code. The host sets it,
@@ -649,6 +650,9 @@ class PageView {
                                    const protocol::RowAction& action);
   Action row_action(const Focus& f);
   Action section_action(const Focus& f);
+  bool waits_for_row(const protocol::PageAction& a) const;  // it is about the chosen row (D503), and none is
+  bool opens_choice(const protocol::PageAction& a, const std::string& refusal);  // it asks for a choice first (D502)
+  protocol::Json action_args(const protocol::PageAction& a) const;
   // A section's live status (D202): its word and tone (moss, ember, glint or rot), or both empty while unpublished.
   std::pair<std::string, std::string> section_status(const protocol::PageSection& section) const;
   // A text setting's choices from its topic (D193): each {value, label} it publishes, at most 256; `published` once
@@ -704,7 +708,7 @@ class PageView {
   static std::string secret_id(const protocol::PageBlock& block, const protocol::Json& row, std::size_t r);
 
   enum class EditKind : std::uint8_t { none, setting, form_field, row_secret, search, editor_text, editor_notes,
-                                       filter_search };
+                                       filter_search, choice };
   struct Edit {
     EditKind kind = EditKind::none;
     std::string id;                              // a setting's key, a form field's or a row secret's focus id
@@ -1087,7 +1091,7 @@ class PageView {
   // Whether the confirmation asked for counts a press now.
   bool armed() const noexcept { return confirm_armed_at_ == 0 || now_ms_ >= confirm_armed_at_; }
 
-  enum class CaptureKind : std::uint8_t { none, key, chord };
+  enum class CaptureKind : std::uint8_t { none, key, chord, choice };
   enum class CaptureStage : std::uint8_t { waiting, sent, asking };
   struct Capture {
     CaptureKind kind = CaptureKind::none;
@@ -1102,8 +1106,35 @@ class PageView {
     std::size_t anchor = 0;         // the chord's pickers: indexes into the fourteen buttons
     std::size_t key = 12;
     std::size_t picker = 0;         // which of the two is focused
+    // A choice's (D502): the topic whose choices it offers, the one in use, the one chosen here, and its search.
+    std::string topic;
+    std::string in_use;
+    std::string picked;
+    std::string query;
+    std::string sender;             // the button that opened it, which its command's answer belongs to (D501)
+    float scroll = 0;
+    bool follow = true;             // keep the chosen one in sight, until the wheel or the bar has scrolled
   };
   Capture capture_;
+  // One of a topic's choices as the window lists it (D502): what it sends, its words, and what is said of it beside them.
+  struct Pick {
+    std::string value;
+    std::string label;
+    std::string note;
+  };
+  std::vector<Pick> all_choices(bool& published) const;  // every one the topic has
+  std::vector<Pick> found_choices(const std::vector<Pick>& all) const;  // those its search finds
+  void open_choice(const std::string& command, const std::string& topic, std::string in_use, std::string title,
+                   std::string key_field, protocol::Json key_value);
+  void close_capture();
+  void search_choices();         // its search field takes what is typed, where the list is long enough to have one
+  void move_pick(int by);
+  void choices_searched();       // another query: what is chosen is among what it finds
+  Action take_pick();
+  Action pick_pointer(const Pointer& in);
+  bool caret_to(const Pointer& in);  // a press in the field being edited puts its caret there
+  std::vector<std::pair<std::string, Rect>> pick_rects_;  // what the window has to press, as last laid out: "pick:<value>",
+                                                          // "pick-search", "pick-ok" and "pick-cancel"
   Sheet sheet_;
   bool sheet_open_ = false;
   Rect sheet_close_{};  // its Close, as the last layout drew it
@@ -1127,9 +1158,10 @@ class PageView {
     float thumb = 0;  // the thumb's height
     float most = 0;   // the scroll at the end of the run
   };
-  enum class Held : std::uint8_t { none, page, master };
+  enum class Held : std::uint8_t { none, page, master, choice };
   ScrollBar page_bar_{};
   ScrollBar master_bar_{};
+  ScrollBar choice_bar_{};  // the window to choose from (D502)
   Held held_bar_ = Held::none;
   float held_at_ = 0;  // the pointer's place down the thumb
   bool take_bar(const Pointer& in);

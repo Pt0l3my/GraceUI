@@ -15,6 +15,7 @@ import { refusalWords } from "../model/session.ts";
 import { GreyedContext, MapChoiceContext, ScopeContext, useSession, useTopicHere } from "./context.ts";
 import { Chevron, SwitchWord, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
+import { ChoicesAhead, ChooseDialog } from "./choose.tsx";
 import { ConfirmDialog } from "./modal.tsx";
 import { FilterBar, barName, useFilterBar } from "./filter-bar.tsx";
 import { LivePage, countHeld, holdsNow, liveMode, released } from "./live.ts";
@@ -512,6 +513,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   // A row action asking first: a destructive one's second press, or the space's question before a move (D209).
   const [asking, setAsking] = useState<{ action: RowAction; row: JsonObject; value?: string | number } | null>(null);
   const [capturing, setCapturing] = useState<{ action: RowAction; row: JsonObject } | null>(null);
+  const [choosing, setChoosing] = useState<{ action: RowAction; row: JsonObject } | null>(null);  // (D502)
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;  // a greyed page's switches do nothing (D188)
   const secretColumn = block.row_secret?.column;
@@ -622,6 +624,11 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     if (a.capture !== undefined && value === undefined) {
       setRefusal(null);
       setCapturing({ action: a, row });  // a key or a pad chord first (D209)
+      return;
+    }
+    if (a.choices_from !== undefined && value === undefined) {
+      setRefusal(null);
+      setChoosing({ action: a, row });  // one of a topic's choices first (D502)
       return;
     }
     if ((a.tone === "destructive" || a.confirm !== undefined) && !confirmed) {
@@ -864,6 +871,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                          void act(held.action, held.row, false, value);
                        }
                      }} />
+      <ChoicesAhead space={space} from={actions.map((a) => a.choices_from)} />
+      <ChooseDialog space={space} id={choosing?.action.id ?? "none"} topic={choosing?.action.choices_from ?? null}
+                    title={choosing ? captureTitle(choosing.action, choosing.row, columns) : ""}
+                    inUse={text(choosing?.row[choosing.action.chosen ?? ""]) ?? ""}
+                    onClose={() => setChoosing(null)}
+                    onPick={(value) => choosing && void act(choosing.action, choosing.row, false, value)} />
     </>
   );
 }
