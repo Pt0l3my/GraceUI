@@ -18,6 +18,7 @@
 #include "grace/input/kept_bindings.h"
 #include "grace/input/chords.h"
 #include "grace/input/messages.h"
+#include "grace/input/mouse_words.h"
 
 namespace grace::host::input {
 
@@ -138,6 +139,14 @@ void relative_motion(MotionSource source, std::int32_t dx, std::int32_t dy) noex
 bool pointer_by_motion() noexcept;
 // The window's thread: raw input from an absolute device, whose position WM_MOUSEMOVE reports; the pointer follows it.
 void absolute_motion() noexcept;
+// The wheel and the buttons while a holder has the mouse, heard twice (D496): Windows sends the window's messages for them
+// to whatever window lies under the system's cursor, so that one kept on top takes them from the game's; the mouse's own
+// word comes to the program in front all the same. The window's thread, for raw input: RAWMOUSE's usButtonFlags and
+// usButtonData. The reading thread, for DirectInput: its buttons and its wheel's travel, before they are blanked.
+void raw_mouse(std::uint16_t flags, std::int16_t travel) noexcept;
+void direct_mouse(const std::uint8_t (&buttons)[8], std::int32_t travel) noexcept;
+// The window's thread, for a message the holder is to have: what of it the mouse's own word has not given it already.
+grace::input::MouseWord window_mouse(grace::input::MouseWord word) noexcept;
 // The code page an ANSI window's characters are read in: its keyboard layout's (WM_INPUTLANGCHANGE), unless a test set one.
 void set_keyboard_code_page(std::uint32_t code_page) noexcept;
 std::uint32_t code_page() noexcept;

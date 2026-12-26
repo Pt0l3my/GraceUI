@@ -302,6 +302,9 @@ typedef struct GraceUiTestInput {
   /* Appended for the game's own cursor (D442): */
   uint32_t cursor_off;         /* 1 while the system's cursor is off the game's window for a holder of the mouse */
   uint32_t cursor_aside;       /* 1 while the cursor is put aside at the client area's far corner */
+  /* Appended for a window that takes the game's mouse messages (D496): */
+  uint32_t mouse_words_given;  /* wheel turns, presses and releases given by the mouse's own word instead */
+  uint32_t reserved3;          /* 0 */
 } GraceUiTestInput;
 
 /* request_input (D77): fills *out; answers 1, or 0 if `out` is null. */

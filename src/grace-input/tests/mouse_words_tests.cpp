@@ -67,12 +67,17 @@ TEST_CASE("where another window takes them, the mouse's word is given: the first
   words.mouse(wheel(-120), 1200);
   CHECK(frame(words, 1200).size() == 1);
   CHECK(words.window(wheel(-120), 1203).amount == 0);
+  // Or before it, though messages lost a moment ago never came: what is given stays as much as the hand turned.
+  CHECK(words.window(wheel(-120), 1250).amount == 0);
+  words.mouse(wheel(-120), 1251);
+  CHECK(frame(words, 1251).size() == 1);
   // Half of it already given: the rest is.
+  words.forget();
   words.mouse(wheel(-60), 1300);
-  CHECK(frame(words, 1300).size() == 1);
-  CHECK(words.window(wheel(-120), 1303).amount == -60);
-  words.mouse(wheel(-60), 1304);
-  CHECK(frame(words, 1304).empty());
+  CHECK(frame(words, 1360).size() == 1);
+  CHECK(words.window(wheel(-120), 1363).amount == -60);
+  words.mouse(wheel(-60), 1364);
+  CHECK(frame(words, 1364).empty());
   // A while with nothing lost: patient again.
   CHECK(words.window(wheel(-120), 6000).amount == -120);
   words.mouse(wheel(-120), 6001);

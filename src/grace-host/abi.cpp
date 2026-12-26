@@ -803,6 +803,7 @@ void test_fill_input(GraceUiTestInput& out) noexcept {
   out.cursor_confined = input::cursor_confined() ? 1u : 0u;
   out.cursor_off = input::system_cursor_off() ? 1u : 0u;
   out.cursor_aside = input::cursor_aside() ? 1u : 0u;
+  out.mouse_words_given = counters::mouse_words_given.load(std::memory_order_relaxed);
   out.imgui_mouse_x = counters::imgui_mouse_x.load(std::memory_order_relaxed);
   out.imgui_mouse_y = counters::imgui_mouse_y.load(std::memory_order_relaxed);
   out.frames_fed = counters::frames_fed.load(std::memory_order_relaxed);

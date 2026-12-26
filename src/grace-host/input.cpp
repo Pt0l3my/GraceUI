@@ -13,7 +13,6 @@
 #include "grace/abi/spin.h"
 #include "grace/abi/world.h"
 #include "grace/input/cursor.h"
-#include "grace/input/mouse_words.h"
 #include "grace/input/queue.h"
 #include "hooks.h"
 #include "imgui.h"
