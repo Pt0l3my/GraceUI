@@ -100,13 +100,17 @@ void edge_raster(const GlyphBitmap& glyph, const EdgeQuad& quad, float pixel_hei
   const int points_x = std::clamp(static_cast<int>(std::ceil(cell * to_u)), 1, 8);
   const int points_y = std::clamp(static_cast<int>(std::ceil(cell * to_v)), 1, 8);
   const float share = 2.0f / static_cast<float>(points_x * points_y);
+  // Where the k-th of `of` points in cell `at` lies, in pixels from the quad's corner.
+  const auto point = [cell](int at, int k, int of) {
+    return (static_cast<float>(at) + (static_cast<float>(k) + 0.5f) / static_cast<float>(of)) * cell;
+  };
   for (int y = 0; y < rows; ++y) {
     for (int x = 0; x < columns; ++x) {
       float sum = 0.0f;
       for (int j = 0; j < points_y; ++j) {
-        const float py = quad.y0 + (static_cast<float>(y) + (static_cast<float>(j) + 0.5f) / static_cast<float>(points_y)) * cell;
+        const float py = quad.y0 + point(y, j, points_y);
         for (int i = 0; i < points_x; ++i) {
-          const float px = quad.x0 + (static_cast<float>(x) + (static_cast<float>(i) + 0.5f) / static_cast<float>(points_x)) * cell;
+          const float px = quad.x0 + point(x, i, points_x);
           sum += between(glyph, (px - glyph.x0) * to_u, (py - glyph.y0) * to_v);
         }
       }
@@ -114,8 +118,8 @@ void edge_raster(const GlyphBitmap& glyph, const EdgeQuad& quad, float pixel_hei
     }
   }
 
-  // The strongest of the letter's points near by, each weakened by its distance. The fall is a bell, so the distance's two
-  // parts may be taken one after the other: along the rows, then down the columns.
+  // The strongest of the letter's points near by, each weakened by its distance. The fall is a bell, so the distance's
+  // two parts may be taken one after the other: along the rows, then down the columns.
   const std::array<float, kReachCells + 1> fall = falloff();
   for (int y = 0; y < rows; ++y) {
     for (int x = 0; x < columns; ++x) {

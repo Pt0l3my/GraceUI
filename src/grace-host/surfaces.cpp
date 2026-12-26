@@ -199,8 +199,9 @@ GraceUiStatus register_texture(GraceUiConsumer consumer, std::uint32_t width, st
   return GRACEUI_OK;
 }
 
-GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::uint32_t flags, std::uint64_t data_length,
-                            std::uint64_t range_count, CopyFace copy, const void* context, std::uint32_t& id) noexcept {
+GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::uint32_t flags,
+                            std::uint64_t data_length, std::uint64_t range_count, CopyFace copy, const void* context,
+                            std::uint32_t& id) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted_in_game(consumer, status);
   if (owner == 0) {

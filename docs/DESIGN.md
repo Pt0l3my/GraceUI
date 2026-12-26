@@ -854,12 +854,12 @@ Dear ImGui 1.93.0's draw list, so its DX12 backend draws them (§2.9).
 | Accessibility tree | None | The browser view is the accessible surface |
 
 **Atlas budget (D29, D80).** The menu, EldenNet's surfaces and every mod that connects before warm-up share one ImGui
-font atlas, which the host bakes at warm-up and uploads as RGBA once; it never grows during play, and a rebuild is a
-new upload, with a copy and a fence the present thread must not wait on (invariant 11; hudhook's leak of one upload
-buffer per rebuild, REN §2.4, lapsed with it on 2026-11-16). Each consumer adds its faces with `register_face` before
-warm-up (at most two for each mod other than EldenNet, EST); a late mod brings its own atlas texture within its
-texture budget; `glyph_table` gives a consumer the shared atlas's glyphs with its generation number. A face may ask for its
-glyphs' soft edges too, for words over the game (D491): at 32 texels to its height, about the room of a 32 px face. So:
+font atlas, which the host bakes at warm-up and uploads as RGBA once; it never grows during play, and a rebuild is a new
+upload, with a copy and a fence the present thread must not wait on (invariant 11; hudhook's leak of one upload buffer
+per rebuild, REN §2.4, lapsed with it on 2026-11-16). Each consumer adds its faces with `register_face` before warm-up
+(at most two for each mod other than EldenNet, EST); a late mod brings its own atlas texture within its texture budget;
+`glyph_table` gives a consumer the shared atlas's glyphs with its generation number. A face may ask for its glyphs' soft
+edges too, for words over the game (D491): at 32 texels to its height, about the room of a 32 px face. So:
 
 - the menu bakes at most ten faces: Cinzel 40 and 22 (capitals, figures and punctuation only); EB Garamond SemiBold 19,
   Regular 17 (rail items too, in game) and Italic 17 (shipped since D241 for mods' faces; baked once an element is

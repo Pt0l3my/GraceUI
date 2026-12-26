@@ -3761,18 +3761,19 @@ ABI 1.24 and protocol 1.39 as before. The vendored headers are the same; nothing
 ## 216. A soft edge for words over the game (2026-12-26, D491; 0.2.181, ABI 1.25)
 
 The owner, on the words over people's heads: "can you make the dark edge smoother and less pixelated?" GraceUI bakes the
-edge; you draw it. Vendor `graceui.h`, `graceui_sys.hpp` and the mock again; protocol 1.39 as before. Nothing breaks without
-it.
+edge; you draw it. Vendor `graceui.h`, `graceui_sys.hpp` and the mock again; protocol 1.39 as before. Nothing breaks
+without it.
 
 - **Register** the faces Floating Text draws from (the bold serif at 52 px, the smaller one of the same file, and Plain
-  text's) with `GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE` where `has_cap(GRACEUI_CAP_FACE_EDGES)` answers 1. An older GraceUI
-  refuses the flag, and the face with it. The edges count as none of your eight faces.
+  text's) with `GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE` where `has_cap(GRACEUI_CAP_FACE_EDGES)` answers 1. An older
+  GraceUI refuses the flag, and the face with it. The edges count as none of your eight faces.
 - **Read** a second glyph table after warm-up: `glyph_table` for `GRACEUI_FACE_EDGES_OF(face_id)`. The same code points,
-  advances, `pixel_height` and `ascent`, in the same atlas and generation; each quad reaches 0.16 of the height further out,
-  and an eighth more at the most. `GRACEUI_REFUSED` if the atlas had no room: paint today's shadows then.
-- **Draw** a block's lines with the edges' table in black at an alpha of 0.8, all of them, then all of them again with the
-  face in its ink, from the same pens. Two quads a glyph in place of three, so your vertex and index bounds stay. No
-  rounding of either: they move together. `room` round the block has to be 0.29 of the text's size (0.16 and the eighth).
+  advances, `pixel_height` and `ascent`, in the same atlas and generation; each quad reaches 0.16 of the height further
+  out, and an eighth more at the most. `GRACEUI_REFUSED` if the atlas had no room: paint today's shadows then.
+- **Draw** a block's lines with the edges' table in black at an alpha of 0.8, all of them, then all of them again with
+  the face in its ink, from the same pens. Two quads a glyph in place of three, so your vertex and index bounds stay. No
+  rounding of either: they move together. `room` round the block has to be 0.29 of the text's size (0.16 and the
+  eighth).
 - **The edge fades with the words**: multiply its 0.8 by the block's alpha, as you do the shadow's.
 - The words at the foot of the screen may use the same tables; the owner has asked for the words over heads alone.
 
@@ -3780,9 +3781,10 @@ it.
 
 The owner's wish. GraceUI's alone: nothing to change in your code.
 
-- **For the player**: while the browser view is served, the top bar in game has Open in browser after the search, and the
-  address beside it, blurred. A press on the address shows it for a minute; another press, or the menu closing, blurs it.
-- **For your guides**: where they tell how to reach the pages in a browser, name the button first: "press F5, then Open in
-  browser at the top". The address and `eldennet-dashboard.exe` stay as they are.
-- **For your picture tests**: pages drawn by `grace-dev` have no address, so they look as before. In the stand-in game the
-  bar has two pills more on a page 1920 wide.
+- **For the player**: while the browser view is served, the top bar in game has Open in browser after the search, and
+  the address beside it, blurred. A press on the address shows it for a minute; another press, or the menu closing,
+  blurs it.
+- **For your guides**: where they tell how to reach the pages in a browser, name the button first: "press F5, then Open
+  in browser at the top". The address and `eldennet-dashboard.exe` stay as they are.
+- **For your picture tests**: pages drawn by `grace-dev` have no address, so they look as before. In the stand-in game
+  the bar has two pills more on a page 1920 wide.

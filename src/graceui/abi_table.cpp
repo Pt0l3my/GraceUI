@@ -258,7 +258,8 @@ GraceUiStatus register_face(GraceUiConsumer consumer, const GraceUiFaceDesc* fac
     const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
     GraceUiFaceDesc in{};
     if (face_id == nullptr || !read_in(face, kFace10, in) || in.data == nullptr ||
-        (in.ranges == nullptr && in.range_count != 0) || (in.flags & ~std::uint32_t{GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE}) != 0) {
+        (in.ranges == nullptr && in.range_count != 0) ||
+        (in.flags & ~std::uint32_t{GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE}) != 0) {
       return refused_argument(consumer, "register_face",
                               "a face that is null, below its first size, without data, or with a flag GraceUI does not "
                               "know");

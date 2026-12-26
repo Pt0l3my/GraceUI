@@ -218,7 +218,8 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_PANEL_PICTURE "panel-picture" /* GRACEUI_CAPTURE_PANEL, show_picture and GRACEUI_EVENT_PICTURE: since
                                                      0.2.161, ABI 1.23 (D434) */
 #define GRACEUI_CAP_FILES "files"     /* answer_file: since 0.2.171, ABI 1.24 (D464) */
-#define GRACEUI_CAP_FACE_EDGES "face-edges" /* GRACEUI_FACE_EDGE and GRACEUI_FACE_EDGES_OF: since 0.2.181, ABI 1.25 (D491) */
+#define GRACEUI_CAP_FACE_EDGES "face-edges" /* GRACEUI_FACE_EDGE and GRACEUI_FACE_EDGES_OF: since 0.2.181, ABI 1.25
+                                               (D491) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -324,10 +325,10 @@ typedef struct GraceUiFaceDesc {
  * second quad, whole on the letter and at its outline, fading evenly to nothing at 0.16 of the pixel height. Its glyph
  * table is glyph_table's answer for GRACEUI_FACE_EDGES_OF(face_id): the same code points, advances, pixel height and
  * ascent, in the same atlas and generation, each quad larger than the glyph's own by the edge. Draw the whole text with
- * it first, in black at an alpha of about 0.8, then again from the same pens with the face itself, in its ink: two quads
- * a glyph, with no steps as moved copies of the text have. It counts as no face of its own; glyph_table refuses it for a
- * face registered without the flag, and for one whose edges found no room in the atlas: draw a shadow then. An older
- * GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_EDGES) first. */
+ * it first, in black at an alpha of about 0.8, then again from the same pens with the face itself, in its ink: two
+ * quads a glyph, with no steps as moved copies of the text have. It counts as no face of its own; glyph_table refuses
+ * it for a face registered without the flag, and for one whose edges found no room in the atlas: draw a shadow then.
+ * An older GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_EDGES) first. */
 #define GRACEUI_FACE_EDGE 2u
 #define GRACEUI_FACE_EDGES_OF(face_id) ((0u + (face_id)) | 0x80000000u)
 

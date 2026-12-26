@@ -100,10 +100,10 @@ constinit float g_white_v = 0.0f;
 constinit float g_menu_scale = 0.0f;
 constinit grace::view::MapSprites* g_map_sprites = nullptr;  // made at the bake, never changed or freed after it
 
-// The map's marks (D313): a rectangle for every sprite grace-view names for the menu's scale, packed into the atlas once
-// its faces are baked; none, with one log line, where the atlas has no room for them all, and the map draws its marks as
-// shapes (D312). Before the glyph tables are read, and with nothing drawn yet: a rectangle that grows the atlas repacks
-// it, moving the glyphs and the other rectangles.
+// The map's marks (D313): a rectangle for every sprite grace-view names for the menu's scale, packed into the atlas
+// once its faces are baked; none, with one log line, where the atlas has no room for them all, and the map draws its
+// marks as shapes (D312). Before the glyph tables are read, and with nothing drawn yet: a rectangle that grows the
+// atlas repacks it, moving the glyphs and the other rectangles.
 std::vector<ImFontAtlasRectId> pack_map_sprites(ImFontAtlas* fonts, float scale) {
   const std::vector<grace::view::MapSpriteShape> shapes = grace::view::map_sprite_shapes(scale);
   std::vector<ImFontAtlasRectId> ids;
@@ -173,8 +173,8 @@ bool bake_map_sprites(ImFontAtlas* fonts, float scale, const std::vector<ImFontA
   return true;
 }
 
-// A glyph table kept for the session: its glyphs sorted by code point, its measures the bake's. There is room for it: its
-// caller has looked.
+// A glyph table kept for the session: its glyphs sorted by code point, its measures the bake's. There is room for it:
+// its caller has looked.
 void keep_table(const ImFontBaked* baked, std::uint32_t face_id, std::vector<GraceUiGlyph>* glyphs) {
   std::stable_sort(glyphs->begin(), glyphs->end(),
                    [](const GraceUiGlyph& a, const GraceUiGlyph& b) { return a.code_point < b.code_point; });
@@ -190,8 +190,8 @@ void keep_table(const ImFontBaked* baked, std::uint32_t face_id, std::vector<Gra
   table.glyphs = glyphs;
 }
 
-// A mod's face whose soft edges are baked beside it (D491): each glyph that draws something, with its edge's quad and its
-// rectangle in the atlas.
+// A mod's face whose soft edges are baked beside it (D491): each glyph that draws something, with its edge's quad and
+// its rectangle in the atlas.
 struct EdgedGlyph {
   int glyph = 0;  // its place among the bake's glyphs
   grace::abi::EdgeQuad quad;
@@ -203,8 +203,9 @@ struct EdgedFace {
   std::vector<EdgedGlyph> glyphs;
 };
 
-// The edges' rectangles, packed once the atlas's glyphs are baked. A rectangle that grows the atlas repacks it, so nothing
-// is drawn or read until every one is in. A face whose edges find no room has none, with one log line: its glyphs stay.
+// The edges' rectangles, packed once the atlas's glyphs are baked. A rectangle that grows the atlas repacks it, so
+// nothing is drawn or read until every one is in. A face whose edges find no room has none, with one log line: its
+// glyphs stay.
 EdgedFace pack_edges(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
   EdgedFace edged;
   edged.face_id = face_id;
@@ -227,7 +228,8 @@ EdgedFace pack_edges(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
       }
       edged.glyphs.clear();
       edged.baked = nullptr;
-      log_line("the shared atlas has no room for the soft edges of face %u: its mod draws without them (D491)", face_id);
+      log_line("the shared atlas has no room for the soft edges of face %u: its mod draws without them (D491)",
+               face_id);
       return edged;
     }
     edged.glyphs.push_back(EdgedGlyph{i, quad, rect});
@@ -573,8 +575,9 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   }
 
   ImFontAtlasBuildMain(fonts);  // static mode (D117): every glyph of every range baked now, at each face's own size
-  // The map's marks (D313) and the mods' faces' soft edges (D491): every rectangle first, since one that grows the atlas
-  // moves the others, the marks before the edges where room is short; then what is drawn in them, before the tables.
+  // The map's marks (D313) and the mods' faces' soft edges (D491): every rectangle first, since one that grows the
+  // atlas moves the others, the marks before the edges where room is short; then what is drawn in them, before the
+  // tables.
   const std::vector<ImFontAtlasRectId> marks =
       menu ? pack_map_sprites(fonts, menu_scale) : std::vector<ImFontAtlasRectId>();
   std::vector<EdgedFace> edges;
@@ -585,9 +588,9 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   }
   const bool sprites = menu && bake_map_sprites(fonts, menu_scale, marks);
   // Marks or edges that did not fit grew the texture, which repacks every glyph into a new one and leaves the atlas
-  // marked as not built; with no texture path of the renderer's (D117) Dear ImGui would then refuse the first frame. The
-  // new texture holds every glyph and every mark, and GraceUI uploads it whole: it is built (0.2.137's italic face made
-  // the menu's atlas full enough to grow at a small display).
+  // marked as not built; with no texture path of the renderer's (D117) Dear ImGui would then refuse the first frame.
+  // The new texture holds every glyph and every mark, and GraceUI uploads it whole: it is built (0.2.137's italic face
+  // made the menu's atlas full enough to grow at a small display).
   if (fonts->TexData != nullptr && fonts->TexData->Pixels != nullptr) {
     fonts->TexIsBuilt = true;
   }
@@ -719,7 +722,9 @@ bool glyph_table(std::uint32_t face_id, GraceUiGlyphTable& out) noexcept {
 
 ImFont* notice_font() noexcept { return g_notice_font; }
 bool notice_face_is_grace() noexcept { return g_generation.load(std::memory_order_acquire) != 0 && g_notice_grace; }
-std::uint32_t faces_baked() noexcept { return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count - g_edge_tables : 0; }
+std::uint32_t faces_baked() noexcept {
+  return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count - g_edge_tables : 0;
+}
 
 bool own_folder(std::wstring& out) noexcept {
   try {

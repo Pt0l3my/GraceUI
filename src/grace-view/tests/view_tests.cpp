@@ -9937,7 +9937,7 @@ TEST_CASE("the top bar opens the browser view, its address blurred until it is a
   view.set_browser(kAddress);
   std::string dump = laid_out(view);
   CHECK(shows(dump, "Open in browser"));
-  CHECK(dump.find("8642") == std::string::npos);  // blurred, nothing of it is drawn: what is blurred are words of its own
+  CHECK(dump.find("8642") == std::string::npos);  // blurred, nothing of it is drawn: the blur is of other words
   CHECK(dump.find("127.") == std::string::npos);
   CHECK_FALSE(view.address_shown());
   const auto value_of = [&](std::string_view name) {

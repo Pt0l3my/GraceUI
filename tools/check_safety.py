@@ -14,8 +14,8 @@ tree and not looked at; the web app's node_modules/ and dist/ are never walked):
      abi files (D110), graceui-sys's headers (a mod's side: GetProcAddress's answer made a function) and grace-serve's
      Winsock file (a SOCKET made the HANDLE SetHandleInformation takes, so that no socket is inherited, §7.2 item 24),
      and grace-host's steam.cpp (Steam's flat exports made functions, for its floating keyboard, D275) and browser.cpp
-     (ShellExecuteW, taken from Windows at the player's press, D492), each with a "// SAFETY:" comment on its statement or in the three lines before it; a C file's pointer casts only in
-     those files too.
+     (ShellExecuteW, taken from Windows at the player's press, D492), each with a "// SAFETY:" comment on its statement
+     or in the three lines before it; a C file's pointer casts only in those files too.
   2. Each of those files that holds raw pointers from callers, casts or hook code carries a SAFETY comment.
   3. MinHook is included and called only in grace-host's hooks files, and so is any other way of hooking a window
      (SetWindowLongPtr, SetWindowsHookEx), and Dear ImGui's backends only in grace-host (invariant 16): graceui-sys and

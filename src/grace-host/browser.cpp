@@ -1,7 +1,7 @@
-// browser.cpp: the browser view opened in the player's browser (browser.h, D492).
-// SAFETY: this file turns GetProcAddress's answers into the types of two of Windows's functions, ShellExecuteW and
-// CoInitializeEx, as Windows documents them; it is one of the files D110 allows for it (tools/check_safety.py). The two
-// DLLs are taken from Windows's own folder at the first press, and stay: the game's start loads nothing more for it (D170).
+// browser.cpp: the browser view opened in the player's browser (browser.h, D492). SAFETY: this file turns
+// GetProcAddress's answers into the types of two of Windows's functions, ShellExecuteW and CoInitializeEx, as Windows
+// documents them; it is one of the files D110 allows for it (tools/check_safety.py). The two DLLs are taken from
+// Windows's own folder at the first press, and stay: the game's start loads nothing more for it (D170).
 #include "browser.h"
 
 #include <windows.h>

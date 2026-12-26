@@ -333,8 +333,9 @@ struct Cursor {
     }
   }
   float width(std::string_view t, TypeRole role) const { return measure(fonts, role, s, t); }
-  // Words blurred past reading: a bell of faint copies, close enough together to melt into one, wider than it is high as
-  // a line of words is, so that no letter's strokes show (D492). For words that say nothing: what is hidden is never drawn.
+  // Words blurred past reading: a bell of faint copies, close enough together to melt into one, wider than it is high
+  // as a line of words is, so that no letter's strokes show (D492). For words that say nothing: what is hidden is never
+  // drawn.
   void blurred(std::string_view t, TypeRole role, float x, float y, Colour c) {
     constexpr int kAcross = 4;  // copies each way
     constexpr int kDown = 2;
@@ -8385,8 +8386,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const float pad = std::round(12 * s);
         const float ty = search.y + std::round((search.h - line_height(TypeRole::ui_sm, s)) / 2);
         const float button_w = c.width(kOpenBrowser, TypeRole::ui_sm) + 2 * pad;
-        const float address_w = std::max(c.width(browser_address_, TypeRole::ui_sm), c.width(kBlurred, TypeRole::ui_sm)) +
-                                2 * pad;
+        const float blurred_w = c.width(kBlurred, TypeRole::ui_sm);
+        const float address_w = std::max(c.width(browser_address_, TypeRole::ui_sm), blurred_w) + 2 * pad;
         const Rect button{search.x + search.w + pad, search.y, button_w, search.h};
         const Rect address{button.x + button.w + std::round(8 * s), search.y, address_w, search.h};
         browser_room_ = address.x + address.w <= right ? 2 : button.x + button.w <= right ? 1 : 0;
@@ -8403,8 +8404,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (address_shown()) {
             c.text(browser_address_, TypeRole::ui_sm, address.x + pad, ty, address_w, Colour::ink_body);
           } else {
-            c.blurred(kBlurred, TypeRole::ui_sm, address.x + std::round((address_w - c.width(kBlurred, TypeRole::ui_sm)) / 2),
-                      ty, Colour::ink_body);
+            c.blurred(kBlurred, TypeRole::ui_sm, address.x + std::round((address_w - blurred_w) / 2), ty,
+                      Colour::ink_body);
           }
           hit(address, Scope::top, kTopAddress);
           if (scope_ == Scope::top && top_focus_ == kTopAddress) {

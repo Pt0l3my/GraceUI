@@ -6030,11 +6030,13 @@ void post_mouse(HWND window, UINT message, float x, float y, WPARAM wparam = 0) 
   PostMessageW(window, message, wparam, MAKELPARAM(static_cast<int>(x), static_cast<int>(y)));
 }
 
-// ---- The top bar's Open in browser (D492): Windows is given the browser view's own address and no other, at a press; the
-// address beside the button is blurred, shown at a press and blurred again at the next, or as the menu closes. Under
-// Wine alone the player's browser is this program for the scenario's length: it writes down what it was asked to open.
+// ---- The top bar's Open in browser (D492): Windows is given the browser view's own address and no other, at a press;
+// the address beside the button is blurred, shown at a press and blurred again at the next, or as the menu closes.
+// Under Wine alone the player's browser is this program for the scenario's length: it writes down what it was asked to
+// open.
 int opened_as_browser(const wchar_t* file, const wchar_t* address) {
-  const HANDLE out = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const HANDLE out = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                 nullptr);
   if (out == INVALID_HANDLE_VALUE) {
     return 1;
   }
@@ -6062,15 +6064,18 @@ void run_open_browser(const std::wstring& dll) {
   const std::wstring asked = folder_of_this_program() + L"opened-address.txt";
   DeleteFileW(asked.c_str());
   const std::wstring command = L"\"" + this_program() + L"\" --opened-as-browser \"" + asked + L"\" \"%1\"";
-  // Wine reads the machine's own entry, not a user's over it: this one is the test prefix's, and is put back at the end.
+  // Wine reads the machine's own entry, not a user's over it: this one is the test prefix's, and is put back at the
+  // end.
   wchar_t before[1024] = {};
   DWORD before_size = sizeof before - sizeof(wchar_t);
-  const bool had = RegGetValueW(HKEY_LOCAL_MACHINE, kHttpCommand, nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
-                                nullptr, before, &before_size) == ERROR_SUCCESS;
+  constexpr DWORD kText = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+  const bool had = RegGetValueW(HKEY_LOCAL_MACHINE, kHttpCommand, nullptr, kText, nullptr, before, &before_size) ==
+                   ERROR_SUCCESS;
   const auto browser_is = [](const std::wstring& with, DWORD type) {
     HKEY key = nullptr;
     const bool set =
-        RegCreateKeyExW(HKEY_LOCAL_MACHINE, kHttpCommand, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS &&
+        RegCreateKeyExW(HKEY_LOCAL_MACHINE, kHttpCommand, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) ==
+            ERROR_SUCCESS &&
         RegSetValueExW(key, nullptr, 0, type, reinterpret_cast<const BYTE*>(with.c_str()),
                        static_cast<DWORD>((with.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
     if (key != nullptr) {
@@ -6095,7 +6100,8 @@ void run_open_browser(const std::wstring& dll) {
   const bool early = menu_bounds(grace, "top:browser").found || menu_bounds(grace, "top:address").found;
   press(window, VK_F5, kScanF5);
   frames(game, 5);
-  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const Connected demo =
+      connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
   const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
   GraceUiSpaceDesc desc{};
   desc.size = sizeof desc;
@@ -6135,7 +6141,8 @@ void run_open_browser(const std::wstring& dll) {
     return true;
   };
   press(window, VK_F5, kScanF5);
-  const bool there = until([&] { return menu_bounds(grace, "top:browser").found && menu_bounds(grace, "top:address").found; });
+  const bool there =
+      until([&] { return menu_bounds(grace, "top:browser").found && menu_bounds(grace, "top:address").found; });
   const bool words = grace.menu_shows("Open in browser") != 0;
   const bool hidden = grace.menu_shows(shown.c_str()) == 0;
   frames(game, 30);
@@ -6164,8 +6171,9 @@ void run_open_browser(const std::wstring& dll) {
   frames(game, 5);
   const bool closed_hides = grace.menu_shows(shown.c_str()) == 0;
   check(shows && blurs && again && closed_hides, "open browser: the address",
-        "%s at a press, %s at the next, %s at a third, and after the menu closed and opened %s", shows ? "shown" : "NOT SHOWN",
-        blurs ? "blurred" : "STILL SHOWN", again ? "shown" : "NOT SHOWN", closed_hides ? "blurred" : "STILL SHOWN");
+        "%s at a press, %s at the next, %s at a third, and after the menu closed and opened %s",
+        shows ? "shown" : "NOT SHOWN", blurs ? "blurred" : "STILL SHOWN", again ? "shown" : "NOT SHOWN",
+        closed_hides ? "blurred" : "STILL SHOWN");
 
   // The button: Windows is asked to open the view's own address, whole and alone, and the log says so without it.
   const bool pressed = click("top:browser");

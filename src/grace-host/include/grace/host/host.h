@@ -73,8 +73,9 @@ GraceUiStatus register_texture(GraceUiConsumer consumer, std::uint32_t width, st
 // A face of `pixel_height`: `copy` writes its font file (`data_length` bytes) and its ranges (`range_count` pairs, none
 // for GraceUI's default) into what it is given.
 using CopyFace = void (*)(const void* context, unsigned char* data, std::uint32_t* ranges);
-GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::uint32_t flags, std::uint64_t data_length,
-                            std::uint64_t range_count, CopyFace copy, const void* context, std::uint32_t& id) noexcept;
+GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::uint32_t flags,
+                            std::uint64_t data_length, std::uint64_t range_count, CopyFace copy, const void* context,
+                            std::uint32_t& id) noexcept;
 
 GraceUiStatus glyph_table(GraceUiConsumer consumer, std::uint32_t face_id, GraceUiGlyphTable& out) noexcept;
 

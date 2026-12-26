@@ -181,17 +181,18 @@ face's glyph table at each frame until it is given one.
 Words drawn straight over the game stand on any ground: snow, a sunlit wall, the night. Two or three copies of the text
 in black, each moved by a pixel or two, help a little and show their steps. GraceUI bakes a soft edge instead (D491):
 
-1. Where `has_cap("face-edges")` answers 1, register the face with `GRACEUI_FACE_EDGE` (beside `GRACEUI_FACE_SCALED`, if you
-   use that).
-2. After warm-up, ask for two tables: `glyph_table` for the face, and `glyph_table` for `GRACEUI_FACE_EDGES_OF(face_id)`.
-   Both hold the same glyphs with the same advances, `pixel_height` and `ascent`, in the same atlas and generation.
+1. Where `has_cap("face-edges")` answers 1, register the face with `GRACEUI_FACE_EDGE` (beside `GRACEUI_FACE_SCALED`, if
+   you use that).
+2. After warm-up, ask for two tables: `glyph_table` for the face, and `glyph_table` for
+   `GRACEUI_FACE_EDGES_OF(face_id)`. Both hold the same glyphs with the same advances, `pixel_height` and `ascent`, in
+   the same atlas and generation.
 3. Draw the whole text from the edges' table in black, at an alpha of about 0.8, then the whole text again from the same
    pens from the face's table, in its ink. All the edges come first, or a letter's edge darkens the letter before it.
 
-An edge is whole on the letter and at its outline, and fades evenly to nothing at 0.16 of the text's height, whatever the
-scale you draw it at. Leave that much room round the text in the panel. The edges count as no face of their own. They
-take about the atlas's room of a 32 px face; where there is none, the face is baked without them, the log says so, and
-`glyph_table` answers `GRACEUI_REFUSED` for them: draw a shadow of your own then, as with an older GraceUI.
+An edge is whole on the letter and at its outline, and fades evenly to nothing at 0.16 of the text's height, whatever
+the scale you draw it at. Leave that much room round the text in the panel. The edges count as no face of their own.
+They take about the atlas's room of a 32 px face; where there is none, the face is baked without them, the log says so,
+and `glyph_table` answers `GRACEUI_REFUSED` for them: draw a shadow of your own then, as with an older GraceUI.
 
 ## Colour and HDR
 
