@@ -12,7 +12,7 @@ import type { Json, JsonObject, PageBlock, RowAction, RowSecret } from "../proto
 import type { TopicData } from "../model/session.ts";
 import { refusalWords } from "../model/session.ts";
 import { GreyedContext, MapChoiceContext, ScopeContext, useSession, useTopicHere } from "./context.ts";
-import { Chevron, Warning } from "./icons.tsx";
+import { Chevron, SwitchWord, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
 import { ConfirmDialog } from "./modal.tsx";
 import { FilterBar, barName, useFilterBar } from "./filter-bar.tsx";
@@ -372,7 +372,24 @@ function columnMin(): number {
   return columnMinPx;
 }
 
-/** Whether a row of a table's is taller than two lines of its words. */
+/** Whether a column's words all stand on one line within less than a column's least width, a length or a time: put into
+ * its rows' drawers, it frees less than the drawer's mark takes (D479). */
+function shortColumn(table: HTMLTableElement, head: HTMLTableCellElement): boolean {
+  if (head.offsetWidth >= columnMin()) {
+    return false;
+  }
+  const words = document.createRange();
+  return [...table.querySelectorAll<HTMLTableRowElement>("tbody > tr:not(.table__drawer)")].every((row) => {
+    const cell = row.cells[head.cellIndex];
+    if (cell === undefined) {
+      return true;
+    }
+    words.selectNodeContents(cell);
+    return words.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(cell).lineHeight);
+  });
+}
+
+/** Whether a row of a table's is taller than two lines of its words, and its last plain column would give them room. */
 function tallRow(table: HTMLTableElement): boolean {
   const cell = table.querySelector<HTMLElement>("tbody > tr:not(.table__drawer) > td:not(.table__mark, .table__actions)");
   if (cell === null) {
@@ -380,7 +397,12 @@ function tallRow(table: HTMLTableElement): boolean {
   }
   const style = getComputedStyle(cell);
   const two = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2.5 * parseFloat(style.lineHeight);
-  return [...table.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")].some((row) => row.offsetHeight > two);
+  if (![...table.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")].some((row) => row.offsetHeight > two)) {
+    return false;
+  }
+  const last = [...table.querySelectorAll<HTMLTableCellElement>(
+    "thead th:not(.table__mark, .table__actions, .table__switch, .table__secret)")].at(-1);
+  return last !== undefined && !shortColumn(table, last);
 }
 
 /** Words so short, "41 min" or "Line 12", that breaking them saves nothing: never on two lines (D455). Nor a time or a
@@ -685,7 +707,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                           }}>
                     <span class="switch__knob" />
                   </button>
-                  <span class="switch__word" aria-hidden="true">{on ? sw.on : sw.off}</span>
+                  <SwitchWord on={on} words={on ? sw.on : sw.off} />
                 </span>
               );
             };
@@ -922,7 +944,7 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
                           onClick={() => void flip(id, included)}>
                     <span class="switch__knob" />
                   </button>
-                  <span class="switch__word" aria-hidden="true">{included ? "Included" : "Left out"}</span>
+                  <SwitchWord on={included} words={included ? "Included" : "Left out"} />
                 </span>
               )}
             </header>

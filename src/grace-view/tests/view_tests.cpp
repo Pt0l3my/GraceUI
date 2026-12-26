@@ -9664,6 +9664,141 @@ TEST_CASE("a table's first column gives way to its own words before another wrap
   }
 }
 
+TEST_CASE("a press on a switch while a field is typed in sends the field's words, and is given again (D481)") {
+  PageView view = loaded("demo", "demo.behaviour");
+  press(view, Key::next_tab);
+  press(view, Key::next_tab);
+  move_to(view, "setting:lantern.keeper");
+  REQUIRE(view.focused() == "setting:lantern.keeper");
+  press(view, Key::activate);
+  REQUIRE(view.editing());
+  type(view, " of the stair");
+  DisplayList list;
+  const Viewport port{1920, 1080, 1.0f};
+  view.layout(port, test::fonts(), list);
+  // Another control of the page, pressed while the field is open.
+  Rect other{};
+  std::string name;
+  for (const auto& [id, bounds] : view.all_bounds()) {
+    if (id.starts_with("setting:") && id != "setting:lantern.keeper" && bounds.control.w > 0) {
+      other = bounds.control;
+      name = id;
+    }
+  }
+  REQUIRE(other.w > 0);
+  const Pointer on{Pointer::Kind::press, other.x + other.w / 2, other.y + other.h / 2};
+  const Action first = view.pointer(on);
+  CHECK(first.kind == Action::Kind::command);
+  CHECK(first.command.args["key"] == "lantern.keeper");
+  CHECK_FALSE(view.editing());
+  Pointer again;
+  REQUIRE(view.take_press(again));
+  CHECK_FALSE(view.take_press(again));  // once
+  view.layout(port, test::fonts(), list);
+  view.pointer(again);
+  CHECK(view.focused() == name);
+  CHECK_FALSE(view.take_press(again));
+  // Words left as they were send nothing: that press acts by itself, as ever.
+  move_to(view, "setting:lantern.keeper");
+  press(view, Key::activate);
+  view.layout(port, test::fonts(), list);
+  view.pointer(on);
+  CHECK_FALSE(view.take_press(again));
+  CHECK(view.focused() == name);
+}
+
+TEST_CASE("a switch says On or Off before it wherever one is drawn, and its knob is a plain grey while it is off (D480)") {
+  using grace::tokens::Colour;
+  // A setting's row, a header's switch and the Quick switches, each on and off.
+  const auto told = [](const DisplayList& list, bool on) {
+    int words = 0;
+    for (const Item& item : list.items) {
+      words += item.shape == Shape::text && words_of(list, item) == (on ? "On" : "Off") ? 1 : 0;
+    }
+    return words;
+  };
+  const auto knobs = [](const DisplayList& list, Colour ink) {
+    int count = 0;
+    for (const Item& item : list.items) {
+      count += item.shape == Shape::circle && item.colour == ink && item.rect.w == 16 ? 1 : 0;
+    }
+    return count;
+  };
+  DisplayList list;
+  const Viewport port{1920, 1080, 1.0f};
+  // demo.watch's three switches, two on and one off; other rows may say On or Off too.
+  PageView view = loaded("demo", "demo.watch");
+  for (const bool on : {true, false}) {
+    view.set_values(Json{{"lantern.hour_bell", on}, {"lantern.fog_bell", on}, {"lantern.wakes_watch", on}});
+    view.layout(port, test::fonts(), list);
+    CHECK(knobs(list, on ? Colour::on_gold : Colour::switch_off) == 3);
+    CHECK(knobs(list, on ? Colour::switch_off : Colour::on_gold) == 0);
+    CHECK(told(list, on) >= 3);
+    CHECK(knobs(list, Colour::ink_mute) == 0);
+  }
+  // A header's switch, whose room does not change as it turns.
+  float width = 0;
+  for (const bool hushed : {false, true}) {
+    PageView overview = loaded("demo", "demo.overview");
+    overview.set_topic("lantern.status", Json{{"hushed", hushed}});
+    overview.layout(port, test::fonts(), list);
+    CHECK(told(list, hushed) >= 1);
+    CHECK(knobs(list, hushed ? Colour::on_gold : Colour::switch_off) >= 1);
+    const float w = overview.bounds_of("action:hush").row.w;
+    CHECK((width == 0 || w == width));
+    width = w;
+  }
+}
+
+TEST_CASE("a table's first column takes more than its third where its words need it and the others leave it (D479)") {
+  const std::string said = "I had a sister once who could name every light along this shore, and she never once got them in "
+                           "the wrong order, whatever the weather.";
+  const auto table = [](const std::string& words, bool more) {
+    Json body = {{"columns", {{{"id", "words"}, {"label", "What is said"}}, {{"id", "length"}, {"label", "Length"}, {"numeric", true}}}},
+                 {"rows", {{{"id", "k1"}, {"words", words}, {"length", "8.5 s"}}}}};
+    if (more) {  // one that needs its own share
+      body["columns"].push_back({{"id", "where"}, {"label", "Where"}});
+      body["rows"][0]["where"] = "In the lamp room over the north stair, by the window that never shuts";
+    }
+    return body;
+  };
+  DisplayList list;
+  // Where the length's column begins, and how many lines the words take, on a full screen.
+  const auto laid = [&](const std::string& words, bool more) {
+    PageView view = loaded("demo", "demo.keepers");
+    view.set_topic("lantern.keepers", table(words, more));
+    view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+    const Item* first = nullptr;
+    int lines = 0;
+    float right = 0;
+    for (const Item& item : list.items) {
+      const std::string text(words_of(list, item));
+      if (item.shape == Shape::text && !text.empty() && words.find(text) != std::string::npos && text.size() > 3) {
+        first = first == nullptr ? &item : first;
+        right = std::max(right, item.rect.right());
+        ++lines;
+      }
+    }
+    const Item* length = item_with(list, "8.5 s");
+    REQUIRE((first != nullptr && length != nullptr));
+    CHECK(right <= length->rect.x);
+    return std::pair<float, int>{right - first->rect.x, lines};
+  };
+  const auto [whole, one] = laid(said, false);
+  const auto [shared, several] = laid(said, true);
+  CHECK(one == 1);
+  CHECK(several > 1);  // the other column needs its room: the words wrap, as before
+  CHECK(whole > shared);
+  // Words short enough for the third keep the line that the other tables' columns stand on.
+  PageView view = loaded("demo", "demo.keepers");
+  view.set_topic("lantern.keepers", table("Hm.", false));
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  const float short_x = item_with(list, "Length")->rect.x;
+  view.set_topic("lantern.keepers", table("Leave the lamp where it stands.", false));
+  view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list);
+  CHECK(item_with(list, "Length")->rect.x == short_x);
+}
+
 TEST_CASE("a text setting shows its example while it is empty, typed in or not, and never as its value (1.38, D448)") {
   PageView view = loaded("demo", "demo.behaviour");
   press(view, Key::next_tab);

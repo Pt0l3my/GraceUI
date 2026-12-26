@@ -15,7 +15,7 @@ import { pageById, parseLink } from "../model/layout.ts";
 import { FlowContext, GreyedContext, useSession } from "./context.ts";
 import { useTopic } from "./components.tsx";
 import type { TopicData } from "../model/session.ts";
-import { Lozenge, ResetMark, Warning } from "./icons.tsx";
+import { Lozenge, ResetMark, SwitchWord, Warning } from "./icons.tsx";
 import { revealSetting } from "./navigate.ts";
 import { domId, found } from "./view-state.ts";
 
@@ -73,7 +73,7 @@ function SwitchControl({ s, space, shown, labelId, helpId, disabled }: ControlPr
               }}>
         <span class="switch__knob" />
       </button>
-      <span class="switch__word" aria-hidden="true">{formatValue(s, shown)}</span>
+      <SwitchWord on={on} words={formatValue(s, shown)} />
     </span>
   );
 }

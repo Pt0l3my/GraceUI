@@ -371,12 +371,15 @@ export function Rail() {
   if (route) {
     lastPage.set(route.space, route.page);
   }
+  // How many marks it has, for the least height the stylesheet keeps them (D477); through CSSOM, which the CSP allows.
+  const here = useRef<HTMLElement>(null);
+  const marks = (main?.pages.value?.categories.length ?? 0) + (foot?.pages.value?.categories.length ?? 0);
+  useLayoutEffect(() => here.current?.style.setProperty("--marks", String(marks)));
   if (!main) {
     return <nav class="rail" aria-label="Menu" />;
   }
-  const marks = (main.pages.value?.categories.length ?? 0) + (foot?.pages.value?.categories.length ?? 0);
   return (
-    <nav class="rail" aria-label="Menu" data-collapsed={collapsed ? "" : undefined} style={{ "--marks": String(marks) }}>
+    <nav class="rail" aria-label="Menu" data-collapsed={collapsed ? "" : undefined} ref={here}>
       <div class="rail__head">
         <p class="wordmark" title={main.info.name}>
           {collapsed ? <span aria-hidden="true">{main.info.name.slice(0, 1)}</span> : main.info.name}

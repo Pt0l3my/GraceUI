@@ -126,6 +126,15 @@ export function Power() {
   );
 }
 
+/** A switch's state in words, drawn before it (D480); the switch itself says it to a screen reader. */
+export function SwitchWord({ on, words }: { on: boolean; words?: string }) {
+  return (
+    <span class={on ? "switch__word switch__word--on" : "switch__word switch__word--off"} aria-hidden="true">
+      {words ?? (on ? "On" : "Off")}
+    </span>
+  );
+}
+
 /** A category's line icon (§3.8, D277), from tokens/icons.toml as the game draws it: segments with round ends, and
  * rings; nothing for a name the set does not have. */
 export function CategoryIcon({ icon }: { icon: string }) {

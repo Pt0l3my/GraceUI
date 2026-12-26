@@ -1373,6 +1373,56 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("every switch says On or Off before it, and its knob is a plain grey while it is off (D480)", async () => {
+    const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
+    try {
+      // What a switch looks like in `part`: its words, whether they stand before it on its line, and its knob's colour.
+      const look = async (part: string) => {
+        await page.waitForTimeout(300);  // its colours have come
+        return page.locator(part).evaluate((e) => {
+          const word = e.querySelector(".switch__word")!;
+          const track = e.querySelector(".switch")!;
+          const [w, t] = [word.getBoundingClientRect(), track.getBoundingClientRect()];
+          return { says: word.textContent, before: w.right <= t.left && w.top < t.bottom && w.bottom > t.top,
+                   knob: getComputedStyle(track.querySelector(".switch__knob")!).backgroundColor };
+        });
+      };
+      const off = { says: "Off", before: true, knob: "rgb(118, 118, 118)" };
+      const on = { ...off, says: "On", knob: "rgb(21, 18, 12)" };
+      await openFromRail(page, "lanterns", "demo.behaviour");
+      const lit = "[data-row='setting:lantern.enabled']";
+      assert.deepEqual(await look(lit), on);
+      await page.locator(`${lit} [role=switch]`).click();
+      await page.locator(`${lit} [role=switch][aria-checked='false']`).waitFor();
+      assert.deepEqual(await look(lit), off);
+      // A page's header switch, and the top bar's Quick switches.
+      await openFromRail(page, "lanterns", "demo.overview");
+      await page.locator("[data-action='hush'][aria-checked='false']").waitFor();
+      assert.deepEqual(await look("[data-action='hush']"), off);
+      await page.locator("[data-action='hush']").click();
+      await page.locator("[data-action='hush'][aria-checked='true']").waitFor();
+      assert.deepEqual(await look("[data-action='hush']"), on);
+      await page.locator(".quick .topbar__control").click();
+      await page.locator("#quick-switches").waitFor();
+      assert.deepEqual(await look(".quick__row:nth-child(1)"), off);
+      assert.deepEqual(await look(".quick__row:nth-child(3)"), on);
+      await page.keyboard.press("Escape");
+      // And an editor's, on its field's own line.
+      await openFromRail(page, "records", "demo.lamps");
+      await page.getByRole("tab", { name: "Your notes" }).click();
+      const field = page.locator(".editor__field:has([role=switch])").first();
+      await field.waitFor();
+      const is = await field.locator("[role=switch]").getAttribute("aria-checked");
+      assert.deepEqual(await look(".editor__field:has([role=switch])"), is === "true" ? on : off);
+      assert.ok(await field.evaluate((e) => {
+        const [words, wrap] = [".editor__words", ".switch-wrap"].map((c) => e.querySelector(c)!.getBoundingClientRect());
+        return wrap!.left >= words!.right && wrap!.top < words!.bottom;
+      }), "beside its label");
+    } finally {
+      await close();
+    }
+  });
+
   test("a press on a control below a row whose help is open lands on it, though the help closes with the press (D428)",
        async () => {
     const { page, close } = await fresh(undefined, { width: 1440, height: 900 });
@@ -4789,6 +4839,37 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok(two.some((c) => c.lines >= 2), JSON.stringify(two));
       assert.ok(two.every((c) => c.over >= 3.5 && c.under >= 3.5), JSON.stringify(two));
       assert.ok(one.every((c) => c.lines === 1 && c.row === 36), JSON.stringify(one));  // compact rows' least height
+    } finally {
+      await close();
+    }
+  });
+
+  test("a table's narrow last column stays beside long words, and their lines stand under each other beside a dot (D479)",
+       async () => {
+    const demo = space("demo");
+    const topics = structuredClone(demo.topics) as { [topic: string]: JsonObject };
+    const words = "I had a sister once who could name every light along this shore, and she never once got them in the " +
+      "wrong order. If you look for the north stair, it went into the sea.";
+    topics["lantern.keepers"] = {
+      columns: [{ id: "words", label: "What is said", dot: "dot", tag: "mark" }, { id: "length", label: "Length", numeric: true }],
+      rows: [{ id: "a", words, length: "9.4 s", dot: "gold", mark: "In use" }, { id: "b", words: `Hm. ${words}`, length: "10.1 s" }],
+    };
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }], { width: 860, height: 900 });
+    try {
+      await openFromRail(page, "lanterns", "demo.keepers");
+      const table = page.locator("main .table").first();
+      await table.locator("tbody tr").nth(1).waitFor();
+      await page.waitForTimeout(200);
+      assert.deepEqual(await table.locator("thead th:not(.table__actions)").allTextContents(), ["What is said", "Length"]);
+      assert.equal(await table.locator(".table__mark").count(), 0);
+      const lefts = await table.locator("tbody tr").evaluateAll((rows) => rows.map((row) => {
+        const cell = row.querySelector("td")!;
+        const text = [...cell.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").length > 20)!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return [...new Set([...range.getClientRects()].map((r) => Math.round(r.left)))];
+      }));
+      assert.ok(lefts.every((l) => l.length === 1) && lefts[0]![0] === lefts[1]![0], JSON.stringify(lefts));
     } finally {
       await close();
     }

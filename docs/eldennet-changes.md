@@ -3674,7 +3674,7 @@ ABI and protocol as in §204; nothing to change in your code.
 - **A stress test for your pages** (D476): `GRACE_FUZZ_SPACE=<your space's folder> grace_pages_fuzz` plays random
   sessions over them, as BUILD.md says. 5,007 sessions over your pages at wip/b28 found nothing wrong.
 
-## 211. The narrow rail with many categories (2026-12-25, D477; 0.2.176)
+## 211. The narrow rail, long words, and switches that say On or Off (2026-12-25, D477 to D481; 0.2.176)
 
 ABI and protocol as in §204; nothing to change in your code.
 
@@ -3685,3 +3685,9 @@ ABI and protocol as in §204; nothing to change in your code.
   sideways on a narrow phone: it breaks where the line ends.
 - **Table rows of two lines have room** over and under their words in the browser, and a time such as "41 h 12 min"
   stays on one line (D478). Your Events in half a screen, beside the game, showed both.
+- **Long words take the room there is** (D479): in a table of one long column and short ones beside it, such as Voice
+  samples, the long one is no longer held to a third in game, and the short last one stays in sight in the browser.
+- **Every switch says On or Off before it, and its knob is grey while it is off** (D480), at the owner's wish, in both
+  views. Your pages need nothing for it. A help line that only says whether a switch is on can go.
+- **A click made while typing is not lost** (D481): the words are sent, as before, and the switch or button clicked on
+  does its work with the same click. You may therefore get two commands in one frame, `settings.set` first.

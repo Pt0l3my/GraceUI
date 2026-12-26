@@ -200,6 +200,20 @@ struct Cursor {
     item.rect = r;
     out.items.push_back(item);
   }
+  // A switch in `r`: gold with its knob at the right while it is on; dark, its knob a plain grey at the left, while it is
+  // off (D480).
+  void toggle(Rect r, bool on, float scale, std::uint8_t alpha = 255) {
+    if (on) {
+      fill(r, Colour::gold, r.h / 2, alpha);
+    } else {
+      fill(r, Colour::ground_well, r.h / 2, alpha);
+      stroke(r, Colour::edge, std::round(tokens::kGrace.size.edge_width * scale), r.h / 2, alpha);
+    }
+    const float knob = std::round(16 * scale);
+    const float in = std::round(3 * scale);
+    circle(Rect{on ? r.right() - knob - in : r.x + in, r.y + std::round((r.h - knob) / 2), knob, knob},
+           on ? Colour::on_gold : Colour::switch_off, alpha);
+  }
   // A sprite of the shared atlas (D313) about (x, y), drawn for `extent` (a disc's radius, or half an icon's side)
   // as it was baked for its own: the same proportions at any scale.
   void sprite(const MapSpriteUv& s, std::uint64_t texture, float x, float y, float extent, Colour c,
@@ -4249,8 +4263,9 @@ Action PageView::pointer_body(const Pointer& in) {
       const bool slider = typed_into != nullptr && numeric(typed_into->type);
       Action left = edit_.kind == EditKind::search ? edit(EditInput{EditKey::tab}) : finish_edit(keep, 0);
       if (left.kind == Action::Kind::command || slider) {
-        // The edit's command, or a slider's typed entry ended (D266): the click did only that. (The hits it would
-        // test were laid out around the field, the track shorter for it.)
+        // The edit's command, or a slider's typed entry ended (D266). The hits the press would test were laid out around
+        // the field, the track shorter for it: so it is given again once the page is laid out without it (D481).
+        press_left_ = in;
         return left;
       }
       hit = hit_at(in.x, in.y);
@@ -5259,6 +5274,7 @@ Action PageView::pointer(const Pointer& in) {
   if (in.kind == Pointer::Kind::wheel) {
     map_focus_pending_ = false;  // the player reads on: the page stays where they scroll it
   }
+  press_left_.reset();
   if (in.kind == Pointer::Kind::press) {
     master_focus_pending_ = false;
     map_focus_pending_ = false;
@@ -7748,6 +7764,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     map_frames_.clear();  // where each map is drawn, as this layout draws it (D303)
     graph_faces_drawn_ = 0;
     Cursor c{out, fonts, s};
+    // A switch's state in words, before it (D480): its room is the longer word's, so that nothing beside it moves as it
+    // turns.
+    const float state_w = std::ceil(std::max(c.width("On", TypeRole::ui_sm), c.width("Off", TypeRole::ui_sm)));
+    const auto state_word = [&c, s, state_w](const Rect& control, bool on, std::uint8_t alpha) {
+      const std::string_view word = on ? "On" : "Off";
+      const float right = control.x - std::round(12 * s);
+      c.text(word, TypeRole::ui_sm, right - c.width(word, TypeRole::ui_sm),
+             control.y + std::round((control.h - line_height(TypeRole::ui_sm, s)) / 2), state_w + 1,
+             on ? Colour::ink_hi : Colour::ink_mute, alpha);
+    };
     // Words wrapped to `w`, drawn from (x, y) a line under another; the height they took (D260, D261). A wrapped
     // line keeps the space it broke at; an empty text takes none.
     const auto draw_wrapped = [&c, s](std::string_view words, TypeRole role, float x, float y, float w, Colour ink,
@@ -8539,7 +8565,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         const std::string words = asking ? "Press again to confirm"
                                   : on   ? act.label
                                          : act.label + "  \u00B7  Not known yet";
-        const float knob_w = on ? std::round(40 * s) + std::round(12 * s) : 0.0f;
+        const float knob_w = on ? std::round(40 * s) + 2 * std::round(12 * s) + state_w : 0.0f;
         if (asking) {
           action_asks = *act.confirm;
         }
@@ -8555,19 +8581,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), r);
         c.text(words, TypeRole::ui, button.x + std::round(16 * s),
                button.y + std::round((button.h - line_height(TypeRole::ui, s)) / 2), w, on ? Colour::ink_hi : Colour::ink_mute);
-        if (on) {
+        if (on) {  // its state in words between the two (D480)
           const Rect control{button.right() - std::round(16 * s) - std::round(40 * s),
                              button.y + std::round((button.h - 22 * s) / 2), std::round(40 * s), std::round(22 * s)};
-          if (*on) {
-            c.fill(control, Colour::gold, control.h / 2);
-          } else {
-            c.fill(control, Colour::ground_well, control.h / 2);
-            c.stroke(control, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), control.h / 2);
-          }
-          const float knob = std::round(16 * s);
-          c.circle(Rect{*on ? control.right() - knob - std::round(3 * s) : control.x + std::round(3 * s),
-                        control.y + std::round((control.h - knob) / 2), knob, knob},
-                   *on ? Colour::on_gold : Colour::ink_mute);
+          c.toggle(control, *on, s);
+          state_word(control, *on, 255);
         }
         if (page_focus(FocusKind::action, act.id)) {
           c.focused(button);
@@ -10997,16 +11015,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                     const float word_w = c.width(state, TypeRole::ui_sm);
                     c.text(state, TypeRole::ui_sm, control.x - std::round(12 * s) - word_w,
                            y + std::round((row_h - line_height(TypeRole::ui_sm, s)) / 2), word_w + 1, Colour::ink_body);
-                    if (included) {
-                      c.fill(control, Colour::gold, control.h / 2);
-                    } else {
-                      c.fill(control, Colour::ground_well, control.h / 2);
-                      c.stroke(control, Colour::edge, edge_w, control.h / 2);
-                    }
-                    const float knob = std::round(16 * s);
-                    c.circle(Rect{included ? control.right() - knob - std::round(3 * s) : control.x + std::round(3 * s),
-                                  control.y + std::round((control.h - knob) / 2), knob, knob},
-                             included ? Colour::on_gold : Colour::ink_mute);
+                    c.toggle(control, included, s);
                     hit(head, Scope::page, focus_index(FocusKind::part, fid), control);
                     if (page_focus(FocusKind::part, fid)) {
                       c.focused(control);
@@ -11519,8 +11528,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const float third = table_w / 3;
             const float free_w = table_w - widest_controls;  // what the columns share
             const float column_min = std::round(size::table_column_min * s);
-            const float first_need =
-                text_columns.empty() ? third : std::min(third, needed(0) + std::round(20 * s));  // with a drawer's mark
+            const float first_whole = text_columns.empty() ? third : needed(0) + std::round(20 * s);  // with a drawer's mark
+            const float first_need = std::min(third, first_whole);
             std::vector<float> needs;  // each other column's
             const auto measure_needs = [&] {
               needs.clear();
@@ -11563,13 +11572,23 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 drawers_moved = true;
               }
             }
-            const float first_w = needs.empty() ? third : first_width();
+            // And more than the third where its own words are longer (D479): all that the others, each a readable slot at
+            // the least, do not need, up to those words' width. Which columns stay is settled by now, without it.
+            const float slot_least = std::round(64 * s);
+            const float first_w = [&] {
+              if (needs.empty()) {
+                return third;
+              }
+              const float n = static_cast<float>(needs.size());
+              const float others = std::max(std::accumulate(needs.begin(), needs.end(), 0.0f), (slot_least + 1) * n);
+              return std::max(first_width(), std::min(std::floor(first_whole), std::floor(free_w - others)));
+            }();
             const float slots_x = table_x + first_w;
             const float slots_w = free_w - first_w;
             const float lead_w = drawer_columns.empty() && !block.row_detail ? 0.0f : std::round(20 * s);
             const std::size_t slot_count = text_columns.size() > 1 ? text_columns.size() - 1 : 0;
             const float even_w = slot_count > 0 ? std::floor(slots_w / static_cast<float>(slot_count)) : 0.0f;
-            const bool slotted = slot_count > 0 && even_w >= std::round(64 * s);
+            const bool slotted = slot_count > 0 && even_w >= slot_least;
             // Each slot as wide as its column needs, where the room allows (D262): a narrow column takes what it needs, the
             // wider ones share what is left, and room to spare goes to all alike. The slots follow the rows held, so a
             // live table's may widen as a wider value comes.
@@ -11889,16 +11908,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 const float word_w = c.width(words, TypeRole::ui_sm);
                 c.text(words, TypeRole::ui_sm, control.x - std::round(12 * s) - word_w,
                        y + std::round((table_row_h - line_height(TypeRole::ui_sm, s)) / 2), word_w + 1, Colour::ink_body);
-                if (on) {
-                  c.fill(control, Colour::gold, control.h / 2);
-                } else {
-                  c.fill(control, Colour::ground_well, control.h / 2);
-                  c.stroke(control, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), control.h / 2);
-                }
-                const float knob = std::round(16 * s);
-                c.circle(Rect{on ? control.right() - knob - std::round(3 * s) : control.x + std::round(3 * s),
-                              control.y + std::round((control.h - knob) / 2), knob, knob},
-                         on ? Colour::on_gold : Colour::ink_mute);
+                c.toggle(control, on, s);
                 hit(row, Scope::page, focus_index(FocusKind::cell, cell_id), control);
                 if (page_focus(FocusKind::cell, cell_id)) {
                   c.focused(control);
@@ -12098,7 +12108,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             return !shortcut || page.flow ? std::string()
                                           : "Lives in " + (home != pages_->pages.end() ? home->name : std::string());
           };
-          const float switch_w = std::round(40 * s);
+          const float switch_w = std::round(40 * s) + std::round(12 * s) + state_w;  // its state in words before it (D480)
           float beside_label = 0;
           float lead_label = 0;
           float pick_label = 0;  // the same of two pickers
@@ -12198,7 +12208,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             }
             // Segments take the room of their words, in a row that has it beside its own (D421); every other control its
             // column.
-            float own_w = st.type == SettingType::bool_ && st.availability != "later" && !shortcut ? switch_w : control_w;
+            // A switch's state is left out only where its own name needs that room to stay whole (D480).
+            const bool says_state = c.width(label, TypeRole::ui) + std::round(24 * s) + switch_w <= row_w;
+            float own_w = st.type != SettingType::bool_ || st.availability == "later" || shortcut ? control_w
+                          : says_state                                                             ? switch_w
+                                                                                                   : std::round(40 * s);
             if (!segments.empty()) {
               float words_w = 0;
               for (const float need : segment_need) {
@@ -12290,16 +12304,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const bool on = v.is_boolean() && v.get<bool>();
               control = Rect{col.right() - std::round(40 * s), y + std::round((row_h - 22 * s) / 2), std::round(40 * s),
                              std::round(22 * s)};
-              if (on) {
-                c.fill(control, Colour::gold, control.h / 2, alpha);
-              } else {
-                c.fill(control, Colour::ground_well, control.h / 2, alpha);
-                c.stroke(control, Colour::edge, edge, control.h / 2, alpha);
+              c.toggle(control, on, s, alpha);
+              if (says_state || shortcut) {
+                state_word(control, on, alpha);
               }
-              const float knob = std::round(16 * s);
-              c.circle(Rect{on ? control.right() - knob - std::round(3 * s) : control.x + std::round(3 * s),
-                            control.y + std::round((control.h - knob) / 2), knob, knob},
-                       on ? Colour::on_gold : Colour::ink_mute, alpha);
             } else if (numeric(st.type)) {
               // Inside its column by a margin on each side, so that neither the value nor the knob at either end
               // meets the focus outline drawn around the column.
@@ -12925,19 +12933,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                Colour::ink_faint);
         const float mid = row.y + rh / 2;
         if (is_switch && known) {
-          const float edge_w = std::round(tokens::kGrace.size.edge_width * s);
           const Rect control{row.right() - pad - std::round(40 * s), mid - std::round(11 * s), std::round(40 * s),
                              std::round(22 * s)};
-          if (on) {
-            c.fill(control, Colour::gold, control.h / 2);
-          } else {
-            c.fill(control, Colour::ground_well, control.h / 2);
-            c.stroke(control, Colour::edge, edge_w, control.h / 2);
-          }
-          const float knob = std::round(16 * s);
-          c.circle(Rect{on ? control.right() - knob - std::round(3 * s) : control.x + std::round(3 * s),
-                        control.y + std::round((control.h - knob) / 2), knob, knob},
-                   on ? Colour::on_gold : Colour::ink_mute);
+          c.toggle(control, on, s);
+          state_word(control, on, 255);
         } else {
           const std::string shown = is_switch ? std::string("Not known yet") : words;
           const float w = c.width(shown, TypeRole::ui_sm);

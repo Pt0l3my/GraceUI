@@ -47,12 +47,14 @@ line    rule          162, 589 1040x1    clip1
 text    ink.hi        162, 609  146x33   clip1 glyphs 12 "Reduce motion"
 fill    ground.well  1142, 609   60x33   r16 clip1
 stroke  edge         1142, 609   60x33   r16 w2 clip1
-circle  ink.mute     1147, 614   24x24   clip1
+circle  switch.off   1147, 614   24x24   clip1
+text    ink.mute     1094, 611   30x30   clip1 glyphs 3 "Off"
 line    rule          162, 661 1040x1    clip1
 text    ink.hi        162, 681  112x33   clip1 glyphs 9 "Plain text"
 fill    ground.well  1142, 681   60x33   r16 clip1
 stroke  edge         1142, 681   60x33   r16 w2 clip1
-circle  ink.mute     1147, 686   24x24   clip1
+circle  switch.off   1147, 686   24x24   clip1
+text    ink.mute     1094, 683   30x30   clip1 glyphs 3 "Off"
 line    rule          162, 733 1040x1    clip1
 text    ink.hi        162, 753  112x33   clip1 glyphs 9 "Table rows"
 stroke  edge          782, 747  420x45   r3 w2 clip1
@@ -110,7 +112,8 @@ line    rule          162,1492 1040x1    clip1
 text    ink.hi        162,1512  124x33   clip1 glyphs 10 "Pad pointer"
 fill    ground.well  1142,1512   60x33   r16 clip1
 stroke  edge         1142,1512   60x33   r16 w2 clip1
-circle  ink.mute     1147,1517   24x24   clip1
+circle  switch.off   1147,1517   24x24   clip1
+text    ink.mute     1094,1514   30x30   clip1 glyphs 3 "Off"
 fill    ground.2      132,1606 1100x225  r6 clip1
 stroke  rule          132,1606 1100x225  r6 w2 clip1
 text    gold          162,1630   81x24   clip1 glyphs 7 "Related"

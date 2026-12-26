@@ -11634,6 +11634,31 @@ void run_typing(const std::wstring& dll) {
         copied == L"The north keeper Orla" ? "the field's" : "NOT THE FIELD'S", pasted ? "one paragraph" : "NOTHING",
         paste_sent.is_object() ? paste_sent.dump().c_str() : "NOTHING");
 
+  // A click on another control while the field is typed in: the words are sent, and the click does what it was made on
+  // (D481), here opening the secret's own field; Escape leaves that.
+  const std::string keeper_state = R"({"v":1,"t":"state","space":"demo","topic":"settings","rev":4,"body":{"values":{"lantern.keeper":"Lantern warden","lantern.oil_token":""}}})";
+  table->publish(mod, keeper_state.data(), keeper_state.size());
+  until_shows(game, grace, "Lantern warden");
+  press(window, VK_RETURN, 0x1C);
+  until_shows(game, grace, "Enter  Save    Esc  Cancel");
+  post_text(window, L" too");
+  until_shows(game, grace, "Lantern warden too");
+  const MenuBounds oil = menu_bounds(grace, "setting:lantern.oil_token");
+  const float oil_x = oil.control[0] + oil.control[2] / 2;
+  const float oil_y = oil.control[1] + oil.control[3] / 2;
+  post_mouse(window, WM_MOUSEMOVE, oil_x, oil_y);
+  post_mouse(window, WM_LBUTTONDOWN, oil_x, oil_y, MK_LBUTTON);
+  post_mouse(window, WM_LBUTTONUP, oil_x, oil_y);
+  const Json click_sent = take_command(game, table, mod);
+  menu = menu_after(game, grace, menu.lists);
+  const bool acted = std::string_view(menu.focused) == "setting:lantern.oil_token" &&
+                     until_shows(game, grace, "Enter  Set    Esc  Cancel");
+  check(oil.found && click_sent.is_object() && click_sent["args"]["value"] == "Lantern warden too" && acted,
+        "typing: a click elsewhere", "sent %s; and the click opened the control it was made on %s (focus %s)",
+        click_sent.is_object() ? click_sent.dump().c_str() : "NOTHING", acted ? "yes" : "NO", menu.focused);
+  press(window, VK_ESCAPE, kScanEscape);
+  menu = menu_after(game, grace, menu.lists);
+
   // 4. A secret: masked, no glyph of it laid out; sent once; shown as Set when the mod says so.
   const bool on_token = down_to(game, grace, window, "setting:lantern.oil_token");
   const bool missing = grace.menu_shows("Missing") != 0;  // the control, and the help line's default
