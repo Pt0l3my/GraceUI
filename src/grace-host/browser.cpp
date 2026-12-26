@@ -26,9 +26,12 @@ constexpr INT_PTR kShellExecuteFailed = 32;   // ShellExecuteW's answer is above
 
 constinit std::atomic<bool> g_opening{false};
 
-FARPROC windows_own(const wchar_t* dll, const char* name) noexcept {
+// A function of one of Windows's own DLLs, or null; as an address without a type, which its caller gives it.
+void* windows_own(const wchar_t* dll, const char* name) noexcept {
   const HMODULE module = LoadLibraryExW(dll, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-  return module != nullptr ? GetProcAddress(module, name) : nullptr;
+  // SAFETY: GetProcAddress's answer is a function's address in this process, as an address is on Windows; never called
+  // as it is.
+  return module != nullptr ? reinterpret_cast<void*>(GetProcAddress(module, name)) : nullptr;
 }
 
 DWORD WINAPI open_main(LPVOID) noexcept {
