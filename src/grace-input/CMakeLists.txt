@@ -25,6 +25,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/holder_mail_tests.cpp
     tests/hotkeys_tests.cpp
     tests/messages_tests.cpp
+    tests/mouse_words_tests.cpp
     tests/queue_tests.cpp)
   target_link_libraries(grace_input_tests PRIVATE grace_input gu_doctest)
   if(NOT WIN32)

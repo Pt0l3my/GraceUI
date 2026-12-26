@@ -1100,6 +1100,23 @@ class PageView {
   bool master_follow_ = true;
   bool master_over_ = false;
   Rect master_frame_{};
+  // The scroll bars (D495): a list page's list's and the page's, at their right edges, as last laid out. A press on the
+  // thumb holds it where it was taken, one beside it brings its middle there, and the mouse moves it until its button is
+  // let go. A bar of no height is not there.
+  struct ScrollBar {
+    Rect lane;        // where a press is the bar's: wider than what is drawn
+    float top = 0;    // where its thumb runs
+    float run = 0;    // ... and how far down it can go
+    float thumb = 0;  // the thumb's height
+    float most = 0;   // the scroll at the end of the run
+  };
+  enum class Held : std::uint8_t { none, page, master };
+  ScrollBar page_bar_{};
+  ScrollBar master_bar_{};
+  Held held_bar_ = Held::none;
+  float held_at_ = 0;  // the pointer's place down the thumb
+  bool take_bar(const Pointer& in);
+  void move_bar(float y);
   float detail_offset_ = 0;
   // Where the page's stops are down it, from its top, in the last layout, for ↑ ↓ to read past what has none (D383); its
   // room on the display, and the furthest it scrolls.

@@ -459,9 +459,13 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
     case WM_MOUSEHWHEEL: {
       const Decision decision = rules.mouse_motion();
       if (decision.to_holder) {
-        const auto delta = static_cast<std::int16_t>((wparam >> 16) & 0xFFFFu);
-        push_mouse(HolderEvent::Type::wheel, 0, false, message == WM_MOUSEWHEEL ? delta : 0,
-                   message == WM_MOUSEHWHEEL ? delta : 0);
+        const bool side = message == WM_MOUSEHWHEEL;
+        const std::int32_t delta =  // less what the mouse's own word has given already (D496)
+            input::window_mouse({side ? grace::input::MouseWord::kSideWheel : grace::input::MouseWord::kWheel,
+                                 static_cast<std::int16_t>((wparam >> 16) & 0xFFFFu)}).amount;
+        if (delta != 0) {
+          push_mouse(HolderEvent::Type::wheel, 0, false, side ? 0 : delta, side ? delta : 0);
+        }
       }
       out.route = decision.route;
       out.device = grace::input::want_mouse;
@@ -476,7 +480,10 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       const bool down = message != WM_LBUTTONUP && message != WM_RBUTTONUP && message != WM_MBUTTONUP &&
                         message != WM_XBUTTONUP;
       const Decision decision = rules.mouse_button(static_cast<unsigned>(button), down);
-      if (decision.to_holder) {
+      const auto named = static_cast<unsigned>(button);
+      if (decision.to_holder &&
+          input::window_mouse({down ? grace::input::MouseWord::down(named) : grace::input::MouseWord::up(named), 1})
+                  .amount != 0) {  // not the mouse's own word given already (D496)
         push_mouse(HolderEvent::Type::mouse_button, static_cast<std::uint8_t>(button), down, 0, 0);
       }
       out.route = decision.route;
@@ -510,6 +517,7 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
           // SAFETY: as above; the input is copied into ours, at most sizeof raw bytes.
           if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, &raw, &raw_size, sizeof header) !=
               static_cast<UINT>(-1)) {
+            input::raw_mouse(raw.data.mouse.usButtonFlags, static_cast<std::int16_t>(raw.data.mouse.usButtonData));
             if ((raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
               input::relative_motion(input::MotionSource::raw_input, raw.data.mouse.lLastX, raw.data.mouse.lLastY);
             } else {
@@ -694,6 +702,7 @@ void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) n
         // `size` bytes DIMOUSESTATE2 shares.
         std::memcpy(&mouse, data, size);
         input::relative_motion(input::MotionSource::direct_input, mouse.lX, mouse.lY);  // before it is blanked (D232)
+        input::direct_mouse(mouse.rgbButtons, mouse.lZ);  // likewise (D496)
         grace::input::MouseState view;
         view.x = mouse.lX;
         view.y = mouse.lY;

@@ -4233,6 +4233,42 @@ Action PageView::slide(float x) {
   return set(*s, now);
 }
 
+// A press on a scroll bar (D495): its own, whatever lies under it, and neither the focus nor an open field is touched, as
+// with the wheel.
+bool PageView::take_bar(const Pointer& in) {
+  if (in.button != 0) {
+    return false;
+  }
+  for (const Held which : {Held::master, Held::page}) {
+    const ScrollBar& bar = which == Held::master ? master_bar_ : page_bar_;
+    if (bar.lane.h <= 0 || in.x < bar.lane.x || in.x >= bar.lane.right() || in.y < bar.lane.y ||
+        in.y >= bar.lane.bottom()) {
+      continue;
+    }
+    held_bar_ = which;
+    const float thumb = bar.top + (which == Held::master ? master_scroll_ : scroll_) / bar.most * bar.run;
+    held_at_ = in.y >= thumb && in.y < thumb + bar.thumb ? in.y - thumb : bar.thumb / 2;
+    move_bar(in.y);
+    return true;
+  }
+  return false;
+}
+
+void PageView::move_bar(float y) {
+  const ScrollBar& bar = held_bar_ == Held::master ? master_bar_ : page_bar_;
+  if (bar.lane.h <= 0 || bar.run <= 0) {
+    return;  // what it scrolls has become short enough to see whole
+  }
+  const float to = std::round(std::clamp((y - held_at_ - bar.top) / bar.run, 0.0f, 1.0f) * bar.most);
+  if (held_bar_ == Held::master) {
+    master_scroll_ = to;
+    master_follow_ = false;
+  } else {
+    scroll_ = to;
+    follow_ = false;
+  }
+}
+
 Action PageView::pointer_body(const Pointer& in) {
   pointer_x_ = in.x;
   pointer_y_ = in.y;
@@ -4255,6 +4291,7 @@ Action PageView::pointer_body(const Pointer& in) {
     case Pointer::Kind::leave:
     case Pointer::Kind::release:
       drag_.clear();
+      held_bar_ = Held::none;
       return {};
     case Pointer::Kind::wheel:
       if (master_over_ && in.x >= master_frame_.x && in.x < master_frame_.right() && in.y >= master_frame_.y &&
@@ -4268,11 +4305,19 @@ Action PageView::pointer_body(const Pointer& in) {
       follow_ = false;
       return {};
     case Pointer::Kind::move:
+      if (held_bar_ != Held::none) {
+        move_bar(in.y);
+        return {};
+      }
       return drag_.empty() ? Action{} : slide(in.x);
     case Pointer::Kind::press:
       break;
   }
   drag_.clear();
+  held_bar_ = Held::none;
+  if (take_bar(in)) {
+    return {};
+  }
   const Hit* hit = hit_at(in.x, in.y);
   if (editing()) {
     const Rect& box = edit_box_;
@@ -7934,6 +7979,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     pinned_stop_ = kNone;
     Rect pinned_line{};  // where that stop's line is drawn again (D407)
     master_over_ = false;
+    master_bar_ = {};
     caret_rect_ = {};
     edit_box_ = {};
     edit_stops_.clear();
@@ -7986,7 +8032,23 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const auto inside = [&](const Rect& r) {
         return pointer_x_ >= r.x && pointer_x_ < r.right() && pointer_y_ >= r.y && pointer_y_ < r.bottom();
       };
-      return pointer_in_ && drag_.empty() && inside(reach_of(rect, least)) && inside(clip);
+      return pointer_in_ && drag_.empty() && held_bar_ == Held::none && inside(reach_of(rect, least)) && inside(clip);
+    };
+    // A scroll bar's thumb (D495): thin and still at rest (invariant 14), wider and brighter under the pointer or held.
+    // Its lane is the bar's to press, and a finger's width.
+    const auto draw_scroll = [&](ScrollBar& bar, Held which, const Rect& lane, float top, float room, float seen, float whole,
+                              float scrolled) {
+      bar.lane = lane;
+      bar.thumb = std::max(std::round(24 * s), std::round(room * seen / whole));
+      bar.top = top;
+      bar.run = room - bar.thumb;
+      bar.most = whole - seen;
+      const bool over = held_bar_ == which || (held_bar_ == Held::none && drag_.empty() && pointer_in_ &&
+                                               pointer_x_ >= lane.x && pointer_x_ < lane.right() && pointer_y_ >= lane.y &&
+                                               pointer_y_ < lane.bottom());
+      const float thick = std::round((over ? 7 : 3) * s);
+      c.fill(Rect{lane.right() - std::round(3 * s) - thick, std::round(top + bar.run * scrolled / bar.most), thick, bar.thumb},
+             over ? Colour::gold : Colour::edge, thick / 2);
     };
     const auto focus_index = [&](FocusKind kind, std::string_view id) {
       for (std::size_t i = 0; i < focus_.size(); ++i) {
@@ -8984,13 +9046,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         my += draw_paging(*paged, master_name(*m), false, x0 + mpad, my, mw - 2 * mpad);  // Show more (D254)
       }
       if (master_over_) {
-        // Where the frame is in the list: a thumb at its right edge, still (invariant 14).
-        const float track = view_h - std::round(8 * s);
-        const float thumb = std::max(std::round(24 * s), std::round(track * view_h / rows_h));
-        const float along = (track - thumb) * master_scroll_ / (rows_h - view_h);
-        const float thick = std::round(3 * s);
-        c.fill(Rect{x0 + mw - std::round(3 * s) - thick, rows_y + std::round(4 * s + along), thick, thumb},
-               Colour::edge, thick / 2);
+        // Where the frame is in the list, at its right edge.
+        const float lane = std::round(16 * s);
+        draw_scroll(master_bar_, Held::master, Rect{x0 + mw - lane, rows_y, lane, view_h}, rows_y + std::round(4 * s),
+                 view_h - std::round(8 * s), view_h, rows_h, master_scroll_);
         c.clip = 1;
         my = rows_y + view_h - tail;
       }
@@ -12719,6 +12778,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     }
     y = std::max(y, master_bottom);
     const float content_bottom = y + scroll_;
+    // Where the page is, at the page area's right edge: from its length as the scroll is bound by it, below.
+    if (const float most = std::round(content_bottom - page_area.bottom() + std::round(24 * s)); most > 0) {
+      const float lane = std::round(16 * s);
+      c.clip = 1;
+      draw_scroll(page_bar_, Held::page, Rect{page_area.right() - lane, page_area.y, lane, page_area.h},
+               page_area.y + std::round(4 * s), page_area.h - std::round(8 * s), page_area.h, page_area.h + most,
+               std::min(scroll_, most));
+    } else {
+      page_bar_ = {};
+    }
 
     // ---- The key hints for the focused control, and the focus ring.
     out.body_end = static_cast<std::uint32_t>(out.items.size());

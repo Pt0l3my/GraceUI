@@ -13,6 +13,7 @@
 #include "grace/abi/spin.h"
 #include "grace/abi/world.h"
 #include "grace/input/cursor.h"
+#include "grace/input/mouse_words.h"
 #include "grace/input/queue.h"
 #include "hooks.h"
 #include "imgui.h"
@@ -147,6 +148,13 @@ constinit std::atomic<std::int32_t> g_look_x{0};
 constinit std::atomic<std::int32_t> g_look_y{0};
 constinit grace::abi::SpinLock g_echo_lock;
 constinit grace::input::CursorEcho g_echo{};
+// The wheel and the buttons as the game's window and the mouse itself give them (D496): the window's thread, the thread
+// that reads DirectInput and the present thread, one at a time, for the holder of g_words_holder.
+constinit grace::abi::SpinLock g_words_lock;
+constinit grace::input::MouseWords g_words{};
+constinit std::uint32_t g_words_holder = 0;
+constinit std::uint8_t g_words_down = 0;           // the buttons as DirectInput last had them
+constinit std::atomic<bool> g_words_raw{false};    // raw input has given the mouse's word: DirectInput's is the same one
 
 constexpr std::uint64_t packed(LONG x, LONG y) noexcept {
   return (std::uint64_t{static_cast<std::uint32_t>(x)} << 32) | static_cast<std::uint32_t>(y);
@@ -662,6 +670,101 @@ void relative_motion(MotionSource source, std::int32_t dx, std::int32_t dy) noex
     g_motion_dinput_y.fetch_add(dy, std::memory_order_relaxed);
     g_motion_dinput_at.store(now, std::memory_order_relaxed);
   }
+}
+
+namespace {
+
+// Under g_words_lock: the ledger is this holder's, begun empty with it.
+void words_for(const Holder& holder) noexcept {
+  if (g_words_holder != holder.generation) {
+    g_words_holder = holder.generation;
+    g_words.forget();
+  }
+}
+
+bool mouse_holder(const Holder& holder) noexcept {
+  return holder.phase == Phase::active && holder.takes(grace::input::want_mouse);
+}
+
+// The mouse's own buttons are the hand's; Windows' messages name them as the player has set them (left-handed).
+unsigned named_button(unsigned button) noexcept {
+  return button < 2 && GetSystemMetrics(SM_SWAPBUTTON) != 0 ? 1 - button : button;
+}
+
+}  // namespace
+
+void raw_mouse(std::uint16_t flags, std::int16_t travel) noexcept {
+  g_words_raw.store(true, std::memory_order_relaxed);
+  if (flags == 0) {
+    return;
+  }
+  const Holder holder = g_capture.holder();
+  if (!mouse_holder(holder)) {
+    return;
+  }
+  using grace::input::MouseWord;
+  const std::int64_t now = now_ms();
+  MouseWord words[2 * MouseWord::kButtons + 2];
+  std::size_t count = 0;
+  for (unsigned i = 0; i < MouseWord::kButtons; ++i) {  // RI_MOUSE_LEFT_BUTTON_DOWN, _UP, then each button's pair
+    if ((flags & (1u << (2 * i))) != 0) {
+      words[count++] = MouseWord{MouseWord::down(named_button(i)), 1};
+    }
+    if ((flags & (2u << (2 * i))) != 0) {
+      words[count++] = MouseWord{MouseWord::up(named_button(i)), 1};
+    }
+  }
+  if ((flags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL)) != 0 && travel != 0) {
+    words[count++] = MouseWord{(flags & RI_MOUSE_WHEEL) != 0 ? MouseWord::kWheel : MouseWord::kSideWheel, travel};
+  }
+  g_words_lock.lock();
+  words_for(holder);
+  for (std::size_t i = 0; i < count; ++i) {
+    g_words.mouse(words[i], now);
+  }
+  g_words_lock.unlock();
+}
+
+void direct_mouse(const std::uint8_t (&buttons)[8], std::int32_t travel) noexcept {
+  if (g_words_raw.load(std::memory_order_relaxed)) {
+    return;  // raw input tells the same
+  }
+  using grace::input::MouseWord;
+  std::uint8_t down = 0;
+  for (unsigned i = 0; i < MouseWord::kButtons; ++i) {
+    down = static_cast<std::uint8_t>(down | ((buttons[i] & 0x80u) != 0 ? 1u << i : 0u));
+  }
+  const Holder holder = g_capture.holder();
+  const std::int64_t now = now_ms();
+  g_words_lock.lock();
+  const bool same = g_words_holder == holder.generation;
+  const std::uint8_t changed = same ? static_cast<std::uint8_t>(down ^ g_words_down) : std::uint8_t{0};
+  g_words_down = down;  // a new holder's first read says only what is held already
+  if (mouse_holder(holder)) {
+    words_for(holder);
+    for (unsigned i = 0; changed != 0 && i < MouseWord::kButtons; ++i) {
+      if ((changed & (1u << i)) != 0) {
+        const unsigned button = named_button(i);
+        g_words.mouse(MouseWord{(down & (1u << i)) != 0 ? MouseWord::down(button) : MouseWord::up(button), 1}, now);
+      }
+    }
+    if (travel != 0) {
+      g_words.mouse(MouseWord{MouseWord::kWheel, travel}, now);
+    }
+  }
+  g_words_lock.unlock();
+}
+
+grace::input::MouseWord window_mouse(grace::input::MouseWord word) noexcept {
+  const Holder holder = g_capture.holder();
+  if (!mouse_holder(holder)) {
+    return word;
+  }
+  g_words_lock.lock();
+  words_for(holder);
+  const grace::input::MouseWord rest = g_words.window(word, now_ms());
+  g_words_lock.unlock();
+  return rest;
 }
 
 bool pointer_by_motion() noexcept {
@@ -1613,6 +1716,43 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       if (mail != nullptr && mail->active(motion.generation)) {
         mail->post(mail_of(motion));  // a mod's holder learns its pointer's place as from a window's move (D176)
       }
+    }
+  }
+  // The wheel and the buttons whose messages another window took (D496), at the pointer's place: after its motion.
+  if (holder.takes(grace::input::want_mouse)) {
+    for (int i = 0; i < 16; ++i) {
+      grace::input::MouseWord word;
+      g_words_lock.lock();
+      const bool lost = g_words_holder == holder.generation && g_words.missing(now_ms(), word);
+      g_words_lock.unlock();
+      if (!lost) {
+        break;
+      }
+      static std::atomic<bool> told{false};
+      if (!told.exchange(true, std::memory_order_relaxed)) {
+        log_line("another window takes the game's mouse: its %s taken from the mouse itself (D496)",
+                 word.wheel() ? "wheel is" : "buttons are");
+      }
+      HolderEvent heard;
+      heard.type = word.wheel() ? HolderEvent::Type::wheel : HolderEvent::Type::mouse_button;
+      heard.key = word.wheel() ? std::uint8_t{0} : static_cast<std::uint8_t>(word.button());
+      heard.down = word.pressed() ? 1 : 0;
+      heard.a = word.what == grace::input::MouseWord::kWheel ? word.amount : 0;
+      heard.b = word.what == grace::input::MouseWord::kSideWheel ? word.amount : 0;
+      heard.generation = holder.generation;
+      feed(io, heard, width, height);
+      if (menu_holds(holder)) {
+        to_menu(heard, width, height);
+      }
+      grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire);
+      if (mail != nullptr && mail->active(heard.generation)) {
+        if (const grace::input::Mail posted = mail_of(heard); posted.kind != grace::input::MailKind::none) {
+          mail->post(posted);
+        }
+      }
+#if defined(GRACEUI_TEST_EXPORTS)
+      counters::mouse_words_given.fetch_add(1, std::memory_order_relaxed);
+#endif
     }
   }
   if (menu_holds(holder) && menu::virtual_mouse()) {
