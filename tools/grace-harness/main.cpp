@@ -16918,7 +16918,16 @@ void run_face_edges(const std::wstring& dll) {
   const GraceUiStatus edged_status =
       bold.empty() ? GRACEUI_FAULT : face_of(table, me, bold, 52, GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE, edged_id);
   const GraceUiStatus plain_status = bold.empty() ? GRACEUI_FAULT : face_of(table, me, bold, 26, 0, plain_id);
-  constexpr float kWidth = 1000.0f;
+  // Another mod, with the same lettering in its lighter cut, so that the two can be compared.
+  const Connected light_mod = connect(table, request_for("thin-mod", GRACEUI_VERSION_PACK(0, 2, 181), "Thin mod",
+                                                         "faces panels display"));
+  const GraceUiConsumer other = light_mod.answer.consumer;
+  const std::vector<unsigned char> regular = read_file(folder_of_this_program() + L"fonts\\EBGaramond-Regular.ttf");
+  std::uint32_t thin_id = 0;
+  const GraceUiStatus thin_status =
+      regular.empty() ? GRACEUI_FAULT
+                      : face_of(table, other, regular, 52, GRACEUI_FACE_SCALED | GRACEUI_FACE_EDGE, thin_id);
+  constexpr float kWidth = 850.0f;
   constexpr float kHeight = 520.0f;
   GraceUiPanelDesc desc{};
   desc.size = sizeof desc;
@@ -16930,6 +16939,9 @@ void run_face_edges(const std::wstring& dll) {
   desc.height = kHeight;
   std::uint64_t panel = 0;
   const GraceUiStatus panel_status = table->create_panel(me, &desc, &panel);
+  desc.x += kWidth;
+  std::uint64_t thin_panel = 0;
+  const GraceUiStatus thin_panel_status = table->create_panel(other, &desc, &thin_panel);
   start_host(game, grace);
   for (int i = 0; i < 300 && grace.state().atlas_generation == 0; ++i) {
     frames(game, 1);
@@ -16974,8 +16986,9 @@ void run_face_edges(const std::wstring& dll) {
   const GraceUiTestState state = grace.state();
   check(table->has_cap(GRACEUI_CAP_FACE_EDGES, std::strlen(GRACEUI_CAP_FACE_EDGES)) == 1 && edged_status == GRACEUI_OK &&
             plain_status == GRACEUI_OK && panel_status == GRACEUI_OK && paired && plain_edges == GRACEUI_REFUSED &&
-            no_edges == GRACEUI_REFUSED && state.faces_baked == 3 &&
-            grace.logged("the atlas holds the soft edges of 1 of the mods' faces"),
+            no_edges == GRACEUI_REFUSED && state.faces_baked == 4 && thin_status == GRACEUI_OK &&
+            thin_panel_status == GRACEUI_OK &&
+            grace.logged("the atlas holds the soft edges of 2 of the mods' faces"),
         "face edges: their table",
         "the face %s, one without the flag %s; the edges' table %s: %u glyphs for %u, %u drawn, %s; for the face without "
         "them %s, for no face %s; %u faces counted in an atlas of %ux%u",
@@ -17036,25 +17049,46 @@ void run_face_edges(const std::wstring& dll) {
         "edge's reach %.1f), the largest step from one pixel to the next %d, and %d the other way",
         status_name(alone_status), wall, darkest, dark - end, reach, step, back);
 
-  // 4. Words as they stand over somebody's head, near and far, with the name above them: for the eye.
-  AtlasText words;
-  for (const bool under : {true, false}) {
-    const GraceUiGlyphTable& from = under ? edge : face;
-    float y = 20.0f;
-    for (const float size : {52.0f, 35.0f, 26.0f}) {
-      const float scale = size / face.pixel_height;
-      words.line(from, "BRINE KEEPER", 40.0f, y, scale * 0.72f, under ? black : gold, size * 0.72f * 0.08f);
-      words.line(from, "They say the river took the bridge", 40.0f, y + size * 0.86f, scale, under ? black : ink);
-      words.line(from, "and kept the toll for itself!", 40.0f, y + size * 1.98f, scale, under ? black : ink);
-      y += size * 3.6f;
+  // 4. Words as they stand over somebody's head, near and far, with the name above them, in both cuts and on grounds of
+  // every kind: for the eye.
+  const auto words_in = [&](const GraceUiGlyphTable& letters, const GraceUiGlyphTable& edges) {
+    AtlasText words;
+    for (const bool under : {true, false}) {
+      const GraceUiGlyphTable& from = under ? edges : letters;
+      float y = 20.0f;
+      for (const float size : {52.0f, 35.0f, 26.0f}) {
+        const float scale = size / letters.pixel_height;
+        words.line(from, "BRINE KEEPER", 40.0f, y, scale * 0.72f, under ? black : gold, size * 0.72f * 0.08f);
+        words.line(from, "They say the river took the bridge", 40.0f, y + size * 0.86f, scale, under ? black : ink);
+        words.line(from, "and kept the toll for itself!", 40.0f, y + size * 1.98f, scale, under ? black : ink);
+        y += size * 3.6f;
+      }
     }
-  }
+    return words;
+  };
+  GraceUiGlyphTable thin{};
+  GraceUiGlyphTable thin_edge{};
+  thin.size = thin_edge.size = sizeof thin;
+  const bool thin_there = table->glyph_table(other, thin_id, &thin) == GRACEUI_OK &&
+                          table->glyph_table(other, GRACEUI_FACE_EDGES_OF(thin_id), &thin_edge) == GRACEUI_OK;
+  const AtlasText words = words_in(face, edge);
   const GraceUiStatus words_status = words.submit(table, me, panel, face, kWidth, kHeight);
+  const GraceUiStatus thin_words =
+      thin_there ? words_in(thin, thin_edge).submit(table, other, thin_panel, thin, kWidth, kHeight) : GRACEUI_FAULT;
+  table->show_panel(other, thin_panel);
   frames(game, 4);
-  const Frame shot = game.frame_and_read(kWall, PresentWith::present);
-  save_shot(shot, "face-edges-1920x1080.bmp");
-  check(words_status == GRACEUI_OK && words.vertices.size() < 2000 && state.render_off == 0, "face edges: words",
-        "three sizes of a name and two lines: %s, %zu vertices", status_name(words_status), words.vertices.size());
+  constexpr struct {
+    Colour ground;
+    const char* name;
+  } kGrounds[] = {{kWall, "face-edges-1920x1080.bmp"},
+                  {{214, 218, 224}, "face-edges-snow-1920x1080.bmp"},
+                  {{24, 28, 38}, "face-edges-night-1920x1080.bmp"}};
+  for (const auto& on : kGrounds) {
+    save_shot(game.frame_and_read(on.ground, PresentWith::present), on.name);
+  }
+  check(words_status == GRACEUI_OK && thin_words == GRACEUI_OK && words.vertices.size() < 2000 && state.render_off == 0,
+        "face edges: words", "three sizes of a name and two lines, %zu vertices: in SemiBold %s, in Regular %s",
+        words.vertices.size(), status_name(words_status), status_name(thin_words));
   grace.print_log();
 }
 
