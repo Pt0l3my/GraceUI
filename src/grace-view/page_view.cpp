@@ -9260,7 +9260,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const auto select = [&](const std::string& part, std::string_view label, std::string_view value) {
         const std::string id = bar.key + "/" + part;
         const float lw = c.width(label, TypeRole::ui_sm);
-        const float vw = std::max(c.width(value, TypeRole::ui_sm) + std::round(44 * s), std::round(96 * s));
+        // A pixel over its words' width, so that a rounding never wraps their last word out of the box.
+        const float vw = std::max(std::ceil(c.width(value, TypeRole::ui_sm)) + 1 + std::round(44 * s), std::round(96 * s));
         // A value too long for a line with its label stands under it, as wide as the bar, its words wrapped (D414).
         const bool under = lw + gap + vw > w;
         const Rect all = place(under ? w : lw + gap + vw);
@@ -10947,9 +10948,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                content_w / 3, Colour::ink_faint);
       }
       // A head with buttons centres its words on them, and rings its title alone; any other is drawn as before.
+      const Rect head{x0 + card_pad, y, content_w - 2 * card_pad, head_h};
+      const std::size_t head_from = out.items.size();
       if (folds(section)) {
         c.chevron(x0 + content_w - card_pad - std::round(6 * s), y + head_h / 2, collapsed ? Facing::down : Facing::up,
                   Colour::ink_mute);
+        answered_itself = on_head;  // once its buttons are placed, below: over one of them it is not the head's
         hit(Rect{x0 + card_pad, y, content_w - 2 * card_pad, head_h}, Scope::page,
             focus_index(FocusKind::section, section.id));
       }
@@ -11002,6 +11006,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       };
       if (on_head) {
         draw_actions(y, head_h);
+        const bool down = press_.name == "section:" + section.id;
+        if (folds(section) && (down || (under_pointer(head) && pointer_x_ < right))) {
+          Item lit;
+          lit.shape = Shape::fill;
+          lit.colour = down ? Colour::tint_press : Colour::tint_over;
+          lit.clip = c.clip;
+          lit.rect = Rect{head.x - std::round(4 * s), head.y, head.w + 2 * std::round(4 * s), head.h};
+          lit.radius = std::round(tokens::radius::control * s);
+          out.insert(head_from, {lit});
+        }
       }
       y += std::round(head_h + 4 * s);
       if (!asks.empty() || !said.empty()) {  // what it asks, else the space's reason, under the head (§5.7, D410)

@@ -1266,7 +1266,7 @@ should do for item 3 of the Plugins list above:
   submit = "Add file", accept = "…" }`, `accept` listing the extensions your plugins come in (such as ".zip"). The
   browser view draws a drop zone with that button on this PC; a paired device and the in-game menu show a line saying
   where to add the file instead. The file's name never leaves the page, so if you need a name, read it from inside the
-  package.
+  package. *(Since 0.2.185 it does where the block asks for it, with `file_name`: §221.)*
 - **Read the file through ABI 1.6** (D228): build against `graceui.h` with `GRACEUI_ABI1_MINOR` 6, and give `poll` a
   file buffer in the event's `file` and `file_capacity`, either `GRACEUI_UPLOAD_MAX` bytes (32 MiB) kept for it or one
   grown when `poll` answers `GRACEUI_FULL`: then `frame_length` and `file_length` say how much each buffer needs, the event is kept, and
@@ -3845,3 +3845,24 @@ For the owner's O277, your K1079 and K1082. Vendor GraceUI, then build your page
 - **What it says**: a prose field, `max = 600`; join its lines as you like.
 - **`voice.remove`**, sensitive, a row action or a section's: a space has room for 32 such commands now.
 - **In game** the upload block says that files are added in the browser view on this PC, as before.
+
+## 221. Buttons that answer, a window to choose from, a file's name (2026-12-26, D501 to D504; 0.2.185, protocol 1.41)
+
+For the owner's words in your K1125 and K1127. Vendor GraceUI, then build your pages with `--minor 41`; no change of the ABI.
+
+- **Every button answers** (D501), in both views, with nothing to do in your code: lit under the mouse, changed as it is
+  pressed, three dots while its command is under way, then a check mark for a second or a red edge. **Answer every command**,
+  also one that changed nothing: the check mark is your `ok`, and a command never answered keeps its button at work for
+  100 s. A button that takes no press says why with your greyed words: write them for a player.
+- **A window to choose from** (D502): `choices_from = "voice.files"` on a row action or a section's action, a state topic
+  `{"choices": [{"value", "label", "note"}], "empty": "…"}`; at most 256, a `note` of 1 to 120 characters ("12 s · 440 KB").
+  The command comes with `value` beside the key. `chosen = { topic = "voice.sample", member = "file" }` says which is in use
+  (on a row action `chosen` is a column's id): OK on that one sends nothing. Not destructive, and with no `confirm`,
+  `capture`, `state` or `opens`: its OK is the second press. Refuse in words: they stand in the window in game.
+- **`key = "id"`** on a section's or a header's action of a page with a master list (D503): the chosen row's id with the
+  command, with or without a window. Remove under a chosen character is such an action.
+- **`file_name = "name"`** on the upload block (D504): the file's own name, no folder, at most 120 bytes. Judge it as any
+  argument: it may be empty, a name Windows keeps for a device, or one you have already. Never make a path of it: number
+  the files yourself and keep the name as words. Your page should say that the name is kept.
+- **The drop zone** stands out while a file is held over the page and glows under it; nothing to do.
+- **Your picture tests**: a button under the pointer or focused on a greyed page is drawn otherwise; at rest nothing moved.

@@ -59,16 +59,16 @@ fill    ground.2      272, 161  440x292  r4 clip1
 stroke  rule          272, 161  440x292  r4 w1 clip1
 text    gold          292, 177   38x16   clip1 glyphs 5 "Lamps"
 text    ink.mute      292, 205   27x20   clip1 glyphs 4 "Sort"
-fill    ground.well   327, 201  138x28   r2 clip1
-stroke  edge          327, 201  138x28   r2 w1 clip1
+fill    ground.well   327, 201  140x28   r2 clip1
+stroke  edge          327, 201  140x28   r2 w1 clip1
 segment ink.mute      336, 212    3x3    w2 clip1 ^
 segment ink.mute      336, 215    3x3    r1 w2 clip1 v
 text    ink.hi        349, 205   94x20   clip1 glyphs 12 "Along the wall"
-segment ink.mute      453, 212    3x3    w2 clip1 v
-segment ink.mute      453, 215    3x3    r1 w2 clip1 ^
-stroke  edge          482, 201   28x28   r2 w1 clip1
-fill    ink.hi        494, 213    2x8    clip1
-tri     ink.hi        490, 209   10x5    clip1 ^
+segment ink.mute      454, 212    3x3    w2 clip1 v
+segment ink.mute      454, 215    3x3    r1 w2 clip1 ^
+stroke  edge          483, 201   28x28   r2 w1 clip1
+fill    ink.hi        496, 213    2x8    clip1
+tri     ink.hi        492, 209   10x5    clip1 ^
 fill    ground.well   292, 237  220x28   r2 clip1
 stroke  edge          292, 237  220x28   r2 w1 clip1
 text    ink.faint     302, 241   74x20   clip1 glyphs 9 "Find a lamp"

@@ -12482,6 +12482,205 @@ void run_slow(const std::wstring& dll) {
   frames(game, 5);
 }
 
+// ---- Every button answers the player (D501), and a window over the page to choose from (D502): a mod's own page, its
+// button read from the picture at rest, under the pointer, held, at work and answered; its window by the keys, and by the
+// mouse; the space's refusal in the window; the page under it closed off; and the menu's close letting it go.
+void run_choose(const std::wstring& dll) {
+  using grace::protocol::Json;
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  check(table->register_pages(mod, &desc) == GRACEUI_OK, "choose: register", "the demo space for the game's view");
+  const std::string lamps =
+      R"({"columns":[{"id":"name","label":"Lamp"},{"id":"place","label":"Where"}],"rows":[{"id":"harbour-mouth","name":"Harbour mouth","place":"The north end of the wall"},{"id":"fish-steps","name":"Fish steps","place":"Halfway along"}]})";
+  const std::string lamp =
+      R"({"glass":"g2","tiles":[{"label":"Flame","value":"Tall"},{"label":"Oil","value":"80%"}],"facts":{"items":[{"label":"Lit","value":"At dusk"}]}})";
+  Json glasses = Json::object({{"choices", Json::array()}});
+  for (int i = 1; i <= 40; ++i) {
+    glasses["choices"].push_back(Json{{"value", "g" + std::to_string(i)}, {"label", "Glass " + std::to_string(i)},
+                                      {"note", i == 33 ? "throws the light low" : "plain"}});
+  }
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.lamps") != 0; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu_after(game, grace, grace.menu().lists);
+  }
+  // Each topic published as it is watched, in whatever order: the choices before their window opens.
+  bool list = false;
+  bool ahead = false;
+  bool member = false;
+  for (int i = 0; i < 250 && !(list && ahead && member); ++i) {
+    const SpaceEvent event = poll_space(table, mod);
+    if (event.kind == GRACEUI_EVENT_WATCHED) {
+      const auto names = [&](const char* topic) {
+        return event.frame.find("\"topic\":\"" + std::string(topic) + "\"") != std::string::npos;
+      };
+      if (names("lantern.lamps")) {
+        list = true;
+        publish_state(table, mod, "lantern.lamps", 1, lamps);
+      } else if (names("lantern.glasses")) {
+        ahead = true;
+        publish_state(table, mod, "lantern.glasses", 1, glasses.dump());
+      } else if (names("lantern.lamp/harbour-mouth")) {
+        member = true;
+        publish_state(table, mod, "lantern.lamp/harbour-mouth", 1, lamp);
+      }
+    } else if (event.kind == GRACEUI_EVENT_NONE) {
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(20);
+    }
+  }
+  const bool drawn = until_shows(game, grace, "At dusk");
+  constexpr const char* kButton = "section-action:burning/glass";
+  const auto settle = [&](int ms) {
+    for (int i = 0; i * 10 < ms; ++i) {
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(10);
+    }
+  };
+  const auto middle = [&](const char* name) {
+    const MenuBounds at = menu_bounds(grace, name);
+    return std::pair{at.control[0] + at.control[2] / 2, at.control[1] + at.control[3] / 2};
+  };
+  const auto move_to = [&](const char* name) {
+    const auto [x, y] = middle(name);
+    post_mouse(window, WM_MOUSEMOVE, x, y);
+    settle(80);
+  };
+  const auto down = [&](const char* name) {
+    const auto [x, y] = middle(name);
+    post_mouse(window, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+  };
+  const auto up = [&](const char* name) {
+    const auto [x, y] = middle(name);
+    post_mouse(window, WM_LBUTTONUP, x, y);
+  };
+  // What a button's own ground and edge are, in the picture: 5 px in from its left edge, halfway down, clear of its words.
+  const auto ground = [&](const char* name) {
+    const MenuBounds at = menu_bounds(grace, name);
+    const Frame now = game.frame_and_read(kInputColour, PresentWith::present);
+    return at.found ? now.at(static_cast<UINT>(at.control[0] + 5), static_cast<UINT>(at.control[1] + at.control[3] / 2)) : 0u;
+  };
+  const auto answer = [&](const SpaceEvent& command, const char* body) {
+    const std::string text = std::string(R"({"v":1,"t":"result","space":"demo","id":0,)") + body + "}";
+    return command.kind == GRACEUI_EVENT_COMMAND ? table->answer(mod, command.reply, text.data(), text.size())
+                                                 : GRACEUI_FAULT;
+  };
+  const auto args_of = [&](const SpaceEvent& command) {
+    const Json sent = Json::parse(command.frame, nullptr, false);
+    return sent.is_object() && sent.contains("args") ? sent["args"].dump() : std::string("NOTHING");
+  };
+
+  // 1. The button at rest, under the pointer and held: three pictures of it, each unlike the others.
+  post_mouse(window, WM_MOUSEMOVE, 1000, 1000);
+  settle(80);
+  const std::uint32_t rest = ground(kButton);
+  move_to(kButton);
+  const std::uint32_t over = ground(kButton);
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "button-over-1920x1080.bmp");
+  down(kButton);
+  const bool open = until_shows(game, grace, "Glass 1");
+  up(kButton);
+  settle(80);
+  check(list && ahead && drawn && rest != 0 && over != rest && open, "choose: the button lit under the pointer, its window",
+        "the page's topics and the choices watched ahead: %s; the button at rest %s, under the pointer %s; a click opened "
+        "the window: %s", list && ahead && drawn ? "yes" : "NO", describe(rest).c_str(), describe(over).c_str(),
+        open ? "yes" : "NO");
+
+  // 2. By the keys: typed into its search at once, by the note; Enter sends it with the lamp's id; at work it shows dots.
+  post_text(window, L"LOW");
+  const bool found = until_shows(game, grace, "Glass 33") && grace.menu_shows("Glass 1") == 0;
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "choose-search-1920x1080.bmp");
+  const std::uint32_t ok_before = ground("pick-ok");
+  press(window, VK_RETURN, 0x1C);
+  const SpaceEvent first = wait_kind(game, table, mod, GRACEUI_EVENT_COMMAND);
+  settle(300);
+  const bool dots = grace.menu_shows("OK") == 0 && ground("pick-ok") == ok_before;  // its words gone, its ground there
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "choose-at-work-1920x1080.bmp");
+  answer(first, R"("error":"not_now","detail":"That glass is lent out.")");
+  const bool refused = until_shows(game, grace, "That glass is lent out.") && grace.menu_shows("Glass 33") != 0;
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "choose-refused-1920x1080.bmp");
+  check(found && args_of(first) == R"({"id":"harbour-mouth","value":"g33"})" && dots && refused,
+        "choose: typed, taken with Enter, at work, refused in the window",
+        "found by its note: %s; sent %s; OK at work: %s; the space's words in the window, still open: %s",
+        found ? "yes" : "NO", args_of(first).c_str(), dots ? "yes" : "NO", refused ? "yes" : "NO");
+
+  // 3. By the mouse: Cancel; opened again, the page under it does nothing; one pressed, then OK; the window goes, and the
+  // button that opened it has a check mark for a moment.
+  move_to("pick-cancel");
+  down("pick-cancel");
+  up("pick-cancel");
+  settle(80);
+  const bool cancelled = until_shows(game, grace, "Glass 33", true);
+  settle(1100);
+  move_to(kButton);
+  down(kButton);
+  up(kButton);
+  until_shows(game, grace, "Glass 1");
+  const std::string page = grace.menu().page;
+  post_mouse(window, WM_LBUTTONDOWN, 60, 300, MK_LBUTTON);  // over the rail
+  post_mouse(window, WM_LBUTTONUP, 60, 300);
+  settle(80);
+  const bool shut = page == grace.menu().page && grace.menu_shows("Glass 1") != 0;
+  move_to("pick:g4");
+  const std::uint32_t row_over = ground("pick:g4");
+  const std::uint32_t row_rest = ground("pick:g5");
+  down("pick:g4");
+  up("pick:g4");
+  settle(200);
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "choose-1920x1080.bmp");
+  move_to("pick-ok");
+  down("pick-ok");
+  up("pick-ok");
+  const SpaceEvent second = wait_kind(game, table, mod, GRACEUI_EVENT_COMMAND);
+  answer(second, R"("ok":true)");
+  const bool gone = until_shows(game, grace, "Glass 4", true);
+  settle(60);
+  const bool marked = grace.menu_shows("Change the glass") == 0;  // the check mark stands where its words were
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "button-taken-1920x1080.bmp");
+  const bool words_back = until_shows(game, grace, "Change the glass");
+  check(cancelled && shut && row_over != row_rest && args_of(second) == R"({"id":"harbour-mouth","value":"g4"})" && gone &&
+            marked && words_back,
+        "choose: by the mouse, and the button says that it was taken",
+        "Cancel closed it: %s; the page under it closed off: %s; a row lit under the pointer: %s; sent %s; the window gone: "
+        "%s; a check mark on its button, then its words again: %s",
+        cancelled ? "yes" : "NO", shut ? "yes" : "NO", row_over != row_rest ? "yes" : "NO", args_of(second).c_str(),
+        gone ? "yes" : "NO", marked && words_back ? "yes" : "NO");
+
+  // 4. The wheel over the list; and the menu closed with the window open, which is not there at the next open.
+  move_to(kButton);
+  down(kButton);
+  up(kButton);
+  until_shows(game, grace, "Glass 1");
+  move_to("pick:g4");
+  const float before = menu_bounds(grace, "pick:g4").row[1];
+  PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)), 0);
+  settle(200);
+  const MenuBounds after = menu_bounds(grace, "pick:g8");
+  press(window, VK_F5, kScanF5);
+  settle(200);
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  settle(200);
+  const bool fresh = grace.menu_shows("Glass 1") == 0 && menu_bounds(grace, "pick-ok").found == false;
+  check(after.found && after.row[1] < before + 4 * 40 && fresh, "choose: the wheel, and the menu's close lets it go",
+        "Glass 4 at %.0f, Glass 8 at %.0f after a notch; no window at the next open: %s", before, after.row[1],
+        fresh ? "yes" : "NO");
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+}
+
 // ---- The editor block in game (D217): a document on a family's member drawn on the Lamps page's Your notes tab, a line
 // typed and kept through the menu's close, Save sent with the document's revision and its conflict shown, and a slow
 // draft's proposal beside its field.
@@ -18622,6 +18821,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"master") {
     std::printf("-- scenario: master and detail in game (G38, D215)\n");
     run_master(dll);
+  } else if (scenario == L"choose") {
+    std::printf("-- scenario: every button's answer, and a window to choose from (D501, D502)\n");
+    run_choose(dll);
   } else if (scenario == L"slow") {
     std::printf("-- scenario: a slow command in game (G38, D216)\n");
     run_slow(dll);
@@ -18847,7 +19049,7 @@ int wmain(int argc, wchar_t** argv) {
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
-            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"editor", L"spike", L"spike-after",
+            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

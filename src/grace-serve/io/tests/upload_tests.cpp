@@ -175,7 +175,8 @@ TEST_CASE("an upload: a ticket over the WebSocket, the bytes by POST, the file t
   const std::string cookie = f.cookie();
   // A file larger than one read, so that it arrives in many.
   const std::string file = roster(3 * 1024 * 1024 + 17);
-  REQUIRE(ws->send_json(upload_frame(7, "keepers.import", file.size(), sha256_hex(file), Json{{"merge", true}})));
+  REQUIRE(ws->send_json(upload_frame(7, "keepers.import", file.size(), sha256_hex(file),
+                                     Json{{"merge", true}, {"name", "harbour roster.toml"}})));
   const std::string ticket = ticket_of(*ws, 7);
   REQUIRE(ticket.size() == kTokenChars);
   const Reply posted = request(f.port, post_head(f.port, cookie, ticket, file.size()) + file, 10s);
@@ -188,7 +189,7 @@ TEST_CASE("an upload: a ticket over the WebSocket, the bytes by POST, the file t
   REQUIRE(taken.size() == 1);
   CHECK(taken[0].command == "keepers.import");
   CHECK(taken[0].view == "browser");
-  CHECK(taken[0].args == Json{{"merge", true}});
+  CHECK(taken[0].args == Json{{"merge", true}, {"name", "harbour roster.toml"}});  // its own name, where asked for (D504)
   CHECK(taken[0].bytes == file);
   CHECK(taken[0].holders == 1);  // the server let go of it as it handed it over
   // Used once: the same ticket again is refused, and the space sees nothing more.
@@ -204,6 +205,7 @@ TEST_CASE("an upload: a ticket over the WebSocket, the bytes by POST, the file t
   for (const std::string& line : f.logs()) {
     CAPTURE(line);
     CHECK(line.find(ticket) == std::string::npos);
+    CHECK(line.find("harbour roster") == std::string::npos);  // no argument in a log, a file's name least of all
   }
 }
 

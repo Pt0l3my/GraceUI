@@ -148,6 +148,9 @@ export async function lowContrast(page: PwPage): Promise<string[]> {
       if (!own || el.closest(".visually-hidden") || el.getClientRects().length === 0) {
         continue;
       }
+      if (el.closest(".button[data-answer='work'], .button[data-answer='taken']")) {
+        continue;  // three dots or a check mark stand where its words were, for a moment (D501)
+      }
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") {
         continue;

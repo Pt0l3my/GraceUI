@@ -7804,6 +7804,32 @@ TEST_CASE("everything the menu can press changes under the pointer, and changes 
   CHECK(checked > 400);
 }
 
+TEST_CASE("over a button in a section's head the head is not lit too; beside it it is (§3.9, D202, D501)") {
+  PageView view = loaded("demo", "demo.lamps");
+  with_fixture_topics(view, "demo");
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  laid_out(view);
+  const Rect button = view.bounds_of("section-action:burning/glass").control;
+  const Rect head = view.bounds_of("section:burning").row;
+  REQUIRE(button.w > 0);
+  REQUIRE(head.w > button.w);
+  view.pointer(Pointer{Pointer::Kind::move, button.x + button.w / 2, button.y + button.h / 2, 0});
+  CHECK(laid_out(view).find("tint.over") == std::string::npos);
+  view.pointer(Pointer{Pointer::Kind::move, head.x + 40, button.y + button.h / 2, 0});
+  CHECK(laid_out(view).find("tint.over") != std::string::npos);
+}
+
+TEST_CASE("a sort's words stand whole in its box at any size of the menu (D250, D414)") {
+  for (float scale = 0.75f; scale <= 2.0f; scale += 0.05f) {
+    PageView view = loaded("demo", "demo.lamps");
+    with_fixture_topics(view, "demo");
+    DisplayList list;
+    view.layout(Viewport{3840, 2160, scale}, test::fonts(), list);
+    CAPTURE(scale);
+    CHECK(shows(list.dump(), "Along the wall"));  // on one line: wrapped, its last word would lie under the box
+  }
+}
+
 TEST_CASE("a button says that it is at work, then how it was answered; a second press meanwhile sends nothing (§3.9, D501)") {
   PageView view = loaded("demo", "demo.overview");
   view.set_answers(true);
