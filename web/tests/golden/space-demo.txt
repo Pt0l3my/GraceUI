@@ -10,11 +10,11 @@ page demo.overview:
   Set up again
   The lantern at a glance: its flame, its oil and its last trim.
   NOW
-  FLAME
+  Flame
   Steady
-  OIL
+  Oil
   62%
-  SINCE THE LAST TRIM
+  Since the last trim
   14 min
   The north lantern burns steady amber, with oil for about three hours.
   Brightness
@@ -69,9 +69,9 @@ page demo.keepers:
   Time kept
   Name
   ↓
-  DETAILS
-  KEEPER POST WARD WORD
-  ACTIONS
+  Details
+  Keeper Post Ward word
+  Actions
   Orla Venn HEAD KEEPER North light
   Set
   Change
@@ -134,7 +134,7 @@ page demo.watch:
   Wakes the second watch
   On
   ON THE WALL
-  KEEPER POST UNTIL
+  Keeper Post Until
   Orla Venn North light Midnight
   Tamsin Reed Harbour wall Dawn
   THE TIDE
@@ -219,8 +219,8 @@ page demo.log:
   Sort
   Newest
   ↓
-  DETAILS
-  SIGNAL SHIP LAMP FIRST FLASH IN ALL ANSWER NIGHT
+  Details
+  Signal Ship Lamp First flash In all Answer Night
   Harbour open GREETING The Grey Heron North light 0.7 s Waiting 60, at dusk
   Keep to the east WARNING Old Merriment North light 0.6 s 1.7 s Answered 59, late
   Name yourself QUESTION The Low Tide Harbour wall 2.9 s 4.1 s By the second lamp 59, at dusk
@@ -258,9 +258,9 @@ page demo.lamps:
   NOTES
   YOUR NOTES
   BURNING
-  FLAME
+  Flame
   Tall
-  OIL
+  Oil
   80%
   Glass
   Green, for the harbour mouth
@@ -356,11 +356,11 @@ page demo.workbench:
   Workbench
   The lantern's raw readings, for those who mend it.
   READINGS
-  FLAME
+  Flame
   Steady
-  OIL
+  Oil
   62%
-  SINCE THE LAST TRIM
+  Since the last trim
   14 min
   Wick temperature
   412 °C
@@ -566,11 +566,11 @@ page demo.overview:
   Set up again
   The lantern at a glance: its flame, its oil and its last trim.
   NOW
-  FLAME
+  Flame
   Steady
-  OIL
+  Oil
   62%
-  SINCE THE LAST TRIM
+  Since the last trim
   14 min
   The north lantern burns steady amber, with oil for about three hours.
   Brightness
@@ -625,9 +625,9 @@ page demo.keepers:
   Time kept
   Name
   ↓
-  DETAILS
-  KEEPER POST WARD WORD
-  ACTIONS
+  Details
+  Keeper Post Ward word
+  Actions
   Orla Venn HEAD KEEPER North light
   Set
   Change
@@ -689,7 +689,7 @@ page demo.watch:
   Wakes the second watch
   On
   ON THE WALL
-  KEEPER POST UNTIL
+  Keeper Post Until
   Orla Venn North light Midnight
   Tamsin Reed Harbour wall Dawn
   THE TIDE
@@ -772,8 +772,8 @@ page demo.log:
   Sort
   Newest
   ↓
-  DETAILS
-  SIGNAL SHIP LAMP FIRST FLASH IN ALL ANSWER NIGHT
+  Details
+  Signal Ship Lamp First flash In all Answer Night
   Harbour open GREETING The Grey Heron North light 0.7 s Waiting 60, at dusk
   Keep to the east WARNING Old Merriment North light 0.6 s 1.7 s Answered 59, late
   Name yourself QUESTION The Low Tide Harbour wall 2.9 s 4.1 s By the second lamp 59, at dusk
@@ -811,9 +811,9 @@ page demo.lamps:
   NOTES
   YOUR NOTES
   BURNING
-  FLAME
+  Flame
   Tall
-  OIL
+  Oil
   80%
   Glass
   Green, for the harbour mouth
@@ -1145,11 +1145,11 @@ page demo.setup#trim:
   READY
   TRIM THE WICK
   A trimmed wick burns steadier. It can wait for the first evening.
-  FLAME
+  Flame
   Steady
-  OIL
+  Oil
   62%
-  SINCE THE LAST TRIM
+  Since the last trim
   14 min
   Trim the wick
   Back
@@ -1193,11 +1193,11 @@ page demo.overview:
   Set up again
   The lantern at a glance: its flame, its oil and its last trim.
   NOW
-  FLAME
+  Flame
   Steady
-  OIL
+  Oil
   62%
-  SINCE THE LAST TRIM
+  Since the last trim
   14 min
   The north lantern burns steady amber, with oil for about three hours.
   Brightness
@@ -1252,9 +1252,9 @@ page demo.keepers:
   Time kept
   Name
   ↓
-  DETAILS
-  KEEPER POST WARD WORD
-  ACTIONS
+  Details
+  Keeper Post Ward word
+  Actions
   Orla Venn HEAD KEEPER North light
   Set
   Change
@@ -1317,7 +1317,7 @@ page demo.watch:
   Wakes the second watch
   On
   ON THE WALL
-  KEEPER POST UNTIL
+  Keeper Post Until
   Orla Venn North light Midnight
   Tamsin Reed Harbour wall Dawn
   THE TIDE
@@ -1402,8 +1402,8 @@ page demo.log:
   Sort
   Newest
   ↓
-  DETAILS
-  SIGNAL SHIP LAMP FIRST FLASH IN ALL ANSWER NIGHT
+  Details
+  Signal Ship Lamp First flash In all Answer Night
   Harbour open GREETING The Grey Heron North light 0.7 s Waiting 60, at dusk
   Keep to the east WARNING Old Merriment North light 0.6 s 1.7 s Answered 59, late
   Name yourself QUESTION The Low Tide Harbour wall 2.9 s 4.1 s By the second lamp 59, at dusk
@@ -1441,9 +1441,9 @@ page demo.lamps:
   NOTES
   YOUR NOTES
   BURNING
-  FLAME
+  Flame
   Tall
-  OIL
+  Oil
   80%
   Glass
   Green, for the harbour mouth
