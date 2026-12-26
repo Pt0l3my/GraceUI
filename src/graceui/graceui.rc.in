@@ -1,0 +1,32 @@
+// graceui.dll's version resource (D498): what the file is, for the player who looks at its properties and for a virus
+// scanner that weighs it. CMake fills in the version; a build with the test exports says so in SpecialBuild and sets
+// VS_FF_SPECIALBUILD (0x20).
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEFLAGSMASK 0x3F
+FILEFLAGS @GU_RC_FLAGS@
+FILEOS 0x40004
+FILETYPE 0x2
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080904B0"
+    BEGIN
+      VALUE "Comments", "Draws over the game and reads the keyboard, mouse and pad while its menu is open; its pages are served to this PC's browser. No telemetry."
+      VALUE "CompanyName", "GraceUI"
+      VALUE "FileDescription", "GraceUI: in-game menu and on-screen words for EldenNet and other Elden Ring mods"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "graceui"
+      VALUE "LegalCopyright", "MIT licence, see LICENSE.txt"
+      VALUE "OriginalFilename", "graceui.dll"
+      VALUE "ProductName", "GraceUI"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"@GU_RC_SPECIAL@
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0809, 1200
+  END
+END

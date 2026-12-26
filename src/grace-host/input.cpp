@@ -154,6 +154,8 @@ constinit grace::input::MouseWords g_words{};
 constinit std::uint32_t g_words_holder = 0;
 constinit std::uint8_t g_words_down = 0;           // the buttons as DirectInput last had them
 constinit std::atomic<bool> g_words_raw{false};    // raw input has given the mouse's word: DirectInput's is the same one
+enum class Lost : std::uint8_t { none, wheel, button, told };
+constinit std::atomic<Lost> g_words_lost{Lost::none};  // the first word whose message never came, for the log's line
 
 constexpr std::uint64_t packed(LONG x, LONG y) noexcept {
   return (std::uint64_t{static_cast<std::uint32_t>(x)} << 32) | static_cast<std::uint32_t>(y);
@@ -1093,9 +1095,48 @@ void look_at_cursor(const Holder& holder, bool moved_window) noexcept {
   g_cursor_wait.store(static_cast<std::uint32_t>(wait), std::memory_order_relaxed);
 }
 
+// Once a run, the first turn or press the game's window never heard of (D496): what lies under the system's cursor, by
+// its kind and its place in the game's window, never by its name or its program's.
+void tell_lost_words() noexcept {
+  const Lost lost = g_words_lost.load(std::memory_order_acquire);
+  if (lost == Lost::none || lost == Lost::told) {
+    return;
+  }
+  g_words_lost.store(Lost::told, std::memory_order_relaxed);
+  const char* const what = lost == Lost::wheel ? "a turn of the wheel" : "a press";
+  const HWND target = g_window.load(std::memory_order_acquire);
+  POINT at{};
+  POINT origin{};
+  RECT client{};
+  if (target == nullptr || !GetCursorPos(&at) || !ClientToScreen(target, &origin) || !GetClientRect(target, &client)) {
+    log_line("%s did not reach the game's window: heard from the mouse itself", what);
+    return;
+  }
+  const HWND under = WindowFromPoint(at);
+  const HWND root = under != nullptr ? GetAncestor(under, GA_ROOT) : nullptr;
+  if (root == nullptr || root == GetAncestor(target, GA_ROOT)) {
+    log_line("%s did not reach the game's window under the cursor at %ld,%ld of %ldx%ld: heard from the mouse itself",
+             what, at.x - origin.x, at.y - origin.y, client.right, client.bottom);
+    return;
+  }
+  DWORD theirs = 0;
+  DWORD ours = 0;
+  GetWindowThreadProcessId(root, &theirs);
+  GetWindowThreadProcessId(target, &ours);
+  RECT box{};
+  GetWindowRect(root, &box);
+  const bool top = (GetWindowLongPtrW(root, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+  // Within a line's room (kLogTextBytes) at any display's sizes.
+  log_line("the game's mouse goes to %s window, %ldx%ld at %ld,%ld%s; the cursor at %ld,%ld of %ldx%ld: heard all the same",
+           theirs == ours ? "its other" : "another program's", box.right - box.left, box.bottom - box.top,
+           box.left - origin.x, box.top - origin.y, top ? ", on top" : "", at.x - origin.x, at.y - origin.y,
+           client.right, client.bottom);
+}
+
 }  // namespace
 
 void follow_cursor() noexcept {
+  tell_lost_words();
   const Holder now = g_capture.holder();
   const bool wanted = now.phase == Phase::active && now.takes(grace::input::want_mouse);
   const bool clipped = g_clipped.load(std::memory_order_acquire);
@@ -1727,10 +1768,10 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       if (!lost) {
         break;
       }
-      static std::atomic<bool> told{false};
-      if (!told.exchange(true, std::memory_order_relaxed)) {
-        log_line("another window takes the game's mouse: its %s taken from the mouse itself (D496)",
-                 word.wheel() ? "wheel is" : "buttons are");
+      if (Lost none = Lost::none; g_words_lost.load(std::memory_order_relaxed) == Lost::none &&
+                                  g_words_lost.compare_exchange_strong(none, word.wheel() ? Lost::wheel : Lost::button,
+                                                                       std::memory_order_acq_rel)) {
+        hooks::wake();  // GraceUI's thread looks where the cursor is, and tells
       }
       HolderEvent heard;
       heard.type = word.wheel() ? HolderEvent::Type::wheel : HolderEvent::Type::mouse_button;

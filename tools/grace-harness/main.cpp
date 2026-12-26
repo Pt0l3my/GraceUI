@@ -13711,7 +13711,7 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
       }
       // Six counts at most: Wine doubles an injected move above its first threshold.
       inject_mouse(std::clamp(dx, -6, 6), std::clamp(dy, -6, 6), MOUSEEVENTF_MOVE);
-      play(1);
+      play(std::abs(dx) <= 24 && std::abs(dy) <= 24 ? 3 : 1);  // near it, the last move seen before the next
     }
     return false;
   };
@@ -13739,7 +13739,7 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
     return row.found && point_at(static_cast<int>(row.control[0] + row.control[2] - 12),
                                  static_cast<int>(row.control[1] + row.control[3] / 2));
   };
-  constexpr const char* kLine = "another window takes the game's mouse";
+  constexpr const char* kLine = "the game's mouse goes to its other window, ";
 
   // 1. Nothing in the way: the wheel, a press on a switch and the scroll bar, all by the window's messages.
   const int top = first_row();
@@ -13769,8 +13769,9 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
         "back up: %d; taken from the mouse itself: %u, log lines %d",
         turned ? "on" : "NOT ON", top, down, back, dragged, let_go, healthy, healthy_lines);
 
-  // 2. A small window kept on top, over the hidden cursor's place: each turn and press goes to it, and the menu has each
-  // once all the same.
+  // 2. A window kept on top, over the hidden cursor's place: each turn and press goes to it, and the menu has each once
+  // all the same. A small one over a recentred cursor; one over the whole of the game's, where a cursor put aside finds
+  // no free corner (a smaller one leaves it another, D442, and takes nothing).
   WNDCLASSW taker{};
   taker.lpfnWndProc = &taker_proc;
   taker.hInstance = GetModuleHandleW(nullptr);
@@ -13778,11 +13779,14 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
   RegisterClassW(&taker);
   POINT cursor{};
   GetCursorPos(&cursor);
+  POINT origin{};
+  ClientToScreen(window, &origin);
   const HWND over = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"GraceTaker", L"steps",
-                                    WS_POPUP, cursor.x - 60, cursor.y - 60, 120, 120, nullptr, nullptr,
-                                    GetModuleHandleW(nullptr), nullptr);
+                                    WS_POPUP, raw ? cursor.x - 60 : origin.x, raw ? cursor.y - 60 : origin.y,
+                                    raw ? 120 : 1280, raw ? 120 : 720, nullptr, nullptr, GetModuleHandleW(nullptr),
+                                    nullptr);
   ShowWindow(over, SW_SHOWNOACTIVATE);
-  play(10);
+  play(raw ? 10 : 150);  // a cursor put aside is looked at now and then: long enough for one look
   const bool kept_front = GetForegroundWindow() == window;
   g_taken = {};
   const bool over_again = over_switch();
@@ -13838,6 +13842,32 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
         "menu taken: the other window gone, each press and turn counts once (D496)",
         "a press at once: %s; a notch: the first row at %d; two seconds later a press: %s, %u taken from the mouse itself",
         once ? "on" : "NOT ON", down_after, twice ? "off" : "NOT OFF", calm);
+  // 4. The player in another program's window and back, the menu open all the while (G40): the window's messages serve
+  // again, and none is taken from the mouse itself.
+  const HWND away = CreateWindowExW(0, L"GraceHarness", L"other", WS_OVERLAPPEDWINDOW, 700, 400, 200, 120, nullptr,
+                                    nullptr, GetModuleHandleW(nullptr), nullptr);
+  ShowWindow(away, SW_SHOW);
+  SetForegroundWindow(away);
+  SetFocus(away);
+  pump_messages();
+  play(40);
+  const bool gone = GetForegroundWindow() == away;
+  DestroyWindow(away);
+  cursor_into(window);
+  play(150);
+  const std::uint32_t before_return = given();
+  const bool over_fifth = over_switch();
+  click();
+  const bool on_return = on();
+  point_at(700, 400);
+  wheel(-1);
+  const int down_return = first_row();
+  wheel(1);
+  const std::uint32_t by_return = given() - before_return;
+  check(gone && over_fifth && on_return && down_return == down && by_return == 0,
+        "menu taken: after another program and back, the menu has the mouse (G40, D496)",
+        "the game %s; back: a press: %s; a notch: the first row at %d; %u taken from the mouse itself",
+        gone ? "was behind" : "WAS NOT BEHIND", on_return ? "on" : "NOT ON", down_return, by_return);
   const GraceUiTestMenu last = grace.menu();
   check(last.refusals == 0 && last.off == 0, "menu taken: nothing refused", "refusals %u, off %u", last.refusals,
         last.off);

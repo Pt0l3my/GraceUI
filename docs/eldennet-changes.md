@@ -3808,3 +3808,24 @@ advances alone: Floating Text, the chat box and the words at the foot of the scr
 - **The menu, notices and the browser view** have it without you.
 - **Your picture tests**: words in the serif move by a pixel or two after an f; a line may wrap one word sooner.
 - **`tools/release/reproduce.py`** writes the commit it builds into /tmp/graceui-release/COMMIT, one line (your K1039).
+
+## 219. The mouse where a window lies over the game, scroll bars, and Related (2026-12-26, D495 to D497; 0.2.183)
+
+The owner on 0.1.0-prealpha.14: "scrolling stopped working properly in the UI", "I can't even click and drag the scroll
+bar", "I can't click on the toggle switch for bold text". GraceUI's alone: ABI 1.26 and protocol 1.39 as in §218, and
+nothing to change in your code.
+
+- **The mouse** (D496): a window kept on top of the game's, as your launcher's steps, took the wheel and every press while
+  the menu was open, wherever it lay over the hidden cursor. GraceUI now takes them from the mouse itself when the
+  window's messages do not come. Your chat box, as any holder that takes the mouse, has the same.
+- **Your launcher's window** may still stand aside while the menu is open, or let the mouse through (`WS_EX_TRANSPARENT`
+  with `WS_EX_LAYERED`): a press meant for the menu is still heard by the window under the cursor, which may act on it.
+- **In a player's log**, once a run: "the game's mouse goes to another program's window, …" with that window's size and
+  place, or "… did not reach the game's window under the cursor". Neither is a fault; the second would say that the cause
+  is not a window over the game's.
+- **Scroll bars** (D495): a long page has one, and a long list's can be dragged. Your picture tests of a page longer than
+  the display have a thumb at its right edge.
+- **Related** (D497): your Interface page's link to GraceUI's own page has its name, and a press on it goes there.
+- **What the file says of itself** (D498, your K1069): a version resource and the header's checksum. No import went:
+  each has its use, the list of processes the anti-cheat check's. The sections `memcpy_` and `_RDATA` are the C++
+  runtime's own, as in every program linked with it statically.
