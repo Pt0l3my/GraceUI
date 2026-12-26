@@ -3691,3 +3691,17 @@ ABI and protocol as in §204; nothing to change in your code.
   views. Your pages need nothing for it. A help line that only says whether a switch is on can go.
 - **A click made while typing is not lost** (D481): the words are sent, as before, and the switch or button clicked on
   does its work with the same click. You may therefore get two commands in one frame, `settings.set` first.
+
+## 212. One look, the in-game menu's (2026-12-26, G53, D482, D483; 0.2.177)
+
+ABI and protocol as in §204; nothing to change in your code or your pages.
+
+- **The owner's decision G53**: the menu in game and the browser view both stay, and look alike, as the menu in game does.
+  The browser's text is as large as the game's (it was a third larger), and its buttons, tables, lists, rail and top bar
+  are drawn as there. A phone keeps its larger text.
+- **The browser view grows with a large window** (D483), as the menu grows with the display: over a whole 1440-line
+  display it is a third larger than over a full-HD one.
+- **Your pictures of the browser view** are all out of date with this version, and those of the menu in game wherever a
+  page has the WIP tag: it stands on the rail in game too now, and beside the page's name.
+- **A page's words** (a statement, a computed sentence, a document) are in Noto Sans in the browser too, across their
+  card. EB Garamond stays on the rail and in quotations.
