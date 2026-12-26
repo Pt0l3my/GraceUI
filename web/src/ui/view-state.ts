@@ -137,6 +137,19 @@ export function sentForm(key: string, sent: { readonly [field: string]: unknown 
   }
 }
 
+/** What an upload block has sent (D499), by "space/page/stop", for the session: the file on its way, those its space took
+ * and those it refused. Kept here and not in the block, so that a row's answers are there when it is chosen again. */
+export interface UploadRun {
+  sending: { name: string; at: number; of: number } | null;
+  taken: readonly string[];
+  refused: readonly { name: string; words: string }[];
+}
+export const uploads = signal<ReadonlyMap<string, UploadRun>>(new Map());
+
+export function setUpload(key: string, run: UploadRun): void {
+  uploads.value = new Map(uploads.value).set(key, run);
+}
+
 /** Whether a form of any page holds words its space has not taken (D404). */
 export function anyWords(): boolean {
   return [...forms.value.values()].some((words) => Object.values(words).some((w) => w !== ""));

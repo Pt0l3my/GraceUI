@@ -761,6 +761,12 @@ def lint(space_pages, description, fixtures, known_spaces):
                                                 "command", "fields", "submit", "accept", "filter_bar", "row_detail")):
                         failures.append(f"{bwhere}: a document block has its topic, and nothing else (D251)")
                     continue
+                if "key" in block and (kind not in ("form", "upload") or master is None or
+                                       block["key"] in [f.get("id") for f in block.get("fields") or []]):
+                    failures.append(f"{bwhere}: key belongs to a form or an upload block on a page with a master list, "
+                                    "and is no field's id (D499)")
+                if "several" in block and (kind != "upload" or block["several"] is not True):
+                    failures.append(f"{bwhere}: several is an upload block's, and true where it stands (D499)")
                 if kind != "upload" and "accept" in block:
                     failures.append(f"{bwhere}: accept belongs to an upload block (D226)")
                 if kind == "upload":
@@ -1678,14 +1684,16 @@ def lint_minor(schema, space_pages, description):
     # Seven a field alone does not say: a filter's own choices outside a table read a page at a time (1.18, D262), a
     # filter bar on a stream (1.16, D257), a report preview's command (1.12, D251), a graph's private detail family
     # (1.30, proposal 0021 §2.6), more than 64 topics (1.32, D379), a picker on another's row (1.37, D444) and more than
-    # 16 sensitive commands (1.39, D467).
+    # 16 sensitive commands (1.39, D467) or 24 (1.40, D500).
     for s in description["settings"]:
         if "with" in s and "choices_from" in s:
             found.append((f"settings[{s['key']}].with", "a picker on another's row", 37))
     if len(space_pages["topics"]) > 64:
         found.append(("topics", f"{len(space_pages['topics'])} topics, more than 64,", 32))
     if len(space_pages.get("sensitive_commands", [])) > 16:
-        found.append(("sensitive_commands", f"{len(space_pages['sensitive_commands'])} sensitive commands, more than 16,", 39))
+        many = len(space_pages["sensitive_commands"])
+        found.append(("sensitive_commands", f"{many} sensitive commands, more than {24 if many > 24 else 16},",
+                      40 if many > 24 else 39))
     streams = {t["id"] for t in space_pages["topics"] if t["shape"] == "stream"}
     private = {t["id"] for t in space_pages["topics"] if t.get("private")}
     for g in space_pages.get("graphs", []):

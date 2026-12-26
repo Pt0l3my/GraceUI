@@ -2392,6 +2392,110 @@ TEST_CASE("a form in game: its fields typed in turn, sent together, kept until t
   CHECK(view.form_value("hire/0/name") == "abcdefghijklmnopqrstuvwxyz012345");
 }
 
+// The demo's pages with a form and an upload about the chosen lamp on its first tab (1.40, D499).
+Json lamp_forms() {
+  Json pages = Json::parse(test::space("demo").pages);
+  for (Json& p : pages["pages"]) {
+    if (p["id"] == "demo.lamps") {
+      Json& blocks = p["tabs"][0]["sections"][0]["blocks"];
+      blocks.push_back(Json::parse(R"({"kind": "form", "command": "keepers.hire", "submit": "Keep it", "key": "id",
+          "fields": [{"id": "says", "label": "What it says", "max": 600, "prose": true}]})"));
+      blocks.push_back(Json::parse(R"({"kind": "upload", "command": "keepers.import", "submit": "Add files", "key": "id",
+          "several": true})"));
+    }
+  }
+  return pages;
+}
+
+TEST_CASE("a form about the chosen row sends its id, and each row keeps its own words and its own refusal (D499)") {
+  const auto& s = test::space("demo");
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(lamp_forms().dump()),
+                            test::decoded<grace::protocol::SettingsDescription>(s.settings), why), why);
+  view.set_topic("lantern.lamps", kLamps);
+  REQUIRE(view.open("demo.lamps"));
+  const auto choose = [&](const std::string& row) {  // by a click on its row, in sight or not
+    DisplayList list;
+    for (int i = 0; i < 3 && view.chosen() != row; ++i) {
+      REQUIRE(view.open("demo.lamps"));
+      view.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), list);
+      const Rect at = view.bounds_of("item:lantern.lamps/" + row).row;
+      view.pointer(Pointer{Pointer::Kind::press, at.x + 10, at.y + 10});
+    }
+    return view.chosen() == row;
+  };
+  const auto to_form = [&](const std::string& row) {
+    REQUIRE(choose(row));
+    return move_to(view, "field:burning/2@" + row + "/says");
+  };
+  const std::string first = kLamps["rows"][0]["id"].get<std::string>();
+  const std::string second = kLamps["rows"][1]["id"].get<std::string>();
+  REQUIRE(to_form(first));
+  press(view, Key::activate);
+  type(view, "Lit by hand");
+  view.edit(EditInput{EditKey::tab});
+  REQUIRE(to_form(second));
+  CHECK(view.form_value("burning/2@" + second + "/says").empty());
+  press(view, Key::activate);
+  type(view, "Burns low");
+  view.edit(EditInput{EditKey::tab});
+  REQUIRE(move_to(view, "submit:burning/2@" + second));
+  const Action sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json::object({{"id", second}, {"says", "Burns low"}}));
+  // The other row chosen before the answer comes: its words stay, and the refusal is not said of it.
+  REQUIRE(choose(first));
+  view.refused("burning/2@" + second, "No room for more.");
+  DisplayList list;
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(list.dump().find("No room for more.") == std::string::npos);
+  CHECK(list.dump().find("Lit by hand") != std::string::npos);
+  CHECK(list.dump().find("Add files: in the browser view on this PC.") != std::string::npos);
+  view.accepted("burning/2@" + second);
+  CHECK(view.form_value("burning/2@" + first + "/says") == "Lit by hand");
+  CHECK(view.form_value("burning/2@" + second + "/says").empty());
+}
+
+TEST_CASE("a block's key and several are refused where they mean nothing (D499)") {
+  const auto& s = test::space("demo");
+  const auto loads = [&](const Json& pages) {
+    PageView view;
+    std::string why;
+    return view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                     test::decoded<grace::protocol::SettingsDescription>(s.settings), why);
+  };
+  const auto lamps = [](Json& pages) -> Json& {
+    for (Json& p : pages["pages"]) {
+      if (p["id"] == "demo.lamps") {
+        return p["tabs"][0]["sections"][0]["blocks"];
+      }
+    }
+    return pages;
+  };
+  Json pages = lamp_forms();
+  CHECK(loads(pages));
+  lamps(pages)[2]["key"] = "says";  // a field of its own
+  CHECK_FALSE(loads(pages));
+  pages = lamp_forms();
+  lamps(pages)[2]["several"] = true;  // a form is not files
+  CHECK_FALSE(loads(pages));
+  pages = lamp_forms();
+  lamps(pages)[0]["key"] = "id";  // nor are tiles
+  CHECK_FALSE(loads(pages));
+  pages = lamp_forms();
+  for (Json& p : pages["pages"]) {
+    for (Json& section : p.contains("sections") ? p["sections"] : Json::array()) {
+      for (Json& block : section["blocks"]) {
+        if (block["kind"] == "form") {
+          block["key"] = "id";  // a page with no list to choose from
+        }
+      }
+    }
+  }
+  CHECK_FALSE(loads(pages));
+}
+
 TEST_CASE("a row secret in game: masked, sent with its row's key, then forgotten (D194, G38 (a))") {
   PageView view = loaded("demo", "demo.keepers");
   view.set_topic("lantern.keepers", kKeepers);

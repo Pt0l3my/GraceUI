@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 39;
-inline constexpr std::string_view kProtocolVersion = "1.39";
+inline constexpr std::uint32_t kProtocolMinor = 40;
+inline constexpr std::string_view kProtocolVersion = "1.40";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -543,6 +543,8 @@ struct PageBlock {
   std::optional<PageSource> page{};
   std::optional<ReportShare> share{};
   std::optional<RowDetail> row_detail{};
+  std::optional<std::string> key{};
+  std::optional<bool> several{};
   bool operator==(const PageBlock&) const = default;
 };
 bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError& e);

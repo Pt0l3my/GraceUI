@@ -2156,6 +2156,59 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("a form and files about the chosen row carry its id, several files go one after another, and each row keeps its " +
+       "own answers (D499)", async () => {
+    const demo = space("demo");
+    demo.pages = structuredClone(demo.pages);
+    demo.pages.pages.find((p) => p.id === "demo.lamps")!.tabs![0]!.sections[0]!.blocks.push(
+      { kind: "form", command: "keepers.hire", submit: "Keep it", key: "id",
+        fields: [{ id: "name", label: "What it says", max: 600, prose: true }] },
+      { kind: "upload", command: "keepers.import", submit: "Add files", accept: ".toml, .txt", key: "id", several: true });
+    const { page, problems, close } = await fresh([space("graceui"), demo]);
+    const rows = (demo.topics!["lantern.lamps"] as { rows: { id: string }[] }).rows.map((r) => r.id);
+    const zone = page.locator("[data-upload='keepers.import']");
+    const file = (name: string, words: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from(words, "utf8") });
+    const choose = (id: string) => page.locator(`[data-focus='item:lantern.lamps/${id}']`).click();
+    const uploads = () => host.received.filter((f) => f.t === "upload").map((f) => f.args);
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      await choose(rows[0]!);
+      await zone.waitFor();
+      assert.equal(await zone.locator(".upload__hint").textContent(), "Drop .toml or .txt files here, or choose them.");
+      // Five at once: three taken, one the space refuses, one of a wrong kind; none stops the rest.
+      await zone.locator("input[type=file]").setInputFiles([
+        file("one.toml", "[[keeper]]\nname = \"Maren Holt\"\n"), file("blank.txt", "# nothing here\n"),
+        file("two.toml", "[[keeper]]\nname = \"Tobin Reed\"\n"), file("lamp.png", "x"),
+        file("three.toml", "[[keeper]]\nname = \"Orla Venn\"\n")]);
+      await zone.getByText("Accepted: one.toml, two.toml, three.toml.").waitFor();
+      assert.deepEqual(await zone.locator(".row__refusal").allTextContents(),
+                       [" blank.txt: No keeper in that file.", " lamp.png: not a .toml or .txt file."]);
+      assert.deepEqual(uploads(), Array(4).fill({ id: rows[0] }));
+      assert.equal(host.uploads.length, 4);
+      assert.ok(!JSON.stringify(host.received).includes("three.toml"), "no file's name leaves the page");
+      // Another row: nothing of the first one's, and its own words in the form.
+      const says = page.locator(".form textarea");
+      await says.fill("Lit by hand");
+      await choose(rows[1]!);
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".form textarea")?.value === "");
+      assert.equal(await zone.locator(".upload__status").textContent(), "");
+      assert.equal(await zone.locator(".row__refusal").count(), 0);
+      await says.fill("Burns low");
+      await page.locator("[data-form='keepers.hire']").click();
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".form textarea")?.value === "");
+      assert.deepEqual(host.received.filter((f) => f.t === "cmd" && f.name === "keepers.hire").map((f) => f.args),
+                       [{ id: rows[1], name: "Burns low" }]);
+      // Back at the first: its words and its files' answers, as they were.
+      await choose(rows[0]!);
+      await zone.getByText("Accepted: one.toml, two.toml, three.toml.").waitFor();
+      assert.equal(await says.inputValue(), "Lit by hand");
+      assert.deepEqual(problems, []);
+      assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
   test("what is typed into a form stays for its own page until the space takes it, and a refusal stays with its " +
        "visit (D438)", async () => {
     // Two pages whose sections and forms have the same names, as EldenNet's First light and Providers have.

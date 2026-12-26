@@ -2,11 +2,12 @@
 // form.tsx: a small form (G34, D195): one to four text fields sent together as one command to the space, which checks
 // them at its one entry point and answers in words (invariant 3). Its fields are cleared once the space accepts them;
 // a refusal's words show under the form and the fields stay as typed. On a greyed page it does nothing (D188). What is
-// typed is kept for the session, for its own page, until the space accepts it, as in game (D438).
+// typed is kept for the session, for its own page, until the space accepts it, as in game (D438). One with a `key` is
+// about its page's chosen row (D499): the row's id goes with the fields, and each row has its own words.
 import { useContext, useState } from "preact/hooks";
 import type { JsonObject, PageBlock } from "../protocol.ts";
 import { refusalWords } from "../model/session.ts";
-import { GreyedContext, useSession } from "./context.ts";
+import { FollowContext, GreyedContext, useSession } from "./context.ts";
 import { Warning } from "./icons.tsx";
 import { domId, forms, sentForm, setForm } from "./view-state.ts";
 
@@ -14,7 +15,8 @@ import { domId, forms, sentForm, setForm } from "./view-state.ts";
 export function FormBlock({ space, block, stop }: { space: string; block: PageBlock; stop: string }) {
   const session = useSession();
   const greyed = useContext(GreyedContext);
-  const inert = greyed.words(greyed.page) !== null;
+  const row = useContext(FollowContext).key;
+  const inert = greyed.words(greyed.page) !== null || (block.key !== undefined && row === null);
   const key = `${space}/${greyed.page}/${stop}`;
   const values = forms.value.get(key) ?? {};
   const [busy, setBusy] = useState(false);
@@ -34,6 +36,9 @@ export function FormBlock({ space, block, stop }: { space: string; block: PageBl
     const args: JsonObject = {};
     for (const f of fields) {
       args[f.id] = values[f.id] ?? "";
+    }
+    if (block.key !== undefined && row !== null) {
+      args[block.key] = row;  // the row it is about (D499)
     }
     const answer = await session.command(space, command, args);
     setBusy(false);

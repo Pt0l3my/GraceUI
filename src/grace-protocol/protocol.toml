@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 39 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 40 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -70,6 +70,8 @@ protocol = { major = 1, minor = 39 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.38: a text setting's example (D448)
                                      # 1.39: a command whose answer gives the page a file to save (D464); 24 sensitive
                                      # commands a space, and not 16 (D467)
+                                     # 1.40: the chosen row's id with a form's command and with a file, and several
+                                     # files one after another (D499); 32 sensitive commands a space, not 24 (D500)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -406,6 +408,9 @@ fields = [
   { name = "page", type = "type.page_source", optional = true, since = 14 },  # 1.14 (D254): a table's rows a page at a time
   { name = "share", type = "type.report_share", optional = true, since = 19 },  # 1.19 (D263): a report preview's alone
   { name = "row_detail", type = "type.row_detail", optional = true, since = 33 },  # 1.33 (D400): a table's alone
+  # 1.40 (D499): a form's or an upload's on a page with a master list: the argument that names the chosen row
+  { name = "key", type = "id", optional = true, since = 40 },
+  { name = "several", type = "bool", optional = true, since = 40 },  # 1.40 (D499): an upload's: several files, one command each
 ]
 
 [types.report_share]
@@ -558,7 +563,7 @@ fields = [
   { name = "topics", type = "list.type.topic_info", max = 128 },  # 64 before 1.32 (D379)
   { name = "commands", type = "list.id", max = 64 },
   { name = "slow_commands", type = "list.id", max = 8, optional = true, since = 6 },  # 1.6 (D216): answered within 90 s, not 10
-  { name = "sensitive_commands", type = "list.id", max = 24, optional = true, since = 8 },  # 1.8 (D221): from this PC alone, never a paired device; 16 before 1.39 (D467)
+  { name = "sensitive_commands", type = "list.id", max = 32, optional = true, since = 8 },  # 1.8 (D221): from this PC alone, never a paired device; 16 before 1.39 (D467), 24 before 1.40 (D500)
   { name = "file_commands", type = "list.id", max = 4, optional = true, since = 9 },  # 1.9 (D226): each takes one file by the upload route; each sensitive too
   { name = "download_commands", type = "list.id", max = 4, optional = true, since = 39 },  # 1.39 (D464): the answer of each may give the page a file to save; each sensitive too, on an action alone
   { name = "quick", type = "list.type.quick_switch", max = 12, optional = true, since = 13 },  # 1.13 (D252): the top bar's Quick switches
