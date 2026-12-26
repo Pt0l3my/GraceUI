@@ -872,14 +872,14 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     why = where + command + " is a file command, which only an upload block sends";
     return true;
   };
-  // A file command (D226): the space's own, not a settings command, sensitive (never from a paired device), not slow.
+  // A file command (D226): the space's own, not a settings command, sensitive (never from a paired device). It may be
+  // slow since 1.40 (D500): its bytes are the space's once it has polled them, and the wait is for its answer.
   const std::vector<std::string>& sensitive = pages.sensitive_commands.value_or(std::vector<std::string>{});
   const std::vector<std::string>& slow = pages.slow_commands.value_or(std::vector<std::string>{});
   for (const std::string& name : pages.file_commands.value_or(std::vector<std::string>{})) {
     if (!declared(name) || name == "settings.set" || name == "settings.reset" ||
-        std::find(sensitive.begin(), sensitive.end(), name) == sensitive.end() ||
-        std::find(slow.begin(), slow.end(), name) != slow.end()) {
-      why = "file command " + name + " is a declared command of the space's own, marked sensitive and not slow";
+        std::find(sensitive.begin(), sensitive.end(), name) == sensitive.end()) {
+      why = "file command " + name + " is a declared command of the space's own, marked sensitive";
       return false;
     }
   }

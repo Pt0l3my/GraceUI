@@ -1149,8 +1149,10 @@ class Seeded(unittest.TestCase):
         sp["file_commands"] = ["keepers.import", "settings.set"]
         self.expect("file command settings.set is a command of the space's own, not a settings command", sp, desc, fx)
         sp, desc, fx = demo()
-        sp["slow_commands"].append("keepers.import")
-        self.expect("file command keepers.import is not a slow command", sp, desc, fx)
+        sp["slow_commands"].append("keepers.import")  # its answer may take its time since 1.40 (D500)
+        self.assertEqual(failures(sp, desc, fx), [])
+        sp["minor"] = 39
+        self.expect("slow_commands: keepers.import, a file command that is slow, arrived in protocol 1.40", sp, desc, fx)
         sp, desc, fx = demo()
         roster_block(sp)["command"] = "keepers.hire"
         self.expect("an upload block has a file command of the space's", sp, desc, fx)

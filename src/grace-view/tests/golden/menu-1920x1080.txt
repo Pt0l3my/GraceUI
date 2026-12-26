@@ -67,14 +67,14 @@ line    rule          365, 611 1490x1    clip1
 text    ink.hi        365, 627   94x28   clip1 glyphs 9 "Table rows"
 stroke  edge         1505, 622  350x38   r3 w1 clip1
 text    ink.mute     1555, 629   93x25   clip1 glyphs 11 "Comfortable"
-fill    ground.3     1698, 623  157x36   r3 clip1
-text    gold.hi      1747, 629   59x25   clip1 glyphs 7 "Compact"
+fill    ground.3     1698, 623  156x36   r3 clip1
+text    gold.hi      1746, 629   59x25   clip1 glyphs 7 "Compact"
 line    rule          365, 671 1490x1    clip1
 text    ink.hi        365, 687   56x28   clip1 glyphs 6 "Graphs"
 stroke  edge         1505, 682  350x38   r3 w1 clip1
 fill    ground.3     1506, 683  169x36   r3 clip1
 text    gold.hi      1574, 689   34x25   clip1 glyphs 4 "Full"
-text    ink.mute     1745, 689   42x25   clip1 glyphs 5 "Plain"
+text    ink.mute     1744, 689   42x25   clip1 glyphs 5 "Plain"
 fill    ground.2      340, 766 1540x275  r5 clip1
 stroke  rule          340, 766 1540x275  r5 w1 clip1
 text    gold          365, 786   58x20   clip1 glyphs 6 "Screen"
@@ -114,7 +114,7 @@ text    ink.hi        365,1175  131x28   clip1 glyphs 12 "Layout in game"
 stroke  edge         1505,1170  350x38   r3 w1 clip1
 fill    ground.3     1506,1171  186x36   r3 clip1
 text    gold.hi      1553,1177   93x25   clip1 glyphs 10 "Full screen"
-text    ink.mute     1741,1177   68x25   clip1 glyphs 8 "Windowed"
+text    ink.mute     1740,1177   68x25   clip1 glyphs 8 "Windowed"
 line    rule          365,1219 1490x1    clip1
 text    ink.hi        365,1235  103x28   clip1 glyphs 10 "Pad pointer"
 fill    ground.well  1805,1235   50x28   r14 clip1

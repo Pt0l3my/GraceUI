@@ -530,7 +530,10 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
         pending.owner = owner;
         pending.ref = event.reply;
         pending.slow = slow_command(space->description, event.command);
-        pending.deadline = std::chrono::steady_clock::now() + (pending.slow ? kSlowAnswerDeadline : kAnswerDeadline);
+        // A file is held for the mod no longer than any answer is waited for (D229); a slow command's time begins once the
+        // mod has it (D500).
+        pending.deadline = std::chrono::steady_clock::now() +
+                           (pending.slow && space->held_file == nullptr ? kSlowAnswerDeadline : kAnswerDeadline);
         pending.id = event.reply.id;
         pending_.push_back(pending);
         break;
@@ -571,6 +574,13 @@ Status Registry::poll(std::uint64_t owner, char* buffer, std::uint64_t capacity,
   std::memcpy(buffer, space->held_frame.data(), space->held_frame.size());
   if (file_size != 0) {
     std::memcpy(file.buffer, space->held_file->bytes().data(), file_size);
+  }
+  if (space->held_file != nullptr) {
+    for (Pending& pending : pending_) {
+      if (pending.reply == space->held_reply && pending.owner == owner && pending.slow) {
+        pending.deadline = std::chrono::steady_clock::now() + kSlowAnswerDeadline;  // handed over: its answer's time (D500)
+      }
+    }
   }
   space->held_kind = EventKind::none;
   space->held_reply = 0;

@@ -782,7 +782,7 @@ export class Session {
       return { ok: false, error: "not_now", local: "Not connected to the game." };
     }
     this.sent.value += 1;
-    return this.transport.upload(space, name, args, file);
+    return this.transport.upload(space, name, args, file, this.slow(space, name));
   }
 
   /** Whether a space names a command slow (D216): its answer is waited for up to 95 s. */

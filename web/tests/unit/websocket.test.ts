@@ -47,7 +47,7 @@ class FakeSocket implements SocketLike {
 
 const TICKET = "x".repeat(43);
 const WELCOME: Welcome = {
-  v: 1, t: "welcome", protocol: "1.39", caps: [], graceui: "0.2.0", session: "s1",
+  v: 1, t: "welcome", protocol: "1.40", caps: [], graceui: "0.2.0", session: "s1",
   spaces: [{ id: "demo", name: "Demo space", version: "0.2.0", increment: "0.2", settings_schema: { number: 1, hash: "h" } }],
 };
 
@@ -59,12 +59,14 @@ afterEach(() => {
 });
 
 function harness(options: { status?: number; ticket?: unknown; protocol?: string;
-                          upload?: { status: number; text?: string }; file?: { status: number; bytes?: string } } = {}) {
+                          upload?: { status: number; text?: string }; file?: { status: number; bytes?: string };
+                          waits?: { uploadTimeout: number; slowAnswerTimeout: number } } = {}) {
   const sockets: FakeSocket[] = [];
   const fetches: { path: string; init: RequestInit }[] = [];
   const ended: Ended[] = [];
   const got: { [kind: string]: unknown[] } = { welcome: [], state: [], rows: [], error: [], asking: [] };
   const transport = new WebSocketTransport({
+    ...options.waits,
     bundle: "0.2.0",
     location: { protocol: options.protocol ?? "http:", host: "127.0.0.1:8642" },
     fetch: async (path: string, init: RequestInit): Promise<TicketResponse> => {
@@ -107,8 +109,10 @@ const settle = async () => {
 };
 
 async function connected(protocol?: string, upload?: { status: number; text?: string },
-                         file?: { status: number; bytes?: string }) {
-  const h = harness({ ...(protocol ? { protocol } : {}), ...(upload ? { upload } : {}), ...(file ? { file } : {}) });
+                         file?: { status: number; bytes?: string },
+                         waits?: { uploadTimeout: number; slowAnswerTimeout: number }) {
+  const h = harness({ ...(protocol ? { protocol } : {}), ...(upload ? { upload } : {}), ...(file ? { file } : {}),
+                      ...(waits ? { waits } : {}) });
   const done = h.transport.connect(h.events);
   await settle();
   const socket = h.sockets[0];
@@ -130,7 +134,7 @@ test("the handshake: a same-origin POST for the ticket, the socket on this origi
   assert.deepEqual(request?.init.headers, { "Content-Type": "application/json" });
   assert.equal(socket.url, "ws://127.0.0.1:8642/api/ws");
   assert.deepEqual(socket.frames()[0],
-                   { v: 1, t: "hello", protocol: "1.39", bundle: "0.2.0", caps: [], ticket: TICKET });
+                   { v: 1, t: "hello", protocol: "1.40", bundle: "0.2.0", caps: [], ticket: TICKET });
   assert.equal(got.welcome?.length, 1);
 });
 
@@ -501,6 +505,20 @@ test("an upload: its size and SHA-256 in an upload frame, its bytes POSTed with 
   assert.deepEqual(await answer, { ok: true, body: { added: 1 } });
   assert.ok(!socket.sent.join("").includes("private-roster-name"));
   assert.ok(!JSON.stringify(fetches.map((f) => f.init.headers)).includes("private-roster-name"));
+});
+
+test("a slow file command's answer is waited for as long as a slow command's besides (D500)", async () => {
+  for (const slow of [false, true]) {
+    const { transport, socket, fetches } = await connected(undefined, undefined, undefined, { uploadTimeout: 40, slowAnswerTimeout: 4000 });
+    const answer = transport.upload("demo", "keepers.import", { id: "k2" }, new File(["x"], "a.wav"), slow);
+    await until(() => socket.frames().some((f) => f.t === "upload"));
+    assert.deepEqual(socket.frames().find((f) => f.t === "upload")?.args, { id: "k2" });
+    socket.receive({ v: 1, t: "upload_ticket", space: "demo", id: 1, ticket: UPLOAD_TICKET });
+    await until(() => fetches.some((f) => f.path === "/upload"));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    socket.receive({ v: 1, t: "result", space: "demo", id: 1, ok: true });
+    assert.deepEqual(await answer, slow ? { ok: true } : { ok: false, error: "internal", local: "No answer came." });
+  }
 });
 
 // ---- Files a space gives (1.39, D464)
