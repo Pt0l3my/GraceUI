@@ -2,8 +2,8 @@
 # answers, the mods connected and their handles, the notices and the triple buffer the present thread reads them from,
 # the checks on a mod's strings, and the anti-cheat check's matching of names; from S10.4.c the panels, the draw-list
 # checker and each panel's triple buffer, the textures' and faces' budgets and hand-overs, and the world-state
-# providers' claims. No Win32 and no Dear ImGui, so they are unit-tested on Linux; grace-host links them into
-# graceui.dll.
+# providers' claims; and what GraceUI costs the game's frames, counted (D487). No Win32 and no Dear ImGui, so they are
+# unit-tested on Linux; grace-host links them into graceui.dll.
 add_library(grace_abi INTERFACE)
 target_include_directories(grace_abi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -11,6 +11,7 @@ add_library(grace_abi_rules STATIC
   consumers.cpp
   drawlist.cpp
   font_check.cpp
+  frame_times.cpp
   mod_log.cpp
   notices.cpp
   panels.cpp
@@ -40,6 +41,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/consumers_tests.cpp
     tests/drawlist_tests.cpp
     tests/font_check_tests.cpp
+    tests/frame_times_tests.cpp
     tests/mod_log_tests.cpp
     tests/notices_tests.cpp
     tests/panels_tests.cpp

@@ -27,7 +27,8 @@ std::uint16_t free_port();
 // Holds 127.0.0.1:port as another program would (the port-taken test).
 class PortHolder {
  public:
-  explicit PortHolder(std::uint16_t port);
+  // On 127.0.0.1, or 127.0.0.`last`: 2 stands for the PC's home network address (G9).
+  explicit PortHolder(std::uint16_t port, std::uint8_t last = 1);
   ~PortHolder();
   PortHolder(const PortHolder&) = delete;
   PortHolder& operator=(const PortHolder&) = delete;

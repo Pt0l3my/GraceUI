@@ -54,6 +54,7 @@
 #include "draw_alloc.h"
 #include "draw_atlas.h"
 #include "draw_capture.h"
+#include "frame_times.h"
 #include "grace/abi/panels.h"
 #include "grace/abi/present.h"
 #include "grace/abi/registry.h"
@@ -1883,7 +1884,9 @@ bool run_hook(grace::abi::PresentHook& hook, const grace::abi::PanelView& view, 
     threw = true;  // it must not unwind across the boundary (D110): its mod's callbacks are suspended
   }
   t_in_callback = false;
-  hooks.spent(hook, qpc_ns(qpc_now() - start));
+  const std::int64_t spent = qpc_now() - start;
+  frame_times::mods_ticks.fetch_add(spent, std::memory_order_relaxed);
+  hooks.spent(hook, qpc_ns(spent));
   state::present_calls.fetch_add(1, std::memory_order_relaxed);
   if (threw) {
     hooks.faulted(hook);
@@ -2230,9 +2233,7 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   }
   if (layers.counts[0] + layers.counts[1] + layers.counts[2] + layers.window_count > 0) {
     state::panel_frames.fetch_add(1, std::memory_order_relaxed);
-#if defined(GRACEUI_TEST_EXPORTS)
-    counters::frame_drew_panels.store(true, std::memory_order_relaxed);  // D340
-#endif
+    frame_times::drew_panels.store(true, std::memory_order_relaxed);  // D340, D487
   }
   return g_frame;
 }
@@ -2287,14 +2288,10 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
     return;
   }
   ID3D12CommandList* const lists[] = {slot.list};
-#if defined(GRACEUI_TEST_EXPORTS)
   const std::int64_t submit_start = qpc_now();
-#endif
   g.queue->ExecuteCommandLists(1, lists);
   const HRESULT signalled = g.queue->Signal(g.fence, ++g.fence_last);
-#if defined(GRACEUI_TEST_EXPORTS)
-  counters::frame_submit_ticks.fetch_add(qpc_now() - submit_start, std::memory_order_relaxed);
-#endif
+  frame_times::driver_ticks.fetch_add(qpc_now() - submit_start, std::memory_order_relaxed);
   if (FAILED(signalled)) {
     turn_off("the present queue refused GraceUI's fence");
     return;

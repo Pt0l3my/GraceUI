@@ -36,6 +36,7 @@
 #include "draw_atlas.h"
 #include "draw_capture.h"
 #include "folder.h"
+#include "frame_times.h"
 #include "hooks_dxgi.h"
 #include "hooks_input.h"
 #include "hooks_lead.h"
@@ -175,6 +176,9 @@ class SwapChainTag final : public IUnknown {
     const ULONG left = refs_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (left == 0) {
       alive_.store(false, std::memory_order_release);  // the swap chain has let go of it: it has ended
+      if (kind_.load(std::memory_order_relaxed) == TagKind::bound) {
+        frame_times::ending();  // D487
+      }
     }
     return left;
   }
@@ -750,56 +754,39 @@ bool guarded_before_present(IDXGISwapChain* chain, UINT flags) noexcept {
   return false;
 }
 
-std::int64_t ticks() noexcept {
+// What the frame cost (D487): `own_ticks` in GraceUI's part of the Present that began at `start`, `submit_ticks` of them
+// in the driver. The menu's frames are counted apart (D338), and the panels' with the menu not drawn (D340).
+void record_cost(std::int64_t start, std::int64_t own_ticks, std::int64_t submit_ticks) noexcept {
+  const std::uint32_t menu = menu::drawing_generation();
+  const bool panels = frame_times::drew_panels.exchange(false, std::memory_order_relaxed);
+  frame_times::count(start, own_ticks, submit_ticks, menu, panels,
+                     state::renderer_ready.load(std::memory_order_relaxed) &&
+                         state::atlas_ready.load(std::memory_order_relaxed));
 #if defined(GRACEUI_TEST_EXPORTS)
-  LARGE_INTEGER now{};
-  QueryPerformanceCounter(&now);
-  return now.QuadPart;
-#else
-  return 0;
+  counters::record_cost(frame_times::ns_of(own_ticks), frame_times::ns_of(submit_ticks), menu, panels);
 #endif
 }
 
-void record_cost([[maybe_unused]] std::int64_t own_ticks, [[maybe_unused]] std::int64_t submit_ticks) noexcept {
-#if defined(GRACEUI_TEST_EXPORTS)
-  LARGE_INTEGER frequency{};
-  QueryPerformanceFrequency(&frequency);
-  const auto ns = [&](std::int64_t ticks) -> std::uint64_t {
-    const double value = static_cast<double>(ticks) * 1e9 / static_cast<double>(frequency.QuadPart);
-    return value > 0 ? static_cast<std::uint64_t>(value) : 0;
-  };
-  // The menu's frames apart too (D338), and the panels' with the menu not drawn (D340).
-  counters::record_cost(ns(own_ticks), ns(submit_ticks), menu::drawing_generation(),
-                        counters::frame_drew_panels.exchange(false, std::memory_order_relaxed));
-#endif
-}
-
-std::int64_t take_submit_ticks() noexcept {
-#if defined(GRACEUI_TEST_EXPORTS)
-  return counters::frame_submit_ticks.exchange(0, std::memory_order_relaxed);
-#else
-  return 0;
-#endif
-}
+std::int64_t take_submit_ticks() noexcept { return frame_times::driver_ticks.exchange(0, std::memory_order_relaxed); }
 
 // What every Present detour does around the original call.
 class PresentCall {
  public:
   PresentCall(IDXGISwapChain* chain, UINT flags) noexcept
-      : outermost_(t_present_depth++ == 0), start_(ticks()), previous_(t_original_present) {
+      : outermost_(t_present_depth++ == 0), start_(frame_times::ticks()), previous_(t_original_present) {
     if (outermost_) {
       take_submit_ticks();
       bound_ = guarded_before_present(chain, flags);
       submit_ = take_submit_ticks();
     }
-    own_ = ticks() - start_;
+    own_ = frame_times::ticks() - start_;
     t_original_present = chain;
   }
   ~PresentCall() {
     t_original_present = previous_;
     --t_present_depth;
     if (outermost_ && bound_) {
-      record_cost(own_, submit_);
+      record_cost(start_, own_, submit_);
       if (state::frame_step.load(std::memory_order_relaxed) == 10) {
         state::reach_frame_step(11);  // the game's Present returned after GraceUI's first frame (D230)
       }
@@ -1552,7 +1539,8 @@ void tell_beside() noexcept {
       const DWORD look = input::cursor_wait_ms();
       // GraceUI's first frame, which the time of the start's own notices waits for (D484).
       const DWORD first = session::notices_wait() ? 250 : INFINITE;
-      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, beside_wait_ms(), first}));
+      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, beside_wait_ms(), first,
+                                            frame_times::wait_ms()}));
     } else {
       Sleep(50);
     }
@@ -1562,6 +1550,7 @@ void tell_beside() noexcept {
     log_drain();
     follow_made();  // beside another mod (D457): the rest of the hooks, once the game has made its swap chain
     tell_beside();
+    frame_times::serve();
     session::begin_notices();
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
