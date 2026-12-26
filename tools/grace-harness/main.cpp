@@ -13756,6 +13756,9 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
   play(3);
   point_at(1274, 420);
   const int dragged = first_row();
+  if (raw) {
+    save_shot(game.frame_and_read(kInputColour, PresentWith::present), "menu-scroll-bar-1280x720.bmp");
+  }
   point_at(1274, 200);
   inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
   play(16);
@@ -13811,16 +13814,15 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
   play(16);
   const int let_go_taken = first_row();
   const std::uint32_t all_given = given();
-  const int lines = count_log_lines(grace, kLine);
   check(kept_front && over_again && turned_back && by_click.buttons == 2 && click_given == 2 && down_taken == down &&
             back_taken == top && by_wheel.wheel == 2 && wheel_given == 2 && dragged_taken < top && let_go_taken == top &&
-            all_given == 6 && lines == 1,
+            all_given == 6,
         "menu taken: another window over the cursor, and the menu has the mouse still (D496)",
         "the game %s; a press on the switch: %s (the other window had %d message(s), the menu %u of the mouse's own); a "
         "notch: the first row at %d, and back at %d (%d to the other window, %u given); its scroll bar dragged: %d, and "
-        "back up: %d; %u given in all, log lines %d",
+        "back up: %d; %u given in all",
         kept_front ? "in front" : "NOT IN FRONT", turned_back ? "off" : "NOT OFF", by_click.buttons, click_given,
-        down_taken, back_taken, by_wheel.wheel, wheel_given, dragged_taken, let_go_taken, all_given, lines);
+        down_taken, back_taken, by_wheel.wheel, wheel_given, dragged_taken, let_go_taken, all_given);
 
   // 3. Gone again: at once each press and turn still counts once, and a moment later the window's messages alone serve.
   DestroyWindow(over);
@@ -13838,10 +13840,12 @@ void run_menu_taken(const std::wstring& dll, bool raw) {
   click();
   const bool twice = !on();
   const std::uint32_t calm = given() - before_calm;
-  check(over_third && once && down_after == down && over_fourth && twice && calm == 0,
+  const int lines = count_log_lines(grace, kLine);  // told once its message had not come for as long
+  check(over_third && once && down_after == down && over_fourth && twice && calm == 0 && lines == 1,
         "menu taken: the other window gone, each press and turn counts once (D496)",
-        "a press at once: %s; a notch: the first row at %d; two seconds later a press: %s, %u taken from the mouse itself",
-        once ? "on" : "NOT ON", down_after, twice ? "off" : "NOT OFF", calm);
+        "a press at once: %s; a notch: the first row at %d; two seconds later a press: %s, %u taken from the mouse itself; log "
+        "lines %d",
+        once ? "on" : "NOT ON", down_after, twice ? "off" : "NOT OFF", calm, lines);
   // 4. The player in another program's window and back, the menu open all the while (G40): the window's messages serve
   // again, and none is taken from the mouse itself.
   const HWND away = CreateWindowExW(0, L"GraceHarness", L"other", WS_OVERLAPPEDWINDOW, 700, 400, 200, 120, nullptr,

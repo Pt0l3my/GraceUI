@@ -66,6 +66,7 @@ class MouseWords {
 
   // Once a frame, until false: a word of the mouse's whose message has not come, now given.
   bool missing(std::int64_t now, MouseWord& out) noexcept {
+    expire(now);
     const std::int64_t patience = lost_at_ != 0 && now - lost_at_ < kLostMs ? 0 : kLateMs;
     for (std::size_t i = 0; i < count_; ++i) {
       Heard& heard = heard_[i];
@@ -79,6 +80,9 @@ class MouseWords {
     }
     return false;
   }
+
+  // How many of the words given so had no message at all, not one that was only late (a long frame's).
+  std::uint32_t unheard() const noexcept { return unheard_; }
 
   void forget() noexcept { *this = MouseWords{}; }
 
@@ -129,6 +133,7 @@ class MouseWords {
   void expire(std::int64_t now) noexcept {
     for (std::size_t i = 0; i < count_;) {
       if (heard_[i].side != Side::mouse && now - heard_[i].at > kForgetMs) {
+        unheard_ += heard_[i].side == Side::given ? 1u : 0u;
         remove(i);
       } else {
         ++i;
@@ -145,6 +150,7 @@ class MouseWords {
   std::array<Heard, 48> heard_{};
   std::size_t count_ = 0;
   std::int64_t lost_at_ = 0;
+  std::uint32_t unheard_ = 0;
   std::uint8_t held_mouse_ = 0;
   std::uint8_t held_window_ = 0;
 };

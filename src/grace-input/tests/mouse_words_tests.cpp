@@ -123,3 +123,23 @@ TEST_CASE("one side alone: a game that gives no word of the mouse's, and more th
   }
   CHECK(frame(words, 1100).size() == 48);
 }
+
+TEST_CASE("a message that is only late counts once and is no lost one; one that never comes is told as such") {
+  MouseWords words;
+  // A long frame: the mouse's word is given, and the message comes after all.
+  words.mouse(press(), 1000);
+  REQUIRE(frame(words, 1300).size() == 1);
+  CHECK(words.window(press(), 1310).amount == 0);
+  CHECK(frame(words, 1310 + 2 * MouseWords::kForgetMs).empty());
+  CHECK(words.unheard() == 0);
+  // None at all: known once it would have been forgotten, and gone with the holder.
+  words.mouse(wheel(120), 9000);
+  REQUIRE(frame(words, 9100).size() == 1);
+  CHECK(words.unheard() == 0);
+  CHECK(frame(words, 9100 + MouseWords::kForgetMs).empty());
+  CHECK(words.unheard() == 0);
+  CHECK(frame(words, 9101 + MouseWords::kForgetMs).empty());
+  CHECK(words.unheard() == 1);
+  words.forget();
+  CHECK(words.unheard() == 0);
+}
