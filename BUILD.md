@@ -779,7 +779,8 @@ target compiling no backend;
 exports only in the DLL's `abi` files; the hook table only D102's functions, and MinHook making hooks in its one loop;
 the pure modules (`grace-input`, `grace-abi`) free of Win32, Dear ImGui and MinHook, their libraries linking nothing
 (D124, D131); `graceui.h` only growing against ABI 1.0's first header, `src/grace-abi/baseline/graceui-abi1-0.h`
-(D132); and, with `--exports`, a DLL's export table. `--abi-self-test` edits the header seventeen ways in memory and
+(D132); and, with `--exports`, a DLL's export table, its imports, its version resource and its header's checksum
+(D170, D498). `--abi-self-test` edits the header seventeen ways in memory and
 shows the ABI check refusing each break (a slot dropped, two swapped, one retyped, a member inserted, a constant changed
 or gone, the minor falling) and letting each growth through (a slot or member appended, a reserved slot typed, the minor
 rising).
