@@ -26,6 +26,18 @@ namespace {
 
 constinit grace::abi::Consumers g_consumers;
 constinit grace::abi::Notices g_notices;
+constinit std::atomic<bool> g_notices_wait{false};  // one of GraceUI's own waits for its first frame (D484)
+
+// Posts one of GraceUI's own, its time from the first frame on if none has been drawn yet.
+grace::abi::Posted post_own(grace::abi::NoticeIn& in) noexcept {
+  in.waits = !state::serve_only() && state::frames_drawn.load(std::memory_order_relaxed) == 0;
+  const grace::abi::Posted posted = g_notices.post(in, input::now_ms());
+  if (in.waits) {
+    g_notices_wait.store(true, std::memory_order_release);  // after it is in: begin_notices finds it
+    hooks::wake();                                          // GraceUI's thread may sleep with nothing to wait for
+  }
+  return posted;
+}
 constinit std::atomic<bool> g_notice_only{false};
 constinit std::atomic<anticheat::Clause> g_anti_cheat{anticheat::Clause::none};
 
@@ -169,7 +181,7 @@ void own_notice(std::uint32_t key, std::uint32_t tone, const char* format, ...) 
   in.tone = tone;
   in.duration_ms = kOwnNoticeMs;
   in.text = std::string_view(text, length);
-  switch (g_notices.post(in, input::now_ms())) {
+  switch (post_own(in)) {
     case grace::abi::Posted::full: log_line("one of GraceUI's own notices was not shown: too many are showing"); break;
     case grace::abi::Posted::invalid: log_line("one of GraceUI's own notices was not shown: its text is not a notice's");
       break;
@@ -184,8 +196,17 @@ void own_notice_text(std::uint32_t key, std::uint32_t tone, std::uint32_t durati
   in.tone = tone;
   in.duration_ms = duration_ms;
   in.text = text;
-  if (g_notices.post(in, input::now_ms()) == grace::abi::Posted::full) {
+  if (post_own(in) == grace::abi::Posted::full) {
     log_line("one of GraceUI's own notices was not shown: too many are showing");
+  }
+}
+
+bool notices_wait() noexcept { return g_notices_wait.load(std::memory_order_acquire); }
+
+void begin_notices() noexcept {
+  if (notices_wait() && state::frames_drawn.load(std::memory_order_relaxed) != 0) {
+    g_notices_wait.store(false, std::memory_order_release);  // before: one posted meanwhile raises it again
+    g_notices.begin_waiting(input::now_ms());
   }
 }
 

@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "9c849a36a2dca8a5"
+    "hash": "d65be5bc9a12667e"
   },
   "settings": [
     {
@@ -204,7 +204,7 @@
         }
       ],
       "label": "HDR",
-      "help": "In game, whether the menu is drawn for an HDR screen. Automatic follows the game and the display; choose On or Off if the menu looks washed out or glaring.",
+      "help": "In game, whether the menu is drawn for an HDR screen. Automatic follows the game and the display; choose Off if the menu looks faded or washed out, and On if it glares.",
       "synonyms": [
         "high dynamic range",
         "hdr10",

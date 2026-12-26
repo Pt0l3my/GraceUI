@@ -2,6 +2,7 @@
 // folder.cpp: GraceUI's own files checked against graceui.toml at start (folder.h, §2.9's table, D335).
 #include "folder.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #include <graceui.h>
@@ -38,9 +39,11 @@ std::string notice_words(const std::vector<std::string>& failed) {
   if (failed.size() > 3) {
     names += " and " + std::to_string(failed.size() - shown) + " more";
   }
+  // Without Noto Sans Regular, which every role of the menu falls back on, the menu cannot open (D484).
+  const bool shut = std::find(failed.begin(), failed.end(), "fonts/NotoSans-Regular.ttf") != failed.end();
   return "GraceUI's folder is damaged or half-copied: " + names + (failed.size() == 1 ? " does" : " do") +
          " not match its graceui.toml, so GraceUI does not use " + (failed.size() == 1 ? "it" : "them") +
-         ". Install GraceUI again.";
+         (shut ? " and its menu cannot open" : "") + ". Install GraceUI again.";
 }
 
 void check() noexcept {
@@ -57,9 +60,9 @@ void check() noexcept {
         break;
       case grace::serve::FolderCheck::State::unreadable:
         log_line("%s: GraceUI's files are not checked, and its web files are not served (D335)", result.why.c_str());
-        session::own_notice(0, GRACEUI_TONE_WARNING,
-                            "GraceUI's folder is damaged or half-copied: its graceui.toml cannot be read. Install "
-                            "GraceUI again.");
+        session::own_notice_text(0, GRACEUI_TONE_WARNING, session::kOwnNoticeLongMs,
+                                 "GraceUI's folder is damaged or half-copied: its graceui.toml cannot be read. Install "
+                                 "GraceUI again.");
         break;
       case grace::serve::FolderCheck::State::checked:
         if (result.failed.empty()) {
@@ -72,7 +75,7 @@ void check() noexcept {
                      name.c_str());
           }
           const std::string words = notice_words(result.failed);
-          session::own_notice_text(0, GRACEUI_TONE_WARNING, session::kOwnNoticeMs, words);
+          session::own_notice_text(0, GRACEUI_TONE_WARNING, session::kOwnNoticeLongMs, words);
         }
         break;
     }

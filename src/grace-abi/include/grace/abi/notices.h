@@ -24,7 +24,8 @@ struct Notice {
   std::uint32_t key = 0;          // 0: none
   std::uint32_t tone = GRACEUI_TONE_NORMAL;
   std::uint32_t text_length = 0;
-  std::int64_t expires_ms = 0;    // 0: until replaced or withdrawn
+  std::int64_t expires_ms = 0;    // 0: until replaced or withdrawn, or waits_ms says how long once it is begun
+  std::uint32_t waits_ms = 0;     // its duration, not begun yet (NoticeIn::waits); 0 otherwise
   std::uint64_t serial = 0;       // when it was first posted: a replaced notice keeps its place
   char text[kNoticeTextBytes] = {};
 
@@ -49,6 +50,7 @@ struct NoticeIn {
   std::uint32_t key = 0;
   std::uint32_t tone = GRACEUI_TONE_NORMAL;
   std::uint32_t duration_ms = 0;  // 0: until replaced or withdrawn
+  bool waits = false;             // its duration begins with begin_waiting, not with the call (D484)
   std::string_view text;          // empty, with a key, withdraws that key's notice
 };
 
@@ -71,6 +73,8 @@ class Notices {
   Posted post(const NoticeIn& in, std::int64_t now_ms) noexcept;
   void withdraw_owner(std::uint32_t owner, std::int64_t now_ms) noexcept;  // a mod disconnected
   void clear(std::int64_t now_ms) noexcept;                                // every notice gone (the test exports)
+  // The durations of the notices posted with `waits` begin now: GraceUI's first frame has been drawn (D484).
+  void begin_waiting(std::int64_t now_ms) noexcept;
   std::uint32_t live(std::int64_t now_ms) const noexcept;
   // The `index`-th notice showing at `now_ms`, oldest first; false past the last.
   bool copy(std::uint32_t index, Notice& out, std::int64_t now_ms) const noexcept;

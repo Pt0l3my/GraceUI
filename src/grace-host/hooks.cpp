@@ -22,6 +22,7 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +43,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu.h"
+#include "session.h"
 #include "spaces.h"
 #include "state.h"
 #include "steam.h"
@@ -1548,7 +1550,9 @@ void tell_beside() noexcept {
       const DWORD wait = capture::busy() ? 16 : spaces::wants_timer() || menu::wants_timer() ? timer : idle;
       // The game's cursor looked at while a holder has the mouse (D442).
       const DWORD look = input::cursor_wait_ms();
-      WaitForSingleObject(g_wake, std::min(look != 0 ? std::min(wait, look) : wait, beside_wait_ms()));
+      // GraceUI's first frame, which the time of the start's own notices waits for (D484).
+      const DWORD first = session::notices_wait() ? 250 : INFINITE;
+      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, beside_wait_ms(), first}));
     } else {
       Sleep(50);
     }
@@ -1558,6 +1562,7 @@ void tell_beside() noexcept {
     log_drain();
     follow_made();  // beside another mod (D457): the rest of the hooks, once the game has made its swap chain
     tell_beside();
+    session::begin_notices();
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
     draw::serve_present();  // the mods whose on_present callbacks the present thread suspended (D259)

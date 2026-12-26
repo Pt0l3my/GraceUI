@@ -3,13 +3,16 @@
 
     python3 -I tools/release/manifest.py write FOLDER [--released YYYY-MM-DD]
     python3 -I tools/release/manifest.py check FOLDER
+    python3 -I tools/release/manifest.py zip FOLDER OUT.zip [--with FILE ...]
 
 `write` lists every file of a GraceUI folder (FOLDER is the `GraceUI` folder as it will be installed: graceui.dll,
 web/, fonts/ and the text files) with its size and SHA-256, under GraceUI's version (CMakeLists.txt), the ABI's major
 and minor (graceui.h), the bridge protocol's MAJOR.MINOR and caps (protocol.toml) and the release date. It leaves out
 graceui.toml itself and `user/`, which GraceUI writes at run time and no release carries (D84). `check` reads a
 folder's graceui.toml and fails if a file is missing, extra, or of another size or hash, as EldenNet's release job and
-launcher check it (§2.7).
+launcher check it (§2.7). `zip` packs a folder for a player: the whole of it, under `GraceUI/`, with the files named
+after --with beside it. It refuses a folder that `check` finds fault with, or that lacks what every package has, its fonts
+and its web pages: a player who replaced theirs with one that came without its fonts had no menu (D484).
 
 The file keeps to the strict subset grace-serve reads (files.h): one `key = value` a line, basic strings with no
 escape, plain integers, one-line arrays and inline tables. A name that would need an escape, or that is not segments
@@ -23,6 +26,7 @@ import pathlib
 import re
 import sys
 import tomllib
+import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CMAKE = ROOT / "CMakeLists.txt"
@@ -44,6 +48,10 @@ MAX_MANIFEST = 65536
 MAX_WEB_FILE = 16 << 20
 MAX_WEB_TOTAL = 64 << 20
 SERVED_TYPES = ("html", "js", "mjs", "css", "json", "map", "txt", "svg", "png", "webp", "ico", "woff2")
+
+
+# What a package for a player is never without (D484), whatever its graceui.toml lists.
+WHOLE = ("graceui.dll", "LICENSE.txt", "NOTICE.txt", "fonts/NotoSans-Regular.ttf", "web/index.html")
 
 
 class ManifestError(Exception):
@@ -208,6 +216,25 @@ def check(folder):
     return out
 
 
+def pack(folder, out, beside=()):
+    """Writes a player's package of the whole folder; answers its names. Refuses a folder that is not whole."""
+    folder, out = pathlib.Path(folder), pathlib.Path(out)
+    problems = check(folder)
+    present = [name for name, _, _ in listing(folder)]
+    problems += [f"{name}: a package is never without it" for name in WHOLE if name not in present]
+    if problems:
+        raise ManifestError("the folder is not whole: " + "; ".join(problems))
+    names = []
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path in map(pathlib.Path, beside):
+            z.write(path, path.name)
+            names.append(path.name)
+        for name in sorted([*present, NAME]):
+            z.write(folder / name, f"GraceUI/{name}")
+            names.append(f"GraceUI/{name}")
+    return names
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -217,8 +244,16 @@ def main(argv):
                    "else today's, in UTC)")
     c = sub.add_parser("check")
     c.add_argument("folder")
+    p = sub.add_parser("zip")
+    p.add_argument("folder")
+    p.add_argument("out")
+    p.add_argument("--with", dest="beside", nargs="*", default=[], help="files to lie beside the folder, a read-me say")
     args = parser.parse_args(argv)
     try:
+        if args.command == "zip":
+            names = pack(args.folder, args.out, args.beside)
+            print(f"manifest: packed {len(names)} files, the whole folder")
+            return 0
         if args.command == "write":
             released = args.released
             if released is None:

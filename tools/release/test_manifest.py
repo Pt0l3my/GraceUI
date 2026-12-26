@@ -11,6 +11,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import manifest  # noqa: E402
@@ -32,6 +33,30 @@ class Manifest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_a_package_is_the_whole_folder_or_none(self):
+        out = pathlib.Path(self.tmp.name) / "out.zip"
+        note = pathlib.Path(self.tmp.name) / "READ-ME.txt"
+        note.write_text("copy it all\n", encoding="utf-8")
+        for name in ("NOTICE.txt", "fonts/NotoSans-Regular.ttf"):
+            (self.folder / name).write_bytes(b"x")
+        manifest.write(self.folder, "2026-12-26")
+        names = manifest.pack(self.folder, out, [note])
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual(sorted(z.namelist()), sorted(names))
+        self.assertIn("GraceUI/fonts/NotoSans-Regular.ttf", names)
+        self.assertIn("GraceUI/graceui.toml", names)
+        self.assertIn("READ-ME.txt", names)
+        self.assertFalse([n for n in names if "user" in n])
+        # Without its fonts: refused as listed and missing; and, left out of the list too, all the same (D484).
+        out.unlink()
+        (self.folder / "fonts/NotoSans-Regular.ttf").unlink()
+        with self.assertRaises(manifest.ManifestError):
+            manifest.pack(self.folder, out)
+        manifest.write(self.folder, "2026-12-26")
+        with self.assertRaisesRegex(manifest.ManifestError, "a package is never without it"):
+            manifest.pack(self.folder, out)
+        self.assertFalse(out.exists())
 
     def test_written_lists_every_file_but_itself_and_user(self):
         text = manifest.write(self.folder, "2026-11-20")

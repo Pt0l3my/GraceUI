@@ -2244,15 +2244,47 @@ float bake_scale(std::uint32_t height) noexcept {
   return scale < 0.5f ? 0.5f : scale > 4.0f ? 4.0f : scale;
 }
 
+namespace {
+
+// Why the menu did not open, in the log too, so that a log sent tells of a press that did nothing (D484): the first few
+// of a session, and never twice the same in a row.
+void tell_refusal(const char* why) noexcept {
+  static constinit std::atomic<const char*> last{nullptr};
+  static constinit std::atomic<int> told{0};
+  if (last.exchange(why, std::memory_order_relaxed) != why && told.fetch_add(1, std::memory_order_relaxed) < 20) {
+    log_line("the menu was asked for and did not open: %s", why);
+  }
+}
+
+}  // namespace
+
 void open_requested() noexcept {
   if (g_off.load(std::memory_order_acquire)) {
     session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_WARNING, session::kOwnNoticeMs,
                              "GraceUI's menu is off for this session after a fault.");
+    tell_refusal("it is off after a fault");
     return;
   }
   if (atlas::menu_fonts() == nullptr) {
-    session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_NORMAL, session::kOwnNoticeMs,
-                             "Not now: GraceUI's menu is not ready yet.");
+    switch (atlas::menu_lack()) {
+      case atlas::MenuLack::none:  // the atlas is not baked yet
+        session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_NORMAL, session::kOwnNoticeMs,
+                                 "Not now: GraceUI's menu is not ready yet.");
+        tell_refusal("its faces are not baked yet");
+        return;
+      case atlas::MenuLack::files:
+        session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_WARNING, session::kOwnNoticeMs,
+                                 "GraceUI's menu cannot open: its fonts are missing. Close the game and copy GraceUI's "
+                                 "whole folder into the game's folder again.");
+        tell_refusal("its fonts are missing or damaged");
+        return;
+      case atlas::MenuLack::room:
+        session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_WARNING, session::kOwnNoticeMs,
+                                 "GraceUI's menu cannot open until the game is started again: its letters found no room. "
+                                 "A smaller Menu size may help.");
+        tell_refusal("its faces found no room in the atlas");
+        return;
+    }
     return;
   }
   const grace::input::Request request = input::request(0, Kind::menu, grace::input::want_all);
@@ -2267,6 +2299,7 @@ void open_requested() noexcept {
                       : request.why == NotNow::game_menu ? "Not now: a game menu is open."
                                                          : "Not now: GraceUI is not drawing yet.";
     session::own_notice_text(session::kOwnKeyMenu, GRACEUI_TONE_NORMAL, session::kOwnNoticeMs, why);
+    tell_refusal(why);
   }
 }
 

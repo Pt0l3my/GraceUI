@@ -58,7 +58,8 @@ beside GraceUI's own about it.
 ## GraceUI's notices about a mod
 
 GraceUI's own notices are never quiet (D181). Each lasts 20 s (EST, D134), but "has the controls", which lasts 2 s, as
-long as the player's exit waits for the second press.
+long as the player's exit waits for the second press, and the one on GraceUI's folder, which lasts a minute. The time of
+one posted before GraceUI's first frame begins with that frame (D484).
 
 | Notice | When |
 |---|---|
@@ -99,12 +100,14 @@ In the in-game menu (F5) and the browser view:
 | A texture is refused `GRACEUI_TOO_LATE` | It was registered after the mod's first `submit` or `set_on_present` ([The registration window](threads.md#the-registration-window)) |
 | Glyphs of the shared atlas are missing | `glyph_table` answers `GRACEUI_NOT_READY` until warm-up; `register_face` after warm-up answers `GRACEUI_TOO_LATE`; a face file Dear ImGui cannot read is left out at warm-up with a log line (D139); a list that names another generation is refused |
 | `register_face` answers `GRACEUI_REFUSED` for a font that opens elsewhere | Since 0.2.108 a face is checked deep for what stb_truetype will read (D329), and the log names the first fault ("register_face refused a call: a font stb_truetype could not read safely: …"). A CFF-flavoured OpenType face (PostScript outlines) is refused: register its TrueType build. Other faults name a broken table, character map or glyph |
+| The menu key does nothing, and there is no `GraceUI\user\graceui.log` | No mod has asked for GraceUI in this start: it loads with the first that does, never by itself (D70, D72). Check that your mod's DLL is loaded, and that it calls `graceui_sys_find` with `GRACEUI_SYS_LOAD` |
+| Notices show in a plain face and the menu does not open | GraceUI's `fonts` folder is missing or damaged: the start's own notice, the menu key, GraceUI › Compatibility and `graceui.log` say so (D484). A package that carries GraceUI carries its whole folder: `tools/release/manifest.py zip` makes one, and refuses a folder that is not whole |
 | A notice does not show | `GRACEUI_FULL` (4 of the mod's, or 16 in all); a text with a control character other than the line feed is refused; or the player has quieted the mod |
 | The mod's pages are absent | `register_pages` was refused (its log line); the notice-only mode; page data above GraceUI's minor (its notice); or a page whose `increment` is later than the one the space registered, absent until then (D173) |
 | A page reads "Something went wrong; the log has the details" | The space answered `internal`, or left the command unanswered past its deadline (its log line) |
 | A paired device is told "Only on the PC the game runs on." | GraceUI keeps that command, setting, page or topic to this PC ([This PC and paired devices](privacy.md#this-pc-and-paired-devices)) |
 | A hotkey does nothing | `register_hotkey` answered `GRACEUI_UNBOUND`: the player binds it on GraceUI › Hotkeys ([Hotkeys](input.md#hotkeys)) |
-| A panel glares or looks washed out on an HDR screen | GraceUI's log names the back buffer's format and the display's colour space at each bind and resize, and the path it draws by (D321, D322). A 10-bit buffer that the game fills in SDR on an HDR display needs GraceUI › Menu › Screen › HDR set to Off; a menu too bright in a dark room, a lower HDR paper white. A panel's own colours stay sRGB ([Colour and HDR](panels.md#colour-and-hdr)) |
+| A panel glares or looks washed out on an HDR screen | GraceUI's log names the back buffer's format and the display's colour space at each bind and resize, and the path it draws by (D321, D322). Washed out or faded is HDR drawn into an SDR picture: a game in SDR on an HDR display needs GraceUI › Menu › Screen › HDR set to Off, where Automatic does not hear it. Glaring is SDR drawn into an HDR picture: set it to On. A menu merely too bright in a dark room wants a lower HDR paper white. A panel's own colours stay sRGB ([Colour and HDR](panels.md#colour-and-hdr)) |
 
 ## The tools
 

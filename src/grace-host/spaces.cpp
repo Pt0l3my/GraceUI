@@ -976,7 +976,21 @@ void add_overlay_checks(protocol::Json& checks) {
     add(kInGame, "wait", "Waiting for the game's picture.");
     return;
   }
-  add(kInGame, "pass", "It shows over the game's picture.");
+  switch (atlas::menu_lack()) {
+    case atlas::MenuLack::none:
+      add(kInGame, "pass", "It shows over the game's picture.");
+      break;
+    case atlas::MenuLack::files:
+      add(kInGame, "fail",
+          "GraceUI's fonts are missing or damaged, so its menu cannot open. Other mods' panels and notices show, in a plain "
+          "face. Close the game and copy GraceUI's whole folder into the game's folder again.");
+      break;
+    case atlas::MenuLack::room:
+      add(kInGame, "fail",
+          "The menu's letters found no room, so it cannot open until the game is started again. A smaller Menu size may "
+          "help. Other mods' panels and notices show.");
+      break;
+  }
 
   constexpr const char* kColours = "The menu's colours";
   const draw::HdrState hdr = draw::hdr_state();
