@@ -5065,6 +5065,14 @@ void run_menu(const std::wstring& dll) {
   const std::uint32_t danger_out = danger_faded.fade_out_frames - before_danger.fade_out_frames;
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, grace.menu().lists);
+  // The menu opens now: why it did not a moment ago is told no longer (D490).
+  int still_told = 0;
+  for (const GraceUiTestNotice& notice : grace.notices()) {
+    still_told += notice.owner == 0 && std::strstr(notice.text, "Not now") != nullptr ? 1 : 0;
+  }
+  check(!why_not.empty() && menu.open == 1 && still_told == 0, "menu opens: its refusal goes",
+        "danger over, F5 opened the menu (%s); \"%s\" shown still: %d", menu.open == 1 ? "yes" : "NO", why_not.c_str(),
+        still_told);
   if (std::string_view(menu.focused).starts_with("rail:")) {
     press(window, VK_RIGHT, 0x4D);  // it reopens where it was left, on the rail: → into the page
     menu = menu_after(game, grace, menu.lists);

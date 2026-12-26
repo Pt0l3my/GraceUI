@@ -1492,9 +1492,10 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       const at = async (width: number, height: number) => {
         await page.setViewportSize({ width, height });
         await page.waitForTimeout(80);
-        assert.deepEqual(await sideways(page), []);
-        return Number.parseFloat(await page.evaluate(() =>
+        const drawn = Number.parseFloat(await page.evaluate(() =>  // before sideways, which narrows the window and back
           document.documentElement.style.getPropertyValue("--ui-scale")));
+        assert.deepEqual(await sideways(page), []);
+        return drawn;
       };
       const size = await at(1920, 940);
       assert.equal(await at(1280, 800), size);
@@ -1502,6 +1503,32 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       assert.ok(Math.abs(await at(3440, 1300) / size - 13 / 9) < 0.001, "an ultrawide one by its height");
       assert.ok(Math.abs(await at(3840, 2000) / size - 2) < 0.001);
       assert.equal(await at(5120, 2700), 2 * size);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the browser's own zoom makes a large window's page larger, as anywhere (D490)", async () => {
+    const { page, close } = await fresh(undefined, { width: 2560, height: 1300 });
+    try {
+      const drawn = async (zoom: number) => {
+        // As Chromium has it: the page's px grow, the window's inside holds fewer of them, its outside is as it was.
+        await page.evaluate((z) => {
+          Object.defineProperty(window, "outerWidth", { get: () => 2560, configurable: true });
+          Object.defineProperty(window, "devicePixelRatio", { get: () => z, configurable: true });
+        }, zoom);
+        await page.setViewportSize({ width: Math.round(2560 / zoom), height: Math.round(1300 / zoom) });
+        await page.waitForTimeout(80);
+        const scale = Number.parseFloat(await page.evaluate(() =>
+          document.documentElement.style.getPropertyValue("--ui-scale")));
+        assert.deepEqual(await sideways(page), []);
+        return zoom * scale;
+      };
+      const size = await drawn(1);
+      for (const zoom of [0.8, 1.1, 1.25, 1.5, 2]) {
+        const now = await drawn(zoom);
+        assert.ok(Math.abs(now / size - zoom) < 0.01, `${zoom}: ${now} beside ${size}`);
+      }
     } finally {
       await close();
     }
@@ -4942,17 +4969,19 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
-  test("a table's narrow last column stays beside long words, and their lines stand under each other beside a dot (D479)",
-       async () => {
+  // In a large window too, whose page is drawn larger (D483): a line is told by its own px, not the window's (D490).
+  for (const [width, height, times] of [[860, 900, 1], [3840, 2000, 5]] as const) {
+  test("a table's narrow last column stays beside long words, and their lines stand under each other beside a dot " +
+       `(D479), ${width} by ${height}`, async () => {
     const demo = space("demo");
     const topics = structuredClone(demo.topics) as { [topic: string]: JsonObject };
-    const words = "I had a sister once who could name every light along this shore, and she never once got them in the " +
-      "wrong order. If you look for the north stair, it went into the sea.";
+    const words = ("I had a sister once who could name every light along this shore, and she never once got them in the " +
+      "wrong order. If you look for the north stair, it went into the sea. ").repeat(times).trim();
     topics["lantern.keepers"] = {
       columns: [{ id: "words", label: "What is said", dot: "dot", tag: "mark" }, { id: "length", label: "Length", numeric: true }],
       rows: [{ id: "a", words, length: "9.4 s", dot: "gold", mark: "In use" }, { id: "b", words: `Hm. ${words}`, length: "10.1 s" }],
     };
-    const { page, close } = await fresh([space("graceui"), { ...demo, topics }], { width: 860, height: 900 });
+    const { page, close } = await fresh([space("graceui"), { ...demo, topics }], { width, height });
     try {
       await openFromRail(page, "lanterns", "demo.keepers");
       const table = page.locator("main .table").first();
@@ -4972,6 +5001,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await close();
     }
   });
+  }
 
   test("a word longer than its line breaks, and never widens the page (D477)", async () => {
     const spaces = builtinSpaces();

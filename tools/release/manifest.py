@@ -51,7 +51,11 @@ SERVED_TYPES = ("html", "js", "mjs", "css", "json", "map", "txt", "svg", "png", 
 
 
 # What a package for a player is never without (D484), whatever its graceui.toml lists.
-WHOLE = ("graceui.dll", "LICENSE.txt", "NOTICE.txt", "fonts/NotoSans-Regular.ttf", "web/index.html")
+FONTS = ("Cinzel-Bold.ttf", "Cinzel-OFL.txt", "Cinzel-Regular.ttf", "EBGaramond-Italic.ttf", "EBGaramond-Medium.ttf",
+         "EBGaramond-OFL.txt", "EBGaramond-Regular.ttf", "EBGaramond-SemiBold.ttf", "NotoSans-Regular.ttf",
+         "NotoSans-SemiBold.ttf", "NotoSansMono-Regular.ttf", "OFL.txt")  # cmake/fonts.cmake's, which a test compares
+WHOLE = ("graceui.dll", "LICENSE.txt", "NOTICE.txt", *(f"fonts/{name}" for name in FONTS), "web/index.html",
+         "web/licences.txt")
 
 
 class ManifestError(Exception):
@@ -217,21 +221,30 @@ def check(folder):
 
 
 def pack(folder, out, beside=()):
-    """Writes a player's package of the whole folder; answers its names. Refuses a folder that is not whole."""
+    """Writes a player's package of the whole folder; answers its names. Refuses a folder that is not whole, or a file to
+    go beside it that is not there; a package that was there before stays until the new one is finished."""
     folder, out = pathlib.Path(folder), pathlib.Path(out)
     problems = check(folder)
     present = [name for name, _, _ in listing(folder)]
     problems += [f"{name}: a package is never without it" for name in WHOLE if name not in present]
     if problems:
         raise ManifestError("the folder is not whole: " + "; ".join(problems))
+    beside = [pathlib.Path(path) for path in beside]
+    if missing := [path.name for path in beside if not path.is_file()]:
+        raise ManifestError("not there to go beside the folder: " + ", ".join(missing))
     names = []
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for path in map(pathlib.Path, beside):
-            z.write(path, path.name)
-            names.append(path.name)
-        for name in sorted([*present, NAME]):
-            z.write(folder / name, f"GraceUI/{name}")
-            names.append(f"GraceUI/{name}")
+    unfinished = out.with_name(out.name + ".partial")
+    try:
+        with zipfile.ZipFile(unfinished, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for path in beside:
+                z.write(path, path.name)
+                names.append(path.name)
+            for name in sorted([*present, NAME]):
+                z.write(folder / name, f"GraceUI/{name}")
+                names.append(f"GraceUI/{name}")
+        unfinished.replace(out)
+    finally:
+        unfinished.unlink(missing_ok=True)
     return names
 
 

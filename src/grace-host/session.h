@@ -49,7 +49,7 @@ grace::abi::Inactive inactive() noexcept;
 
 // GraceUI's own notices (owner 0): shown for kOwnNoticeMs, `key` 0 for a new one each time. One posted before GraceUI's
 // first frame has its time from that frame on: a warning of the start would be gone before the game shows anything
-// (D484).
+// (D484). Not the menu's answer to a press (kOwnKeyMenu): that speaks of the moment (D490).
 inline constexpr std::uint32_t kOwnNoticeMs = 20000;  // EST
 inline constexpr std::uint32_t kOwnNoticeLongMs = 60000;  // what the player must act on: its folder half-copied (D484)
 inline constexpr std::uint32_t kOwnKeyAntiCheat = 1;
@@ -65,9 +65,11 @@ void own_notice(std::uint32_t key, std::uint32_t tone, const char* format, ...) 
 
 // One of GraceUI's own notices with a text made without formatting: callable from the window procedure's filter.
 void own_notice_text(std::uint32_t key, std::uint32_t tone, std::uint32_t duration_ms, std::string_view text) noexcept;
+// Withdraws the one under `key`, if it shows; as callable.
+void own_notice_withdraw(std::uint32_t key) noexcept;
 
-// Whether a notice waits for GraceUI's first frame; and, once it has been drawn, their times begun. On GraceUI's thread.
-bool notices_wait() noexcept;
+// Once GraceUI's first frame has been drawn, which wakes its thread, the times of the notices that waited for it begin.
+// On that thread.
 void begin_notices() noexcept;
 
 // A notice's text as it is drawn (D393): each {menu_key} the name of the menu's key now, written into `out`. Allocates

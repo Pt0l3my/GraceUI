@@ -2297,7 +2297,9 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
     return;
   }
   slot.fence_value = g.fence_last;
-  state::frames_drawn.fetch_add(1, std::memory_order_relaxed);
+  if (state::frames_drawn.fetch_add(1, std::memory_order_relaxed) == 0) {
+    hooks::wake();  // the start's notices begin their time (D484)
+  }
   state::reach_frame_step(10);  // D230
 }
 

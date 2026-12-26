@@ -3746,3 +3746,14 @@ ABI 1.24 and protocol 1.39 as before. The vendored headers are the same; nothing
 - **For the launcher's window** (your proposal 0020): `src/grace-tokens/include/grace/tokens.h` is the theme in one
   generated header without a dependency. Its text sizes are Dear ImGui's, a face's ascent and descent together; DirectWrite
   counts the em, as CSS does, so multiply by the face's `font_em` of `tokens/grace.toml` (D482).
+
+## 215. An independent review's seven points (2026-12-26, D490; 0.2.180)
+
+ABI 1.24 and protocol 1.39 as before. The vendored headers are the same; nothing to change in your code.
+
+- **For the player**: the browser's own zoom (Ctrl + and −) works in a large window; a click made while a number or a text
+  is being typed reaches what was clicked, also where a refusal moves the page; F5's "Not now" goes once the menu opens.
+- **For your log reader**: the frame times' forms are as in §214. Where two swap chains are presented at once, the driver's
+  part no longer slips into GraceUI's.
+- **For the test steps in the game's picture** (your K985.3): a panel on the modal layer with flags 0 is drawn over the open
+  menu; hotkeys of `register_hotkey` rest while the menu is open. Nothing new is needed for it.

@@ -22,7 +22,7 @@ game, a pad, a Steam Deck and Proton.
 | U2 | No press leaks: neither the menu's into the game nor the closing one | Stand-in: every holder and every way out, by keys, mouse and pad, on two builds. In the game (2026-11-24, WHY§566): a minute of typing passed nothing on | Proton; a pad in the real game; a Deck |
 | U3 | Every way out closes cleanly | Stand-in: the close matrix (D240). In the game: F5 and an Alt+Tab, in the owner's play | The spike run's step for all of them (D339) has not been run in the game; a pad's B |
 | U4 | At most 0.8 ms a frame with the menu open and 1.0 ms for all panels, in 99 frames of 100 | Stand-in: within both in every whole check. In the game: 0.09 to 0.11 ms over all frames, menu and panels mixed (six runs of a test build, 0.2.33, WHY§566) | A player's build in an evening of play: from 0.2.179 on `graceui.log` holds the figures by itself. 1.5 ms on a Deck. The GPU's part (0.2 ms, §8) is measured nowhere |
-| U5 | The local server holds | Without: the server suite, fuzzers, and an independent review after each stretch of changes, the last of 0.2.175, its findings mended | The suite and a review on the release candidate |
+| U5 | The local server holds | Without: the server suite, fuzzers, and an independent review after each stretch of changes, the last of 0.2.179 (D490), its findings mended | The suite and a review on the release candidate |
 | U6 | The two views agree | Without: one golden for both, with nothing published and with data (D333, D336), over EldenNet's pages too (D334); since G53 they look alike as well | The same on the release candidate |
 | U7 | Every word legible | Without: contrast checked from the token file, in both themes. In the game: the menu in HDR10 (D485) | A Deck's screen; HDR off and on in the game itself with 0.2.173 or later |
 | U8 | Nothing personal leaves | Without: the scrubs of the log and the report, and their fuzzers; the spike report's own scan of a run's files (D337). In the game: the owner's logs that came back, read by eye | The same scan over a packed log of the release candidate |
@@ -58,7 +58,7 @@ count too.
   the packed logs. That answers U4, and U8's scan runs over the same file.
 - **Testers** (from the first public build): a pad, Proton, a Steam Deck, Windows 10, other overlays.
 - **Without either**: the suites, a review of what changed since the last, and the goldens, on the release candidate; and
-  that a release built twice from one commit is the same, byte for byte (D489).
+  that a release built from one commit on two machines is the same, byte for byte (D489; so it was for 0.2.179).
 
 ## The day itself
 

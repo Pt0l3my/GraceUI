@@ -729,7 +729,22 @@ bool before_present(IDXGISwapChain* chain) {
   return true;
 }
 
-bool guarded_before_present(IDXGISwapChain* chain, UINT flags) noexcept {
+// What a frame of the bound swap chain was made of (D487), read while it is this thread's (Busy): another thread may
+// present another swap chain at the same time, or this one next.
+struct FrameParts {
+  std::int64_t driver_ticks = 0;
+  std::int64_t mods_ticks = 0;
+  std::uint32_t menu = 0;  // the generation of the holder whose menu it drew, 0 for none
+  bool panels = false;
+};
+
+FrameParts take_parts() noexcept {
+  return {frame_times::driver_ticks.exchange(0, std::memory_order_relaxed),
+          frame_times::mods_ticks.exchange(0, std::memory_order_relaxed), menu::drawing_generation(),
+          frame_times::drew_panels.exchange(false, std::memory_order_relaxed)};
+}
+
+bool guarded_before_present(IDXGISwapChain* chain, UINT flags, FrameParts& parts) noexcept {
   state::presents.fetch_add(1, std::memory_order_relaxed);
   state::reach_frame_step(1);  // D230
   if ((flags & DXGI_PRESENT_TEST) != 0) {
@@ -744,7 +759,11 @@ bool guarded_before_present(IDXGISwapChain* chain, UINT flags) noexcept {
     return false;
   }
   try {
-    return before_present(chain);
+    const bool bound = before_present(chain);
+    if (bound) {
+      parts = take_parts();
+    }
+    return bound;
   } catch (const ImGuiAssertion& failed) {
     log_line("a Dear ImGui assertion failed at line %d: %.80s", failed.line, failed.expression);
     draw::turn_off("a Dear ImGui assertion failed");
@@ -754,20 +773,17 @@ bool guarded_before_present(IDXGISwapChain* chain, UINT flags) noexcept {
   return false;
 }
 
-// What the frame cost (D487): `own_ticks` in GraceUI's part of the Present that began at `start`, `submit_ticks` of them
-// in the driver. The menu's frames are counted apart (D338), and the panels' with the menu not drawn (D340).
-void record_cost(std::int64_t start, std::int64_t own_ticks, std::int64_t submit_ticks) noexcept {
-  const std::uint32_t menu = menu::drawing_generation();
-  const bool panels = frame_times::drew_panels.exchange(false, std::memory_order_relaxed);
-  frame_times::count(start, own_ticks, submit_ticks, menu, panels,
+// What the frame cost (D487): `own_ticks` in GraceUI's part of the Present that began at `start`, the driver's among
+// them. The menu's frames are counted apart (D338), and the panels' with the menu not drawn (D340).
+void record_cost(std::int64_t start, std::int64_t own_ticks, const FrameParts& parts) noexcept {
+  frame_times::count(start, own_ticks, parts.driver_ticks, parts.mods_ticks, parts.menu, parts.panels,
                      state::renderer_ready.load(std::memory_order_relaxed) &&
                          state::atlas_ready.load(std::memory_order_relaxed));
 #if defined(GRACEUI_TEST_EXPORTS)
-  counters::record_cost(frame_times::ns_of(own_ticks), frame_times::ns_of(submit_ticks), menu, panels);
+  counters::record_cost(frame_times::ns_of(own_ticks), frame_times::ns_of(parts.driver_ticks), parts.menu,
+                        parts.panels);
 #endif
 }
-
-std::int64_t take_submit_ticks() noexcept { return frame_times::driver_ticks.exchange(0, std::memory_order_relaxed); }
 
 // What every Present detour does around the original call.
 class PresentCall {
@@ -775,9 +791,7 @@ class PresentCall {
   PresentCall(IDXGISwapChain* chain, UINT flags) noexcept
       : outermost_(t_present_depth++ == 0), start_(frame_times::ticks()), previous_(t_original_present) {
     if (outermost_) {
-      take_submit_ticks();
-      bound_ = guarded_before_present(chain, flags);
-      submit_ = take_submit_ticks();
+      bound_ = guarded_before_present(chain, flags, parts_);
     }
     own_ = frame_times::ticks() - start_;
     t_original_present = chain;
@@ -786,7 +800,7 @@ class PresentCall {
     t_original_present = previous_;
     --t_present_depth;
     if (outermost_ && bound_) {
-      record_cost(start_, own_, submit_);
+      record_cost(start_, own_, parts_);
       if (state::frame_step.load(std::memory_order_relaxed) == 10) {
         state::reach_frame_step(11);  // the game's Present returned after GraceUI's first frame (D230)
       }
@@ -800,7 +814,7 @@ class PresentCall {
   bool bound_ = false;
   std::int64_t start_;
   std::int64_t own_ = 0;
-  std::int64_t submit_ = 0;
+  FrameParts parts_;
   IDXGISwapChain* previous_;
 };
 
@@ -1537,9 +1551,7 @@ void tell_beside() noexcept {
       const DWORD wait = capture::busy() ? 16 : spaces::wants_timer() || menu::wants_timer() ? timer : idle;
       // The game's cursor looked at while a holder has the mouse (D442).
       const DWORD look = input::cursor_wait_ms();
-      // GraceUI's first frame, which the time of the start's own notices waits for (D484).
-      const DWORD first = session::notices_wait() ? 250 : INFINITE;
-      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, beside_wait_ms(), first,
+      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, beside_wait_ms(),
                                             frame_times::wait_ms()}));
     } else {
       Sleep(50);

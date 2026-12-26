@@ -59,9 +59,8 @@ std::uint64_t ns_of(std::int64_t ticks) noexcept {
   return ns > 0 ? static_cast<std::uint64_t>(ns) : 0;
 }
 
-void count(std::int64_t start, std::int64_t own, std::int64_t driver, std::uint32_t menu, bool panels,
-           bool made) noexcept {
-  const std::int64_t mods = mods_ticks.exchange(0, std::memory_order_relaxed);
+void count(std::int64_t start, std::int64_t own, std::int64_t driver, std::int64_t mods, std::uint32_t menu,
+           bool panels, bool made) noexcept {
   g_times.add({ns_of(start), ns_of(own - driver), ns_of(driver), ns_of(mods), menu, panels,
                !g_started.exchange(made, std::memory_order_relaxed)});
   if (g_first_ms.load(std::memory_order_relaxed) == 0) {

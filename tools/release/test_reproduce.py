@@ -80,6 +80,17 @@ class Reproduce(unittest.TestCase):
         whole = reproduce.whole_commit("HEAD", self.at)
         self.assertEqual(len(whole), 40)
         self.assertEqual(reproduce.whole_commit(whole[:10], self.at), whole)
+        # A commit no branch leads to any more: its files, whole, and none of what is not committed.
+        (self.at / "folder").mkdir()
+        (self.at / "folder" / "kept.txt").write_text("kept\n", encoding="utf-8")
+        git("add", "folder")
+        git("commit", "-q", "-m", "two")
+        two = reproduce.whole_commit("HEAD", self.at)
+        git("reset", "-q", "--hard", whole)
+        (self.at / "loose.txt").write_text("loose\n", encoding="utf-8")
+        reproduce.put_files(two, self.at / "source", self.at)
+        found = [str(p.relative_to(self.at / "source")) for p in sorted((self.at / "source").rglob("*")) if p.is_file()]
+        self.assertEqual(found, ["folder/kept.txt"])
         for name in ("no-such-branch", "--help"):
             with self.assertRaises(reproduce.Refused):
                 reproduce.whole_commit(name, self.at)

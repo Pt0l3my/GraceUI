@@ -9692,9 +9692,11 @@ TEST_CASE("a press on a switch while a field is typed in sends the field's words
   CHECK(first.command.args["key"] == "lantern.keeper");
   CHECK_FALSE(view.editing());
   Pointer again;
-  REQUIRE(view.take_press(again));
-  CHECK_FALSE(view.take_press(again));  // once
+  REQUIRE(view.press_left());
   view.layout(port, test::fonts(), list);
+  REQUIRE(view.take_press(again));
+  CHECK_FALSE(view.press_left());
+  CHECK_FALSE(view.take_press(again));  // once
   view.pointer(again);
   CHECK(view.focused() == name);
   CHECK_FALSE(view.take_press(again));
@@ -9705,6 +9707,68 @@ TEST_CASE("a press on a switch while a field is typed in sends the field's words
   view.pointer(on);
   CHECK_FALSE(view.take_press(again));
   CHECK(view.focused() == name);
+}
+
+TEST_CASE("a press given again reaches the element it was made on, though a refusal moved the page, and no other (D490)") {
+  const Viewport port{1920, 1080, 1.0f};
+  DisplayList list;
+  // The rows under a slider, each pressed at its very top while a number out of the slider's bounds stands typed in it:
+  // the words that refuse it come under the slider, and every row below goes down by a line.
+  const auto typed_in = [&] {
+    PageView view = loaded("graceui", "graceui.menu");
+    REQUIRE(move_to(view, "setting:ui.scale"));
+    press(view, Key::activate);
+    type(view, "3");
+    view.layout(port, test::fonts(), list);
+    REQUIRE(view.editing());
+    return view;
+  };
+  std::vector<std::string> below;
+  {
+    const PageView view = typed_in();
+    float slider = 0;
+    for (const auto& [id, bounds] : view.all_bounds()) {
+      slider = id == "setting:ui.scale" ? bounds.row.y : slider;
+    }
+    for (const auto& [id, bounds] : view.all_bounds()) {
+      if (id.starts_with("setting:") && bounds.row.y > slider && bounds.row.h > 0) {
+        below.push_back(id);
+      }
+    }
+  }
+  REQUIRE(below.size() >= 3);
+  int moved = 0;
+  for (const std::string& name : below) {
+    CAPTURE(name);
+    PageView view = typed_in();
+    Rect was{};
+    for (const auto& [id, bounds] : view.all_bounds()) {
+      was = id == name ? bounds.row : was;
+    }
+    const Pointer on{Pointer::Kind::press, was.x + 4, was.y + 1};
+    CHECK(view.pointer(on).kind == Action::Kind::none);  // refused: no command
+    REQUIRE(view.press_left());
+    view.layout(port, test::fonts(), list);
+    Pointer again;
+    REQUIRE(view.take_press(again));
+    moved += again.y > on.y ? 1 : 0;
+    view.pointer(again);
+    CHECK(view.focused() == name);
+  }
+  CHECK(moved == static_cast<int>(below.size()));
+  // What was pressed has gone by then: nothing else is pressed in its place.
+  PageView view = typed_in();
+  Rect was{};
+  for (const auto& [id, bounds] : view.all_bounds()) {
+    was = id == below.front() ? bounds.row : was;
+  }
+  view.pointer(Pointer{Pointer::Kind::press, was.x + 4, was.y + 1});
+  REQUIRE(view.press_left());
+  view.open("graceui.hotkeys");
+  view.layout(port, test::fonts(), list);
+  Pointer again;
+  CHECK_FALSE(view.take_press(again));
+  CHECK_FALSE(view.press_left());
 }
 
 TEST_CASE("a page of a later version says so after its name, on the rail and in its header (G7, D482)") {

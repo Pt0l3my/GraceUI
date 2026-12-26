@@ -314,16 +314,12 @@ class PageView {
   // The text Ctrl+C or Ctrl+X put aside for the clipboard, taken once; never a masked field's.
   bool take_clipboard(std::string& out);
   // A press outside a field being typed in sends what was typed, and answers with that command alone: the press itself is
-  // kept, taken once, for the host to give again once the page is laid out without the field (D481). A switch pressed
-  // right after an address was typed turns, as it does in the browser.
-  bool take_press(Pointer& out) {
-    const bool had = press_left_.has_value();
-    if (had) {
-      out = *press_left_;
-      press_left_.reset();
-    }
-    return had;
-  }
+  // kept, for the host to give again once the page is laid out without the field (D481). A switch pressed right after an
+  // address was typed turns, as it does in the browser.
+  bool press_left() const noexcept { return press_left_.has_value(); }
+  // Taken once, after that layout: at the element the press was made on, wherever it stands by now, for a refusal come or
+  // gone moves what is under it (D490). False if there was none, or that element has gone: another is never pressed.
+  bool take_press(Pointer& out);
   // The edited field's caret as the last layout drew it (the IME's place, §5.6); empty while nothing is edited.
   Rect caret() const noexcept { return caret_rect_; }
   // The edited field's box as the last layout drew it: where Steam's floating keyboard opens on a pad (§5.6, D275);
@@ -1125,7 +1121,14 @@ class PageView {
   std::string footer_;          // the footer's words as the last layout drew them
   float pointer_x_ = 0;
   float pointer_y_ = 0;
-  std::optional<Pointer> press_left_;  // a press that ended an edit with its command: take_press()
+  // A press that ended an edit with its command, and the element it was made on, as it stood then: take_press().
+  struct PressLeft {
+    Pointer at;
+    Scope scope = Scope::page;
+    std::string name;
+    Rect rect;
+  };
+  std::optional<PressLeft> press_left_;
   std::string drag_;            // a slider's key while its button is held
   Rect drag_track_{};
   std::set<std::string, std::less<>> absent_;         // pages of a later increment (set_increment)
