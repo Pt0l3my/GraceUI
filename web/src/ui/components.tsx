@@ -385,7 +385,9 @@ function shortColumn(table: HTMLTableElement, head: HTMLTableCellElement): boole
       return true;
     }
     words.selectNodeContents(cell);
-    return words.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(cell).lineHeight);
+    // The words' box is in the window's pixels, which the page's zoom draws larger; a line's height is in the page's.
+    const zoom = cell.getBoundingClientRect().height / Math.max(1, cell.offsetHeight) || 1;
+    return words.getBoundingClientRect().height <= 1.5 * zoom * parseFloat(getComputedStyle(cell).lineHeight);
   });
 }
 

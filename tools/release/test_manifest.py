@@ -38,7 +38,8 @@ class Manifest(unittest.TestCase):
         out = pathlib.Path(self.tmp.name) / "out.zip"
         note = pathlib.Path(self.tmp.name) / "READ-ME.txt"
         note.write_text("copy it all\n", encoding="utf-8")
-        for name in ("NOTICE.txt", "fonts/NotoSans-Regular.ttf"):
+        for name in manifest.WHOLE:
+            (self.folder / name).parent.mkdir(parents=True, exist_ok=True)
             (self.folder / name).write_bytes(b"x")
         manifest.write(self.folder, "2026-12-26")
         names = manifest.pack(self.folder, out, [note])
@@ -48,15 +49,34 @@ class Manifest(unittest.TestCase):
         self.assertIn("GraceUI/graceui.toml", names)
         self.assertIn("READ-ME.txt", names)
         self.assertFalse([n for n in names if "user" in n])
-        # Without its fonts: refused as listed and missing; and, left out of the list too, all the same (D484).
+        # A file to go beside it that is not there: refused, and the package made before stays as it was (D490).
+        made = out.read_bytes()
+        with self.assertRaisesRegex(manifest.ManifestError, "READ-ME-TOO.txt"):
+            manifest.pack(self.folder, out, [note, note.with_name("READ-ME-TOO.txt")])
+        self.assertEqual(out.read_bytes(), made)
+        # Without any one of its fonts: refused as listed and missing; and, left out of the list too, all the same (D484).
         out.unlink()
-        (self.folder / "fonts/NotoSans-Regular.ttf").unlink()
-        with self.assertRaises(manifest.ManifestError):
-            manifest.pack(self.folder, out)
-        manifest.write(self.folder, "2026-12-26")
-        with self.assertRaisesRegex(manifest.ManifestError, "a package is never without it"):
-            manifest.pack(self.folder, out)
-        self.assertFalse(out.exists())
+        for name in ("fonts/NotoSans-Regular.ttf", "fonts/EBGaramond-Italic.ttf"):
+            (self.folder / name).unlink()
+            with self.assertRaises(manifest.ManifestError):
+                manifest.pack(self.folder, out)
+            manifest.write(self.folder, "2026-12-26")
+            with self.assertRaisesRegex(manifest.ManifestError, name + ": a package is never without it"):
+                manifest.pack(self.folder, out)
+            (self.folder / name).write_bytes(b"x")
+            manifest.write(self.folder, "2026-12-26")
+        self.assertEqual([p.name for p in out.parent.iterdir() if p.name.startswith("out.zip")], [])
+
+    def test_the_fonts_every_package_has_are_those_the_build_puts_in(self):
+        text = (manifest.ROOT / "cmake" / "fonts.cmake").read_text(encoding="utf-8")
+        built = set()
+        for name in re.findall(r"\$\{CMAKE_BINARY_DIR\}/bin/fonts/([A-Za-z0-9.${}-]+)", text):
+            family = name.split("-")[0]
+            weights = {"Cinzel": ("Regular", "Bold"), "EBGaramond": ("Regular", "Medium", "SemiBold", "Italic")}
+            built |= {name.replace("${weight}", w) for w in weights[family]} if "${weight}" in name else {name}
+            for w in weights.get(family, ()) if "${weight}" in name else ():
+                self.assertIn(w, text)
+        self.assertEqual(built, set(manifest.FONTS))
 
     def test_written_lists_every_file_but_itself_and_user(self):
         text = manifest.write(self.folder, "2026-11-20")

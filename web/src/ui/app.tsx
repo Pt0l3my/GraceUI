@@ -16,6 +16,7 @@ import { FlowLanding } from "./flow.tsx";
 import { Rail, openSpace } from "./rail.tsx";
 import { TopBar } from "./topbar.tsx";
 import { expanded, menuWidth } from "./view-state.ts";
+import { windowScale } from "../model/window-scale.ts";
 import { noteSent } from "./live.ts";
 import { repeatActs, repeatRegion, repeatTarget } from "../model/repeat.ts";
 import { holdHelp } from "./press.ts";
@@ -36,11 +37,11 @@ function editable(target: EventTarget | null): boolean {
 }
 
 /** How large the page is drawn: the player's Menu size, and more in a window larger than a full-HD display's, as the menu
- * in game grows with the display (G53, D483). 900 px is what a browser on such a display leaves of its 1080. */
+ * in game grows with the display (G53, D483). */
 function scaleOf(session: Session): number {
   const v = session.stored(GRACEUI_SPACE, "ui.scale");
   const size = typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(v, 0.75), 1.5) : 1;
-  return size * Math.min(Math.max(Math.min(window.innerWidth / 1920, window.innerHeight / 900), 1), 2);
+  return size * windowScale(window);
 }
 
 function fit(session: Session): void {

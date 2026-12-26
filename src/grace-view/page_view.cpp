@@ -4167,6 +4167,28 @@ const PageView::Hit* PageView::hit_at(float x, float y) const {
   return best;
 }
 
+bool PageView::take_press(Pointer& out) {
+  if (!press_left_.has_value()) {
+    return false;
+  }
+  const PressLeft made = std::move(*press_left_);
+  press_left_.reset();
+  const Hit* now = nullptr;
+  for (const Hit& h : hits_) {  // an element may have more than one place: the one nearest to where it was
+    if (h.scope == made.scope && name_of(h.scope, h.index) == made.name &&
+        (now == nullptr || std::fabs(h.rect.y - made.rect.y) < std::fabs(now->rect.y - made.rect.y))) {
+      now = &h;
+    }
+  }
+  if (now == nullptr) {
+    return false;
+  }
+  out = made.at;
+  out.y += now->rect.y - made.rect.y;
+  out.x += now->rect.x - made.rect.x;
+  return true;
+}
+
 Action PageView::slide(float x) {
   const Setting* s = setting(drag_);
   if (s == nullptr || drag_track_.w <= 0 || s->locked) {
@@ -4261,11 +4283,15 @@ Action PageView::pointer_body(const Pointer& in) {
                         edit_.kind == EditKind::editor_text || edit_.kind == EditKind::editor_notes;
       const Setting* typed_into = edit_.kind == EditKind::setting ? setting(edit_.id) : nullptr;
       const bool slider = typed_into != nullptr && numeric(typed_into->type);
+      std::optional<PressLeft> made;  // what the player pressed, as they saw it: finish_edit may change what is named
+      if (hit != nullptr) {
+        made = PressLeft{in, hit->scope, name_of(hit->scope, hit->index), hit->rect};
+      }
       Action left = edit_.kind == EditKind::search ? edit(EditInput{EditKey::tab}) : finish_edit(keep, 0);
       if (left.kind == Action::Kind::command || slider) {
         // The edit's command, or a slider's typed entry ended (D266). The hits the press would test were laid out around
         // the field, the track shorter for it: so it is given again once the page is laid out without it (D481).
-        press_left_ = in;
+        press_left_ = std::move(made);
         return left;
       }
       hit = hit_at(in.x, in.y);

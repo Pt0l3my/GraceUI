@@ -30,11 +30,12 @@ constinit std::atomic<bool> g_notices_wait{false};  // one of GraceUI's own wait
 
 // Posts one of GraceUI's own, its time from the first frame on if none has been drawn yet.
 grace::abi::Posted post_own(grace::abi::NoticeIn& in) noexcept {
-  in.waits = !state::serve_only() && state::frames_drawn.load(std::memory_order_relaxed) == 0;
+  in.waits = in.key != kOwnKeyMenu && !state::serve_only() &&
+             state::frames_drawn.load(std::memory_order_relaxed) == 0;
   const grace::abi::Posted posted = g_notices.post(in, input::now_ms());
   if (in.waits) {
     g_notices_wait.store(true, std::memory_order_release);  // after it is in: begin_notices finds it
-    hooks::wake();                                          // GraceUI's thread may sleep with nothing to wait for
+    hooks::wake();                                          // the first frame may have been drawn just now
   }
   return posted;
 }
@@ -201,10 +202,15 @@ void own_notice_text(std::uint32_t key, std::uint32_t tone, std::uint32_t durati
   }
 }
 
-bool notices_wait() noexcept { return g_notices_wait.load(std::memory_order_acquire); }
+void own_notice_withdraw(std::uint32_t key) noexcept {
+  grace::abi::NoticeIn in;
+  in.owner = 0;
+  in.key = key;
+  g_notices.post(in, input::now_ms());  // an empty text withdraws it
+}
 
 void begin_notices() noexcept {
-  if (notices_wait() && state::frames_drawn.load(std::memory_order_relaxed) != 0) {
+  if (g_notices_wait.load(std::memory_order_acquire) && state::frames_drawn.load(std::memory_order_relaxed) != 0) {
     g_notices_wait.store(false, std::memory_order_release);  // before: one posted meanwhile raises it again
     g_notices.begin_waiting(input::now_ms());
   }

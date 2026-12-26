@@ -1182,11 +1182,13 @@ void take_pointer(State& m, const MenuPointer& routed, bool& dirty) {
   // A press that ended an edit with its command (D481): once more, on the page without the edited field, and let go at
   // once, for its release may have come by now.
   const grace::view::Fonts* const fonts = atlas::menu_fonts(m.plain);
-  if (grace::view::Pointer again; pressed->take_press(again) && m.open && &active_view(m) == pressed && fonts != nullptr &&
-                                  m.width != 0 && m.height != 0) {
+  if (pressed->press_left() && m.open && &active_view(m) == pressed && fonts != nullptr && m.width != 0 &&
+      m.height != 0) {
     lay_out(m, *fonts);
-    act(m, pressed->pointer(again));
-    active_view(m).pointer(grace::view::Pointer{grace::view::Pointer::Kind::release, again.x, again.y, 0});
+    if (grace::view::Pointer again; pressed->take_press(again)) {
+      act(m, pressed->pointer(again));
+      active_view(m).pointer(grace::view::Pointer{grace::view::Pointer::Kind::release, again.x, again.y, 0});
+    }
   }
   if (std::string copied; active_view(m).take_clipboard(copied)) {
     put_on_clipboard(copied);  // a click on a report's Copy (D263), on the click itself, as a key's press is
@@ -2289,6 +2291,7 @@ void open_requested() noexcept {
   }
   const grace::input::Request request = input::request(0, Kind::menu, grace::input::want_all);
   if (request.answer == grace::input::Answer::granted) {
+    session::own_notice_withdraw(session::kOwnKeyMenu);  // why it did not open a moment ago is no longer true (D490)
     hooks::wake();
     return;
   }
