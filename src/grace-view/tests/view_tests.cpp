@@ -3876,7 +3876,7 @@ TEST_CASE("a Related link to another space's page has that page's name, and foll
   demo.layout(Viewport{1920, 2160, 1.0f}, test::fonts(), list);
   CHECK(list.dump().find("graceui.") == std::string::npos);
   CHECK(list.dump().find("gone") == std::string::npos);
-  for (const std::string& stop : {"related:graceui/graceui.nowhere", "related:gone/gone.page"}) {
+  for (const char* stop : {"related:graceui/graceui.nowhere", "related:gone/gone.page"}) {
     REQUIRE(demo.open("demo.overview"));
     CHECK_FALSE(move_to(demo, stop));
   }
