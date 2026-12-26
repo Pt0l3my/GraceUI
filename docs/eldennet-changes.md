@@ -3715,6 +3715,7 @@ ABI and protocol as in §204; nothing to change in your code.
   Steam's overlay and RivaTuner, in HDR10. In the owner's game on 2026-12-26 GraceUI 0.2.176 drew on every
   frame but the first few, and F5 opened the menu. EldenNet was not loaded in those runs: its chat box and subtitles are
   still to be seen there, and so is EldenNet started by ModEngine2.
+  *Later the same day:* your run of 0.1.0-prealpha.12 there, by your launcher, is in D485 too.
 - **A package without `fonts/` has no menu.** Yours carries the whole folder and your launcher checks it, so your players
   do not meet this. When GraceUI is sent alone, make the package with `tools/release/manifest.py zip`, which refuses a
   folder that is not whole.
