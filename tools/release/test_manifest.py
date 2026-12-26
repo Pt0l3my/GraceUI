@@ -38,7 +38,9 @@ class Manifest(unittest.TestCase):
         out = pathlib.Path(self.tmp.name) / "out.zip"
         note = pathlib.Path(self.tmp.name) / "READ-ME.txt"
         note.write_text("copy it all\n", encoding="utf-8")
-        for name in manifest.WHOLE:
+        faces = [f"web/assets/{f[:-4]}-Ab_d-234.woff2" for f in manifest.FONTS if f.endswith(".ttf")]
+        self.assertEqual(len(faces), 9)
+        for name in (*manifest.WHOLE, *faces):
             (self.folder / name).parent.mkdir(parents=True, exist_ok=True)
             (self.folder / name).write_bytes(b"x")
         manifest.write(self.folder, "2026-12-26")
@@ -65,6 +67,16 @@ class Manifest(unittest.TestCase):
                 manifest.pack(self.folder, out)
             (self.folder / name).write_bytes(b"x")
             manifest.write(self.folder, "2026-12-26")
+        # Nor without one of the browser view's faces, whose names end in their content's hash (D494).
+        for name in faces:
+            (self.folder / name).unlink()
+            manifest.write(self.folder, "2026-12-26")
+            with self.assertRaisesRegex(manifest.ManifestError, name[:-14] + r"\*.woff2: a package is never without it"):
+                manifest.pack(self.folder, out)
+            (self.folder / name).write_bytes(b"x")
+        (self.folder / faces[0]).rename(self.folder / "web" / "assets" / "Cinzel-Black-Ab_d-234.woff2")
+        self.assertEqual(manifest.lacking(name for name, _, _ in manifest.listing(self.folder)),
+                         [faces[0][:-14] + "*.woff2"])
         self.assertEqual([p.name for p in out.parent.iterdir() if p.name.startswith("out.zip")], [])
 
     def test_the_fonts_every_package_has_are_those_the_build_puts_in(self):

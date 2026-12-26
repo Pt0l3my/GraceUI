@@ -91,6 +91,8 @@ class Reproduce(unittest.TestCase):
         reproduce.put_files(two, self.at / "source", self.at)
         found = [str(p.relative_to(self.at / "source")) for p in sorted((self.at / "source").rglob("*")) if p.is_file()]
         self.assertEqual(found, ["folder/kept.txt"])
+        reproduce.name_commit(two, self.at)
+        self.assertEqual((self.at / "COMMIT").read_text(encoding="ascii"), two + "\n")
         for name in ("no-such-branch", "--help"):
             with self.assertRaises(reproduce.Refused):
                 reproduce.whole_commit(name, self.at)

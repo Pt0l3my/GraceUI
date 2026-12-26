@@ -13,8 +13,9 @@ GraceUI folders differ, and in which part of a program.
 A program holds a trace of where its sources lay (EldenNet's finding, its WHY 1916): Clang names the types of an unnamed
 namespace after a hash of the source's path as it was given, and a PDB, whose hash every program carries, holds the paths
 of its parts. So a release is built at one place whatever the PC, /tmp/graceui-release: the commit's files are put in
-src there, xwin beside it points at the pinned SDK, and the build is src/build-release. The browser view is built from
-its lock file. The release's date is the commit's, so that graceui.toml is the same on another day.
+src there, xwin beside it points at the pinned SDK, COMMIT names the commit in one line (src has no .git to ask), and
+the build is src/build-release. The browser view is built from its lock file. The release's date is the commit's, so
+that graceui.toml is the same on another day.
 
 Nothing is uploaded. The place is this script's own: it refuses one that it did not make, and empties its own first.
 """
@@ -35,6 +36,7 @@ import manifest  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLACE = "/tmp/graceui-release"  # the bytes follow it: a release is built nowhere else
 MARK = "made-by-graceui-reproduce"
+COMMIT = "COMMIT"
 FLAGS = ("CFLAGS", "CXXFLAGS", "LDFLAGS", "CPPFLAGS")  # a PC's own would change the bytes
 
 
@@ -74,6 +76,10 @@ def put_files(commit, source, repo=ROOT):
             tar.extractall(source, filter="data")
 
 
+def name_commit(commit, place):
+    (place / COMMIT).write_text(commit + "\n", encoding="ascii")
+
+
 def run(command, log, cwd=None, env=None):
     with open(log, "ab") as out:
         done = subprocess.run([str(c) for c in command], cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,
@@ -92,20 +98,25 @@ def build(commit="HEAD", jobs=0, place=PLACE):
     source, log = place / "src", place / "build.log"
     (place / "xwin").symlink_to(sdk.resolve())
     put_files(commit, source)
+    name_commit(commit, place)
     made = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%ct", commit], capture_output=True,
                           text=True, check=True).stdout.strip()
     env = {k: v for k, v in os.environ.items() if k not in FLAGS} | {"XWIN_ROOT": str(place / "xwin"),
                                                                     "SOURCE_DATE_EPOCH": made}
     web = source / "web"
+    tree = source / "build-release"
+    configure = ["cmake", "-S", source, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+                 "-DGRACEUI_UNIT_TESTS=OFF", f"-DCMAKE_TOOLCHAIN_FILE={source / 'cmake' / 'clang-cl-xwin.cmake'}"]
+    run(configure, log, None, env)  # it fetches the fonts, which the browser view's faces are cut from (D494)
     run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], log, web, env)
+    run(["node", "tools/fonts.ts", tree / "bin" / "fonts"], log, web, env)
     run(["npm", "run", "build"], log, web, env)
     run([sys.executable, "-I", source / "tools" / "web" / "licences.py"], log, web, env)
-    tree = source / "build-release"
-    run(["cmake", "-S", source, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DGRACEUI_UNIT_TESTS=OFF",
-         f"-DCMAKE_TOOLCHAIN_FILE={source / 'cmake' / 'clang-cl-xwin.cmake'}"], log, None, env)
+    run(configure, log, None, env)  # once more, now that there is a browser view to lay in the folder
     run(["ninja", "-C", tree, *(["-j", jobs] if jobs else [])], log, None, env)
     folder = tree / "GraceUI"
-    problems = manifest.check(folder) + [f"{name}: missing" for name in manifest.WHOLE if not (folder / name).is_file()]
+    problems = manifest.check(folder) + [
+        f"{name}: missing" for name in manifest.lacking(name for name, _, _ in manifest.listing(folder))]
     if problems:
         raise Refused("the folder built is not whole: " + "; ".join(problems))
     return folder
