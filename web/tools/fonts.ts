@@ -5,7 +5,8 @@
 // browser applies unasked: kerning, ligatures, marks, contextual and local forms; the page asks for no other), and
 // written as WOFF2 into src/fonts/ (never committed: the repository keeps no font), with each family's OFL.txt beside
 // it for the bundle's licence file. HarfBuzz's subsetter does the subsetting: harfbuzzjs's own WebAssembly module,
-// which imports nothing, so it can touch nothing but the bytes it is given; tools/woff2.ts writes the WOFF2.
+// which imports nothing, so it can touch nothing but the bytes it is given; tools/letter-room.ts adds the room between
+// characters that would still touch (D493), and tools/woff2.ts writes the WOFF2.
 //
 //   node tools/fonts.ts <GraceUI's fonts folder> [out folder, default src/fonts]
 //
@@ -16,6 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { FACES, RANGES, woff2Name } from "../src/faces.ts";
+import { withRoom, type Room } from "./letter-room.ts";
 import { readSfnt, writeWoff2 } from "./woff2.ts";
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -115,13 +117,15 @@ function writeIfChanged(path: string, bytes: Uint8Array): boolean {
 export async function makeFaces(fontsFolder: string, outFolder: string): Promise<{ name: string; bytes: number }[]> {
   mkdirSync(outFolder, { recursive: true });
   const hb = await subsetter();
+  const rooms = JSON.parse(readFileSync(join(WEB, "tools", "letter-room.json"), "utf8")) as Record<string, Room>;
   const made: { name: string; bytes: number }[] = [];
   for (const face of FACES) {
     const source = join(fontsFolder, face.file);
     if (!existsSync(source)) {
       throw new Error(`${face.file} is not in the fonts folder given`);
     }
-    const woff2 = writeWoff2(readSfnt(hb.subset(new Uint8Array(readFileSync(source)))));
+    const cut = readSfnt(hb.subset(new Uint8Array(readFileSync(source))));
+    const woff2 = writeWoff2(rooms[face.file] === undefined ? cut : withRoom(cut, rooms[face.file]!));
     writeIfChanged(join(outFolder, woff2Name(face)), woff2);
     made.push({ name: woff2Name(face), bytes: woff2.byteLength });
   }

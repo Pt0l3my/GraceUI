@@ -656,6 +656,49 @@ TEST_CASE("a face's soft edges: their own table, for a face registered with them
   CHECK(graceui_mock_api()->register_face(older, &face, &edged) == GRACEUI_REFUSED);
 }
 
+TEST_CASE("a glyph table's pairs: given with the glyphs, and no byte past an older mod's table (ABI 1.26, D493)") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_GLYPH_PAIRS, std::strlen(GRACEUI_CAP_GLYPH_PAIRS)) == 1);
+  const unsigned char font[4] = {0, 1, 0, 0};
+  GraceUiFaceDesc face{};
+  face.size = sizeof face;
+  face.pixel_height = 20;
+  face.data = font;
+  face.data_length = sizeof font;
+  std::uint32_t id = 0;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &id) == GRACEUI_OK);
+  const GraceUiPair pairs[] = {{'f', '!', 1.5f, 0}, {'f', 'i', 0.8f, 0xFB01}, {'f', 'l', 2.0f, 0xFB02}};
+  GraceUiGlyphTable baked{};
+  baked.generation = 1;
+  baked.pair_count = 3;
+  baked.pairs = pairs;
+  graceui_mock_set_glyph_table(&baked);
+  GraceUiGlyphTable table{};
+  table.size = sizeof table;
+  REQUIRE(graceui_mock_api()->glyph_table(me, id, &table) == GRACEUI_OK);
+  CHECK(table.pair_count == 3);
+  CHECK(table.pairs == pairs);
+  GraceUiGlyphTable older{};
+  older.size = offsetof(GraceUiGlyphTable, pair_count);  // a mod built before 1.26
+  older.pair_count = 77;
+  REQUIRE(graceui_mock_api()->glyph_table(me, id, &older) == GRACEUI_OK);
+  CHECK(older.generation == 1);
+  CHECK(older.pair_count == 77);
+  CHECK(older.pairs == nullptr);
+  graceui_mock_reset();
+  graceui_mock_set_minor(25);  // an older GraceUI: no capability, and none of its bytes there
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_GLYPH_PAIRS, std::strlen(GRACEUI_CAP_GLYPH_PAIRS)) == 0);
+  const GraceUiConsumer again = connect("a-mod").answer.consumer;
+  REQUIRE(graceui_mock_api()->register_face(again, &face, &id) == GRACEUI_OK);
+  graceui_mock_set_glyph_table(&baked);
+  table = GraceUiGlyphTable{};
+  table.size = sizeof table;
+  REQUIRE(graceui_mock_api()->glyph_table(again, id, &table) == GRACEUI_OK);
+  CHECK(table.pair_count == 0);
+  CHECK(table.pairs == nullptr);
+}
+
 TEST_CASE("input: GraceUI's checks, one holder, and every way it ends") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

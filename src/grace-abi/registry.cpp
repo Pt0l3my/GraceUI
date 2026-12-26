@@ -25,6 +25,7 @@ constexpr std::uint32_t kDefaultRanges[] = {
     0x00A0, 0x00FF,  // Latin-1 Supplement
     0x0100, 0x017F,  // Latin Extended-A
     0x2000, 0x206F,  // General Punctuation
+    0xFB01, 0xFB02,  // the joined fi and fl (D493)
     0xFFFD, 0xFFFD,  // the replacement character
     0,
 };

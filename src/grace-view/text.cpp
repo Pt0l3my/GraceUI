@@ -40,6 +40,70 @@ const Glyph* glyph_for(const Face& face, std::uint32_t c) noexcept {
   return glyph != nullptr ? glyph : face.find(kReplacement);
 }
 
+// A run's glyphs one after the other: each with the room before it that its pair with the last needs (D493).
+class Walk {
+ public:
+  Walk(const Face& face, const Sizing& sizing, std::string_view text) noexcept
+      : face_(face), sizing_(sizing), text_(text) {
+    read();
+  }
+
+  // The next glyph the face can draw, or null at the end; `room` is drawn before it.
+  const Glyph* next(float& room) noexcept {
+    while (there_) {
+      const Glyph* glyph = glyph_for(face_, ahead_);
+      const std::uint32_t point = ahead_;
+      room = room_;
+      read();
+      if (glyph == nullptr) {
+        continue;
+      }
+      room_ = 0;
+      if (there_ && glyph->code_point == point) {
+        const Pair* pair = face_.pair(*glyph, ahead_);
+        if (pair != nullptr && pair->joined != 0 && sizing_.tracking <= 0) {
+          if (const Glyph* joined = face_.find(pair->joined)) {
+            glyph = joined;
+            read();
+            pair = there_ ? face_.pair(*glyph, ahead_) : nullptr;
+          }
+        }
+        if (pair != nullptr) {
+          room_ = std::max(0.0f, pair->room * sizing_.factor - sizing_.tracking);
+        }
+      }
+      return glyph;
+    }
+    room = 0;
+    return nullptr;
+  }
+
+  // The room `glyph` needs after the last one answered, in place of what follows it in the text.
+  float room_before(const Glyph* last, const Glyph& glyph) const noexcept {
+    const Pair* pair = last != nullptr ? face_.pair(*last, glyph.code_point) : nullptr;
+    return pair != nullptr ? std::max(0.0f, pair->room * sizing_.factor - sizing_.tracking) : 0.0f;
+  }
+
+ private:
+  void read() noexcept {
+    there_ = at_ < text_.size();
+    if (there_) {
+      ahead_ = next_code_point(text_, at_);
+      if (sizing_.upper) {
+        ahead_ = upper(ahead_);
+      }
+    }
+  }
+
+  const Face& face_;
+  const Sizing& sizing_;
+  std::string_view text_;
+  std::size_t at_ = 0;
+  std::uint32_t ahead_ = 0;
+  bool there_ = false;
+  float room_ = 0;
+};
+
 }  // namespace
 
 const Glyph* Face::find(std::uint32_t code_point) const noexcept {
@@ -54,6 +118,40 @@ const Glyph* Face::find(std::uint32_t code_point) const noexcept {
   const auto it = std::lower_bound(glyphs.begin(), glyphs.end(), code_point,
                                    [](const Glyph& g, std::uint32_t c) { return g.code_point < c; });
   return it != glyphs.end() && it->code_point == code_point ? &*it : nullptr;
+}
+
+const Pair* Face::pair(const Glyph& first, std::uint32_t second) const noexcept {
+  const auto i = static_cast<std::size_t>(&first - glyphs.data());
+  if (i + 1 >= pairs_at.size()) {
+    return nullptr;
+  }
+  const auto begin = pairs.begin() + pairs_at[i];
+  const auto end = pairs.begin() + pairs_at[i + 1];
+  if (begin == end) {
+    return nullptr;
+  }
+  const auto it = std::lower_bound(begin, end, second, [](const Pair& p, std::uint32_t c) { return p.second < c; });
+  return it != end && it->second == second ? &*it : nullptr;
+}
+
+std::vector<std::uint32_t> index_pairs(std::span<const Glyph> glyphs, std::span<const Pair> pairs) {
+  std::vector<std::uint32_t> at;
+  if (pairs.empty()) {
+    return at;
+  }
+  at.reserve(glyphs.size() + 1);
+  std::size_t next = 0;
+  for (const Glyph& glyph : glyphs) {
+    while (next < pairs.size() && pairs[next].first < glyph.code_point) {
+      ++next;
+    }
+    at.push_back(static_cast<std::uint32_t>(next));
+    while (next < pairs.size() && pairs[next].first == glyph.code_point) {
+      ++next;
+    }
+  }
+  at.push_back(static_cast<std::uint32_t>(next));
+  return at;
 }
 
 std::uint32_t next_code_point(std::string_view text, std::size_t& at) noexcept {
@@ -104,14 +202,10 @@ float measure(const Fonts& fonts, tokens::TypeRole role, float scale, std::strin
   }
   const Sizing s = sizing(*face, role, scale);
   float width = 0;
-  for (std::size_t at = 0; at < text.size();) {
-    std::uint32_t c = next_code_point(text, at);
-    if (s.upper) {
-      c = upper(c);
-    }
-    if (const Glyph* glyph = glyph_for(*face, c)) {
-      width += glyph->advance * s.factor + s.tracking;
-    }
+  Walk walk(*face, s, text);
+  float room = 0;
+  while (const Glyph* glyph = walk.next(room)) {
+    width += room + glyph->advance * s.factor + s.tracking;
   }
   return width > 0 ? width - s.tracking : 0;  // no tracking after the last glyph
 }
@@ -148,22 +242,20 @@ float place_text(DisplayList& out, const Fonts& fonts, tokens::TypeRole role, fl
     }
     pen += g.advance * s.factor + s.tracking;
   };
-  for (std::size_t at = 0; at < text.size();) {
-    std::uint32_t c = next_code_point(text, at);
-    if (s.upper) {
-      c = upper(c);
-    }
-    const Glyph* glyph = glyph_for(*face, c);
-    if (glyph == nullptr) {
-      continue;
-    }
-    if (!fits && pen + glyph->advance * s.factor + ellipsis_width > x + max_width) {
+  Walk walk(*face, s, text);
+  const Glyph* last = nullptr;
+  float room = 0;
+  while (const Glyph* glyph = walk.next(room)) {
+    if (!fits && pen + room + glyph->advance * s.factor + ellipsis_width > x + max_width) {
       if (ellipsis != nullptr) {
+        pen += walk.room_before(last, *ellipsis);
         put(*ellipsis);
       }
       break;
     }
+    pen += room;
     put(*glyph);
+    last = glyph;
   }
   item.glyph_count = static_cast<std::uint32_t>(out.glyphs.size()) - item.glyph_first;
   item.text_first = static_cast<std::uint32_t>(out.text.size());

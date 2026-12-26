@@ -17008,19 +17008,30 @@ void run_display(const std::wstring& dll) {
 // ---- A face's soft edges (ABI 1.25, D491): their glyph table beside the face's own, and words drawn with them over a
 // ground as bright as a sunlit wall: dark at the letters, and no step on the way out.
 
-// Text as a mod lays it out from a glyph table: quads of the shared atlas, the pen at (x, y) at the top of the line.
+// Text as a mod lays it out from a glyph table: quads of the shared atlas, the pen at (x, y) at the top of the line. The
+// room its pairs need, and fi and fl joined, unless `apart` is off (ABI 1.26, D493).
 struct AtlasText {
   std::vector<GraceUiDrawVert> vertices;
   std::vector<std::uint16_t> indices;
+  std::uint32_t others = 0;  // every second character's colour, if not 0
 
-  void line(const GraceUiGlyphTable& face, const char* text, float x, float y, float scale, std::uint32_t colour,
-            float tracking = 0.0f) {
+  void line(const GraceUiGlyphTable& face, const char* text, float x, float y, float scale, std::uint32_t first_colour,
+            float tracking = 0.0f, bool apart = true) {
     for (const char* c = text; *c != '\0'; ++c) {
+      const std::uint32_t colour = others != 0 && (c - text) % 2 != 0 ? others : first_colour;
+      auto point = static_cast<std::uint32_t>(*c);
+      const GraceUiPair* pair = apart ? graceui::glyph_pair(face, point, static_cast<std::uint32_t>(c[1])) : nullptr;
+      if (pair != nullptr && pair->joined != 0 && tracking <= 0.0f) {
+        point = pair->joined;
+        ++c;
+        pair = graceui::glyph_pair(face, point, static_cast<std::uint32_t>(c[1]));
+      }
       const GraceUiGlyph* const end = face.glyphs + face.glyph_count;
-      const GraceUiGlyph* const glyph = std::lower_bound(
-          face.glyphs, end, static_cast<std::uint32_t>(*c),
-          [](const GraceUiGlyph& g, std::uint32_t code_point) { return g.code_point < code_point; });
-      if (glyph == end || glyph->code_point != static_cast<std::uint32_t>(*c)) {
+      const GraceUiGlyph* const glyph =
+          std::lower_bound(face.glyphs, end, point, [](const GraceUiGlyph& g, std::uint32_t code_point) {
+            return g.code_point < code_point;
+          });
+      if (glyph == end || glyph->code_point != point) {
         continue;
       }
       if (glyph->x1 > glyph->x0) {
@@ -17038,6 +17049,9 @@ struct AtlasText {
         }
       }
       x += glyph->advance * scale + tracking;
+      if (pair != nullptr) {
+        x += std::max(0.0f, pair->room * scale - tracking);
+      }
     }
   }
 
@@ -17215,7 +17229,98 @@ void run_face_edges(const std::wstring& dll) {
         "edge's reach %.1f), the largest step from one pixel to the next %d, and %d the other way",
         status_name(alone_status), wall, darkest, dark - end, reach, step, back);
 
-  // 4. Words as they stand over somebody's head, near and far, with the name above them, in both cuts and on grounds of
+  // 4. Letters and signs that reach into each other by their advances alone stand apart (ABI 1.26, D493): the first in
+  // red and the second in blue, no pixel holds much of both and none of the one stands beside one of the other, at the
+  // size the face is baked at and at half of it, in both cuts; without the room most of them meet. And fl is the font's
+  // own joined letter.
+  GraceUiGlyphTable thin{};
+  GraceUiGlyphTable thin_edge{};
+  thin.size = thin_edge.size = sizeof thin;
+  const bool thin_there = table->glyph_table(other, thin_id, &thin) == GRACEUI_OK &&
+                          table->glyph_table(other, GRACEUI_FACE_EDGES_OF(thin_id), &thin_edge) == GRACEUI_OK;
+  constexpr const char* kPairs[] = {"f!", "f?", "f)", "f]", "f'", "fb", "fh", "fk", "Qg"};
+  constexpr float kCell = 90.0f;
+  const auto lay_pairs = [&](const GraceUiGlyphTable& letters, bool apart) {
+    AtlasText out;
+    out.others = packed(Colour{0, 0, 255});
+    for (std::size_t i = 0; i < std::size(kPairs); ++i) {
+      for (const float size : {52.0f, 26.0f}) {
+        out.line(letters, kPairs[i], 20.0f + kCell * static_cast<float>(i), size > 30.0f ? 20.0f : 120.0f,
+                 size / letters.pixel_height, packed(Colour{255, 0, 0}), 0.0f, apart);
+      }
+    }
+    return out;
+  };
+  const auto meet = [](const Frame& frame, UINT left, UINT top, UINT wide, UINT high) {
+    const auto red = [&](UINT x, UINT y) { return frame.at(x, y) & 0xFF; };
+    const auto blue = [&](UINT x, UINT y) { return (frame.at(x, y) >> 16) & 0xFF; };
+    for (UINT y = top; y < top + high; ++y) {
+      for (UINT x = left; x < left + wide; ++x) {
+        if ((red(x, y) > 80 && blue(x, y) > 80) || (red(x, y) > 128 && (blue(x + 1, y) > 128 || blue(x, y + 1) > 128)) ||
+            (blue(x, y) > 128 && (red(x + 1, y) > 128 || red(x, y + 1) > 128))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  std::string wrong;
+  int merged = 0;  // of the pairs drawn without their room
+  GraceUiStatus pairs_status = thin_there ? GRACEUI_OK : GRACEUI_FAULT;
+  table->show_panel(other, thin_panel);
+  for (const bool apart : {false, true}) {
+    if (!thin_there || pairs_status != GRACEUI_OK) {
+      break;
+    }
+    pairs_status = lay_pairs(face, apart).submit(table, me, panel, face, kWidth, kHeight);
+    if (pairs_status == GRACEUI_OK) {
+      pairs_status = lay_pairs(thin, apart).submit(table, other, thin_panel, thin, kWidth, kHeight);
+    }
+    frames(game, 4);
+    const Frame shot = game.frame_and_read(Colour{0, 0, 0}, PresentWith::present);
+    save_shot(shot, apart ? "letter-room-1920x1080.bmp" : "letter-room-none-1920x1080.bmp");
+    for (const bool heavy : {true, false}) {
+      for (std::size_t i = 0; i < std::size(kPairs); ++i) {
+        for (const bool large : {true, false}) {
+          const auto left = static_cast<UINT>(110.0f + (heavy ? 0.0f : kWidth) + kCell * static_cast<float>(i));
+          if (!meet(shot, left, large ? 315u : 415u, static_cast<UINT>(kCell), large ? 80u : 45u)) {
+            continue;
+          }
+          if (!apart) {
+            ++merged;
+          } else {
+            wrong += std::string(wrong.empty() ? "" : ", ") + kPairs[i] + (heavy ? " SemiBold" : " Regular") +
+                     (large ? " 52 px" : " 26 px");
+          }
+        }
+      }
+    }
+  }
+  const GraceUiPair* const fl = graceui::glyph_pair(face, 'f', 'l');
+  const GraceUiPair* const fi = graceui::glyph_pair(face, 'f', 'i');
+  const auto has_glyph = [&](std::uint32_t point) {
+    return std::any_of(face.glyphs, face.glyphs + face.glyph_count,
+                       [&](const GraceUiGlyph& g) { return g.code_point == point && g.x1 > g.x0; });
+  };
+  GraceUiGlyphTable older{};
+  older.size = offsetof(GraceUiGlyphTable, pair_count);  // a mod built before 1.26: not a byte past its own table
+  older.pair_count = 77;
+  const GraceUiStatus older_status = table->glyph_table(me, edged_id, &older);
+  check(pairs_status == GRACEUI_OK && wrong.empty() && merged >= 20 &&
+            table->has_cap(GRACEUI_CAP_GLYPH_PAIRS, std::strlen(GRACEUI_CAP_GLYPH_PAIRS)) == 1 && face.pair_count > 0 &&
+            edge.pairs == face.pairs && edge.pair_count == face.pair_count && fl != nullptr && fl->joined == 0xFB02 &&
+            fi != nullptr && fi->joined == 0xFB01 && has_glyph(0xFB01) && has_glyph(0xFB02) &&
+            older_status == GRACEUI_OK && older.pair_count == 77 && older.pairs == nullptr &&
+            grace.logged("pairs of characters that would run into each other are set apart"),
+        "letters apart",
+        "%zu pairs in two cuts at two sizes (%s): %s; without their room %d of %zu do; %u pairs in the face's "
+        "table, the edges' %s, fi and fl %s; an older mod's table %s",
+        std::size(kPairs), status_name(pairs_status), wrong.empty() ? "none meets the other" : ("STILL MEETING: " + wrong).c_str(),
+        merged, std::size(kPairs) * 4, face.pair_count, edge.pairs == face.pairs ? "the same" : "NOT THE SAME",
+        fl != nullptr && fl->joined != 0 && fi != nullptr && fi->joined != 0 ? "joined" : "NOT JOINED",
+        older.pair_count == 77 ? "left as long as it is" : "WRITTEN PAST ITS END");
+
+  // 5. Words as they stand over somebody's head, near and far, with the name above them, in both cuts and on grounds of
   // every kind: for the eye.
   const auto words_in = [&](const GraceUiGlyphTable& letters, const GraceUiGlyphTable& edges) {
     AtlasText words;
@@ -17232,16 +17337,10 @@ void run_face_edges(const std::wstring& dll) {
     }
     return words;
   };
-  GraceUiGlyphTable thin{};
-  GraceUiGlyphTable thin_edge{};
-  thin.size = thin_edge.size = sizeof thin;
-  const bool thin_there = table->glyph_table(other, thin_id, &thin) == GRACEUI_OK &&
-                          table->glyph_table(other, GRACEUI_FACE_EDGES_OF(thin_id), &thin_edge) == GRACEUI_OK;
   const AtlasText words = words_in(face, edge);
   const GraceUiStatus words_status = words.submit(table, me, panel, face, kWidth, kHeight);
   const GraceUiStatus thin_words =
       thin_there ? words_in(thin, thin_edge).submit(table, other, thin_panel, thin, kWidth, kHeight) : GRACEUI_FAULT;
-  table->show_panel(other, thin_panel);
   frames(game, 4);
   constexpr struct {
     Colour ground;

@@ -92,7 +92,13 @@ GU_AT(GraceUiGlyph, v0, 28);
 GU_AT(GraceUiGlyph, u1, 32);
 GU_AT(GraceUiGlyph, v1, 36);
 
-GU_SIZE(GraceUiGlyphTable, 48);
+GU_SIZE(GraceUiPair, 16);
+GU_AT(GraceUiPair, first, 0);
+GU_AT(GraceUiPair, second, 4);
+GU_AT(GraceUiPair, room, 8);
+GU_AT(GraceUiPair, joined, 12);
+
+GU_SIZE(GraceUiGlyphTable, 64);
 GU_AT(GraceUiGlyphTable, size, 0);
 GU_AT(GraceUiGlyphTable, generation, 4);
 GU_AT(GraceUiGlyphTable, face_id, 8);
@@ -103,6 +109,9 @@ GU_AT(GraceUiGlyphTable, descent, 24);
 GU_AT(GraceUiGlyphTable, line_gap, 28);
 GU_AT(GraceUiGlyphTable, atlas, 32);
 GU_AT(GraceUiGlyphTable, glyphs, 40);
+GU_AT(GraceUiGlyphTable, pair_count, 48);
+GU_AT(GraceUiGlyphTable, reserved, 52);
+GU_AT(GraceUiGlyphTable, pairs, 56);
 
 GU_SIZE(GraceUiPanelDesc, 32);
 GU_AT(GraceUiPanelDesc, size, 0);
@@ -406,8 +415,9 @@ GU_AT(GraceUiPresentHook, user, 24);
  * (D375); 1.21 the menu key's name in a notice, with its cap and no new slot (D393); 1.22 browser_view and
  * stop_serving, the 36th and 37th, a process that serves alone, and its end as a reason to be inactive (D408); 1.23
  * show_picture, the 38th, with a capture's flag and the event that says how it went (D434); 1.24 answer_file, the
- * 39th (D464); 1.25 a face's soft edges, a flag and an id with its cap and no new slot (D491). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 25u, "ABI 1.25");
+ * 39th (D464); 1.25 a face's soft edges, a flag and an id with its cap and no new slot (D491); 1.26 a glyph
+ * table's pairs, with their cap and no new slot (D493). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 26u, "ABI 1.26");
 GU_ASSERT(GRACEUI_FACE_SCALED == 1u && GRACEUI_FACE_EDGE == 2u && GRACEUI_FACE_EDGES_OF(16u) == 0x80000010u &&
               GRACEUI_FACE_EDGES_OF(GRACEUI_FACE_EDGES_OF(16u)) == 0x80000010u,
           "a face's flags, and its edges' id (D180, D491)");

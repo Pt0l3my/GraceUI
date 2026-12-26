@@ -21,6 +21,7 @@
 #include "folder.h"
 #include "grace/abi/face_edge.h"
 #include "grace/abi/font_check.h"
+#include "grace/abi/glyph_pairs.h"
 #include "grace/abi/registry.h"
 #include "grace/tokens.h"
 #include "grace/view/faces.h"
@@ -76,6 +77,7 @@ struct Table {
   float descent;
   float line_gap;
   const std::vector<GraceUiGlyph>* glyphs;
+  const std::vector<GraceUiPair>* pairs;  // null with none (D493)
 };
 
 constinit std::vector<unsigned char>* g_notice_data = nullptr;  // the init thread's, then read-only
@@ -83,6 +85,7 @@ constinit std::atomic<bool> g_notice_loaded{false};
 constinit Table g_tables[kMaxTables] = {};
 constinit std::uint32_t g_table_count = 0;
 constinit std::uint32_t g_edge_tables = 0;  // of those, soft edges' (D491)
+constinit std::uint32_t g_pairs = 0;        // every face's pairs that need room (D493), for the log
 constinit std::atomic<std::uint32_t> g_generation{0};
 constinit ImFont* g_notice_font = nullptr;
 constinit bool g_notice_grace = false;
@@ -173,9 +176,60 @@ bool bake_map_sprites(ImFontAtlas* fonts, float scale, const std::vector<ImFontA
   return true;
 }
 
+// A glyph's own bitmap in the atlas; false where it has none, or none that can be read.
+bool bitmap_of(ImTextureData* texture, const ImFontGlyph& glyph, grace::abi::GlyphBitmap& bitmap) {
+  if (texture == nullptr || texture->Pixels == nullptr || texture->Format != ImTextureFormat_RGBA32) {
+    return false;
+  }
+  const int left = static_cast<int>(std::lround(glyph.U0 * static_cast<float>(texture->Width)));
+  const int top = static_cast<int>(std::lround(glyph.V0 * static_cast<float>(texture->Height)));
+  const int right = static_cast<int>(std::lround(glyph.U1 * static_cast<float>(texture->Width)));
+  const int bottom = static_cast<int>(std::lround(glyph.V1 * static_cast<float>(texture->Height)));
+  if (left < 0 || top < 0 || right <= left || bottom <= top || right > texture->Width || bottom > texture->Height) {
+    return false;
+  }
+  // SAFETY: the glyph's rectangle lies within the texture's pixels, checked above; its coverage is the alpha.
+  bitmap.coverage = static_cast<const unsigned char*>(texture->GetPixelsAt(left, top)) + 3;
+  bitmap.width = right - left;
+  bitmap.height = bottom - top;
+  bitmap.step = texture->BytesPerPixel;
+  bitmap.pitch = texture->GetPitch();
+  bitmap.x0 = glyph.X0;
+  bitmap.y0 = glyph.Y0;
+  bitmap.x1 = glyph.X1;
+  bitmap.y1 = glyph.Y1;
+  return true;
+}
+
+// The pairs of a bake's glyphs that need room between them (D493), kept for the session, or null with none.
+const std::vector<GraceUiPair>* pairs_of(ImFontAtlas* fonts, const ImFontBaked* baked) {
+  std::vector<grace::abi::PairGlyph> glyphs;
+  glyphs.reserve(static_cast<std::size_t>(baked->Glyphs.Size));
+  for (const ImFontGlyph& glyph : baked->Glyphs) {
+    grace::abi::PairGlyph one;
+    one.code_point = glyph.Codepoint;
+    one.advance = glyph.AdvanceX;
+    if (bitmap_of(fonts->TexData, glyph, one.bitmap)) {
+      glyphs.push_back(one);
+    }
+  }
+  std::stable_sort(glyphs.begin(), glyphs.end(), [](const grace::abi::PairGlyph& a, const grace::abi::PairGlyph& b) {
+    return a.code_point < b.code_point;
+  });
+  glyphs.erase(std::unique(glyphs.begin(), glyphs.end(),
+                           [](const grace::abi::PairGlyph& a, const grace::abi::PairGlyph& b) {
+                             return a.code_point == b.code_point;
+                           }),
+               glyphs.end());
+  std::vector<GraceUiPair> pairs = grace::abi::glyph_pairs(glyphs, baked->Size);
+  g_pairs += static_cast<std::uint32_t>(pairs.size());
+  return pairs.empty() ? nullptr : new std::vector<GraceUiPair>(std::move(pairs));
+}
+
 // A glyph table kept for the session: its glyphs sorted by code point, its measures the bake's. There is room for it:
 // its caller has looked.
-void keep_table(const ImFontBaked* baked, std::uint32_t face_id, std::vector<GraceUiGlyph>* glyphs) {
+void keep_table(const ImFontBaked* baked, std::uint32_t face_id, std::vector<GraceUiGlyph>* glyphs,
+                const std::vector<GraceUiPair>* pairs) {
   std::stable_sort(glyphs->begin(), glyphs->end(),
                    [](const GraceUiGlyph& a, const GraceUiGlyph& b) { return a.code_point < b.code_point; });
   glyphs->erase(std::unique(glyphs->begin(), glyphs->end(),
@@ -188,6 +242,7 @@ void keep_table(const ImFontBaked* baked, std::uint32_t face_id, std::vector<Gra
   table.descent = baked->Descent;
   table.line_gap = std::max(0.0f, baked->Size - (baked->Ascent - baked->Descent));
   table.glyphs = glyphs;
+  table.pairs = pairs;
 }
 
 // A mod's face whose soft edges are baked beside it (D491): each glyph that draws something, with its edge's quad and
@@ -255,23 +310,8 @@ void bake_edges(ImFontAtlas* fonts, const EdgedFace& edged, std::vector<float>& 
     ImFontAtlasRect rect;
     if (next < edged.glyphs.size() && edged.glyphs[next].glyph == i) {
       const EdgedGlyph& packed = edged.glyphs[next++];
-      const int left = static_cast<int>(std::lround(glyph.U0 * static_cast<float>(texture->Width)));
-      const int top = static_cast<int>(std::lround(glyph.V0 * static_cast<float>(texture->Height)));
-      const int right = static_cast<int>(std::lround(glyph.U1 * static_cast<float>(texture->Width)));
-      const int bottom = static_cast<int>(std::lround(glyph.V1 * static_cast<float>(texture->Height)));
-      if (fonts->GetCustomRect(packed.rect, &rect) && left >= 0 && top >= 0 && right > left && bottom > top &&
-          right <= texture->Width && bottom <= texture->Height) {
-        grace::abi::GlyphBitmap bitmap;
-        // SAFETY: the glyph's rectangle lies within the texture's pixels, checked above; its coverage is the alpha.
-        bitmap.coverage = static_cast<const unsigned char*>(texture->GetPixelsAt(left, top)) + 3;
-        bitmap.width = right - left;
-        bitmap.height = bottom - top;
-        bitmap.step = texture->BytesPerPixel;
-        bitmap.pitch = texture->GetPitch();
-        bitmap.x0 = glyph.X0;
-        bitmap.y0 = glyph.Y0;
-        bitmap.x1 = glyph.X1;
-        bitmap.y1 = glyph.Y1;
+      grace::abi::GlyphBitmap bitmap;
+      if (fonts->GetCustomRect(packed.rect, &rect) && bitmap_of(texture, glyph, bitmap)) {
         grace::abi::edge_raster(bitmap, packed.quad, pixels, scratch, coverage);
         for (int y = 0; y < packed.quad.height; ++y) {
           for (int x = 0; x < packed.quad.width; ++x) {
@@ -289,7 +329,11 @@ void bake_edges(ImFontAtlas* fonts, const EdgedFace& edged, std::vector<float>& 
     }
     glyphs->push_back(edge);
   }
-  keep_table(edged.baked, GRACEUI_FACE_EDGES_OF(edged.face_id), glyphs);
+  const std::vector<GraceUiPair>* pairs = nullptr;  // its face's own
+  for (std::uint32_t i = 0; i < g_table_count; ++i) {
+    pairs = g_tables[i].face_id == edged.face_id ? g_tables[i].pairs : pairs;
+  }
+  keep_table(edged.baked, GRACEUI_FACE_EDGES_OF(edged.face_id), glyphs, pairs);
   ++g_edge_tables;
 }
 
@@ -340,7 +384,7 @@ ImFontConfig face_config() {
 }
 
 // A face's glyph table, made once from its bake at its own size.
-void add_table(ImFont* font, std::uint32_t face_id) {
+void add_table(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
   if (font == nullptr || g_table_count >= kMaxTables) {
     return;
   }
@@ -354,11 +398,11 @@ void add_table(ImFont* font, std::uint32_t face_id) {
     glyphs->push_back(GraceUiGlyph{glyph.Codepoint, glyph.AdvanceX, glyph.X0, glyph.Y0, glyph.X1, glyph.Y1, glyph.U0,
                                    glyph.V0, glyph.U1, glyph.V1});
   }
-  keep_table(baked, face_id, glyphs);
+  keep_table(baked, face_id, glyphs, pairs_of(fonts, baked));
 }
 
 // A menu face from its bake, for grace-view's text layout: its glyphs copied once, sorted by code point.
-void make_menu_face(ImFont* font, grace::view::Face& face) {
+void make_menu_face(ImFontAtlas* fonts, ImFont* font, grace::view::Face& face) {
   ImFontBaked* baked = font != nullptr ? font->GetFontBaked(font->LegacySize) : nullptr;
   if (baked == nullptr) {
     return;
@@ -382,6 +426,16 @@ void make_menu_face(ImFont* font, grace::view::Face& face) {
   face.descent = baked->Descent;
   face.texture = grace::abi::kAtlasTexture;
   face.glyphs = std::span<const grace::view::Glyph>(glyphs->data(), glyphs->size());
+  if (const std::vector<GraceUiPair>* measured = pairs_of(fonts, baked)) {
+    auto* pairs = new std::vector<grace::view::Pair>();
+    pairs->reserve(measured->size());
+    for (const GraceUiPair& pair : *measured) {
+      pairs->push_back(grace::view::Pair{pair.first, pair.second, pair.room, pair.joined});
+    }
+    delete measured;
+    face.pairs = std::span<const grace::view::Pair>(pairs->data(), pairs->size());
+    face.pairs_at = *new std::vector<std::uint32_t>(grace::view::index_pairs(face.glyphs, face.pairs));
+  }
 }
 
 void load_menu_fonts(const std::vector<wchar_t>& folder_path, DWORD folder) {
@@ -450,6 +504,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
   g_table_count = 0;
   g_edge_tables = 0;
+  g_pairs = 0;
   g_notice_font = nullptr;
   g_notice_grace = false;
 #if defined(GRACEUI_TEST_EXPORTS)
@@ -594,9 +649,9 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   if (fonts->TexData != nullptr && fonts->TexData->Pixels != nullptr) {
     fonts->TexIsBuilt = true;
   }
-  add_table(g_notice_font, kNoticeFace);
+  add_table(fonts, g_notice_font, kNoticeFace);
   for (std::uint32_t i = 0; i < mod_count; ++i) {
-    add_table(mod_fonts[i], mod_ids[i]);
+    add_table(fonts, mod_fonts[i], mod_ids[i]);
   }
   if (!edges.empty()) {
     std::vector<float> scratch;
@@ -618,7 +673,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
     bool whole = true;
     for (int role = 0; role < grace::tokens::kTypeCount; ++role) {
       g_menu_faces[role] = grace::view::Face{};
-      make_menu_face(menu_fonts[role], g_menu_faces[role]);
+      make_menu_face(fonts, menu_fonts[role], g_menu_faces[role]);
       whole = whole && !g_menu_faces[role].glyphs.empty();
       g_menu_fonts->by_role[static_cast<std::size_t>(role)] = &g_menu_faces[role];
     }
@@ -646,7 +701,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
           }
         }
         if (g_plain_fonts->by_role[static_cast<std::size_t>(role)] == &g_menu_faces[role]) {
-          make_menu_face(plain_fonts[role], g_plain_faces[role]);
+          make_menu_face(fonts, plain_fonts[role], g_plain_faces[role]);
           if (!g_plain_faces[role].glyphs.empty()) {
             g_plain_fonts->by_role[static_cast<std::size_t>(role)] = &g_plain_faces[role];
             continue;
@@ -685,6 +740,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
     }
   }
   g_generation.store(1, std::memory_order_release);
+  log_line("%u pairs of characters that would run into each other are set apart in the faces baked (D493)", g_pairs);
   log_line("the atlas holds %s, %s and %u of the mods' faces",
            g_notice_grace ? "GraceUI's notices' face" : "Dear ImGui's own font for notices",
            g_menu_scale > 0.0f ? "the menu's eleven" : "none of the menu's", mod_count);
@@ -714,6 +770,8 @@ bool glyph_table(std::uint32_t face_id, GraceUiGlyphTable& out) noexcept {
       out.line_gap = table.line_gap;
       out.atlas = grace::abi::kAtlasTexture;
       out.glyphs = table.glyphs->data();
+      out.pair_count = table.pairs != nullptr ? static_cast<std::uint32_t>(table.pairs->size()) : 0;
+      out.pairs = table.pairs != nullptr ? table.pairs->data() : nullptr;
       return true;
     }
   }
@@ -722,6 +780,18 @@ bool glyph_table(std::uint32_t face_id, GraceUiGlyphTable& out) noexcept {
 
 ImFont* notice_font() noexcept { return g_notice_font; }
 bool notice_face_is_grace() noexcept { return g_generation.load(std::memory_order_acquire) != 0 && g_notice_grace; }
+float notice_room(std::uint32_t first, std::uint32_t second) noexcept {
+  if (!notice_face_is_grace() || g_table_count == 0 || g_tables[0].face_id != kNoticeFace ||
+      g_tables[0].pairs == nullptr) {
+    return 0.0f;
+  }
+  const std::vector<GraceUiPair>& pairs = *g_tables[0].pairs;
+  const auto it = std::lower_bound(pairs.begin(), pairs.end(), GraceUiPair{first, second, 0.0f, 0},
+                                   [](const GraceUiPair& a, const GraceUiPair& b) {
+                                     return a.first != b.first ? a.first < b.first : a.second < b.second;
+                                   });
+  return it != pairs.end() && it->first == first && it->second == second ? it->room : 0.0f;
+}
 std::uint32_t faces_baked() noexcept {
   return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count - g_edge_tables : 0;
 }

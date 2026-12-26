@@ -13,6 +13,7 @@ add_library(grace_abi_rules STATIC
   face_edge.cpp
   font_check.cpp
   frame_times.cpp
+  glyph_pairs.cpp
   mod_log.cpp
   notices.cpp
   panels.cpp
@@ -44,6 +45,7 @@ if(GRACEUI_UNIT_TESTS)
     tests/face_edge_tests.cpp
     tests/font_check_tests.cpp
     tests/frame_times_tests.cpp
+    tests/glyph_pairs_tests.cpp
     tests/mod_log_tests.cpp
     tests/notices_tests.cpp
     tests/panels_tests.cpp

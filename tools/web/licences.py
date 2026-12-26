@@ -219,7 +219,8 @@ def font_licences(web, dist, problems):
         by_licence.setdefault(family[2], {}).setdefault(family[1], []).append(hashed.group("stem"))
     lines = ["Fonts", "-----", "",
              "The faces beside this file are subsets of GraceUI's own fonts, which its fonts folder holds with",
-             "these same licences: cut by GraceUI's build to the characters its menu has, and written as WOFF2.",
+             "these same licences: cut by GraceUI's build to the characters its menu has, with room added between",
+             "some characters of EB Garamond and Noto Sans that would touch, and written as WOFF2.",
              "Each is under the SIL Open Font License 1.1, given in full below with its copyright lines.", ""]
     for licence, families in by_licence.items():
         path = web / "src" / "fonts" / licence

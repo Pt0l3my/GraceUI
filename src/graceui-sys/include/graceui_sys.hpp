@@ -278,4 +278,24 @@ class Api {
   const GraceUiApi1* table_ = nullptr;
 };
 
+// What two characters of a glyph table need beside each other (ABI 1.26, D493), or null, as for the most: nothing.
+inline const GraceUiPair* glyph_pair(const GraceUiGlyphTable& table, std::uint32_t first,
+                                     std::uint32_t second) noexcept {
+  std::uint32_t low = 0;
+  std::uint32_t high = table.pairs != nullptr ? table.pair_count : 0;
+  while (low < high) {
+    const std::uint32_t middle = low + (high - low) / 2;
+    const GraceUiPair& pair = table.pairs[middle];
+    if (pair.first == first && pair.second == second) {
+      return &pair;
+    }
+    if (pair.first < first || (pair.first == first && pair.second < second)) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return nullptr;
+}
+
 }  // namespace graceui

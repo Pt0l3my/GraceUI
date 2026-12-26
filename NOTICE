@@ -286,8 +286,9 @@ Used:     Noto Sans Regular, GraceUI's notices' face (§3.8), and Noto Sans Regu
           (examples/hello-panel) registers. GraceUI's build downloads them at configure time, each checked against its SHA-256
           (cmake/fonts.cmake), and puts each beside its user with this licence as OFL.txt; no font is kept in this
           repository. The game's menu reads each file as published; the browser view's copies in web\assets\ are
-          subsets of them, cut by the build to the characters the menu has and written as WOFF2 (D341), under this
-          same licence, which web\licences.txt carries again.
+          subsets of them, cut by the build to the characters the menu has, with room added between some characters
+          of Noto Sans that would touch (D493), and written as WOFF2 (D341), under this same licence, which
+          web\licences.txt carries again.
 
 SHA-256 of each file used:
   f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8  fonts/LICENSE
@@ -428,8 +429,9 @@ Used:     EB Garamond Regular, Medium and SemiBold, the in-game menu's serif fac
           for mods to register as a face of their own (D241). GraceUI's build downloads them at configure time,
           each checked against its SHA-256 (cmake/fonts.cmake), and puts them beside graceui.dll with this licence as
           EBGaramond-OFL.txt; no font is kept in this repository. The game's menu reads each file as published; the
-          browser view's copies in web\assets\ are subsets of them, cut by the build to the characters the menu has
-          and written as WOFF2 (D341), under this same licence, which web\licences.txt carries again.
+          browser view's copies in web\assets\ are subsets of them, cut by the build to the characters the menu has,
+          with room added between some characters that would touch (D493), and written as WOFF2 (D341), under this
+          same licence, which web\licences.txt carries again.
 
 SHA-256 of each file used:
   058611bd968817d532cedeab6acaa055e882d365a88523df00e7917ad7a0f704  OFL.txt

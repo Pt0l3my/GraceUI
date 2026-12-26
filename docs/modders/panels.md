@@ -176,6 +176,22 @@ faces a mod may register, and their sizes, are in [Capacities](threads.md#capaci
 atlas as a texture of its own, and a second texture, its checker; then it makes its panel and draws. It asks for its
 face's glyph table at each frame until it is given one.
 
+### Letters that reach into each other (1.26)
+
+An f's hook reaches past its own advance, so that text set by advances alone runs together at "if?" and "of)". Where
+`has_cap("glyph-pairs")` answers 1, a glyph table holds the pairs of its face that need room (D493), measured from the
+letters as they are baked: `pairs`, `pair_count` of them, sorted by `first` and then by `second`. Most characters have
+none. In your loop, between a character and the next, and in the same way where you measure the text:
+
+1. Look the two up: `graceui::glyph_pair(table, first, second)` in `graceui_sys.hpp`, or a binary search of your own.
+2. If the pair names a `joined` character (fi, fl) and your text has no tracking, draw that one in place of the two, and
+   go on from it: it may have a pair with what follows.
+3. Otherwise add `room`, scaled as you scale the glyphs, less your tracking and never less than nothing, to the pen.
+
+The soft edges' table (below) has the same pairs. A face registered with ranges of its own has the joined letters only
+if U+FB01 and U+FB02 are among them; GraceUI's default ranges hold them. A face of one width has no pairs: its columns
+stay under each other.
+
 ### Words over the game (1.25)
 
 Words drawn straight over the game stand on any ground: snow, a sunlit wall, the night. Two or three copies of the text

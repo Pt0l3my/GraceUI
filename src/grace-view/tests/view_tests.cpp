@@ -6220,6 +6220,69 @@ TEST_CASE("a run of words that fits is drawn whole: the blank a wrapped line end
   CHECK(cut.glyph_count < 12);
 }
 
+TEST_CASE("two characters that would run into each other stand apart, and fi and fl are the font's joined letters "
+          "(D493)") {
+  using grace::tokens::TypeRole;
+  Fonts fonts = test::fonts();
+  std::vector<Glyph> glyphs = test::glyphs();
+  Glyph joined;  // fl, as wide as one and a half of the others
+  joined.code_point = 0xFB02;
+  joined.advance = 12;
+  joined.x1 = 11;
+  joined.y1 = 15;
+  glyphs.insert(glyphs.end() - 1, joined);
+  const std::vector<Pair> pairs = {{'f', '!', 3, 0}, {'f', 'l', 4, 0xFB02}, {'f', 0x2026, 2, 0}, {0xFB02, '!', 1, 0}};
+  const std::vector<std::uint32_t> at = index_pairs(glyphs, pairs);
+  REQUIRE(at.size() == glyphs.size() + 1);
+  Face face = *fonts.face(TypeRole::ui_sm);
+  face.glyphs = glyphs;
+  face.pairs = pairs;
+  face.pairs_at = at;
+  for (auto& slot : fonts.by_role) {
+    slot = &face;
+  }
+  const auto type = [](TypeRole role) { return grace::tokens::kTypes[static_cast<std::size_t>(role)]; };
+  const TypeRole plain = TypeRole::prose;
+  REQUIRE(type(plain).tracking == 0);
+  const float scale = 16 / type(plain).size;  // a factor of 1 from the bake
+  const auto wide = [&](std::string_view words) { return measure(fonts, plain, scale, words); };
+  CHECK(wide("of") == doctest::Approx(16));
+  CHECK(wide("of!") == doctest::Approx(27));
+  CHECK(wide("of !") == doctest::Approx(32));
+  CHECK(wide("!f") == doctest::Approx(16));
+  CHECK(wide("fla") == doctest::Approx(20));   // one glyph and an a
+  CHECK(wide("fl!") == doctest::Approx(21));   // the joined one's own room
+  CHECK(wide("ffl") == doctest::Approx(20));
+  CHECK(wide("f\xE2\x98\x83!") == doctest::Approx(24));  // a character the face lacks stands between
+  const auto drawn = [&](std::string_view words, float room, TypeRole role, float s) {
+    DisplayList list;
+    place_text(list, fonts, role, s, words, 0, 0, room, grace::tokens::Colour::ink_body, 255, 0);
+    std::vector<float> left;
+    for (const auto& glyph : list.glyphs) {
+      left.push_back(glyph.x0);
+    }
+    return left;
+  };
+  const std::vector<float> whole = drawn("of!", 100, plain, scale);
+  REQUIRE(whole.size() == 3);
+  CHECK(whole[2] == doctest::Approx(16 + 3 + 1));  // the pen, the room and the glyph's own bearing
+  CHECK(drawn("ofla", 100, plain, scale).size() == 3);
+  // Cut short after the f, the ellipsis stands off it too.
+  const std::vector<float> cut = drawn("offered", 34, plain, scale);
+  REQUIRE(cut.size() == 4);
+  CHECK(cut[3] == doctest::Approx(24 + 2 + 1));
+  // Text with tracking joins none, and counts what the tracking gives already.
+  const TypeRole tracked = TypeRole::display_lg;
+  const float t = type(tracked).tracking * 16;
+  REQUIRE(t > 0);
+  REQUIRE(t < 3);
+  const float own = 16 / type(tracked).size;
+  const std::vector<float> spread = drawn("fl!f!", 1000, tracked, own);
+  REQUIRE(spread.size() == 5);
+  CHECK(measure(fonts, tracked, own, "of!") ==
+        doctest::Approx(24 + 2 * t + (type(tracked).upper ? 0 : 3 - t)));
+}
+
 TEST_CASE("a choice whose labels need more than an equal part each: a wider part, then a second row, each pressed where "
           "it is drawn (D380)") {
   const auto& demo = test::space("demo");
