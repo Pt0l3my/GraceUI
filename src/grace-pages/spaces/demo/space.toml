@@ -715,7 +715,7 @@ master = { topic = "lantern.lamps", key = "id", detail = "lantern.lamp", label =
 [[page.tabs]]
 id = "lamp"
 name = "Lamp"
-sections = [{ id = "burning", title = "Burning", actions = [{ id = "glass", label = "Change the glass", command = "lantern.glass", tone = "secondary", choices_from = "lantern.glasses", chosen = { topic = "lantern.lamp", member = "glass" }, key = "id" }], blocks = [{ kind = "component", component = "stat_tiles", topic = "lantern.lamp" }, { kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }]
+sections = [{ id = "burning", title = "Burning", blocks = [{ kind = "component", component = "stat_tiles", topic = "lantern.lamp" }, { kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }], actions = [{ id = "glass", label = "Change the glass", command = "lantern.glass", tone = "secondary", choices_from = "lantern.glasses", chosen = { topic = "lantern.lamp", member = "glass" }, key = "id" }] }]
 
 [[page.tabs]]
 id = "notes"

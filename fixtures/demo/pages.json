@@ -688,20 +688,6 @@
             {
               "id": "burning",
               "title": "Burning",
-              "actions": [
-                {
-                  "id": "glass",
-                  "label": "Change the glass",
-                  "command": "lantern.glass",
-                  "tone": "secondary",
-                  "choices_from": "lantern.glasses",
-                  "chosen": {
-                    "topic": "lantern.lamp",
-                    "member": "glass"
-                  },
-                  "key": "id"
-                }
-              ],
               "blocks": [
                 {
                   "kind": "component",
@@ -715,6 +701,20 @@
                   "props": {
                     "field": "facts"
                   }
+                }
+              ],
+              "actions": [
+                {
+                  "id": "glass",
+                  "label": "Change the glass",
+                  "command": "lantern.glass",
+                  "tone": "secondary",
+                  "choices_from": "lantern.glasses",
+                  "chosen": {
+                    "topic": "lantern.lamp",
+                    "member": "glass"
+                  },
+                  "key": "id"
                 }
               ]
             }
