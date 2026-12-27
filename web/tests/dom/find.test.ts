@@ -55,6 +55,9 @@ describe("a space's own things in the search (§4.3, D508)", { skip: built ? fal
       await page.waitForFunction(() => document.querySelector(".master__row[aria-selected='true']")
         ?.textContent?.includes("Wren Tolley") === true);
       await page.waitForFunction(() => document.activeElement?.id !== "search");
+      for (let i = 0; i < 100 && watches().length < 2; ++i) {  // it is on its way to the host
+        await page.waitForTimeout(20);
+      }
       assert.deepEqual(watches(), ["sub", "unsub"]);
       // By its other words, which are nowhere on the page.
       await box.click();

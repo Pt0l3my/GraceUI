@@ -55,6 +55,9 @@ describe("a row's words changed in a window (D511)", { skip: built ? false : "bu
       assert.deepEqual(watched(), ["sub"]);
       await page.locator("[data-focus='drawer:lantern.recalled/ivo-3']").click();
       await page.locator("text=Stays: for good").waitFor({ state: "detached" });
+      for (let i = 0; i < 100 && watched().length < 2; ++i) {  // it is on its way to the host
+        await page.waitForTimeout(20);
+      }
       assert.deepEqual(watched(), ["sub", "unsub"]);
       // The window: the words as they are, the keys in the field, its caret after them.
       await edit(page);
