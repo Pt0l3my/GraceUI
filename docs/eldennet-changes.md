@@ -3964,3 +3964,16 @@ For your K1268 and the owner's words on the B key. Protocol and ABI stay as 0.2.
   of its keyboard, since DirectInput can show a press before its message comes.
 - **The browser view's top bar** keeps its height while the search has words (D514): a picture of yours that shows the
   search in use changes by 4 px.
+
+## 230. A long memory in its row (2026-12-27, D518; 0.2.193)
+
+For your K1291 and my GR195. Protocol and ABI stay as 0.2.192 has them; vendoring is all it needs.
+
+- **In the browser a text too long for its line wraps** in a table whose rows open a document, as it always did in the
+  game's menu. Until then a memory of more than about 100 characters ran past the card's edge at 820 px and wider.
+- **Three row actions beside a long text are fine.** They stand beside the words from 820 px up, the other columns going
+  under the text where it would be more than two lines, and under the words on a phone. In the game's menu a text takes
+  six lines at the most, and its row opens to the whole; only at 640x480 do 200 characters come to more.
+- **A search over a member that no column draws**, a list of texts among them, works in both views: a row is found if
+  any one entry has what was typed.
+- **`build:showcase` refuses** while the browser view's own fonts are not made, and names the command (D517).

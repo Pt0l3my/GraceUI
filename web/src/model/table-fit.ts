@@ -16,6 +16,8 @@ export interface TableFit {
   readonly tight: boolean;
   /** Wider still: it scrolls in its own box. */
   readonly scroll: boolean;
+  /** Its rows, meant to be a line each (D400), can't be at this width: their words may take more, as in any table (D518). */
+  readonly wraps: boolean;
 }
 
 /** One measure: the card's width, the mark and actions columns', the table's own, and the columns moved as drawn. */
@@ -28,7 +30,7 @@ export interface TableMeasure {
   readonly tall?: boolean;
 }
 
-export const NOT_FITTED: TableFit = { box: 0, fixed: 0, least: 0, tight: false, scroll: false };
+export const NOT_FITTED: TableFit = { box: 0, fixed: 0, least: 0, tight: false, scroll: false, wraps: false };
 
 /** A card this much wider than the kept width is fitted afresh. Less is a scrollbar's coming or going, which moving a
  * column can bring about by itself, the page made shorter: the kept width, the narrower, holds for both. */
@@ -58,9 +60,11 @@ export function columnsMoved(fit: TableFit, columns: number, movable: number, mi
   return Math.min(movable, Math.max(moving, fit.least));
 }
 
-/** What to keep after a measure: `was` itself if nothing changes, so that nothing is drawn again. */
+/** What to keep after a measure: `was` itself if nothing changes, so that nothing is drawn again. With `lines`, its rows
+ * are a line each for as long as columns can give way to that; once a row's words are too long even so, they wrap, and
+ * the columns come back for the table to be fitted as any other (D518). */
 export function tableFit(was: TableFit, now: TableMeasure, columns: number, movable: number, min: number,
-                         stack = false): TableFit {
+                         stack = false, lines = false): TableFit {
   if (now.box <= 0) {
     return was;  // not laid out: a folded section's
   }
@@ -69,11 +73,13 @@ export function tableFit(was: TableFit, now: TableMeasure, columns: number, mova
   }
   const kept: TableFit = { ...was, box: Math.min(was.box, now.box), fixed: Math.max(was.fixed, now.fixed) };
   const moving = columnsMoved(kept, columns, movable, min, stack);
-  const squeezed = now.tall === true && moving < movable - (stack ? 1 : 0);  // a column more goes, never the buttons
+  const aside = movable - (stack ? 1 : 0);  // the columns alone
+  const squeezed = now.tall === true && moving < aside;  // a column more goes, never the buttons
   const next: TableFit = moving !== now.drawn || (now.table <= now.box + 1 && !squeezed) ? kept  // drawn first, or it fits
+    : lines && !kept.wraps && moving >= aside ? { ...kept, least: 0, wraps: true }
     : moving < movable ? { ...kept, least: moving + 1 }
     : kept.tight ? { ...kept, scroll: true } : { ...kept, tight: true };
   return next.box === was.box && next.fixed === was.fixed && next.least === was.least && next.tight === was.tight &&
-    next.scroll === was.scroll
+    next.scroll === was.scroll && next.wraps === was.wraps
     ? was : next;
 }

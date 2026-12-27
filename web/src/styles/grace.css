@@ -706,6 +706,26 @@ ul, ol {
   white-space: nowrap;
 }
 
+/* Rows whose words can't be on one line, whatever gives way (D518): they wrap, as in the game's menu, the row's mark and
+   buttons by their first line, and the air over and under them as any table's (D478). */
+.table-box[data-wraps] .table--opens {
+  --row: var(--size-row-compact);
+}
+
+.table-box[data-wraps] .table--opens > tbody > tr:not(.table__drawer) > td {
+  padding-block: calc((var(--row) - var(--type-ui-sm-line)) / 2) calc((var(--row) - var(--type-ui-sm-line)) / 2 - 1px);
+  vertical-align: top;
+}
+
+.table-box[data-wraps] .table--opens > tbody > tr:not(.table__drawer) > td:is(.table__actions, .table__mark) {
+  padding-block: calc((var(--row) - 28px) / 2) calc((var(--row) - 28px) / 2 - 1px);
+}
+
+.table-box[data-wraps] .table--opens > tbody >
+  tr:not(.table__drawer) > td:not(.table__short, .table__actions, .table__mark, .table__switch, .table__secret) {
+  white-space: normal;
+}
+
 .table--opens > * > tr:not(.table__drawer) > :last-child {
   padding-right: var(--space-8);  /* clear of its ground's side */
 }
@@ -4359,6 +4379,10 @@ ol.doc__list {
 
   .table .tag--cell, .table--opens > tbody > tr:not(.table__drawer) > td {
     white-space: normal;
+  }
+
+  .table--opens > tbody > tr:not(.table__drawer) > td {
+    padding-block: var(--space-4);  /* its last button clear of the row's rule (D518) */
   }
 
   /* A tag's words go on to a second line, but none is cut in two: it counts towards its column's least width, as the

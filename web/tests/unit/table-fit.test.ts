@@ -151,3 +151,28 @@ test("whatever the measures, it settles, within a few draws a column (D395)", ()
   }
   assert.ok(most <= 60, `the most draws: ${most}`);
 });
+
+test("rows of a line each: columns give way first; words too long even so wrap, and the columns are back (D518)", () => {
+  // Its first column's longest words are `words` wide on one line, and need 60 px where they may wrap; each other column 90.
+  const run = (box: number, words: number, stack = false) => {
+    let fit = NOT_FITTED;
+    for (let draws = 1; draws < 100; ++draws) {
+      const moving = columnsMoved(fit, 4, stack ? 4 : 3, MIN, stack);
+      const others = Math.max(0, 3 - moving) * 90;
+      const buttons = stack && moving < 4 ? 160 : 0;
+      const table = Math.max(box, (fit.wraps ? 60 : words) + others + buttons);
+      const next = tableFit(fit, { box, fixed: buttons, table, drawn: moving }, 4, stack ? 4 : 3, MIN, stack, true);
+      if (next === fit) {
+        return { moving, wraps: fit.wraps, scroll: fit.scroll };
+      }
+      fit = next;
+    }
+    assert.fail("it never settles");
+  };
+  assert.deepEqual(run(800, 300), { moving: 0, wraps: false, scroll: false });
+  assert.deepEqual(run(800, 640), { moving: 2, wraps: false, scroll: false });
+  assert.deepEqual(run(800, 1100), { moving: 0, wraps: true, scroll: false });
+  // Its buttons go under the words only on a card too narrow for both, not for words that can wrap beside them.
+  assert.deepEqual(run(800, 700, true), { moving: 0, wraps: true, scroll: false });
+  assert.deepEqual(run(320, 700, true), { moving: 4, wraps: true, scroll: false });
+});
