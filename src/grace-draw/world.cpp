@@ -135,6 +135,10 @@ bool valid_place(const WorldPlace& p) noexcept {
 WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
                   float seconds, WorldState& state) noexcept {
   WorldScreen screen;
+  if (state.side != 0 && length(place.beside - state.beside) > kWorldAnother) {
+    state = WorldState{};  // beside another: it fades in there, on the better side, and never slides across
+  }
+  state.beside = place.beside;
   const float step = std::clamp(seconds, 0.0f, 0.25f) / kWorldFade;
   const float picture = place.aspect > 0 ? std::min(display_height, display_width / place.aspect) : display_height;
   screen.seen = place;

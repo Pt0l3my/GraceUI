@@ -26,6 +26,12 @@ if(GRACEUI_FUZZ)
   target_link_libraries(grace_map_layers_fuzz PRIVATE grace_view grace_draw grace_pages grace_protocol)
   target_compile_options(grace_map_layers_fuzz PRIVATE -fsanitize=fuzzer)
   target_link_options(grace_map_layers_fuzz PRIVATE -fsanitize=fuzzer)
+  # A mod's list and where its panel stands (D519, D520).
+  add_executable(grace_list_fuzz fuzz/list_fuzz.cpp)
+  target_include_directories(grace_list_fuzz PRIVATE ${CMAKE_SOURCE_DIR}/src/grace-view/tests)
+  target_link_libraries(grace_list_fuzz PRIVATE grace_view grace_draw grace_pages grace_protocol)
+  target_compile_options(grace_list_fuzz PRIVATE -fsanitize=fuzzer)
+  target_link_options(grace_list_fuzz PRIVATE -fsanitize=fuzzer)
   # And a space's graph (D361 to D372): any topic bodies on the demo's graph page, explored, tessellated and checked.
   add_executable(grace_graph_fuzz fuzz/graph_fuzz.cpp)
   target_include_directories(grace_graph_fuzz PRIVATE ${CMAKE_SOURCE_DIR}/src/grace-view/tests)

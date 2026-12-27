@@ -50,6 +50,7 @@ inline constexpr float kWorldGone = 1.396f;       // ... and not at all from 80
 inline constexpr float kWorldBetter = 0.21f;      // the other side has to be 12 degrees better...
 inline constexpr float kWorldBetterFor = 1.0f;    // ... for a second before it changes sides
 inline constexpr float kWorldFade = 0.15f;        // seconds from nothing to all of it
+inline constexpr float kWorldAnother = 1.5f;      // nobody moves this far in a frame: it stands beside somebody else now
 
 // What is kept of one panel between frames, the present thread's own.
 struct WorldState {
@@ -57,6 +58,7 @@ struct WorldState {
   bool leaving = false;  // fading out to change sides
   float better = 0;      // how long the other side has been better, in seconds
   float shown = 0;       // 0 to 1: how far it has faded in
+  Vec3 beside;           // where the person stood in the last frame
 };
 
 // The screen as it stands in one frame.

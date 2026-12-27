@@ -401,3 +401,20 @@ TEST_CASE("a place is never read half written") {
   CHECK(back == 0);
   CHECK((read > 0 || places.standing(0) == 257));
 }
+
+TEST_CASE("beside somebody else it fades in there, and beside one who walks it stays") {
+  WorldPlace p = orbiting(0);
+  WorldState state;
+  settled(p, kW, kH, &state);
+  REQUIRE(state.shown == doctest::Approx(1));
+  for (int i = 0; i < 60; ++i) {  // walking, and even running
+    p.beside.x += 0.12f;
+    draw::stand(p, kW, kH, kWide, kHigh, 1.0f / 60, state);
+    CHECK(state.shown == doctest::Approx(1));
+  }
+  p.beside.x -= 5;  // another person
+  const WorldScreen there = draw::stand(p, kW, kH, kWide, kHigh, 1.0f / 60, state);
+  CHECK(state.shown < 0.2f);
+  CHECK(there.alpha < 0.2f);
+  CHECK(settled(p, kW, kH, &state).visible);
+}

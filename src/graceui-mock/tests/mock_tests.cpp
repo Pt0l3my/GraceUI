@@ -1571,7 +1571,7 @@ TEST_CASE("a list on a panel: kept as given, no list of the mod's beside it, wha
   const GraceUiApi1* api = graceui_mock_api();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;
   const std::uint64_t panel = make_panel(me);
-  const std::string_view wares = R"({"rows":[{"id":"kettle","label":"Copper kettle"}]})";
+  const std::string_view wares = R"({"title":"Tinker","rows":[{"id":"kettle","label":"Copper kettle"}]})";
   CHECK(graceui_mock_panel_list(panel) == nullptr);
   CHECK(api->set_panel_list(me, panel, wares.data(), wares.size()) == GRACEUI_OK);
   REQUIRE(graceui_mock_panel_list(panel) != nullptr);

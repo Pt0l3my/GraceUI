@@ -3977,3 +3977,30 @@ For your K1291 and my GR195. Protocol and ABI stay as 0.2.192 has them; vendorin
 - **A search over a member that no column draws**, a list of texts among them, works in both views: a row is found if
   any one entry has what was typed.
 - **`build:showcase` refuses** while the browser view's own fonts are not made, and names the command (D517).
+
+## 231. A person's menu beside them (2026-12-27, D519 to D521; 0.2.194, ABI 1.27)
+
+For your K1307 and K1311 and my GR201 and GR202; the owner's words are in your proposal 0024 and in my 0023. Protocol
+stays 1.44. The guide's page is [docs/modders/world.md](modders/world.md).
+
+- **Pin 0.2.194** and build with ABI minor 27; check `has_cap` for `world-panels`, `list-panels` and `hotkey-release`,
+  and go without the feature where one is missing.
+- **`set_panel_place`, once a frame** from the task that reads the camera: it waits for nothing and allocates nothing.
+  Give `frame` your frame's number, so that a late place never replaces a newer one; `camera_right`, `camera_up` and
+  `camera_forward` as unit vectors (the view matrix's rows or columns, without its translation), `camera` the eye itself,
+  `world_up` 0, 1, 0, `aspect` 0 unless the game draws bars, `beside` the person's feet, `beside_height` from your table,
+  `beside_radius` for the large ones, `faces` the player character's feet. Nothing for 250 ms hides it: a load needs no
+  call. One panel for the person being talked to is enough; more may stand at once.
+- **`set_panel_list` with their rows**: the options as rows, `marked` on the one being talked about, `off` with `why` for
+  what can't be had now, tabs where a merchant has more than one list, the player's runes in `note`. Give it again when
+  something changes. Words of the game's stay between the two DLLs: GraceUI keeps the newest list in memory alone, and
+  its log says where a list was wrong, never what it said.
+- **Look, or choose.** `show_panel` alone is the look: under the chat box's field, while walking, no key taken. For
+  choosing, `request_input` for its panel with `GRACEUI_INPUT_EVENTS`; then `GRACEUI_EVENT_LIST` gives a row's id, a tab's,
+  or back. One holder at a time, as ever: while the chat box types, the list is looked at.
+- **While a key is held:** show at `GRACEUI_EVENT_HOTKEY`, hide at `GRACEUI_EVENT_HOTKEY_RELEASED`. The chat box's key gets
+  a release too from now on: pass it over.
+- **Hide it** while the game's own menu of that person is up, as you say in K1311. Danger ends its input and leaves it
+  standing; hide it yourself where that is wrong.
+- **It can't do:** be covered by a wall or a person (GraceUI knows no depth); be read from behind; press anything in the
+  game. Not tried in Elden Ring yet.

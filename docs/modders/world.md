@@ -1,0 +1,112 @@
+# A panel in the world, and a list GraceUI draws
+
+Two things a mod can do with a panel of its own from ABI 1.27 (GraceUI 0.2.194, D519 to D521): stand it in the game's
+world, beside somebody, and hand GraceUI a list to draw on it. Each works without the other. Together they are a
+person's own menu beside them: what they sell, what they can be asked, what they are talking about.
+
+Like every part of GraceUI, neither reads the game (D78). A mod gives GraceUI the camera and the places, says what the
+rows are, and does what a chosen row means.
+
+## A panel in the world
+
+`set_panel_place(consumer, panel_id, &place)`, cap `world-panels`, stands one of the mod's panels in the world. Call it
+once for each of the game's frames, from the thread that has just read the camera: it waits for nothing and allocates
+nothing. A null place lays the panel on the display again.
+
+| `GraceUiPlace` | Meaning |
+|---|---|
+| `frame` | The game's frame it was read in, any number that rises: a place with a lower one than the panel's last is let go. 0: always taken |
+| `camera` | Where the camera is |
+| `camera_right`, `camera_up`, `camera_forward` | Its three directions, each of length 1 and at right angles to the others. Either handedness |
+| `fov_y` | The picture's vertical field of view, in radians |
+| `aspect` | The picture's width by its height, where the game draws bars around it; 0: the display's own |
+| `world_up` | Away from the ground |
+| `beside`, `beside_height`, `beside_radius` | The feet of whom it stands beside, their height, and half their width for somebody large (0: a person's) |
+| `faces` | What the screen faces: the player's character |
+
+All of them are in the game's own units, metres. What GraceUI then does:
+
+- **Its size.** One of the panel's pixels is one of the display's at the person's distance, so that words are as large
+  and as sharp as on the display. Past 3.6 m of height the screen grows no more, and looks smaller from further off.
+- **Its side.** It stands on the side of the person that the camera sees better, and changes sides through a fade, once
+  the other has been clearly better for a second. It never jumps.
+- **From behind.** It fades out between 65 and 80 degrees off its face. A screen that faces the player's character is
+  read from about two thirds of all directions of the camera.
+- **What is in front of it.** Nothing in the world covers it: GraceUI knows where the screen is, not how far away what
+  is in the picture is. It is drawn beneath every panel that lies on the display, and the farther of two first.
+- **When the mod says nothing.** A place 250 ms old hides it. A load or a pause needs no call.
+
+Everything else is as for any panel: `show_panel` and `hide_panel`, the mod's own draw lists in the panel's own pixels,
+an `on_present` callback (its `x` and `y` are then 0). While it stands its anchor and offsets are not used.
+
+**Input.** `request_input` works as ever, and a pointer event gives the point of the panel under the pointer, however it
+stands; past the screen's plane it is -1, -1. While the screen can't be seen, from behind or with an old place, the
+answer is not now (`GRACEUI_NOT_NOW_NOT_READY`), and a holder whose screen has not been seen for two seconds ends with
+`GRACEUI_CLOSED_NO_RENDER`, so that nobody is left without their keys for a screen they can't see.
+
+| Answer | When |
+|---|---|
+| `GRACEUI_OK` | Taken, whether the panel is shown or hidden |
+| `GRACEUI_REFUSED` | A panel that is not the mod's, or a window; a place smaller than 1.27's; a number that is not finite; directions that are not of length 1 or not at right angles; a field of view or a height that nobody has. GraceUI's log says so once for each connection of the mod |
+
+## A list GraceUI draws
+
+`set_panel_list(consumer, panel_id, json, length)`, cap `list-panels`, gives a panel a title, tabs and rows, drawn by
+GraceUI in the menu's look, at the player's Menu size, in Plain text if they chose it. The mod gives the list again
+whenever something in it changes:
+
+<!-- snippet: src/graceui-mock/tests/mock_tests.cpp -->
+
+      const std::string_view wares = R"({"title":"Tinker","rows":[{"id":"kettle","label":"Copper kettle"}]})";
+
+| The list | |
+|---|---|
+| `title`, `note` | At its top, left and right (80 and 40 bytes at the most): who it is, and what the player has to spend |
+| `tabs`, `tab` | Up to 8, each an `id` and a `label` (24 bytes), and the one that is open |
+| `rows` | Up to 200 |
+| `empty` | Said when there are none (200 bytes) |
+
+| A row | |
+|---|---|
+| `id` | 1 to 64 letters, digits, `.`, `_`, `-` and `:`, its own among the rows |
+| `label`, `note` | Its words (200 bytes), and more under them (400) |
+| `value`, `value_note` | At its right end: a price (24 bytes), and under it "3 left" (40) |
+| `icon` | One of the menu's own names ([Components](components.md)) |
+| `off`, `why` | Faint, and pressed for nothing; and why, in the note's place (120 bytes) |
+| `marked` | In gold, wherever the focus is: the one being talked about |
+
+Only the `title`, and of each row its `id` and `label`, must be there. The whole is UTF-8, 64 KiB at the most, and a member
+GraceUI doesn't know is refused: the log says where, never what.
+
+- **Its size is GraceUI's.** 460 px wide by the Menu size, and as high as it needs, up to 46 % of the display's height;
+  then the rows scroll. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
+- **Without the input** it is shown with no focus and no keys at its foot: something to look at while the player walks,
+  fights or types in a field of the mod's.
+- **With it** (`request_input` for its panel), GraceUI takes the keys (the arrows, Page Up and Down, Enter, Q and E for
+  the tabs, Escape), the pad (the d-pad or the left stick, A, LB and RB, B) and the mouse with its wheel. The focus
+  begins on the marked row.
+
+A mod that asked with `GRACEUI_INPUT_EVENTS` hears what was chosen, and no single key, as `GRACEUI_EVENT_LIST` with the
+panel in `panel_id` and the id in the mod's `frame` buffer:
+
+| `list_event` | |
+|---|---|
+| `GRACEUI_LIST_ROW` | A row was pressed |
+| `GRACEUI_LIST_TAB` | The player turned to another tab: answer with its rows |
+| `GRACEUI_LIST_BACK` | Escape or B: go a step back, or let go of the input |
+
+Its holder's end comes as ever (`GRACEUI_EVENT_INPUT_ENDED`). The mod's own hotkeys come to it while its list has the
+input, so that the key that opened it can close it. GraceUI itself does nothing with a choice: what a row means is the
+mod's.
+
+<!-- snippet: src/graceui-mock/tests/mock_tests.cpp -->
+
+      REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+      REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "kettle") == 1);
+      REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_BACK, nullptr) == 1);
+
+## A key held to look
+
+A mod built with ABI 1.27 is also told when a hotkey of its own is let go (`GRACEUI_EVENT_HOTKEY_RELEASED`,
+[Input and focus](input.md#letting-go-of-a-hotkey)). Show the panel at the press and hide it at the release, and the
+player looks for as long as they hold the key, with the game going on under it.

@@ -53,7 +53,7 @@ class Newest {
       }
       std::atomic_thread_fence(std::memory_order_acquire);
       if (sequence_.load(std::memory_order_relaxed) == before) {
-        std::memcpy(&out, words.data(), sizeof out);
+        std::memcpy(static_cast<void*>(&out), words.data(), sizeof out);  // trivially copyable, checked above
         return true;
       }
     }

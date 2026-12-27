@@ -17552,6 +17552,10 @@ void run_standing(const std::wstring& dll) {
                     old.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 0, 0, 100, 100, 0, old_panel) == GRACEUI_OK &&
                     hotkey_of(table, mod.me, "look", "Look at what they offer", 'K', look) == GRACEUI_OK;
   mod.quad(sign, 400, 300, Colour{200, 40, 60});
+  // Given before GraceUI has a face to draw it in: laid out once it has.
+  const GraceUiStatus listed = GRACEUI_API1_COVERS(table, set_panel_list)
+                                   ? table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1)
+                                   : GRACEUI_NOT_YET;
   start_host(game, grace);
   frames(game, 30);
   until_atlas(game, grace);
@@ -17682,9 +17686,8 @@ void run_standing(const std::wstring& dll) {
   table->hide_panel(mod.me, sign);
   table->set_panel_place(mod.me, sign, nullptr);
 
-  // 5. GraceUI draws a list on the other panel, at its own size, in the world.
+  // 5. GraceUI draws a list on the other panel, at its own size, in the world: the one given before its warm-up.
   placed = stall;
-  const GraceUiStatus listed = table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1);
   table->show_panel(mod.me, stall);
   const bool laid = until([&] {
     const GraceUiTestStanding now = grace.standing(stall);
@@ -17904,23 +17907,20 @@ void run_standing(const std::wstring& dll) {
 
   // 13. What it costs, the camera turning all the while: nothing allocated on the present thread, within the budget.
   until([&] { return grace.standing(stall).alpha > 0.99f; });
-  CostWindows windows;
-  for (int run = 0; run < 3; ++run) {
-    CostWindow one;
-    one.waited_ms = wait_for_calm();
-    grace.reset_counters();
-    one.before = grace.state();
+  // Wine's graphics card is this machine's own processors: each frame waits a moment for it, as a game's frames do for
+  // their time, or its work would stand in GraceUI's way and be counted as GraceUI's.
+  float around = 0.0f;
+  const CostWindows windows = cost_windows(grace, 1000.0, [&] {
     for (int i = 0; i < 300; ++i) {
-      orbit = 25.0f * std::sin(static_cast<float>(i) * 0.05f);
+      around += 0.05f;
+      orbit = 25.0f * std::sin(around);
       tick(1);
+      Sleep(8);
     }
-    one.after = grace.state();
-    one.costs = frame_costs(grace);
-    windows.runs.push_back(one);
-  }
+  });
   const bool shown_then = windows.every([](const CostWindow& w) { return w.after.panel_frames - w.before.panel_frames >= 290; });
   check(grace.standing(stall).visible != 0 && shown_then && windows.allocations() == 0 && windows.best().costs.own.p99_us <= 1000.0, "standing: what it costs",
-        "a list of five rows in the world, over 300 frames three times: allocations and frees on the present thread: "
+        "a list of five rows in the world, the camera turning, over 300 frames a window: allocations and frees on the present thread: "
         "%llu; GraceUI's own work median / p99 in us: %s (budget: p99 at most 1000)",
         static_cast<unsigned long long>(windows.allocations()), windows.text().c_str());
 

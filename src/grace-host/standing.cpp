@@ -41,6 +41,7 @@ struct Kept {
   std::uint64_t panel = 0;
   grace::draw::WorldState state;
   grace::draw::PlacedPanel place;
+  std::int64_t stood_us = 0;  // the last frame it stood in
 };
 constinit Kept g_kept[kMaxPanels] = {};
 constinit bool g_too_large_said = false;
@@ -151,8 +152,11 @@ bool stand(std::uint32_t index, const grace::abi::PanelView& view, float display
   }
   const std::int64_t now = now_us();
   const bool fresh = kept.place.panel == view.id && now - kept.place.at_us < grace::draw::kPlaceStaleUs;
+  if (!fresh || now - kept.stood_us >= grace::draw::kPlaceStaleUs) {
+    kept.state = grace::draw::WorldState{};  // hidden or paused since: it fades in anew, on the better side
+  }
+  kept.stood_us = now;
   if (!fresh || g_rooms[index].load(std::memory_order_acquire) == nullptr) {
-    kept.state.shown = 0;  // back from a pause it fades in again, on the side it stood
     g_places.seen(index, view.id, WorldScreen{}, now);
     return false;
   }

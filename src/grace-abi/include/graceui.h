@@ -1409,8 +1409,8 @@ typedef struct GraceUiApi1 {
   GraceUiStatus (*set_panel_place)(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPlace* place);
 
   /* Gives one of the mod's panels a list for GraceUI to draw (above), in place of the one before it; a null `json`, with
-   * length 0, takes the list away, and the panel is the mod's to draw again, at the size GraceUI left it. The focus
-   * stays on its row, by its id. GRACEUI_OK; _REFUSED (a panel that is not the mod's, or a window; a list that is not as
+   * length 0, takes the list away, and the panel is the mod's to draw again, at the size GraceUI left it; a holder it had
+   * goes on, its keys the mod's only from its next request. The focus stays on its row, by its id. GRACEUI_OK; _REFUSED (a panel that is not the mod's, or a window; a list that is not as
    * above, which GraceUI's log says where, never what; a mod whose poll would not hold GRACEUI_EVENT_LIST, built before
    * ABI 1.27; or called from inside a callback); _INACTIVE. From any of the mod's threads; it never waits on the game.
    * Since GraceUI 0.2.194 (GRACEUI_CAP_LIST_PANELS). */

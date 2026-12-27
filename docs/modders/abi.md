@@ -146,6 +146,9 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `files` | `answer_file` (D464) | 1.24 |
 | `face-edges` | `GRACEUI_FACE_EDGE`, `GRACEUI_FACE_EDGES_OF` (D491) | 1.25 |
 | `glyph-pairs` | `GraceUiGlyphTable`'s `pairs` and `pair_count` (D493) | 1.26 |
+| `world-panels` | `set_panel_place` (D519) | 1.27 |
+| `list-panels` | `set_panel_list`, `GRACEUI_EVENT_LIST` (D520) | 1.27 |
+| `hotkey-release` | `GRACEUI_EVENT_HOTKEY_RELEASED` (D521) | 1.27 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -353,10 +356,22 @@ focus](input.md) holds the rules.
   GraceUI places the IME's windows at it. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's or a caret not
   finite.
 
+### A panel in the world, and a list
+
+Caps `world-panels` and `list-panels` (1.27, D519, D520). [A panel in the world, and a list GraceUI draws](world.md)
+holds the rules.
+
+- **`set_panel_place(consumer, panel_id, &place)`**: the panel stands in the game's world, called once for each of the
+  game's frames; a null place lays it on the display again. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's, a
+  window, or a place that no camera or person could have.
+- **`set_panel_list(consumer, panel_id, json, length)`**: a list GraceUI draws on the panel and takes the input for; null
+  with a length of 0 takes it away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's, a window, a list that is
+  not as it should be, or a mod built before 1.27.
+
 ### Hotkeys
 
 Cap `hotkeys`; pad chords with `pad-chords` (1.3), bindings with `hotkey-bindings` (1.4), pausing with `hotkey-pause`
-(1.11), page keys with `page-keys` (1.13). [Input and focus](input.md#hotkeys) holds the rules.
+(1.11), page keys with `page-keys` (1.13), a hotkey's release with `hotkey-release` (1.27). [Input and focus](input.md#hotkeys) holds the rules.
 
 - **`register_hotkey(consumer, &hotkey, &hotkey_id)`**: `GRACEUI_OK` with its id, bound; `GRACEUI_UNBOUND` with its
   id, registered but unbound (D164); `GRACEUI_REFUSED`; `GRACEUI_FULL` (8 a mod, or 64 in the session);

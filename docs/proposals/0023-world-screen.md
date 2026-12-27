@@ -60,6 +60,12 @@ turns, and a page of the guide. No new hook, no new library, nothing read or wri
 **Instead of that:** EldenNet draws the whole screen itself, as the trial did. That works today, but each mod would then
 build rows, focus, scrolling, pad and Plain text again, and it would not look like the menu for long.
 
+*As built (0.2.194, D519 to D521):* the same day it came apart into two calls that work without each other. The mod sets
+the panel's place once a frame, and no page is registered for it: a panel stands in the world whoever draws on it, and
+the rows are a list given as JSON, with a title, tabs, prices, a note, an icon, a reason and a mark, and no actions of
+their own. A row's press goes to the mod, which knows what it means. The placing is in `grace-draw`, the list in
+`grace-view`.
+
 ## 4. The order
 
 1. **What the person can offer, in words.** EldenNet reads the titles of the rows (its proposal 0024): for the prompt,
