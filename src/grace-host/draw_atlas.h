@@ -35,7 +35,8 @@ void load_own_fonts() noexcept;
 // `menu_scale` above 0 bakes the menu's faces too, one for each type role at its size times that scale (the effective
 // scale, §3.13); 0 leaves them out, and the menu cannot open this session (the caller's last try, D167).
 // `content_scale` sizes the mods' GRACEUI_FACE_SCALED faces: each at its pixel height times it, within 6 to 128 px (D180).
-void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain);
+// `standing` bakes the roles of a list that stands in the world once more, twice as large (D523).
+void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain, bool standing);
 
 // The atlas's generation: 0 before the bake, then 1 for the session (GraceUI 0.1 never rebuilds it).
 std::uint32_t generation() noexcept;
@@ -58,7 +59,9 @@ bool own_folder(std::wstring& out) noexcept;
 // atlas's white pixel, which solid shapes sample; and the scale they were baked at.
 // With `plain`, Plain text's table (D267): its serif and display roles in Noto Sans, from their own bakes when Plain
 // text was on at the bake (plain_baked), else from the nearest sans bake, scaled.
-const grace::view::Fonts* menu_fonts(bool plain = false) noexcept;
+// With `standing`, a list's roles from their larger bakes, for a list seen tilted and moving (D523); the ordinary ones
+// where there are none.
+const grace::view::Fonts* menu_fonts(bool plain = false, bool standing = false) noexcept;
 bool plain_baked() noexcept;
 // Why the menu cannot open in this session (D484), known once the atlas is baked: its font files (all its roles fall back
 // on Noto Sans Regular, so that one is what it cannot do without), or no room for its faces in the atlas.

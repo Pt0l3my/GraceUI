@@ -1213,9 +1213,12 @@ bool bake_atlas() {
   const float content = display::content_scale(g.height);  // the mods' scaled faces' (D180)
   const bool plain_wanted = scale > 0.0f && menu::bake_plain();  // Plain text's faces too, when it is on (§3.4, D267)
   bool plain = plain_wanted;
+  // A list that stands in the world has its letters once more, larger, if a mod says it uses such panels (D523).
+  bool standing = scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) &&
+                  session::anyone_uses(GRACEUI_CAP_LIST_PANELS);
   for (;;) {
     try {
-      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain);
+      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing);
       break;
     } catch (const ImGuiAssertion& failed) {
       log_line("the shared atlas could not be baked with %u of the mods' faces%s (a Dear ImGui assertion at line %d: "
@@ -1227,6 +1230,11 @@ bool bake_atlas() {
       }
       abandon_context();
       make_context();
+      if (standing) {
+        standing = false;  // the first to go: a list in the world is then drawn in the menu's own letters
+        log_line("the larger letters for lists in the world were left out, the atlas being full (D523)");
+        continue;
+      }
       if (plain) {
         plain = false;  // Plain text's own faces go first: the nearest sans bakes serve it, scaled (D267)
         continue;

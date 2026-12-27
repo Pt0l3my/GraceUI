@@ -20,6 +20,8 @@
 namespace grace::host::session {
 
 grace::abi::Consumers& consumers() noexcept;
+// Whether a mod connected now named `cap` among the features it uses.
+bool anyone_uses(std::string_view cap) noexcept;
 grace::abi::Notices& notices() noexcept;
 // S10.4.c's stores, made once by allocate() in the first request, before any table is returned, so that neither a mod's
 // thread nor the present thread ever makes them (they hold vectors: no static object of graceui.dll may, D71).

@@ -30,8 +30,13 @@ All of them are in the game's own units, metres. What GraceUI then does:
   and as sharp as on the display. Past 3.6 m of height the screen grows no more, and looks smaller from further off.
 - **Its side.** It stands on the side of the person that the camera sees better, and changes sides through a fade, once
   the other has been clearly better for a second. It never jumps.
-- **From behind**, from its edge or from high above, it fades out, between 65 and 80 degrees off its face. A screen that faces the player's character is
-  read from about two thirds of all directions of the camera.
+- **How it moves.** It glides, also where the display shows more pictures than the game has frames (frame generation, a
+  fast display): GraceUI keeps the last few places, and draws the screen as it stood one of the game's frames ago,
+  between the two on either side of that moment. So give a place in every one of the game's frames, as soon as the
+  camera is read, and never from a slower thread: twenty a second still glide, but trail behind the picture. Where the
+  camera or the person jumps, the screen jumps with them.
+- **From behind**, from its edge or from high above, it fades out, between 65 and 80 degrees off its face. A screen that
+  faces the player's character is read from about two thirds of all directions of the camera.
 - **What is in front of it.** Nothing in the world covers it: GraceUI knows where the screen is, not how far away what
   is in the picture is. It is drawn beneath every panel that lies on the display, and the farther of two first.
 - **When the mod says nothing.** A place 250 ms old hides it. A load or a pause needs no call.
@@ -41,8 +46,7 @@ an `on_present` callback (its `x` and `y` are then 0). While it stands its ancho
 
 **Input.** `request_input` works as ever, and a pointer event gives the point of the panel under the pointer, however it
 stands; past the screen's plane it is -1, -1. While the screen can't be seen, from behind, off the display or with an old
-place, the
-answer is not now (`GRACEUI_NOT_NOW_NOT_READY`), and a holder whose screen has not been seen for two seconds ends with
+place, the answer is not now (`GRACEUI_NOT_NOW_NOT_READY`), and a holder whose screen has not been seen for two seconds ends with
 `GRACEUI_CLOSED_NO_RENDER`, so that nobody is left without their keys for a screen they can't see.
 
 | Answer | When |
@@ -86,6 +90,9 @@ the player has to choose. Give each question's answers ids of their own, for the
 
 - **Its size is GraceUI's.** 460 px wide by the Menu size, and as high as it needs, up to 46 % of the display's height;
   then the rows scroll. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
+- **Say that you use it.** A mod that names `world-panels` and `list-panels` among its `caps` when it connects has the
+  letters of its lists baked larger for them, and they stay crisp on a tilted screen. Without that the menu's own letters
+  serve, a little softer. A mod that draws a standing panel itself does the same with a face twice as large as it draws.
 - **Without the input** it is shown with no focus and no keys at its foot: something to look at while the player walks,
   fights or types in a field of the mod's.
 - **With it** (`request_input` for its panel), GraceUI takes the keys (the arrows, Page Up and Down, Enter, Q and E for

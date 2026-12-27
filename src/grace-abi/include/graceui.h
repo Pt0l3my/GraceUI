@@ -524,12 +524,15 @@ typedef struct GraceUiPresentHook {
  *    face), and shows nothing while the person is behind the camera;
  *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it: GraceUI
  *    knows how far away the screen is, not how far away what is in the picture is;
+ *  - it glides: the picture on the display shows the game as it stood a little before, and there may be more pictures
+ *    than the game has frames, so the screen is drawn as it stood one of the game's frames ago, between the last places
+ *    given (D522). A place for each of the game's frames, given as soon as it is read, is what makes it smooth;
  *  - a place 250 ms old hides it: a mod whose game has stopped (a load, a pause) need do nothing.
  * The mod draws on it as on any panel, in the panel's own pixels, or gives it a list (below). Its anchor and offsets
  * are not used while it stands. Input works as for any panel, the pointer coming in the panel's own pixels wherever it
  * stands (at -1, -1 where it points past the screen's plane); request_input answers not now (GRACEUI_NOT_NOW_NOT_READY)
- * while the screen can't be seen, off the display among the reasons, and a holder whose screen has not been seen for 2 s ends with
- * GRACEUI_CLOSED_NO_RENDER. */
+ * while the screen can't be seen, off the display among the reasons, and a holder whose screen has not been seen for 2 s
+ * ends with GRACEUI_CLOSED_NO_RENDER. */
 typedef struct GraceUiPlace {
   uint32_t size;            /* sizeof(GraceUiPlace) */
   uint32_t flags;           /* 0 */

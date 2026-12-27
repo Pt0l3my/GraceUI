@@ -231,11 +231,21 @@ void clear_input(Own& o) {
   o.pad = Pad{};
 }
 
+// `shown` as `held` has it, its holder's input about to reach it: the first of it may come in the very look that finds
+// the holder granted, before the lists are gone through, and a view that isn't held would drop it.
+void hold(Shown& shown) noexcept {
+  if (!shown.view.held()) {
+    shown.view.set_held(true);
+    shown.dirty = true;
+  }
+}
+
 void input_to(Own& o, const Held& held, const Input& in) {
   Shown& shown = o.shown[held.index];
   if (shown.panel != held.panel) {
     return;  // its list was taken away
   }
+  hold(shown);
   answer(held, shown.view.input(in));
   shown.dirty = true;
 }
@@ -323,6 +333,7 @@ void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
   if (shown.panel != held.panel) {
     return;
   }
+  hold(shown);
   Pointer p;
   if (!on_panel(held, mail.x, mail.y, p.x, p.y)) {
     p.x = p.y = -1;
@@ -433,7 +444,7 @@ void take_mail(Own& o) {
 }
 
 void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
-  const grace::view::Fonts* fonts = atlas::menu_fonts(look.plain);
+  const grace::view::Fonts* fonts = atlas::menu_fonts(look.plain, shown.stands);
   if (fonts == nullptr) {
     return;  // the atlas is not baked yet: it is laid out once it is
   }

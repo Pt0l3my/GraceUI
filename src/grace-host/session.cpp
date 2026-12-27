@@ -2,6 +2,7 @@
 // (host.h's abi1 functions). A mod's strings arrive here already copied and bounded; the rules are grace-abi's.
 #include "session.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
@@ -74,6 +75,20 @@ constinit std::uint32_t g_input_generation = 0;
 }  // namespace
 
 grace::abi::Consumers& consumers() noexcept { return g_consumers; }
+bool anyone_uses(std::string_view cap) noexcept {
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; g_consumers.info(i, info); ++i) {
+    const std::string_view caps(info.caps);
+    for (std::size_t at = 0; at < caps.size();) {
+      const std::size_t end = std::min(caps.find(' ', at), caps.size());
+      if (caps.substr(at, end - at) == cap) {
+        return true;
+      }
+      at = end + 1;
+    }
+  }
+  return false;
+}
 grace::abi::Notices& notices() noexcept { return g_notices; }
 grace::abi::Panels& panels() noexcept { return stores().panels; }
 grace::abi::Registry& registry() noexcept { return stores().registry; }

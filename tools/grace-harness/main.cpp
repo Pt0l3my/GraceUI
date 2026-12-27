@@ -4460,7 +4460,8 @@ void run_atlas_full(const std::wstring& dll) {
     fatal("no table");
   }
   // The faces before anything is presented, so before warm-up.
-  const Connected connected = connect(table, request_for("harness-mod", GRACEUI_VERSION_PACK(0, 1, 0), "Harness mod"));
+  const Connected connected = connect(table, request_for("harness-mod", GRACEUI_VERSION_PACK(0, 1, 0), "Harness mod",
+                                                         "panels faces world-panels list-panels"));
   const HarnessMod mod{table, connected.answer.consumer, 0};
   const std::vector<unsigned char> noto = read_file(folder_of_this_program() + L"fonts\\NotoSans-Regular.ttf");
   std::uint32_t small_face = 0;
@@ -4491,6 +4492,11 @@ void run_atlas_full(const std::wstring& dll) {
   edge_table.size = sizeof edge_table;
   const GraceUiStatus edge_glyphs = table->glyph_table(mod.me, GRACEUI_FACE_EDGES_OF(small_face), &edge_table);
   const bool edges_logged = grace.logged("has no room for the soft edges of face");
+  // The larger letters of lists in the world go before any mod's face does (D523).
+  const bool letters_first = grace.logged("the larger letters for lists in the world were left out") &&
+                             !grace.logged("the letters of lists in the world were baked");
+  check(letters_first, "atlas fallback: a list's larger letters", "a mod uses lists in the world: their larger letters %s",
+        letters_first ? "left out first, and said so" : "NOT LEFT OUT FIRST");
   check(edge_glyphs == GRACEUI_REFUSED && edges_logged && small_glyphs == GRACEUI_OK, "atlas fallback: soft edges",
         "with no room for them the 18 px face's edges are %s (%s), its own glyphs %s", status_name(edge_glyphs),
         edges_logged ? "logged" : "NOT LOGGED", status_name(small_glyphs));
@@ -17569,9 +17575,11 @@ void run_standing(const std::wstring& dll) {
   const bool covers = GRACEUI_API1_COVERS(table, set_panel_list) && table->set_panel_place != nullptr &&
                       table->set_panel_list != nullptr;
   check(made && covers && has(GRACEUI_CAP_WORLD_PANELS) && has(GRACEUI_CAP_LIST_PANELS) &&
-            has(GRACEUI_CAP_HOTKEY_RELEASE) && table->abi_minor == GRACEUI_ABI1_MINOR,
-        "standing: the capabilities", "made (%s), the table %u bytes, minor %u", made ? "yes" : "NO", table->size,
-        table->abi_minor);
+            has(GRACEUI_CAP_HOTKEY_RELEASE) && table->abi_minor == GRACEUI_ABI1_MINOR &&
+            grace.logged("the letters of lists in the world were baked too"),
+        "standing: the capabilities", "made (%s), the table %u bytes, minor %u; a list's larger letters baked (%s)",
+        made ? "yes" : "NO", table->size, table->abi_minor,
+        grace.logged("the letters of lists in the world were baked too") ? "yes" : "NO");
   if (!covers) {
     return;
   }
@@ -18069,6 +18077,28 @@ void run_standing(const std::wstring& dll) {
         "a list of five rows in the world, the camera turning, over 300 frames a window: allocations and frees on the present thread: "
         "%llu; GraceUI's own work median / p99 in us: %s (budget: p99 at most 1000)",
         static_cast<unsigned long long>(windows.allocations()), windows.text().c_str());
+
+  // 13a. Input that comes with the grant itself is not lost: asked for and Enter pressed at once, twenty times over.
+  orbit = 0.0f;
+  wait(300);
+  poll_stall(table, mod.me);
+  std::uint32_t at_once = 0;
+  for (int i = 0; i < 20; ++i) {
+    mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+    PostMessageW(window, WM_KEYDOWN, VK_RETURN, (0x1C << 16) | 1);
+    PostMessageW(window, WM_KEYUP, VK_RETURN, static_cast<LPARAM>(0xC0000001u | (0x1Cu << 16)));
+    std::vector<StallEvent> heard;
+    until([&] {
+      heard = poll_stall(table, mod.me);
+      return !heard.empty();
+    }, 500);
+    at_once += !heard.empty() && heard[0].kind == GRACEUI_EVENT_LIST ? 1 : 0;
+    table->release_input(mod.me);
+    until([&] { return grace.standing(stall).held == 0; }, 500);
+    poll_stall(table, mod.me);
+  }
+  check(at_once == 20, "standing: a key pressed at once", "the input asked for and Enter in the same moment, 20 times: "
+        "chosen %u times", at_once);
 
   // 14. Lifted, it lies on the display where its anchor puts it, at GraceUI's size; and with its list taken away it is
   // the mod's to draw again.

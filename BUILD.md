@@ -292,6 +292,7 @@ build-linux-fuzz/bin/grace_list_fuzz -max_total_time=600 -max_len=9000 <a corpus
 ```
 
 Its first run, on 2026-12-27 at GraceUI 0.2.194, from 30 seeds of invented lists: 36,555 runs, two at a time for 301 s,
+none failing. The second, the same day after the review's mends and with questions among the lists: 53,630 runs in 300 s,
 none failing.
 
 The whole menu has one (D476), `grace_pages_fuzz` in grace-draw. Its input is a session as bytes: the player opens pages
