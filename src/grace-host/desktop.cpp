@@ -578,7 +578,7 @@ bool serve(const Wake& wake) {
   // The display and the layout.
   const Rect menu_before = s.menu;
   follow_display(s);
-  if (wake.layout != s.desktop.layout()) {
+  if (s.width >= 1.0f && wake.layout != s.desktop.layout()) {  // once the display is known: its place is a part of it (D507)
     if (wake.layout == Layout::windowed) {
       if (grace::desktop::Place area; s.places.area(area)) {
         s.desktop.set_area(grace::desktop::area_from(area, s.width, s.height, s.scale));

@@ -155,6 +155,11 @@ setting:lantern.hour_gap_s	Between two hour bells	1 h
 setting:lantern.fog_bell	Rings in fog	Off	
 setting:lantern.fog_gap_s	Between two fog bells	30 s	badge: Off because Rings in fog is off
 setting:lantern.wakes_watch	Wakes the second watch	On	
+section:dial	The hour dial		
+section-action:dial/move_dial	Move it on the screen		
+setting:dial.shown	Show the hour dial	On	
+setting:dial.x	Hour dial, across	0	
+setting:dial.y	Hour dial, down	0	
 section:roster	On the wall		
 section:tide	The tide		
 section:talk	What was said		

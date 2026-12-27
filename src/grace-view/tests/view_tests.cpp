@@ -7644,6 +7644,312 @@ TEST_CASE("an action that asks for a choice first: a window over the page, a sea
   CHECK_FALSE(view.capture_open());
 }
 
+namespace {
+
+// The changes a view has to send now, as the host takes them: each key with its value, and told as sent if `answers_later`
+// (a mod's, answered by accepted()).
+struct Change {
+  std::string key;
+  double to = 0;
+  bool last = false;  // the one its space is to store: it does not say `moving`
+  bool operator==(const Change&) const = default;
+};
+using Placed = std::vector<Change>;
+
+Placed placed(PageView& view, bool answers_later = false) {
+  Placed out;
+  for (grace::protocol::Cmd cmd; view.take_place(cmd);) {
+    CHECK(cmd.name == "settings.set");
+    out.push_back(Change{cmd.args["key"].get<std::string>(), cmd.args["value"].get<double>(), !cmd.args.contains("moving")});
+    CHECK((out.back().last || cmd.args["moving"] == true));
+    if (answers_later) {
+      view.change_sent(out.back().key);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("two numbers moved on the screen: the menu out of the way, a tap by 1, held faster and faster, Enter keeps (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_answers(true);
+  view.tick(10'000);
+  const std::string button = "section-action:dial/move_dial";
+  REQUIRE(tab_to(view, button));
+  const std::string page = laid_out(view);
+  CHECK(shows(page, "Move it on the screen"));
+  CHECK_FALSE(view.placing());
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  REQUIRE(view.placing());
+  const std::string drawn = laid_out(view);
+  // Nothing of the menu, and no scrim over the game: the card alone, with what it moves and how.
+  CHECK_FALSE(shows(drawn, "The watch"));
+  CHECK_FALSE(shows(drawn, "Bells"));
+  CHECK(shows(drawn, "X"));
+  CHECK(shows(drawn, "Y"));
+  CHECK(shows(drawn, "Done"));
+  CHECK(shows(drawn, "Put back"));
+  CHECK(shows(drawn, "Usual place"));
+  golden("watch-placing-1920x1080.txt", drawn);
+  CHECK(placed(view).empty());
+
+  // A tap: one step, one change.
+  press(view, Key::right);
+  CHECK(placed(view) == Placed{{"dial.x", 1}});
+  CHECK(shows(laid_out(view), "1"));
+  view.tick(10'040);
+  press(view, Key::up);
+  CHECK(placed(view) == Placed{{"dial.y", -1}});
+  // Two taps in a wake, sooner than 33 ms: the newest value alone, once its time has come.
+  view.tick(10'050);
+  press(view, Key::right);
+  press(view, Key::right);
+  CHECK(placed(view).empty());
+  CHECK(view.next_due() == 10'083);
+  view.tick(10'083);
+  CHECK(placed(view) == Placed{{"dial.x", 3}});
+
+  // Held: its repeats go by the time it has been held, not by their count.
+  view.tick(20'000);
+  press(view, Key::right);
+  CHECK(placed(view) == Placed{{"dial.x", 4}});
+  double last = 4;
+  double step_before = 0;
+  for (std::int64_t at = 20'250; at <= 23'000; at += 250) {
+    view.tick(at);
+    view.input(Input{Key::right, false, false, true});
+    for (const auto& [key, to, stored] : placed(view)) {
+      CHECK_FALSE(stored);
+      CHECK(key == "dial.x");
+      CHECK(to - last >= step_before - 1);  // never slower than before
+      step_before = to - last;
+      last = to;
+    }
+  }
+  CHECK(last == 4 + 447 - 1);  // fixtures/place-cases.json: 3 s at 480 a second at its fastest, the tap's own step counted
+  view.tick(30'000);
+  view.input(Input{Key::right, false, false, true});
+  CHECK(placed(view) == Placed{{"dial.x", 960}});  // and never past its bound
+  // A repeat of a press that was not this card's does nothing.
+  view.tick(30'100);
+  view.input(Input{Key::left, false, false, true});
+  CHECK(placed(view).empty());
+
+  // Enter: it stays, and the page is back as it was, on the same button.
+  press(view, Key::activate);
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 960, true}, {"dial.y", -1, true}});  // each number's last, for its space to store
+  CHECK(placed(view).empty());
+  CHECK(view.focused() == button);
+  const std::string back = laid_out(view);
+  CHECK(shows(back, "Bells"));
+  CHECK(shows(back, "960"));
+}
+
+TEST_CASE("what is moved on the screen is put back by Escape, taken to its usual place, and kept as the menu closes (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_values(Json::object({{"dial.x", 40}, {"dial.y", 12}}));
+  view.tick(1'000);
+  const std::string button = "section-action:dial/move_dial";
+  REQUIRE(tab_to(view, button));
+  press(view, Key::activate);
+  REQUIRE(view.placing());
+  press(view, Key::down);
+  CHECK(placed(view) == Placed{{"dial.y", 13}});
+  view.tick(2'000);
+  press(view, Key::reset);  // its usual place: the two defaults, one after the other
+  CHECK(placed(view) == Placed{{"dial.x", 0}});
+  view.tick(2'033);
+  CHECK(placed(view) == Placed{{"dial.y", 0}});
+  press(view, Key::back);
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 40, true}, {"dial.y", 12, true}});  // at once, both
+  CHECK(view.focused() == button);
+
+  // Nothing moved: nothing sent, whichever way it ends.
+  for (const Key end : {Key::back, Key::activate}) {
+    press(view, Key::activate);
+    REQUIRE(view.placing());
+    press(view, end);
+    CHECK_FALSE(view.placing());
+    CHECK(placed(view).empty());
+  }
+
+  // The host ends it as the menu closes, whoever closed it: what was not sent yet is sent, so that it is kept.
+  press(view, Key::activate);
+  view.tick(3'000);
+  press(view, Key::left);
+  CHECK(placed(view) == Placed{{"dial.x", 39}});
+  press(view, Key::left);
+  view.end_placing(true);
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 38, true}});
+  view.end_placing(true);
+  CHECK(placed(view).empty());
+
+  // A page opened by its mod meanwhile (open_page): kept too, and the page is drawn.
+  press(view, Key::activate);
+  view.tick(4'000);
+  press(view, Key::left);
+  REQUIRE(view.open("demo.overview"));
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 37, true}});
+  CHECK(shows(laid_out(view), "Overview"));
+}
+
+TEST_CASE("a mod that answers later gets one change at a time, the newest, and its refusal is said on the card (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.tick(1'000);
+  REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+  press(view, Key::activate);
+  press(view, Key::right);
+  CHECK(placed(view, true) == Placed{{"dial.x", 1}});
+  for (std::int64_t at = 1'100; at < 2'000; at += 100) {
+    view.tick(at);
+    press(view, Key::right);
+    CHECK(placed(view, true).empty());  // the first is unanswered
+  }
+  view.accepted("dial.x");
+  CHECK(placed(view, true) == Placed{{"dial.x", 10}});  // the nine since, as one
+  view.tick(3'000);
+  view.refused("dial.x", "Not while a watch is changing.");
+  view.restore("dial.x", Json(1));
+  CHECK(placed(view, true).empty());
+  const std::string drawn = laid_out(view);
+  CHECK(shows(drawn, "Not while a watch is changing."));
+  view.tick(4'000);
+  press(view, Key::right);  // from what the mod has, and its words go with the next change
+  CHECK(placed(view, true) == Placed{{"dial.x", 2}});
+  CHECK_FALSE(shows(laid_out(view), "Not while a watch is changing."));
+  // Changed elsewhere, such as in the browser beside the game: the card follows.
+  view.accepted("dial.x");
+  view.tick(20'000);
+  view.set_values(Json::object({{"dial.x", 200}}));
+  CHECK(placed(view, true).empty());
+  CHECK(shows(laid_out(view), "200"));
+}
+
+TEST_CASE("the card's arrows and buttons by the mouse: held, they go on by the clock until let go (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.tick(1'000);
+  laid_out(view);
+  REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("section-action:dial/move_dial").control));
+  view.pointer(at(Pointer::Kind::release, view.bounds_of("section-action:dial/move_dial").control));
+  REQUIRE(view.placing());
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  const std::string unlit = laid_out(view);
+  const auto all = view.all_bounds();
+  CHECK(all.size() == 7);  // four arrows, Done, Put back and Usual place: nothing of the page
+  for (const auto& [name, bounds] : all) {
+    CAPTURE(name);
+    CHECK(name.rfind("place:", 0) == 0);
+    CHECK(bounds.row.h >= 32);
+    CHECK(bounds.row.w >= 32);
+    PageView v = view;
+    v.pointer(at(Pointer::Kind::move, bounds.row));
+    CHECK(laid_out(v) != unlit);  // lit under the pointer (D501)
+  }
+  const grace::view::Rect down = view.bounds_of("place:down").row;
+  view.pointer(at(Pointer::Kind::press, down));
+  CHECK(placed(view) == Placed{{"dial.y", 1}});
+  CHECK(view.next_due() == 1'033);  // the clock wakes the host for its next step
+  double last = 1;
+  for (std::int64_t now = 1'033; now <= 4'000; now += 33) {
+    view.tick(now);
+    for (const auto& [key, to, stored] : placed(view)) {
+      CHECK_FALSE(stored);
+      CHECK(key == "dial.y");
+      CHECK(to > last);
+      last = to;
+    }
+  }
+  CHECK(last > 200);
+  view.pointer(at(Pointer::Kind::release, down));
+  view.tick(5'000);
+  CHECK(placed(view).empty());
+  // Off the card nothing happens; the pointer gone from the window lets go.
+  view.pointer(Pointer{Pointer::Kind::press, 5, 5, 0});
+  view.pointer(Pointer{Pointer::Kind::release, 5, 5, 0});
+  CHECK(view.placing());
+  view.tick(6'000);
+  view.pointer(at(Pointer::Kind::press, down));
+  CHECK(placed(view).size() == 1);
+  view.pointer(Pointer{Pointer::Kind::leave, 0, 0, 0});
+  view.tick(9'000);
+  CHECK(placed(view).empty());
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("place:usual").row));
+  view.tick(9'100);
+  CHECK(placed(view) == Placed{{"dial.y", 0}});
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("place:done").row));
+  CHECK_FALSE(view.placing());
+  CHECK(shows(laid_out(view), "Bells"));
+}
+
+TEST_CASE("the card on a pad and a small display, whole and with the pad's own keys (D506)") {
+  for (const auto [w, h, s] : {std::array<float, 3>{1280, 800, 0.74f}, {640, 480, 0.67f}, {3440, 1440, 1.33f}, {1280, 720, 1.5f}}) {
+    CAPTURE(w);
+    PageView view = loaded("demo", "demo.watch");
+    view.tick(1'000);
+    laid_out(view);
+    REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+    view.input(Input{Key::activate, false, true});
+    REQUIRE(view.placing());
+    DisplayList list;
+    view.layout(Viewport{w, h, s}, test::fonts(), list);
+    for (const auto& [name, bounds] : view.all_bounds()) {
+      CAPTURE(name);
+      CHECK(bounds.row.x >= 0);
+      CHECK(bounds.row.y >= 0);
+      CHECK(bounds.row.right() <= w);
+      CHECK(bounds.row.bottom() <= h);
+      for (const auto& [other, there] : view.all_bounds()) {
+        CHECK((other == name || bounds.row.right() <= there.row.x || there.row.right() <= bounds.row.x ||
+               bounds.row.bottom() <= there.row.y || there.row.bottom() <= bounds.row.y));  // none over another
+      }
+    }
+  }
+}
+
+TEST_CASE("an action that moves what is not shown takes no press and says why, and a bad one is refused at registration (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_values(Json::object({{"dial.shown", false}}));
+  REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+  CHECK(shows(laid_out(view), "Turn on \u201CShow the hour dial\u201D first."));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  CHECK_FALSE(view.placing());
+
+  const auto changed = [](const auto& change) {
+    auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+    for (grace::protocol::Page& p : pages.pages) {
+      if (p.id == "demo.watch") {
+        for (grace::protocol::PageSection& section : *p.sections) {
+          if (section.id == "dial") {
+            change((*section.actions)[0]);
+          }
+        }
+      }
+    }
+    PageView v;
+    std::string why;
+    const bool ok = v.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why);
+    CHECK((ok || why.find("D506") != std::string::npos));
+    return ok;
+  };
+  using grace::protocol::PageAction;
+  CHECK(changed([](PageAction&) {}));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->x = "dial.y"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->x = "dial.shown"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->y = "dial.nothing"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->shown_with = "dial.x"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.command = "lantern.trim"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.confirm = "Really?"; }));
+}
+
 TEST_CASE("the window to choose from with the keys and a pad, long and short, empty, and as its topic changes (D502)") {
   PageView view = loaded("demo", "demo.lamps");
   with_fixture_topics(view, "demo");
@@ -10629,14 +10935,14 @@ TEST_CASE("a switch says On or Off before it wherever one is drawn, and its knob
   };
   DisplayList list;
   const Viewport port{1920, 1080, 1.0f};
-  // demo.watch's three switches, two on and one off; other rows may say On or Off too.
+  // demo.watch's four switches; other rows may say On or Off too.
   PageView view = loaded("demo", "demo.watch");
   for (const bool on : {true, false}) {
-    view.set_values(Json{{"lantern.hour_bell", on}, {"lantern.fog_bell", on}, {"lantern.wakes_watch", on}});
+    view.set_values(Json{{"lantern.hour_bell", on}, {"lantern.fog_bell", on}, {"lantern.wakes_watch", on}, {"dial.shown", on}});
     view.layout(port, test::fonts(), list);
-    CHECK(knobs(list, on ? Colour::on_gold : Colour::switch_off) == 3);
+    CHECK(knobs(list, on ? Colour::on_gold : Colour::switch_off) == 4);
     CHECK(knobs(list, on ? Colour::switch_off : Colour::on_gold) == 0);
-    CHECK(told(list, on) >= 3);
+    CHECK(told(list, on) >= 4);
     CHECK(knobs(list, Colour::ink_mute) == 0);
   }
   // A header's switch, whose room does not change as it turns.

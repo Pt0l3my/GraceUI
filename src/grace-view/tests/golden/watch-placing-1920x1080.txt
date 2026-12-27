@@ -1,0 +1,49 @@
+fill    ground.2      700, 363  520x354  r4
+stroke  edge          700, 363  520x354  r4 w1
+text    ink.hi        724, 387  240x28   glyphs 17 "Move it on the screen"
+stroke  edge          940, 431   40x40   r2 w1
+fill    ink.hi        959, 450    2x9   
+tri     ink.hi        953, 444   14x7    ^
+stroke  edge          846, 479   40x40   r2 w1
+fill    ink.hi        865, 498    9x2   
+tri     ink.hi        859, 492    7x14   <
+stroke  edge         1034, 479   40x40   r2 w1
+fill    ink.hi       1047, 498    9x2   
+tri     ink.hi       1055, 492    7x14   >
+stroke  edge          940, 527   40x40   r2 w1
+fill    ink.hi        959, 540    2x9   
+tri     ink.hi        953, 548   14x7    v
+text    ink.mute      904, 471   11x28   glyphs 1 "X"
+text    ink.hi       1005, 471   11x28   glyphs 1 "0"
+text    ink.mute      904, 499   11x28   glyphs 1 "Y"
+text    ink.hi       1005, 499   11x28   glyphs 1 "0"
+text    ink.mute      724, 581  182x20   glyphs 22 "Hold an arrow to go faster."
+fill    gold         1108, 619   88x36   r2
+text    on.gold      1137, 626   30x22   glyphs 4 "Done"
+stroke  edge         1010, 619   88x36   r2 w1
+text    ink.hi       1024, 626   60x22   glyphs 7 "Put back"
+stroke  edge          890, 619  110x36   r2 w1
+text    ink.hi        904, 626   82x22   glyphs 10 "Usual place"
+fill    ground.well   724, 670   77x22   r2
+stroke  edge          724, 670   77x22   r2 w1
+fill    ink.body      734, 679    2x8   
+tri     ink.body      730, 675   10x5    ^
+fill    ink.body      751, 675    2x8   
+tri     ink.body      747, 682   10x5    v
+fill    ink.body      768, 680    8x2   
+tri     ink.body      764, 676    5x10   <
+fill    ink.body      783, 680    8x2   
+tri     ink.body      790, 676    5x10   >
+text    ink.faint     807, 671   27x20   glyphs 4 "Move"
+fill    ground.well   854, 670   47x22   r2
+stroke  edge          854, 670   47x22   r2 w1
+text    ink.body      860, 671   35x20   glyphs 5 "Enter"
+text    ink.faint     907, 671   27x20   glyphs 4 "Done"
+fill    ground.well   954, 670   33x22   r2
+stroke  edge          954, 670   33x22   r2 w1
+text    ink.body      960, 671   21x20   glyphs 3 "Esc"
+text    ink.faint     993, 671   54x20   glyphs 7 "Put back"
+fill    ground.well  1067, 670   19x22   r2
+stroke  edge         1067, 670   19x22   r2 w1
+text    ink.body     1073, 671    7x20   glyphs 1 "R"
+text    ink.faint    1092, 671   74x20   glyphs 10 "Usual place"

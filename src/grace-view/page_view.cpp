@@ -5,6 +5,7 @@
 #include "grace/icons.h"
 #include "grace/view/fold.h"
 #include "grace/view/member.h"
+#include "grace/view/place.h"
 #include "grace/view/transcript.h"
 #include "grace/view/typed.h"
 
@@ -1046,6 +1047,26 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     if (a.key && (!page.master || a.state || *a.key == "value" || *a.key == "confirm")) {
       why = where + "action " + a.id + "'s key is on a page with a master list, and is neither value nor confirm (D503)";
       return false;
+    }
+    if (a.place) {
+      // Two numbers moved on the screen (1.42, D506): each between two bounds, by a step, and set as any setting is.
+      const auto named_setting = [&](const std::string& key) -> const Setting* {
+        const auto at = std::find_if(settings.begin(), settings.end(), [&](const Setting& s) { return s.key == key; });
+        return at != settings.end() ? &*at : nullptr;
+      };
+      const auto moves = [&](const std::string& key) {
+        const Setting* s = named_setting(key);
+        return s != nullptr && (s->type == SettingType::integer || s->type == SettingType::number) && s->min_ && s->max_ &&
+               *s->min_ < *s->max_ && s->step.value_or(1.0) > 0;
+      };
+      const Setting* with = a.place->shown_with ? named_setting(*a.place->shown_with) : nullptr;
+      if (a.command != "settings.set" || a.state || a.confirm || a.opens || a.choices_from || a.key ||
+          a.tone == protocol::ActionTone::destructive || a.place->x == a.place->y || !moves(a.place->x) ||
+          !moves(a.place->y) || (a.place->shown_with && (with == nullptr || with->type != SettingType::bool_))) {
+        why = where + "action " + a.id + " moves two numbers of the space's settings with settings.set, each between its "
+              "min and max, shown with a switch of its own if any, and does nothing else (D506)";
+        return false;
+      }
     }
     return true;
   };
@@ -2827,6 +2848,225 @@ bool PageView::opens_choice(const protocol::PageAction& a, const std::string& re
   return true;
 }
 
+// ---- Two numbers moved on the screen (protocol 1.42, D506).
+
+namespace {
+
+constexpr std::int64_t kPlaceSendMs = 33;  // between two changes sent, and between the steps of an arrow the mouse holds
+
+}  // namespace
+
+std::string PageView::idle_words(const protocol::PageAction& a) const {
+  if (waits_for_row(a)) {
+    return std::string(kNoRow);
+  }
+  if (!a.place) {
+    return {};
+  }
+  for (const std::string& key : {a.place->x, a.place->y}) {
+    if (const Setting* s = setting(key); s == nullptr || s->locked || greyed(*s) || s->availability == "later") {
+      return "Not available now.";
+    }
+  }
+  if (const Setting* with = a.place->shown_with ? setting(*a.place->shown_with) : nullptr;
+      with != nullptr && value(with->key) != Json(true)) {
+    return "Turn on \u201C" + with->label + "\u201D first.";  // there is nothing to see move
+  }
+  return {};
+}
+
+bool PageView::opens_place(const protocol::PageAction& a, const std::string& refusal) {
+  if (!a.place) {
+    return false;
+  }
+  refusals_.erase(refusal);
+  confirming_.clear();
+  place_left_.clear();
+  place_ = Place{};
+  place_.open = true;
+  place_.title = a.label;
+  for (std::size_t i = 0; i < 2; ++i) {
+    PlaceAxis& axis = place_.axis[i];
+    axis.key = i == 0 ? a.place->x : a.place->y;
+    refusals_.erase(axis.key);
+    const Json& now = value(axis.key);
+    axis.from = axis.at = axis.sent = now.is_number() ? now.get<double>() : 0.0;
+  }
+  pick_rects_.clear();
+  opened("place");
+  return true;
+}
+
+void PageView::end_placing(bool keep) {
+  if (!place_.open) {
+    return;
+  }
+  for (const PlaceAxis& axis : place_.axis) {
+    if (const double to = keep ? axis.at : axis.from; axis.told || to != axis.sent) {
+      place_left_.emplace_back(axis.key, to);  // the last of it, for its space to store
+    }
+  }
+  place_ = Place{};
+  pick_rects_.clear();
+}
+
+void PageView::place_step(int arrow, std::int64_t steps) {
+  PlaceAxis& axis = place_.axis[arrow < 2 ? 1 : 0];
+  const Setting* s = setting(axis.key);
+  if (s == nullptr || steps <= 0) {
+    return;
+  }
+  const double by = s->step.value_or(1.0) * static_cast<double>(steps) * (arrow == 0 || arrow == 2 ? -1.0 : 1.0);
+  const double scale = std::pow(10.0, grid_decimals(*s));  // on the store's grid (D266)
+  axis.at = std::clamp(std::round((axis.at + by) * scale) / scale, s->min_.value_or(0), s->max_.value_or(1));
+}
+
+void PageView::place_press(int arrow, bool by_mouse) {
+  place_.held = arrow;
+  place_.by_mouse = by_mouse;
+  place_.pressed_ms = now_ms_;
+  place_.made = 1;
+  place_step(arrow, 1);
+}
+
+bool PageView::place_held() {
+  if (!place_.open || place_.held < 0) {
+    return false;
+  }
+  const Setting* s = setting(place_.axis[place_.held < 2 ? 1 : 0].key);
+  if (s == nullptr) {
+    return false;
+  }
+  const std::int64_t steps = place_steps(now_ms_ - place_.pressed_ms,
+                                         place_fastest(s->min_.value_or(0), s->max_.value_or(1), s->step.value_or(1.0)));
+  if (steps <= place_.made) {
+    return false;
+  }
+  place_step(place_.held, steps - place_.made);
+  place_.made = steps;
+  return true;
+}
+
+void PageView::place_usual() {
+  place_.held = -1;
+  for (PlaceAxis& axis : place_.axis) {
+    if (const Setting* s = setting(axis.key); s != nullptr && s->default_.is_number()) {
+      axis.at = s->default_.get<double>();
+    }
+  }
+}
+
+Action PageView::place_input(const Input& in) {
+  const int arrow = in.key == Key::up ? 0 : in.key == Key::down ? 1 : in.key == Key::left ? 2 : in.key == Key::right ? 3 : -1;
+  if (arrow >= 0) {
+    static constexpr std::array<const char*, 4> kNames{"place:up", "place:down", "place:left", "place:right"};
+    if (!in.repeat) {
+      place_press(arrow, false);
+    } else if (place_.held == arrow && !place_.by_mouse) {
+      place_held();
+    } else {
+      return {};  // of a press that was not this card's, such as the one that opened it
+    }
+    pressed(kNames[static_cast<std::size_t>(arrow)], false);  // its button is seen to act (D501)
+    return {};
+  }
+  if (in.repeat) {
+    return {};
+  }
+  switch (in.key) {
+    case Key::activate: end_placing(true); break;
+    case Key::back: end_placing(false); break;
+    case Key::reset: place_usual(); break;
+    default: break;
+  }
+  return {};
+}
+
+Action PageView::place_pointer(const Pointer& in) {
+  if (in.kind == Pointer::Kind::release || in.kind == Pointer::Kind::leave) {
+    if (place_.by_mouse) {
+      place_.held = -1;
+    }
+    return {};
+  }
+  if (in.kind != Pointer::Kind::press || in.button != 0) {
+    return {};
+  }
+  for (const auto& [name, at] : pick_rects_) {
+    if (in.x < at.x || in.x >= at.right() || in.y < at.y || in.y >= at.bottom()) {
+      continue;
+    }
+    const std::string which = name;
+    pressed(which, true);  // (D501)
+    if (which == "place:done" || which == "place:back") {
+      end_placing(which == "place:done");
+    } else if (which == "place:usual") {
+      place_usual();
+    } else {
+      place_press(which == "place:up" ? 0 : which == "place:down" ? 1 : which == "place:left" ? 2 : 3, true);
+    }
+    return {};
+  }
+  return {};
+}
+
+bool PageView::place_command(const std::string& key, double to, bool moving, protocol::Cmd& out) {
+  const Setting* s = setting(key);
+  if (s == nullptr) {
+    return false;
+  }
+  Action action = set(*s, s->type == SettingType::integer ? Json(static_cast<std::int64_t>(std::llround(to))) : Json(to));
+  if (action.kind != Action::Kind::command) {
+    return false;  // locked, or its page greyed, meanwhile
+  }
+  out = std::move(action.command);
+  if (moving) {
+    out.args["moving"] = true;
+  }
+  return true;
+}
+
+bool PageView::take_place(protocol::Cmd& out) {
+  while (!place_left_.empty()) {
+    const auto [key, to] = place_left_.front();
+    place_left_.erase(place_left_.begin());
+    if (place_command(key, to, false, out)) {
+      return true;
+    }
+  }
+  if (!place_.open) {
+    return false;
+  }
+  const auto unanswered = [&](const std::string& key) {
+    const auto sent = changes_.find(key);
+    return sent != changes_.end() && sent->second.waiting > 0;
+  };
+  for (std::size_t i = 0; i < 2; ++i) {
+    PlaceAxis& axis = place_.axis[(place_.next + i) % 2];
+    if (unanswered(axis.key)) {
+      continue;
+    }
+    const Json& stored = value(axis.key);
+    if (stored.is_number() && stored.get<double>() != axis.sent) {
+      // Refused, or changed elsewhere (a browser beside the game): what the space has is where it goes on from.
+      axis.at = axis.sent = stored.get<double>();
+    }
+    if (axis.at == axis.sent || (now_ms_ != 0 && now_ms_ - place_.sent_ms < kPlaceSendMs)) {
+      continue;
+    }
+    if (!place_command(axis.key, axis.at, true, out)) {
+      axis.at = axis.sent;
+      continue;
+    }
+    axis.sent = axis.at;
+    axis.told = true;
+    place_.sent_ms = now_ms_;
+    place_.next = (place_.next + i + 1) % 2;
+    return true;
+  }
+  return false;
+}
+
 Json PageView::action_args(const protocol::PageAction& a) const {
   Json args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}}) : Json::object();
   if (a.key) {
@@ -2842,7 +3082,7 @@ Action PageView::section_action(const Focus& f) {
     return {};  // a greyed page's section actions are inert, as its header's (D188)
   }
   const protocol::PageAction& a = (*list[f.index].actions)[f.sub];
-  if (waits_for_row(a) || opens_choice(a, f.id)) {
+  if (!idle_words(a).empty() || opens_choice(a, f.id) || opens_place(a, f.id)) {
     return {};
   }
   const std::string asking = "section:" + f.id;
@@ -2875,6 +3115,7 @@ void PageView::arrive() {
   if (capture_.kind == CaptureKind::choice) {
     close_capture();  // a window over the page that was left (D502)
   }
+  end_placing(true);  // and what its action was moving stays where it is (D506)
   master_scroll_ = 0;  // a list at its top, or at the row it chose last (D382)
   master_follow_ = true;
   detail_offset_ = 0;
@@ -5663,6 +5904,9 @@ Action PageView::input(const Input& in) {
     hints_shown_ = !hints_shown_;  // View (§5.4): focus and the page stay as they are
     return {};
   }
+  if (place_.open) {
+    return place_input(in);  // what is moved on the screen has every key until it ends (D506)
+  }
   if (map_key(in)) {
     return {};  // a map's own keys while it moves, or Enter beginning to (D303)
   }
@@ -5746,6 +5990,12 @@ Action PageView::pointer(const Pointer& in) {
   }
   if (in.kind == Pointer::Kind::release || in.kind == Pointer::Kind::leave) {
     let_go();  // before a map or a graph takes the release for its own drag
+  }
+  if (place_.open) {
+    pointer_x_ = in.x;
+    pointer_y_ = in.y;
+    pointer_in_ = in.kind != Pointer::Kind::leave;
+    return place_pointer(in);  // the card alone: no page is drawn under it (D506)
   }
   if (map_pointer(in)) {
     return {};  // a map dragged or zoomed by the wheel (D303)
@@ -6892,7 +7142,7 @@ Action PageView::edit(const EditInput& in) {
 }
 
 Action PageView::typed(char32_t code_point) {
-  if ((capture_open() && edit_.kind != EditKind::choice) || sheet_open_) {
+  if (place_.open || (capture_open() && edit_.kind != EditKind::choice) || sheet_open_) {
     return {};
   }
   if (!editing()) {
@@ -6961,6 +7211,7 @@ void PageView::show_sheet(Sheet sheet) {
   if (editing()) {
     end_edit();  // nothing types under a sheet
   }
+  end_placing(true);  // and nothing moves (D506)
   if (!sheet_open_) {
     opened("sheet");
   }
@@ -6983,6 +7234,7 @@ void PageView::cancel_confirmation() noexcept {
   paged_.clear();         // and pages asked for afresh
   drawer_open_.clear();
   close_capture();  // and an open capture: nothing changes (D209)
+  place_ = Place{};  // the host ended it as the menu closed (D506)
   if (editing()) {
     // As Escape, whatever closed the menu (§5.1, G38 (2)): a form's fields keep their text for the next open (kept at
     // each change), a setting's and a secret's edit is dropped, and search empties.
@@ -7016,6 +7268,10 @@ std::int64_t PageView::next_due() const noexcept {
   if (address_until_ != 0) {
     const std::int64_t at = address_until_ == kFromNextTick ? now_ms_ + kAddressMs : address_until_;
     due = due == 0 ? at : std::min(due, at);
+  }
+  if (place_.open && ((place_.held >= 0 && place_.by_mouse) ||
+                      std::any_of(place_.axis.begin(), place_.axis.end(), [](const PlaceAxis& a) { return a.at != a.sent; }))) {
+    due = due == 0 ? now_ms_ + kPlaceSendMs : std::min(due, now_ms_ + kPlaceSendMs);  // the next step, or change to send
   }
   for (const auto& [key, chosen] : changes_) {
     due = chosen.waiting > 0 ? due : due == 0 ? chosen.until : std::min(due, chosen.until);
@@ -7123,6 +7379,9 @@ void PageView::ask(std::string name, std::optional<std::uint32_t> after_ms) {
 bool PageView::tick(std::int64_t now_ms) {
   now_ms_ = now_ms;
   bool ended = answer_tick();
+  if (place_.by_mouse && place_held()) {
+    ended = true;  // an arrow the mouse holds goes on by the clock (D506)
+  }
   if (confirm_waiting_ && now_ms_ >= confirm_armed_at_) {
     confirm_waiting_ = false;  // a confirmation that waited counts its second press now: drawn live (D274)
     ended = !confirming_.empty();
@@ -8252,7 +8511,7 @@ Action PageView::input_body(const Input& in) {
             action.command.args = Json::object({{"on", !*on}});
             return action;
           }
-          if (waits_for_row(a) || opens_choice(a, "action:" + a.id)) {
+          if (!idle_words(a).empty() || opens_choice(a, "action:" + a.id) || opens_place(a, "action:" + a.id)) {
             return {};
           }
           if ((a.confirm || a.tone == protocol::ActionTone::destructive) && confirming_ != a.id) {
@@ -8811,6 +9070,92 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       c.fill(caret_rect_, Colour::gold_hi);
       edit_box_ = box;
     };
+    if (place_.open) {
+      // What is moved is the game's to show (D506): no scrim, no menu, a card in the middle, where no element of a HUD is.
+      const std::size_t from = out.items.size();
+      pick_rects_.clear();
+      covered = false;
+      const float pad = std::round(24 * s);
+      const float key = std::round((pad_mode_ ? size::row : 40) * s);
+      const float gap = std::round(8 * s);
+      const float middle = std::round(132 * s);
+      const float button_h = std::round((pad_mode_ ? size::row : 36) * s);
+      const float card_w = std::min(std::round(520 * s), W - 2 * pad);
+      const float inner = card_w - 2 * pad;
+      const float title_h = std::round(line_height(TypeRole::display_md, s)) *
+                            static_cast<float>(wrapped_lines(place_.title, TypeRole::display_md, inner));
+      std::string said = "Hold an arrow to go faster.";
+      bool refused_it = false;
+      for (const PlaceAxis& axis : place_.axis) {
+        if (const auto no = refusals_.find(axis.key); no != refusals_.end() && !no->second.empty()) {
+          said = no->second;
+          refused_it = true;
+        }
+      }
+      const float said_h = std::round(line_height(TypeRole::ui_sm, s)) *
+                           static_cast<float>(wrapped_lines(said, TypeRole::ui_sm, inner));
+      const float hints_h = std::round(24 * s);
+      const float card_h = 2 * pad + title_h + std::round(16 * s) + 3 * key + 2 * gap + std::round(14 * s) + said_h +
+                           std::round(18 * s) + button_h + std::round(14 * s) + hints_h;
+      const Rect card{std::round((W - card_w) / 2), std::round((H - card_h) / 2), card_w, card_h};
+      const float rr = std::round(tokens::radius::control * 2 * s);
+      c.fill(card, Colour::ground_2, rr);
+      c.stroke(card, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr);
+      const float x = card.x + pad;
+      float y = card.y + pad;
+      y += draw_wrapped(place_.title, TypeRole::display_md, x, y, inner, Colour::ink_hi) + std::round(16 * s);
+      // The arrows as a pad's cross has them, X and Y between them.
+      const float cx = card.x + card_w / 2;
+      const auto arrow_button = [&](const char* name, Facing facing, float bx, float by, const PlaceAxis& axis, bool less) {
+        const Setting* st = setting(axis.key);
+        const bool usable = st != nullptr && (less ? axis.at > st->min_.value_or(0) : axis.at < st->max_.value_or(1));
+        const Rect r{std::round(bx), std::round(by), key, key};
+        paint_button(r, name, Tone::plain, "", TypeRole::ui, usable ? 255 : 128);
+        Rect tip = arrow_box(facing, 1.25f * s);
+        tip.x = r.x + std::round((r.w - tip.w) / 2);
+        tip.y = r.y + std::round((r.h - tip.h) / 2);
+        arrow(c, tip, facing, usable ? Colour::ink_hi : Colour::ink_off);
+        pick_rects_.emplace_back(name, r);
+      };
+      const float side = middle / 2 + gap;
+      arrow_button("place:up", Facing::up, cx - key / 2, y, place_.axis[1], true);
+      arrow_button("place:left", Facing::left, cx - side - key, y + key + gap, place_.axis[0], true);
+      arrow_button("place:right", Facing::right, cx + side, y + key + gap, place_.axis[0], false);
+      arrow_button("place:down", Facing::down, cx - key / 2, y + 2 * (key + gap), place_.axis[1], false);
+      const float line_h = std::round(line_height(TypeRole::display_md, s));
+      for (std::size_t i = 0; i < 2; ++i) {
+        const Setting* st = setting(place_.axis[i].key);
+        const std::string number = st != nullptr ? format_number(*st, place_.axis[i].at) : std::string();
+        const float ty = std::round(y + key + gap + key / 2 + (i == 0 ? -line_h : 0.0f));
+        c.text(i == 0 ? "X" : "Y", TypeRole::display_md, std::round(cx - middle / 2 + 10 * s), ty, middle, Colour::ink_mute);
+        const float number_w = c.width(number, TypeRole::display_md);
+        c.text(number, TypeRole::display_md, std::round(cx + middle / 2 - 10 * s - number_w), ty, middle, Colour::ink_hi);
+      }
+      y += 3 * key + 2 * gap + std::round(14 * s);
+      y += draw_wrapped(said, TypeRole::ui_sm, x, y, inner, refused_it ? Colour::ink_hi : Colour::ink_mute) +
+           std::round(18 * s);
+      const auto button = [&](const char* name, Tone tone, std::string_view words, float right) {
+        const float w = std::max(std::round(88 * s), c.width(words, TypeRole::ui) + std::round(28 * s));
+        const Rect r{right - w, y, w, button_h};
+        paint_button(r, name, tone, words, TypeRole::ui);
+        pick_rects_.emplace_back(name, r);
+        return r.x - std::round(10 * s);
+      };
+      float right = card.right() - pad;
+      right = button("place:done", Tone::primary, "Done", right);
+      right = button("place:back", Tone::plain, "Put back", right);
+      button("place:usual", Tone::plain, "Usual place", right);
+      y += button_h + std::round(14 * s);
+      const std::string_view hints = "↑ ↓ ← →  Move    Enter  Done    Esc  Put back    R  Usual place";
+      footer_ = pad_mode_ ? pad_words(hints) : std::string(hints);
+      hints_line(c, hints, pad_mode_, x, y, hints_h, inner);
+      mark_reveal(out, "place", from);
+      if (out.reveal_end > out.reveal_first) {
+        reveal_drawn_ = reveal_serial_;
+      }
+      out.reveal_serial = reveal_drawn_;
+      return;
+    }
     // The scrim over the game, then the menu: at most 1.9 × the height wide, centred (§3.6). Opaque in HDR, or when the
     // player chooses it: a bright sky behind a dimmed scrim would show as a blotch (D26).
     c.fill(Rect{0, 0, W, H}, opaque_backdrop_ ? Colour::ground_0 : Colour::scrim);
@@ -9469,8 +9814,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       // Greyed as an off button while its confirmation waits (D274), and on a greyed page (D188, D501); its words are
       // there at once.
       const std::string greyed = !greyed_words(page.id).empty() ? greyed_words(page.id)
-                                 : waits_for_row(act)           ? std::string(kNoRow)
-                                                                : std::string();
+                                                                : idle_words(act);
       const std::uint8_t alpha = (asking && !armed()) || !greyed.empty() ? 128 : 255;
       const float label_w = c.width(label, TypeRole::ui);
       const float w = std::max(label_w, c.width(act.label, TypeRole::ui)) + std::round(32 * s);  // as a switch's (D413)
@@ -10979,8 +11323,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                     : asking                        ? "Press again to confirm"
                                                                     : act.label;
           const std::string greyed = !greyed_words(page.id).empty() ? greyed_words(page.id)
-                                     : waits_for_row(act)           ? std::string(kNoRow)
-                                                                    : std::string();
+                                                                    : idle_words(act);
           const std::uint8_t alpha =  // its confirmation waits (D274), or its page is greyed (D188, D501)
               (asking && !armed()) || !greyed.empty() ? 128 : 255;
           const float words_w = c.width(words, TypeRole::ui_sm);

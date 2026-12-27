@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 41,
+  "minor": 42,
   "categories": [
     {
       "id": "lanterns",
@@ -610,6 +610,33 @@
                 "lantern.fog_gap_s",
                 "lantern.wakes_watch"
               ]
+            }
+          ]
+        },
+        {
+          "id": "dial",
+          "title": "The hour dial",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "dial.shown",
+                "dial.x",
+                "dial.y"
+              ]
+            }
+          ],
+          "actions": [
+            {
+              "id": "move_dial",
+              "label": "Move it on the screen",
+              "command": "settings.set",
+              "tone": "secondary",
+              "place": {
+                "x": "dial.x",
+                "y": "dial.y",
+                "shown_with": "dial.shown"
+              }
             }
           ]
         },

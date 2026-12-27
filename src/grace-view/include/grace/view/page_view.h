@@ -207,6 +207,19 @@ class PageView {
   bool sheet_open() const noexcept { return sheet_open_; }
   bool awaiting_key() const noexcept { return capture_.kind == CaptureKind::key && capture_.stage == CaptureStage::waiting; }
   Action captured(std::string_view key);
+
+  // ---- Two numbers moved on the screen (protocol 1.42, D506). An action with `place` puts the menu out of the way: all
+  // that is drawn is a small card in the middle, with X and Y and an arrow for each direction. A tap of an arrow, by the
+  // keys, the pad or the mouse, moves by one step, and held it goes faster and faster (place.h). Enter, A or Done keeps
+  // the place and goes back to the page; Escape, B or Put back gives back what was there; R, X or Usual place takes the
+  // two defaults. The page under it takes nothing.
+  bool placing() const noexcept { return place_.open; }
+  // The next change to send, if there is one now: the newest value alone, at most one every 33 ms and none while the last
+  // is unanswered, so that a held arrow never fills the space's queue. Each says `moving`, but the last of each number,
+  // sent as it ends, by which its space knows what to store. The host asks each wake until it answers false.
+  bool take_place(protocol::Cmd& out);
+  // The end of it, whoever ends it: what was moved is kept, or put back. The host keeps it when the menu closes.
+  void end_placing(bool keep);
   void capture_answered(bool ok, bool confirm_required, std::string_view words);
   // A setting's value as the space last gave it, after a refusal: `value`, or its default if null (D171).
   void restore(std::string_view key, const protocol::Json& value);
@@ -1116,6 +1129,36 @@ class PageView {
     bool follow = true;             // keep the chosen one in sight, until the wheel or the bar has scrolled
   };
   Capture capture_;
+  // What is moved on the screen (D506): its two numbers, each as it was, as it is now and as last sent.
+  struct PlaceAxis {
+    std::string key;
+    double from = 0;
+    double at = 0;
+    double sent = 0;
+    bool told = false;  // a change of it was sent: its last is still to come
+  };
+  struct Place {
+    bool open = false;
+    std::string title;
+    std::array<PlaceAxis, 2> axis{};  // X, Y
+    int held = -1;                // the arrow held: 0 up, 1 down, 2 left, 3 right
+    bool by_mouse = false;        // ... by the mouse, whose hold the clock moves; a key's and the pad's repeats move theirs
+    std::int64_t pressed_ms = 0;
+    std::int64_t made = 0;        // the steps it has made since
+    std::int64_t sent_ms = 0;
+    std::size_t next = 0;         // whose turn it is to be sent
+  };
+  Place place_;
+  std::vector<std::pair<std::string, double>> place_left_;  // sent at once, whatever is unanswered: it has ended
+  std::string idle_words(const protocol::PageAction& a) const;  // why an action takes no press now, or empty (D503, D506)
+  bool opens_place(const protocol::PageAction& a, const std::string& refusal);
+  void place_step(int arrow, std::int64_t steps);
+  void place_press(int arrow, bool by_mouse);
+  bool place_held();             // the held arrow's steps up to now; true if it moved
+  void place_usual();
+  Action place_input(const Input& in);
+  Action place_pointer(const Pointer& in);
+  bool place_command(const std::string& key, double to, bool moving, protocol::Cmd& out);
   // One of a topic's choices as the window lists it (D502): what it sends, its words, and what is said of it beside them.
   struct Pick {
     std::string value;
@@ -1134,7 +1177,8 @@ class PageView {
   Action pick_pointer(const Pointer& in);
   bool caret_to(const Pointer& in);  // a press in the field being edited puts its caret there
   std::vector<std::pair<std::string, Rect>> pick_rects_;  // what the window has to press, as last laid out: "pick:<value>",
-                                                          // "pick-search", "pick-ok" and "pick-cancel"
+                                                          // "pick-search", "pick-ok" and "pick-cancel"; or the
+                                                          // placing's (D506), "place:left" and so on
   Sheet sheet_;
   bool sheet_open_ = false;
   Rect sheet_close_{};  // its Close, as the last layout drew it

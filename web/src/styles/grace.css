@@ -2850,6 +2850,89 @@ ol.doc__list {
   display: none;
 }
 
+/* The card on which something is moved on the screen (D506): X and Y between four arrows, as a pad's cross. */
+.place__cross {
+  display: grid;
+  grid-template: repeat(3, var(--size-row)) / var(--size-row) minmax(72px, 148px) var(--size-row);
+  gap: var(--space-8);
+  justify-content: center;
+  margin: var(--space-20) 0 var(--space-16);
+}
+
+.place__arrow {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-width: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.place__arrow--up,
+.place__arrow--down {
+  grid-column: 2;
+  justify-self: center;
+  width: var(--size-row);
+}
+
+.place__arrow--up {
+  grid-row: 1;
+}
+
+.place__arrow--left {
+  grid-area: 2 / 1;
+}
+
+.place__arrow--right {
+  grid-area: 2 / 3;
+}
+
+.place__arrow--down {
+  grid-row: 3;
+}
+
+.place__shape {
+  width: 16px;
+  height: 16px;
+  fill: currentcolor;
+}
+
+.place__numbers {
+  grid-area: 2 / 2;
+  align-self: center;
+  margin: 0;
+  padding: 0 var(--space-12);
+  font-family: var(--stack-display);
+  font-size: var(--type-display-md-size);
+  font-weight: var(--type-display-md-weight);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.place__numbers > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.place__numbers dt {
+  color: var(--ink-mute);
+}
+
+.place__numbers dd {
+  margin: 0;
+  color: var(--ink-hi);
+}
+
+.place__words {
+  color: var(--ink-mute);
+  font-size: var(--type-ui-sm-size);
+  text-align: center;
+}
+
+.place__words--refused {
+  color: var(--ink-hi);
+}
+
 /* The window to choose from (D502): the list in a frame of its own, up to ten rows, each its words and what is said of it. */
 .choose {
   display: flex;

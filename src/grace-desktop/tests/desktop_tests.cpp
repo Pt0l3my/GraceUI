@@ -87,6 +87,16 @@ TEST_CASE("GraceUI's area: the display full screen; windowed, a frame first at 8
   CHECK(same(d.area(), Rect{0, 0, 1920, 1080}));
 }
 
+TEST_CASE("windowed before there is a display, as a start is that keeps the setting: the frame in the middle all the same (D507)") {
+  Desktop d;
+  d.set_layout(Layout::windowed);
+  d.set_display(1920, 1080, 1.0f);
+  CHECK(same(d.area(), Rect{192, 108, 1536, 864}));
+  d.set_area(Rect{300, 200, 1000, 700});  // the player's own from now on, whatever the display does
+  d.set_display(2560, 1440, 1.0f);
+  CHECK(same(d.area(), Rect{300, 200, 1000, 700}));
+}
+
 TEST_CASE("a window's spec is checked as it is added") {
   Desktop d = full_hd();
   CHECK_FALSE(d.add(spec(0, 1, "lamps")));

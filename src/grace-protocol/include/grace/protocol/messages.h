@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 41;
-inline constexpr std::string_view kProtocolVersion = "1.41";
+inline constexpr std::uint32_t kProtocolMinor = 42;
+inline constexpr std::string_view kProtocolVersion = "1.42";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -372,6 +372,16 @@ struct ChosenMember {
 bool decode(const Json& in, ChosenMember& out, const std::string& path, DecodeError& e);
 Json encode(const ChosenMember& in);
 
+// The two numbers of the space's own settings that an action moves on the screen (1.42, D506), and the switch without which there is nothing to see.
+struct ActionPlace {
+  std::string x{};
+  std::string y{};
+  std::optional<std::string> shown_with{};
+  bool operator==(const ActionPlace&) const = default;
+};
+bool decode(const Json& in, ActionPlace& out, const std::string& path, DecodeError& e);
+Json encode(const ActionPlace& in);
+
 // A session switch's state (1.13, D252): a boolean at a member of a state topic of the space's.
 struct QuickState {
   std::string topic{};
@@ -394,6 +404,7 @@ struct PageAction {
   std::optional<std::string> choices_from{};
   std::optional<ChosenMember> chosen{};
   std::optional<std::string> key{};
+  std::optional<ActionPlace> place{};
   bool operator==(const PageAction&) const = default;
 };
 bool decode(const Json& in, PageAction& out, const std::string& path, DecodeError& e);
@@ -991,6 +1002,7 @@ bool from_string(std::string_view text, Command& out) noexcept;
 struct SettingsSetArgs {
   std::string key{};
   Json value{};
+  std::optional<bool> moving{};
   bool operator==(const SettingsSetArgs&) const = default;
 };
 // settings.reset: Reset a key, a page or all of a space's settings; a page or all needs confirm.

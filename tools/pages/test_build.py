@@ -280,7 +280,8 @@ class Seeded(unittest.TestCase):
         # The demo's watch has two sides (1.35, D426): column 1's sections, then column 2's.
         sp, desc, fx = demo()
         sections = page(sp, "demo.watch")["sections"]
-        self.assertEqual([s.get("column") for s in sections], [None, 1, 1, 2])
+        self.assertEqual([s.get("column") for s in sections], [None, None, 1, 1, 2])
+        sections = sections[1:]  # the bells stay whole over them
         for columns in ([None, 1, 1, 1], [None, 2, 1, 1], [1, None, 1, 2], [2, 2, 2, 2]):
             for section, column in zip(sections, columns):
                 section.pop("column", None)
@@ -1292,6 +1293,7 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(failures(sp, desc, fx), [])
         sp["minor"] = 39
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
+        del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
         found = self.found(sp, desc, fx)
         self.assertEqual(len(found), 2, found)  # each new field named once
         self.assertTrue(all("1.40" in f for f in found) and "key" in found[0] and "several" in found[1], found)
@@ -1332,6 +1334,34 @@ class MinorFloor(unittest.TestCase):
             fx["lantern.glasses"] = {"choices": choices}
             self.assertTrue(any("D502" in f for f in failures(sp, desc, fx)), choices)
 
+    def test_an_action_that_moves_something_on_the_screen(self):  # D506
+        def dial(sp):
+            return next(s for s in page(sp, "demo.watch")["sections"] if s["id"] == "dial")["actions"][0]
+
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        dial(sp)["place"].pop("shown_with")
+        self.assertEqual(failures(sp, desc, fx), [])
+        for wrong in ({"command": "lantern.trim"}, {"tone": "destructive", "confirm": "Really?"}, {"confirm": "Really?"},
+                      {"opens": "demo.overview"}, {"choices_from": "lantern.glasses"},
+                      {"place": {"x": "dial.x", "y": "dial.x"}}, {"place": {"x": "dial.x", "y": "dial.none"}},
+                      {"place": {"x": "dial.shown", "y": "dial.y"}}, {"place": {"x": "lantern.brightness", "y": "dial.y"}},
+                      {"place": {"x": "dial.x", "y": "dial.y", "shown_with": "dial.x"}}):
+            sp, desc, fx = demo()
+            dial(sp).update(wrong)
+            self.assertTrue(any("D506" in f for f in failures(sp, desc, fx)), wrong)
+        for key, wrong in (("effect", "next_launch"), ("max", None)):
+            sp, desc, fx = demo()
+            x = next(s for s in desc["settings"] if s["key"] == "dial.x")
+            if wrong is None:
+                del x[key]
+            else:
+                x[key] = wrong
+            self.assertTrue(any("D506" in f for f in failures(sp, desc, fx)), key)
+        sp, desc, fx = demo()
+        sp["minor"] = 41
+        self.assertTrue(any("place arrived in protocol 1.42" in f for f in self.found(sp, desc, fx)))
+
     def test_a_files_own_name(self):  # D504
         def add(sp):
             return next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "upload")
@@ -1349,6 +1379,7 @@ class MinorFloor(unittest.TestCase):
         sp, desc, fx = demo()
         del sp["download_commands"]
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
+        del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
@@ -1376,6 +1407,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.watch].sections[dial].actions[move_dial].place: place arrived in protocol 1.42, after this "
+            "page data's minor 23; build with --minor 42 or more, or leave it out, so that an older GraceUI refuses the "
+            "pages rather than lose it (D331, D264)",
             "demo: pages[demo.lamps].tabs[lamp].sections[burning].actions[glass].choices_from: choices_from arrived in "
             "protocol 1.41, after this page data's minor 23; build with --minor 41 or more, or leave it out, so that an "
             "older GraceUI refuses the pages rather than lose it (D331, D264)",

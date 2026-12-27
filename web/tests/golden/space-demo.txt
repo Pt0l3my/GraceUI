@@ -133,6 +133,14 @@ page demo.watch:
   30 s
   Wakes the second watch
   On
+  THE HOUR DIAL
+  Move it on the screen
+  Show the hour dial
+  On
+  Hour dial, across
+  0
+  Hour dial, down
+  0
   ON THE WALL
   Keeper Post Until
   Orla Venn North light Midnight
@@ -689,6 +697,14 @@ page demo.watch:
   30 s
   Wakes the second watch
   On
+  THE HOUR DIAL
+  Move it on the screen
+  Show the hour dial
+  On
+  Hour dial, across
+  0
+  Hour dial, down
+  0
   ON THE WALL
   Keeper Post Until
   Orla Venn North light Midnight
@@ -1318,6 +1334,14 @@ page demo.watch:
   30 s
   Wakes the second watch
   On
+  THE HOUR DIAL
+  Move it on the screen
+  Show the hour dial
+  On
+  Hour dial, across
+  0
+  Hour dial, down
+  0
   ON THE WALL
   Keeper Post Until
   Orla Venn North light Midnight

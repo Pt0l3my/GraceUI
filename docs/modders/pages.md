@@ -354,6 +354,7 @@ A header action or a section action:
 | `opens` | Another page of the space's, opened once its command is answered ok, if the player is still on the page that sent it (1.23) |
 | `choices_from`, `chosen` | A window to choose from first (1.41, below) |
 | `key` | On a page with a master list: the argument that names the chosen row, `{"id": "<row>"}` for `key = "id"` (1.41, D503). While none is chosen the button waits and says so. Never on a switch |
+| `place` | Two numbers moved on the screen (1.42, below) |
 
 **Answer every command.** A button shows the player that its command is under way, and then your answer: a check mark for
 `ok`, a red edge and your words for a refusal (0.2.185, D501). One that is never answered looks at work for 100 seconds.
@@ -371,6 +372,23 @@ command goes with it as `value`. `chosen` says which is in use now: for a page's
 `chosen = { topic = "lantern.lamp", member = "glass" }`, a family's being the chosen row's; for a row's action the id of one
 of its columns. That one is marked, and OK on it sends nothing. Such an action has no `confirm`, `capture`, `state` or
 `opens` and is not destructive: its OK is the second press. The demo space's Lamps page has one, Change the glass.
+
+**Two numbers moved on the screen (1.42, D506).** For something of yours whose place the player sets: a panel, a clock. A
+header's or a section's action with `place` names two of your number settings, and its command is `settings.set`:
+
+```toml
+actions = [{ id = "move_dial", label = "Move it on the screen", command = "settings.set", tone = "secondary", place = { x = "dial.x", y = "dial.y", shown_with = "dial.shown" } }]
+```
+
+In game the menu gets out of the way and a small card stands in the middle of the screen, with X, Y and four arrows; in the
+browser the card lies over the page. A tap of an arrow moves by the setting's `step`, and held it goes faster and faster,
+at its fastest after 3 seconds. Enter keeps the place, Escape puts it back. X grows to the right and Y down, so give them a
+`min` and a `max` to suit, and `0` as the usual place. Both settings are homed on the action's own page and take effect
+`now`. `shown_with`, if there is one, is the switch that shows the thing: while it is off the button waits and says so.
+
+You get `settings.set` for each number as it changes, the newest value alone. While the player still moves it, its args
+have `"moving": true`: show the value, and don't write it to your file yet. The last one of each number comes without
+`moving`, however the player ends it. The demo space's page The watch has one, Move it on the screen.
 
 ## Flows
 

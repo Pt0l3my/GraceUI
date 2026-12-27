@@ -689,6 +689,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                     failures.append(f"{swhere}: destructive action {action['id']} has no confirmation")
                 lint_confirm_after(f"{swhere}: action {action['id']}", action, failures)
                 lint_choice(f"{swhere}: action {action['id']}", action, topics, families, master, failures)
+                lint_place(f"{swhere}: action {action['id']}", action, settings, pid, failures)
         for action in p.get("actions", []):
             lint_opens(f"{where}: action {action['id']}", action, pid, pages, failures)
             if action["command"] not in commands:
@@ -697,6 +698,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                 failures.append(f"{where}: destructive action {action['id']} has no confirmation")
             lint_confirm_after(f"{where}: action {action['id']}", action, failures)
             lint_choice(f"{where}: action {action['id']}", action, topics, families, p.get("master"), failures)
+            lint_place(f"{where}: action {action['id']}", action, settings, pid, failures)
             state = action.get("state")
             if state is not None:
                 # A header switch (D256): a session switch's form, as a quick switch's (D252), drawn in the header.
@@ -1638,6 +1640,31 @@ def lint_choice(where, action, topics, families, master, failures, row=False):
         failures.append(f"{where}: its key is neither value nor confirm, which GraceUI sends itself (D502)")
     if not row and key is not None and (master is None or "state" in action):
         failures.append(f"{where}: its key names the chosen row, on a page with a master list, and never a switch's (D503)")
+
+
+def lint_place(where, action, settings, pid, failures):
+    """An action that moves two numbers of the space's settings on the screen (1.42, D506): each a number between a min
+    and a max, homed on the action's own page, so that both can be read and typed there too, and taking effect at once, so
+    that the player sees what they move. Its command is settings.set, and it does nothing else."""
+    place = action.get("place")
+    if place is None:
+        return
+    if action["command"] != "settings.set" or action["tone"] == "destructive" or \
+            any(k in action for k in ("state", "confirm", "opens", "choices_from", "chosen", "key")):
+        failures.append(f"{where}: with place its command is settings.set, and it is no switch, not destructive, and has "
+                        "no confirm, opens, choices_from, chosen or key (D506)")
+    if place["x"] == place["y"]:
+        failures.append(f"{where}: its place names two settings, X and Y (D506)")
+    for axis in ("x", "y"):
+        s = settings.get(place[axis])
+        if s is None or s["type"] not in ("integer", "number") or "min" not in s or "max" not in s or \
+                not s["min"] < s["max"]:
+            failures.append(f"{where}: its place's {axis} is a number of the space's settings, with a min and a max (D506)")
+        elif s["home"] != pid or s["effect"] != "now":
+            failures.append(f"{where}: its place's {axis}, {place[axis]}, is homed on this page and takes effect now (D506)")
+    shown = place.get("shown_with")
+    if shown is not None and settings.get(shown, {}).get("type") != "bool":
+        failures.append(f"{where}: its place's shown_with is a switch of the space's settings (D506)")
 
 
 def lint_choices_body(space, topic, body, failures):

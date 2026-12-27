@@ -962,6 +962,48 @@ Json encode(const ChosenMember& in) {
   return out;
 }
 
+bool decode(const Json& in, ActionPlace& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "x", true, path, e)) {
+    const std::string p = path.empty() ? std::string("x") : path + ".x";
+    if (!read_id(*v, out.x, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "y", true, path, e)) {
+    const std::string p = path.empty() ? std::string("y") : path + ".y";
+    if (!read_id(*v, out.y, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "shown_with", false, path, e)) {
+    const std::string p = path.empty() ? std::string("shown_with") : path + ".shown_with";
+    out.shown_with.emplace();
+    if (!read_id(*v, *out.shown_with, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const ActionPlace& in) {
+  Json out = Json::object();
+  out["x"] = Json(in.x);
+  out["y"] = Json(in.y);
+  if (in.shown_with) {
+    out["shown_with"] = Json(*in.shown_with);
+  }
+  return out;
+}
+
 bool decode(const Json& in, QuickState& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -1091,6 +1133,15 @@ bool decode(const Json& in, PageAction& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "place", false, path, e)) {
+    const std::string p = path.empty() ? std::string("place") : path + ".place";
+    out.place.emplace();
+    if (!decode(*v, *out.place, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1120,6 +1171,9 @@ Json encode(const PageAction& in) {
   }
   if (in.key) {
     out["key"] = Json(*in.key);
+  }
+  if (in.place) {
+    out["place"] = encode(*in.place);
   }
   return out;
 }
@@ -4541,6 +4595,15 @@ static bool decode_settings_set(const Json& in, SettingsSetArgs& out, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "moving", false, path, e)) {
+    const std::string p = path.empty() ? std::string("moving") : path + ".moving";
+    out.moving.emplace();
+    if (!read_bool(*v, *out.moving, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -4643,6 +4706,9 @@ Json encode_args(const CommandArgs& args) {
     if constexpr (std::is_same_v<T, SettingsSetArgs>) {
       out["key"] = Json(in.key);
       out["value"] = Json(in.value);
+      if (in.moving) {
+        out["moving"] = Json(*in.moving);
+      }
     } else if constexpr (std::is_same_v<T, SettingsResetArgs>) {
       out["scope"] = Json(to_string(in.scope));
       if (in.target) {

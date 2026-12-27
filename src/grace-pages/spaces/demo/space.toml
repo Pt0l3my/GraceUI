@@ -501,6 +501,45 @@ home = "demo.watch"
 effect = "next_moment"
 availability = "live"
 
+[[setting]]
+key = "dial.shown"
+type = "bool"
+default = true
+label = "Show the hour dial"
+help = "The dial at the top of the screen, which turns with the hours of the watch."
+synonyms = ["clock", "hide"]
+home = "demo.watch"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "dial.x"  # these two moved on the screen by the action on their section (1.42, D506)
+type = "integer"
+default = 0
+min = -960
+max = 960
+step = 1
+label = "Hour dial, across"
+help = "How far to the right of its usual place the dial stands; to the left, below 0."
+synonyms = ["position", "move", "x"]
+home = "demo.watch"
+effect = "now"
+availability = "requires:dial.shown"
+
+[[setting]]
+key = "dial.y"
+type = "integer"
+default = 0
+min = -100
+max = 980
+step = 1
+label = "Hour dial, down"
+help = "How far below its usual place the dial stands; above, below 0."
+synonyms = ["position", "move", "y"]
+home = "demo.watch"
+effect = "now"
+availability = "requires:dial.shown"
+
 # ---- Pages.
 
 [[page]]
@@ -682,6 +721,12 @@ help.steps = ["Turn a bell on, and set beside it how often it rings.", "Read who
 id = "bells"
 title = "Bells"
 blocks = [{ kind = "settings", keys = ["lantern.hour_bell", "lantern.hour_gap_s", "lantern.fog_bell", "lantern.fog_gap_s", "lantern.wakes_watch"] }]
+
+[[page.sections]]
+id = "dial"
+title = "The hour dial"
+blocks = [{ kind = "settings", keys = ["dial.shown", "dial.x", "dial.y"] }]
+actions = [{ id = "move_dial", label = "Move it on the screen", command = "settings.set", tone = "secondary", place = { x = "dial.x", y = "dial.y", shown_with = "dial.shown" } }]
 
 [[page.sections]]
 id = "roster"

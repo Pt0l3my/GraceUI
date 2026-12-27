@@ -3879,3 +3879,18 @@ For your K1176. Protocol and ABI stay as they are; vendoring GraceUI 0.2.186 is 
 - **Yours:** a list read a page at a time (Events, and any other with `page`) sends its search to you. Compare both sides
   by the same rule: `src/grace-view/fold.cpp` is short and MIT, and `fixtures/fold-cases.json` has every letter's plain
   form and whole words to test it with.
+
+## 223. Two numbers moved on the screen, for the compass (2026-12-27, D506; 0.2.187, protocol 1.42)
+
+For the owner's wish of 2026-12-27 and your K1211 (your O280). The ABI stays as it is.
+
+- **The action**, on the section with the compass's settings:
+  `{ id = "move_compass", label = "Move the compass", command = "settings.set", tone = "secondary", place = { x = "compass.x", y = "compass.y", shown_with = "compass.shown" } }`.
+  Its two numbers are integer or number settings with a min and a max, homed on that page, with effect `now`; your page
+  data is built with `--minor 42` or without it.
+- **What comes**: `settings.set`, as from any row, for one of the two keys, the newest value alone and at most one of each
+  unanswered. While the player moves it, it carries `"moving": true`: show it, and write no file. The last of each number
+  they moved comes without it, whether they kept the place, put it back or closed the menu: write that one.
+- **A refusal** gives back the last value you have, and your words stand on the card.
+- **What GraceUI does not do**: it moves nothing of the game's, and knows nothing of the compass. Writing to the game, and
+  what 0 and 0 mean, are yours and Lodestar's.

@@ -92,6 +92,7 @@ struct MenuInput {
 // Whether the menu's view waits for a key to capture (D209): set on GraceUI's thread after each input, read by the
 // window procedure's key_down.
 constinit std::atomic<bool> g_awaiting_key{false};
+constinit std::atomic<bool> g_placing{false};  // something is moved on the screen (D506): a held direction repeats sooner
 // Whether one of its fields edits (G38 (a)), likewise: its keys then go to the field, and characters to the menu.
 constinit std::atomic<bool> g_editing{false};
 // The window procedure's thread alone (key_down, then character, in message order): whether the key last pressed went
@@ -188,6 +189,7 @@ constexpr float kStickFull = 29490.0f;   // nine tenths of a stick's travel: a s
 constexpr std::int64_t kRepeatDelayMs = 400;
 constexpr std::int64_t kRepeatEveryMs = 80;
 constexpr std::int64_t kRepeatFastMs = 40;
+constexpr std::int64_t kRepeatPlacingMs = 33;  // while something is moved on the screen, by how long it is held (D506)
 constexpr std::int64_t kLandWithinMs = 2000;  // a flow lands on an opening only this soon after it (D278)
 
 // A space the menu shows (D79, D171): GraceUI's own, or a mod's that asked for the game's view.
@@ -549,6 +551,8 @@ bool sync_spaces(State& m) {
   return true;
 }
 
+void end_placed(State& m);  // below, with run()
+
 // Opens `page` of the space `id`. From a link on another space's rail, focus stays on the rail: on the switcher if it
 // was the switcher, else on the page's entry, as opening a category leaves it.
 enum class From : std::uint8_t { open, link, switcher };
@@ -556,6 +560,9 @@ void activate(State& m, const std::string& id, const std::string& page, From fro
   for (std::size_t i = 0; i < m.spaces.size(); ++i) {
     if (m.spaces[i]->id != id) {
       continue;
+    }
+    if (i != m.active) {
+      end_placed(m);  // what the space it leaves was moving on the screen stays there (D506)
     }
     watch(m, false);
     m.active = i;
@@ -1040,6 +1047,22 @@ void run(State& m, const grace::protocol::Cmd& command, const std::string& sende
   }
 }
 
+// What is moved on the screen (D506): each change it has for its space now, sent as any setting's is. True if any was.
+bool send_placed(State& m) {
+  bool any = false;
+  for (grace::protocol::Cmd change; active_view(m).take_place(change);) {
+    run(m, change, std::string());
+    any = true;
+  }
+  return any;
+}
+
+// The end of it by anything but the player's own keys: it stays where it is, and its space hears its last.
+void end_placed(State& m) {
+  active_view(m).end_placing(true);
+  send_placed(m);
+}
+
 // What a key, a button or the mouse did in the page view.
 void act(State& m, const grace::view::Action& action) {
   const bool on_switcher = active_view(m).focused() == "rail:switcher";
@@ -1433,6 +1456,7 @@ void close_view(State& m) {
 
 // The menu goes from the screen: closed, or its return from an Alt+Tab refused or cut short (G40, G49).
 void stop_showing(State& m) {
+  end_placed(m);  // what was being moved on the screen stays where it is (D506, invariant 7)
   for (const auto& space : m.spaces) {
     space->view.hide_address();  // the browser view's address blurs as the menu closes, not at an Alt+Tab (D492)
   }
@@ -1875,7 +1899,8 @@ bool serve_desktop(const State& m, const grace::input::Holder& holder) {
   wake.generation = holder.generation;
   wake.away = !wake.open && input::menu_away();
   wake.closed = input::capture().last_close().why;
-  wake.layout = m.layout;
+  // While something is moved on the screen the menu has the whole display, and no frame of its own is drawn (D506).
+  wake.layout = m.loaded && m.spaces[m.active]->view.placing() ? grace::desktop::Layout::full : m.layout;
   wake.fonts = atlas::menu_fonts(m.plain);
   wake.palette = m.clear ? &grace::tokens::kClear.colour : &grace::tokens::kGrace.colour;
   return desk::serve(wake);
@@ -1986,6 +2011,9 @@ void serve_menu() {
   for (int i = 0; i < 64 && g_pointer.pop(pointer); ++i) {
     take_pointer(m, pointer, dirty);
   }
+  if (send_placed(m)) {  // what is moved on the screen, at its own pace (D506)
+    dirty = true;
+  }
   if (serve_desktop(m, holder)) {  // what the input changed of the desktop: drawn, placed and told now
     dirty = true;
   }
@@ -2032,6 +2060,7 @@ void serve_menu() {
   // A mod's answer may have closed the capture, or the menu closed with it open (D209).
   g_awaiting_key.store(m.open && active_view(m).awaiting_key(), std::memory_order_release);
   g_editing.store(m.open && active_view(m).editing(), std::memory_order_release);
+  g_placing.store(m.open && active_view(m).placing(), std::memory_order_relaxed);
   if (dirty) {
     publish(m);
   }
@@ -2121,7 +2150,9 @@ void pad_inputs(std::uint32_t generation) noexcept {
                         (before.repeat == 4 && pad.left_x < -kStickFull) ||
                         (before.repeat == 8 && pad.left_x > kStickFull);
       repeat = before.repeat;
-      now.repeat_next = at + (fast ? kRepeatFastMs : kRepeatEveryMs);
+      now.repeat_next = at + (g_placing.load(std::memory_order_relaxed) ? kRepeatPlacingMs
+                              : fast                                    ? kRepeatFastMs
+                                                                        : kRepeatEveryMs);
     }
   }
   // The desktop's View chords (G46, §4.1): RB or LB pressed while View is held cycles; the left stick past its dead
