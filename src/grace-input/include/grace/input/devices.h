@@ -44,10 +44,12 @@ class KeyboardLedger {
               std::int64_t now_ms, const KeyBits& passing = KeyBits{}) noexcept;
 
   KeyBits latest() const noexcept { return latest_.load(); }   // the newest real state read
+  std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }  // reads so far, which wrap
   KeyBits masked() const noexcept { return masked_.load(); }
 
  private:
   AtomicKeyBits latest_;
+  std::atomic<std::uint32_t> reads_{0};
   AtomicKeyBits masked_;
   AtomicKeyBits shown_;  // the keys the game was shown held at the last read (D280)
   std::atomic<std::int64_t> shown_at_{0};  // ... and when
@@ -74,10 +76,12 @@ class MouseLedger {
   void filter(MouseState& state, const Capture& capture, std::int64_t now_ms) noexcept;
 
   std::uint8_t latest() const noexcept { return latest_.load(std::memory_order_acquire); }  // buttons, one bit each
+  std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }
   std::uint8_t masked() const noexcept { return masked_.load(std::memory_order_acquire); }
 
  private:
   std::atomic<std::uint8_t> latest_{0};
+  std::atomic<std::uint32_t> reads_{0};
   std::atomic<std::uint8_t> masked_{0};
   std::atomic<std::uint64_t> armed_for_{0};
 };

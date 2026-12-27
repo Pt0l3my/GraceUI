@@ -9602,6 +9602,32 @@ void run_holder_events(const std::wstring& dll) {
         "B bound %s; pressed, its mod told %s; the field granted %s; from that press: %s; from the next: %s",
         status_name(bound), fired ? "yes" : "NO", answer_name(opened.answer), events_text(opening).c_str(),
         events_text(letter).c_str());
+
+  // 11. The same key tapped quickly (D515): it is up again before the field is granted input, and the mouse moves before
+  // the game reads its keyboard once more, whose last read still shows it down. The next press is the field's.
+  step();
+  poll_holder(table, mod.me);
+  inject_key('B', kScanB, true);
+  step();
+  inject_key('B', kScanB, false);
+  settle();  // the release comes, and no read of the game's after it
+  GraceUiStatus tapped = GRACEUI_FAULT;
+  const GraceUiInputAnswer after_tap = mod.request(field, GRACEUI_HOLDER_MODAL, tapped,
+                                                   GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE, GRACEUI_INPUT_EVENTS);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(300, 300));
+  settle();
+  const std::vector<GraceUiEvent> from_tap = poll_holder(table, mod.me);
+  step();
+  inject_key('B', kScanB, true);
+  step();
+  inject_key('B', kScanB, false);
+  step();
+  const std::vector<GraceUiEvent> pressed_anew = poll_holder(table, mod.me);
+  table->release_input(mod.me);
+  check(after_tap.answer == GRACEUI_INPUT_GRANTED && !has_b(from_tap) && has_b(pressed_anew),
+        "holder events: the letter after a quick tap of the hotkey",
+        "the field granted %s; from the tap: %s; from the next press: %s", answer_name(after_tap.answer),
+        events_text(from_tap).c_str(), events_text(pressed_anew).c_str());
   grace.print_log();
 }
 

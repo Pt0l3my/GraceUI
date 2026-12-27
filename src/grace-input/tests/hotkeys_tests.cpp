@@ -839,3 +839,86 @@ TEST_CASE("a page key that opens the menu types from its next press on, into the
   CHECK(typed.to_holder);
   CHECK(world.rules.character(kG).to_holder);
 }
+
+TEST_CASE("a key released before a grant types, though the game's last read still shows it down (D515)") {
+  // A quick tap: its release comes before the panel is granted input, and the mouse moves before the game reads the
+  // keyboard again. The older read must not make the key the opening press, whose release will never come.
+  World world;
+  SUBCASE("the hotkey's own key") {
+    std::uint32_t id = 0;
+    REQUIRE(world.hotkeys.add(1, "talk", kG, 0, kF5, id) == Added::bound);
+    CHECK(world.press(kG, kVkG).hotkey == id);
+    CHECK_FALSE(world.game_reads(kG));
+    CHECK(world.release(kG, kVkG).route == Route::consume);
+  }
+  SUBCASE("a key of the game's") {
+    CHECK(world.press(kG, kVkG).route == Route::game);
+    CHECK(world.game_reads(kG));
+    CHECK(world.release(kG, kVkG).route == Route::game);
+  }
+  REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+  (void)world.rules.mouse_motion();
+  CHECK_FALSE(world.rules.holder_inert().test(kG));
+  world.game_reads_none();
+  CHECK(world.press(kG, kVkG).to_holder);
+  CHECK(world.rules.character(kG).to_holder);
+}
+
+TEST_CASE("a read newer than a key's release counts again: the opening press is seen before its message (D515)") {
+  // The key went up, and is pressed anew: DirectInput has it before its message comes. A mod that opens its panel by
+  // that read is granted input, and the message that follows is the opening press, nothing of the panel's.
+  World world;
+  CHECK(world.press(kG, kVkG).route == Route::game);
+  CHECK(world.release(kG, kVkG).route == Route::game);
+  CHECK(world.game_reads(kG));
+  REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+  Decision decision = world.press(kG, kVkG);
+  CHECK(decision.route == Route::consume);
+  CHECK_FALSE(decision.to_holder);
+  CHECK_FALSE(world.rules.character(kG).to_holder);
+  (void)world.release(kG, kVkG);
+  CHECK(world.press(kG, kVkG).to_holder);  // and the next one is the panel's
+}
+
+TEST_CASE("the same with the keyboard taken back, and with a mouse button (D515)") {
+  World world;
+  const auto reads_button = [&](std::uint8_t down) {
+    MouseState state;
+    state.button_count = 8;
+    state.buttons[0] = down;
+    world.mouse.filter(state, world.capture, kStart);
+  };
+  SUBCASE("a key released before the keyboard is taken back") {
+    REQUIRE(world.capture.request(1, Kind::panel, want_mouse, kReady, kStart).answer == Answer::granted);
+    CHECK(world.press(kG, kVkG).route == Route::game);
+    CHECK(world.game_reads(kG));
+    CHECK(world.release(kG, kVkG).route == Route::game);
+    REQUIRE(world.capture.set_wants(1, want_keyboard | want_mouse, kStart + 20).holds());
+    CHECK(world.press(kG, kVkG).to_holder);
+  }
+  SUBCASE("a click let go before a grant: the next one is the panel's") {
+    CHECK(world.rules.mouse_button(0, true).route == Route::game);
+    reads_button(0x80);
+    CHECK(world.rules.mouse_button(0, false).route == Route::game);
+    REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+    (void)world.rules.mouse_motion();
+    CHECK(world.rules.mouse_button(0, true).to_holder);
+  }
+  SUBCASE("a click let go before the mouse is taken back") {
+    REQUIRE(world.capture.request(1, Kind::panel, want_keyboard, kReady, kStart).answer == Answer::granted);
+    CHECK(world.rules.mouse_button(0, true).route == Route::game);
+    reads_button(0x80);
+    CHECK(world.rules.mouse_button(0, false).route == Route::game);
+    REQUIRE(world.capture.set_wants(1, want_keyboard | want_mouse, kStart + 20).holds());
+    CHECK(world.rules.mouse_button(0, true).to_holder);
+  }
+  SUBCASE("a button pressed anew, read before its message, is the opening press") {
+    CHECK(world.rules.mouse_button(0, true).route == Route::game);
+    CHECK(world.rules.mouse_button(0, false).route == Route::game);
+    reads_button(0x80);
+    REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+    CHECK_FALSE(world.rules.mouse_button(0, true).to_holder);
+    CHECK_FALSE(world.rules.mouse_button(0, false).to_holder);
+    CHECK(world.rules.mouse_button(0, true).to_holder);
+  }
+}

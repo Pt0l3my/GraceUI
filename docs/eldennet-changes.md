@@ -3954,3 +3954,13 @@ For your K1261, whose mend and test are in as you sent them. Nothing to do on yo
 - The letter of a hotkey that opens a panel types from its next press on. The first one was dropped where the key was still
   down for DirectInput as the panel took input.
 - A page key that opens the menu had the same in the search, and so had a key whose release another window took. Both too.
+
+## 229. The talk key's letter after a quick tap (2026-12-27, D515; 0.2.192)
+
+For your K1268 and the owner's words on the B key. Protocol and ABI stay as 0.2.191 has them; vendoring is all it needs.
+
+- **A key or a mouse button let go before your panel is granted input** no longer loses its next press: your
+  `fix/stale-read` found it, and the mend here differs in one point. A release is trusted only until the game's next read
+  of its keyboard, since DirectInput can show a press before its message comes.
+- **The browser view's top bar** keeps its height while the search has words (D514): a picture of yours that shows the
+  search in use changes by 4 px.
