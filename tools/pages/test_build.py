@@ -1633,6 +1633,20 @@ class BuildOne(unittest.TestCase):  # D283: --build, a mod's space compiled
         self.assertEqual(status, 1)
         self.assertIn("hello.double", printed)
 
+    def test_lint_takes_a_source_with_no_fixtures(self):
+        # As a mod's author runs it: every built-in space, which between them have all a space may have, by its source alone.
+        sources = sorted(str(p) for p in build.SPACES.glob("*/space.toml"))
+        self.assertGreaterEqual(len(sources), 2)
+        status, printed = run_quietly(["--lint", *sources])
+        self.assertEqual(status, 0, printed)
+        # What the search finds is still held to its rules there (D508).
+        source = self.dir / "space.toml"
+        text = (build.SPACES / "demo" / "space.toml").read_text(encoding="utf-8")
+        source.write_text(text.replace('finds = { topic = "lantern.finds"', 'finds = { topic = "lantern.lamp"'), "utf-8")
+        status, printed = run_quietly(["--lint", str(source)])
+        self.assertEqual(status, 1)
+        self.assertIn("D508", printed)
+
     def test_its_options_go_together(self):
         for argv in (["--build", str(EXAMPLE / "space.toml")], ["--out", str(self.dir)], ["--minor", "3"],
                      ["--build", str(EXAMPLE / "space.toml"), "--out", str(self.dir), "--lint", "x.toml"],

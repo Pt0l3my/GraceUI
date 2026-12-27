@@ -1675,7 +1675,7 @@ def lint_finds(space, finds, space_pages, topics, families, fixtures, failures):
         failures.append(f"{space}: {tid} is what its search finds, and no page draws it (D508)")
     if not 1 <= len(finds["hint"]) <= 48:
         failures.append(f"{space}: the empty search's words are 1 to 48 characters (D508)")
-    if tid not in fixtures:
+    if fixtures is None or tid not in fixtures:
         return
     body = fixtures[tid]
     rows = body.get("rows") if isinstance(body, dict) else None
