@@ -562,7 +562,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     }
     const now = { box: box.clientWidth, fixed, table: table.offsetWidth, drawn: Number(table.dataset.moved ?? 0),
       tall: actions.length > 0 && !stacked && !under && tallRow(table) };
-    setFit((was) => tableFit(was, now, allColumns.length, most, columnMin(), stacks));
+    setFit((was) => tableFit(was, now, allColumns.length, most, columnMin(), stacks, block.row_detail !== undefined));
   };
   const latest = useRef(measure);
   latest.current = measure;
@@ -696,7 +696,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                           own={own} name={barName(block)} />}
       {paged && <PagingTop paged={paged} name={base} />}
       {bar.order.length > 0 && <div class="table-box" data-tight={fit.tight ? "" : undefined}
-                                      data-scroll={fit.scroll ? "" : undefined}>
+                                      data-scroll={fit.scroll ? "" : undefined}
+                                      data-wraps={fit.wraps ? "" : undefined}>
         <table class={detail !== null ? "table table--opens" : "table"} ref={setTable}
                data-moved={moving > 0 ? moving : undefined}>
         <thead>

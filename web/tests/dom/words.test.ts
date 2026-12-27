@@ -110,4 +110,50 @@ describe("a row's words changed in a window (D511)", { skip: built ? false : "bu
       await close();
     }
   });
+
+  test("a memory too long for a line is read whole in its row at every width, its buttons in reach; short ones keep a " +
+       "line each (D518)", async () => {
+    const { page, close } = await fresh();
+    const LONG = `${WAS} They sat on the wall until the second bell, and nobody asked for the oil that was owed.`;
+    const shown = (text: string) => {
+      const body = JSON.parse(JSON.stringify(builtinSpaces().find((s) => s.pages.space === "demo")!
+        .topics["lantern.recalled/ivo"])) as { rows: { id: string; text: string }[] };
+      body.rows.find((r) => r.id === "ivo-3")!.text = text;
+      host.push("demo", "lantern.recalled/ivo", body);
+      return page.locator("tr", { hasText: text }).first().waitFor();
+    };
+    const measured = () => page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>(".table-box:has(.table--opens)")!;
+      const edge = box.getBoundingClientRect().right + 1;
+      const rows = [...box.querySelectorAll<HTMLElement>("tbody > tr:not(.table__drawer)")];
+      const ends = (row: HTMLElement) => [...row.querySelectorAll("td")].flatMap((cell) => {
+        const words = document.createRange();
+        words.selectNodeContents(cell);
+        return [...words.getClientRects()].map((r) => r.right);
+      });
+      const line = parseFloat(getComputedStyle(rows[0]!).getPropertyValue("--size-row-compact"));
+      return {
+        sideways: box.scrollWidth > box.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth,
+        past: rows.filter((row) => ends(row).some((right) => right > edge)).length,
+        touching: rows.filter((row) => [...row.querySelectorAll("button:not(.table__drawer-toggle)")]
+          .some((b) => row.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom < 3)).length,
+        lines: rows.map((row) => Math.round(row.offsetHeight / line)),
+      };
+    });
+    try {
+      await page.setViewportSize({ width: 1920, height: 900 });
+      await shown("The lamp was dark.");
+      await page.waitForTimeout(200);
+      assert.deepEqual(await measured(), { sideways: false, past: 0, touching: 0, lines: [1, 1, 1] });
+      await shown(LONG);
+      for (const width of [1920, 1480, 1280, 1000, 820, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(200);
+        const { lines, ...rest } = await measured();
+        assert.deepEqual(rest, { sideways: false, past: 0, touching: 0 }, `at ${width}: ${lines.join(", ")}`);
+      }
+    } finally {
+      await close();
+    }
+  });
 });

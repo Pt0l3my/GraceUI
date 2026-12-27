@@ -11,7 +11,7 @@
 //   node tools/fonts.ts <GraceUI's fonts folder> [out folder, default src/fonts]
 //
 // A file is written only when its bytes change, so that a build after it hashes the same names.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -112,6 +112,15 @@ function writeIfChanged(path: string, bytes: Uint8Array): boolean {
   }
   writeFileSync(path, bytes);
   return true;
+}
+
+/** The faces of src/faces.ts that a folder of made faces lacks, or holds as an empty file: none for a build that draws
+ * every one. The page draws without a face it lacks (D346), so a build that must have them asks here (D517). */
+export function missingFaces(folder: string): string[] {
+  return FACES.map(woff2Name).filter((name) => {
+    const file = statSync(join(folder, name), { throwIfNoEntry: false });
+    return file === undefined || !file.isFile() || file.size === 0;
+  });
 }
 
 export async function makeFaces(fontsFolder: string, outFolder: string): Promise<{ name: string; bytes: number }[]> {

@@ -502,6 +502,15 @@ xvfb-run -a -s "-screen 0 1920x1080x24" wine64 build-cl-test/bin/grace-harness.e
 The virtual screen must be at least 1920 by 1080: scenarios such as menu-mouse and desktop draw the menu at that size
 (D338) and click where it lies, so on a smaller screen their clicks fall outside it and they fail (Engine's WHY§1082).
 
+One scenario alone is `--scenario <name>`. Those whose browser opens the app's page (pages, pairing, hello-space,
+free-port, held-port, serve-only and their like) need the whole folder beside it, as the full run gives them: `--dll`
+with the Windows path of the build's `GraceUI\graceui.dll`. With `bin\graceui.dll` alone, every page answers 503.
+
+A line `NOTE port 8642: ...` says that a scenario waited 10 s or more for the browser view's port, and what held it.
+`STILL TAKEN`, with a socket listening for `process 0`, is Wine 9.0's: now and then (2 of about 120 pairing runs on
+2026-12-27, on clang-cl, and once in a whole MinGW run) its wineserver keeps the listener and one connection of a
+program that has ended, and no other process has them open. The scenarios that need the port fail then; run them again.
+
 A run fails with "no window" when a Wine server is still running for the prefix from an earlier `xvfb-run`. That
 server stays bound to a display that has gone, so the harness can't open its window. Stop it before every run with
 `wineserver -k` (Debian keeps it in `/usr/lib/wine`); with that, three runs in a row of each build passed all 82 checks

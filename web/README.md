@@ -69,7 +69,8 @@ it runs from any folder or private host; a strict CSP of its own as the page's f
 `frame-ancestors`, which a meta element cannot carry); nothing requested outside the page's origin; `licences.txt`
 for what the bundle holds, written by `tools/web/licences.py --bundle`; and `showcase.txt`, which says what the folder
 is. It writes only into a new folder, an empty one or an earlier showcase build, and never into `dist/`: the release
-bundle has none of its code, and the bundle scan checks that.
+bundle has none of its code, and the bundle scan checks that. It refuses while the view's own fonts are not made
+(`npm run -s fonts -- <GraceUI's fonts folder>`), since the page would show in others without a word (D517).
 
 With `--check` it then serves the folder on loopback as a plain static host would, with none of GraceUI's headers,
 and opens every page the rail lists at 1280 by 800 and 390 by 844, in both themes. It fails, naming each, on a console

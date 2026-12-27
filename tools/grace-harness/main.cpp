@@ -23,6 +23,8 @@
 #include <dinput.h>
 #include <dxgi1_6.h>
 #include <imm.h>
+#include <winsock2.h>
+#include <iphlpapi.h>  // what holds the browser view's port, when a wait for it was in vain
 #include <xinput.h>
 
 #include <algorithm>
@@ -15334,11 +15336,57 @@ void run_pairing_read(const std::wstring& dll) {
 // Until the browser view's own port can be bound: a connection whose server closed it first holds its port for up to a
 // minute after its process (TIME_WAIT). GraceUI, which binds for itself alone, finds it taken and tries again every few
 // seconds, as it should; a scenario started within that minute counts on it at once. Asked for as GraceUI asks, on
-// 127.0.0.1 and on 127.0.0.2, the pairing scenarios' home network.
+// 127.0.0.1 and on 127.0.0.2, the pairing scenarios' home network. A wait of 10 s or more is noted, with what holds the
+// port then: a scenario that fails after it is no riddle (seen once, on 2026-12-27, in one whole run of many).
+std::string port_holders(std::uint16_t port) {
+  ULONG size = 0;
+  std::vector<std::uint64_t> buffer;  // the table's own alignment
+  DWORD result = ERROR_INSUFFICIENT_BUFFER;
+  for (int i = 0; i < 4 && result == ERROR_INSUFFICIENT_BUFFER; ++i) {  // it may grow between two calls
+    buffer.resize(size / sizeof(std::uint64_t) + 1);
+    size = static_cast<ULONG>(buffer.size() * sizeof(std::uint64_t));
+    result = GetExtendedTcpTable(buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
+  }
+  if (result != NO_ERROR) {
+    return "the list of connections can't be read (" + std::to_string(result) + ")";
+  }
+  const auto* table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID*>(buffer.data());
+  std::map<std::string, int> held;
+  for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+    const MIB_TCPROW_OWNER_PID& row = table->table[i];
+    if (ntohs(static_cast<u_short>(row.dwLocalPort)) != port) {
+      continue;
+    }
+    const char* state = row.dwState == MIB_TCP_STATE_LISTEN      ? "listening"
+                        : row.dwState == MIB_TCP_STATE_ESTAB     ? "connected"
+                        : row.dwState == MIB_TCP_STATE_TIME_WAIT ? "waiting out its minute"
+                                                                 : "closing";
+    held[std::string(state) + ", process " + std::to_string(row.dwOwningPid)] += 1;
+  }
+  std::string text;
+  for (const auto& [what, count] : held) {
+    text += (text.empty() ? "" : "; ") + std::to_string(count) + " " + what;
+  }
+  return text.empty() ? "no connection on it is listed" : text;
+}
+
 void await_port(std::uint16_t port) {
   using grace::serve::iotest::PortHolder;
-  for (int i = 0; i < 150 && !(PortHolder(port).held() && PortHolder(port, 2).held()); ++i) {
+  const ULONGLONG start = GetTickCount64();
+  const auto free = [&] { return PortHolder(port).held() && PortHolder(port, 2).held(); };
+  bool ready = free();
+  std::string holders;
+  for (int i = 1; i < 150 && !ready; ++i) {
+    if (i % 20 == 0) {
+      holders = port_holders(port);
+    }
     Sleep(500);
+    ready = free();
+  }
+  if (!holders.empty()) {
+    std::printf("NOTE port %u: %s after %llu s; held last by: %s\n", port, ready ? "free" : "STILL TAKEN",
+                (GetTickCount64() - start) / 1000, holders.c_str());
+    std::fflush(stdout);
   }
 }
 
