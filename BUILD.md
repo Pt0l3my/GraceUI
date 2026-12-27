@@ -507,6 +507,9 @@ free-port, held-port, serve-only and their like) need the whole folder beside it
 with the Windows path of the build's `GraceUI\graceui.dll`. With `bin\graceui.dll` alone, every page answers 503.
 
 A line `NOTE port 8642: ...` says that a scenario waited 10 s or more for the browser view's port, and what held it.
+`STILL TAKEN`, with a socket listening for `process 0`, is Wine 9.0's: now and then (2 of about 120 pairing runs on
+2026-12-27, on clang-cl, and once in a whole MinGW run) its wineserver keeps the listener and one connection of a
+program that has ended, and no other process has them open. The scenarios that need the port fail then; run them again.
 
 A run fails with "no window" when a Wine server is still running for the prefix from an earlier `xvfb-run`. That
 server stays bound to a display that has gone, so the harness can't open its window. Stop it before every run with
