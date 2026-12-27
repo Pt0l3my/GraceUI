@@ -280,6 +280,21 @@ Its own seeds found the first fault: the plain look of a full year took 34,840 v
 the menu's. Its first run after that, on 2026-12-21 at GraceUI 0.2.141: 17,145 runs in 601 s, about 28 a second,
 coverage from 21,312 edges to 21,814 and a corpus of 614, none failing.
 
+A mod's list and where its panel stands have one (D519, D520), `grace_list_fuzz` in grace-draw. Its input is a list's
+JSON, a zero byte, and then what the player does and where the camera is. The JSON is read as `set_panel_list` reads it;
+a list taken is laid out at the sizes a display can have, given keys, a mouse and other rows, tessellated and checked,
+and put into the world through any camera `valid_place` takes, in the room the host gives. A list refused, a point that
+is no number, an index past its command's own points and a word past the room are findings.
+
+```sh
+cmake --build build-linux-fuzz --target grace_list_fuzz
+build-linux-fuzz/bin/grace_list_fuzz -max_total_time=600 -max_len=9000 <a corpus folder>
+```
+
+Its first run, on 2026-12-27 at GraceUI 0.2.194, from 30 seeds of invented lists: 36,555 runs, two at a time for 301 s,
+none failing. The second, the same day after the review's mends and with questions among the lists: 53,630 runs in 300 s,
+none failing.
+
 The whole menu has one (D476), `grace_pages_fuzz` in grace-draw. Its input is a session as bytes: the player opens pages
 and tabs, presses keys, types, pastes and moves the mouse; the mod publishes its topics' own bodies with something in
 them changed, answers commands or refuses them; the menu is copied and goes on as the copy; the clock runs. The page is
@@ -605,7 +620,9 @@ HDR ("game-space", "game-space-generator", D463), its swap chain made as GraceUI
 the call that makes it, D475; "game-space-beside" and its three others, beside a mod, D471), the shared atlas running out of room ("atlas-full"), a request made while
 the first is still running ("slow-first"), a second copy with a long name ("long-name") and the game moving to a new
 device ("device-change"); a mod of EldenNet's kind beside a second copy, each way round ("copy-beside-mod", "copy-beside-mod-reversed",
-D240); the menu by pad alone ("menu-pad", D242); and GraceUI's folder against its `graceui.toml`, from copies of the
+D240); the menu by pad alone ("menu-pad", D242); a panel in the world with the camera
+turning round it, a list GraceUI draws there answered by keys, mouse and pad, and a key held to look ("standing", D519 to
+D521); and GraceUI's folder against its `graceui.toml`, from copies of the
 build's GraceUI folder in `bin\`, whole and then half-copied, a font changed and `NOTICE.txt` gone ("whole-folder",
 "half-copied", D335). Each scenario whose first `GraceUI_RequestApi`
 matters has a process of its own: the anti-cheat check and the mutex are the first request's (D133, D135). A test build

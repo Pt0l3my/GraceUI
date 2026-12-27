@@ -20,6 +20,8 @@
 namespace grace::host::session {
 
 grace::abi::Consumers& consumers() noexcept;
+// Whether a mod connected now named `cap` among the features it uses.
+bool anyone_uses(std::string_view cap) noexcept;
 grace::abi::Notices& notices() noexcept;
 // S10.4.c's stores, made once by allocate() in the first request, before any table is returned, so that neither a mod's
 // thread nor the present thread ever makes them (they hold vectors: no static object of graceui.dll may, D71).
@@ -86,5 +88,8 @@ void controls_notice(std::uint32_t owner) noexcept;
 // disconnect ends that holder and no later one.
 void set_input_panel(std::uint32_t generation, std::uint64_t panel) noexcept;
 bool input_panel(std::uint32_t& generation, std::uint64_t& panel) noexcept;
+// The same for the present thread, which takes no lock (invariant 10): the panel of holder `generation`, or 0 if it is
+// another's, or one is being set at this moment.
+std::uint64_t panel_of_holder(std::uint32_t generation) noexcept;
 
 }  // namespace grace::host::session

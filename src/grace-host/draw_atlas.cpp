@@ -70,6 +70,15 @@ constexpr int kPlainAtlasMax = 4096;
 // lack them (Noto Sans and Cinzel).
 constexpr ImWchar kArrowRanges[] = {0x2190, 0x2193, 0};
 
+// A list in the world is drawn between the display's pixels, tilted (D519), where a bake at its own size looks soft. Its
+// roles are baked twice as large, up to kStandingPixels, past which letters need less: one bake for each file, by the
+// role that needs it largest, in place of the ordinary bakes' two samples across. Measured at 1080 lines (D523): two
+// thirds more contrast at the letters' edges, and no more wavering as they move.
+constexpr grace::tokens::TypeRole kStandingRoles[] = {grace::tokens::TypeRole::ui, grace::tokens::TypeRole::tab,
+                                                      grace::tokens::TypeRole::num, grace::tokens::TypeRole::display_md};
+constexpr float kStandingTimes = 2.0f;
+constexpr float kStandingPixels = 48.0f;
+
 struct Table {
   std::uint32_t face_id;
   float pixel_height;
@@ -98,6 +107,12 @@ constinit grace::view::Face* g_menu_faces = nullptr;   // kTypeCount of them
 constinit grace::view::Fonts* g_plain_fonts = nullptr;
 constinit grace::view::Face* g_plain_faces = nullptr;  // kTypeCount of them, the serif and display roles' only
 constinit bool g_plain_baked = false;
+// The two tables of a list that stands in the world (D523): its roles from their larger bakes, every other role as the
+// menu's or Plain text's has it.
+constinit grace::view::Fonts* g_standing_fonts = nullptr;
+constinit grace::view::Fonts* g_standing_plain = nullptr;
+constinit grace::view::Face* g_standing_faces = nullptr;  // kStandingRoles of them
+constinit bool g_standing_baked = false;
 constinit float g_white_u = 0.0f;
 constinit float g_white_v = 0.0f;
 constinit float g_menu_scale = 0.0f;
@@ -499,7 +514,8 @@ constinit std::atomic<std::uint32_t> g_test_limit{0};
 void test_set_limit(std::uint32_t side) noexcept { g_test_limit.store(side, std::memory_order_relaxed); }
 #endif
 
-void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain) {
+void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
+          bool standing) {
   grace::abi::Registry& registry = session::registry();  // sealed by the present thread before this runs (D80)
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
   g_table_count = 0;
@@ -590,6 +606,35 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
         // SAFETY: as above.
         fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(mono->data()), static_cast<int>(mono->size()), pixels,
                                     &merge, kArrowRanges);
+      }
+    }
+  }
+
+  // The larger letters of a list in the world (D523), held to the same budget.
+  ImFont* standing_fonts[std::size(kStandingRoles)] = {};
+  g_standing_baked = false;
+  if (menu && standing) {
+    fonts->TexMaxWidth = std::min(fonts->TexMaxWidth, kPlainAtlasMax);
+    fonts->TexMaxHeight = std::min(fonts->TexMaxHeight, kPlainAtlasMax);
+    for (std::size_t k = 0; k < std::size(kStandingRoles); ++k) {
+      const grace::tokens::Type& type = grace::tokens::kTypes[static_cast<std::size_t>(kStandingRoles[k])];
+      const std::vector<unsigned char>* data = g_menu_data[menu_file(type)];
+      if (data == nullptr) {
+        continue;  // its role keeps the ordinary bake, which says what is missing
+      }
+      const float size = type.size * menu_scale;
+      const float pixels = std::clamp(std::min(size * kStandingTimes, std::max(size, kStandingPixels)), 6.0f, 128.0f);
+      ImFontConfig config = face_config();
+      config.OversampleH = 1;
+      // SAFETY: as above.
+      standing_fonts[k] = fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data->data()),
+                                                      static_cast<int>(data->size()), pixels, &config, kMenuRanges);
+      if (const std::vector<unsigned char>* mono = g_menu_data[noto_mono];
+          standing_fonts[k] != nullptr && !has_arrows(menu_file(type)) && mono != nullptr) {
+        config.MergeMode = true;
+        // SAFETY: as above.
+        fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(mono->data()), static_cast<int>(mono->size()), pixels,
+                                    &config, kArrowRanges);
       }
     }
   }
@@ -734,6 +779,43 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
                              : "the menu's Plain text faces could not all be baked: its serif roles take the nearest "
                                "Noto Sans, scaled");
     }
+    if (standing) {
+      if (g_standing_faces == nullptr) {
+        g_standing_faces = new grace::view::Face[std::size(kStandingRoles)]();
+        g_standing_fonts = new grace::view::Fonts();
+        g_standing_plain = new grace::view::Fonts();
+      }
+      *g_standing_fonts = *g_menu_fonts;
+      *g_standing_plain = *g_plain_fonts;
+      const auto take = [](grace::view::Fonts& table, grace::tokens::TypeRole role, const grace::view::Face& face) {
+        table.by_role[static_cast<std::size_t>(role)] = &face;
+      };
+      bool all = true;
+      for (std::size_t k = 0; k < std::size(kStandingRoles); ++k) {
+        grace::view::Face& face = g_standing_faces[k];
+        face = grace::view::Face{};
+        make_menu_face(fonts, standing_fonts[k], face);
+        if (face.glyphs.empty()) {
+          all = false;
+          continue;
+        }
+        const grace::tokens::TypeRole role = kStandingRoles[k];
+        take(*g_standing_fonts, role, face);
+        if (role != grace::tokens::TypeRole::display_md) {
+          take(*g_standing_plain, role, face);
+        }
+        if (role == grace::tokens::TypeRole::ui) {
+          take(*g_standing_fonts, grace::tokens::TypeRole::ui_sm, face);  // the same file, a little smaller
+          take(*g_standing_plain, grace::tokens::TypeRole::ui_sm, face);
+        }
+        if (role == grace::tokens::TypeRole::tab) {
+          take(*g_standing_plain, grace::tokens::TypeRole::display_md, face);  // Plain text's title is Noto Sans SemiBold
+        }
+      }
+      g_standing_baked = true;
+      log_line(all ? "the letters of lists in the world were baked too, larger (D523)"
+                   : "the letters of lists in the world were baked larger where their files are there (D523)");
+    }
     g_menu_scale = whole ? menu_scale : 0.0f;
     if (!whole) {
       log_line("the menu's faces could not all be baked");
@@ -810,9 +892,12 @@ bool own_folder(std::wstring& out) noexcept {
   }
 }
 
-const grace::view::Fonts* menu_fonts(bool plain) noexcept {
+const grace::view::Fonts* menu_fonts(bool plain, bool standing) noexcept {
   if (g_generation.load(std::memory_order_acquire) == 0 || g_menu_scale <= 0.0f) {
     return nullptr;
+  }
+  if (standing && g_standing_baked) {
+    return plain ? g_standing_plain : g_standing_fonts;
   }
   return plain && g_plain_fonts != nullptr ? g_plain_fonts : g_menu_fonts;
 }

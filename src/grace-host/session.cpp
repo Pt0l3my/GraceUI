@@ -2,6 +2,7 @@
 // (host.h's abi1 functions). A mod's strings arrive here already copied and bounded; the rules are grace-abi's.
 #include "session.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include "display.h"
 #include "grace/abi/mod_log.h"
 #include "grace/abi/text.h"
+#include "grace/draw/places.h"
 #include "grace/host/host.h"
 #include "grace/input/keys.h"
 #include "hooks.h"
@@ -61,12 +63,32 @@ Stores& stores() {
 // The panel that holds input, and its holder's generation: one pair, written and read whole under a lock of mods'
 // threads (the present thread never reads it).
 constinit grace::abi::SpinLock g_input_panel_lock;
+struct InputPanel {
+  std::uint64_t panel = 0;
+  std::uint32_t generation = 0;
+  std::uint32_t none = 0;
+};
+constinit grace::draw::Newest<InputPanel> g_input_now;  // written under that lock, read by the present thread without
 constinit std::uint64_t g_input_panel = 0;
 constinit std::uint32_t g_input_generation = 0;
 
 }  // namespace
 
 grace::abi::Consumers& consumers() noexcept { return g_consumers; }
+bool anyone_uses(std::string_view cap) noexcept {
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; g_consumers.info(i, info); ++i) {
+    const std::string_view caps(info.caps);
+    for (std::size_t at = 0; at < caps.size();) {
+      const std::size_t end = std::min(caps.find(' ', at), caps.size());
+      if (caps.substr(at, end - at) == cap) {
+        return true;
+      }
+      at = end + 1;
+    }
+  }
+  return false;
+}
 grace::abi::Notices& notices() noexcept { return g_notices; }
 grace::abi::Panels& panels() noexcept { return stores().panels; }
 grace::abi::Registry& registry() noexcept { return stores().registry; }
@@ -246,6 +268,12 @@ void set_input_panel(std::uint32_t generation, std::uint64_t panel) noexcept {
   const grace::abi::SpinGuard guard(g_input_panel_lock);
   g_input_panel = panel;
   g_input_generation = generation;
+  g_input_now.store({panel, generation, 0});
+}
+
+std::uint64_t panel_of_holder(std::uint32_t generation) noexcept {
+  InputPanel now;
+  return g_input_now.load(now) && now.generation == generation ? now.panel : 0;
 }
 
 bool input_panel(std::uint32_t& generation, std::uint64_t& panel) noexcept {
@@ -330,6 +358,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_PICTURE_BYTES || name == GRACEUI_CAP_POINTER ||
          name == GRACEUI_CAP_OPEN_PAGE || name == GRACEUI_CAP_NOTICE_KEYS || name == GRACEUI_CAP_BROWSER_VIEW ||
          name == GRACEUI_CAP_PANEL_PICTURE || name == GRACEUI_CAP_FILES || name == GRACEUI_CAP_FACE_EDGES ||
+         name == GRACEUI_CAP_WORLD_PANELS || name == GRACEUI_CAP_LIST_PANELS || name == GRACEUI_CAP_HOTKEY_RELEASE ||
          name == GRACEUI_CAP_GLYPH_PAIRS;
 }
 

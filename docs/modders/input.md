@@ -196,7 +196,8 @@ modifiers, while no holder has input, is one press, which the mod takes through 
 `GRACEUI_EVENT_HOTKEY`, with `count`, its presses since its last event. The press, its repeats, characters and release
 never reach the game; a key bound with no modifier is never the game's while it is bound, through DirectInput as well.
 A press the game saw begin reaches the game to its release (D155). Hotkeys stand aside while any holder has input or a
-text field has focus (§5.2); a holder that takes the keyboard gets the key as any other (D155).
+text field has focus (§5.2); a holder that takes the keyboard gets the key as any other (D155). While a list GraceUI
+draws holds the keyboard ([A list GraceUI draws](world.md#a-list-graceui-draws)), its mod's own keys still come to it.
 
 `hello-debug-view` (`examples/hello-debug-view/hello_debug_view.cpp`) registers F11 through `graceui_sys.hpp` and
 toggles its view on each press:
@@ -257,6 +258,20 @@ When the player changes a hotkey's key or pad chord, a mod connected with ABI mi
 `GraceUiEvent.hotkey_by` (ABI 1.7, cap `hotkey-by`, D243) says what made the presses `count` counts:
 `GRACEUI_HOTKEY_BY_KEY`, `GRACEUI_HOTKEY_BY_CHORD`, or both when both did since the mod last polled. A GraceUI without
 the cap writes 0 there.
+
+### Letting go of a hotkey
+
+A mod built with ABI minor 27 or more is told when a hotkey of its own is let go: `GRACEUI_EVENT_HOTKEY_RELEASED` with its
+`hotkey_id` (cap `hotkey-release`, D521). It comes after the press it ends, whether its key or either button of its pad
+chord went up, and whoever has the input by then.
+
+- It says that nothing holds the hotkey down now. Let go and pressed again before the mod polled, a hotkey gives one
+  `GRACEUI_EVENT_HOTKEY` with both presses, and its release once the second has ended.
+- With modifiers, the key's own release ends it, not Ctrl's.
+- Alt+Tab ends every one: no release will come from another window.
+
+What shows at the press and goes at the release is there for as long as the player holds the key. A mod that toggles
+something at each press passes the event over.
 
 ### Pausing a hotkey
 

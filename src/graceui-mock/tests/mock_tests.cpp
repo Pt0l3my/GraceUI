@@ -1494,3 +1494,137 @@ TEST_CASE("browser_view and stop_serving (ABI 1.22): the state in the game, and 
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), browser_view));
   CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_BROWSER_VIEW, std::strlen(GRACEUI_CAP_BROWSER_VIEW)) == 0);
 }
+
+namespace {
+
+GraceUiPlace somewhere(std::uint64_t frame = 0) {
+  GraceUiPlace place{};
+  place.size = sizeof place;
+  place.frame = frame;
+  place.camera[2] = -4;
+  place.camera_right[0] = 1;
+  place.camera_up[1] = 1;
+  place.camera_forward[2] = 1;
+  place.fov_y = 0.84f;
+  place.world_up[1] = 1;
+  place.beside_height = 1.8f;
+  place.faces[2] = -2;
+  return place;
+}
+
+}  // namespace
+
+TEST_CASE("a panel that stands in the world: the newest frame's place, a bad one refused, lifted (ABI 1.27, D519)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  CHECK(GRACEUI_API1_COVERS(api, set_panel_place));
+  CHECK(api->has_cap(GRACEUI_CAP_WORLD_PANELS, std::strlen(GRACEUI_CAP_WORLD_PANELS)) == 1);
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const GraceUiConsumer them = connect("another").answer.consumer;
+  const std::uint64_t panel = make_panel(me);
+  GraceUiPlace now{};
+  CHECK(graceui_mock_panel_place(panel, &now) == 0);
+
+  GraceUiPlace place = somewhere(10);
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  REQUIRE(graceui_mock_panel_place(panel, &now) == 1);
+  CHECK(now.camera[2] == doctest::Approx(-4));
+  place.camera[2] = -5;
+  place.frame = 9;  // late
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  REQUIRE(graceui_mock_panel_place(panel, &now) == 1);
+  CHECK(now.camera[2] == doctest::Approx(-4));
+  place.frame = 11;
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  REQUIRE(graceui_mock_panel_place(panel, &now) == 1);
+  CHECK(now.camera[2] == doctest::Approx(-5));
+
+  const auto refused = [&](auto&& change) {
+    GraceUiPlace bad = somewhere();
+    change(bad);
+    CHECK(api->set_panel_place(me, panel, &bad) == GRACEUI_REFUSED);
+  };
+  refused([](GraceUiPlace& p) { p.size = 8; });
+  refused([](GraceUiPlace& p) { p.flags = 1; });
+  refused([](GraceUiPlace& p) { p.fov_y = 0; });
+  refused([](GraceUiPlace& p) { p.beside_height = 0; });
+  refused([](GraceUiPlace& p) { p.beside_radius = -1; });
+  refused([](GraceUiPlace& p) { p.camera_up[1] = 2; });
+  refused([](GraceUiPlace& p) { p.camera_right[0] = 0; p.camera_right[1] = 1; });
+  refused([](GraceUiPlace& p) { p.camera[0] = std::numeric_limits<float>::quiet_NaN(); });
+  CHECK(api->set_panel_place(them, panel, &place) == GRACEUI_REFUSED);
+
+  CHECK(api->set_panel_place(me, panel, nullptr) == GRACEUI_OK);
+  CHECK(graceui_mock_panel_place(panel, nullptr) == 0);
+  place = somewhere(1);  // its numbers begin anew
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  CHECK(graceui_mock_panel_place(panel, nullptr) == 1);
+
+  graceui_mock_reset();
+  graceui_mock_set_minor(26);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_panel_place));
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_WORLD_PANELS, std::strlen(GRACEUI_CAP_WORLD_PANELS)) == 0);
+}
+
+TEST_CASE("a list on a panel: kept as given, no list of the mod's beside it, what is chosen told (ABI 1.27, D520)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const std::uint64_t panel = make_panel(me);
+  const std::string_view wares = R"({"title":"Tinker","rows":[{"id":"kettle","label":"Copper kettle"}]})";
+  CHECK(graceui_mock_panel_list(panel) == nullptr);
+  CHECK(api->set_panel_list(me, panel, wares.data(), wares.size()) == GRACEUI_OK);
+  REQUIRE(graceui_mock_panel_list(panel) != nullptr);
+  CHECK(graceui_mock_panel_list(panel) == wares);
+  CHECK(api->set_panel_list(me, panel, "[]", 2) == GRACEUI_REFUSED);
+  CHECK(api->set_panel_list(me, panel, nullptr, 4) == GRACEUI_REFUSED);
+  CHECK(api->set_panel_list(me, panel + 1, wares.data(), wares.size()) == GRACEUI_REFUSED);
+
+  GraceUiDrawList empty{};
+  empty.size = sizeof empty;
+  empty.command_size = sizeof(GraceUiDrawCommand);
+  CHECK(api->submit(me, panel, &empty) == GRACEUI_REFUSED);
+  // Its size is GraceUI's, its place the mod's.
+  GraceUiPanelDesc bounds{};
+  REQUIRE(graceui_mock_panel_bounds(panel, &bounds) == 1);
+  bounds.x = 40;
+  bounds.width = 7;
+  CHECK(api->set_panel_bounds(me, panel, &bounds) == GRACEUI_OK);
+  REQUIRE(graceui_mock_panel_bounds(panel, &bounds) == 1);
+  CHECK(bounds.x == doctest::Approx(40));
+  CHECK(bounds.width == doctest::Approx(100));
+
+  CHECK(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "kettle") == 0);  // it holds no input
+  REQUIRE(api->show_panel(me, panel) == GRACEUI_OK);
+  REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "kettle") == 1);
+  REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_BACK, nullptr) == 1);
+  CHECK(poll(me, static_cast<std::uint32_t>(offsetof(GraceUiEvent, list_event))).event.kind == GRACEUI_EVENT_NONE);
+  CHECK(poll(me, sizeof(GraceUiEvent), 3).status == GRACEUI_FULL);
+  const Polled row = poll(me);
+  CHECK(row.event.kind == GRACEUI_EVENT_LIST);
+  CHECK(row.event.list_event == GRACEUI_LIST_ROW);
+  CHECK(row.event.panel_id == panel);
+  CHECK(row.frame == "kettle");
+  const Polled back = poll(me);
+  CHECK(back.event.list_event == GRACEUI_LIST_BACK);
+  CHECK(back.event.frame_length == 0);
+
+  CHECK(api->set_panel_list(me, panel, nullptr, 0) == GRACEUI_OK);  // the mod's to draw again
+  CHECK(graceui_mock_panel_list(panel) == nullptr);
+  CHECK(api->submit(me, panel, &empty) == GRACEUI_OK);
+}
+
+TEST_CASE("a hotkey's release comes to a mod of ABI 1.27, after its press (D521)") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  std::uint32_t hotkey = 0;
+  REQUIRE(register_hotkey(me, hotkey_desc(0x7A, "look"), &hotkey) == GRACEUI_OK);
+  CHECK(graceui_mock_push_hotkey(me, hotkey, 1) == 1);
+  CHECK(graceui_mock_release_hotkey(me, hotkey) == 1);
+  CHECK(graceui_mock_release_hotkey(me, hotkey + 1) == 0);
+  CHECK(poll(me).event.kind == GRACEUI_EVENT_HOTKEY);
+  const Polled up = poll(me);
+  CHECK(up.event.kind == GRACEUI_EVENT_HOTKEY_RELEASED);
+  CHECK(up.event.hotkey_id == hotkey);
+}

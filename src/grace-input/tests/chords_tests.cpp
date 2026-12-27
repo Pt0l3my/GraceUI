@@ -270,3 +270,67 @@ TEST_CASE("a chord reads as its two buttons, the anchor first (D206)") {
     CHECK(button_name(button).empty() == ((button & kChordButtons) == 0));
   }
 }
+
+TEST_CASE("a completed chord is let go with either of its buttons, or with its pad (D521)") {
+  for (const std::uint16_t left : {kUp, kView, std::uint16_t{0}}) {
+    Pads p;
+    std::uint32_t id = 0;
+    p.read(kUp, 0);
+    p.read(kUp | kView, 200);
+    CHECK(p.read(kUp | kView, 600).step == ChordStep::fired);
+    CHECK(p.presses() == 1);
+    p.read(kUp | kView | kA, 700);  // another button's press ends nothing
+    CHECK_FALSE(p.hotkeys.take_release(1, id));
+    p.read(left, 800);
+    REQUIRE(p.hotkeys.take_release(1, id));
+    CHECK(id == p.id);
+    p.read(0, 900);
+    CHECK_FALSE(p.hotkeys.take_release(1, id));
+  }
+  // While a holder has the pad, too: what the chord opened takes the input at once.
+  Pads p;
+  std::uint32_t id = 0;
+  p.read(kUp, 0);
+  p.read(kUp | kView, 200);
+  p.read(kUp | kView, 600);
+  CHECK(p.presses() == 1);
+  p.read(kUp | kView, 700, Aside::holder);
+  CHECK_FALSE(p.hotkeys.take_release(1, id));
+  p.read(kUp, 800, Aside::holder);
+  CHECK(p.hotkeys.take_release(1, id));
+  // And the pad pulled out.
+  Pads gone;
+  gone.read(kUp, 0);
+  gone.read(kUp | kView, 200);
+  gone.read(kUp | kView, 600);
+  CHECK(gone.presses() == 1);
+  gone.chords.disconnected(0, &gone.hotkeys);
+  CHECK(gone.hotkeys.take_release(1, id));
+}
+
+TEST_CASE("two chords held on one pad are each let go with their own buttons (D521)") {
+  constexpr std::uint16_t kLb = 0x0100;
+  constexpr std::uint16_t kX = 0x4000;
+  Pads p;
+  std::uint32_t second = 0;
+  Binding binding;
+  REQUIRE(p.hotkeys.add(1, "wave", kNoKey, 0, kX | (std::uint32_t{kLb} << 16), kF5, second, &binding) == Added::bound);
+  p.read(kUp, 0);
+  p.read(kUp | kView, 200);
+  CHECK(p.read(kUp | kView, 600).step == ChordStep::fired);
+  p.read(kUp | kView | kLb, 700);
+  p.read(kUp | kView | kLb | kX, 900);
+  CHECK(p.read(kUp | kView | kLb | kX, 1300).step == ChordStep::fired);
+  Press press;
+  while (p.hotkeys.take(1, press)) {
+  }
+  std::uint32_t id = 0;
+  CHECK_FALSE(p.hotkeys.take_release(1, id));
+  p.read(kLb | kX, 1400);
+  REQUIRE(p.hotkeys.take_release(1, id));
+  CHECK(id == p.id);
+  CHECK_FALSE(p.hotkeys.take_release(1, id));
+  p.read(0, 1500);
+  REQUIRE(p.hotkeys.take_release(1, id));
+  CHECK(id == second);
+}

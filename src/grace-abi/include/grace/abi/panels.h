@@ -86,7 +86,11 @@ class Panels {
   // it is shown and its holder stay; the present thread draws it there from its next frame, its list clipped to it.
   // With `window`, the host places a window's panel (its flags as given, and kPanelWindow); a mod's set_panel_bounds,
   // without it, never matches a window's flags.
-  PanelResult set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc, bool window = false) noexcept;
+  // With `keep_size`, its width and height stay as they are (a list's panel, whose size is GraceUI's, D520).
+  PanelResult set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc, bool window = false,
+                         bool keep_size = false) noexcept;
+  // Its width and height alone (GraceUI's, for the list it draws there), wherever its mod moves it meanwhile.
+  PanelResult set_size(GraceUiConsumer owner, std::uint64_t id, float width, float height) noexcept;
   // The panel's description and its slot, if `owner` made it.
   PanelResult find(GraceUiConsumer owner, std::uint64_t id, PanelDesc& desc, std::uint32_t& index) const noexcept;
   // Whether the panel is `owner`'s and shown, read under the lock that set_visible() and remove_owner() write under: a

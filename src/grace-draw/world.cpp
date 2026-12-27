@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: MIT
+// world.cpp: a panel standing in the world (world.h).
+#include "grace/draw/world.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+
+namespace grace::draw {
+namespace {
+
+constexpr float kNearest = 0.05f;    // in front of the camera, at the least
+constexpr float kFarthest = 1.0e6f;  // a place's numbers at most
+
+Vec3 operator+(const Vec3& a, const Vec3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Vec3 operator-(const Vec3& a, const Vec3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec3 operator*(const Vec3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+float dot(const Vec3& a, const Vec3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 cross(const Vec3& a, const Vec3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+float length(const Vec3& a) noexcept { return std::sqrt(dot(a, a)); }
+
+bool sane(const Vec3& a) noexcept {
+  return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z) && std::fabs(a.x) < kFarthest &&
+         std::fabs(a.y) < kFarthest && std::fabs(a.z) < kFarthest;
+}
+bool is_unit(const Vec3& a) noexcept { return sane(a) && std::fabs(dot(a, a) - 1) < 0.02f; }
+
+// `a` along the ground, of length 1; `otherwise` when it points straight up or down, or nowhere.
+Vec3 level(const Vec3& a, const Vec3& up, const Vec3& otherwise) noexcept {
+  const Vec3 flat = a - up * dot(a, up);
+  const float l = length(flat);
+  return l > 1.0e-3f ? flat * (1 / l) : otherwise;
+}
+
+// The screen on one side of the person: its middle, the way it faces, and the angle at which the camera sees it.
+struct Stance {
+  Vec3 middle;
+  Vec3 face;
+  float angle = 0;
+};
+
+Stance stance(const WorldPlace& p, const Vec3& to_faces, int side, float wide, float high) noexcept {
+  Stance s;
+  const Vec3 sideways = cross(p.world_up, to_faces) * static_cast<float>(side);
+  s.middle = p.beside + sideways * (std::max(kWorldGap, p.radius + kWorldClear) + wide / 2) + p.world_up * high;
+  s.face = level(p.faces - s.middle, p.world_up, to_faces);
+  // Off its face by the ground's way and from above alike: from high over it an upright screen is as thin as from its edge.
+  const Vec3 to_camera = p.camera - s.middle;
+  const float far = length(to_camera);
+  s.angle = far > 1.0e-3f ? std::acos(std::clamp(dot(s.face, to_camera) / far, -1.0f, 1.0f)) : 0.0f;
+  return s;
+}
+
+float faded(float angle) noexcept {
+  return std::clamp((kWorldGone - angle) / (kWorldGone - kWorldFull), 0.0f, 1.0f);
+}
+
+GraceUiDrawVert between(const GraceUiDrawVert& a, const GraceUiDrawVert& b, float t) noexcept {
+  GraceUiDrawVert v{};
+  v.x = a.x + (b.x - a.x) * t;
+  v.y = a.y + (b.y - a.y) * t;
+  v.u = a.u + (b.u - a.u) * t;
+  v.v = a.v + (b.v - a.v) * t;
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    const float ca = static_cast<float>((a.colour >> shift) & 0xFFu);
+    const float cb = static_cast<float>((b.colour >> shift) & 0xFFu);
+    v.colour |= static_cast<std::uint32_t>(std::clamp(ca + (cb - ca) * t + 0.5f, 0.0f, 255.0f)) << shift;
+  }
+  return v;
+}
+
+// The panel's plane as the display sees it, worked out once for a whole list: each point's place is then three sums and
+// one division.
+struct Lens {
+  explicit Lens(const WorldScreen& s) noexcept {
+    const Vec3 from = s.corner - s.seen.camera;
+    depth = {dot(from, s.seen.forward), dot(s.across, s.seen.forward), dot(s.down, s.seen.forward)};
+    right = {dot(from, s.seen.right) * s.lens, dot(s.across, s.seen.right) * s.lens, dot(s.down, s.seen.right) * s.lens};
+    up = {dot(from, s.seen.up) * s.lens, dot(s.across, s.seen.up) * s.lens, dot(s.down, s.seen.up) * s.lens};
+    middle_x = s.middle_x;
+    middle_y = s.middle_y;
+  }
+  static float at(const Vec3& v, float x, float y) noexcept { return v.x + v.y * x + v.z * y; }
+  bool place(float x, float y, float& display_x, float& display_y) const noexcept {
+    const float d = at(depth, x, y);
+    if (!(d >= kNearest)) {
+      return false;
+    }
+    const float per = 1 / d;
+    display_x = middle_x + at(right, x, y) * per;
+    display_y = middle_y - at(up, x, y) * per;
+    return true;
+  }
+  Vec3 depth;  // each: at the panel's top left, and more for one of its pixels to the right, and downwards
+  Vec3 right;
+  Vec3 up;
+  float middle_x = 0;
+  float middle_y = 0;
+};
+
+// A triangle cut at four edges has seven corners at the most.
+struct Polygon {
+  std::array<GraceUiDrawVert, 8> at{};
+  std::size_t count = 0;
+};
+
+// What of `in` lies on the kept side of one edge: `along` picks x or y, `keep` 1 for the greater side of `edge`.
+Polygon cut(const Polygon& in, bool along_x, float edge, float keep) noexcept {
+  Polygon out;
+  for (std::size_t i = 0; i < in.count; ++i) {
+    const GraceUiDrawVert& a = in.at[i];
+    const GraceUiDrawVert& b = in.at[(i + 1) % in.count];
+    const float da = ((along_x ? a.x : a.y) - edge) * keep;
+    const float db = ((along_x ? b.x : b.y) - edge) * keep;
+    if (da >= 0 && out.count < out.at.size()) {
+      out.at[out.count++] = a;
+    }
+    if ((da >= 0) != (db >= 0) && out.count < out.at.size()) {
+      out.at[out.count++] = between(a, b, da / (da - db));
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+bool valid_place(const WorldPlace& p) noexcept {
+  return sane(p.camera) && sane(p.beside) && sane(p.faces) && is_unit(p.right) && is_unit(p.up) && is_unit(p.forward) &&
+         is_unit(p.world_up) && std::fabs(dot(p.right, p.up)) < 0.02f && std::fabs(dot(p.right, p.forward)) < 0.02f &&
+         std::fabs(dot(p.up, p.forward)) < 0.02f && p.fov_y > 0.05f && p.fov_y < 3.0f && p.height > 0.05f &&
+         p.height < 100 && p.radius >= 0 && p.radius < 100 && (p.aspect == 0 || (p.aspect > 0.2f && p.aspect < 10));  // not a number is never within
+}
+
+WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
+                  float seconds, WorldState& state) noexcept {
+  WorldScreen screen;
+  if (state.side != 0 && length(place.beside - state.beside) > kWorldAnother) {
+    state = WorldState{};  // beside another: it fades in there, on the better side, and never slides across
+  }
+  state.beside = place.beside;
+  const float step = std::clamp(seconds, 0.0f, 0.25f) / kWorldFade;
+  const float picture = place.aspect > 0 ? std::min(display_height, display_width / place.aspect) : display_height;
+  screen.seen = place;
+  screen.lens = picture / 2 / std::tan(place.fov_y / 2);
+  screen.width = width;
+  screen.height = height;
+  screen.middle_x = display_width / 2;
+  screen.middle_y = display_height / 2;
+  const float head = std::min(place.height * kWorldAtHead, kWorldHighest);
+  const float away = dot(place.beside + place.world_up * head - place.camera, place.forward);
+  if (away < kNearest || width < 1 || height < 1) {
+    state.shown = std::max(0.0f, state.shown - step);  // the person is behind the camera
+    return screen;
+  }
+  // One of the panel's pixels is one of the display's at the person's distance.
+  const float metres = std::min(away / screen.lens, kWorldTallest / height);
+  const float wide = width * metres;
+  const float tall = height * metres;
+  const float high = std::max(head, tall / 2 + kWorldGround);
+  const Vec3 to_faces = level(place.faces - place.beside, place.world_up,
+                              level(place.camera - place.beside, place.world_up, place.right));
+  const Stance sides[2] = {stance(place, to_faces, 1, wide, high), stance(place, to_faces, -1, wide, high)};
+  // How well the camera sees each side: the angle, and much worse when its middle lies off the picture.
+  float worth[2];
+  for (int k = 0; k < 2; ++k) {
+    const Vec3 d = sides[k].middle - place.camera;
+    const float depth = dot(d, place.forward);
+    const bool off = depth < kNearest || std::fabs(dot(d, place.right)) * screen.lens > depth * display_width / 2 ||
+                     std::fabs(dot(d, place.up)) * screen.lens > depth * display_height / 2;
+    worth[k] = sides[k].angle + (off ? 1.0f : 0.0f);
+  }
+  if (state.side == 0) {
+    state.side = worth[1] < worth[0] ? -1 : 1;
+  }
+  const std::size_t mine = state.side > 0 ? 0 : 1;
+  if (worth[1 - mine] + kWorldBetter < worth[mine]) {
+    state.better += std::clamp(seconds, 0.0f, 0.25f);
+    // At once while nothing of it shows; else through a fade, once the other has been better for a while.
+    state.leaving = state.leaving || state.better >= kWorldBetterFor || faded(sides[mine].angle) <= 0;
+  } else {
+    state.better = 0;
+    state.leaving = false;
+  }
+  if (state.leaving) {
+    state.shown = std::max(0.0f, state.shown - step);
+    if (state.shown <= 0) {
+      state.side = -state.side;
+      state.leaving = false;
+      state.better = 0;
+    }
+  } else {
+    state.shown = std::min(1.0f, state.shown + step);
+  }
+  const Stance& now = sides[state.side > 0 ? 0 : 1];
+  screen.angle = now.angle;
+  screen.alpha = state.shown * faded(now.angle);
+  // Its right, as whoever stands before it and looks at it has it. The camera's own three say which way round this
+  // world's axes go.
+  const float hand = dot(cross(place.up, place.forward), place.right) < 0 ? -1.0f : 1.0f;
+  const Vec3 across = cross(place.world_up, now.face) * -hand;
+  screen.across = across * metres;
+  screen.down = place.world_up * -metres;
+  screen.corner = now.middle - across * (wide / 2) + place.world_up * (tall / 2);
+  screen.visible = screen.alpha > 0.004f;
+  float left = 1.0e9f;
+  float top = 1.0e9f;
+  float right = -1.0e9f;
+  float bottom = -1.0e9f;
+  for (const float x : {0.0f, width}) {
+    for (const float y : {0.0f, height}) {
+      float dx = 0;
+      float dy = 0;
+      screen.visible = screen.visible && to_display(screen, x, y, dx, dy);
+      left = std::min(left, dx);
+      right = std::max(right, dx);
+      top = std::min(top, dy);
+      bottom = std::max(bottom, dy);
+    }
+  }
+  // Something of it is on the display, or there is nothing to see and nothing to choose from.
+  screen.visible = screen.visible && std::min(right, display_width) - std::max(left, 0.0f) >= kWorldSliver &&
+                   std::min(bottom, display_height) - std::max(top, 0.0f) >= kWorldSliver;
+  return screen;
+}
+
+bool to_display(const WorldScreen& s, float x, float y, float& display_x, float& display_y) noexcept {
+  return Lens(s).place(x, y, display_x, display_y);
+}
+
+bool from_display(const WorldScreen& s, float display_x, float display_y, float& x, float& y) noexcept {
+  if (s.lens <= 0) {
+    return false;
+  }
+  const Vec3 ray = s.seen.forward + s.seen.right * ((display_x - s.middle_x) / s.lens) +
+                   s.seen.up * ((s.middle_y - display_y) / s.lens);
+  const Vec3 normal = cross(s.across, s.down);
+  const float towards = dot(ray, normal);
+  if (std::fabs(towards) < 1.0e-12f) {
+    return false;
+  }
+  const float t = dot(s.corner - s.seen.camera, normal) / towards;
+  if (!(t > 0)) {
+    return false;
+  }
+  const Vec3 on = s.seen.camera + ray * t - s.corner;
+  x = dot(on, s.across) / dot(s.across, s.across);
+  y = dot(on, s.down) / dot(s.down, s.down);
+  return std::isfinite(x) && std::isfinite(y);
+}
+
+bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float display_width, float display_height,
+                abi::DrawListData& out) noexcept {
+  out.vertices.clear();
+  out.indices.clear();
+  out.commands.clear();
+  out.atlas_generation = flat.atlas_generation;
+  const auto give_up = [&] {
+    out.vertices.clear();
+    out.indices.clear();
+    out.commands.clear();
+    return false;
+  };
+  const Lens lens(screen);
+  const auto place_one = [&](GraceUiDrawVert v) {
+    if (!lens.place(v.x, v.y, v.x, v.y)) {
+      return false;
+    }
+    const std::uint32_t alpha = v.colour >> 24;
+    const auto faded_to = static_cast<std::uint32_t>(static_cast<float>(alpha) * screen.alpha + 0.5f);
+    v.colour = (v.colour & 0x00FFFFFFu) | (std::min(faded_to, 255u) << 24);
+    out.vertices.push_back(v);  // within the room checked before each call
+    return true;
+  };
+  for (const GraceUiDrawCommand& command : flat.commands) {
+    if (command.index_count == 0) {
+      continue;
+    }
+    if (out.commands.size() == out.commands.capacity() ||
+        out.vertices.capacity() - out.vertices.size() < command.vertex_count) {
+      return give_up();
+    }
+    const float clip_x0 = std::max(command.clip_x0, 0.0f);
+    const float clip_y0 = std::max(command.clip_y0, 0.0f);
+    const float clip_x1 = std::min(command.clip_x1, screen.width);  // a panel made smaller cuts its older list
+    const float clip_y1 = std::min(command.clip_y1, screen.height);
+    GraceUiDrawCommand placed = command;
+    placed.clip_x0 = 0;
+    placed.clip_y0 = 0;
+    placed.clip_x1 = display_width;
+    placed.clip_y1 = display_height;
+    placed.vertex_offset = static_cast<std::uint32_t>(out.vertices.size());
+    placed.index_offset = static_cast<std::uint32_t>(out.indices.size());
+    // Its vertices as they are, for the triangles that lie within its clip; a cut one's corners come after them.
+    for (std::uint32_t i = 0; i < command.vertex_count; ++i) {
+      if (!place_one(flat.vertices[std::size_t{command.vertex_offset} + i])) {
+        // Beyond the camera's near side: only a point far outside the panel can be, and its triangles are cut below.
+        out.vertices.push_back(GraceUiDrawVert{});
+      }
+    }
+    for (std::uint32_t i = 0; i + 2 < command.index_count; i += 3) {
+      Polygon shape;
+      shape.count = 3;
+      bool inside = true;
+      std::uint16_t corners[3];
+      for (std::size_t k = 0; k < 3; ++k) {
+        corners[k] = flat.indices[std::size_t{command.index_offset} + i + k];
+        shape.at[k] = flat.vertices[std::size_t{command.vertex_offset} + corners[k]];
+        inside = inside && shape.at[k].x >= clip_x0 && shape.at[k].x <= clip_x1 && shape.at[k].y >= clip_y0 &&
+                 shape.at[k].y <= clip_y1;  // never for a corner that is no number
+      }
+      if (out.indices.capacity() - out.indices.size() < 18) {
+        return give_up();
+      }
+      if (inside) {
+        for (const std::uint16_t corner : corners) {
+          out.indices.push_back(corner);
+        }
+        continue;
+      }
+      if (std::any_of(shape.at.begin(), shape.at.begin() + 3,
+                      [](const GraceUiDrawVert& v) { return !std::isfinite(v.x) || !std::isfinite(v.y); })) {
+        continue;
+      }
+      shape = cut(shape, true, clip_x0, 1);
+      shape = cut(shape, true, clip_x1, -1);
+      shape = cut(shape, false, clip_y0, 1);
+      shape = cut(shape, false, clip_y1, -1);
+      if (shape.count < 3) {
+        continue;  // nothing of it is within the clip
+      }
+      const std::size_t first = out.vertices.size() - placed.vertex_offset;
+      if (out.vertices.capacity() - out.vertices.size() < shape.count ||
+          first + shape.count > abi::kCommandVerticesMax) {
+        return give_up();
+      }
+      for (std::size_t k = 0; k < shape.count; ++k) {
+        if (!place_one(shape.at[k])) {
+          return give_up();
+        }
+      }
+      for (std::size_t k = 1; k + 1 < shape.count; ++k) {
+        out.indices.push_back(static_cast<std::uint16_t>(first));
+        out.indices.push_back(static_cast<std::uint16_t>(first + k));
+        out.indices.push_back(static_cast<std::uint16_t>(first + k + 1));
+      }
+    }
+    placed.vertex_count = static_cast<std::uint32_t>(out.vertices.size()) - placed.vertex_offset;
+    placed.index_count = static_cast<std::uint32_t>(out.indices.size()) - placed.index_offset;
+    if (placed.index_count > 0) {
+      out.commands.push_back(placed);
+    }
+  }
+  return true;
+}
+
+}  // namespace grace::draw

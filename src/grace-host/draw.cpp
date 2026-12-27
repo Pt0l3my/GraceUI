@@ -60,6 +60,7 @@
 #include "grace/abi/registry.h"
 #include "grace/draw/pointer.h"
 #include "grace/draw/tessellate.h"
+#include "grace/draw/world.h"
 #include "grace/tokens.h"
 #include "grace/view/display.h"
 #include "grace/view/hdr.h"
@@ -75,6 +76,7 @@
 #include "log.h"
 #include "menu.h"
 #include "session.h"
+#include "standing.h"
 
 #if defined(GRACEUI_TEST_EXPORTS)
 #include "graceui_test.h"
@@ -1211,9 +1213,12 @@ bool bake_atlas() {
   const float content = display::content_scale(g.height);  // the mods' scaled faces' (D180)
   const bool plain_wanted = scale > 0.0f && menu::bake_plain();  // Plain text's faces too, when it is on (§3.4, D267)
   bool plain = plain_wanted;
+  // A list that stands in the world has its letters once more, larger, if a mod says it uses such panels (D523).
+  bool standing = scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) &&
+                  session::anyone_uses(GRACEUI_CAP_LIST_PANELS);
   for (;;) {
     try {
-      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain);
+      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing);
       break;
     } catch (const ImGuiAssertion& failed) {
       log_line("the shared atlas could not be baked with %u of the mods' faces%s (a Dear ImGui assertion at line %d: "
@@ -1225,6 +1230,11 @@ bool bake_atlas() {
       }
       abandon_context();
       make_context();
+      if (standing) {
+        standing = false;  // the first to go: a list in the world is then drawn in the menu's own letters
+        log_line("the larger letters for lists in the world were left out, the atlas being full (D523)");
+        continue;
+      }
       if (plain) {
         plain = false;  // Plain text's own faces go first: the nearest sans bakes serve it, scaled (D267)
         continue;
@@ -1725,6 +1735,13 @@ void draw_test_panel() {
 
 // The lists of one frame, by layer: hud, panel, modal.
 struct PanelLayers {
+  // The panels that stand in the world (D519), the farther first: beneath everything that lies on the display.
+  struct Standing {
+    ImDrawList* list;
+    float away;
+  };
+  Standing world[grace::abi::kMaxPanels];
+  int world_count;
   ImDrawList* lists[3][grace::abi::kMaxPanels];
   int counts[3];
   // The desktop's (G46), drawn after the menu: each open window's frame, then its content, back to front; and the
@@ -1977,33 +1994,65 @@ void end_present_frame() noexcept {
   }
 }
 
-// A panel's list for this frame, lent to its ImDrawList where `rect` places it and clipped to it and the display: its
-// on_present callback's, or the newest its mod submitted. Null if nothing of it is to be drawn.
+// A panel's list for this frame, its points moved where `rect` places it: its on_present callback's, or the newest its
+// mod submitted. Null if there is none.
+grace::abi::DrawListData* panel_data(std::uint32_t i, const grace::abi::PanelView& view,
+                                     const grace::abi::Rect& rect) noexcept {
+  grace::abi::PresentHook* hook = session::present().hook(i, view.id);
+  if (hook != nullptr && run_hook(*hook, view, rect)) {
+    return &hook->list;  // this frame's list, the callback's
+  }
+  grace::abi::DrawListData& data = session::panels().lists(i).read();
+  if (data.serial == 0 || data.panel_generation != static_cast<std::uint32_t>(view.id >> 8) || data.commands.empty()) {
+    return nullptr;  // nothing published yet, or a list of the slot's earlier panel
+  }
+  if (data.placed_x != rect.x0 || data.placed_y != rect.y0) {
+    // Moved where the panel lies, once: the list stays this thread's until a newer one comes.
+    const float dx = rect.x0 - data.placed_x;
+    const float dy = rect.y0 - data.placed_y;
+    for (GraceUiDrawVert& vertex : data.vertices) {
+      vertex.x += dx;
+      vertex.y += dy;
+    }
+    data.placed_x = rect.x0;
+    data.placed_y = rect.y0;
+  }
+  return &data;
+}
+
+// The panel in slot `i` as it stands in the world in this frame (D519): its list in its own pixels, seen through its
+// mod's camera, lent. Null if nothing of it is to be drawn; `away` is how deep in the picture the person is.
+ImDrawList* standing_list(std::uint32_t i, const grace::abi::PanelView& view, float& away) noexcept {
+  const float display_width = static_cast<float>(g.width);
+  const float display_height = static_cast<float>(g.height);
+  grace::draw::WorldScreen screen;
+  if (!standing::stand(i, view, display_width, display_height, g_present_delta, screen)) {
+    return nullptr;
+  }
+  const grace::abi::DrawListData* flat =
+      panel_data(i, view, grace::abi::Rect{0.0f, 0.0f, view.desc.width, view.desc.height});
+  if (flat == nullptr) {
+    return nullptr;
+  }
+  grace::abi::DrawListData* data = standing::on_screen(i, *flat, screen, display_width, display_height);
+  if (data == nullptr ||
+      !lend(g_panel_lists[i], *data, 0.0f, 0.0f, ImVec4(0.0f, 0.0f, display_width, display_height))) {
+    return nullptr;
+  }
+  const grace::draw::WorldPlace& seen = screen.seen;
+  away = (seen.beside.x - seen.camera.x) * seen.forward.x + (seen.beside.y - seen.camera.y) * seen.forward.y +
+         (seen.beside.z - seen.camera.z) * seen.forward.z;
+  return g_panel_lists[i];
+}
+
+// A panel's list for this frame, lent to its ImDrawList where `rect` places it and clipped to it and the display. Null
+// if nothing of it is to be drawn.
 ImDrawList* panel_list(std::uint32_t i, const grace::abi::PanelView& view, const grace::abi::Rect& rect) noexcept {
   const float display_width = static_cast<float>(g.width);
   const float display_height = static_cast<float>(g.height);
-  grace::abi::PresentHook* hook = session::present().hook(i, view.id);
-  grace::abi::DrawListData* drawn = nullptr;
-  if (hook != nullptr && run_hook(*hook, view, rect)) {
-    drawn = &hook->list;  // this frame's list, the callback's
-  } else {
-    grace::abi::DrawListData& data = session::panels().lists(i).read();
-    if (data.serial == 0 || data.panel_generation != static_cast<std::uint32_t>(view.id >> 8) ||
-        data.commands.empty()) {
-      return nullptr;  // nothing published yet, or a list of the slot's earlier panel
-    }
-    if (data.placed_x != rect.x0 || data.placed_y != rect.y0) {
-      // Moved where the panel lies, once: the list stays this thread's until a newer one comes.
-      const float dx = rect.x0 - data.placed_x;
-      const float dy = rect.y0 - data.placed_y;
-      for (GraceUiDrawVert& vertex : data.vertices) {
-        vertex.x += dx;
-        vertex.y += dy;
-      }
-      data.placed_x = rect.x0;
-      data.placed_y = rect.y0;
-    }
-    drawn = &data;
+  grace::abi::DrawListData* drawn = panel_data(i, view, rect);
+  if (drawn == nullptr) {
+    return nullptr;
   }
   ImDrawList* list = g_panel_lists[i];
   if (!lend(list, *drawn, rect.x0, rect.y0,
@@ -2032,6 +2081,7 @@ ImDrawList* chrome_list(std::uint32_t index, std::uint32_t generation) noexcept 
 void gather_panels(PanelLayers& layers) noexcept {
   layers.counts[0] = layers.counts[1] = layers.counts[2] = 0;
   layers.window_count = 0;
+  layers.world_count = 0;
   layers.area = nullptr;
   if (session::notice_only() || g_panel_lists[0] == nullptr) {
     return;
@@ -2056,12 +2106,24 @@ void gather_panels(PanelLayers& layers) noexcept {
       window_seen[i] = true;
       continue;
     }
+    if (standing::stands(i, view.id)) {
+      float away = 0.0f;
+      if (ImDrawList* list = standing_list(i, view, away); list != nullptr) {
+        int at = layers.world_count++;
+        for (; at > 0 && layers.world[at - 1].away < away; --at) {
+          layers.world[at] = layers.world[at - 1];
+        }
+        layers.world[at] = {list, away};
+      }
+      continue;
+    }
     if (ImDrawList* list = panel_list(i, view, grace::abi::place(view.desc, display_width, display_height));
         list != nullptr) {
       const int layer = layer_index(view.desc.layer);
       layers.lists[layer][layers.counts[layer]++] = list;
     }
   }
+  standing::watch_holder();
   // The desktop (G46): while the menu its snapshot is for is drawn, each open window's frame and content, back to front,
   // at the place GraceUI's thread gave it; and the windowed area's frame. Back from an Alt+Tab, the menu's last list
   // stays until its new holder's is there (G49), and its windows with it.
@@ -2190,7 +2252,7 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   ImGui::Render();
   const ImDrawData* own = ImGui::GetDrawData();
 
-  // The layers (D76): the mods' hud, then panel, then GraceUI's own drawing (the menu's layer), then the mods' modal,
+  // The layers (D76): the panels that stand in the world (D519), then the mods' hud, then panel, then GraceUI's own drawing (the menu's layer), then the mods' modal,
   // then the notices (and Dear ImGui's cursor for a holder). Within a layer, panels in the order of their slots.
   PanelLayers layers;
   gather_panels(layers);
@@ -2200,6 +2262,9 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   g_frame->DisplaySize = io.DisplaySize;
   g_frame->FramebufferScale = ImVec2(1.0f, 1.0f);
   g_frame->OwnerViewport = own->OwnerViewport;
+  for (int i = 0; i < layers.world_count; ++i) {
+    add_list(layers.world[i].list);
+  }
   for (int layer = 0; layer < 2; ++layer) {
     for (int i = 0; i < layers.counts[layer]; ++i) {
       add_list(layers.lists[layer][i]);
@@ -2253,7 +2318,7 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
   if (foreground_drawn) {
     add_list(foreground);
   }
-  if (layers.counts[0] + layers.counts[1] + layers.counts[2] + layers.window_count > 0) {
+  if (layers.world_count + layers.counts[0] + layers.counts[1] + layers.counts[2] + layers.window_count > 0) {
     state::panel_frames.fetch_add(1, std::memory_order_relaxed);
     frame_times::drew_panels.store(true, std::memory_order_relaxed);  // D340, D487
   }

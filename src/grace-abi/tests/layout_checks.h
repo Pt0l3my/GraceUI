@@ -193,9 +193,10 @@ GU_AT(GraceUiHotkeyDesc, name_length, 40);
 GU_AT(GraceUiHotkeyDesc, opens, 48);
 GU_AT(GraceUiHotkeyDesc, opens_length, 56);
 
-GU_SIZE(GraceUiEvent, 232); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
+GU_SIZE(GraceUiEvent, 240); /* 48 in GraceUI 0.2 (ABI 1.0); a holder's fields in 1.1 (D176); the display's in 1.2; a
                                file in 1.6 (D226); Plain text in 1.9 (D268); a window's in 1.16 (G46); a capture's
-                               end in 1.17 (D369); a bytes capture's length in 1.18 (D373) */
+                               end in 1.17 (D369); a bytes capture's length in 1.18 (D373); how a picture went in 1.23
+                               (D434); a list's in 1.27 (D520) */
 GU_AT(GraceUiEvent, size, 0);
 GU_AT(GraceUiEvent, kind, 4);
 GU_AT(GraceUiEvent, hotkey_id, 8);
@@ -244,6 +245,8 @@ GU_AT(GraceUiEvent, reserved117, 212);
 GU_AT(GraceUiEvent, picture_bytes, 216);
 GU_AT(GraceUiEvent, picture_status, 224);
 GU_AT(GraceUiEvent, reserved123, 228);
+GU_AT(GraceUiEvent, list_event, 232);
+GU_AT(GraceUiEvent, reserved127, 236);
 
 GU_SIZE(GraceUiSpaceDesc, 64);
 GU_AT(GraceUiSpaceDesc, size, 0);
@@ -262,13 +265,13 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 336); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 352); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
                                (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
                                open_window in 1.16 (G46); capture and forget_pictures in 1.17 (D369); take_capture in
                                1.18 (D373); set_input_wants and set_pointer_shape in 1.19 (D374); open_page in 1.20
                                (D375); browser_view and stop_serving in 1.22 (D408); show_picture in 1.23 (D434);
-                               answer_file in 1.24 (D464) */
+                               answer_file in 1.24 (D464); set_panel_place and set_panel_list in 1.27 (G54) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -313,6 +316,25 @@ GU_AT(GraceUiApi1, browser_view, 304);
 GU_AT(GraceUiApi1, stop_serving, 312);
 GU_AT(GraceUiApi1, show_picture, 320);
 GU_AT(GraceUiApi1, answer_file, 328);
+GU_AT(GraceUiApi1, set_panel_place, 336);
+GU_AT(GraceUiApi1, set_panel_list, 344);
+
+GU_SIZE(GraceUiPlace, 120); /* ABI 1.27 (D519) */
+GU_AT(GraceUiPlace, size, 0);
+GU_AT(GraceUiPlace, flags, 4);
+GU_AT(GraceUiPlace, frame, 8);
+GU_AT(GraceUiPlace, camera, 16);
+GU_AT(GraceUiPlace, camera_right, 28);
+GU_AT(GraceUiPlace, camera_up, 40);
+GU_AT(GraceUiPlace, camera_forward, 52);
+GU_AT(GraceUiPlace, fov_y, 64);
+GU_AT(GraceUiPlace, aspect, 68);
+GU_AT(GraceUiPlace, world_up, 72);
+GU_AT(GraceUiPlace, beside, 84);
+GU_AT(GraceUiPlace, beside_height, 96);
+GU_AT(GraceUiPlace, beside_radius, 100);
+GU_AT(GraceUiPlace, faces, 104);
+GU_AT(GraceUiPlace, reserved, 116);
 
 GU_SIZE(GraceUiFile, 40);
 GU_AT(GraceUiFile, size, 0);
@@ -416,8 +438,9 @@ GU_AT(GraceUiPresentHook, user, 24);
  * stop_serving, the 36th and 37th, a process that serves alone, and its end as a reason to be inactive (D408); 1.23
  * show_picture, the 38th, with a capture's flag and the event that says how it went (D434); 1.24 answer_file, the
  * 39th (D464); 1.25 a face's soft edges, a flag and an id with its cap and no new slot (D491); 1.26 a glyph
- * table's pairs, with their cap and no new slot (D493). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 26u, "ABI 1.26");
+ * table's pairs, with their cap and no new slot (D493); 1.27 set_panel_place and set_panel_list, the 40th and 41st, a
+ * list's event and a hotkey's release (G54). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 27u, "ABI 1.27");
 GU_ASSERT(GRACEUI_FACE_SCALED == 1u && GRACEUI_FACE_EDGE == 2u && GRACEUI_FACE_EDGES_OF(16u) == 0x80000010u &&
               GRACEUI_FACE_EDGES_OF(GRACEUI_FACE_EDGES_OF(16u)) == 0x80000010u,
           "a face's flags, and its edges' id (D180, D491)");

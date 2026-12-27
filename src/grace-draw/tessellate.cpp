@@ -242,7 +242,7 @@ void quad(Writer& w, float x0, float y0, float x1, float y1, std::uint32_t colou
 }  // namespace
 
 Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, const Atlas& atlas,
-                 abi::DrawListData& out, float offset_x, float offset_y) {
+                 abi::DrawListData& out, float offset_x, float offset_y, bool askew) {
   out.vertices.clear();
   out.indices.clear();
   out.commands.clear();
@@ -317,7 +317,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
     const Rect& r = item.rect;
     switch (item.shape) {
       case Shape::fill: {
-        if (item.radius < 0.5f) {
+        if (item.radius < 0.5f && !askew) {
           quad(w, r.x, r.y, r.right(), r.bottom(), colour, clip);
         } else {
           const int count = outline(r, item.radius, points);
@@ -335,7 +335,12 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         const float x0 = std::round(r.x);
         const float y0 = std::floor(r.y);
         const float h = std::max(1.0f, std::round(r.h));
-        quad(w, x0, y0, std::round(r.right()), y0 + h, colour, clip);
+        if (askew) {
+          const int count = outline(Rect{x0, y0, std::round(r.right()) - x0, h}, 0, points);
+          fill_convex(w, points, count, colour, clip);
+        } else {
+          quad(w, x0, y0, std::round(r.right()), y0 + h, colour, clip);
+        }
         break;
       }
       case Shape::circle: {

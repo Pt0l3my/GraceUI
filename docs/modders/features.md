@@ -106,6 +106,9 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.24 | 0.2.171 | D464 | `files` | `answer_file`: a file with a command's answer, for the browser to save ([A file for the browser](protocol.md#a-file-for-the-browser-139)) |
 | 1.25 | 0.2.181 | D491 | `face-edges` | `GRACEUI_FACE_EDGE`: a face's soft edges, for words over the game ([Words over the game](panels.md#words-over-the-game-125)) |
 | 1.26 | 0.2.182 | D493 | `glyph-pairs` | A glyph table's `pairs`: the room between characters that would run into each other, and the joined fi and fl ([Letters that reach into each other](panels.md#letters-that-reach-into-each-other-126)) |
+| 1.27 | 0.2.194 | D519 | `world-panels` | `set_panel_place`: a panel that stands in the game's world, beside a person and facing the player's character ([A panel in the world](world.md)) |
+| 1.27 | 0.2.194 | D520 | `list-panels` | `set_panel_list` and `GRACEUI_EVENT_LIST`: a title, tabs and rows that GraceUI draws on a mod's panel and takes the keys, the pad and the mouse for ([A list GraceUI draws](world.md#a-list-graceui-draws)) |
+| 1.27 | 0.2.194 | D521 | `hotkey-release` | `GRACEUI_EVENT_HOTKEY_RELEASED`: a hotkey let go, for what shows while a key is held ([Input](input.md#letting-go-of-a-hotkey)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

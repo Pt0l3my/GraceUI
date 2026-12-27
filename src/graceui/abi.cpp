@@ -338,6 +338,25 @@ GRACEUI_API uint32_t GraceUI_Test_GetWindow(uint64_t panel, float* out) {
   }
 }
 
+GRACEUI_API uint32_t GraceUI_Test_GetStanding(uint64_t panel, GraceUiTestStanding* out) {
+  try {
+    return fill_sized(out, sizeof(GraceUiTestStanding), [panel](GraceUiTestStanding& full) {
+      grace::host::test_fill_standing(panel, full);
+      return true;
+    });
+  } catch (...) {
+    return 0;
+  }
+}
+
+GRACEUI_API uint32_t GraceUI_Test_GetListBox(uint64_t panel, const char* id, float* out) {
+  try {
+    return grace::host::test_list_box(panel, id, out);
+  } catch (...) {
+    return 0;
+  }
+}
+
 GRACEUI_API uint32_t GraceUI_Test_GetMenuBounds(const char* name, float* out) {
   try {
     return grace::host::test_menu_bounds(name, out);

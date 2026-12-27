@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// trail.cpp: when a panel that stands in the world is seen (trail.h).
+#include "grace/draw/trail.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace grace::draw {
+namespace {
+
+float dot(const Vec3& a, const Vec3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 less(const Vec3& a, const Vec3& b, float s) noexcept { return {a.x - b.x * s, a.y - b.y * s, a.z - b.z * s}; }
+float mix(float a, float b, float t) noexcept { return a + (b - a) * t; }
+Vec3 mix(const Vec3& a, const Vec3& b, float t) noexcept { return {mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t)}; }
+Vec3 unit(const Vec3& a, const Vec3& otherwise) noexcept {
+  const float l = std::sqrt(dot(a, a));
+  return l > 1.0e-3f ? Vec3{a.x / l, a.y / l, a.z / l} : otherwise;
+}
+bool far(const Vec3& a, const Vec3& b) noexcept {
+  const Vec3 d = less(a, b, 1);
+  return !(dot(d, d) <= kTrailCutMove * kTrailCutMove);
+}
+
+}  // namespace
+
+WorldPlace between(const WorldPlace& a, const WorldPlace& b, float t) noexcept {
+  WorldPlace p = b;
+  p.camera = mix(a.camera, b.camera, t);
+  p.forward = unit(mix(a.forward, b.forward, t), b.forward);
+  const Vec3 right = mix(a.right, b.right, t);
+  p.right = unit(less(right, p.forward, dot(right, p.forward)), b.right);
+  const Vec3 up = mix(a.up, b.up, t);
+  const Vec3 level = less(up, p.forward, dot(up, p.forward));
+  p.up = unit(less(level, p.right, dot(level, p.right)), b.up);
+  p.fov_y = mix(a.fov_y, b.fov_y, t);
+  p.beside = mix(a.beside, b.beside, t);
+  p.height = mix(a.height, b.height, t);
+  p.radius = mix(a.radius, b.radius, t);
+  p.faces = mix(a.faces, b.faces, t);
+  return p;
+}
+
+bool is_cut(const WorldPlace& a, const WorldPlace& b) noexcept {
+  return dot(a.forward, b.forward) < kTrailCutTurn || dot(a.up, b.up) < kTrailCutTurn || far(a.camera, b.camera) ||
+         far(a.beside, b.beside) || far(a.faces, b.faces);
+}
+
+void Trail::take(const PlacedPanel& newest) noexcept {
+  heard_us_ = newest.at_us;
+  PlacedPanel& last = kept_[newest_];
+  if (count_ != 0 && newest.panel == last.panel) {
+    if (newest.at_us == last.at_us) {
+      return;
+    }
+    if (newest.frame != 0 && newest.frame == last.frame) {
+      last.place = newest.place;  // said twice for one of the game's frames: the later words, the same moment
+      return;
+    }
+    const std::int64_t gap = newest.at_us - last.at_us;
+    if (gap <= 0) {
+      count_ = 0;  // a clock that went back: nothing before it counts
+    } else if (gap <= kTrailGapUs) {
+      gap_us_ = gap_us_ > 0 ? gap_us_ + (static_cast<float>(gap) - gap_us_) * 0.1f : static_cast<float>(gap);
+    }
+  } else {
+    count_ = 0;
+    gap_us_ = 0;
+  }
+  newest_ = (newest_ + 1) % kept_.size();
+  kept_[newest_] = newest;
+  count_ = std::min(count_ + 1, kept_.size());
+}
+
+bool Trail::at(std::int64_t now_us, WorldPlace& out) const noexcept {
+  if (count_ == 0) {
+    return false;
+  }
+  const std::int64_t when = now_us - static_cast<std::int64_t>(gap_us_);
+  const PlacedPanel* to = &kept_[newest_];
+  for (std::size_t back = 1; back < count_ && when < to->at_us; ++back) {
+    const PlacedPanel* from = &kept_[(newest_ + kept_.size() - back) % kept_.size()];
+    if (when >= from->at_us) {
+      const float t = static_cast<float>(when - from->at_us) / static_cast<float>(to->at_us - from->at_us);
+      out = is_cut(from->place, to->place) ? (t < 0.5f ? from : to)->place : between(from->place, to->place, t);
+      return true;
+    }
+    to = from;
+  }
+  out = to->place;
+  return true;
+}
+
+}  // namespace grace::draw

@@ -112,6 +112,8 @@ Added Hotkeys::add(std::uint16_t owner, std::string_view action, Key key, std::u
   std::memcpy(slot.action, action.data(), action.size());
   slot.defaults = defaults;
   slot.changed.store(false, std::memory_order_relaxed);
+  slot.down.store(0, std::memory_order_relaxed);
+  slot.up.store(false, std::memory_order_relaxed);
   slot.paused.store(false, std::memory_order_release);  // a new hotkey starts live, whatever the slot's last one was
   slot.page.store(false, std::memory_order_release);    // ... and an ordinary hotkey until its mod says otherwise
   slot.armed.store(false, std::memory_order_release);
@@ -222,8 +224,18 @@ bool Hotkeys::pressed(std::uint32_t id, std::uint8_t by) noexcept {
   if (slots_[index].paused.load(std::memory_order_acquire)) {
     return false;  // paused since it matched (D280): a chord held back goes to the game as a tap
   }
-  std::atomic<std::uint64_t>& slot = slots_[index].word;
+  // Down before it is counted, so that a poll between the two never tells of an older press's end (D521).
+  Slot& held = slots_[index];
+  std::atomic<std::uint64_t>& slot = held.word;
   std::uint64_t word = slot.load(std::memory_order_acquire);
+  if (state_of(word) == free || generation_of(word) != (id >> 8)) {
+    return false;
+  }
+  if ((by & kByKey) != 0) {
+    held.down_key.store(key_of(word), std::memory_order_relaxed);
+  }
+  held.down.fetch_or(static_cast<std::uint8_t>(by & (kByKey | kByChord)), std::memory_order_acq_rel);
+  held.up.store(false, std::memory_order_release);
   for (;;) {
     // Removed, or replaced by another hotkey, since it matched. A hotkey whose key is unbound may be pressed by its
     // chord (D204), so any hotkey of this generation counts; match() and match_chord() find bound defaults alone.
@@ -240,6 +252,74 @@ bool Hotkeys::pressed(std::uint32_t id, std::uint8_t by) noexcept {
       return true;
     }
   }
+}
+
+void Hotkeys::end_press(Slot& slot, std::uint8_t by) noexcept {
+  const std::uint8_t was = slot.down.fetch_and(static_cast<std::uint8_t>(~by), std::memory_order_acq_rel);
+  if (was == 0 || (was & ~by) != 0) {
+    return;  // nothing held it down, or something else still does
+  }
+  const std::uint16_t owner = slot.owner_now.load(std::memory_order_acquire);
+  if (owner == 0 || owner >= 64) {
+    return;  // its mod has gone meanwhile
+  }
+  slot.up.store(true, std::memory_order_release);
+  released_owners_.fetch_or(std::uint64_t{1} << owner, std::memory_order_acq_rel);
+}
+
+void Hotkeys::note_key(Key key, bool down) noexcept {
+  KeyBits one;
+  one.set(key);
+  if (down) {
+    keys_down_.or_with(one);
+  } else {
+    keys_down_.and_with(~one);
+  }
+}
+
+void Hotkeys::released(Key key) noexcept {
+  for (Slot& slot : slots_) {
+    if ((slot.down.load(std::memory_order_acquire) & kByKey) != 0 &&
+        slot.down_key.load(std::memory_order_relaxed) == key) {
+      end_press(slot, kByKey);
+    }
+  }
+}
+
+void Hotkeys::released_chord(std::uint32_t id) noexcept {
+  const std::uint32_t index = (id & 0xFFu) - 1;
+  if ((id & 0xFFu) != 0 && index < kMaxHotkeys &&
+      generation_of(slots_[index].word.load(std::memory_order_acquire)) == (id >> 8)) {
+    end_press(slots_[index], kByChord);
+  }
+}
+
+void Hotkeys::released_all() noexcept {
+  keys_down_.store(KeyBits{});
+  for (Slot& slot : slots_) {
+    end_press(slot, kByKey | kByChord);
+  }
+}
+
+bool Hotkeys::take_release(std::uint16_t owner, std::uint32_t& id) noexcept {
+  lock();
+  for (std::uint32_t i = 0; i < kMaxHotkeys; ++i) {
+    Slot& slot = slots_[i];
+    const std::uint64_t word = slot.word.load(std::memory_order_acquire);
+    if (state_of(word) == free || slot.owner != owner || presses_of(word) != 0 ||
+        slot.down.load(std::memory_order_acquire) != 0 || !slot.up.exchange(false, std::memory_order_acq_rel)) {
+      continue;
+    }
+    if (presses_of(slot.word.load(std::memory_order_acquire)) != 0) {
+      slot.up.store(true, std::memory_order_release);  // a whole press came meanwhile: it is told first
+      continue;
+    }
+    id = id_of(i, generation_of(word));
+    unlock();
+    return true;
+  }
+  unlock();
+  return false;
 }
 
 // ---- The player's changes (D208).

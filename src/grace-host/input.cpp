@@ -17,6 +17,7 @@
 #include "hooks.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // ImGuiContext's input queues: emptied between holders and reserved at warm-up
+#include "lists.h"
 #include "log.h"
 #include "menu.h"
 #include "session.h"
@@ -606,6 +607,7 @@ grace::input::Mail mail_of(const HolderEvent& event) noexcept {
     case HolderEvent::Type::key:
       mail.kind = grace::input::MailKind::key;
       mail.key = event.vk;
+      mail.place = event.key;
       mail.modifiers = event.extra & 0x7u;
       mail.pressed = event.down;
       mail.repeat = (event.extra & kExtraRepeat) != 0 ? 1 : 0;
@@ -808,7 +810,14 @@ void push_event(HolderEvent event) noexcept {
   }
 }
 
-void notify_mail(std::uint16_t owner) noexcept { wake::signal(owner); }  // its mod's poll has a holder's event (D212)
+// Its mod's poll has a holder's event (D212); or GraceUI's own thread, for a panel whose list it draws (D520).
+void notify_mail(std::uint16_t owner) noexcept {
+  if (owner == lists::kOwner) {
+    hooks::wake();
+  } else {
+    wake::signal(owner);
+  }
+}
 
 void make_holder_mail() {
   if (g_mail.load(std::memory_order_acquire) == nullptr) {

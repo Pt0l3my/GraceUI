@@ -494,11 +494,13 @@ constexpr std::uint32_t kEvent116 = 192;     // with a window's fields, ABI 1.16
 constexpr std::uint32_t kEvent117 = 216;     // with a capture's end, ABI 1.17 (D369)
 constexpr std::uint32_t kEvent118 = 224;     // with a bytes capture's length, ABI 1.18 (D373)
 constexpr std::uint32_t kEvent123 = 232;     // with how a shown picture went, ABI 1.23 (D434)
+constexpr std::uint32_t kEvent127 = 240;     // with what was chosen in a list, ABI 1.27 (D520)
+constexpr std::uint32_t kPlace127 = 120;     // GraceUiPlace as ABI 1.27 first gave it
 constexpr std::uint32_t kSpaceDesc02 = 64;   // GraceUiSpaceDesc as GraceUI 0.2 first gave it
 constexpr std::uint32_t kCaret11 = 32;       // GraceUiCaret as ABI 1.1 first gave it
 constexpr std::uint64_t kPagesMax = 1u << 20;  // a space's page data or settings description: 1 MiB (EST)
-static_assert(sizeof(GraceUiEvent) == kEvent123 && kEvent118 < kEvent123 && kEvent117 < kEvent118 &&
-              kEvent116 < kEvent117 && kEvent19 < kEvent116 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
+static_assert(sizeof(GraceUiEvent) == kEvent127 && sizeof(GraceUiPlace) == kPlace127 && kEvent123 < kEvent127 &&
+              kEvent118 < kEvent123 && kEvent117 < kEvent118 && kEvent116 < kEvent117 && kEvent19 < kEvent116 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
               sizeof(GraceUiCaret) == kCaret11);
 
 GraceUiStatus register_hotkey(GraceUiConsumer consumer, const GraceUiHotkeyDesc* hotkey,
@@ -568,7 +570,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent* event) noexcept {
     const GraceUiStatus status =
         grace::host::abi1::poll(consumer, out, protocol, event_size >= kEvent11, event_size >= kEvent12,
                                 event_size >= kEvent16, event_size >= kEvent116, event_size >= kEvent117,
-                                event_size >= kEvent123);
+                                event_size >= kEvent123, event_size >= kEvent127);
     if (status == GRACEUI_OK || status == GRACEUI_FULL) {
       write_out(event, event_size, out);
     }
@@ -1158,6 +1160,48 @@ GraceUiStatus answer_file(GraceUiConsumer consumer, std::uint64_t reply, const c
   }
 }
 
+// ---- ABI 1.27's slots (G54, D519, D520).
+
+GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel_id, const GraceUiPlace* place) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_panel_place");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    GraceUiPlace in{};
+    if (place != nullptr && !read_in(place, kPlace127, in)) {
+      return refused_argument(consumer, "set_panel_place", "a place below its first size");
+    }
+    return grace::host::abi1::set_panel_place(consumer, panel_id, place != nullptr ? &in : nullptr);
+  } catch (...) {
+    grace::host::abi1::fault("set_panel_place");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel_id, const char* json,
+                             std::uint64_t length) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_panel_list");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    if (json == nullptr && length == 0) {
+      return grace::host::abi1::set_panel_list(consumer, panel_id, std::string_view(), true);
+    }
+    std::string_view text;
+    if (!frame_text(json, length, GRACEUI_LIST_BYTES_MAX, text) || text.empty()) {
+      return refused_argument(consumer, "set_panel_list", "a list that is null with a length, empty or too long");
+    }
+    // Copied before it is parsed: a mod's other thread that changes its buffer meanwhile changes nothing.
+    const std::string copy(text);
+    return grace::host::abi1::set_panel_list(consumer, panel_id, copy, false);
+  } catch (...) {
+    grace::host::abi1::fault("set_panel_list");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1203,6 +1247,8 @@ constinit const GraceUiApi1 kTable = {
     &stop_serving,
     &show_picture,
     &answer_file,
+    &set_panel_place,
+    &set_panel_list,
 };
 
 }  // namespace

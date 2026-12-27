@@ -491,6 +491,27 @@ GRACEUI_API uint32_t GraceUI_Test_GetDesktop(GraceUiTestDesktop* out);
 /* Where window `panel` is drawn: out[0..3] its frame, out[4..7] its content (x, y, width, height in the display's
  * pixels). Answers 1, or 0 if it is not open. */
 GRACEUI_API uint32_t GraceUI_Test_GetWindow(uint64_t panel, float* out);
+
+/* A panel of ABI 1.27's (G54): how it stands in the world, as it was last drawn (D519), and its list (D520). */
+typedef struct GraceUiTestStanding {
+  uint32_t size;       /* set by the caller to sizeof(GraceUiTestStanding) */
+  uint32_t stands;     /* 1 while it stands in the world, seen or not */
+  uint32_t visible;    /* 1 if the last frame drew it there */
+  float alpha;         /* how far it had faded in */
+  float angle;         /* between its face and the camera, in radians */
+  float corners[8];    /* the display's x and y of its top left, top right, bottom left and bottom right */
+  float width;         /* the panel's own size, in its pixels */
+  float height;
+  uint32_t list;       /* 1 once a list of its is laid out */
+  uint32_t held;       /* 1 while that list has the holder's input */
+  float scroll;
+  uint32_t layouts;    /* times it was laid out */
+  char focused[96];    /* the row in focus, by its id; "" without one */
+} GraceUiTestStanding;
+GRACEUI_API uint32_t GraceUI_Test_GetStanding(uint64_t panel, GraceUiTestStanding* out);
+/* Where a list's row or tab `id` was laid out: out[0..3] its x, y, width and height in the panel's pixels, out[4..5] its
+ * middle on the display. Answers 1, or 0 if it can't be seen. */
+GRACEUI_API uint32_t GraceUI_Test_GetListBox(uint64_t panel, const char* id, float* out);
 /* 1 if the menu's last layout draws `text` within one of its texts (a component's words, D184), else 0. */
 GRACEUI_API uint32_t GraceUI_Test_MenuShows(const char* text);
 /* Whether a space's page was present in the menu's last layout (D269), by the space's id and the page's: 1 present, so

@@ -4,6 +4,7 @@
 #include <atomic>
 
 #include "grace/abi/consumers.h"
+#include "hooks.h"
 #include "wake.h"
 
 namespace grace::host::display {
@@ -23,6 +24,7 @@ void changed() noexcept {
   if (g_warm.load(std::memory_order_acquire)) {
     g_revision.fetch_add(1, std::memory_order_acq_rel);
     wake::signal_all();  // each mod's poll has the display event (D212); rare, and it never waits
+    hooks::wake();       // and the lists GraceUI draws on their panels are laid out for it (D520)
   }
 }
 
