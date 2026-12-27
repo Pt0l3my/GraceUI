@@ -347,11 +347,8 @@ GraceUiStatus set_panel_bounds(GraceUiConsumer consumer, std::uint64_t panel,
     }
     return GRACEUI_OK;
   }
-  grace::abi::PanelDesc bounds = desc;
-  if (grace::abi::valid_panel(desc)) {
-    lists::keep_size(static_cast<std::uint32_t>((panel & 0xFFu) - 1), panel, bounds);  // a list's is GraceUI's (D520)
-  }
-  switch (session::panels().set_bounds(consumer, panel, bounds)) {
+  const bool list = lists::has_list(static_cast<std::uint32_t>((panel & 0xFFu) - 1), panel);  // its size: GraceUI's (D520)
+  switch (session::panels().set_bounds(consumer, panel, desc, false, list)) {
     case grace::abi::PanelResult::ok: return GRACEUI_OK;
     case grace::abi::PanelResult::unknown:
       refused("set_panel_bounds", "a panel that is not the mod's");
@@ -648,15 +645,33 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std:
     refused("set_panel_list", "a panel that is not the mod's, or a window");
     return GRACEUI_REFUSED;
   }
-  if (take_away) {
-    lists::take_away(index, panel);
-    return GRACEUI_OK;
-  }
+  // Whether the panel holds input now: its holder's input goes with the list, there and back.
+  std::uint32_t generation = 0;
+  std::uint64_t holding = 0;
+  const auto holds = [&] {
+    const grace::input::Holder holder = input::capture().holder();
+    return session::input_panel(generation, holding) && holding == panel && holder.holds() &&
+           holder.generation == generation;
+  };
   try {
+    if (take_away) {
+      if (lists::has_list(index, panel)) {
+        lists::take_away(index, panel);
+        if (holds() && lists::let_go(generation)) {
+          input::holder_mail()->enable(static_cast<std::uint16_t>(owner), consumer, generation);
+          input::holder_mail_enabled(generation);
+        }
+      }
+      return GRACEUI_OK;
+    }
+    const bool had = lists::has_list(index, panel);
     std::string why;
     if (!lists::give(consumer, owner, index, panel, json, why)) {
       refused("set_panel_list", why.c_str());
       return GRACEUI_REFUSED;
+    }
+    if (!had && holds()) {
+      lists::granted(consumer, owner, index, panel, generation, false);  // told if it was told before
     }
   } catch (...) {
     fault("set_panel_list");
@@ -959,8 +974,9 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
           fault("request_input");
           return GRACEUI_FAULT;
         }
-      } else if ((flags & GRACEUI_INPUT_EVENTS) != 0) {
-        // Its holder's events go to it from now (D176); a request that ends at once below ends them too.
+      } else if (lists::let_go(answer.holder.generation) || (flags & GRACEUI_INPUT_EVENTS) != 0) {
+        // Its holder's events go to it from now (D176), or again, once its list held them (D520); a request that ends at
+        // once below ends them too.
         input::holder_mail()->enable(static_cast<std::uint16_t>(owner), consumer, answer.holder.generation);
         input::holder_mail_enabled(answer.holder.generation);
       }
@@ -1015,6 +1031,7 @@ GraceUiStatus set_input_wants(GraceUiConsumer consumer, std::uint32_t wants) noe
   }
   // The menu's holder and GraceUI's desktop are never a mod's: only a holder of request_input's has this owner.
   input::set_wants(static_cast<std::uint16_t>(owner), static_cast<std::uint8_t>(wants));
+  hooks::wake();  // a list's pad is looked at from now, or no longer (D520)
   return GRACEUI_OK;  // nothing done if it holds nothing: its holder's end is in its events
 }
 

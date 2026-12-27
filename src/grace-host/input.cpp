@@ -607,6 +607,7 @@ grace::input::Mail mail_of(const HolderEvent& event) noexcept {
     case HolderEvent::Type::key:
       mail.kind = grace::input::MailKind::key;
       mail.key = event.vk;
+      mail.place = event.key;
       mail.modifiers = event.extra & 0x7u;
       mail.pressed = event.down;
       mail.repeat = (event.extra & kExtraRepeat) != 0 ? 1 : 0;

@@ -183,11 +183,11 @@ grace::abi::DrawListData* on_screen(std::uint32_t index, const grace::abi::DrawL
 }
 
 void watch_holder() noexcept {
-  std::uint32_t generation = 0;
-  std::uint64_t panel = 0;
   const grace::input::Holder holder = input::capture().holder();
-  if (!holder.holds() || holder.kind == grace::input::Kind::menu || !session::input_panel(generation, panel) ||
-      generation != holder.generation) {
+  const std::uint32_t generation = holder.generation;
+  const std::uint64_t panel =
+      holder.holds() && holder.kind != grace::input::Kind::menu ? session::panel_of_holder(generation) : 0;
+  if (panel == 0) {
     g_watched = 0;
     return;
   }

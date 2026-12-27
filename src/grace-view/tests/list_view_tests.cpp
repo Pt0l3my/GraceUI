@@ -285,3 +285,95 @@ TEST_CASE("every word is within the panel at every size, wrapped rather than cut
     }
   }
 }
+
+TEST_CASE("a list given between a press and its release: the press goes on over its own row, and never on another") {
+  const auto priced = [](const char* rows) { return body(std::string(R"({"title": "T", "rows": [)") + rows + "]}"); };
+  ListView view;
+  view.set(priced(R"({"id": "a", "label": "A", "value": "1"}, {"id": "b", "label": "B", "value": "2"})"));
+  view.set_held(true);
+  laid(view);
+  const Rect at = *view.row_box("b");
+  const float x = at.x + at.w / 2;
+  const float y = at.y + at.h / 2;
+  // A new price: the row is chosen, laid out again or not.
+  for (const bool again : {false, true}) {
+    view.pointer(Pointer{Pointer::Kind::press, x, y});
+    view.set(priced(R"({"id": "a", "label": "A", "value": "1"}, {"id": "b", "label": "B", "value": "9"})"));
+    if (again) {
+      laid(view);
+    }
+    const ListAnswer a = view.pointer(Pointer{Pointer::Kind::release, x, y});
+    CHECK(a.kind == Kind::row);
+    CHECK(a.id == "b");
+    laid(view);
+  }
+  // Another row in its place, or none: nothing is chosen.
+  for (const bool again : {false, true}) {
+    view.set(priced(R"({"id": "a", "label": "A"}, {"id": "b", "label": "B"}, {"id": "c", "label": "C"})"));
+    laid(view);
+    view.pointer(Pointer{Pointer::Kind::press, x, y});
+    view.set(priced(R"({"id": "a", "label": "A"}, {"id": "c", "label": "C"})"));
+    if (again) {
+      laid(view);
+    }
+    CHECK(view.pointer(Pointer{Pointer::Kind::release, x, y}).kind == Kind::none);
+    CHECK(click(view, at).kind == (again ? Kind::row : Kind::none));  // c, once it has been drawn there
+    laid(view);
+  }
+}
+
+TEST_CASE("fewer tabs, or none, given just before a press on an old one: nothing is read past them") {
+  ListView view;
+  view.set(body(kWares));
+  view.set_held(true);
+  laid(view);
+  const Rect last = *view.tab_box("sell");
+  view.set(body(R"({"title": "T", "rows": [{"id": "a", "label": "A"}]})"));
+  CHECK(click(view, last).kind == Kind::none);
+  laid(view);
+  CHECK(click(view, last).kind != Kind::tab);
+  // The same between the press and the release.
+  view.set(body(kWares));
+  laid(view);
+  view.pointer(Pointer{Pointer::Kind::press, last.x + 2, last.y + 2});
+  view.set(body(R"({"title": "T", "rows": []})"));
+  CHECK(view.pointer(Pointer{Pointer::Kind::release, last.x + 2, last.y + 2}).kind == Kind::none);
+}
+
+TEST_CASE("a list only looked at waits on the row talked about, in sight; the player's own focus stays theirs") {
+  ListBody many = body(rows_of(60));
+  ListView view;
+  view.set(many);
+  laid(view);
+  many.rows[40].marked = true;
+  view.set(many);
+  laid(view);
+  CHECK(view.row_box("r40").has_value());
+  view.set_held(true);
+  laid(view);
+  CHECK(view.focused() == "r40");
+  press(view, Key::down);
+  many.rows[40].marked = false;
+  many.rows[3].marked = true;
+  view.set(many);
+  laid(view);
+  CHECK(view.focused() == "r41");
+}
+
+TEST_CASE("the scroll bar's drag goes on over a new list") {
+  ListBody many = body(rows_of(60));
+  ListView view;
+  view.set(many);
+  view.set_held(true);
+  laid(view);
+  const float x = 556;
+  view.pointer(Pointer{Pointer::Kind::press, x, 200});
+  view.pointer(Pointer{Pointer::Kind::move, x, 300});
+  const float at = view.scroll();
+  REQUIRE(at > 0);
+  many.rows[2].value = "7";
+  view.set(many);
+  laid(view);
+  view.pointer(Pointer{Pointer::Kind::move, x, 360});
+  CHECK(view.scroll() > at);
+}

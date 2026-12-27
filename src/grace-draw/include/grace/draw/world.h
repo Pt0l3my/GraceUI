@@ -50,6 +50,7 @@ inline constexpr float kWorldGone = 1.396f;       // ... and not at all from 80
 inline constexpr float kWorldBetter = 0.21f;      // the other side has to be 12 degrees better...
 inline constexpr float kWorldBetterFor = 1.0f;    // ... for a second before it changes sides
 inline constexpr float kWorldFade = 0.15f;        // seconds from nothing to all of it
+inline constexpr float kWorldSliver = 24.0f;      // pixels of it on the display, across and down, at least to be seen
 inline constexpr float kWorldAnother = 1.5f;      // nobody moves this far in a frame: it stands beside somebody else now
 
 // What is kept of one panel between frames, the present thread's own.
@@ -73,6 +74,8 @@ struct WorldScreen {
   float lens = 0;       // the display's pixels to one of depth
   float middle_x = 0;   // the picture's middle
   float middle_y = 0;
+  float width = 0;      // the panel's own size
+  float height = 0;
 };
 
 // Where the panel, `width` by `height` of its own pixels, stands in this frame, `seconds` after the last one.
@@ -85,8 +88,8 @@ bool to_display(const WorldScreen& screen, float x, float y, float& display_x, f
 bool from_display(const WorldScreen& screen, float display_x, float display_y, float& x, float& y) noexcept;
 
 // `flat`, in the panel's own pixels, as the display sees it on `screen`, into `out`, in the display's pixels: each
-// triangle cut at its command's clip first, since a tilted clip is no rectangle any more, and its commands' clips the
-// whole display. `out` keeps to the room its vectors have: false, with `out` empty, for a list that needs more.
+// triangle cut at its command's clip and at the panel's own size first, since a tilted clip is no rectangle any more, and
+// its commands' clips the whole display. A triangle with a corner that is no number is left out. `out` keeps to the room its vectors have: false, with `out` empty, for a list that needs more.
 bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float display_width, float display_height,
                 abi::DrawListData& out) noexcept;
 

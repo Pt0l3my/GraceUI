@@ -267,6 +267,16 @@ void Hotkeys::end_press(Slot& slot, std::uint8_t by) noexcept {
   released_owners_.fetch_or(std::uint64_t{1} << owner, std::memory_order_acq_rel);
 }
 
+void Hotkeys::note_key(Key key, bool down) noexcept {
+  KeyBits one;
+  one.set(key);
+  if (down) {
+    keys_down_.or_with(one);
+  } else {
+    keys_down_.and_with(~one);
+  }
+}
+
 void Hotkeys::released(Key key) noexcept {
   for (Slot& slot : slots_) {
     if ((slot.down.load(std::memory_order_acquire) & kByKey) != 0 &&
@@ -285,6 +295,7 @@ void Hotkeys::released_chord(std::uint32_t id) noexcept {
 }
 
 void Hotkeys::released_all() noexcept {
+  keys_down_.store(KeyBits{});
   for (Slot& slot : slots_) {
     end_press(slot, kByKey | kByChord);
   }
@@ -297,6 +308,10 @@ bool Hotkeys::take_release(std::uint16_t owner, std::uint32_t& id) noexcept {
     const std::uint64_t word = slot.word.load(std::memory_order_acquire);
     if (state_of(word) == free || slot.owner != owner || presses_of(word) != 0 ||
         slot.down.load(std::memory_order_acquire) != 0 || !slot.up.exchange(false, std::memory_order_acq_rel)) {
+      continue;
+    }
+    if (presses_of(slot.word.load(std::memory_order_acquire)) != 0) {
+      slot.up.store(true, std::memory_order_release);  // a whole press came meanwhile: it is told first
       continue;
     }
     id = id_of(i, generation_of(word));

@@ -197,7 +197,7 @@ modifiers, while no holder has input, is one press, which the mod takes through 
 never reach the game; a key bound with no modifier is never the game's while it is bound, through DirectInput as well.
 A press the game saw begin reaches the game to its release (D155). Hotkeys stand aside while any holder has input or a
 text field has focus (§5.2); a holder that takes the keyboard gets the key as any other (D155). While a list GraceUI
-draws holds the input ([A list GraceUI draws](world.md#a-list-graceui-draws)), its mod's own hotkeys still come to it.
+draws holds the keyboard ([A list GraceUI draws](world.md#a-list-graceui-draws)), its mod's own keys still come to it.
 
 `hello-debug-view` (`examples/hello-debug-view/hello_debug_view.cpp`) registers F11 through `graceui_sys.hpp` and
 toggles its view on each press:

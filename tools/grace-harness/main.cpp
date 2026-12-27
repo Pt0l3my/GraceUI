@@ -17520,6 +17520,9 @@ void run_standing(const std::wstring& dll) {
   const HWND window = game.window();
   cursor_into(window);
   pump_messages();
+  // The game's own read of its pads, which GraceUI's hook stands in: Wine answers that none is there.
+  const HMODULE xinput = LoadLibraryW(L"xinput1_4.dll");
+  const auto read_pad = xinput != nullptr ? function_of<XInputGetStateFn>(xinput, "XInputGetState") : nullptr;
   GraceUi grace;
   if (!grace.load(dll)) {
     fatal("graceui.dll did not load, or lacks the test exports");
@@ -17593,23 +17596,23 @@ void run_standing(const std::wstring& dll) {
   };
   const auto wait = [&](DWORD ms) { until([] { return false; }, ms); };
 
-  // 1. What is refused: a bad place, said once in the log however often it comes; another mod's panel; a list with a
-  // word GraceUI doesn't know, by where it stands and never by what it says; a mod built before ABI 1.27.
+  // 1. What is refused: a bad place, said once in the log however often it comes; another mod's panel; a list whose row
+  // has words that are none, by where it stands and never by what it says; a mod built before ABI 1.27.
   GraceUiPlace bad = stall_place(0, 0);
   bad.camera_up[1] = 3.0f;
   const GraceUiStatus bad_place = table->set_panel_place(mod.me, sign, &bad);
   table->set_panel_place(mod.me, sign, &bad);
   const GraceUiPlace good = stall_place(0, 0);
   const GraceUiStatus others = table->set_panel_place(old.me, sign, &good);
-  const std::string_view strange = R"({"rows":[{"id":"a","label":"Teapot","price":4}]})";
+  const std::string_view strange = R"({"title":"Teapots","rows":[{"id":"a","label":"Teapot","note":4}]})";
   const GraceUiStatus bad_list = table->set_panel_list(mod.me, stall, strange.data(), strange.size());
   const GraceUiStatus old_list = table->set_panel_list(old.me, old_panel, kWares, sizeof kWares - 1);
-  const bool where = grace.logged("set_panel_list");
+  const bool where = grace.logged("rows[0].note: not text");
   const bool never_what = !grace.logged("Teapot");
   check(bad_place == GRACEUI_REFUSED && others == GRACEUI_REFUSED && bad_list == GRACEUI_REFUSED &&
             old_list == GRACEUI_REFUSED && where && never_what,
         "standing: what is refused",
-        "a camera whose up is no direction %s; another mod's panel %s; a list with a member GraceUI doesn't know %s "
+        "a camera whose up is no direction %s; another mod's panel %s; a list whose note is a number %s "
         "(logged %s, its words %s); a mod of ABI 1.26 %s",
         status_name(bad_place), status_name(others), status_name(bad_list), where ? "yes" : "NO",
         never_what ? "never" : "TOLD", status_name(old_list));
@@ -17830,18 +17833,78 @@ void run_standing(const std::wstring& dll) {
         bottom.c_str(), stall_text(padded).c_str(), leaked);
   table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1);
 
+  // A pad pulled out with a direction held: nothing goes on moving, and the arrow keys are the player's.
+  pad(0, 60);
+  pad(XINPUT_GAMEPAD_DPAD_DOWN, 700);
+  XINPUT_STATE nothing{};
+  const bool pulled = read_pad != nullptr && read_pad(0, &nothing) == ERROR_DEVICE_NOT_CONNECTED;
+  wait(120);
+  const std::string left_at = grace.standing(stall).focused;
+  key(VK_UP, 0x48);
+  key(VK_UP, 0x48);
+  const std::string up_from = grace.standing(stall).focused;
+  wait(600);
+  const std::string later = grace.standing(stall).focused;
+  check(pulled && left_at == "map" && up_from == "needle" && later == up_from, "standing: a pad pulled out",
+        "held down to %s and pulled out; two presses of Up gave %s, and 0.6 s later the focus is on %s", left_at.c_str(),
+        up_from.c_str(), later.c_str());
+  poll_stall(table, mod.me);
+
+  // Asked for again while it holds, on the same panel and on another: one holder, whose keys go where it was asked last.
+  std::uint64_t desk_list = 0;
+  mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 1200, 60, 200, 100, GRACEUI_PANEL_TAKES_INPUT, desk_list);
+  table->set_panel_list(mod.me, desk_list, kTalk, sizeof kTalk - 1);
+  table->show_panel(mod.me, desk_list);
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, 0);  // the flag left out: its mod still hears
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  key(VK_RETURN, 0x1C);
+  mod.request(desk_list, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  const bool moved = until([&] { return grace.standing(desk_list).held != 0 && grace.standing(stall).held == 0; });
+  key(VK_RETURN, 0x1C);
+  const std::vector<StallEvent> twice = poll_stall(table, mod.me);
+  // Its list taken away, the panel's keys are the mod's own again; given one, the list's.
+  table->set_panel_list(mod.me, desk_list, nullptr, 0);
+  wait(60);
+  key(VK_DOWN, 0x50);
+  const std::vector<StallEvent> raw = poll_stall(table, mod.me);
+  table->set_panel_list(mod.me, desk_list, kTalk, sizeof kTalk - 1);
+  until([&] { return grace.standing(desk_list).held != 0; });
+  key(VK_RETURN, 0x1C);
+  const std::vector<StallEvent> given = poll_stall(table, mod.me);
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  table->hide_panel(mod.me, desk_list);
+  wait(60);
+  const auto of = [](const std::vector<StallEvent>& events, std::size_t at, std::uint64_t panel, const char* id) {
+    return at < events.size() && events[at].kind == GRACEUI_EVENT_LIST && events[at].what == GRACEUI_LIST_ROW &&
+           events[at].panel == panel && events[at].id == id;
+  };
+  const bool raw_keys = raw.size() == 2 && raw[0].kind == GRACEUI_EVENT_KEY && raw[1].kind == GRACEUI_EVENT_KEY;
+  check(twice.size() == 2 && of(twice, 0, stall, "needle") && moved && of(twice, 1, desk_list, "self") && raw_keys &&
+            given.size() == 1 && of(given, 0, desk_list, "self") && grace.standing(stall).held != 0 &&
+            grace.standing(desk_list).held == 0,
+        "standing: one holder, asked again",
+        "asked twice, then for another panel (%s): %s; its list taken away: %s; given one again: %s",
+        moved ? "moved" : "NOT MOVED", stall_text(twice).c_str(), stall_text(raw).c_str(), stall_text(given).c_str());
+
   // 10. The mod's own key while its list has the input: it hears it, and may close by it.
   key('K', 0x25);
   const std::vector<StallEvent> by_key = poll_stall(table, mod.me);
+  post_key(window, 'K', 0x25, true, false);
+  wait(60);
+  const std::vector<StallEvent> still_down = poll_stall(table, mod.me);
   table->release_input(mod.me);
   wait(60);
   const std::vector<StallEvent> ended = poll_stall(table, mod.me);
-  check(by_key.size() == 2 && by_key[0].kind == GRACEUI_EVENT_HOTKEY && by_key[0].hotkey == look &&
+  post_key(window, 'K', 0x25, false, false);  // let go only now, with nobody holding
+  wait(60);
+  const std::vector<StallEvent> let_up = poll_stall(table, mod.me);
+  check(still_down.size() == 1 && let_up.size() == 1 && let_up[0].kind == GRACEUI_EVENT_HOTKEY_RELEASED &&
+            by_key.size() == 2 && by_key[0].kind == GRACEUI_EVENT_HOTKEY && by_key[0].hotkey == look &&
             by_key[1].kind == GRACEUI_EVENT_HOTKEY_RELEASED && by_key[1].hotkey == look && ended.size() == 1 &&
             ended[0].kind == GRACEUI_EVENT_INPUT_ENDED && ended[0].what == GRACEUI_CLOSED_RELEASED &&
             grace.standing(stall).held == 0,
-        "standing: the mod's own key in its list", "K gave: %s; letting go: %s", stall_text(by_key).c_str(),
-        stall_text(ended).c_str());
+        "standing: the mod's own key in its list", "K gave: %s; held while the mod lets go of the input: %s; let up after: %s", stall_text(by_key).c_str(),
+        stall_text(ended).c_str(), stall_text(let_up).c_str());
 
   // 11. A key held to look: its press, nothing while it is held, its end when it is let go, or at an Alt+Tab. A mod
   // built before ABI 1.27 never hears of an end.

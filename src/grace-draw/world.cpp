@@ -47,8 +47,10 @@ Stance stance(const WorldPlace& p, const Vec3& to_faces, int side, float wide, f
   const Vec3 sideways = cross(p.world_up, to_faces) * static_cast<float>(side);
   s.middle = p.beside + sideways * (std::max(kWorldGap, p.radius + kWorldClear) + wide / 2) + p.world_up * high;
   s.face = level(p.faces - s.middle, p.world_up, to_faces);
-  const Vec3 seen = level(p.camera - s.middle, p.world_up, s.face);
-  s.angle = std::acos(std::clamp(dot(s.face, seen), -1.0f, 1.0f));
+  // Off its face by the ground's way and from above alike: from high over it an upright screen is as thin as from its edge.
+  const Vec3 to_camera = p.camera - s.middle;
+  const float far = length(to_camera);
+  s.angle = far > 1.0e-3f ? std::acos(std::clamp(dot(s.face, to_camera) / far, -1.0f, 1.0f)) : 0.0f;
   return s;
 }
 
@@ -143,6 +145,8 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   const float picture = place.aspect > 0 ? std::min(display_height, display_width / place.aspect) : display_height;
   screen.seen = place;
   screen.lens = picture / 2 / std::tan(place.fov_y / 2);
+  screen.width = width;
+  screen.height = height;
   screen.middle_x = display_width / 2;
   screen.middle_y = display_height / 2;
   const float head = std::min(place.height * kWorldAtHead, kWorldHighest);
@@ -201,13 +205,24 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   screen.down = place.world_up * -metres;
   screen.corner = now.middle - across * (wide / 2) + place.world_up * (tall / 2);
   screen.visible = screen.alpha > 0.004f;
+  float left = 1.0e9f;
+  float top = 1.0e9f;
+  float right = -1.0e9f;
+  float bottom = -1.0e9f;
   for (const float x : {0.0f, width}) {
     for (const float y : {0.0f, height}) {
       float dx = 0;
       float dy = 0;
       screen.visible = screen.visible && to_display(screen, x, y, dx, dy);
+      left = std::min(left, dx);
+      right = std::max(right, dx);
+      top = std::min(top, dy);
+      bottom = std::max(bottom, dy);
     }
   }
+  // Something of it is on the display, or there is nothing to see and nothing to choose from.
+  screen.visible = screen.visible && std::min(right, display_width) - std::max(left, 0.0f) >= kWorldSliver &&
+                   std::min(bottom, display_height) - std::max(top, 0.0f) >= kWorldSliver;
   return screen;
 }
 
@@ -267,6 +282,10 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
         out.vertices.capacity() - out.vertices.size() < command.vertex_count) {
       return give_up();
     }
+    const float clip_x0 = std::max(command.clip_x0, 0.0f);
+    const float clip_y0 = std::max(command.clip_y0, 0.0f);
+    const float clip_x1 = std::min(command.clip_x1, screen.width);  // a panel made smaller cuts its older list
+    const float clip_y1 = std::min(command.clip_y1, screen.height);
     GraceUiDrawCommand placed = command;
     placed.clip_x0 = 0;
     placed.clip_y0 = 0;
@@ -289,8 +308,8 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
       for (std::size_t k = 0; k < 3; ++k) {
         corners[k] = flat.indices[std::size_t{command.index_offset} + i + k];
         shape.at[k] = flat.vertices[std::size_t{command.vertex_offset} + corners[k]];
-        inside = inside && shape.at[k].x >= command.clip_x0 && shape.at[k].x <= command.clip_x1 &&
-                 shape.at[k].y >= command.clip_y0 && shape.at[k].y <= command.clip_y1;
+        inside = inside && shape.at[k].x >= clip_x0 && shape.at[k].x <= clip_x1 && shape.at[k].y >= clip_y0 &&
+                 shape.at[k].y <= clip_y1;  // never for a corner that is no number
       }
       if (out.indices.capacity() - out.indices.size() < 18) {
         return give_up();
@@ -301,10 +320,14 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
         }
         continue;
       }
-      shape = cut(shape, true, command.clip_x0, 1);
-      shape = cut(shape, true, command.clip_x1, -1);
-      shape = cut(shape, false, command.clip_y0, 1);
-      shape = cut(shape, false, command.clip_y1, -1);
+      if (std::any_of(shape.at.begin(), shape.at.begin() + 3,
+                      [](const GraceUiDrawVert& v) { return !std::isfinite(v.x) || !std::isfinite(v.y); })) {
+        continue;
+      }
+      shape = cut(shape, true, clip_x0, 1);
+      shape = cut(shape, true, clip_x1, -1);
+      shape = cut(shape, false, clip_y0, 1);
+      shape = cut(shape, false, clip_y1, -1);
       if (shape.count < 3) {
         continue;  // nothing of it is within the clip
       }

@@ -307,3 +307,30 @@ TEST_CASE("a completed chord is let go with either of its buttons, or with its p
   gone.chords.disconnected(0, &gone.hotkeys);
   CHECK(gone.hotkeys.take_release(1, id));
 }
+
+TEST_CASE("two chords held on one pad are each let go with their own buttons (D521)") {
+  constexpr std::uint16_t kLb = 0x0100;
+  constexpr std::uint16_t kX = 0x4000;
+  Pads p;
+  std::uint32_t second = 0;
+  Binding binding;
+  REQUIRE(p.hotkeys.add(1, "wave", kNoKey, 0, kX | (std::uint32_t{kLb} << 16), kF5, second, &binding) == Added::bound);
+  p.read(kUp, 0);
+  p.read(kUp | kView, 200);
+  CHECK(p.read(kUp | kView, 600).step == ChordStep::fired);
+  p.read(kUp | kView | kLb, 700);
+  p.read(kUp | kView | kLb | kX, 900);
+  CHECK(p.read(kUp | kView | kLb | kX, 1300).step == ChordStep::fired);
+  Press press;
+  while (p.hotkeys.take(1, press)) {
+  }
+  std::uint32_t id = 0;
+  CHECK_FALSE(p.hotkeys.take_release(1, id));
+  p.read(kLb | kX, 1400);
+  REQUIRE(p.hotkeys.take_release(1, id));
+  CHECK(id == p.id);
+  CHECK_FALSE(p.hotkeys.take_release(1, id));
+  p.read(0, 1500);
+  REQUIRE(p.hotkeys.take_release(1, id));
+  CHECK(id == second);
+}

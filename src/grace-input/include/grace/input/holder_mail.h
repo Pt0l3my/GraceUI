@@ -30,6 +30,7 @@ struct Mail {
   std::uint8_t button_event = 0;  // a pointer's: 1 for a button's press or release
   std::uint32_t generation = 0;   // the holder it is for
   std::uint32_t key = 0;          // a key's virtual key
+  std::uint8_t place = 0;         // ... and its place on the keyboard (grace::input::Key), as the window heard it
   std::uint32_t modifiers = 0;    // GRACEUI_MOD_*
   std::uint32_t code_point = 0;
   std::uint32_t button = 0;       // a pointer's GRACEUI_BUTTON_*; a pad's button mask

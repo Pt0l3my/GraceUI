@@ -1011,3 +1011,16 @@ TEST_CASE("a hotkey held while a holder takes input, is rebound, loses the focus
   REQUIRE(w.hotkeys.add(1, "next", kA, 0, kF5, next) == Added::bound);
   CHECK_FALSE(w.hotkeys.take_release(1, id));
 }
+
+TEST_CASE("whether a key is down by the window's messages, for a press counted on another thread (D521)") {
+  World w;
+  CHECK_FALSE(w.hotkeys.key_down(kK));
+  w.press(kK, kVkK);
+  CHECK(w.hotkeys.key_down(kK));
+  CHECK_FALSE(w.hotkeys.key_down(kG));
+  w.release(kK, kVkK);
+  CHECK_FALSE(w.hotkeys.key_down(kK));
+  w.press(kK, kVkK);
+  w.rules.focus_lost(kStart);
+  CHECK_FALSE(w.hotkeys.key_down(kK));
+}

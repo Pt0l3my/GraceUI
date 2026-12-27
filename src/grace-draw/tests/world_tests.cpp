@@ -418,3 +418,82 @@ TEST_CASE("beside somebody else it fades in there, and beside one who walks it s
   CHECK(there.alpha < 0.2f);
   CHECK(settled(p, kW, kH, &state).visible);
 }
+
+TEST_CASE("off the display it is not seen, however well it faces the camera") {
+  WorldPlace p = orbiting(0);
+  // The camera turned 70 degrees aside where it stands: the person and the screen are out of the picture.
+  const float a = 70 * kRad;
+  p.forward = Vec3{std::sin(a), 0, std::cos(a)};
+  p.right = Vec3{std::cos(a), 0, -std::sin(a)};
+  p.up = Vec3{0, 1, 0};
+  REQUIRE(draw::valid_place(p));
+  const WorldScreen s = settled(p);
+  CHECK(s.angle < 40 * kRad);
+  CHECK_FALSE(s.visible);
+  // Turned back a little at a time, it is seen once a strip of it is on the display, and never a hair of it.
+  bool seen = false;
+  for (float turn = 70; turn >= 0; turn -= 1) {
+    const float b = turn * kRad;
+    p.forward = Vec3{std::sin(b), 0, std::cos(b)};
+    p.right = Vec3{std::cos(b), 0, -std::sin(b)};
+    const WorldScreen now = settled(p);
+    float left = 1e9f;
+    float right = -1e9f;
+    for (const float x : {0.0f, kW}) {
+      for (const float y : {0.0f, kH}) {
+        float dx = 0;
+        float dy = 0;
+        if (draw::to_display(now, x, y, dx, dy)) {
+          left = std::min(left, dx);
+          right = std::max(right, dx);
+        }
+      }
+    }
+    if (now.visible) {
+      CHECK(std::min(right, kWide) - std::max(left, 0.0f) >= draw::kWorldSliver - 0.01f);
+    }
+    seen = now.visible;
+  }
+  CHECK(seen);
+}
+
+TEST_CASE("from high above an upright screen is as thin as from its edge, and fades as it does") {
+  WorldPlace p = orbiting(0);
+  const float down = 85 * kRad;
+  p.forward = Vec3{0, -std::sin(down), std::cos(down)};
+  p.right = Vec3{1, 0, 0};
+  p.up = Vec3{0, std::cos(down), std::sin(down)};
+  p.camera = Vec3{0, 30, 1.0f};
+  REQUIRE(draw::valid_place(p));
+  const WorldScreen s = settled(p);
+  CHECK(s.angle > draw::kWorldGone);
+  CHECK_FALSE(s.visible);
+}
+
+TEST_CASE("a panel made smaller cuts its older list; a corner that is no number costs its own triangles alone") {
+  const WorldPlace p = orbiting(0);
+  const WorldScreen s = settled(p, 200, 100);
+  REQUIRE(s.visible);
+  abi::DrawListData out;
+  room(out);
+  REQUIRE(draw::place_list(quad(0, 0, kW, kH, 0, 0, kW, kH), s, kWide, kHigh, out));
+  REQUIRE_FALSE(out.commands.empty());
+  for (const std::uint16_t i : out.indices) {
+    float x = 0;
+    float y = 0;
+    REQUIRE(draw::from_display(s, out.vertices[i].x, out.vertices[i].y, x, y));
+    CHECK(x <= 200.5f);
+    CHECK(y <= 100.5f);
+  }
+  abi::DrawListData broken = quad(10, 10, 60, 60, 0, 0, kW, kH);
+  const abi::DrawListData whole = quad(80, 10, 120, 60, 0, 0, kW, kH);
+  broken.vertices[2].x = std::numeric_limits<float>::quiet_NaN();
+  for (const std::uint16_t i : whole.indices) {
+    broken.indices.push_back(static_cast<std::uint16_t>(i + 4));
+  }
+  broken.vertices.insert(broken.vertices.end(), whole.vertices.begin(), whole.vertices.end());
+  broken.commands[0].vertex_count = 8;
+  broken.commands[0].index_count = 12;
+  REQUIRE(draw::place_list(broken, s, kWide, kHigh, out));
+  CHECK(out.indices.size() == 6);  // the whole one's
+}

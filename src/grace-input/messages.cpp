@@ -128,6 +128,7 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
     return decision;
   }
   if (hotkeys_ != nullptr && key != kNoKey) {
+    hotkeys_->note_key(key, down);
     if (!down) {
       hotkeys_->released(key);  // a hotkey it held down is let go, whoever has the input by now (D521)
       hotkeys_->end_pass(key);  // a press a page key let through: its release ends it (D306)

@@ -1181,7 +1181,9 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         out.answer = GRACEUI_INPUT_NOT_NOW;
         out.why = GRACEUI_NOT_NOW_NOT_READY; /* a hidden view cannot be shown holding input */
       } else if (g.holder == consumer) {
-        out.answer = GRACEUI_INPUT_GRANTED; /* asked again: it still holds it */
+        out.answer = GRACEUI_INPUT_GRANTED; /* asked again: it still holds it, for the panel it names now */
+        g.holder_panel = request->panel;
+        g.holder_events = g.holder_events || (flags & GRACEUI_INPUT_EVENTS) != 0;
       } else if (g.holder != 0) {
         const MockMod* holder = mod_of(g.holder);
         out.answer = GRACEUI_INPUT_REFUSED;

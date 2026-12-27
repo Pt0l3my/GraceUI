@@ -27,18 +27,20 @@ bool give(GraceUiConsumer consumer, std::uint32_t owner, std::uint32_t index, st
 void take_away(std::uint32_t index, std::uint64_t panel) noexcept;
 // The mod is gone, and its lists and what was waiting for its poll with it.
 void forget(GraceUiConsumer consumer, std::uint32_t owner) noexcept;
-// request_input was granted for a panel with a list: its holder's input is GraceUI's from now, and `told` whether its
-// mod asked for its holder's events.
+// Holder `generation` is the mod's, on a panel with a list: its input is GraceUI's from now, and `told` whether its mod
+// asked for its holder's events. Granted, granted again (the same holder, perhaps on another panel), or given a list
+// while it held.
 void granted(GraceUiConsumer consumer, std::uint32_t owner, std::uint32_t index, std::uint64_t panel,
              std::uint32_t generation, bool told);
+// Holder `generation` is on a panel with no list now (another of its mod's, or the list was taken away): its input is no
+// longer the lists'. Answers whether it was, and its mod asked for its events, which are to go to the mod again.
+bool let_go(std::uint32_t generation);
 // What waits for the mod's poll, written to `out`: GRACEUI_OK with an event, or GRACEUI_FULL with frame_length for a
 // buffer too small, and it waits on. False if nothing waits.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, GraceUiStatus& status) noexcept;
 
 // ---- Any thread.
 bool has_list(std::uint32_t index, std::uint64_t panel) noexcept;
-// `desc` as the mod gave it to set_panel_bounds, with the size GraceUI gave the panel.
-void keep_size(std::uint32_t index, std::uint64_t panel, grace::abi::PanelDesc& desc) noexcept;
 
 // ---- GraceUI's own thread, at each wake.
 void serve() noexcept;

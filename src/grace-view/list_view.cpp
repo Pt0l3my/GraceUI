@@ -201,20 +201,44 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
 
 void ListView::set(ListBody body) {
   const std::string kept = focus_ < body_.rows.size() ? body_.rows[focus_].id : std::string();
+  const std::string pressed = down_ < body_.rows.size() ? body_.rows[down_].id : std::string();
+  const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
+  const auto same_ids = [](const auto& a, const auto& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) { return x.id == y.id; });
+  };
+  // Where the rows and the tabs were drawn says nothing of others: until they are laid out, no press finds one.
+  if (!same_ids(body_.rows, body.rows)) {
+    placed_.clear();
+  }
+  if (!same_ids(body_.tabs, body.tabs)) {
+    tab_boxes_.clear();
+  }
   turned_ = false;
   body_ = std::move(body);
-  over_ = down_ = npos;  // the pointer's next move finds them again, among the new rows
-  over_tab_ = down_tab_ = npos;
-  dragging_ = false;
-  const auto same = std::find_if(body_.rows.begin(), body_.rows.end(), [&](const ListRow& r) { return r.id == kept; });
-  if (same != body_.rows.end()) {
-    focus_ = static_cast<std::size_t>(same - body_.rows.begin());
+  const auto at = [](const auto& all, const std::string& id) {
+    const auto found = std::find_if(all.begin(), all.end(), [&](const auto& one) { return one.id == id; });
+    return id.empty() || found == all.end() ? npos : static_cast<std::size_t>(found - all.begin());
+  };
+  over_ = over_tab_ = npos;  // the pointer's next move finds them again, among the new rows
+  down_ = at(body_.rows, pressed);  // a press goes on over a new price, on its own row wherever that is now
+  down_tab_ = at(body_.tabs, pressed_tab);
+  dragging_ = dragging_ && !first;
+  const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
+  if (!held_ && marked != body_.rows.end()) {
+    // Nobody has moved a focus that nobody sees: it waits on the one talked about, which is kept in sight.
+    const auto to = static_cast<std::size_t>(marked - body_.rows.begin());
+    follow_ = follow_ || first || to != focus_ || marked->id != kept;
+    scroll_ = first ? 0 : scroll_;
+    focus_ = to;
+    return;
+  }
+  if (const std::size_t same = at(body_.rows, kept); same != npos) {
+    focus_ = same;
     return;
   }
   if (first) {  // another tab's, or the first of all: from its top, on the one talked about if there is one
     scroll_ = 0;
-    const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
     focus_ = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : 0;
   } else {
     focus_ = body_.rows.empty() ? 0 : std::min(focus_, body_.rows.size() - 1);
@@ -408,7 +432,7 @@ ListAnswer ListView::pointer(const Pointer& p) {
       }
       if (!dragging_ && down_ != npos && down_ == row_at(p.x, p.y)) {
         out = press(down_);
-      } else if (!dragging_ && down_tab_ != npos && down_tab_ == tab_at(p.x, p.y) &&
+      } else if (!dragging_ && down_tab_ < body_.tabs.size() && down_tab_ == tab_at(p.x, p.y) &&
                  body_.tabs[down_tab_].id != body_.tab) {
         body_.tab = body_.tabs[down_tab_].id;
         turned_ = true;

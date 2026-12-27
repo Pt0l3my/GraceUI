@@ -264,6 +264,27 @@ TEST_CASE("set_bounds: a panel moved or resized in place, its id, shown state an
   CHECK(panels->set_bounds(kModA, id, desc()) == PanelResult::unknown);
 }
 
+TEST_CASE("a list's panel: its size GraceUI's and its place its mod's, neither lost to the other (D520)") {
+  auto panels = std::make_unique<Panels>();
+  std::uint64_t id = 0;
+  REQUIRE(panels->create(kModA, desc(), id) == PanelResult::ok);
+  CHECK(panels->set_size(kModA, id, 575, 454) == PanelResult::ok);
+  PanelDesc moved = desc(GRACEUI_ANCHOR_TOP_LEFT, 77.0f, 88.0f, 10.0f, 10.0f);
+  CHECK(panels->set_bounds(kModA, id, moved, false, true) == PanelResult::ok);
+  PanelView view;
+  REQUIRE(panels->view(0, view));
+  CHECK(view.desc.x == doctest::Approx(77));
+  CHECK(view.desc.y == doctest::Approx(88));
+  CHECK(view.desc.width == doctest::Approx(575));
+  CHECK(view.desc.height == doctest::Approx(454));
+  CHECK(panels->set_size(kModB, id, 10, 10) == PanelResult::unknown);
+  CHECK(panels->set_size(kModA, id, 0, 10) == PanelResult::invalid);
+  CHECK(panels->set_size(kModA, id, 10, std::numeric_limits<float>::quiet_NaN()) == PanelResult::invalid);
+  CHECK(panels->set_bounds(kModA, id, moved) == PanelResult::ok);  // any other panel's: all of them
+  REQUIRE(panels->view(0, view));
+  CHECK(view.desc.width == doctest::Approx(10));
+}
+
 TEST_CASE("the present thread's view while a mod's thread moves a panel: consistent, and seldom missed (D350)") {
   auto panels = std::make_unique<Panels>();
   std::uint64_t id = 0;

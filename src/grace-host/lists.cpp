@@ -79,14 +79,13 @@ struct Held {
 struct Shared {
   std::mutex lock;  // the mods' threads and GraceUI's: never the present thread's
   std::array<Asked, kMaxPanels> asked;
-  std::vector<Held> granted;  // not yet taken by GraceUI's thread
+  std::vector<Held> granted;  // not yet taken by GraceUI's thread; with panel 0, one that is no longer the lists'
+  Held holding;               // the newest of them, as the mods' threads left it
   std::array<std::deque<Said>, grace::abi::kMaxConsumers + 1> said;
 };
 
-// The panels with a list, and the size GraceUI gave each, read without the lock.
+// The panels with a list, read without the lock.
 constinit std::atomic<std::uint64_t> g_listed[kMaxPanels] = {};
-constinit std::atomic<float> g_width[kMaxPanels] = {};
-constinit std::atomic<float> g_height[kMaxPanels] = {};
 constinit std::atomic<bool> g_any{false};  // a list was ever given: until then GraceUI's thread has nothing to do here
 constinit std::atomic<std::uint32_t> g_wait{0};
 
@@ -118,10 +117,8 @@ struct Look {
 };
 
 struct Pad {
-  std::uint32_t generation = 0;  // the holder it is looked at for
-  std::uint8_t inert = 0;       // what the stick held when that holder began: nothing until it is let go (invariant 8)
-  std::uint8_t buttons = 0;     // the d-pad's directions held, as the holder's mail tells them
-  std::uint8_t directions = 0;  // with the stick's
+  std::uint8_t taps = 0;        // the d-pad's presses the holder's mail told of since the last look, however short
+  std::uint8_t directions = 0;  // held at the last look, with the stick's
   std::uint8_t repeat = 0;      // the one that repeats
   std::int64_t next = 0;
 };
@@ -189,34 +186,49 @@ std::optional<Key> key_of(std::uint32_t vk) noexcept {
   }
 }
 
-grace::input::Key place_of(std::uint32_t vk) noexcept {
-  const UINT scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
-  return grace::input::key_from_message((scan & 0xFFu) << 16 | ((scan & 0xFF00u) != 0 ? 1u << 24 : 0u), vk);
-}
-
-// The mod's own hotkey, pressed while its list has the keyboard: it comes to the mod as ever, so that the key that
-// opened a list closes it. The window's rules leave hotkeys to the holder (§5.2), and this holder is GraceUI.
-void mods_hotkey(Own& o, const Held& held, const grace::input::Mail& mail) {
-  const grace::input::Key key = place_of(mail.key);
+// The mod's own hotkey, pressed while its list has the keyboard: it comes to the mod as ever, before the list's own keys,
+// so that the key that opened a list closes it, whichever it is. The window's rules leave hotkeys to the holder (§5.2),
+// and this holder is GraceUI. True if the key was a hotkey's, its repeats and its release with it.
+bool mods_hotkey(Own& o, const Held& held, const grace::input::Mail& mail) {
+  const auto key = static_cast<grace::input::Key>(mail.place);
   if (key == grace::input::kNoKey) {
-    return;
+    return false;
   }
   grace::input::Hotkeys& hotkeys = input::hotkeys();
+  const bool down = std::find(o.hotkeys_down.begin(), o.hotkeys_down.end(), key) != o.hotkeys_down.end();
   if (mail.pressed == 0) {
-    if (std::erase(o.hotkeys_down, key) != 0) {
+    if (down) {
+      std::erase(o.hotkeys_down, key);
       hotkeys.released(key);
       wake::signal_owners(hotkeys.take_released_owners());
     }
-    return;
+    return down;
   }
   if (mail.repeat != 0) {
-    return;
+    return down;
   }
   const std::uint32_t id = hotkeys.match(key, static_cast<std::uint8_t>(mail.modifiers));
-  if (id != 0 && hotkeys.owner_of(id) == held.owner && !hotkeys.page_key(id) && hotkeys.pressed(id)) {
-    o.hotkeys_down.push_back(key);
-    wake::signal(held.owner);
+  if (id == 0 || hotkeys.owner_of(id) != held.owner || hotkeys.page_key(id) || !hotkeys.pressed(id)) {
+    return false;
   }
+  if (!down) {
+    o.hotkeys_down.push_back(key);
+  }
+  wake::signal(held.owner);
+  return true;
+}
+
+// What a holder leaves behind when it ends, or its panel's list goes: the pad at rest, and the hotkeys it pressed let go
+// if they are up by now. One still down is let go by the window's rules, as any (messages.cpp).
+void clear_input(Own& o) {
+  for (const grace::input::Key key : o.hotkeys_down) {
+    if (!input::hotkeys().key_down(key)) {
+      input::hotkeys().released(key);
+    }
+  }
+  o.hotkeys_down.clear();
+  wake::signal_owners(input::hotkeys().take_released_owners());
+  o.pad = Pad{};
 }
 
 void input_to(Own& o, const Held& held, const Input& in) {
@@ -238,21 +250,21 @@ void direction(Own& o, const Held& held, std::uint8_t bit, bool repeat) {
   }
 }
 
-// The d-pad's directions with the left stick's past half its travel, and the repeats of the one held.
+// The directions held: the d-pad's, and the left stick's past half its travel, as the pad's own rules give them to the
+// holder (without what was held when it began, such as a stick that walks; none for a pad pulled out, or one the mod no
+// longer takes), and the repeats of the one held.
 void follow_pad(Own& o, const Held& held) {
-  std::uint8_t now = o.pad.buttons;
-  if (grace::input::HolderPad view; input::pads().holder_view(held.generation, view)) {
-    const auto stick = static_cast<std::uint8_t>(
-        (view.pad.left_y > kStickPress ? 1 : 0) | (view.pad.left_y < -kStickPress ? 2 : 0) |
-        (view.pad.left_x < -kStickPress ? 4 : 0) | (view.pad.left_x > kStickPress ? 8 : 0));
-    if (o.pad.generation != held.generation) {
-      o.pad.generation = held.generation;
-      o.pad.inert = stick;  // walking up to somebody turns no row
-    }
-    o.pad.inert = static_cast<std::uint8_t>(o.pad.inert & stick);
-    now = static_cast<std::uint8_t>(now | (stick & ~o.pad.inert));
+  std::uint8_t now = 0;
+  const grace::input::Holder holder = input::capture().holder();
+  if (grace::input::HolderPad view; holder.generation == held.generation && holder.takes(grace::input::want_pad) &&
+                                    input::pads().holder_view(held.generation, view)) {
+    now = static_cast<std::uint8_t>((view.pad.buttons & 0x000Fu) | (view.pad.left_y > kStickPress ? 1u : 0u) |
+                                    (view.pad.left_y < -kStickPress ? 2u : 0u) |
+                                    (view.pad.left_x < -kStickPress ? 4u : 0u) |
+                                    (view.pad.left_x > kStickPress ? 8u : 0u));
   }
-  const auto fresh = static_cast<std::uint8_t>(now & ~o.pad.directions);
+  const auto fresh = static_cast<std::uint8_t>((now | o.pad.taps) & ~o.pad.directions);
+  o.pad.taps = 0;
   o.pad.directions = now;
   const std::int64_t at = input::now_ms();
   if (fresh != 0) {
@@ -269,9 +281,11 @@ void follow_pad(Own& o, const Held& held) {
 }
 
 void pad_button(Own& o, const Held& held, std::uint32_t button, bool down) {
-  if ((button & 0x000Fu) != 0) {
-    o.pad.buttons = static_cast<std::uint8_t>(down ? o.pad.buttons | button : o.pad.buttons & ~button);
-    return;  // follow_pad's
+  if (const auto way = static_cast<std::uint8_t>(button & 0x000Fu); way != 0) {
+    // follow_pad's; told here too, so that a tap shorter than the time between two looks is not missed.
+    o.pad.taps = static_cast<std::uint8_t>(down ? o.pad.taps | way : o.pad.taps);
+    o.pad.directions = static_cast<std::uint8_t>(down ? o.pad.directions : o.pad.directions & ~way);
+    return;
   }
   if (!down) {
     return;
@@ -332,7 +346,15 @@ void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
 void take_granted(Own& o) {
   Shared& s = shared();
   const std::lock_guard<std::mutex> guard(s.lock);
-  o.held.insert(o.held.end(), s.granted.begin(), s.granted.end());
+  for (const Held& one : s.granted) {
+    // One entry a holder: asked again, it may be on another panel; given to a panel without a list, it is not ours.
+    std::erase_if(o.held, [&](const Held& old) { return old.generation == one.generation; });
+    if (one.panel != 0) {
+      o.held.push_back(one);
+    } else {
+      clear_input(o);
+    }
+  }
   s.granted.clear();
 }
 
@@ -379,11 +401,12 @@ void take_mail(Own& o) {
     const Held held = *at;
     switch (mail.kind) {
       case grace::input::MailKind::key:
+        if (mods_hotkey(o, held, mail)) {
+          break;
+        }
         if (const std::optional<Key> key = mail.pressed != 0 ? key_of(mail.key) : std::nullopt;
             key && (mail.modifiers & GRACEUI_MOD_CTRL) == 0) {
           input_to(o, held, Input{*key, (mail.modifiers & GRACEUI_MOD_SHIFT) != 0, false, mail.repeat != 0});
-        } else {
-          mods_hotkey(o, held, mail);
         }
         break;
       case grace::input::MailKind::pointer: pointer_to(o, held, mail); break;
@@ -391,18 +414,19 @@ void take_mail(Own& o) {
         pad_button(o, held, mail.button, mail.pressed != 0);
         follow_pad(o, held);
         break;
-      case grace::input::MailKind::ended:
-        for (const grace::input::Key key : o.hotkeys_down) {
-          input::hotkeys().released(key);  // still down, perhaps: nobody tells of its end from here on
-        }
-        o.hotkeys_down.clear();
-        wake::signal_owners(input::hotkeys().take_released_owners());
-        o.held.erase(at);
-        o.pad = Pad{};
-        if (held.told) {
-          say(held, GRACEUI_EVENT_INPUT_ENDED, mail.why, {});
+      case grace::input::MailKind::ended: {
+        clear_input(o);
+        // Any before it have ended too, though a full mailbox may have lost their word: one holder at a time.
+        const std::vector<Held> over(o.held.begin(), at + 1);
+        o.held.erase(o.held.begin(), at + 1);
+        for (const Held& one : over) {
+          if (one.told) {
+            say(one, GRACEUI_EVENT_INPUT_ENDED,
+                one.generation == mail.generation ? mail.why : std::uint32_t{GRACEUI_CLOSED_RELEASED}, {});
+          }
         }
         break;
+      }
       default: break;
     }
   }
@@ -417,24 +441,15 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   shown.view.layout(shown.width, look.most, look.scale, *fonts, shown.list);
   shown.height = std::ceil(shown.view.height());
   ++shown.layouts;
-  g_width[index].store(shown.width, std::memory_order_relaxed);
-  g_height[index].store(shown.height, std::memory_order_relaxed);
   grace::abi::Panels& panels = session::panels();
-  grace::abi::PanelDesc desc;
-  std::uint32_t slot = 0;
-  if (panels.find(shown.consumer, shown.panel, desc, slot) != grace::abi::PanelResult::ok) {
-    return;  // its panel went meanwhile
-  }
-  if (desc.width != shown.width || desc.height != shown.height) {
-    desc.width = shown.width;
-    desc.height = shown.height;
-    panels.set_bounds(shown.consumer, shown.panel, desc);
-  }
   grace::draw::Atlas atlas{grace::abi::kAtlasTexture, 0.0f, 0.0f};
   atlas::white_pixel(atlas.white_u, atlas.white_v);
   grace::abi::DrawListBuffers& buffers = panels.lists(index);
   const grace::abi::SpinGuard guard(buffers.writer_lock());
-  if (!panels.alive(index, shown.panel)) {
+  // Under the writer's lock, as a mod's submit is: a list its mod took away meanwhile, perhaps because of the very choice
+  // this layout shows, is never drawn over what the mod draws there now.
+  if (!panels.alive(index, shown.panel) || !has_list(index, shown.panel) ||
+      panels.set_size(shown.consumer, shown.panel, shown.width, shown.height) != grace::abi::PanelResult::ok) {
     return;
   }
   grace::abi::DrawListData& out = buffers.back();
@@ -507,10 +522,7 @@ bool give(GraceUiConsumer consumer, std::uint32_t owner, std::uint32_t index, st
     asked.consumer = consumer;
     asked.owner = owner;
     asked.body = std::move(body);
-    if (g_listed[index].exchange(panel, std::memory_order_acq_rel) != panel) {
-      g_width[index].store(0, std::memory_order_relaxed);
-      g_height[index].store(0, std::memory_order_relaxed);
-    }
+    g_listed[index].store(panel, std::memory_order_release);
   }
   g_any.store(true, std::memory_order_release);
   hooks::wake();
@@ -551,11 +563,32 @@ void granted(GraceUiConsumer consumer, std::uint32_t owner, std::uint32_t index,
   Shared& s = shared();
   {
     const std::lock_guard<std::mutex> guard(s.lock);
-    s.granted.push_back(Held{generation, index, panel, consumer, owner, told});
+    // Asked again without the flag, or given a list while its mod heard its events: the mod still does.
+    told = told || (s.holding.generation == generation ? s.holding.told : input::holder_mail()->active(generation));
+    s.holding = Held{generation, index, panel, consumer, owner, told};
+    s.granted.push_back(s.holding);
   }
   input::holder_mail()->enable(kOwner, kMailToken, generation);
   input::holder_mail_enabled(generation);
   hooks::wake();
+}
+
+bool let_go(std::uint32_t generation) {
+  if (!g_any.load(std::memory_order_acquire)) {
+    return false;
+  }
+  Shared& s = shared();
+  const std::lock_guard<std::mutex> guard(s.lock);
+  if (s.holding.generation != generation || s.holding.panel == 0) {
+    return false;
+  }
+  const bool told = s.holding.told;
+  s.holding = Held{};
+  Held gone;
+  gone.generation = generation;
+  s.granted.push_back(gone);
+  hooks::wake();
+  return told;
 }
 
 bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, GraceUiStatus& status) noexcept {
@@ -594,18 +627,6 @@ bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, Grac
 
 bool has_list(std::uint32_t index, std::uint64_t panel) noexcept {
   return index < kMaxPanels && panel != 0 && g_listed[index].load(std::memory_order_acquire) == panel;
-}
-
-void keep_size(std::uint32_t index, std::uint64_t panel, grace::abi::PanelDesc& desc) noexcept {
-  if (!has_list(index, panel)) {
-    return;
-  }
-  const float width = g_width[index].load(std::memory_order_relaxed);
-  const float height = g_height[index].load(std::memory_order_relaxed);
-  if (width >= 1 && height >= 1) {
-    desc.width = width;
-    desc.height = height;
-  }
 }
 
 void serve() noexcept {

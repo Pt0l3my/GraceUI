@@ -335,7 +335,12 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         const float x0 = std::round(r.x);
         const float y0 = std::floor(r.y);
         const float h = std::max(1.0f, std::round(r.h));
-        quad(w, x0, y0, std::round(r.right()), y0 + h, colour, clip);
+        if (askew) {
+          const int count = outline(Rect{x0, y0, std::round(r.right()) - x0, h}, 0, points);
+          fill_convex(w, points, count, colour, clip);
+        } else {
+          quad(w, x0, y0, std::round(r.right()), y0 + h, colour, clip);
+        }
         break;
       }
       case Shape::circle: {

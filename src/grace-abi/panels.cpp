@@ -96,7 +96,26 @@ PanelResult Panels::set_visible(GraceUiConsumer owner, std::uint64_t id, bool vi
   return PanelResult::ok;
 }
 
-PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc, bool window) noexcept {
+PanelResult Panels::set_size(GraceUiConsumer owner, std::uint64_t id, float width, float height) noexcept {
+  if (owner == 0 || !(width >= 1.0f) || !(height >= 1.0f) || width > kPanelSideMax || height > kPanelSideMax) {
+    return PanelResult::invalid;
+  }
+  const SpinGuard guard(lock_);
+  const std::uint32_t index = slot_of(id);
+  if (index == kMaxPanels || slots_[index].owner.load(std::memory_order_relaxed) != owner) {
+    return PanelResult::unknown;
+  }
+  Slot& slot = slots_[index];
+  slot.sequence.fetch_add(1, std::memory_order_acq_rel);
+  std::atomic_thread_fence(std::memory_order_release);
+  slot.width.store(width, std::memory_order_relaxed);
+  slot.height.store(height, std::memory_order_relaxed);
+  slot.sequence.fetch_add(1, std::memory_order_release);
+  return PanelResult::ok;
+}
+
+PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const PanelDesc& desc, bool window,
+                               bool keep_size) noexcept {
   if (owner == 0 || !valid_panel(desc)) {
     return PanelResult::invalid;
   }
@@ -116,8 +135,10 @@ PanelResult Panels::set_bounds(GraceUiConsumer owner, std::uint64_t id, const Pa
   slot.anchor.store(desc.anchor, std::memory_order_relaxed);
   slot.x.store(desc.x, std::memory_order_relaxed);
   slot.y.store(desc.y, std::memory_order_relaxed);
-  slot.width.store(desc.width, std::memory_order_relaxed);
-  slot.height.store(desc.height, std::memory_order_relaxed);
+  if (!keep_size) {
+    slot.width.store(desc.width, std::memory_order_relaxed);
+    slot.height.store(desc.height, std::memory_order_relaxed);
+  }
   slot.sequence.fetch_add(1, std::memory_order_release);
   return PanelResult::ok;
 }

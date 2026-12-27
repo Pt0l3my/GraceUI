@@ -92,8 +92,11 @@ class PadChords {
     std::uint16_t key = 0;                   // the pending chord's, or the tap's
     std::uint16_t anchor = 0;
     std::uint32_t id = 0;                    // the pending chord's hotkey
-    std::uint32_t held = 0;                  // the hotkey whose completed chord is still held down, 0 for none (D521)
-    std::uint16_t held_buttons = 0;          // ... and its two buttons
+    struct HeldChord {
+      std::uint32_t id = 0;                  // the hotkey whose completed chord is still held down, 0 for none (D521)
+      std::uint16_t buttons = 0;             // ... and its two buttons
+    };
+    std::array<HeldChord, 7> held{};         // as many as fourteen buttons make at once
     std::int64_t at = 0;                     // the key's press (pending), or the tap's start
     std::uint32_t reads = 0;                 // the tap's reads so far
     std::uint32_t steps = 0;                 // added to the packet number

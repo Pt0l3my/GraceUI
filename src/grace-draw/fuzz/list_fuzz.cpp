@@ -151,27 +151,33 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         static_cast<void>(grace::draw::from_display(screen, in.number(-100, 2000), in.number(-100, 1200), x, y));
       }
     }
-    const std::uint8_t what = in.one();
-    switch (what % 5) {
-      case 0: view.set_held((what & 0x40) != 0); break;
-      case 1:
-        view.input(Input{static_cast<Key>(in.one() % 19), false, (what & 0x40) != 0, (what & 0x80) != 0});
-        break;
-      case 2:
-      case 3: {
-        Pointer p;
-        p.kind = static_cast<Pointer::Kind>(in.one() % 5);
-        p.x = in.number(-50, width + 50);
-        p.y = in.number(-50, most + 50);
-        p.wheel = in.number(-5, 5);
-        view.pointer(p);
-        break;
-      }
-      default: {
-        ListBody next = other;
-        next.rows.resize(next.rows.empty() ? 0 : in.one() % (next.rows.size() + 1));
-        view.set(std::move(next));
-        break;
+    // Up to four things between two layouts, as between two wakes of GraceUI's thread: a press may meet a list newer than
+    // what was drawn.
+    for (int between = 1 + in.one() % 4; between > 0; --between) {
+      const std::uint8_t what = in.one();
+      switch (what % 5) {
+        case 0: view.set_held((what & 0x40) != 0); break;
+        case 1:
+          view.input(Input{static_cast<Key>(in.one() % 19), false, (what & 0x40) != 0, (what & 0x80) != 0});
+          break;
+        case 2:
+        case 3: {
+          Pointer p;
+          p.kind = static_cast<Pointer::Kind>(in.one() % 5);
+          p.x = in.number(-50, width + 50);
+          p.y = in.number(-50, most + 50);
+          p.wheel = in.number(-5, 5);
+          view.pointer(p);
+          break;
+        }
+        default: {
+          ListBody next = other;
+          next.rows.resize(next.rows.empty() ? 0 : in.one() % (next.rows.size() + 1));
+          next.tabs.resize(next.tabs.empty() ? 0 : in.one() % (next.tabs.size() + 1));
+          next.tab = next.tabs.empty() ? std::string() : next.tabs.front().id;
+          view.set(std::move(next));
+          break;
+        }
       }
     }
   }

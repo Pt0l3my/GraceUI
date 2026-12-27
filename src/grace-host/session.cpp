@@ -12,6 +12,7 @@
 #include "display.h"
 #include "grace/abi/mod_log.h"
 #include "grace/abi/text.h"
+#include "grace/draw/places.h"
 #include "grace/host/host.h"
 #include "grace/input/keys.h"
 #include "hooks.h"
@@ -61,6 +62,12 @@ Stores& stores() {
 // The panel that holds input, and its holder's generation: one pair, written and read whole under a lock of mods'
 // threads (the present thread never reads it).
 constinit grace::abi::SpinLock g_input_panel_lock;
+struct InputPanel {
+  std::uint64_t panel = 0;
+  std::uint32_t generation = 0;
+  std::uint32_t none = 0;
+};
+constinit grace::draw::Newest<InputPanel> g_input_now;  // written under that lock, read by the present thread without
 constinit std::uint64_t g_input_panel = 0;
 constinit std::uint32_t g_input_generation = 0;
 
@@ -246,6 +253,12 @@ void set_input_panel(std::uint32_t generation, std::uint64_t panel) noexcept {
   const grace::abi::SpinGuard guard(g_input_panel_lock);
   g_input_panel = panel;
   g_input_generation = generation;
+  g_input_now.store({panel, generation, 0});
+}
+
+std::uint64_t panel_of_holder(std::uint32_t generation) noexcept {
+  InputPanel now;
+  return g_input_now.load(now) && now.generation == generation ? now.panel : 0;
 }
 
 bool input_panel(std::uint32_t& generation, std::uint64_t& panel) noexcept {

@@ -222,8 +222,8 @@ int graceui_mock_panel_bounds(uint64_t panel_id, GraceUiPanelDesc* bounds);
  * GraceUI lets it go; 0 for a panel that lies on the display, or an unknown one. `place` may be NULL. */
 int graceui_mock_panel_place(uint64_t panel_id, GraceUiPlace* place);
 /* The list GraceUI draws on the panel (ABI 1.27, D520), as its mod last gave it, NUL-terminated; NULL for none. The mock
- * holds it to its length and to being an object, and reads no more of it: GraceUI itself refuses a list with a member it
- * doesn't know, a row without an id, and what else graceui.h says. */
+ * holds it to its length and to being an object, and reads no more of it: GraceUI itself refuses a list without a title, a
+ * row without an id or a label, a text too long, and what else graceui.h says. */
 const char* graceui_mock_panel_list(uint64_t panel_id);
 uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id); /* 1 if enabled (as registered), 0 if paused or unknown */
 const char* graceui_mock_hotkey_opens(uint32_t hotkey_id); /* a page key's page (ABI 1.13, D306), else "" */

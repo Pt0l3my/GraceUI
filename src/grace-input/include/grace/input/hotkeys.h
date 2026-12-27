@@ -198,6 +198,10 @@ class Hotkeys {
   bool pressed(std::uint32_t id, std::uint8_t by = kByKey) noexcept;
   // `key` is up: every hotkey its press held down is let go, whatever it is bound to by now (D521). Any thread.
   void released(Key key) noexcept;
+  // The game's window thread, at each key's press and release, before released(); and whether `key` is down by them, for
+  // a press counted on another thread, whose release may have come before it (D521). Any thread.
+  void note_key(Key key, bool down) noexcept;
+  bool key_down(Key key) const noexcept { return keys_down_.load().test(key); }
   // One button at least of the chord that fired `id` is up. XInput's readers.
   void released_chord(std::uint32_t id) noexcept;
   void released_all() noexcept;  // the game's window lost the focus: nobody holds anything any more
@@ -308,6 +312,7 @@ class Hotkeys {
   AtomicKeyBits bound_;
   AtomicKeyBits held_;
   AtomicKeyBits passing_;
+  AtomicKeyBits keys_down_;
   std::atomic<std::uint16_t> chord_keys_{0};
   std::atomic<std::uint64_t> released_owners_{0};
 };

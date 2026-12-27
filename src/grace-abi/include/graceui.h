@@ -520,15 +520,15 @@ typedef struct GraceUiPresentHook {
  *    as on the display, until the screen would stand higher than 3.6 m: further off it grows smaller instead;
  *  - it stands on the side of the person that the camera sees better, and changes sides through a fade, only once the
  *    other has been clearly better for a second;
- *  - it fades out as the camera comes to see it edge-on or from behind (from 65 to 80 degrees), and shows nothing while
- *    the person is behind the camera;
+ *  - it fades out as the camera comes to see it edge-on, from behind or from high above (from 65 to 80 degrees off its
+ *    face), and shows nothing while the person is behind the camera;
  *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it: GraceUI
  *    knows how far away the screen is, not how far away what is in the picture is;
  *  - a place 250 ms old hides it: a mod whose game has stopped (a load, a pause) need do nothing.
  * The mod draws on it as on any panel, in the panel's own pixels, or gives it a list (below). Its anchor and offsets
  * are not used while it stands. Input works as for any panel, the pointer coming in the panel's own pixels wherever it
  * stands (at -1, -1 where it points past the screen's plane); request_input answers not now (GRACEUI_NOT_NOW_NOT_READY)
- * while the screen can't be seen, and a holder whose screen has not been seen for 2 s ends with
+ * while the screen can't be seen, off the display among the reasons, and a holder whose screen has not been seen for 2 s ends with
  * GRACEUI_CLOSED_NO_RENDER. */
 typedef struct GraceUiPlace {
   uint32_t size;            /* sizeof(GraceUiPlace) */
@@ -560,16 +560,17 @@ typedef struct GraceUiPlace {
  *             {"id": "r2", "label": "Lamp oil", "value": "12", "off": true, "why": "Sold out"}],
  *    "empty": "Nothing to trade today."}
  *
- * Only "rows" is required, and of a row its "id" (1 to 64 bytes) and "label". "off" shows a row faint and lets nothing
+ * Only "title" is required, and of a row its "id" (1 to 64 letters, digits, '.', '_', '-' and ':') and "label". "off" shows a row faint and lets nothing
  * press it, "why" saying why; "marked" shows a row in gold, wherever the focus is: the one being talked about. At most
- * 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI doesn't know is refused.
+ * 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI doesn't know is passed over.
  *
  * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height, past which its rows scroll:
  * its width and height are GraceUI's from then on, its anchor and offsets the mod's. The mod submits no list to it.
  * While the panel holds input (request_input, as ever), GraceUI takes the keys, the pad and the mouse for it: the focus
  * moves, the rows scroll, and the mod, if it asked for its holder's events, is told what was chosen
  * (GRACEUI_EVENT_LIST) and of the holder's end (GRACEUI_EVENT_INPUT_ENDED), and of no single key. The mod's own hotkeys
- * still come to it then, as GRACEUI_EVENT_HOTKEY, so that the key that opened it can close it. Nothing is done by
+ * still come to it then, as GRACEUI_EVENT_HOTKEY, before the list's own keys, so that the key that opened it can close
+ * it; if the holder took the keyboard, and never by a pad chord, for the pad is the list's. Nothing is done by
  * GraceUI itself: a row chosen, a tab turned or Back pressed is the mod's to answer, with another list, or by letting
  * go. While it holds no input the list is shown without a focus. */
 #define GRACEUI_LIST_BYTES_MAX 65536u
@@ -1409,8 +1410,9 @@ typedef struct GraceUiApi1 {
   GraceUiStatus (*set_panel_place)(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPlace* place);
 
   /* Gives one of the mod's panels a list for GraceUI to draw (above), in place of the one before it; a null `json`, with
-   * length 0, takes the list away, and the panel is the mod's to draw again, at the size GraceUI left it; a holder it had
-   * goes on, its keys the mod's only from its next request. The focus stays on its row, by its id. GRACEUI_OK; _REFUSED (a panel that is not the mod's, or a window; a list that is not as
+   * length 0, takes the list away, and the panel is the mod's to draw again, at the size GraceUI left it. A holder the
+   * panel has goes on: its input is the list's from the first list on, and the mod's again once it is taken away. The
+   * focus stays on its row, by its id. It ends the mod's registration window, as a submit does. GRACEUI_OK; _REFUSED (a panel that is not the mod's, or a window; a list that is not as
    * above, which GraceUI's log says where, never what; a mod whose poll would not hold GRACEUI_EVENT_LIST, built before
    * ABI 1.27; or called from inside a callback); _INACTIVE. From any of the mod's threads; it never waits on the game.
    * Since GraceUI 0.2.194 (GRACEUI_CAP_LIST_PANELS). */
