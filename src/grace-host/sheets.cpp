@@ -1,6 +1,8 @@
 // sheets.cpp: the sheets of pictures the mods give for their lists (sheets.h).
 #include "sheets.h"
 
+#include <windows.h>
+
 #include <array>
 #include <cstddef>
 #include <mutex>
@@ -17,6 +19,9 @@ namespace {
 
 using grace::view::ListPictures;
 
+// A frame under way may still draw the list before the newest, and its pictures: they go this much later.
+constexpr std::uint64_t kLetGoMs = 100;
+
 struct Sheet {
   ListPictures made;
   std::vector<std::uint8_t> pixels;  // until it is offered
@@ -29,7 +34,7 @@ struct Mod {
   std::optional<Sheet> given;   // not yet offered
   std::optional<Sheet> coming;  // offered, on its way to the GPU
   std::optional<Sheet> drawn;
-  std::array<bool, 2> old{};    // a slot whose sheet no list is laid out with any more, once they have been laid out
+  std::array<std::uint64_t, 2> old{};  // since when a slot's sheet is to be let go, in ms; 0: it is not
 };
 
 struct All {
@@ -47,7 +52,7 @@ std::uint32_t slot_of(std::size_t mod, std::uint32_t side) noexcept {
   return draw::kSheetSlot + 2 * static_cast<std::uint32_t>(mod) + side;
 }
 
-void let_go(Mod& m, std::uint32_t side) noexcept { m.old[side] = true; }
+void let_go(Mod& m, std::uint32_t side) noexcept { m.old[side] = GetTickCount64(); }
 
 void serve_one(All& a, std::size_t index) {
   Mod& m = a.mods[index];
@@ -69,7 +74,8 @@ void serve_one(All& a, std::size_t index) {
   if (!m.given || m.coming) {
     return;
   }
-  const std::uint32_t side = m.drawn ? 1 - m.drawn->side : 0;
+  // The slot that no list names, if there is one: a sheet taken away just now is still named for a moment.
+  const std::uint32_t side = m.drawn ? 1 - m.drawn->side : m.old[0] != 0 && m.old[1] == 0 ? 1 : 0;
   const std::uint32_t slot = slot_of(index, side);
   std::uint32_t serial = a.serial + 1;
   serial = serial == 0 ? 1 : serial;
@@ -78,7 +84,7 @@ void serve_one(All& a, std::size_t index) {
     return;  // the slot's last offer is on its way still: at the next wake
   }
   a.serial = serial;
-  m.old[side] = false;
+  m.old[side] = 0;
   m.given->serial = serial;
   m.given->side = side;
   m.coming = std::move(m.given);
@@ -97,7 +103,7 @@ GraceUiStatus give(GraceUiConsumer consumer, const ListPictures& made, std::vect
         mine = &m;
         break;
       }
-      mine = mine == nullptr && m.consumer == 0 && !m.old[0] && !m.old[1] ? &m : mine;
+      mine = mine == nullptr && m.consumer == 0 ? &m : mine;
     }
     if (mine == nullptr) {
       return GRACEUI_FULL;
@@ -165,17 +171,21 @@ ListPictures shown(GraceUiConsumer consumer) noexcept {
   return {};
 }
 
-void laid_out() noexcept {
+bool laid_out() noexcept {
   All& a = all();
   const std::lock_guard<std::mutex> guard(a.lock);
+  bool waiting = false;
   for (std::size_t i = 0; i < a.mods.size(); ++i) {
     for (std::uint32_t side = 0; side < 2; ++side) {
-      if (a.mods[i].old[side]) {
-        a.mods[i].old[side] = false;
+      std::uint64_t& since = a.mods[i].old[side];
+      if (since != 0 && GetTickCount64() - since >= kLetGoMs) {
+        since = 0;
         draw::want_picture(slot_of(i, side), 0);
       }
+      waiting = waiting || since != 0;
     }
   }
+  return waiting;
 }
 
 }  // namespace grace::host::sheets

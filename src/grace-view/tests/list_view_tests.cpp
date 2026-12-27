@@ -579,6 +579,8 @@ TEST_CASE("a grid by the mouse: the one under it is looked at, a click chooses i
   view.pointer(Pointer{Pointer::Kind::move, six.x + six.w / 2, six.y + 30});
   CHECK(says(laid_grid(view), "Thing 6"));
   CHECK(view.focused() == "g0");
+  press(view, Key::right);  // a key moves on from the focus, and what it moves to is looked at
+  CHECK(says(laid_grid(view), "Thing 1"));
   CHECK(click(view, six).id == "g6");
   CHECK(view.focused() == "g6");
   CHECK(click(view, Rect{six.right() + 4, six.y, six.w, six.h}).kind == Kind::none);

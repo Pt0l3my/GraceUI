@@ -23,6 +23,6 @@ void take_away(GraceUiConsumer consumer) noexcept;
 // ---- GraceUI's own thread: before the lists are laid out, and after.
 void serve() noexcept;
 grace::view::ListPictures shown(GraceUiConsumer consumer) noexcept;  // the sheet to draw now; its texture 0 for none
-void laid_out() noexcept;
+bool laid_out() noexcept;  // whether an older sheet is still to be let go, a moment later: to be asked again then
 
 }  // namespace grace::host::sheets

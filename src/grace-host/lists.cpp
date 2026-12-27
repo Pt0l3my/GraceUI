@@ -48,6 +48,7 @@ constexpr float kStickPress = 16384.0f;
 constexpr std::int64_t kRepeatDelayMs = 400;
 constexpr std::int64_t kRepeatEveryMs = 80;
 constexpr std::uint32_t kPadLookMs = 16;
+constexpr std::uint32_t kSheetLookMs = 50;
 
 // What waits for a mod's poll.
 struct Said {
@@ -519,7 +520,9 @@ void serve_all() {
       shown.dirty = false;
     }
   }
-  sheets::laid_out();  // no list names an older sheet now
+  if (sheets::laid_out() && g_wait.load(std::memory_order_relaxed) == 0) {  // no list names an older sheet now
+    g_wait.store(kSheetLookMs, std::memory_order_relaxed);
+  }
 }
 
 }  // namespace

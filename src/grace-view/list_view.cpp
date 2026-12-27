@@ -392,6 +392,9 @@ ListAnswer ListView::input(const Input& in) {
     return out;
   }
   pad_ = in.pad;
+  if (body_.grid) {
+    over_ = npos;  // a key is pressed: what it moves to is looked at, not what a resting mouse lies on
+  }
   // How many rows a page is: those that can be seen, less one to read on from.
   const auto seen = static_cast<int>(std::count_if(placed_.begin(), placed_.end(), [&](const Placed& p) {
     return p.y + 0.5f >= scroll_ && p.y + p.h <= scroll_ + area_.h + 0.5f;
