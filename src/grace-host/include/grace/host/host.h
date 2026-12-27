@@ -99,6 +99,8 @@ GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std:
 GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel, const GraceUiPlace* place) noexcept;
 GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std::string_view json,
                              bool take_away) noexcept;
+// ABI 1.28 (D524, G55): the sheet of pictures of the mod's lists, or with null none; its pixels read during the call.
+GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept;
 GraceUiStatus show_picture(GraceUiConsumer consumer, std::string_view key, std::uint32_t side,
                            std::uint64_t& texture) noexcept;
 // A bytes capture's JPEG into the mod's buffer (ABI 1.18, D373): `length` its size whatever the answer.

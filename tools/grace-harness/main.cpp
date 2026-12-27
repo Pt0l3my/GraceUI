@@ -18146,6 +18146,227 @@ void run_standing(const std::wstring& dll) {
   grace.print_log();
 }
 
+// ---- A merchant's goods as a grid of pictures (ABI 1.28, D524; G55). The goods, their pictures and their names are
+// invented, the pictures drawn here, each of a few shaded parts.
+
+struct WarePart {
+  enum Kind { disc, bar, ring } kind;
+  float x, y;           // its middle, in a cell of 1 by 1
+  float w, h;           // a disc's or a ring's half axes; a bar's half length and half breadth
+  float turn;           // in degrees
+  std::uint32_t colour; // 0xRRGGBB
+  float hollow = 0;     // a ring's breadth
+};
+
+// Paints `parts` into the cell of `side` pixels at (left, top) of an RGBA sheet `across` pixels wide.
+void paint_ware(std::vector<std::uint8_t>& sheet, UINT across, UINT left, UINT top, UINT side,
+                std::initializer_list<WarePart> parts) {
+  for (UINT py = 0; py < side; ++py) {
+    for (UINT px = 0; px < side; ++px) {
+      const float x = (static_cast<float>(px) + 0.5f) / static_cast<float>(side);
+      const float y = (static_cast<float>(py) + 0.5f) / static_cast<float>(side);
+      float r = 0, g = 0, b = 0, a = 0;
+      for (const WarePart& p : parts) {
+        const float t = p.turn * kDegree;
+        const float dx = x - p.x;
+        const float dy = y - p.y;
+        const float u = dx * std::cos(t) + dy * std::sin(t);
+        const float v = -dx * std::sin(t) + dy * std::cos(t);
+        float in = 0;  // how far inside, in cells
+        float round = 0;
+        if (p.kind == WarePart::bar) {
+          const float end = std::max(0.0f, std::fabs(u) - (p.w - p.h));
+          const float away = std::hypot(end, v);
+          in = p.h - away;
+          round = v / p.h;
+        } else {
+          const float k = std::hypot(u / p.w, v / p.h);
+          in = (1 - k) * std::min(p.w, p.h);
+          if (p.kind == WarePart::ring) {
+            in = std::min(in, p.hollow - in);
+          }
+          round = (v / p.h + u / p.w) * 0.5f;
+        }
+        const float cover = std::clamp(in * static_cast<float>(side) + 0.5f, 0.0f, 1.0f);
+        if (cover <= 0) {
+          continue;
+        }
+        // Light from above, a darker rim, and a little grain, so that a picture has more than one colour to it.
+        const float rim = std::clamp(in * 14, 0.0f, 1.0f);
+        const float grain = static_cast<float>((px * 7349u + py * 9151u + (px * py) % 97u) % 31u) / 31.0f;
+        const float light = (0.62f + 0.38f * rim) * (1.08f - 0.42f * round) * (0.93f + 0.12f * grain);
+        const float cr = static_cast<float>((p.colour >> 16) & 0xFF) * light;
+        const float cg = static_cast<float>((p.colour >> 8) & 0xFF) * light;
+        const float cb = static_cast<float>(p.colour & 0xFF) * light;
+        r += (cr - r) * cover;
+        g += (cg - g) * cover;
+        b += (cb - b) * cover;
+        a += (1 - a) * cover;
+      }
+      std::uint8_t* const out = &sheet[(std::size_t{top + py} * across + left + px) * 4];
+      out[0] = static_cast<std::uint8_t>(std::clamp(r, 0.0f, 255.0f));
+      out[1] = static_cast<std::uint8_t>(std::clamp(g, 0.0f, 255.0f));
+      out[2] = static_cast<std::uint8_t>(std::clamp(b, 0.0f, 255.0f));
+      out[3] = static_cast<std::uint8_t>(a * 255.0f + 0.5f);
+    }
+  }
+}
+
+constexpr UINT kWareSide = 160;
+constexpr UINT kWaresAcross = 8;
+constexpr UINT kWaresDown = 4;
+
+// The sheet: 0 the coin, 1 to 5 the tabs' signs, 6 the merchant's, then the goods from 8 on.
+std::vector<std::uint8_t> wares_sheet() {
+  using P = WarePart;
+  const UINT across = kWaresAcross * kWareSide;
+  std::vector<std::uint8_t> s(std::size_t{across} * kWaresDown * kWareSide * 4);
+  const auto cell = [&](UINT n, std::initializer_list<WarePart> parts) {
+    paint_ware(s, across, n % kWaresAcross * kWareSide, n / kWaresAcross * kWareSide, kWareSide, parts);
+  };
+  constexpr std::uint32_t kSign = 0xCFC6A6, kSteel = 0xB9C0C4, kDark = 0x59646B, kWood = 0x8A5A33, kHide = 0x7A5236,
+                          kPaper = 0xD3BC8C, kClay = 0x77584A, kBrass = 0xB98D3E, kGrey = 0x6F7376;
+  cell(0, {{P::ring, .5f, .5f, .46f, .46f, 0, kSign, .09f}, {P::bar, .5f, .5f, .34f, .05f, 45, kSign}, {P::bar, .5f, .5f, .34f, .05f, -45, kSign}, {P::disc, .5f, .5f, .13f, .13f, 0, kSign}});
+  cell(1, {{P::bar, .42f, .5f, .38f, .05f, -60, kSign}, {P::bar, .62f, .5f, .36f, .05f, 60, kSign}, {P::disc, .5f, .74f, .18f, .16f, 0, kSign}});
+  cell(2, {{P::disc, .5f, .62f, .26f, .24f, 0, kSign}, {P::bar, .5f, .33f, .12f, .05f, 0, kSign}, {P::bar, .5f, .24f, .17f, .04f, 0, kSign}});
+  cell(3, {{P::bar, .5f, .5f, .4f, .3f, 90, kSign}, {P::bar, .5f, .36f, .18f, .025f, 0, 0x5A5340}, {P::bar, .5f, .5f, .18f, .025f, 0, 0x5A5340}, {P::bar, .5f, .64f, .12f, .025f, 0, 0x5A5340}});
+  cell(4, {{P::disc, .42f, .56f, .3f, .13f, -40, kSign}, {P::disc, .62f, .44f, .26f, .11f, 30, kSign}, {P::bar, .5f, .7f, .26f, .025f, 80, kSign}});
+  cell(5, {{P::bar, .5f, .46f, .4f, .11f, 62, kSign}, {P::bar, .37f, .73f, .14f, .035f, -28, kSign}});
+  cell(6, {{P::disc, .5f, .6f, .3f, .28f, 0, kSign}, {P::bar, .5f, .3f, .2f, .06f, 0, kSign}, {P::disc, .5f, .2f, .12f, .09f, 0, kSign}});
+  // The goods.
+  cell(8, {{P::bar, .3f, .52f, .4f, .045f, 98, kSteel}, {P::bar, .43f, .52f, .4f, .045f, 104, kSteel}, {P::bar, .56f, .52f, .4f, .045f, 110, kSteel}, {P::bar, .69f, .52f, .4f, .045f, 116, kSteel}, {P::bar, .35f, .2f, .1f, .05f, 98, kWood}, {P::bar, .52f, .2f, .1f, .05f, 104, kWood}, {P::bar, .69f, .2f, .1f, .05f, 110, kWood}, {P::bar, .85f, .22f, .1f, .05f, 116, kWood}});
+  cell(9, {{P::bar, .55f, .47f, .4f, .13f, -38, kBrass}, {P::bar, .38f, .61f, .22f, .17f, -38, kDark}, {P::disc, .24f, .73f, .14f, .17f, -38, 0x4F86A8}});
+  cell(10, {{P::ring, .5f, .45f, .33f, .3f, 0, kBrass, .07f}, {P::ring, .52f, .56f, .3f, .27f, 0, kBrass, .07f}, {P::bar, .72f, .78f, .16f, .03f, 40, kBrass}});
+  cell(11, {{P::disc, .5f, .58f, .35f, .33f, 0, kClay}, {P::bar, .5f, .27f, .2f, .08f, 0, kClay}, {P::bar, .5f, .19f, .25f, .05f, 0, 0x8E6B5A}, {P::ring, .5f, .58f, .24f, .22f, 0, 0x4C372E, .035f}});
+  cell(12, {{P::disc, .5f, .6f, .34f, .29f, 0, kHide}, {P::bar, .5f, .4f, .33f, .1f, 0, 0x93694A}, {P::disc, .5f, .5f, .05f, .05f, 0, kBrass}});
+  cell(13, {{P::bar, .48f, .52f, .4f, .3f, 80, 0x8C6A52}, {P::bar, .52f, .5f, .36f, .26f, 80, kPaper}, {P::bar, .5f, .38f, .17f, .018f, -10, 0x6B5136}, {P::bar, .52f, .5f, .17f, .018f, -10, 0x6B5136}, {P::bar, .54f, .62f, .13f, .018f, -10, 0x6B5136}});
+  cell(14, {{P::bar, .48f, .52f, .4f, .3f, 100, 0x6B7C5A}, {P::bar, .5f, .5f, .36f, .26f, 100, 0xC9CBB0}, {P::disc, .5f, .46f, .13f, .07f, 40, 0x5E7D45}, {P::bar, .52f, .62f, .11f, .015f, 100, 0x5E7D45}});
+  cell(15, {{P::bar, .5f, .5f, .43f, .022f, -52, kWood}, {P::bar, .44f, .5f, .43f, .022f, -44, kWood}, {P::bar, .56f, .5f, .43f, .022f, -60, kWood}, {P::bar, .8f, .16f, .09f, .035f, -52, kSteel}, {P::bar, .23f, .83f, .1f, .05f, -52, 0x9AA39B}});
+  cell(16, {{P::bar, .5f, .5f, .4f, .026f, -30, kWood}, {P::bar, .5f, .52f, .4f, .026f, -62, kWood}, {P::bar, .84f, .3f, .08f, .04f, -30, kSteel}, {P::bar, .68f, .17f, .08f, .04f, -62, kSteel}});
+  cell(17, {{P::bar, .42f, .62f, .38f, .045f, -62, kWood}, {P::disc, .63f, .24f, .15f, .2f, 20, 0xD9742B}, {P::disc, .63f, .27f, .08f, .13f, 20, 0xF3C75B}});
+  cell(18, {{P::disc, .5f, .5f, .4f, .4f, 0, 0x6E4027}, {P::ring, .5f, .5f, .4f, .4f, 0, kGrey, .06f}, {P::disc, .5f, .5f, .1f, .1f, 0, kGrey}, {P::ring, .5f, .5f, .25f, .25f, 0, 0x8C5535, .03f}});
+  cell(19, {{P::disc, .5f, .42f, .27f, .32f, 0, kGrey}, {P::bar, .5f, .72f, .36f, .14f, 0, kGrey}, {P::disc, .5f, .47f, .15f, .19f, 0, 0x23262A}});
+  cell(20, {{P::bar, .5f, .56f, .36f, .22f, 90, kGrey}, {P::bar, .27f, .36f, .22f, .1f, -45, kGrey}, {P::bar, .73f, .36f, .22f, .1f, 45, kGrey}, {P::disc, .5f, .2f, .12f, .06f, 0, 0x23262A}});
+  cell(21, {{P::bar, .42f, .6f, .3f, .14f, -52, kHide}, {P::disc, .66f, .3f, .17f, .15f, -30, kHide}, {P::bar, .82f, .27f, .13f, .04f, -20, kHide}, {P::bar, .56f, .18f, .13f, .04f, -95, kHide}, {P::bar, .4f, .62f, .1f, .15f, -52, 0x9B7453}});
+  cell(22, {{P::bar, .36f, .42f, .34f, .1f, 88, 0x3F4246}, {P::bar, .64f, .42f, .34f, .1f, 92, 0x3F4246}, {P::bar, .3f, .8f, .17f, .08f, -12, 0x3F4246}, {P::bar, .7f, .8f, .17f, .08f, 12, 0x3F4246}});
+  cell(23, {{P::bar, .5f, .48f, .33f, .27f, 84, 0xB98A4E}, {P::bar, .5f, .2f, .3f, .06f, -6, 0xCFA365}, {P::bar, .52f, .78f, .3f, .06f, -6, 0xCFA365}, {P::bar, .5f, .42f, .17f, .015f, -6, 0x6B4A25}, {P::bar, .51f, .52f, .17f, .015f, -6, 0x6B4A25}});
+  cell(24, {{P::bar, .5f, .48f, .33f, .27f, 84, 0xB98A4E}, {P::bar, .5f, .2f, .3f, .06f, -6, 0xCFA365}, {P::bar, .52f, .78f, .3f, .06f, -6, 0xCFA365}, {P::disc, .66f, .72f, .1f, .1f, 0, 0x9C2F26}});
+  return s;
+}
+
+GraceUiPictureSheet wares_desc(const std::vector<std::uint8_t>& pixels) {
+  GraceUiPictureSheet sheet{};
+  sheet.size = sizeof sheet;
+  sheet.width = kWaresAcross * kWareSide;
+  sheet.height = kWaresDown * kWareSide;
+  sheet.row_bytes = sheet.width * 4;
+  sheet.cell_width = sheet.cell_height = kWareSide;
+  sheet.pixels = pixels.data();
+  return sheet;
+}
+
+constexpr char kGoods[] = R"({"title":"Tinker's wares","layout":"grid","columns":5,"note":"1,240","picture":6,"note_picture":0,
+  "tab":"all","tabs":[{"id":"all","label":"All goods","picture":1},{"id":"use","label":"For the road","picture":2},
+  {"id":"read","label":"To read","picture":3},{"id":"grow","label":"Grown things","picture":4},{"id":"arms","label":"Arms","picture":5}],
+  "rows":[
+  {"id":"knives","label":"Throwing knives","picture":8,"value":"40","kind":"For the road","note":"Four to a bundle, ground thin. They fly well and come back seldom."},
+  {"id":"glass","label":"Brass spyglass","picture":9,"value":"500","value_note":"1","kind":"Tool","note":"Brings the far shore near. One lens is new."},
+  {"id":"wire","label":"Coil of brass wire","picture":10,"value":"1,000","value_note":"5","kind":"Tool","note":"Twenty paces, if nobody has cut any."},
+  {"id":"jar","label":"Clay jar","picture":11,"value":"300","value_note":"3","kind":"For the road","note":"Holds what it is given, and keeps it dry."},
+  {"id":"pouch","label":"Hide pouch","picture":12,"value":"300","value_note":"1","kind":"For the road","note":"One more thing within reach of the hand."},
+  {"id":"book1","label":"Tinker's notebook, first part","picture":13,"value":"500","value_note":"1","kind":"To read","note":"How to mend a kettle with what lies about."},
+  {"id":"book2","label":"Tinker's notebook, second part","picture":13,"value":"500","value_note":"1","kind":"To read","note":"How to mend what the first part broke."},
+  {"id":"herbal","label":"A small herbal","picture":14,"value":"1,000","value_note":"1","kind":"To read","note":"Leaves of the marsh, drawn from life."},
+  {"id":"arrows","label":"Rough arrows","picture":15,"value":"20","kind":"Arms","note":"Cut by the roadside."},
+  {"id":"bolts","label":"Short bolts","picture":16,"value":"40","kind":"Arms","note":"For a bow that is wound."},
+  {"id":"torch","label":"Pitch torch","picture":17,"value":"200","value_note":"1","kind":"For the road","note":"Burns for an evening."},
+  {"id":"shield","label":"Round shield","picture":18,"value":"600","value_note":"1","kind":"Arms","note":"Oak, with a rim of iron."},
+  {"id":"hood","label":"Mail hood","picture":19,"value":"1,000","value_note":"1","kind":"Arms","note":"Warm in no weather."},
+  {"id":"shirt","label":"Mail shirt","picture":20,"value":"1,500","value_note":"1","dear":true,"kind":"Arms","note":"Heavier than it looks, and it looks heavy."},
+  {"id":"gloves","label":"Work gloves","picture":21,"value":"1,000","value_note":"1","kind":"Arms","note":"The left one has been a pocket."},
+  {"id":"boots","label":"High boots","picture":22,"value":"1,000","value_note":"0","off":true,"kind":"Arms","why":"Sold out until the next fair"},
+  {"id":"note1","label":"Rolled note","picture":23,"value":"200","value_note":"1","kind":"To read","note":"Somebody else's opinion of this road."},
+  {"id":"note2","label":"Sealed note","picture":24,"value":"2,000","value_note":"1","dear":true,"kind":"To read","note":"The seal is whole."}]})";
+
+void run_wares(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected mine = connect(table, request_for("stall-mod", GRACEUI_VERSION_PACK(0, 2, 182), "Stall mod",
+                                                    "panels input holder-events world-panels list-panels list-pictures"));
+  HarnessMod mod{table, mine.answer.consumer, 0};
+  std::uint64_t stall = 0;
+  const bool made = mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 60, 80, 200, 100, GRACEUI_PANEL_TAKES_INPUT,
+                              stall) == GRACEUI_OK;
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const bool covers = GRACEUI_API1_COVERS(table, set_list_pictures) && table->set_list_pictures != nullptr &&
+                      table->has_cap(GRACEUI_CAP_LIST_PICTURES, std::strlen(GRACEUI_CAP_LIST_PICTURES)) != 0;
+  check(made && covers && table->abi_minor == 28, "wares: the capability", "made (%s), the table %u bytes, minor %u",
+        made ? "yes" : "NO", table->size, table->abi_minor);
+  if (!covers) {
+    return;
+  }
+  std::uint64_t number = 0;
+  float orbit = 0.0f;
+  const auto tick = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      const GraceUiPlace place = stall_place(orbit, ++number);
+      table->set_panel_place(mod.me, stall, &place);
+      game.frame(kInputColour, PresentWith::present);
+    }
+  };
+  const auto until = [&](auto&& done, DWORD most = 3000) {
+    const DWORD start = GetTickCount();
+    while (GetTickCount() - start < most) {
+      tick(1);
+      if (done()) {
+        return true;
+      }
+      Sleep(5);
+    }
+    return false;
+  };
+  const auto wait = [&](DWORD ms) { until([] { return false; }, ms); };
+  const auto picture = [&](const char* name) {
+    const Frame shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+    save_shot(shot, name);
+    return shot;
+  };
+
+  // The goods before their pictures: their names.
+  const GraceUiStatus listed = table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);
+  table->show_panel(mod.me, stall);
+  until([&] { return grace.standing(stall).alpha > 0.99f; });
+  picture("wares-names.bmp");
+  const std::vector<std::uint8_t> pixels = wares_sheet();
+  const GraceUiPictureSheet sheet = wares_desc(pixels);
+  const GraceUiStatus given = table->set_list_pictures(mod.me, &sheet);
+  wait(400);
+  picture("wares-look.bmp");
+  GraceUiStatus status = GRACEUI_FAULT;
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD,
+              GRACEUI_INPUT_EVENTS);
+  until([&] { return grace.standing(stall).held != 0; });
+  wait(100);
+  picture("wares-held.bmp");
+  check(listed == GRACEUI_OK && given == GRACEUI_OK, "wares: shown", "the list %s, its pictures %s", status_name(listed),
+        status_name(given));
+  table->disconnect(mod.me);
+  frames(game, 5);
+  grace.print_log();
+}
+
 // ---- Pad chords (D204, proposal 0005), through GraceUI_Test_PadRead (Wine has no pad): what the game's XInputGetState
 // returns read by read, and the mod's hotkey event. The times are the proposal's estimates, with margins for Wine's
 // clock; S4's second round confirms them on a pad.
@@ -20360,6 +20581,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"standing") {
     std::printf("-- scenario: a panel in the world, a list GraceUI draws, a key held (ABI 1.27, G54)\n");
     run_standing(dll);
+  } else if (scenario == L"wares") {
+    std::printf("-- scenario: a panel in the world, a list GraceUI draws, a key held (ABI 1.27, G54)\n");
+    run_wares(dll);
   } else if (scenario == L"chords") {
     std::printf("-- scenario: pad chords for mods' hotkeys through ABI 1.3 (D204)\n");
     run_chords(dll);
@@ -20404,7 +20628,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"standing", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"standing", L"wares", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

@@ -1202,6 +1202,26 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel_id, c
   }
 }
 
+GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_list_pictures");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    if (sheet == nullptr) {
+      return grace::host::abi1::set_list_pictures(consumer, nullptr);
+    }
+    if (sheet->size < sizeof(GraceUiPictureSheet)) {
+      return refused_argument(consumer, "set_list_pictures", "a sheet below its first size");
+    }
+    const GraceUiPictureSheet copy = *sheet;
+    return grace::host::abi1::set_list_pictures(consumer, &copy);
+  } catch (...) {
+    grace::host::abi1::fault("set_list_pictures");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1249,6 +1269,7 @@ constinit const GraceUiApi1 kTable = {
     &answer_file,
     &set_panel_place,
     &set_panel_list,
+    &set_list_pictures,
 };
 
 }  // namespace

@@ -449,3 +449,191 @@ TEST_CASE("the scroll bar's drag goes on over a new list") {
   view.pointer(Pointer{Pointer::Kind::move, x, 360});
   CHECK(view.scroll() > at);
 }
+
+// ---- A grid of pictures (D524; G55).
+
+namespace {
+
+ListBody goods(int n, const char* more = "") {
+  std::string json = R"({"title": "Wares", "layout": "grid", "note": "1,240", "note_picture": 0, "tab": "all",
+    "tabs": [{"id": "all", "label": "All goods", "picture": 1}, {"id": "arms", "label": "Arms", "picture": 2}], "rows": [)";
+  for (int i = 0; i < n; ++i) {
+    const std::string k = std::to_string(i);
+    json += (i > 0 ? "," : "") + std::string(R"({"id": "g)") + k + R"(", "label": "Thing )" + k + R"(", "picture": )" +
+            std::to_string(3 + i) + R"(, "value": "40", "value_note": "3", "kind": "Tool", "note": "What it is for."})";
+  }
+  return body(json + "]" + more + "}");
+}
+
+// A sheet of 8 by 8 pictures of 64 pixels.
+constexpr ListPictures kSheet{77, 512, 512, 64, 64};
+
+int pictures_in(const DisplayList& list) {
+  return static_cast<int>(std::count_if(list.items.begin(), list.items.end(), [](const Item& i) { return i.shape == Shape::image; }));
+}
+
+bool says(const DisplayList& list, std::string_view words) {
+  return std::any_of(list.items.begin(), list.items.end(), [&](const Item& i) {
+    return i.shape == Shape::text && std::string_view(list.text).substr(i.text_first, i.text_size) == words;
+  });
+}
+
+DisplayList laid_grid(ListView& view, float most = 900) { return laid(view, view.design_width(), most); }
+
+}  // namespace
+
+TEST_CASE("goods as a grid: five across, each picture its own part of the sheet, its price under it, what is left on it") {
+  ListView view;
+  view.set(goods(12));
+  view.set_pictures(kSheet);
+  CHECK(view.design_width() == doctest::Approx(2 * 22 + 5 * 104));
+  DisplayList list = laid_grid(view);
+  // Twelve goods, two tabs, the sign of what is paid with before the sum and before each price; nobody looks at one yet.
+  CHECK(pictures_in(list) == 12 + 2 + 1 + 12);
+  CHECK(says(list, "All goods"));
+  CHECK(says(list, "1,240"));
+  CHECK_FALSE(says(list, "Thing 0"));
+  CHECK_FALSE(says(list, "What it is for."));
+  const Rect a = *view.row_box("g0");
+  const Rect e = *view.row_box("g4");
+  const Rect f = *view.row_box("g5");
+  CHECK(e.y == a.y);
+  CHECK(f.x == a.x);
+  CHECK(f.y >= a.bottom() - 0.5f);
+  CHECK(e.right() <= view.design_width() - 22 + 0.5f);
+  for (const Item& i : list.items) {
+    if (i.shape == Shape::image) {
+      CHECK(i.texture == 77);
+      CHECK(i.rect.w == doctest::Approx(i.rect.h));  // in its own proportions
+      CHECK(i.uv.w < 1.0f / 8);
+    }
+  }
+  const auto uv = kSheet.uv(9);
+  REQUIRE(uv);
+  CHECK(uv->x == doctest::Approx((64 + 0.5f) / 512));
+  CHECK(uv->y == doctest::Approx((64 + 0.5f) / 512));
+  CHECK_FALSE(kSheet.uv(64));
+  CHECK_FALSE(ListPictures{}.uv(0));
+
+  // Held: the first is looked at, its name over the goods and its words under them, its picture there once more.
+  view.set_held(true);
+  const float high = view.height();
+  list = laid_grid(view);
+  CHECK(view.focused() == "g0");
+  CHECK(pictures_in(list) == 12 + 2 + 1 + 12 + 1);
+  CHECK(says(list, "Thing 0"));
+  CHECK(says(list, "Tool"));
+  CHECK(says(list, "What it is for."));
+  CHECK(view.height() > high);  // the keys' words
+  const float before = view.height();
+  press(view, Key::down);
+  list = laid_grid(view);
+  CHECK(says(list, "Thing 5"));
+  CHECK(view.height() == before);  // the goods stay where they are
+}
+
+TEST_CASE("in a grid the arrows go through the goods, and the tabs have their own keys") {
+  ListView view;
+  view.set(goods(12));
+  view.set_pictures(kSheet);
+  view.set_held(true);
+  laid_grid(view);
+  const auto at = [&](std::string_view id) { return view.focused() == id; };
+  press(view, Key::right);
+  CHECK(at("g1"));
+  press(view, Key::down);
+  CHECK(at("g6"));
+  press(view, Key::down);
+  CHECK(at("g11"));
+  press(view, Key::down);
+  CHECK(at("g11"));
+  press(view, Key::up);
+  CHECK(at("g6"));
+  press(view, Key::left);
+  press(view, Key::left);
+  CHECK(at("g4"));  // from a line's start to the end of the one over it
+  press(view, Key::down);
+  press(view, Key::down);
+  CHECK(at("g11"));  // the last line is short: its last
+  press(view, Key::up);
+  CHECK(at("g6"));
+  press(view, Key::up);
+  press(view, Key::up);
+  CHECK(at("g1"));
+  press(view, Key::previous_page);
+  CHECK(at("g1"));
+  CHECK(press(view, Key::activate).id == "g1");
+  const ListAnswer turned = press(view, Key::next_tab);
+  CHECK(turned.kind == Kind::tab);
+  CHECK(turned.id == "arms");
+  CHECK(press(view, Key::right).kind == Kind::none);
+}
+
+TEST_CASE("a grid by the mouse: the one under it is looked at, a click chooses it, and the empty places are nothing") {
+  ListView view;
+  view.set(goods(7));
+  view.set_pictures(kSheet);
+  view.set_held(true);
+  laid_grid(view);
+  const Rect six = *view.row_box("g6");
+  view.pointer(Pointer{Pointer::Kind::move, six.x + six.w / 2, six.y + 30});
+  CHECK(says(laid_grid(view), "Thing 6"));
+  CHECK(view.focused() == "g0");
+  CHECK(click(view, six).id == "g6");
+  CHECK(view.focused() == "g6");
+  CHECK(click(view, Rect{six.right() + 4, six.y, six.w, six.h}).kind == Kind::none);
+  CHECK(click(view, *view.tab_box("arms")).id == "arms");
+}
+
+TEST_CASE("more goods than the screen is high for scroll by whole lines, and the focus is kept in sight") {
+  ListView view;
+  view.set(goods(60));
+  view.set_pictures(kSheet);
+  view.set_held(true);
+  laid_grid(view, 700);
+  CHECK(view.scrolls());
+  CHECK(view.height() <= 700.5f);
+  for (int i = 0; i < 11; ++i) {
+    press(view, Key::down);
+    laid_grid(view, 700);
+    const auto box = view.row_box(view.focused());
+    REQUIRE(box);
+    CHECK(box->h == doctest::Approx(124));  // whole
+  }
+  CHECK(view.focused() == "g55");
+}
+
+TEST_CASE("without its pictures a grid says the names, and says what is wrong with one") {
+  ListView view;
+  view.set(goods(3));
+  DisplayList list = laid_grid(view);
+  CHECK(pictures_in(list) == 0);
+  CHECK(says(list, "Thing 2"));
+  CHECK(says(list, "Arms"));
+  view.set(body(R"({"title": "Wares", "layout": "grid", "rows": [], "empty": "Nothing to trade today."})"));
+  CHECK(says(laid_grid(view), "Nothing to trade today."));
+  CHECK(refused(R"({"title": "A", "layout": "wheel"})") == "layout: not rows or grid");
+  CHECK(refused(R"({"title": "A", "layout": "grid", "columns": 2})") == "columns: not 3 to 8");
+  CHECK(refused(R"({"title": "A", "rows": [{"id": "a", "label": "A", "picture": -1}]})") == "rows[0].picture: not a picture's number");
+  CHECK(refused(R"({"title": "A", "rows": [{"id": "a", "label": "A", "facts": [1]}]})") == "rows[0].facts: not objects");
+  CHECK(refused(R"({"title": "A", "rows": [{"id": "a", "label": "A", "facts": [{"label": 1}]}]})") == "rows[0].facts.label: not text");
+}
+
+TEST_CASE("a grid at every size a display has keeps within it") {
+  for (const float scale : {0.67f, 1.0f, 1.5f, 2.0f, 3.0f}) {
+    ListView view;
+    view.set(goods(40));
+    view.set_pictures(kSheet);
+    view.set_held(true);
+    const float most = std::round(0.82f * 1080 * scale);
+    DisplayList list;
+    view.layout(std::round(view.design_width() * scale), most, scale, test::fonts(), list);
+    CAPTURE(scale);
+    CHECK(view.height() <= most + 1);
+    CHECK(view.row_box("g0"));
+    for (const Item& i : list.items) {
+      CHECK(i.rect.x >= -0.5f);
+      CHECK(i.rect.right() <= view.design_width() * scale + 1);
+    }
+  }
+}

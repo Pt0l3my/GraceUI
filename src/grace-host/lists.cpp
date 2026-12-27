@@ -25,6 +25,7 @@
 #include "log.h"
 #include "menu.h"
 #include "session.h"
+#include "sheets.h"
 #include "standing.h"
 #include "wake.h"
 
@@ -40,8 +41,6 @@ using grace::view::Pointer;
 static_assert(kOwner > grace::abi::kMaxConsumers && kOwner < grace::input::kMailBoxes,
               "the lists' mailbox is none of a mod's");
 
-constexpr float kWidth = 460.0f;    // of a list, in design pixels
-constexpr float kMostHigh = 0.46f;  // of the display's height
 constexpr std::uint64_t kMailToken = 1;  // the lists' mailbox is GraceUI's for good: no connection empties it
 constexpr std::size_t kWaitingMax = 64;  // what a mod's poll may leave waiting: past that the oldest choice goes
 // The pad's pace, the menu's own (menu.cpp).
@@ -109,7 +108,7 @@ struct Shown {
 
 struct Look {
   float scale = 0;
-  float most = 0;
+  float high = 0;  // the display's height
   bool plain = false;
   bool clear = false;
   std::uint32_t atlas = 0;
@@ -448,8 +447,8 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   if (fonts == nullptr) {
     return;  // the atlas is not baked yet: it is laid out once it is
   }
-  shown.width = std::round(kWidth * look.scale);
-  shown.view.layout(shown.width, look.most, look.scale, *fonts, shown.list);
+  shown.width = std::round(shown.view.design_width() * look.scale);
+  shown.view.layout(shown.width, std::round(shown.view.most_high() * look.high), look.scale, *fonts, shown.list);
   shown.height = std::ceil(shown.view.height());
   ++shown.layouts;
   grace::abi::Panels& panels = session::panels();
@@ -475,6 +474,7 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
 
 void serve_all() {
   Own& o = own();
+  sheets::serve();
   take_asked(o);
   take_granted(o);
   take_mail(o);
@@ -490,7 +490,7 @@ void serve_all() {
   }
   Look look;
   look.scale = menu::bake_scale(size.height);
-  look.most = std::round(kMostHigh * static_cast<float>(size.height));
+  look.high = static_cast<float>(size.height);
   look.plain = menu::bake_plain();
   look.clear = menu::clear_theme();
   look.atlas = atlas::generation();
@@ -510,11 +510,16 @@ void serve_all() {
       shown.stands = stands;
       shown.dirty = true;
     }
+    if (const grace::view::ListPictures pictures = sheets::shown(shown.consumer); !(pictures == shown.view.pictures())) {
+      shown.view.set_pictures(pictures);
+      shown.dirty = true;
+    }
     if (shown.dirty || changed) {
       lay_out(shown, i, look);
       shown.dirty = false;
     }
   }
+  sheets::laid_out();  // no list names an older sheet now
 }
 
 }  // namespace
@@ -639,6 +644,8 @@ bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, Grac
 bool has_list(std::uint32_t index, std::uint64_t panel) noexcept {
   return index < kMaxPanels && panel != 0 && g_listed[index].load(std::memory_order_acquire) == panel;
 }
+
+void wanted() noexcept { g_any.store(true, std::memory_order_release); }
 
 void serve() noexcept {
   if (!g_any.load(std::memory_order_acquire)) {

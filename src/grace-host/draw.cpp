@@ -911,8 +911,10 @@ std::uint32_t record_maps() {
     map.next_width = width;
     map.next_height = height;
     ++recorded;
-    // G26's upload counter, G47's for the picture batch and D434's for a mod's picture: each counted (invariant 11).
-    (slot >= kPanelSlot     ? state::panel_picture_uploads
+    // G26's upload counter, G47's for the picture batch, D434's for a mod's picture and D524's for a list's sheet: each
+    // counted (invariant 11).
+    (slot >= kSheetSlot     ? state::sheet_uploads
+     : slot >= kPanelSlot   ? state::panel_picture_uploads
      : slot == kPictureSlot ? state::picture_uploads
                             : state::map_uploads)
         .fetch_add(1, std::memory_order_relaxed);
@@ -1214,8 +1216,10 @@ bool bake_atlas() {
   const bool plain_wanted = scale > 0.0f && menu::bake_plain();  // Plain text's faces too, when it is on (§3.4, D267)
   bool plain = plain_wanted;
   // A list that stands in the world has its letters once more, larger, if a mod says it uses such panels (D523).
-  bool standing = scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) &&
-                  session::anyone_uses(GRACEUI_CAP_LIST_PANELS);
+  std::uint32_t standing = 0;
+  if (scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) && session::anyone_uses(GRACEUI_CAP_LIST_PANELS)) {
+    standing = session::anyone_uses(GRACEUI_CAP_LIST_PICTURES) ? atlas::kStandingGrid : atlas::kStandingRows;
+  }
   for (;;) {
     try {
       atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing);
@@ -1230,8 +1234,8 @@ bool bake_atlas() {
       }
       abandon_context();
       make_context();
-      if (standing) {
-        standing = false;  // the first to go: a list in the world is then drawn in the menu's own letters
+      if (standing != 0) {
+        standing = 0;  // the first to go: a list in the world is then drawn in the menu's own letters
         log_line("the larger letters for lists in the world were left out, the atlas being full (D523)");
         continue;
       }

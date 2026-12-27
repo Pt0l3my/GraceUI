@@ -78,7 +78,11 @@ inline constexpr std::uint32_t kPictureSlot = kMapTextures;
 // Then the kept pictures mods show in their own panels (show_picture, D434), a slot for each mod that does, on the same
 // path, each drawn only while it is the slot's wanted one (want_picture).
 inline constexpr std::uint32_t kPanelSlot = kMapTextures + 1;
-inline constexpr std::uint32_t kTextureSlots = kPanelSlot + grace::pictures::kShownSlots;
+// Then the sheets of pictures of the mods' lists (sheets.h, D524), two slots for each mod that has one, drawn as the
+// kept pictures are: only while wanted.
+inline constexpr std::uint32_t kSheetSlot = kPanelSlot + grace::pictures::kShownSlots;
+inline constexpr std::uint32_t kSheetSlots = 4;
+inline constexpr std::uint32_t kTextureSlots = kSheetSlot + kSheetSlots;
 // Hands slot `slot` a composed texture, RGBA8 `width` × `height`, taking `pixels` (left empty): false, with nothing
 // taken, while the slot's last offer has not been copied and freed yet (offer it again later).
 bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,

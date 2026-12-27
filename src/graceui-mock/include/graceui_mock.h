@@ -75,7 +75,8 @@ extern "C" {
 #define GRACEUI_MOCK_ANSWER_FILE 40u        /* ABI 1.24 */
 #define GRACEUI_MOCK_SET_PANEL_PLACE 41u    /* ABI 1.27 */
 #define GRACEUI_MOCK_SET_PANEL_LIST 42u     /* ABI 1.27 */
-#define GRACEUI_MOCK_SLOTS 43u
+#define GRACEUI_MOCK_SET_LIST_PICTURES 43u  /* ABI 1.28 */
+#define GRACEUI_MOCK_SLOTS 44u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that

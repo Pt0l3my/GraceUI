@@ -220,7 +220,7 @@ static const struct {
     {GRACEUI_CAP_OPEN_PAGE, 20},      {GRACEUI_CAP_NOTICE_KEYS, 21},     {GRACEUI_CAP_BROWSER_VIEW, 22},
     {GRACEUI_CAP_PANEL_PICTURE, 23},  {GRACEUI_CAP_FILES, 24},          {GRACEUI_CAP_FACE_EDGES, 25},
     {GRACEUI_CAP_GLYPH_PAIRS, 26},    {GRACEUI_CAP_WORLD_PANELS, 27},     {GRACEUI_CAP_LIST_PANELS, 27},
-    {GRACEUI_CAP_HOTKEY_RELEASE, 27},
+    {GRACEUI_CAP_HOTKEY_RELEASE, 27}, {GRACEUI_CAP_LIST_PICTURES, 28},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -234,7 +234,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139), GRACEUI_VERSION_PACK(0, 2, 140),
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
-    GRACEUI_VERSION_PACK(0, 2, 194),
+    GRACEUI_VERSION_PACK(0, 2, 194), GRACEUI_VERSION_PACK(0, 2, 195),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -1120,6 +1120,24 @@ static GraceUiStatus mock_set_panel_list(GraceUiConsumer consumer, uint64_t pane
   }
   return record(GRACEUI_MOCK_SET_PANEL_LIST, status, consumer, panel_id, 0, json,
                 within(json, length, GRACEUI_LIST_BYTES_MAX));
+}
+
+static GraceUiStatus mock_set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_LIST_PICTURES, consumer, &mod, 0);
+  if (status == GRACEUI_OK && sheet != NULL &&
+      (!fits(sheet->size, sizeof *sheet) || sheet->width > GRACEUI_SHEET_SIDE_MAX ||
+       sheet->height > GRACEUI_SHEET_SIDE_MAX || sheet->cell_width < 16 || sheet->cell_width > 512 ||
+       sheet->cell_width > sheet->width || sheet->cell_height < 16 || sheet->cell_height > 512 ||
+       sheet->cell_height > sheet->height || sheet->row_bytes / 4 < sheet->width || sheet->pixels == NULL)) {
+    status = GRACEUI_REFUSED;
+  }
+  /* Its value: how many pictures the sheet has room for, 0 for none. */
+  return record(GRACEUI_MOCK_SET_LIST_PICTURES, status, consumer, 0,
+                status == GRACEUI_OK && sheet != NULL
+                    ? (sheet->width / sheet->cell_width) * (sheet->height / sheet->cell_height)
+                    : 0,
+                NULL, 0);
 }
 
 static GraceUiStatus show(uint32_t slot, GraceUiConsumer consumer, uint64_t panel_id, uint32_t shown) {
@@ -2458,6 +2476,7 @@ static void build_table(void) {
   if (g.minor >= 27) {
     t->set_panel_place = mock_set_panel_place;
     t->set_panel_list = mock_set_panel_list;
+    t->set_list_pictures = g.minor >= 28 ? mock_set_list_pictures : NULL;
   }
   if (g.minor >= 17) {
     t->capture = mock_capture;
