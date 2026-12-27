@@ -285,7 +285,8 @@ void ListView::layout_grid(Cursor& c, float most) {
       later.push_back({r.picture, Rect{face.x + in, face.y + in, face.w - 2 * in, face.h - 2 * in}, alpha});
     } else {
       const Lines name = wrapped(c, r.label, TypeRole::ui_sm, face.w - 2 * px(5), 4);
-      float ny = face.y + std::max(px(2), std::round((face.h - static_cast<float>(name.at.size()) * small) / 2));
+      const float room_for = face.h - (r.value_note.empty() ? 0.0f : line - px(2));  // over how many are left
+      float ny = face.y + std::max(px(2), std::round((room_for - static_cast<float>(name.at.size()) * small) / 2));
       for (const std::string& run : name.at) {
         const float w = std::min(std::ceil(c.width(run, TypeRole::ui_sm)), face.w - 2 * px(5));
         c.text(run, TypeRole::ui_sm, face.x + std::round((face.w - w) / 2), ny, w + 1, r.off ? Colour::ink_off : Colour::ink_body);
