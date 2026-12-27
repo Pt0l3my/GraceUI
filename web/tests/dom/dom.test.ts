@@ -2920,6 +2920,27 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
     }
   });
 
+  test("the top bar stays as high as it is while the search has words (D514): nothing below it moves", async () => {
+    const { page, close } = await fresh(builtinSpaces());
+    try {
+      for (const width of [1480, 820, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        const heights = () => page.evaluate(() => [".topbar", ".search"].map((s) =>
+          document.querySelector(s)!.getBoundingClientRect().height));
+        await page.locator(".search__field").fill("");
+        await page.locator(".search__clear").waitFor({ state: "detached" });
+        const empty = await heights();
+        await page.locator(".search__field").fill("wick");
+        await page.locator(".search__clear").waitFor();
+        assert.deepEqual(await heights(), empty, `at ${width} px`);
+        const clear = (await page.locator(".search__clear").boundingBox())!;
+        assert.ok(clear.width >= 24 && clear.height >= 24, `a button to press at ${width} px: ${clear.width} by ${clear.height}`);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   test("long words give way (D414): a filter's choices to its list's width, a scope's to the top bar's one row", async () => {
     const spaces = builtinSpaces();
     const demo = spaces.find((s) => s.pages.space === "demo")!;

@@ -987,6 +987,7 @@ ul, ol {
 .search__clear {
   flex: none;
   margin-left: calc(-1 * var(--space-8) - var(--space-32));  /* over the field's end, wherever that is */
+  margin-block: calc(-1 * var(--space-4));  /* taller than the field, and the bar stays as high as without it */
 }
 
 .search__count {
