@@ -17748,9 +17748,20 @@ void run_standing(const std::wstring& dll) {
   std::string why;
   const bool clean = untouched(shot, kInputColour, why);
   const bool back = until([&] { return grace.standing(sign).alpha > 0.99f; });
-  check(still && hidden && clean && back, "standing: a mod that says nothing",
-        "drawn for the two frames after (%s), hidden 350 ms later (%s, the frame %s), and back once it says so (%s)",
-        still ? "yes" : "NO", hidden ? "yes" : "NO", clean ? "untouched" : why.c_str(), back ? "yes" : "NO");
+  // Paused, and the mod still says where it stands, for the game's same frame each time: it stays.
+  const DWORD paused_from = GetTickCount();
+  const GraceUiPlace paused = stall_place(orbit, number);
+  while (GetTickCount() - paused_from < 600) {
+    table->set_panel_place(mod.me, sign, &paused);
+    frames(game, 1);
+    Sleep(5);
+  }
+  const bool stays = grace.standing(sign).visible != 0;
+  check(still && hidden && clean && back && stays, "standing: a mod that says nothing",
+        "drawn for the two frames after (%s), hidden 350 ms later (%s, the frame %s), and back once it says so (%s); in a "
+        "pause, told of the same frame for 600 ms, it stays (%s)",
+        still ? "yes" : "NO", hidden ? "yes" : "NO", clean ? "untouched" : why.c_str(), back ? "yes" : "NO",
+        stays ? "yes" : "NO");
   table->hide_panel(mod.me, sign);
   table->set_panel_place(mod.me, sign, nullptr);
 

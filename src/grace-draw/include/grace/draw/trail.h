@@ -32,8 +32,10 @@ class Trail {
   // The place for the picture at `now_us`, on the same clock as the places' own. False if there is none.
   bool at(std::int64_t now_us, WorldPlace& out) const noexcept;
 
-  // The newest one taken: its panel is 0 if there is none.
-  const PlacedPanel& newest() const noexcept { return kept_[newest_]; }
+  // The panel it follows, 0 for none, and when its mod last said where that stands: also when it said so again for a
+  // frame it had told of, as in a pause.
+  std::uint64_t panel() const noexcept { return count_ != 0 ? kept_[newest_].panel : 0; }
+  std::int64_t heard_us() const noexcept { return heard_us_; }
   // How far apart the places come, in microseconds, 0 until there are two.
   float gap_us() const noexcept { return gap_us_; }
 
@@ -41,6 +43,7 @@ class Trail {
   std::array<PlacedPanel, 4> kept_{};
   std::size_t count_ = 0;
   std::size_t newest_ = 0;
+  std::int64_t heard_us_ = 0;
   float gap_us_ = 0;
 };
 

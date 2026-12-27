@@ -163,6 +163,10 @@ TEST_CASE("where the camera jumps, the panel jumps with it; another panel, a sec
   put(21'000, 2, turned(5));  // the same frame said twice: the same moment
   CHECK(trail.gap_us() == doctest::Approx(10'000));
   CHECK(forward_at(25'000) == doctest::Approx(2.5).epsilon(0.01));
+  put(900'000, 2, turned(5));  // a pause, the mod still saying so for the same frame: heard, so it stays in sight
+  CHECK(trail.heard_us() == 900'000);
+  CHECK(trail.gap_us() == doctest::Approx(10'000));
+  CHECK(forward_at(900'500) == doctest::Approx(5));
 
   put(30'000, 3, turned(90));  // a cut
   CHECK(forward_at(34'000) == doctest::Approx(5));
@@ -183,7 +187,7 @@ TEST_CASE("where the camera jumps, the panel jumps with it; another panel, a sec
   put(510'000, 1, turned(50), 4);  // another panel in the slot
   CHECK(trail.gap_us() == 0);
   CHECK(forward_at(510'000) == doctest::Approx(50));
-  CHECK(trail.newest().panel == 4);
+  CHECK(trail.panel() == 4);
 }
 
 TEST_CASE("the trail allocates nothing") {

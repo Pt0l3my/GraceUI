@@ -46,6 +46,7 @@ bool is_cut(const WorldPlace& a, const WorldPlace& b) noexcept {
 }
 
 void Trail::take(const PlacedPanel& newest) noexcept {
+  heard_us_ = newest.at_us;
   PlacedPanel& last = kept_[newest_];
   if (count_ != 0 && newest.panel == last.panel) {
     if (newest.at_us == last.at_us) {

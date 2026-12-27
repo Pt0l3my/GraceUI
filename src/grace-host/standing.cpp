@@ -152,8 +152,7 @@ bool stand(std::uint32_t index, const grace::abi::PanelView& view, float display
     kept.trail.take(newest);
   }
   const std::int64_t now = now_us();
-  const grace::draw::PlacedPanel& last = kept.trail.newest();
-  const bool fresh = last.panel == view.id && now - last.at_us < grace::draw::kPlaceStaleUs;
+  const bool fresh = kept.trail.panel() == view.id && now - kept.trail.heard_us() < grace::draw::kPlaceStaleUs;
   if (!fresh || now - kept.stood_us >= grace::draw::kPlaceStaleUs) {
     kept.state = grace::draw::WorldState{};  // hidden or paused since: it fades in anew, on the better side
   }
