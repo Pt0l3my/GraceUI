@@ -3879,3 +3879,88 @@ For your K1176. Protocol and ABI stay as they are; vendoring GraceUI 0.2.186 is 
 - **Yours:** a list read a page at a time (Events, and any other with `page`) sends its search to you. Compare both sides
   by the same rule: `src/grace-view/fold.cpp` is short and MIT, and `fixtures/fold-cases.json` has every letter's plain
   form and whole words to test it with.
+
+## 223. Two numbers moved on the screen, for the compass (2026-12-27, D506; 0.2.187, protocol 1.42)
+
+For the owner's wish of 2026-12-27 and your K1211 (your O280). The ABI stays as it is.
+
+- **The action**, on the section with the compass's settings:
+  `{ id = "move_compass", label = "Move the compass", command = "settings.set", tone = "secondary", place = { x = "compass.x", y = "compass.y", shown_with = "compass.shown" } }`.
+  Its two numbers are integer or number settings with a min and a max, homed on that page, with effect `now`; your page
+  data is built with `--minor 42` or without it.
+- **What comes**: `settings.set`, as from any row, for one of the two keys, the newest value alone and at most one of each
+  unanswered. While the player moves it, it carries `"moving": true`: show it, and write no file. The last of each number
+  they moved comes without it, whether they kept the place, put it back or closed the menu: write that one.
+- **A refusal** gives back the last value you have, and your words stand on the card.
+- **What GraceUI does not do**: it moves nothing of the game's, and knows nothing of the compass. Writing to the game, and
+  what 0 and 0 mean, are yours and Lodestar's.
+
+## 224. The search at the top finds people (2026-12-27, D508; 0.2.188, protocol 1.43)
+
+For your K1222 and K1224. The ABI stays as it is.
+
+- **In your page data**: `finds = { topic = "names", hint = "Search pages, settings and people" }`, the hint of at most 48
+  characters; built with `--minor 43` or without it. The topic is a state topic of your own that no page draws, neither
+  private nor `pc_only`.
+- **Its body**: `{"rows": [{"id", "label", "note", "also", "page", "row"}]}`, at most 1000. A row for each page a person is
+  on, each with its own id, the page's name as its `note`; two of one label stand together, in your order. `also` holds
+  what is searched and never drawn, and reaches the browser: only what your lists give it already.
+- **When**: it is watched while the player has the search open, and unwatched as it closes. Publish it once it is watched,
+  and again when it changes meanwhile.
+- **What opens** is your page with the row chosen; a row whose page is not shown is not found.
+
+## 225. Journey moved with the mouse wheel held, and its first view (2026-12-27, D509, D510; 0.2.189)
+
+For the owner's wish of 2026-12-27 on Journey. Protocol and ABI stay as 0.2.188 has them; vendoring is all it needs.
+
+- **In both views** a drag with the wheel held moves a graph any way, and a map's land; the hint line in game says so.
+- **A graph opens** on the nearest view that holds what it shows, so a journey of three steps stands in the middle. A
+  golden of yours that holds a graph's drawn places changes.
+- **Mended:** in game, once a graph had been opened, the pages after it took no press and no wheel where it had been; and in
+  the browser a graph's and a map's things were lit and opened some way from the pointer.
+- **Yours, if you wish:** a page's help that says how a graph is moved may name the wheel: "Drag the graph to turn it, with
+  the mouse wheel held to move it any way, and roll the wheel to zoom."
+
+## 226. A character's memories one by one: read, changed, deleted (2026-12-27, D511; 0.2.190, protocol 1.44)
+
+For the owner's wish of 2026-12-27 and your K1242. The ABI stays as it is.
+
+- **The page** keeps its characters as the master list. The detail has one table on a family `of = "row"`, a row for each
+  memory: `props = { empty = "..." }`, short columns (what it says, its kind, when, how long it stays), and the whole text
+  in a member of the row that no column needs to draw.
+- **View** is the row itself: `row_detail = { family = "memory", key = "id" }`. A press anywhere on its line opens the
+  member `memory/<id>`, `{title, blocks}`, under it, watched only while it is open. Nothing refused this beside a master
+  list; it is tested there now. The key comes from the table's row alone, so an id is unique across the characters.
+- **Edit**: `{ id = "edit", label = "Edit", command = "memory.edit", key = "id", tone = "secondary", words = { member = "text", label = "What they remember", max = 400, prose = true } }`.
+  You get `{"id": "...", "value": "..."}`: one paragraph, never empty, never the text as it was. `max` is in bytes. Refuse
+  with your words and the window stays with what was typed; ask first with `confirm_required` and the same comes again with
+  `"confirm": true`. Built with `--minor 44` or without it.
+- **Delete** is your destructive row action, as you have it: its id alone, with `"confirm": true`.
+- **After either**, publish the table's member again; an open row's document too, if its text changed.
+
+## 227. A refused answer says why in the log (2026-12-27, D512; 0.2.191)
+
+For your K1255 and K1257. Protocol and ABI stay as 0.2.190 has them.
+
+- **`graceui.log`** has a line for each kind of refused answer or frame, with the field and what was wrong with it, never
+  your words. Nothing to do.
+- **A topic named in `finds`** may be called anything again: the menu refused a page set where another word was the same as
+  its id, such as a table's `field`. It asks what the lint asks now.
+
+## 228. The talk key's letter in the chat box (2026-12-27, D513; 0.2.191)
+
+For your K1261, whose mend and test are in as you sent them. Nothing to do on your side.
+
+- The letter of a hotkey that opens a panel types from its next press on. The first one was dropped where the key was still
+  down for DirectInput as the panel took input.
+- A page key that opens the menu had the same in the search, and so had a key whose release another window took. Both too.
+
+## 229. The talk key's letter after a quick tap (2026-12-27, D515; 0.2.192)
+
+For your K1268 and the owner's words on the B key. Protocol and ABI stay as 0.2.191 has them; vendoring is all it needs.
+
+- **A key or a mouse button let go before your panel is granted input** no longer loses its next press: your
+  `fix/stale-read` found it, and the mend here differs in one point. A release is trusted only until the game's next read
+  of its keyboard, since DirectInput can show a press before its message comes.
+- **The browser view's top bar** keeps its height while the search has words (D514): a picture of yours that shows the
+  search in use changes by 4 px.
