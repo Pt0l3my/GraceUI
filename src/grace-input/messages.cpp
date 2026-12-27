@@ -39,6 +39,7 @@ bool MessageRules::hotkey_key(Key key, bool down, bool repeat, const Holder& hol
       if (!down) {
         hotkey_down_.clear(key);
         hotkeys_->let_go(key);
+        holder_inert_.clear(key);  // the opening press is over: the next one is the holder's
       }
       return true;
     }

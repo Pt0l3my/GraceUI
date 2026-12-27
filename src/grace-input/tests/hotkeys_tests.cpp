@@ -801,3 +801,23 @@ TEST_CASE("a page key typed into a window, a field or a key's capture is that on
   // Typed into nothing, it is the menu's again.
   CHECK(world.press(kG, kVkG).page_passed);
 }
+
+TEST_CASE("a hotkey that opens a panel: its key types from its next press on") {
+  // The press fires, its mod asks for input, and the key is still down for DirectInput's readers when the panel is
+  // granted input. Its release ends the hotkey's press; the next press is the panel's.
+  World world;
+  std::uint32_t id = 0;
+  REQUIRE(world.hotkeys.add(1, "talk", kG, 0, kF5, id) == Added::bound);
+  CHECK(world.press(kG, kVkG).hotkey == id);
+  CHECK_FALSE(world.game_reads(kG));  // hidden from the game, and down in the ledger's own view
+  REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+  SUBCASE("released once the panel holds input") {
+    CHECK_FALSE(world.press(kG, kVkG, 0, true).to_holder);  // held a moment longer: no stray letter
+    CHECK_FALSE(world.rules.character(kG).to_holder);
+    CHECK(world.release(kG, kVkG).route == Route::consume);
+  }
+  SUBCASE("released as the first message after the grant") { CHECK(world.release(kG, kVkG).route == Route::consume); }
+  world.game_reads_none();
+  CHECK(world.press(kG, kVkG).to_holder);
+  CHECK(world.rules.character(kG).to_holder);
+}
