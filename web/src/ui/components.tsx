@@ -296,10 +296,12 @@ function SecretField({ space, secret, row, label, inert, onRefusal, onDone }: {
 }) {
   const session = useSession();
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {  // before it is drawn: the first keys are its own (D516)
     if (onDone !== undefined) {
       field.current?.focus();
     }
+  }, []);
+  useEffect(() => {
     return () => {
       if (field.current) {
         field.current.value = "";

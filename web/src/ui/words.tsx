@@ -2,7 +2,7 @@
 // words.tsx: the window a table's row action opens to change one of the row's texts (1.44, D511), as the game's menu does:
 // a field with the text as it is, then Cancel and OK. Nothing is sent for a text left as it was, and none empty. It stays
 // open until the space has answered: a refusal leaves what was typed, with the space's words under it.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RowWords } from "../protocol.ts";
 import { cutBytes, oneParagraph } from "../model/words.ts";
 import { Warning } from "./icons.tsx";
@@ -42,7 +42,8 @@ function Words({ titleId, title, field, text, onSend, onClose }: {
       input.current?.focus();
     }
   }, [busy, asks]);
-  useEffect(() => input.current?.setSelectionRange(was.length, was.length), []);
+  // The first keys may come before that effect: the window opens on the field (autofocus), its caret set before it does.
+  useLayoutEffect(() => input.current?.setSelectionRange(was.length, was.length), []);
   const send = async () => {
     if (busy || mine === "") {
       return;
@@ -75,7 +76,7 @@ function Words({ titleId, title, field, text, onSend, onClose }: {
   const saidId = `${titleId}-said`;
   const common = {
     id: fieldId, ref: input, value: typed, spellcheck: false, readOnly: busy || asks, onInput: change,
-    "data-words": "", "aria-describedby": said !== null ? saidId : undefined,
+    autofocus: true, "data-words": "", "aria-describedby": said !== null ? saidId : undefined,
   };
   return (
     <form class="words" noValidate onSubmit={(e) => {
