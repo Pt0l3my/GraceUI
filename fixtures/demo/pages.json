@@ -902,7 +902,7 @@
       "help": {
         "purpose": "Look over the keepers' year: its people, places, stories and events, linked as they came.",
         "steps": [
-          "Drag the graph to turn it, with the right button held to move it, and zoom with the wheel.",
+          "Drag the graph to turn it, with the mouse wheel held to move it any way, and roll the wheel to zoom.",
           "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.",
           "Show or hide a kind in the legend, or narrow the play time with the range.",
           "Choose a place with a lamp to see the lamp below the graph."

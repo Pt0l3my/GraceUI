@@ -59,6 +59,12 @@ struct Input {
 
 enum class Scope : std::uint8_t { rail, top, page };
 
+// The mouse's buttons, as a Pointer's press and release name them: the left; the right, which turns a map (D305) and moves
+// a graph (D362); and the wheel held, which moves either (D509). The right and the wheel do nothing else in the menu.
+inline constexpr std::uint8_t kButtonLeft = 0;
+inline constexpr std::uint8_t kButtonRight = 1;
+inline constexpr std::uint8_t kButtonWheel = 2;
+
 // The mouse (§5.5), in the display's pixels as the last layout drew them.
 struct Pointer {
   enum class Kind : std::uint8_t { move, press, release, wheel, leave };
@@ -66,7 +72,7 @@ struct Pointer {
   float x = 0;
   float y = 0;
   float wheel = 0;  // with wheel: notches, positive away from the player (the page moves down)
-  std::uint8_t button = 0;  // with press and release: 0 the left button, 1 the right (which only turns a map, D305)
+  std::uint8_t button = kButtonLeft;  // with press and release
 };
 
 struct Action {
@@ -439,6 +445,9 @@ class PageView {
   // how its view faces.
   const std::string& exploring_graph() const noexcept { return moving_graph_; }
   std::string graph_status(std::string_view graph) const;
+  // Its camera, and where the last layout drew it: nowhere on a page without it (the tests' and the test build's).
+  GraphOrbit graph_view(std::string_view graph) const;
+  Rect graph_frame(std::string_view graph) const;
   // A map's view (D305): its orbit camera, the home view until it is first drawn; and its zoom against the whole map.
   Orbit map_view(std::string_view map) const;
   float map_zoom(std::string_view map) const;
@@ -849,9 +858,10 @@ class PageView {
   std::string moving_map_;
   std::string dragging_map_;
   bool turning_map_ = false;  // the drag is the right button's: it turns and tilts
+  std::uint8_t drag_button_ = kButtonLeft;  // the button that began a map's or a graph's drag, which alone ends it
   float drag_x_ = 0;
   float drag_y_ = 0;
-  float drag_ground_x_ = 0;   // the ground point the left button took hold of, kept under the pointer
+  float drag_ground_x_ = 0;   // the ground point the drag took hold of, kept under the pointer
   float drag_ground_z_ = 0;
   // A map's layers (D312): what the last layout drew of them and where, the legend's choices for the moment, the
   // walk's item, the timeline's time and whether new things still wear their ring, by the map's id.
@@ -927,7 +937,7 @@ class PageView {
   std::size_t graph_faces_drawn_ = 0;
   std::string moving_graph_;
   std::string dragging_graph_;
-  bool panning_graph_ = false;
+  bool panning_graph_ = false;  // the drag is the right button's or the held wheel's: it moves the graph (D509)
   const protocol::GraphInfo* graph_info(std::string_view graph) const;
   static std::string graph_said(const protocol::GraphInfo& info, const GraphState& st, int node);
   // The graph's state with its body read again if its topic has been published since; null without its declaration.
@@ -938,9 +948,11 @@ class PageView {
   // A chain framed (proposal 0021 §2.5): its shown steps fill the view at once, its first lit unless one of its steps
   // is; empty lets the framing go.
   void graph_frame(const protocol::GraphInfo& info, GraphState& st, const std::string& chain);
+  static GraphOrbit graph_whole(const GraphState& st);  // the view that holds every thing shown (D509)
   static std::vector<std::size_t> graph_row(const GraphState& st, std::size_t chain);  // a chain's shown steps
   bool graph_key(const Input& in);
   bool graph_pointer(const Pointer& in);
+  std::string_view mouse_hints() const;
   // A layer topic's items as last read, kept while its body is unchanged (by the serial set_topic gives it).
   struct MapBodyRead {
     std::uint64_t serial = 0;

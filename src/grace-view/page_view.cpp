@@ -6090,7 +6090,7 @@ Action PageView::pointer(const Pointer& in) {
     focus_shown_ = false;  // the mouse: the ring goes, the focus stays (G42)
     pad_mode_ = false;     // and the key hints are the keyboard's again (D242)
   }
-  if (in.kind == Pointer::Kind::release || in.kind == Pointer::Kind::leave) {
+  if ((in.kind == Pointer::Kind::release && in.button == kButtonLeft) || in.kind == Pointer::Kind::leave) {
     let_go();  // before a map or a graph takes the release for its own drag
   }
   if (place_.open) {
@@ -6104,6 +6104,9 @@ Action PageView::pointer(const Pointer& in) {
   }
   if (graph_pointer(in)) {
     return {};  // a graph turned, moved, zoomed or a node chosen (D362)
+  }
+  if (in.button != kButtonLeft && (in.kind == Pointer::Kind::press || in.kind == Pointer::Kind::release)) {
+    return {};  // the right button and the wheel held do nothing but turn and move a map or a graph (D305, D509)
   }
   if (in.kind == Pointer::Kind::wheel) {
     map_focus_pending_ = false;  // the player reads on: the page stays where they scroll it
@@ -8805,6 +8808,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const float s = viewport.scale;
     scale_ = s;
     map_frames_.clear();  // where each map is drawn, as this layout draws it (D303)
+    for (auto& [id, st] : graph_state_) {
+      st.frame = {};  // and each graph (D509): one on a page left behind takes no press and no wheel
+      st.step_hits.clear();
+    }
     graph_faces_drawn_ = 0;
     Cursor c{out, fonts, s};
     // A switch's state in words, before it (D480): its room is the longer word's, so that nothing beside it moves as it
@@ -10560,11 +10567,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const Rect frame{x, top + std::round(8 * s), w, fh};
       st.frame = frame;
       const GraphExtent extent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)};
+      graph_shown(info, st);
       if (!st.placed) {
-        st.orbit = graph_home(extent, frame.w / std::max(frame.h, 1.0f));
+        st.orbit = graph_whole(st);
         st.placed = true;
       }
-      graph_shown(info, st);
       const GraphProjection proj = graph_projection(st.orbit, extent, frame);
       graph_on_screen(proj, st.layout, st.at);
       const MapSprites* sprites = c.fonts.map_sprites;
@@ -14025,6 +14032,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               : top_stops().size() > 1  ? "Enter  Search    →  Next    ↓  Page    Esc  Back"
                                         : "Enter  Search    ↓  Page    Esc  Back";
     }
+    if (const std::string_view mouse = mouse_hints(); !mouse.empty()) {
+      hints = mouse;  // over a map or a graph with the mouse in use: what its buttons and wheel do there (D509)
+    }
     if (editing()) {
       // A field's keys (§5.3): every other key types into it.
       hints = edit_.kind == EditKind::search       ? "↑ ↓  Choose    Enter  Open    Esc  Close"
@@ -14886,18 +14896,23 @@ bool PageView::map_pointer(const Pointer& in) {
     case Pointer::Kind::press: {
       const std::string id = ready_at(in.x, in.y);
       if (id.empty() || editing() || capture_open()) {
-        return in.button != 0;  // the right button does nothing but turn a map
+        return false;
+      }
+      if (!dragging_map_.empty() && in.button != drag_button_) {
+        return true;  // another button while one drags is no drag of its own
       }
       const ReliefField* field = nullptr;
       Rect frame;
       MapCamera* cam = map_camera(id, field, frame);
       dragging_map_ = id;
-      turning_map_ = in.button != 0;
+      drag_button_ = in.button;
+      turning_map_ = in.button == kButtonRight;
       drag_x_ = in.x;
       drag_y_ = in.y;
       press_x_ = in.x;
       press_y_ = in.y;
-      // The left button takes hold of the ground under it, which then follows the pointer (the browser's drag).
+      // The left button, or the wheel held (D509), takes hold of the ground under it, which then follows the pointer
+      // (the browser's drag).
       if (!turning_map_ && cam != nullptr &&
           !relief_ground_at(cam->orbit, *field, frame, in.x, in.y, drag_ground_x_, drag_ground_z_)) {
         drag_ground_x_ = cam->orbit.x;
@@ -14939,14 +14954,17 @@ bool PageView::map_pointer(const Pointer& in) {
     }
     case Pointer::Kind::release: {
       if (dragging_map_.empty()) {
-        return in.button != 0;
+        return false;
+      }
+      if (in.button != drag_button_) {
+        return true;
       }
       const std::string id = dragging_map_;
-      const bool turned = turning_map_;
+      const bool click = in.button == kButtonLeft;
       dragging_map_.clear();
       turning_map_ = false;
       MapLayerState& st = map_layer_state_[id];
-      if (!turned && std::hypot(in.x - press_x_, in.y - press_y_) < 4) {
+      if (click && std::hypot(in.x - press_x_, in.y - press_y_) < 4) {
         // A click, not a drag (D312): the item under it is the walk's, and its detail is shown.
         const int i = map_hit(st.placement, st.drawn, in.x, in.y, scale_);
         if (i >= 0) {
@@ -15622,6 +15640,18 @@ void PageView::graph_shown(const protocol::GraphInfo& info, GraphState& st) cons
   }
 }
 
+GraphOrbit PageView::graph_whole(const GraphState& st) {
+  std::vector<m4::Vec3> points;
+  for (std::size_t i = 0; i < st.layout.nodes.size(); ++i) {
+    if (i >= st.shown.size() || st.shown[i]) {
+      const GraphPlaced& p = st.layout.nodes[i];
+      points.push_back({static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+    }
+  }
+  return graph_home(GraphExtent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)},
+                    st.frame.w / std::max(st.frame.h, 1.0f), points);
+}
+
 std::string PageView::graph_said(const protocol::GraphInfo& info, const GraphState& st, int node) {
   if (node < 0 || static_cast<std::size_t>(node) >= st.layout.nodes.size()) {
     return {};
@@ -15710,6 +15740,16 @@ void PageView::graph_frame(const protocol::GraphInfo& info, GraphState& st, cons
   }
   st.orbit = graph_clamp(graph_fit(st.orbit, points, st.frame.w / std::max(st.frame.h, 1.0f)),
                          GraphExtent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)});
+}
+
+GraphOrbit PageView::graph_view(std::string_view graph) const {
+  const auto st = graph_state_.find(graph);
+  return st == graph_state_.end() ? GraphOrbit{} : st->second.orbit;
+}
+
+Rect PageView::graph_frame(std::string_view graph) const {
+  const auto st = graph_state_.find(graph);
+  return st == graph_state_.end() ? Rect{} : st->second.frame;
 }
 
 std::string PageView::graph_status(std::string_view graph) const {
@@ -15922,7 +15962,7 @@ bool PageView::graph_key(const Input& in) {
     case Key::next_page: o = graph_zoomed(o, kGraphZoom); break;
     case Key::reset:
       if (st.frame.h > 0) {
-        o = graph_home(extent, st.frame.w / st.frame.h);  // the whole graph
+        o = graph_whole(st);
       }
       return true;
     default:
@@ -15930,6 +15970,31 @@ bool PageView::graph_key(const Input& in) {
   }
   o = graph_clamp(o, extent);
   return true;
+}
+
+// Over a graph or a map, until a key or the pad is used: the mouse's own hints in the footer (D509), as nothing else on
+// the page says what a drag, the wheel held and the wheel rolled do there.
+std::string_view PageView::mouse_hints() const {
+  if (!pointer_in_ || focus_shown_ || pad_mode_ || sheet_open_ || quick_open_) {
+    return {};
+  }
+  const auto over = [&](const Rect& r) {
+    return r.w > 0 && pointer_x_ >= r.x && pointer_x_ < r.right() && pointer_y_ >= std::max(r.y, room_.y) &&
+           pointer_y_ < std::min(r.bottom(), room_.bottom());
+  };
+  for (const auto& [id, st] : graph_state_) {
+    if (dragging_graph_ == id || (dragging_graph_.empty() && over(st.frame))) {
+      return "Drag  Turn    Wheel held  Move    Wheel  Zoom    Click  Open";
+    }
+  }
+  for (const auto& [id, frame] : map_frames_) {
+    const auto tex = map_textures_.find(id);
+    if (tex != map_textures_.end() && tex->second.picture == MapPicture::ready &&
+        (dragging_map_ == id || (dragging_map_.empty() && over(frame)))) {
+      return "Drag  Move    Right drag  Turn and tilt    Wheel  Zoom    Click  See more";
+    }
+  }
+  return {};
 }
 
 bool PageView::graph_pointer(const Pointer& in) {
@@ -15943,8 +16008,11 @@ bool PageView::graph_pointer(const Pointer& in) {
   };
   switch (in.kind) {
     case Pointer::Kind::press: {
+      if (!dragging_graph_.empty() && in.button != drag_button_) {
+        return true;  // another button while one drags is no drag of its own
+      }
       // A step in a chain's row (proposal 0021 §2.4): lit and opened, its row the page's focus.
-      if (!editing() && !capture_open()) {
+      if (in.button == kButtonLeft && !editing() && !capture_open()) {
         for (auto& [gid, st] : graph_state_) {
           for (const GraphState::StepHit& hit : st.step_hits) {
             if (in.x >= hit.r.x && in.x < hit.r.right() && in.y >= hit.r.y && in.y < hit.r.bottom()) {
@@ -15971,7 +16039,8 @@ bool PageView::graph_pointer(const Pointer& in) {
         return false;
       }
       dragging_graph_ = id;
-      panning_graph_ = in.button != 0;
+      drag_button_ = in.button;
+      panning_graph_ = in.button != kButtonLeft;
       drag_x_ = in.x;
       drag_y_ = in.y;
       press_x_ = in.x;
@@ -15992,7 +16061,8 @@ bool PageView::graph_pointer(const Pointer& in) {
       if (found != graph_state_.end()) {
         GraphState& st = found->second;
         const GraphExtent extent{static_cast<float>(st.layout.length), static_cast<float>(st.layout.radius)};
-        // A drag turns it; with the right button it moves, the point under the pointer staying under it.
+        // A drag turns it; with the wheel or the right button held it moves, any way the pointer goes, the point under
+        // the pointer staying under it (D509).
         st.orbit = panning_graph_ ? graph_panned(st.orbit, in.x - drag_x_, in.y - drag_y_, st.frame.h)
                                   : graph_turned(st.orbit, in.x - drag_x_, in.y - drag_y_, st.frame.w);
         st.orbit = graph_clamp(st.orbit, extent);
@@ -16004,6 +16074,9 @@ bool PageView::graph_pointer(const Pointer& in) {
     case Pointer::Kind::release: {
       if (dragging_graph_.empty()) {
         return false;
+      }
+      if (in.button != drag_button_) {
+        return true;
       }
       const std::string id = dragging_graph_;
       const bool panned = panning_graph_;

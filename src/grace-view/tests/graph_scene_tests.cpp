@@ -228,6 +228,55 @@ TEST_CASE("a graph's camera opens, moves and projects as the browser's (D362)") 
   CHECK_FALSE(p.project(p.eye[0] * 2, p.eye[1] * 2, p.eye[2] * 2).front);
 }
 
+// The same numbers as the browser's: web/tests/unit/graph-view.test.ts, "the first view".
+TEST_CASE("a graph's first view holds its things, their middle in the frame's, as the browser's (D509)") {
+  const GraphExtent extent{10, 8};
+  // A few things all to one side of the axis: in the middle all the same, and no nearer than one alone.
+  const std::vector<m4::Vec3> few{{-3, 4, -2}, {0.5f, 4.6f, -2.4f}, {3.2f, 3.1f, -1.5f}};
+  const GraphOrbit o = graph_home(extent, 1.6f, few);
+  CHECK(o.target[0] == doctest::Approx(-0.23996921).epsilon(1e-4));
+  CHECK(o.target[1] == doctest::Approx(4.05451879).epsilon(1e-4));
+  CHECK(o.target[2] == doctest::Approx(-2.02707447).epsilon(1e-4));
+  CHECK(o.distance == doctest::Approx(12));
+  CHECK(o.yaw == doctest::Approx(-0.32));
+  CHECK(o.pitch == doctest::Approx(0.3));
+  // One alone: in the very middle.
+  const std::vector<m4::Vec3> one{{0, 2.949476f, -2.701961f}};
+  CHECK(graph_home(extent, 1.6f, one).target[1] == doctest::Approx(2.949476).epsilon(1e-4));
+  CHECK(graph_home(extent, 1.6f, one).distance == doctest::Approx(12));
+  // Many, near and far, in a wide frame, a tall one and a narrow one: every one within it with room for its body, the
+  // outermost near its edges, and as much left over on one side as on the other.
+  std::vector<m4::Vec3> many;
+  for (int i = 0; i < 60; ++i) {
+    const auto t = static_cast<float>(i);
+    many.push_back({t * 0.4f - 5, 7 * std::sin(t * 2.4f) + 2, 7 * std::cos(t * 2.4f)});
+  }
+  for (const float aspect : {0.5f, 1.0f, 1.6f, 3.5f}) {
+    const Rect frame{0, 0, 600 * aspect, 600};
+    const GraphProjection p = graph_projection(graph_home(extent, aspect, many), extent, frame);
+    float x0 = 1e9f;
+    float x1 = -1e9f;
+    float y0 = 1e9f;
+    float y1 = -1e9f;
+    for (const m4::Vec3& at : many) {
+      const GraphProjection::Point on = p.project(at[0], at[1], at[2]);
+      REQUIRE(on.front);
+      x0 = std::min(x0, on.x);
+      x1 = std::max(x1, on.x);
+      y0 = std::min(y0, on.y);
+      y1 = std::max(y1, on.y);
+    }
+    INFO("aspect ", aspect);
+    CHECK(x0 > frame.w * 0.07f);
+    CHECK(x1 < frame.w * 0.93f);
+    CHECK(y0 > frame.h * 0.07f);
+    CHECK(y1 < frame.h * 0.93f);
+    CHECK(std::max((x1 - x0) / frame.w, (y1 - y0) / frame.h) > 0.7f);
+    CHECK(std::abs((x0 + x1) / 2 - frame.w / 2) < frame.w * 0.05f);
+    CHECK(std::abs((y0 + y1) / 2 - frame.h / 2) < frame.h * 0.05f);
+  }
+}
+
 TEST_CASE("a graph's axis ticks are the browser's (D362)") {
   const std::vector<GraphTick> ticks = graph_axis_ticks({{0, -5}, {120, -3}, {900, 1}, {4000, 5}}, 8);
   const double expect[][2] = {{0, -5}, {600, -0.538461538}, {1200, 1.387096774}, {1800, 2.161290323},

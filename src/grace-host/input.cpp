@@ -450,8 +450,9 @@ void to_menu(const HolderEvent& event, std::uint32_t width, std::uint32_t height
       menu::pointer(0, g_menu_x, g_menu_y, 0.0f, event.generation);
       return;
     case HolderEvent::Type::mouse_button:
-      // The left button; the right, which only turns and tilts a map (D305); the others do nothing in the menu.
-      if (event.key <= 1 && g_menu_x >= 0.0f) {
+      // The left button; the right, which turns a map (D305) and moves a graph (D362); the wheel held, which moves
+      // either (D509). The others do nothing in the menu.
+      if (event.key <= 2 && g_menu_x >= 0.0f) {
         menu::pointer(event.down != 0 ? 1 : 2, g_menu_x, g_menu_y, 0.0f, event.generation,
                       static_cast<std::uint8_t>(event.key));
       }

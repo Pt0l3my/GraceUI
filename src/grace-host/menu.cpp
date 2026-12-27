@@ -1258,7 +1258,7 @@ void take_pointer(State& m, const MenuPointer& routed, bool& dirty) {
   const desk::ToMenu to = desk::pointer(routed.pointer);
   using PointerKind = grace::view::Pointer::Kind;
   if (!to.menu || ((to.pointer.kind == PointerKind::press || to.pointer.kind == PointerKind::release) &&
-                   to.pointer.button > 1)) {
+                   to.pointer.button > grace::view::kButtonWheel)) {
     return;  // not the menu's, or a button the menu has no use for
   }
   MenuPointer in = routed;

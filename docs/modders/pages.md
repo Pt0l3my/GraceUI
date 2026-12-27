@@ -243,7 +243,9 @@ page shows appears at its next opening. A node whose picture is not kept, is pas
 pictures the player turned off keeps its body; a device paired at home and a showcase build show bodies alone. Build
 with `--minor 31`; the lint names `image` below it.
 
-**Pointer and keys.** A drag turns the graph, a drag with the right button or Shift held moves it, and the wheel zooms.
+**Pointer and keys.** It opens on the nearest view that holds every thing shown, their middle in the frame's. A drag
+turns it; a drag with the mouse wheel held moves it any way, as the right button or Shift does; the wheel zooms. In game
+the menu's hint line says so while the pointer is over it. A map's land moves with the wheel held too.
 On the focused graph, ← and → walk its shown things in time, ↑ and ↓ the links of the one chosen, Enter opens it (its
 `detail` below the graph, or else a card beside it with its kind, time, tip and links), Escape lets it go, + and −
 zoom, Q and E turn, Page Up and Page Down tilt, and Home shows it whole. The legend shows or hides a kind for the moment

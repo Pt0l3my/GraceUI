@@ -5,7 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LABEL_MAX, MAX_NODES, graphParts, pictureKey, readGraphBody, readGraphInfo } from "../../src/graph/body.ts";
 import { axisTicks, pick, placeLabels, placeTicks, tickWords, type OnScreen } from "../../src/graph/overlay.ts";
+import { graphHome, graphMatrices, panned } from "../../src/graph/orbit.ts";
 import { linkAlpha } from "../../src/graph/scene.ts";
+import { project, type Vec3 } from "../../src/map/camera.ts";
 
 const info = readGraphInfo({
   id: "year", name: "The keepers' year", time: "Play time", detail_family: "lantern.lamp",
@@ -170,4 +172,42 @@ test("links at rest (D366): the lead's full, the thread full while none is led t
   assert.equal(linkAlpha(people, 0), 1);      // a node led to: its links full
   assert.equal(linkAlpha(thread, 0), 0.35);   // the thread, not its, faint
   assert.equal(linkAlpha(thread, 2), 1);
+});
+
+// The same numbers as grace-view's graph_scene_tests.cpp, "a graph's first view holds its things".
+test("the first view (D509): it holds what it shows, their middle in the frame's, however few and wherever", () => {
+  const extent = { length: 10, radius: 8 };
+  const near = (a: number, b: number, by = 1e-4): void => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
+  const few: Vec3[] = [[-3, 4, -2], [0.5, 4.6, -2.4], [3.2, 3.1, -1.5]];
+  const o = graphHome(extent, 1.6, few);
+  near(o.target[0], -0.23996921);
+  near(o.target[1], 4.05451879);
+  near(o.target[2], -2.02707447);
+  near(o.distance, 12);
+  near(graphHome(extent, 1.6, [[0, 2.949476, -2.701961]]).target[1], 2.949476);
+  // With nothing to hold, the extent's own.
+  near(graphHome(extent, 1.6).target[1], -2.4);
+  const many: Vec3[] = Array.from({ length: 60 }, (_, i) =>
+    [i * 0.4 - 5, 7 * Math.sin(i * 2.4) + 2, 7 * Math.cos(i * 2.4)]);
+  for (const aspect of [0.5, 1, 1.6, 3.5]) {
+    const { vp } = graphMatrices(graphHome(extent, aspect, many), aspect, extent);
+    const at = many.map((p) => project(vp, p));
+    const [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)];
+    const edges = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] as const;
+    for (const e of edges) assert.ok(Math.abs(e) < 0.86, `aspect ${aspect}: ${edges.join(", ")}`);
+    assert.ok(Math.max(edges[1] - edges[0], edges[3] - edges[2]) > 1.4, `aspect ${aspect}: ${edges.join(", ")}`);
+    near(edges[0] + edges[1], 0, 0.2);
+    near(edges[2] + edges[3], 0, 0.2);
+  }
+});
+
+test("a drag that moves the graph keeps what it took hold of under the pointer, any way it goes (D509)", () => {
+  const extent = { length: 10, radius: 8 };
+  const from = graphHome(extent, 1.6);
+  for (const [dx, dy] of [[90, 0], [-90, 0], [0, 60], [0, -60], [70, -50], [-70, 50]] as const) {
+    const to = panned(from, dx, dy, 500);
+    assert.deepEqual([to.yaw, to.pitch, to.distance], [from.yaw, from.pitch, from.distance]);
+    const p = project(graphMatrices(to, 1.6, extent).vp, from.target);
+    assert.ok(Math.abs(p.x * 400 - dx) < 0.5 && Math.abs(-p.y * 250 - dy) < 0.5, `${dx}, ${dy}: ${p.x * 400}, ${-p.y * 250}`);
+  }
 });

@@ -798,7 +798,7 @@ increment = "0.2"
 scoped = true  # the season in view (D254): its graph is that season's member of lantern.year (D365)
 related = ["demo.map", "demo.keepers"]
 help.purpose = "Look over the keepers' year: its people, places, stories and events, linked as they came."
-help.steps = ["Drag the graph to turn it, with the right button held to move it, and zoom with the wheel.", "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.", "Show or hide a kind in the legend, or narrow the play time with the range.", "Choose a place with a lamp to see the lamp below the graph."]
+help.steps = ["Drag the graph to turn it, with the mouse wheel held to move it any way, and roll the wheel to zoom.", "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.", "Show or hide a kind in the legend, or narrow the play time with the range.", "Choose a place with a lamp to see the lamp below the graph."]
 sections = [{ id = "year", title = "The year", blocks = [{ kind = "component", component = "graph", topic = "lantern.year", props = { graph = "year" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }]
 
 [[page]]

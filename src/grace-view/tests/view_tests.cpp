@@ -8666,6 +8666,14 @@ TEST_CASE("the map in game: nothing until published, then the relief under its t
   view.pointer(Pointer{Pointer::Kind::release, frame.x + 300, frame.y + 240, 0, 1});
   CHECK(view.map_view("isle").yaw == doctest::Approx(50 * kDegree));
   CHECK(view.map_view("isle").pitch == doctest::Approx(20 * kDegree));
+  // The wheel held moves the land as the left button does (D509), and is no click.
+  const auto turned = view.map_view("isle");
+  view.pointer(Pointer{Pointer::Kind::press, frame.x + frame.w / 2, frame.y + frame.h / 2, 0, kButtonWheel});
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + frame.w / 2 + 60, frame.y + frame.h / 2, 0});
+  view.pointer(Pointer{Pointer::Kind::release, frame.x + frame.w / 2 + 60, frame.y + frame.h / 2, 0, kButtonWheel});
+  CHECK(view.map_view("isle").yaw == turned.yaw);
+  CHECK(view.map_view("isle").pitch == turned.pitch);
+  CHECK((view.map_view("isle").x != turned.x || view.map_view("isle").z != turned.z));
   // The right button anywhere else does nothing.
   press(view, Key::up);
   const std::string elsewhere = view.focused();
@@ -9333,6 +9341,112 @@ TEST_CASE("the graph in game: nothing until published, then its stops, its walk 
     from = e.name == "graph-from:year" ? e.value : from;
   }
   CHECK(from == "11 min of play");
+}
+
+// The owner, 2026-12-27: "can you also add drag in any direction function when the mouse wheel is held down?"
+TEST_CASE("a graph moves any way with the wheel held, or the right button; the left one turns it (D509)") {
+  PageView view = loaded("demo", "demo.year");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  with_fixture_topics(view, "demo");
+  lay();
+  const Rect frame = view.graph_frame("year");
+  REQUIRE(frame.w > 0);
+  const float x = frame.x + frame.w / 2;
+  const float y = frame.y + frame.h / 2;
+  const auto drag = [&](std::uint8_t button, float dx, float dy) {
+    view.pointer(Pointer{Pointer::Kind::press, x, y, 0, button});
+    view.pointer(Pointer{Pointer::Kind::move, x + dx / 2, y + dy / 2, 0});
+    view.pointer(Pointer{Pointer::Kind::move, x + dx, y + dy, 0});
+    view.pointer(Pointer{Pointer::Kind::release, x + dx, y + dy, 0, button});
+  };
+  const GraphOrbit home = view.graph_view("year");
+  // What lay in the middle follows the pointer, whichever way it goes, and the graph is neither turned nor zoomed.
+  for (const std::uint8_t button : {kButtonWheel, kButtonRight}) {
+    for (const auto& [dx, dy] : std::vector<std::pair<float, float>>{
+             {90, 0}, {-90, 0}, {0, 60}, {0, -60}, {70, 50}, {-70, 50}, {70, -50}, {-70, -50}}) {
+      const GraphOrbit from = view.graph_view("year");
+      drag(button, dx, dy);
+      const GraphOrbit to = view.graph_view("year");
+      INFO("button ", int{button}, ", ", dx, " by ", dy);
+      CHECK(to.yaw == doctest::Approx(from.yaw));
+      CHECK(to.pitch == doctest::Approx(from.pitch));
+      CHECK(to.distance == doctest::Approx(from.distance));
+      const GraphProjection p = graph_projection(to, GraphExtent{10, 8}, frame);
+      const GraphProjection::Point was = p.project(from.target[0], from.target[1], from.target[2]);
+      CHECK(was.x == doctest::Approx(x + dx).epsilon(0.01));
+      CHECK(was.y == doctest::Approx(y + dy).epsilon(0.01));
+    }
+  }
+  // A press and release in one place moves nothing and opens nothing, whatever lies under it.
+  const std::string said = view.graph_status("year");
+  drag(kButtonWheel, 0, 0);
+  CHECK(view.graph_status("year") == said);
+  // The left button turns it, about the same place.
+  const GraphOrbit before = view.graph_view("year");
+  drag(kButtonLeft, 80, 0);
+  CHECK(view.graph_view("year").yaw != before.yaw);
+  CHECK(view.graph_view("year").target == before.target);
+  // Another button during a drag is no drag of its own, and only the one that began it ends it.
+  view.pointer(Pointer{Pointer::Kind::press, x, y, 0, kButtonWheel});
+  view.pointer(Pointer{Pointer::Kind::press, x, y, 0, kButtonLeft});
+  view.pointer(Pointer{Pointer::Kind::release, x, y, 0, kButtonLeft});
+  const GraphOrbit held = view.graph_view("year");
+  view.pointer(Pointer{Pointer::Kind::move, x + 40, y, 0});
+  CHECK(view.graph_view("year").yaw == doctest::Approx(held.yaw));
+  CHECK_FALSE(view.graph_view("year").target == held.target);
+  view.pointer(Pointer{Pointer::Kind::release, x + 40, y, 0, kButtonWheel});
+  const GraphOrbit done = view.graph_view("year");
+  view.pointer(Pointer{Pointer::Kind::move, x + 80, y, 0});
+  CHECK(view.graph_view("year") == done);
+  // Over it the footer says what the mouse does; off it, and once a key is used, the keys' own hints.
+  lay();
+  CHECK(view.footer() == "Drag  Turn    Wheel held  Move    Wheel  Zoom    Click  Open");
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + 4, frame.y - 6, 0});
+  lay();
+  CHECK_FALSE(view.footer().starts_with("Drag"));
+  view.pointer(Pointer{Pointer::Kind::move, x, y, 0});
+  press(view, Key::down);
+  lay();
+  CHECK_FALSE(view.footer().starts_with("Drag"));
+  // Whole again: the first view, which holds every thing shown.
+  while (view.focused() != "graph:year") {
+    press(view, Key::up);
+  }
+  press(view, Key::activate);
+  press(view, Key::reset);
+  CHECK(view.graph_view("year") == home);
+}
+
+TEST_CASE("the wheel held does nothing on the menu's controls, and a graph left behind takes no press (D509)") {
+  PageView view = loaded("demo", "demo.year");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list); };
+  with_fixture_topics(view, "demo");
+  lay();
+  const Rect frame = view.graph_frame("year");
+  REQUIRE(frame.w > 0);
+  // Another page: where the graph was, a press and the wheel are that page's.
+  REQUIRE(view.open("demo.behaviour"));
+  lay();
+  const GraphOrbit left = view.graph_view("year");
+  CHECK(view.graph_frame("year").w == 0);
+  const float before = view.scroll();
+  view.pointer(Pointer{Pointer::Kind::wheel, frame.x + frame.w / 2, frame.y + frame.h / 2, -1});
+  lay();
+  CHECK(view.scroll() > before);
+  CHECK(view.graph_view("year") == left);
+  // The wheel's press, and the right button's, on every control of a page of settings: nothing is sent, nothing moves.
+  const std::string on = view.focused();
+  for (float y = 8; y < 720; y += 24) {
+    for (float x = 8; x < 1280; x += 48) {
+      for (const std::uint8_t button : {kButtonWheel, kButtonRight}) {
+        REQUIRE(view.pointer(Pointer{Pointer::Kind::press, x, y, 0, button}).kind == Action::Kind::none);
+        REQUIRE(view.pointer(Pointer{Pointer::Kind::release, x, y, 0, button}).kind == Action::Kind::none);
+      }
+    }
+  }
+  CHECK(view.focused() == on);
 }
 
 TEST_CASE("a graph's chains in game: a row each, its steps lit in turn, the chain framed, then a step opened "

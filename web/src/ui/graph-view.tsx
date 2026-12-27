@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // graph-view.tsx: a graph in the browser view (proposal 0020): a space's things and their links in 3D, with play time
 // along one axis, in the full look (scene.ts) or the plain one (overlay.ts's drawPlain; GraceUI › Menu › Graphs, and
-// wherever WebGL2 is missing). The mouse turns (drag), pans (right button or Shift) and zooms (wheel); a click or Enter
+// wherever WebGL2 is missing). The mouse turns (drag), pans (the wheel held, the right button or Shift) and zooms (the
+// wheel rolled); a click or Enter
 // opens a node's detail. The keys walk the nodes: ← and → in time, ↑ and ↓ along the focused node's links. The legend
 // and the play-time range narrow what is drawn; the space is never told. Drawn only when something changes: nothing
 // moves on its own (invariant 14). Only what the space sent is drawn or counted (invariant 2).
@@ -17,6 +18,8 @@ import { project } from "../map/camera.ts";
 import { playTime } from "../map/layers.ts";
 import type { Json } from "../protocol.ts";
 import { PictureLoader, newestPictures, drawFace } from "../graph/pictures.ts";
+import { drawnZoom, pointIn } from "./own-pixels.ts";
+import { noAutoscroll } from "./press.ts";
 
 const TURN = Math.PI / 12;
 const ZOOM = 1.25;
@@ -191,6 +194,11 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
 
   drawRef.current = draw;
 
+  // The view that holds every thing shown (D509): the first one, and Home's.
+  const whole = (w: number, h: number): GraphOrbit =>
+    graphHome(extent, w / Math.max(h, 1),
+              scene.nodes.filter((_, i) => shown[i]).map((n): [number, number, number] => [n.x, n.y, n.z]));
+
   // The canvases' size, the scene and the first view, once the element is laid out.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -208,7 +216,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
       }
     }
     const fit = (): void => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const ratio = Math.min((window.devicePixelRatio || 1) * drawnZoom(canvas), 2);  // sharp where the page is zoomed
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       sizeRef.current = [w, h, ratio];
@@ -217,7 +225,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
         c.height = Math.round(h * ratio);
       }
       if (orbitRef.current === null && w > 0 && h > 0) {
-        orbitRef.current = graphHome(extent, w / h);
+        orbitRef.current = whole(w, h);
       }
       draw();
     };
@@ -240,7 +248,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
   useEffect(() => {
     sceneRef.current?.setData(scene.nodes, scene.links, extent);
     const [w, h] = sizeRef.current;
-    if (orbitRef.current === null && w > 0 && h > 0) orbitRef.current = graphHome(extent, w / h);
+    if (orbitRef.current === null && w > 0 && h > 0) orbitRef.current = whole(w, h);
     if (focusId !== null) {
       if (focus < 0) setFocusId(null);
       setStatus(focus >= 0 ? describeNode(focus) : "");
@@ -393,7 +401,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
       case "PageDown": next = { ...o, pitch: o.pitch - TURN }; break;
       case "Home": {
         const [w, h] = sizeRef.current;
-        next = graphHome(extent, w / Math.max(h, 1));
+        next = whole(w, h);
         break;
       }
       default: return;
@@ -402,31 +410,29 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
     move(next);
   };
 
-  // The pointer: a drag turns; with the right button or Shift held it pans; the wheel zooms; a click chooses.
+  // The pointer: a drag turns; with the wheel (D509), the right button or Shift held it pans; the wheel zooms; a click
+  // chooses.
   const drag = useRef<{ id: number; x: number; y: number; pan: boolean; moved: number } | null>(null);
-  const pointIn = (e: PointerEvent): { x: number; y: number } => {
-    const r = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
+  const own = (e: PointerEvent): { x: number; y: number } => pointIn(e.currentTarget as HTMLCanvasElement, e);
   const onPointerDown = (e: PointerEvent): void => {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button > 2) return;
     (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, moved: 0 };
+    drag.current = { id: e.pointerId, ...own(e), pan: e.button !== 0 || e.shiftKey, moved: 0 };
   };
   const onPointerMove = (e: PointerEvent): void => {
     const d = drag.current;
     const o = orbitRef.current;
+    const p = own(e);
     if (d === null) {
-      const p = pointIn(e);
       const i = pick(atRef.current, shown, p.x, p.y);
       if (i !== hover) setHover(i);
       return;
     }
     if (d.id !== e.pointerId || o === null) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    d.x = e.clientX;
-    d.y = e.clientY;
+    const dx = p.x - d.x;
+    const dy = p.y - d.y;
+    d.x = p.x;
+    d.y = p.y;
     d.moved += Math.abs(dx) + Math.abs(dy);
     const [w, h] = sizeRef.current;
     move(d.pan ? panned(o, dx, dy, h) : turned(o, dx, dy, w));
@@ -436,7 +442,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
     if (d?.id !== e.pointerId) return;
     drag.current = null;
     if (d.moved < 4 && e.type === "pointerup" && e.button === 0) {
-      const p = pointIn(e);
+      const p = own(e);
       const i = pick(atRef.current, shown, p.x, p.y);
       if (i >= 0) {
         focusOn(i);
@@ -485,7 +491,7 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
                 onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
                 onPointerLeave={() => { if (drag.current === null) setHover(-1); }}
-                onContextMenu={(e) => e.preventDefault()} />
+                onContextMenu={(e) => e.preventDefault()} onMouseDown={noAutoscroll} />
         <canvas ref={overlayRef} class="graph__overlay" aria-hidden="true" />
       </div>
       <div class="graph__bar">
@@ -504,14 +510,14 @@ export function GraphView({ space, info, body, parts = NO_PARTS, glow = 1, plain
         </button>
         <button type="button" class="button" onClick={() => {
           const [w, h] = sizeRef.current;
-          move(graphHome(extent, w / Math.max(h, 1)));
+          move(whole(w, h));
         }}>Whole graph</button>
         <span class="graph__status" role="status">{status}</span>
       </div>
       <p id={helpId} class="graph__help">
-        Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused
-        graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and −
-        zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+        Drag to turn the graph; drag with the mouse wheel, the right button or Shift held to move it any way; the wheel
+        zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen,
+        Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
       </p>
       {rows.some(({ steps: s }) => s.some((i) => shown[i])) && (
         <div class="graph__chains" role="group" aria-label="Chains">

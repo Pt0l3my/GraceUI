@@ -394,7 +394,7 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  Drag to move the land, with the left button or the mouse wheel held; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
   The harbour
   The keepers' walk
   Lanterns
@@ -421,7 +421,7 @@ page demo.year:
   Turn left
   Turn right
   Whole graph
-  Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Drag to turn the graph; drag with the mouse wheel, the right button or Shift held to move it any way; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
   Orla Venn
   3 steps
   1
@@ -934,7 +934,7 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  Drag to move the land, with the left button or the mouse wheel held; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
   The harbour
   The keepers' walk
   Lanterns
@@ -961,7 +961,7 @@ page demo.year:
   Turn left
   Turn right
   Whole graph
-  Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Drag to turn the graph; drag with the mouse wheel, the right button or Shift held to move it any way; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
   Orla Venn
   3 steps
   1
@@ -1573,7 +1573,7 @@ page demo.map:
   Tilt less
   Whole map
   Facing north, from straight above.
-  Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
+  Drag to move the land, with the left button or the mouse wheel held; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole. Point at a mark to read it, or click it to see more; on the keys, F goes to the one nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map.
   The harbour
   The keepers' walk
   Lanterns
@@ -1600,7 +1600,7 @@ page demo.year:
   Turn left
   Turn right
   Whole graph
-  Drag to turn the graph; drag with the right button or Shift held to move it; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+  Drag to turn the graph; drag with the mouse wheel, the right button or Shift held to move it any way; the wheel zooms. On the focused graph: ← and → go through its things in time, ↑ and ↓ along the links of the one chosen, Enter opens it, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
   Orla Venn
   3 steps
   1

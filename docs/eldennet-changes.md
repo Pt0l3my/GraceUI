@@ -3908,3 +3908,15 @@ For your K1222 and K1224. The ABI stays as it is.
 - **When**: it is watched while the player has the search open, and unwatched as it closes. Publish it once it is watched,
   and again when it changes meanwhile.
 - **What opens** is your page with the row chosen; a row whose page is not shown is not found.
+
+## 225. Journey moved with the mouse wheel held, and its first view (2026-12-27, D509, D510; 0.2.189)
+
+For the owner's wish of 2026-12-27 on Journey. Protocol and ABI stay as 0.2.188 has them; vendoring is all it needs.
+
+- **In both views** a drag with the wheel held moves a graph any way, and a map's land; the hint line in game says so.
+- **A graph opens** on the nearest view that holds what it shows, so a journey of three steps stands in the middle. A
+  golden of yours that holds a graph's drawn places changes.
+- **Mended:** in game, once a graph had been opened, the pages after it took no press and no wheel where it had been; and in
+  the browser a graph's and a map's things were lit and opened some way from the pointer.
+- **Yours, if you wish:** a page's help that says how a graph is moved may name the wheel: "Drag the graph to turn it, with
+  the mouse wheel held to move it any way, and roll the wheel to zoom."

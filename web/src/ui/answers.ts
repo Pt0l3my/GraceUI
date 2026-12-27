@@ -6,6 +6,7 @@
 // draws them all, as the game's menu does.
 import type { Answer } from "../transport/transport.ts";
 import type { Session } from "../model/session.ts";
+import { drawnZoom } from "./own-pixels.ts";
 
 /** What the menu's pages have to press, besides what a component presses for them (a row that opens). */
 export const PRESSABLE = "button, a[href], select, [role='option'], .slider__track, .result, .flyout__page, .choose__row, " +
@@ -127,9 +128,13 @@ export function answerPresses(page: Document, session: Session): () => void {
     }
     const b = at.getBoundingClientRect();
     const own = tip.getBoundingClientRect();
-    const room = page.documentElement;
-    tip.style.left = `${Math.max(8, Math.min(b.left, room.clientWidth - own.width - 8))}px`;
-    tip.style.top = `${b.bottom + 6 + own.height > room.clientHeight ? b.top - 6 - own.height : b.bottom + 6}px`;
+    // Beside it in the window's pixels, then in the tip's own, which the page's zoom draws larger (D510).
+    const zoom = drawnZoom(tip);
+    const { innerWidth, innerHeight } = page.defaultView ?? window;
+    const left = Math.max(8, Math.min(b.left, innerWidth - own.width - 8));
+    const top = b.bottom + 6 + own.height > innerHeight ? b.top - 6 - own.height : b.bottom + 6;
+    tip.style.left = `${left / zoom}px`;
+    tip.style.top = `${top / zoom}px`;
   };
 
   const pointerDown = (e: PointerEvent) => e.button === 0 && press(e.target);

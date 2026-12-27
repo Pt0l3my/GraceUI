@@ -6930,6 +6930,70 @@ void run_menu_graph(const std::wstring& dll) {
         "(G47, D371)",
         "captured %d of 6; the batch %s; uploads %u (want 1); its pictures %u of 6; faces and row pictures drawn %u",
         captured, faces_shown ? "drawn" : "NOT DRAWN", first_uploads, faced.picture_cells, faced.picture_faces);
+  // 2c. The mouse's wheel held moves it, any way the pointer goes (D509): the hints say so, the picture is another one
+  // after the drag and the first again once dragged back. The right button's drag as well.
+  {
+    const MenuBounds stage = menu_bounds(grace, "graph:year");
+    RECT client{};
+    GetClientRect(window, &client);
+    const float to_x = client.right > 0 ? static_cast<float>(client.right) / 1920.0f : 1.0f;
+    const float to_y = client.bottom > 0 ? static_cast<float>(client.bottom) / 1080.0f : 1.0f;
+    const float mx = stage.row[0] + stage.row[2] / 2;
+    const float my = stage.row[1] + stage.row[3] / 2;
+    const auto at = [&](UINT message, float x, float y, WPARAM held) {
+      post_mouse(window, message, x * to_x, y * to_y, held);
+      frames(game, 1);
+    };
+    const auto drag = [&](UINT down, UINT up, WPARAM held, float x, float y, float dx, float dy) {
+      at(WM_MOUSEMOVE, x, y, 0);
+      at(down, x, y, held);
+      for (int i = 1; i <= 6; ++i) {
+        at(WM_MOUSEMOVE, x + dx * static_cast<float>(i) / 6, y + dy * static_cast<float>(i) / 6, held);
+      }
+      at(up, x + dx, y + dy, 0);
+      at(WM_MOUSEMOVE, mx, my, 0);  // the pointer in one place for every picture
+      frames(game, 6);
+      Sleep(60);
+      frames(game, 2);
+      return game.frame_and_read(kInputColour, PresentWith::present);
+    };
+    // How many of the stage's points, one in four each way, are not the same in two pictures.
+    const auto unlike = [&](const Frame& a, const Frame& b) {
+      std::size_t n = 0;
+      for (UINT y = static_cast<UINT>(stage.row[1]); y < static_cast<UINT>(stage.row[1] + stage.row[3]) && y < a.height; y += 4) {
+        for (UINT x = static_cast<UINT>(stage.row[0]); x < static_cast<UINT>(stage.row[0] + stage.row[2]) && x < a.width; x += 4) {
+          for (const int shift : {0, 8, 16}) {
+            if (std::abs(channel(a.at(x, y), shift) - channel(b.at(x, y), shift)) > 24) {
+              ++n;
+              break;
+            }
+          }
+        }
+      }
+      return n;
+    };
+    at(WM_MOUSEMOVE, mx, my, 0);
+    const bool told = shows_soon("Wheel held");
+    frames(game, 6);
+    const Frame first = game.frame_and_read(kInputColour, PresentWith::present);
+    save_shot(first, "menu-graph-first-1920x1080.bmp");
+    const Frame moved = drag(WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON, mx, my, 150, 90);
+    save_shot(moved, "menu-graph-moved-1920x1080.bmp");
+    const Frame back = drag(WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON, mx + 150, my + 90, -150, -90);
+    const Frame right = drag(WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, mx, my, -120, 60);
+    const Frame again = drag(WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, mx - 120, my + 60, 120, -60);
+    const std::size_t by_wheel = unlike(first, moved);
+    const std::size_t after_wheel = unlike(first, back);
+    const std::size_t by_right = unlike(first, right);
+    const std::size_t after_right = unlike(first, again);
+    menu = grace.menu();
+    check(stage.found && told && by_wheel > 300 && by_right > 300 && after_wheel < by_wheel / 10 &&
+              after_right < by_right / 10 && std::string_view(menu.page) == "demo.year" && menu.off == 0,
+          "graph: moved with the mouse's wheel held, and with the right button (D509)",
+          "its frame %s; the mouse's hints %s; the points of the picture that changed: the wheel's drag %zu, dragged back "
+          "%zu; the right button's %zu, dragged back %zu; page %s", stage.found ? "found" : "NOT FOUND",
+          told ? "shown" : "NOT SHOWN", by_wheel, after_wheel, by_right, after_right, menu.page);
+  }
   // 3. Enter explores it; → three times: North light, Orla Venn, then (the talks hidden) the Harbour wall; Enter opens
   // its lamp below the graph. The list stays within the menu's reach and the menu stays on.
   press(window, VK_RETURN, 0x1C);
