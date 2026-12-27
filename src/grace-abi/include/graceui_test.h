@@ -172,6 +172,9 @@ typedef struct GraceUiTestFrameCost {
 
 /* Copies up to `capacity` of the newest frames' costs, oldest first; answers how many. */
 GRACEUI_API uint32_t GraceUI_Test_GetFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);
+/* Of the same frames, in the same order, the part of each spent resetting and recording the command list, in the
+ * runtime's own calls and Dear ImGui's backend, in nanoseconds (D524): under Wine its time is vkd3d's. */
+GRACEUI_API uint32_t GraceUI_Test_GetRecordCosts(uint32_t* out, uint32_t capacity);
 /* The same, of the frames that drew the menu, open or fading (D338): U4's menu-open budget, apart from closed frames.
  * GraceUI_Test_ResetCounters resets these too. */
 GRACEUI_API uint32_t GraceUI_Test_GetMenuFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);

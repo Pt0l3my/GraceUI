@@ -35,6 +35,10 @@ inline constexpr std::uint32_t kCostSamples = 4096;
 inline constinit std::atomic<std::uint32_t> costs_total_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint32_t> costs_submit_ns[kCostSamples]{};
 inline constinit std::atomic<std::uint64_t> cost_count{0};
+// D524: and the part spent in the runtime's command allocator and list, reset and recorded, which under Wine is
+// vkd3d's; what is left of a frame without it and the submission is GraceUI's own code and Dear ImGui's.
+inline constinit std::atomic<std::uint32_t> costs_record_ns[kCostSamples]{};
+inline constinit std::atomic<std::uint64_t> record_ns{0};  // of the frame being drawn: the present thread's
 
 inline std::uint32_t clamp_ns(std::uint64_t ns) noexcept {
   return ns > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<std::uint32_t>(ns);
@@ -77,6 +81,8 @@ inline void record_cost(std::uint64_t total_ns, std::uint64_t submit_ns, std::ui
   const std::uint64_t n = cost_count.load(std::memory_order_relaxed);
   costs_total_ns[n % kCostSamples].store(clamp_ns(total_ns), std::memory_order_relaxed);
   costs_submit_ns[n % kCostSamples].store(clamp_ns(submit_ns), std::memory_order_relaxed);
+  costs_record_ns[n % kCostSamples].store(clamp_ns(record_ns.exchange(0, std::memory_order_relaxed)),
+                                          std::memory_order_relaxed);
   cost_count.store(n + 1, std::memory_order_release);
   if (menu != 0) {
     const std::uint64_t m = menu_cost_count.load(std::memory_order_relaxed);

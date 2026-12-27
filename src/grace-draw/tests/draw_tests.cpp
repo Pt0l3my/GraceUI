@@ -14,6 +14,7 @@
 #include "fake_face.h"
 #include "grace/draw/pointer.h"
 #include "grace/draw/tessellate.h"
+#include "grace/view/list_view.h"
 #include "grace/view/page_view.h"
 
 namespace {
@@ -933,4 +934,29 @@ TEST_CASE("a long trail in game: forty parts of 256 points, every one drawn with
   CHECK(stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
   CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
   MESSAGE("the map page with a trail of 10,240 points: ", parts, " parts drawn, ", stats.vertices, " vertices");
+}
+
+TEST_CASE("a grid of goods is cheap to draw: few commands, and no more corners than its pictures and words need (D524)") {
+  std::string json = R"({"title": "Wares", "layout": "grid", "note": "1,240", "note_picture": 0, "tab": "all",
+    "tabs": [{"id": "all", "label": "All goods", "picture": 1}, {"id": "arms", "label": "Arms", "picture": 2}], "rows": [)";
+  for (int i = 0; i < 40; ++i) {
+    const std::string k = std::to_string(i);
+    json += (i > 0 ? "," : "") + std::string(R"({"id": "g)") + k + R"(", "label": "Thing )" + k + R"(", "picture": )" +
+            std::to_string(3 + i) + R"(, "value": "1,240", "value_note": "3", "kind": "Tool", "note": "What it is for, said in a line or two of words."})";
+  }
+  view::ListBody goods;
+  std::string why;
+  REQUIRE_MESSAGE(view::read_list(json + "]}", goods, why), why);
+  view::ListView list;
+  list.set(std::move(goods));
+  list.set_pictures(view::ListPictures{77, 1280, 1280, 160, 160});
+  list.set_held(true);
+  view::DisplayList shown;
+  list.layout(575, 864, 1.25f, view::test::fonts(), shown);
+  abi::DrawListData out;
+  draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+  MESSAGE("a grid of fifteen goods in sight: ", shown.items.size(), " items, ", out.vertices.size(), " vertices, ",
+          out.indices.size(), " indices, ", out.commands.size(), " commands");
+  CHECK(out.commands.size() == 3);  // under the pictures, the pictures, over them
+  CHECK(out.vertices.size() < 3500);
 }

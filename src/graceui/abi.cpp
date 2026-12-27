@@ -106,6 +106,14 @@ GRACEUI_API uint32_t GraceUI_Test_GetFrameCosts(GraceUiTestFrameCost* out, uint3
   }
 }
 
+GRACEUI_API uint32_t GraceUI_Test_GetRecordCosts(uint32_t* out, uint32_t capacity) {
+  try {
+    return out == nullptr ? 0 : grace::host::test_copy_record_costs(out, capacity);
+  } catch (...) {
+    return 0;
+  }
+}
+
 GRACEUI_API uint32_t GraceUI_Test_GetMenuFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity) {
   try {
     return out == nullptr ? 0 : grace::host::test_copy_menu_frame_costs(out, capacity);

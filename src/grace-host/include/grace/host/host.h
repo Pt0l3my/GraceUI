@@ -210,6 +210,7 @@ std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t cap
 // The same, of the frames that drew the menu (D338).
 std::uint32_t test_copy_menu_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_copy_panel_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept;  // D340
+std::uint32_t test_copy_record_costs(std::uint32_t* out, std::uint32_t capacity) noexcept;  // D524
 std::uint32_t test_copy_log_line(std::uint32_t index, char* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_copy_log_number(std::uint64_t number, char* out, std::uint32_t capacity) noexcept;  // D230
 std::uint64_t test_log_count() noexcept;                                                              // D230

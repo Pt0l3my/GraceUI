@@ -603,6 +603,15 @@ TEST_CASE("more goods than the screen is high for scroll by whole lines, and the
     CHECK(box->h == doctest::Approx(78 + 26));  // whole
   }
   CHECK(view.focused() == "g55");
+  // The wheel and the bar's thumb go by whole lines, and a wheel of small steps adds them up.
+  const float at = view.scroll();
+  CHECK(std::fmod(at, 104.0f) == doctest::Approx(0));
+  view.pointer(Pointer{Pointer::Kind::wheel, 100, 300, 1.0f});
+  CHECK(view.scroll() == doctest::Approx(at - 104));
+  for (int i = 0; i < 4; ++i) {
+    view.pointer(Pointer{Pointer::Kind::wheel, 100, 300, 0.25f});
+  }
+  CHECK(view.scroll() == doctest::Approx(at - 208));
 }
 
 TEST_CASE("a grid's pictures are drawn together: few changes of texture, however many goods there are") {
@@ -617,7 +626,8 @@ TEST_CASE("a grid's pictures are drawn together: few changes of texture, however
     changes += (i.shape == Shape::image) != image ? 1 : 0;
     image = i.shape == Shape::image;
   }
-  CHECK(changes <= 6);
+  CHECK(changes == 2);  // what lies under them, the pictures, what lies over them
+  CHECK(list.clips.size() == 1);
 }
 
 TEST_CASE("without its pictures a grid says the names, and says what is wrong with one") {

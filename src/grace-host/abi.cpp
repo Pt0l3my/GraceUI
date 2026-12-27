@@ -704,6 +704,18 @@ std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t cap
   return copy_costs(counters::cost_count, counters::costs_total_ns, counters::costs_submit_ns, out, capacity);
 }
 
+// Of the frames test_copy_frame_costs gives, in its order, the part spent resetting and recording the command list.
+std::uint32_t test_copy_record_costs(std::uint32_t* out, std::uint32_t capacity) noexcept {
+  const std::uint64_t count = counters::cost_count.load(std::memory_order_acquire);
+  const std::uint64_t kept = count < counters::kCostSamples ? count : counters::kCostSamples;
+  const std::uint64_t wanted = kept < capacity ? kept : capacity;
+  for (std::uint64_t i = 0; i < wanted; ++i) {
+    // SAFETY: i < wanted <= capacity, the caller's count of numbers at `out`; the ring is kCostSamples long.
+    out[i] = counters::costs_record_ns[(count - wanted + i) % counters::kCostSamples].load(std::memory_order_relaxed);
+  }
+  return static_cast<std::uint32_t>(wanted);
+}
+
 std::uint32_t test_copy_menu_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
   return copy_costs(counters::menu_cost_count, counters::menu_costs_total_ns, counters::menu_costs_submit_ns, out,
                     capacity);

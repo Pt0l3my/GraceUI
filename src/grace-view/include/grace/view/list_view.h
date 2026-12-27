@@ -165,6 +165,8 @@ class ListView {
   bool dragging_ = false;        // the scroll bar's thumb
   float drag_from_ = 0;
   float scroll_ = 0;
+  float line_high_ = 0;          // a grid's, which scrolls by whole lines; 0 for a list of rows
+  float wheel_ = 0;              // of a line, for a wheel that turns by less than a notch
   bool follow_ = true;           // the focus is to be brought in sight at the next layout
   // As last laid out.
   float width_ = 0;

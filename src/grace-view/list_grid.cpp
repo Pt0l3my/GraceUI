@@ -92,7 +92,8 @@ void ListView::layout_grid(Cursor& c, float most) {
   const ListRow* const at = looked != npos ? &body_.rows[looked] : nullptr;
 
   // A picture is drawn from another texture than the words and the frames, and each change between the two is a drawing
-  // step of its own, of which a panel has few: so the pictures are drawn together, after what lies under them.
+  // step of its own, of which a panel has few: so there are three layers in all, what lies under the pictures, all of
+  // them together, and what lies over them (in_layers, at the end).
   struct Later {
     std::optional<std::uint32_t> number;
     Rect box;
@@ -191,7 +192,6 @@ void ListView::layout_grid(Cursor& c, float most) {
   // The name of the one looked at, over the goods.
   c.text(at != nullptr ? std::string_view(at->label) : std::string_view(), TypeRole::prose, pad, y, inner, Colour::ink_hi);
   y += line + px(4);
-  draw_later();
 
   // The foot: what else there is to know of it. As high for each of them as for the one that needs the most, so that
   // the goods stay where they are while the player looks from one to the next.
@@ -243,8 +243,13 @@ void ListView::layout_grid(Cursor& c, float most) {
     bar_.w = width - bar_.x;
   }
 
-  c.out.clips.push_back(area_);
-  c.clip = static_cast<std::uint16_t>(c.out.clips.size() - 1);
+  // Lines are shown whole and scroll whole, so that nothing has to be cut at the goods' window; only on a display too low
+  // for one line is there a cut.
+  if (area_.h + 0.5f < pitch_y) {
+    c.out.clips.push_back(area_);
+    c.clip = static_cast<std::uint16_t>(c.out.clips.size() - 1);
+  }
+  line_high_ = pitch_y;
   float none_y = y + px(4);
   for (const std::string& run : none.at) {
     c.text(run, TypeRole::prose, pad, none_y, inner + 1, Colour::ink_mute);
@@ -257,7 +262,7 @@ void ListView::layout_grid(Cursor& c, float most) {
     return Rect{left + std::round((pitch_x - cell) / 2), top + px(2), cell, cell - px(4)};
   };
   const auto in_sight = [&](const Rect& face) {
-    return face.y + pitch_y > area_.y && face.y < area_.bottom();
+    return face.y > area_.y - pitch_y + px(3) && face.y < area_.bottom() - px(1);
   };
   const float pay = std::round(line * 0.66f);
   const auto price_w = [&](const ListRow& r) { return std::min(std::ceil(c.width(r.value, TypeRole::prose)), cell); };
@@ -297,7 +302,7 @@ void ListView::layout_grid(Cursor& c, float most) {
       later.push_back({body_.note_picture, Rect{left, face.bottom() + px(1) + std::round((line - pay) / 2), pay, pay}, alpha});
     }
   }
-  draw_later();
+  const std::size_t over_from = c.out.items.size();
   // Over them: the focus's edge, how many are left, on a ground of its own so that it can be read on any picture, and
   // the prices.
   for (std::size_t i = 0; i < body_.rows.size(); ++i) {
@@ -326,6 +331,7 @@ void ListView::layout_grid(Cursor& c, float most) {
              r.off ? Colour::ink_off : r.dear ? Colour::rot : Colour::ink_hi);
     }
   }
+  const std::size_t over_to = c.out.items.size();
   c.clip = 0;
   draw_bar(c);  // in the margin, past the goods' own window
 
@@ -339,8 +345,8 @@ void ListView::layout_grid(Cursor& c, float most) {
         c.fill(frame, Colour::ground_2);
         c.stroke(frame, Colour::rule_strong, edge);
         c.stroke(Rect{frame.x + px(4), frame.y + px(4), frame.w - 2 * px(4), frame.h - 2 * px(4)}, Colour::rule, edge);
-        picture(c, at->picture, Rect{frame.x + px(8), frame.y + px(8), frame.w - 2 * px(8), frame.h - 2 * px(8)},
-                at->off ? kDim : std::uint8_t{255});
+        later.push_back({at->picture, Rect{frame.x + px(8), frame.y + px(8), frame.w - 2 * px(8), frame.h - 2 * px(8)},
+                         at->off ? kDim : std::uint8_t{255}});
       }
       if (!at->kind.empty()) {
         c.text(at->kind, TypeRole::prose, pad, ay, words_w, Colour::ink_mute);
@@ -358,6 +364,14 @@ void ListView::layout_grid(Cursor& c, float most) {
     }
   }
   draw_foot(c, pad);
+
+  // In layers: what was drawn over the pictures goes after them, everything else before.
+  std::vector<Item>& items = c.out.items;
+  const std::vector<Item> over(items.begin() + static_cast<std::ptrdiff_t>(over_from),
+                               items.begin() + static_cast<std::ptrdiff_t>(over_to));
+  items.erase(items.begin() + static_cast<std::ptrdiff_t>(over_from), items.begin() + static_cast<std::ptrdiff_t>(over_to));
+  draw_later();
+  items.insert(items.end(), over.begin(), over.end());
 }
 
 }  // namespace grace::view

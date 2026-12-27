@@ -433,7 +433,7 @@ ListAnswer ListView::input(const Input& in) {
       break;
     case Key::scroll_up:
     case Key::scroll_down:
-      scroll_ += (in.key == Key::scroll_up ? -1.0f : 1.0f) * std::round(32 * scale_);
+      scroll_ += (in.key == Key::scroll_up ? -1.0f : 1.0f) * (line_high_ > 0 ? line_high_ : std::round(32 * scale_));
       follow_ = false;
       keep_scroll();
       break;
@@ -479,6 +479,7 @@ ListAnswer ListView::pointer(const Pointer& p) {
       if (dragging_) {
         const float way = std::max(1.0f, bar_.h - thumb_.h);
         scroll_ = (p.y - drag_from_ - bar_.y) / way * room;
+        scroll_ = line_high_ > 0 ? std::round(scroll_ / line_high_) * line_high_ : scroll_;
         follow_ = false;
         keep_scroll();
         break;
@@ -487,7 +488,14 @@ ListAnswer ListView::pointer(const Pointer& p) {
       over_tab_ = tab_at(p.x, p.y);
       break;
     case Pointer::Kind::wheel:
-      scroll_ -= p.wheel * std::round(3 * 24 * scale_);
+      if (line_high_ > 0) {
+        wheel_ += p.wheel;
+        const float lines = std::trunc(wheel_);
+        wheel_ -= lines;
+        scroll_ -= lines * line_high_;
+      } else {
+        scroll_ -= p.wheel * std::round(3 * 24 * scale_);
+      }
       follow_ = false;
       keep_scroll();
       over_ = row_at(p.x, p.y);
@@ -568,6 +576,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   // The ground and its edge go under everything, once the height is known (close).
   c.fill(Rect{}, Colour::ground_1);
   c.stroke(Rect{}, Colour::rule_strong, edge);
+  line_high_ = 0;
   if (body_.grid) {
     layout_grid(c, most);
     close(out);

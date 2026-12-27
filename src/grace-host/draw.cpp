@@ -2330,6 +2330,9 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
 }
 
 void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
+#if defined(GRACEUI_TEST_EXPORTS)
+  const std::int64_t record_start = qpc_now();
+#endif
   if (FAILED(slot.allocator->Reset()) || FAILED(slot.list->Reset(slot.allocator, nullptr))) {
     turn_off("a command allocator could not be reset");
     return;
@@ -2380,6 +2383,9 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
   }
   ID3D12CommandList* const lists[] = {slot.list};
   const std::int64_t submit_start = qpc_now();
+#if defined(GRACEUI_TEST_EXPORTS)
+  counters::record_ns.store(frame_times::ns_of(submit_start - record_start), std::memory_order_relaxed);  // D524
+#endif
   g.queue->ExecuteCommandLists(1, lists);
   const HRESULT signalled = g.queue->Signal(g.fence, ++g.fence_last);
   frame_times::driver_ticks.fetch_add(qpc_now() - submit_start, std::memory_order_relaxed);

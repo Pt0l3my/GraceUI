@@ -497,3 +497,18 @@ TEST_CASE("a panel made smaller cuts its older list; a corner that is no number 
   REQUIRE(draw::place_list(broken, s, kWide, kHigh, out));
   CHECK(out.indices.size() == 6);  // the whole one's
 }
+
+TEST_CASE("a list too long for the room is refused whether or not anything of it is cut") {
+  WorldState state;
+  const WorldScreen s = settled(orbiting(20), kW, kH, &state);
+  for (const float right : {200.0f, 5000.0f}) {  // whole within its clip, and not
+    const abi::DrawListData flat = quad(10, 10, right, 60, 0, 0, kW, kH);
+    abi::DrawListData small;
+    small.vertices.reserve(64);
+    small.indices.reserve(4);
+    small.commands.reserve(4);
+    CHECK_FALSE(draw::place_list(flat, s, kWide, kHigh, small));
+    CHECK(small.vertices.empty());
+    CHECK(small.indices.empty());
+  }
+}
