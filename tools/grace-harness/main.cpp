@@ -870,6 +870,8 @@ struct GraceUi {
   decltype(&GraceUI_Test_GetMenuBounds) get_menu_bounds = nullptr;
   decltype(&GraceUI_Test_GetDesktop) get_desktop = nullptr;  // G46
   decltype(&GraceUI_Test_GetWindow) get_window = nullptr;
+  decltype(&GraceUI_Test_GetStanding) get_standing = nullptr;  // G54
+  decltype(&GraceUI_Test_GetListBox) get_list_box = nullptr;
   decltype(&GraceUI_Test_SetAntiCheatRecheck) set_anti_cheat_recheck = nullptr;
   decltype(&GraceUI_Test_RefuseModuleLists) refuse_module_lists = nullptr;
   decltype(&GraceUI_Test_OpenFiles) open_files = nullptr;  // D470
@@ -937,6 +939,8 @@ struct GraceUi {
     get_menu_bounds = function_of<decltype(get_menu_bounds)>(module, "GraceUI_Test_GetMenuBounds");
     get_desktop = function_of<decltype(get_desktop)>(module, "GraceUI_Test_GetDesktop");
     get_window = function_of<decltype(get_window)>(module, "GraceUI_Test_GetWindow");
+    get_standing = function_of<decltype(get_standing)>(module, "GraceUI_Test_GetStanding");
+    get_list_box = function_of<decltype(get_list_box)>(module, "GraceUI_Test_GetListBox");
     set_anti_cheat_recheck = function_of<decltype(set_anti_cheat_recheck)>(module, "GraceUI_Test_SetAntiCheatRecheck");
     refuse_module_lists = function_of<decltype(refuse_module_lists)>(module, "GraceUI_Test_RefuseModuleLists");
     open_files = function_of<decltype(open_files)>(module, "GraceUI_Test_OpenFiles");
@@ -1045,6 +1049,15 @@ struct GraceUi {
     out.size = sizeof out;
     if (get_desktop(&out) == 0) {
       fatal("GraceUI_Test_GetDesktop refused");
+    }
+    return out;
+  }
+
+  GraceUiTestStanding standing(std::uint64_t panel) const {
+    GraceUiTestStanding out{};
+    out.size = sizeof out;
+    if (get_standing(panel, &out) == 0) {
+      fatal("GraceUI_Test_GetStanding refused");
     }
     return out;
   }
@@ -17408,6 +17421,544 @@ void run_copy_beside_mod(const std::wstring& dll, bool reversed) {
   table->disconnect(mod.me);
 }
 
+// ---- A panel that stands in the game's world, a list GraceUI draws on it, and a hotkey held down (ABI 1.27, G54, D519 to
+// D521; proposal 0023): an invented tinker three metres ahead of the player's character, a camera that turns around the
+// character, and the tinker's wares on a screen beside them.
+
+struct StallEvent {
+  std::uint32_t kind = 0;
+  std::uint32_t what = 0;  // list_event, or why a holder ended
+  std::uint32_t hotkey = 0;
+  std::uint64_t panel = 0;
+  std::string id;
+};
+
+std::vector<StallEvent> poll_stall(const GraceUiApi1* table, GraceUiConsumer me) {
+  std::vector<StallEvent> out;
+  char buffer[256];
+  for (int i = 0; i < 64; ++i) {
+    GraceUiEvent event{};
+    event.size = sizeof event;
+    event.frame = buffer;
+    event.frame_capacity = sizeof buffer;
+    if (table->poll(me, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+      return out;
+    }
+    if (event.kind == GRACEUI_EVENT_DISPLAY) {
+      continue;
+    }
+    StallEvent one;
+    one.kind = event.kind;
+    one.what = event.kind == GRACEUI_EVENT_LIST ? event.list_event : event.why;
+    one.hotkey = event.hotkey_id;
+    one.panel = event.panel_id;
+    if (event.kind == GRACEUI_EVENT_LIST) {
+      one.id.assign(buffer, static_cast<std::size_t>(event.frame_length));
+    }
+    out.push_back(std::move(one));
+  }
+  return out;
+}
+
+std::string stall_text(const std::vector<StallEvent>& events) {
+  std::string out;
+  for (const StallEvent& e : events) {
+    char one[96];
+    const char* const what = e.kind == GRACEUI_EVENT_LIST ? (e.what == GRACEUI_LIST_ROW   ? "row "
+                                                             : e.what == GRACEUI_LIST_TAB ? "tab "
+                                                                                          : "back")
+                             : e.kind == GRACEUI_EVENT_HOTKEY          ? "hotkey"
+                             : e.kind == GRACEUI_EVENT_HOTKEY_RELEASED ? "hotkey up"
+                             : e.kind == GRACEUI_EVENT_INPUT_ENDED     ? "ended, why "
+                                                                       : "kind ";
+    std::snprintf(one, sizeof one, "%s%s%s", out.empty() ? "" : "; ", what,
+                  e.kind == GRACEUI_EVENT_INPUT_ENDED ? std::to_string(e.what).c_str() : e.id.c_str());
+    out += one;
+  }
+  return out.empty() ? "nothing" : out;
+}
+
+constexpr float kDegree = 0.01745329f;
+
+// The camera 4 m from the character at the origin, turned `orbit` degrees about them; the tinker 3 m ahead of them.
+GraceUiPlace stall_place(float orbit, std::uint64_t frame) {
+  const float a = orbit * kDegree;
+  const float b = 8 * kDegree;
+  GraceUiPlace p{};
+  p.size = sizeof p;
+  p.frame = frame;
+  const float forward[3] = {std::sin(a) * std::cos(b), -std::sin(b), std::cos(a) * std::cos(b)};
+  const float right[3] = {std::cos(a), 0.0f, -std::sin(a)};
+  const float up[3] = {std::sin(a) * std::sin(b), std::cos(b), std::cos(a) * std::sin(b)};
+  for (int i = 0; i < 3; ++i) {
+    p.camera_forward[i] = forward[i];
+    p.camera_right[i] = right[i];
+    p.camera_up[i] = up[i];
+    p.camera[i] = (i == 1 ? 1.5f : 0.0f) - forward[i] * 4.0f;
+  }
+  p.fov_y = 0.84f;
+  p.world_up[1] = 1.0f;
+  p.beside[2] = 3.0f;
+  p.beside_height = 1.75f;
+  return p;
+}
+
+constexpr char kWares[] = R"({"title":"Wandering tinker","note":"1,240","tab":"wares",
+  "tabs":[{"id":"wares","label":"Wares"},{"id":"talk","label":"Talk"}],
+  "rows":[
+    {"id":"kettle","label":"Copper kettle","note":"Dented, but it holds water","value":"40","value_note":"3 left"},
+    {"id":"oil","label":"Lamp oil","value":"12","off":true,"why":"Sold out until the next fair"},
+    {"id":"needle","label":"Sail needle","note":"Bone, polished by other hands","value":"8","marked":true},
+    {"id":"rope","label":"Twenty paces of rope","value":"25"},
+    {"id":"map","label":"A map of nowhere in particular","note":"The ink has run at one corner","value":"90"}]})";
+constexpr char kTalk[] = R"({"title":"Wandering tinker","tab":"talk",
+  "tabs":[{"id":"wares","label":"Wares"},{"id":"talk","label":"Talk"}],
+  "rows":[{"id":"self","label":"About the tinker"},{"id":"road","label":"About the road north"}]})";
+
+void run_standing(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected mine =
+      connect(table, request_for("stall-mod", GRACEUI_VERSION_PACK(0, 2, 182), "Stall mod",
+                                 "panels textures input holder-events hotkeys world-state world-panels list-panels "
+                                 "hotkey-release"));
+  GraceUiConnectRequest older_request =
+      request_for("older-mod", GRACEUI_VERSION_PACK(0, 2, 182), "Older mod", "panels hotkeys");
+  older_request.abi_minor = 26;
+  const Connected older = connect(table, older_request);
+  HarnessMod mod{table, mine.answer.consumer, 0};
+  HarnessMod old{table, older.answer.consumer, 0};
+  const std::uint32_t white_pixels[16] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+  std::uint64_t sign = 0;
+  std::uint64_t stall = 0;
+  std::uint64_t old_panel = 0;
+  std::uint32_t look = 0;
+  const bool made = mod.texture(4, 4, white_pixels, mod.white) == GRACEUI_OK &&
+                    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 30, 40, 400, 300, 0, sign) == GRACEUI_OK &&
+                    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 60, 80, 200, 100, GRACEUI_PANEL_TAKES_INPUT,
+                              stall) == GRACEUI_OK &&
+                    old.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 0, 0, 100, 100, 0, old_panel) == GRACEUI_OK &&
+                    hotkey_of(table, mod.me, "look", "Look at what they offer", 'K', look) == GRACEUI_OK;
+  mod.quad(sign, 400, 300, Colour{200, 40, 60});
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const auto has = [&](const char* cap) { return table->has_cap(cap, std::strlen(cap)) != 0; };
+  const bool covers = GRACEUI_API1_COVERS(table, set_panel_list) && table->set_panel_place != nullptr &&
+                      table->set_panel_list != nullptr;
+  check(made && covers && has(GRACEUI_CAP_WORLD_PANELS) && has(GRACEUI_CAP_LIST_PANELS) &&
+            has(GRACEUI_CAP_HOTKEY_RELEASE) && table->abi_minor == GRACEUI_ABI1_MINOR,
+        "standing: the capabilities", "made (%s), the table %u bytes, minor %u", made ? "yes" : "NO", table->size,
+        table->abi_minor);
+  if (!covers) {
+    return;
+  }
+
+  std::uint64_t number = 0;
+  float orbit = 0.0f;
+  std::uint64_t placed = sign;  // the panel that stands now
+  const auto tick = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      const GraceUiPlace place = stall_place(orbit, ++number);
+      table->set_panel_place(mod.me, placed, &place);
+      game.frame(kInputColour, PresentWith::present);
+    }
+  };
+  const auto until = [&](auto&& done, DWORD most = 3000) {
+    const DWORD start = GetTickCount();
+    while (GetTickCount() - start < most) {
+      tick(1);
+      if (done()) {
+        return true;
+      }
+      Sleep(5);
+    }
+    return false;
+  };
+  const auto wait = [&](DWORD ms) { until([] { return false; }, ms); };
+
+  // 1. What is refused: a bad place, said once in the log however often it comes; another mod's panel; a list with a
+  // word GraceUI doesn't know, by where it stands and never by what it says; a mod built before ABI 1.27.
+  GraceUiPlace bad = stall_place(0, 0);
+  bad.camera_up[1] = 3.0f;
+  const GraceUiStatus bad_place = table->set_panel_place(mod.me, sign, &bad);
+  table->set_panel_place(mod.me, sign, &bad);
+  const GraceUiPlace good = stall_place(0, 0);
+  const GraceUiStatus others = table->set_panel_place(old.me, sign, &good);
+  const std::string_view strange = R"({"rows":[{"id":"a","label":"Teapot","price":4}]})";
+  const GraceUiStatus bad_list = table->set_panel_list(mod.me, stall, strange.data(), strange.size());
+  const GraceUiStatus old_list = table->set_panel_list(old.me, old_panel, kWares, sizeof kWares - 1);
+  const bool where = grace.logged("set_panel_list");
+  const bool never_what = !grace.logged("Teapot");
+  check(bad_place == GRACEUI_REFUSED && others == GRACEUI_REFUSED && bad_list == GRACEUI_REFUSED &&
+            old_list == GRACEUI_REFUSED && where && never_what,
+        "standing: what is refused",
+        "a camera whose up is no direction %s; another mod's panel %s; a list with a member GraceUI doesn't know %s "
+        "(logged %s, its words %s); a mod of ABI 1.26 %s",
+        status_name(bad_place), status_name(others), status_name(bad_list), where ? "yes" : "NO",
+        never_what ? "never" : "TOLD", status_name(old_list));
+
+  // 2. A mod's own panel in the world: hidden until it is placed and shown, then faded in, its colour where its middle
+  // is seen and not where it would lie flat; and it stands beside the tinker, not over them.
+  table->set_panel_place(mod.me, sign, &good);
+  table->show_panel(mod.me, sign);
+  const bool came = until([&] { return grace.standing(sign).alpha > 0.99f; });
+  const GraceUiTestStanding stood = grace.standing(sign);
+  tick(1);
+  Frame shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  const auto pixel = [&](float x, float y) {
+    return x >= 0 && y >= 0 && x < 1920 && y < 1080 ? shot.at(static_cast<UINT>(x), static_cast<UINT>(y)) : 0u;
+  };
+  const float mid_x = (stood.corners[0] + stood.corners[2] + stood.corners[4] + stood.corners[6]) / 4;
+  const float mid_y = (stood.corners[1] + stood.corners[3] + stood.corners[5] + stood.corners[7]) / 4;
+  const bool drawn = pixel(mid_x, mid_y) == packed(Colour{200, 40, 60});
+  const bool not_flat = pixel(40, 50) == packed(kInputColour);
+  const bool beside = std::min(stood.corners[0], stood.corners[2]) > 960 + 20 ||
+                      std::max(stood.corners[2], stood.corners[6]) < 960 - 20;
+  const float wide = std::hypot(stood.corners[2] - stood.corners[0], stood.corners[3] - stood.corners[1]);
+  const float high = std::hypot(stood.corners[4] - stood.corners[0], stood.corners[5] - stood.corners[1]);
+  save_shot(shot, "standing-sign.bmp");
+  check(came && stood.stands != 0 && stood.visible != 0 && drawn && not_flat && beside && wide > 300 && wide < 440 &&
+            high > 250 && high < 340,
+        "standing: a panel in the world",
+        "faded in (%s); its middle at %.0f,%.0f drawn (%s), nothing where it would lie flat (%s), beside the tinker "
+        "(%s); 400 by 300 seen %.0f by %.0f, %.0f degrees off its face",
+        came ? "yes" : "NO", mid_x, mid_y, drawn ? "yes" : "NO", not_flat ? "yes" : "NO", beside ? "yes" : "NO", wide,
+        high, stood.angle / kDegree);
+
+  // 3. The camera turns all the way round, 1 degree a frame: seen from most of the front, never from behind, and never
+  // a jump of it but through a fade.
+  std::uint32_t seen_front = 0;
+  std::uint32_t seen_behind = 0;
+  std::uint32_t jumps = 0;
+  GraceUiTestStanding last = grace.standing(sign);
+  for (int i = 0; i < 360; ++i) {
+    orbit += 1.0f;
+    tick(1);
+    Sleep(2);
+    const GraceUiTestStanding now = grace.standing(sign);
+    const float around = orbit > 180.0f ? 360.0f - orbit : orbit;
+    seen_front += around <= 60.0f && now.visible != 0 ? 1 : 0;
+    seen_behind += around >= 150.0f && now.visible != 0 ? 1 : 0;
+    if (now.alpha > 0.35f && last.alpha > 0.35f && std::fabs(now.corners[0] - last.corners[0]) > 150.0f) {
+      ++jumps;
+    }
+    last = now;
+  }
+  orbit = 0.0f;
+  check(seen_front >= 110 && seen_behind == 0 && jumps == 0, "standing: the camera turns",
+        "of the 121 degrees in front it was seen in %u, of the 61 behind in %u; %u jumps while it could be read",
+        seen_front, seen_behind, jumps);
+
+  // 4. The mod says nothing more, as in a load: hidden a quarter of a second later, and back through a fade.
+  until([&] { return grace.standing(sign).alpha > 0.99f; });
+  frames(game, 2);
+  const bool still = grace.standing(sign).visible != 0;
+  const DWORD quiet_from = GetTickCount();
+  while (GetTickCount() - quiet_from < 350) {
+    frames(game, 1);
+    Sleep(5);
+  }
+  const bool hidden = grace.standing(sign).visible == 0;
+  shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  std::string why;
+  const bool clean = untouched(shot, kInputColour, why);
+  const bool back = until([&] { return grace.standing(sign).alpha > 0.99f; });
+  check(still && hidden && clean && back, "standing: a mod that says nothing",
+        "drawn for the two frames after (%s), hidden 350 ms later (%s, the frame %s), and back once it says so (%s)",
+        still ? "yes" : "NO", hidden ? "yes" : "NO", clean ? "untouched" : why.c_str(), back ? "yes" : "NO");
+  table->hide_panel(mod.me, sign);
+  table->set_panel_place(mod.me, sign, nullptr);
+
+  // 5. GraceUI draws a list on the other panel, at its own size, in the world.
+  placed = stall;
+  const GraceUiStatus listed = table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1);
+  table->show_panel(mod.me, stall);
+  const bool laid = until([&] {
+    const GraceUiTestStanding now = grace.standing(stall);
+    return now.list != 0 && now.alpha > 0.99f;
+  });
+  GraceUiTestStanding list = grace.standing(stall);
+  shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  save_shot(shot, "standing-list.bmp");
+  std::uint32_t inked = 0;
+  for (UINT y = 0; y < shot.height; y += 3) {
+    for (UINT x = 0; x < shot.width; x += 3) {
+      inked += shot.at(x, y) != packed(kInputColour) ? 1 : 0;
+    }
+  }
+  const GraceUiStatus own_list = mod.quad(stall, 10, 10, Colour{1, 2, 3});
+  check(listed == GRACEUI_OK && laid && list.width > 400 && list.height > 250 && list.height <= 0.46f * 1080 + 1 &&
+            list.held == 0 && inked > 3000 && own_list == GRACEUI_REFUSED,
+        "standing: a list GraceUI draws",
+        "%s, laid out and faded in (%s): %.0f by %.0f of the panel's pixels, no focus (%s); %u samples of it on the "
+        "display; a list of the mod's own there %s",
+        status_name(listed), laid ? "yes" : "NO", list.width, list.height, list.held == 0 ? "yes" : "NO", inked,
+        status_name(own_list));
+
+  // 6. Its keys: the focus begins on the row being talked about; the one sold out takes it and is pressed for nothing;
+  // Enter chooses, E turns the tab, Escape is the mod's to answer; none of them reaches the game, and the mod hears of
+  // no single key.
+  poll_stall(table, mod.me);
+  g_seen = Seen{};
+  GraceUiStatus status = GRACEUI_FAULT;
+  const std::uint32_t all = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  const GraceUiInputAnswer granted = mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  const bool held = until([&] { return grace.standing(stall).held != 0; });
+  const std::string first_focus = grace.standing(stall).focused;
+  const auto key = [&](UINT vk, UINT scan) {
+    press(window, vk, scan);
+    wait(60);
+  };
+  key(VK_RETURN, 0x1C);
+  key(VK_UP, 0x48);
+  const std::string off_focus = grace.standing(stall).focused;
+  key(VK_RETURN, 0x1C);
+  key(VK_UP, 0x48);
+  key(VK_RETURN, 0x1C);
+  key('E', 0x12);
+  key(VK_ESCAPE, 0x01);
+  shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  save_shot(shot, "standing-held.bmp");
+  const std::vector<StallEvent> keyed = poll_stall(table, mod.me);
+  const auto is = [&](const std::vector<StallEvent>& events, std::size_t at, std::uint32_t what, const char* id) {
+    return at < events.size() && events[at].kind == GRACEUI_EVENT_LIST && events[at].what == what &&
+           events[at].id == id && events[at].panel == stall;
+  };
+  const bool kept = g_seen.key_down[VK_RETURN] == 0 && g_seen.key_down[VK_DOWN] == 0 && g_seen.key_down['E'] == 0 &&
+                    g_seen.key_down[VK_ESCAPE] == 0;
+  check(status == GRACEUI_OK && granted.answer == GRACEUI_INPUT_GRANTED && held && first_focus == "needle" &&
+            off_focus == "oil" && keyed.size() == 4 && is(keyed, 0, GRACEUI_LIST_ROW, "needle") &&
+            is(keyed, 1, GRACEUI_LIST_ROW, "kettle") && is(keyed, 2, GRACEUI_LIST_TAB, "talk") &&
+            is(keyed, 3, GRACEUI_LIST_BACK, "") && kept,
+        "standing: a list's keys",
+        "%s; the focus began on %s, the one talked about, and went up to %s, sold out; the mod heard: %s; keys to the "
+        "game: %s",
+        answer_name(granted.answer), first_focus.c_str(), off_focus.c_str(), stall_text(keyed).c_str(),
+        kept ? "none" : "SOME");
+
+  // 7. The tab's rows, as the mod answers it; then back to the wares, whose focus is on its row again.
+  const std::uint32_t before_talk = grace.standing(stall).layouts;
+  table->set_panel_list(mod.me, stall, kTalk, sizeof kTalk - 1);
+  const bool talk = until([&] {
+    const GraceUiTestStanding now = grace.standing(stall);
+    return now.layouts > before_talk && std::string_view(now.focused) == "self";
+  });
+  const float talk_high = grace.standing(stall).height;
+  table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1);
+  const bool wares = until([&] {
+    float box[6] = {};
+    return grace.get_list_box(stall, "rope", box) != 0;
+  });
+  check(talk && wares && talk_high < list.height, "standing: another list",
+        "the other tab's two rows, %.0f high where the wares took %.0f (%s); the wares again (%s)", talk_high,
+        list.height, talk ? "yes" : "NO", wares ? "yes" : "NO");
+
+  // 8. The mouse, on a screen that stands askew: the row under it is the one it lights and chooses; a click beside the
+  // list chooses nothing.
+  orbit = 35.0f;
+  wait(1400);
+  float box[6] = {};
+  const bool found = grace.get_list_box(stall, "rope", box) != 0;
+  const GraceUiTestStanding askew = grace.standing(stall);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(box[4]), static_cast<int>(box[5])));
+  wait(60);
+  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+  PostMessageW(window, WM_LBUTTONUP, 0, 0);
+  wait(60);
+  const std::string clicked = grace.standing(stall).focused;
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(5, 1000));
+  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+  PostMessageW(window, WM_LBUTTONUP, 0, 0);
+  wait(60);
+  const std::vector<StallEvent> pointed = poll_stall(table, mod.me);
+  check(found && pointed.size() == 1 && is(pointed, 0, GRACEUI_LIST_ROW, "rope") && clicked == "rope",
+        "standing: a list's mouse",
+        "%.0f degrees off its face, the rope's row at %.0f,%.0f on the display: the mod heard: %s; the focus on %s",
+        askew.angle / kDegree, box[4], box[5], stall_text(pointed).c_str(), clicked.c_str());
+  orbit = 0.0f;
+
+  // 9. The pad: the d-pad moves, held it repeats, A chooses, RB turns the tab, B is back; the game sees none of it.
+  std::uint32_t packet = 40;
+  std::uint32_t leaked = 0;
+  const auto pad = [&](std::uint32_t buttons, DWORD ms) {
+    const DWORD start = GetTickCount();
+    do {
+      std::uint32_t seen = ++packet;
+      leaked |= grace.pad_read(0, buttons, &seen);
+      tick(1);
+      Sleep(5);
+    } while (GetTickCount() - start < ms);
+  };
+  pad(0, 60);
+  for (int i = 0; i < 3 && std::string_view(grace.standing(stall).focused) != "kettle"; ++i) {
+    pad(XINPUT_GAMEPAD_DPAD_UP, 60);
+    pad(0, 60);
+  }
+  pad(XINPUT_GAMEPAD_DPAD_UP, 900);  // held: up to the first row and no further
+  pad(0, 60);
+  const std::string top = grace.standing(stall).focused;
+  pad(XINPUT_GAMEPAD_A, 60);
+  pad(0, 60);
+  pad(XINPUT_GAMEPAD_DPAD_DOWN, 900);
+  pad(0, 60);
+  const std::string bottom = grace.standing(stall).focused;
+  pad(XINPUT_GAMEPAD_RIGHT_SHOULDER, 60);
+  pad(0, 60);
+  pad(XINPUT_GAMEPAD_B, 60);
+  pad(0, 60);
+  const std::vector<StallEvent> padded = poll_stall(table, mod.me);
+  check(top == "kettle" && bottom == "map" && padded.size() == 3 && is(padded, 0, GRACEUI_LIST_ROW, "kettle") &&
+            is(padded, 1, GRACEUI_LIST_TAB, "talk") && is(padded, 2, GRACEUI_LIST_BACK, "") && leaked == 0,
+        "standing: a list's pad",
+        "held up it stops on %s, held down on %s; the mod heard: %s; buttons to the game: %u", top.c_str(),
+        bottom.c_str(), stall_text(padded).c_str(), leaked);
+  table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1);
+
+  // 10. The mod's own key while its list has the input: it hears it, and may close by it.
+  key('K', 0x25);
+  const std::vector<StallEvent> by_key = poll_stall(table, mod.me);
+  table->release_input(mod.me);
+  wait(60);
+  const std::vector<StallEvent> ended = poll_stall(table, mod.me);
+  check(by_key.size() == 2 && by_key[0].kind == GRACEUI_EVENT_HOTKEY && by_key[0].hotkey == look &&
+            by_key[1].kind == GRACEUI_EVENT_HOTKEY_RELEASED && by_key[1].hotkey == look && ended.size() == 1 &&
+            ended[0].kind == GRACEUI_EVENT_INPUT_ENDED && ended[0].what == GRACEUI_CLOSED_RELEASED &&
+            grace.standing(stall).held == 0,
+        "standing: the mod's own key in its list", "K gave: %s; letting go: %s", stall_text(by_key).c_str(),
+        stall_text(ended).c_str());
+
+  // 11. A key held to look: its press, nothing while it is held, its end when it is let go, or at an Alt+Tab. A mod
+  // built before ABI 1.27 never hears of an end.
+  std::uint32_t old_key = 0;
+  hotkey_of(table, old.me, "old-look", "Look, as before", 'J', old_key);
+  post_key(window, 'K', 0x25, true, false);
+  wait(80);
+  const std::vector<StallEvent> down = poll_stall(table, mod.me);
+  post_key(window, 'K', 0x25, true, true);
+  wait(200);
+  const std::vector<StallEvent> holding = poll_stall(table, mod.me);
+  post_key(window, 'K', 0x25, false, false);
+  wait(80);
+  const std::vector<StallEvent> up = poll_stall(table, mod.me);
+  post_key(window, 'K', 0x25, true, false);
+  wait(60);
+  SendMessageW(window, WM_KILLFOCUS, 0, 0);
+  SendMessageW(window, WM_SETFOCUS, 0, 0);
+  wait(60);
+  const std::vector<StallEvent> tabbed = poll_stall(table, mod.me);
+  press(window, 'J', 0x24);
+  wait(60);
+  const std::vector<StallEvent> old_heard = poll_stall(table, old.me);
+  check(down.size() == 1 && down[0].kind == GRACEUI_EVENT_HOTKEY && holding.empty() && up.size() == 1 &&
+            up[0].kind == GRACEUI_EVENT_HOTKEY_RELEASED && up[0].hotkey == look && tabbed.size() == 2 &&
+            tabbed[1].kind == GRACEUI_EVENT_HOTKEY_RELEASED && old_heard.size() == 1 &&
+            old_heard[0].kind == GRACEUI_EVENT_HOTKEY,
+        "standing: a key held to look", "down: %s; held: %s; up: %s; held at an Alt+Tab: %s; a mod of ABI 1.26: %s",
+        stall_text(down).c_str(), stall_text(holding).c_str(), stall_text(up).c_str(), stall_text(tabbed).c_str(),
+        stall_text(old_heard).c_str());
+
+  // 12. Danger ends its holder and leaves the list to look at; asked for while it can't be seen it is not now; and a
+  // holder whose screen goes out of sight ends by itself two seconds later.
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  wait(60);
+  mod.world(GRACEUI_WORLD_DANGER);
+  wait(60);
+  const std::vector<StallEvent> danger = poll_stall(table, mod.me);
+  mod.world(0);
+  const bool stays = grace.standing(stall).visible != 0 && grace.standing(stall).held == 0;
+  orbit = 180.0f;
+  wait(400);
+  const GraceUiInputAnswer unseen = mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  orbit = 0.0f;
+  until([&] { return grace.standing(stall).alpha > 0.99f; });
+  const GraceUiInputAnswer again = mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  orbit = 180.0f;
+  wait(1200);
+  const bool not_yet = grace.input().holder_owner != 0;
+  wait(1500);
+  const bool let_go = grace.input().holder_owner == 0;
+  const std::vector<StallEvent> out_of_sight = poll_stall(table, mod.me);
+  orbit = 0.0f;
+  check(danger.size() == 1 && danger[0].what == GRACEUI_CLOSED_DANGER && stays &&
+            unseen.answer == GRACEUI_INPUT_NOT_NOW && unseen.why == GRACEUI_NOT_NOW_NOT_READY &&
+            again.answer == GRACEUI_INPUT_GRANTED && not_yet && let_go && out_of_sight.size() == 1 &&
+            out_of_sight[0].what == GRACEUI_CLOSED_NO_RENDER,
+        "standing: danger, and out of sight",
+        "danger: %s, the list still there (%s); asked for from behind it: %s (why %u); held, then seen from behind: kept "
+        "for 1.2 s (%s), let go by 2.7 s (%s): %s",
+        stall_text(danger).c_str(), stays ? "yes" : "NO", answer_name(unseen.answer), unseen.why,
+        not_yet ? "yes" : "NO", let_go ? "yes" : "NO", stall_text(out_of_sight).c_str());
+
+  // 13. What it costs, the camera turning all the while: nothing allocated on the present thread, within the budget.
+  until([&] { return grace.standing(stall).alpha > 0.99f; });
+  CostWindows windows;
+  for (int run = 0; run < 3; ++run) {
+    CostWindow one;
+    one.waited_ms = wait_for_calm();
+    grace.reset_counters();
+    one.before = grace.state();
+    for (int i = 0; i < 300; ++i) {
+      orbit = 25.0f * std::sin(static_cast<float>(i) * 0.05f);
+      tick(1);
+    }
+    one.after = grace.state();
+    one.costs = frame_costs(grace);
+    windows.runs.push_back(one);
+  }
+  const bool shown_then = windows.every([](const CostWindow& w) { return w.after.panel_frames - w.before.panel_frames >= 290; });
+  check(grace.standing(stall).visible != 0 && shown_then && windows.allocations() == 0 && windows.best().costs.own.p99_us <= 1000.0, "standing: what it costs",
+        "a list of five rows in the world, over 300 frames three times: allocations and frees on the present thread: "
+        "%llu; GraceUI's own work median / p99 in us: %s (budget: p99 at most 1000)",
+        static_cast<unsigned long long>(windows.allocations()), windows.text().c_str());
+
+  // 14. Lifted, it lies on the display where its anchor puts it, at GraceUI's size; and with its list taken away it is
+  // the mod's to draw again.
+  table->set_panel_place(mod.me, stall, nullptr);
+  frames(game, 3);
+  float flat[6] = {};
+  const bool flat_found = grace.get_list_box(stall, "kettle", flat) != 0;
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(flat[4]), static_cast<int>(flat[5])));
+  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+  PostMessageW(window, WM_LBUTTONUP, 0, 0);
+  std::vector<StallEvent> flat_heard;
+  for (int i = 0; i < 100 && flat_heard.empty(); ++i) {
+    frames(game, 1);
+    Sleep(5);
+    flat_heard = poll_stall(table, mod.me);
+  }
+  table->release_input(mod.me);
+  shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  save_shot(shot, "standing-flat.bmp");
+  const bool lies = shot.at(70, 100) != packed(kInputColour);
+  const GraceUiStatus taken = table->set_panel_list(mod.me, stall, nullptr, 0);
+  const GraceUiStatus mine_again = mod.quad(stall, 100, 100, Colour{10, 200, 30});
+  frames(game, 2);
+  shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  const bool quad_drawn = shot.at(100, 120) == packed(Colour{10, 200, 30});
+  check(flat_found && flat[4] > 60 && flat[5] > 80 && is(flat_heard, 0, GRACEUI_LIST_ROW, "kettle") && lies &&
+            taken == GRACEUI_OK && mine_again == GRACEUI_OK && quad_drawn,
+        "standing: lifted, and the list taken away",
+        "it lies at its anchor (%s), a click on it gave: %s; its list taken away %s and the mod's own drawn there (%s)",
+        lies ? "yes" : "NO", stall_text(flat_heard).c_str(), status_name(taken), quad_drawn ? "yes" : "NO");
+  table->disconnect(mod.me);
+  frames(game, 5);
+  grace.print_log();
+}
+
 // ---- Pad chords (D204, proposal 0005), through GraceUI_Test_PadRead (Wine has no pad): what the game's XInputGetState
 // returns read by read, and the mod's hotkey event. The times are the proposal's estimates, with margins for Wine's
 // clock; S4's second round confirms them on a pad.
@@ -19619,6 +20170,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"frame-times") {
     std::printf("-- scenario: what GraceUI costs a frame, told in its log (D487)\n");
     run_frame_times(dll);
+  } else if (scenario == L"standing") {
+    std::printf("-- scenario: a panel in the world, a list GraceUI draws, a key held (ABI 1.27, G54)\n");
+    run_standing(dll);
   } else if (scenario == L"chords") {
     std::printf("-- scenario: pad chords for mods' hotkeys through ABI 1.3 (D204)\n");
     run_chords(dll);
@@ -19663,7 +20217,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"standing", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

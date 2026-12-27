@@ -102,6 +102,7 @@ struct Shown {
   grace::view::ListView view;
   grace::view::DisplayList list;
   bool dirty = true;
+  bool stands = false;  // it was drawn for a panel that stands in the world (soft edges, D519)
   float width = 0;
   float height = 0;
   std::uint32_t layouts = 0;
@@ -438,7 +439,7 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   }
   grace::abi::DrawListData& out = buffers.back();
   grace::draw::tessellate(shown.list, look.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour, atlas,
-                          out);
+                          out, 0, 0, shown.stands);
   out.panel_generation = static_cast<std::uint32_t>(shown.panel >> 8);
   out.atlas_generation = atlas::generation();
   out.placed_x = 0.0f;
@@ -477,6 +478,10 @@ void serve_all() {
     const bool held = holder != nullptr && holder->index == i && holder->panel == shown.panel;
     if (held != shown.view.held()) {
       shown.view.set_held(held);
+      shown.dirty = true;
+    }
+    if (const bool stands = standing::stands(i, shown.panel); stands != shown.stands) {
+      shown.stands = stands;
       shown.dirty = true;
     }
     if (shown.dirty || changed) {

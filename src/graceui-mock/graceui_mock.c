@@ -87,6 +87,11 @@ typedef struct MockPanel {
   float min_height;
   float max_width;
   float max_height;
+  /* ABI 1.27 (G54): where it stands in the world, and its newest frame's number; and its list, owned. */
+  uint32_t placed;
+  uint64_t newest_frame;
+  GraceUiPlace place;
+  char* list;
 } MockPanel;
 
 typedef struct MockReply {
@@ -214,7 +219,8 @@ static const struct {
     {GRACEUI_CAP_POINTER, 19},
     {GRACEUI_CAP_OPEN_PAGE, 20},      {GRACEUI_CAP_NOTICE_KEYS, 21},     {GRACEUI_CAP_BROWSER_VIEW, 22},
     {GRACEUI_CAP_PANEL_PICTURE, 23},  {GRACEUI_CAP_FILES, 24},          {GRACEUI_CAP_FACE_EDGES, 25},
-    {GRACEUI_CAP_GLYPH_PAIRS, 26},
+    {GRACEUI_CAP_GLYPH_PAIRS, 26},    {GRACEUI_CAP_WORLD_PANELS, 27},     {GRACEUI_CAP_LIST_PANELS, 27},
+    {GRACEUI_CAP_HOTKEY_RELEASE, 27},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -228,6 +234,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 138), GRACEUI_VERSION_PACK(0, 2, 139), GRACEUI_VERSION_PACK(0, 2, 140),
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
+    GRACEUI_VERSION_PACK(0, 2, 194),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -716,7 +723,8 @@ static int class_of(uint32_t kind) {
   switch (kind) {
     case GRACEUI_EVENT_DISPLAY: return 1;
     case GRACEUI_EVENT_HOTKEY:
-    case GRACEUI_EVENT_HOTKEY_CHANGED: return 2;
+    case GRACEUI_EVENT_HOTKEY_CHANGED:
+    case GRACEUI_EVENT_HOTKEY_RELEASED: return 2;
     case GRACEUI_EVENT_WATCHED:
     case GRACEUI_EVENT_UNWATCHED:
     case GRACEUI_EVENT_COMMAND:
@@ -734,7 +742,10 @@ static int holds(const MockMod* mod, const GraceUiEvent* event, const GraceUiEve
     return fits(event->size, offsetof(GraceUiEvent, picture_bytes));
   }
   if (kind == GRACEUI_EVENT_PICTURE) {
-    return fits(event->size, sizeof(GraceUiEvent)); /* how show_picture went (ABI 1.23): never to a smaller event */
+    return fits(event->size, offsetof(GraceUiEvent, list_event)); /* show_picture's (ABI 1.23): never to a smaller */
+  }
+  if (kind == GRACEUI_EVENT_LIST) {
+    return fits(event->size, sizeof(GraceUiEvent)); /* a list's (ABI 1.27): never to a smaller event */
   }
   if (kind == GRACEUI_EVENT_WINDOW || queued->panel_id != 0) {
     return fits(event->size, offsetof(GraceUiEvent, ticket)); /* a window's (ABI 1.16): never to a smaller event */
@@ -742,7 +753,7 @@ static int holds(const MockMod* mod, const GraceUiEvent* event, const GraceUiEve
   switch (class_of(kind)) {
     case 0: return fits(event->size, offsetof(GraceUiEvent, display_width)); /* ABI 1.1 */
     case 1: return fits(event->size, offsetof(GraceUiEvent, file));          /* ABI 1.2 */
-    case 2: return kind == GRACEUI_EVENT_HOTKEY || mod->abi_minor >= 4;
+    case 2: return kind == GRACEUI_EVENT_HOTKEY || mod->abi_minor >= (kind == GRACEUI_EVENT_HOTKEY_RELEASED ? 27u : 4u);
     default: return fits(event->size, offsetof(GraceUiEvent, key));          /* GraceUI 0.2 */
   }
 }
@@ -1004,8 +1015,10 @@ static GraceUiStatus mock_set_panel_bounds(GraceUiConsumer consumer, uint64_t pa
       panel->desc.anchor = bounds->anchor;
       panel->desc.x = bounds->x;
       panel->desc.y = bounds->y;
-      panel->desc.width = bounds->width;
-      panel->desc.height = bounds->height;
+      if (panel->list == NULL) { /* a list's size is GraceUI's (ABI 1.27) */
+        panel->desc.width = bounds->width;
+        panel->desc.height = bounds->height;
+      }
     }
   }
   return record(GRACEUI_MOCK_SET_PANEL_BOUNDS, status, consumer, panel_id, 0, NULL, 0);
@@ -1035,12 +1048,78 @@ static GraceUiStatus mock_submit(GraceUiConsumer consumer, uint64_t panel_id, co
       status = GRACEUI_REFUSED;
     } else {
       mod->window_closed = 1; /* a submit to its own panel ends the window, taken or not, as GraceUI's does */
-      if (!list_in_bounds(list)) {
+      if (panel_of(consumer, panel_id)->list != NULL || !list_in_bounds(list)) { /* a list's panel is GraceUI's to draw */
         status = GRACEUI_REFUSED;
       }
     }
   }
   return record(GRACEUI_MOCK_SUBMIT, status, consumer, panel_id, list != NULL ? list->vertex_count : 0, NULL, 0);
+}
+
+/* ABI 1.27 (G54): a place as GraceUI takes it (grace-draw's valid_place). */
+static float dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+static int sane3(const float* v) {
+  uint32_t i;
+  for (i = 0; i < 3; ++i) {
+    if (!(v[i] > -1.0e6f && v[i] < 1.0e6f)) { /* not a number is never within */
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static int about(float value, float wanted) { return value > wanted - 0.02f && value < wanted + 0.02f; }
+
+static int place_valid(const GraceUiPlace* p) {
+  return p->flags == 0 && sane3(p->camera) && sane3(p->beside) && sane3(p->faces) && sane3(p->camera_right) &&
+         sane3(p->camera_up) && sane3(p->camera_forward) && sane3(p->world_up) &&
+         about(dot3(p->camera_right, p->camera_right), 1) && about(dot3(p->camera_up, p->camera_up), 1) &&
+         about(dot3(p->camera_forward, p->camera_forward), 1) && about(dot3(p->world_up, p->world_up), 1) &&
+         about(dot3(p->camera_right, p->camera_up), 0) && about(dot3(p->camera_right, p->camera_forward), 0) &&
+         about(dot3(p->camera_up, p->camera_forward), 0) && p->fov_y > 0.05f && p->fov_y < 3.0f &&
+         p->beside_height > 0.05f && p->beside_height < 100 && p->beside_radius >= 0 && p->beside_radius < 100 &&
+         (p->aspect == 0 || (p->aspect > 0.2f && p->aspect < 10));
+}
+
+static GraceUiStatus mock_set_panel_place(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPlace* place) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_PANEL_PLACE, consumer, &mod, 0);
+  if (status == GRACEUI_OK) {
+    MockPanel* panel = panel_of(consumer, panel_id);
+    if (panel == NULL || panel->window || (place != NULL && (!fits(place->size, sizeof *place) || !place_valid(place)))) {
+      status = GRACEUI_REFUSED;
+    } else if (place == NULL) {
+      panel->placed = 0;
+      panel->newest_frame = 0;
+    } else if (!panel->placed || place->frame == 0 || place->frame >= panel->newest_frame) {
+      panel->placed = 1;
+      panel->newest_frame = place->frame != 0 ? place->frame : panel->newest_frame;
+      panel->place = *place;
+      panel->place.size = (uint32_t)sizeof *place;
+    }
+  }
+  return record(GRACEUI_MOCK_SET_PANEL_PLACE, status, consumer, panel_id, place != NULL, NULL, 0);
+}
+
+static GraceUiStatus mock_set_panel_list(GraceUiConsumer consumer, uint64_t panel_id, const char* json,
+                                         uint64_t length) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_PANEL_LIST, consumer, &mod, 0);
+  if (status == GRACEUI_OK) {
+    MockPanel* panel = panel_of(consumer, panel_id);
+    if (panel == NULL || panel->window || mod->abi_minor < 27 ||
+        (json == NULL ? length != 0
+                      : length < 2 || length > GRACEUI_LIST_BYTES_MAX || json[0] != '{' || json[length - 1] != '}')) {
+      status = GRACEUI_REFUSED;
+    } else {
+      free(panel->list);
+      panel->list = json != NULL ? copy_text(json, length) : NULL;
+      mod->window_closed = 1; /* as a submit ends the registration window */
+    }
+  }
+  return record(GRACEUI_MOCK_SET_PANEL_LIST, status, consumer, panel_id, 0, json,
+                within(json, length, GRACEUI_LIST_BYTES_MAX));
 }
 
 static GraceUiStatus show(uint32_t slot, GraceUiConsumer consumer, uint64_t panel_id, uint32_t shown) {
@@ -2303,6 +2382,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor <= 21) return (uint32_t)offsetof(GraceUiApi1, browser_view);
   if (minor == 22) return (uint32_t)offsetof(GraceUiApi1, show_picture);
   if (minor == 23) return (uint32_t)offsetof(GraceUiApi1, answer_file);
+  if (minor <= 26) return (uint32_t)offsetof(GraceUiApi1, set_panel_place);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -2373,6 +2453,10 @@ static void build_table(void) {
   }
   if (g.minor >= 23) t->show_picture = mock_show_picture;
   if (g.minor >= 24) t->answer_file = mock_answer_file;
+  if (g.minor >= 27) {
+    t->set_panel_place = mock_set_panel_place;
+    t->set_panel_list = mock_set_panel_list;
+  }
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2384,6 +2468,9 @@ static void build_table(void) {
 void graceui_mock_reset(void) {
   uint32_t i;
   size_t c;
+  for (i = 0; i < g.panel_count; ++i) {
+    free(g.panels[i].list);
+  }
   for (i = 0; i < g.mod_count; ++i) {
     drop_queue(&g.mods[i]);
   }
@@ -2525,6 +2612,34 @@ int graceui_mock_push_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id, uint3
   slot->event.hotkey_id = hotkey_id;
   slot->event.count = count;
   slot->event.hotkey_by = GRACEUI_HOTKEY_BY_KEY;
+  return 1;
+}
+
+int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id) {
+  MockEvent* slot = hotkey_of(consumer, hotkey_id) != NULL ? queue_slot(consumer) : NULL;
+  if (slot == NULL) {
+    return 0;
+  }
+  slot->event.kind = GRACEUI_EVENT_HOTKEY_RELEASED;
+  slot->event.hotkey_id = hotkey_id;
+  return 1;
+}
+
+int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
+  MockEvent* slot;
+  if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].list == NULL || g.holder == 0 ||
+      g.holder_panel != panel_id || !g.holder_events || what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK) {
+    return 0;
+  }
+  slot = queue_slot(g.holder);
+  if (slot == NULL) {
+    return 0;
+  }
+  slot->event.kind = GRACEUI_EVENT_LIST;
+  slot->event.panel_id = panel_id;
+  slot->event.list_event = what;
+  slot->frame_length = what == GRACEUI_LIST_BACK || id == NULL ? 0 : strlen(id);
+  slot->frame = slot->frame_length != 0 ? copy_text(id, slot->frame_length) : NULL;
   return 1;
 }
 
@@ -2796,6 +2911,21 @@ int graceui_mock_window(uint64_t panel_id, GraceUiMockWindow* out) {
 
 uint32_t graceui_mock_panel_shown(uint64_t panel_id) {
   return panel_id >= 1 && panel_id <= g.panel_count ? g.panels[panel_id - 1].shown : 0;
+}
+
+int graceui_mock_panel_place(uint64_t panel_id, GraceUiPlace* place) {
+  if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].owner == 0 || !g.panels[panel_id - 1].placed) {
+    return 0;
+  }
+  if (place != NULL) {
+    *place = g.panels[panel_id - 1].place;
+  }
+  return 1;
+}
+
+const char* graceui_mock_panel_list(uint64_t panel_id) {
+  return panel_id != 0 && panel_id <= g.panel_count && g.panels[panel_id - 1].owner != 0 ? g.panels[panel_id - 1].list
+                                                                                         : NULL;
 }
 
 int graceui_mock_panel_bounds(uint64_t panel_id, GraceUiPanelDesc* bounds) {

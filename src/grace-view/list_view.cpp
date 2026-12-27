@@ -201,7 +201,8 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
 
 void ListView::set(ListBody body) {
   const std::string kept = focus_ < body_.rows.size() ? body_.rows[focus_].id : std::string();
-  const bool first = body_.rows.empty() || body_.tab != body.tab;
+  const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
+  turned_ = false;
   body_ = std::move(body);
   over_ = down_ = npos;  // the pointer's next move finds them again, among the new rows
   over_tab_ = down_tab_ = npos;
@@ -274,6 +275,7 @@ void ListView::turn(int by, ListAnswer& out) {
   const std::string& id = body_.tabs[static_cast<std::size_t>(to)].id;
   if (id != body_.tab) {
     body_.tab = id;  // at once: the mod's rows for it follow
+    turned_ = true;
     out = {ListAnswer::Kind::tab, id};
   }
 }
@@ -409,6 +411,7 @@ ListAnswer ListView::pointer(const Pointer& p) {
       } else if (!dragging_ && down_tab_ != npos && down_tab_ == tab_at(p.x, p.y) &&
                  body_.tabs[down_tab_].id != body_.tab) {
         body_.tab = body_.tabs[down_tab_].id;
+        turned_ = true;
         out = {ListAnswer::Kind::tab, body_.tab};
       }
       dragging_ = false;

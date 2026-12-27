@@ -69,7 +69,11 @@ void place(std::uint32_t index, std::uint64_t panel, const grace::draw::WorldPla
   if (index >= kMaxPanels) {
     return;
   }
+  const bool first = !stands(index, panel);
   g_places.put(index, panel, at, frame, now_us());
+  if (first) {
+    hooks::wake();  // a list GraceUI draws there is drawn for it (lists.cpp)
+  }
   if (g_rooms[index].load(std::memory_order_acquire) == nullptr &&
       !g_wanted[index].exchange(true, std::memory_order_acq_rel)) {
     g_any_wanted.store(true, std::memory_order_release);
@@ -77,7 +81,12 @@ void place(std::uint32_t index, std::uint64_t panel, const grace::draw::WorldPla
   }
 }
 
-void lift(std::uint32_t index, std::uint64_t panel) noexcept { g_places.lift(index, panel); }
+void lift(std::uint32_t index, std::uint64_t panel) noexcept {
+  if (stands(index, panel)) {
+    g_places.lift(index, panel);
+    hooks::wake();
+  }
+}
 
 bool stands(std::uint32_t index, std::uint64_t panel) noexcept {
   return panel != 0 && g_places.standing(index) == panel;

@@ -70,6 +70,35 @@ GraceUiDrawVert between(const GraceUiDrawVert& a, const GraceUiDrawVert& b, floa
   return v;
 }
 
+// The panel's plane as the display sees it, worked out once for a whole list: each point's place is then three sums and
+// one division.
+struct Lens {
+  explicit Lens(const WorldScreen& s) noexcept {
+    const Vec3 from = s.corner - s.seen.camera;
+    depth = {dot(from, s.seen.forward), dot(s.across, s.seen.forward), dot(s.down, s.seen.forward)};
+    right = {dot(from, s.seen.right) * s.lens, dot(s.across, s.seen.right) * s.lens, dot(s.down, s.seen.right) * s.lens};
+    up = {dot(from, s.seen.up) * s.lens, dot(s.across, s.seen.up) * s.lens, dot(s.down, s.seen.up) * s.lens};
+    middle_x = s.middle_x;
+    middle_y = s.middle_y;
+  }
+  static float at(const Vec3& v, float x, float y) noexcept { return v.x + v.y * x + v.z * y; }
+  bool place(float x, float y, float& display_x, float& display_y) const noexcept {
+    const float d = at(depth, x, y);
+    if (!(d >= kNearest)) {
+      return false;
+    }
+    const float per = 1 / d;
+    display_x = middle_x + at(right, x, y) * per;
+    display_y = middle_y - at(up, x, y) * per;
+    return true;
+  }
+  Vec3 depth;  // each: at the panel's top left, and more for one of its pixels to the right, and downwards
+  Vec3 right;
+  Vec3 up;
+  float middle_x = 0;
+  float middle_y = 0;
+};
+
 // A triangle cut at four edges has seven corners at the most.
 struct Polygon {
   std::array<GraceUiDrawVert, 8> at{};
@@ -179,14 +208,7 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
 }
 
 bool to_display(const WorldScreen& s, float x, float y, float& display_x, float& display_y) noexcept {
-  const Vec3 d = s.corner + s.across * x + s.down * y - s.seen.camera;
-  const float depth = dot(d, s.seen.forward);
-  if (!(depth >= kNearest)) {
-    return false;
-  }
-  display_x = s.middle_x + dot(d, s.seen.right) / depth * s.lens;
-  display_y = s.middle_y - dot(d, s.seen.up) / depth * s.lens;
-  return true;
+  return Lens(s).place(x, y, display_x, display_y);
 }
 
 bool from_display(const WorldScreen& s, float display_x, float display_y, float& x, float& y) noexcept {
@@ -222,8 +244,9 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
     out.commands.clear();
     return false;
   };
+  const Lens lens(screen);
   const auto place_one = [&](GraceUiDrawVert v) {
-    if (!to_display(screen, v.x, v.y, v.x, v.y)) {
+    if (!lens.place(v.x, v.y, v.x, v.y)) {
       return false;
     }
     const std::uint32_t alpha = v.colour >> 24;

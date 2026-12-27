@@ -195,6 +195,30 @@ TEST_CASE("a square fill is one quad; a rounded one its outline with a fringe") 
   CHECK(clear == out.vertices.size() / 2);  // the fringe fades to nothing
 }
 
+TEST_CASE("for a panel that stands askew a hairline has soft edges, so that it never breaks up (D519)") {
+  Item line;
+  line.shape = Shape::fill;
+  line.rect = Rect{10, 20, 200, 1};
+  line.colour = tokens::Colour::rule;
+  abi::DrawListData out;
+  draw::tessellate(one(line), tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+  REQUIRE(out.vertices.size() == 8);  // its body, here no wider than a line, and a fringe to nothing round it
+  float solid_top = 1000;
+  float clear_top = 1000;
+  float clear_bottom = 0;
+  for (const GraceUiDrawVert& v : out.vertices) {
+    if ((v.colour >> 24) != 0) {
+      solid_top = std::min(solid_top, v.y);
+    } else {
+      clear_top = std::min(clear_top, v.y);
+      clear_bottom = std::max(clear_bottom, v.y);
+    }
+  }
+  CHECK(solid_top == doctest::Approx(20.5f));
+  CHECK(clear_top == doctest::Approx(19.5f));
+  CHECK(clear_bottom == doctest::Approx(21.5f));
+}
+
 TEST_CASE("a picture cut to a disc: its outline in its texture's part, its fringe fading, its own command (D371)") {
   Item face;
   face.shape = Shape::image;

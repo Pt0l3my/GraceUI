@@ -73,7 +73,9 @@ extern "C" {
 #define GRACEUI_MOCK_STOP_SERVING 38u       /* ABI 1.22 */
 #define GRACEUI_MOCK_SHOW_PICTURE 39u       /* ABI 1.23 */
 #define GRACEUI_MOCK_ANSWER_FILE 40u        /* ABI 1.24 */
-#define GRACEUI_MOCK_SLOTS 41u
+#define GRACEUI_MOCK_SET_PANEL_PLACE 41u    /* ABI 1.27 */
+#define GRACEUI_MOCK_SET_PANEL_LIST 42u     /* ABI 1.27 */
+#define GRACEUI_MOCK_SLOTS 43u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -158,6 +160,16 @@ void graceui_mock_set_glyph_table(const GraceUiGlyphTable* table);
 /* A hotkey's presses: `count` of them, 1 or more, by its key. Answers 1 if queued. */
 int graceui_mock_push_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id, uint32_t count);
 
+/* The hotkey let go (ABI 1.27, D521): GRACEUI_EVENT_HOTKEY_RELEASED, given to a mod connected with ABI minor 27 or more.
+ * Push its press first, as GraceUI tells of it first. Answers 1 if queued. */
+int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id);
+
+/* What the player does in the list of a panel that holds input (ABI 1.27, D520): `what` GRACEUI_LIST_ROW, _TAB or _BACK,
+ * and `id` the row's or the tab's (NULL for back), queued as GRACEUI_EVENT_LIST. The mock does not look for the id among
+ * the list's. Answers 1 if queued; 0 if the panel has no list, holds no input, or its holder did not ask with
+ * GRACEUI_INPUT_EVENTS. */
+int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id);
+
 /* A view's frame for the mod's space: GRACEUI_EVENT_WATCHED, _UNWATCHED or _COMMAND, `frame` its JSON, copied. Answers
  * a command's reply handle, which answer takes once; 1 for a watch or an unwatch; 0 if not queued. */
 uint64_t graceui_mock_push_frame(GraceUiConsumer consumer, uint32_t kind, const char* frame);
@@ -206,6 +218,13 @@ uint32_t graceui_mock_panel_shown(uint64_t panel_id);     /* 1 if the panel is s
 /* The panel's bounds now, as create_panel or set_panel_bounds (ABI 1.15, D350) last gave them: 1 with them, 0 for an
  * unknown panel. */
 int graceui_mock_panel_bounds(uint64_t panel_id, GraceUiPanelDesc* bounds);
+/* Where the panel stands in the world (ABI 1.27, D519): 1 with the place it was last given, a late frame's let go as
+ * GraceUI lets it go; 0 for a panel that lies on the display, or an unknown one. `place` may be NULL. */
+int graceui_mock_panel_place(uint64_t panel_id, GraceUiPlace* place);
+/* The list GraceUI draws on the panel (ABI 1.27, D520), as its mod last gave it, NUL-terminated; NULL for none. The mock
+ * holds it to its length and to being an object, and reads no more of it: GraceUI itself refuses a list with a member it
+ * doesn't know, a row without an id, and what else graceui.h says. */
+const char* graceui_mock_panel_list(uint64_t panel_id);
 uint32_t graceui_mock_hotkey_enabled(uint32_t hotkey_id); /* 1 if enabled (as registered), 0 if paused or unknown */
 const char* graceui_mock_hotkey_opens(uint32_t hotkey_id); /* a page key's page (ABI 1.13, D306), else "" */
 

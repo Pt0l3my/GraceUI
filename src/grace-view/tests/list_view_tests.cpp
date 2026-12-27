@@ -229,6 +229,33 @@ TEST_CASE("a new body keeps the focus on its row and the scroll where it was; an
   press(view, Key::down);
 }
 
+TEST_CASE("a tab the player turned to starts at its top, by the keys and by the mouse, wherever the focus was") {
+  const auto tabbed = [](const char* tab, const char* rows) {
+    return body(std::string(R"({"title": "Many", "tabs": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "tab": ")") +
+                tab + R"(", "rows": [)" + rows + "]}");
+  };
+  const char* const three = R"({"id": "x", "label": "X"}, {"id": "y", "label": "Y"}, {"id": "z", "label": "Z"})";
+  const char* const two = R"({"id": "p", "label": "P"}, {"id": "q", "label": "Q"})";
+  for (const bool mouse : {false, true}) {
+    ListView view;
+    view.set(tabbed("a", three));
+    view.set_held(true);
+    laid(view);
+    press(view, Key::down);
+    press(view, Key::down);
+    CHECK(view.focused() == "z");
+    const ListAnswer a = mouse ? click(view, *view.tab_box("b")) : press(view, Key::next_tab);
+    CHECK(a.id == "b");
+    view.set(tabbed("b", two));
+    laid(view);
+    CHECK(view.focused() == "p");
+    press(view, Key::down);
+    view.set(tabbed("b", R"({"id": "r", "label": "R"}, {"id": "s", "label": "S"})"));  // the same tab's other rows
+    laid(view);
+    CHECK(view.focused() == "s");
+  }
+}
+
 TEST_CASE("every word is within the panel at every size, wrapped rather than cut") {
   for (const float scale : {0.75f, 1.0f, 1.25f, 1.7f, 3.0f}) {
     for (const float width : {320.0f, 480.0f, 640.0f}) {

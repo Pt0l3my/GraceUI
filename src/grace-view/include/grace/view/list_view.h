@@ -103,6 +103,7 @@ class ListView {
   bool held_ = false;
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;
+  bool turned_ = false;   // the player turned to another tab, whose rows have yet to come
   std::size_t over_ = npos;      // the row under the pointer
   std::size_t over_tab_ = npos;
   std::size_t down_ = npos;      // the row pressed and not yet let go

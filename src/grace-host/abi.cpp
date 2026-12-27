@@ -39,10 +39,12 @@
 #include "hooks.h"
 #include "hooks_input.h"
 #include "input.h"
+#include "lists.h"
 #include "log.h"
 #include "menu.h"
 #include "session.h"
 #include "spaces.h"
+#include "standing.h"
 #include "state.h"
 
 namespace grace::host {
@@ -514,6 +516,55 @@ std::uint32_t test_window(std::uint64_t panel, float* out) noexcept {
     return 0;
   }
   std::copy(std::begin(values), std::end(values), out);
+  return 1;
+}
+
+void test_fill_standing(std::uint64_t panel, GraceUiTestStanding& out) noexcept {
+  const auto index = static_cast<std::uint32_t>((panel & 0xFFu) - 1);
+  standing::TestView view;
+  if (standing::test_view(index, panel, view)) {
+    out.stands = view.stands;
+    out.visible = view.visible;
+    out.alpha = view.alpha;
+    out.angle = view.angle;
+    std::copy(std::begin(view.corners), std::end(view.corners), std::begin(out.corners));
+    out.width = view.width;
+    out.height = view.height;
+  }
+  lists::TestView list;
+  if (lists::test_view(index, panel, list)) {
+    out.list = list.list;
+    out.held = list.held;
+    out.width = list.width;
+    out.height = list.height;
+    out.scroll = list.scroll;
+    out.layouts = list.layouts;
+    std::copy(std::begin(list.focused), std::end(list.focused), std::begin(out.focused));
+  }
+}
+
+std::uint32_t test_list_box(std::uint64_t panel, const char* id, float* out) noexcept {
+  const auto index = static_cast<std::uint32_t>((panel & 0xFFu) - 1);
+  float box[4] = {};
+  if (out == nullptr || !lists::test_box(index, panel, id, box)) {
+    return 0;
+  }
+  std::copy(std::begin(box), std::end(box), out);
+  const float x = box[0] + box[2] / 2;
+  const float y = box[1] + box[3] / 2;
+  if (standing::stands(index, panel)) {
+    return standing::to_display(index, panel, x, y, out[4], out[5]) ? 1 : 0;
+  }
+  grace::abi::PanelView view;
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  input::buffer_size(width, height);
+  if (!session::panels().view(index, view) || view.id != panel) {
+    return 0;
+  }
+  const grace::abi::Rect rect = grace::abi::place(view.desc, static_cast<float>(width), static_cast<float>(height));
+  out[4] = rect.x0 + x;
+  out[5] = rect.y0 + y;
   return 1;
 }
 
