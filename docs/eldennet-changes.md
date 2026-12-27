@@ -3977,3 +3977,44 @@ For your K1291 and my GR195. Protocol and ABI stay as 0.2.192 has them; vendorin
 - **A search over a member that no column draws**, a list of texts among them, works in both views: a row is found if
   any one entry has what was typed.
 - **`build:showcase` refuses** while the browser view's own fonts are not made, and names the command (D517).
+
+## 231. A person's menu beside them (2026-12-27, D519 to D523; 0.2.194, ABI 1.27)
+
+For your K1307 and K1311 and my GR201 and GR202; the owner's words are in your proposal 0024 and in my 0023. Protocol
+stays 1.44. The guide's page is [docs/modders/world.md](modders/world.md).
+
+- **Pin 0.2.194** and build with ABI minor 27; check `has_cap` for `world-panels`, `list-panels` and `hotkey-release`,
+  and go without the feature where one is missing.
+- **`set_panel_place`, once a frame** from the task that reads the camera: it waits for nothing and allocates nothing.
+  Give `frame` your frame's number, so that a late place never replaces a newer one; `camera_right`, `camera_up` and
+  `camera_forward` as unit vectors (the view matrix's rows or columns, without its translation), `camera` the eye itself,
+  `world_up` 0, 1, 0, `aspect` 0 unless the game draws bars, `beside` the person's feet, `beside_height` from your table,
+  `beside_radius` for the large ones, `faces` the player character's feet. Nothing for 250 ms hides it: a load needs no
+  call. One panel for the person being talked to is enough; more may stand at once.
+- **Smooth, as Floating Text is** (the owner, 2026-12-27: "make sure that the floating UI is smoothly rendered like the
+  floating subtitles"): GraceUI does with your places what your Follower does with the render feed (D522): the last four
+  kept, drawn one of the game's frames behind, between two. So the place has to come from the game's own task, right
+  after the camera is read, in every frame, never from T6: do no smoothing of your own over it. `beside` is the feet, not
+  the head's joint, so that a breath never moves the screen.
+- **Name `world-panels` and `list-panels` in your `caps`** at connect: the letters of a list are then baked larger, and
+  stay crisp on the tilted screen (D523).
+- **`set_panel_list` with their rows**: the options as rows, `marked` on the one being talked about, `off` with `why` for
+  what can't be had now, tabs where a merchant has more than one list, the player's runes in `note`. Give it again when
+  something changes. Words of the game's stay between the two DLLs: GraceUI keeps the newest list in memory alone, and
+  its log says where a list was wrong, never what it said.
+- **A question inside a talk** (your K1319, 5): the same call, with the person's name as `title`, what is asked in
+  `text` (up to 1,000 characters, never cut: it scrolls with the answers), the two to four answers as rows with ids of
+  their own for each question, and `"back": false`: no "Back" at the foot, and Escape and B tell you nothing. The
+  player's own way out of the input stays (the menu's key twice, or Escape held for a second); the screen stands on
+  then, and the chat box can still answer. A setting that hides the screen is yours: `hide_panel`, and the choices go to
+  the chat box alone. While either of the two holds the input, no key typed reaches the game, the press that closes it
+  among them (invariant 8), so that a typed letter chooses nothing in the game's own window.
+- **Look, or choose.** `show_panel` alone is the look: under the chat box's field, while walking, no key taken. For
+  choosing, `request_input` for its panel with `GRACEUI_INPUT_EVENTS`; then `GRACEUI_EVENT_LIST` gives a row's id, a tab's,
+  or back. One holder at a time, as ever: while the chat box types, the list is looked at.
+- **While a key is held:** show at `GRACEUI_EVENT_HOTKEY`, hide at `GRACEUI_EVENT_HOTKEY_RELEASED`. The chat box's key gets
+  a release too from now on: pass it over.
+- **Hide it** while the game's own menu of that person is up, as you say in K1311. Danger ends its input and leaves it
+  standing; hide it yourself where that is wrong.
+- **It can't do:** be covered by a wall or a person (GraceUI knows no depth); be read from behind; press anything in the
+  game. Not tried in Elden Ring yet.
