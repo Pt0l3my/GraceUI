@@ -17756,12 +17756,12 @@ void run_standing(const std::wstring& dll) {
     frames(game, 1);
     Sleep(5);
   }
-  const bool stays = grace.standing(sign).visible != 0;
-  check(still && hidden && clean && back && stays, "standing: a mod that says nothing",
+  const bool paused_stays = grace.standing(sign).visible != 0;
+  check(still && hidden && clean && back && paused_stays, "standing: a mod that says nothing",
         "drawn for the two frames after (%s), hidden 350 ms later (%s, the frame %s), and back once it says so (%s); in a "
         "pause, told of the same frame for 600 ms, it stays (%s)",
         still ? "yes" : "NO", hidden ? "yes" : "NO", clean ? "untouched" : why.c_str(), back ? "yes" : "NO",
-        stays ? "yes" : "NO");
+        paused_stays ? "yes" : "NO");
   table->hide_panel(mod.me, sign);
   table->set_panel_place(mod.me, sign, nullptr);
 
