@@ -18937,7 +18937,9 @@ void run_examples(const std::wstring& dll, bool notice_first) {
   Frame frame;
   std::string why;
   bool both = false;
-  for (int i = 0; i < 60 && !both; ++i) {
+  // For up to 10 s, not a number of frames: the shared atlas they are drawn from is baked on GraceUI's own thread, and a
+  // stand-in game with nothing to draw is through 60 frames before it (0.2.189's run).
+  for (const ULONGLONG until = GetTickCount64() + 10000; !both && GetTickCount64() < until;) {
     frame = game.frame_and_read(kExamplesColour, PresentWith::present);
     both = notices_drawn(frame, kExamplesColour, {GRACEUI_TONE_NORMAL, GRACEUI_TONE_NORMAL}, false, why);
   }

@@ -62,7 +62,7 @@ describe("a drag with the wheel held (D509)", { skip: built ? false : "build dis
       const drawn = await page.evaluate(() => {
         const r = document.querySelector("main") as HTMLElement;
         return r.getBoundingClientRect().width / r.offsetWidth;
-      }
+      });
       assert.ok(Math.abs(drawn - zoom) < 0.01, `the page is drawn ${drawn} times`);
       await openFromRail(page, "records", "demo.year");
       const canvas = page.locator("canvas.graph__canvas[data-graph='year']");
@@ -104,7 +104,7 @@ describe("a drag with the wheel held (D509)", { skip: built ? false : "build dis
     } finally {
       await close();
     }
-  });
+  }
 
   test("a map's land moves with the wheel held, neither turned nor tilted, and a press on a mark chooses nothing", async () => {
     const { page, problems, close } = await fresh();

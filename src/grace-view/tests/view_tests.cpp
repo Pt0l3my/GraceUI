@@ -978,8 +978,10 @@ std::string structure_of_both(bool published) {
                     e.label, "\"");
     }
   };
+  const PageView demo = loaded("demo", "demo.overview");
   for (const char* id : {"graceui", "demo"}) {
     const auto& s = test::space(id);
+    const PageView* beside = std::string_view(id) == "demo" ? nullptr : &demo;  // both together, as each view shows them
     StructureData data;
     if (published) {
       data.topics = read_json(std::string(GRACE_FIXTURES) + "/" + id + "/topics.json");
@@ -995,7 +997,7 @@ std::string structure_of_both(bool published) {
     std::string why;
     REQUIRE_MESSAGE(structure_dump(test::decoded<grace::protocol::SpacePages>(s.pages),
                                    test::decoded<grace::protocol::SettingsDescription>(s.settings), "", dump, why,
-                                   labels_drawn, published ? &data : nullptr),
+                                   labels_drawn, published ? &data : nullptr, beside),
                     why);
     out += dump;
   }

@@ -9,7 +9,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:look	Look		
 setting:ui.scale	Menu size	1.25×	
 setting:ui.menu.theme	Theme	Grace	
@@ -37,7 +37,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 action:reset-all	Reset every hotkey		
 section:menu-key	The menu		
 setting:hotkeys.menu	Open the menu	F5	
@@ -53,7 +53,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 action:disconnect	Disconnect every browser		
 section:browser-view	Browser view		
 setting:dashboard.enabled	Browser view	On	
@@ -72,7 +72,7 @@ rail:page:graceui.mods	Installed mods		selected
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:mods	Connected mods		
 section:quiet-notices	Quiet notices		
 section:pictures	Pictures		
@@ -87,7 +87,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		selected
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:checks	Checks		
 related:graceui.mods	Installed mods		
 related:graceui.about	About		
@@ -100,7 +100,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		selected
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:log	This session		
 filter:graceui.log/search	Find in the log		
 related:graceui.mods	Installed mods		
@@ -114,7 +114,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		selected
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:about	GraceUI		
 related:graceui.compatibility	Compatibility		
 related:graceui.menu	Menu		

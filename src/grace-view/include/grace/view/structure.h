@@ -36,10 +36,11 @@ struct StructureData {
 // The dump over a space's pages and settings at their defaults. `increment` as PageView::set_increment takes it (empty:
 // every page); a page absent at it is left out, as from the menu. With `data`, each page shows what it published, and
 // each page command it asks is answered by answer_page(); a command it does not hold is accepted with nothing, as the
-// browser's fixture transport accepts it. False with `why` if the pages do not load.
+// browser's fixture transport accepts it. `beside` is another space's view, as the menu holds one for each: its search
+// words are this one's too (D508). False with `why` if the pages do not load.
 bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings,
                     std::string_view increment, std::string& out, std::string& why, const StructureVisit& visit = {},
-                    const StructureData* data = nullptr);
+                    const StructureData* data = nullptr, const PageView* beside = nullptr);
 
 // A page of a paged command's rows (D254), as the browser's fixture transport answers it (web/src/model/paging.ts's
 // answerPage): its rows of the scope asked for, filtered by each column's value, searched in every column, sorted as
