@@ -7762,6 +7762,11 @@ TEST_CASE("what the search finds is on a topic of its own, refused at registrati
     CHECK_FALSE(loads([&](SpacePages& p) { p.finds->topic = topic; }));
   }
   CHECK_FALSE(loads([](SpacePages& p) { p.finds->hint.clear(); }));
+  // A page that draws it, or a filter that offers its values; and any other word may be the same as its id (D512).
+  const auto first_block = [](SpacePages& p) -> grace::protocol::PageBlock& { return (*p.pages[0].sections)[0].blocks[0]; };
+  CHECK_FALSE(loads([&](SpacePages& p) { first_block(p).topic = p.finds->topic; }));
+  CHECK(loads([&](SpacePages& p) { first_block(p).props = Json{{"field", p.finds->topic}}; }));
+  CHECK(loads([&](SpacePages& p) { p.pages[0].description = p.finds->topic; }));
 }
 
 namespace {

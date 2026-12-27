@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -95,6 +96,8 @@ class Registry {
 
   // A state or rows frame of the mod's own space, of one of its declared topics and of that topic's shape, at most the
   // protocol's 256 KiB: ok (dropped if no view watches the topic, or no server runs), or refused with `why`.
+  // A refused frame or answer is logged with its reason, each such line once and 64 in a session, so that a mod that keeps
+  // on cannot push everything else out of the log (D512): never the frame's words, nor a topic's member.
   Status publish(std::uint64_t owner, std::string_view frame, std::string& why);
   // The mod's next event, written as a frame into `buffer`: ok with `kind` (none when nothing waits); full, with
   // `length` the size needed and the event kept for the next call, when `capacity` is too small.
@@ -182,8 +185,14 @@ class Registry {
   const Space* find(std::uint64_t owner) const noexcept;
   static void give_held(const Space& space, const std::string& topic);  // under the lock, the space's port attached
 
+  Status take_frame(std::uint64_t owner, std::string_view frame, std::string& why);
+  Status take_answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why,
+                     const GivenFile* file);
+  void say_refused(std::uint64_t owner, const char* what, const std::string& why, const char* after);
+
   Log log_;
   mutable std::mutex mutex_;
+  std::set<std::string, std::less<>> said_;  // the refusals logged, under the lock
   serve::Server* server_ = nullptr;
   std::vector<std::unique_ptr<Space>> spaces_;
   std::vector<Pending> pending_;

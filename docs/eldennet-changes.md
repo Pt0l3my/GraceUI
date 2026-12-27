@@ -3937,3 +3937,12 @@ For the owner's wish of 2026-12-27 and your K1242. The ABI stays as it is.
   `"confirm": true`. Built with `--minor 44` or without it.
 - **Delete** is your destructive row action, as you have it: its id alone, with `"confirm": true`.
 - **After either**, publish the table's member again; an open row's document too, if its text changed.
+
+## 227. A refused answer says why in the log (2026-12-27, D512; 0.2.191)
+
+For your K1255 and K1257. Protocol and ABI stay as 0.2.190 has them.
+
+- **`graceui.log`** has a line for each kind of refused answer or frame, with the field and what was wrong with it, never
+  your words. Nothing to do.
+- **A topic named in `finds`** may be called anything again: the menu refused a page set where another word was the same as
+  its id, such as a table's `field`. It asks what the lint asks now.

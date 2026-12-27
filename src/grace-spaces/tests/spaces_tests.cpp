@@ -235,6 +235,55 @@ TEST_CASE("sub, publish, cmd and answer across the ABI, end to end through the s
   CHECK((*refused)["code"] == "unknown_topic");
 }
 
+TEST_CASE("a refused answer and a refused frame are logged with the reason, each once, never a mod's words (D512)") {
+  Fixture fixture(no_spaces());
+  REQUIRE(fixture.started == serve::StartResult::ok);
+  std::vector<std::string> logged;
+  spaces::Registry registry([&](std::string_view line) { logged.emplace_back(line); });
+  registry.attach(fixture.server);
+  const std::string pages = demo_pages();
+  const std::string settings = demo_settings();
+  std::string why;
+  REQUIRE(registry.add(kMod, "demo", demo_registration(pages, settings), why) == Status::ok);
+  REQUIRE(fixture.wait_files());
+  auto view = fixture.join();
+  REQUIRE(view != nullptr);
+  REQUIRE(view->send_json(frame("cmd", {{"space", "demo"}, {"id", 5}, {"name", "lantern.clear_log"},
+                                        {"args", Json::object({{"confirm", true}})}})));
+  const Polled command = wait_event(registry);
+  REQUIRE(command.kind == EventKind::command);
+  const auto answer = [&](const char* rest) {
+    return registry.answer(kMod, command.reply,
+                           std::string(R"({"v":1,"t":"result","space":"demo","id":5,)") + rest + "}", why);
+  };
+  // An error word that is none of the protocol's, twice; ok: false beside an error; then a right one, which still counts.
+  CHECK(answer(R"("error":"not_found","detail":"No lantern of that name.")") == Status::refused);
+  CHECK(answer(R"("error":"not_found","detail":"No lantern of that name.")") == Status::refused);
+  REQUIRE(logged.size() == 1);
+  CHECK(logged[0].rfind("space demo: its answer to a command was refused: its error: ", 0) == 0);
+  CHECK(logged[0].find("not_found") == std::string::npos);
+  CHECK(logged[0].find("lantern") == std::string::npos);
+  CHECK(answer(R"("ok":false,"error":"not_now")") == Status::refused);
+  REQUIRE(logged.size() == 2);
+  CHECK(logged[1].find("a result is ok: true or names an error, not both") != std::string::npos);
+  CHECK(answer(R"("error":"not_now")") == Status::ok);
+  // A frame of a topic it does not have; before it has pages at all, a frame is only too early.
+  CHECK(registry.publish(kMod, R"({"v":1,"t":"state","space":"demo","topic":"lantern.nothing","rev":1,"body":{}})", why) ==
+        Status::refused);
+  REQUIRE(logged.size() == 3);
+  CHECK(logged[2] == "space demo: a frame it published was refused: not a topic the space declares");
+  CHECK(registry.publish(kMod + 1, "{}", why) == Status::not_yet);
+  CHECK(logged.size() == 3);
+  // No more than 64 such lines a session.
+  for (int i = 0; i < 100; ++i) {
+    std::string bad = R"({"v":1,"t":"state","space":"demo","topic":"lantern.status","rev":1,"body":{}})";
+    bad.insert(bad.size() - 1, ",\"x" + std::to_string(i) + "\":");
+    registry.publish(kMod, bad, why);
+    registry.answer(kMod + 2 + static_cast<std::uint64_t>(i), 1, "{", why);
+  }
+  CHECK(logged.size() <= 64);
+}
+
 TEST_CASE("a command left unanswered is answered internal after the deadline, with one log line") {
   Fixture fixture(no_spaces());
   REQUIRE(fixture.started == serve::StartResult::ok);

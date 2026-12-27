@@ -30,6 +30,20 @@ using tokens::Colour;
 using tokens::TypeRole;
 namespace size = tokens::size;
 
+// Whether a part of page data names one of these topics: as a "topic", "changes" or "unscoped" id, or a "choices_from" id
+// or topic, as the page lint's topics_named reads it. Any other word may be the same as a topic's id (D512).
+bool names_topic(const Json& node, const std::set<std::string, std::less<>>& topics) {
+  if (node.is_object()) {
+    return std::any_of(node.items().begin(), node.items().end(), [&](const auto& item) {
+      const std::string& key = item.key();
+      return ((key == "topic" || key == "changes" || key == "choices_from" || key == "unscoped") &&
+              item.value().is_string() && topics.contains(item.value().template get_ref<const std::string&>())) ||
+             names_topic(item.value(), topics);
+    });
+  }
+  return node.is_array() && std::any_of(node.begin(), node.end(), [&](const Json& one) { return names_topic(one, topics); });
+}
+
 // A picker (D193): a text setting whose choices a topic publishes.
 bool picks(const Setting& s) {
   return s.type == SettingType::text && s.choices_from.has_value();
@@ -933,14 +947,8 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
   if (pages.finds) {
     const auto topic = std::find_if(pages.topics.begin(), pages.topics.end(),
                                     [&](const protocol::TopicInfo& t) { return t.id == pages.finds->topic; });
-    const std::function<bool(const Json&)> names_it = [&](const Json& node) {
-      if (node.is_object()) {
-        return std::any_of(node.begin(), node.end(), names_it);
-      }
-      return node.is_array() ? std::any_of(node.begin(), node.end(), names_it) : node == Json(pages.finds->topic);
-    };
     const bool drawn = std::any_of(pages.pages.begin(), pages.pages.end(), [&](const protocol::Page& page) {
-      return names_it(protocol::encode(page));
+      return names_topic(protocol::encode(page), {pages.finds->topic});
     });
     if (!own_state(pages.finds->topic) || topic->private_.value_or(false) || topic->pc_only.value_or(false) || drawn ||
         pages.finds->hint.empty()) {
@@ -1371,33 +1379,16 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
       pc_pages.insert(page.id);
     }
   }
-  // Whether a part of page data names a pc_only topic: as a "topic" or "changes" id, or a "choices_from" id or topic.
-  const std::function<bool(const Json&)> names_pc = [&](const Json& node) {
-    if (node.is_object()) {
-      for (const auto& [key, value] : node.items()) {
-        if ((key == "topic" || key == "changes" || key == "choices_from" || key == "unscoped") && value.is_string() &&
-            pc_topics.contains(value.get_ref<const std::string&>())) {
-          return true;
-        }
-        if (names_pc(value)) {
-          return true;
-        }
-      }
-    } else if (node.is_array()) {
-      return std::any_of(node.begin(), node.end(), names_pc);
-    }
-    return false;
-  };
   if (!pc_topics.empty()) {
     for (const protocol::Page& page : pages.pages) {
-      if (!page.pc_only.value_or(false) && names_pc(protocol::encode(page))) {
+      if (!page.pc_only.value_or(false) && names_topic(protocol::encode(page), pc_topics)) {
         why = page.id + " draws a topic on this PC alone: such a topic is drawn on pc_only pages alone (D264)";
         return false;
       }
     }
-    if ((pages.scope && names_pc(protocol::encode(*pages.scope))) ||
+    if ((pages.scope && names_topic(protocol::encode(*pages.scope), pc_topics)) ||
         (pages.quick && std::any_of(pages.quick->begin(), pages.quick->end(),
-                                    [&](const protocol::QuickSwitch& q) { return names_pc(protocol::encode(q)); }))) {
+                                    [&](const protocol::QuickSwitch& q) { return names_topic(protocol::encode(q), pc_topics); }))) {
       why = "the top bar names a topic on this PC alone, which a paired device sees (D264)";
       return false;
     }

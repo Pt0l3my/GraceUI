@@ -139,7 +139,9 @@ sent it with the reason under it (§5.7). A refused command's control goes back 
 | `GRACEUI_OK` | Routed |
 | `GRACEUI_REFUSED` | Not a result with `ok` alone or an `error` alone, an `error` that is none of the codes above, too long, or a reply that is unknown, answered already or past its deadline |
 
-Read what `answer` gives back while you write your mod. A refused answer reached nobody: the button stays at work, and
+Read what `answer` gives back while you write your mod, or look in `graceui.log`: since 0.2.191 (D512) a refused answer
+or frame has a line there with the reason, such as "space demo: its answer to a command was refused: its error: not one
+of its values", each such line once and never your own words. A refused answer reached nobody: the button stays at work, and
 after 10 seconds the player reads "Something went wrong; the log has the details", as if you had said nothing. The two
 ways to get there without noticing are an error word of your own, such as `not_found` (send `invalid_value` or `not_now`,
 with your words in `detail`), and `"ok": false` beside the error.
