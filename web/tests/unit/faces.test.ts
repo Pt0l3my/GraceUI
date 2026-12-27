@@ -3,11 +3,13 @@
 // the faces' ranges the same as the in-game atlas's, and every face one that GraceUI's fonts folder holds.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { FACES, RANGES, loadFaces, unicodeRange, woff2Name } from "../../src/faces.ts";
+import { missingFaces } from "../../tools/fonts.ts";
 import { base128, readSfnt, writeWoff2 } from "../../tools/woff2.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -157,5 +159,22 @@ test("a face the browser turns away, at once or at its load, is left out and the
   } finally {
     scope.FontFace = before.FontFace;
     scope.document = before.document;
+  }
+});
+
+test("a folder's missing faces are named: all of a fresh checkout's, an empty file, none once they are made (D517)",
+     () => {
+  const folder = mkdtempSync(join(tmpdir(), "graceui-faces-"));
+  try {
+    assert.deepEqual(missingFaces(join(folder, "not-made")), FACES.map(woff2Name));
+    for (const face of FACES) {
+      writeFileSync(join(folder, woff2Name(face)), "wOF2");
+    }
+    assert.deepEqual(missingFaces(folder), []);
+    writeFileSync(join(folder, woff2Name(FACES[3]!)), "");
+    rmSync(join(folder, woff2Name(FACES[7]!)));
+    assert.deepEqual(missingFaces(folder), [woff2Name(FACES[3]!), woff2Name(FACES[7]!)]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });

@@ -30,6 +30,7 @@ import type { PwBrowser, PwPage } from "../tests/support/browser.ts";
 import { DIST, accessibilityProblems, launch, lowContrast, openPage, violations } from "../tests/support/browser.ts";
 import { CSP } from "../tests/support/fake-host.ts";
 import { space as builtin } from "../tests/support/fixtures.ts";
+import { missingFaces } from "./fonts.ts";
 import { load } from "./space-folder.ts";
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -256,6 +257,13 @@ async function main(): Promise<number> {
   const opts = options(process.argv.slice(2));
   const out = resolve(opts.out);
   writable(out);
+  // A fresh checkout has no faces (they are made, never committed), and the page draws without them in fonts that are
+  // not its own (D346): a showcase would show that to whoever it is for, and no check of it would say so (D517).
+  const missing = missingFaces(join(WEB, "src", "fonts"));
+  if (missing.length > 0) {
+    throw new Error(`the view's own fonts are not made (${missing.length} missing): ` +
+                    "run npm run -s fonts -- <GraceUI's fonts folder> first");
+  }
   mkdirSync(out, { recursive: true });
   const data: FixtureSpaceData = { ...load(resolve(opts.folder)), increment: opts.increment };
   if (data.pages.space === "graceui") {
