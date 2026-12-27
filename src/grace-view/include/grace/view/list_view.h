@@ -70,7 +70,7 @@ struct ListBody {
 inline constexpr std::size_t kListBytesMax = 65536;
 inline constexpr std::size_t kListTextMax = 1000;  // characters
 inline constexpr std::size_t kListTabsMax = 8;       // of a list of rows
-inline constexpr std::size_t kListGridTabsMax = 16;  // of a grid, whose tabs move with the open one (D524)
+inline constexpr std::size_t kListGridTabsMax = 24;  // of a grid, whose tabs move with the open one (D524)
 inline constexpr std::size_t kListRowsMax = 200;
 inline constexpr std::size_t kListFactsMax = 4;
 inline constexpr float kListWidth = 460.0f;    // a list of rows', in design pixels

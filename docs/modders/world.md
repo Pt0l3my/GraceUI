@@ -113,7 +113,7 @@ anywhere. Take it away too before a sheet whose numbers mean other goods: while 
 list is drawn with the one before it. A sheet that only gains pictures keeps its numbers, and needs no null.
 
 The arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs; the one under the mouse is
-looked at, and Enter chooses the one looked at. A grid takes no `text`, and draws no row's `icon`. It takes up to 16
+looked at, and Enter chooses the one looked at. A grid takes no `text`, and draws no row's `icon`. It takes up to 24
 tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
 baked larger as well.
 
