@@ -1,0 +1,171 @@
+fill    scrim           0,   0 1920x1080
+fill    ground.1        0,   0 1920x1080
+fill    ground.0        0,   0  240x1080
+text    gold           24,  24  114x28   glyphs 9 "Demo space"
+segment ink.faint      30,  84    6x0    w2 v
+segment ink.faint      30,  84    1x9    w2 ^
+segment ink.faint      36,  84    1x9    w2 v
+segment ink.faint      29,  93    8x0    w2 v
+segment ink.faint      30,  95    5x0    w2 v
+segment ink.faint      33,  87    1x2    w2 v
+segment ink.faint      33,  89    1x2    r1 w2 ^
+segment ink.faint      32,  89    1x2    r1 w2 v
+segment ink.faint      32,  87    1x2    r1 w2 ^
+segment ink.faint      31,  82    0x1    w2 ^
+segment ink.faint      31,  82    0x0    r1 w2 ^
+segment ink.faint      31,  82    0x0    r1 w2 ^
+segment ink.faint      32,  81    0x0    r1 w2 ^
+segment ink.faint      32,  81    0x0    r1 w2 ^
+segment ink.faint      32,  81    1x0    r1 w2 ^
+segment ink.faint      33,  81    1x0    r1 w2 v
+segment ink.faint      34,  81    0x0    r1 w2 v
+segment ink.faint      34,  81    0x0    r1 w2 v
+segment ink.faint      34,  82    0x0    r1 w2 v
+segment ink.faint      35,  82    0x0    r1 w2 v
+segment ink.faint      35,  82    0x1    r1 w2 v
+text    ink.mute       54,  76   68x24   glyphs 8 "Lanterns"
+line    rule           24, 760  192x1   
+segment gold.hi        26, 774    7x2    w2 v
+segment gold.hi        33, 774    7x2    r1 w2 ^
+segment gold.hi        40, 774    0x10   r1 w2 v
+segment gold.hi        33, 785    7x2    r1 w2 ^
+segment gold.hi        26, 785    7x2    r1 w2 v
+segment gold.hi        26, 774    0x10   r1 w2 ^
+segment gold.hi        33, 776    0x10   w2 v
+text    ink.hi         54, 768   60x24   glyphs 7 "Records"
+text    ink.mute       54, 806   20x20   glyphs 3 "Log"
+text    ink.mute       54, 838   54x20   glyphs 8 "Festival"
+stroke  edge          116, 839   47x18   r2 w1
+text    ink.mute      121, 840   38x16   glyphs 5 "Later"
+text    ink.mute       54, 870   34x20   glyphs 5 "Lamps"
+text    ink.mute       54, 902   61x20   glyphs 9 "Lightings"
+fill    tint.select     0, 928  240x32  
+fill    gold            0, 928    2x32  
+text    gold.hi        54, 934   27x20   glyphs 4 "Folk"
+text    ink.mute       54, 966   54x20   glyphs 8 "Handbook"
+text    ink.mute       54, 998   54x20   glyphs 7 "The isle"
+text    ink.mute       54,1030   54x20   glyphs 7 "The year"
+fill    ground.well   272,   8  280x28   r2
+text    ink.faint     282,  12  223x20   glyphs 29 "Search pages, settings and people"
+text    ink.faint    1827,  12   61x20   glyphs 7 "F5  Close"
+fill    ground.well  1685,   8  118x28   r2
+text    ink.body     1697,  12   94x20   glyphs 13 "Quick switches"
+fill    ground.well  1520,   8  152x28   r2
+text    ink.body     1532,  12  128x20   glyphs 17 "Season: This winter"
+line    rule          240,  44 1680x1   
+text    ink.hi        272,  69   64x36   clip1 glyphs 4 "Folk"
+text    ink.mute      272, 109  540x20   clip1 glyphs 65 "Who the keepers met, or only heard of, season by season, and your notes on them."
+line    rule.strong   272, 141 1600x1    clip1
+diamond gold.deep     272, 137    9x9    w1 clip1
+fill    ground.2      272, 161  440x220  r4 clip1
+stroke  rule          272, 161  440x220  r4 w1 clip1
+text    gold          292, 177   31x16   clip1 glyphs 4 "Folk"
+fill    tint.select   280, 201  424x56   clip1
+fill    gold          280, 201    2x56   clip1
+text    gold.hi       292, 208   75x22   clip1 glyphs 9 "Ivo Farrow"
+text    ink.mute      292, 230  101x20   clip1 glyphs 13 "The ferry steps"
+text    ink.hi        292, 264   82x22   clip1 glyphs 10 "Mabel Croft"
+text    ink.mute      292, 286   81x20   clip1 glyphs 10 "The net loft"
+text    ink.hi        292, 320   82x22   clip1 glyphs 10 "Wren Tolley"
+text    ink.mute      292, 342   94x20   clip1 glyphs 12 "The toll house"
+text    ink.mute      736, 161  101x18   clip1 glyphs 11 "How they were"
+text    ink.mute      860, 161  101x18   clip1 glyphs 11 "What was said"
+text    gold.hi       984, 161  140x18   clip1 glyphs 16 "What they remember"
+fill    gold          984, 185  139x2    clip1
+text    ink.mute     1147, 161   78x18   clip1 glyphs 9 "Your notes"
+line    rule          736, 188 1136x1    clip1
+fill    ground.2      736, 208 1136x194  r4 clip1
+stroke  rule          736, 208 1136x194  r4 w1 clip1
+text    gold          756, 224  138x16   clip1 glyphs 16 "What they remember"
+segment ink.mute     1843, 230    3x3    w2 clip1 ^
+segment ink.mute     1846, 230    3x3    r1 w2 clip1 v
+text    ink.mute      776, 258   40x20   clip1 glyphs 6 "Memory"
+text    ink.mute     1396, 258   27x20   clip1 glyphs 4 "Kind"
+text    ink.mute     1543, 258   27x20   clip1 glyphs 4 "When"
+line    rule          756, 282 1096x1    clip1
+segment ink.mute      760, 298    3x3    w2 clip1 v
+segment ink.mute      763, 298    3x3    r1 w2 clip1 ^
+text    ink.hi        776, 290  608x20   clip1 glyphs 71 "The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry."
+fill    rot.fill     1788, 286   64x28   r2 clip1
+text    ink.hi       1800, 290   40x20   clip1 glyphs 6 "Delete"
+fill    ground.well  1724, 286   51x28   r2 clip1
+stroke  gold.hi      1724, 286   51x28   r2 w1 clip1
+text    gold.hi      1736, 290   27x20   clip1 glyphs 4 "Edit"
+text    ink.body     1396, 290   34x20   clip1 glyphs 5 "Event"
+text    ink.body     1543, 290   74x20   clip1 glyphs 10 "Last autumn"
+line    rule          756, 318 1096x1    clip1
+segment ink.mute      760, 334    3x3    w2 clip1 v
+segment ink.mute      763, 334    3x3    r1 w2 clip1 ^
+text    ink.hi        776, 326  405x20   clip1 glyphs 48 "Orla leaves the west shutter a hand open when the fog is in."
+fill    rot.fill     1788, 322   64x28   r2 clip1
+text    ink.hi       1800, 326   40x20   clip1 glyphs 6 "Delete"
+stroke  edge         1724, 322   51x28   r2 w1 clip1
+text    ink.hi       1736, 326   27x20   clip1 glyphs 4 "Edit"
+text    ink.body     1396, 326   34x20   clip1 glyphs 5 "Habit"
+text    ink.body     1543, 326   74x20   clip1 glyphs 10 "This winter"
+line    rule          756, 354 1096x1    clip1
+segment ink.mute      760, 370    3x3    w2 clip1 v
+segment ink.mute      763, 370    3x3    r1 w2 clip1 ^
+text    ink.hi        776, 362  358x20   clip1 glyphs 43 "She keeps salt and rope for anyone who comes in late."
+fill    rot.fill     1788, 358   64x28   r2 clip1
+text    ink.hi       1800, 362   40x20   clip1 glyphs 6 "Delete"
+stroke  edge         1724, 358   51x28   r2 w1 clip1
+text    ink.hi       1736, 362   27x20   clip1 glyphs 4 "Edit"
+text    ink.body     1396, 362   54x20   clip1 glyphs 8 "Kindness"
+text    ink.body     1543, 362   74x20   clip1 glyphs 10 "This winter"
+fill    ground.2      736, 418 1136x130  r4 clip1
+stroke  rule          736, 418 1136x130  r4 w1 clip1
+text    gold          756, 434   54x16   clip1 glyphs 7 "Related"
+line    rule          756, 458  536x1    clip1
+text    ink.hi        768, 466   52x22   clip1 glyphs 7 "Keepers"
+text    ink.mute      768, 488  425x20   clip1 glyphs 52 "Who keeps the lantern, their ward words, and the oil they burn."
+segment gold         1266, 477   11x0    w2 clip1 v
+segment gold         1274, 473    4x4    w2 clip1 v
+segment gold         1274, 477    4x4    r1 w2 clip1 ^
+line    rule         1316, 458  536x1    clip1
+text    ink.hi       1328, 466   60x22   clip1 glyphs 7 "The year"
+text    ink.mute     1328, 488  486x20   clip1 glyphs 58 "The keepers' year in 3D: who they met, where, and what happened, in the "
+text    ink.mute     1328, 508   94x20   clip1 glyphs 12 "order it came."
+segment gold         1826, 477   11x0    w2 clip1 v
+segment gold         1834, 473    4x4    w2 clip1 v
+segment gold         1834, 477    4x4    r1 w2 clip1 ^
+line    rule          240,1044 1680x1   
+fill    ground.well   272,1051   47x22   r2
+stroke  edge          272,1051   47x22   r2 w1
+text    ink.body      278,1052   35x20   glyphs 5 "Enter"
+text    ink.faint     325,1052   14x20   glyphs 2 "OK"
+fill    ground.well   358,1051   33x22   r2
+stroke  edge          358,1051   33x22   r2 w1
+text    ink.body      364,1052   21x20   glyphs 3 "Esc"
+text    ink.faint     398,1052   40x20   glyphs 6 "Cancel"
+fill    ground.well   458,1051   54x22   r2
+stroke  edge          458,1051   54x22   r2 w1
+text    ink.body      464,1052   42x20   glyphs 6 "Ctrl+V"
+text    ink.faint     518,1052   34x20   glyphs 5 "Paste"
+stroke  gold.hi      1722, 284   55x32   r4 w2 clip1
+fill    scrim           0,   0 1920x1080 a160
+fill    ground.2      740, 396  680x288  r4
+stroke  edge          740, 396  680x288  r4 w1
+text    ink.hi        768, 424   46x28   glyphs 4 "Edit"
+text    ink.body      768, 468  135x22   glyphs 16 "What they remember"
+fill    ground.well   768, 496  624x64   r2
+stroke  gold          768, 496  624x64   r2 w1
+text    ink.body      778, 506  600x22   glyphs 62 "The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she "
+text    ink.body      778, 528   75x22   glyphs 9 "was sorry."
+fill    gold.hi       853, 528    2x22  
+fill    gold         1296, 580   96x36   r2
+text    on.gold      1337, 587   15x22   glyphs 2 "OK"
+stroke  edge         1188, 580   96x36   r2 w1
+text    ink.hi       1214, 587   45x22   glyphs 6 "Cancel"
+fill    ground.well   768, 633   47x22   r2
+stroke  edge          768, 633   47x22   r2 w1
+text    ink.body      774, 634   35x20   glyphs 5 "Enter"
+text    ink.faint     821, 634   14x20   glyphs 2 "OK"
+fill    ground.well   854, 633   33x22   r2
+stroke  edge          854, 633   33x22   r2 w1
+text    ink.body      860, 634   21x20   glyphs 3 "Esc"
+text    ink.faint     894, 634   40x20   glyphs 6 "Cancel"
+fill    ground.well   954, 633   54x22   r2
+stroke  edge          954, 633   54x22   r2 w1
+text    ink.body      960, 634   42x20   glyphs 6 "Ctrl+V"
+text    ink.faint    1014, 634   34x20   glyphs 5 "Paste"

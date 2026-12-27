@@ -743,7 +743,7 @@ class PageView {
   static std::string secret_id(const protocol::PageBlock& block, const protocol::Json& row, std::size_t r);
 
   enum class EditKind : std::uint8_t { none, setting, form_field, row_secret, search, editor_text, editor_notes,
-                                       filter_search, choice };
+                                       filter_search, choice, words };
   struct Edit {
     EditKind kind = EditKind::none;
     std::string id;                              // a setting's key, a form field's or a row secret's focus id
@@ -1139,7 +1139,7 @@ class PageView {
   // Whether the confirmation asked for counts a press now.
   bool armed() const noexcept { return confirm_armed_at_ == 0 || now_ms_ >= confirm_armed_at_; }
 
-  enum class CaptureKind : std::uint8_t { none, key, chord, choice };
+  enum class CaptureKind : std::uint8_t { none, key, chord, choice, words };
   enum class CaptureStage : std::uint8_t { waiting, sent, asking };
   struct Capture {
     CaptureKind kind = CaptureKind::none;
@@ -1162,6 +1162,11 @@ class PageView {
     std::string sender;             // the button that opened it, which its command's answer belongs to (D501)
     float scroll = 0;
     bool follow = true;             // keep the chosen one in sight, until the wheel or the bar has scrolled
+    // A row's words' (D511): the field's label, its most bytes and whether it wraps; in_use holds them as they were and
+    // query what is typed.
+    std::string label;
+    std::size_t max = 0;
+    bool prose = false;
   };
   Capture capture_;
   // What is moved on the screen (D506): its two numbers, each as it was, as it is now and as last sent.
@@ -1204,6 +1209,9 @@ class PageView {
   std::vector<Pick> found_choices(const std::vector<Pick>& all) const;  // those its search finds
   void open_choice(const std::string& command, const std::string& topic, std::string in_use, std::string title,
                    std::string key_field, protocol::Json key_value);
+  void open_words(const protocol::RowAction& a, const protocol::Json& row, std::string title, protocol::Json key_value);
+  void type_words();             // its field has the keys, what was typed in it
+  Action take_words();
   void close_capture();
   void search_choices();         // its search field takes what is typed, where the list is long enough to have one
   void move_pick(int by);

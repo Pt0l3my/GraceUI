@@ -28,6 +28,12 @@ def demo():
     return space_pages, description, copy.deepcopy(build.fixtures_of("demo"))
 
 
+def recalled(sp):
+    """The Edit of the folk's What they remember table, whose words are changed in a window (D511)."""
+    tab = next(t for t in page(sp, "demo.folk")["tabs"] if t["id"] == "recalled")
+    return tab["sections"][0]["blocks"][0]["row_actions"][0]
+
+
 def page(space_pages, pid):
     return next(p for p in space_pages["pages"] if p["id"] == pid)
 
@@ -1294,7 +1300,8 @@ class MinorFloor(unittest.TestCase):
         sp["minor"] = 39
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
-        del sp["finds"]                                                  # and the newest (D508)
+        del sp["finds"]                                                  # and newer (D508)
+        del recalled(sp)["words"]                                        # and the newest (D511)
         found = self.found(sp, desc, fx)
         self.assertEqual(len(found), 2, found)  # each new field named once
         self.assertTrue(all("1.40" in f for f in found) and "key" in found[0] and "several" in found[1], found)
@@ -1363,6 +1370,22 @@ class MinorFloor(unittest.TestCase):
         sp["minor"] = 41
         self.assertTrue(any("place arrived in protocol 1.42" in f for f in self.found(sp, desc, fx)))
 
+    def test_a_row_whose_words_are_changed(self):  # D511
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        for wrong in ({"confirm": "Really?"}, {"tone": "destructive", "confirm": "Really?"}, {"key": "value"},
+                      {"capture": "key"}, {"choices_from": "lantern.glasses"}):
+            sp, desc, fx = demo()
+            recalled(sp).update(wrong)
+            self.assertTrue(any("D511" in f for f in failures(sp, desc, fx)), wrong)
+        for wrong in ({"max": 0}, {"max": 1001}, {"label": ""}):
+            sp, desc, fx = demo()
+            recalled(sp)["words"].update(wrong)
+            self.assertTrue(any("D511" in f for f in failures(sp, desc, fx)), wrong)
+        sp, desc, fx = demo()
+        sp["minor"] = 43
+        self.assertTrue(any("words arrived in protocol 1.44" in f for f in self.found(sp, desc, fx)))
+
     def test_what_the_search_finds(self):  # D508
         def fails(sp, desc, fx):
             return [f for f in failures(sp, desc, fx) if "D508" in f]
@@ -1406,7 +1429,8 @@ class MinorFloor(unittest.TestCase):
         del sp["download_commands"]
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
-        del sp["finds"]                                                  # and the newest (D508)
+        del sp["finds"]                                                  # and newer (D508)
+        del recalled(sp)["words"]                                        # and the newest (D511)
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
@@ -1434,6 +1458,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.folk].tabs[recalled].sections[recalled].blocks[1].row_actions[change].words: words arrived in "
+            "protocol 1.44, after this page data's minor 23; build with --minor 44 or more, or leave it out, so that an "
+            "older GraceUI refuses the pages rather than lose it (D331, D264)",
             "demo: finds: finds arrived in protocol 1.43, after this page data's minor 23; build with --minor 43 or more, "
             "or leave it out, so that an older GraceUI refuses the pages rather than lose it (D331, D264)",
             "demo: pages[demo.watch].sections[dial].actions[move_dial].place: place arrived in protocol 1.42, after this "

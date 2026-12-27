@@ -15,7 +15,7 @@ settings_schema = 1
 commands = ["settings.set", "settings.reset", "lantern.trim", "lantern.glass", "lantern.clear_log", "keepers.dismiss",
             "keepers.ward", "keepers.hire", "keepers.dismiss_all", "oil.order", "note.check", "note.save", "note.reset", "note.restore",
             "note.draft", "keepers.import", "report.part", "report.save", "bell.hush", "lightings.page", "setup.step",
-            "setup.restart", "isle.seen", "keepers.roster"]
+            "setup.restart", "isle.seen", "keepers.roster", "recall.edit", "recall.forget"]
 slow_commands = ["oil.order", "note.draft", "keepers.roster"]  # the harbour store's oil, a drafted note, a file made: within 90 s (D216)
 file_commands = ["keepers.import"]  # a roster file, by the upload route from this PC alone (D226)
 download_commands = ["keepers.roster"]  # the roster as a file, saved by the browser on this PC alone (D464)
@@ -130,6 +130,17 @@ id = "lantern.met"  # how one of the folk was in a season: a member per season a
 shape = "state"
 family = true
 of = "both"
+
+[[topic]]
+id = "lantern.recalled"  # what one of the folk remembers, a row each, whatever the season (D511)
+shape = "state"
+family = true
+of = "row"
+
+[[topic]]
+id = "lantern.recall"  # one memory whole, a member per row of the What they remember table (D400, D511)
+shape = "state"
+family = true
 
 [[topic]]
 id = "lantern.lighting"  # one lighting, a member per row of the Lightings list (D254)
@@ -833,7 +844,7 @@ increment = "0.2"
 scoped = true  # the season in view (D254): who was met in it, and how they were
 related = ["demo.keepers", "demo.year"]
 help.purpose = "Read about the people the keepers met, and keep your own notes on them."
-help.steps = ["Choose a season in the top bar; a past one is read only.", "Choose someone in the list, and read how they were that season and what was said.", "Write your notes on them on the Your notes tab: they are the same in every season."]
+help.steps = ["Choose a season in the top bar; a past one is read only.", "Choose someone in the list, and read how they were that season and what was said.", "On the What they remember tab, press a memory to read it whole, or change or delete it with its buttons.", "Write your notes on them on the Your notes tab: they are the same in every season."]
 master = { topic = "lantern.folk", key = "id", detail = "lantern.met", label = "Folk", empty = "Nobody was met this season.", none = "Choose someone to read about them.", unscoped = "lantern.folk_all" }
 
 [[page.tabs]]
@@ -847,6 +858,12 @@ id = "said"
 name = "What was said"
 sections = [{ id = "said", title = "What was said", blocks = [{ kind = "component", component = "transcript", topic = "lantern.met", props = { field = "talk" } }] }]
 shown_with = { topic = "lantern.met", field = "talk" }
+
+[[page.tabs]]
+id = "recalled"
+name = "What they remember"
+sections = [{ id = "recalled", title = "What they remember", blocks = [{ kind = "component", component = "table", topic = "lantern.recalled", props = { empty = "They remember nothing of the lamp yet." }, row_actions = [{ id = "change", label = "Edit", command = "recall.edit", key = "id", tone = "secondary", words = { member = "text", label = "What they remember", max = 400, prose = true } }, { id = "forget", label = "Delete", command = "recall.forget", key = "id", tone = "destructive", confirm = "They forget it for good." }], row_detail = { family = "lantern.recall", key = "id" } }] }]
+shown_with = { topic = "lantern.recalled" }
 
 [[page.tabs]]
 id = "notes"

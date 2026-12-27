@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 43;
-inline constexpr std::string_view kProtocolVersion = "1.43";
+inline constexpr std::uint32_t kProtocolMinor = 44;
+inline constexpr std::string_view kProtocolVersion = "1.44";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -410,6 +410,17 @@ struct PageAction {
 bool decode(const Json& in, PageAction& out, const std::string& path, DecodeError& e);
 Json encode(const PageAction& in);
 
+// The words a row's action asks for first (1.44, D511), in a window with one field: the row's member that holds them as they are, which no column need draw, the field's label, its most bytes, and whether it wraps over several lines (one paragraph).
+struct RowWords {
+  std::string member{};
+  std::string label{};
+  std::uint32_t max_{};
+  std::optional<bool> prose{};
+  bool operator==(const RowWords&) const = default;
+};
+bool decode(const Json& in, RowWords& out, const std::string& path, DecodeError& e);
+Json encode(const RowWords& in);
+
 // A button on each row of a table (D192): its command gets the row's key, a destructive one only after its confirmation; one that captures (D209) first takes a key or a pad chord from the player, sent as `value`, and a `confirm_required` answer with words is asked and sent again with `confirm`.
 struct RowAction {
   std::string id{};
@@ -422,6 +433,7 @@ struct RowAction {
   std::optional<std::uint32_t> confirm_after_ms{};
   std::optional<std::string> choices_from{};
   std::optional<std::string> chosen{};
+  std::optional<RowWords> words{};
   bool operator==(const RowAction&) const = default;
 };
 bool decode(const Json& in, RowAction& out, const std::string& path, DecodeError& e);

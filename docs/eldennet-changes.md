@@ -3920,3 +3920,20 @@ For the owner's wish of 2026-12-27 on Journey. Protocol and ABI stay as 0.2.188 
   the browser a graph's and a map's things were lit and opened some way from the pointer.
 - **Yours, if you wish:** a page's help that says how a graph is moved may name the wheel: "Drag the graph to turn it, with
   the mouse wheel held to move it any way, and roll the wheel to zoom."
+
+## 226. A character's memories one by one: read, changed, deleted (2026-12-27, D511; 0.2.190, protocol 1.44)
+
+For the owner's wish of 2026-12-27 and your K1242. The ABI stays as it is.
+
+- **The page** keeps its characters as the master list. The detail has one table on a family `of = "row"`, a row for each
+  memory: `props = { empty = "..." }`, short columns (what it says, its kind, when, how long it stays), and the whole text
+  in a member of the row that no column needs to draw.
+- **View** is the row itself: `row_detail = { family = "memory", key = "id" }`. A press anywhere on its line opens the
+  member `memory/<id>`, `{title, blocks}`, under it, watched only while it is open. Nothing refused this beside a master
+  list; it is tested there now. The key comes from the table's row alone, so an id is unique across the characters.
+- **Edit**: `{ id = "edit", label = "Edit", command = "memory.edit", key = "id", tone = "secondary", words = { member = "text", label = "What they remember", max = 400, prose = true } }`.
+  You get `{"id": "...", "value": "..."}`: one paragraph, never empty, never the text as it was. `max` is in bytes. Refuse
+  with your words and the window stays with what was typed; ask first with `confirm_required` and the same comes again with
+  `"confirm": true`. Built with `--minor 44` or without it.
+- **Delete** is your destructive row action, as you have it: its id alone, with `"confirm": true`.
+- **After either**, publish the table's member again; an open row's document too, if its text changed.

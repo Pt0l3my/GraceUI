@@ -12811,6 +12811,138 @@ void run_find(const std::wstring& dll) {
   frames(game, 5);
 }
 
+// ---- A list page's table (protocol 1.44, D400, D511): a row's document opened under it and watched while it is open; its
+// words changed in a window, typed with the window's own characters, refused once by the mod with its words, then taken;
+// Escape leaving them as they were; and a row deleted at its second press.
+void run_words(const std::wstring& dll) {
+  using grace::protocol::Json;
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  check(table->register_pages(mod, &desc) == GRACEUI_OK, "words: register", "the demo space for the game's view");
+  publish_state(table, mod, "lantern.folk_all", 1,
+                R"({"columns":[{"id":"name","label":"Name"}],"rows":[{"id":"ivo","name":"Ivo Farrow"}]})");
+  const auto memories = [&](int rev, const std::string& first) {
+    Json rows = Json::array({Json{{"id", "ivo-3"}, {"text", first}, {"kind", "Event"}},
+                             Json{{"id", "ivo-2"}, {"text", "The west shutter stands a hand open in fog."}, {"kind", "Habit"}}});
+    publish_state(table, mod, "lantern.recalled/ivo", static_cast<std::uint64_t>(rev),
+                  Json{{"columns", Json::array({Json{{"id", "text"}, {"label", "Memory"}}, Json{{"id", "kind"}, {"label", "Kind"}}})},
+                       {"rows", rows}}
+                      .dump());
+  };
+  memories(1, "The lamp was dark for an hour.");
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  for (int i = 0; i < 20 && std::strcmp(grace.menu().page, "demo.folk") != 0; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu_after(game, grace, grace.menu().lists);
+  }
+  const bool on_page = std::strcmp(grace.menu().page, "demo.folk") == 0;
+  const bool listed = until_shows(game, grace, "The lamp was dark for an hour.");
+  const auto tab_to = [&](const char* name) {
+    for (int i = 0; i < 24 && std::strcmp(grace.menu().focused, name) != 0; ++i) {
+      press(window, VK_TAB, 0x0F);
+      menu_after(game, grace, grace.menu().lists);
+    }
+    return std::strcmp(grace.menu().focused, name) == 0;
+  };
+  // Whole, under its row.
+  const bool on_row = tab_to("drawer:lantern.recalled/ivo-3");
+  press(window, VK_RETURN, 0x1C);
+  const bool watched = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.recall/ivo-3");
+  publish_state(table, mod, "lantern.recall/ivo-3", 1,
+                R"({"title":"The dark hour","blocks":[{"paragraph":"The lamp was dark for an hour, and Orla rowed out."},{"list":["Stays: for good"]}]})");
+  const bool whole = until_shows(game, grace, "Stays: for good");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-read-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool let_go = heard(game, table, mod, GRACEUI_EVENT_UNWATCHED, "lantern.recall/ivo-3");
+  check(on_page && listed && on_row && watched && whole && let_go, "words: a row of a list page's table read under itself",
+        "on %s; the rows %s; focus on its mark %s; its document asked for %s, drawn %s, let go as it closed %s",
+        grace.menu().page, listed ? "drawn" : "NOT DRAWN", on_row ? "yes" : "NO", watched ? "yes" : "NO",
+        whole ? "yes" : "NO", let_go ? "yes" : "NO");
+
+  // Changed: refused once, then taken. What the mod is sent, between frames.
+  std::vector<Json> sent;
+  bool refuse = true;
+  const auto serve = [&](int ms) {
+    const DWORD from = GetTickCount();
+    do {
+      for (SpaceEvent event = poll_space(table, mod); event.status == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE;
+           event = poll_space(table, mod)) {
+        if (event.kind != GRACEUI_EVENT_COMMAND) {
+          continue;
+        }
+        sent.push_back(Json::parse(event.frame, nullptr, false));
+        const std::string answer =
+            refuse ? std::string(R"({"v":1,"t":"result","space":"demo","id":0,"ok":false,"error":"not_now","detail":"That memory is being written."})")
+                   : std::string(R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})");
+        table->answer(mod, event.reply, answer.data(), answer.size());
+      }
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(10);
+    } while (GetTickCount() - from < static_cast<DWORD>(ms));
+  };
+  const auto until = [&](const char* text, bool gone = false) {
+    for (int i = 0; i < 60 && menu_says(grace, text) == gone; ++i) {
+      serve(30);
+    }
+    return menu_says(grace, text) != gone;
+  };
+  const bool on_edit = tab_to("row:lantern.recalled/ivo-3/change");
+  press(window, VK_RETURN, 0x1C);
+  const bool open = until("What they remember") && until("Enter  OK    Esc  Cancel    Ctrl+V  Paste");
+  post_text(window, L" Twice.");
+  const bool typed = until("The lamp was dark for an hour. Twice.");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool refused = until("That memory is being written.") && menu_says(grace, "The lamp was dark for an hour. Twice.");
+  refuse = false;
+  press(window, VK_RETURN, 0x1C);
+  const bool closed = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste", true);
+  const Json wanted{{"id", "ivo-3"}, {"value", "The lamp was dark for an hour. Twice."}};
+  const bool right = sent.size() == 2 && sent[0].value("name", "") == "recall.edit" && sent[0]["args"] == wanted &&
+                     sent[1]["args"] == wanted;
+  memories(2, "The lamp was dark for an hour. Twice.");
+  const bool shown = until("The lamp was dark for an hour. Twice.");
+  check(on_edit && open && typed && refused && closed && right && shown, "words: a row's words changed in a window",
+        "its button %s; the window %s; typed after what stood there %s; refused, with the mod's words and what was typed "
+        "%s; taken, the window gone %s; sent %zu times, its id and the whole text %s; the row's new words %s",
+        on_edit ? "reached" : "NOT REACHED", open ? "open" : "NOT OPEN", typed ? "yes" : "NO", refused ? "yes" : "NO",
+        closed ? "yes" : "NO", sent.size(), right ? "yes" : "NO", shown ? "drawn" : "NOT DRAWN");
+
+  // Escape leaves them; a row deleted at its second press, and that one alone.
+  sent.clear();
+  press(window, VK_RETURN, 0x1C);
+  const bool again = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste");
+  post_text(window, L" Never sent.");
+  until("Never sent.");
+  press(window, VK_ESCAPE, kScanEscape);
+  const bool left = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste", true) && sent.empty() && grace.menu().open != 0;
+  const bool on_delete = tab_to("row:lantern.recalled/ivo-2/forget");
+  press(window, VK_RETURN, 0x1C);
+  serve(300);
+  const bool asks = sent.empty() && menu_says(grace, "They forget it for good.");
+  press(window, VK_RETURN, 0x1C);
+  serve(300);
+  const bool deleted = sent.size() == 1 && sent[0].value("name", "") == "recall.forget" &&
+                       sent[0]["args"] == Json({{"id", "ivo-2"}, {"confirm", true}});
+  check(again && left && on_delete && asks && deleted, "words: left with Escape, and a row deleted at its second press",
+        "Escape sent nothing and left the menu open %s; Delete %s; asked first %s; its id alone sent %s",
+        left ? "yes" : "NO", on_delete ? "reached" : "NOT REACHED", asks ? "yes" : "NO", deleted ? "yes" : "NO");
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+}
+
 // ---- Two numbers moved on the screen (protocol 1.42, D506): the menu out of the way with nothing over the game but a
 // card, an arrow tapped and held, its changes one at a time as the mod answers them, Enter back to the page, Escape
 // putting back, and the menu's close keeping what was moved. Windowed: the menu's own frame gone meanwhile, and there again.
@@ -19171,6 +19303,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"find") {
     std::printf("-- scenario: a space's own things in the search (D508)\n");
     run_find(dll);
+  } else if (scenario == L"words") {
+    std::printf("-- scenario: a list page's rows read, changed in a window and deleted (D400, D511)\n");
+    run_words(dll);
   } else if (scenario == L"slow") {
     std::printf("-- scenario: a slow command in game (G38, D216)\n");
     run_slow(dll);
@@ -19396,7 +19531,7 @@ int wmain(int argc, wchar_t** argv) {
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
-            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"editor", L"spike", L"spike-after",
+            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

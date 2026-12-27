@@ -8070,6 +8070,202 @@ TEST_CASE("an action that moves what is not shown takes no press and says why, a
   CHECK_FALSE(changed([](PageAction& a) { a.confirm = "Really?"; }));
 }
 
+// The owner, 2026-12-27: "all the separate memories for the NPC should be listed and each should be able to view, edit,
+// delete."
+TEST_CASE("a list page's table: a row read whole under itself, its words changed in a window, a row deleted (D400, D511)") {
+  PageView view = loaded("demo", "demo.folk");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  const auto on_tab = [&] {
+    for (int i = 0; i < 6 && view.bounds_of("row:lantern.recalled/ivo-3/change").row.w == 0; ++i) {
+      press(view, Key::next_tab);
+      laid_out(view);
+    }
+    return view.bounds_of("row:lantern.recalled/ivo-3/change").row.w > 0;
+  };
+  laid_out(view);
+  REQUIRE(on_tab());
+  const auto watched = [&](std::string_view topic) {
+    const std::vector<std::string> topics = view.component_topics();
+    return std::find(topics.begin(), topics.end(), topic) != topics.end();
+  };
+  CHECK(watched("lantern.recalled/ivo"));
+  CHECK_FALSE(watched("lantern.recall/ivo-3"));
+
+  // View: a press on a row's line opens its document under it, beside the list, and is watched while it is open.
+  const std::string words = "The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.";
+  REQUIRE(tab_to(view, "drawer:lantern.recalled/ivo-3"));
+  press(view, Key::activate);
+  std::string drawn = laid_out(view);
+  CHECK(watched("lantern.recall/ivo-3"));
+  CHECK(shows(drawn, "Loading\u2026"));
+  view.set_topic("lantern.recall/ivo-3", demo_topics().at("lantern.recall/ivo-3"));  // its mod's answer, as it is watched
+  drawn = laid_out(view);
+  CHECK(drawn.find("Stays: for good") != std::string::npos);
+  CHECK(drawn.find("rowed out to say she was sorry.") != std::string::npos);  // whole: its line has room for its start
+  golden("folk-recalled-1920x1080.txt", drawn);
+  press(view, Key::activate);
+  laid_out(view);
+  CHECK_FALSE(watched("lantern.recall/ivo-3"));
+
+  // Edit: the window has the words as they are; the title says no more, for they name the row.
+  const std::string edit_button = "row:lantern.recalled/ivo-3/change";
+  const auto answered = [&](bool ok, bool asks, std::string_view said) {  // as the host tells the window and the button
+    view.capture_answered(ok, asks, said);
+    view.answered(edit_button, ok ? PageView::Answer::taken : PageView::Answer::refused);
+  };
+  const auto open = [&] {
+    REQUIRE(tab_to(view, edit_button));
+    CHECK(press(view, Key::activate).kind == Action::Kind::none);
+    REQUIRE(view.capture_open());
+    REQUIRE(view.editing());
+    return laid_out(view);
+  };
+  drawn = open();
+  CHECK_FALSE(view.awaiting_key());
+  CHECK(shows(drawn, "Edit"));
+  CHECK(shows(drawn, "What they remember"));
+  golden("folk-rewording-1920x1080.txt", drawn);
+  for (const auto& [name, bounds] : view.all_bounds()) {
+    CAPTURE(name);
+    CHECK((name == "words-field" || name == "pick-ok" || name == "pick-cancel"));  // nothing of the page under it
+    CHECK(bounds.row.h >= 32);
+  }
+  // As it was: OK closes and sends nothing.
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+  // Typed on: sent with the row's key; the window waits, and closes as it is taken.
+  open();
+  type(view, " Twice.");
+  Action sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.name == "recall.edit");
+  CHECK(sent.command.args == Json{{"id", "ivo-3"}, {"value", words + " Twice."}});
+  CHECK(view.capture_open());
+  CHECK_FALSE(view.editing());  // nothing is typed into what is on its way
+  CHECK(view.typed(U'x').kind == Action::Kind::none);
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  // Refused: the window stays with what was typed, the space's words under it, until the next key.
+  answered(false, false, "That memory is being written just now.");
+  REQUIRE(view.capture_open());
+  CHECK(view.editing());
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "That memory is being written just now."));
+  CHECK(drawn.find("Twice.") != std::string::npos);
+  type(view, "!");
+  CHECK_FALSE(shows(laid_out(view), "That memory is being written just now."));
+  view.edit(EditInput{EditKey::backspace});
+  sent = view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row));
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == words + " Twice.");
+  answered(true, false, "");
+  CHECK_FALSE(view.capture_open());
+
+  // Empty, or blanks alone: OK waits. Escape and Cancel change nothing. Line breaks are spaces.
+  open();
+  view.edit(EditInput{EditKey::select_all});
+  view.pasted("  \n ");
+  laid_out(view);
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK(view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row)).kind == Action::Kind::none);
+  CHECK(view.capture_open());
+  view.pasted("One line\nand\r\nanother ");
+  sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == "One line and another");
+  // The space asks first: its question, then the same again with its yes.
+  answered(false, true, "Orla told them that herself. Change it?");
+  CHECK(shows(laid_out(view), "Yes"));
+  sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json{{"id", "ivo-3"}, {"value", "One line and another"}, {"confirm", true}});
+  answered(true, false, "");
+  open();
+  type(view, "never sent");
+  CHECK(view.edit(EditInput{EditKey::escape}).kind == Action::Kind::none);
+  CHECK_FALSE(view.capture_open());
+  open();
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-cancel").row));
+  CHECK_FALSE(view.capture_open());
+  // No more than the space takes, by its bytes.
+  open();
+  view.edit(EditInput{EditKey::select_all});
+  view.pasted(std::string(900, 'n'));
+  sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"].get<std::string>().size() == 400);
+  answered(true, false, "");
+
+  // On a pad: A opens it and its field, which Steam's keyboard types into; A is OK there, B closes.
+  REQUIRE(tab_to(view, edit_button));
+  view.input(Input{Key::activate, false, true});
+  REQUIRE(view.editing());
+  laid_out(view);
+  type(view, " So.");
+  view.input(Input{Key::left, false, true});
+  sent = view.input(Input{Key::activate, false, true});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == words + " So.");
+  answered(true, false, "");
+  view.input(Input{Key::activate, false, true});
+  REQUIRE(view.capture_open());
+  view.input(Input{Key::back, false, true});
+  CHECK_FALSE(view.capture_open());
+  // The menu closed, or the page left: it is not there at the next open.
+  open();
+  view.cancel_confirmation();
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+  laid_out(view);
+  open();
+  REQUIRE(view.open("demo.log"));
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+
+  // Delete asks first, as ever, and only that row's id goes.
+  REQUIRE(view.open("demo.folk"));
+  laid_out(view);
+  REQUIRE(on_tab());
+  REQUIRE(tab_to(view, "row:lantern.recalled/ivo-2/forget"));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json{{"id", "ivo-2"}, {"confirm", true}});
+}
+
+TEST_CASE("a row's words at the load: a member, a label, 1 to 1000 bytes, and nothing asked beside them (D511)") {
+  const auto loads = [](const auto& change) {
+    auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+    for (grace::protocol::Page& p : pages.pages) {
+      if (p.id == "demo.folk") {
+        for (grace::protocol::PageTab& tab : *p.tabs) {
+          if (tab.id == "recalled") {
+            change((*tab.sections[0].blocks[0].row_actions)[0]);
+          }
+        }
+      }
+    }
+    PageView v;
+    std::string why;
+    const bool ok = v.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why);
+    CHECK((ok || why.find("D511") != std::string::npos || why.find("D502") != std::string::npos));
+    return ok;
+  };
+  using grace::protocol::RowAction;
+  CHECK(loads([](RowAction&) {}));
+  CHECK(loads([](RowAction& a) { a.words->max_ = 1000; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.words->max_ = 1001; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.words->max_ = 0; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.words->label.clear(); }));
+  CHECK_FALSE(loads([](RowAction& a) { a.confirm = "Really?"; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.key = "value"; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.capture = grace::protocol::RowCapture::key; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.choices_from = "lantern.glasses"; }));
+}
+
 TEST_CASE("the window to choose from with the keys and a pad, long and short, empty, and as its topic changes (D502)") {
   PageView view = loaded("demo", "demo.lamps");
   with_fixture_topics(view, "demo");
@@ -9844,6 +10040,9 @@ std::map<std::string, Json> folk_topics() {
   for (const auto& [topic, body] : all.items()) {
     out.emplace(topic, body);
   }
+  for (const char* id : {"ivo", "mabel", "sib", "wren"}) {
+    out[std::string("lantern.recalled/") + id] = Json::object();  // nobody remembers a thing: no tab for it (D511)
+  }
   return out;
 }
 
@@ -10043,6 +10242,9 @@ TEST_CASE("the tabs of a newly chosen row stay as they were while its members ar
   std::int64_t now = 500000;
   view.tick(now);
   const auto give = [&](const char* topic) { view.set_topic(topic, held.at(topic)); };
+  for (const char* topic : {"lantern.recalled/ivo", "lantern.recalled/mabel", "lantern.recalled/wren"}) {
+    give(topic);  // known by now, and empty
+  }
   give("lantern.seasons");
   give("lantern.folk/winter");
   CHECK(view.chosen() == "ivo");

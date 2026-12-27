@@ -1633,6 +1633,18 @@ def lint_choice(where, action, topics, families, master, failures, row=False):
         if action["tone"] == "destructive" or any(k in action for k in ("confirm", "capture", "state", "opens")):
             failures.append(f"{where}: with choices_from it asks nothing else: not destructive, and no confirm, capture, "
                             "state or opens (D502)")
+    words = action.get("words")
+    if words is not None:
+        # The player changes one of the row's texts first (1.44, D511), in a window with one field whose OK is its second
+        # press.
+        if action["tone"] == "destructive" or action.get("key") == "value" or \
+                any(k in action for k in ("confirm", "capture", "choices_from")):
+            failures.append(f"{where}: with words it asks nothing else: not destructive, and no confirm, capture or "
+                            "choices_from, and its key is not value (D511)")
+        if not 1 <= words["max"] <= 1000:
+            failures.append(f"{where}: its words take 1 to 1000 bytes (D511)")
+        if not words["label"]:
+            failures.append(f"{where}: its words' field has a label (D511)")
     chosen = action.get("chosen")
     if chosen is not None:
         if source is None:

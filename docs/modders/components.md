@@ -71,6 +71,8 @@ On the block:
   [Actions](pages.md#actions)).
   - A destructive one asks first.
   - One with `capture` takes a key or a pad chord from the player first (1.2, 1.4).
+  - One with `words` has the player change one of the row's texts first, in a window with one field (1.44;
+    [Actions](pages.md#actions)).
 - `row_secret`: a write-only secret per row (1.2). Its `column` holds the status the space publishes: "set", empty
   (Missing), or "none" for a row that needs none. Its `command` sets it, sent with the row's `key` and the value,
   which no view keeps; an empty value clears it.
@@ -79,8 +81,9 @@ On the block:
   document (`{title, blocks}`, below) across the card; its title is not drawn, for the row says it. The member is
   watched only while its row is open, one row at a time, so publish it when it is watched and not before; closed and
   opened again, it is asked for anew. While it is read its row's line stays under the labels and closes it. Such a
-  table's rows are a line each, 36 px: put what tells them apart first, keep every value short, and give the page
-  no master list. Columns with no room go into the opened row, on one line above the document. For a long list with a
+  table's rows are a line each, 36 px: put what tells them apart first, and keep every value short. It has the most
+  room on a page with no master list, and works beside one too: the rows are then what belongs to the row chosen in the
+  list (0.2.190, D511). Its family's key comes from the table's row alone, so it is one no other table's row has. Columns with no room go into the opened row, on one line above the document. For a long list with a
   long body behind each row (calls, letters, reports) this reads better than a master list, whose rows have room for a
   name and little more.
 - `filter_bar`: filters, a sort and a search over the rows the view holds, never sent to the space (1.11).

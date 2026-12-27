@@ -547,6 +547,7 @@ item:lantern.folk/mabel	Mabel Croft	The net loft
 item:lantern.folk/wren	Wren Tolley	The toll house	
 tab:met	How they were		selected
 tab:said	What was said		
+tab:recalled	What they remember		
 tab:notes	Your notes		
 section:met	That season		
 related:demo.keepers	Keepers		
@@ -570,8 +571,42 @@ item:lantern.folk/mabel	Mabel Croft	The net loft
 item:lantern.folk/wren	Wren Tolley	The toll house	
 tab:met	How they were		
 tab:said	What was said		selected
+tab:recalled	What they remember		
 tab:notes	Your notes		
 section:said	What was said		
+related:demo.keepers	Keepers		
+related:demo.year	The year		
+== demo demo.folk#recalled
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		selected
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
+search	Search pages, settings and people		
+top:scope	Season	This winter	
+top:quick	Quick switches		
+item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
+item:lantern.folk/mabel	Mabel Croft	The net loft	
+item:lantern.folk/wren	Wren Tolley	The toll house	
+tab:met	How they were		
+tab:said	What was said		
+tab:recalled	What they remember		selected
+tab:notes	Your notes		
+section:recalled	What they remember		
+drawer:lantern.recalled/ivo-3	Details: The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.		closed
+row:lantern.recalled/ivo-3/change	Edit: The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.		
+row:lantern.recalled/ivo-3/forget	Delete: The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.		
+drawer:lantern.recalled/ivo-2	Details: Orla leaves the west shutter a hand open when the fog is in.		closed
+row:lantern.recalled/ivo-2/change	Edit: Orla leaves the west shutter a hand open when the fog is in.		
+row:lantern.recalled/ivo-2/forget	Delete: Orla leaves the west shutter a hand open when the fog is in.		
+drawer:lantern.recalled/ivo-1	Details: She keeps salt and rope for anyone who comes in late.		closed
+row:lantern.recalled/ivo-1/change	Edit: She keeps salt and rope for anyone who comes in late.		
+row:lantern.recalled/ivo-1/forget	Delete: She keeps salt and rope for anyone who comes in late.		
 related:demo.keepers	Keepers		
 related:demo.year	The year		
 == demo demo.folk#notes
@@ -593,6 +628,7 @@ item:lantern.folk/mabel	Mabel Croft	The net loft
 item:lantern.folk/wren	Wren Tolley	The toll house	
 tab:met	How they were		
 tab:said	What was said		
+tab:recalled	What they remember		
 tab:notes	Your notes		selected
 section:folk_notes	Your notes		
 editor:folk_notes/0/save	Save		

@@ -42,6 +42,9 @@ bool numeric(SettingType type) {
 // A tri-state's three values, its third auto or inherit (D163), and their labels.
 constexpr std::size_t kNone = static_cast<std::size_t>(-1);  // no focus index: nothing the pointer can act on
 
+// The most bytes a row's words may take (D511): the window stands whole on every screen with them.
+constexpr std::uint32_t kRowWordsMax = 1000;
+
 // §3.12's least mouse target, 32 by 32 px at scale 1 (D288): a press beside a control drawn smaller, within that, reaches
 // it, and a press on what is drawn always takes what is drawn there.
 constexpr float kLeastTarget = 32;
@@ -1140,6 +1143,13 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
               "captures, nor confirms, nor is destructive, its chosen one of the row's columns (D502)";
         return false;
       }
+      if (action.words && (action.capture || action.choices_from || action.confirm || action.key == "value" ||
+                           action.tone == protocol::ActionTone::destructive || !name_ok(action.words->member) ||
+                           action.words->label.empty() || action.words->max_ == 0 || action.words->max_ > kRowWordsMax)) {
+        why = where + "row action " + action.id + " asks for words of 1 to 1000 bytes under a label, from a member of its "
+              "row, and nothing else: no capture, choices_from or confirm, and it is not destructive (D511)";
+        return false;
+      }
       ids.push_back(action.id);
     }
     if (block.row_detail) {
@@ -2029,7 +2039,8 @@ void PageView::let_edit_go() {
                          : edit_.kind == EditKind::row_secret    ? FocusKind::row_secret
                          : edit_.kind == EditKind::filter_search ? FocusKind::filter
                                                                  : FocusKind::setting;
-  if (edit_.kind == EditKind::none || edit_.kind == EditKind::search || edit_.kind == EditKind::choice) {
+  if (edit_.kind == EditKind::none || edit_.kind == EditKind::search || edit_.kind == EditKind::choice ||
+      edit_.kind == EditKind::words) {
     return;
   }
   const bool drawn = std::any_of(focus_.begin(), focus_.end(), [&](const Focus& f) {
@@ -2472,6 +2483,9 @@ void PageView::capture_answered(bool ok, bool confirm_required, std::string_view
   }
   capture_.words = words.empty() ? std::string("Not possible right now.") : std::string(words);
   capture_.stage = confirm_required ? CaptureStage::asking : CaptureStage::waiting;
+  if (capture_.kind == CaptureKind::words && !confirm_required) {
+    type_words();  // refused: what was typed is there to be mended (D511)
+  }
 }
 
 Action PageView::capture_input(const Input& in) {
@@ -2489,6 +2503,17 @@ Action PageView::capture_input(const Input& in) {
   }
   if (capture_.stage == CaptureStage::sent || capture_.kind == CaptureKind::key) {
     return {};  // a key capture's key comes through captured(), not as the menu's own keys
+  }
+  if (capture_.kind == CaptureKind::words) {
+    // A pad's buttons: A is OK, the d-pad moves the caret (§5.4). The keyboard's keys come through edit().
+    switch (in.key) {
+      case Key::activate: return in.repeat ? Action{} : take_words();
+      case Key::up: return edit(EditInput{EditKey::up});
+      case Key::down: return edit(EditInput{EditKey::down});
+      case Key::left: return edit(EditInput{EditKey::left});
+      case Key::right: return edit(EditInput{EditKey::right});
+      default: return {};
+    }
   }
   if (capture_.kind == CaptureKind::choice) {
     switch (in.key) {
@@ -2613,8 +2638,69 @@ void PageView::open_choice(const std::string& command, const std::string& topic,
   }
 }
 
+// ---- A window to change a row's words in (protocol 1.44, D511).
+
+// One paragraph, as a field holds it: a line break or another control character is a space, and none stands at an end.
+static std::string one_paragraph(std::string_view text) {
+  std::string out;
+  for (const char ch : text) {
+    const auto byte = static_cast<unsigned char>(ch);
+    const bool blank = byte < 0x20 || byte == 0x7F;
+    if (!(blank && out.ends_with(' '))) {
+      out += blank ? ' ' : ch;
+    }
+  }
+  const std::size_t first = out.find_first_not_of(' ');
+  return first == std::string::npos ? std::string() : out.substr(first, out.find_last_not_of(' ') - first + 1);
+}
+
+void PageView::open_words(const protocol::RowAction& a, const Json& row, std::string title, Json key_value) {
+  confirming_.clear();
+  capture_ = Capture{};
+  capture_.kind = CaptureKind::words;
+  capture_.command = a.command;
+  capture_.title = std::move(title);
+  capture_.key_field = a.key;
+  capture_.key_value = std::move(key_value);
+  capture_.sender = sender_name(focused());
+  capture_.in_use = one_paragraph(cell_words(row, a.words->member));
+  capture_.query = capture_.in_use;
+  capture_.label = a.words->label;
+  // A text longer than the space takes is shown whole, never cut unasked; nothing is added to it until it is short enough.
+  capture_.max = std::max<std::size_t>(a.words->max_, capture_.in_use.size());
+  capture_.prose = a.words->prose.value_or(false);
+  opened("capture");
+  type_words();
+}
+
+void PageView::type_words() {
+  start_edit(EditKind::words, "words-field", capture_.query, capture_.max, false);
+  edit_.prose = capture_.prose;
+}
+
+Action PageView::take_words() {
+  if (capture_.stage == CaptureStage::asking) {
+    capture_.stage = CaptureStage::sent;
+    capture_.words.clear();
+    return capture_command(true);
+  }
+  const std::string typed = one_paragraph(capture_.query);
+  if (capture_.stage != CaptureStage::waiting || typed.empty()) {
+    return {};
+  }
+  if (typed == capture_.in_use) {
+    close_capture();  // as it was: nothing to send
+    return {};
+  }
+  capture_.value = typed;
+  capture_.words.clear();
+  capture_.stage = CaptureStage::sent;
+  end_edit();  // nothing is typed into what is on its way
+  return capture_command(false);
+}
+
 void PageView::close_capture() {
-  if (edit_.kind == EditKind::choice) {
+  if (edit_.kind == EditKind::choice || edit_.kind == EditKind::words) {
     end_edit();
   }
   capture_ = Capture{};
@@ -2715,7 +2801,11 @@ Action PageView::pick_pointer(const Pointer& in) {
     if (name == "pick-cancel") {
       close_capture();
     } else if (name == "pick-ok") {
-      return take_pick();
+      return capture_.kind == CaptureKind::words ? take_words() : take_pick();
+    } else if (name == "words-field") {
+      if (edit_.kind == EditKind::words) {
+        caret_to(in);
+      }
     } else if (name == "pick-search") {
       if (edit_.kind == EditKind::choice) {
         caret_to(in);
@@ -2749,9 +2839,12 @@ Action PageView::row_action(const Focus& f) {
     return {};
   }
   const Json& row = (*table)["rows"][f.index];
-  if (a.capture || a.choices_from) {
+  if (a.capture || a.choices_from || a.words) {
     std::string name;
     for (const Json& column : (*table)["columns"]) {
+      if (a.words && (!name.empty() || (column.is_object() && column.contains("id") && column["id"] == a.words->member))) {
+        break;  // its first column names it, unless that is what the field holds
+      }
       const std::string words = column.is_object() && column.contains("id") && column["id"].is_string()
                                     ? cell_words(row, column["id"].get<std::string>()) : std::string();
       if (!words.empty() && !column.contains("switch") && !(column.contains("numeric") && column["numeric"] == true)) {
@@ -2764,6 +2857,10 @@ Action PageView::row_action(const Focus& f) {
     const std::string title = a.label + (name.empty() ? "" : ": " + name);
     const Json key = row.is_object() && row.contains(a.key) ? row[a.key] : Json();
     refusals_.erase(f.id);
+    if (a.words) {
+      open_words(a, row, title, key);  // its words first (D511)
+      return {};
+    }
     if (a.choices_from) {
       // One of a topic's choices first (D502), the row's own column saying which is in use.
       open_choice(a.command, *a.choices_from, a.chosen ? cell_words(row, *a.chosen) : std::string(), title, a.key, key);
@@ -3133,8 +3230,8 @@ void PageView::arrive() {
   // A page opened, by open() or by the rail, Page Up and Down, a Related link, a search hit or a shortcut: a flow's
   // step is the one its space publishes, any other page's its first tab; a header action's or a flow's refusal, and a
   // flow's press waiting for its answer, stay with the visit they belonged to.
-  if (capture_.kind == CaptureKind::choice) {
-    close_capture();  // a window over the page that was left (D502)
+  if (capture_.kind == CaptureKind::choice || capture_.kind == CaptureKind::words) {
+    close_capture();  // a window over the page that was left (D502, D511)
   }
   end_placing(true);  // and what its action was moving stays where it is (D506)
   master_scroll_ = 0;  // a list at its top, or at the row it chose last (D382)
@@ -4929,7 +5026,7 @@ Action PageView::pointer_body(const Pointer& in) {
   if (capture_open()) {
     // The page under the modal does nothing: its keys and the pad answer it (D209), and a window to choose from the
     // mouse too (D502).
-    return capture_.kind == CaptureKind::choice ? pick_pointer(in) : Action{};
+    return capture_.kind == CaptureKind::choice || capture_.kind == CaptureKind::words ? pick_pointer(in) : Action{};
   }
   switch (in.kind) {
     case Pointer::Kind::leave:
@@ -6947,6 +7044,9 @@ void PageView::edited() {
   } else if (edit_.kind == EditKind::choice) {
     capture_.query = edit_.field.text();
     choices_searched();
+  } else if (edit_.kind == EditKind::words) {
+    capture_.query = edit_.field.text();
+    capture_.words.clear();  // a refusal was about what stood there
   }
 }
 
@@ -7034,6 +7134,7 @@ Action PageView::finish_edit(bool keep, int move_on) {
     case EditKind::editor_notes:
     case EditKind::search:
     case EditKind::choice:
+    case EditKind::words:
     case EditKind::none:
       break;  // an editor's text is kept at each change (editor_store)
   }
@@ -7213,9 +7314,9 @@ Action PageView::edit(const EditInput& in) {
       }
       return {};
     case EditKey::enter:
-      if (edit_.kind == EditKind::choice) {
+      if (edit_.kind == EditKind::choice || edit_.kind == EditKind::words) {
         const std::string sender = focused();
-        Action taken = take_pick();
+        Action taken = edit_.kind == EditKind::choice ? take_pick() : take_words();
         note_running(taken, sender);
         note_asked(taken, sender);
         return taken;
@@ -7238,7 +7339,7 @@ Action PageView::edit(const EditInput& in) {
         end_edit();
         return {};
       }
-      if (edit_.kind == EditKind::choice) {
+      if (edit_.kind == EditKind::choice || edit_.kind == EditKind::words) {
         return {};  // the window has the keys until it closes
       }
       return finish_edit(true, 0);
@@ -7249,7 +7350,7 @@ Action PageView::edit(const EditInput& in) {
         end_edit();
         return {};
       }
-      if (edit_.kind == EditKind::choice) {
+      if (edit_.kind == EditKind::choice || edit_.kind == EditKind::words) {
         close_capture();
         return {};
       }
@@ -7259,7 +7360,7 @@ Action PageView::edit(const EditInput& in) {
 }
 
 Action PageView::typed(char32_t code_point) {
-  if (place_.open || (capture_open() && edit_.kind != EditKind::choice) || sheet_open_) {
+  if (place_.open || (capture_open() && edit_.kind != EditKind::choice && edit_.kind != EditKind::words) || sheet_open_) {
     return {};
   }
   if (!editing()) {
@@ -9635,6 +9736,14 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // A prose well from (bx, by) (D214, D251): its words wrapped, at least two lines tall; the one being edited shows its
     // selection and its caret, and keeps each boundary's place for ↑ ↓ and the pointer. The editor's prose fields and a
     // form's prose field share it. Its height.
+    // How tall a prose well is drawn for a text: its lines, two at least, within its padding.
+    const auto prose_height = [&](float bw, const std::string& text, bool editing_it) {
+      const TextField of = editing_it ? edit_.field : TextField(text, text.size() + 4);
+      const std::vector<TextField::Line> lines =
+          of.wrap(bw - 2 * std::round(10 * s), [&c](std::string_view run) { return c.width(run, TypeRole::ui); });
+      return line_height(TypeRole::ui, s) * static_cast<float>(std::max<std::size_t>(lines.size(), 2)) +
+             2 * std::round(10 * s);
+    };
     const auto prose_well = [&](float bx, float by, float bw, const std::string& text, bool editing_it,
                                 const std::string& placeholder, std::uint8_t a, FocusKind kind, const std::string& id) {
       const float rr = std::round(tokens::radius::control * s);
@@ -14054,6 +14163,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   ? capture_.stage == CaptureStage::sent     ? "Esc  Cancel"
                     : capture_.stage == CaptureStage::asking ? "Enter  Yes    Esc  Cancel"
                                                              : "↑ ↓  Choose    Enter  OK    Esc  Cancel"
+              : capture_.kind == CaptureKind::words
+                  ? capture_.stage == CaptureStage::sent     ? "Esc  Cancel"
+                    : capture_.stage == CaptureStage::asking ? "Enter  Yes    Esc  Cancel"
+                                                             : "Enter  OK    Esc  Cancel    Ctrl+V  Paste"
               : capture_.stage == CaptureStage::asking ? "Enter  Use it here    Esc  Cancel"
               : capture_.stage == CaptureStage::sent  ? "Esc  Cancel"
               : capture_.kind == CaptureKind::chord   ? "↑ ↓  Move    ← →  Change    Enter  Use    R  No pad chord    Esc  Cancel"
@@ -14424,6 +14537,68 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const bool asks = capture_.stage == CaptureStage::asking;
       const float left = button("pick-ok", Tone::primary, asks ? "Yes" : "OK", card.right() - pad,
                                 asks || capture_.stage == CaptureStage::sent || chosen_here);
+      button("pick-cancel", Tone::plain, "Cancel", left - std::round(12 * s), true);
+      answered_itself = false;
+      hints_line(c, hints, pad_mode_, x, cy + button_h + std::round(16 * s), hints_h, inner);
+    } else if (capture_.kind == CaptureKind::words) {
+      // The window a row's words are changed in (1.44, D511): its title, the field under its label, then Cancel and OK;
+      // the space's words for a refusal or a question over them. As tall as what is typed.
+      hits_.clear();
+      covered = false;
+      c.clip = 0;
+      c.fill(Rect{0, 0, W, H}, Colour::scrim, 0, 160);
+      const float card_w = std::min(std::round(680 * s), page_w - 2 * gutter);
+      const float pad = std::round(28 * s);
+      const float inner = card_w - 2 * pad;
+      const float title_h = std::round(line_height(TypeRole::display_md, s)) *
+                            static_cast<float>(wrapped_lines(capture_.title, TypeRole::display_md, inner));
+      const float label_h = std::round(line_height(TypeRole::ui, s)) + std::round(6 * s);
+      const bool typing = edit_.kind == EditKind::words;
+      const float field_h = capture_.prose ? prose_height(inner, capture_.query, typing) : std::round(32 * s);
+      const std::string said = capture_.words;
+      const float said_h = said.empty() ? 0.0f
+                                        : std::round(line_height(TypeRole::ui, s)) *
+                                                  static_cast<float>(wrapped_lines(said, TypeRole::ui, inner)) +
+                                              std::round(12 * s);
+      const float button_h = std::round((pad_mode_ ? size::row : 36) * s);
+      const float hints_h = std::round(24 * s);
+      const float card_h = 2 * pad + title_h + std::round(16 * s) + label_h + field_h + said_h + std::round(20 * s) +
+                           button_h + std::round(16 * s) + hints_h;
+      const Rect card{std::round(page_x + (page_w - card_w) / 2), std::max(0.0f, std::round((H - card_h) / 2)), card_w,
+                      card_h};
+      const float rr = std::round(tokens::radius::control * 2 * s);
+      c.fill(card, Colour::ground_2, rr);
+      c.stroke(card, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr);
+      const float x = card.x + pad;
+      float cy = card.y + pad;
+      cy += draw_wrapped(capture_.title, TypeRole::display_md, x, cy, inner, Colour::ink_hi) + std::round(16 * s);
+      c.text(capture_.label, TypeRole::ui, x, cy, inner, Colour::ink_body);
+      cy += label_h;
+      const Rect box{x, cy, inner, field_h};
+      const std::uint8_t alpha = capture_.stage == CaptureStage::waiting ? 255 : 128;
+      if (capture_.prose) {
+        prose_well(x, cy, inner, capture_.query, typing, std::string(), alpha, FocusKind::form_field, "words-field");
+      } else {
+        draw_field(box, typing ? edit_.field.text() : capture_.query, Colour::ink_body, typing, alpha, TypeRole::ui);
+      }
+      pick_rects_.emplace_back("words-field", box);
+      cy += field_h;
+      if (!said.empty()) {
+        cy += std::round(12 * s);
+        cy += draw_wrapped(said, TypeRole::ui, x, cy, inner,
+                           capture_.stage == CaptureStage::asking ? Colour::ink_hi : Colour::rot);
+      }
+      cy += std::round(20 * s);
+      const auto button = [&](const std::string& name, Tone tone, std::string_view words, float right, bool usable) {
+        const float w = std::max(std::round(96 * s), c.width(words, TypeRole::ui) + std::round(32 * s));
+        const Rect r{right - w, cy, w, button_h};
+        paint_button(r, name, tone, words, TypeRole::ui, usable ? 255 : 128);
+        pick_rects_.emplace_back(name, r);
+        return r.x;
+      };
+      const bool asks = capture_.stage == CaptureStage::asking;
+      const float left = button("pick-ok", Tone::primary, asks ? "Yes" : "OK", card.right() - pad,
+                                capture_.stage != CaptureStage::waiting || !one_paragraph(capture_.query).empty());
       button("pick-cancel", Tone::plain, "Cancel", left - std::round(12 * s), true);
       answered_itself = false;
       hints_line(c, hints, pad_mode_, x, cy + button_h + std::round(16 * s), hints_h, inner);

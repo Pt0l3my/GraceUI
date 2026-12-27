@@ -22,6 +22,7 @@ demo demo.year:
 demo demo.lightings:
 demo demo.folk#met:
 demo demo.folk#said:
+demo demo.folk#recalled:
 demo demo.folk#notes:
 demo demo.handbook:
 demo demo.setup#welcome:

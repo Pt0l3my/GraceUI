@@ -1178,6 +1178,57 @@ Json encode(const PageAction& in) {
   return out;
 }
 
+bool decode(const Json& in, RowWords& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "member", true, path, e)) {
+    const std::string p = path.empty() ? std::string("member") : path + ".member";
+    if (!read_id(*v, out.member, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "label", true, path, e)) {
+    const std::string p = path.empty() ? std::string("label") : path + ".label";
+    if (!read_string(*v, 64, out.label, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "max", true, path, e)) {
+    const std::string p = path.empty() ? std::string("max") : path + ".max";
+    if (!read_u32(*v, out.max_, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "prose", false, path, e)) {
+    const std::string p = path.empty() ? std::string("prose") : path + ".prose";
+    out.prose.emplace();
+    if (!read_bool(*v, *out.prose, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const RowWords& in) {
+  Json out = Json::object();
+  out["member"] = Json(in.member);
+  out["label"] = Json(in.label);
+  out["max"] = Json(in.max_);
+  if (in.prose) {
+    out["prose"] = Json(*in.prose);
+  }
+  return out;
+}
+
 bool decode(const Json& in, RowAction& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -1267,6 +1318,15 @@ bool decode(const Json& in, RowAction& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "words", false, path, e)) {
+    const std::string p = path.empty() ? std::string("words") : path + ".words";
+    out.words.emplace();
+    if (!decode(*v, *out.words, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1291,6 +1351,9 @@ Json encode(const RowAction& in) {
   }
   if (in.chosen) {
     out["chosen"] = Json(*in.chosen);
+  }
+  if (in.words) {
+    out["words"] = encode(*in.words);
   }
   return out;
 }

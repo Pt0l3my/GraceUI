@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 43 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 44 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -78,6 +78,7 @@ protocol = { major = 1, minor = 43 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.42: an action that moves two numbers of the space's on the screen (D506)
                                      # 1.43: things of the space's own, such as people, found by the search over every
                                      # page (D508)
+                                     # 1.44: a table's row whose words the player changes in a window (D511)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -327,6 +328,17 @@ fields = [
   # value of the one in use
   { name = "choices_from", type = "id", optional = true, since = 41 },
   { name = "chosen", type = "id", optional = true, since = 41 },
+  # 1.44 (D511): the player changes one of the row's texts first, in a window over the page, sent as "value"
+  { name = "words", type = "type.row_words", optional = true, since = 44 },
+]
+
+[types.row_words]
+doc = "The words a row's action asks for first (1.44, D511), in a window with one field: the row's member that holds them as they are, which no column need draw, the field's label, its most bytes, and whether it wraps over several lines (one paragraph)"
+fields = [
+  { name = "member", type = "id", since = 44 },
+  { name = "label", type = "string", max = 64, since = 44 },
+  { name = "max", type = "u32", since = 44 },
+  { name = "prose", type = "bool", optional = true, since = 44 },
 ]
 
 [types.row_secret]

@@ -16,6 +16,7 @@ import { GreyedContext, MapChoiceContext, ScopeContext, useSession, useTopicHere
 import { Chevron, SwitchWord, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
 import { ChoicesAhead, ChooseDialog } from "./choose.tsx";
+import { WordsDialog, type WordsAnswer } from "./words.tsx";
 import { ConfirmDialog } from "./modal.tsx";
 import { FilterBar, barName, useFilterBar } from "./filter-bar.tsx";
 import { LivePage, countHeld, holdsNow, liveMode, released } from "./live.ts";
@@ -514,6 +515,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const [asking, setAsking] = useState<{ action: RowAction; row: JsonObject; value?: string | number } | null>(null);
   const [capturing, setCapturing] = useState<{ action: RowAction; row: JsonObject } | null>(null);
   const [choosing, setChoosing] = useState<{ action: RowAction; row: JsonObject } | null>(null);  // (D502)
+  const [wording, setWording] = useState<{ action: RowAction; row: JsonObject } | null>(null);  // (D511)
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;  // a greyed page's switches do nothing (D188)
   const secretColumn = block.row_secret?.column;
@@ -626,6 +628,11 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       setCapturing({ action: a, row });  // a key or a pad chord first (D209)
       return;
     }
+    if (a.words !== undefined && value === undefined) {
+      setRefusal(null);
+      setWording({ action: a, row });  // one of the row's texts changed first (D511)
+      return;
+    }
     if (a.choices_from !== undefined && value === undefined) {
       setRefusal(null);
       setChoosing({ action: a, row });  // one of a topic's choices first (D502)
@@ -651,6 +658,20 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     } else if (!answer.ok) {
       setRefusal(refusalWords(answer));
     }
+  };
+  // The words of a row, changed in a window that waits for the answer (D511).
+  const reword = async (a: RowAction, row: JsonObject, value: string, confirmed: boolean): Promise<WordsAnswer> => {
+    const own = `${a.id}/${String(row[a.key])}`;
+    const args: JsonObject = { [a.key]: row[a.key] ?? null, value };
+    if (confirmed) {
+      args.confirm = true;
+    }
+    const answer = await underWay.until(own, session.command(space, a.command, args));
+    if (answer.ok) {
+      return { taken: true };
+    }
+    const asks = answer.error === "confirm_required" && !confirmed;
+    return { taken: false, words: asks ? answer.detail ?? "Change it?" : refusalWords(answer), asks };
   };
   // A slow command's button reads "Working…" until its answer (D466).
   const working = (a: RowAction, row: JsonObject) => session.slow(space, a.command) &&
@@ -877,6 +898,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                     inUse={text(choosing?.row[choosing.action.chosen ?? ""]) ?? ""}
                     onClose={() => setChoosing(null)}
                     onPick={(value) => choosing && void act(choosing.action, choosing.row, false, value)} />
+      <WordsDialog space={space} id={wording?.action.id ?? "none"} field={wording?.action.words ?? null}
+                   title={wording ? wordsTitle(wording.action, wording.row, columns) : ""}
+                   text={text(wording?.row[wording.action.words?.member ?? ""]) ?? ""}
+                   onClose={() => setWording(null)}
+                   onSend={(value, confirmed) => wording === null ? Promise.resolve({ taken: true })
+                     : reword(wording.action, wording.row, value, confirmed)} />
     </>
   );
 }
@@ -891,6 +918,20 @@ function captureTitle(a: RowAction, row: JsonObject, columns: JsonObject[]): str
     }
   }
   return words.length > 0 ? `${a.label}: ${words.join(", ")}` : a.label;
+}
+
+// "Rename: North light": the label and the row's first column, unless that holds the words themselves, as in game (D511).
+function wordsTitle(a: RowAction, row: JsonObject, columns: JsonObject[]): string {
+  for (const c of columns) {
+    if (text(c.id) === a.words?.member) {
+      break;
+    }
+    const cell = text(row[text(c.id) ?? ""]);
+    if (cell !== null && cell !== "" && switchOf(c) === null && c.numeric !== true) {
+      return `${a.label}: ${cell}`;
+    }
+  }
+  return a.label;
 }
 
 // A report's preview (G44, D251): each part with every field visible, a code field in the mono face with its lines; an

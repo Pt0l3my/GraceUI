@@ -17,7 +17,7 @@ import { startHost } from "../support/fake-host.ts";
 import type { PwBrowser, PwPage } from "../support/browser.ts";
 import { accessibilityProblems, DIST, launch, lowContrast, openFromRail, openPage, unfoldAll,
          violations } from "../support/browser.ts";
-import { builtinSpaces, goldenLines, space } from "../support/fixtures.ts";
+import { builtinSpaces, forgetful, goldenLines, space } from "../support/fixtures.ts";
 import { railIs, sideways } from "../support/narrow.ts";
 import { readStructure, structureLine, walkStructure } from "../support/structure.ts";
 import type { FixtureSpaceData } from "../../src/transport/fixture-space.ts";
@@ -2052,7 +2052,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
 
   test("a list page with a scope (1.36): members of the row, the scope and both (D429), tabs while they have something " +
        "(D432), the row's own notes open on a read-only season (D430), and the plain list with no season (D431)", async () => {
-    const demo = space("demo");
+    const demo = forgetful();
     demo.pages = structuredClone(demo.pages);
     demo.pages.topics.push({ id: "space.state", shape: "state" });
     const { page, close, problems } = await fresh([space("graceui"), { ...demo,
@@ -2311,7 +2311,7 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
 
   test("focus on what goes for a moment is back on it once it is here, unless the player has moved on (D430 to D432)",
        async () => {
-    const demo = space("demo");
+    const demo = forgetful();
     demo.pages = structuredClone(demo.pages);
     const met = demo.pages.pages.find((p) => p.id === "demo.folk")!.tabs![0]!.sections[0]!;
     met.blocks[0] = { kind: "component", component: "table", topic: "lantern.met", props: { field: "kept" } };
@@ -2573,9 +2573,9 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
 
   test("a list page with a scope (1.36): what comes and goes takes neither the tab nor the focus from the player (D431, " +
        "D432)", async () => {
-    const demo = space("demo");
+    const demo = forgetful();
     const topics = demo.topics as { [topic: string]: JsonObject };
-    const { page, close } = await fresh();
+    const { page, close } = await fresh([space("graceui"), demo]);
     const strip = () => page.evaluate(() => [...document.querySelectorAll("main [role=tab]")]
       .map((t) => `${t.textContent?.trim()}${t.getAttribute("aria-selected") === "true" ? "*" : ""}`).join(" | "));
     const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-focus") ??

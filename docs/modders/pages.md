@@ -390,6 +390,21 @@ command goes with it as `value`. `chosen` says which is in use now: for a page's
 of its columns. That one is marked, and OK on it sends nothing. Such an action has no `confirm`, `capture`, `state` or
 `opens` and is not destructive: its OK is the second press. The demo space's Lamps page has one, Change the glass.
 
+**A row's words changed in a window (1.44, D511).** For a list of things with a text of their own (memories, notes, names),
+where each is changed by itself. A table's row action with `words` opens a window over the page with one field, filled
+from a member of the row:
+
+```toml
+row_actions = [{ id = "change", label = "Edit", command = "recall.edit", key = "id", tone = "secondary", words = { member = "text", label = "What they remember", max = 400, prose = true } }]
+```
+
+`member` holds the row's text as it is now, whole; no column needs to draw it. `max` is 1 to 1000 bytes of UTF-8, so an
+accented letter counts two; `prose` wraps it over several lines, still one paragraph, a line break being a space. OK or
+Enter sends the command with the row's key and the new text as `value`; a text left as it was, or an empty one, sends
+nothing, and Escape closes the window. Your refusal's words stand in the window, which stays open with what was typed.
+Such an action has no `confirm`, `capture` or `choices_from` and is not destructive. The demo space's Folk page has one on
+its What they remember tab, beside a Delete and a `row_detail` that opens each row whole.
+
 **Two numbers moved on the screen (1.42, D506).** For something of yours whose place the player sets: a panel, a clock. A
 header's or a section's action with `place` names two of your number settings, and its command is `settings.set`:
 

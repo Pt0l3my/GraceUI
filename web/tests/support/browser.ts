@@ -20,6 +20,7 @@ export interface PwLocator {
   nth(i: number): PwLocator;
   textContent(): Promise<string | null>;
   innerText(): Promise<string>;
+  inputValue(): Promise<string>;
   getAttribute(name: string): Promise<string | null>;
   isVisible(): Promise<boolean>;
   waitFor(options?: object): Promise<void>;

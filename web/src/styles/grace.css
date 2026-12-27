@@ -2933,6 +2933,27 @@ ol.doc__list {
   color: var(--ink-hi);
 }
 
+/* The window a row's words are changed in (D511): the field under its label, as wide as the window. */
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.words .modal__actions {
+  margin-top: var(--space-8);
+}
+
+.words__label {
+  margin-bottom: calc(-1 * var(--space-4));
+  color: var(--ink-body);
+}
+
+.words .field {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 /* The window to choose from (D502): the list in a frame of its own, up to ten rows, each its words and what is said of it. */
 .choose {
   display: flex;

@@ -312,6 +312,7 @@ page demo.folk:
   The toll house
   HOW THEY WERE
   WHAT WAS SAID
+  WHAT THEY REMEMBER
   YOUR NOTES
   THAT SEASON
   Mood
@@ -874,6 +875,7 @@ page demo.folk:
   The toll house
   HOW THEY WERE
   WHAT WAS SAID
+  WHAT THEY REMEMBER
   YOUR NOTES
   THAT SEASON
   Mood
@@ -1513,6 +1515,7 @@ page demo.folk:
   The toll house
   HOW THEY WERE
   WHAT WAS SAID
+  WHAT THEY REMEMBER
   YOUR NOTES
   THAT SEASON
   Mood
