@@ -98,13 +98,18 @@ void ListView::layout_grid(Cursor& c, float most) {
     std::optional<std::uint32_t> number;
     Rect box;
     std::uint8_t alpha;
+    std::uint16_t clip;
   };
   std::vector<Later> later;
+  const auto put = [&](std::optional<std::uint32_t> number, Rect box, std::uint8_t alpha) {
+    later.push_back({number, box, alpha, c.clip});
+  };
   const auto draw_later = [&] {
     for (const Later& one : later) {
+      c.clip = one.clip;
       picture(c, one.number, one.box, one.alpha);
     }
-    later.clear();
+    c.clip = 0;
   };
 
   // The title, with its picture.
@@ -112,7 +117,7 @@ void ListView::layout_grid(Cursor& c, float most) {
   float x = pad;
   if (has_picture(body_.picture)) {
     const float side = px(30);
-    later.push_back({body_.picture, Rect{x, y, side, side}, 255});
+    put(body_.picture, Rect{x, y, side, side}, 255);
     c.text(body_.title, TypeRole::title, x + side + px(10), y + std::round((side - title_h) / 2), inner - side - px(10),
            Colour::ink_hi);
     y += side + px(8);
@@ -128,12 +133,14 @@ void ListView::layout_grid(Cursor& c, float most) {
   if (open != body_.tabs.end() || !body_.note.empty()) {
     float name_w = inner;
     if (!body_.note.empty()) {
-      const float w = std::max(px(150), std::ceil(c.width(body_.note, TypeRole::prose)) + sign + px(34));
+      // As wide as its words, as far as the panel goes, and with a third left for the open tab's name.
+      const float most_w = open != body_.tabs.end() ? std::round(inner * 0.66f) : inner;
+      const float w = std::min(most_w, std::max(px(150), std::ceil(c.width(body_.note, TypeRole::prose)) + sign + px(34)));
       const Rect box{width - pad - w, y, w, sum_h};
       c.fill(box, Colour::ground_well, px(tokens::radius::control));
       c.stroke(box, Colour::rule_strong, edge, px(tokens::radius::control));
-      later.push_back({body_.note_picture, Rect{box.x + px(9), box.y + std::round((box.h - sign) / 2), sign, sign}, 255});
-      const float said = std::ceil(c.width(body_.note, TypeRole::prose));
+      put(body_.note_picture, Rect{box.x + px(9), box.y + std::round((box.h - sign) / 2), sign, sign}, 255);
+      const float said = std::max(1.0f, std::min(std::ceil(c.width(body_.note, TypeRole::prose)), w - sign - px(34)));
       c.text(body_.note, TypeRole::prose, box.right() - px(9) - said, box.y + px(3), said + 1, Colour::ink_hi);
       name_w = std::max(1.0f, inner - w - px(12));
     }
@@ -173,7 +180,8 @@ void ListView::layout_grid(Cursor& c, float most) {
         c.fill(box, i == down_tab_ ? Colour::tint_press : Colour::tint_hover, px(tokens::radius::control));
       }
       if (has_picture(tab.picture)) {
-        later.push_back({tab.picture, Rect{box.x, box.y + px(2), box.w, box.h - px(4)}, mine || i == over_tab_ ? std::uint8_t{255} : std::uint8_t{140}});
+        put(tab.picture, Rect{box.x, box.y + px(2), box.w, box.h - px(4)},
+            mine || i == over_tab_ ? std::uint8_t{255} : std::uint8_t{140});
       } else {
         const float w = std::min(std::ceil(c.width(tab.label, TypeRole::ui_sm)), box.w);
         c.text(tab.label, TypeRole::ui_sm, box.x + std::round((box.w - w) / 2), box.y + std::round((box.h - small) / 2),
@@ -232,6 +240,15 @@ void ListView::layout_grid(Cursor& c, float most) {
     placed_.push_back(Placed{static_cast<float>(i / body_.columns) * pitch_y, pitch_y,
                              static_cast<float>(i % body_.columns) * pitch_x, pitch_x});
   }
+  // The scroll is in whole lines, and stays so when a line has another height than at the last layout: another Menu size,
+  // another display, other columns, or rows before.
+  if (line_high_ > 0 && line_high_ != pitch_y) {
+    scroll_ = scroll_ / line_high_ * pitch_y;
+  }
+  line_high_ = pitch_y;
+  if (area_.h + 0.5f >= pitch_y) {
+    scroll_ = std::round(scroll_ / pitch_y) * pitch_y;
+  }
   keep_scroll();
   if (follow_) {
     show_focus();
@@ -249,7 +266,6 @@ void ListView::layout_grid(Cursor& c, float most) {
     c.out.clips.push_back(area_);
     c.clip = static_cast<std::uint16_t>(c.out.clips.size() - 1);
   }
-  line_high_ = pitch_y;
   float none_y = y + px(4);
   for (const std::string& run : none.at) {
     c.text(run, TypeRole::prose, pad, none_y, inner + 1, Colour::ink_mute);
@@ -287,10 +303,11 @@ void ListView::layout_grid(Cursor& c, float most) {
     const std::uint8_t alpha = r.off ? kDim : std::uint8_t{255};
     if (has_picture(r.picture)) {
       const float in = px(3);
-      later.push_back({r.picture, Rect{face.x + in, face.y + in, face.w - 2 * in, face.h - 2 * in}, alpha});
+      put(r.picture, Rect{face.x + in, face.y + in, face.w - 2 * in, face.h - 2 * in}, alpha);
     } else {
-      const Lines name = wrapped(c, r.label, TypeRole::ui_sm, face.w - 2 * px(5), 4);
       const float room_for = face.h - (r.value_note.empty() ? 0.0f : line - px(2));  // over how many are left
+      const auto lines_for = static_cast<std::size_t>(std::clamp(std::floor((room_for - px(2)) / small), 1.0f, 4.0f));
+      const Lines name = wrapped(c, r.label, TypeRole::ui_sm, face.w - 2 * px(5), lines_for);
       float ny = face.y + std::max(px(2), std::round((room_for - static_cast<float>(name.at.size()) * small) / 2));
       for (const std::string& run : name.at) {
         const float w = std::min(std::ceil(c.width(run, TypeRole::ui_sm)), face.w - 2 * px(5));
@@ -299,7 +316,7 @@ void ListView::layout_grid(Cursor& c, float most) {
       }
     }
     if (const float left = face.right() - price_w(r) - px(7) - pay; !r.value.empty() && left >= face.x - px(4)) {
-      later.push_back({body_.note_picture, Rect{left, face.bottom() + px(1) + std::round((line - pay) / 2), pay, pay}, alpha});
+      put(body_.note_picture, Rect{left, face.bottom() + px(1) + std::round((line - pay) / 2), pay, pay}, alpha);
     }
   }
   const std::size_t over_from = c.out.items.size();
@@ -345,8 +362,8 @@ void ListView::layout_grid(Cursor& c, float most) {
         c.fill(frame, Colour::ground_2);
         c.stroke(frame, Colour::rule_strong, edge);
         c.stroke(Rect{frame.x + px(4), frame.y + px(4), frame.w - 2 * px(4), frame.h - 2 * px(4)}, Colour::rule, edge);
-        later.push_back({at->picture, Rect{frame.x + px(8), frame.y + px(8), frame.w - 2 * px(8), frame.h - 2 * px(8)},
-                         at->off ? kDim : std::uint8_t{255}});
+        put(at->picture, Rect{frame.x + px(8), frame.y + px(8), frame.w - 2 * px(8), frame.h - 2 * px(8)},
+            at->off ? kDim : std::uint8_t{255});
       }
       if (!at->kind.empty()) {
         c.text(at->kind, TypeRole::prose, pad, ay, words_w, Colour::ink_mute);

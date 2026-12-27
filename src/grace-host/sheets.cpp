@@ -69,6 +69,10 @@ void serve_one(All& a, std::size_t index) {
       log_line("a list's sheet of pictures could not be made on the GPU: its cells show their names");
       let_go(m, m.coming->side);
       m.coming.reset();
+      if (m.drawn) {  // its pictures are another list's by now: names rather than the wrong ones
+        let_go(m, m.drawn->side);
+        m.drawn.reset();
+      }
     }
   }
   if (!m.given || m.coming) {
@@ -76,6 +80,9 @@ void serve_one(All& a, std::size_t index) {
   }
   // The slot that no list names, if there is one: a sheet taken away just now is still named for a moment.
   const std::uint32_t side = m.drawn ? 1 - m.drawn->side : m.old[0] != 0 && m.old[1] == 0 ? 1 : 0;
+  if (m.old[side] != 0) {
+    return;  // the lists may name what it holds still: a moment later (laid_out), which also spaces a mod's sheets out
+  }
   const std::uint32_t slot = slot_of(index, side);
   std::uint32_t serial = a.serial + 1;
   serial = serial == 0 ? 1 : serial;
@@ -84,7 +91,6 @@ void serve_one(All& a, std::size_t index) {
     return;  // the slot's last offer is on its way still: at the next wake
   }
   a.serial = serial;
-  m.old[side] = 0;
   m.given->serial = serial;
   m.given->side = side;
   m.coming = std::move(m.given);
@@ -184,6 +190,7 @@ bool laid_out() noexcept {
       }
       waiting = waiting || since != 0;
     }
+    waiting = waiting || (a.mods[i].given && !a.mods[i].coming);  // its slot is free by then
   }
   return waiting;
 }

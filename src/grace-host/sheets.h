@@ -1,7 +1,8 @@
 // sheets.h: the sheets of pictures the mods give for their lists (ABI 1.28, D524; G55): a merchant's goods as pictures.
 // One at a time for a mod, for as many mods as kMods. Two texture slots for each, in turn, on the path of the map's and
 // the portrait's (draw.h): the sheet drawn stays until the next one is on the GPU and the lists are laid out with it, so
-// that no cell ever shows a picture of the other. A sheet's pixels are in memory until they are on the GPU, and there for
+// that a cell never goes without its picture between the two. A list given meanwhile is drawn with the sheet before: a
+// mod whose numbers mean other goods from now on takes its sheet away first (graceui.h). A sheet's pixels are in memory until they are on the GPU, and there for
 // as long as it is shown, and nowhere else: never on the disk, in a log or in a report.
 #pragma once
 
@@ -23,6 +24,6 @@ void take_away(GraceUiConsumer consumer) noexcept;
 // ---- GraceUI's own thread: before the lists are laid out, and after.
 void serve() noexcept;
 grace::view::ListPictures shown(GraceUiConsumer consumer) noexcept;  // the sheet to draw now; its texture 0 for none
-bool laid_out() noexcept;  // whether an older sheet is still to be let go, a moment later: to be asked again then
+bool laid_out() noexcept;  // whether an older sheet is still to be let go, or a new one to be offered, a moment later
 
 }  // namespace grace::host::sheets

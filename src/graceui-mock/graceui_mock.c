@@ -2403,6 +2403,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor == 22) return (uint32_t)offsetof(GraceUiApi1, show_picture);
   if (minor == 23) return (uint32_t)offsetof(GraceUiApi1, answer_file);
   if (minor <= 26) return (uint32_t)offsetof(GraceUiApi1, set_panel_place);
+  if (minor == 27) return (uint32_t)offsetof(GraceUiApi1, set_list_pictures);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -2476,8 +2477,8 @@ static void build_table(void) {
   if (g.minor >= 27) {
     t->set_panel_place = mock_set_panel_place;
     t->set_panel_list = mock_set_panel_list;
-    t->set_list_pictures = g.minor >= 28 ? mock_set_list_pictures : NULL;
   }
+  if (g.minor >= 28) t->set_list_pictures = mock_set_list_pictures;
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;

@@ -4033,7 +4033,8 @@ For your K1331 and K1334 and my GR205 and GR206; the owner's words are in G55. T
 - **The pictures with `set_list_pictures`**: cells of 128 to 192 pixels, made smaller by you from the low quality's 512.
   Open the grid with names first; then give the sheet as its pictures come in, in a few steps and not one by one: each
   call uploads the whole sheet. At most 2,048 pixels a side, so 144 pictures of 160; keep the numbers of the pictures
-  you have given, so that nothing changes its place.
+  you have given, so that nothing changes its place. Another merchant's goods, with other numbers: a null first, then
+  their sheet, for a list is drawn with the sheet before it while the new one is on its way, a few frames.
 - **Take it away** with a null when the wares close. Nothing of a picture goes to the disk, a log or a report.
 - **It only shows.** A good chosen comes as `GRACEUI_LIST_ROW` with its id. What that leads to is yours, and buying is
   still the owner's question.

@@ -587,7 +587,8 @@ typedef struct GraceUiPlace {
  * value. A picture that isn't there yet leaves its row's or its tab's name in its place. Over the goods stands the name
  * of the one looked at, and under them its picture once more with what else there is to say of it: its "kind", up to
  * four "facts" (each a "label" and a "value") and its "note". "dear" draws a value in red: the player can't pay it. The
- * arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs:
+ * arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs. A grid has no "text" (it is
+ * refused with one), and draws no row's "icon":
  *
  *   {"title": "Wares", "layout": "grid", "note": "1,240", "note_picture": 0, "tab": "all",
  *    "tabs": [{"id": "all", "label": "All goods", "picture": 1}, {"id": "tools", "label": "Tools", "picture": 2}],
@@ -595,7 +596,8 @@ typedef struct GraceUiPlace {
  *              "note": "Dented, but it holds water"},
  *             {"id": "g2", "label": "Storm lantern", "picture": 4, "value": "2,000", "dear": true}]}
  *
- * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height, past which its rows scroll:
+ * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height (a grid 80 %, and as wide as
+ * its columns), past which its rows scroll:
  * its width and height are GraceUI's from then on, its anchor and offsets the mod's. The mod submits no list to it.
  * While the panel holds input (request_input, as ever), GraceUI takes the keys, the pad and the mouse for it: the focus
  * moves, the rows scroll, and the mod, if it asked for its holder's events, is told what was chosen
@@ -1470,7 +1472,9 @@ typedef struct GraceUiApi1 {
   /* Gives the pictures of the mod's lists (above), one sheet for them all, in place of the one before it; null takes
    * them away. The pixels are copied before the call returns, and GraceUI's own thread hands them to the GPU a few
    * frames later: until then the lists show the sheet before it, or names. Each call uploads the whole sheet, so give it
-   * when the goods are shown and again when a picture in it is new, never each frame. Its pictures are kept in memory
+   * when the goods are shown and again when a picture in it is new, never each frame: GraceUI takes a mod's sheets some
+   * 100 ms apart, the newest of those given meanwhile. While a sheet is on its way, a list is drawn with the one before
+   * it: if the numbers mean other goods from now on, take the old one away first, with a null. Its pictures are kept in memory
    * alone, for as long as they are shown: never on the disk, in a log or in a report. GRACEUI_OK; _REFUSED (a sheet below
    * its first size, wider or higher than GRACEUI_SHEET_SIDE_MAX, cells of less than 16 or more than 512 pixels or larger
    * than the sheet, a row length below its width, no pixels; or called from inside a callback); _FULL (as many mods as

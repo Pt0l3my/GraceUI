@@ -253,6 +253,10 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
     why = "title: empty";
     return false;
   }
+  if (made.grid && !made.text.empty()) {
+    why = "text: a grid has none";
+    return false;
+  }
   if (!made.tabs.empty() && std::none_of(made.tabs.begin(), made.tabs.end(),
                                          [&](const ListTab& tab) { return tab.id == made.tab; })) {
     why = "tab: not one of tabs";
@@ -268,6 +272,8 @@ void ListView::set(ListBody body) {
   const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
   const bool said_anew = body_.text != body.text;
+  const bool in_sight = focus_ < placed_.size() && placed_[focus_].y + 0.5f >= scroll_ &&
+                        placed_[focus_].y + placed_[focus_].h <= scroll_ + area_.h + 0.5f;
   const auto same_ids = [](const auto& a, const auto& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) { return x.id == y.id; });
   };
@@ -302,6 +308,9 @@ void ListView::set(ListBody body) {
     return;
   }
   if (const std::size_t same = at(body_.rows, kept); same != npos) {
+    // Another tab has it elsewhere, or rows before it came or went: it stays in sight if it was, and a tab opens on it.
+    scroll_ = first ? 0 : scroll_;
+    follow_ = follow_ || first || (same != focus_ && in_sight);
     focus_ = same;
     return;
   }
@@ -393,7 +402,13 @@ ListAnswer ListView::input(const Input& in) {
   }
   pad_ = in.pad;
   if (body_.grid) {
-    over_ = npos;  // a key is pressed: what it moves to is looked at, not what a resting mouse lies on
+    // The one under the mouse is the one named and told about, so a key goes on from it, and Enter chooses it; from then
+    // on what the keys move to is looked at, not what a resting mouse lies on.
+    const bool scrolls = in.key == Key::scroll_up || in.key == Key::scroll_down;
+    if (over_ < body_.rows.size() && !scrolls && in.key != Key::back) {
+      focus_ = over_;
+    }
+    over_ = npos;
   }
   // How many rows a page is: those that can be seen, less one to read on from.
   const auto seen = static_cast<int>(std::count_if(placed_.begin(), placed_.end(), [&](const Placed& p) {
@@ -576,12 +591,12 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   // The ground and its edge go under everything, once the height is known (close).
   c.fill(Rect{}, Colour::ground_1);
   c.stroke(Rect{}, Colour::rule_strong, edge);
-  line_high_ = 0;
   if (body_.grid) {
     layout_grid(c, most);
     close(out);
     return;
   }
+  line_high_ = 0;
 
   // Its title, and the note at the end of the line.
   float y = px(16);

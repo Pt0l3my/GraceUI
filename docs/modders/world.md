@@ -109,10 +109,11 @@ The pictures are the mod's. `set_list_pictures(consumer, &sheet)` gives them as 
 picture in it is new: each call uploads the whole sheet, so never each frame. A list may come before its pictures: a cell
 shows its name until then. Cells of 128 to 192 pixels stay crisp up to 4K. One sheet serves all of a mod's lists. Take
 it away with a null when the goods are closed: until then its pictures stay on the GPU, and GraceUI never writes them
-anywhere.
+anywhere. Take it away too before a sheet whose numbers mean other goods: while a sheet is on its way, a few frames, a
+list is drawn with the one before it. A sheet that only gains pictures keeps its numbers, and needs no null.
 
 The arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs; the one under the mouse is
-looked at. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
+looked at, and Enter chooses the one looked at. A grid takes no `text`, and draws no row's `icon`. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
 baked larger as well.
 
 ### A question
@@ -121,7 +122,7 @@ A question with its two or three answers is a list too: the question in `text`, 
 the player has to choose. Give each question's answers ids of their own, for the focus stays on a row by its id.
 
 - **Its size is GraceUI's.** 460 px wide by the Menu size, and as high as it needs, up to 46 % of the display's height;
-  then the rows scroll. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
+  then the rows scroll. A grid is as wide as its columns, and up to 80 % of the display's height. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
 - **Say that you use it.** A mod that names `world-panels` and `list-panels` among its `caps` when it connects has the
   letters of its lists baked larger for them, and they stay crisp on a tilted screen. Without that the menu's own letters
   serve, a little softer. A mod that draws a standing panel itself does the same with a face twice as large as it draws.

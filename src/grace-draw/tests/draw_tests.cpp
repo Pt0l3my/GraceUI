@@ -960,3 +960,30 @@ TEST_CASE("a grid of goods is cheap to draw: few commands, and no more corners t
   CHECK(out.commands.size() == 3);  // under the pictures, the pictures, over them
   CHECK(out.vertices.size() < 3500);
 }
+
+TEST_CASE("the fullest grid there can be has room to stand in the world (D519, D524)") {
+  // The narrowest letters in every place that takes words, no pictures, tabs or foot, so that the most goods are seen.
+  std::string json = R"({"title": "W", "layout": "grid", "columns": 8, "rows": [)";
+  for (int i = 0; i < 120; ++i) {
+    json += (i > 0 ? "," : "") + std::string(R"({"id": "g)") + std::to_string(i) + R"(", "label": ")" +
+            std::string(200, i % 2 == 0 ? 'i' : 'l') + R"(", "value": ")" + std::string(24, 'i') + R"(", "value_note": ")" +
+            std::string(40, 'l') + R"("})";
+  }
+  view::ListBody goods;
+  std::string why;
+  REQUIRE_MESSAGE(view::read_list(json + "]}", goods, why), why);
+  std::size_t most = 0;
+  for (const float scale : {0.5f, 0.6f, 0.75f, 0.9f, 1.0f, 1.25f, 1.5f}) {
+    view::ListView list;
+    list.set(goods);
+    view::DisplayList shown;
+    list.layout(std::round(list.design_width() * scale), std::round(1080 * list.most_high()), scale, view::test::fonts(),
+                shown);
+    abi::DrawListData out;
+    draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+    CAPTURE(scale);
+    CHECK(out.vertices.size() <= 2 * std::size_t{abi::kDrawVerticesMax});
+    most = std::max(most, out.vertices.size());
+  }
+  MESSAGE("the fullest grid: ", most, " vertices of ", 2 * std::size_t{abi::kDrawVerticesMax});
+}
