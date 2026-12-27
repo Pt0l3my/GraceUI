@@ -10,10 +10,12 @@ import type { JSX } from "preact";
 import type { Signal } from "@preact/signals";
 import type { Json, JsonObject, PageBlock, RowAction, RowSecret } from "../protocol.ts";
 import type { TopicData } from "../model/session.ts";
+import type { Answer } from "../transport/transport.ts";
 import { refusalWords } from "../model/session.ts";
 import { GreyedContext, MapChoiceContext, ScopeContext, useSession, useTopicHere } from "./context.ts";
 import { Chevron, SwitchWord, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
+import { ChoicesAhead, ChooseDialog } from "./choose.tsx";
 import { ConfirmDialog } from "./modal.tsx";
 import { FilterBar, barName, useFilterBar } from "./filter-bar.tsx";
 import { LivePage, countHeld, holdsNow, liveMode, released } from "./live.ts";
@@ -484,17 +486,34 @@ function OpenLine({ row, columns, name, onClose }: {
   );
 }
 
+/** The commands under way, each by what it is of: a second press of the same does nothing until its answer. */
+function useUnderWay() {
+  const now = useRef(new Set<string>());
+  const [, redraw] = useState(0);
+  return {
+    has: (id: string) => now.current.has(id),
+    until: async (id: string, answer: Promise<Answer>): Promise<Answer> => {
+      now.current.add(id);
+      redraw((n) => n + 1);
+      const said = await answer;  // never rejects
+      now.current.delete(id);
+      redraw((n) => n + 1);
+      return said;
+    },
+  };
+}
+
 function Table({ space, block, body, empty, paged, own, barKey }: {
   space: string; block: PageBlock; body: JsonObject; empty: JSX.Element;
   paged?: Paged; own?: ({ value: string; label: string }[] | null)[]; barKey?: string;
 }) {
   const session = useSession();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [doing, setDoing] = useState<string | null>(null);  // the busy row's slow action, which reads "Working…" (D466)
+  const underWay = useUnderWay();  // each row's own command, which takes no second press until its answer (D501)
   const [refusal, setRefusal] = useState<string | null>(null);
   // A row action asking first: a destructive one's second press, or the space's question before a move (D209).
   const [asking, setAsking] = useState<{ action: RowAction; row: JsonObject; value?: string | number } | null>(null);
   const [capturing, setCapturing] = useState<{ action: RowAction; row: JsonObject } | null>(null);
+  const [choosing, setChoosing] = useState<{ action: RowAction; row: JsonObject } | null>(null);  // (D502)
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;  // a greyed page's switches do nothing (D188)
   const secretColumn = block.row_secret?.column;
@@ -598,7 +617,8 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   };
   const act = async (a: RowAction, row: JsonObject, confirmed: boolean, value?: string | number) => {
     const name = row[a.key];
-    if (!named(name) || busy !== null || inert) {
+    const own = `${a.id}/${String(name)}`;
+    if (!named(name) || underWay.has(own) || inert) {
       return;
     }
     if (a.capture !== undefined && value === undefined) {
@@ -606,13 +626,16 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       setCapturing({ action: a, row });  // a key or a pad chord first (D209)
       return;
     }
+    if (a.choices_from !== undefined && value === undefined) {
+      setRefusal(null);
+      setChoosing({ action: a, row });  // one of a topic's choices first (D502)
+      return;
+    }
     if ((a.tone === "destructive" || a.confirm !== undefined) && !confirmed) {
       setAsking({ action: a, row });  // its second press (§7.3, D173, D192)
       return;
     }
     setRefusal(null);
-    setBusy(String(name));
-    setDoing(session.slow(space, a.command) ? a.id : null);
     const args: JsonObject = { [a.key]: name };
     if (value !== undefined) {
       args.value = value;
@@ -620,9 +643,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     if (a.tone === "destructive" || (value !== undefined && confirmed)) {
       args.confirm = true;
     }
-    const answer = await session.command(space, a.command, args);
-    setBusy(null);
-    setDoing(null);
+    const answer = await underWay.until(own, session.command(space, a.command, args));
     if (!answer.ok && answer.error === "confirm_required" && value !== undefined && !confirmed) {
       // The space asks first (another hotkey has it, D208): its words, then the same again with "confirm".
       // Its own question, not the action's: no wait, as in game (D274).
@@ -631,15 +652,17 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       setRefusal(refusalWords(answer));
     }
   };
+  // A slow command's button reads "Working…" until its answer (D466).
+  const working = (a: RowAction, row: JsonObject) => session.slow(space, a.command) &&
+    underWay.has(`${a.id}/${String(row[a.key])}`);
   const flip = async (sw: SwitchColumn, row: JsonObject, on: boolean) => {
     const name = row[sw.key];
-    if ((typeof name !== "string" && typeof name !== "number") || busy !== null || inert) {
+    const own = `${sw.command}/${String(name)}`;
+    if ((typeof name !== "string" && typeof name !== "number") || underWay.has(own) || inert) {
       return;
     }
     setRefusal(null);
-    setBusy(String(name));
-    const answer = await session.command(space, sw.command, { [sw.key]: name, on: !on });
-    setBusy(null);
+    const answer = await underWay.until(own, session.command(space, sw.command, { [sw.key]: name, on: !on }));
     if (!answer.ok) {
       setRefusal(refusalWords(answer));
     }
@@ -699,7 +722,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                           aria-label={rowName !== null ? `${text(c.label)}: ${rowName}` : text(c.label) ?? undefined}
                           data-focus={`cell:${base}/${stopKey(r, sw.key, bar.order[n]!)}`}
                           data-focus-named={rowName !== null ? `${text(c.label) ?? ""}: ${rowName}` : text(c.label) ?? ""}
-                          aria-disabled={busy !== null || inert || undefined} data-control=""
+                          aria-disabled={inert || undefined} data-control=""
                           onClick={() => void flip(sw, r, on)}
                           onKeyDown={(e) => {
                             if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -719,9 +742,10 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                       aria-label={rowName !== null ? `${a.label}: ${rowName}` : a.label}
                       data-focus={`row:${base}/${stopKey(r, a.key, bar.order[n]!)}/${a.id}`}
                       data-focus-named={rowName !== null ? `${a.label}: ${rowName}` : a.label}
-                      aria-disabled={busy !== null || inert || undefined} data-row-action={a.id}
+                      aria-disabled={inert || undefined} data-row-action={a.id}
+                      aria-busy={working(a, r) || undefined}
                       onClick={() => void act(a, r, false)}>
-                {busy === String(r[a.key]) && doing === a.id ? "Working…" : a.label}
+                {working(a, r) ? "Working…" : a.label}
               </button>
             ));
             // Under the row's first words, in a table with no room beside them: its other words, then its controls.
@@ -847,6 +871,12 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                          void act(held.action, held.row, false, value);
                        }
                      }} />
+      <ChoicesAhead space={space} from={actions.map((a) => a.choices_from)} />
+      <ChooseDialog space={space} id={choosing?.action.id ?? "none"} topic={choosing?.action.choices_from ?? null}
+                    title={choosing ? captureTitle(choosing.action, choosing.row, columns) : ""}
+                    inUse={text(choosing?.row[choosing.action.chosen ?? ""]) ?? ""}
+                    onClose={() => setChoosing(null)}
+                    onPick={(value) => choosing && void act(choosing.action, choosing.row, false, value)} />
     </>
   );
 }
@@ -871,7 +901,7 @@ function captureTitle(a: RowAction, row: JsonObject, columns: JsonObject[]): str
 function ReportPreview({ space, block, body, empty }: { space: string; block: PageBlock; body: JsonObject;
                                                         empty: JSX.Element }) {
   const session = useSession();
-  const [busy, setBusy] = useState<string | null>(null);
+  const underWay = useUnderWay();
   const [refusal, setRefusal] = useState<string | null>(null);
   const greyed = useContext(GreyedContext);
   const inert = greyed.words(greyed.page) !== null;
@@ -916,13 +946,11 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
   };
   const under = "blocked" in share ? share.blocked : shareWords;
   const flip = async (id: string, on: boolean) => {
-    if (block.command === undefined || busy !== null || inert) {
+    if (block.command === undefined || underWay.has(id) || inert) {
       return;
     }
     setRefusal(null);
-    setBusy(id);
-    const answer = await session.command(space, block.command, { id, on: !on });
-    setBusy(null);
+    const answer = await underWay.until(id, session.command(space, block.command, { id, on: !on }));
     if (!answer.ok) {
       setRefusal(refusalWords(answer));
     }
@@ -942,7 +970,7 @@ function ReportPreview({ space, block, body, empty }: { space: string; block: Pa
                 <span class="switch-wrap">
                   <button type="button" role="switch" class="switch" aria-checked={included} aria-label={label}
                           data-focus={`part:${block.topic ?? ""}/${id}`} data-focus-named={label}
-                          aria-disabled={busy !== null || inert || undefined} data-control=""
+                          aria-disabled={inert || undefined} data-control=""
                           onClick={() => void flip(id, included)}>
                     <span class="switch__knob" />
                   </button>

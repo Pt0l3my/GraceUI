@@ -258,6 +258,7 @@ page demo.lamps:
   NOTES
   YOUR NOTES
   BURNING
+  Change the glass
   Flame
   Tall
   Oil
@@ -811,6 +812,7 @@ page demo.lamps:
   NOTES
   YOUR NOTES
   BURNING
+  Change the glass
   Flame
   Tall
   Oil
@@ -1441,6 +1443,7 @@ page demo.lamps:
   NOTES
   YOUR NOTES
   BURNING
+  Change the glass
   Flame
   Tall
   Oil

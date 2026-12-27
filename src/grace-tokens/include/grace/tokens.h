@@ -56,6 +56,11 @@ struct Palette {
   Rgba glint;
   Rgba tint_hover;
   Rgba tint_select;
+  Rgba tint_over;
+  Rgba tint_press;
+  Rgba gold_press;
+  Rgba rot_over;
+  Rgba rot_press;
   Rgba scrim;
   Rgba shadow;
   Rgba map_sea;
@@ -133,6 +138,11 @@ inline constexpr Variant kGrace{
         Rgba{148, 182, 210, 255},  // glint
         Rgba{201, 166, 90, 13},  // tint.hover
         Rgba{201, 166, 90, 26},  // tint.select
+        Rgba{227, 197, 121, 31},  // tint.over
+        Rgba{227, 197, 121, 66},  // tint.press
+        Rgba{168, 134, 63, 255},  // gold.press
+        Rgba{162, 68, 55, 255},  // rot.over
+        Rgba{110, 43, 35, 255},  // rot.press
         Rgba{16, 14, 11, 179},  // scrim
         Rgba{0, 0, 0, 128},  // shadow
         Rgba{26, 33, 38, 255},  // map.sea
@@ -198,6 +208,11 @@ inline constexpr Variant kClear{
         Rgba{148, 182, 210, 255},  // glint
         Rgba{201, 166, 90, 13},  // tint.hover
         Rgba{201, 166, 90, 26},  // tint.select
+        Rgba{227, 197, 121, 31},  // tint.over
+        Rgba{227, 197, 121, 66},  // tint.press
+        Rgba{168, 134, 63, 255},  // gold.press
+        Rgba{162, 68, 55, 255},  // rot.over
+        Rgba{110, 43, 35, 255},  // rot.press
         Rgba{16, 14, 11, 179},  // scrim
         Rgba{0, 0, 0, 128},  // shadow
         Rgba{26, 33, 38, 255},  // map.sea
@@ -262,6 +277,11 @@ enum class Colour : std::uint8_t {
   glint,
   tint_hover,
   tint_select,
+  tint_over,
+  tint_press,
+  gold_press,
+  rot_over,
+  rot_press,
   scrim,
   shadow,
   map_sea,
@@ -293,7 +313,7 @@ enum class Colour : std::uint8_t {
   graph_tone_5,
   graph_tone_6,
 };
-inline constexpr int kColourCount = 58;
+inline constexpr int kColourCount = 63;
 
 constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
   switch (role) {
@@ -325,6 +345,11 @@ constexpr Rgba colour(const Palette& palette, Colour role) noexcept {
     case Colour::glint: return palette.glint;
     case Colour::tint_hover: return palette.tint_hover;
     case Colour::tint_select: return palette.tint_select;
+    case Colour::tint_over: return palette.tint_over;
+    case Colour::tint_press: return palette.tint_press;
+    case Colour::gold_press: return palette.gold_press;
+    case Colour::rot_over: return palette.rot_over;
+    case Colour::rot_press: return palette.rot_press;
     case Colour::scrim: return palette.scrim;
     case Colour::shadow: return palette.shadow;
     case Colour::map_sea: return palette.map_sea;
@@ -388,6 +413,11 @@ inline constexpr const char* kColourName[] = {
     "glint",
     "tint.hover",
     "tint.select",
+    "tint.over",
+    "tint.press",
+    "gold.press",
+    "rot.over",
+    "rot.press",
     "scrim",
     "shadow",
     "map.sea",

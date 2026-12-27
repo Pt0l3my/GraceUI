@@ -42,6 +42,11 @@ name = "Grace"
 "glint" = "#94B6D2"         # information, system and provider events
 "tint.hover" = { mix = "gold", alpha = 0.05 }
 "tint.select" = { mix = "gold", alpha = 0.10 }
+"tint.over" = { mix = "gold.hi", alpha = 0.12 }   # over what can be pressed, under the pointer (D501)
+"tint.press" = { mix = "gold.hi", alpha = 0.26 }  # ... and as it is pressed
+"gold.press" = "#A8863F"    # a gold button as it is pressed (D501); never text
+"rot.over" = "#A24437"      # a red one under the pointer
+"rot.press" = "#6E2B23"     # ... and pressed
 "scrim" = { mix = "ground.0", alpha = 0.70 }    # the modal scrim (§3.6)
 "shadow" = { mix = "#000000", alpha = 0.50 }    # the one soft shadow (§3.6)
 "map.sea" = "#1A2126"       # the map's water and below its datum (§4.13, D298); never text
@@ -104,12 +109,15 @@ grounds = ["ground.well", "ground.0", "ground.1", "ground.2", "ground.3", "groun
 text_min = 4.5
 edges = ["edge", "switch.off"]
 edge_min = 3.0
-pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"], ["map.mark", "map.halo"], ["map.thread", "map.halo"],
+pairs = [["on.gold", "gold"], ["ink.hi", "rot.fill"], ["on.gold", "gold.hi"], ["on.gold", "gold.press"],
+         ["ink.hi", "rot.over"], ["ink.hi", "rot.press"],  # a button's words, whatever it answers (D501)
+         ["map.mark", "map.halo"], ["map.thread", "map.halo"],
          ["map.area", "map.halo"], ["map.label", "map.halo"],  # a layer's words in any tone, on their halo (D311)
          ["graph.label", "graph.plate"], ["graph.tone.1", "graph.plate"], ["graph.tone.2", "graph.plate"],
          ["graph.tone.3", "graph.plate"], ["graph.tone.4", "graph.plate"], ["graph.tone.5", "graph.plate"],
          ["graph.tone.6", "graph.plate"], ["graph.label", "graph.ground"]]  # a graph's words on their plates (0020)
-never_text = ["rot.edge", "gold.deep", "ink.off", "rule", "rule.strong", "tint.hover", "tint.select", "map.sea",
+never_text = ["rot.edge", "gold.deep", "ink.off", "rule", "rule.strong", "tint.hover", "tint.select", "tint.over",
+              "tint.press", "gold.press", "rot.over", "rot.press", "map.sea",
               "map.low", "map.high", "map.peak", "map.contour", "map.halo", "map.area.fill", "map.glow",
               "graph.ground", "graph.field", "graph.floor", "graph.key", "graph.fill", "graph.link", "graph.glow",
               "graph.mote", "graph.plate"]

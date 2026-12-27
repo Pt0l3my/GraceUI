@@ -688,6 +688,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                 if action["tone"] == "destructive" and not action.get("confirm"):
                     failures.append(f"{swhere}: destructive action {action['id']} has no confirmation")
                 lint_confirm_after(f"{swhere}: action {action['id']}", action, failures)
+                lint_choice(f"{swhere}: action {action['id']}", action, topics, families, master, failures)
         for action in p.get("actions", []):
             lint_opens(f"{where}: action {action['id']}", action, pid, pages, failures)
             if action["command"] not in commands:
@@ -695,6 +696,7 @@ def lint(space_pages, description, fixtures, known_spaces):
             if action["tone"] == "destructive" and not action.get("confirm"):
                 failures.append(f"{where}: destructive action {action['id']} has no confirmation")
             lint_confirm_after(f"{where}: action {action['id']}", action, failures)
+            lint_choice(f"{where}: action {action['id']}", action, topics, families, p.get("master"), failures)
             state = action.get("state")
             if state is not None:
                 # A header switch (D256): a session switch's form, as a quick switch's (D252), drawn in the header.
@@ -763,6 +765,8 @@ def lint(space_pages, description, fixtures, known_spaces):
                                        block["key"] in [f.get("id") for f in block.get("fields") or []]):
                     failures.append(f"{bwhere}: key belongs to a form or an upload block on a page with a master list, "
                                     "and is no field's id (D499)")
+                if "file_name" in block and (kind != "upload" or block["file_name"] in (block.get("key"), "confirm")):
+                    failures.append(f"{bwhere}: file_name belongs to an upload block, and is not its key (D504)")
                 if "several" in block and (kind != "upload" or block["several"] is not True):
                     failures.append(f"{bwhere}: several is an upload block's, and true where it stands (D499)")
                 if kind != "upload" and "accept" in block:
@@ -932,6 +936,8 @@ def lint(space_pages, description, fixtures, known_spaces):
                         if action["tone"] == "destructive" and not action.get("confirm"):
                             failures.append(f"{bwhere}: destructive row action {action['id']} has no confirmation")
                         lint_confirm_after(f"{bwhere}: row action {action['id']}", action, failures)
+                        lint_choice(f"{bwhere}: row action {action['id']}", action, topics, families, master, failures,
+                                    row=True)
                     if "row_secret" in block and block["row_secret"]["command"] not in commands:
                         failures.append(f"{bwhere}: the row secret sends {block['row_secret']['command']}, "
                                         "not a command of the space")
@@ -981,6 +987,9 @@ def lint(space_pages, description, fixtures, known_spaces):
                 if not seqs or any(not isinstance(r, dict) for r in body) or \
                         any(not isinstance(q, int) for q in seqs) or seqs != sorted(set(seqs)):
                     failures.append(f"{space}: fixture {tid} is not a list of rows with rising seq numbers")
+        for tid in sorted(choice_topics(space_pages)):
+            if tid in topics and tid in fixtures:
+                lint_choices_body(space, tid, fixtures[tid], failures)
         for tid in fixtures:
             if tid not in topics and tid.rpartition("/")[0] not in families:
                 failures.append(f"{space}: fixture {tid} is for no declared topic or family")
@@ -1586,6 +1595,66 @@ def lint_opens(where, action, pid, pages, failures):
         failures.append(f"{where}: opens {opens}, which is not another page of the space's (D278)")
     if "state" in action:
         failures.append(f"{where}: a switch opens no page (D278)")
+
+
+def choice_topics(node):
+    """The topics the space's actions take a choice from (D502), wherever they are: a page's, a section's or a row's."""
+    out = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("actions", "row_actions") and isinstance(value, list):
+                out |= {a["choices_from"] for a in value if isinstance(a, dict) and isinstance(a.get("choices_from"), str)}
+            out |= choice_topics(value)
+    elif isinstance(node, list):
+        for item in node:
+            out |= choice_topics(item)
+    return out
+
+
+def lint_choice(where, action, topics, families, master, failures, row=False):
+    """An action that asks for one of a topic's choices first, in a window over the page (1.41, D502): the topic a state
+    topic of the space's own, whose choices have the picker's form; its OK is its second press, so that it asks nothing
+    else. `chosen` names the one in use: a row's column, or a member of a state topic, a family's being the chosen row's.
+    And a page's action may name the chosen row with `key` (D503)."""
+    source = action.get("choices_from")
+    if source is not None:
+        if source not in topics or topics[source]["shape"] != "state" or source in ("settings", SPACE_STATE) or \
+                source in families:
+            failures.append(f"{where}: its choices_from is a state topic of the space's own, not a family (D502)")
+        if action["tone"] == "destructive" or any(k in action for k in ("confirm", "capture", "state", "opens")):
+            failures.append(f"{where}: with choices_from it asks nothing else: not destructive, and no confirm, capture, "
+                            "state or opens (D502)")
+    chosen = action.get("chosen")
+    if chosen is not None:
+        if source is None:
+            failures.append(f"{where}: chosen says which of its choices_from is in use (D502)")
+        if not row and (chosen["topic"] not in topics or topics[chosen["topic"]]["shape"] != "state" or
+                        chosen["topic"] in ("settings", SPACE_STATE) or
+                        (chosen["topic"] in families and master is None)):
+            failures.append(f"{where}: its chosen names a member of a state topic of the space's own, a family's on a "
+                            "page with a master list (D502)")
+    key = action.get("key")
+    if key in ("value", "confirm") and (source is not None or not row):
+        failures.append(f"{where}: its key is neither value nor confirm, which GraceUI sends itself (D502)")
+    if not row and key is not None and (master is None or "state" in action):
+        failures.append(f"{where}: its key names the chosen row, on a page with a master list, and never a switch's (D503)")
+
+
+def lint_choices_body(space, topic, body, failures):
+    """The choices a window offers (D502), as the fixtures give them: each a value of at most 200 bytes, once, its label,
+    and a note of 1 to 120 characters if it has one; at most 256; and the words for none, 1 to 120 characters."""
+    choices = body.get("choices") if isinstance(body, dict) else None
+    if not isinstance(choices, list) or len(choices) > 256:
+        failures.append(f"{space}: fixture {topic}: an action's choices are a list of at most 256 (D502)")
+        return
+    values = [c.get("value") if isinstance(c, dict) else None for c in choices]
+    if any(not isinstance(v, str) or not 1 <= len(v.encode("utf-8")) <= 200 for v in values) or \
+            len(set(values)) != len(values):
+        failures.append(f"{space}: fixture {topic}: each choice has a value of 1 to 200 bytes, once (D502)")
+    elif any(not isinstance(c.get("label"), str) or not c["label"] or
+             ("note" in c and (not isinstance(c["note"], str) or not 1 <= len(c["note"]) <= 120)) for c in choices):
+        failures.append(f"{space}: fixture {topic}: each choice has a label, and a note of 1 to 120 characters if any "
+                        "(D502)")
 
 
 def lint_confirm_after(where, action, failures):

@@ -342,6 +342,7 @@ tab:lamp	Lamp		selected
 tab:notes	Notes		
 tab:yours	Your notes		
 section:burning	Burning		
+section-action:burning/glass	Change the glass		
 related:demo.overview	Overview		
 related:demo.log	Log		
 == demo demo.lamps#notes

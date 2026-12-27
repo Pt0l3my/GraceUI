@@ -322,7 +322,7 @@ state the player is in: the key a chosen server asks for, an order on its way. I
 | `component` | A `component` bound to a `topic`, with its `props`; a table's `row_actions`, `row_secret`, `row_detail`, `filter_bar` and `page` source ([Components](components.md)) |
 | `form` | A small form: a `command`, one to four `fields` (each an id, a label and its most bytes; `prose` for several lines; `example`, 1 to 60 characters, faint while nothing is typed and never sent, 1.37) and a `submit` label; `key` (1.40, below) |
 | `editor` | A document on a state topic, edited field by field, with its own save, check, reset, restore and draft commands (1.7) |
-| `upload` | A file command's drop zone in the browser: its `command`, a `submit` label and an `accept` hint (1.9); `several` and `key` (1.40, below) |
+| `upload` | A file command's drop zone in the browser: its `command`, a `submit` label and an `accept` hint (1.9); `several` and `key` (1.40, below), `file_name` (1.41, below) |
 | `document` | A family's member drawn as a document, on a page with a master list (1.12) |
 
 **About the chosen row (1.40, D499).** On a page with a master list, a form's or an upload block's `key` names an
@@ -333,6 +333,11 @@ it when another row is chosen, and are there again when it is.
 **Several files (1.40, D499).** With `several = true` an upload block takes up to 50 files at once, dropped or chosen. They
 go one after another, each its own command, once the last is answered; one that is refused doesn't stop the rest. The zone
 says which were taken, and of each refused one why.
+
+**A file's own name (1.41, D504).** A file comes without its name, which may be the player's own business. Where your page
+lists the files by name, `file_name` names an argument that carries it: `file_name = "name"` sends
+`{"name": "harbour roster.toml"}`, never the folder, at most 120 bytes. Say on the page that the name is kept, and never
+make a path of it.
 
 ### Actions
 
@@ -347,6 +352,25 @@ A header action or a section action:
 | `confirm_after_ms` | Its second press counts only this long after the first, 1 to 3000 ms (1.21) |
 | `state` | A header switch: a boolean member of a state topic of the space's, its command sent with `{on}` (1.15) |
 | `opens` | Another page of the space's, opened once its command is answered ok, if the player is still on the page that sent it (1.23) |
+| `choices_from`, `chosen` | A window to choose from first (1.41, below) |
+| `key` | On a page with a master list: the argument that names the chosen row, `{"id": "<row>"}` for `key = "id"` (1.41, D503). While none is chosen the button waits and says so. Never on a switch |
+
+**Answer every command.** A button shows the player that its command is under way, and then your answer: a check mark for
+`ok`, a red edge and your words for a refusal (0.2.185, D501). One that is never answered looks at work for 100 seconds.
+
+**A window to choose from (1.41, D502).** A header's, a section's or a row's action with `choices_from` asks for one of a
+topic's choices before it sends its command. The topic is a state topic of the space's own, neither a family nor private:
+
+```json
+{"choices": [{"value": "g1", "label": "Green", "note": "for the harbour mouth"}], "empty": "No glass on the shelf."}
+```
+
+At most 256 choices; a `value` of at most 200 bytes, and a `note` of 1 to 120 characters if there is something to say of it.
+The window lists them over the page, with a search over more than ten; the player chooses one and presses OK, and the
+command goes with it as `value`. `chosen` says which is in use now: for a page's action a member of a state topic,
+`chosen = { topic = "lantern.lamp", member = "glass" }`, a family's being the chosen row's; for a row's action the id of one
+of its columns. That one is marked, and OK on it sends nothing. Such an action has no `confirm`, `capture`, `state` or
+`opens` and is not destructive: its OK is the second press. The demo space's Lamps page has one, Change the glass.
 
 ## Flows
 

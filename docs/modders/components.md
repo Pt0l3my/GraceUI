@@ -66,7 +66,9 @@ A table's body has its `columns` and its `rows`:
   (0.2.148, D397).
 
 On the block:
-- `row_actions`: up to three buttons on each row. Each sends its `command` with the row's `key` member.
+- `row_actions`: up to three buttons on each row. Each sends its `command` with the row's `key` member. One with
+  `choices_from` asks first, in a window over the page, which of a topic's choices to send as `value` (1.41;
+  [Actions](pages.md#actions)).
   - A destructive one asks first.
   - One with `capture` takes a key or a pad chord from the player first (1.2, 1.4).
 - `row_secret`: a write-only secret per row (1.2). Its `column` holds the status the space publishes: "set", empty

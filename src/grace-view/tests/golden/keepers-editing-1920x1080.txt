@@ -65,19 +65,19 @@ text    ink.hi        349, 227   20x20   clip1 glyphs 3 "All"
 segment ink.mute      410, 234    3x3    w2 clip1 v
 segment ink.mute      410, 237    3x3    r1 w2 clip1 ^
 text    ink.mute      439, 227   27x20   clip1 glyphs 4 "Sort"
-fill    ground.well   474, 223  105x28   r2 clip1
-stroke  edge          474, 223  105x28   r2 w1 clip1
+fill    ground.well   474, 223  106x28   r2 clip1
+stroke  edge          474, 223  106x28   r2 w1 clip1
 segment ink.mute      484, 234    3x3    w2 clip1 ^
 segment ink.mute      484, 237    3x3    r1 w2 clip1 v
 text    ink.hi        496, 227   61x20   clip1 glyphs 8 "Time kept"
-segment ink.mute      566, 234    3x3    w2 clip1 v
-segment ink.mute      566, 237    3x3    r1 w2 clip1 ^
-stroke  edge          595, 223   28x28   r2 w1 clip1
-fill    ink.hi        608, 231    2x8    clip1
-tri     ink.hi        604, 238   10x5    clip1 v
-fill    ground.well   639, 223  220x28   r2 clip1
-stroke  edge          639, 223  220x28   r2 w1 clip1
-text    ink.faint     649, 227   88x20   clip1 glyphs 11 "Find a keeper"
+segment ink.mute      568, 234    3x3    w2 clip1 v
+segment ink.mute      568, 237    3x3    r1 w2 clip1 ^
+stroke  edge          596, 223   28x28   r2 w1 clip1
+fill    ink.hi        609, 231    2x8    clip1
+tri     ink.hi        605, 238   10x5    clip1 v
+fill    ground.well   640, 223  220x28   r2 clip1
+stroke  edge          640, 223  220x28   r2 w1 clip1
+text    ink.faint     650, 227   88x20   clip1 glyphs 11 "Find a keeper"
 text    ink.mute      292, 265   40x20   clip1 glyphs 6 "Keeper"
 text    ink.mute      812, 265   27x20   clip1 glyphs 4 "Post"
 text    ink.mute     1170, 265   61x20   clip1 glyphs 8 "Ward word"

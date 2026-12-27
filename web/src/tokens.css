@@ -156,6 +156,11 @@
   --glint: #94B6D2;
   --tint-hover: rgb(201 166 90 / 5%);
   --tint-select: rgb(201 166 90 / 10%);
+  --tint-over: rgb(227 197 121 / 12%);
+  --tint-press: rgb(227 197 121 / 26%);
+  --gold-press: #A8863F;
+  --rot-over: #A24437;
+  --rot-press: #6E2B23;
   --scrim: rgb(16 14 11 / 70%);
   --shadow: rgb(0 0 0 / 50%);
   --map-sea: #1A2126;
@@ -221,6 +226,11 @@
   --glint: #94B6D2;
   --tint-hover: rgb(201 166 90 / 5%);
   --tint-select: rgb(201 166 90 / 10%);
+  --tint-over: rgb(227 197 121 / 12%);
+  --tint-press: rgb(227 197 121 / 26%);
+  --gold-press: #A8863F;
+  --rot-over: #A24437;
+  --rot-press: #6E2B23;
   --scrim: rgb(16 14 11 / 70%);
   --shadow: rgb(0 0 0 / 50%);
   --map-sea: #1A2126;

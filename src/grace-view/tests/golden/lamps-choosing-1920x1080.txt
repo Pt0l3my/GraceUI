@@ -1,0 +1,191 @@
+fill    scrim           0,   0 1920x1080
+fill    ground.1        0,   0 1920x1080
+fill    ground.0        0,   0  240x1080
+text    gold           24,  24  114x28   glyphs 9 "Demo space"
+segment ink.faint      30,  84    6x0    w2 v
+segment ink.faint      30,  84    1x9    w2 ^
+segment ink.faint      36,  84    1x9    w2 v
+segment ink.faint      29,  93    8x0    w2 v
+segment ink.faint      30,  95    5x0    w2 v
+segment ink.faint      33,  87    1x2    w2 v
+segment ink.faint      33,  89    1x2    r1 w2 ^
+segment ink.faint      32,  89    1x2    r1 w2 v
+segment ink.faint      32,  87    1x2    r1 w2 ^
+segment ink.faint      31,  82    0x1    w2 ^
+segment ink.faint      31,  82    0x0    r1 w2 ^
+segment ink.faint      31,  82    0x0    r1 w2 ^
+segment ink.faint      32,  81    0x0    r1 w2 ^
+segment ink.faint      32,  81    0x0    r1 w2 ^
+segment ink.faint      32,  81    1x0    r1 w2 ^
+segment ink.faint      33,  81    1x0    r1 w2 v
+segment ink.faint      34,  81    0x0    r1 w2 v
+segment ink.faint      34,  81    0x0    r1 w2 v
+segment ink.faint      34,  82    0x0    r1 w2 v
+segment ink.faint      35,  82    0x0    r1 w2 v
+segment ink.faint      35,  82    0x1    r1 w2 v
+text    ink.mute       54,  76   68x24   glyphs 8 "Lanterns"
+line    rule           24, 760  192x1   
+segment gold.hi        26, 774    7x2    w2 v
+segment gold.hi        33, 774    7x2    r1 w2 ^
+segment gold.hi        40, 774    0x10   r1 w2 v
+segment gold.hi        33, 785    7x2    r1 w2 ^
+segment gold.hi        26, 785    7x2    r1 w2 v
+segment gold.hi        26, 774    0x10   r1 w2 ^
+segment gold.hi        33, 776    0x10   w2 v
+text    ink.hi         54, 768   60x24   glyphs 7 "Records"
+text    ink.mute       54, 806   20x20   glyphs 3 "Log"
+text    ink.mute       54, 838   54x20   glyphs 8 "Festival"
+stroke  edge          116, 839   47x18   r2 w1
+text    ink.mute      121, 840   38x16   glyphs 5 "Later"
+fill    tint.select     0, 864  240x32  
+fill    gold            0, 864    2x32  
+text    gold.hi        54, 870   34x20   glyphs 5 "Lamps"
+text    ink.mute       54, 902   61x20   glyphs 9 "Lightings"
+text    ink.mute       54, 934   27x20   glyphs 4 "Folk"
+text    ink.mute       54, 966   54x20   glyphs 8 "Handbook"
+text    ink.mute       54, 998   54x20   glyphs 7 "The isle"
+text    ink.mute       54,1030   54x20   glyphs 7 "The year"
+fill    ground.well   272,   8  280x28   r2
+text    ink.faint     282,  12  169x20   glyphs 22 "Search pages and settings"
+text    ink.faint    1827,  12   61x20   glyphs 7 "F5  Close"
+fill    ground.well  1685,   8  118x28   r2
+text    ink.body     1697,  12   94x20   glyphs 13 "Quick switches"
+line    rule          240,  44 1680x1   
+text    ink.hi        272,  69   79x36   clip1 glyphs 5 "Lamps"
+text    ink.mute      272, 109  371x20   clip1 glyphs 45 "Every lamp on the harbour wall, and how each one burns."
+line    rule.strong   272, 141 1600x1    clip1
+diamond gold.deep     272, 137    9x9    w1 clip1
+fill    ground.2      272, 161  440x292  r4 clip1
+stroke  rule          272, 161  440x292  r4 w1 clip1
+text    gold          292, 177   38x16   clip1 glyphs 5 "Lamps"
+text    ink.mute      292, 205   27x20   clip1 glyphs 4 "Sort"
+fill    ground.well   327, 201  140x28   r2 clip1
+stroke  edge          327, 201  140x28   r2 w1 clip1
+segment ink.mute      336, 212    3x3    w2 clip1 ^
+segment ink.mute      336, 215    3x3    r1 w2 clip1 v
+text    ink.hi        349, 205   94x20   clip1 glyphs 12 "Along the wall"
+segment ink.mute      454, 212    3x3    w2 clip1 v
+segment ink.mute      454, 215    3x3    r1 w2 clip1 ^
+stroke  edge          483, 201   28x28   r2 w1 clip1
+fill    ink.hi        496, 213    2x8    clip1
+tri     ink.hi        492, 209   10x5    clip1 ^
+fill    ground.well   292, 237  220x28   r2 clip1
+stroke  edge          292, 237  220x28   r2 w1 clip1
+text    ink.faint     302, 241   74x20   clip1 glyphs 9 "Find a lamp"
+text    ink.hi        292, 280   98x22   clip1 glyphs 12 "Harbour mouth"
+text    ink.mute      292, 302  169x20   clip1 glyphs 20 "The north end of the wall"
+text    ink.hi        292, 336   75x22   clip1 glyphs 9 "Fish steps"
+text    ink.mute      292, 358  202x20   clip1 glyphs 26 "Halfway along, above the steps"
+fill    tint.select   280, 385  424x56   clip1
+fill    gold          280, 385    2x56   clip1
+text    gold.hi       292, 392   68x22   clip1 glyphs 8 "Old crane"
+text    ink.mute      292, 414  182x20   clip1 glyphs 22 "The inner end, by the crane"
+text    gold.hi       736, 161   31x18   clip1 glyphs 4 "Lamp"
+fill    gold          736, 185   30x2    clip1
+text    ink.mute      790, 161   39x18   clip1 glyphs 5 "Notes"
+text    ink.mute      852, 161   78x18   clip1 glyphs 9 "Your notes"
+line    rule          736, 188 1136x1    clip1
+fill    ground.2      736, 208 1136x226  r4 clip1
+stroke  rule          736, 208 1136x226  r4 w1 clip1
+text    gold          756, 231   54x16   clip1 glyphs 7 "Burning"
+segment ink.mute     1843, 238    3x3    w2 clip1 ^
+segment ink.mute     1846, 238    3x3    r1 w2 clip1 v
+fill    ground.well  1692, 225  132x28   r2 clip1
+stroke  gold.hi      1692, 225  132x28   r2 w1 clip1
+text    gold.hi      1704, 229  108x20   clip1 glyphs 14 "Change the glass"
+fill    ground.3      756, 272  542x72   r2 clip1
+text    ink.mute      768, 280   34x20   clip1 glyphs 5 "Flame"
+text    ink.hi        768, 300   69x28   clip1 glyphs 6 "Steady"
+fill    ground.3     1310, 272  542x72   r2 clip1
+text    ink.mute     1322, 280   20x20   clip1 glyphs 3 "Oil"
+text    ink.hi       1322, 300   34x28   clip1 glyphs 3 "58%"
+line    rule          756, 350 1096x1    clip1
+text    ink.hi        756, 355   38x22   clip1 glyphs 5 "Glass"
+text    ink.body     1121, 356   34x20   clip1 glyphs 5 "Amber"
+line    rule          756, 382 1096x1    clip1
+text    ink.hi        756, 387   22x22   clip1 glyphs 3 "Lit"
+text    ink.body     1121, 388   61x20   clip1 glyphs 8 "All night"
+fill    ground.2      736, 450 1136x110  r4 clip1
+stroke  rule          736, 450 1136x110  r4 w1 clip1
+text    gold          756, 466   54x16   clip1 glyphs 7 "Related"
+line    rule          756, 490  536x1    clip1
+text    ink.hi        768, 498   60x22   clip1 glyphs 8 "Overview"
+text    ink.mute      768, 520  418x20   clip1 glyphs 50 "The lantern at a glance: its flame, its oil and its last trim."
+segment gold         1266, 509   11x0    w2 clip1 v
+segment gold         1274, 505    4x4    w2 clip1 v
+segment gold         1274, 509    4x4    r1 w2 clip1 ^
+line    rule         1316, 490  536x1    clip1
+text    ink.hi       1328, 498   22x22   clip1 glyphs 3 "Log"
+text    ink.mute     1328, 520  418x20   clip1 glyphs 52 "What the lantern did, as it happens, and the keeper's journal."
+segment gold         1826, 509   11x0    w2 clip1 v
+segment gold         1834, 505    4x4    w2 clip1 v
+segment gold         1834, 509    4x4    r1 w2 clip1 ^
+line    rule          240,1044 1680x1   
+fill    ground.well   272,1051   39x22   r2
+stroke  edge          272,1051   39x22   r2 w1
+fill    ink.body      282,1060    2x8   
+tri     ink.body      278,1056   10x5    ^
+fill    ink.body      299,1056    2x8   
+tri     ink.body      295,1063   10x5    v
+text    ink.faint     317,1052   40x20   glyphs 6 "Choose"
+fill    ground.well   378,1051   47x22   r2
+stroke  edge          378,1051   47x22   r2 w1
+text    ink.body      384,1052   35x20   glyphs 5 "Enter"
+text    ink.faint     430,1052   14x20   glyphs 2 "OK"
+fill    ground.well   464,1051   33x22   r2
+stroke  edge          464,1051   33x22   r2 w1
+text    ink.body      470,1052   21x20   glyphs 3 "Esc"
+text    ink.faint     503,1052   40x20   glyphs 6 "Cancel"
+stroke  gold.hi      1690, 223  136x32   r4 w2 clip1
+fill    scrim           0,   0 1920x1080 a160
+fill    ground.2      740, 220  680x640  r4
+stroke  edge          740, 220  680x640  r4 w1
+text    ink.hi        768, 248  183x28   glyphs 14 "Change the glass"
+fill    ground.well   768, 292  624x32   r2
+stroke  gold          768, 292  624x32   r2 w1
+fill    gold.hi       778, 298    2x20  
+text    ink.faint     783, 298   40x20   glyphs 6 "Search"
+fill    ground.1      768, 336  624x400  r2
+stroke  rule          768, 336  624x400  r2 w1
+text    ink.hi        782, 345   38x22   clip2 glyphs 5 "Green"
+text    ink.mute     1235, 346  142x20   clip2 glyphs 18 "for the harbour mouth"
+fill    tint.select   768, 376  624x40   clip2
+fill    gold          768, 376    2x40   clip2
+text    gold.hi       782, 385   22x22   clip2 glyphs 3 "Red"
+text    ink.mute     1202, 386  176x20   clip2 glyphs 20 "In use · for the inner end"
+text    ink.hi        782, 425   38x22   clip2 glyphs 5 "Clear"
+text    ink.mute     1289, 426   88x20   clip2 glyphs 12 "the brightest"
+text    ink.hi        782, 465   38x22   clip2 glyphs 5 "Amber"
+text    ink.mute     1269, 466  108x20   clip2 glyphs 13 "kind to the eyes"
+text    ink.hi        782, 505   30x22   clip2 glyphs 4 "Blue"
+text    ink.mute     1282, 506   94x20   clip2 glyphs 12 "seen least far"
+text    ink.hi        782, 545   38x22   clip2 glyphs 5 "White"
+text    ink.mute     1330, 546   47x20   clip2 glyphs 7 "frosted"
+text    ink.hi        782, 585   30x22   clip2 glyphs 4 "Rose"
+text    ink.mute     1242, 586  135x20   clip2 glyphs 17 "only at the festival"
+text    ink.hi        782, 625   38x22   clip2 glyphs 5 "Smoke"
+text    ink.mute     1262, 626  115x20   clip2 glyphs 14 "for a quiet night"
+text    ink.hi        782, 665   45x22   clip2 glyphs 6 "Ribbed"
+text    ink.mute     1242, 666  135x20   clip2 glyphs 17 "throws the light low"
+text    ink.hi        782, 705   75x22   clip2 glyphs 10 "Bull's-eye"
+text    ink.mute     1242, 706  135x20   clip2 glyphs 17 "throws the light far"
+fill    edge         1386, 340    3x280  r2 clip2
+fill    gold         1296, 756   96x36   r2
+text    on.gold      1337, 763   15x22   glyphs 2 "OK"
+stroke  edge         1188, 756   96x36   r2 w1
+text    ink.hi       1214, 763   45x22   glyphs 6 "Cancel"
+fill    ground.well   768, 809   39x22   r2
+stroke  edge          768, 809   39x22   r2 w1
+fill    ink.body      778, 818    2x8   
+tri     ink.body      774, 814   10x5    ^
+fill    ink.body      795, 814    2x8   
+tri     ink.body      791, 821   10x5    v
+text    ink.faint     813, 810   40x20   glyphs 6 "Choose"
+fill    ground.well   874, 809   47x22   r2
+stroke  edge          874, 809   47x22   r2 w1
+text    ink.body      880, 810   35x20   glyphs 5 "Enter"
+text    ink.faint     926, 810   14x20   glyphs 2 "OK"
+fill    ground.well   960, 809   33x22   r2
+stroke  edge          960, 809   33x22   r2 w1
+text    ink.body      966, 810   21x20   glyphs 3 "Esc"
+text    ink.faint     999, 810   40x20   glyphs 6 "Cancel"

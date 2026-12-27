@@ -932,6 +932,36 @@ Json encode(const TopicInfo& in) {
   return out;
 }
 
+bool decode(const Json& in, ChosenMember& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "topic", true, path, e)) {
+    const std::string p = path.empty() ? std::string("topic") : path + ".topic";
+    if (!read_id(*v, out.topic, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "member", true, path, e)) {
+    const std::string p = path.empty() ? std::string("member") : path + ".member";
+    if (!read_id(*v, out.member, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const ChosenMember& in) {
+  Json out = Json::object();
+  out["topic"] = Json(in.topic);
+  out["member"] = Json(in.member);
+  return out;
+}
+
 bool decode(const Json& in, QuickState& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -1034,6 +1064,33 @@ bool decode(const Json& in, PageAction& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "choices_from", false, path, e)) {
+    const std::string p = path.empty() ? std::string("choices_from") : path + ".choices_from";
+    out.choices_from.emplace();
+    if (!read_id(*v, *out.choices_from, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "chosen", false, path, e)) {
+    const std::string p = path.empty() ? std::string("chosen") : path + ".chosen";
+    out.chosen.emplace();
+    if (!decode(*v, *out.chosen, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "key", false, path, e)) {
+    const std::string p = path.empty() ? std::string("key") : path + ".key";
+    out.key.emplace();
+    if (!read_id(*v, *out.key, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1054,6 +1111,15 @@ Json encode(const PageAction& in) {
   }
   if (in.opens) {
     out["opens"] = Json(*in.opens);
+  }
+  if (in.choices_from) {
+    out["choices_from"] = Json(*in.choices_from);
+  }
+  if (in.chosen) {
+    out["chosen"] = encode(*in.chosen);
+  }
+  if (in.key) {
+    out["key"] = Json(*in.key);
   }
   return out;
 }
@@ -1129,6 +1195,24 @@ bool decode(const Json& in, RowAction& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "choices_from", false, path, e)) {
+    const std::string p = path.empty() ? std::string("choices_from") : path + ".choices_from";
+    out.choices_from.emplace();
+    if (!read_id(*v, *out.choices_from, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "chosen", false, path, e)) {
+    const std::string p = path.empty() ? std::string("chosen") : path + ".chosen";
+    out.chosen.emplace();
+    if (!read_id(*v, *out.chosen, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1147,6 +1231,12 @@ Json encode(const RowAction& in) {
   }
   if (in.confirm_after_ms) {
     out["confirm_after_ms"] = Json(*in.confirm_after_ms);
+  }
+  if (in.choices_from) {
+    out["choices_from"] = Json(*in.choices_from);
+  }
+  if (in.chosen) {
+    out["chosen"] = Json(*in.chosen);
   }
   return out;
 }
@@ -1871,6 +1961,15 @@ bool decode(const Json& in, PageBlock& out, const std::string& path, DecodeError
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "file_name", false, path, e)) {
+    const std::string p = path.empty() ? std::string("file_name") : path + ".file_name";
+    out.file_name.emplace();
+    if (!read_id(*v, *out.file_name, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -1927,6 +2026,9 @@ Json encode(const PageBlock& in) {
   }
   if (in.several) {
     out["several"] = Json(*in.several);
+  }
+  if (in.file_name) {
+    out["file_name"] = Json(*in.file_name);
   }
   return out;
 }

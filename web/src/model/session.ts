@@ -725,7 +725,9 @@ export class Session {
     }
     const args: JsonObject = kind === "set" ? { key, value } : { scope: "key", target: key };
     this.sent.value += 1;
-    const answer = await transport.command(space, kind === "set" ? "settings.set" : "settings.reset", args);
+    const sent = transport.command(space, kind === "set" ? "settings.set" : "settings.reset", args);
+    this.asked(sent);
+    const answer = await sent;
     const edit = this.edit(space, key);
     if (!edit) {
       return;
@@ -757,13 +759,18 @@ export class Session {
     });
   }
 
+  /** Told of each command as it is sent, with its answer to come: the button pressed for it shows it (D501). */
+  asked: (answer: Promise<Answer>) => void = () => {};
+
   /** A command a page's component sends, such as a table's switch (D181): the space's own command and arguments. */
   async command(space: string, name: string, args: JsonObject): Promise<Answer> {
     if (!this.transport) {
       return { ok: false, error: "not_now", local: "Not connected to the game." };
     }
     this.sent.value += 1;
-    return this.saved(await this.transport.command(space, name, args, this.slow(space, name)));
+    const sent = this.transport.command(space, name, args, this.slow(space, name));
+    this.asked(sent);
+    return this.saved(await sent);
   }
 
   /** Where a file an answer gave goes (D464): the browser's downloads, which the app hands in. */
@@ -790,15 +797,17 @@ export class Session {
     return (this.space(space)?.pages.value?.slow_commands ?? []).includes(name);
   }
 
-  /** A header action's command (its confirmation, if it has one, already given). */
-  async action(space: string, action: PageAction): Promise<Answer> {
+  /** A page's action's command (its confirmation, if it has one, already given), with what it carries: the chosen row's
+   * id (D503), or a choice (D502). */
+  async action(space: string, action: PageAction, carried: JsonObject = {}): Promise<Answer> {
     if (!this.transport) {
       return { ok: false, error: "not_now", local: "Not connected to the game." };
     }
     // A destructive action's command carries its confirmation, given by its second press (§7.3, D173).
     this.sent.value += 1;
-    return this.saved(await this.transport.command(space, action.command,
-                                                   action.tone === "destructive" ? { confirm: true } : {},
-                                                   this.slow(space, action.command)));
+    const sent = this.transport.command(space, action.command, action.tone === "destructive" ? { ...carried, confirm: true } : carried,
+                                        this.slow(space, action.command));
+    this.asked(sent);
+    return this.saved(await sent);
   }
 }

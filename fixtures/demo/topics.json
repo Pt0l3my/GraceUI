@@ -126,7 +126,26 @@
       }
     ]
   },
+  "lantern.glasses": {
+    "choices": [
+      { "value": "green", "label": "Green", "note": "for the harbour mouth" },
+      { "value": "red", "label": "Red", "note": "for the inner end" },
+      { "value": "clear", "label": "Clear", "note": "the brightest" },
+      { "value": "amber", "label": "Amber", "note": "kind to the eyes" },
+      { "value": "blue", "label": "Blue", "note": "seen least far" },
+      { "value": "white", "label": "White", "note": "frosted" },
+      { "value": "rose", "label": "Rose", "note": "only at the festival" },
+      { "value": "smoke", "label": "Smoke", "note": "for a quiet night" },
+      { "value": "ribbed", "label": "Ribbed", "note": "throws the light low" },
+      { "value": "bullseye", "label": "Bull's-eye", "note": "throws the light far" },
+      { "value": "storm", "label": "Storm", "note": "thick, for the winter" },
+      { "value": "old", "label": "Old bottle", "note": "found on the shore" },
+      { "value": "sea", "label": "Sea glass", "note": "worn smooth" },
+      { "value": "spare", "label": "Spare pane", "note": "cracked at one corner" }
+    ]
+  },
   "lantern.lamp/harbour-mouth": {
+    "glass": "green",
     "tiles": [
       {
         "label": "Flame",
@@ -152,6 +171,7 @@
     "sentence": "The harbour-mouth lamp burns tall behind its green glass, the first light a boat sees."
   },
   "lantern.lamp/fish-steps": {
+    "glass": "clear",
     "tiles": [
       {
         "label": "Flame",
@@ -177,6 +197,7 @@
     "sentence": "The fish-steps lamp burns low; the steps are wet, and it is trimmed short on purpose."
   },
   "lantern.lamp/old-crane": {
+    "glass": "red",
     "tiles": [
       {
         "label": "Flame",

@@ -7,8 +7,9 @@ import { confirmWait } from "../model/confirm.ts";
 import { domId } from "./view-state.ts";
 
 /** A modal of the native kind: focus held inside, Escape closes it, focus back where it was (§3.8, §5.9). */
-export function Modal({ open, onClose, labelledBy, size, children }: {
+export function Modal({ open, onClose, labelledBy, size, asks, children }: {
   open: boolean; onClose: () => void; labelledBy: string; size: "small" | "medium"; children: ComponentChildren;
+  asks?: boolean;  // part of the press that opened it, whose button then shows the command's answer (D501)
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<Element | null>(null);
@@ -26,7 +27,7 @@ export function Modal({ open, onClose, labelledBy, size, children }: {
   }, [open]);
   return (
     <dialog ref={dialog} class={`modal modal--${size}`} aria-labelledby={open ? labelledBy : undefined}
-            onClose={() => {
+            data-asks={asks ? "" : undefined} onClose={() => {
               onClose();
               const back = opener.current as HTMLElement | null;
               opener.current = null;
@@ -76,7 +77,7 @@ export function ConfirmDialog<T extends Confirmable>({ space, action, onClose, o
 }) {
   const titleId = domId("confirm-title", space, action?.id ?? "none");
   return (
-    <Modal open={action !== null} onClose={onClose} labelledBy={titleId} size="small">
+    <Modal open={action !== null} onClose={onClose} labelledBy={titleId} size="small" asks>
       {action && (
         <>
           <h2 id={titleId} class="modal__title">{action.label}</h2>

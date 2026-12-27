@@ -1039,6 +1039,25 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
       return false;
     }
   }
+  // An action that asks for one of a topic's choices first (1.41, D502): its window's OK is its second press, so that it
+  // asks nothing else; and the chosen row's id with a page's action (D503).
+  const auto choice_ok = [&](const std::string& where, const protocol::PageAction& a, const protocol::Page& page) {
+    const bool named = !a.chosen || std::any_of(pages.topics.begin(), pages.topics.end(), [&](const protocol::TopicInfo& t) {
+      return t.id == a.chosen->topic && t.shape == protocol::TopicShape::state && t.id != "settings" && t.id != "space.state";
+    });
+    if ((a.choices_from && (!own_state(*a.choices_from) || a.state || a.confirm || a.opens ||
+                            a.tone == protocol::ActionTone::destructive)) ||
+        (a.chosen && (!a.choices_from || !named || !name_ok(a.chosen->member)))) {
+      why = where + "action " + a.id + " takes a choice from a state topic of the space's own, neither a switch, nor "
+            "destructive, nor with a confirm or an opens, its chosen a member of a state topic of the space's (D502)";
+      return false;
+    }
+    if (a.key && (!page.master || a.state || *a.key == "value" || *a.key == "confirm")) {
+      why = where + "action " + a.id + "'s key is on a page with a master list, and is neither value nor confirm (D503)";
+      return false;
+    }
+    return true;
+  };
   const auto block_ok = [&](const protocol::Page& page, const protocol::PageBlock& block) {
     const std::string where = page.id + ": ";
     const bool table = block.kind == protocol::BlockKind::component && block.component == protocol::Component::table;
@@ -1081,6 +1100,13 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
         why = where + "a destructive row action without its confirm text";  // §7.3, D173, D192
         return false;
       }
+      if ((action.choices_from && (!own_state(*action.choices_from) || action.capture || action.confirm ||
+                                   action.key == "value" || action.tone == protocol::ActionTone::destructive)) ||
+          (action.chosen && !action.choices_from)) {
+        why = where + "row action " + action.id + " takes a choice from a state topic of the space's own, and neither "
+              "captures, nor confirms, nor is destructive, its chosen one of the row's columns (D502)";
+        return false;
+      }
       ids.push_back(action.id);
     }
     if (block.row_detail) {
@@ -1111,6 +1137,10 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
         why = where + "key belongs to a form or an upload block on a page with a master list, and is no field's id (D499)";
         return false;
       }
+    }
+    if (block.file_name && (!upload || block.file_name == block.key)) {
+      why = where + "file_name belongs to an upload block, and is not its key (D504)";
+      return false;
     }
     if (block.several && !upload) {
       why = where + "several belongs to an upload block (D499)";
@@ -1206,7 +1236,7 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
   };
   for (const protocol::Page& page : pages.pages) {
     for (const protocol::PageAction& action : page.actions.value_or(std::vector<protocol::PageAction>{})) {
-      if (file_sent(page.id + ": ", action.command, !action.state)) {
+      if (file_sent(page.id + ": ", action.command, !action.state) || !choice_ok(page.id + ": ", action, page)) {
         return false;
       }
     }
@@ -1238,6 +1268,9 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
         }
         if (action.tone == protocol::ActionTone::destructive && (!action.confirm || action.confirm->empty())) {
           why = page.id + ": a destructive section action without its confirm text";
+          return false;
+        }
+        if (!choice_ok(page.id + ": section " + section->id + ": ", action, page)) {
           return false;
         }
         action_ids.push_back(action.id);
@@ -1963,7 +1996,7 @@ void PageView::let_edit_go() {
                          : edit_.kind == EditKind::row_secret    ? FocusKind::row_secret
                          : edit_.kind == EditKind::filter_search ? FocusKind::filter
                                                                  : FocusKind::setting;
-  if (edit_.kind == EditKind::none || edit_.kind == EditKind::search) {
+  if (edit_.kind == EditKind::none || edit_.kind == EditKind::search || edit_.kind == EditKind::choice) {
     return;
   }
   const bool drawn = std::any_of(focus_.begin(), focus_.end(), [&](const Focus& f) {
@@ -2340,6 +2373,17 @@ static const char* secret_status_words(const std::string& status) {
   return status == "set" ? "Set" : status == "refused" ? "Refused" : status == "none" ? "Not needed" : "Missing";
 }
 
+// What a button answers (§3.9, D501), in ms.
+namespace {
+
+constexpr std::int64_t kPressedMs = 140;  // a press is seen at least so long, however short it was
+constexpr std::int64_t kAtWorkMs = 150;   // a command is shown at work from then on
+constexpr std::int64_t kSaidMs = 1000;    // what was said to a button stands so long
+constexpr std::int64_t kAtWorkMostMs = 100000;  // longer than any command is waited for: its answer is lost
+constexpr std::string_view kNoRow = "Choose one in the list first.";  // an action about the chosen row, and none is (D503)
+
+}  // namespace
+
 // ---- Capture (G37, D209).
 
 namespace {
@@ -2364,7 +2408,11 @@ Action PageView::capture_command(bool confirm) const {
   action.kind = Action::Kind::command;
   action.command.space = pages_->space;
   action.command.name = capture_.command;
-  action.command.args = Json::object({{capture_.key_field, capture_.key_value}, {"value", capture_.value}});
+  action.command.args = Json::object();
+  if (!capture_.key_field.empty()) {
+    action.command.args[capture_.key_field] = capture_.key_value;
+  }
+  action.command.args["value"] = capture_.value;
   if (confirm) {
     action.command.args["confirm"] = true;  // the space asked first: move it (D208)
   }
@@ -2386,7 +2434,7 @@ void PageView::capture_answered(bool ok, bool confirm_required, std::string_view
     return;
   }
   if (ok) {
-    capture_ = Capture{};
+    close_capture();
     return;
   }
   capture_.words = words.empty() ? std::string("Not possible right now.") : std::string(words);
@@ -2395,7 +2443,7 @@ void PageView::capture_answered(bool ok, bool confirm_required, std::string_view
 
 Action PageView::capture_input(const Input& in) {
   if (in.key == Key::back) {
-    capture_ = Capture{};  // Escape, or B: nothing changes
+    close_capture();  // Escape, or B: nothing changes
     return {};
   }
   if (capture_.stage == CaptureStage::asking) {
@@ -2408,6 +2456,19 @@ Action PageView::capture_input(const Input& in) {
   }
   if (capture_.stage == CaptureStage::sent || capture_.kind == CaptureKind::key) {
     return {};  // a key capture's key comes through captured(), not as the menu's own keys
+  }
+  if (capture_.kind == CaptureKind::choice) {
+    switch (in.key) {
+      case Key::up:
+      case Key::previous: move_pick(-1); return {};
+      case Key::down:
+      case Key::next: move_pick(1); return {};
+      case Key::previous_page: move_pick(-8); return {};
+      case Key::next_page: move_pick(8); return {};
+      case Key::search: search_choices(); return {};
+      case Key::activate: return in.repeat ? Action{} : take_pick();
+      default: return {};
+    }
   }
   switch (in.key) {
     case Key::up:
@@ -2443,6 +2504,201 @@ Action PageView::capture_input(const Input& in) {
   }
 }
 
+// ---- A window to choose from (protocol 1.41, D502).
+
+namespace {
+
+constexpr std::size_t kPickSearchOver = 10;  // a list longer than this has a search over it
+constexpr std::size_t kPicksMost = 256;      // as a picker's (D193)
+
+}  // namespace
+
+std::vector<PageView::Pick> PageView::all_choices(bool& published) const {
+  std::vector<Pick> out;
+  const auto found = topics_.find(capture_.topic);
+  published = found != topics_.end() && found->second.is_object();
+  if (!published || !found->second.contains("choices") || !found->second["choices"].is_array()) {
+    return out;
+  }
+  for (const Json& choice : found->second["choices"]) {
+    Pick pick;
+    pick.value = choice.is_object() ? cell_words(choice, "value") : std::string();
+    if (pick.value.empty() || pick.value.size() > 200) {
+      continue;  // as a picker's (D193)
+    }
+    pick.label = cell_words(choice, "label");
+    if (pick.label.empty()) {
+      pick.label = pick.value;
+    }
+    pick.note = cell_words(choice, "note");
+    if (std::count_if(pick.note.begin(), pick.note.end(), [](char ch) { return (ch & 0xC0) != 0x80; }) > 120) {
+      pick.note.clear();
+    }
+    out.push_back(std::move(pick));
+    if (out.size() >= kPicksMost) {
+      break;
+    }
+  }
+  return out;
+}
+
+std::vector<PageView::Pick> PageView::found_choices(const std::vector<Pick>& all) const {
+  const std::string query = lower(capture_.query);
+  if (query.empty()) {
+    return all;
+  }
+  std::vector<Pick> out;
+  for (const Pick& pick : all) {
+    if (lower(pick.label + "\n" + pick.note).find(query) != std::string::npos) {
+      out.push_back(pick);
+    }
+  }
+  return out;
+}
+
+void PageView::open_choice(const std::string& command, const std::string& topic, std::string in_use, std::string title,
+                           std::string key_field, Json key_value) {
+  confirming_.clear();
+  capture_ = Capture{};
+  capture_.kind = CaptureKind::choice;
+  capture_.command = command;
+  capture_.topic = topic;
+  capture_.in_use = std::move(in_use);
+  capture_.title = std::move(title);
+  capture_.key_field = std::move(key_field);
+  capture_.key_value = std::move(key_value);
+  capture_.sender = sender_name(focused());
+  opened("capture");
+  // The one in use is chosen already; nothing is where it is none of them, and OK waits.
+  bool published = false;
+  const std::vector<Pick> all = all_choices(published);
+  if (std::any_of(all.begin(), all.end(), [&](const Pick& pick) { return pick.value == capture_.in_use; })) {
+    capture_.picked = capture_.in_use;
+  }
+  if (!pad_mode_) {
+    search_choices();
+  }
+}
+
+void PageView::close_capture() {
+  if (edit_.kind == EditKind::choice) {
+    end_edit();
+  }
+  capture_ = Capture{};
+  if (held_bar_ == Held::choice) {
+    held_bar_ = Held::none;
+  }
+  choice_bar_ = ScrollBar{};
+  pick_rects_.clear();
+}
+
+void PageView::search_choices() {
+  bool published = false;
+  if (capture_.kind == CaptureKind::choice && edit_.kind != EditKind::choice && all_choices(published).size() > kPickSearchOver) {
+    start_edit(EditKind::choice, "pick-search", capture_.query, 64, false);
+  }
+}
+
+void PageView::move_pick(int by) {
+  if (capture_.stage != CaptureStage::waiting) {
+    return;
+  }
+  bool published = false;
+  const std::vector<Pick> shown = found_choices(all_choices(published));
+  if (shown.empty()) {
+    return;
+  }
+  const auto at = std::find_if(shown.begin(), shown.end(), [&](const Pick& pick) { return pick.value == capture_.picked; });
+  std::ptrdiff_t to = at == shown.end() ? (by > 0 ? 0 : static_cast<std::ptrdiff_t>(shown.size()) - 1)
+                                        : (at - shown.begin()) + by;
+  to = std::clamp<std::ptrdiff_t>(to, 0, static_cast<std::ptrdiff_t>(shown.size()) - 1);
+  capture_.picked = shown[static_cast<std::size_t>(to)].value;
+  capture_.follow = true;
+  capture_.words.clear();
+}
+
+void PageView::choices_searched() {
+  bool published = false;
+  const std::vector<Pick> shown = found_choices(all_choices(published));
+  capture_.scroll = 0;
+  capture_.follow = true;
+  if (!capture_.query.empty() &&
+      std::none_of(shown.begin(), shown.end(), [&](const Pick& pick) { return pick.value == capture_.picked; })) {
+    capture_.picked = shown.empty() ? std::string() : shown.front().value;  // so that Enter takes what was typed for
+  }
+}
+
+Action PageView::take_pick() {
+  if (capture_.stage == CaptureStage::asking) {
+    capture_.stage = CaptureStage::sent;
+    capture_.words.clear();
+    return capture_command(true);
+  }
+  bool published = false;
+  const std::vector<Pick> shown = found_choices(all_choices(published));
+  if (capture_.stage != CaptureStage::waiting ||
+      std::none_of(shown.begin(), shown.end(), [&](const Pick& pick) { return pick.value == capture_.picked; })) {
+    return {};  // nothing chosen, or what was chosen has gone since
+  }
+  if (capture_.picked == capture_.in_use) {
+    close_capture();  // it is in use already: nothing to send
+    return {};
+  }
+  capture_.value = capture_.picked;
+  capture_.words.clear();
+  capture_.stage = CaptureStage::sent;
+  return capture_command(false);
+}
+
+Action PageView::pick_pointer(const Pointer& in) {
+  const auto inside = [&](const Rect& r) { return in.x >= r.x && in.x < r.right() && in.y >= r.y && in.y < r.bottom(); };
+  switch (in.kind) {
+    case Pointer::Kind::leave:
+    case Pointer::Kind::release:
+      held_bar_ = Held::none;
+      return {};
+    case Pointer::Kind::wheel:
+      capture_.scroll = std::max(0.0f, std::round(capture_.scroll - in.wheel * 120.0f * scale_));  // layout bounds it
+      capture_.follow = false;
+      return {};
+    case Pointer::Kind::move:
+      if (held_bar_ == Held::choice) {
+        move_bar(in.y);
+      }
+      return {};
+    case Pointer::Kind::press:
+      break;
+  }
+  held_bar_ = Held::none;
+  if (in.button != 0 || take_bar(in)) {
+    return {};
+  }
+  for (std::size_t i = pick_rects_.size(); i-- > 0;) {
+    if (!inside(pick_rects_[i].second)) {
+      continue;
+    }
+    const std::string name = pick_rects_[i].first;
+    pressed(name, true);  // (D501)
+    if (name == "pick-cancel") {
+      close_capture();
+    } else if (name == "pick-ok") {
+      return take_pick();
+    } else if (name == "pick-search") {
+      if (edit_.kind == EditKind::choice) {
+        caret_to(in);
+      } else {
+        search_choices();
+      }
+    } else if (capture_.stage == CaptureStage::waiting) {
+      capture_.picked = name.substr(std::string_view("pick:").size());
+      capture_.follow = true;
+      capture_.words.clear();
+    }
+    return {};
+  }
+  return {};  // the page under the window does nothing
+}
+
 std::string PageView::row_action_id(const protocol::PageBlock& block, const Json& row, std::size_t r,
                                     const protocol::RowAction& action) {
   const std::string key = row.is_object() ? cell_words(row, action.key) : std::string();
@@ -2460,15 +2716,7 @@ Action PageView::row_action(const Focus& f) {
     return {};
   }
   const Json& row = (*table)["rows"][f.index];
-  if (a.capture) {
-    // A key or a pad chord first (D209): the modal takes it, then sends the row's key with it as "value".
-    capture_ = Capture{};
-    capture_.kind = *a.capture == protocol::RowCapture::key ? CaptureKind::key : CaptureKind::chord;
-    opened("capture");
-    capture_.row = true;
-    capture_.command = a.command;
-    capture_.key_field = a.key;
-    capture_.key_value = row.is_object() && row.contains(a.key) ? row[a.key] : Json();
+  if (a.capture || a.choices_from) {
     std::string name;
     for (const Json& column : (*table)["columns"]) {
       const std::string words = column.is_object() && column.contains("id") && column["id"].is_string()
@@ -2480,9 +2728,24 @@ Action PageView::row_action(const Focus& f) {
         }
       }
     }
-    capture_.title = a.label + (name.empty() ? "" : ": " + name);
-    confirming_.clear();
+    const std::string title = a.label + (name.empty() ? "" : ": " + name);
+    const Json key = row.is_object() && row.contains(a.key) ? row[a.key] : Json();
     refusals_.erase(f.id);
+    if (a.choices_from) {
+      // One of a topic's choices first (D502), the row's own column saying which is in use.
+      open_choice(a.command, *a.choices_from, a.chosen ? cell_words(row, *a.chosen) : std::string(), title, a.key, key);
+      return {};
+    }
+    // A key or a pad chord first (D209): the modal takes it, then sends the row's key with it as "value".
+    capture_ = Capture{};
+    capture_.kind = *a.capture == protocol::RowCapture::key ? CaptureKind::key : CaptureKind::chord;
+    opened("capture");
+    capture_.row = true;
+    capture_.command = a.command;
+    capture_.key_field = a.key;
+    capture_.key_value = key;
+    capture_.title = title;
+    confirming_.clear();
     return {};
   }
   const std::string asking = "row:" + f.id;
@@ -2554,6 +2817,33 @@ std::string PageView::nothing_to_choose(const protocol::Setting& s) {
   return "Nothing to choose from yet";
 }
 
+bool PageView::waits_for_row(const protocol::PageAction& a) const {
+  return a.key.has_value() && chosen().empty();
+}
+
+bool PageView::opens_choice(const protocol::PageAction& a, const std::string& refusal) {
+  if (!a.choices_from) {
+    return false;
+  }
+  std::string in_use;
+  if (a.chosen) {
+    if (const auto body = topics_.find(topic_here(a.chosen->topic)); body != topics_.end() && body->second.is_object()) {
+      in_use = cell_words(body->second, a.chosen->member);
+    }
+  }
+  refusals_.erase(refusal);
+  open_choice(a.command, *a.choices_from, std::move(in_use), a.label, a.key.value_or(std::string()), Json(chosen()));
+  return true;
+}
+
+Json PageView::action_args(const protocol::PageAction& a) const {
+  Json args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}}) : Json::object();
+  if (a.key) {
+    args[*a.key] = chosen();  // the row it is about (D503)
+  }
+  return args;
+}
+
 Action PageView::section_action(const Focus& f) {
   const auto& list = sections();
   if (f.index >= list.size() || !list[f.index].actions || f.sub >= list[f.index].actions->size() ||
@@ -2561,6 +2851,9 @@ Action PageView::section_action(const Focus& f) {
     return {};  // a greyed page's section actions are inert, as its header's (D188)
   }
   const protocol::PageAction& a = (*list[f.index].actions)[f.sub];
+  if (waits_for_row(a) || opens_choice(a, f.id)) {
+    return {};
+  }
   const std::string asking = "section:" + f.id;
   if ((a.confirm || a.tone == protocol::ActionTone::destructive) && confirming_ != asking) {
     ask(asking, a.confirm_after_ms);  // its second press, as a header action's (§7.3, D173, D202)
@@ -2578,7 +2871,7 @@ Action PageView::section_action(const Focus& f) {
   action.kind = Action::Kind::command;
   action.command.space = pages_->space;
   action.command.name = a.command;
-  action.command.args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}}) : Json::object();
+  action.command.args = action_args(a);
   return action;
 }
 
@@ -2588,6 +2881,9 @@ void PageView::arrive() {
   // A page opened, by open() or by the rail, Page Up and Down, a Related link, a search hit or a shortcut: a flow's
   // step is the one its space publishes, any other page's its first tab; a header action's or a flow's refusal, and a
   // flow's press waiting for its answer, stay with the visit they belonged to.
+  if (capture_.kind == CaptureKind::choice) {
+    close_capture();  // a window over the page that was left (D502)
+  }
   master_scroll_ = 0;  // a list at its top, or at the row it chose last (D382)
   master_follow_ = true;
   detail_offset_ = 0;
@@ -2971,6 +3267,32 @@ std::vector<std::string> PageView::component_topics() const {
     if (section.advanced) {
       add(*section.advanced);
     }
+  }
+  // What an action asks to choose from, and which of it is in use (D502): here before its window opens.
+  const auto asked = [&](const std::vector<protocol::PageAction>& actions) {
+    for (const protocol::PageAction& action : actions) {
+      if (action.choices_from) {
+        want(*action.choices_from);
+      }
+      if (action.chosen) {
+        want(topic_here(action.chosen->topic));
+      }
+    }
+  };
+  const auto rows_ask = [&](const std::vector<protocol::PageBlock>& blocks) {
+    for (const protocol::PageBlock& block : blocks) {
+      for (const protocol::RowAction& action : block.row_actions.value_or(std::vector<protocol::RowAction>{})) {
+        if (action.choices_from) {
+          want(*action.choices_from);
+        }
+      }
+    }
+  };
+  asked(current().actions.value_or(std::vector<protocol::PageAction>{}));
+  for (const protocol::PageSection& section : sections()) {
+    asked(section.actions.value_or(std::vector<protocol::PageAction>{}));
+    rows_ask(section.blocks);
+    rows_ask(section.advanced.value_or(std::vector<protocol::PageBlock>{}));
   }
   for (const protocol::PageSection& section : sections()) {  // a section's live status (D202)
     if (section.status && std::find(out.begin(), out.end(), section.status->topic) == out.end()) {
@@ -4052,10 +4374,18 @@ std::vector<std::pair<std::string, PageView::Bounds>> PageView::all_bounds() con
   for (const Hit& h : hits_) {
     out.emplace_back(name_of(h.scope, h.index), Bounds{h.rect, h.control.w > 0 ? h.control : h.rect, h.reach});
   }
+  for (const auto& [name, at] : pick_rects_) {
+    out.emplace_back(name, Bounds{at, at, at});  // a window's own, over the page (D502)
+  }
   return out;
 }
 
 PageView::Bounds PageView::bounds_of(std::string_view name) const {
+  for (const auto& [own, at] : pick_rects_) {
+    if (own == name) {
+      return Bounds{at, at, at};
+    }
+  }
   for (const Hit& h : hits_) {
     if (name_of(h.scope, h.index) == name) {
       return Bounds{h.rect, h.control.w > 0 ? h.control : h.rect, h.reach};
@@ -4272,14 +4602,19 @@ bool PageView::take_bar(const Pointer& in) {
   if (in.button != 0) {
     return false;
   }
-  for (const Held which : {Held::master, Held::page}) {
-    const ScrollBar& bar = which == Held::master ? master_bar_ : page_bar_;
+  const bool choosing = capture_.kind == CaptureKind::choice;
+  for (const Held which : {Held::choice, Held::master, Held::page}) {
+    if ((which == Held::choice) != choosing) {
+      continue;  // over a page's bars, its own alone
+    }
+    const ScrollBar& bar = which == Held::choice ? choice_bar_ : which == Held::master ? master_bar_ : page_bar_;
     if (bar.lane.h <= 0 || in.x < bar.lane.x || in.x >= bar.lane.right() || in.y < bar.lane.y ||
         in.y >= bar.lane.bottom()) {
       continue;
     }
     held_bar_ = which;
-    const float thumb = bar.top + (which == Held::master ? master_scroll_ : scroll_) / bar.most * bar.run;
+    const float at = which == Held::choice ? capture_.scroll : which == Held::master ? master_scroll_ : scroll_;
+    const float thumb = bar.top + at / bar.most * bar.run;
     held_at_ = in.y >= thumb && in.y < thumb + bar.thumb ? in.y - thumb : bar.thumb / 2;
     move_bar(in.y);
     return true;
@@ -4288,18 +4623,48 @@ bool PageView::take_bar(const Pointer& in) {
 }
 
 void PageView::move_bar(float y) {
-  const ScrollBar& bar = held_bar_ == Held::master ? master_bar_ : page_bar_;
+  const ScrollBar& bar = held_bar_ == Held::choice ? choice_bar_ : held_bar_ == Held::master ? master_bar_ : page_bar_;
   if (bar.lane.h <= 0 || bar.run <= 0) {
     return;  // what it scrolls has become short enough to see whole
   }
   const float to = std::round(std::clamp((y - held_at_ - bar.top) / bar.run, 0.0f, 1.0f) * bar.most);
-  if (held_bar_ == Held::master) {
+  if (held_bar_ == Held::choice) {
+    capture_.scroll = to;
+    capture_.follow = false;
+  } else if (held_bar_ == Held::master) {
     master_scroll_ = to;
     master_follow_ = false;
   } else {
     scroll_ = to;
     follow_ = false;
   }
+}
+
+bool PageView::caret_to(const Pointer& in) {
+  const Rect& box = edit_box_;
+  if (box.w <= 0 || in.x < box.x || in.x >= box.right() || in.y < box.y || in.y >= box.bottom()) {
+    return false;
+  }
+  // In the edited field: the caret to the boundary nearest the pointer (in a prose field, on the line under it).
+  std::size_t best = edit_.field.caret();
+  float nearest = 1e30f;
+  if (edit_.prose) {
+    for (const auto& [at, x, top] : prose_stops_) {
+      if (in.y >= top && in.y < top + prose_line_ && std::fabs(x - in.x) < nearest) {
+        nearest = std::fabs(x - in.x);
+        best = at;
+      }
+    }
+  } else {
+    for (const auto& [at, x] : edit_stops_) {
+      if (std::fabs(x - in.x) < nearest) {
+        nearest = std::fabs(x - in.x);
+        best = at;
+      }
+    }
+  }
+  edit_.field.place(best);
+  return true;
 }
 
 Action PageView::pointer_body(const Pointer& in) {
@@ -4318,7 +4683,9 @@ Action PageView::pointer_body(const Pointer& in) {
     return {};
   }
   if (capture_open()) {
-    return {};  // the page under the modal does nothing; its keys and the pad answer it (D209)
+    // The page under the modal does nothing: its keys and the pad answer it (D209), and a window to choose from the
+    // mouse too (D502).
+    return capture_.kind == CaptureKind::choice ? pick_pointer(in) : Action{};
   }
   switch (in.kind) {
     case Pointer::Kind::leave:
@@ -4353,28 +4720,7 @@ Action PageView::pointer_body(const Pointer& in) {
   }
   const Hit* hit = hit_at(in.x, in.y);
   if (editing()) {
-    const Rect& box = edit_box_;
-    if (box.w > 0 && in.x >= box.x && in.x < box.right() && in.y >= box.y && in.y < box.bottom()) {
-      // In the edited field: the caret to the boundary nearest the pointer (in a prose field, on the line under it).
-      std::size_t best = edit_.field.caret();
-      float nearest = 1e30f;
-      if (edit_.prose) {
-        for (const auto& [at, x, top] : prose_stops_) {
-          if (in.y >= top && in.y < top + prose_line_ && std::fabs(x - in.x) < nearest) {
-            nearest = std::fabs(x - in.x);
-            best = at;
-          }
-        }
-        edit_.field.place(best);
-        return {};
-      }
-      for (const auto& [at, x] : edit_stops_) {
-        if (std::fabs(x - in.x) < nearest) {
-          nearest = std::fabs(x - in.x);
-          best = at;
-        }
-      }
-      edit_.field.place(best);
+    if (caret_to(in)) {
       return {};
     }
     if (!(edit_.kind == EditKind::search && hit != nullptr && hit->scope == Scope::top && hit->index > 0)) {
@@ -5354,10 +5700,15 @@ Action PageView::input(const Input& in) {
   if (scope_ == Scope::top && top_focus_ == kTopScope && in.key == Key::activate) {
     refocus_name_ = waited_for;  // the chooser again before the last scope's members came: the same element (D430)
   }
-  if (in.key == Key::activate && !editing() && !capture_open() && scope_ == Scope::page && running(focused())) {
-    return {};  // a control waiting for its slow command's answer takes no press (D216)
+  if (in.key == Key::activate && !editing() && !capture_open() && scope_ == Scope::page &&
+      (running(focused()) || at_work(focused()))) {
+    return {};  // a control waiting for its command's answer takes no press (D216, D501)
   }
   const std::string sender = focused();
+  if (answers_ && in.key == Key::activate && !in.repeat && !editing() && !capture_open() &&
+      !(press_.down && press_.name == sender)) {  // not the mouse's own press, seen as long as it is held
+    pressed(sender, false);  // seen, for a moment: the host's clock ends it (D501)
+  }
   const Region from = region();
   // A repeat's step at a bound changes nothing: nothing is sent (a mod's queue would fill at the stick's pace).
   Json held;
@@ -5387,6 +5738,7 @@ Action PageView::input(const Input& in) {
     return {};
   }
   note_running(action, sender);
+  note_asked(action, sender);
   note_sent(action);
   if (on_master_row() && master() != nullptr) {
     expected_.erase(current().id);  // the player chooses by hand: a save's choice waiting for its row goes (D218)
@@ -5400,6 +5752,9 @@ Action PageView::pointer(const Pointer& in) {
   if (in.kind != Pointer::Kind::leave) {
     focus_shown_ = false;  // the mouse: the ring goes, the focus stays (G42)
     pad_mode_ = false;     // and the key hints are the keyboard's again (D242)
+  }
+  if (in.kind == Pointer::Kind::release || in.kind == Pointer::Kind::leave) {
+    let_go();  // before a map or a graph takes the release for its own drag
   }
   if (map_pointer(in)) {
     return {};  // a map dragged or zoomed by the wheel (D303)
@@ -5419,14 +5774,18 @@ Action PageView::pointer(const Pointer& in) {
       refocus_name_.clear();  // (the chooser again keeps it, as its key does)
     }
     repeat_stays_ = false;  // a held key's repeats stop at a press of the mouse (D270)
-    if (const Hit* hit = hit_at(in.x, in.y); hit != nullptr && !editing() && !capture_open() &&
-                                               running(name_of(hit->scope, hit->index))) {
-      return {};
+    if (const Hit* hit = hit_at(in.x, in.y); hit != nullptr && !sheet_open_ && !capture_open()) {
+      const std::string name = name_of(hit->scope, hit->index);
+      if (!editing() && (running(name) || at_work(name))) {
+        return {};
+      }
+      pressed(name, true, hit->index);  // seen at once, whatever the press does (D501)
     }
   }
   Action action = pointer_body(in);
   if (action.kind == Action::Kind::command) {
     note_running(action, focused());  // a click focuses what it acts on
+    note_asked(action, focused());
   }
   note_sent(action);  // a command the mouse sent: its answer is never held (D252)
   if (in.kind == Pointer::Kind::press) {
@@ -5437,6 +5796,122 @@ Action PageView::pointer(const Pointer& in) {
     go_into_tab();
   }
   return action;
+}
+
+// ---- What a button answers (§3.9, D501).
+
+namespace {
+
+// Whether an element is a button that shows its command's answer. A setting, a table's switch and a flow's steps show
+// theirs themselves.
+bool shows_answer(std::string_view name) {
+  for (const char* prefix : {"action:", "section-action:", "row:", "submit:", "editor:", "secret:", "share:"}) {
+    if (name.rfind(prefix, 0) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+void PageView::pressed(std::string name, bool down, std::size_t index) {
+  press_ = Press{std::move(name), now_ms_ != 0 ? now_ms_ + kPressedMs : kFromNextTick, down, index};
+}
+
+void PageView::let_go() {
+  press_.down = false;
+}
+
+bool PageView::at_work(std::string_view element) const {
+  return !at_work_.empty() && at_work_.find(sender_name(element)) != at_work_.end();
+}
+
+void PageView::note_asked(const Action& action, const std::string& sender) {
+  last_sender_.clear();
+  if (answers_ && action.kind == Action::Kind::command && shows_answer(sender)) {
+    last_sender_ = sender_name(sender);
+    at_work_[last_sender_] = AtWork{now_ms_ != 0 ? now_ms_ : kFromNextTick, false};
+    said_.erase(last_sender_);
+  }
+}
+
+void PageView::answered(const std::string& sender, Answer answer) {
+  if (sender.empty() || at_work_.erase(sender) == 0 || answer == Answer::unsaid) {
+    return;
+  }
+  said_[sender] = Said{now_ms_ != 0 ? now_ms_ + kSaidMs : kFromNextTick, answer == Answer::taken};
+}
+
+bool PageView::answer_tick() {
+  bool changed = false;
+  if (press_.until == kFromNextTick) {
+    press_.until = now_ms_ + kPressedMs;
+  } else if (!press_.name.empty() && !press_.down && now_ms_ >= press_.until) {
+    press_ = Press{};
+    changed = true;
+  }
+  for (auto at = at_work_.begin(); at != at_work_.end();) {
+    AtWork& work = at->second;
+    if (work.since == kFromNextTick) {
+      work.since = now_ms_;
+    } else if (now_ms_ >= work.since + kAtWorkMostMs) {
+      at = at_work_.erase(at);
+      changed = true;
+      continue;
+    } else if (!work.shown && now_ms_ >= work.since + kAtWorkMs) {
+      work.shown = true;
+      changed = true;
+    }
+    ++at;
+  }
+  for (auto at = said_.begin(); at != said_.end();) {
+    if (at->second.until == kFromNextTick) {
+      at->second.until = now_ms_ + kSaidMs;
+    } else if (now_ms_ >= at->second.until) {
+      at = said_.erase(at);
+      changed = true;
+      continue;
+    }
+    ++at;
+  }
+  return changed;
+}
+
+std::int64_t PageView::answer_due() const noexcept {
+  std::int64_t due = 0;
+  const auto sooner = [&](std::int64_t at, std::int64_t from_now) {
+    at = at == kFromNextTick ? now_ms_ + from_now : at;
+    due = due == 0 ? at : std::min(due, at);
+  };
+  if (!press_.name.empty() && !press_.down) {
+    sooner(press_.until, kPressedMs);
+  }
+  for (const auto& [name, work] : at_work_) {
+    if (!work.shown) {
+      sooner(work.since == kFromNextTick ? kFromNextTick : work.since + kAtWorkMs, kAtWorkMs);
+    }
+  }
+  for (const auto& [name, said] : said_) {
+    sooner(said.until, kSaidMs);
+  }
+  return due;
+}
+
+PageView::ButtonLook PageView::look_of(const std::string& name, bool over) const {
+  if (!press_.name.empty() && press_.name == name) {
+    return ButtonLook::pressed;
+  }
+  if (!at_work_.empty() || !said_.empty()) {
+    const std::string sender = name == "pick-ok" ? capture_.sender : sender_name(name);  // the window's (D502)
+    if (const auto work = at_work_.find(sender); work != at_work_.end() && work->second.shown) {
+      return ButtonLook::at_work;
+    }
+    if (const auto said = said_.find(sender); said != said_.end()) {
+      return said->second.taken ? ButtonLook::taken : ButtonLook::refused;
+    }
+  }
+  return over ? ButtonLook::over : ButtonLook::rest;
 }
 
 void PageView::note_running(const Action& action, const std::string& sender) {
@@ -6123,6 +6598,9 @@ void PageView::edited() {
     const std::string id = edit_.id;
     rebuild();
     refocus(id);
+  } else if (edit_.kind == EditKind::choice) {
+    capture_.query = edit_.field.text();
+    choices_searched();
   }
 }
 
@@ -6209,6 +6687,7 @@ Action PageView::finish_edit(bool keep, int move_on) {
       break;  // its text is applied at each change (edited)
     case EditKind::editor_notes:
     case EditKind::search:
+    case EditKind::choice:
     case EditKind::none:
       break;  // an editor's text is kept at each change (editor_store)
   }
@@ -6371,8 +6850,18 @@ Action PageView::edit(const EditInput& in) {
         search_pick_ = in.key == EditKey::up ? (search_pick_ > 0 ? search_pick_ - 1 : 0)
                                              : std::min(search_pick_ + 1, search_hits_.size() - 1);
       }
+      if (edit_.kind == EditKind::choice) {
+        move_pick(in.key == EditKey::up ? -1 : 1);
+      }
       return {};
     case EditKey::enter:
+      if (edit_.kind == EditKind::choice) {
+        const std::string sender = focused();
+        Action taken = take_pick();
+        note_running(taken, sender);
+        note_asked(taken, sender);
+        return taken;
+      }
       if (edit_.kind == EditKind::search) {
         if (search_hits_.empty()) {
           return {};
@@ -6391,6 +6880,9 @@ Action PageView::edit(const EditInput& in) {
         end_edit();
         return {};
       }
+      if (edit_.kind == EditKind::choice) {
+        return {};  // the window has the keys until it closes
+      }
       return finish_edit(true, 0);
     case EditKey::escape:
       if (edit_.kind == EditKind::search) {
@@ -6399,13 +6891,17 @@ Action PageView::edit(const EditInput& in) {
         end_edit();
         return {};
       }
+      if (edit_.kind == EditKind::choice) {
+        close_capture();
+        return {};
+      }
       return finish_edit(edit_.kind == EditKind::form_field, 0);  // a form's or an editor's text stays; an edit is dropped
   }
   return {};
 }
 
 Action PageView::typed(char32_t code_point) {
-  if (capture_open() || sheet_open_) {
+  if ((capture_open() && edit_.kind != EditKind::choice) || sheet_open_) {
     return {};
   }
   if (!editing()) {
@@ -6495,7 +6991,7 @@ void PageView::cancel_confirmation() noexcept {
   scope_choice_.clear();  // the scope's current one again at the next open (D254)
   paged_.clear();         // and pages asked for afresh
   drawer_open_.clear();
-  capture_ = Capture{};  // and an open capture: nothing changes (D209)
+  close_capture();  // and an open capture: nothing changes (D209)
   if (editing()) {
     // As Escape, whatever closed the menu (§5.1, G38 (2)): a form's fields keep their text for the next open (kept at
     // each change), a setting's and a secret's edit is dropped, and search empties.
@@ -6522,7 +7018,7 @@ std::int64_t PageView::next_due() const noexcept {
   for (const auto& [name, until] : copied_until_) {
     due = due == 0 ? until : std::min(due, until);
   }
-  for (const std::int64_t end : {tint_due(), tabs_due_, sections_due_, scope_due_, list_due_}) {
+  for (const std::int64_t end : {tint_due(), answer_due(), tabs_due_, sections_due_, scope_due_, list_due_}) {
     const std::int64_t at = end == kFromNextTick ? now_ms_ + kWithinMs : end;
     due = at == 0 ? due : due == 0 ? at : std::min(due, at);
   }
@@ -6635,7 +7131,7 @@ void PageView::ask(std::string name, std::optional<std::uint32_t> after_ms) {
 
 bool PageView::tick(std::int64_t now_ms) {
   now_ms_ = now_ms;
-  bool ended = false;
+  bool ended = answer_tick();
   if (confirm_waiting_ && now_ms_ >= confirm_armed_at_) {
     confirm_waiting_ = false;  // a confirmation that waited counts its second press now: drawn live (D274)
     ended = !confirming_.empty();
@@ -7765,6 +8261,9 @@ Action PageView::input_body(const Input& in) {
             action.command.args = Json::object({{"on", !*on}});
             return action;
           }
+          if (waits_for_row(a) || opens_choice(a, "action:" + a.id)) {
+            return {};
+          }
           if ((a.confirm || a.tone == protocol::ActionTone::destructive) && confirming_ != a.id) {
             ask(a.id, a.confirm_after_ms);  // the button asks for its second press; a destructive one always (§7.3)
             return {};
@@ -7782,8 +8281,7 @@ Action PageView::input_body(const Input& in) {
           action.command.space = pages_->space;
           action.command.name = a.command;
           // A destructive action's command carries its confirmation, after the second press (§7.3, D173).
-          action.command.args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}})
-                                                                            : Json::object();
+          action.command.args = action_args(a);
           return action;
         }
         case FocusKind::tab:
@@ -8056,6 +8554,54 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     float focus_foot = 0;  // the same of the focused one
     bool stop_pinned = false;   // the stop being drawn is in that bar, held at the page's foot
     bool focus_pinned = false;  // so is the focused one: in sight as it is, with nothing to scroll to
+    // Whatever can be pressed answers the pointer and the press (§3.9, D501), so that nothing new can be forgotten: over
+    // it as drawn, a light tint under the pointer and a stronger one as it is pressed. A button paints its own (below),
+    // and says so before its hit; a row that lies on the page's ground has its hover under its words already.
+    bool answered_itself = false;
+    bool covered = capture_open() || sheet_open_;  // what lies under a modal answers no pointer; the modal's own does
+    const auto under_pointer = [&](const Rect& r) {
+      const Rect& clip = out.clips[c.clip];
+      const auto inside = [&](const Rect& in) {
+        return pointer_x_ >= in.x && pointer_x_ < in.right() && pointer_y_ >= in.y && pointer_y_ < in.bottom();
+      };
+      return !covered && pointer_in_ && drag_.empty() && held_bar_ == Held::none && inside(r) && inside(clip);
+    };
+    const auto answer = [&](const Rect& rect, const Rect& control, Scope scope, std::size_t index, std::size_t segments) {
+      const FocusKind kind = scope == Scope::page && index < focus_.size() ? focus_[index].kind : FocusKind::action;
+      if (scope == Scope::page && (kind == FocusKind::map || kind == FocusKind::graph)) {
+        return;  // a picture to move about in, not a thing to press
+      }
+      if (scope == Scope::top && index == kQuickRow - 1) {
+        return;  // the Quick switches menu's ground
+      }
+      const bool own_hover = scope == Scope::rail || (scope == Scope::top && index >= kQuickRow - 1) ||
+                             kind == FocusKind::master_row || kind == FocusKind::drawer || kind == FocusKind::related ||
+                             (kind == FocusKind::form_field && control.w < rect.w) ||  // not a field as wide as its form
+                             (scope == Scope::top && index > 0 && index < kTopLive);  // search's results
+      const bool down = !press_.name.empty() && press_.name == name_of(scope, index) &&
+                        (scope != Scope::top || press_.index == kAnyHit || press_.index == index);
+      const bool row = control.w > 0;
+      Rect on = row ? control : rect;
+      for (std::size_t i = segment_rects_.size() - segments; row && i < segment_rects_.size(); ++i) {
+        if (under_pointer(segment_rects_[i])) {
+          on = segment_rects_[i];  // a choice's part, not the whole of it
+        }
+      }
+      const bool words = kind == FocusKind::tab || kind == FocusKind::section || kind == FocusKind::advanced ||
+                         kind == FocusKind::link;
+      const float edge = std::round(4 * s);  // a word alone has a little room round it
+      if (scope == Scope::page && words) {
+        on = Rect{on.x - edge, on.y, on.w + 2 * edge, on.h};
+      }
+      const bool pill = row && segments == 0 && on.h > 0 && on.w < 2 * on.h;  // a switch: its own round ends
+      const float radius = pill ? on.h / 2 : std::round(tokens::radius::control * s);
+      const bool over = under_pointer(on);
+      if (down) {
+        c.fill(on, Colour::tint_press, radius);
+      } else if (over && !own_hover) {
+        c.fill(on, Colour::tint_over, radius);
+      }
+    };
     const auto add_hit = [&](Rect rect, Rect reach, Scope scope, std::size_t index, Rect control, Rect track,
                              std::size_t segments, Rect value) {
       if (scope == Scope::page && c.clip == 1 && index < stops_.size()) {
@@ -8069,9 +8615,13 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         stop.laid = true;
       }
       const Rect at = clipped(rect);
+      const bool painted = std::exchange(answered_itself, false);
       if (at.w > 0 && at.h > 0 && index != kNone) {
         hits_.push_back(Hit{at, control, track, scope, index, segments, segment_rects_.size() - segments, value,
                             clipped(reach)});
+        if (!painted) {
+          answer(rect, control, scope, index, segments);
+        }
       }
     };
     const auto hit = [&](Rect rect, Scope scope, std::size_t index, Rect control = {}, Rect track = {},
@@ -8088,7 +8638,79 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const auto inside = [&](const Rect& r) {
         return pointer_x_ >= r.x && pointer_x_ < r.right() && pointer_y_ >= r.y && pointer_y_ < r.bottom();
       };
-      return pointer_in_ && drag_.empty() && held_bar_ == Held::none && inside(reach_of(rect, least)) && inside(clip);
+      return !covered && pointer_in_ && drag_.empty() && held_bar_ == Held::none && inside(reach_of(rect, least)) &&
+             inside(clip);
+    };
+    // A button (§3.8) as it answers the player (§3.9, D501): under the pointer its ground or its edge is plainly lighter;
+    // pressed, darker, at once and for a moment at least; while its command is at work, three still dots where its words
+    // were; then for a moment a check mark, or a red edge beside the space's words. One that takes no press now is drawn
+    // at half and says why, beside it, under the pointer or the focus. It is as wide as its words whatever it shows.
+    // With `pad` its words start so far from its left edge, else they are centred.
+    enum class Tone : std::uint8_t { plain, primary, danger };
+    const auto tone_of_action = [](protocol::ActionTone tone) {
+      return tone == protocol::ActionTone::primary       ? Tone::primary
+             : tone == protocol::ActionTone::destructive ? Tone::danger
+                                                         : Tone::plain;
+    };
+    const std::string focus_named = focus_shown_ && scope_ == Scope::page ? focused() : std::string();
+    struct Why {
+      Rect at;
+      std::string words;
+    };
+    std::optional<Why> why_not;
+    const auto paint_button = [&](const Rect& r, const std::string& name, Tone tone, std::string_view words,
+                                  TypeRole role, std::uint8_t alpha = 255, float pad = 0, std::string_view why = {}) {
+      const float rr = std::round(tokens::radius::control * s);
+      const float edge = std::round(tokens::kGrace.size.edge_width * s);
+      const bool live = alpha == 255;
+      const bool under = hovered(r);
+      const ButtonLook look = live ? look_of(name, under) : ButtonLook::rest;
+      const bool over = look == ButtonLook::over;
+      const bool down = look == ButtonLook::pressed;
+      Colour ink = Colour::ink_hi;
+      switch (tone) {
+        case Tone::primary:
+          c.fill(r, down ? Colour::gold_press : over ? Colour::gold_hi : Colour::gold, rr, alpha);
+          ink = Colour::on_gold;
+          break;
+        case Tone::danger:
+          c.fill(r, down ? Colour::rot_press : over ? Colour::rot_over : Colour::rot_fill, rr, alpha);
+          if (over || down) {
+            c.stroke(r, Colour::rot, edge, rr);
+          }
+          break;
+        case Tone::plain:
+          if (over || down) {
+            c.fill(r, down ? Colour::ground_well : Colour::ground_4, rr);
+            ink = Colour::gold_hi;
+          }
+          c.stroke(r, over || down ? Colour::gold_hi : look == ButtonLook::taken ? Colour::moss : Colour::edge, edge, rr,
+                   alpha);
+          break;
+      }
+      if (look == ButtonLook::refused) {
+        c.stroke(r, Colour::rot, 2 * edge, rr);
+      }
+      const float cx = r.x + r.w / 2;
+      const float cy = r.y + r.h / 2;
+      if (look == ButtonLook::at_work && words != "Working…") {
+        const float dot = std::round(4 * s);
+        for (int i = -1; i <= 1; ++i) {
+          c.circle(Rect{std::round(cx + static_cast<float>(i) * 8 * s - dot / 2), std::round(cy - dot / 2), dot, dot}, ink);
+        }
+      } else if (look == ButtonLook::taken) {
+        const Colour mark = tone == Tone::plain ? Colour::moss : ink;
+        c.segment(cx - 5 * s, cy, cx - 1.5f * s, cy + 3.5f * s, mark, 2 * s);
+        c.segment(cx - 1.5f * s, cy + 3.5f * s, cx + 5 * s, cy - 4 * s, mark, 2 * s, 255, true);
+      } else {
+        const float w = c.width(words, role);
+        c.text(words, role, pad > 0 ? r.x + pad : r.x + std::round((r.w - w) / 2),
+               r.y + std::round((r.h - line_height(role, s)) / 2), r.w, ink, alpha);
+      }
+      if (!why.empty() && (under || (!focus_named.empty() && focus_named == name))) {
+        why_not = Why{r, std::string(why)};
+      }
+      answered_itself = true;  // its hit adds nothing over it
     };
     // A scroll bar's thumb (D495): thin and still at rest (invariant 14), wider and brighter under the pointer or held.
     // Its lane is the bar's to press, and a finger's width.
@@ -8099,7 +8721,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       bar.top = top;
       bar.run = room - bar.thumb;
       bar.most = whole - seen;
-      const bool under = pointer_in_ && pointer_x_ >= lane.x && pointer_x_ < lane.right() && pointer_y_ >= lane.y &&
+      const bool under = !covered && pointer_in_ && pointer_x_ >= lane.x && pointer_x_ < lane.right() && pointer_y_ >= lane.y &&
                          pointer_y_ < lane.bottom();
       const bool over = held_bar_ == which || (held_bar_ == Held::none && drag_.empty() && under);
       const float thick = std::round((over ? 7 : 3) * s);
@@ -8117,9 +8739,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     };
     // What a field could hold: faint while nothing is typed, and never sent (D445, D448).
     const auto draw_example = [&](const Rect& box, std::string_view words, std::uint8_t alpha) {
-      c.text(words, TypeRole::ui_sm, box.x + std::round(10 * s),
-             box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s), Colour::ink_faint,
-             alpha);
+      // Clear of the caret that stands at its start while the field has the keys.
+      const float aside = editing() && edit_box_.w > 0 && edit_box_.x == box.x && edit_box_.y == box.y ? std::round(5 * s) : 0;
+      c.text(words, TypeRole::ui_sm, box.x + std::round(10 * s) + aside,
+             box.y + std::round((box.h - line_height(TypeRole::ui_sm, s)) / 2), box.w - std::round(20 * s) - aside,
+             Colour::ink_faint, alpha);
     };
     // A text field (§5.6, D57): its well, its edge and its text. The one being edited shows its selection and its caret
     // (steady: nothing loops, invariant 14), its text scrolled so that the caret stays in view; a masked one is drawn
@@ -8340,8 +8964,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         overlay.pages_y = y;
         overlay.title = label;
         overlay.category = i;
-      } else if (hovered(row)) {
-        c.fill(row, Colour::tint_hover);
+      }
+      if (hovered(row)) {
+        c.fill(row, Colour::tint_over);  // the open one's too: every row answers (D501)
       }
       const std::optional<protocol::Icon> icon = other != nullptr ? (other->category ? other->icon : std::nullopt)
                                                  : e.top()        ? pages_->categories[e.in()].icon
@@ -8388,7 +9013,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
       if (e.kind == RailEntry::Kind::switcher) {
         if (hovered(row)) {
-          c.fill(row, Colour::tint_hover);
+          c.fill(row, Colour::tint_over);
         }
         // The content spaces' switcher: a chevron at each end of the open one's place among them.
         const float ends = std::round(14 * s);
@@ -8408,8 +9033,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (current_page) {
         c.fill(row, Colour::tint_select);
         c.fill(Rect{menu_x, y, std::round(2 * s), h}, Colour::gold);
-      } else if (hovered(row)) {
-        c.fill(row, Colour::tint_hover);
+      }
+      if (hovered(row)) {
+        c.fill(row, Colour::tint_over);
       }
       const TypeRole role = is_page ? TypeRole::ui_sm : TypeRole::rail;
       // A category's line icon before its name (§3.8, D277), in ink.faint, gold.hi for the open page's; once any has
@@ -8447,7 +9073,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     const float bar_h = std::round(size::topbar * s);
     const float gutter = std::round(size::gutter * s);
     const Rect search{page_x + gutter, std::round(8 * s), std::round(280 * s), bar_h - std::round(16 * s)};
-    hit(search, Scope::top, 0);
     if (edit_.kind == EditKind::search) {
       draw_field(search, search_query_, Colour::ink_hi, true, 255, TypeRole::ui_sm);  // its field (§4.3, G38 (a))
     } else {
@@ -8456,6 +9081,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
              search.x + std::round(10 * s), search.y + std::round((search.h - line_height(TypeRole::ui_sm, s)) / 2),
              search.w - std::round(20 * s), search_query_.empty() ? Colour::ink_faint : Colour::ink_body);
     }
+    hit(search, Scope::top, 0);
     if (scope_ == Scope::top && top_focus_ == kTopSearch) {
       c.focused(search);
     }
@@ -8639,7 +9265,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const auto select = [&](const std::string& part, std::string_view label, std::string_view value) {
         const std::string id = bar.key + "/" + part;
         const float lw = c.width(label, TypeRole::ui_sm);
-        const float vw = std::max(c.width(value, TypeRole::ui_sm) + std::round(44 * s), std::round(96 * s));
+        // A pixel over its words' width, so that a rounding never wraps their last word out of the box.
+        const float vw = std::max(std::ceil(c.width(value, TypeRole::ui_sm)) + 1 + std::round(44 * s), std::round(96 * s));
         // A value too long for a line with its label stands under it, as wide as the bar, its words wrapped (D414).
         const bool under = lw + gap + vw > w;
         const Rect all = place(under ? w : lw + gap + vw);
@@ -8729,9 +9356,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const std::string label = "Clear filters";
           const float bw = c.width(label, TypeRole::ui_sm) + std::round(24 * s);
           const Rect button{x + c.width(words, TypeRole::ui_sm) + std::round(12 * s), cy, bw, h};
-          c.stroke(button, Colour::edge, edge, r);
-          c.text(label, TypeRole::ui_sm, button.x + std::round(12 * s), mid(button, TypeRole::ui_sm), bw,
-                 Colour::ink_hi);
+          paint_button(button, "filter:" + id, Tone::plain, label, TypeRole::ui_sm, 255, std::round(12 * s));
           hit(button, Scope::page, focus_index(FocusKind::filter, id));
           if (page_focus(FocusKind::filter, id)) {
             c.focused(button);
@@ -8755,7 +9380,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const auto stop = [&](const std::string& words, const std::string& id) {
         const float bw = c.width(words, TypeRole::ui_sm) + std::round(28 * s);
         const Rect box{x, y + std::round(6 * s), bw, h - std::round(8 * s)};
-        c.fill(box, hovered(box) ? Colour::tint_hover : Colour::ground_3, std::round(tokens::radius::control * s));
+        c.fill(box, Colour::ground_3, std::round(tokens::radius::control * s));
         c.text(words, TypeRole::ui_sm, box.x + std::round(14 * s), box.y + std::round((box.h - lh) / 2), bw,
                Colour::ink_hi);
         hit(box, Scope::page, focus_index(FocusKind::paging, id));
@@ -8829,13 +9454,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                         knob_w;
         const Rect button{action_x - w, y + std::round(2 * s), w, std::round(32 * s)};
         const float r = std::round(tokens::radius::control * s);
-        hit(button, Scope::page, focus_index(FocusKind::action, act.id));
-        if (hovered(button)) {
-          c.fill(button, Colour::tint_hover, r);
-        }
         c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), r);
         c.text(words, TypeRole::ui, button.x + std::round(16 * s),
                button.y + std::round((button.h - line_height(TypeRole::ui, s)) / 2), w, on ? Colour::ink_hi : Colour::ink_mute);
+        hit(button, Scope::page, focus_index(FocusKind::action, act.id));
         if (on) {  // its state in words between the two (D480)
           const Rect control{button.right() - std::round(16 * s) - std::round(40 * s),
                              button.y + std::round((button.h - 22 * s) / 2), std::round(40 * s), std::round(22 * s)};
@@ -8853,27 +9475,17 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         action_asks = act.confirm.value_or(std::string());
       }
       const std::string label = running("action:" + act.id) ? "Working…" : asking ? "Press again to confirm" : act.label;
-      // Greyed as an off button while its confirmation waits (D274); its words are there at once.
-      const std::uint8_t alpha = asking && !armed() ? 128 : 255;
+      // Greyed as an off button while its confirmation waits (D274), and on a greyed page (D188, D501); its words are
+      // there at once.
+      const std::string greyed = !greyed_words(page.id).empty() ? greyed_words(page.id)
+                                 : waits_for_row(act)           ? std::string(kNoRow)
+                                                                : std::string();
+      const std::uint8_t alpha = (asking && !armed()) || !greyed.empty() ? 128 : 255;
       const float label_w = c.width(label, TypeRole::ui);
       const float w = std::max(label_w, c.width(act.label, TypeRole::ui)) + std::round(32 * s);  // as a switch's (D413)
       const Rect button{action_x - w, y + std::round(2 * s), w, std::round(32 * s)};
-      const float r = std::round(tokens::radius::control * s);
+      paint_button(button, "action:" + act.id, tone_of_action(act.tone), label, TypeRole::ui, alpha, 0, greyed);
       hit(button, Scope::page, focus_index(FocusKind::action, act.id));
-      Colour ink = Colour::ink_hi;
-      if (act.tone == protocol::ActionTone::primary) {
-        c.fill(button, Colour::gold, r, alpha);
-        ink = Colour::on_gold;
-      } else if (act.tone == protocol::ActionTone::destructive) {
-        c.fill(button, Colour::rot_fill, r, alpha);
-      } else {
-        if (hovered(button) && alpha == 255) {
-          c.fill(button, Colour::tint_hover, r);
-        }
-        c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), r, alpha);
-      }
-      c.text(label, TypeRole::ui, button.x + std::round((w - label_w) / 2),
-             button.y + std::round((button.h - line_height(TypeRole::ui, s)) / 2), w, ink, alpha);
       if (page_focus(FocusKind::action, act.id)) {
         c.focused(button);
       }
@@ -9084,8 +9696,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (chosen_row) {
           c.fill(r, Colour::tint_select);
           c.fill(Rect{r.x, r.y, std::round(2 * s), r.h}, Colour::gold);
-        } else if (hovered(r)) {
-          c.fill(r, Colour::tint_hover);
+        }
+        if (hovered(r)) {
+          c.fill(r, Colour::tint_over);
         }
         const std::string label = first_column.empty() ? key : cell_words(*row, first_column);
         c.text(label, TypeRole::ui, r.x + std::round(12 * s), r.y + std::round(7 * s), r.w - std::round(24 * s),
@@ -10340,9 +10953,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                content_w / 3, Colour::ink_faint);
       }
       // A head with buttons centres its words on them, and rings its title alone; any other is drawn as before.
+      const Rect head{x0 + card_pad, y, content_w - 2 * card_pad, head_h};
+      const std::size_t head_from = out.items.size();
       if (folds(section)) {
         c.chevron(x0 + content_w - card_pad - std::round(6 * s), y + head_h / 2, collapsed ? Facing::down : Facing::up,
                   Colour::ink_mute);
+        answered_itself = on_head;  // once its buttons are placed, below: over one of them it is not the head's
         hit(Rect{x0 + card_pad, y, content_w - 2 * card_pad, head_h}, Scope::page,
             focus_index(FocusKind::section, section.id));
       }
@@ -10371,22 +10987,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           const std::string words = running("section-action:" + id) ? "Working…"
                                     : asking                        ? "Press again to confirm"
                                                                     : act.label;
-          const std::uint8_t alpha = asking && !armed() ? 128 : 255;  // its confirmation waits (D274)
+          const std::string greyed = !greyed_words(page.id).empty() ? greyed_words(page.id)
+                                     : waits_for_row(act)           ? std::string(kNoRow)
+                                                                    : std::string();
+          const std::uint8_t alpha =  // its confirmation waits (D274), or its page is greyed (D188, D501)
+              (asking && !armed()) || !greyed.empty() ? 128 : 255;
           const float words_w = c.width(words, TypeRole::ui_sm);
           const float w = std::max(words_w, c.width(act.label, TypeRole::ui_sm)) + std::round(24 * s);  // (D413)
           const Rect button{right - w, top + std::round((line_h - 28 * s) / 2), w, std::round(28 * s)};
-          const float rr = std::round(tokens::radius::control * s);
-          Colour ink = Colour::ink_hi;
-          if (act.tone == protocol::ActionTone::primary) {
-            c.fill(button, Colour::gold, rr, alpha);
-            ink = Colour::on_gold;
-          } else if (act.tone == protocol::ActionTone::destructive) {
-            c.fill(button, Colour::rot_fill, rr, alpha);
-          } else {
-            c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr, alpha);
-          }
-          c.text(words, TypeRole::ui_sm, button.x + std::round((w - words_w) / 2),
-                 button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, ink, alpha);
+          paint_button(button, "section-action:" + id, tone_of_action(act.tone), words, TypeRole::ui_sm, alpha, 0, greyed);
           hit(button, Scope::page, focus_index(FocusKind::section_action, id));
           if (page_focus(FocusKind::section_action, id)) {
             c.focused(button);
@@ -10402,6 +11011,16 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       };
       if (on_head) {
         draw_actions(y, head_h);
+        const bool down = press_.name == "section:" + section.id;
+        if (folds(section) && (down || (under_pointer(head) && pointer_x_ < right))) {
+          Item lit;
+          lit.shape = Shape::fill;
+          lit.colour = down ? Colour::tint_press : Colour::tint_over;
+          lit.clip = c.clip;
+          lit.rect = Rect{head.x - std::round(4 * s), head.y, head.w + 2 * std::round(4 * s), head.h};
+          lit.radius = std::round(tokens::radius::control * s);
+          out.insert(head_from, {lit});
+        }
       }
       y += std::round(head_h + 4 * s);
       if (!asks.empty() || !said.empty()) {  // what it asks, else the space's reason, under the head (§5.7, D410)
@@ -10471,17 +11090,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const std::string id = eid + "/" + rest;
               const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
               const Rect r{bx, by, w, button_h};
-              const std::uint8_t a = off ? 128 : alpha;
-              Colour ink = Colour::ink_hi;
-              if (tone == 1) {
-                c.fill(r, Colour::gold, rr, a);
-                ink = Colour::on_gold;
-              } else if (tone == 2) {
-                c.fill(r, Colour::rot_fill, rr, a);
-              } else {
-                c.stroke(r, Colour::edge, edge_w, rr, a);
-              }
-              c.text(words, TypeRole::ui_sm, r.x + std::round(12 * s), r.y + std::round((r.h - small) / 2), w, ink, a);
+              paint_button(r, "editor:" + id, tone == 1 ? Tone::primary : tone == 2 ? Tone::danger : Tone::plain, words,
+                           TypeRole::ui_sm, off ? 128 : alpha, std::round(12 * s), greyed_words(current().id));
               hit(r, Scope::page, focus_index(FocusKind::editor, id));
               if (page_focus(FocusKind::editor, id)) {
                 c.focused(r);
@@ -10950,9 +11560,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const std::string words = running("submit:" + form) ? "Working…" : block.submit.value_or("Send");
             const float w = c.width(words, TypeRole::ui) + std::round(32 * s);
             const Rect button{x0 + content_w - card_pad - w, y + std::round(10 * s), w, std::round(32 * s)};
-            c.fill(button, Colour::gold, std::round(tokens::radius::control * s), alpha);
-            c.text(words, TypeRole::ui, button.x + std::round(16 * s),
-                   button.y + std::round((button.h - line_height(TypeRole::ui, s)) / 2), w, Colour::on_gold, alpha);
+            paint_button(button, "submit:" + form, Tone::primary, words, TypeRole::ui, alpha, std::round(16 * s),
+                         block_greyed(&block) ? greyed_words(current().id) : std::string());
             hit(button, Scope::page, focus_index(FocusKind::form_submit, form));
             if (page_focus(FocusKind::form_submit, form)) {
               c.focused(button);
@@ -11364,11 +11973,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   const auto share_button = [&](const std::string& id, const std::string& label) {
                     const float w = c.width(label, TypeRole::ui_sm) + std::round(24 * s);
                     const Rect button{bx, by, w, bh};
-                    c.stroke(button, inert ? Colour::rule : Colour::edge, edge_w, rr);
-                    c.text(label, TypeRole::ui_sm, button.x + std::round(12 * s),
-                           button.y + std::round((bh - line_height(TypeRole::ui_sm, s)) / 2), w,
-                           inert ? Colour::ink_mute : Colour::ink_hi);
-                    if (!inert) {
+                    if (inert) {
+                      c.stroke(button, Colour::rule, edge_w, rr);
+                      c.text(label, TypeRole::ui_sm, button.x + std::round(12 * s),
+                             button.y + std::round((bh - line_height(TypeRole::ui_sm, s)) / 2), w, Colour::ink_mute);
+                    } else {
+                      paint_button(button, "share:" + id, Tone::plain, label, TypeRole::ui_sm, 255, std::round(12 * s));
                       hit(button, Scope::page, focus_index(FocusKind::share, id));
                       if (page_focus(FocusKind::share, id)) {
                         c.focused(button);
@@ -12052,7 +12662,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 c.fill(row, Colour::tint_select);  // the open line's ground, for what stands under it is long (D400)
               }
               if ((sw != nullptr || !drawer_id.empty()) && hovered(row)) {
-                c.fill(row, Colour::tint_hover);
+                c.fill(row, drawer_id.empty() ? Colour::tint_hover : Colour::tint_over);  // the whole line, or its switch
               }
               c.line(row.x, row.y, row.w, Colour::rule);
               const float mark_w = lead_w;  // the mark's room on every row, so that the columns line up (D262)
@@ -12080,21 +12690,12 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 }
                 const std::string id = row_action_id(block, line, r, act);
                 const std::string words = button_words(act, id);
-                const std::uint8_t alpha = confirming_ == "row:" + id && !armed() ? 128 : 255;  // it waits (D274)
+                const std::string greyed = block_greyed(&block) ? greyed_words(current().id) : std::string();
+                const std::uint8_t alpha =  // it waits (D274), or its page is greyed (D188, D501)
+                    (confirming_ == "row:" + id && !armed()) || !greyed.empty() ? 128 : 255;
                 const float w = button_width(act, words);
                 const Rect button{right - w, y + std::round((table_row_h - 28 * s) / 2), w, std::round(28 * s)};
-                const float rr = std::round(tokens::radius::control * s);
-                Colour ink = Colour::ink_hi;
-                if (act.tone == protocol::ActionTone::primary) {
-                  c.fill(button, Colour::gold, rr, alpha);
-                  ink = Colour::on_gold;
-                } else if (act.tone == protocol::ActionTone::destructive) {
-                  c.fill(button, Colour::rot_fill, rr, alpha);
-                } else {
-                  c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), rr, alpha);
-                }
-                c.text(words, TypeRole::ui_sm, button.x + std::round((w - c.width(words, TypeRole::ui_sm)) / 2),
-                       button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, ink, alpha);
+                paint_button(button, "row:" + id, tone_of_action(act.tone), words, TypeRole::ui_sm, alpha, 0, greyed);
                 hit(button, Scope::page, focus_index(FocusKind::row_action, id));
                 if (page_focus(FocusKind::row_action, id)) {
                   c.focused(button);
@@ -12124,10 +12725,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                   const char* words = set_words(line);
                   const float w = c.width(words, TypeRole::ui_sm) + std::round(24 * s);
                   const Rect button{right - w, y + std::round((table_row_h - 28 * s) / 2), w, std::round(28 * s)};
-                  c.stroke(button, Colour::edge, std::round(tokens::kGrace.size.edge_width * s),
-                           std::round(tokens::radius::control * s));
-                  c.text(words, TypeRole::ui_sm, button.x + std::round(12 * s),
-                         button.y + std::round((button.h - line_height(TypeRole::ui_sm, s)) / 2), w, Colour::ink_hi);
+                  const std::string greyed = block_greyed(&block) ? greyed_words(current().id) : std::string();
+                  paint_button(button, "secret:" + id, Tone::plain, words, TypeRole::ui_sm, greyed.empty() ? 255 : 128,
+                               std::round(12 * s), greyed);
                   hit(button, Scope::page, focus_index(FocusKind::row_secret, id));
                   if (page_focus(FocusKind::row_secret, id)) {
                     c.focused(button);
@@ -12311,8 +12911,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const Rect ground{x0 + edge, at.y, content_w - 2 * edge, at.h};
               c.fill(ground, Colour::ground_2);
               c.fill(at, Colour::tint_select);
-              if (hovered(at)) {
-                c.fill(at, Colour::tint_hover);
+              if (press_.name == "drawer:" + open_line_id) {
+                c.fill(at, Colour::tint_press);
+              } else if (hovered(at)) {
+                c.fill(at, Colour::tint_over);
               }
               open_line(at);
               c.line(at.x, at.bottom(), at.w, Colour::rule);
@@ -12717,27 +13319,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         y += draw_wrapped(blocked, TypeRole::ui_sm, x0, y, content_w, Colour::ink_body) + std::round(8 * s);
       }
       const float bh = std::round(36 * s);
-      const float r = std::round(tokens::radius::control * s);
       const bool inert = !greyed_words(page.id).empty();
       const bool waiting = flow_waiting();
       const auto button = [&](const std::string& id, const std::string& label, float bx, bool primary, bool off) {
         const std::string words = waiting && flow_sent_.back().go == id ? std::string("Working\u2026") : label;
         const float w = c.width(words, TypeRole::ui) + std::round(32 * s);
         const Rect b{primary || id == "skip" ? bx - w : bx, y, w, bh};
-        const std::uint8_t alpha = off ? 128 : 255;
+        paint_button(b, "flow:" + id, primary ? Tone::primary : Tone::plain, words, TypeRole::ui, off ? 128 : 255,
+                     std::round(16 * s), off && primary ? std::string_view(blocked) : std::string_view());
         hit(b, Scope::page, focus_index(FocusKind::flow, id));
-        Colour ink = Colour::ink_hi;
-        if (primary) {
-          c.fill(b, Colour::gold, r, alpha);
-          ink = Colour::on_gold;
-        } else {
-          if (hovered(b) && !off) {
-            c.fill(b, Colour::tint_hover, r);
-          }
-          c.stroke(b, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), r, alpha);
-        }
-        c.text(words, TypeRole::ui, b.x + std::round(16 * s), b.y + std::round((bh - line_height(TypeRole::ui, s)) / 2), w,
-               ink, alpha);
         if (page_focus(FocusKind::flow, id)) {
           c.focused(b);
         }
@@ -12799,7 +13389,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         for (std::size_t k = first; k < end; ++k) {
           const Rect cell{x0 + card_pad + (link_w + between) * static_cast<float>(k - first), y, link_w, tall};
           if (hovered(cell)) {
-            c.fill(cell, Colour::tint_hover);
+            c.fill(cell, Colour::tint_over);
           }
           hit(cell, Scope::page, focus_index(FocusKind::related, links[k].id));
           c.line(cell.x, cell.y, cell.w, Colour::rule);
@@ -13002,7 +13592,11 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                                    : "Enter  Save    Esc  Cancel    Ctrl+V  Paste";
     }
     if (capture_open()) {
-      hints = capture_.stage == CaptureStage::asking ? "Enter  Use it here    Esc  Cancel"
+      hints = capture_.kind == CaptureKind::choice
+                  ? capture_.stage == CaptureStage::sent     ? "Esc  Cancel"
+                    : capture_.stage == CaptureStage::asking ? "Enter  Yes    Esc  Cancel"
+                                                             : "↑ ↓  Choose    Enter  OK    Esc  Cancel"
+              : capture_.stage == CaptureStage::asking ? "Enter  Use it here    Esc  Cancel"
               : capture_.stage == CaptureStage::sent  ? "Esc  Cancel"
               : capture_.kind == CaptureKind::chord   ? "↑ ↓  Move    ← →  Change    Enter  Use    R  No pad chord    Esc  Cancel"
               : capture_.row                          ? "Press a key    Backspace  No key    Esc  Cancel"
@@ -13059,8 +13653,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (current_page) {
           c.fill(row, Colour::tint_select);
           c.fill(Rect{fly_x, py, std::round(2 * s), h}, Colour::gold);
-        } else if (hovered(row)) {
-          c.fill(row, Colour::tint_hover);
+        }
+        if (hovered(row)) {
+          c.fill(row, Colour::tint_over);
         }
         c.text(pages_->pages[rail_[i].index].name, TypeRole::ui_sm, fly_x + inner,
                py + std::round((h - line_height(TypeRole::ui_sm, s)) / 2), fly_w - 2 * inner,
@@ -13112,8 +13707,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         if (i == search_pick_) {
           c.fill(row, Colour::tint_select);
           c.fill(Rect{row.x, row.y, std::round(2 * s), row.h}, Colour::gold);
-        } else if (hovered(row)) {
-          c.fill(row, Colour::tint_hover);
+        }
+        if (hovered(row)) {
+          c.fill(row, Colour::tint_over);
         }
         const float label_w = c.text(found.label, TypeRole::ui, row.x + pad,
                                      row.y + std::round((rh - line_height(TypeRole::ui, s)) / 2), row.w / 2, Colour::ink_hi);
@@ -13187,8 +13783,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         }
         if (i == quick_focus_) {
           c.fill(row, Colour::tint_select);
-        } else if (hovered(row)) {
-          c.fill(row, Colour::tint_hover);
+        }
+        if (hovered(row)) {
+          c.fill(row, Colour::tint_over);
         }
         const float text_w = row.w - 2 * pad - std::round(140 * s);
         const float ty = row.y + std::round((rh - line_height(TypeRole::ui, s) - line_height(TypeRole::ui_sm, s)) / 2);
@@ -13214,9 +13811,165 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       }
     }
     mark_reveal(out, "quick", quick_from);
+    // Why a button takes no press now (§3.8's tooltip, D501): beside it, under the pointer or the focus; over it where
+    // there is no room below.
+    if (why_not && !capture_open() && !sheet_open_ && !quick_open_) {
+      const float tip_pad = std::round(10 * s);
+      const float most = std::min(std::round(360 * s), page_w - 2 * gutter) - 2 * tip_pad;
+      const float tip_w = std::min(most, c.width(why_not->words, TypeRole::ui_sm) + 1);
+      const float tip_h = std::round(line_height(TypeRole::ui_sm, s)) *
+                              static_cast<float>(wrapped_lines(why_not->words, TypeRole::ui_sm, tip_w)) +
+                          std::round(12 * s);
+      const float gap = std::round(6 * s);
+      Rect tip{why_not->at.x, why_not->at.bottom() + gap, tip_w + 2 * tip_pad, tip_h};
+      tip.x = std::max(page_x + gutter, std::min(tip.x, page_x + page_w - gutter - tip.w));
+      if (tip.bottom() > page_area.bottom()) {
+        tip.y = why_not->at.y - gap - tip_h;
+      }
+      c.clip = 0;
+      c.fill(tip, Colour::ground_4, std::round(tokens::radius::control * s));
+      c.stroke(tip, Colour::edge, std::round(tokens::kGrace.size.edge_width * s), std::round(tokens::radius::control * s));
+      draw_wrapped(why_not->words, TypeRole::ui_sm, tip.x + tip_pad, tip.y + std::round(6 * s), tip_w, Colour::ink_hi);
+    }
     // The capture's modal (D209), over everything: the page under it takes no pointer.
     const std::size_t capture_from = out.items.size();
-    if (capture_open()) {
+    pick_rects_.clear();
+    if (capture_.kind == CaptureKind::choice) {
+      // The window to choose from (1.41, D502): its title, a search over a long list, the choices with what is said of
+      // each, then Cancel and OK; the space's words for a refusal or a question over them.
+      hits_.clear();
+      covered = false;
+      c.clip = 0;
+      c.fill(Rect{0, 0, W, H}, Colour::scrim, 0, 160);
+      bool published = false;
+      const std::vector<Pick> all = all_choices(published);
+      const std::vector<Pick> shown = found_choices(all);
+      const bool chosen_here = std::any_of(shown.begin(), shown.end(),
+                                           [&](const Pick& pick) { return pick.value == capture_.picked; });
+      const float card_w = std::min(std::round(680 * s), page_w - 2 * gutter);
+      const float pad = std::round(28 * s);
+      const float inner = card_w - 2 * pad;
+      const float title_h = std::round(line_height(TypeRole::display_md, s)) *
+                            static_cast<float>(wrapped_lines(capture_.title, TypeRole::display_md, inner));
+      const float search_h = all.size() > kPickSearchOver ? std::round(32 * s) + std::round(12 * s) : 0.0f;
+      const std::string said = capture_.words;
+      const float said_h = said.empty() ? 0.0f
+                                        : std::round(line_height(TypeRole::ui, s)) *
+                                                  static_cast<float>(wrapped_lines(said, TypeRole::ui, inner)) +
+                                              std::round(12 * s);
+      const float button_h = std::round((pad_mode_ ? size::row : 36) * s);
+      const float hints_h = std::round(24 * s);
+      const float row_h = std::round((pad_mode_ ? size::row : 40) * s);
+      const float others = 2 * pad + title_h + std::round(16 * s) + search_h + said_h + std::round(20 * s) + button_h +
+                           std::round(16 * s) + hints_h;
+      // As tall as its whole list, whatever the search finds, up to ten rows and the room there is.
+      const float rows = row_h * static_cast<float>(std::max<std::size_t>(all.size(), 1));
+      const float view_h = std::max(row_h, std::min({rows, 10 * row_h, H - 2 * std::round(24 * s) - others}));
+      const Rect card{std::round(page_x + (page_w - card_w) / 2), std::round((H - others - view_h) / 2), card_w,
+                      others + view_h};
+      const float rr = std::round(tokens::radius::control * 2 * s);
+      const float line = std::round(tokens::kGrace.size.edge_width * s);
+      c.fill(card, Colour::ground_2, rr);
+      c.stroke(card, Colour::edge, line, rr);
+      const float x = card.x + pad;
+      float cy = card.y + pad;
+      cy += draw_wrapped(capture_.title, TypeRole::display_md, x, cy, inner, Colour::ink_hi) + std::round(16 * s);
+      if (search_h > 0) {
+        const Rect box{x, cy, inner, std::round(32 * s)};
+        const bool typing = edit_.kind == EditKind::choice;
+        draw_field(box, typing ? edit_.field.text() : capture_.query, Colour::ink_body, typing, 255, TypeRole::ui_sm);
+        if (capture_.query.empty()) {
+          draw_example(box, "Search", 255);
+        }
+        if (hovered(box) && !typing) {
+          c.fill(box, Colour::tint_over, std::round(tokens::radius::control * s));
+        }
+        pick_rects_.emplace_back("pick-search", box);
+        cy += search_h;
+      }
+      const Rect frame{x, cy, inner, view_h};
+      c.fill(frame, Colour::ground_1, std::round(tokens::radius::control * s));
+      c.stroke(frame, Colour::rule, line, std::round(tokens::radius::control * s));
+      const float high = row_h * static_cast<float>(shown.size());
+      const float most = std::max(0.0f, high - view_h);
+      if (capture_.follow && chosen_here) {
+        const auto at = std::find_if(shown.begin(), shown.end(), [&](const Pick& p) { return p.value == capture_.picked; });
+        const float top = row_h * static_cast<float>(at - shown.begin());
+        const float sight = std::min(row_h / 2, (view_h - row_h) / 2);  // half a row more, so that the next is seen
+        capture_.scroll = std::min(capture_.scroll, top - sight);
+        capture_.scroll = std::max(capture_.scroll, top + row_h + sight - view_h);
+      }
+      capture_.scroll = std::round(std::clamp(capture_.scroll, 0.0f, most));
+      choice_bar_ = ScrollBar{};
+      out.clips.push_back(frame);
+      c.clip = static_cast<std::uint16_t>(out.clips.size() - 1);
+      const float text_y = std::round((row_h - line_height(TypeRole::ui, s)) / 2);
+      const float note_y = std::round((row_h - line_height(TypeRole::ui_sm, s)) / 2);
+      const float side = std::round(14 * s);
+      if (shown.empty()) {
+        const Json* body = latest(capture_.topic);
+        const std::string own = body != nullptr && body->is_object() ? cell_words(*body, "empty") : std::string();
+        const std::string none = !published      ? std::string("One moment\u2026")
+                                 : !all.empty()  ? std::string("Nothing found")
+                                 : !own.empty()  ? own
+                                                 : std::string("Nothing to choose from yet");
+        c.text(none, TypeRole::ui, x + side, frame.y + text_y, inner - 2 * side, Colour::ink_mute);
+      }
+      for (std::size_t i = 0; i < shown.size(); ++i) {
+        const Pick& pick = shown[i];
+        const Rect r{x, frame.y + row_h * static_cast<float>(i) - capture_.scroll, inner, row_h};
+        if (r.bottom() <= frame.y || r.y >= frame.bottom()) {
+          continue;  // out of sight: nothing drawn, nothing to press
+        }
+        const bool mine = pick.value == capture_.picked;
+        const std::string name = "pick:" + pick.value;
+        if (mine) {
+          c.fill(r, Colour::tint_select);
+          c.fill(Rect{r.x, r.y, std::round(2 * s), r.h}, Colour::gold);
+        }
+        if (press_.name == name) {
+          c.fill(r, Colour::tint_press);
+        } else if (hovered(r) && capture_.stage == CaptureStage::waiting) {
+          c.fill(r, Colour::tint_over);
+        }
+        const std::string note = pick.value != capture_.in_use ? pick.note
+                                 : pick.note.empty()           ? std::string("In use")
+                                                               : "In use \u00B7 " + pick.note;
+        const float note_w = note.empty() ? 0.0f : std::min(c.width(note, TypeRole::ui_sm) + 1, std::round(inner * 0.5f));
+        const float label_w = inner - 2 * side - (note.empty() ? 0.0f : note_w + std::round(16 * s));
+        c.summary(pick.label, TypeRole::ui, r.x + side, r.y + text_y, label_w, mine ? Colour::gold_hi : Colour::ink_hi);
+        if (!note.empty()) {
+          c.summary(note, TypeRole::ui_sm, r.right() - side - note_w, r.y + note_y, note_w, Colour::ink_mute);
+        }
+        pick_rects_.emplace_back(name, Rect{r.x, std::max(r.y, frame.y), r.w,
+                                            std::min(r.bottom(), frame.bottom()) - std::max(r.y, frame.y)});
+      }
+      if (most > 0) {
+        const float lane = std::round(16 * s);
+        draw_scroll(choice_bar_, Held::choice, Rect{frame.right() - lane, frame.y, lane, frame.h},
+                    frame.y + std::round(4 * s), frame.h - std::round(8 * s), view_h, high, capture_.scroll);
+      }
+      c.clip = 0;
+      cy = frame.bottom();
+      if (!said.empty()) {
+        cy += std::round(12 * s);
+        cy += draw_wrapped(said, TypeRole::ui, x, cy, inner, Colour::ink_hi);
+      }
+      cy += std::round(20 * s);
+      const auto button = [&](const std::string& name, Tone tone, std::string_view words, float right, bool usable) {
+        const float w = std::max(std::round(96 * s), c.width(words, TypeRole::ui) + std::round(32 * s));
+        const Rect r{right - w, cy, w, button_h};
+        paint_button(r, name, tone, words, TypeRole::ui, usable ? 255 : 128);
+        pick_rects_.emplace_back(name, r);
+        return r.x;
+      };
+      const bool asks = capture_.stage == CaptureStage::asking;
+      const float left = button("pick-ok", Tone::primary, asks ? "Yes" : "OK", card.right() - pad,
+                                asks || capture_.stage == CaptureStage::sent || chosen_here);
+      button("pick-cancel", Tone::plain, "Cancel", left - std::round(12 * s), true);
+      answered_itself = false;
+      hints_line(c, hints, pad_mode_, x, cy + button_h + std::round(16 * s), hints_h, inner);
+    } else if (capture_open()) {
       hits_.clear();
       c.clip = 0;
       c.fill(Rect{0, 0, W, H}, Colour::scrim, 0, 160);
@@ -13305,6 +14058,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // The sheet (G9), over everything, as the capture's modal is: its title, its figure, its lines and its Close.
     const std::size_t sheet_from = out.items.size();
     if (sheet_open_) {
+      covered = false;
       hits_.clear();
       c.clip = 0;
       c.fill(Rect{0, 0, W, H}, Colour::scrim, 0, 160);
@@ -13378,7 +14132,10 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float button_w = c.width(close_label, TypeRole::ui) + std::round(48 * s);
       const Rect button{card.x + pad, cy, button_w, button_h};
       const float br = std::round(tokens::radius::control * s);
-      c.fill(button, hovered(button) ? Colour::tint_hover : Colour::ground_3, br);
+      c.fill(button, Colour::ground_3, br);
+      if (hovered(button)) {
+        c.fill(button, Colour::tint_over, br);  // a press closes the sheet at once (D501)
+      }
       c.stroke(button, Colour::gold_hi, std::round(tokens::kGrace.size.focus_width * s), br);
       c.text(close_label, TypeRole::ui, button.x + std::round(24 * s),
              button.y + std::round((button.h - line_height(TypeRole::ui, s)) / 2), button_w, Colour::ink_hi);

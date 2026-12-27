@@ -102,7 +102,9 @@ output in release builds, and no analytics (PV3).
 - **The browser's own transport** (`hello`, `welcome`, the ticket, `ping`, `pong` and `bye`) is GraceUI's alone: a space
   never sees the session cookie, a device's cookie or a ticket ([The protocol](protocol.md)).
 - **An uploaded file** goes to the space with its command; GraceUI keeps no copy once it is written to the mod's event,
-  and sends no file name (1.9; [File commands](protocol.md#file-commands-19)).
+  and sends no file name (1.9; [File commands](protocol.md#file-commands-19)) unless the page's upload block asks for it
+  with `file_name` (1.41, D504): then the file's own name goes with the command, never its folder. A file's name may be
+  the player's own business: ask for it only where your page shows it, and say there that it is kept.
 - **A file for the browser** is held in memory until its page has it, 60 s at the most, and never written or named in the
   log (1.39; [A file for the browser](protocol.md#a-file-for-the-browser-139)). What is in it is the mod's to answer for:
   a player may send it to others, so leave out keys, paths, user and machine names and SteamIDs.

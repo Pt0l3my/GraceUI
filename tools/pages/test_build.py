@@ -1291,6 +1291,7 @@ class MinorFloor(unittest.TestCase):
         lamps(sp).extend([form, files])
         self.assertEqual(failures(sp, desc, fx), [])
         sp["minor"] = 39
+        del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         found = self.found(sp, desc, fx)
         self.assertEqual(len(found), 2, found)  # each new field named once
         self.assertTrue(all("1.40" in f for f in found) and "key" in found[0] and "several" in found[1], found)
@@ -1302,9 +1303,52 @@ class MinorFloor(unittest.TestCase):
         next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "form")["key"] = "id"
         self.assertTrue(any("master list" in f and "D499" in f for f in failures(sp, desc, fx)))
 
+    def test_an_action_that_asks_for_a_choice(self):  # D502, D503
+        def glass(sp):
+            return page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"][0]
+
+        for wrong in ({"choices_from": "lantern.lamp"}, {"choices_from": "lantern.nothing"}, {"choices_from": "settings"},
+                      {"tone": "destructive", "confirm": "Really?"}, {"confirm": "Really?"}, {"opens": "demo.overview"},
+                      {"key": "value"}, {"chosen": {"topic": "lantern.nothing", "member": "glass"}}):
+            sp, desc, fx = demo()
+            glass(sp).update(wrong)
+            self.assertTrue(any("D502" in f for f in failures(sp, desc, fx)), wrong)
+        sp, desc, fx = demo()
+        del glass(sp)["choices_from"]
+        self.assertTrue(any("chosen says which" in f for f in failures(sp, desc, fx)))
+        sp, desc, fx = demo()
+        page(sp, "demo.overview")["actions"][0]["key"] = "id"  # a page with no list to choose from
+        self.assertTrue(any("D503" in f for f in failures(sp, desc, fx)))
+        # A row's: its chosen is a column, and it neither captures nor confirms.
+        for more, good in (({}, True), ({"chosen": "watch"}, True), ({"capture": "key"}, False), ({"key": "value"}, False)):
+            sp, desc, fx = demo()
+            rows = next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b.get("row_actions"))
+            rows["row_actions"] = [{"id": "glass", "label": "Glass", "command": "lantern.glass", "key": "id",
+                                    "tone": "secondary", "choices_from": "lantern.glasses", **more}]
+            self.assertEqual(any("D502" in f for f in failures(sp, desc, fx)), not good, more)
+        for choices in ([{"value": "", "label": "None"}], [{"value": "a", "label": "A"}, {"value": "a", "label": "B"}],
+                        [{"value": "a"}], [{"value": "a", "label": "A", "note": "n" * 121}], "all"):
+            sp, desc, fx = demo()
+            fx["lantern.glasses"] = {"choices": choices}
+            self.assertTrue(any("D502" in f for f in failures(sp, desc, fx)), choices)
+
+    def test_a_files_own_name(self):  # D504
+        def add(sp):
+            return next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "upload")
+
+        sp, desc, fx = demo()
+        add(sp)["file_name"] = "name"
+        self.assertEqual(failures(sp, desc, fx), [])
+        sp["minor"] = 40
+        self.assertTrue(any("file_name arrived in protocol 1.41" in f for f in self.found(sp, desc, fx)))
+        sp, desc, fx = demo()
+        next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "form")["file_name"] = "n"
+        self.assertTrue(any("D504" in f for f in failures(sp, desc, fx)))
+
     def test_more_sensitive_commands_need_their_minor(self):  # D467, D500
         sp, desc, fx = demo()
         del sp["download_commands"]
+        del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
@@ -1332,6 +1376,15 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.lamps].tabs[lamp].sections[burning].actions[glass].choices_from: choices_from arrived in "
+            "protocol 1.41, after this page data's minor 23; build with --minor 41 or more, or leave it out, so that an "
+            "older GraceUI refuses the pages rather than lose it (D331, D264)",
+            "demo: pages[demo.lamps].tabs[lamp].sections[burning].actions[glass].chosen: chosen arrived in protocol 1.41, "
+            "after this page data's minor 23; build with --minor 41 or more, or leave it out, so that an older GraceUI "
+            "refuses the pages rather than lose it (D331, D264)",
+            "demo: pages[demo.lamps].tabs[lamp].sections[burning].actions[glass].key: key arrived in protocol 1.41, after "
+            "this page data's minor 23; build with --minor 41 or more, or leave it out, so that an older GraceUI refuses "
+            "the pages rather than lose it (D331, D264)",
             "demo: download_commands: download_commands arrived in protocol 1.39, after this page data's minor 23; build "
             "with --minor 39 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose it "
             "(D331, D264)",

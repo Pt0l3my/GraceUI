@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 40 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 41 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -72,6 +72,9 @@ protocol = { major = 1, minor = 40 }  # 1.1 (D172): result.detail; a stream clea
                                      # commands a space, and not 16 (D467)
                                      # 1.40: the chosen row's id with a form's command and with a file, and several
                                      # files one after another (D499); 32 sensitive commands a space, not 24 (D500)
+                                     # 1.41: a row's or a page's action that asks for one of a topic's choices first,
+                                     # in a window over the page (D502), the chosen row's id with a page's action
+                                     # (D503), and a file's own name with an upload (D504)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -268,6 +271,13 @@ fields = [
   { name = "of", type = "enum.naming", optional = true, since = 36 },
 ]
 
+[types.chosen_member]
+doc = "The member of a state topic that names which of an action's choices is in use now (1.41, D502): a family's is the chosen row's"
+fields = [
+  { name = "topic", type = "id", since = 41 },
+  { name = "member", type = "id", since = 41 },
+]
+
 [types.page_action]
 doc = "A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}, and since 1.34 (D410) its words to confirm asked before it is turned on"
 fields = [
@@ -281,6 +291,12 @@ fields = [
   { name = "confirm_after_ms", type = "u32", optional = true, since = 21 },
   # 1.23 (D278): a page of the space's, opened once its command is answered ok (EldenNet's "Run setup again")
   { name = "opens", type = "id", optional = true, since = 23 },
+  # 1.41 (D502): the view asks for one of this state topic's choices first, in a window over the page, sent as "value"; and
+  # the member that names the one in use
+  { name = "choices_from", type = "id", optional = true, since = 41 },
+  { name = "chosen", type = "type.chosen_member", optional = true, since = 41 },
+  # 1.41 (D503): on a page with a master list, the argument that names the chosen row
+  { name = "key", type = "id", optional = true, since = 41 },
 ]
 
 [types.row_action]
@@ -294,6 +310,10 @@ fields = [
   { name = "confirm", type = "string", max = 256, optional = true, since = 2 },
   { name = "capture", type = "enum.row_capture", optional = true, since = 4 },  # 1.4 (D209): the view captures first, sent as "value"
   { name = "confirm_after_ms", type = "u32", optional = true, since = 21 },  # 1.21 (D274): as a header action's
+  # 1.41 (D502): the view asks for one of this state topic's choices first, sent as "value"; the row's column that holds the
+  # value of the one in use
+  { name = "choices_from", type = "id", optional = true, since = 41 },
+  { name = "chosen", type = "id", optional = true, since = 41 },
 ]
 
 [types.row_secret]
@@ -411,6 +431,8 @@ fields = [
   # 1.40 (D499): a form's or an upload's on a page with a master list: the argument that names the chosen row
   { name = "key", type = "id", optional = true, since = 40 },
   { name = "several", type = "bool", optional = true, since = 40 },  # 1.40 (D499): an upload's: several files, one command each
+  # 1.41 (D504): an upload's: the argument that carries the file's own name, never its folder
+  { name = "file_name", type = "id", optional = true, since = 41 },
 ]
 
 [types.report_share]
