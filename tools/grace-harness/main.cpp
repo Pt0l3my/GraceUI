@@ -18344,24 +18344,173 @@ void run_wares(const std::wstring& dll) {
     return shot;
   };
 
-  // The goods before their pictures: their names.
+  // Where good `id` lies on the display, and what is seen in the middle of its picture there.
+  struct Spot {
+    bool there = false;
+    float x = 0;
+    float y = 0;
+    std::uint32_t colour = 0;
+  };
+  const auto look_at = [&](const Frame& shot, const char* id) {
+    float box[6] = {};
+    Spot seen;
+    seen.there = grace.get_list_box(stall, id, box) != 0;
+    seen.x = box[4];
+    seen.y = box[5];
+    if (seen.there && box[4] >= 0 && box[5] >= 0 && box[4] < 1920 && box[5] < 1080) {
+      seen.colour = shot.at(static_cast<UINT>(box[4]), static_cast<UINT>(box[5]));
+    }
+    return seen;
+  };
+  const auto red_over_blue = [](std::uint32_t colour) {
+    return static_cast<int>(colour & 0xFFu) - static_cast<int>((colour >> 16) & 0xFFu);
+  };
+
+  // 1. What is refused, with nothing taken: cells larger than the sheet, rows shorter than it is wide, no pixels, a sheet
+  // past the most.
+  const std::vector<std::uint8_t> pixels = wares_sheet();
+  const GraceUiPictureSheet sheet = wares_desc(pixels);
+  std::uint32_t refused = 0;
+  for (int k = 0; k < 4; ++k) {
+    GraceUiPictureSheet bad = sheet;
+    bad.cell_width = k == 0 ? bad.width + 1 : bad.cell_width;
+    bad.row_bytes = k == 1 ? bad.width : bad.row_bytes;
+    bad.pixels = k == 2 ? nullptr : bad.pixels;
+    bad.width = k == 3 ? GRACEUI_SHEET_SIDE_MAX + 1 : bad.width;
+    refused += table->set_list_pictures(mod.me, &bad) == GRACEUI_REFUSED ? 1 : 0;
+  }
+  tick(3);
+  check(refused == 4 && grace.state().sheet_uploads == 0, "wares: what is refused",
+        "of four sheets that are none %u refused; %u uploads", refused, grace.state().sheet_uploads);
+
+  // 2. The goods before their pictures: their names; then the sheet: each in its place, by one upload.
   const GraceUiStatus listed = table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);
   table->show_panel(mod.me, stall);
   until([&] { return grace.standing(stall).alpha > 0.99f; });
-  picture("wares-names.bmp");
-  const std::vector<std::uint8_t> pixels = wares_sheet();
-  const GraceUiPictureSheet sheet = wares_desc(pixels);
+  const Spot before = look_at(picture("wares-names.bmp"), "shield");
   const GraceUiStatus given = table->set_list_pictures(mod.me, &sheet);
-  wait(400);
-  picture("wares-look.bmp");
+  const bool came = until([&] { return grace.state().sheets_drawn == 1; });
+  wait(100);
+  const Spot after = look_at(picture("wares-look.bmp"), "jar");
+  const GraceUiTestStanding shown = grace.standing(stall);
+  check(listed == GRACEUI_OK && given == GRACEUI_OK && came && shown.visible != 0 && before.there && after.there &&
+            red_over_blue(before.colour) < 40 && red_over_blue(after.colour) > 15 && after.colour != before.colour &&
+            grace.state().sheet_uploads == 1,
+        "wares: the goods as pictures",
+        "the list %s, first with names, then its pictures (%s, there %s): %.0f by %.0f of the panel's pixels; the jar at "
+        "%.0f,%.0f is clay (%06X); %u upload",
+        status_name(listed), status_name(given), came ? "yes" : "NO", shown.width, shown.height, after.x, after.y,
+        after.colour & 0xFFFFFFu, grace.state().sheet_uploads);
+
+  // 3. The keys: right and right, down, Enter; E turns the tab; none of it reaches the game.
+  poll_stall(table, mod.me);
+  g_seen = {};
   GraceUiStatus status = GRACEUI_FAULT;
   mod.request(stall, GRACEUI_HOLDER_PANEL, status, GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD,
               GRACEUI_INPUT_EVENTS);
   until([&] { return grace.standing(stall).held != 0; });
   wait(100);
   picture("wares-held.bmp");
-  check(listed == GRACEUI_OK && given == GRACEUI_OK, "wares: shown", "the list %s, its pictures %s", status_name(listed),
-        status_name(given));
+  const auto key = [&](UINT vk, UINT scan) {
+    press(window, vk, scan);
+    wait(50);
+  };
+  key(VK_RIGHT, 0x4D);
+  key(VK_RIGHT, 0x4D);
+  key(VK_DOWN, 0x50);
+  const std::string third = grace.standing(stall).focused;
+  key(VK_RETURN, 0x1C);
+  for (int i = 0; i < 4; ++i) {
+    key(VK_DOWN, 0x50);
+  }
+  const std::string last = grace.standing(stall).focused;
+  wait(60);
+  picture("wares-last.bmp");
+  key('E', 0x12);
+  const std::vector<StallEvent> keyed = poll_stall(table, mod.me);
+  const auto is = [&](const std::vector<StallEvent>& events, std::size_t at, std::uint32_t what, const char* id) {
+    return at < events.size() && events[at].kind == GRACEUI_EVENT_LIST && events[at].what == what && events[at].id == id;
+  };
+  const bool kept = g_seen.key_down[VK_RETURN] == 0 && g_seen.key_down[VK_RIGHT] == 0 && g_seen.key_down['E'] == 0;
+  check(third == "herbal" && last == "note2" && keyed.size() == 2 && is(keyed, 0, GRACEUI_LIST_ROW, "herbal") &&
+            is(keyed, 1, GRACEUI_LIST_TAB, "use") && kept,
+        "wares: the keys", "right twice and down: %s; down to the last line: %s; the mod heard: %s; keys to the game: %s",
+        third.c_str(), last.c_str(), stall_text(keyed).c_str(), kept ? "none" : "SOME");
+  table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);  // the tab as it was
+  wait(100);
+
+  // 4. The mouse, the screen askew: a click on a picture chooses it.
+  orbit = 25.0f;
+  wait(1300);
+  for (int i = 0; i < 4; ++i) {
+    key(VK_UP, 0x48);
+  }
+  poll_stall(table, mod.me);
+  const Spot pouch = look_at(picture("wares-askew.bmp"), "pouch");
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(pouch.x), static_cast<int>(pouch.y)));
+  wait(60);
+  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+  PostMessageW(window, WM_LBUTTONUP, 0, 0);
+  wait(80);
+  const std::vector<StallEvent> pointed = poll_stall(table, mod.me);
+  check(pouch.there && pointed.size() == 1 && is(pointed, 0, GRACEUI_LIST_ROW, "pouch"), "wares: the mouse",
+        "%.0f degrees off its face, a click on the pouch at %.0f,%.0f: the mod heard: %s",
+        grace.standing(stall).angle / kDegree, pouch.x, pouch.y, stall_text(pointed).c_str());
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(5, 1000));
+
+  // 5. Another sheet in its place, its cells elsewhere: in every frame a good has its own picture, the old or the new
+  // one, never none and never another's.
+  std::vector<std::uint8_t> other(pixels.size());
+  const std::size_t bytes = std::size_t{sheet.row_bytes} * kWareSide;  // one line of cells
+  for (UINT row = 0; row < kWaresDown; ++row) {  // the same pictures, all a little greener
+    for (std::size_t i = row * bytes; i < (row + 1) * bytes; ++i) {
+      other[i] = i % 4 == 1 ? static_cast<std::uint8_t>(std::min(255, pixels[i] + 40)) : pixels[i];
+    }
+  }
+  const GraceUiPictureSheet next = wares_desc(other);
+  const std::uint32_t uploads = grace.state().sheet_uploads;
+  const Spot first = look_at(game.read_back(game.frame(kInputColour, PresentWith::present)), "jar");
+  std::uint32_t none = 0;
+  std::uint32_t greener = 0;
+  const GraceUiStatus again = table->set_list_pictures(mod.me, &next);
+  for (int i = 0; i < 40; ++i) {
+    tick(1);
+    const Spot now = look_at(game.read_back(game.frame(kInputColour, PresentWith::present)), "jar");
+    const int green = static_cast<int>((now.colour >> 8) & 0xFFu) - static_cast<int>((first.colour >> 8) & 0xFFu);
+    none += std::abs(static_cast<int>(now.colour & 0xFFu) - static_cast<int>(first.colour & 0xFFu)) > 12 ? 1 : 0;
+    greener += green > 20 ? 1 : 0;
+  }
+  const GraceUiTestState then = grace.state();
+  check(again == GRACEUI_OK && none == 0 && greener > 20 && then.sheet_uploads == uploads + 1 && then.sheets_drawn == 1,
+        "wares: another sheet", "given %s: in 40 frames the jar was away in %u and new in %u; %u upload more; %u sheet drawn",
+        status_name(again), none, greener, then.sheet_uploads - uploads, then.sheets_drawn);
+
+  // 6. What it costs, the camera turning all the while.
+  float around = 0.0f;
+  const CostWindows windows = cost_windows(grace, 1000.0, [&] {
+    for (int i = 0; i < 300; ++i) {
+      around += 0.05f;
+      orbit = 25.0f * std::sin(around);
+      tick(1);
+      Sleep(8);
+    }
+  });
+  check(windows.allocations() == 0 && windows.best().costs.own.p99_us <= 1000.0, "wares: what it costs",
+        "eighteen goods in the world, the camera turning, over 300 frames a window: allocations and frees on the present "
+        "thread: %llu; GraceUI's own work median / p99 in us: %s (budget: p99 at most 1000)",
+        static_cast<unsigned long long>(windows.allocations()), windows.text().c_str());
+
+  // 7. The pictures taken away: the names again, and nothing of the sheet is kept on the GPU.
+  orbit = 0.0f;
+  wait(300);
+  const GraceUiStatus gone = table->set_list_pictures(mod.me, nullptr);
+  const bool let_go = until([&] { return grace.state().sheets_drawn == 0; });
+  wait(100);
+  const Spot named = look_at(picture("wares-gone.bmp"), "jar");
+  check(gone == GRACEUI_OK && let_go && named.there && std::abs(red_over_blue(named.colour)) < 60 &&
+            grace.standing(stall).visible != 0,
+        "wares: the pictures taken away", "%s, let go (%s), the goods by their names again (%06X)", status_name(gone),
+        let_go ? "yes" : "NO", named.colour & 0xFFFFFFu);
   table->disconnect(mod.me);
   frames(game, 5);
   grace.print_log();
@@ -20582,7 +20731,7 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("-- scenario: a panel in the world, a list GraceUI draws, a key held (ABI 1.27, G54)\n");
     run_standing(dll);
   } else if (scenario == L"wares") {
-    std::printf("-- scenario: a panel in the world, a list GraceUI draws, a key held (ABI 1.27, G54)\n");
+    std::printf("-- scenario: a merchant's goods as a grid of pictures (ABI 1.28, G55)\n");
     run_wares(dll);
   } else if (scenario == L"chords") {
     std::printf("-- scenario: pad chords for mods' hotkeys through ABI 1.3 (D204)\n");

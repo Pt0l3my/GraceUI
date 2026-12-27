@@ -1,8 +1,8 @@
 // sheets.h: the sheets of pictures the mods give for their lists (ABI 1.28, D524; G55): a merchant's goods as pictures.
 // One at a time for a mod, for as many mods as kMods. Two texture slots for each, in turn, on the path of the map's and
 // the portrait's (draw.h): the sheet drawn stays until the next one is on the GPU and the lists are laid out with it, so
-// that no cell ever shows a picture of the other. A sheet's pixels are kept in memory while it is shown, to be given to
-// the GPU again after a device change, and nowhere else: never on the disk, in a log or in a report.
+// that no cell ever shows a picture of the other. A sheet's pixels are in memory until they are on the GPU, and there for
+// as long as it is shown, and nowhere else: never on the disk, in a log or in a report.
 #pragma once
 
 #include <cstdint>

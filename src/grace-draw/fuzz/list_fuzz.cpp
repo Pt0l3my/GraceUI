@@ -26,6 +26,7 @@ namespace {
 
 using namespace grace::view;
 
+constexpr std::uint64_t kSheet = 99;  // the texture of a grid's pictures (D524)
 constexpr grace::draw::Atlas kAtlas{test::kAtlas, 0.5f / 64, 0.5f / 64};
 
 struct Bytes {
@@ -117,8 +118,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   grace::draw::WorldState state;
   for (int step = 0; step < 24 && in.left > 0; ++step) {
     const float scale = in.number(0.5f, 4);
-    const float width = std::round(460 * scale);
-    const float most = std::round(scale * in.number(230, 1200));  // 46 % of a display at Menu size's largest, and up
+    const float width = std::round(view.design_width() * scale);
+    // 46 % of a display at Menu size's largest, and up; a grid has more of it.
+    const float most = std::round(scale * in.number(view.body().grid ? 330.0f : 230.0f, 1200));
+    if ((in.one() & 3) == 0) {  // its pictures come, change or go: any sheet the host takes
+      ListPictures sheet;
+      sheet.texture = (in.one() & 7) != 0 ? kSheet : 0;
+      sheet.width = 16u + in.one() * 8u;
+      sheet.height = 16u + in.one() * 8u;
+      sheet.cell_width = std::min(sheet.width, 16u + in.one() * 2u);
+      sheet.cell_height = std::min(sheet.height, 16u + in.one() * 2u);
+      view.set_pictures(sheet);
+    }
     view.layout(width, most, scale, test::fonts(), list);
     const float height = std::ceil(view.height());
     must(std::isfinite(height) && height >= 1 && height <= most + 1);
@@ -128,9 +139,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     context.height = std::max(most, height);
     context.atlas = kAtlas.texture;
     context.atlas_generation = 1;
+    context.textures = &kSheet;
+    context.texture_count = 1;
     context.vertices_max = 65536;
+    // Never more commands than a panel may have: a grid's pictures are drawn together (D524).
+    must(flat.commands.size() <= grace::abi::kDrawCommandsMax);
     must(grace::abi::check_draw_list(flat, context) == grace::abi::Refusal::none ||
-         flat.commands.size() > grace::abi::kDrawCommandsMax || flat.indices.size() > grace::abi::kDrawIndicesMax);
+         flat.indices.size() > grace::abi::kDrawIndicesMax);
     if (const grace::draw::WorldPlace place = place_of(in); grace::draw::valid_place(place)) {
       const grace::draw::WorldScreen screen =
           grace::draw::stand(place, width, height, 1920, 1080, in.number(0, 0.3f), state);

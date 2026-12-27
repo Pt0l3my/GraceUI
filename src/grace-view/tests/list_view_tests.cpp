@@ -486,7 +486,7 @@ TEST_CASE("goods as a grid: five across, each picture its own part of the sheet,
   ListView view;
   view.set(goods(12));
   view.set_pictures(kSheet);
-  CHECK(view.design_width() == doctest::Approx(2 * 22 + 5 * 104));
+  CHECK(view.design_width() == doctest::Approx(2 * 20 + 5 * 84));
   DisplayList list = laid_grid(view);
   // Twelve goods, two tabs, the sign of what is paid with before the sum and before each price; nobody looks at one yet.
   CHECK(pictures_in(list) == 12 + 2 + 1 + 12);
@@ -500,7 +500,7 @@ TEST_CASE("goods as a grid: five across, each picture its own part of the sheet,
   CHECK(e.y == a.y);
   CHECK(f.x == a.x);
   CHECK(f.y >= a.bottom() - 0.5f);
-  CHECK(e.right() <= view.design_width() - 22 + 0.5f);
+  CHECK(e.right() <= view.design_width() - 20 + 0.5f);
   for (const Item& i : list.items) {
     if (i.shape == Shape::image) {
       CHECK(i.texture == 77);
@@ -598,9 +598,24 @@ TEST_CASE("more goods than the screen is high for scroll by whole lines, and the
     laid_grid(view, 700);
     const auto box = view.row_box(view.focused());
     REQUIRE(box);
-    CHECK(box->h == doctest::Approx(124));  // whole
+    CHECK(box->h == doctest::Approx(78 + 26));  // whole
   }
   CHECK(view.focused() == "g55");
+}
+
+TEST_CASE("a grid's pictures are drawn together: few changes of texture, however many goods there are") {
+  ListView view;
+  view.set(goods(60));
+  view.set_pictures(kSheet);
+  view.set_held(true);
+  const DisplayList list = laid_grid(view, 2000);
+  int changes = 0;
+  bool image = false;
+  for (const Item& i : list.items) {
+    changes += (i.shape == Shape::image) != image ? 1 : 0;
+    image = i.shape == Shape::image;
+  }
+  CHECK(changes <= 6);
 }
 
 TEST_CASE("without its pictures a grid says the names, and says what is wrong with one") {
@@ -625,7 +640,7 @@ TEST_CASE("a grid at every size a display has keeps within it") {
     view.set(goods(40));
     view.set_pictures(kSheet);
     view.set_held(true);
-    const float most = std::round(0.82f * 1080 * scale);
+    const float most = std::round(view.most_high() * 1080 * scale);
     DisplayList list;
     view.layout(std::round(view.design_width() * scale), most, scale, test::fonts(), list);
     CAPTURE(scale);

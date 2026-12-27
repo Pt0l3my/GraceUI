@@ -38,3 +38,8 @@ label as it does a row.
 
 Buying and selling. The pictures of what the player carries. The browser view, where a page of a space may show a grid of
 its own one day.
+
+*As built (0.2.195, D524):* after a picture of the game's own shop that the owner sent, and their words "keep in mind you
+only really need the items with the tabs and header, and then description of the selected items": so the character's
+status, the attribute scaling and what is held are left out (a mod may still give up to four facts). The sheet is taken
+by a call of its own, `set_list_pictures`, one for all of a mod's lists.

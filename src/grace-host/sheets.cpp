@@ -19,7 +19,7 @@ using grace::view::ListPictures;
 
 struct Sheet {
   ListPictures made;
-  std::vector<std::uint8_t> pixels;
+  std::vector<std::uint8_t> pixels;  // until it is offered
   std::uint32_t serial = 0;  // of its offer to the present thread; 0 until then
   std::uint32_t side = 0;    // which of the mod's two texture slots
 };
@@ -65,21 +65,16 @@ void serve_one(All& a, std::size_t index) {
       let_go(m, m.coming->side);
       m.coming.reset();
     }
-  } else if (m.drawn && draw::map_drawable(slot_of(index, m.drawn->side)) != m.drawn->serial && !m.given) {
-    m.given = std::move(m.drawn);  // it went with the device: given to the next one
-    m.given->serial = 0;
-    m.drawn.reset();
   }
   if (!m.given || m.coming) {
     return;
   }
   const std::uint32_t side = m.drawn ? 1 - m.drawn->side : 0;
   const std::uint32_t slot = slot_of(index, side);
-  std::vector<std::uint8_t> copy(m.given->pixels);
   std::uint32_t serial = a.serial + 1;
   serial = serial == 0 ? 1 : serial;
   draw::want_picture(slot, serial);
-  if (!draw::offer_map(slot, copy, m.given->made.width, m.given->made.height, serial)) {
+  if (!draw::offer_map(slot, m.given->pixels, m.given->made.width, m.given->made.height, serial)) {
     return;  // the slot's last offer is on its way still: at the next wake
   }
   a.serial = serial;

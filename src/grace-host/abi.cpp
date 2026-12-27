@@ -644,6 +644,10 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.picture_uploads = state::picture_uploads.load(std::memory_order_relaxed);
   out.pictures_drawn = draw::map_drawable(draw::kPictureSlot) != 0 ? 1u : 0u;
   out.panel_picture_uploads = state::panel_picture_uploads.load(std::memory_order_relaxed);
+  out.sheet_uploads = state::sheet_uploads.load(std::memory_order_relaxed);
+  for (std::uint32_t slot = draw::kSheetSlot; slot < draw::kTextureSlots; ++slot) {
+    out.sheets_drawn += draw::map_drawable(slot) != 0 ? 1u : 0u;
+  }
   for (std::uint32_t slot = draw::kPanelSlot; slot < draw::kSheetSlot; ++slot) {
     out.panel_pictures_drawn += draw::map_drawable(slot) != 0 ? 1u : 0u;
   }

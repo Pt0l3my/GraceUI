@@ -137,6 +137,9 @@ typedef struct GraceUiTestState {
   /* Appended for the kept pictures mods show in their own panels (D434): */
   uint32_t panel_picture_uploads; /* recorded for the GPU (O243's upload counter, invariant 11) */
   uint32_t panel_pictures_drawn;  /* the mods' slots that draw one now */
+  /* Appended for the sheets of the mods' lists (G55, D524): */
+  uint32_t sheet_uploads;         /* recorded for the GPU (invariant 11) */
+  uint32_t sheets_drawn;          /* the texture slots that draw one now: one for a mod, two for a frame or so at most */
 } GraceUiTestState;
 
 /* Whether GraceUI runs on a Steam Deck (D338), as GraceUI's Steam check answers: unknown while it cannot ask. */

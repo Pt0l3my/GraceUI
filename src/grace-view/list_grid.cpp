@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <vector>
 
 #include "cursor.h"
 #include "grace/view/list_view.h"
@@ -15,15 +16,16 @@
 namespace grace::view {
 namespace {
 
-// Of a grid at a scale of 1, as many of the display's pixels at 1080 lines as the shop's own window takes there.
-constexpr float kPad = 22.0f;
-constexpr float kPitchX = 104.0f;     // from one picture to the next
-constexpr float kPictureSide = 96.0f;
-constexpr float kPriceHigh = 28.0f;   // the price's line under it
-constexpr float kTabSide = 44.0f;
-constexpr float kFootPicture = 104.0f;
+// In design pixels: at the default Menu size (1.25) as large at 1080 lines as the goods are in a shop's window there,
+// 105 of the display's pixels from one picture to the next and 130 from one line to the next.
+constexpr float kPad = 20.0f;
+constexpr float kPitchX = 84.0f;
+constexpr float kPictureSide = 78.0f;
+constexpr float kPriceHigh = 26.0f;   // the price's line under it
+constexpr float kTabSide = 38.0f;
+constexpr float kFootPicture = 82.0f;
 constexpr std::size_t kNoteMost = 3;  // lines of the note at the foot
-constexpr float kMostHigh = 0.82f;    // of the display's height
+constexpr float kMostHigh = 0.80f;    // of the display's height
 constexpr std::uint8_t kDim = 96;     // a picture of something that can't be had now
 
 }  // namespace
@@ -89,12 +91,27 @@ void ListView::layout_grid(Cursor& c, float most) {
   }
   const ListRow* const at = looked != npos ? &body_.rows[looked] : nullptr;
 
+  // A picture is drawn from another texture than the words and the frames, and each change between the two is a drawing
+  // step of its own, of which a panel has few: so the pictures are drawn together, after what lies under them.
+  struct Later {
+    std::optional<std::uint32_t> number;
+    Rect box;
+    std::uint8_t alpha;
+  };
+  std::vector<Later> later;
+  const auto draw_later = [&] {
+    for (const Later& one : later) {
+      picture(c, one.number, one.box, one.alpha);
+    }
+    later.clear();
+  };
+
   // The title, with its picture.
   float y = px(14);
   float x = pad;
   if (has_picture(body_.picture)) {
-    const float side = px(34);
-    picture(c, body_.picture, Rect{x, y, side, side});
+    const float side = px(30);
+    later.push_back({body_.picture, Rect{x, y, side, side}, 255});
     c.text(body_.title, TypeRole::title, x + side + px(10), y + std::round((side - title_h) / 2), inner - side - px(10),
            Colour::ink_hi);
     y += side + px(8);
@@ -114,7 +131,7 @@ void ListView::layout_grid(Cursor& c, float most) {
       const Rect box{width - pad - w, y, w, sum_h};
       c.fill(box, Colour::ground_well, px(tokens::radius::control));
       c.stroke(box, Colour::rule_strong, edge, px(tokens::radius::control));
-      picture(c, body_.note_picture, Rect{box.x + px(9), box.y + std::round((box.h - sign) / 2), sign, sign});
+      later.push_back({body_.note_picture, Rect{box.x + px(9), box.y + std::round((box.h - sign) / 2), sign, sign}, 255});
       const float said = std::ceil(c.width(body_.note, TypeRole::prose));
       c.text(body_.note, TypeRole::prose, box.right() - px(9) - said, box.y + px(3), said + 1, Colour::ink_hi);
       name_w = std::max(1.0f, inner - w - px(12));
@@ -155,7 +172,7 @@ void ListView::layout_grid(Cursor& c, float most) {
         c.fill(box, i == down_tab_ ? Colour::tint_press : Colour::tint_hover, px(tokens::radius::control));
       }
       if (has_picture(tab.picture)) {
-        picture(c, tab.picture, Rect{box.x, box.y + px(2), box.w, box.h - px(4)}, mine || i == over_tab_ ? 255 : 140);
+        later.push_back({tab.picture, Rect{box.x, box.y + px(2), box.w, box.h - px(4)}, mine || i == over_tab_ ? std::uint8_t{255} : std::uint8_t{140}});
       } else {
         const float w = std::min(std::ceil(c.width(tab.label, TypeRole::ui_sm)), box.w);
         c.text(tab.label, TypeRole::ui_sm, box.x + std::round((box.w - w) / 2), box.y + std::round((box.h - small) / 2),
@@ -174,6 +191,7 @@ void ListView::layout_grid(Cursor& c, float most) {
   // The name of the one looked at, over the goods.
   c.text(at != nullptr ? std::string_view(at->label) : std::string_view(), TypeRole::prose, pad, y, inner, Colour::ink_hi);
   y += line + px(4);
+  draw_later();
 
   // The foot: what else there is to know of it. As high for each of them as for the one that needs the most, so that
   // the goods stay where they are while the player looks from one to the next.
@@ -187,8 +205,7 @@ void ListView::layout_grid(Cursor& c, float most) {
     about = std::max(about, (r.kind.empty() ? 0.0f : line) + static_cast<float>(r.facts.size()) * line +
                                 static_cast<float>(wrapped(c, note_of(r), TypeRole::prose, words_w, kNoteMost).at.size()) * line);
   }
-  const bool told = about > 0;
-  about = told ? std::max(about, pictured ? foot_picture : 0.0f) + 2 * px(10) : 0.0f;
+  about = about > 0 ? std::max(about, pictured ? foot_picture : 0.0f) + px(16) : 0.0f;
 
   // The goods.
   const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
@@ -200,10 +217,14 @@ void ListView::layout_grid(Cursor& c, float most) {
                                                   TypeRole::prose, inner, std::string::npos)
                                         : Lines{};
   rows_high_ = body_.rows.empty() ? static_cast<float>(none.at.size()) * line + px(8) : static_cast<float>(lines) * pitch_y;
-  const float room = std::max(pitch_y, most - y - about - foot_h);
+  if (most - y - about - foot_h < pitch_y) {
+    about = 0;  // a display too low for both: the goods before what there is to say of them
+  }
+  const bool told = about > 0;
+  const float room = std::max(px(36), most - y - about - foot_h);
   const bool bar = rows_high_ > room + 0.5f;
   // Whole lines alone where they scroll, so that no picture is cut in two while nobody scrolls.
-  const float seen = bar ? std::max(1.0f, std::floor(room / pitch_y)) * pitch_y : rows_high_;
+  const float seen = bar ? std::max(std::min(room, pitch_y), std::floor(room / pitch_y) * pitch_y) : rows_high_;
   area_ = Rect{pad, y, inner, seen};
   height_ = y + seen + about + foot_h;
   placed_.clear();
@@ -230,13 +251,22 @@ void ListView::layout_grid(Cursor& c, float most) {
     none_y += line;
   }
   const auto cells = lines * body_.columns;
-  for (std::size_t i = 0; i < cells; ++i) {
+  const auto face_of = [&](std::size_t i) {
     const float left = area_.x + static_cast<float>(i % body_.columns) * pitch_x;
     const float top = area_.y + static_cast<float>(i / body_.columns) * pitch_y - std::round(scroll_);
-    if (top + pitch_y <= area_.y || top >= area_.bottom()) {
+    return Rect{left + std::round((pitch_x - cell) / 2), top + px(2), cell, cell - px(4)};
+  };
+  const auto in_sight = [&](const Rect& face) {
+    return face.y + pitch_y > area_.y && face.y < area_.bottom();
+  };
+  const float pay = std::round(line * 0.66f);
+  const auto price_w = [&](const ListRow& r) { return std::min(std::ceil(c.width(r.value, TypeRole::prose)), cell); };
+  // Under the pictures: the grounds, the light behind the one in focus, and the names of those without a picture.
+  for (std::size_t i = 0; i < cells; ++i) {
+    const Rect face = face_of(i);
+    if (!in_sight(face)) {
       continue;
     }
-    const Rect face{left + std::round((pitch_x - cell) / 2), top + px(2), cell, cell - px(4)};
     c.fill(face, Colour::ground_2, px(tokens::radius::control));  // the last line's empty places too
     if (i >= body_.rows.size()) {
       continue;
@@ -244,52 +274,59 @@ void ListView::layout_grid(Cursor& c, float most) {
     const ListRow& r = body_.rows[i];
     const bool on = held_ && i == focus_;
     if (on || r.marked) {
-      // A light behind it, as from the thing itself, and a gold edge.
       c.fill(face, Colour::gold, px(tokens::radius::control), on ? std::uint8_t{92} : std::uint8_t{44});
     }
     if (i == over_ && !r.off) {
       c.fill(face, i == down_ ? Colour::tint_press : Colour::tint_hover, px(tokens::radius::control));
     }
-    const float in = px(3);
+    const std::uint8_t alpha = r.off ? kDim : std::uint8_t{255};
     if (has_picture(r.picture)) {
-      picture(c, r.picture, Rect{face.x + in, face.y + in, face.w - 2 * in, face.h - 2 * in}, r.off ? kDim : std::uint8_t{255});
+      const float in = px(3);
+      later.push_back({r.picture, Rect{face.x + in, face.y + in, face.w - 2 * in, face.h - 2 * in}, alpha});
     } else {
-      const Lines name = wrapped(c, r.label, TypeRole::ui_sm, face.w - 2 * px(6), 4);
-      float ny = face.y + std::max(px(4), std::round((face.h - static_cast<float>(name.at.size()) * small) / 2));
+      const Lines name = wrapped(c, r.label, TypeRole::ui_sm, face.w - 2 * px(5), 4);
+      float ny = face.y + std::max(px(2), std::round((face.h - static_cast<float>(name.at.size()) * small) / 2));
       for (const std::string& run : name.at) {
-        const float w = std::min(std::ceil(c.width(run, TypeRole::ui_sm)), face.w - 2 * px(6));
+        const float w = std::min(std::ceil(c.width(run, TypeRole::ui_sm)), face.w - 2 * px(5));
         c.text(run, TypeRole::ui_sm, face.x + std::round((face.w - w) / 2), ny, w + 1, r.off ? Colour::ink_off : Colour::ink_body);
         ny += small;
       }
     }
+    if (const float left = face.right() - price_w(r) - px(7) - pay; !r.value.empty() && left >= face.x - px(4)) {
+      later.push_back({body_.note_picture, Rect{left, face.bottom() + px(1) + std::round((line - pay) / 2), pay, pay}, alpha});
+    }
+  }
+  draw_later();
+  // Over them: the focus's edge, how many are left, on a ground of its own so that it can be read on any picture, and
+  // the prices.
+  for (std::size_t i = 0; i < body_.rows.size(); ++i) {
+    const Rect face = face_of(i);
+    if (!in_sight(face)) {
+      continue;
+    }
+    const ListRow& r = body_.rows[i];
+    const bool on = held_ && i == focus_;
     if (on || r.marked) {
       c.stroke(face, on ? Colour::gold_hi : Colour::gold, std::max(1.0f, px(on ? 2 : 1)), px(tokens::radius::control));
     }
     if (on) {
       c.focused(face);
     }
-    // How many are left, at the picture's corner, on a ground of its own so that it can be read on any picture.
     if (!r.value_note.empty()) {
       const float w = std::min(std::ceil(c.width(r.value_note, TypeRole::prose)), face.w - 2 * px(4));
-      const Rect behind{face.right() - w - px(8), face.bottom() - line + px(2), w + px(8), line - px(2)};
+      const Rect behind{face.right() - w - px(7), face.bottom() - line + px(3), w + px(6), line - px(4)};
       c.fill(behind, Colour::ground_0, px(tokens::radius::control), 168);
-      c.text(r.value_note, TypeRole::prose, face.right() - w - px(4), face.bottom() - line, w + 1,
+      c.text(r.value_note, TypeRole::prose, face.right() - w - px(4), face.bottom() - line + px(1), w + 1,
              r.off ? Colour::ink_faint : Colour::ink_hi);
     }
     if (!r.value.empty()) {
-      const float w = std::min(std::ceil(c.width(r.value, TypeRole::prose)), face.w);
-      const float vy = face.bottom() + px(2);
-      const Colour ink = r.off ? Colour::ink_off : r.dear ? Colour::rot : Colour::ink_hi;
-      c.text(r.value, TypeRole::prose, face.right() - w - px(2), vy, w + 1, ink);
-      const float pay = std::round(line * 0.66f);
-      const float px_left = face.right() - w - px(2) - px(6) - pay;
-      if (px_left >= face.x - px(4)) {
-        picture(c, body_.note_picture, Rect{px_left, vy + std::round((line - pay) / 2), pay, pay}, r.off ? kDim : std::uint8_t{255});
-      }
+      const float w = price_w(r);
+      c.text(r.value, TypeRole::prose, face.right() - w - px(2), face.bottom() + px(1), w + 1,
+             r.off ? Colour::ink_off : r.dear ? Colour::rot : Colour::ink_hi);
     }
   }
-  draw_bar(c);
   c.clip = 0;
+  draw_bar(c);  // in the margin, past the goods' own window
 
   if (told) {
     float ay = area_.bottom() + px(4);
