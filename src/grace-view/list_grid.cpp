@@ -23,6 +23,8 @@ constexpr float kPitchX = 84.0f;
 constexpr float kPictureSide = 78.0f;
 constexpr float kPriceHigh = 26.0f;   // the price's line under it
 constexpr float kTabSide = 38.0f;
+constexpr float kTabLeast = 44.0f;     // the least width of a tab: narrower, and the strip shows some of them alone
+constexpr float kTabPitch = 70.0f;     // and then they are as far apart as in a shop's window
 constexpr float kFootPicture = 82.0f;
 constexpr std::size_t kNoteMost = 3;  // lines of the note at the foot
 constexpr float kMostHigh = 0.80f;    // of the display's height
@@ -150,14 +152,24 @@ void ListView::layout_grid(Cursor& c, float most) {
     y += sum_h + px(8);
   }
 
-  // The tabs, by their pictures, or by their names where there are none; the keys that turn them at both ends.
+  // The tabs, by their pictures, or by their names where there are none; the keys that turn them at both ends. Where they
+  // don't all fit, as many as do, with the open one in their middle while there are more on both sides: the strip moves
+  // as the player turns, and the last ones on a side past which there are more are fainter.
   tab_boxes_.assign(body_.tabs.size(), Rect{});
   if (!body_.tabs.empty()) {
     c.line(pad, y, inner, Colour::rule_strong);
     y += px(4);
     const float side = px(kTabSide);
     const float ends = held_ && body_.tabs.size() > 1 ? px(34) : 0.0f;
-    const float each = (inner - 2 * ends) / static_cast<float>(body_.tabs.size());
+    const std::size_t count = body_.tabs.size();
+    const float along = std::max(1.0f, inner - 2 * ends);
+    std::size_t in_strip = count;
+    if (along / static_cast<float>(count) < px(kTabLeast)) {
+      in_strip = std::min(count, std::max<std::size_t>(1, static_cast<std::size_t>(std::round(along / px(kTabPitch)))));
+    }
+    const auto open_at = open != body_.tabs.end() ? static_cast<std::size_t>(open - body_.tabs.begin()) : 0;
+    const std::size_t first = std::min(open_at - std::min(open_at, in_strip / 2), count - in_strip);
+    const float each = along / static_cast<float>(in_strip);
     const auto cap = [&](std::string_view key, float left) {
       const float w = std::max(px(kFootCap), std::ceil(c.width(key, TypeRole::ui_sm)) + 2 * px(6));
       const Rect box{left, y + std::round((side - px(kFootCap)) / 2), w, px(kFootCap)};
@@ -171,17 +183,18 @@ void ListView::layout_grid(Cursor& c, float most) {
       const std::string_view last = pad_ ? "RB" : "E";
       cap(last, width - pad - std::max(px(kFootCap), std::ceil(c.width(last, TypeRole::ui_sm)) + 2 * px(6)));
     }
-    for (std::size_t i = 0; i < body_.tabs.size(); ++i) {
+    for (std::size_t i = first; i < first + in_strip; ++i) {
       const ListTab& tab = body_.tabs[i];
-      const Rect box{pad + ends + each * static_cast<float>(i), y, each, side};
+      const Rect box{pad + ends + each * static_cast<float>(i - first), y, each, side};
       tab_boxes_[i] = box;
       const bool mine = tab.id == body_.tab;
+      const bool more = !mine && ((i == first && first > 0) || (i + 1 == first + in_strip && i + 1 < count));
       if (i == over_tab_) {
         c.fill(box, i == down_tab_ ? Colour::tint_press : Colour::tint_hover, px(tokens::radius::control));
       }
       if (has_picture(tab.picture)) {
         put(tab.picture, Rect{box.x, box.y + px(2), box.w, box.h - px(4)},
-            mine || i == over_tab_ ? std::uint8_t{255} : std::uint8_t{140});
+            mine || i == over_tab_ ? std::uint8_t{255} : more ? std::uint8_t{70} : std::uint8_t{140});
       } else {
         const float w = std::min(std::ceil(c.width(tab.label, TypeRole::ui_sm)), box.w);
         c.text(tab.label, TypeRole::ui_sm, box.x + std::round((box.w - w) / 2), box.y + std::round((box.h - small) / 2),

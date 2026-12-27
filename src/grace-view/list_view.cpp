@@ -218,7 +218,7 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
       words(at, "text", kListTextMax, made.text, "", why) && yes(at, "back", made.back, "", why) &&
       grid_of(at, made, why) &&
       words(at, "tab", 64, made.tab, "", why) && words(at, "empty", 200, made.empty, "", why) &&
-      each(at, "tabs", kListTabsMax, made.tabs, why,
+      each(at, "tabs", made.grid ? kListGridTabsMax : kListTabsMax, made.tabs, why,
            [&](const Json& one, ListTab& tab, const std::string& where) {
              return named(one, tab.id, where, why) && words(one, "label", 24, tab.label, where, why) &&
                     numbered(one, "picture", tab.picture, where, why);
@@ -566,7 +566,7 @@ std::optional<Rect> ListView::row_box(std::string_view id) const {
 std::optional<Rect> ListView::tab_box(std::string_view id) const {
   for (std::size_t i = 0; i < tab_boxes_.size() && i < body_.tabs.size(); ++i) {
     if (body_.tabs[i].id == id) {
-      return tab_boxes_[i];
+      return tab_boxes_[i].w > 0 ? std::optional<Rect>(tab_boxes_[i]) : std::nullopt;  // none past a strip's end
     }
   }
   return std::nullopt;

@@ -568,7 +568,7 @@ typedef struct GraceUiPlace {
  *
  * Only "title" is required, and of a row its "id" (1 to 64 letters, digits, '.', '_', '-' and ':') and "label". "off"
  * shows a row faint and lets nothing press it, "why" saying why; "marked" shows a row in gold, wherever the focus is:
- * the one being talked about. At most 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI
+ * the one being talked about. At most 200 rows and 8 tabs (a grid 16); an "icon" is one of the menu's own names. A member GraceUI
  * doesn't know is passed over.
  *
  * A question with its answers is a list too: "text" (at most 1,000 characters) stands whole over the rows and scrolls

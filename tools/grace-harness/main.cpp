@@ -18290,7 +18290,9 @@ GraceUiPictureSheet wares_desc(const std::vector<std::uint8_t>& pixels) {
 
 constexpr char kGoods[] = R"({"title":"Tinker's wares","layout":"grid","columns":5,"note":"1,240","picture":6,"note_picture":0,
   "tab":"all","tabs":[{"id":"all","label":"All goods","picture":1},{"id":"use","label":"For the road","picture":2},
-  {"id":"read","label":"To read","picture":3},{"id":"grow","label":"Grown things","picture":4},{"id":"arms","label":"Arms","picture":5}],
+  {"id":"read","label":"To read","picture":3},{"id":"grow","label":"Grown things","picture":4},{"id":"arms","label":"Arms","picture":5},
+  {"id":"tools","label":"Tools","picture":9},{"id":"wear","label":"To wear","picture":20},{"id":"jars","label":"Jars","picture":11},
+  {"id":"notes","label":"Notes","picture":23}],
   "rows":[
   {"id":"knives","label":"Throwing knives","picture":8,"value":"40","kind":"For the road","note":"Four to a bundle, ground thin. They fly well and come back seldom."},
   {"id":"glass","label":"Brass spyglass","picture":9,"value":"500","value_note":"1","kind":"Tool","note":"Brings the far shore near. One lens is new."},

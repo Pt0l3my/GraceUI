@@ -713,6 +713,56 @@ TEST_CASE("another tab with the same good in it opens at that good, in sight") {
   CHECK(view.row_box("g47"));  // from the first line
 }
 
+TEST_CASE("sixteen kinds of goods: the strip shows five, and moves with the open one") {
+  const auto kinds = [](int n, int open, const char* layout) {
+    std::string json = std::string(R"({"title": "Wares", "layout": ")") + layout + R"(", "tab": "k)" + std::to_string(open) + R"(", "tabs": [)";
+    for (int i = 0; i < n; ++i) {
+      const std::string k = std::to_string(i);
+      json += (i > 0 ? "," : "") + std::string(R"({"id": "k)") + k + R"(", "label": "Kind )" + k + R"(", "picture": )" + k + "}";
+    }
+    return json + R"(], "rows": [{"id": "g0", "label": "Thing"}]})";
+  };
+  ListView view;
+  view.set_pictures(kSheet);
+  view.set_held(true);
+  const auto shown = [&](int n) {
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+      if (const auto box = view.tab_box("k" + std::to_string(i))) {
+        CHECK(box->x >= 20);
+        CHECK(box->right() <= view.design_width() - 20 + 0.5f);
+        out += std::to_string(i) + " ";
+      }
+    }
+    return out;
+  };
+  view.set(body(kinds(16, 0, "grid")));
+  laid_grid(view);
+  CHECK(shown(16) == "0 1 2 3 4 ");
+  view.set(body(kinds(16, 2, "grid")));
+  laid_grid(view);
+  CHECK(shown(16) == "0 1 2 3 4 ");
+  std::string turned;
+  for (int i = 3; i < 16; ++i) {  // to the end by the key: the open one is always there, and one tab at a time goes by
+    const ListAnswer to = press(view, Key::next_tab);
+    CHECK(to.id == "k" + std::to_string(i));
+    laid_grid(view);
+    CHECK(view.tab_box(to.id));
+    turned = shown(16);
+    CHECK(std::count(turned.begin(), turned.end(), ' ') == 5);
+  }
+  CHECK(turned == "11 12 13 14 15 ");
+  CHECK(press(view, Key::next_tab).kind == ListAnswer::Kind::none);
+  CHECK(click(view, *view.tab_box("k11")).id == "k11");
+  laid_grid(view);
+  CHECK(shown(16) == "9 10 11 12 13 ");
+  view.set(body(kinds(8, 7, "grid")));
+  laid_grid(view);
+  CHECK(shown(8) == "0 1 2 3 4 5 6 7 ");  // eight fit
+  CHECK(refused(kinds(17, 0, "grid")) == "tabs: not a list of 16 at the most");
+  CHECK(refused(kinds(9, 0, "rows")) == "tabs: not a list of 8 at the most");
+}
+
 TEST_CASE("long words in a narrow grid: the sum stays in the panel, and a name without its picture clear of the count") {
   ListBody body_of = goods(6);
   body_of.columns = 3;
