@@ -111,8 +111,8 @@ or with `error` and an optional `body`. GraceUI sets its space and id and routes
 
 | Member | Meaning |
 |---|---|
-| `ok` | Done |
-| `error` | One of the codes below |
+| `ok` | `true`: done. Never beside an `error`, and never `false` |
+| `error` | One of the codes below, and no other word: your own reason goes in `detail` |
 | `detail` | The reason in the space's own words, which a player reads: at most 256 bytes, never a secret, a payload or a path (1.1, D172) |
 | `body` | The command's own answer, an object of at most 256 KiB: a page of rows, a draft |
 
@@ -137,7 +137,12 @@ sent it with the reason under it (§5.7). A refused command's control goes back 
 | `answer` answers | When |
 |---|---|
 | `GRACEUI_OK` | Routed |
-| `GRACEUI_REFUSED` | Not a result with `ok` or an `error`, too long, or a reply that is unknown, answered already or past its deadline |
+| `GRACEUI_REFUSED` | Not a result with `ok` alone or an `error` alone, an `error` that is none of the codes above, too long, or a reply that is unknown, answered already or past its deadline |
+
+Read what `answer` gives back while you write your mod. A refused answer reached nobody: the button stays at work, and
+after 10 seconds the player reads "Something went wrong; the log has the details", as if you had said nothing. The two
+ways to get there without noticing are an error word of your own, such as `not_found` (send `invalid_value` or `not_now`,
+with your words in `detail`), and `"ok": false` beside the error.
 
 A command unanswered for 10 s (`GRACEUI_ANSWER_DEADLINE_MS`) is answered `internal` by GraceUI, with one log line naming
 the space (D169). A space whose work takes longer answers at once and publishes its progress on a topic, as EldenNet's
