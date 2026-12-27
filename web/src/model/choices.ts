@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // choices.ts: the choices a topic publishes for an action's window (1.41, D502), read as grace-view reads them.
 import type { JsonObject } from "../protocol.ts";
+import { plain } from "./fold.ts";
 
 const CHOICES_MAX = 256;
 
@@ -24,6 +25,6 @@ export function liveChoices(body: JsonObject | undefined): LiveChoice[] {
 
 /** Those whose words or note hold what was typed. */
 export function foundChoices(all: readonly LiveChoice[], query: string): LiveChoice[] {
-  const wanted = query.toLowerCase();
-  return all.filter((c) => wanted === "" || `${c.label}\n${c.note}`.toLowerCase().includes(wanted));
+  const wanted = plain(query);
+  return all.filter((c) => wanted === "" || plain(`${c.label}\n${c.note}`).includes(wanted));
 }

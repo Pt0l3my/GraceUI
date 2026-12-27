@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Json } from "../../src/protocol.ts";
-import { choices, compareText, fold, grouped, narrowed, visible } from "../../src/model/filter.ts";
+import { choices, compareText, grouped, narrowed, visible } from "../../src/model/filter.ts";
 import type { FilterBarSpec, FilterState } from "../../src/model/filter.ts";
 import { ROOT } from "../support/fixtures.ts";
 
@@ -38,8 +38,7 @@ for (const c of shared.groups) {
   });
 }
 
-test("text: ASCII letters folded only, compared by code point (as the game's UTF-8 bytes order it)", () => {
-  assert.equal(fold("ÉLI Sand"), "Éli sand");
+test("text compared by code point (as the game's UTF-8 bytes order it)", () => {
   assert.ok(compareText("a", "b") < 0);
   assert.ok(compareText("z", "é") < 0);
   assert.ok(compareText("￿", "\u{1f600}") < 0);  // UTF-16 code units would order these the other way

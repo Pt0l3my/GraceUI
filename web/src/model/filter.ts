@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // filter.ts: a table's filter bar (G43, D250): which of its rows show, and in what order, from the rows its space
 // published. Pure. grace-view's filter.cpp does the same, and both run fixtures/filter-cases.json, so the two views
-// never differ: a cell's words as the table draws them; text compared by code point with ASCII letters folded; two
+// never differ: a cell's words as the table draws them; text compared by code point, folded (fold.ts, D505); two
 // numbers as numbers; a row with no value for the sort key last in either direction; equal rows in the space's order.
 import type { Json, JsonObject } from "../protocol.ts";
+import { fold } from "./fold.ts";
 
 export type Direction = "ascending" | "descending";
 
@@ -34,11 +35,6 @@ export function values(row: JsonObject, column: string): string[] {
   const v = row[column];
   const each = Array.isArray(v) ? v.map((one) => words({ one }, "one")) : [words(row, column)];
   return each.filter((w) => w !== "");
-}
-
-/** ASCII letters to lower case; everything else as it is. */
-export function fold(text: string): string {
-  return text.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 }
 
 /** Text by code point (as UTF-8's bytes order it), so that the browser and the game agree. */

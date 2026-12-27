@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // filter.h: a table's filter bar (G43, D250): which of its rows show, and in what order, from the rows its space
 // published. Pure. The browser view's web/src/model/filter.ts does the same, and both run fixtures/filter-cases.json:
-// a cell's words as the table draws them; text compared by code point (UTF-8's bytes) with ASCII letters folded; two
+// a cell's words as the table draws them; text compared by code point (UTF-8's bytes), folded (fold.h, D505); two
 // numbers as numbers; a row with no value for the sort key last in either direction; equal rows in the space's order.
 #pragma once
 
@@ -33,9 +33,6 @@ std::string filter_words(const protocol::Json& row, std::string_view column);
 // What a filter and the search look at in a cell: its words, or each of them where the row holds a list (1.34, D409);
 // empty ones are none.
 std::vector<std::string> filter_values(const protocol::Json& row, std::string_view column);
-
-// ASCII letters to lower case; every other byte as it is.
-std::string fold(std::string_view text);
 
 // A filter's choices: the column's values the rows hold, each once, in the order the rows give them (invariant 2). An
 // empty cell is no choice.

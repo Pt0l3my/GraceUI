@@ -68,6 +68,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.41 | 0.2.185 | D502 | An action's `choices_from` and `chosen`: a window over the page to choose from, before its command |
 | 1.41 | 0.2.185 | D503 | A header's or a section's action's `key`: the chosen row's id with the command |
 | 1.41 | 0.2.185 | D504 | An upload block's `file_name`: the file's own name with the command |
+| | 0.2.186 | D505 | A search finds a name without its accents, and a sort puts É among the E's; no change to a page |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI

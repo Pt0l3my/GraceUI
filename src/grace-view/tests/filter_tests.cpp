@@ -67,11 +67,6 @@ TEST_CASE("the shared cases: the same rows in the same order as the browser's (D
   }
 }
 
-TEST_CASE("ASCII letters fold; every other byte stays as it is (D250)") {
-  CHECK(fold("\xC3\x89LI Sand") == "\xC3\x89li sand");
-  CHECK(fold("ABC xyz 09") == "abc xyz 09");
-}
-
 TEST_CASE("the rows shown, put together by one of their members (1.34, D409)") {
   const Json cases = shared_cases();
   REQUIRE(cases["groups"].size() == 3);
