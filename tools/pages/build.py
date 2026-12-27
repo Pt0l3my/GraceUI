@@ -137,12 +137,12 @@ def documents(path, schema):
         space_pages["quick"] = space["quick"]  # D252
     if "scope" in space:
         space_pages["scope"] = space["scope"]  # D254
-    if "finds" in space:
-        space_pages["finds"] = space["finds"]  # D508
     if "map" in source:
         space_pages["maps"] = source["map"]  # D296: each [[map]] of the space's
     if "graph" in source:
         space_pages["graphs"] = source["graph"]  # D361: each [[graph]] of the space's
+    if "finds" in space:
+        space_pages["finds"] = space["finds"]  # D508
     settings = []
     for entry in source.get("setting", []):
         unknown = set(entry) - set(SETTING_FIELDS)

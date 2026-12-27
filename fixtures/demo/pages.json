@@ -1602,10 +1602,6 @@
     "label": "Season",
     "topic": "lantern.seasons"
   },
-  "finds": {
-    "topic": "lantern.finds",
-    "hint": "Search pages, settings and people"
-  },
   "maps": [
     {
       "id": "isle",
@@ -1735,5 +1731,9 @@
       "detail_family": "lantern.lamp",
       "family": "lantern.year_part"
     }
-  ]
+  ],
+  "finds": {
+    "topic": "lantern.finds",
+    "hint": "Search pages, settings and people"
+  }
 }

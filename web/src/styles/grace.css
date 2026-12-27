@@ -2905,7 +2905,7 @@ ol.doc__list {
   font-family: var(--stack-display);
   font-size: var(--type-display-md-size);
   font-weight: var(--type-display-md-weight);
-  line-height: 1.4;
+  line-height: var(--type-display-md-line);
   font-variant-numeric: tabular-nums;
 }
 
