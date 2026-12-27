@@ -817,7 +817,25 @@ TEST_CASE("a hotkey that opens a panel: its key types from its next press on") {
     CHECK(world.release(kG, kVkG).route == Route::consume);
   }
   SUBCASE("released as the first message after the grant") { CHECK(world.release(kG, kVkG).route == Route::consume); }
+  SUBCASE("its release never arriving, as when another window takes it") {}
   world.game_reads_none();
   CHECK(world.press(kG, kVkG).to_holder);
+  CHECK(world.rules.character(kG).to_holder);
+}
+
+TEST_CASE("a page key that opens the menu types from its next press on, into the search (D306, D513)") {
+  World world;
+  std::uint32_t id = 0;
+  REQUIRE(world.hotkeys.add(1, "map", kG, 0, kF5, id) == Added::bound);
+  REQUIRE(world.hotkeys.set_page(1, id));
+  world.hotkeys.set_armed(id, true);
+  CHECK(world.press(kG, kVkG).page_key == id);
+  CHECK_FALSE(world.game_reads(kG));
+  REQUIRE(world.capture.request(0, Kind::menu, want_all, kReady, kStart).answer == Answer::granted);
+  CHECK_FALSE(world.rules.key(kG, kVkG, true, false, true, kStart, 0, true).to_holder);  // held a moment longer
+  CHECK(world.rules.key(kG, kVkG, false, false, false, kStart, 0, true).route == Route::consume);
+  world.game_reads_none();
+  const Decision typed = world.rules.key(kG, kVkG, true, false, false, kStart, 0, true);
+  CHECK(typed.to_holder);
   CHECK(world.rules.character(kG).to_holder);
 }

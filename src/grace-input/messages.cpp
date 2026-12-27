@@ -45,6 +45,7 @@ bool MessageRules::hotkey_key(Key key, bool down, bool repeat, const Holder& hol
     }
     hotkey_down_.clear(key);  // a fresh press: the last one's release was lost
     hotkeys_->let_go(key);
+    holder_inert_.clear(key);  // and this one is no more the opening press than it would be after it
   }
   if (game_down_.test(key)) {
     return false;  // a press the game saw begin reaches it to its release

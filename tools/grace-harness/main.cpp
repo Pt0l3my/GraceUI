@@ -9104,6 +9104,9 @@ void run_pointer(const std::wstring& dll) {
         status_name(after), grace.input().holder_owner);
 }
 
+GraceUiStatus hotkey_of(const GraceUiApi1* table, GraceUiConsumer mod, const char* action, const char* name,
+                        std::uint32_t vk, std::uint32_t& id);
+
 void run_holder_events(const std::wstring& dll) {
   Game game(false);
   const HWND window = game.window();
@@ -9556,6 +9559,49 @@ void run_holder_events(const std::wstring& dll) {
         "holder events: a slow mod",
         "300 characters waiting: %zu taken, %u dropped (counted on the first: %u); then %s", flood.size(), dropped,
         flood.empty() ? 0u : flood[0].dropped, events_text(flood_end).c_str());
+
+  // 10. A mod's hotkey that opens its field (D513), the game reading its keyboard meanwhile as Elden Ring does: the letter
+  // that opened it is none of the field's, however long it is held; from its next press on it is.
+  GameInput inputs;
+  inputs.open(window);
+  std::uint32_t talk = 0;
+  const GraceUiStatus bound = hotkey_of(table, mod.me, "talk", "Talk", 'B', talk);
+  const auto step = [&] {
+    settle();
+    inputs.keys();
+    frames(game, 2);
+  };
+  step();
+  poll_holder(table, mod.me);
+  constexpr UINT kScanB = 0x30;
+  inject_key('B', kScanB, true);
+  step();
+  const std::vector<GraceUiEvent> pressed = poll_holder(table, mod.me);
+  const bool fired = std::any_of(pressed.begin(), pressed.end(),
+                                 [](const GraceUiEvent& e) { return e.kind == GRACEUI_EVENT_HOTKEY; });
+  GraceUiStatus asked = GRACEUI_FAULT;
+  const GraceUiInputAnswer opened = mod.request(field, GRACEUI_HOLDER_MODAL, asked,
+                                                GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE, GRACEUI_INPUT_EVENTS);
+  step();
+  inject_key('B', kScanB, false);
+  step();
+  const std::vector<GraceUiEvent> opening = poll_holder(table, mod.me);
+  inject_key('B', kScanB, true);
+  step();
+  inject_key('B', kScanB, false);
+  step();
+  const std::vector<GraceUiEvent> letter = poll_holder(table, mod.me);
+  const auto has_b = [](const std::vector<GraceUiEvent>& events) {
+    return std::any_of(events.begin(), events.end(), [](const GraceUiEvent& e) {
+      return e.kind == GRACEUI_EVENT_CHARACTER && (e.code_point == 'b' || e.code_point == 'B');
+    });
+  };
+  table->release_input(mod.me);
+  check(bound == GRACEUI_OK && fired && opened.answer == GRACEUI_INPUT_GRANTED && !has_b(opening) && has_b(letter),
+        "holder events: the letter of the hotkey that opened the field",
+        "B bound %s; pressed, its mod told %s; the field granted %s; from that press: %s; from the next: %s",
+        status_name(bound), fired ? "yes" : "NO", answer_name(opened.answer), events_text(opening).c_str(),
+        events_text(letter).c_str());
   grace.print_log();
 }
 

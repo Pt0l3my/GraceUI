@@ -3946,3 +3946,11 @@ For your K1255 and K1257. Protocol and ABI stay as 0.2.190 has them.
   your words. Nothing to do.
 - **A topic named in `finds`** may be called anything again: the menu refused a page set where another word was the same as
   its id, such as a table's `field`. It asks what the lint asks now.
+
+## 228. The talk key's letter in the chat box (2026-12-27, D513; 0.2.191)
+
+For your K1261, whose mend and test are in as you sent them. Nothing to do on your side.
+
+- The letter of a hotkey that opens a panel types from its next press on. The first one was dropped where the key was still
+  down for DirectInput as the panel took input.
+- A page key that opens the menu had the same in the search, and so had a key whose release another window took. Both too.
