@@ -1420,3 +1420,28 @@ them.
 targets a finger can hit, and its words for a screen reader.
 
 **Owner's words.** The option chosen: "One look, from your picture (Recommended)".
+
+## G54
+
+**A screen that stands in the world** · *Open since 2026-12-27*
+
+**Question.** The owner asked for an NPC's menu as a flat screen floating beside the NPC, facing the player's character,
+and to "find out if this can be done in the first place". The trial says that it can, through GraceUI as it is
+([proposal 0023](proposals/0023-world-screen.md)): readable, with the mouse finding its rows, at about 0.1 ms a frame.
+Walls and people never cover it, and it has to grow with the distance to be read. Who draws it?
+
+**Options.** (a) **GraceUI, for any mod.** The mod gives the page's data, the camera and two places; GraceUI lays it out in
+the menu's look, places it, and takes the mouse, the keys and a pad for it. (b) **EldenNet, for itself**, as it draws the
+words over people's heads: nothing to add to GraceUI but a hotkey's release, but rows, focus, scrolling, pad and Plain
+text built a second time. (c) **Not at all**: an NPC's list in an ordinary panel on the screen, beside the chat box.
+
+**Recommendation.** (a): it is what the framework is for (G14), it stays like the menu by itself, and it reads and changes
+nothing in the game.
+
+**What each answer changes.** (a) ABI 1.27, `grace-view`'s placing, `grace-host`'s holder, a harness scenario, a page of the
+guide. (b) EldenNet's overlay alone. (c) nothing in GraceUI.
+
+**Not asked here.** Buying, selling and opening the game's own shop change the game or call its code: a decision of
+EldenNet's (its O41 and R2), put by Engine.
+
+**Follows from.** The owner's words of 2026-12-27; G14, G16; D76, D77, D259.
