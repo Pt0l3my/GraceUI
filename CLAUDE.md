@@ -135,11 +135,12 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
     `on_present` callback, each within its budget (D76; EldenNet's T3 rule; the allocation test).
 11. **No texture upload after load** in game (an upload needs a copy and a fence that the present thread must not wait
     on, invariant 10; hudhook's leak, the first reason, lapsed with it on 2026-11-16): every texture is registered
-    in its mod's registration window and within its budget (D76). Three exceptions, by the owner's decisions, each
+    in its mod's registration window and within its budget (D76). Four exceptions, by the owner's decisions, each
     counted by the upload counter: the in-game map's texture is composed and uploaded again when the player gains a map
     piece (G26 (a)); a graph's pictures are composed into one texture uploaded when its page opens, and again only
-    at a later opening after a picture changed (G47, proposal 0021 §3.5); and one kept picture at a time for a mod, in
-    its own panels, uploaded once each time the mod asks (G48, proposal 0022).
+    at a later opening after a picture changed (G47, proposal 0021 §3.5); one kept picture at a time for a mod, in
+    its own panels, uploaded once each time the mod asks (G48, proposal 0022); and one sheet of a list's pictures at a
+    time for a mod, uploaded when it is given (G55, proposal 0024).
 12. **The page descriptions are the one source of the information architecture**, and every setting has exactly one
     home (drift between views; the page lint and parity goldens).
 13. **One token file** for both views; every readable text 4.5:1 or better (legibility; the contrast check).
