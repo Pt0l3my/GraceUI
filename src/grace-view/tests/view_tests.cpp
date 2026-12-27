@@ -7891,7 +7891,7 @@ TEST_CASE("the card's arrows and buttons by the mouse: held, they go on by the c
 }
 
 TEST_CASE("the card on a pad and a small display, whole and with the pad's own keys (D506)") {
-  for (const auto [w, h, s] : {std::array<float, 3>{1280, 800, 0.74f}, {640, 480, 0.67f}, {3440, 1440, 1.33f}, {1280, 720, 1.5f}}) {
+  for (const auto& [w, h, s] : {std::array<float, 3>{1280, 800, 0.74f}, {640, 480, 0.67f}, {3440, 1440, 1.33f}, {1280, 720, 1.5f}}) {
     CAPTURE(w);
     PageView view = loaded("demo", "demo.watch");
     view.tick(1'000);

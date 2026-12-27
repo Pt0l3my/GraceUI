@@ -12778,7 +12778,7 @@ void run_place(const std::wstring& dll, bool windowed) {
   save_shot(placing, "placing-1920x1080.bmp");
   // The game as it is without the menu, in each corner, along the top and beside the card; and the card in the middle.
   bool clear = true;
-  for (const auto [x, y] : {std::pair<UINT, UINT>{4, 4}, {4, 1076}, {1916, 1076}, {960, 60}, {600, 540}, {1300, 540}, {960, 1000}}) {
+  for (const auto& [x, y] : {std::pair<UINT, UINT>{4, 4}, {4, 1076}, {1916, 1076}, {960, 60}, {600, 540}, {1300, 540}, {960, 1000}}) {
     clear = clear && placing.at(x, y) == bare.at(x, y);
   }
   check(on_page && clicked && carded && clear && placing.at(960, 370) != bare.at(960, 370) &&
