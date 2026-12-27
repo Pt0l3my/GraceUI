@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: MIT
+// list_view.cpp: a list on a mod's own panel (list_view.h).
+#include "grace/view/list_view.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "cursor.h"
+#include "grace/view/text_field.h"
+
+namespace grace::view {
+namespace {
+
+using protocol::Json;
+namespace size = tokens::size;
+
+constexpr std::size_t kLabelLines = 3;
+constexpr std::size_t kNoteLines = 3;
+
+std::size_t characters(std::string_view text) noexcept {
+  return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](char c) {
+    return (static_cast<unsigned char>(c) & 0xC0u) != 0x80u;
+  }));
+}
+
+bool list_id(std::string_view id) noexcept {
+  return !id.empty() && id.size() <= 64 && std::all_of(id.begin(), id.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+           c == '-' || c == ':';
+  });
+}
+
+// One member's words: absent is empty; a line break or a tab in them is a space.
+bool words(const Json& at, const char* name, std::size_t most, std::string& out, const std::string& where,
+           std::string& why) {
+  const auto found = at.find(name);
+  if (found == at.end()) {
+    return true;
+  }
+  if (!found->is_string()) {
+    why = where + name + ": not text";
+    return false;
+  }
+  out = found->get<std::string>();
+  if (characters(out) > most) {
+    why = where + name + ": longer than " + std::to_string(most) + " characters";
+    return false;
+  }
+  for (char& c : out) {
+    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) {
+      c = ' ';
+    }
+  }
+  return true;
+}
+
+bool named(const Json& at, std::string& out, const std::string& where, std::string& why) {
+  const auto found = at.find("id");
+  if (found == at.end() || !found->is_string() || !list_id(found->get_ref<const std::string&>())) {
+    why = where + "id: 1 to 64 letters, digits, '.', '_', '-' and ':'";
+    return false;
+  }
+  out = found->get<std::string>();
+  return true;
+}
+
+bool yes(const Json& at, const char* name, bool& out, const std::string& where, std::string& why) {
+  const auto found = at.find(name);
+  if (found == at.end()) {
+    return true;
+  }
+  if (!found->is_boolean()) {
+    why = where + name + ": not true or false";
+    return false;
+  }
+  out = found->get<bool>();
+  return true;
+}
+
+template <class T, class Read>
+bool each(const Json& at, const char* name, std::size_t most, std::vector<T>& out, std::string& why, Read read) {
+  const auto found = at.find(name);
+  if (found == at.end()) {
+    return true;
+  }
+  if (!found->is_array() || found->size() > most) {
+    why = std::string(name) + ": not a list of " + std::to_string(most) + " at the most";
+    return false;
+  }
+  for (std::size_t i = 0; i < found->size(); ++i) {
+    const std::string where = std::string(name) + "[" + std::to_string(i) + "].";
+    const Json& one = (*found)[i];
+    if (!one.is_object()) {
+      why = where.substr(0, where.size() - 1) + ": not an object";
+      return false;
+    }
+    T made;
+    if (!read(one, made, where)) {
+      return false;
+    }
+    if (std::any_of(out.begin(), out.end(), [&](const T& other) { return other.id == made.id; })) {
+      why = where + "id: another has it already";
+      return false;
+    }
+    out.push_back(std::move(made));
+  }
+  return true;
+}
+
+struct Lines {
+  std::vector<std::string> at;
+};
+
+// `text` on as many lines as it needs within `w`, the last of `most` holding the rest, which is cut there.
+Lines wrapped(const Cursor& c, std::string_view text, TypeRole role, float w, std::size_t most) {
+  Lines out;
+  if (text.empty()) {
+    return out;
+  }
+  if (c.width(text, role) <= w + 0.5f) {
+    out.at.emplace_back(text);
+    return out;
+  }
+  const TextField field(std::string(text), text.size() + 4);
+  const auto measured = [&](std::string_view run) { return c.width(run, role); };
+  std::vector<TextField::Line> lines = field.wrap(w, measured);
+  keep_last_word_company(field.text(), lines, w, measured);
+  for (const TextField::Line& line : lines) {
+    const bool last = out.at.size() + 1 == most;
+    std::string run = field.text().substr(line.begin, last ? std::string::npos : line.end - line.begin);
+    run.erase(run.find_last_not_of(' ') + 1);
+    out.at.push_back(std::move(run));
+    if (last) {
+      break;
+    }
+  }
+  return out;
+}
+
+bool within(const Rect& r, float x, float y) noexcept {
+  return r.w > 0 && r.h > 0 && x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
+}
+
+}  // namespace
+
+bool read_list(std::string_view json, ListBody& out, std::string& why) {
+  if (json.size() > kListBytesMax) {
+    why = "longer than " + std::to_string(kListBytesMax) + " bytes";
+    return false;
+  }
+  const Json at = Json::parse(json, nullptr, false);
+  if (at.is_discarded() || !at.is_object()) {
+    why = "not a JSON object";
+    return false;
+  }
+  ListBody made;
+  const bool read =
+      words(at, "title", 80, made.title, "", why) && words(at, "note", 40, made.note, "", why) &&
+      words(at, "tab", 64, made.tab, "", why) && words(at, "empty", 200, made.empty, "", why) &&
+      each(at, "tabs", kListTabsMax, made.tabs, why,
+           [&](const Json& one, ListTab& tab, const std::string& where) {
+             return named(one, tab.id, where, why) && words(one, "label", 24, tab.label, where, why);
+           }) &&
+      each(at, "rows", kListRowsMax, made.rows, why, [&](const Json& one, ListRow& row, const std::string& where) {
+        if (!named(one, row.id, where, why) || !words(one, "label", 200, row.label, where, why) ||
+            !words(one, "note", 400, row.note, where, why) || !words(one, "value", 24, row.value, where, why) ||
+            !words(one, "value_note", 40, row.value_note, where, why) || !words(one, "why", 120, row.why, where, why) ||
+            !yes(one, "off", row.off, where, why) || !yes(one, "marked", row.marked, where, why)) {
+          return false;
+        }
+        if (row.label.empty()) {
+          why = where + "label: empty";
+          return false;
+        }
+        if (const auto icon = one.find("icon"); icon != one.end()) {
+          protocol::Icon which{};
+          if (!icon->is_string() || !protocol::from_string(icon->get_ref<const std::string&>(), which)) {
+            why = where + "icon: not one of GraceUI's";
+            return false;
+          }
+          row.icon = which;
+        }
+        return true;
+      });
+  if (!read) {
+    return false;
+  }
+  if (made.title.empty()) {
+    why = "title: empty";
+    return false;
+  }
+  if (!made.tabs.empty() && std::none_of(made.tabs.begin(), made.tabs.end(),
+                                         [&](const ListTab& tab) { return tab.id == made.tab; })) {
+    why = "tab: not one of tabs";
+    return false;
+  }
+  out = std::move(made);
+  return true;
+}
+
+void ListView::set(ListBody body) {
+  const std::string kept = focus_ < body_.rows.size() ? body_.rows[focus_].id : std::string();
+  const bool first = body_.rows.empty() || body_.tab != body.tab;
+  body_ = std::move(body);
+  over_ = down_ = npos;  // the pointer's next move finds them again, among the new rows
+  over_tab_ = down_tab_ = npos;
+  dragging_ = false;
+  const auto same = std::find_if(body_.rows.begin(), body_.rows.end(), [&](const ListRow& r) { return r.id == kept; });
+  if (same != body_.rows.end()) {
+    focus_ = static_cast<std::size_t>(same - body_.rows.begin());
+    return;
+  }
+  if (first) {  // another tab's, or the first of all: from its top, on the one talked about if there is one
+    scroll_ = 0;
+    const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
+    focus_ = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : 0;
+  } else {
+    focus_ = body_.rows.empty() ? 0 : std::min(focus_, body_.rows.size() - 1);
+  }
+  follow_ = true;
+}
+
+void ListView::set_held(bool held) noexcept {
+  if (held_ == held) {
+    return;
+  }
+  held_ = held;
+  follow_ = follow_ || held;
+  if (!held) {
+    over_ = down_ = npos;
+    over_tab_ = down_tab_ = npos;
+    dragging_ = false;
+  }
+}
+
+std::string_view ListView::focused() const noexcept {
+  return held_ && focus_ < body_.rows.size() ? std::string_view(body_.rows[focus_].id) : std::string_view();
+}
+
+void ListView::keep_scroll() noexcept {
+  scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, rows_high_ - area_.h));
+}
+
+void ListView::show_focus() {
+  if (focus_ >= placed_.size()) {
+    return;
+  }
+  const Placed& p = placed_[focus_];
+  scroll_ = std::min(scroll_, p.y);
+  scroll_ = std::max(scroll_, p.y + p.h - area_.h);
+  keep_scroll();
+}
+
+void ListView::move(int by) {
+  if (body_.rows.empty()) {
+    return;
+  }
+  const auto last = static_cast<std::ptrdiff_t>(body_.rows.size()) - 1;
+  const std::ptrdiff_t to = std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(focus_) + by, 0, last);
+  focus_ = static_cast<std::size_t>(to);
+  follow_ = true;
+  show_focus();
+}
+
+void ListView::turn(int by, ListAnswer& out) {
+  if (body_.tabs.size() < 2) {
+    return;
+  }
+  const auto open = std::find_if(body_.tabs.begin(), body_.tabs.end(),
+                                 [&](const ListTab& tab) { return tab.id == body_.tab; });
+  const auto count = static_cast<std::ptrdiff_t>(body_.tabs.size());
+  const std::ptrdiff_t to = std::clamp<std::ptrdiff_t>((open - body_.tabs.begin()) + by, 0, count - 1);
+  const std::string& id = body_.tabs[static_cast<std::size_t>(to)].id;
+  if (id != body_.tab) {
+    body_.tab = id;  // at once: the mod's rows for it follow
+    out = {ListAnswer::Kind::tab, id};
+  }
+}
+
+ListAnswer ListView::press(std::size_t row) const {
+  if (row >= body_.rows.size() || body_.rows[row].off) {
+    return {};
+  }
+  return {ListAnswer::Kind::row, body_.rows[row].id};
+}
+
+ListAnswer ListView::input(const Input& in) {
+  ListAnswer out;
+  if (!held_) {
+    return out;
+  }
+  pad_ = in.pad;
+  // How many rows a page is: those that can be seen, less one to read on from.
+  const auto seen = static_cast<int>(std::count_if(placed_.begin(), placed_.end(), [&](const Placed& p) {
+    return p.y + 0.5f >= scroll_ && p.y + p.h <= scroll_ + area_.h + 0.5f;
+  }));
+  const int page = std::max(1, seen - 1);
+  switch (in.key) {
+    case Key::up:
+    case Key::previous: move(-1); break;
+    case Key::down:
+    case Key::next: move(1); break;
+    case Key::previous_page: move(-page); break;
+    case Key::next_page: move(page); break;
+    case Key::left:
+    case Key::previous_tab:
+      if (!in.repeat) {
+        turn(-1, out);
+      }
+      break;
+    case Key::right:
+    case Key::next_tab:
+      if (!in.repeat) {
+        turn(1, out);
+      }
+      break;
+    case Key::activate:
+      if (!in.repeat) {
+        out = press(focus_);
+      }
+      break;
+    case Key::back:
+      if (!in.repeat) {
+        out.kind = ListAnswer::Kind::back;
+      }
+      break;
+    case Key::scroll_up:
+    case Key::scroll_down:
+      scroll_ += (in.key == Key::scroll_up ? -1.0f : 1.0f) * std::round(32 * scale_);
+      follow_ = false;
+      keep_scroll();
+      break;
+    default: break;
+  }
+  return out;
+}
+
+std::size_t ListView::row_at(float x, float y) const noexcept {
+  if (!within(area_, x, y) || within(bar_, x, y)) {  // the bar's part of it is the bar's
+    return npos;
+  }
+  const float at = y - area_.y + scroll_;
+  for (std::size_t i = 0; i < placed_.size(); ++i) {
+    if (at >= placed_[i].y && at < placed_[i].y + placed_[i].h) {
+      return i;
+    }
+  }
+  return npos;
+}
+
+std::size_t ListView::tab_at(float x, float y) const noexcept {
+  for (std::size_t i = 0; i < tab_boxes_.size(); ++i) {
+    if (within(tab_boxes_[i], x, y)) {
+      return i;
+    }
+  }
+  return npos;
+}
+
+ListAnswer ListView::pointer(const Pointer& p) {
+  ListAnswer out;
+  if (!held_) {
+    return out;
+  }
+  const float room = std::max(0.0f, rows_high_ - area_.h);
+  switch (p.kind) {
+    case Pointer::Kind::leave:
+      over_ = over_tab_ = npos;
+      break;
+    case Pointer::Kind::move:
+      if (dragging_) {
+        const float way = std::max(1.0f, bar_.h - thumb_.h);
+        scroll_ = (p.y - drag_from_ - bar_.y) / way * room;
+        follow_ = false;
+        keep_scroll();
+        break;
+      }
+      over_ = row_at(p.x, p.y);
+      over_tab_ = tab_at(p.x, p.y);
+      break;
+    case Pointer::Kind::wheel:
+      scroll_ -= p.wheel * std::round(3 * 24 * scale_);
+      follow_ = false;
+      keep_scroll();
+      over_ = row_at(p.x, p.y);
+      break;
+    case Pointer::Kind::press:
+      if (p.button != kButtonLeft) {
+        break;
+      }
+      if (within(bar_, p.x, p.y)) {
+        dragging_ = true;
+        drag_from_ = p.y >= thumb_.y && p.y < thumb_.bottom() ? p.y - thumb_.y : thumb_.h / 2;
+        return pointer(Pointer{Pointer::Kind::move, p.x, p.y});
+      }
+      over_ = down_ = row_at(p.x, p.y);
+      over_tab_ = down_tab_ = tab_at(p.x, p.y);
+      if (down_ != npos) {
+        focus_ = down_;
+      }
+      break;
+    case Pointer::Kind::release:
+      if (p.button != kButtonLeft) {
+        break;
+      }
+      if (!dragging_ && down_ != npos && down_ == row_at(p.x, p.y)) {
+        out = press(down_);
+      } else if (!dragging_ && down_tab_ != npos && down_tab_ == tab_at(p.x, p.y) &&
+                 body_.tabs[down_tab_].id != body_.tab) {
+        body_.tab = body_.tabs[down_tab_].id;
+        out = {ListAnswer::Kind::tab, body_.tab};
+      }
+      dragging_ = false;
+      down_ = down_tab_ = npos;
+      break;
+  }
+  return out;
+}
+
+std::optional<Rect> ListView::row_box(std::string_view id) const {
+  for (std::size_t i = 0; i < placed_.size() && i < body_.rows.size(); ++i) {
+    if (body_.rows[i].id == id) {
+      const float top = std::max(area_.y, area_.y + placed_[i].y - scroll_);
+      const float bottom = std::min(area_.bottom(), area_.y + placed_[i].y + placed_[i].h - scroll_);
+      return bottom > top ? std::optional<Rect>(Rect{area_.x, top, area_.w - thumb_.w, bottom - top}) : std::nullopt;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<Rect> ListView::tab_box(std::string_view id) const {
+  for (std::size_t i = 0; i < tab_boxes_.size() && i < body_.tabs.size(); ++i) {
+    if (body_.tabs[i].id == id) {
+      return tab_boxes_[i];
+    }
+  }
+  return std::nullopt;
+}
+
+void ListView::layout(float width, float most, float scale, const Fonts& fonts, DisplayList& out) {
+  out.clear();
+  out.generation = fonts.generation;
+  width_ = width;
+  scale_ = scale;
+  const float s = scale;
+  const auto px = [s](float v) { return std::round(v * s); };
+  out.clips.push_back(Rect{0, 0, width, std::max(most, 1.0f)});
+  Cursor c{out, fonts, s};
+  const float pad = px(20);
+  const float gap = px(8);
+  const float edge = std::max(1.0f, px(tokens::kGrace.size.edge_width));
+  const float inner = std::max(1.0f, width - 2 * pad);
+  const float line = std::round(line_height(TypeRole::ui, s));
+  const float small = std::round(line_height(TypeRole::ui_sm, s));
+
+  // The ground and its edge go under everything, once the height is known.
+  const std::size_t ground = out.items.size();
+  c.fill(Rect{}, Colour::ground_1);
+  c.stroke(Rect{}, Colour::rule_strong, edge);
+
+  // Its title, and the note at the end of the line.
+  float y = px(16);
+  const float title_h = std::round(line_height(TypeRole::display_md, s));
+  const float note_w = body_.note.empty() ? 0.0f : std::ceil(c.width(body_.note, TypeRole::ui));
+  c.text(body_.title, TypeRole::display_md, pad, y, inner - (note_w > 0 ? note_w + px(16) : 0.0f), Colour::ink_hi);
+  if (note_w > 0) {
+    c.text(body_.note, TypeRole::ui, width - pad - note_w, y + std::round((title_h - line) / 2), note_w + 1, Colour::gold);
+  }
+  y += title_h + px(6);
+
+  // Its tabs, on a second line where one can't hold them.
+  tab_boxes_.assign(body_.tabs.size(), Rect{});
+  if (!body_.tabs.empty()) {
+    const float tab_h = px(32);
+    float x = pad;
+    for (std::size_t i = 0; i < body_.tabs.size(); ++i) {
+      const ListTab& tab = body_.tabs[i];
+      const float w = std::min(std::ceil(c.width(tab.label, TypeRole::tab)), inner);
+      if (x > pad && x + w > width - pad + 0.5f) {
+        x = pad;
+        y += tab_h;
+      }
+      const bool open = tab.id == body_.tab;
+      const bool over = i == over_tab_;
+      const Rect box{x - gap, y, w + 2 * gap, tab_h};
+      tab_boxes_[i] = box;
+      if (over) {
+        c.fill(box, i == down_tab_ ? Colour::tint_press : Colour::tint_hover, px(tokens::radius::control));
+      }
+      c.text(tab.label, TypeRole::tab, x, y + std::round((tab_h - line_height(TypeRole::tab, s)) / 2), w + 1,
+             open ? Colour::gold : over ? Colour::ink_hi : Colour::ink_mute);
+      if (open) {
+        c.fill(Rect{x, y + tab_h - px(2), w, px(2)}, Colour::gold);
+      }
+      x += w + px(24);
+    }
+    y += tab_h;
+  }
+  c.line(pad, y, inner, Colour::rule);
+  y += px(6);
+
+  // The keys' words, while it holds the input.
+  const float cap_h = px(22);
+  const float foot_h = held_ ? px(10) + cap_h + px(12) : px(10);
+
+  // Its rows: measured first, so that its own height is known, then drawn in their window.
+  const bool icons = std::any_of(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.icon.has_value(); });
+  const float icon = px(20);
+  const float row_pad = px(12);
+  const float words_x = pad - row_pad + row_pad + (icons ? icon + px(12) : 0.0f);
+  float values_w = 0;
+  for (const ListRow& r : body_.rows) {
+    values_w = std::max({values_w, std::ceil(c.width(r.value, TypeRole::num)), std::ceil(c.width(r.value_note, TypeRole::ui_sm))});
+  }
+  values_w = std::min(values_w, inner / 2);
+  struct Drawn {
+    Lines label;
+    Lines note;
+  };
+  const auto measure_rows = [&](float words_w, std::vector<Drawn>& drawn) {
+    drawn.clear();
+    placed_.clear();
+    float at = 0;
+    for (const ListRow& r : body_.rows) {
+      Drawn d;
+      d.label = wrapped(c, r.label, TypeRole::ui, words_w, kLabelLines);
+      d.note = wrapped(c, r.off && !r.why.empty() ? r.why : r.note, TypeRole::ui_sm, words_w, kNoteLines);
+      const float left = static_cast<float>(d.label.at.size()) * line + static_cast<float>(d.note.at.size()) * small;
+      const float right = (r.value.empty() ? 0.0f : line) + (r.value_note.empty() ? 0.0f : small);
+      const float h = std::max(px(size::row_compact), std::max(left, right) + 2 * px(7));
+      placed_.push_back(Placed{at, h});
+      at += h;
+      drawn.push_back(std::move(d));
+    }
+    return at;
+  };
+  const float value_gap = values_w > 0 ? values_w + px(16) : 0.0f;
+  std::vector<Drawn> drawn;
+  rows_high_ = measure_rows(inner - (words_x - pad) - value_gap, drawn);
+  const float empty_h = body_.rows.empty() ? line + 2 * px(7) : 0.0f;
+  const float room = std::max(px(size::row_compact), most - y - foot_h);
+  const bool bar = rows_high_ > room + 0.5f;
+  const float bar_w = bar ? px(14) : 0.0f;
+  if (bar) {
+    rows_high_ = measure_rows(inner - (words_x - pad) - value_gap - bar_w, drawn);
+  }
+  area_ = Rect{pad - row_pad, y, inner + 2 * row_pad, body_.rows.empty() ? empty_h : std::min(rows_high_, room)};
+  height_ = y + area_.h + foot_h;
+  keep_scroll();
+  if (follow_) {
+    show_focus();
+    follow_ = false;
+  }
+  // Pressed as far as the panel's edge, where the hand goes.
+  bar_ = bar ? Rect{area_.right() - bar_w, area_.y, width - area_.right() + bar_w, area_.h} : Rect{};
+  thumb_ = Rect{};
+  if (bar) {
+    const float h = std::max(px(28), std::round(bar_.h * area_.h / rows_high_));
+    const float way = std::max(1.0f, rows_high_ - area_.h);
+    thumb_ = Rect{bar_.x, bar_.y + std::round((bar_.h - h) * scroll_ / way), bar_w, h};
+  }
+  out.items[ground].rect = Rect{0, 0, width, height_};
+  out.items[ground].radius = px(tokens::radius::card);
+  out.items[ground + 1].rect = Rect{0, 0, width, height_};
+  out.items[ground + 1].radius = px(tokens::radius::card);
+  out.clips[0].h = height_;
+
+  if (body_.rows.empty()) {
+    c.text(body_.empty.empty() ? std::string_view("Nothing here.") : std::string_view(body_.empty), TypeRole::ui, pad,
+           area_.y + px(7), inner, Colour::ink_mute);
+  }
+  out.clips.push_back(area_);
+  c.clip = 1;
+  for (std::size_t i = 0; i < body_.rows.size(); ++i) {
+    const ListRow& r = body_.rows[i];
+    const Rect box{area_.x, area_.y + placed_[i].y - std::round(scroll_), area_.w - bar_w, placed_[i].h};
+    if (box.bottom() <= area_.y || box.y >= area_.bottom()) {
+      continue;
+    }
+    const bool on = held_ && i == focus_;
+    const bool pressed = !r.off && i == down_ && i == over_;
+    if (pressed) {
+      c.fill(box, Colour::tint_press);
+    } else if (on) {
+      c.fill(box, Colour::tint_select);
+    } else if (i == over_ && !r.off) {
+      c.fill(box, Colour::tint_hover);
+    }
+    if (on) {
+      c.fill(Rect{box.x, box.y, px(3), box.h}, Colour::gold);
+      c.focused(box);
+    }
+    if (i > 0) {
+      c.line(box.x + row_pad, box.y, box.w - 2 * row_pad, Colour::rule);
+    }
+    const Colour ink = r.off ? Colour::ink_off : r.marked ? Colour::gold : on || i == over_ ? Colour::ink_hi : Colour::ink_body;
+    const Colour under = r.off ? Colour::ink_faint : Colour::ink_mute;
+    float ty = box.y + px(7);
+    if (r.icon) {
+      c.icon(*r.icon, pad, ty + std::round((line - icon) / 2), icon, r.off ? Colour::ink_off : r.marked ? Colour::gold : Colour::ink_mute);
+    }
+    const float words_w = inner - (words_x - pad) - value_gap - bar_w;
+    for (const std::string& run : drawn[i].label.at) {
+      c.text(run, TypeRole::ui, words_x, ty, words_w + 1, ink);
+      ty += line;
+    }
+    for (const std::string& run : drawn[i].note.at) {
+      c.text(run, TypeRole::ui_sm, words_x, ty, words_w + 1, under);
+      ty += small;
+    }
+    const float end = width - pad - bar_w;
+    float vy = box.y + px(7);
+    if (!r.value.empty()) {
+      const float w = std::min(std::ceil(c.width(r.value, TypeRole::num)), values_w);
+      c.text(r.value, TypeRole::num, end - w, vy + std::round((line - line_height(TypeRole::num, s)) / 2), w + 1,
+             r.off ? Colour::ink_off : Colour::ink_hi);
+      vy += line;
+    }
+    if (!r.value_note.empty()) {
+      const float w = std::min(std::ceil(c.width(r.value_note, TypeRole::ui_sm)), values_w);
+      c.text(r.value_note, TypeRole::ui_sm, end - w, vy, w + 1, under);
+    }
+  }
+  if (bar) {
+    const float w = px(6);
+    c.fill(Rect{thumb_.right() - w, thumb_.y, w, thumb_.h}, dragging_ ? Colour::gold : Colour::edge, w / 2);
+  }
+  c.clip = 0;
+  if (held_) {
+    float x = pad;
+    const float top = height_ - px(12) - cap_h;
+    const auto cap = [&](std::string_view key, std::string_view what) {
+      const float key_w = std::ceil(c.width(key, TypeRole::ui_sm));
+      const float w = std::max(cap_h, key_w + 2 * px(7));
+      const float said = std::ceil(c.width(what, TypeRole::ui_sm));
+      if (x + w + gap + said > width - pad + 0.5f) {
+        return;  // no room for it: the keys are the menu's all the same
+      }
+      const float ky = top + std::round((cap_h - small) / 2);
+      c.stroke(Rect{x, top, w, cap_h}, Colour::edge, edge, px(tokens::radius::control));
+      c.text(key, TypeRole::ui_sm, x + std::round((w - key_w) / 2), ky, key_w + 1, Colour::ink_hi);
+      c.text(what, TypeRole::ui_sm, x + w + gap, ky, said + 1, Colour::ink_mute);
+      x += w + gap + said + px(20);
+    };
+    cap(pad_ ? "A" : "Enter", "Choose");
+    if (body_.tabs.size() > 1) {
+      cap(pad_ ? "LB RB" : "Q E", "Tab");
+    }
+    cap(pad_ ? "B" : "Esc", "Back");
+  }
+}
+
+}  // namespace grace::view
