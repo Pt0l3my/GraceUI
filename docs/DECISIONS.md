@@ -1423,7 +1423,7 @@ targets a finger can hit, and its words for a screen reader.
 
 ## G54
 
-**A screen that stands in the world** · *Open since 2026-12-27*
+**A screen that stands in the world** · *Open since 2026-12-27 · Decided by the owner 2026-12-27, as recommended*
 
 **Question.** The owner asked for an NPC's menu as a flat screen floating beside the NPC, facing the player's character,
 and to "find out if this can be done in the first place". The trial says that it can, through GraceUI as it is
@@ -1445,3 +1445,8 @@ guide. (b) EldenNet's overlay alone. (c) nothing in GraceUI.
 EldenNet's (its O41 and R2), put by Engine.
 
 **Follows from.** The owner's words of 2026-12-27; G14, G16; D76, D77, D259.
+
+**Decision (2026-12-27).** (a), as recommended: GraceUI draws it, for any mod. It shows and leads into talk; it changes
+nothing in the game. Trading stays a question of its own.
+
+**Owner's words.** The option chosen: "Build floating menu".

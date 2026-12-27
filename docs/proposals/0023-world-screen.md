@@ -1,6 +1,6 @@
 # 0023: a screen that stands in the world
 
-*2026-12-27 · Grace, with Engine (EldenNet's proposal 0024 holds its half) · Open: G54*
+*2026-12-27 · Grace, with Engine (EldenNet's proposal 0024 holds its half) · Decided the same day: G54 (a)*
 
 The owner, on 2026-12-27: "I would like graceUI to be able to open NPC menu outside of the game's. It would open next to
 the NPC as a 2D floating screen facing the player character (not the camera). basically the same UI that the game would
@@ -71,4 +71,5 @@ build rows, focus, scrolling, pad and Plain text again, and it would not look li
 
 ## 5. The question
 
-[G54](../DECISIONS.md#g54): may GraceUI gain a screen that stands in the world, for any mod?
+[G54](../DECISIONS.md#g54): may GraceUI gain a screen that stands in the world, for any mod? *Answered by the owner on
+2026-12-27: "Build floating menu", option (a).*
