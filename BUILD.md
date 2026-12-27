@@ -291,7 +291,8 @@ cmake --build build-linux-fuzz --target grace_list_fuzz
 build-linux-fuzz/bin/grace_list_fuzz -max_total_time=600 -max_len=9000 <a corpus folder>
 ```
 
-@@LISTFUZZ@@
+Its first run, on 2026-12-27 at GraceUI 0.2.194, from 30 seeds of invented lists: 36,555 runs, two at a time for 301 s,
+none failing.
 
 The whole menu has one (D476), `grace_pages_fuzz` in grace-draw. Its input is a session as bytes: the player opens pages
 and tabs, presses keys, types, pastes and moves the mouse; the mod publishes its topics' own bodies with something in
