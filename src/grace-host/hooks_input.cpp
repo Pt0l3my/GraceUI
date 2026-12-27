@@ -276,6 +276,7 @@ void lost_focus(std::int64_t now) noexcept {
     input::set_menu_away(before.generation);
   }
   input::closed(input::messages().focus_lost(now));
+  wake::signal_owners(input::hotkeys().take_released_owners());
   char32_t dropped[2];
   g_pairer.flush(dropped);
   g_joiner.reset();
@@ -360,6 +361,9 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       handled(decision);
       if (decision.hotkey != 0) {
         wake::signal(input::hotkeys().owner_of(decision.hotkey));  // its mod's poll has a press (D212)
+      }
+      if (!down) {
+        wake::signal_owners(input::hotkeys().take_released_owners());  // ... or a press's end (D521)
       }
       if (decision.to_holder) {
         push_key(key, vk, down, repeat);
@@ -823,8 +827,9 @@ void filter_pad(DWORD user, XINPUT_STATE* state, DWORD result) noexcept {
         gamepad.sThumbRY = pad.right_y;
       } else if (result == ERROR_DEVICE_NOT_CONNECTED) {
         input::pads().disconnected(user);
-        input::chords().disconnected(user);
+        input::chords().disconnected(user, &input::hotkeys());
       }
+      wake::signal_owners(input::hotkeys().take_released_owners());  // a chord let go (D521)
       input::tick();
     } catch (...) {
       input::fault("an exception in the XInput detour");

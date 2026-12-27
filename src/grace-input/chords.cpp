@@ -61,6 +61,10 @@ ChordStep PadChords::step(One& one, std::uint16_t real, Aside aside, Hotkeys& ho
   }
   one.before = real;
   one.hidden = static_cast<std::uint16_t>(one.hidden & real);  // a hidden button seen up is the game's again
+  if (one.held != 0 && (real & one.held_buttons) != one.held_buttons) {
+    hotkeys.released_chord(one.held);  // either of its two is up (D521)
+    one.held = 0;
+  }
   ChordStep result = ChordStep::none;
 
   if (one.phase == Phase::tap) {
@@ -86,6 +90,8 @@ ChordStep PadChords::step(One& one, std::uint16_t real, Aside aside, Hotkeys& ho
       if (hotkeys.pressed(one.id, kByChord)) {
         one.phase = Phase::idle;
         one.hidden = static_cast<std::uint16_t>(one.hidden | one.key | one.anchor);
+        one.held = one.id;
+        one.held_buttons = static_cast<std::uint16_t>(one.key | one.anchor);
         ++one.steps;  // the anchor the game saw held is hidden from now on
         result = ChordStep::fired;
       } else {
@@ -148,7 +154,7 @@ ChordStep PadChords::filter(unsigned index, std::uint16_t real, std::uint16_t& b
   return result;
 }
 
-void PadChords::disconnected(unsigned index) noexcept {
+void PadChords::disconnected(unsigned index, Hotkeys* hotkeys) noexcept {
   if (index >= kPads) {
     return;
   }
@@ -159,6 +165,10 @@ void PadChords::disconnected(unsigned index) noexcept {
   one.before = 0;
   one.hidden = 0;
   one.phase = Phase::idle;
+  if (one.held != 0 && hotkeys != nullptr) {
+    hotkeys->released_chord(one.held);
+  }
+  one.held = 0;
   ChordView view;
   view.packet = one.steps;
   one.view.store(pack(view), std::memory_order_release);

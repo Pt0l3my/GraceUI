@@ -94,6 +94,11 @@ GraceUiStatus open_window(GraceUiConsumer consumer, std::uint64_t panel, GraceUi
 GraceUiStatus capture(GraceUiConsumer consumer, const GraceUiCaptureRequest& request, std::uint64_t& ticket) noexcept;
 GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std::uint64_t length) noexcept;
 // One of the mod's kept pictures in its texture slot (ABI 1.23, D434): an empty key shows none; `side` 0 for its own.
+// ABI 1.27 (G54): a panel stood in the game's world, or with a null `place` lifted from it (D519); and a list for GraceUI
+// to draw on one, or with `take_away` none (D520).
+GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel, const GraceUiPlace* place) noexcept;
+GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std::string_view json,
+                             bool take_away) noexcept;
 GraceUiStatus show_picture(GraceUiConsumer consumer, std::string_view key, std::uint32_t side,
                            std::uint64_t& texture) noexcept;
 // A bytes capture's JPEG into the mod's buffer (ABI 1.18, D373): `length` its size whatever the answer.
@@ -162,9 +167,10 @@ GraceUiStatus refused_in_callback(const char* slot) noexcept;
 // out.file_length to its size too; without it, GraceUI answers a file command not_now and the mod never sees it. With
 // `windows` (the mod's event is ABI 1.16's, G46), its windows' events come with its holder's; without it, none does.
 // With `pictures` (ABI 1.17's, D369), its captures' ends come too; with `shown` (ABI 1.23's, D434), how its
-// show_picture went.
+// show_picture went; with `lists` (ABI 1.27's, D520), what was chosen in its lists.
 GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, bool holder, bool display,
-                   bool files, bool windows = false, bool pictures = false, bool shown = false) noexcept;
+                   bool files, bool windows = false, bool pictures = false, bool shown = false,
+                   bool lists = false) noexcept;
 // connect's display fields (ABI 1.2, D180): ui.scale, its default and the back buffer's size as they stand.
 void display_at_connect(GraceUiConnectAnswer& out) noexcept;
 // The caret of the mod's field in its panel (D176), for the IME.

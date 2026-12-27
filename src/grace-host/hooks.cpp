@@ -42,9 +42,11 @@
 #include "hooks_lead.h"
 #include "hooks_vtable.h"
 #include "input.h"
+#include "lists.h"
 #include "log.h"
 #include "menu.h"
 #include "session.h"
+#include "standing.h"
 #include "spaces.h"
 #include "state.h"
 #include "steam.h"
@@ -1551,7 +1553,8 @@ void tell_beside() noexcept {
       const DWORD wait = capture::busy() ? 16 : spaces::wants_timer() || menu::wants_timer() ? timer : idle;
       // The game's cursor looked at while a holder has the mouse (D442).
       const DWORD look = input::cursor_wait_ms();
-      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, beside_wait_ms(),
+      const DWORD pad = lists::wait_ms();  // a list's sticks and held directions (D520)
+      WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, pad != 0 ? pad : INFINITE, beside_wait_ms(),
                                             frame_times::wait_ms()}));
     } else {
       Sleep(50);
@@ -1566,11 +1569,13 @@ void tell_beside() noexcept {
     session::begin_notices();
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
+    standing::serve();  // the room a panel in the world is drawn in, at its first place (D519)
     draw::serve_present();  // the mods whose on_present callbacks the present thread suspended (D259)
     capture::serve();       // the mods' pictures: their objects made, their pixels read and written (D369)
     move_filter();
     spaces::serve();  // the spaces and the browser view's server (D169), before the menu reads GraceUI's settings
     menu::serve();    // the menu's layout and commands (D167)
+    lists::serve();   // the lists drawn on the mods' panels, and their holder's input (D520)
     steam::follow_holder();  // a Steam keyboard closes once its holder no longer holds input (D276, invariant 7)
     log_drain();
   }

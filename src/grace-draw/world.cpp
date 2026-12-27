@@ -45,7 +45,7 @@ struct Stance {
 Stance stance(const WorldPlace& p, const Vec3& to_faces, int side, float wide, float high) noexcept {
   Stance s;
   const Vec3 sideways = cross(p.world_up, to_faces) * static_cast<float>(side);
-  s.middle = p.beside + sideways * (kWorldGap + wide / 2) + p.world_up * high;
+  s.middle = p.beside + sideways * (std::max(kWorldGap, p.radius + kWorldClear) + wide / 2) + p.world_up * high;
   s.face = level(p.faces - s.middle, p.world_up, to_faces);
   const Vec3 seen = level(p.camera - s.middle, p.world_up, s.face);
   s.angle = std::acos(std::clamp(dot(s.face, seen), -1.0f, 1.0f));
@@ -100,7 +100,7 @@ bool valid_place(const WorldPlace& p) noexcept {
   return sane(p.camera) && sane(p.beside) && sane(p.faces) && is_unit(p.right) && is_unit(p.up) && is_unit(p.forward) &&
          is_unit(p.world_up) && std::fabs(dot(p.right, p.up)) < 0.02f && std::fabs(dot(p.right, p.forward)) < 0.02f &&
          std::fabs(dot(p.up, p.forward)) < 0.02f && p.fov_y > 0.05f && p.fov_y < 3.0f && p.height > 0.05f &&
-         p.height < 100 && (p.aspect == 0 || (p.aspect > 0.2f && p.aspect < 10));  // not a number is never within
+         p.height < 100 && p.radius >= 0 && p.radius < 100 && (p.aspect == 0 || (p.aspect > 0.2f && p.aspect < 10));  // not a number is never within
 }
 
 WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
@@ -112,7 +112,8 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   screen.lens = picture / 2 / std::tan(place.fov_y / 2);
   screen.middle_x = display_width / 2;
   screen.middle_y = display_height / 2;
-  const float away = dot(place.beside + place.world_up * (place.height * kWorldAtHead) - place.camera, place.forward);
+  const float head = std::min(place.height * kWorldAtHead, kWorldHighest);
+  const float away = dot(place.beside + place.world_up * head - place.camera, place.forward);
   if (away < kNearest || width < 1 || height < 1) {
     state.shown = std::max(0.0f, state.shown - step);  // the person is behind the camera
     return screen;
@@ -121,7 +122,7 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   const float metres = std::min(away / screen.lens, kWorldTallest / height);
   const float wide = width * metres;
   const float tall = height * metres;
-  const float high = std::max(place.height * kWorldAtHead, tall / 2 + kWorldGround);
+  const float high = std::max(head, tall / 2 + kWorldGround);
   const Vec3 to_faces = level(place.faces - place.beside, place.world_up,
                               level(place.camera - place.beside, place.world_up, place.right));
   const Stance sides[2] = {stance(place, to_faces, 1, wide, high), stance(place, to_faces, -1, wide, high)};

@@ -4,10 +4,13 @@
 // from behind, gives the pointer its own pixels back, keeps to its clips, and allocates nothing.
 #include <doctest/doctest.h>
 
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <thread>
 
 #include "alloc_counter.h"
+#include "grace/draw/places.h"
 #include "grace/draw/world.h"
 
 namespace {
@@ -298,4 +301,103 @@ TEST_CASE("it allocates nothing, and refuses a place that is none") {
   bad = p;
   bad.faces = p.beside;
   settled(bad);
+}
+
+TEST_CASE("beside a giant the screen stands clear of them and no higher than anybody looks") {
+  WorldPlace giant = orbiting(0, 6, 5);
+  giant.height = 8;
+  giant.radius = 1.8f;
+  const WorldScreen s = settled(giant);
+  REQUIRE(s.visible);
+  const Vec3 middle{s.corner.x + s.across.x * kW / 2 + s.down.x * kH / 2, s.corner.y + s.across.y * kW / 2 + s.down.y * kH / 2,
+                    s.corner.z + s.across.z * kW / 2 + s.down.z * kH / 2};
+  CHECK(middle.y <= draw::kWorldHighest + 0.01f);
+  // Its near edge: no point of it within the giant's own width.
+  for (const float x : {0.0f, kW}) {
+    const float px = s.corner.x + s.across.x * x - giant.beside.x;
+    const float pz = s.corner.z + s.across.z * x - giant.beside.z;
+    CHECK(std::sqrt(px * px + pz * pz) >= giant.radius);
+  }
+  giant.radius = -1;
+  CHECK_FALSE(draw::valid_place(giant));
+}
+
+TEST_CASE("the store of places: a slot's panel alone, the newest frame, lifted once, and where it was last drawn") {
+  draw::Places<4> places;
+  const WorldPlace here = orbiting(0);
+  WorldPlace later = here;
+  later.height = 1.9f;
+  draw::PlacedPanel got;
+  CHECK(places.standing(1) == 0);
+  CHECK_FALSE(places.read(1, 257, got));
+
+  places.put(1, 257, here, 10, 1000);
+  REQUIRE(places.read(1, 257, got));
+  CHECK(got.at_us == 1000);
+  CHECK(got.place.height == doctest::Approx(1.75f));
+  CHECK_FALSE(places.read(1, 513, got));  // the slot's next panel stands nowhere
+  CHECK_FALSE(places.read(0, 257, got));
+
+  places.put(1, 257, later, 9, 2000);  // late: the frame before
+  REQUIRE(places.read(1, 257, got));
+  CHECK(got.at_us == 1000);
+  places.put(1, 257, later, 11, 2000);
+  REQUIRE(places.read(1, 257, got));
+  CHECK(got.place.height == doctest::Approx(1.9f));
+  places.put(1, 257, here, 0, 3000);  // without a number: always taken, and the numbers go on from where they were
+  REQUIRE(places.read(1, 257, got));
+  CHECK(got.at_us == 3000);
+  places.put(1, 257, later, 5, 4000);
+  REQUIRE(places.read(1, 257, got));
+  CHECK(got.at_us == 3000);
+
+  places.lift(1, 513);  // not the one that stands
+  CHECK(places.standing(1) == 257);
+  places.lift(1, 257);
+  CHECK(places.standing(1) == 0);
+  CHECK_FALSE(places.read(1, 257, got));
+  places.put(1, 257, later, 1, 5000);  // put there again: its numbers start anew
+  CHECK(places.read(1, 257, got));
+  places.put(1, 513, here, 1, 6000);  // and another panel's are its own
+  CHECK(places.read(1, 513, got));
+  places.put(9, 1, here, 0, 0);  // no such slot
+  CHECK(places.standing(9) == 0);
+
+  draw::SeenPanel seen;
+  CHECK_FALSE(places.last_seen(1, 513, seen));
+  places.seen(1, 513, settled(here), 7000);
+  REQUIRE(places.last_seen(1, 513, seen));
+  CHECK(seen.screen.visible);
+  CHECK_FALSE(places.last_seen(1, 257, seen));
+}
+
+TEST_CASE("a place is never read half written") {
+  draw::Places<1> places;
+  WorldPlace p = orbiting(0);
+  std::atomic<bool> done{false};
+  std::thread writer([&] {
+    for (std::uint32_t i = 1; i <= 20000; ++i) {
+      p.camera = Vec3{static_cast<float>(i), static_cast<float>(i), static_cast<float>(i)};
+      p.faces = p.camera;
+      places.put(0, 257, p, i, i);
+    }
+    done = true;
+  });
+  std::uint32_t torn = 0;
+  std::uint32_t read = 0;
+  std::int64_t last = 0;
+  std::uint32_t back = 0;
+  while (!done) {
+    draw::PlacedPanel got;
+    if (places.read(0, 257, got)) {
+      ++read;
+      torn += got.place.camera.x != got.place.faces.z || static_cast<std::int64_t>(got.place.camera.x) != got.at_us ? 1 : 0;
+      back += got.at_us < last ? 1 : 0;
+      last = got.at_us;
+    }
+  }
+  writer.join();
+  CHECK(torn == 0);
+  CHECK(back == 0);
+  CHECK((read > 0 || places.standing(0) == 257));
 }

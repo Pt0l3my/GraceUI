@@ -24,10 +24,12 @@ add_library(grace_host STATIC
   hooks_lead.cpp
   hooks_vtable.c
   input.cpp
+  lists.cpp
   log.cpp
   menu.cpp
   session.cpp
   spaces.cpp
+  standing.cpp
   steam.cpp
   surfaces.cpp
   wake.cpp)

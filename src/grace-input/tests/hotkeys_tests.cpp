@@ -922,3 +922,92 @@ TEST_CASE("the same with the keyboard taken back, and with a mouse button (D515)
     CHECK(world.rules.mouse_button(0, true).to_holder);
   }
 }
+
+TEST_CASE("a hotkey's release is told once, after its press, when nothing holds it any more (D521)") {
+  World w;
+  std::uint32_t menu = 0;
+  std::uint32_t other = 0;
+  REQUIRE(w.hotkeys.add(1, "menu", kK, 0, kF5, menu) == Added::bound);
+  REQUIRE(w.hotkeys.add(2, "other", kG, kModCtrl, kF5, other) == Added::bound);
+  Press press;
+  std::uint32_t id = 0;
+  CHECK_FALSE(w.hotkeys.take_release(1, id));
+
+  CHECK(w.press(kK, kVkK).hotkey == menu);
+  CHECK_FALSE(w.hotkeys.take_release(1, id));  // held
+  w.press(kK, kVkK, 0, true);                  // its repeats end nothing
+  CHECK(w.hotkeys.take_released_owners() == 0);
+  w.release(kK, kVkK);
+  CHECK(w.hotkeys.take_released_owners() == 1u << 1);
+  CHECK(w.hotkeys.take_released_owners() == 0);
+  CHECK_FALSE(w.hotkeys.take_release(1, id));  // its press is told first
+  REQUIRE(w.hotkeys.take(1, press));
+  CHECK_FALSE(w.hotkeys.take_release(2, id));  // and to its own mod alone
+  REQUIRE(w.hotkeys.take_release(1, id));
+  CHECK(id == menu);
+  CHECK_FALSE(w.hotkeys.take_release(1, id));  // once
+
+  // Let go and pressed again before its mod looked: it is held, so nothing has ended.
+  w.press(kK, kVkK);
+  w.release(kK, kVkK);
+  w.press(kK, kVkK);
+  REQUIRE(w.hotkeys.take(1, press));
+  CHECK(press.count == 2);
+  CHECK_FALSE(w.hotkeys.take_release(1, id));
+  w.release(kK, kVkK);
+  CHECK(w.hotkeys.take_release(1, id));
+
+  // With a modifier: the key's own release ends it, Ctrl's does not.
+  CHECK(w.press(kG, kVkG, kModCtrl).hotkey == other);
+  REQUIRE(w.hotkeys.take(2, press));
+  w.release(kLeftCtrl, 0x11);
+  CHECK_FALSE(w.hotkeys.take_release(2, id));
+  w.release(kG, kVkG);
+  CHECK(w.hotkeys.take_release(2, id));
+
+  // A key no hotkey was pressed by ends none.
+  w.press(kA, kVkA);
+  w.release(kA, kVkA);
+  CHECK(w.hotkeys.take_released_owners() == (1u << 1 | 1u << 2));
+}
+
+TEST_CASE("a hotkey held while a holder takes input, is rebound, loses the focus or goes (D521)") {
+  World w;
+  std::uint32_t menu = 0;
+  REQUIRE(w.hotkeys.add(1, "menu", kK, 0, kF5, menu) == Added::bound);
+  Press press;
+  std::uint32_t id = 0;
+  // The key that shows something is still down when its mod takes the input: its release ends it all the same.
+  w.press(kK, kVkK);
+  REQUIRE(w.capture.request(1, Kind::panel, want_keyboard, kReady, kStart).answer == Answer::granted);
+  w.release(kK, kVkK);
+  REQUIRE(w.hotkeys.take(1, press));
+  CHECK(w.hotkeys.take_release(1, id));
+  w.capture.close(Closed::released, kStart);
+
+  // Rebound while it is held: the key that was pressed ends it.
+  w.press(kK, kVkK);
+  Taken taken;
+  REQUIRE(w.hotkeys.rebind_key(menu, kG, 0, kF5, false, taken) == Rebound::done);
+  w.release(kG, kVkG);
+  REQUIRE(w.hotkeys.take(1, press));
+  CHECK_FALSE(w.hotkeys.take_release(1, id));
+  w.release(kK, kVkK);
+  CHECK(w.hotkeys.take_release(1, id));
+
+  // Alt+Tab: no release comes, and everything is let go.
+  w.press(kG, kVkG);
+  REQUIRE(w.hotkeys.take(1, press));
+  w.rules.focus_lost(kStart);
+  CHECK(w.hotkeys.take_release(1, id));
+  w.release(kG, kVkG);
+  CHECK_FALSE(w.hotkeys.take_release(1, id));
+
+  // Its mod gone with it held: the slot's next hotkey starts with nothing held or let go.
+  w.press(kG, kVkG);
+  w.hotkeys.remove_owner(1);
+  w.release(kG, kVkG);
+  std::uint32_t next = 0;
+  REQUIRE(w.hotkeys.add(1, "next", kA, 0, kF5, next) == Added::bound);
+  CHECK_FALSE(w.hotkeys.take_release(1, id));
+}

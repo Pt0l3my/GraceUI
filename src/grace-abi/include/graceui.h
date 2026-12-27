@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 26u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 27u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -71,7 +71,8 @@ extern "C" {
                                  pictures in its own panels (GraceUI 0.2.161, D434); 24: a file with a command's
                                  answer, for the browser to save (GraceUI 0.2.171, D464); 25: a face's soft edges
                                  (GraceUI 0.2.181, D491); 26: a face's pairs of glyphs that need room between them
-                                 (GraceUI 0.2.182, D493) */
+                                 (GraceUI 0.2.182, D493); 27: a panel that stands in the game's world, a list GraceUI
+                                 draws on a mod's panel, and a hotkey's release (GraceUI 0.2.194, G54) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -222,6 +223,11 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_FACE_EDGES "face-edges" /* GRACEUI_FACE_EDGE and GRACEUI_FACE_EDGES_OF: since 0.2.181, ABI 1.25
                                                (D491) */
 #define GRACEUI_CAP_GLYPH_PAIRS "glyph-pairs" /* a glyph table's pairs: since 0.2.182, ABI 1.26 (D493) */
+#define GRACEUI_CAP_WORLD_PANELS "world-panels" /* set_panel_place: since 0.2.194, ABI 1.27 (D519) */
+#define GRACEUI_CAP_LIST_PANELS "list-panels" /* set_panel_list and GRACEUI_EVENT_LIST: since 0.2.194, ABI 1.27
+                                                 (D520) */
+#define GRACEUI_CAP_HOTKEY_RELEASE "hotkey-release" /* GRACEUI_EVENT_HOTKEY_RELEASED: since 0.2.194, ABI 1.27
+                                                       (D521) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -505,6 +511,69 @@ typedef struct GraceUiPresentHook {
   void* user;                 /* given back to it as is */
 } GraceUiPresentHook;
 
+/* ---- A panel that stands in the game's world (ABI 1.27, D519; G54, proposal 0023).
+ *
+ * set_panel_place puts a panel beside somebody, as an upright flat screen turned to face somewhere (the player's
+ * character), seen through the game's camera. GraceUI never reads the game: the mod gives it the camera and the two
+ * places, once for each of the game's frames, from the thread that read them, and GraceUI does the rest:
+ *  - one of the panel's pixels is one of the display's at the person's distance, so that words are as large and as sharp
+ *    as on the display, until the screen would stand higher than 3.6 m: further off it grows smaller instead;
+ *  - it stands on the side of the person that the camera sees better, and changes sides through a fade, only once the
+ *    other has been clearly better for a second;
+ *  - it fades out as the camera comes to see it edge-on or from behind (from 65 to 80 degrees), and shows nothing while
+ *    the person is behind the camera;
+ *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it: GraceUI
+ *    knows how far away the screen is, not how far away what is in the picture is;
+ *  - a place 250 ms old hides it: a mod whose game has stopped (a load, a pause) need do nothing.
+ * The mod draws on it as on any panel, in the panel's own pixels, or gives it a list (below). Its anchor and offsets
+ * are not used while it stands. Input works as for any panel, the pointer coming in the panel's own pixels wherever it
+ * stands (at -1, -1 where it points past the screen's plane); request_input answers not now (GRACEUI_NOT_NOW_NOT_READY)
+ * while the screen can't be seen, and a holder whose screen has not been seen for 2 s ends with
+ * GRACEUI_CLOSED_NO_RENDER. */
+typedef struct GraceUiPlace {
+  uint32_t size;            /* sizeof(GraceUiPlace) */
+  uint32_t flags;           /* 0 */
+  uint64_t frame;           /* the game's frame it was read in, any number that rises: a place with a lower one than the
+                               panel's last is let go, so that a late one never replaces a newer; 0: always taken */
+  float camera[3];          /* where the camera is, in the game's own units (metres), as every place here */
+  float camera_right[3];    /* its three directions, each of length 1 and at right angles: the picture's right, */
+  float camera_up[3];       /*   the picture's up, */
+  float camera_forward[3];  /*   and into the picture. GraceUI takes either handedness from the three */
+  float fov_y;              /* the picture's vertical field of view, in radians */
+  float aspect;             /* the picture's width by its height where it has bars around it; 0: the display's own */
+  float world_up[3];        /* away from the ground, of length 1 */
+  float beside[3];          /* the feet of whom it stands beside */
+  float beside_height;      /* their height */
+  float beside_radius;      /* half their width, for somebody large: the screen stands clear of it; 0: a person's */
+  float faces[3];           /* what the screen faces: the player's character */
+  uint32_t reserved;        /* 0 */
+} GraceUiPlace;
+
+/* ---- A list that GraceUI draws on a mod's panel (ABI 1.27, D520; G54): a title, tabs and rows, in the menu's look and
+ * at its size, with the menu's keys, pad and mouse, on a panel that stands in the world or lies on the display. The mod
+ * gives it as JSON (UTF-8, at most GRACEUI_LIST_BYTES_MAX), and again whenever it changes:
+ *
+ *   {"title": "Wandering tinker", "note": "1,240", "tab": "wares",
+ *    "tabs": [{"id": "wares", "label": "Wares"}, {"id": "talk", "label": "Talk"}],
+ *    "rows": [{"id": "r1", "label": "Copper kettle", "note": "Dented, but it holds water", "value": "40",
+ *              "value_note": "3 left", "icon": "chest", "marked": true},
+ *             {"id": "r2", "label": "Lamp oil", "value": "12", "off": true, "why": "Sold out"}],
+ *    "empty": "Nothing to trade today."}
+ *
+ * Only "rows" is required, and of a row its "id" (1 to 64 bytes) and "label". "off" shows a row faint and lets nothing
+ * press it, "why" saying why; "marked" shows a row in gold, wherever the focus is: the one being talked about. At most
+ * 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI doesn't know is refused.
+ *
+ * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height, past which its rows scroll:
+ * its width and height are GraceUI's from then on, its anchor and offsets the mod's. The mod submits no list to it.
+ * While the panel holds input (request_input, as ever), GraceUI takes the keys, the pad and the mouse for it: the focus
+ * moves, the rows scroll, and the mod, if it asked for its holder's events, is told what was chosen
+ * (GRACEUI_EVENT_LIST) and of the holder's end (GRACEUI_EVENT_INPUT_ENDED), and of no single key. The mod's own hotkeys
+ * still come to it then, as GRACEUI_EVENT_HOTKEY, so that the key that opened it can close it. Nothing is done by
+ * GraceUI itself: a row chosen, a tab turned or Back pressed is the mod's to answer, with another list, or by letting
+ * go. While it holds no input the list is shown without a focus. */
+#define GRACEUI_LIST_BYTES_MAX 65536u
+
 /* ---- Input (D77): one holder in the process at a time, answered at once. */
 
 #define GRACEUI_HOLDER_MENU 1u  /* GraceUI's menu (never a mod's request) */
@@ -723,6 +792,15 @@ typedef struct GraceUiHotkeyDesc {
 /* From ABI 1.23 (D434), to a mod that polls with an event of 1.23's size: */
 #define GRACEUI_EVENT_PICTURE 15u /* how the mod's newest show_picture went, or that its picture has gone since:
                                      picture_status says which */
+/* From ABI 1.27 (D520, D521): the first to a mod that polls with an event of 1.27's size; the second to a mod connected
+ * with ABI minor 27 or more: */
+#define GRACEUI_EVENT_LIST 16u /* the player chose something in a list of the mod's (panel_id): list_event says what, and
+                                  `frame` holds the row's or the tab's id */
+#define GRACEUI_EVENT_HOTKEY_RELEASED 17u /* a hotkey of the mod's (hotkey_id) was let go: its key, or either button of
+                                             its pad chord. It follows its GRACEUI_EVENT_HOTKEY, and is told only while
+                                             nothing holds it down any more: a press since makes it wait for that one's
+                                             own end. Alt+Tab lets go of everything. Something shown while a key is held
+                                             is shown at the one and hidden at the other */
 #define GRACEUI_EVENT_TILE 12u /* a view wants one of the space's map tiles: `frame` holds {"v":1,"t":"tile","space",
                                   "map","kind":"image" or "height","rev","level","x","y"}, `reply` the handle
                                   answer_tile takes (below) */
@@ -733,7 +811,7 @@ typedef struct GraceUiHotkeyDesc {
 #define GRACEUI_CLOSED_DANGER 3u
 #define GRACEUI_CLOSED_LOADING 4u
 #define GRACEUI_CLOSED_FOCUS_LOST 5u
-#define GRACEUI_CLOSED_NO_RENDER 6u  /* no overlay frame for 2 s */
+#define GRACEUI_CLOSED_NO_RENDER 6u  /* no overlay frame for 2 s, or a standing panel not seen for as long (ABI 1.27) */
 #define GRACEUI_CLOSED_FAULT 7u
 #define GRACEUI_CLOSED_PLAYER 8u     /* the player's exit: Escape held 1 s, or the menu key twice */
 /* 9 is GraceUI's own (a page key closing its menu, D306), never a mod's. */
@@ -822,7 +900,16 @@ typedef struct GraceUiEvent {
    * picture_height. An event smaller than this never gets it, and its mod can show no picture. */
   uint32_t picture_status;  /* GRACEUI_PICTURE_* */
   uint32_t reserved123;     /* 0 */
+  /* From ABI 1.27 (D520): with GRACEUI_EVENT_LIST, what was chosen; the panel is in panel_id. An event smaller than this
+   * never gets it, and its mod can give no list. */
+  uint32_t list_event;      /* GRACEUI_LIST_* */
+  uint32_t reserved127;     /* 0 */
 } GraceUiEvent;
+
+/* What the player did in a list (GraceUiEvent.list_event, ABI 1.27). */
+#define GRACEUI_LIST_ROW 1u  /* pressed a row that is not off: its id in `frame` */
+#define GRACEUI_LIST_TAB 2u  /* turned to another tab: its id in `frame`. The mod answers with that tab's rows */
+#define GRACEUI_LIST_BACK 3u /* Escape or B, `frame_length` 0: the mod goes a step back, or lets go of the input */
 
 /* What happened to a window (GraceUiEvent.window_event, ABI 1.16). */
 #define GRACEUI_WINDOW_OPENED 1u
@@ -1308,6 +1395,26 @@ typedef struct GraceUiApi1 {
    * GraceUI 0.2.171 (GRACEUI_CAP_FILES). */
   GraceUiStatus (*answer_file)(GraceUiConsumer consumer, uint64_t reply, const char* frame, uint64_t frame_length,
                                const GraceUiFile* file);
+
+  /* ---- ABI 1.27 (GraceUI 0.2.194, G54; proposal 0023). */
+
+  /* Stands one of the mod's panels in the game's world (GraceUiPlace, above), or moves it there: called once for each of
+   * the game's frames while it is to be seen. A null `place` lifts it: the panel lies on the display again, as
+   * create_panel or set_panel_bounds put it. GRACEUI_OK, shown or hidden; _REFUSED (a panel that is not the mod's, or a
+   * window; a place below its first size, a number that is not finite, directions that are not of length 1 or not at
+   * right angles, a field of view or a height that nobody has; or called from inside a callback). From any of the mod's
+   * threads, the game's own task among them: it waits for nothing and allocates nothing. The room to draw a panel in is
+   * made by GraceUI's own thread at its first place, a few frames before it shows. Since GraceUI 0.2.194
+   * (GRACEUI_CAP_WORLD_PANELS). */
+  GraceUiStatus (*set_panel_place)(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPlace* place);
+
+  /* Gives one of the mod's panels a list for GraceUI to draw (above), in place of the one before it; a null `json`, with
+   * length 0, takes the list away, and the panel is the mod's to draw again, at the size GraceUI left it. The focus
+   * stays on its row, by its id. GRACEUI_OK; _REFUSED (a panel that is not the mod's, or a window; a list that is not as
+   * above, which GraceUI's log says where, never what; a mod whose poll would not hold GRACEUI_EVENT_LIST, built before
+   * ABI 1.27; or called from inside a callback); _INACTIVE. From any of the mod's threads; it never waits on the game.
+   * Since GraceUI 0.2.194 (GRACEUI_CAP_LIST_PANELS). */
+  GraceUiStatus (*set_panel_list)(GraceUiConsumer consumer, uint64_t panel_id, const char* json, uint64_t length);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

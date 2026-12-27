@@ -1,0 +1,225 @@
+// standing.cpp: the mods' panels that stand in the game's world (standing.h).
+#include "standing.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <memory>
+
+#include "grace/draw/places.h"
+#include "grace/input/holder.h"
+#include "hooks.h"
+#include "input.h"
+#include "log.h"
+#include "session.h"
+
+namespace grace::host::standing {
+namespace {
+
+using grace::abi::kMaxPanels;
+using grace::draw::WorldScreen;
+
+// The room for one standing panel's list on the display (EST): twice a mod's most vertices, since a triangle cut at a
+// clip's edge brings corners of its own, and half as many indices again. Some 900 KB for each slot that ever stood.
+constexpr std::size_t kRoomVertices = 2 * std::size_t{grace::abi::kDrawVerticesMax};
+constexpr std::size_t kRoomIndices = std::size_t{grace::abi::kDrawIndicesMax} * 3 / 2;
+
+struct Room {
+  grace::abi::DrawListData list;
+};
+
+// Constant-initialised, as graceui.dll's objects are (D71); each room is made once and never freed, for GraceUI never
+// unloads.
+constinit grace::draw::Places<kMaxPanels> g_places;
+constinit std::atomic<bool> g_wanted[kMaxPanels] = {};
+constinit std::atomic<bool> g_any_wanted{false};
+constinit std::atomic<Room*> g_rooms[kMaxPanels] = {};
+
+// The present thread's own: what it keeps of each panel between frames, and the newest place it read, which stands in
+// for one it met half written.
+struct Kept {
+  std::uint64_t panel = 0;
+  grace::draw::WorldState state;
+  grace::draw::PlacedPanel place;
+};
+constinit Kept g_kept[kMaxPanels] = {};
+constinit bool g_too_large_said = false;
+constinit std::uint32_t g_watched = 0;  // the holder watched, and when its screen was last seen
+constinit std::int64_t g_watched_seen = 0;
+
+std::int64_t now_us() noexcept {
+  LARGE_INTEGER frequency{};
+  LARGE_INTEGER now{};
+  QueryPerformanceFrequency(&frequency);
+  QueryPerformanceCounter(&now);
+  return frequency.QuadPart > 0 ? static_cast<std::int64_t>(static_cast<double>(now.QuadPart) * 1.0e6 /
+                                                            static_cast<double>(frequency.QuadPart))
+                                : 0;
+}
+
+// The panel as it was last drawn, if it was in the last quarter of a second.
+bool drawn_lately(std::uint32_t index, std::uint64_t panel, grace::draw::SeenPanel& out) noexcept {
+  return stands(index, panel) && g_places.last_seen(index, panel, out) && out.screen.visible &&
+         now_us() - out.at_us < grace::draw::kPlaceStaleUs;
+}
+
+}  // namespace
+
+void place(std::uint32_t index, std::uint64_t panel, const grace::draw::WorldPlace& at, std::uint64_t frame) noexcept {
+  if (index >= kMaxPanels) {
+    return;
+  }
+  g_places.put(index, panel, at, frame, now_us());
+  if (g_rooms[index].load(std::memory_order_acquire) == nullptr &&
+      !g_wanted[index].exchange(true, std::memory_order_acq_rel)) {
+    g_any_wanted.store(true, std::memory_order_release);
+    hooks::wake();
+  }
+}
+
+void lift(std::uint32_t index, std::uint64_t panel) noexcept { g_places.lift(index, panel); }
+
+bool stands(std::uint32_t index, std::uint64_t panel) noexcept {
+  return panel != 0 && g_places.standing(index) == panel;
+}
+
+bool can_be_seen(std::uint32_t index, std::uint64_t panel, float width, float height, float display_width,
+                 float display_height) noexcept {
+  grace::draw::PlacedPanel at;
+  if (!g_places.read(index, panel, at) || now_us() - at.at_us >= grace::draw::kPlaceStaleUs) {
+    return false;
+  }
+  grace::draw::WorldState state;
+  state.shown = 1;
+  return grace::draw::stand(at.place, width, height, display_width, display_height, 0, state).visible;
+}
+
+bool to_panel(std::uint32_t index, std::uint64_t panel, float display_x, float display_y, float& x, float& y) noexcept {
+  grace::draw::SeenPanel seen;
+  if (drawn_lately(index, panel, seen) && grace::draw::from_display(seen.screen, display_x, display_y, x, y)) {
+    return true;
+  }
+  x = -1;
+  y = -1;
+  return false;
+}
+
+bool to_display(std::uint32_t index, std::uint64_t panel, float x, float y, float& display_x,
+                float& display_y) noexcept {
+  grace::draw::SeenPanel seen;
+  return drawn_lately(index, panel, seen) && grace::draw::to_display(seen.screen, x, y, display_x, display_y);
+}
+
+void serve() noexcept {
+  if (!g_any_wanted.exchange(false, std::memory_order_acq_rel)) {
+    return;
+  }
+  for (std::uint32_t i = 0; i < kMaxPanels; ++i) {
+    if (!g_wanted[i].load(std::memory_order_acquire) || g_rooms[i].load(std::memory_order_relaxed) != nullptr) {
+      continue;
+    }
+    try {
+      auto room = std::make_unique<Room>();
+      room->list.vertices.reserve(kRoomVertices);
+      room->list.indices.reserve(kRoomIndices);
+      room->list.commands.reserve(grace::abi::kDrawCommandsMax);
+      g_rooms[i].store(room.release(), std::memory_order_release);
+    } catch (...) {
+      log_line("no room for a panel that stands in the world: it is not shown");
+    }
+  }
+}
+
+bool stand(std::uint32_t index, const grace::abi::PanelView& view, float display_width, float display_height,
+           float seconds, WorldScreen& screen) noexcept {
+  Kept& kept = g_kept[index];
+  if (kept.panel != view.id) {
+    kept = Kept{};
+    kept.panel = view.id;
+  }
+  if (grace::draw::PlacedPanel newest; g_places.read(index, view.id, newest)) {
+    kept.place = newest;
+  }
+  const std::int64_t now = now_us();
+  const bool fresh = kept.place.panel == view.id && now - kept.place.at_us < grace::draw::kPlaceStaleUs;
+  if (!fresh || g_rooms[index].load(std::memory_order_acquire) == nullptr) {
+    kept.state.shown = 0;  // back from a pause it fades in again, on the side it stood
+    g_places.seen(index, view.id, WorldScreen{}, now);
+    return false;
+  }
+  screen = grace::draw::stand(kept.place.place, view.desc.width, view.desc.height, display_width, display_height, seconds,
+                              kept.state);
+  g_places.seen(index, view.id, screen, now);
+  return screen.visible;
+}
+
+grace::abi::DrawListData* on_screen(std::uint32_t index, const grace::abi::DrawListData& flat, const WorldScreen& screen,
+                                    float display_width, float display_height) noexcept {
+  Room* const room = g_rooms[index].load(std::memory_order_acquire);
+  if (room == nullptr) {
+    return nullptr;
+  }
+  if (!grace::draw::place_list(flat, screen, display_width, display_height, room->list)) {
+    if (!g_too_large_said) {
+      g_too_large_said = true;
+      log_line("a standing panel's list is more than GraceUI has room for in the world: it is not shown (logged once)");
+    }
+    return nullptr;
+  }
+  return room->list.commands.empty() ? nullptr : &room->list;
+}
+
+void watch_holder() noexcept {
+  std::uint32_t generation = 0;
+  std::uint64_t panel = 0;
+  const grace::input::Holder holder = input::capture().holder();
+  if (!holder.holds() || holder.kind == grace::input::Kind::menu || !session::input_panel(generation, panel) ||
+      generation != holder.generation) {
+    g_watched = 0;
+    return;
+  }
+  const auto index = static_cast<std::uint32_t>((panel & 0xFFu) - 1);
+  if (index >= kMaxPanels || !stands(index, panel)) {
+    g_watched = 0;
+    return;
+  }
+  const std::int64_t now = now_us();
+  grace::draw::SeenPanel seen;
+  if (g_watched != generation || (g_places.last_seen(index, panel, seen) && seen.screen.visible)) {
+    g_watched = generation;
+    g_watched_seen = now;
+  } else if (now - g_watched_seen >= kUnseenMs * 1000) {
+    g_watched = 0;
+    log_line("the panel that holds input stands where it can't be seen: its input is let go");
+    input::close_holder(grace::input::Closed::no_render, generation);
+  }
+}
+
+#if defined(GRACEUI_TEST_EXPORTS)
+bool test_view(std::uint32_t index, std::uint64_t panel, TestView& out) noexcept {
+  out = TestView{};
+  if (index >= kMaxPanels) {
+    return false;
+  }
+  out.stands = stands(index, panel) ? 1 : 0;
+  grace::draw::SeenPanel seen;
+  if (!g_places.last_seen(index, panel, seen)) {
+    return true;
+  }
+  out.visible = seen.screen.visible ? 1 : 0;
+  out.alpha = seen.screen.alpha;
+  out.angle = seen.screen.angle;
+  grace::abi::PanelView view;
+  if (session::panels().view(index, view) && view.id == panel) {
+    out.width = view.desc.width;
+    out.height = view.desc.height;
+    for (int corner = 0; corner < 4; ++corner) {
+      grace::draw::to_display(seen.screen, (corner & 1) != 0 ? out.width : 0.0f, (corner & 2) != 0 ? out.height : 0.0f,
+                              out.corners[2 * corner], out.corners[2 * corner + 1]);
+    }
+  }
+  return true;
+}
+#endif
+
+}  // namespace grace::host::standing

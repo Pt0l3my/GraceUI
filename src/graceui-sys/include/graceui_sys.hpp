@@ -119,6 +119,29 @@ class Api {
     }
     return table_->set_panel_bounds(consumer, panel, &bounds);
   }
+  // ABI 1.27 (D519): the panel stands in the game's world, called once for each of the game's frames, or lies on the
+  // display again; GRACEUI_NOT_YET before it.
+  GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel, GraceUiPlace place) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, set_panel_place) || !has_cap(GRACEUI_CAP_WORLD_PANELS)) {
+      return GRACEUI_NOT_YET;
+    }
+    place.size = sizeof place;
+    return table_->set_panel_place(consumer, panel, &place);
+  }
+  GraceUiStatus lift_panel(GraceUiConsumer consumer, std::uint64_t panel) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, set_panel_place) || !has_cap(GRACEUI_CAP_WORLD_PANELS)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->set_panel_place(consumer, panel, nullptr);
+  }
+  // ABI 1.27 (D520): a list, as JSON, that GraceUI draws on the panel and takes the input for; an empty one takes it
+  // away again. GRACEUI_NOT_YET before it.
+  GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std::string_view json) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, set_panel_list) || !has_cap(GRACEUI_CAP_LIST_PANELS)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->set_panel_list(consumer, panel, json.empty() ? nullptr : json.data(), json.size());
+  }
   // ABI 1.16 (G46): a window in GraceUI's desktop, made closed, and opened with the keyboard and the pad, answered at
   // once as request_input is; GRACEUI_NOT_YET before it. hide_panel closes one, set_panel_bounds resizes it.
   GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc& window,

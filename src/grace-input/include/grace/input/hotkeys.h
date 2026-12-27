@@ -184,6 +184,9 @@ class Hotkeys {
   // The first of `owner`'s hotkeys, in the table's order, with presses waiting, its presses taken; false if none has
   // any.
   bool take(std::uint16_t owner, Press& out) noexcept;
+  // The first of `owner`'s hotkeys let go since its last press, that press already taken, and held by nothing now
+  // (GRACEUI_EVENT_HOTKEY_RELEASED, ABI 1.27, D521): each end told once; false if none.
+  bool take_release(std::uint16_t owner, std::uint32_t& id) noexcept;
 
   // ---- The game's window thread.
 
@@ -193,6 +196,13 @@ class Hotkeys {
   std::uint16_t owner_of(std::uint32_t id) const noexcept;
   // Counts a press of `id`, by its key or its chord (kByKey, kByChord); false if it was removed or paused meanwhile.
   bool pressed(std::uint32_t id, std::uint8_t by = kByKey) noexcept;
+  // `key` is up: every hotkey its press held down is let go, whatever it is bound to by now (D521). Any thread.
+  void released(Key key) noexcept;
+  // One button at least of the chord that fired `id` is up. XInput's readers.
+  void released_chord(std::uint32_t id) noexcept;
+  void released_all() noexcept;  // the game's window lost the focus: nobody holds anything any more
+  // The owners with a hotkey let go since this was last asked, a bit each: their wait handles are to be set (D212).
+  std::uint64_t take_released_owners() noexcept { return released_owners_.exchange(0, std::memory_order_acq_rel); }
 
   // ---- XInput's readers.
 
@@ -272,7 +282,11 @@ class Hotkeys {
     std::atomic<bool> paused{false};    // its mod paused it (D280): set under the lock, read without it
     std::atomic<bool> page{false};      // a page key (D306): set under the lock, read without it
     std::atomic<bool> armed{false};     // ... whose page is there now
+    std::atomic<std::uint8_t> down{0};      // what holds it down now: kByKey, kByChord (D521)
+    std::atomic<std::uint8_t> down_key{0};  // ... the key that does, whatever it is bound to by now
+    std::atomic<bool> up{false};            // let go since its last press, and its mod not yet told
   };
+  void end_press(Slot& slot, std::uint8_t by) noexcept;
   // Whether a hotkey matches and keeps its key: not paused, and armed if it is a page key.
   static bool live(const Slot& slot) noexcept {
     return !slot.paused.load(std::memory_order_acquire) &&
@@ -295,6 +309,7 @@ class Hotkeys {
   AtomicKeyBits held_;
   AtomicKeyBits passing_;
   std::atomic<std::uint16_t> chord_keys_{0};
+  std::atomic<std::uint64_t> released_owners_{0};
 };
 
 }  // namespace grace::input

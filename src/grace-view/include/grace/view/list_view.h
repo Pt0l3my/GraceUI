@@ -67,6 +67,7 @@ class ListView {
 
   // Whether its panel holds the input: only then is there a focus to see, and the keys' words at its foot.
   void set_held(bool held) noexcept;
+  bool held() const noexcept { return held_; }
 
   // Laid out `width` wide and `most` high at the most, both in the panel's pixels, `scale` the menu's; its own height
   // is height() then.

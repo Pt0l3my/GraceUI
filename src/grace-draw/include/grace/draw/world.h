@@ -31,6 +31,7 @@ struct WorldPlace {
   Vec3 world_up;     // away from the ground, a unit vector
   Vec3 beside;       // the person's feet
   float height = 0;  // the person's
+  float radius = 0;  // half their width, for somebody large; 0: a person's
   Vec3 faces;        // what the screen faces: the player's character
 };
 
@@ -38,10 +39,12 @@ struct WorldPlace {
 // angles, a field of view and a height that somebody has.
 bool valid_place(const WorldPlace& place) noexcept;
 
-inline constexpr float kWorldGap = 0.45f;         // between the person's middle and the screen's near edge
+inline constexpr float kWorldGap = 0.45f;         // between the person's middle and the screen's near edge...
+inline constexpr float kWorldClear = 0.15f;       // ... or this much clear of somebody wider than that
 inline constexpr float kWorldTallest = 3.6f;      // the screen's height at most: further off it grows smaller instead
 inline constexpr float kWorldGround = 0.15f;      // its lower edge above the person's feet, at the least
-inline constexpr float kWorldAtHead = 0.83f;      // its middle, of the person's height
+inline constexpr float kWorldAtHead = 0.83f;      // its middle, of the person's height...
+inline constexpr float kWorldHighest = 2.2f;      // ... but beside a giant no higher than anybody looks
 inline constexpr float kWorldFull = 1.134f;       // seen whole up to 65 degrees off its face...
 inline constexpr float kWorldGone = 1.396f;       // ... and not at all from 80
 inline constexpr float kWorldBetter = 0.21f;      // the other side has to be 12 degrees better...

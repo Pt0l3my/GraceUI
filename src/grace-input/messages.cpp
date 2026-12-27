@@ -129,6 +129,7 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
   }
   if (hotkeys_ != nullptr && key != kNoKey) {
     if (!down) {
+      hotkeys_->released(key);  // a hotkey it held down is let go, whoever has the input by now (D521)
       hotkeys_->end_pass(key);  // a press a page key let through: its release ends it (D306)
     } else if (!repeat && !typed && holder.kind == Kind::menu && holder.phase == Phase::active) {
       // A page key while the menu holds input (D306): with its own page shown, the menu closes and the press is the
@@ -312,6 +313,7 @@ Holder MessageRules::focus_lost(std::int64_t now_ms) noexcept {
   hotkey_down_.clear_all();
   if (hotkeys_ != nullptr) {
     hotkeys_->let_go_all();
+    hotkeys_->released_all();
   }
   game_buttons_ = 0;
   captured_buttons_ = 0;
