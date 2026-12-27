@@ -11,13 +11,14 @@ Holder MessageRules::follow() noexcept {
     followed_ = holder.generation;
     holder_down_.clear_all();
     holder_buttons_ = 0;
-    holder_inert_ = game_down_ | captured_down_ | keyboard_->latest();
+    // A read of the game's that is older than a key's release shows it down still: released_ knows better.
+    holder_inert_ = game_down_ | captured_down_ | (keyboard_->latest() & ~released_);
     holder_inert_buttons_ = static_cast<std::uint8_t>(game_buttons_ | captured_buttons_ | mouse_->latest());
   } else if (const auto taken = static_cast<std::uint8_t>(wants & ~followed_wants_); taken != 0) {
     // The holder took a device back (set_wants, D374): what is down now and not its own press is the game's, and none
     // of it reaches the holder until released, as at a grant.
     if ((taken & want_keyboard) != 0) {
-      holder_inert_ = holder_inert_ | ((game_down_ | keyboard_->latest()) & ~holder_down_);
+      holder_inert_ = holder_inert_ | ((game_down_ | (keyboard_->latest() & ~released_)) & ~holder_down_);
     }
     if ((taken & want_mouse) != 0) {
       holder_inert_buttons_ = static_cast<std::uint8_t>(holder_inert_buttons_ |
@@ -90,6 +91,13 @@ Decision MessageRules::key(Key key, std::uint32_t vk, bool down, bool system, bo
                            std::uint8_t modifiers, bool typed) noexcept {
   const Holder holder = follow();
   Decision decision;
+  if (key != kNoKey) {
+    if (down) {
+      released_.clear(key);
+    } else {
+      released_.set(key);
+    }
+  }
   if (key == kEscape) {
     capture_->escape(Source::messages, down, now_ms);
   }
@@ -282,6 +290,7 @@ Holder MessageRules::focus_lost(std::int64_t now_ms) noexcept {
   captured_down_.clear_all();
   holder_down_.clear_all();
   holder_inert_.clear_all();
+  released_.clear_all();
   hotkey_down_.clear_all();
   if (hotkeys_ != nullptr) {
     hotkeys_->let_go_all();

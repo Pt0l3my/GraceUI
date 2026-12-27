@@ -116,6 +116,7 @@ class MessageRules {
   KeyBits captured_down_;  // pressed while a holder had input, not yet released: never the game's
   KeyBits holder_down_;    // pressed with the holder seeing it
   KeyBits holder_inert_;   // down when the holder took input, or the keyboard back: none of it its until released
+  KeyBits released_;         // whose newest message is their release
   std::uint8_t game_buttons_ = 0;
   std::uint8_t captured_buttons_ = 0;
   std::uint8_t holder_buttons_ = 0;

@@ -839,3 +839,26 @@ TEST_CASE("a page key that opens the menu types from its next press on, into the
   CHECK(typed.to_holder);
   CHECK(world.rules.character(kG).to_holder);
 }
+
+TEST_CASE("a key released before a grant types, though the game's last read still shows it down") {
+  // A quick tap: its release comes before the panel is granted input, and the mouse moves before the game reads the
+  // keyboard again. The older read must not make the key the opening press.
+  World world;
+  SUBCASE("the hotkey's own key") {
+    std::uint32_t id = 0;
+    REQUIRE(world.hotkeys.add(1, "talk", kG, 0, kF5, id) == Added::bound);
+    CHECK(world.press(kG, kVkG).hotkey == id);
+    CHECK_FALSE(world.game_reads(kG));
+    CHECK(world.release(kG, kVkG).route == Route::consume);
+  }
+  SUBCASE("a key of the game's") {
+    CHECK(world.press(kG, kVkG).route == Route::game);
+    CHECK(world.game_reads(kG));
+    CHECK(world.release(kG, kVkG).route == Route::game);
+  }
+  REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+  (void)world.rules.mouse_motion();
+  world.game_reads_none();
+  CHECK(world.press(kG, kVkG).to_holder);
+  CHECK(world.rules.character(kG).to_holder);
+}
