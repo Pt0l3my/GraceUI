@@ -7,6 +7,8 @@
 #include <set>
 #include <variant>
 
+#include "grace/view/fold.h"
+
 namespace grace::view {
 namespace {
 
@@ -66,16 +68,6 @@ std::vector<std::string> filter_values(const Json& row, std::string_view column)
   }
   if (std::string w = filter_words(row, column); !w.empty()) {
     out.push_back(std::move(w));
-  }
-  return out;
-}
-
-std::string fold(std::string_view text) {
-  std::string out(text);
-  for (char& c : out) {
-    if (c >= 'A' && c <= 'Z') {
-      c = static_cast<char>(c - 'A' + 'a');
-    }
   }
   return out;
 }

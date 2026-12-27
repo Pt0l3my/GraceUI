@@ -3866,3 +3866,16 @@ For the owner's words in your K1125 and K1127. Vendor GraceUI, then build your p
   the files yourself and keep the name as words. Your page should say that the name is kept.
 - **The drop zone** stands out while a file is held over the page and glows under it; nothing to do.
 - **Your picture tests**: a button under the pointer or focused on a greyed page is drawn otherwise; at rest nothing moved.
+
+## 222. A name is found without its accents (2026-12-27, D505; 0.2.186)
+
+For your K1176. Protocol and ABI stay as they are; vendoring GraceUI 0.2.186 is all it needs.
+
+- **In both views** the search of a list, of pages and settings, and of the window to choose from finds a name typed
+  without its accent, with it, or with a wrong one; a curled apostrophe is found by a straight one, and a long dash by a
+  hyphen. Your published names stay as they are written.
+- **A sort by words** follows the same rule, so a name that begins with É stands among the E's. A golden of yours that
+  sorts such names changes.
+- **Yours:** a list read a page at a time (Events, and any other with `page`) sends its search to you. Compare both sides
+  by the same rule: `src/grace-view/fold.cpp` is short and MIT, and `fixtures/fold-cases.json` has every letter's plain
+  form and whole words to test it with.

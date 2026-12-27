@@ -87,6 +87,7 @@ On the block:
   - A filter's or the search's column may be a member that no column draws, and may hold a list of strings: the filter
     offers each value once and keeps the rows that hold the chosen one, and the search looks at each (1.34, D409). So
     a record with three themes is found under all three.
+  - The search and a sort by words pay no heed to capitals or accents, so "eli" finds Éli (0.2.186, D505).
 - `page`: rows read a page at a time from a command of the space's, with Show more (1.14). See
   [The protocol](protocol.md#rows-a-page-at-a-time-114).
 

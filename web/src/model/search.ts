@@ -4,6 +4,7 @@
 // space published is indexed (invariants 1 and 2). A setting grace-view's search finds (label, synonym or key) is always
 // found here too, and in this order: one golden, search.txt, holds both (page_view.cpp's search, D388).
 import type { Setting, SpacePages } from "../protocol.ts";
+import { fold, plain } from "./fold.ts";
 import { categoryOf, pageById } from "./layout.ts";
 
 export interface SearchSpace {
@@ -29,11 +30,11 @@ export interface SearchResult {
 export const MAX_RESULTS = 20;
 
 function has(text: string | undefined, q: string): boolean {
-  return text !== undefined && text.toLowerCase().includes(q);
+  return text !== undefined && plain(text).includes(q);
 }
 
 export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS): SearchResult[] {
-  const q = query.trim().toLowerCase();
+  const q = plain(query.trim());
   if (q.length === 0) {
     return [];
   }
@@ -73,13 +74,13 @@ export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS
 
 /** grace-view's own hits for a query: settings whose label, synonyms or key hold it, sorted by label. */
 export function gameViewHits(settings: Setting[], query: string): string[] {
-  const q = query.toLowerCase();
+  const q = fold(query);
   if (q.length === 0) {
     return [];
   }
   return settings
-    .filter((s) => s.label.toLowerCase().includes(q) || s.key.includes(q) ||
-                   (s.synonyms ?? []).some((w) => w.toLowerCase().includes(q)))
+    .filter((s) => fold(s.label).includes(q) || s.key.includes(q) ||
+                   (s.synonyms ?? []).some((w) => fold(w).includes(q)))
     .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
     .map((s) => s.key);
 }

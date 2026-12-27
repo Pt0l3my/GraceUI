@@ -3,6 +3,7 @@
 #include "grace/view/page_view.h"
 
 #include "grace/icons.h"
+#include "grace/view/fold.h"
 #include "grace/view/member.h"
 #include "grace/view/transcript.h"
 #include "grace/view/typed.h"
@@ -35,16 +36,6 @@ bool picks(const Setting& s) {
 
 bool numeric(SettingType type) {
   return type == SettingType::integer || type == SettingType::number || type == SettingType::duration_s;
-}
-
-std::string lower(std::string_view text) {
-  std::string out(text);
-  for (char& c : out) {
-    if (c >= 'A' && c <= 'Z') {
-      c = static_cast<char>(c - 'A' + 'a');
-    }
-  }
-  return out;
 }
 
 // A tri-state's three values, its third auto or inherit (D163), and their labels.
@@ -2543,13 +2534,13 @@ std::vector<PageView::Pick> PageView::all_choices(bool& published) const {
 }
 
 std::vector<PageView::Pick> PageView::found_choices(const std::vector<Pick>& all) const {
-  const std::string query = lower(capture_.query);
+  const std::string query = fold(capture_.query);
   if (query.empty()) {
     return all;
   }
   std::vector<Pick> out;
   for (const Pick& pick : all) {
-    if (lower(pick.label + "\n" + pick.note).find(query) != std::string::npos) {
+    if (fold(pick.label + "\n" + pick.note).find(query) != std::string::npos) {
       out.push_back(pick);
     }
   }
@@ -5327,8 +5318,8 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
   if (first == std::string_view::npos) {
     return hits;
   }
-  const std::string q = lower(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
-  const auto has = [&](const std::string& text) { return lower(text).find(q) != std::string::npos; };
+  const std::string q = fold(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
+  const auto has = [&](const std::string& text) { return fold(text).find(q) != std::string::npos; };
   for (const protocol::Page& p : pages_->pages) {
     const int rank = has(p.name) ? 0 : has(p.description) ? 3 : -1;
     if (rank < 0 || !present(p.id)) {

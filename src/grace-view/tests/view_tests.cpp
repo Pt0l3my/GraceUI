@@ -816,7 +816,7 @@ TEST_CASE("what search finds and in which order, the golden the browser view's s
     PageView view = loaded(space, std::string_view(space) == "demo" ? "demo.overview" : "graceui.menu");
     view.set_increment("9.0");
     for (const char* query : {"light", "gap", "key", "shield", "port", "lantern.", "wick", "menu", "Size", "keepers", "log",
-                              "season", " the ", "glimmer", "zzz"}) {
+                              "season", " the ", "glimmer", "zzz", "K\xC3\x89Y", "gl\xC3\xAEmmer"}) {
       out += std::string(space) + " \"" + query + "\":";
       for (const auto& h : view.search(query)) {
         out += " " + std::to_string(h.rank) + ":" + (h.key.empty() ? "page:" + h.page : h.key);
