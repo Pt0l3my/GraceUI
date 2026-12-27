@@ -3018,6 +3018,8 @@ std::wstring example_path() { return folder_of_this_program() + L"hello-notice.d
 grace::protocol::Json own_topic(Game& game, const GraceUi& grace, const char* topic,
                                 const std::function<bool(const grace::protocol::Json&)>& until);
 
+constexpr DWORD kWarmUpMs = 3000;  // from the hooks to GraceUI's first frame, at the most (EST)
+
 void run_abi(const std::wstring& dll) {
   Game game(false);
   std::string why;
@@ -3053,16 +3055,20 @@ void run_abi(const std::wstring& dll) {
         example_as_named ? "yes" : "NO", started.init_threads_started, example_text.c_str());
 
   // The hooks are in, but the renderer warms up over the frames that follow (D116, D117): the notice is drawn once it is.
+  // Its atlas is baked on GraceUI's thread in a tenth of a second or so, whatever the game's pace, and this game waits
+  // for nothing between two frames: so the clock says how long is too long, not a count of frames.
   Frame frame;
   bool ok = false;
   int frames_until_seen = 0;
-  for (int i = 1; i <= 60 && !ok; ++i) {
+  const DWORD hooked = GetTickCount();
+  for (int i = 1; !ok && GetTickCount() - hooked <= kWarmUpMs; ++i) {
     frame = game.frame_and_read(kAbiColour, PresentWith::present);
     ok = notices_drawn(frame, kAbiColour, {GRACEUI_TONE_NORMAL}, false, why);
     frames_until_seen = i;
   }
-  check(ok, "example's notice", "on the game's frame, in frame %d after the hooks, with nothing else drawn: %s",
-        frames_until_seen, why.c_str());
+  check(ok, "example's notice",
+        "on the game's frame, in frame %d and %lu ms after the hooks (at most %lu), with nothing else drawn: %s",
+        frames_until_seen, GetTickCount() - hooked, kWarmUpMs, why.c_str());
 
   // 2. The table: ABI 1 only, the size this header gives it, and the one cap GraceUI 0.1 provides.
   const std::uint32_t version = grace.version();
@@ -19762,7 +19768,8 @@ void run_anti_cheat(const std::wstring& dll) {
   std::string why;
   bool only = false;
   int frames_until_seen = 0;
-  for (int i = 1; i <= 60 && !only; ++i) {
+  const DWORD began = GetTickCount();
+  for (int i = 1; !only && GetTickCount() - began <= kWarmUpMs; ++i) {  // by the clock, as in run_abi
     frame = game.frame_and_read(kAntiCheatColour, PresentWith::present);
     only = notices_drawn(frame, kAntiCheatColour, {GRACEUI_TONE_WARNING, GRACEUI_TONE_NORMAL, GRACEUI_TONE_DANGER},
                          false, why);
