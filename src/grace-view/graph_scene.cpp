@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -15,6 +16,9 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 constexpr float kHomeYaw = -0.32f;
 constexpr float kHomePitch = 0.3f;
+constexpr float kHomeFill = 0.84f;   // the share of the frame the things fill, the rest for their labels
+constexpr float kHomeMargin = 0.7f;  // round each thing, in the world's units: its body and its light
+constexpr float kHomeNearest = 12;   // so that one thing alone keeps its size, with its floor about it
 
 // One line of words of at most `max` characters (code points), or false: as the browser's words().
 bool one_line(const protocol::Json& v, std::size_t max, std::string& out) {
@@ -39,6 +43,48 @@ bool one_line(const protocol::Json& v, std::size_t max, std::string& out) {
 const protocol::Json* member(const protocol::Json& o, const char* name) {
   const auto at = o.find(name);
   return at == o.end() ? nullptr : &*at;
+}
+
+// A thing at a across, b up and c towards the eye is within the frame when |a − A| + margin ≤ tan × (E − c), the eye at A
+// across, B up and E out: so A and B are each the middle of the two sides' bounds, and E the least that parts them.
+GraphOrbit graph_holding(std::span<const m4::Vec3> points, float tan_x, float tan_y) noexcept {
+  const float sy = std::sin(kHomeYaw);
+  const float cy = std::cos(kHomeYaw);
+  const float sp = std::sin(kHomePitch);
+  const float cp = std::cos(kHomePitch);
+  const m4::Vec3 right{cy, 0, -sy};
+  const m4::Vec3 up{-sp * sy, cp, -sp * cy};
+  const m4::Vec3 out{cp * sy, sp, cp * cy};
+  const auto dot = [](const m4::Vec3& p, const m4::Vec3& q) { return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; };
+  struct Bounds {
+    float lo = std::numeric_limits<float>::infinity();
+    float hi = -std::numeric_limits<float>::infinity();
+    void hold(float from, float to) noexcept {
+      lo = std::min(lo, from);
+      hi = std::max(hi, to);
+    }
+    [[nodiscard]] float middle() const noexcept { return (lo + hi) / 2; }
+  };
+  Bounds x;
+  Bounds y;
+  Bounds z;
+  for (const m4::Vec3& p : points) {
+    const float a = dot(p, right);
+    const float b = dot(p, up);
+    const float c = dot(p, out);
+    x.hold(a - tan_x * c, a + tan_x * c);
+    y.hold(b - tan_y * c, b + tan_y * c);
+    z.hold(c, c);
+  }
+  const float eye = std::max((x.hi - x.lo + 2 * kHomeMargin) / (2 * tan_x), (y.hi - y.lo + 2 * kHomeMargin) / (2 * tan_y));
+  const float a = x.middle();
+  const float b = y.middle();
+  const float c = z.middle();
+  GraphOrbit o{{}, std::max(eye - c, kHomeNearest), kHomeYaw, kHomePitch};
+  for (std::size_t k = 0; k < 3; ++k) {
+    o.target[k] = a * right[k] + b * up[k] + c * out[k];
+  }
+  return o;
 }
 
 }  // namespace
@@ -219,11 +265,14 @@ GraphBody read_graph_body(const protocol::GraphInfo& info, const protocol::Json&
   return out;
 }
 
-GraphOrbit graph_home(GraphExtent extent, float aspect) noexcept {
+GraphOrbit graph_home(GraphExtent extent, float aspect, std::span<const m4::Vec3> points) noexcept {
   const float half_x = extent.length / 2 + extent.radius * 0.6f + 0.8f;
   const float half_y = extent.radius + 1.2f;
   const float tan_y = std::tan(kGraphFovY / 2);
   const float tan_x = tan_y * std::max(aspect, 0.2f);
+  if (!points.empty()) {
+    return graph_holding(points, tan_x * kHomeFill, tan_y * kHomeFill);
+  }
   const float distance = std::max({half_x / tan_x, half_y / tan_y, 5.0f}) + extent.radius * 0.6f;
   // A little below the axis, so that the floor beneath it shows too.
   return GraphOrbit{{0, -extent.radius * 0.3f, 0}, distance, kHomeYaw, kHomePitch};

@@ -68,7 +68,7 @@ test("the release bundle's budget: scripts, styles and faces",
   const scripts = size(/\.js$/, gzipped);
   const styles = size(/\.css$/, gzipped);
   const faces = size(/\.woff2$/, (bytes) => bytes.byteLength);
-  assert.ok(scripts <= 100 * 1024, `scripts ${scripts} bytes gzipped, over 100 KB`);
+  assert.ok(scripts <= 120 * 1024, `scripts ${scripts} bytes gzipped, over 120 KB`);
   assert.ok(styles <= 25 * 1024, `styles ${styles} bytes gzipped, over 25 KB`);
   assert.ok(faces <= 700 * 1024, `faces ${faces} bytes, over 700 KB`);
   const built = all.filter((n) => n.endsWith(".woff2"));

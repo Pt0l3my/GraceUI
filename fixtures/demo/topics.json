@@ -126,6 +126,16 @@
       }
     ]
   },
+  "lantern.finds": {
+    "rows": [
+      {"id": "lamp.harbour-mouth", "label": "Harbour mouth", "note": "Lamps", "page": "demo.lamps", "row": "harbour-mouth", "also": ["The north light"]},
+      {"id": "lamp.fish-steps", "label": "Fish steps", "note": "Lamps", "page": "demo.lamps", "row": "fish-steps"},
+      {"id": "lamp.old-crane", "label": "Old crane", "note": "Lamps", "page": "demo.lamps", "row": "old-crane"},
+      {"id": "folk.ivo", "label": "Ivo Farrow", "page": "demo.folk", "row": "ivo"},
+      {"id": "folk.mabel", "label": "Mabel Croft", "page": "demo.folk", "row": "mabel", "also": ["Mother Croft", "Mabél"]},
+      {"id": "folk.wren", "label": "Wren Tolley", "page": "demo.folk", "row": "wren", "also": ["The toll keeper"]}
+    ]
+  },
   "lantern.glasses": {
     "choices": [
       { "value": "green", "label": "Green", "note": "for the harbour mouth" },
@@ -1117,6 +1127,12 @@
       ]
     }
   },
+  "lantern.recalled/ivo": {"columns": [{"id": "text", "label": "Memory"}, {"id": "kind", "label": "Kind", "tag": true}, {"id": "when", "label": "When"}], "rows": [{"id": "ivo-3", "text": "The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.", "kind": "Event", "when": "Last autumn"}, {"id": "ivo-2", "text": "Orla leaves the west shutter a hand open when the fog is in.", "kind": "Habit", "when": "This winter"}, {"id": "ivo-1", "text": "She keeps salt and rope for anyone who comes in late.", "kind": "Kindness", "when": "This winter"}]},
+  "lantern.recalled/mabel": {"columns": [{"id": "text", "label": "Memory"}, {"id": "kind", "label": "Kind", "tag": true}, {"id": "when", "label": "When"}], "rows": [{"id": "mabel-1", "text": "The bell woke her twice in one night, and nobody came ashore.", "kind": "Grievance", "when": "This winter"}]},
+  "lantern.recall/ivo-3": {"title": "The dark hour", "blocks": [{"paragraph": "The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry."}, {"list": ["Kept since: 3 h 20 min of play", "Stays: for good", "From: what was said on the ferry steps"]}]},
+  "lantern.recall/ivo-2": {"title": "The west shutter", "blocks": [{"paragraph": "Orla leaves the west shutter a hand open when the fog is in."}, {"list": ["Kept since: 4 h 05 min of play", "Stays: until the thaw"]}]},
+  "lantern.recall/ivo-1": {"title": "Salt and rope", "blocks": [{"paragraph": "She keeps salt and rope for anyone who comes in late."}, {"list": ["Kept since: 4 h 41 min of play", "Stays: for good"]}]},
+  "lantern.recall/mabel-1": {"title": "The bell", "blocks": [{"paragraph": "The bell woke her twice in one night, and nobody came ashore."}, {"list": ["Kept since: 4 h 12 min of play", "Stays: until she sleeps well"]}]},
   "lantern.lighting/l60": {
     "items": [
       {

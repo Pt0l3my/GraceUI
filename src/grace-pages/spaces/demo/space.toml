@@ -15,7 +15,7 @@ settings_schema = 1
 commands = ["settings.set", "settings.reset", "lantern.trim", "lantern.glass", "lantern.clear_log", "keepers.dismiss",
             "keepers.ward", "keepers.hire", "keepers.dismiss_all", "oil.order", "note.check", "note.save", "note.reset", "note.restore",
             "note.draft", "keepers.import", "report.part", "report.save", "bell.hush", "lightings.page", "setup.step",
-            "setup.restart", "isle.seen", "keepers.roster"]
+            "setup.restart", "isle.seen", "keepers.roster", "recall.edit", "recall.forget"]
 slow_commands = ["oil.order", "note.draft", "keepers.roster"]  # the harbour store's oil, a drafted note, a file made: within 90 s (D216)
 file_commands = ["keepers.import"]  # a roster file, by the upload route from this PC alone (D226)
 download_commands = ["keepers.roster"]  # the roster as a file, saved by the browser on this PC alone (D464)
@@ -26,6 +26,8 @@ quick = [{ key = "lantern.enabled" }, { key = "lantern.colour" },
          { id = "hush", label = "Hush the bell for this session", command = "bell.hush", state = { topic = "lantern.status", field = "hushed" }, home = "demo.overview" }]
 # The scope its scoped pages follow (D254): the season in view, chosen in the top bar; an earlier one is read only.
 scope = { label = "Season", topic = "lantern.seasons" }
+# What the search at the top finds beside the pages and the settings (D508): the lamps and the folk, each on its page.
+finds = { topic = "lantern.finds", hint = "Search pages, settings and people" }
 
 [[topic]]
 id = "settings"
@@ -60,6 +62,10 @@ shape = "state"
 id = "lantern.lamp"
 shape = "state"
 family = true
+
+[[topic]]
+id = "lantern.finds"  # the lamps and the folk, for the search alone (D508)
+shape = "state"
 
 [[topic]]
 id = "lantern.glasses"  # the glasses a lamp's Change the glass offers (D502)
@@ -124,6 +130,17 @@ id = "lantern.met"  # how one of the folk was in a season: a member per season a
 shape = "state"
 family = true
 of = "both"
+
+[[topic]]
+id = "lantern.recalled"  # what one of the folk remembers, a row each, whatever the season (D511)
+shape = "state"
+family = true
+of = "row"
+
+[[topic]]
+id = "lantern.recall"  # one memory whole, a member per row of the What they remember table (D400, D511)
+shape = "state"
+family = true
 
 [[topic]]
 id = "lantern.lighting"  # one lighting, a member per row of the Lightings list (D254)
@@ -501,6 +518,45 @@ home = "demo.watch"
 effect = "next_moment"
 availability = "live"
 
+[[setting]]
+key = "dial.shown"
+type = "bool"
+default = true
+label = "Show the hour dial"
+help = "The dial at the top of the screen, which turns with the hours of the watch."
+synonyms = ["clock", "hide"]
+home = "demo.watch"
+effect = "now"
+availability = "live"
+
+[[setting]]
+key = "dial.x"  # these two moved on the screen by the action on their section (1.42, D506)
+type = "integer"
+default = 0
+min = -960
+max = 960
+step = 1
+label = "Hour dial, across"
+help = "How far to the right of its usual place the dial stands; to the left, below 0."
+synonyms = ["position", "move", "x"]
+home = "demo.watch"
+effect = "now"
+availability = "requires:dial.shown"
+
+[[setting]]
+key = "dial.y"
+type = "integer"
+default = 0
+min = -100
+max = 980
+step = 1
+label = "Hour dial, down"
+help = "How far below its usual place the dial stands; above, below 0."
+synonyms = ["position", "move", "y"]
+home = "demo.watch"
+effect = "now"
+availability = "requires:dial.shown"
+
 # ---- Pages.
 
 [[page]]
@@ -684,6 +740,12 @@ title = "Bells"
 blocks = [{ kind = "settings", keys = ["lantern.hour_bell", "lantern.hour_gap_s", "lantern.fog_bell", "lantern.fog_gap_s", "lantern.wakes_watch"] }]
 
 [[page.sections]]
+id = "dial"
+title = "The hour dial"
+blocks = [{ kind = "settings", keys = ["dial.shown", "dial.x", "dial.y"] }]
+actions = [{ id = "move_dial", label = "Move it on the screen", command = "settings.set", tone = "secondary", place = { x = "dial.x", y = "dial.y", shown_with = "dial.shown" } }]
+
+[[page.sections]]
 id = "roster"
 title = "On the wall"
 blocks = [{ kind = "component", component = "table", topic = "lantern.watch", props = { field = "roster", empty = "Nobody stands the watch." } }]
@@ -747,7 +809,7 @@ increment = "0.2"
 scoped = true  # the season in view (D254): its graph is that season's member of lantern.year (D365)
 related = ["demo.map", "demo.keepers"]
 help.purpose = "Look over the keepers' year: its people, places, stories and events, linked as they came."
-help.steps = ["Drag the graph to turn it, with the right button held to move it, and zoom with the wheel.", "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.", "Show or hide a kind in the legend, or narrow the play time with the range.", "Choose a place with a lamp to see the lamp below the graph."]
+help.steps = ["Drag the graph to turn it, with the mouse wheel held to move it any way, and roll the wheel to zoom.", "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.", "Show or hide a kind in the legend, or narrow the play time with the range.", "Choose a place with a lamp to see the lamp below the graph."]
 sections = [{ id = "year", title = "The year", blocks = [{ kind = "component", component = "graph", topic = "lantern.year", props = { graph = "year" } }] }, { id = "lamp", title = "The lamp chosen", blocks = [{ kind = "component", component = "key_value_list", topic = "lantern.lamp", props = { field = "facts" } }] }]
 
 [[page]]
@@ -782,7 +844,7 @@ increment = "0.2"
 scoped = true  # the season in view (D254): who was met in it, and how they were
 related = ["demo.keepers", "demo.year"]
 help.purpose = "Read about the people the keepers met, and keep your own notes on them."
-help.steps = ["Choose a season in the top bar; a past one is read only.", "Choose someone in the list, and read how they were that season and what was said.", "Write your notes on them on the Your notes tab: they are the same in every season."]
+help.steps = ["Choose a season in the top bar; a past one is read only.", "Choose someone in the list, and read how they were that season and what was said.", "On the What they remember tab, press a memory to read it whole, or change or delete it with its buttons.", "Write your notes on them on the Your notes tab: they are the same in every season."]
 master = { topic = "lantern.folk", key = "id", detail = "lantern.met", label = "Folk", empty = "Nobody was met this season.", none = "Choose someone to read about them.", unscoped = "lantern.folk_all" }
 
 [[page.tabs]]
@@ -796,6 +858,12 @@ id = "said"
 name = "What was said"
 sections = [{ id = "said", title = "What was said", blocks = [{ kind = "component", component = "transcript", topic = "lantern.met", props = { field = "talk" } }] }]
 shown_with = { topic = "lantern.met", field = "talk" }
+
+[[page.tabs]]
+id = "recalled"
+name = "What they remember"
+sections = [{ id = "recalled", title = "What they remember", blocks = [{ kind = "component", component = "table", topic = "lantern.recalled", props = { empty = "They remember nothing of the lamp yet." }, row_actions = [{ id = "change", label = "Edit", command = "recall.edit", key = "id", tone = "secondary", words = { member = "text", label = "What they remember", max = 400, prose = true } }, { id = "forget", label = "Delete", command = "recall.forget", key = "id", tone = "destructive", confirm = "They forget it for good." }], row_detail = { family = "lantern.recall", key = "id" } }] }]
+shown_with = { topic = "lantern.recalled" }
 
 [[page.tabs]]
 id = "notes"

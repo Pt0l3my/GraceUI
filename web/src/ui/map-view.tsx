@@ -13,6 +13,8 @@ import { drawOverlay, hit, nearest, overlayColours, place, stepFrom, type GlowLe
 import type { Placed, ShownLayer } from "../map/overlay.ts";
 import { Relief, coloursFromCss } from "../map/relief.ts";
 import { TileLoader, heightGrid, levelGrid, type Fetcher, type MapDescription, type TileKey } from "../map/tiles.ts";
+import { drawnZoom, pointIn } from "./own-pixels.ts";
+import { noAutoscroll } from "./press.ts";
 
 const FLARE_MS = 1200;  // the one flare of new things, when the map first shows them (D310)
 
@@ -199,7 +201,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
     }, fetcher);
     loaderRef.current = loader;
     const fit = (): void => {
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const ratio = Math.min(2, (window.devicePixelRatio || 1) * drawnZoom(canvas));  // sharp where the page is zoomed
       const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
       canvas.width = width;
@@ -372,23 +374,21 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
     if (next !== null) move(next, true);
   };
 
-  // The pointer: a drag moves the land with it; with the right button or Shift held it turns and tilts; the wheel zooms.
+  // The pointer: a drag moves the land with it, the wheel held as well (D509); with the right button or Shift held it
+  // turns and tilts; the wheel zooms.
   const drag = useRef<{ id: number; x: number; y: number; turn: boolean; moved: number } | null>(null);
+  const own = (e: PointerEvent): { x: number; y: number } => pointIn(e.currentTarget as HTMLCanvasElement, e);
   const onPointerDown = (e: PointerEvent): void => {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button > 2) return;
     (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, turn: e.button === 2 || e.shiftKey, moved: 0 };
-  };
-  const pointIn = (e: PointerEvent): { x: number; y: number } => {
-    const r = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    drag.current = { id: e.pointerId, ...own(e), turn: e.button === 2 || e.shiftKey, moved: 0 };
   };
   const onPointerMove = (e: PointerEvent): void => {
     const d = drag.current;
     const o = orbitRef.current;
+    const p = own(e);
     if (d === null) {
       // No button held: the item under the pointer is lit and its tooltip shown (proposal 0018 §3).
-      const p = pointIn(e);
       const i = hit(placedRef.current, drawnRef.current, p.x, p.y);
       if (i !== hover) {
         setHover(i);
@@ -398,10 +398,10 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
       return;
     }
     if (d.id !== e.pointerId || o === null) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    d.x = e.clientX;
-    d.y = e.clientY;
+    const dx = p.x - d.x;
+    const dy = p.y - d.y;
+    d.x = p.x;
+    d.y = p.y;
     d.moved += Math.abs(dx) + Math.abs(dy);
     if (d.turn) {
       move({ ...o, yaw: o.yaw - dx * 0.006, pitch: o.pitch + dy * 0.006 }, false);
@@ -417,9 +417,9 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
     const d = drag.current;
     if (d?.id === e.pointerId) {
       drag.current = null;
-      if (d.moved < 4 && !d.turn && e.type === "pointerup") {
+      if (d.moved < 4 && !d.turn && e.type === "pointerup" && e.button === 0) {
         // A click, not a drag: the item under it is chosen, its detail shown beside the map.
-        const p = pointIn(e);
+        const p = own(e);
         const i = hit(placedRef.current, drawnRef.current, p.x, p.y);
         if (i >= 0) {
           setFocus(i);
@@ -473,7 +473,7 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
                 onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
                 onPointerLeave={() => { if (drag.current === null) { setHover(-1); if (focus < 0) setTip(null); } }}
                 onBlur={() => { setFocus(-1); setTip(null); }}
-                onContextMenu={(e) => e.preventDefault()} />
+                onContextMenu={(e) => e.preventDefault()} onMouseDown={noAutoscroll} />
         <canvas ref={overlayRef} class="map__overlay" aria-hidden="true" />
         {tip !== null && <p ref={tipRef} class="map__tip" role="tooltip">{tip.text}</p>}
       </div>
@@ -488,8 +488,9 @@ export function MapView({ space, map, name, rev, styled = false, fetcher, layers
         <span class="map__status" role="status">{status}</span>
       </div>
       <p id={helpId} class="map__help">
-        Drag to move the land; drag with the right button or Shift held to turn and tilt it; the wheel zooms. On the
-        focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up and Page Down tilt, Home shows it whole.
+        Drag to move the land, with the left button or the mouse wheel held; drag with the right button or Shift held to
+        turn and tilt it; the wheel zooms. On the focused map: the arrow keys move, + and − zoom, Q and E turn, Page Up
+        and Page Down tilt, Home shows it whole.
         {layers.length > 0 && " Point at a mark to read it, or click it to see more; on the keys, F goes to the one " +
           "nearest the middle, the arrows to the next, Enter shows more and Escape goes back to moving the map."}
       </p>

@@ -1393,10 +1393,7 @@ GraceUiStatus publish(GraceUiConsumer consumer, std::string_view frame) noexcept
   try {
     std::string why;
     const grace::spaces::Status published = spaces::registry().publish(consumer, frame, why);
-    if (published != grace::spaces::Status::ok && published != grace::spaces::Status::not_yet) {
-      refused("publish", "a frame that is not a state or rows of the mod's own space, of a topic it declares");
-    }
-    return status_of(published);
+    return status_of(published);  // a refused one is logged by the registry, with why (D512)
   } catch (...) {
     fault("publish");
     return GRACEUI_FAULT;
@@ -1411,9 +1408,6 @@ GraceUiStatus answer(GraceUiConsumer consumer, std::uint64_t reply, std::string_
   try {
     std::string why;
     const grace::spaces::Status answered = spaces::registry().answer(consumer, reply, frame, why);
-    if (answered != grace::spaces::Status::ok) {
-      refused("answer", "not a result frame, or a reply that waits for no answer");
-    }
     return status_of(answered);
   } catch (...) {
     fault("answer");
@@ -1431,10 +1425,6 @@ GraceUiStatus answer_file(GraceUiConsumer consumer, std::uint64_t reply, std::st
     std::string why;
     const grace::spaces::GivenFile file{name, bytes};
     const grace::spaces::Status answered = spaces::registry().answer(consumer, reply, frame, why, &file);
-    if (answered != grace::spaces::Status::ok) {
-      refused("answer_file", "not an ok result, a reply that waits for no file, or a file's name or length not as "
-                             "graceui.h says");
-    }
     return status_of(answered);
   } catch (...) {
     fault("answer_file");

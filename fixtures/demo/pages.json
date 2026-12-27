@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 41,
+  "minor": 44,
   "categories": [
     {
       "id": "lanterns",
@@ -614,6 +614,33 @@
           ]
         },
         {
+          "id": "dial",
+          "title": "The hour dial",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "dial.shown",
+                "dial.x",
+                "dial.y"
+              ]
+            }
+          ],
+          "actions": [
+            {
+              "id": "move_dial",
+              "label": "Move it on the screen",
+              "command": "settings.set",
+              "tone": "secondary",
+              "place": {
+                "x": "dial.x",
+                "y": "dial.y",
+                "shown_with": "dial.shown"
+              }
+            }
+          ]
+        },
+        {
           "id": "roster",
           "title": "On the wall",
           "blocks": [
@@ -875,7 +902,7 @@
       "help": {
         "purpose": "Look over the keepers' year: its people, places, stories and events, linked as they came.",
         "steps": [
-          "Drag the graph to turn it, with the right button held to move it, and zoom with the wheel.",
+          "Drag the graph to turn it, with the mouse wheel held to move it any way, and roll the wheel to zoom.",
           "On the focused graph, the arrow keys walk it in time and along a thing's links; Enter opens it.",
           "Show or hide a kind in the legend, or narrow the play time with the range.",
           "Choose a place with a lamp to see the lamp below the graph."
@@ -1020,6 +1047,7 @@
         "steps": [
           "Choose a season in the top bar; a past one is read only.",
           "Choose someone in the list, and read how they were that season and what was said.",
+          "On the What they remember tab, press a memory to read it whole, or change or delete it with its buttons.",
           "Write your notes on them on the Your notes tab: they are the same in every season."
         ]
       },
@@ -1074,6 +1102,56 @@
           "shown_with": {
             "topic": "lantern.met",
             "field": "talk"
+          }
+        },
+        {
+          "id": "recalled",
+          "name": "What they remember",
+          "sections": [
+            {
+              "id": "recalled",
+              "title": "What they remember",
+              "blocks": [
+                {
+                  "kind": "component",
+                  "component": "table",
+                  "topic": "lantern.recalled",
+                  "props": {
+                    "empty": "They remember nothing of the lamp yet."
+                  },
+                  "row_actions": [
+                    {
+                      "id": "change",
+                      "label": "Edit",
+                      "command": "recall.edit",
+                      "key": "id",
+                      "tone": "secondary",
+                      "words": {
+                        "member": "text",
+                        "label": "What they remember",
+                        "max": 400,
+                        "prose": true
+                      }
+                    },
+                    {
+                      "id": "forget",
+                      "label": "Delete",
+                      "command": "recall.forget",
+                      "key": "id",
+                      "tone": "destructive",
+                      "confirm": "They forget it for good."
+                    }
+                  ],
+                  "row_detail": {
+                    "family": "lantern.recall",
+                    "key": "id"
+                  }
+                }
+              ]
+            }
+          ],
+          "shown_with": {
+            "topic": "lantern.recalled"
           }
         },
         {
@@ -1384,6 +1462,10 @@
       "family": true
     },
     {
+      "id": "lantern.finds",
+      "shape": "state"
+    },
+    {
       "id": "lantern.glasses",
       "shape": "state"
     },
@@ -1446,6 +1528,17 @@
       "shape": "state",
       "family": true,
       "of": "both"
+    },
+    {
+      "id": "lantern.recalled",
+      "shape": "state",
+      "family": true,
+      "of": "row"
+    },
+    {
+      "id": "lantern.recall",
+      "shape": "state",
+      "family": true
     },
     {
       "id": "lantern.lighting",
@@ -1531,7 +1624,9 @@
     "setup.step",
     "setup.restart",
     "isle.seen",
-    "keepers.roster"
+    "keepers.roster",
+    "recall.edit",
+    "recall.forget"
   ],
   "slow_commands": [
     "oil.order",
@@ -1700,5 +1795,9 @@
       "detail_family": "lantern.lamp",
       "family": "lantern.year_part"
     }
-  ]
+  ],
+  "finds": {
+    "topic": "lantern.finds",
+    "hint": "Search pages, settings and people"
+  }
 }

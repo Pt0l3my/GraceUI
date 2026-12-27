@@ -47,7 +47,7 @@ text    ink.mute       45, 624   45x17   glyphs 8 "Handbook"
 text    ink.mute       45, 651   45x17   glyphs 7 "The isle"
 text    ink.mute       45, 678   45x17   glyphs 7 "The year"
 fill    ground.well   227,   7  233x24   r2
-text    ink.faint     235,  11  141x17   glyphs 22 "Search pages and settings"
+text    ink.faint     235,  11  186x17   glyphs 29 "Search pages, settings and people"
 text    ink.faint    1202,  10   51x17   glyphs 7 "F5  Close"
 fill    ground.well  1084,   7   99x24   r2
 text    ink.body     1094,  11   79x17   glyphs 13 "Quick switches"
@@ -140,4 +140,4 @@ stroke  edge          381, 696   28x18   r2 w1
 text    ink.body      386, 697   18x17   glyphs 3 "Esc"
 text    ink.faint     414, 697   22x17   glyphs 4 "Back"
 stroke  gold.hi       232, 226  340x51   r3 w2 clip1
-# 141 items, 4316 vertices, 12162 indices, 4 commands; check_draw_list: passes
+# 141 items, 4344 vertices, 12204 indices, 4 commands; check_draw_list: passes

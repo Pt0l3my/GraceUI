@@ -141,6 +141,8 @@ def documents(path, schema):
         space_pages["maps"] = source["map"]  # D296: each [[map]] of the space's
     if "graph" in source:
         space_pages["graphs"] = source["graph"]  # D361: each [[graph]] of the space's
+    if "finds" in space:
+        space_pages["finds"] = space["finds"]  # D508
     settings = []
     for entry in source.get("setting", []):
         unknown = set(entry) - set(SETTING_FIELDS)
@@ -493,6 +495,11 @@ def lint(space_pages, description, fixtures, known_spaces):
         if not 1 <= len(scope.get("label", "")) <= 32:
             failures.append(f"{space}: its scope's label is 1 to 32 characters")
 
+    # What the search finds of the space's own (1.43, D508): a state topic no page draws, and the empty search's words.
+    finds = space_pages.get("finds")
+    if finds is not None:
+        lint_finds(space, finds, space_pages, topics, families, fixtures, failures)
+
     def page_source(src, where):
         # Rows read a page at a time (D254): a command of the space's own that answers within 10 s, and a state topic
         # of the space's own whose change means new rows.
@@ -689,6 +696,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                     failures.append(f"{swhere}: destructive action {action['id']} has no confirmation")
                 lint_confirm_after(f"{swhere}: action {action['id']}", action, failures)
                 lint_choice(f"{swhere}: action {action['id']}", action, topics, families, master, failures)
+                lint_place(f"{swhere}: action {action['id']}", action, settings, pid, failures)
         for action in p.get("actions", []):
             lint_opens(f"{where}: action {action['id']}", action, pid, pages, failures)
             if action["command"] not in commands:
@@ -697,6 +705,7 @@ def lint(space_pages, description, fixtures, known_spaces):
                 failures.append(f"{where}: destructive action {action['id']} has no confirmation")
             lint_confirm_after(f"{where}: action {action['id']}", action, failures)
             lint_choice(f"{where}: action {action['id']}", action, topics, families, p.get("master"), failures)
+            lint_place(f"{where}: action {action['id']}", action, settings, pid, failures)
             state = action.get("state")
             if state is not None:
                 # A header switch (D256): a session switch's form, as a quick switch's (D252), drawn in the header.
@@ -1624,6 +1633,18 @@ def lint_choice(where, action, topics, families, master, failures, row=False):
         if action["tone"] == "destructive" or any(k in action for k in ("confirm", "capture", "state", "opens")):
             failures.append(f"{where}: with choices_from it asks nothing else: not destructive, and no confirm, capture, "
                             "state or opens (D502)")
+    words = action.get("words")
+    if words is not None:
+        # The player changes one of the row's texts first (1.44, D511), in a window with one field whose OK is its second
+        # press.
+        if action["tone"] == "destructive" or action.get("key") == "value" or \
+                any(k in action for k in ("confirm", "capture", "choices_from")):
+            failures.append(f"{where}: with words it asks nothing else: not destructive, and no confirm, capture or "
+                            "choices_from, and its key is not value (D511)")
+        if not 1 <= words["max"] <= 1000:
+            failures.append(f"{where}: its words take 1 to 1000 bytes (D511)")
+        if not words["label"]:
+            failures.append(f"{where}: its words' field has a label (D511)")
     chosen = action.get("chosen")
     if chosen is not None:
         if source is None:
@@ -1638,6 +1659,71 @@ def lint_choice(where, action, topics, families, master, failures, row=False):
         failures.append(f"{where}: its key is neither value nor confirm, which GraceUI sends itself (D502)")
     if not row and key is not None and (master is None or "state" in action):
         failures.append(f"{where}: its key names the chosen row, on a page with a master list, and never a switch's (D503)")
+
+
+def lint_finds(space, finds, space_pages, topics, families, fixtures, failures):
+    """What the search over every page finds of the space's own (1.43, D508): its topic is a state topic of the space's own,
+    neither a family, private nor on this PC alone (every view may watch it, and GraceUI searches it), that no page draws;
+    its rows as the fixtures give them are things, each once, on a page of the space's and, where they name a row, on one
+    with a list to choose it in."""
+    tid = finds["topic"]
+    if tid not in topics or topics[tid]["shape"] != "state" or tid in families or tid in ("settings", SPACE_STATE) or \
+            topics[tid].get("private") or topics[tid].get("pc_only"):
+        failures.append(f"{space}: what its search finds is on a state topic of its own, not a family, nor private, nor on "
+                        "this PC alone (D508)")
+    if any(tid in topics_named(p) for p in space_pages["pages"]):
+        failures.append(f"{space}: {tid} is what its search finds, and no page draws it (D508)")
+    if not 1 <= len(finds["hint"]) <= 48:
+        failures.append(f"{space}: the empty search's words are 1 to 48 characters (D508)")
+    if fixtures is None or tid not in fixtures:
+        return
+    body = fixtures[tid]
+    rows = body.get("rows") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or len(rows) > 1000 or any(not isinstance(r, dict) for r in rows):
+        failures.append(f"{space}: fixture {tid}: what the search finds is a list of at most 1000 rows (D508)")
+        return
+    pages = {p["id"]: p for p in space_pages["pages"]}
+    ids = [r.get("id") for r in rows]
+    if len(set(ids)) != len(ids):
+        failures.append(f"{space}: fixture {tid}: each thing has an id of its own (D508)")
+    for r in rows:
+        where = f"{space}: fixture {tid}: {r.get('id')}"
+        words = [r.get(k, "") for k in ("id", "label", "note", "page", "row")]
+        if any(not isinstance(w, str) for w in words) or not r.get("id") or not r.get("label") or \
+                len(r["label"].encode("utf-8")) > 200 or len(r.get("note", "").encode("utf-8")) > 200:
+            failures.append(f"{where}: a thing has an id and a label, and perhaps a note, in words of at most 200 bytes (D508)")
+        elif r.get("page") not in pages or (r.get("row") and "master" not in pages[r["page"]]):
+            failures.append(f"{where}: a thing is on a page of the space's, with a list if it names a row (D508)")
+        also = r.get("also", [])
+        if not isinstance(also, list) or len(also) > 16 or any(not isinstance(w, str) or not w for w in also):
+            failures.append(f"{where}: a thing's other words are at most 16, none empty (D508)")
+        if set(r) - {"id", "label", "note", "also", "page", "row"}:
+            failures.append(f"{where}: a thing has no other member (D508)")
+
+
+def lint_place(where, action, settings, pid, failures):
+    """An action that moves two numbers of the space's settings on the screen (1.42, D506): each a number between a min
+    and a max, homed on the action's own page, so that both can be read and typed there too, and taking effect at once, so
+    that the player sees what they move. Its command is settings.set, and it does nothing else."""
+    place = action.get("place")
+    if place is None:
+        return
+    if action["command"] != "settings.set" or action["tone"] == "destructive" or \
+            any(k in action for k in ("state", "confirm", "opens", "choices_from", "chosen", "key")):
+        failures.append(f"{where}: with place its command is settings.set, and it is no switch, not destructive, and has "
+                        "no confirm, opens, choices_from, chosen or key (D506)")
+    if place["x"] == place["y"]:
+        failures.append(f"{where}: its place names two settings, X and Y (D506)")
+    for axis in ("x", "y"):
+        s = settings.get(place[axis])
+        if s is None or s["type"] not in ("integer", "number") or "min" not in s or "max" not in s or \
+                not s["min"] < s["max"]:
+            failures.append(f"{where}: its place's {axis} is a number of the space's settings, with a min and a max (D506)")
+        elif s["home"] != pid or s["effect"] != "now":
+            failures.append(f"{where}: its place's {axis}, {place[axis]}, is homed on this page and takes effect now (D506)")
+    shown = place.get("shown_with")
+    if shown is not None and settings.get(shown, {}).get("type") != "bool":
+        failures.append(f"{where}: its place's shown_with is a switch of the space's settings (D506)")
 
 
 def lint_choices_body(space, topic, body, failures):

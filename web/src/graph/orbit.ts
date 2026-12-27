@@ -21,15 +21,52 @@ export interface GraphExtent {
   radius: number;  // the outermost kind's radius
 }
 
-/** The view that shows the whole graph: a little from the side and above, so that its depth reads. */
-export function graphHome(extent: GraphExtent, aspect: number): GraphOrbit {
+const HOME_FILL = 0.84;    // the share of the frame the things fill, the rest for their labels
+const HOME_MARGIN = 0.7;   // round each thing, in the world's units: its body and its light
+const HOME_NEAREST = 12;   // so that one thing alone keeps its size, with its floor about it
+
+/**
+ * The view that shows the whole graph: a little from the side and above, so that its depth reads. With the places of
+ * the things it shows, it is the nearest that holds them all, their middle in the frame's (D509): a graph of a few
+ * things, all to one side of the axis, would stand at the frame's edge otherwise. Without any, the extent's own. As
+ * grace-view's graph_home.
+ */
+export function graphHome(extent: GraphExtent, aspect: number, points: readonly Vec3[] = []): GraphOrbit {
   const halfX = extent.length / 2 + extent.radius * 0.6 + 0.8;
   const halfY = extent.radius + 1.2;
   const tanY = Math.tan(GRAPH_FOV_Y / 2);
   const tanX = tanY * Math.max(aspect, 0.2);
+  if (points.length > 0) return holding(points, tanX * HOME_FILL, tanY * HOME_FILL);
   const distance = Math.max(halfX / tanX, halfY / tanY, 5) + extent.radius * 0.6;
   // A little below the axis, so that the floor beneath it shows too.
   return { target: [0, -extent.radius * 0.3, 0], distance, yaw: HOME_YAW, pitch: HOME_PITCH };
+}
+
+// A thing at a across, b up and c towards the eye is within the frame when |a − A| + margin ≤ tan × (E − c), the eye at A
+// across, B up and E out: so A and B are each the middle of the two sides' bounds, and E the least that parts them.
+function holding(points: readonly Vec3[], tanX: number, tanY: number): GraphOrbit {
+  const [sy, cy, sp, cp] = [Math.sin(HOME_YAW), Math.cos(HOME_YAW), Math.sin(HOME_PITCH), Math.cos(HOME_PITCH)];
+  const right: Vec3 = [cy, 0, -sy];
+  const up: Vec3 = [-sp * sy, cp, -sp * cy];
+  const out: Vec3 = [cp * sy, sp, cp * cy];
+  const dot = (p: Vec3, q: Vec3): number => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  let [x0, x1, y0, y1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of points) {
+    const [a, b, c] = [dot(p, right), dot(p, up), dot(p, out)];
+    x0 = Math.min(x0, a - tanX * c);
+    x1 = Math.max(x1, a + tanX * c);
+    y0 = Math.min(y0, b - tanY * c);
+    y1 = Math.max(y1, b + tanY * c);
+    z0 = Math.min(z0, c);
+    z1 = Math.max(z1, c);
+  }
+  const eye = Math.max((x1 - x0 + 2 * HOME_MARGIN) / (2 * tanX), (y1 - y0 + 2 * HOME_MARGIN) / (2 * tanY));
+  const [a, b, c] = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+  return {
+    target: [a * right[0] + b * up[0] + c * out[0], a * right[1] + b * up[1] + c * out[1],
+             a * right[2] + b * up[2] + c * out[2]],
+    distance: Math.max(eye - c, HOME_NEAREST), yaw: HOME_YAW, pitch: HOME_PITCH,
+  };
 }
 
 /**

@@ -82,7 +82,7 @@ void Desktop::set_display(float width, float height, float scale) noexcept {
 
 void Desktop::set_layout(Layout layout) noexcept {
   layout_ = layout;
-  if (layout_ == Layout::windowed && !area_set_) {
+  if (layout_ == Layout::windowed && !area_set_ && display_w_ > 0) {  // else set_display makes it, once there is one (D507)
     area_ = first_area();
     area_set_ = true;
   }

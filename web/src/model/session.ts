@@ -36,7 +36,7 @@ export interface Edit {
   shown: Json;
   waiting: boolean;
   /** An edit made while another was on its way: sent when the first is answered (the newest wins). */
-  next?: { kind: "set" | "reset"; value: Json };
+  next?: { kind: "set" | "reset"; value: Json; moving: boolean };
   revAtSend: number;
   /** The space's own value as it was sent: a newer state that still has it may be another setting's (D439). */
   was: Json | undefined;
@@ -684,9 +684,10 @@ export class Session {
     this.refusals.value = refusals;
   }
 
-  /** settings.set for a key: its row shows the value as pending until the space answers. */
-  set(space: string, key: string, value: Json): void {
-    this.change(space, key, "set", value);
+  /** settings.set for a key: its row shows the value as pending until the space answers. `moving`: the player still moves
+   * it on the screen, and its last value comes without that (D506). */
+  set(space: string, key: string, value: Json, moving = false): void {
+    this.change(space, key, "set", value, moving);
   }
 
   /** settings.reset for one key (grace-view's R). */
@@ -697,7 +698,7 @@ export class Session {
     }
   }
 
-  private change(space: string, key: string, kind: "set" | "reset", value: Json): void {
+  private change(space: string, key: string, kind: "set" | "reset", value: Json, moving = false): void {
     const s = this.setting(space, key);
     if (!s || s.locked) {
       return;  // a locked setting does not change (grace-view's set)
@@ -707,23 +708,25 @@ export class Session {
     const edit = this.edit(space, key);
     this.setRefusal(space, key, undefined);
     if (edit?.waiting) {
-      this.setEdit(space, key, { ...edit, shown, next: { kind, value } });
+      this.setEdit(space, key, { ...edit, shown, next: { kind, value, moving } });
       return;
     }
     this.setEdit(space, key, { shown, waiting: true, ...this.asSent(space, key) });
-    void this.transmit(space, key, kind, value, false);
+    void this.transmit(space, key, kind, value, moving, false);
   }
 
   private asSent(space: string, key: string): { revAtSend: number; was: Json | undefined } {
     return { revAtSend: this.view(space)?.settingsRev ?? 0, was: this.stored(space, key) };
   }
 
-  private async transmit(space: string, key: string, kind: "set" | "reset", value: Json, retried: boolean): Promise<void> {
+  private async transmit(space: string, key: string, kind: "set" | "reset", value: Json, moving: boolean,
+                         retried: boolean): Promise<void> {
     const transport = this.transport;
     if (!transport) {
       return;
     }
-    const args: JsonObject = kind === "set" ? { key, value } : { scope: "key", target: key };
+    const args: JsonObject = kind === "set" ? { key, value, ...(moving ? { moving } : {}) }
+                                              : { scope: "key", target: key };
     this.sent.value += 1;
     const sent = transport.command(space, kind === "set" ? "settings.set" : "settings.reset", args);
     this.asked(sent);
@@ -733,13 +736,13 @@ export class Session {
       return;
     }
     if (!answer.ok && answer.error === "rate_limited" && !retried) {
-      setTimeout(() => void this.transmit(space, key, kind, value, true), 1000);  // retried once after 1 s (§6.7)
+      setTimeout(() => void this.transmit(space, key, kind, value, moving, true), 1000);  // retried once after 1 s (§6.7)
       return;
     }
     if (edit.next) {
       const next = edit.next;
       this.setEdit(space, key, { shown: edit.shown, waiting: true, ...this.asSent(space, key) });
-      void this.transmit(space, key, next.kind, next.value, false);
+      void this.transmit(space, key, next.kind, next.value, next.moving, false);
       return;
     }
     if (answer.ok) {

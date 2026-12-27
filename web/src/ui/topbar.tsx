@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Signal } from "@preact/signals";
 import { formatValue, nextValue } from "../model/format.ts";
 import { pageById } from "../model/layout.ts";
-import { search } from "../model/search.ts";
+import { findsIn, search } from "../model/search.ts";
 import type { SearchResult, SearchSpace } from "../model/search.ts";
 import type { TopicData } from "../model/session.ts";
 import { GRACEUI_SPACE } from "../model/session.ts";
@@ -17,18 +17,50 @@ import { useTopic } from "./components.tsx";
 import { LIVE_WORDS, heldNew, liveMode, nextLiveMode, setLiveMode } from "./live.ts";
 import { focusHeading, revealSetting } from "./navigate.ts";
 import { useScope } from "./paged.tsx";
-import { chooseScope } from "./view-state.ts";
+import { chooseScope, expectChoice, unfilter } from "./view-state.ts";
+
+/** The things of the spaces' own the search finds (1.43, D508): each space's topic, watched while the search is open. */
+function useFinds(open: boolean): ReadonlyMap<string, TopicData | undefined> {
+  const session = useSession();
+  const [watched, setWatched] = useState<ReadonlyMap<string, Signal<TopicData | undefined>>>(new Map());
+  const wanted = session.spaces.value.flatMap((view) => {
+    const topic = view.pages.value?.finds?.topic;
+    return topic !== undefined ? [`${view.info.id} ${topic}`] : [];
+  }).join("\n");
+  useEffect(() => {
+    if (!open || wanted === "") {
+      return undefined;
+    }
+    const handles = wanted.split("\n").map((one) => {
+      const [space, topic] = one.split(" ") as [string, string];
+      return { space, ...session.watch(space, topic) };
+    });
+    setWatched(new Map(handles.map((h) => [h.space, h.data])));
+    return () => {
+      setWatched(new Map());
+      handles.forEach((h) => h.release());
+    };
+  }, [open, wanted]);
+  return new Map([...watched].map(([space, data]) => [space, data.value]));
+}
 
 function Search() {
   const session = useSession();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const finds = useFinds(open);
   const spaces: SearchSpace[] = session.spaces.value.flatMap((view) => {
     const pages = view.pages.value;
     const settings = view.settings.value;
-    return pages ? [{ id: view.info.id, name: view.info.name, pages, settings: settings?.description ?? [] }] : [];
+    const found = finds.get(view.info.id);
+    return pages ? [{ id: view.info.id, name: view.info.name, pages, settings: settings?.description ?? [],
+                      things: found?.kind === "state" ? findsIn(found.body) : [] }] : [];
   });
+  // The empty search's words: the open space's own, or another's beside GraceUI's own pages, as in game (D508).
+  const here = session.route.value?.space;
+  const hint = spaces.find((s) => s.id === here)?.pages.finds?.hint ??
+    spaces.find((s) => s.pages.finds !== undefined)?.pages.finds?.hint ?? "Search pages and settings";
   const results = search(spaces, query);
   const showing = open && query.trim().length > 0;
   const badged = spaces.length > 1;
@@ -39,6 +71,15 @@ function Search() {
     setOpen(false);
     if (result.kind === "setting" && result.key !== undefined) {
       revealSetting(session, result.space, result.key);
+    } else if (result.kind === "thing") {
+      const list = spaces.find((s) => s.id === result.space)?.pages.pages.find((p) => p.id === result.page)?.master;
+      if (session.open(result.space, result.page)) {
+        if (list !== undefined && result.row) {
+          unfilter(result.space, result.page, list.topic);  // a filter left on there would hide the row
+          expectChoice(result.space, result.page, result.row);
+        }
+        focusHeading();
+      }
     } else if (session.open(result.space, result.page)) {
       focusHeading();
     }
@@ -46,10 +87,10 @@ function Search() {
   const count = results.length === 0 ? "No results" : results.length === 1 ? "1 result" : `${results.length} results`;
   return (
     <div class="search" role="search">
-      <label class="visually-hidden" for="search">Search every page and setting</label>
+      <label class="visually-hidden" for="search">{hint}</label>
       <input id="search" class="search__field" type="text" role="combobox" autocomplete="off" spellcheck={false}
              data-focus="search"
-             placeholder="Search pages and settings" value={query} aria-expanded={showing && results.length > 0}
+             placeholder={hint} value={query} aria-expanded={showing && results.length > 0}
              aria-controls={showing && results.length > 0 ? "search-results" : undefined} aria-autocomplete="list"
              aria-activedescendant={showing && results[active] ? `search-result-${active}` : undefined}
              onInput={(e) => {
@@ -92,9 +133,9 @@ function Search() {
       {showing && results.length > 0 && (
         <ul id="search-results" class="search__results" role="listbox" aria-label="Search results">
           {results.map((result, i) => (
-            <li id={`search-result-${i}`} key={`${result.space}/${result.kind}/${result.key ?? result.page}`}
+            <li id={`search-result-${i}`} key={`${result.space}/${result.kind}/${result.key ?? result.thing ?? result.page}`}
                 role="option" aria-selected={i === active} class={i === active ? "result is-active" : "result"}
-                data-result={result.key ?? result.page}
+                data-result={result.key ?? result.thing ?? result.page}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => go(result)}>
               <span class="result__label">{result.label}</span>

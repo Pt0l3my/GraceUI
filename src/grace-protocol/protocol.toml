@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 41 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 44 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -75,6 +75,10 @@ protocol = { major = 1, minor = 41 }  # 1.1 (D172): result.detail; a stream clea
                                      # 1.41: a row's or a page's action that asks for one of a topic's choices first,
                                      # in a window over the page (D502), the chosen row's id with a page's action
                                      # (D503), and a file's own name with an upload (D504)
+                                     # 1.42: an action that moves two numbers of the space's on the screen (D506)
+                                     # 1.43: things of the space's own, such as people, found by the search over every
+                                     # page (D508)
+                                     # 1.44: a table's row whose words the player changes in a window (D511)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -278,6 +282,14 @@ fields = [
   { name = "member", type = "id", since = 41 },
 ]
 
+[types.action_place]
+doc = "The two numbers of the space's own settings that an action moves on the screen (1.42, D506), and the switch without which there is nothing to see"
+fields = [
+  { name = "x", type = "id", since = 42 },
+  { name = "y", type = "id", since = 42 },
+  { name = "shown_with", type = "id", optional = true, since = 42 },
+]
+
 [types.page_action]
 doc = "A header action: a command of the space's, with a confirmation for a destructive one; since 1.15 (D256) a header action may be a switch, its state a boolean member of a state topic of the space's, its command sent with {on}, and since 1.34 (D410) its words to confirm asked before it is turned on"
 fields = [
@@ -297,6 +309,8 @@ fields = [
   { name = "chosen", type = "type.chosen_member", optional = true, since = 41 },
   # 1.41 (D503): on a page with a master list, the argument that names the chosen row
   { name = "key", type = "id", optional = true, since = 41 },
+  # 1.42 (D506): the view moves these two settings on the screen, the menu out of the way; its command is settings.set
+  { name = "place", type = "type.action_place", optional = true, since = 42 },
 ]
 
 [types.row_action]
@@ -314,6 +328,17 @@ fields = [
   # value of the one in use
   { name = "choices_from", type = "id", optional = true, since = 41 },
   { name = "chosen", type = "id", optional = true, since = 41 },
+  # 1.44 (D511): the player changes one of the row's texts first, in a window over the page, sent as "value"
+  { name = "words", type = "type.row_words", optional = true, since = 44 },
+]
+
+[types.row_words]
+doc = "The words a row's action asks for first (1.44, D511), in a window with one field: the row's member that holds them as they are, which no column need draw, the field's label, its most bytes, and whether it wraps over several lines (one paragraph)"
+fields = [
+  { name = "member", type = "id", since = 44 },
+  { name = "label", type = "string", max = 64, since = 44 },
+  { name = "max", type = "u32", since = 44 },
+  { name = "prose", type = "bool", optional = true, since = 44 },
 ]
 
 [types.row_secret]
@@ -574,6 +599,13 @@ fields = [
   { name = "icon", type = "enum.icon", optional = true, since = 22 },  # 1.22 (D277): its line icon on the rail; none, its initial
 ]
 
+[types.space_finds]
+doc = "What the search over every page finds beside the pages and the settings (1.43, D508): a state topic whose rows are {id, label, note, also, page, row}, and the words the empty search says"
+fields = [
+  { name = "topic", type = "id", since = 43 },
+  { name = "hint", type = "string", max = 96, since = 43 },
+]
+
 [types.space_pages]
 doc = "A space's page data (§2.5): its rail, its pages, the topics and commands they use, and the protocol minor its components need"
 fields = [
@@ -592,6 +624,7 @@ fields = [
   { name = "scope", type = "type.space_scope", optional = true, since = 14 },  # 1.14 (D254): its scoped pages' chooser
   { name = "maps", type = "list.type.map_info", max = 8, optional = true, since = 24 },  # 1.24 (D296): the maps its pages draw
   { name = "graphs", type = "list.type.graph_info", max = 4, optional = true, since = 28 },  # 1.28 (D361): its graphs
+  { name = "finds", type = "type.space_finds", optional = true, since = 43 },  # 1.43 (D508): its own things in the search
 ]
 
 [types.given_file]
@@ -825,6 +858,8 @@ doc = "Set one setting: the key known, the value of its type and within its boun
 fields = [
   { name = "key", type = "id" },
   { name = "value", type = "json", max = 1024 },
+  # 1.42 (D506): true while the player still moves it on the screen: to show, and not yet to store; the last comes without
+  { name = "moving", type = "bool", optional = true, since = 42 },
 ]
 
 [commands."settings.reset"]

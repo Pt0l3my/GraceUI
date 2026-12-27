@@ -763,7 +763,7 @@ TEST_CASE("search finds settings by label, synonym and key") {
   CHECK(hits[0].page == "graceui.menu");
   const auto strong = [&](std::string_view query) {
     const auto found = view.search(query);
-    return std::count_if(found.begin(), found.end(), [](const auto& h) { return h.rank == 1 || h.rank == 2; });
+    return std::count_if(found.begin(), found.end(), [](const auto& h) { return h.rank == 2 || h.rank == 4; });
   };
   CHECK(strong("PORT") == 1);
   CHECK(strong("dashboard.") == 3);
@@ -810,16 +810,31 @@ TEST_CASE("search finds pages in game: by name before any setting, by descriptio
   }
 }
 
+namespace {
+
+// The demo's published topics, as its fixtures give them.
+Json demo_topics() {
+  std::ifstream topics(std::string(GRACE_FIXTURES) + "/demo/topics.json");
+  return Json::parse(topics);
+}
+
+}  // namespace
+
 TEST_CASE("what search finds and in which order, the golden the browser view's search is held to (D388)") {
   std::string out;
   for (const char* space : {"graceui", "demo"}) {
     PageView view = loaded(space, std::string_view(space) == "demo" ? "demo.overview" : "graceui.menu");
     view.set_increment("9.0");
+    if (const std::string* topic = view.finds_topic(); topic != nullptr) {
+      view.set_finds(demo_topics().at(*topic));  // the space's own things (D508)
+    }
     for (const char* query : {"light", "gap", "key", "shield", "port", "lantern.", "wick", "menu", "Size", "keepers", "log",
-                              "season", " the ", "glimmer", "zzz", "K\xC3\x89Y", "gl\xC3\xAEmmer"}) {
+                              "season", " the ", "glimmer", "zzz", "K\xC3\x89Y", "gl\xC3\xAEmmer", "harbour", "ivo", "toll",
+                              "mabel", "north"}) {
       out += std::string(space) + " \"" + query + "\":";
       for (const auto& h : view.search(query)) {
-        out += " " + std::to_string(h.rank) + ":" + (h.key.empty() ? "page:" + h.page : h.key);
+        out += " " + std::to_string(h.rank) + ":" +
+               (!h.thing.empty() ? "thing:" + h.thing : h.key.empty() ? "page:" + h.page : h.key);
       }
       out += "\n";
     }
@@ -963,8 +978,10 @@ std::string structure_of_both(bool published) {
                     e.label, "\"");
     }
   };
+  const PageView demo = loaded("demo", "demo.overview");
   for (const char* id : {"graceui", "demo"}) {
     const auto& s = test::space(id);
+    const PageView* beside = std::string_view(id) == "demo" ? nullptr : &demo;  // both together, as each view shows them
     StructureData data;
     if (published) {
       data.topics = read_json(std::string(GRACE_FIXTURES) + "/" + id + "/topics.json");
@@ -980,7 +997,7 @@ std::string structure_of_both(bool published) {
     std::string why;
     REQUIRE_MESSAGE(structure_dump(test::decoded<grace::protocol::SpacePages>(s.pages),
                                    test::decoded<grace::protocol::SettingsDescription>(s.settings), "", dump, why,
-                                   labels_drawn, published ? &data : nullptr),
+                                   labels_drawn, published ? &data : nullptr, beside),
                     why);
     out += dump;
   }
@@ -7644,6 +7661,616 @@ TEST_CASE("an action that asks for a choice first: a window over the page, a sea
   CHECK_FALSE(view.capture_open());
 }
 
+TEST_CASE("the search finds a space's own things, and opens the page with the thing's row chosen (D508)") {
+  PageView view = loaded("demo", "demo.overview");
+  view.set_increment("9.0");
+  CHECK(shows(laid_out(view), "Search pages, settings and people"));  // the space's own words for the empty search
+  const auto type = [&](PageView& v, std::string_view words) {
+    press(v, Key::search);
+    REQUIRE(v.searching());
+    v.edit(EditInput{EditKey::select_all});
+    v.edit(EditInput{EditKey::backspace});
+    for (const char c : words) {
+      v.typed(static_cast<unsigned char>(c));
+    }
+  };
+  // Nothing of it before its topic has come; then found again by itself, as it comes.
+  type(view, "ivo");
+  CHECK(shows(laid_out(view), "No results"));
+  const Json body = demo_topics().at("lantern.finds");
+  view.set_finds(body);
+  view.search_again();
+  std::string drawn = laid_out(view);
+  CHECK(shows(drawn, "Ivo Farrow"));
+  CHECK_FALSE(shows(drawn, "No results"));
+  const Action opened = view.edit(EditInput{EditKey::enter});
+  CHECK(opened.kind == Action::Kind::opened_page);
+  CHECK(opened.page == "demo.folk");
+  CHECK(view.page() == "demo.folk");
+  with_fixture_topics(view, "demo");
+  laid_out(view);
+  const auto chosen = [](PageView& v) { return shows(laid_out(v), "The ferry steps"); };
+  CHECK(chosen(view));
+
+  // By its other words, which are never drawn; its note beside it, or its page's name.
+  type(view, "toll keeper");
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "Wren Tolley"));
+  CHECK_FALSE(shows(drawn, "The toll keeper"));
+  type(view, "harbour mouth");
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "Harbour mouth"));
+  CHECK(shows(drawn, "Lamps"));
+  view.edit(EditInput{EditKey::enter});
+  CHECK(view.page() == "demo.lamps");
+
+  // The search closed, what it held is forgotten: found again only as the topic comes again.
+  view.forget_finds();
+  CHECK(view.search("ivo").empty());
+  // A thing on a page that is not there is not found, nor one whose page the space has not.
+  Json changed = body;
+  changed["rows"].push_back(Json{{"id", "x"}, {"label", "Ivo elsewhere"}, {"page", "demo.nowhere"}});
+  view.set_finds(changed);
+  CHECK(view.search("ivo").size() == 1);
+  view.set_increment("0.1");
+  CHECK(view.search("ivo").empty());
+
+  // Two of one label stand together, as the space gave them; and a body that is no such list holds nothing.
+  view.set_increment("9.0");
+  view.set_finds(Json{{"rows", Json::array({Json{{"id", "a"}, {"label", "Ivo"}, {"page", "demo.folk"}},
+                                            Json{{"id", "b"}, {"label", "Other Ivo"}, {"page", "demo.folk"}},
+                                            Json{{"id", "c"}, {"label", "Ivo"}, {"page", "demo.lamps"}}, Json(3)})}});
+  const auto hits = view.search("ivo");
+  REQUIRE(hits.size() == 3);
+  CHECK(hits[0].thing == "a");
+  CHECK(hits[1].thing == "c");
+  CHECK(hits[2].thing == "b");
+  view.set_finds(Json::array());
+  CHECK(view.search("ivo").empty());
+
+  // From GraceUI's own pages: the other space's things, and its words for the empty search; the host opens them there.
+  PageView own = loaded("graceui", "graceui.menu");
+  view.set_finds(body);
+  own.set_search_others({{"demo", "The demo space", &view}});
+  CHECK(shows(laid_out(own), "Search pages, settings and people"));
+  type(own, "wren");
+  const Action there = own.edit(EditInput{EditKey::enter});
+  REQUIRE(there.kind == Action::Kind::switch_space);
+  CHECK(there.space == "demo");
+  CHECK(there.page == "demo.folk");
+  CHECK(there.row == "wren");
+  CHECK(view.open_row(there.page, there.row));
+  CHECK(shows(laid_out(view), "The toll house"));
+  CHECK_FALSE(view.open_row("demo.nowhere", "wren"));
+}
+
+TEST_CASE("what the search finds is on a topic of its own, refused at registration otherwise (D508)") {
+  const auto loads = [](const std::function<void(grace::protocol::SpacePages&)>& change) {
+    auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+    change(pages);
+    PageView v;
+    std::string why;
+    const bool ok = v.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why);
+    CHECK((ok || why.find("D508") != std::string::npos));
+    return ok;
+  };
+  using grace::protocol::SpacePages;
+  CHECK(loads([](SpacePages&) {}));
+  CHECK(loads([](SpacePages& p) { p.finds.reset(); }));
+  for (const char* topic : {"settings", "lantern.nothing", "lantern.lamp", "lantern.log", "lantern.keepers", "lantern.readings"}) {
+    CAPTURE(topic);  // GraceUI's own, none, a family, a stream, one a page draws, one on this PC alone
+    CHECK_FALSE(loads([&](SpacePages& p) { p.finds->topic = topic; }));
+  }
+  CHECK_FALSE(loads([](SpacePages& p) { p.finds->hint.clear(); }));
+  // A page that draws it, or a filter that offers its values; and any other word may be the same as its id (D512).
+  const auto first_block = [](SpacePages& p) -> grace::protocol::PageBlock& { return (*p.pages[0].sections)[0].blocks[0]; };
+  CHECK_FALSE(loads([&](SpacePages& p) { first_block(p).topic = p.finds->topic; }));
+  CHECK(loads([&](SpacePages& p) { first_block(p).props = Json{{"field", p.finds->topic}}; }));
+  CHECK(loads([&](SpacePages& p) { p.pages[0].description = p.finds->topic; }));
+}
+
+namespace {
+
+// The changes a view has to send now, as the host takes them: each key with its value, and told as sent if `answers_later`
+// (a mod's, answered by accepted()).
+struct Change {
+  std::string key;
+  double to = 0;
+  bool last = false;  // the one its space is to store: it does not say `moving`
+  bool operator==(const Change&) const = default;
+};
+using Placed = std::vector<Change>;
+
+Placed placed(PageView& view, bool answers_later = false) {
+  Placed out;
+  for (grace::protocol::Cmd cmd; view.take_place(cmd);) {
+    CHECK(cmd.name == "settings.set");
+    out.push_back(Change{cmd.args["key"].get<std::string>(), cmd.args["value"].get<double>(), !cmd.args.contains("moving")});
+    CHECK((out.back().last || cmd.args["moving"] == true));
+    if (answers_later) {
+      view.change_sent(out.back().key);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("two numbers moved on the screen: the menu out of the way, a tap by 1, held faster and faster, Enter keeps (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_answers(true);
+  view.tick(10'000);
+  const std::string button = "section-action:dial/move_dial";
+  REQUIRE(tab_to(view, button));
+  const std::string page = laid_out(view);
+  CHECK(shows(page, "Move it on the screen"));
+  CHECK_FALSE(view.placing());
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  REQUIRE(view.placing());
+  const std::string drawn = laid_out(view);
+  // Nothing of the menu, and no scrim over the game: the card alone, with what it moves and how.
+  CHECK_FALSE(shows(drawn, "The watch"));
+  CHECK_FALSE(shows(drawn, "Bells"));
+  CHECK(shows(drawn, "X"));
+  CHECK(shows(drawn, "Y"));
+  CHECK(shows(drawn, "Done"));
+  CHECK(shows(drawn, "Put back"));
+  CHECK(shows(drawn, "Usual place"));
+  golden("watch-placing-1920x1080.txt", drawn);
+  CHECK(placed(view).empty());
+
+  // A tap: one step, one change.
+  press(view, Key::right);
+  CHECK(placed(view) == Placed{{"dial.x", 1}});
+  CHECK(shows(laid_out(view), "1"));
+  view.tick(10'040);
+  press(view, Key::up);
+  CHECK(placed(view) == Placed{{"dial.y", -1}});
+  // Two taps in a wake, sooner than 33 ms: the newest value alone, once its time has come.
+  view.tick(10'050);
+  press(view, Key::right);
+  press(view, Key::right);
+  CHECK(placed(view).empty());
+  CHECK(view.next_due() == 10'083);
+  view.tick(10'083);
+  CHECK(placed(view) == Placed{{"dial.x", 3}});
+
+  // Held: its repeats go by the time it has been held, not by their count.
+  view.tick(20'000);
+  press(view, Key::right);
+  CHECK(placed(view) == Placed{{"dial.x", 4}});
+  double last = 4;
+  double step_before = 0;
+  for (std::int64_t at = 20'250; at <= 23'000; at += 250) {
+    view.tick(at);
+    view.input(Input{Key::right, false, false, true});
+    for (const auto& [key, to, stored] : placed(view)) {
+      CHECK_FALSE(stored);
+      CHECK(key == "dial.x");
+      CHECK(to - last >= step_before - 1);  // never slower than before
+      step_before = to - last;
+      last = to;
+    }
+  }
+  CHECK(last == 4 + 447 - 1);  // fixtures/place-cases.json: 3 s at 480 a second at its fastest, the tap's own step counted
+  view.tick(30'000);
+  view.input(Input{Key::right, false, false, true});
+  CHECK(placed(view) == Placed{{"dial.x", 960}});  // and never past its bound
+  // A repeat of a press that was not this card's does nothing.
+  view.tick(30'100);
+  view.input(Input{Key::left, false, false, true});
+  CHECK(placed(view).empty());
+
+  // Enter: it stays, and the page is back as it was, on the same button.
+  press(view, Key::activate);
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 960, true}, {"dial.y", -1, true}});  // each number's last, for its space to store
+  CHECK(placed(view).empty());
+  CHECK(view.focused() == button);
+  const std::string back = laid_out(view);
+  CHECK(shows(back, "Bells"));
+  CHECK(shows(back, "960"));
+}
+
+TEST_CASE("what is moved on the screen is put back by Escape, taken to its usual place, and kept as the menu closes (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_values(Json::object({{"dial.x", 40}, {"dial.y", 12}}));
+  view.tick(1'000);
+  const std::string button = "section-action:dial/move_dial";
+  REQUIRE(tab_to(view, button));
+  press(view, Key::activate);
+  REQUIRE(view.placing());
+  press(view, Key::down);
+  CHECK(placed(view) == Placed{{"dial.y", 13}});
+  view.tick(2'000);
+  press(view, Key::reset);  // its usual place: the two defaults, one after the other
+  CHECK(placed(view) == Placed{{"dial.x", 0}});
+  view.tick(2'033);
+  CHECK(placed(view) == Placed{{"dial.y", 0}});
+  press(view, Key::back);
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 40, true}, {"dial.y", 12, true}});  // at once, both
+  CHECK(view.focused() == button);
+
+  // Nothing moved: nothing sent, whichever way it ends.
+  for (const Key end : {Key::back, Key::activate}) {
+    press(view, Key::activate);
+    REQUIRE(view.placing());
+    press(view, end);
+    CHECK_FALSE(view.placing());
+    CHECK(placed(view).empty());
+  }
+
+  // The host ends it as the menu closes, whoever closed it: what was not sent yet is sent, so that it is kept.
+  press(view, Key::activate);
+  view.tick(3'000);
+  press(view, Key::left);
+  CHECK(placed(view) == Placed{{"dial.x", 39}});
+  press(view, Key::left);
+  view.end_placing(true);
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 38, true}});
+  view.end_placing(true);
+  CHECK(placed(view).empty());
+
+  // A page opened by its mod meanwhile (open_page): kept too, and the page is drawn.
+  press(view, Key::activate);
+  view.tick(4'000);
+  press(view, Key::left);
+  REQUIRE(view.open("demo.overview"));
+  CHECK_FALSE(view.placing());
+  CHECK(placed(view) == Placed{{"dial.x", 37, true}});
+  CHECK(shows(laid_out(view), "Overview"));
+}
+
+TEST_CASE("a mod that answers later gets one change at a time, the newest, and its refusal is said on the card (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.tick(1'000);
+  REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+  press(view, Key::activate);
+  press(view, Key::right);
+  CHECK(placed(view, true) == Placed{{"dial.x", 1}});
+  for (std::int64_t at = 1'100; at < 2'000; at += 100) {
+    view.tick(at);
+    press(view, Key::right);
+    CHECK(placed(view, true).empty());  // the first is unanswered
+  }
+  view.accepted("dial.x");
+  CHECK(placed(view, true) == Placed{{"dial.x", 10}});  // the nine since, as one
+  view.tick(3'000);
+  view.refused("dial.x", "Not while a watch is changing.");
+  view.restore("dial.x", Json(1));
+  CHECK(placed(view, true).empty());
+  const std::string drawn = laid_out(view);
+  CHECK(shows(drawn, "Not while a watch is changing."));
+  view.tick(4'000);
+  press(view, Key::right);  // from what the mod has, and its words go with the next change
+  CHECK(placed(view, true) == Placed{{"dial.x", 2}});
+  CHECK_FALSE(shows(laid_out(view), "Not while a watch is changing."));
+  // Changed elsewhere, such as in the browser beside the game: the card follows.
+  view.accepted("dial.x");
+  view.tick(20'000);
+  view.set_values(Json::object({{"dial.x", 200}}));
+  CHECK(placed(view, true).empty());
+  CHECK(shows(laid_out(view), "200"));
+}
+
+TEST_CASE("the card's arrows and buttons by the mouse: held, they go on by the clock until let go (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.tick(1'000);
+  laid_out(view);
+  REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("section-action:dial/move_dial").control));
+  view.pointer(at(Pointer::Kind::release, view.bounds_of("section-action:dial/move_dial").control));
+  REQUIRE(view.placing());
+  view.pointer(Pointer{Pointer::Kind::move, 1, 1, 0});
+  const std::string unlit = laid_out(view);
+  const auto all = view.all_bounds();
+  CHECK(all.size() == 7);  // four arrows, Done, Put back and Usual place: nothing of the page
+  for (const auto& [name, bounds] : all) {
+    CAPTURE(name);
+    CHECK(name.rfind("place:", 0) == 0);
+    CHECK(bounds.row.h >= 32);
+    CHECK(bounds.row.w >= 32);
+    PageView v = view;
+    v.pointer(at(Pointer::Kind::move, bounds.row));
+    CHECK(laid_out(v) != unlit);  // lit under the pointer (D501)
+  }
+  const grace::view::Rect down = view.bounds_of("place:down").row;
+  view.pointer(at(Pointer::Kind::press, down));
+  CHECK(placed(view) == Placed{{"dial.y", 1}});
+  CHECK(view.next_due() == 1'033);  // the clock wakes the host for its next step
+  double last = 1;
+  for (std::int64_t now = 1'033; now <= 4'000; now += 33) {
+    view.tick(now);
+    for (const auto& [key, to, stored] : placed(view)) {
+      CHECK_FALSE(stored);
+      CHECK(key == "dial.y");
+      CHECK(to > last);
+      last = to;
+    }
+  }
+  CHECK(last > 200);
+  view.pointer(at(Pointer::Kind::release, down));
+  view.tick(5'000);
+  CHECK(placed(view).empty());
+  // Off the card nothing happens; the pointer gone from the window lets go.
+  view.pointer(Pointer{Pointer::Kind::press, 5, 5, 0});
+  view.pointer(Pointer{Pointer::Kind::release, 5, 5, 0});
+  CHECK(view.placing());
+  view.tick(6'000);
+  view.pointer(at(Pointer::Kind::press, down));
+  CHECK(placed(view).size() == 1);
+  view.pointer(Pointer{Pointer::Kind::leave, 0, 0, 0});
+  view.tick(9'000);
+  CHECK(placed(view).empty());
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("place:usual").row));
+  view.tick(9'100);
+  CHECK(placed(view) == Placed{{"dial.y", 0}});
+  laid_out(view);
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("place:done").row));
+  CHECK_FALSE(view.placing());
+  CHECK(shows(laid_out(view), "Bells"));
+}
+
+TEST_CASE("the card on a pad and a small display, whole and with the pad's own keys (D506)") {
+  for (const auto& [w, h, s] : {std::array<float, 3>{1280, 800, 0.74f}, {640, 480, 0.67f}, {3440, 1440, 1.33f}, {1280, 720, 1.5f}}) {
+    CAPTURE(w);
+    PageView view = loaded("demo", "demo.watch");
+    view.tick(1'000);
+    laid_out(view);
+    REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+    view.input(Input{Key::activate, false, true});
+    REQUIRE(view.placing());
+    DisplayList list;
+    view.layout(Viewport{w, h, s}, test::fonts(), list);
+    for (const auto& [name, bounds] : view.all_bounds()) {
+      CAPTURE(name);
+      CHECK(bounds.row.x >= 0);
+      CHECK(bounds.row.y >= 0);
+      CHECK(bounds.row.right() <= w);
+      CHECK(bounds.row.bottom() <= h);
+      for (const auto& [other, there] : view.all_bounds()) {
+        CHECK((other == name || bounds.row.right() <= there.row.x || there.row.right() <= bounds.row.x ||
+               bounds.row.bottom() <= there.row.y || there.row.bottom() <= bounds.row.y));  // none over another
+      }
+    }
+  }
+}
+
+TEST_CASE("an action that moves what is not shown takes no press and says why, and a bad one is refused at registration (D506)") {
+  PageView view = loaded("demo", "demo.watch");
+  view.set_values(Json::object({{"dial.shown", false}}));
+  REQUIRE(tab_to(view, "section-action:dial/move_dial"));
+  CHECK(shows(laid_out(view), "Turn on \u201CShow the hour dial\u201D first."));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  CHECK_FALSE(view.placing());
+
+  const auto changed = [](const auto& change) {
+    auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+    for (grace::protocol::Page& p : pages.pages) {
+      if (p.id == "demo.watch") {
+        for (grace::protocol::PageSection& section : *p.sections) {
+          if (section.id == "dial") {
+            change((*section.actions)[0]);
+          }
+        }
+      }
+    }
+    PageView v;
+    std::string why;
+    const bool ok = v.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why);
+    CHECK((ok || why.find("D506") != std::string::npos));
+    return ok;
+  };
+  using grace::protocol::PageAction;
+  CHECK(changed([](PageAction&) {}));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->x = "dial.y"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->x = "dial.shown"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->y = "dial.nothing"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.place->shown_with = "dial.x"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.command = "lantern.trim"; }));
+  CHECK_FALSE(changed([](PageAction& a) { a.confirm = "Really?"; }));
+}
+
+// The owner, 2026-12-27: "all the separate memories for the NPC should be listed and each should be able to view, edit,
+// delete."
+TEST_CASE("a list page's table: a row read whole under itself, its words changed in a window, a row deleted (D400, D511)") {
+  PageView view = loaded("demo", "demo.folk");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  const auto on_tab = [&] {
+    for (int i = 0; i < 6 && view.bounds_of("row:lantern.recalled/ivo-3/change").row.w == 0; ++i) {
+      press(view, Key::next_tab);
+      laid_out(view);
+    }
+    return view.bounds_of("row:lantern.recalled/ivo-3/change").row.w > 0;
+  };
+  laid_out(view);
+  REQUIRE(on_tab());
+  const auto watched = [&](std::string_view topic) {
+    const std::vector<std::string> topics = view.component_topics();
+    return std::find(topics.begin(), topics.end(), topic) != topics.end();
+  };
+  CHECK(watched("lantern.recalled/ivo"));
+  CHECK_FALSE(watched("lantern.recall/ivo-3"));
+
+  // View: a press on a row's line opens its document under it, beside the list, and is watched while it is open.
+  const std::string words = "The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.";
+  REQUIRE(tab_to(view, "drawer:lantern.recalled/ivo-3"));
+  press(view, Key::activate);
+  std::string drawn = laid_out(view);
+  CHECK(watched("lantern.recall/ivo-3"));
+  CHECK(shows(drawn, "Loading\u2026"));
+  view.set_topic("lantern.recall/ivo-3", demo_topics().at("lantern.recall/ivo-3"));  // its mod's answer, as it is watched
+  drawn = laid_out(view);
+  CHECK(drawn.find("Stays: for good") != std::string::npos);
+  CHECK(drawn.find("rowed out to say she was sorry.") != std::string::npos);  // whole: its line has room for its start
+  golden("folk-recalled-1920x1080.txt", drawn);
+  press(view, Key::activate);
+  laid_out(view);
+  CHECK_FALSE(watched("lantern.recall/ivo-3"));
+
+  // Edit: the window has the words as they are; the title says no more, for they name the row.
+  const std::string edit_button = "row:lantern.recalled/ivo-3/change";
+  const auto answered = [&](bool ok, bool asks, std::string_view said) {  // as the host tells the window and the button
+    view.capture_answered(ok, asks, said);
+    view.answered(edit_button, ok ? PageView::Answer::taken : PageView::Answer::refused);
+  };
+  const auto open = [&] {
+    REQUIRE(tab_to(view, edit_button));
+    CHECK(press(view, Key::activate).kind == Action::Kind::none);
+    REQUIRE(view.capture_open());
+    REQUIRE(view.editing());
+    return laid_out(view);
+  };
+  drawn = open();
+  CHECK_FALSE(view.awaiting_key());
+  CHECK(shows(drawn, "Edit"));
+  CHECK(shows(drawn, "What they remember"));
+  golden("folk-rewording-1920x1080.txt", drawn);
+  for (const auto& [name, bounds] : view.all_bounds()) {
+    CAPTURE(name);
+    CHECK((name == "words-field" || name == "pick-ok" || name == "pick-cancel"));  // nothing of the page under it
+    CHECK(bounds.row.h >= 32);
+  }
+  // As it was: OK closes and sends nothing.
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+  // Typed on: sent with the row's key; the window waits, and closes as it is taken.
+  open();
+  type(view, " Twice.");
+  Action sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.name == "recall.edit");
+  CHECK(sent.command.args == Json{{"id", "ivo-3"}, {"value", words + " Twice."}});
+  CHECK(view.capture_open());
+  CHECK_FALSE(view.editing());  // nothing is typed into what is on its way
+  CHECK(view.typed(U'x').kind == Action::Kind::none);
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  // Refused: the window stays with what was typed, the space's words under it, until the next key.
+  answered(false, false, "That memory is being written just now.");
+  REQUIRE(view.capture_open());
+  CHECK(view.editing());
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "That memory is being written just now."));
+  CHECK(drawn.find("Twice.") != std::string::npos);
+  type(view, "!");
+  CHECK_FALSE(shows(laid_out(view), "That memory is being written just now."));
+  view.edit(EditInput{EditKey::backspace});
+  sent = view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row));
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == words + " Twice.");
+  answered(true, false, "");
+  CHECK_FALSE(view.capture_open());
+
+  // Empty, or blanks alone: OK waits. Escape and Cancel change nothing. Line breaks are spaces.
+  open();
+  view.edit(EditInput{EditKey::select_all});
+  view.pasted("  \n ");
+  laid_out(view);
+  CHECK(view.edit(EditInput{EditKey::enter}).kind == Action::Kind::none);
+  CHECK(view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-ok").row)).kind == Action::Kind::none);
+  CHECK(view.capture_open());
+  view.pasted("One line\nand\r\nanother ");
+  sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == "One line and another");
+  // The space asks first: its question, then the same again with its yes.
+  answered(false, true, "Orla told them that herself. Change it?");
+  CHECK(shows(laid_out(view), "Yes"));
+  sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json{{"id", "ivo-3"}, {"value", "One line and another"}, {"confirm", true}});
+  answered(true, false, "");
+  open();
+  type(view, "never sent");
+  CHECK(view.edit(EditInput{EditKey::escape}).kind == Action::Kind::none);
+  CHECK_FALSE(view.capture_open());
+  open();
+  view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-cancel").row));
+  CHECK_FALSE(view.capture_open());
+  // No more than the space takes, by its bytes.
+  open();
+  view.edit(EditInput{EditKey::select_all});
+  view.pasted(std::string(900, 'n'));
+  sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"].get<std::string>().size() == 400);
+  answered(true, false, "");
+
+  // On a pad: A opens it and its field, which Steam's keyboard types into; A is OK there, B closes.
+  REQUIRE(tab_to(view, edit_button));
+  view.input(Input{Key::activate, false, true});
+  REQUIRE(view.editing());
+  laid_out(view);
+  type(view, " So.");
+  view.input(Input{Key::left, false, true});
+  sent = view.input(Input{Key::activate, false, true});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == words + " So.");
+  answered(true, false, "");
+  view.input(Input{Key::activate, false, true});
+  REQUIRE(view.capture_open());
+  view.input(Input{Key::back, false, true});
+  CHECK_FALSE(view.capture_open());
+  // The menu closed, or the page left: it is not there at the next open.
+  open();
+  view.cancel_confirmation();
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+  laid_out(view);
+  open();
+  REQUIRE(view.open("demo.log"));
+  CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.editing());
+
+  // Delete asks first, as ever, and only that row's id goes.
+  REQUIRE(view.open("demo.folk"));
+  laid_out(view);
+  REQUIRE(on_tab());
+  REQUIRE(tab_to(view, "row:lantern.recalled/ivo-2/forget"));
+  CHECK(press(view, Key::activate).kind == Action::Kind::none);
+  sent = press(view, Key::activate);
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args == Json{{"id", "ivo-2"}, {"confirm", true}});
+}
+
+TEST_CASE("a row's words at the load: a member, a label, 1 to 1000 bytes, and nothing asked beside them (D511)") {
+  const auto loads = [](const auto& change) {
+    auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+    for (grace::protocol::Page& p : pages.pages) {
+      if (p.id == "demo.folk") {
+        for (grace::protocol::PageTab& tab : *p.tabs) {
+          if (tab.id == "recalled") {
+            change((*tab.sections[0].blocks[0].row_actions)[0]);
+          }
+        }
+      }
+    }
+    PageView v;
+    std::string why;
+    const bool ok = v.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why);
+    CHECK((ok || why.find("D511") != std::string::npos || why.find("D502") != std::string::npos));
+    return ok;
+  };
+  using grace::protocol::RowAction;
+  CHECK(loads([](RowAction&) {}));
+  CHECK(loads([](RowAction& a) { a.words->max_ = 1000; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.words->max_ = 1001; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.words->max_ = 0; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.words->label.clear(); }));
+  CHECK_FALSE(loads([](RowAction& a) { a.confirm = "Really?"; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.key = "value"; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.capture = grace::protocol::RowCapture::key; }));
+  CHECK_FALSE(loads([](RowAction& a) { a.choices_from = "lantern.glasses"; }));
+}
+
 TEST_CASE("the window to choose from with the keys and a pad, long and short, empty, and as its topic changes (D502)") {
   PageView view = loaded("demo", "demo.lamps");
   with_fixture_topics(view, "demo");
@@ -8242,6 +8869,14 @@ TEST_CASE("the map in game: nothing until published, then the relief under its t
   view.pointer(Pointer{Pointer::Kind::release, frame.x + 300, frame.y + 240, 0, 1});
   CHECK(view.map_view("isle").yaw == doctest::Approx(50 * kDegree));
   CHECK(view.map_view("isle").pitch == doctest::Approx(20 * kDegree));
+  // The wheel held moves the land as the left button does (D509), and is no click.
+  const auto turned = view.map_view("isle");
+  view.pointer(Pointer{Pointer::Kind::press, frame.x + frame.w / 2, frame.y + frame.h / 2, 0, kButtonWheel});
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + frame.w / 2 + 60, frame.y + frame.h / 2, 0});
+  view.pointer(Pointer{Pointer::Kind::release, frame.x + frame.w / 2 + 60, frame.y + frame.h / 2, 0, kButtonWheel});
+  CHECK(view.map_view("isle").yaw == turned.yaw);
+  CHECK(view.map_view("isle").pitch == turned.pitch);
+  CHECK((view.map_view("isle").x != turned.x || view.map_view("isle").z != turned.z));
   // The right button anywhere else does nothing.
   press(view, Key::up);
   const std::string elsewhere = view.focused();
@@ -8911,6 +9546,112 @@ TEST_CASE("the graph in game: nothing until published, then its stops, its walk 
   CHECK(from == "11 min of play");
 }
 
+// The owner, 2026-12-27: "can you also add drag in any direction function when the mouse wheel is held down?"
+TEST_CASE("a graph moves any way with the wheel held, or the right button; the left one turns it (D509)") {
+  PageView view = loaded("demo", "demo.year");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1920, 1080, 1.0f}, test::fonts(), list); };
+  with_fixture_topics(view, "demo");
+  lay();
+  const Rect frame = view.graph_frame("year");
+  REQUIRE(frame.w > 0);
+  const float x = frame.x + frame.w / 2;
+  const float y = frame.y + frame.h / 2;
+  const auto drag = [&](std::uint8_t button, float dx, float dy) {
+    view.pointer(Pointer{Pointer::Kind::press, x, y, 0, button});
+    view.pointer(Pointer{Pointer::Kind::move, x + dx / 2, y + dy / 2, 0});
+    view.pointer(Pointer{Pointer::Kind::move, x + dx, y + dy, 0});
+    view.pointer(Pointer{Pointer::Kind::release, x + dx, y + dy, 0, button});
+  };
+  const GraphOrbit home = view.graph_view("year");
+  // What lay in the middle follows the pointer, whichever way it goes, and the graph is neither turned nor zoomed.
+  for (const std::uint8_t button : {kButtonWheel, kButtonRight}) {
+    for (const auto& [dx, dy] : std::vector<std::pair<float, float>>{
+             {90, 0}, {-90, 0}, {0, 60}, {0, -60}, {70, 50}, {-70, 50}, {70, -50}, {-70, -50}}) {
+      const GraphOrbit from = view.graph_view("year");
+      drag(button, dx, dy);
+      const GraphOrbit to = view.graph_view("year");
+      INFO("button ", int{button}, ", ", dx, " by ", dy);
+      CHECK(to.yaw == doctest::Approx(from.yaw));
+      CHECK(to.pitch == doctest::Approx(from.pitch));
+      CHECK(to.distance == doctest::Approx(from.distance));
+      const GraphProjection p = graph_projection(to, GraphExtent{10, 8}, frame);
+      const GraphProjection::Point was = p.project(from.target[0], from.target[1], from.target[2]);
+      CHECK(was.x == doctest::Approx(x + dx).epsilon(0.01));
+      CHECK(was.y == doctest::Approx(y + dy).epsilon(0.01));
+    }
+  }
+  // A press and release in one place moves nothing and opens nothing, whatever lies under it.
+  const std::string said = view.graph_status("year");
+  drag(kButtonWheel, 0, 0);
+  CHECK(view.graph_status("year") == said);
+  // The left button turns it, about the same place.
+  const GraphOrbit before = view.graph_view("year");
+  drag(kButtonLeft, 80, 0);
+  CHECK(view.graph_view("year").yaw != before.yaw);
+  CHECK(view.graph_view("year").target == before.target);
+  // Another button during a drag is no drag of its own, and only the one that began it ends it.
+  view.pointer(Pointer{Pointer::Kind::press, x, y, 0, kButtonWheel});
+  view.pointer(Pointer{Pointer::Kind::press, x, y, 0, kButtonLeft});
+  view.pointer(Pointer{Pointer::Kind::release, x, y, 0, kButtonLeft});
+  const GraphOrbit held = view.graph_view("year");
+  view.pointer(Pointer{Pointer::Kind::move, x + 40, y, 0});
+  CHECK(view.graph_view("year").yaw == doctest::Approx(held.yaw));
+  CHECK_FALSE(view.graph_view("year").target == held.target);
+  view.pointer(Pointer{Pointer::Kind::release, x + 40, y, 0, kButtonWheel});
+  const GraphOrbit done = view.graph_view("year");
+  view.pointer(Pointer{Pointer::Kind::move, x + 80, y, 0});
+  CHECK(view.graph_view("year") == done);
+  // Over it the footer says what the mouse does; off it, and once a key is used, the keys' own hints.
+  lay();
+  CHECK(view.footer() == "Drag  Turn    Wheel held  Move    Wheel  Zoom    Click  Open");
+  view.pointer(Pointer{Pointer::Kind::move, frame.x + 4, frame.y - 6, 0});
+  lay();
+  CHECK_FALSE(view.footer().starts_with("Drag"));
+  view.pointer(Pointer{Pointer::Kind::move, x, y, 0});
+  press(view, Key::down);
+  lay();
+  CHECK_FALSE(view.footer().starts_with("Drag"));
+  // Whole again: the first view, which holds every thing shown.
+  while (view.focused() != "graph:year") {
+    press(view, Key::up);
+  }
+  press(view, Key::activate);
+  press(view, Key::reset);
+  CHECK(view.graph_view("year") == home);
+}
+
+TEST_CASE("the wheel held does nothing on the menu's controls, and a graph left behind takes no press (D509)") {
+  PageView view = loaded("demo", "demo.year");
+  DisplayList list;
+  const auto lay = [&] { view.layout(Viewport{1280, 720, 1.0f}, test::fonts(), list); };
+  with_fixture_topics(view, "demo");
+  lay();
+  const Rect frame = view.graph_frame("year");
+  REQUIRE(frame.w > 0);
+  // Another page: where the graph was, a press and the wheel are that page's.
+  REQUIRE(view.open("demo.behaviour"));
+  lay();
+  const GraphOrbit left = view.graph_view("year");
+  CHECK(view.graph_frame("year").w == 0);
+  const float before = view.scroll();
+  view.pointer(Pointer{Pointer::Kind::wheel, frame.x + frame.w / 2, frame.y + frame.h / 2, -1});
+  lay();
+  CHECK(view.scroll() > before);
+  CHECK(view.graph_view("year") == left);
+  // The wheel's press, and the right button's, on every control of a page of settings: nothing is sent, nothing moves.
+  const std::string on = view.focused();
+  for (float y = 8; y < 720; y += 24) {
+    for (float x = 8; x < 1280; x += 48) {
+      for (const std::uint8_t button : {kButtonWheel, kButtonRight}) {
+        REQUIRE(view.pointer(Pointer{Pointer::Kind::press, x, y, 0, button}).kind == Action::Kind::none);
+        REQUIRE(view.pointer(Pointer{Pointer::Kind::release, x, y, 0, button}).kind == Action::Kind::none);
+      }
+    }
+  }
+  CHECK(view.focused() == on);
+}
+
 TEST_CASE("a graph's chains in game: a row each, its steps lit in turn, the chain framed, then a step opened "
           "(1.30, proposal 0021)") {
   PageView view = loaded("demo", "demo.year");
@@ -9304,6 +10045,9 @@ std::map<std::string, Json> folk_topics() {
   for (const auto& [topic, body] : all.items()) {
     out.emplace(topic, body);
   }
+  for (const char* id : {"ivo", "mabel", "sib", "wren"}) {
+    out[std::string("lantern.recalled/") + id] = Json::object();  // nobody remembers a thing: no tab for it (D511)
+  }
   return out;
 }
 
@@ -9503,6 +10247,9 @@ TEST_CASE("the tabs of a newly chosen row stay as they were while its members ar
   std::int64_t now = 500000;
   view.tick(now);
   const auto give = [&](const char* topic) { view.set_topic(topic, held.at(topic)); };
+  for (const char* topic : {"lantern.recalled/ivo", "lantern.recalled/mabel", "lantern.recalled/wren"}) {
+    give(topic);  // known by now, and empty
+  }
   give("lantern.seasons");
   give("lantern.folk/winter");
   CHECK(view.chosen() == "ivo");
@@ -10629,14 +11376,14 @@ TEST_CASE("a switch says On or Off before it wherever one is drawn, and its knob
   };
   DisplayList list;
   const Viewport port{1920, 1080, 1.0f};
-  // demo.watch's three switches, two on and one off; other rows may say On or Off too.
+  // demo.watch's four switches; other rows may say On or Off too.
   PageView view = loaded("demo", "demo.watch");
   for (const bool on : {true, false}) {
-    view.set_values(Json{{"lantern.hour_bell", on}, {"lantern.fog_bell", on}, {"lantern.wakes_watch", on}});
+    view.set_values(Json{{"lantern.hour_bell", on}, {"lantern.fog_bell", on}, {"lantern.wakes_watch", on}, {"dial.shown", on}});
     view.layout(port, test::fonts(), list);
-    CHECK(knobs(list, on ? Colour::on_gold : Colour::switch_off) == 3);
+    CHECK(knobs(list, on ? Colour::on_gold : Colour::switch_off) == 4);
     CHECK(knobs(list, on ? Colour::switch_off : Colour::on_gold) == 0);
-    CHECK(told(list, on) >= 3);
+    CHECK(told(list, on) >= 4);
     CHECK(knobs(list, Colour::ink_mute) == 0);
   }
   // A header's switch, whose room does not change as it turns.

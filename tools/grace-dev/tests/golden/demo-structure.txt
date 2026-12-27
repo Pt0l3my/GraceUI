@@ -5,7 +5,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:live	Updates	Live	
 top:quick	Quick switches		
 action:trim	Trim the wick		
@@ -23,7 +23,7 @@ rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 tab:light	Light		selected
 tab:timing	Timing		
@@ -43,7 +43,7 @@ rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 tab:light	Light		
 tab:timing	Timing		selected
@@ -62,7 +62,7 @@ rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 tab:light	Light		
 tab:timing	Timing		
@@ -84,7 +84,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:live	Updates	Live	
 top:quick	Quick switches		
 action:clear	Clear the log		
@@ -111,7 +111,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:festival	Festival		
 setting:lantern.festival	Festival lights	Later version	locked
@@ -123,7 +123,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		selected
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:roster	Roster		
 section-action:roster/dismiss_all	Dismiss all		
@@ -147,7 +147,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		selected
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:bells	Bells		
 setting:lantern.hour_bell	Rings the hour	On	
@@ -155,6 +155,11 @@ setting:lantern.hour_gap_s	Between two hour bells	1 h
 setting:lantern.fog_bell	Rings in fog	Off	
 setting:lantern.fog_gap_s	Between two fog bells	30 s	badge: Off because Rings in fog is off
 setting:lantern.wakes_watch	Wakes the second watch	On	
+section:dial	The hour dial		
+section-action:dial/move_dial	Move it on the screen		
+setting:dial.shown	Show the hour dial	On	
+setting:dial.x	Hour dial, across	0	
+setting:dial.y	Hour dial, down	0	
 section:roster	On the wall		
 section:tide	The tide		
 section:talk	What was said		
@@ -170,7 +175,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 related:demo.overview	Overview		
 related:demo.log	Log		
@@ -185,7 +190,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 related:demo.overview	Overview		
 related:demo.log	Log		
@@ -200,7 +205,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 related:demo.overview	Overview		
 related:demo.log	Log		
@@ -215,7 +220,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		selected
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:isle	The isle		
 section:shown	When the isle opens		
@@ -234,7 +239,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		selected
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:year	The year		
 related:demo.map	The isle		
@@ -250,7 +255,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:live	Updates	Live	
 top:quick	Quick switches		
 filter:master:demo.lightings.list/f0	Lamp	All	
@@ -269,7 +274,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		selected
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 related:demo.lamps	Lamps		
 related:demo.log	Log		
@@ -280,7 +285,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 flow:next	Next		
 == demo demo.setup#flame
@@ -290,7 +295,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 shortcut:lantern.colour	Flame colour	Amber	
 shortcut:lantern.brightness	Brightness	0.80	
@@ -303,7 +308,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section-action:trim/trim	Trim the wick		
 flow:back	Back		
@@ -316,7 +321,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 flow:back	Back		
 flow:done	Light it		

@@ -106,7 +106,10 @@ struct GraphExtent {
 };
 
 // The view that shows the whole graph, a little from the side and above, for a frame of `aspect` (width over height).
-GraphOrbit graph_home(GraphExtent extent, float aspect) noexcept;
+// With the places of the things it shows, it is the nearest that holds them all, their middle in the frame's (D509): a
+// graph of a few things, all to one side of the axis, would stand at the frame's edge otherwise. Without any, the
+// extent's own. As the browser's graphHome.
+GraphOrbit graph_home(GraphExtent extent, float aspect, std::span<const m4::Vec3> points = {}) noexcept;
 // An orbit kept near the graph: the target within reach, the distance bounded, the yaw within a turn, the pitch short
 // of straight above or below.
 GraphOrbit graph_clamp(const GraphOrbit& o, GraphExtent extent) noexcept;

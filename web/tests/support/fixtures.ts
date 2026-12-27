@@ -48,3 +48,10 @@ export function builtinSpaces(): FixtureSpaceData[] {
 export function goldenLines(name: string): string[] {
   return readFileSync(join(GOLDEN, name), "utf8").split("\n").filter((line) => line.length > 0 && !line.startsWith("#"));
 }
+
+/** The demo space with nobody remembering anything: for what is about the other tabs of its Folk page (D511). */
+export function forgetful(): FixtureSpaceData {
+  const demo = space("demo");
+  return { ...demo, topics: Object.fromEntries(Object.entries(demo.topics ?? {})
+    .filter(([topic]) => !topic.startsWith("lantern.recalled/"))) as NonNullable<FixtureSpaceData["topics"]> };
+}

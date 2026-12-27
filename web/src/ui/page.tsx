@@ -29,6 +29,7 @@ import {
 } from "./view-state.ts";
 import type { PageMaster } from "../protocol.ts";
 import { ActionChoice, ChoicesAhead } from "./choose.tsx";
+import { PlaceDialog, placeWhy } from "./place.tsx";
 import { ConfirmDialog, Modal } from "./modal.tsx";
 import { FormBlock } from "./form.tsx";
 import { EditorBlockView } from "./editor.tsx";
@@ -276,6 +277,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const row = useContext(FollowContext).key;
   const [asking, setAsking] = useState<{ action: PageAction; value?: string } | null>(null);
   const [choosing, setChoosing] = useState<PageAction | null>(null);  // (D502)
+  const [placing, setPlacing] = useState<PageAction | null>(null);    // (D506)
   const [refusal, setRefusal] = useState<string | null>(null);
   const status = sectionStatus(useLiveTopic(space, section.status?.topic), section.status?.field);
   const actions = section.actions ?? [];
@@ -317,16 +319,18 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const extras = (actions.length > 0 || (!flow && live)) && (
     <div class={flow ? "card__extras card__extras--foot" : "card__extras"}>
       {actions.map((action) => {
-        const off = inert || (action.key !== undefined && row === null);
+        const why = action.key !== undefined && row === null ? NO_ROW : placeWhy(session, space, action);
+        const off = inert || why !== undefined;
         return (
         <button type="button" key={action.id} data-section-action={action.id}
                 data-focus={`section-action:${section.id}/${action.id}`}
                 class={`button ${flow ? "" : "button--small "}button--${action.tone === "destructive" ? "danger" : action.tone}`}
                 aria-disabled={off || running.is(section.id, action) || undefined}
-                data-why={off && !inert ? NO_ROW : undefined}
+                data-why={inert ? undefined : why}
                 aria-busy={running.is(section.id, action) || undefined}
                 onClick={() => (off || running.is(section.id, action) ? undefined
                   : action.choices_from !== undefined ? setChoosing(action)
+                  : action.place !== undefined ? setPlacing(action)
                     : action.confirm !== undefined || action.tone === "destructive"
                       ? setAsking({ action }) : void act(action))}>
           {running.words(section.id, action)}
@@ -362,6 +366,7 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
       <ChoicesAhead space={space} from={actions.map((a) => a.choices_from)} />
       <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)}
                     onPick={(a, value) => { setRefusal(null); void act(a, value); }} />
+      <PlaceDialog space={space} action={placing} onClose={() => setPlacing(null)} />
       {section.description !== undefined && <p class="card__desc">{section.description}</p>}
       {!collapsed && (
         <div class="card__body" id={bodyId}>
@@ -639,6 +644,7 @@ export function PageView() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirming, setConfirming] = useState<{ action: PageAction; value?: string } | null>(null);
   const [choosing, setChoosing] = useState<PageAction | null>(null);  // (D502)
+  const [placing, setPlacing] = useState<PageAction | null>(null);    // (D506)
   const running = useRunning(session);
   const [notice, setNotice] = useState<{ page: string; text: string } | null>(null);
   const [mapChosen, setMapChosen] = useState<{ at: string; chosen: MapChoice["chosen"] }>({ at: "", chosen: null });
@@ -829,7 +835,8 @@ export function PageView() {
   // Its tabs are drawn: one alone is no choice (D423), and a list page has them with a row chosen.
   const choice = tabs.length > 1 && (!master || current !== null);
   const panelId = domId("panel", space, page.id);
-  const noRow = (action: PageAction) => action.key !== undefined && follow.key === null;
+  const whyNot = (action: PageAction) =>
+    action.key !== undefined && follow.key === null ? NO_ROW : placeWhy(session, space, action);
   const run = async (action: PageAction, confirmed: boolean, value?: string) => {
     setNotice(null);
     const answer = action.state !== undefined ? await session.command(space, action.command, { on: true })  // D410
@@ -871,11 +878,12 @@ export function PageView() {
               ) : (
                 <button type="button" key={action.id} data-action={action.id} data-focus={`action:${action.id}`}
                         class={`button button--${action.tone === "destructive" ? "danger" : action.tone}`}
-                        aria-disabled={pageWords !== null || noRow(action) || running.is(page.id, action) || undefined}
-                        data-why={pageWords === null && noRow(action) ? NO_ROW : undefined}
+                        aria-disabled={pageWords !== null || whyNot(action) !== undefined || running.is(page.id, action) || undefined}
+                        data-why={pageWords === null ? whyNot(action) : undefined}
                         aria-busy={running.is(page.id, action) || undefined}
-                        onClick={() => (pageWords !== null || noRow(action) || running.is(page.id, action) ? undefined
+                        onClick={() => (pageWords !== null || whyNot(action) !== undefined || running.is(page.id, action) ? undefined
                           : action.choices_from !== undefined ? setChoosing(action)
+                          : action.place !== undefined ? setPlacing(action)
                             : action.confirm !== undefined || action.tone === "destructive"
                               ? setConfirming({ action }) : void run(action, false))}>
                   {running.words(page.id, action)}
@@ -973,6 +981,7 @@ export function PageView() {
       <ConfirmDialog space={space} action={confirming?.action ?? null} onClose={() => setConfirming(null)}
                      onConfirm={(action) => void run(action, true, confirming?.value)} />
       <ChoicesAhead space={space} from={(page.actions ?? []).map((a) => a.choices_from)} />
+      <PlaceDialog space={space} action={placing} onClose={() => setPlacing(null)} />
       <FollowContext.Provider value={follow}>
         <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)}
                       onPick={(action, value) => void run(action, false, value)} />

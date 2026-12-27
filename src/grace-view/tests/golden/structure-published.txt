@@ -9,7 +9,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:look	Look		
 setting:ui.scale	Menu size	1.25×	
 setting:ui.menu.theme	Theme	Grace	
@@ -37,7 +37,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 action:reset-all	Reset every hotkey		
 section:menu-key	The menu		
 setting:hotkeys.menu	Open the menu	F5	
@@ -62,7 +62,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 action:disconnect	Disconnect every browser		
 section:browser-view	Browser view		
 setting:dashboard.enabled	Browser view	On	
@@ -83,7 +83,7 @@ rail:page:graceui.mods	Installed mods		selected
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:mods	Connected mods		
 cell:graceui.mods/demo	Notices: Demo space	On	
 cell:graceui.mods/tide-charts	Notices: Tide Charts	On	
@@ -103,7 +103,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		selected
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:checks	Checks		
 related:graceui.mods	Installed mods		
 related:graceui.about	About		
@@ -116,7 +116,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		selected
 rail:page:graceui.about	About		
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:log	This session		
 filter:graceui.log/search	Find in the log		
 related:graceui.mods	Installed mods		
@@ -130,7 +130,7 @@ rail:page:graceui.mods	Installed mods
 rail:page:graceui.compatibility	Compatibility		
 rail:page:graceui.log	Log		
 rail:page:graceui.about	About		selected
-search	Search pages and settings		
+search	Search pages, settings and people		
 section:about	GraceUI		
 related:graceui.compatibility	Compatibility		
 related:graceui.menu	Menu		
@@ -141,7 +141,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:live	Updates	Live	
 top:quick	Quick switches		
 action:trim	Trim the wick		
@@ -159,7 +159,7 @@ rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 tab:light	Light		selected
 tab:timing	Timing		
@@ -179,7 +179,7 @@ rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 tab:light	Light		
 tab:timing	Timing		selected
@@ -198,7 +198,7 @@ rail:page:demo.behaviour	Behaviour		selected
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 tab:light	Light		
 tab:timing	Timing		
@@ -220,7 +220,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:live	Updates	Live	
 top:quick	Quick switches		
 action:clear	Clear the log		
@@ -259,7 +259,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:festival	Festival		
 setting:lantern.festival	Festival lights	Later version	locked
@@ -271,7 +271,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		selected
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:roster	Roster		
 section-action:roster/dismiss_all	Dismiss all		
@@ -307,7 +307,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		selected
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:bells	Bells		
 setting:lantern.hour_bell	Rings the hour	On	
@@ -315,6 +315,11 @@ setting:lantern.hour_gap_s	Between two hour bells	1 h
 setting:lantern.fog_bell	Rings in fog	Off	
 setting:lantern.fog_gap_s	Between two fog bells	30 s	badge: Off because Rings in fog is off
 setting:lantern.wakes_watch	Wakes the second watch	On	
+section:dial	The hour dial		
+section-action:dial/move_dial	Move it on the screen		
+setting:dial.shown	Show the hour dial	On	
+setting:dial.x	Hour dial, across	0	
+setting:dial.y	Hour dial, down	0	
 section:roster	On the wall		
 section:tide	The tide		
 section:talk	What was said		
@@ -330,7 +335,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 filter:master:lantern.lamps/sort	Sort	Along the wall	
 filter:master:lantern.lamps/dir	Direction	Ascending	
@@ -356,7 +361,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 filter:master:lantern.lamps/sort	Sort	Along the wall	
 filter:master:lantern.lamps/dir	Direction	Ascending	
@@ -381,7 +386,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 filter:master:lantern.lamps/sort	Sort	Along the wall	
 filter:master:lantern.lamps/dir	Direction	Ascending	
@@ -424,7 +429,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		selected
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section:isle	The isle		
 map:isle			
@@ -449,7 +454,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		selected
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:scope	Season	This winter	
 top:quick	Quick switches		
 section:year	The year		
@@ -486,7 +491,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:live	Updates	Live	
 top:scope	Season	This winter	
 top:quick	Quick switches		
@@ -534,7 +539,7 @@ rail:page:demo.folk	Folk		selected
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:scope	Season	This winter	
 top:quick	Quick switches		
 item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
@@ -542,6 +547,7 @@ item:lantern.folk/mabel	Mabel Croft	The net loft
 item:lantern.folk/wren	Wren Tolley	The toll house	
 tab:met	How they were		selected
 tab:said	What was said		
+tab:recalled	What they remember		
 tab:notes	Your notes		
 section:met	That season		
 related:demo.keepers	Keepers		
@@ -557,7 +563,7 @@ rail:page:demo.folk	Folk		selected
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:scope	Season	This winter	
 top:quick	Quick switches		
 item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
@@ -565,8 +571,42 @@ item:lantern.folk/mabel	Mabel Croft	The net loft
 item:lantern.folk/wren	Wren Tolley	The toll house	
 tab:met	How they were		
 tab:said	What was said		selected
+tab:recalled	What they remember		
 tab:notes	Your notes		
 section:said	What was said		
+related:demo.keepers	Keepers		
+related:demo.year	The year		
+== demo demo.folk#recalled
+rail:category:lanterns	Lanterns		
+rail:category:records	Records		open
+rail:page:demo.log	Log		
+rail:page:demo.festival	Festival		
+rail:page:demo.lamps	Lamps		
+rail:page:demo.lightings	Lightings		
+rail:page:demo.folk	Folk		selected
+rail:page:demo.handbook	Handbook		
+rail:page:demo.map	The isle		
+rail:page:demo.year	The year		
+search	Search pages, settings and people		
+top:scope	Season	This winter	
+top:quick	Quick switches		
+item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
+item:lantern.folk/mabel	Mabel Croft	The net loft	
+item:lantern.folk/wren	Wren Tolley	The toll house	
+tab:met	How they were		
+tab:said	What was said		
+tab:recalled	What they remember		selected
+tab:notes	Your notes		
+section:recalled	What they remember		
+drawer:lantern.recalled/ivo-3	Details: The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.		closed
+row:lantern.recalled/ivo-3/change	Edit: The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.		
+row:lantern.recalled/ivo-3/forget	Delete: The lamp was dark for an hour in the autumn gale, and Orla rowed out to say she was sorry.		
+drawer:lantern.recalled/ivo-2	Details: Orla leaves the west shutter a hand open when the fog is in.		closed
+row:lantern.recalled/ivo-2/change	Edit: Orla leaves the west shutter a hand open when the fog is in.		
+row:lantern.recalled/ivo-2/forget	Delete: Orla leaves the west shutter a hand open when the fog is in.		
+drawer:lantern.recalled/ivo-1	Details: She keeps salt and rope for anyone who comes in late.		closed
+row:lantern.recalled/ivo-1/change	Edit: She keeps salt and rope for anyone who comes in late.		
+row:lantern.recalled/ivo-1/forget	Delete: She keeps salt and rope for anyone who comes in late.		
 related:demo.keepers	Keepers		
 related:demo.year	The year		
 == demo demo.folk#notes
@@ -580,7 +620,7 @@ rail:page:demo.folk	Folk		selected
 rail:page:demo.handbook	Handbook		
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:scope	Season	This winter	
 top:quick	Quick switches		
 item:lantern.folk/ivo	Ivo Farrow	The ferry steps	selected
@@ -588,6 +628,7 @@ item:lantern.folk/mabel	Mabel Croft	The net loft
 item:lantern.folk/wren	Wren Tolley	The toll house	
 tab:met	How they were		
 tab:said	What was said		
+tab:recalled	What they remember		
 tab:notes	Your notes		selected
 section:folk_notes	Your notes		
 editor:folk_notes/0/save	Save		
@@ -609,7 +650,7 @@ rail:page:demo.folk	Folk
 rail:page:demo.handbook	Handbook		selected
 rail:page:demo.map	The isle		
 rail:page:demo.year	The year		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 filter:master:lantern.guides/f0	About	All	
 filter:master:lantern.guides/search	Find a guide		
@@ -628,7 +669,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 flow:next	Next		
 == demo demo.setup#flame
@@ -638,7 +679,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 shortcut:lantern.colour	Flame colour	Amber	
 shortcut:lantern.brightness	Brightness	0.80	
@@ -653,7 +694,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 section-action:trim/trim	Trim the wick		
 flow:back	Back		
@@ -666,7 +707,7 @@ rail:page:demo.behaviour	Behaviour
 rail:page:demo.keepers	Keepers		
 rail:page:demo.watch	The watch		
 rail:category:records	Records		
-search	Search pages and settings		
+search	Search pages, settings and people		
 top:quick	Quick switches		
 flow:back	Back		
 flow:done	Light it		

@@ -58,6 +58,7 @@
 #include "grace/pictures/image.h"     // a picture's thumbnail read back, and the capture pass's arithmetic (D369)
 #include "grace/protocol/messages.h"  // kProtocolMinor: page data for a newer GraceUI (D264)
 #include "grace/serve/codec.h"
+#include "grace/view/place.h"
 #include "grace/tokens.h"  // the HDR scenario's grounds (D321)
 #include "graceui_sys.hpp"
 #include "graceui_test.h"
@@ -6929,6 +6930,70 @@ void run_menu_graph(const std::wstring& dll) {
         "(G47, D371)",
         "captured %d of 6; the batch %s; uploads %u (want 1); its pictures %u of 6; faces and row pictures drawn %u",
         captured, faces_shown ? "drawn" : "NOT DRAWN", first_uploads, faced.picture_cells, faced.picture_faces);
+  // 2c. The mouse's wheel held moves it, any way the pointer goes (D509): the hints say so, the picture is another one
+  // after the drag and the first again once dragged back. The right button's drag as well.
+  {
+    const MenuBounds stage = menu_bounds(grace, "graph:year");
+    RECT client{};
+    GetClientRect(window, &client);
+    const float to_x = client.right > 0 ? static_cast<float>(client.right) / 1920.0f : 1.0f;
+    const float to_y = client.bottom > 0 ? static_cast<float>(client.bottom) / 1080.0f : 1.0f;
+    const float mx = stage.row[0] + stage.row[2] / 2;
+    const float my = stage.row[1] + stage.row[3] / 2;
+    const auto at = [&](UINT message, float x, float y, WPARAM held) {
+      post_mouse(window, message, x * to_x, y * to_y, held);
+      frames(game, 1);
+    };
+    const auto drag = [&](UINT down, UINT up, WPARAM held, float x, float y, float dx, float dy) {
+      at(WM_MOUSEMOVE, x, y, 0);
+      at(down, x, y, held);
+      for (int i = 1; i <= 6; ++i) {
+        at(WM_MOUSEMOVE, x + dx * static_cast<float>(i) / 6, y + dy * static_cast<float>(i) / 6, held);
+      }
+      at(up, x + dx, y + dy, 0);
+      at(WM_MOUSEMOVE, mx, my, 0);  // the pointer in one place for every picture
+      frames(game, 6);
+      Sleep(60);
+      frames(game, 2);
+      return game.frame_and_read(kInputColour, PresentWith::present);
+    };
+    // How many of the stage's points, one in four each way, are not the same in two pictures.
+    const auto unlike = [&](const Frame& a, const Frame& b) {
+      std::size_t n = 0;
+      for (UINT y = static_cast<UINT>(stage.row[1]); y < static_cast<UINT>(stage.row[1] + stage.row[3]) && y < a.height; y += 4) {
+        for (UINT x = static_cast<UINT>(stage.row[0]); x < static_cast<UINT>(stage.row[0] + stage.row[2]) && x < a.width; x += 4) {
+          for (const int shift : {0, 8, 16}) {
+            if (std::abs(channel(a.at(x, y), shift) - channel(b.at(x, y), shift)) > 24) {
+              ++n;
+              break;
+            }
+          }
+        }
+      }
+      return n;
+    };
+    at(WM_MOUSEMOVE, mx, my, 0);
+    const bool told = shows_soon("Wheel held");
+    frames(game, 6);
+    const Frame first = game.frame_and_read(kInputColour, PresentWith::present);
+    save_shot(first, "menu-graph-first-1920x1080.bmp");
+    const Frame moved = drag(WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON, mx, my, 150, 90);
+    save_shot(moved, "menu-graph-moved-1920x1080.bmp");
+    const Frame back = drag(WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON, mx + 150, my + 90, -150, -90);
+    const Frame right = drag(WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, mx, my, -120, 60);
+    const Frame again = drag(WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, mx - 120, my + 60, 120, -60);
+    const std::size_t by_wheel = unlike(first, moved);
+    const std::size_t after_wheel = unlike(first, back);
+    const std::size_t by_right = unlike(first, right);
+    const std::size_t after_right = unlike(first, again);
+    menu = grace.menu();
+    check(stage.found && told && by_wheel > 300 && by_right > 300 && after_wheel < by_wheel / 10 &&
+              after_right < by_right / 10 && std::string_view(menu.page) == "demo.year" && menu.off == 0,
+          "graph: moved with the mouse's wheel held, and with the right button (D509)",
+          "its frame %s; the mouse's hints %s; the points of the picture that changed: the wheel's drag %zu, dragged back "
+          "%zu; the right button's %zu, dragged back %zu; page %s", stage.found ? "found" : "NOT FOUND",
+          told ? "shown" : "NOT SHOWN", by_wheel, after_wheel, by_right, after_right, menu.page);
+  }
   // 3. Enter explores it; → three times: North light, Orla Venn, then (the talks hidden) the Harbour wall; Enter opens
   // its lamp below the graph. The list stays within the menu's reach and the menu stays on.
   press(window, VK_RETURN, 0x1C);
@@ -9039,6 +9104,9 @@ void run_pointer(const std::wstring& dll) {
         status_name(after), grace.input().holder_owner);
 }
 
+GraceUiStatus hotkey_of(const GraceUiApi1* table, GraceUiConsumer mod, const char* action, const char* name,
+                        std::uint32_t vk, std::uint32_t& id);
+
 void run_holder_events(const std::wstring& dll) {
   Game game(false);
   const HWND window = game.window();
@@ -9491,6 +9559,75 @@ void run_holder_events(const std::wstring& dll) {
         "holder events: a slow mod",
         "300 characters waiting: %zu taken, %u dropped (counted on the first: %u); then %s", flood.size(), dropped,
         flood.empty() ? 0u : flood[0].dropped, events_text(flood_end).c_str());
+
+  // 10. A mod's hotkey that opens its field (D513), the game reading its keyboard meanwhile as Elden Ring does: the letter
+  // that opened it is none of the field's, however long it is held; from its next press on it is.
+  GameInput inputs;
+  inputs.open(window);
+  std::uint32_t talk = 0;
+  const GraceUiStatus bound = hotkey_of(table, mod.me, "talk", "Talk", 'B', talk);
+  const auto step = [&] {
+    settle();
+    inputs.keys();
+    frames(game, 2);
+  };
+  step();
+  poll_holder(table, mod.me);
+  constexpr UINT kScanB = 0x30;
+  inject_key('B', kScanB, true);
+  step();
+  const std::vector<GraceUiEvent> pressed = poll_holder(table, mod.me);
+  const bool fired = std::any_of(pressed.begin(), pressed.end(),
+                                 [](const GraceUiEvent& e) { return e.kind == GRACEUI_EVENT_HOTKEY; });
+  GraceUiStatus asked = GRACEUI_FAULT;
+  const GraceUiInputAnswer opened = mod.request(field, GRACEUI_HOLDER_MODAL, asked,
+                                                GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE, GRACEUI_INPUT_EVENTS);
+  step();
+  inject_key('B', kScanB, false);
+  step();
+  const std::vector<GraceUiEvent> opening = poll_holder(table, mod.me);
+  inject_key('B', kScanB, true);
+  step();
+  inject_key('B', kScanB, false);
+  step();
+  const std::vector<GraceUiEvent> letter = poll_holder(table, mod.me);
+  const auto has_b = [](const std::vector<GraceUiEvent>& events) {
+    return std::any_of(events.begin(), events.end(), [](const GraceUiEvent& e) {
+      return e.kind == GRACEUI_EVENT_CHARACTER && (e.code_point == 'b' || e.code_point == 'B');
+    });
+  };
+  table->release_input(mod.me);
+  check(bound == GRACEUI_OK && fired && opened.answer == GRACEUI_INPUT_GRANTED && !has_b(opening) && has_b(letter),
+        "holder events: the letter of the hotkey that opened the field",
+        "B bound %s; pressed, its mod told %s; the field granted %s; from that press: %s; from the next: %s",
+        status_name(bound), fired ? "yes" : "NO", answer_name(opened.answer), events_text(opening).c_str(),
+        events_text(letter).c_str());
+
+  // 11. The same key tapped quickly (D515): it is up again before the field is granted input, and the mouse moves before
+  // the game reads its keyboard once more, whose last read still shows it down. The next press is the field's.
+  step();
+  poll_holder(table, mod.me);
+  inject_key('B', kScanB, true);
+  step();
+  inject_key('B', kScanB, false);
+  settle();  // the release comes, and no read of the game's after it
+  GraceUiStatus tapped = GRACEUI_FAULT;
+  const GraceUiInputAnswer after_tap = mod.request(field, GRACEUI_HOLDER_MODAL, tapped,
+                                                   GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE, GRACEUI_INPUT_EVENTS);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(300, 300));
+  settle();
+  const std::vector<GraceUiEvent> from_tap = poll_holder(table, mod.me);
+  step();
+  inject_key('B', kScanB, true);
+  step();
+  inject_key('B', kScanB, false);
+  step();
+  const std::vector<GraceUiEvent> pressed_anew = poll_holder(table, mod.me);
+  table->release_input(mod.me);
+  check(after_tap.answer == GRACEUI_INPUT_GRANTED && !has_b(from_tap) && has_b(pressed_anew),
+        "holder events: the letter after a quick tap of the hotkey",
+        "the field granted %s; from the tap: %s; from the next press: %s", answer_name(after_tap.answer),
+        events_text(from_tap).c_str(), events_text(pressed_anew).c_str());
   grace.print_log();
 }
 
@@ -12677,6 +12814,420 @@ void run_choose(const std::wstring& dll) {
   check(after.found && after.row[1] < before + 4 * 40 && fresh, "choose: the wheel, and the menu's close lets it go",
         "Glass 4 at %.0f, Glass 8 at %.0f after a notch; no window at the next open: %s", before, after.row[1],
         fresh ? "yes" : "NO");
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+}
+
+// ---- The search over every page finds a space's own things (protocol 1.43, D508): its topic is watched as the search
+// opens and let go as it closes, a name typed before it has come is found as it comes, Enter opens the page with the row
+// chosen, and from GraceUI's own page as well.
+void run_find(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  check(table->register_pages(mod, &desc) == GRACEUI_OK, "find: register", "the demo space for the game's view");
+  const std::string finds =
+      R"({"rows":[{"id":"mouth","label":"Harbour mouth","note":"Lamps","page":"demo.lamps","row":"harbour-mouth"},{"id":"steps","label":"Fish st\u00e9ps","note":"Lamps","also":["the slippery ones"],"page":"demo.lamps","row":"fish-steps"}]})";
+  const std::string lamps =
+      R"({"columns":[{"id":"name","label":"Lamp"},{"id":"place","label":"Where"}],"rows":[{"id":"harbour-mouth","name":"Harbour mouth","place":"The north end of the wall"},{"id":"fish-steps","name":"Fish steps","place":"Halfway along"}]})";
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  const bool hint = until_shows(game, grace, "Search pages, settings and people");
+  // Typed at once, before the mod has heard of it: nothing, and then the name as its topic comes.
+  const auto search_for = [&](std::wstring_view words) {
+    post_key(window, VK_OEM_2, 0x35, true, false);
+    PostMessageW(window, WM_CHAR, L'/', 1);
+    post_key(window, VK_OEM_2, 0x35, false, false);
+    const bool open = until_focused(game, grace, "search");
+    post_text(window, words);
+    return open;
+  };
+  const bool searching = search_for(L"fish steps");
+  const bool none = until_shows(game, grace, "No results");
+  const bool asked = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.finds");
+  publish_state(table, mod, "lantern.finds", 1, finds);
+  const bool found = until_shows(game, grace, "Fish st\xC3\xA9ps");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "find-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool list = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.lamps");
+  publish_state(table, mod, "lantern.lamps", 1, lamps);
+  const bool chosen = until_focused(game, grace, "item:lantern.lamps/fish-steps") ||
+                      heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.lamp/fish-steps");
+  const std::string page = grace.menu().page;
+  check(hint && searching && none && asked && found && list && chosen && page == "demo.lamps",
+        "find: a name typed at the top opens its page, its row chosen",
+        "the box's words %s; the search open %s; nothing at first %s; its topic asked for %s; found as it came %s; the list "
+        "asked for %s; the row chosen %s; on %s", hint ? "yes" : "NO", searching ? "yes" : "NO", none ? "yes" : "NO",
+        asked ? "yes" : "NO", found ? "yes" : "NO", list ? "yes" : "NO", chosen ? "yes" : "NO", page.c_str());
+
+  // Let go as the search closed; asked for again at the next, and let go as the menu closes over it.
+  const bool again = search_for(L"slippery") && heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.finds");
+  publish_state(table, mod, "lantern.finds", 2, finds);
+  const bool by_other = until_shows(game, grace, "Fish st\xC3\xA9ps");
+  const bool unsaid = grace.menu_shows("the slippery ones") == 0;
+  press(window, VK_F5, kScanF5);
+  const bool let_go = heard(game, table, mod, GRACEUI_EVENT_UNWATCHED, "lantern.finds");
+  check(again && by_other && unsaid && let_go, "find: by its other words, never drawn, and let go as the menu closes",
+        "asked for again %s; found by its other words %s, which are not drawn: %s; let go at the close: %s",
+        again ? "yes" : "NO", by_other ? "yes" : "NO", unsaid ? "yes" : "NO", let_go ? "yes" : "NO");
+  frames(game, 5);
+}
+
+// ---- A list page's table (protocol 1.44, D400, D511): a row's document opened under it and watched while it is open; its
+// words changed in a window, typed with the window's own characters, refused once by the mod with its words, then taken;
+// Escape leaving them as they were; and a row deleted at its second press.
+void run_words(const std::wstring& dll) {
+  using grace::protocol::Json;
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  check(table->register_pages(mod, &desc) == GRACEUI_OK, "words: register", "the demo space for the game's view");
+  const auto memories = [&](int rev, const std::string& first) {
+    Json rows = Json::array({Json{{"id", "ivo-3"}, {"text", first}, {"kind", "Event"}},
+                             Json{{"id", "ivo-2"}, {"text", "The west shutter stands a hand open in fog."}, {"kind", "Habit"}}});
+    publish_state(table, mod, "lantern.recalled/ivo", static_cast<std::uint64_t>(rev),
+                  Json{{"columns", Json::array({Json{{"id", "text"}, {"label", "Memory"}}, Json{{"id", "kind"}, {"label", "Kind"}}})},
+                       {"rows", rows}}
+                      .dump());
+  };
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  // By the search at the top: Page Down stays within the category in view.
+  post_key(window, VK_OEM_2, 0x35, true, false);
+  PostMessageW(window, WM_CHAR, L'/', 1);
+  post_key(window, VK_OEM_2, 0x35, false, false);
+  until_focused(game, grace, "search");
+  post_text(window, L"folk");
+  until_shows(game, grace, "Who the keepers met");
+  press(window, VK_RETURN, 0x1C);
+  for (int i = 0; i < 150 && std::strcmp(grace.menu().page, "demo.folk") != 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  const bool on_page = std::strcmp(grace.menu().page, "demo.folk") == 0;
+  // Its people, then the first one's memories, each published as it is watched.
+  heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.folk_all");
+  publish_state(table, mod, "lantern.folk_all", 1,
+                R"({"columns":[{"id":"name","label":"Name"}],"rows":[{"id":"ivo","name":"Ivo Farrow"}]})");
+  heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.recalled/ivo");
+  memories(1, "The lamp was dark for an hour.");
+  const bool listed = until_shows(game, grace, "The lamp was dark for an hour.");
+  // From the list into what the chosen one remembers, then down its stops.
+  press(window, VK_RIGHT, 0x4D);
+  menu_after(game, grace, grace.menu().lists);
+  const auto down = [&](const char* name) { return down_to(game, grace, window, name, 24); };
+  // Whole, under its row.
+  const bool on_row = down("drawer:lantern.recalled/ivo-3");
+  press(window, VK_RETURN, 0x1C);
+  const bool watched = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.recall/ivo-3");
+  publish_state(table, mod, "lantern.recall/ivo-3", 1,
+                R"({"title":"The dark hour","blocks":[{"paragraph":"The lamp was dark for an hour, and Orla rowed out."},{"list":["Stays: for good"]}]})");
+  const bool whole = until_shows(game, grace, "Stays: for good");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-read-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool let_go = heard(game, table, mod, GRACEUI_EVENT_UNWATCHED, "lantern.recall/ivo-3");
+  check(on_page && listed && on_row && watched && whole && let_go, "words: a row of a list page's table read under itself",
+        "on %s; the rows %s; focus on its mark %s; its document asked for %s, drawn %s, let go as it closed %s",
+        grace.menu().page, listed ? "drawn" : "NOT DRAWN", on_row ? "yes" : "NO", watched ? "yes" : "NO",
+        whole ? "yes" : "NO", let_go ? "yes" : "NO");
+
+  // Changed: refused once, then taken. What the mod is sent, between frames.
+  std::vector<Json> sent;
+  bool refuse = true;
+  const auto serve = [&](int ms) {
+    const DWORD from = GetTickCount();
+    do {
+      for (SpaceEvent event = poll_space(table, mod); event.status == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE;
+           event = poll_space(table, mod)) {
+        if (event.kind != GRACEUI_EVENT_COMMAND) {
+          continue;
+        }
+        sent.push_back(Json::parse(event.frame, nullptr, false));
+        const std::string answer =
+            refuse ? std::string(R"({"v":1,"t":"result","space":"demo","id":0,"error":"not_now","detail":"That memory is being written."})")
+                   : std::string(R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})");
+        table->answer(mod, event.reply, answer.data(), answer.size());
+      }
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(10);
+    } while (GetTickCount() - from < static_cast<DWORD>(ms));
+  };
+  const auto until = [&](const char* text, bool gone = false) {
+    for (int i = 0; i < 60 && menu_says(grace, text) == gone; ++i) {
+      serve(30);
+    }
+    return menu_says(grace, text) != gone;
+  };
+  const bool on_edit = down("row:lantern.recalled/ivo-3/change");
+  press(window, VK_RETURN, 0x1C);
+  const bool open = until("What they remember") && until("Enter  OK    Esc  Cancel    Ctrl+V  Paste");
+  post_text(window, L" Twice.");
+  const bool typed = until("The lamp was dark for an hour. Twice.");
+  serve(300);  // the window faded in
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool refused = until("That memory is being written.") && menu_says(grace, "The lamp was dark for an hour. Twice.");
+  serve(100);
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-refused-1920x1080.bmp");
+  refuse = false;
+  press(window, VK_RETURN, 0x1C);
+  const bool closed = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste", true);
+  const Json wanted{{"id", "ivo-3"}, {"value", "The lamp was dark for an hour. Twice."}};
+  const bool right = sent.size() == 2 && sent[0].value("name", "") == "recall.edit" && sent[0]["args"] == wanted &&
+                     sent[1]["args"] == wanted;
+  memories(2, "The lamp was dark for an hour. Twice.");
+  const bool shown = until("The lamp was dark for an hour. Twice.");
+  check(on_edit && open && typed && refused && closed && right && shown, "words: a row's words changed in a window",
+        "its button %s; the window %s; typed after what stood there %s; refused, with the mod's words and what was typed "
+        "%s; taken, the window gone %s; sent %zu times, its id and the whole text %s; the row's new words %s",
+        on_edit ? "reached" : "NOT REACHED", open ? "open" : "NOT OPEN", typed ? "yes" : "NO", refused ? "yes" : "NO",
+        closed ? "yes" : "NO", sent.size(), right ? "yes" : "NO", shown ? "drawn" : "NOT DRAWN");
+
+  // Escape leaves them; a row deleted at its second press, and that one alone.
+  sent.clear();
+  press(window, VK_RETURN, 0x1C);
+  const bool again = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste");
+  post_text(window, L" Never sent.");
+  until("Never sent.");
+  press(window, VK_ESCAPE, kScanEscape);
+  const bool left = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste", true) && sent.empty() && grace.menu().open != 0;
+  const bool on_delete = down("row:lantern.recalled/ivo-2/forget");
+  press(window, VK_RETURN, 0x1C);
+  serve(300);
+  const bool asks = sent.empty() && menu_says(grace, "They forget it for good.");
+  press(window, VK_RETURN, 0x1C);
+  serve(300);
+  const bool deleted = sent.size() == 1 && sent[0].value("name", "") == "recall.forget" &&
+                       sent[0]["args"] == Json({{"id", "ivo-2"}, {"confirm", true}});
+  check(again && left && on_delete && asks && deleted, "words: left with Escape, and a row deleted at its second press",
+        "Escape sent nothing and left the menu open %s; Delete %s; asked first %s; its id alone sent %s",
+        left ? "yes" : "NO", on_delete ? "reached" : "NOT REACHED", asks ? "yes" : "NO", deleted ? "yes" : "NO");
+  press(window, VK_F5, kScanF5);
+  frames(game, 5);
+}
+
+// ---- Two numbers moved on the screen (protocol 1.42, D506): the menu out of the way with nothing over the game but a
+// card, an arrow tapped and held, its changes one at a time as the mod answers them, Enter back to the page, Escape
+// putting back, and the menu's close keeping what was moved. Windowed: the menu's own frame gone meanwhile, and there again.
+void write_settings(const std::wstring& dll, const grace::protocol::Json& whole);
+
+void run_place(const std::wstring& dll, bool windowed) {
+  using grace::protocol::Json;
+  if (windowed) {
+    write_settings(dll, Json{{"graceui_settings", 1}, {"values", Json{{"ui.menu.layout", "windowed"}}}});
+  }
+  g_keep_settings = windowed;
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  check(table->register_pages(mod, &desc) == GRACEUI_OK, "place: register", "the demo space for the game's view");
+  // The mod: it answers each settings.set and keeps the values and how many came; what is asked of it between frames.
+  std::map<std::string, double> values;
+  std::map<std::string, double> stored;  // those that came without `moving`, as a mod writes them to its file
+  int changes = 0;
+  int most_waiting = 0;
+  const auto serve = [&] {
+    int waiting = 0;
+    for (SpaceEvent event = poll_space(table, mod); event.status == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE;
+         event = poll_space(table, mod)) {
+      if (event.kind != GRACEUI_EVENT_COMMAND) {
+        continue;
+      }
+      const Json sent = Json::parse(event.frame, nullptr, false);
+      if (sent.is_object() && sent.value("name", "") == "settings.set") {
+        const std::string key = sent["args"]["key"].get<std::string>();
+        values[key] = sent["args"]["value"].get<double>();
+        if (!sent["args"].contains("moving")) {
+          stored[key] = values[key];
+        }
+        ++changes;
+        ++waiting;
+      }
+      const std::string ok = R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})";
+      table->answer(mod, event.reply, ok.data(), ok.size());
+    }
+    most_waiting = std::max(most_waiting, waiting);
+  };
+  const auto settle = [&](int ms) {
+    const DWORD from = GetTickCount();
+    do {
+      serve();
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(10);
+    } while (GetTickCount() - from < static_cast<DWORD>(ms));
+  };
+  const auto shows = [&](const char* text, bool gone = false) {
+    for (int i = 0; i < 150; ++i) {
+      if (menu_says(grace, text) != gone) {
+        return true;
+      }
+      settle(15);
+    }
+    return false;
+  };
+  const auto click = [&](const char* name) {
+    const MenuBounds at = menu_bounds(grace, name);
+    const float x = at.control[0] + at.control[2] / 2;
+    const float y = at.control[1] + at.control[3] / 2;
+    post_mouse(window, WM_MOUSEMOVE, x, y);
+    post_mouse(window, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+    post_mouse(window, WM_LBUTTONUP, x, y);
+    return at.found;
+  };
+  constexpr const char* kButton = "section-action:dial/move_dial";
+
+  const Frame bare = game.frame_and_read(kInputColour, PresentWith::present);
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  for (int i = 0; i < 16 && std::strcmp(grace.menu().page, "demo.watch") != 0; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu_after(game, grace, grace.menu().lists);
+  }
+  const bool on_page = shows("Move it on the screen");
+  const GraceUiTestDesktop own_frame = grace.desktop();  // windowed: 80 % of the display, centred (G46, D507)
+  const bool clicked = click(kButton);
+  const bool carded = shows("Put back");
+  settle(200);
+  const Frame placing = game.frame_and_read(kInputColour, PresentWith::present);
+  save_shot(placing, "placing-1920x1080.bmp");
+  // The game as it is without the menu, in each corner, along the top and beside the card; and the card in the middle.
+  bool clear = true;
+  for (const auto& [x, y] : {std::pair<UINT, UINT>{4, 4}, {4, 1076}, {1916, 1076}, {960, 60}, {600, 540}, {1300, 540}, {960, 1000}}) {
+    clear = clear && placing.at(x, y) == bare.at(x, y);
+  }
+  check(on_page && clicked && carded && clear && placing.at(960, 370) != bare.at(960, 370) &&
+            grace.menu_shows("Bells") == 0 && changes == 0,
+        "place: the menu out of the way, with nothing over the game but the card",
+        "the page %s, its button %s, the card %s; the game shows elsewhere: %s; the page's words still drawn: %s; %d changes",
+        on_page ? "there" : "NOT THERE", clicked ? "pressed" : "NOT FOUND", carded ? "there" : "NOT THERE",
+        clear ? "yes" : "NO", grace.menu_shows("Bells") != 0 ? "YES" : "no", changes);
+  if (windowed) {
+    const std::uint32_t meanwhile = grace.desktop().layout;
+    press(window, VK_RETURN, 0x1C);
+    const bool back = shows("Bells");
+    settle(200);
+    const GraceUiTestDesktop frame = grace.desktop();
+    const Frame again = game.frame_and_read(kInputColour, PresentWith::present);
+    const bool centred = own_frame.layout == 1 && own_frame.area[0] > 150 && own_frame.area[1] > 80 &&
+                         own_frame.area[2] > 1500 && own_frame.area[2] < 1600;
+    check(centred, "place: a menu kept windowed opens in the middle after a restart", "in %.0f,%.0f %.0fx%.0f",
+          own_frame.area[0], own_frame.area[1], own_frame.area[2], own_frame.area[3]);
+    check(meanwhile == 0 && back && frame.layout == 1 && std::equal(frame.area, frame.area + 4, own_frame.area) && again.at(4, 4) == bare.at(4, 4) &&
+              again.at(960, 540) != bare.at(960, 540) && std::strcmp(grace.menu().focused, kButton) == 0,
+          "place: the windowed menu in its frame again",
+          "the layout meanwhile %u; the page %s, in %.0f,%.0f %.0fx%.0f, focus on %s", meanwhile, back ? "back" : "NOT BACK",
+          frame.area[0], frame.area[1], frame.area[2], frame.area[3], grace.menu().focused);
+    g_keep_settings = false;
+    DeleteFileW(settings_file_of(dll).c_str());  // nothing kept for the next scenario (D179)
+    press(window, VK_F5, kScanF5);
+    frames(game, 5);
+    return;
+  }
+
+  // A tap, then the arrow held 1.5 s, its repeats as Windows sends them, and let go.
+  press(window, VK_RIGHT, 0x4D);
+  settle(150);
+  const double tapped = values["dial.x"];
+  const int before = changes;
+  const DWORD held_from = GetTickCount();
+  post_key(window, VK_RIGHT, 0x4D, true, false);
+  settle(250);
+  double half = 0;
+  for (int i = 0; i < 40; ++i) {
+    post_key(window, VK_RIGHT, 0x4D, true, true);
+    settle(30);
+    half = i == 19 ? values["dial.x"] : half;
+  }
+  post_key(window, VK_RIGHT, 0x4D, false, false);
+  settle(200);
+  const auto most = static_cast<double>(1 + grace::view::place_steps(GetTickCount() - held_from, 480));  // on a slow PC too
+  const double held = values["dial.x"];
+  settle(300);
+  check(tapped == 1 && half > 2 && held - half > half - 1 && values["dial.x"] == held && held <= most &&
+            values.count("dial.y") == 0 && changes - before >= 8 && most_waiting == 1,
+        "place: a tap by 1, and held faster and faster, one change at a time",
+        "a tap to %.0f; halfway %.0f, let go at %.0f (at most %.0f), %.0f later; %d changes, at most %d waiting for the mod",
+        tapped, half, held, most, values["dial.x"], changes - before, most_waiting);
+
+  // The arrow on the card held by the mouse, which the clock moves; then Enter.
+  const MenuBounds down = menu_bounds(grace, "place:down");
+  const float x = down.control[0] + down.control[2] / 2;
+  const float y = down.control[1] + down.control[3] / 2;
+  post_mouse(window, WM_MOUSEMOVE, x, y);
+  post_mouse(window, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+  settle(1000);
+  post_mouse(window, WM_LBUTTONUP, x, y);
+  settle(150);
+  const double lowered = values["dial.y"];
+  settle(300);
+  const bool stopped = values["dial.y"] == lowered && stored.empty();
+  press(window, VK_RETURN, 0x1C);
+  const bool back = shows("Bells");
+  settle(100);
+  check(down.found && lowered > 4 && lowered < 100 && stopped && back && std::strcmp(grace.menu().focused, kButton) == 0 &&
+            values["dial.x"] == held && values["dial.y"] == lowered && stored == values,
+        "place: by the mouse, and Enter goes back to the page",
+        "lowered to %.0f and %s; the page %s, focus on %s; kept at %.0f, %.0f", lowered, stopped ? "stopped" : "WENT ON",
+        back ? "back" : "NOT BACK", grace.menu().focused, values["dial.x"], values["dial.y"]);
+
+  // Escape puts back what was there, the menu staying open; and the menu closed meanwhile keeps what was moved.
+  press(window, VK_RETURN, 0x1C);
+  shows("Put back");
+  press(window, VK_LEFT, 0x4B);
+  press(window, VK_UP, 0x48);
+  settle(200);
+  const bool moved = values["dial.x"] == held - 1 && values["dial.y"] == lowered - 1;
+  press(window, VK_ESCAPE, 0x01);
+  const bool page_again = shows("Bells");
+  settle(200);
+  const bool put_back = values["dial.x"] == held && values["dial.y"] == lowered && grace.menu().open != 0;
+  press(window, VK_RETURN, 0x1C);
+  shows("Put back");
+  press(window, VK_LEFT, 0x4B);
+  press(window, VK_LEFT, 0x4B);
+  press(window, VK_LEFT, 0x4B);
+  settle(15);  // taken, and not all of it sent yet
+  press(window, VK_F5, kScanF5);
+  settle(300);
+  const bool shut = grace.menu().open == 0;
+  const bool kept = values["dial.x"] == held - 3 && stored == values;
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  const bool page_fresh = shows("Bells");
+  check(moved && page_again && put_back && shut && kept && page_fresh, "place: Escape puts back, and the menu's close keeps",
+        "moved %s; Escape: the page %s, the place %s; F5: closed %s, kept %s; the page at the next open %s", moved ? "yes" : "NO",
+        page_again ? "back" : "NOT BACK", put_back ? "as it was" : "NOT AS IT WAS", shut ? "yes" : "NO", kept ? "yes" : "NO",
+        page_fresh ? "there" : "NOT THERE");
   press(window, VK_F5, kScanF5);
   frames(game, 5);
 }
@@ -18601,7 +19152,9 @@ void run_examples(const std::wstring& dll, bool notice_first) {
   Frame frame;
   std::string why;
   bool both = false;
-  for (int i = 0; i < 60 && !both; ++i) {
+  // For up to 10 s, not a number of frames: the shared atlas they are drawn from is baked on GraceUI's own thread, and a
+  // stand-in game with nothing to draw is through 60 frames before it (0.2.189's run).
+  for (const ULONGLONG until = GetTickCount64() + 10000; !both && GetTickCount64() < until;) {
     frame = game.frame_and_read(kExamplesColour, PresentWith::present);
     both = notices_drawn(frame, kExamplesColour, {GRACEUI_TONE_NORMAL, GRACEUI_TONE_NORMAL}, false, why);
   }
@@ -18824,6 +19377,18 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"choose") {
     std::printf("-- scenario: every button's answer, and a window to choose from (D501, D502)\n");
     run_choose(dll);
+  } else if (scenario == L"place") {
+    std::printf("-- scenario: two numbers moved on the screen (D506)\n");
+    run_place(dll, false);
+  } else if (scenario == L"place-windowed") {
+    std::printf("-- scenario: the same from a windowed menu (D506)\n");
+    run_place(dll, true);
+  } else if (scenario == L"find") {
+    std::printf("-- scenario: a space's own things in the search (D508)\n");
+    run_find(dll);
+  } else if (scenario == L"words") {
+    std::printf("-- scenario: a list page's rows read, changed in a window and deleted (D400, D511)\n");
+    run_words(dll);
   } else if (scenario == L"slow") {
     std::printf("-- scenario: a slow command in game (G38, D216)\n");
     run_slow(dll);
@@ -19049,7 +19614,7 @@ int wmain(int argc, wchar_t** argv) {
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
-            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"editor", L"spike", L"spike-after",
+            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

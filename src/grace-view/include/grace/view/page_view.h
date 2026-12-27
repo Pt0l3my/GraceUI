@@ -59,6 +59,12 @@ struct Input {
 
 enum class Scope : std::uint8_t { rail, top, page };
 
+// The mouse's buttons, as a Pointer's press and release name them: the left; the right, which turns a map (D305) and moves
+// a graph (D362); and the wheel held, which moves either (D509). The right and the wheel do nothing else in the menu.
+inline constexpr std::uint8_t kButtonLeft = 0;
+inline constexpr std::uint8_t kButtonRight = 1;
+inline constexpr std::uint8_t kButtonWheel = 2;
+
 // The mouse (§5.5), in the display's pixels as the last layout drew them.
 struct Pointer {
   enum class Kind : std::uint8_t { move, press, release, wheel, leave };
@@ -66,7 +72,7 @@ struct Pointer {
   float x = 0;
   float y = 0;
   float wheel = 0;  // with wheel: notches, positive away from the player (the page moves down)
-  std::uint8_t button = 0;  // with press and release: 0 the left button, 1 the right (which only turns a map, D305)
+  std::uint8_t button = kButtonLeft;  // with press and release
 };
 
 struct Action {
@@ -84,6 +90,7 @@ struct Action {
   std::string page;
   std::string space;  // with switch_space
   std::string key;    // with switch_space from a search hit: the setting whose row the host then reveals (D219)
+  std::string row;    // ... or the row of the page's list it then chooses (D508)
 };
 
 // A link on the rail to a page of another space (D79, D171): drawn as a category row (or a page row, indented), and
@@ -111,14 +118,16 @@ struct RailContext {
 };
 
 struct SearchHit {
-  std::string key;   // a setting's; empty for a page (D388)
+  std::string key;   // a setting's; empty for a page (D388) or a thing of the space's own (D508)
   std::string page;  // the page, or the setting's home
   std::string label;
   std::string where;       // a setting's home page's name; a page's category's, unless they are one row (D387)
   std::string space;       // another space's id (D219); empty for the view's own space
   std::string space_name;  // that space's name
-  int rank = 0;  // the browser's: 0 a page's name, 1 a setting's label, 2 its synonyms or key, 3 its help or a page's
-                 // description
+  int rank = 0;  // the browser's: 0 a page's name, 1 a thing's label (D508), 2 a setting's label, 3 a thing's other
+                 // words, 4 a setting's synonyms or key, 5 its help or a page's description
+  std::string thing;  // a thing's id (D508); empty for a page or a setting
+  std::string row;    // the row of the page's list that is it, if there is one
 };
 
 class PageView {
@@ -207,6 +216,19 @@ class PageView {
   bool sheet_open() const noexcept { return sheet_open_; }
   bool awaiting_key() const noexcept { return capture_.kind == CaptureKind::key && capture_.stage == CaptureStage::waiting; }
   Action captured(std::string_view key);
+
+  // ---- Two numbers moved on the screen (protocol 1.42, D506). An action with `place` puts the menu out of the way: all
+  // that is drawn is a small card in the middle, with X and Y and an arrow for each direction. A tap of an arrow, by the
+  // keys, the pad or the mouse, moves by one step, and held it goes faster and faster (place.h). Enter, A or Done keeps
+  // the place and goes back to the page; Escape, B or Put back gives back what was there; R, X or Usual place takes the
+  // two defaults. The page under it takes nothing.
+  bool placing() const noexcept { return place_.open; }
+  // The next change to send, if there is one now: the newest value alone, at most one every 33 ms and none while the last
+  // is unanswered, so that a held arrow never fills the space's queue. Each says `moving`, but the last of each number,
+  // sent as it ends, by which its space knows what to store. The host asks each wake until it answers false.
+  bool take_place(protocol::Cmd& out);
+  // The end of it, whoever ends it: what was moved is kept, or put back. The host keeps it when the menu closes.
+  void end_placing(bool keep);
   void capture_answered(bool ok, bool confirm_required, std::string_view words);
   // A setting's value as the space last gave it, after a refusal: `value`, or its default if null (D171).
   void restore(std::string_view key, const protocol::Json& value);
@@ -297,6 +319,16 @@ class PageView {
     const PageView* view = nullptr;
   };
   void set_search_others(std::vector<SearchOther> others);
+  // ---- Things of the space's own in the search (protocol 1.43, D508): the rows of the topic its page data names in
+  // `finds`. The host watches it while the search is open on any space's view, gives each body to its own space's view,
+  // and has the open one search again. A thing on a page that is not present is not found.
+  const std::string* finds_topic() const noexcept { return pages_->finds ? &pages_->finds->topic : nullptr; }
+  void set_finds(const protocol::Json& body);
+  void forget_finds() { finds_.clear(); }  // the search closed: what it held is a moment's
+  bool searching() const noexcept { return edit_.kind == EditKind::search; }
+  void search_again();
+  // A page with a row of its list chosen, once the list has it; false for no such page, or one absent.
+  bool open_row(std::string_view page_id, const std::string& row);
   // This space's hits, then every other space's, sorted by label and then by space; at most `limit`.
   std::vector<SearchHit> search_all(std::string_view query, std::size_t limit) const;
   // A setting's row focused on its home page, its tab chosen and its section and Advanced opened (a search hit from
@@ -413,6 +445,9 @@ class PageView {
   // how its view faces.
   const std::string& exploring_graph() const noexcept { return moving_graph_; }
   std::string graph_status(std::string_view graph) const;
+  // Its camera, and where the last layout drew it: nowhere on a page without it (the tests' and the test build's).
+  GraphOrbit graph_view(std::string_view graph) const;
+  Rect graph_frame(std::string_view graph) const;
   // A map's view (D305): its orbit camera, the home view until it is first drawn; and its zoom against the whole map.
   Orbit map_view(std::string_view map) const;
   float map_zoom(std::string_view map) const;
@@ -708,7 +743,7 @@ class PageView {
   static std::string secret_id(const protocol::PageBlock& block, const protocol::Json& row, std::size_t r);
 
   enum class EditKind : std::uint8_t { none, setting, form_field, row_secret, search, editor_text, editor_notes,
-                                       filter_search, choice };
+                                       filter_search, choice, words };
   struct Edit {
     EditKind kind = EditKind::none;
     std::string id;                              // a setting's key, a form field's or a row secret's focus id
@@ -760,6 +795,16 @@ class PageView {
   std::string search_query_;
   std::vector<SearchHit> search_hits_;
   std::vector<SearchOther> search_others_;
+  struct Find {
+    std::string id;
+    std::string label;
+    std::string note;
+    std::vector<std::string> also;
+    std::string page;
+    std::string row;
+  };
+  std::vector<Find> finds_;             // the things of the space's own, as last published while the search is open (D508)
+  std::string_view search_hint() const;  // the empty search's words: the space's own, another's, or GraceUI's
   std::size_t search_pick_ = 0;
   Action open_hit(const SearchHit& hit);
   // A setting's row focused on the open page: its tab chosen, its section opened, its Advanced disclosure open.
@@ -813,9 +858,10 @@ class PageView {
   std::string moving_map_;
   std::string dragging_map_;
   bool turning_map_ = false;  // the drag is the right button's: it turns and tilts
+  std::uint8_t drag_button_ = kButtonLeft;  // the button that began a map's or a graph's drag, which alone ends it
   float drag_x_ = 0;
   float drag_y_ = 0;
-  float drag_ground_x_ = 0;   // the ground point the left button took hold of, kept under the pointer
+  float drag_ground_x_ = 0;   // the ground point the drag took hold of, kept under the pointer
   float drag_ground_z_ = 0;
   // A map's layers (D312): what the last layout drew of them and where, the legend's choices for the moment, the
   // walk's item, the timeline's time and whether new things still wear their ring, by the map's id.
@@ -891,7 +937,7 @@ class PageView {
   std::size_t graph_faces_drawn_ = 0;
   std::string moving_graph_;
   std::string dragging_graph_;
-  bool panning_graph_ = false;
+  bool panning_graph_ = false;  // the drag is the right button's or the held wheel's: it moves the graph (D509)
   const protocol::GraphInfo* graph_info(std::string_view graph) const;
   static std::string graph_said(const protocol::GraphInfo& info, const GraphState& st, int node);
   // The graph's state with its body read again if its topic has been published since; null without its declaration.
@@ -902,9 +948,11 @@ class PageView {
   // A chain framed (proposal 0021 §2.5): its shown steps fill the view at once, its first lit unless one of its steps
   // is; empty lets the framing go.
   void graph_frame(const protocol::GraphInfo& info, GraphState& st, const std::string& chain);
+  static GraphOrbit graph_whole(const GraphState& st);  // the view that holds every thing shown (D509)
   static std::vector<std::size_t> graph_row(const GraphState& st, std::size_t chain);  // a chain's shown steps
   bool graph_key(const Input& in);
   bool graph_pointer(const Pointer& in);
+  std::string_view mouse_hints() const;
   // A layer topic's items as last read, kept while its body is unchanged (by the serial set_topic gives it).
   struct MapBodyRead {
     std::uint64_t serial = 0;
@@ -1091,7 +1139,7 @@ class PageView {
   // Whether the confirmation asked for counts a press now.
   bool armed() const noexcept { return confirm_armed_at_ == 0 || now_ms_ >= confirm_armed_at_; }
 
-  enum class CaptureKind : std::uint8_t { none, key, chord, choice };
+  enum class CaptureKind : std::uint8_t { none, key, chord, choice, words };
   enum class CaptureStage : std::uint8_t { waiting, sent, asking };
   struct Capture {
     CaptureKind kind = CaptureKind::none;
@@ -1114,8 +1162,43 @@ class PageView {
     std::string sender;             // the button that opened it, which its command's answer belongs to (D501)
     float scroll = 0;
     bool follow = true;             // keep the chosen one in sight, until the wheel or the bar has scrolled
+    // A row's words' (D511): the field's label, its most bytes and whether it wraps; in_use holds them as they were and
+    // query what is typed.
+    std::string label;
+    std::size_t max = 0;
+    bool prose = false;
   };
   Capture capture_;
+  // What is moved on the screen (D506): its two numbers, each as it was, as it is now and as last sent.
+  struct PlaceAxis {
+    std::string key;
+    double from = 0;
+    double at = 0;
+    double sent = 0;
+    bool told = false;  // a change of it was sent: its last is still to come
+  };
+  struct Place {
+    bool open = false;
+    std::string title;
+    std::array<PlaceAxis, 2> axis{};  // X, Y
+    int held = -1;                // the arrow held: 0 up, 1 down, 2 left, 3 right
+    bool by_mouse = false;        // ... by the mouse, whose hold the clock moves; a key's and the pad's repeats move theirs
+    std::int64_t pressed_ms = 0;
+    std::int64_t made = 0;        // the steps it has made since
+    std::int64_t sent_ms = 0;
+    std::size_t next = 0;         // whose turn it is to be sent
+  };
+  Place place_;
+  std::vector<std::pair<std::string, double>> place_left_;  // sent at once, whatever is unanswered: it has ended
+  std::string idle_words(const protocol::PageAction& a) const;  // why an action takes no press now, or empty (D503, D506)
+  bool opens_place(const protocol::PageAction& a, const std::string& refusal);
+  void place_step(int arrow, std::int64_t steps);
+  void place_press(int arrow, bool by_mouse);
+  bool place_held();             // the held arrow's steps up to now; true if it moved
+  void place_usual();
+  Action place_input(const Input& in);
+  Action place_pointer(const Pointer& in);
+  bool place_command(const std::string& key, double to, bool moving, protocol::Cmd& out);
   // One of a topic's choices as the window lists it (D502): what it sends, its words, and what is said of it beside them.
   struct Pick {
     std::string value;
@@ -1126,6 +1209,9 @@ class PageView {
   std::vector<Pick> found_choices(const std::vector<Pick>& all) const;  // those its search finds
   void open_choice(const std::string& command, const std::string& topic, std::string in_use, std::string title,
                    std::string key_field, protocol::Json key_value);
+  void open_words(const protocol::RowAction& a, const protocol::Json& row, std::string title, protocol::Json key_value);
+  void type_words();             // its field has the keys, what was typed in it
+  Action take_words();
   void close_capture();
   void search_choices();         // its search field takes what is typed, where the list is long enough to have one
   void move_pick(int by);
@@ -1134,7 +1220,8 @@ class PageView {
   Action pick_pointer(const Pointer& in);
   bool caret_to(const Pointer& in);  // a press in the field being edited puts its caret there
   std::vector<std::pair<std::string, Rect>> pick_rects_;  // what the window has to press, as last laid out: "pick:<value>",
-                                                          // "pick-search", "pick-ok" and "pick-cancel"
+                                                          // "pick-search", "pick-ok" and "pick-cancel"; or the
+                                                          // placing's (D506), "place:left" and so on
   Sheet sheet_;
   bool sheet_open_ = false;
   Rect sheet_close_{};  // its Close, as the last layout drew it

@@ -32,3 +32,11 @@ export function holdHelp(page: Document): () => void {
     held?.removeAttribute("data-held");
   };
 }
+
+/**
+ * A picture moved by a drag with the wheel held (D509) keeps the browser from its own use of that press, which scrolls
+ * the page towards the pointer.
+ */
+export function noAutoscroll(e: MouseEvent): void {
+  if (e.button === 1) e.preventDefault();
+}

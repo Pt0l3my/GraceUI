@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 41;
-inline constexpr std::string_view kProtocolVersion = "1.41";
+inline constexpr std::uint32_t kProtocolMinor = 44;
+inline constexpr std::string_view kProtocolVersion = "1.44";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -372,6 +372,16 @@ struct ChosenMember {
 bool decode(const Json& in, ChosenMember& out, const std::string& path, DecodeError& e);
 Json encode(const ChosenMember& in);
 
+// The two numbers of the space's own settings that an action moves on the screen (1.42, D506), and the switch without which there is nothing to see.
+struct ActionPlace {
+  std::string x{};
+  std::string y{};
+  std::optional<std::string> shown_with{};
+  bool operator==(const ActionPlace&) const = default;
+};
+bool decode(const Json& in, ActionPlace& out, const std::string& path, DecodeError& e);
+Json encode(const ActionPlace& in);
+
 // A session switch's state (1.13, D252): a boolean at a member of a state topic of the space's.
 struct QuickState {
   std::string topic{};
@@ -394,10 +404,22 @@ struct PageAction {
   std::optional<std::string> choices_from{};
   std::optional<ChosenMember> chosen{};
   std::optional<std::string> key{};
+  std::optional<ActionPlace> place{};
   bool operator==(const PageAction&) const = default;
 };
 bool decode(const Json& in, PageAction& out, const std::string& path, DecodeError& e);
 Json encode(const PageAction& in);
+
+// The words a row's action asks for first (1.44, D511), in a window with one field: the row's member that holds them as they are, which no column need draw, the field's label, its most bytes, and whether it wraps over several lines (one paragraph).
+struct RowWords {
+  std::string member{};
+  std::string label{};
+  std::uint32_t max_{};
+  std::optional<bool> prose{};
+  bool operator==(const RowWords&) const = default;
+};
+bool decode(const Json& in, RowWords& out, const std::string& path, DecodeError& e);
+Json encode(const RowWords& in);
 
 // A button on each row of a table (D192): its command gets the row's key, a destructive one only after its confirmation; one that captures (D209) first takes a key or a pad chord from the player, sent as `value`, and a `confirm_required` answer with words is asked and sent again with `confirm`.
 struct RowAction {
@@ -411,6 +433,7 @@ struct RowAction {
   std::optional<std::uint32_t> confirm_after_ms{};
   std::optional<std::string> choices_from{};
   std::optional<std::string> chosen{};
+  std::optional<RowWords> words{};
   bool operator==(const RowAction&) const = default;
 };
 bool decode(const Json& in, RowAction& out, const std::string& path, DecodeError& e);
@@ -711,6 +734,15 @@ struct Category {
 bool decode(const Json& in, Category& out, const std::string& path, DecodeError& e);
 Json encode(const Category& in);
 
+// What the search over every page finds beside the pages and the settings (1.43, D508): a state topic whose rows are {id, label, note, also, page, row}, and the words the empty search says.
+struct SpaceFinds {
+  std::string topic{};
+  std::string hint{};
+  bool operator==(const SpaceFinds&) const = default;
+};
+bool decode(const Json& in, SpaceFinds& out, const std::string& path, DecodeError& e);
+Json encode(const SpaceFinds& in);
+
 // One zoom level of a map (1.24, D296): its tile grid, and its size against the finest; every level shares the top-left corner, and what lies past level 0's grid is margin.
 struct MapLevel {
   std::vector<std::uint32_t> tiles{};
@@ -814,6 +846,7 @@ struct SpacePages {
   std::optional<SpaceScope> scope{};
   std::optional<std::vector<MapInfo>> maps{};
   std::optional<std::vector<GraphInfo>> graphs{};
+  std::optional<SpaceFinds> finds{};
   bool operator==(const SpacePages&) const = default;
 };
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e);
@@ -991,6 +1024,7 @@ bool from_string(std::string_view text, Command& out) noexcept;
 struct SettingsSetArgs {
   std::string key{};
   Json value{};
+  std::optional<bool> moving{};
   bool operator==(const SettingsSetArgs&) const = default;
 };
 // settings.reset: Reset a key, a page or all of a space's settings; a page or all needs confirm.

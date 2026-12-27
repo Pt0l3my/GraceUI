@@ -65,7 +65,7 @@ GraceUI serves the space's `settings` topic from what the space publishes:
 
 | Command | Arguments | The space checks |
 |---|---|---|
-| `settings.set` | `key`, `value` | The key is its own, the value of its type and in its bounds, the setting not locked |
+| `settings.set` | `key`, `value`, `moving` | The key is its own, the value of its type and in its bounds, the setting not locked. `moving` is `true` while the player still moves the number on the screen (1.42, [Actions](pages.md#actions)): show it, and store the one that comes without it |
 | `settings.reset` | `scope` (`key`, `page` or `all`) and its `target`; `confirm` for a page or all | A page or all needs `confirm: true` |
 
 GraceUI refuses a sensitive setting's change from a paired device itself, before the space hears of it (1.8). A refusal

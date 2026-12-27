@@ -28,6 +28,12 @@ def demo():
     return space_pages, description, copy.deepcopy(build.fixtures_of("demo"))
 
 
+def recalled(sp):
+    """The Edit of the folk's What they remember table, whose words are changed in a window (D511)."""
+    tab = next(t for t in page(sp, "demo.folk")["tabs"] if t["id"] == "recalled")
+    return tab["sections"][0]["blocks"][0]["row_actions"][0]
+
+
 def page(space_pages, pid):
     return next(p for p in space_pages["pages"] if p["id"] == pid)
 
@@ -280,7 +286,8 @@ class Seeded(unittest.TestCase):
         # The demo's watch has two sides (1.35, D426): column 1's sections, then column 2's.
         sp, desc, fx = demo()
         sections = page(sp, "demo.watch")["sections"]
-        self.assertEqual([s.get("column") for s in sections], [None, 1, 1, 2])
+        self.assertEqual([s.get("column") for s in sections], [None, None, 1, 1, 2])
+        sections = sections[1:]  # the bells stay whole over them
         for columns in ([None, 1, 1, 1], [None, 2, 1, 1], [1, None, 1, 2], [2, 2, 2, 2]):
             for section, column in zip(sections, columns):
                 section.pop("column", None)
@@ -1292,6 +1299,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(failures(sp, desc, fx), [])
         sp["minor"] = 39
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
+        del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
+        del sp["finds"]                                                  # and newer (D508)
+        del recalled(sp)["words"]                                        # and the newest (D511)
         found = self.found(sp, desc, fx)
         self.assertEqual(len(found), 2, found)  # each new field named once
         self.assertTrue(all("1.40" in f for f in found) and "key" in found[0] and "several" in found[1], found)
@@ -1332,6 +1342,75 @@ class MinorFloor(unittest.TestCase):
             fx["lantern.glasses"] = {"choices": choices}
             self.assertTrue(any("D502" in f for f in failures(sp, desc, fx)), choices)
 
+    def test_an_action_that_moves_something_on_the_screen(self):  # D506
+        def dial(sp):
+            return next(s for s in page(sp, "demo.watch")["sections"] if s["id"] == "dial")["actions"][0]
+
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        dial(sp)["place"].pop("shown_with")
+        self.assertEqual(failures(sp, desc, fx), [])
+        for wrong in ({"command": "lantern.trim"}, {"tone": "destructive", "confirm": "Really?"}, {"confirm": "Really?"},
+                      {"opens": "demo.overview"}, {"choices_from": "lantern.glasses"},
+                      {"place": {"x": "dial.x", "y": "dial.x"}}, {"place": {"x": "dial.x", "y": "dial.none"}},
+                      {"place": {"x": "dial.shown", "y": "dial.y"}}, {"place": {"x": "lantern.brightness", "y": "dial.y"}},
+                      {"place": {"x": "dial.x", "y": "dial.y", "shown_with": "dial.x"}}):
+            sp, desc, fx = demo()
+            dial(sp).update(wrong)
+            self.assertTrue(any("D506" in f for f in failures(sp, desc, fx)), wrong)
+        for key, wrong in (("effect", "next_launch"), ("max", None)):
+            sp, desc, fx = demo()
+            x = next(s for s in desc["settings"] if s["key"] == "dial.x")
+            if wrong is None:
+                del x[key]
+            else:
+                x[key] = wrong
+            self.assertTrue(any("D506" in f for f in failures(sp, desc, fx)), key)
+        sp, desc, fx = demo()
+        sp["minor"] = 41
+        self.assertTrue(any("place arrived in protocol 1.42" in f for f in self.found(sp, desc, fx)))
+
+    def test_a_row_whose_words_are_changed(self):  # D511
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        for wrong in ({"confirm": "Really?"}, {"tone": "destructive", "confirm": "Really?"}, {"key": "value"},
+                      {"capture": "key"}, {"choices_from": "lantern.glasses"}):
+            sp, desc, fx = demo()
+            recalled(sp).update(wrong)
+            self.assertTrue(any("D511" in f for f in failures(sp, desc, fx)), wrong)
+        for wrong in ({"max": 0}, {"max": 1001}, {"label": ""}):
+            sp, desc, fx = demo()
+            recalled(sp)["words"].update(wrong)
+            self.assertTrue(any("D511" in f for f in failures(sp, desc, fx)), wrong)
+        sp, desc, fx = demo()
+        sp["minor"] = 43
+        self.assertTrue(any("words arrived in protocol 1.44" in f for f in self.found(sp, desc, fx)))
+
+    def test_what_the_search_finds(self):  # D508
+        def fails(sp, desc, fx):
+            return [f for f in failures(sp, desc, fx) if "D508" in f]
+
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        for wrong in ({"topic": "settings"}, {"topic": "lantern.nothing"}, {"topic": "lantern.lamp"},
+                      {"topic": "lantern.readings"}, {"topic": "lantern.keepers"}, {"hint": ""}, {"hint": "x" * 49}):
+            sp, desc, fx = demo()
+            sp["finds"].update(wrong)
+            self.assertTrue(fails(sp, desc, fx), wrong)
+        good = {"id": "a", "label": "A", "page": "demo.lamps", "row": "old-crane"}
+        for body, ok in (({"rows": []}, True), ({"rows": [good]}, True), ({"rows": [{**good, "also": ["b", "c"]}]}, True),
+                         ({"rows": [{"id": "a", "label": "A", "page": "demo.watch"}]}, True), ({}, False),
+                         ({"rows": [good, good]}, False), ({"rows": [{**good, "label": ""}]}, False),
+                         ({"rows": [{**good, "page": "demo.nowhere"}]}, False), ({"rows": [{**good, "page": "demo.watch"}]}, False),
+                         ({"rows": [{**good, "also": [""]}]}, False), ({"rows": [{**good, "secret": "x"}]}, False),
+                         ({"rows": [{**good, "id": str(i)} for i in range(1001)]}, False)):
+            sp, desc, fx = demo()
+            fx["lantern.finds"] = body
+            self.assertEqual(not fails(sp, desc, fx), ok, str(body)[:200])
+        sp, desc, fx = demo()
+        next(t for t in sp["topics"] if t["id"] == "lantern.finds")["private"] = True
+        self.assertTrue(fails(sp, desc, fx))
+
     def test_a_files_own_name(self):  # D504
         def add(sp):
             return next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "upload")
@@ -1349,6 +1428,9 @@ class MinorFloor(unittest.TestCase):
         sp, desc, fx = demo()
         del sp["download_commands"]
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
+        del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
+        del sp["finds"]                                                  # and newer (D508)
+        del recalled(sp)["words"]                                        # and the newest (D511)
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
@@ -1376,6 +1458,14 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: pages[demo.folk].tabs[recalled].sections[recalled].blocks[1].row_actions[change].words: words arrived in "
+            "protocol 1.44, after this page data's minor 23; build with --minor 44 or more, or leave it out, so that an "
+            "older GraceUI refuses the pages rather than lose it (D331, D264)",
+            "demo: finds: finds arrived in protocol 1.43, after this page data's minor 23; build with --minor 43 or more, "
+            "or leave it out, so that an older GraceUI refuses the pages rather than lose it (D331, D264)",
+            "demo: pages[demo.watch].sections[dial].actions[move_dial].place: place arrived in protocol 1.42, after this "
+            "page data's minor 23; build with --minor 42 or more, or leave it out, so that an older GraceUI refuses the "
+            "pages rather than lose it (D331, D264)",
             "demo: pages[demo.lamps].tabs[lamp].sections[burning].actions[glass].choices_from: choices_from arrived in "
             "protocol 1.41, after this page data's minor 23; build with --minor 41 or more, or leave it out, so that an "
             "older GraceUI refuses the pages rather than lose it (D331, D264)",
@@ -1542,6 +1632,20 @@ class BuildOne(unittest.TestCase):  # D283: --build, a mod's space compiled
         status, printed = run_quietly(["--build", str(source / "space.toml"), "--out", str(self.dir / "space")])
         self.assertEqual(status, 1)
         self.assertIn("hello.double", printed)
+
+    def test_lint_takes_a_source_with_no_fixtures(self):
+        # As a mod's author runs it: every built-in space, which between them have all a space may have, by its source alone.
+        sources = sorted(str(p) for p in build.SPACES.glob("*/space.toml"))
+        self.assertGreaterEqual(len(sources), 2)
+        status, printed = run_quietly(["--lint", *sources])
+        self.assertEqual(status, 0, printed)
+        # What the search finds is still held to its rules there (D508).
+        source = self.dir / "space.toml"
+        text = (build.SPACES / "demo" / "space.toml").read_text(encoding="utf-8")
+        source.write_text(text.replace('finds = { topic = "lantern.finds"', 'finds = { topic = "lantern.lamp"'), "utf-8")
+        status, printed = run_quietly(["--lint", str(source)])
+        self.assertEqual(status, 1)
+        self.assertIn("D508", printed)
 
     def test_its_options_go_together(self):
         for argv in (["--build", str(EXAMPLE / "space.toml")], ["--out", str(self.dir)], ["--minor", "3"],

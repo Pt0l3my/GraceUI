@@ -125,7 +125,7 @@ Json answer_page(const Json& fixture, const Json& args) {
 
 bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsDescription& settings,
                     std::string_view increment, std::string& out, std::string& why, const StructureVisit& visit,
-                    const StructureData* data) {
+                    const StructureData* data, const PageView* beside) {
   out.clear();
   for (const protocol::Page& page : pages.pages) {
     if (page.browser_only.value_or(false)) {
@@ -138,6 +138,9 @@ bool structure_dump(const protocol::SpacePages& pages, const protocol::SettingsD
         return false;
       }
       view.set_increment(increment);
+      if (beside != nullptr) {
+        view.set_search_others({{std::string(), std::string(), beside}});
+      }
       if (data != nullptr) {
         for (const auto& [topic, body] : data->topics.items()) {
           view.set_topic(topic, body);  // what the space published, before the page opens (D336)

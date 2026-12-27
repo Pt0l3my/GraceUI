@@ -260,7 +260,53 @@ void Registry::attach(serve::Server& server) {
   }
 }
 
+namespace {
+
+constexpr std::size_t kRefusalsSaid = 64;
+
+// What a frame failed at, in words for a mod's author: the field and what was wrong with it, never its value.
+std::string frame_why(const protocol::Refusal& refusal) {
+  return refusal.where.field.empty() ? refusal.where.why.empty() ? std::string("not a frame of the protocol's")
+                                                                 : "the frame: " + refusal.where.why
+                                     : "its " + refusal.where.field + ": " + refusal.where.why;
+}
+
+}  // namespace
+
+void Registry::say_refused(std::uint64_t owner, const char* what, const std::string& why, const char* after) {
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const Space* space = find(owner);
+    line = (space != nullptr ? "space " + space->id : std::string("a mod with no space")) + ": " + what + " refused: " + why +
+           after;
+    if (said_.size() >= kRefusalsSaid || !said_.insert(line).second) {
+      return;
+    }
+  }
+  if (log_) {
+    log_(line);
+  }
+}
+
 Status Registry::publish(std::uint64_t owner, std::string_view frame, std::string& why) {
+  const Status status = take_frame(owner, frame, why);
+  if (status == Status::refused) {
+    say_refused(owner, "a frame it published was", why, "");
+  }
+  return status;
+}
+
+Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why,
+                        const GivenFile* file) {
+  const Status status = take_answer(owner, reply, frame, why, file);
+  if (status == Status::refused) {
+    say_refused(owner, "its answer to a command was", why, "; a command unanswered for its time is told internal");
+  }
+  return status;
+}
+
+Status Registry::take_frame(std::uint64_t owner, std::string_view frame, std::string& why) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (find(owner) == nullptr) {
@@ -271,7 +317,7 @@ Status Registry::publish(std::uint64_t owner, std::string_view frame, std::strin
   protocol::Message message;
   protocol::Refusal refusal;
   if (!protocol::parse_frame(frame, protocol::Direction::to_page, message, refusal)) {
-    why = refusal.where.field.empty() ? "not a frame of the protocol's" : "its " + refusal.where.field + " fails";
+    why = frame_why(refusal);
     return Status::refused;
   }
   const std::string* space_id = nullptr;
@@ -641,12 +687,12 @@ Registry::TileAnswered Registry::answer_tile(std::uint64_t owner, std::uint64_t 
   return TileAnswered::refused;
 }
 
-Status Registry::answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why,
-                        const GivenFile* file) {
+Status Registry::take_answer(std::uint64_t owner, std::uint64_t reply, std::string_view frame, std::string& why,
+                             const GivenFile* file) {
   protocol::Message message;
   protocol::Refusal refusal;
   if (!protocol::parse_frame(frame, protocol::Direction::to_page, message, refusal)) {
-    why = refusal.where.field.empty() ? "not a frame of the protocol's" : "its " + refusal.where.field + " fails";
+    why = frame_why(refusal);
     return Status::refused;
   }
   auto* result = std::get_if<protocol::Result>(&message);

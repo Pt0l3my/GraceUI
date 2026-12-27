@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "108bbe4a6114ab59"
+    "hash": "3bc393a7cec63a96"
   },
   "settings": [
     {
@@ -390,6 +390,59 @@
       "home": "demo.watch",
       "effect": "next_moment",
       "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "dial.shown",
+      "type": "bool",
+      "default": true,
+      "label": "Show the hour dial",
+      "help": "The dial at the top of the screen, which turns with the hours of the watch.",
+      "synonyms": [
+        "clock",
+        "hide"
+      ],
+      "home": "demo.watch",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "dial.x",
+      "type": "integer",
+      "default": 0,
+      "min": -960,
+      "max": 960,
+      "step": 1,
+      "label": "Hour dial, across",
+      "help": "How far to the right of its usual place the dial stands; to the left, below 0.",
+      "synonyms": [
+        "position",
+        "move",
+        "x"
+      ],
+      "home": "demo.watch",
+      "effect": "now",
+      "availability": "requires:dial.shown",
+      "locked": false
+    },
+    {
+      "key": "dial.y",
+      "type": "integer",
+      "default": 0,
+      "min": -100,
+      "max": 980,
+      "step": 1,
+      "label": "Hour dial, down",
+      "help": "How far below its usual place the dial stands; above, below 0.",
+      "synonyms": [
+        "position",
+        "move",
+        "y"
+      ],
+      "home": "demo.watch",
+      "effect": "now",
+      "availability": "requires:dial.shown",
       "locked": false
     }
   ]
