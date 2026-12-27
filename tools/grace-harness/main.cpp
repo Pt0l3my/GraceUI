@@ -12830,8 +12830,6 @@ void run_words(const std::wstring& dll) {
   const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
   const GraceUiConsumer mod = demo.answer.consumer;
   check(table->register_pages(mod, &desc) == GRACEUI_OK, "words: register", "the demo space for the game's view");
-  publish_state(table, mod, "lantern.folk_all", 1,
-                R"({"columns":[{"id":"name","label":"Name"}],"rows":[{"id":"ivo","name":"Ivo Farrow"}]})");
   const auto memories = [&](int rev, const std::string& first) {
     Json rows = Json::array({Json{{"id", "ivo-3"}, {"text", first}, {"kind", "Event"}},
                              Json{{"id", "ivo-2"}, {"text", "The west shutter stands a hand open in fog."}, {"kind", "Habit"}}});
@@ -12840,24 +12838,34 @@ void run_words(const std::wstring& dll) {
                        {"rows", rows}}
                       .dump());
   };
-  memories(1, "The lamp was dark for an hour.");
   press(window, VK_F5, kScanF5);
   menu_after(game, grace, 0);
-  for (int i = 0; i < 20 && std::strcmp(grace.menu().page, "demo.folk") != 0; ++i) {
-    press(window, VK_NEXT, 0x51);
-    menu_after(game, grace, grace.menu().lists);
+  // By the search at the top: Page Down stays within the category in view.
+  post_key(window, VK_OEM_2, 0x35, true, false);
+  PostMessageW(window, WM_CHAR, L'/', 1);
+  post_key(window, VK_OEM_2, 0x35, false, false);
+  until_focused(game, grace, "search");
+  post_text(window, L"folk");
+  until_shows(game, grace, "Who the keepers met");
+  press(window, VK_RETURN, 0x1C);
+  for (int i = 0; i < 150 && std::strcmp(grace.menu().page, "demo.folk") != 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
   }
   const bool on_page = std::strcmp(grace.menu().page, "demo.folk") == 0;
+  // Its people, then the first one's memories, each published as it is watched.
+  heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.folk_all");
+  publish_state(table, mod, "lantern.folk_all", 1,
+                R"({"columns":[{"id":"name","label":"Name"}],"rows":[{"id":"ivo","name":"Ivo Farrow"}]})");
+  heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.recalled/ivo");
+  memories(1, "The lamp was dark for an hour.");
   const bool listed = until_shows(game, grace, "The lamp was dark for an hour.");
-  const auto tab_to = [&](const char* name) {
-    for (int i = 0; i < 24 && std::strcmp(grace.menu().focused, name) != 0; ++i) {
-      press(window, VK_TAB, 0x0F);
-      menu_after(game, grace, grace.menu().lists);
-    }
-    return std::strcmp(grace.menu().focused, name) == 0;
-  };
+  // From the list into what the chosen one remembers, then down its stops.
+  press(window, VK_RIGHT, 0x4D);
+  menu_after(game, grace, grace.menu().lists);
+  const auto down = [&](const char* name) { return down_to(game, grace, window, name, 24); };
   // Whole, under its row.
-  const bool on_row = tab_to("drawer:lantern.recalled/ivo-3");
+  const bool on_row = down("drawer:lantern.recalled/ivo-3");
   press(window, VK_RETURN, 0x1C);
   const bool watched = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.recall/ivo-3");
   publish_state(table, mod, "lantern.recall/ivo-3", 1,
@@ -12884,7 +12892,7 @@ void run_words(const std::wstring& dll) {
         }
         sent.push_back(Json::parse(event.frame, nullptr, false));
         const std::string answer =
-            refuse ? std::string(R"({"v":1,"t":"result","space":"demo","id":0,"ok":false,"error":"not_now","detail":"That memory is being written."})")
+            refuse ? std::string(R"({"v":1,"t":"result","space":"demo","id":0,"error":"not_now","detail":"That memory is being written."})")
                    : std::string(R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})");
         table->answer(mod, event.reply, answer.data(), answer.size());
       }
@@ -12898,14 +12906,17 @@ void run_words(const std::wstring& dll) {
     }
     return menu_says(grace, text) != gone;
   };
-  const bool on_edit = tab_to("row:lantern.recalled/ivo-3/change");
+  const bool on_edit = down("row:lantern.recalled/ivo-3/change");
   press(window, VK_RETURN, 0x1C);
   const bool open = until("What they remember") && until("Enter  OK    Esc  Cancel    Ctrl+V  Paste");
   post_text(window, L" Twice.");
   const bool typed = until("The lamp was dark for an hour. Twice.");
+  serve(300);  // the window faded in
   save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-1920x1080.bmp");
   press(window, VK_RETURN, 0x1C);
   const bool refused = until("That memory is being written.") && menu_says(grace, "The lamp was dark for an hour. Twice.");
+  serve(100);
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "words-refused-1920x1080.bmp");
   refuse = false;
   press(window, VK_RETURN, 0x1C);
   const bool closed = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste", true);
@@ -12928,7 +12939,7 @@ void run_words(const std::wstring& dll) {
   until("Never sent.");
   press(window, VK_ESCAPE, kScanEscape);
   const bool left = until("Enter  OK    Esc  Cancel    Ctrl+V  Paste", true) && sent.empty() && grace.menu().open != 0;
-  const bool on_delete = tab_to("row:lantern.recalled/ivo-2/forget");
+  const bool on_delete = down("row:lantern.recalled/ivo-2/forget");
   press(window, VK_RETURN, 0x1C);
   serve(300);
   const bool asks = sent.empty() && menu_says(grace, "They forget it for good.");
