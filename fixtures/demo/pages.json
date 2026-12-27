@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 42,
+  "minor": 43,
   "categories": [
     {
       "id": "lanterns",
@@ -1411,6 +1411,10 @@
       "family": true
     },
     {
+      "id": "lantern.finds",
+      "shape": "state"
+    },
+    {
       "id": "lantern.glasses",
       "shape": "state"
     },
@@ -1597,6 +1601,10 @@
   "scope": {
     "label": "Season",
     "topic": "lantern.seasons"
+  },
+  "finds": {
+    "topic": "lantern.finds",
+    "hint": "Search pages, settings and people"
   },
   "maps": [
     {

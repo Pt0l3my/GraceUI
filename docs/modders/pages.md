@@ -47,6 +47,21 @@ compiles them from the mod's own `space.toml` ([Compiling a mod's space](#compil
 | `download_commands` | Commands whose answer may give the browser a file to save, on an action alone; each sensitive too (1.39) |
 | `quick` | The top bar's quick switches: a setting's shortcut by its key, or a session switch with its own command and state (1.13) |
 | `scope` | The top bar's chooser on the space's scoped pages, such as a playthrough: its label and a state topic of its choices (1.14) |
+| `finds` | What the search at the top finds of your own, such as people: a state topic of its rows, and the words the empty search says (1.43, below) |
+
+**Your own things in the search (1.43, D508).** The search at the top finds every page and setting by itself. With
+`finds = { topic = "my.names", hint = "Search pages, settings and people" }` it finds things of yours too. The topic is a
+state topic no page draws, neither private nor `pc_only`:
+
+```json
+{"rows": [{"id": "ivo", "label": "Ivo Farrow", "note": "The folk", "also": ["the ferryman"], "page": "demo.folk", "row": "ivo"}]}
+```
+
+`label` is shown and searched. `also`, up to 16 other words for it, is searched and never drawn, though it reaches the
+browser. `note` stands beside the label; without one the page's name does. A press opens `page`, with `row` chosen in its
+list if it has one. A thing on two pages is two rows. At most 1000, and capitals and accents don't matter. You are asked
+for the topic while the player has the search open, so publish it then, and again if it changes meanwhile. What is in it can
+be found: leave out what the player should not know yet. The demo space has its lamps and its folk in it.
 
 ## `[[topic]]`
 

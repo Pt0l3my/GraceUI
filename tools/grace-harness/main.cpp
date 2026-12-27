@@ -12682,6 +12682,71 @@ void run_choose(const std::wstring& dll) {
   frames(game, 5);
 }
 
+// ---- The search over every page finds a space's own things (protocol 1.43, D508): its topic is watched as the search
+// opens and let go as it closes, a name typed before it has come is found as it comes, Enter opens the page with the row
+// chosen, and from GraceUI's own page as well.
+void run_find(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = start_host(game, grace);
+  until_atlas(game, grace);
+  const Connected demo = connect(table, request_for("demo", GRACEUI_VERSION_PACK(0, 1, 0), "The demo space", "notices"));
+  const grace::pages::BuiltinSpace& space = grace::pages::builtin_spaces()[1];
+  const GraceUiSpaceDesc desc = game_space(space.pages, space.settings);
+  const GraceUiConsumer mod = demo.answer.consumer;
+  check(table->register_pages(mod, &desc) == GRACEUI_OK, "find: register", "the demo space for the game's view");
+  const std::string finds =
+      R"({"rows":[{"id":"mouth","label":"Harbour mouth","note":"Lamps","page":"demo.lamps","row":"harbour-mouth"},{"id":"steps","label":"Fish st\u00e9ps","note":"Lamps","also":["the slippery ones"],"page":"demo.lamps","row":"fish-steps"}]})";
+  const std::string lamps =
+      R"({"columns":[{"id":"name","label":"Lamp"},{"id":"place","label":"Where"}],"rows":[{"id":"harbour-mouth","name":"Harbour mouth","place":"The north end of the wall"},{"id":"fish-steps","name":"Fish steps","place":"Halfway along"}]})";
+  press(window, VK_F5, kScanF5);
+  menu_after(game, grace, 0);
+  const bool hint = until_shows(game, grace, "Search pages, settings and people");
+  // Typed at once, before the mod has heard of it: nothing, and then the name as its topic comes.
+  const auto search_for = [&](std::wstring_view words) {
+    post_key(window, VK_OEM_2, 0x35, true, false);
+    PostMessageW(window, WM_CHAR, L'/', 1);
+    post_key(window, VK_OEM_2, 0x35, false, false);
+    const bool open = until_focused(game, grace, "search");
+    post_text(window, words);
+    return open;
+  };
+  const bool searching = search_for(L"fish steps");
+  const bool none = until_shows(game, grace, "No results");
+  const bool asked = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.finds");
+  publish_state(table, mod, "lantern.finds", 1, finds);
+  const bool found = until_shows(game, grace, "Fish st\xC3\xA9ps");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "find-1920x1080.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool list = heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.lamps");
+  publish_state(table, mod, "lantern.lamps", 1, lamps);
+  const bool chosen = until_focused(game, grace, "item:lantern.lamps/fish-steps") ||
+                      heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.lamp/fish-steps");
+  const std::string page = grace.menu().page;
+  check(hint && searching && none && asked && found && list && chosen && page == "demo.lamps",
+        "find: a name typed at the top opens its page, its row chosen",
+        "the box's words %s; the search open %s; nothing at first %s; its topic asked for %s; found as it came %s; the list "
+        "asked for %s; the row chosen %s; on %s", hint ? "yes" : "NO", searching ? "yes" : "NO", none ? "yes" : "NO",
+        asked ? "yes" : "NO", found ? "yes" : "NO", list ? "yes" : "NO", chosen ? "yes" : "NO", page.c_str());
+
+  // Let go as the search closed; asked for again at the next, and let go as the menu closes over it.
+  const bool again = search_for(L"slippery") && heard(game, table, mod, GRACEUI_EVENT_WATCHED, "lantern.finds");
+  publish_state(table, mod, "lantern.finds", 2, finds);
+  const bool by_other = until_shows(game, grace, "Fish st\xC3\xA9ps");
+  const bool unsaid = grace.menu_shows("the slippery ones") == 0;
+  press(window, VK_F5, kScanF5);
+  const bool let_go = heard(game, table, mod, GRACEUI_EVENT_UNWATCHED, "lantern.finds");
+  check(again && by_other && unsaid && let_go, "find: by its other words, never drawn, and let go as the menu closes",
+        "asked for again %s; found by its other words %s, which are not drawn: %s; let go at the close: %s",
+        again ? "yes" : "NO", by_other ? "yes" : "NO", unsaid ? "yes" : "NO", let_go ? "yes" : "NO");
+  frames(game, 5);
+}
+
 // ---- Two numbers moved on the screen (protocol 1.42, D506): the menu out of the way with nothing over the game but a
 // card, an arrow tapped and held, its changes one at a time as the mod answers them, Enter back to the page, Escape
 // putting back, and the menu's close keeping what was moved. Windowed: the menu's own frame gone meanwhile, and there again.
@@ -19037,6 +19102,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"place-windowed") {
     std::printf("-- scenario: the same from a windowed menu (D506)\n");
     run_place(dll, true);
+  } else if (scenario == L"find") {
+    std::printf("-- scenario: a space's own things in the search (D508)\n");
+    run_find(dll);
   } else if (scenario == L"slow") {
     std::printf("-- scenario: a slow command in game (G38, D216)\n");
     run_slow(dll);
@@ -19262,7 +19330,7 @@ int wmain(int argc, wchar_t** argv) {
             L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
-            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"editor", L"spike", L"spike-after",
+            L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"editor", L"spike", L"spike-after",
             L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {

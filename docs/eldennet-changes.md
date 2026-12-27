@@ -3894,3 +3894,17 @@ For the owner's wish of 2026-12-27 and your K1211 (your O280). The ABI stays as 
 - **A refusal** gives back the last value you have, and your words stand on the card.
 - **What GraceUI does not do**: it moves nothing of the game's, and knows nothing of the compass. Writing to the game, and
   what 0 and 0 mean, are yours and Lodestar's.
+
+## 224. The search at the top finds people (2026-12-27, D508; 0.2.188, protocol 1.43)
+
+For your K1222 and K1224. The ABI stays as it is.
+
+- **In your page data**: `finds = { topic = "names", hint = "Search pages, settings and people" }`, the hint of at most 48
+  characters; built with `--minor 43` or without it. The topic is a state topic of your own that no page draws, neither
+  private nor `pc_only`.
+- **Its body**: `{"rows": [{"id", "label", "note", "also", "page", "row"}]}`, at most 1000. A row for each page a person is
+  on, each with its own id, the page's name as its `note`; two of one label stand together, in your order. `also` holds
+  what is searched and never drawn, and reaches the browser: only what your lists give it already.
+- **When**: it is watched while the player has the search open, and unwatched as it closes. Publish it once it is watched,
+  and again when it changes meanwhile.
+- **What opens** is your page with the row chosen; a row whose page is not shown is not found.

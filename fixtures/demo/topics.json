@@ -126,6 +126,16 @@
       }
     ]
   },
+  "lantern.finds": {
+    "rows": [
+      {"id": "lamp.harbour-mouth", "label": "Harbour mouth", "note": "Lamps", "page": "demo.lamps", "row": "harbour-mouth", "also": ["The north light"]},
+      {"id": "lamp.fish-steps", "label": "Fish steps", "note": "Lamps", "page": "demo.lamps", "row": "fish-steps"},
+      {"id": "lamp.old-crane", "label": "Old crane", "note": "Lamps", "page": "demo.lamps", "row": "old-crane"},
+      {"id": "folk.ivo", "label": "Ivo Farrow", "page": "demo.folk", "row": "ivo"},
+      {"id": "folk.mabel", "label": "Mabel Croft", "page": "demo.folk", "row": "mabel", "also": ["Mother Croft", "Mabél"]},
+      {"id": "folk.wren", "label": "Wren Tolley", "page": "demo.folk", "row": "wren", "also": ["The toll keeper"]}
+    ]
+  },
   "lantern.glasses": {
     "choices": [
       { "value": "green", "label": "Green", "note": "for the harbour mouth" },

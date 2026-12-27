@@ -13,7 +13,7 @@
 # GraceUI ignores a field it does not know, so tools/pages/build.py refuses one newer than the page data's minor.
 
 schema = 1
-protocol = { major = 1, minor = 42 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
+protocol = { major = 1, minor = 43 }  # 1.1 (D172): result.detail; a stream cleared by an empty batch past a gap.
                                      # 1.2 (G34): row actions, row secrets, form blocks, choices_from (D192 to D195).
                                      # 1.3 (G36): a section's chip, live status and actions (D202).
                                      # 1.4 (G37): a row action that captures a key or a pad chord first (D209)
@@ -76,6 +76,8 @@ protocol = { major = 1, minor = 42 }  # 1.1 (D172): result.detail; a stream clea
                                      # in a window over the page (D502), the chosen row's id with a page's action
                                      # (D503), and a file's own name with an upload (D504)
                                      # 1.42: an action that moves two numbers of the space's on the screen (D506)
+                                     # 1.43: things of the space's own, such as people, found by the search over every
+                                     # page (D508)
 
 [limits]
 frame_from_page = 16384       # bytes of a frame from a page (§6.8)
@@ -585,6 +587,13 @@ fields = [
   { name = "icon", type = "enum.icon", optional = true, since = 22 },  # 1.22 (D277): its line icon on the rail; none, its initial
 ]
 
+[types.space_finds]
+doc = "What the search over every page finds beside the pages and the settings (1.43, D508): a state topic whose rows are {id, label, note, also, page, row}, and the words the empty search says"
+fields = [
+  { name = "topic", type = "id", since = 43 },
+  { name = "hint", type = "string", max = 96, since = 43 },
+]
+
 [types.space_pages]
 doc = "A space's page data (§2.5): its rail, its pages, the topics and commands they use, and the protocol minor its components need"
 fields = [
@@ -603,6 +612,7 @@ fields = [
   { name = "scope", type = "type.space_scope", optional = true, since = 14 },  # 1.14 (D254): its scoped pages' chooser
   { name = "maps", type = "list.type.map_info", max = 8, optional = true, since = 24 },  # 1.24 (D296): the maps its pages draw
   { name = "graphs", type = "list.type.graph_info", max = 4, optional = true, since = 28 },  # 1.28 (D361): its graphs
+  { name = "finds", type = "type.space_finds", optional = true, since = 43 },  # 1.43 (D508): its own things in the search
 ]
 
 [types.given_file]

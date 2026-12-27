@@ -1294,6 +1294,7 @@ class MinorFloor(unittest.TestCase):
         sp["minor"] = 39
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
+        del sp["finds"]                                                  # and the newest (D508)
         found = self.found(sp, desc, fx)
         self.assertEqual(len(found), 2, found)  # each new field named once
         self.assertTrue(all("1.40" in f for f in found) and "key" in found[0] and "several" in found[1], found)
@@ -1362,6 +1363,31 @@ class MinorFloor(unittest.TestCase):
         sp["minor"] = 41
         self.assertTrue(any("place arrived in protocol 1.42" in f for f in self.found(sp, desc, fx)))
 
+    def test_what_the_search_finds(self):  # D508
+        def fails(sp, desc, fx):
+            return [f for f in failures(sp, desc, fx) if "D508" in f]
+
+        sp, desc, fx = demo()
+        self.assertEqual(failures(sp, desc, fx), [])
+        for wrong in ({"topic": "settings"}, {"topic": "lantern.nothing"}, {"topic": "lantern.lamp"},
+                      {"topic": "lantern.readings"}, {"topic": "lantern.keepers"}, {"hint": ""}, {"hint": "x" * 49}):
+            sp, desc, fx = demo()
+            sp["finds"].update(wrong)
+            self.assertTrue(fails(sp, desc, fx), wrong)
+        good = {"id": "a", "label": "A", "page": "demo.lamps", "row": "old-crane"}
+        for body, ok in (({"rows": []}, True), ({"rows": [good]}, True), ({"rows": [{**good, "also": ["b", "c"]}]}, True),
+                         ({"rows": [{"id": "a", "label": "A", "page": "demo.watch"}]}, True), ({}, False),
+                         ({"rows": [good, good]}, False), ({"rows": [{**good, "label": ""}]}, False),
+                         ({"rows": [{**good, "page": "demo.nowhere"}]}, False), ({"rows": [{**good, "page": "demo.watch"}]}, False),
+                         ({"rows": [{**good, "also": [""]}]}, False), ({"rows": [{**good, "secret": "x"}]}, False),
+                         ({"rows": [{**good, "id": str(i)} for i in range(1001)]}, False)):
+            sp, desc, fx = demo()
+            fx["lantern.finds"] = body
+            self.assertEqual(not fails(sp, desc, fx), ok, str(body)[:200])
+        sp, desc, fx = demo()
+        next(t for t in sp["topics"] if t["id"] == "lantern.finds")["private"] = True
+        self.assertTrue(fails(sp, desc, fx))
+
     def test_a_files_own_name(self):  # D504
         def add(sp):
             return next(b for sec in page(sp, "demo.keepers")["sections"] for b in sec["blocks"] if b["kind"] == "upload")
@@ -1380,6 +1406,7 @@ class MinorFloor(unittest.TestCase):
         del sp["download_commands"]
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
+        del sp["finds"]                                                  # and the newest (D508)
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
@@ -1407,6 +1434,8 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: finds: finds arrived in protocol 1.43, after this page data's minor 23; build with --minor 43 or more, "
+            "or leave it out, so that an older GraceUI refuses the pages rather than lose it (D331, D264)",
             "demo: pages[demo.watch].sections[dial].actions[move_dial].place: place arrived in protocol 1.42, after this "
             "page data's minor 23; build with --minor 42 or more, or leave it out, so that an older GraceUI refuses the "
             "pages rather than lose it (D331, D264)",

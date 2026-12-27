@@ -2969,6 +2969,36 @@ Json encode(const Category& in) {
   return out;
 }
 
+bool decode(const Json& in, SpaceFinds& out, const std::string& path, DecodeError& e) {
+  if (!in.is_object()) {
+    return fail(e, path, "not an object");
+  }
+  if (const Json* v = field(in, "topic", true, path, e)) {
+    const std::string p = path.empty() ? std::string("topic") : path + ".topic";
+    if (!read_id(*v, out.topic, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  if (const Json* v = field(in, "hint", true, path, e)) {
+    const std::string p = path.empty() ? std::string("hint") : path + ".hint";
+    if (!read_string(*v, 96, out.hint, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
+  return true;
+}
+
+Json encode(const SpaceFinds& in) {
+  Json out = Json::object();
+  out["topic"] = Json(in.topic);
+  out["hint"] = Json(in.hint);
+  return out;
+}
+
 bool decode(const Json& in, MapLevel& out, const std::string& path, DecodeError& e) {
   if (!in.is_object()) {
     return fail(e, path, "not an object");
@@ -3569,6 +3599,15 @@ bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeErro
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "finds", false, path, e)) {
+    const std::string p = path.empty() ? std::string("finds") : path + ".finds";
+    out.finds.emplace();
+    if (!decode(*v, *out.finds, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -3604,6 +3643,9 @@ Json encode(const SpacePages& in) {
   }
   if (in.graphs) {
     out["graphs"] = [&] { Json a = Json::array(); for (const auto& x : *in.graphs) { a.push_back(encode(x)); } return a; }();
+  }
+  if (in.finds) {
+    out["finds"] = encode(*in.finds);
   }
   return out;
 }

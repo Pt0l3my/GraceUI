@@ -70,6 +70,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.41 | 0.2.185 | D504 | An upload block's `file_name`: the file's own name with the command |
 | | 0.2.186 | D505 | A search finds a name without its accents, and a sort puts É among the E's; no change to a page |
 | 1.42 | 0.2.187 | D506 | An action's `place`: two of your numbers moved on the screen with the arrows, the menu out of the way; `moving` with each change but the last |
+| 1.43 | 0.2.188 | D508 | `finds`: things of your own, such as people, found by the search over every page |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI

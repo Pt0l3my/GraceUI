@@ -26,6 +26,8 @@ quick = [{ key = "lantern.enabled" }, { key = "lantern.colour" },
          { id = "hush", label = "Hush the bell for this session", command = "bell.hush", state = { topic = "lantern.status", field = "hushed" }, home = "demo.overview" }]
 # The scope its scoped pages follow (D254): the season in view, chosen in the top bar; an earlier one is read only.
 scope = { label = "Season", topic = "lantern.seasons" }
+# What the search at the top finds beside the pages and the settings (D508): the lamps and the folk, each on its page.
+finds = { topic = "lantern.finds", hint = "Search pages, settings and people" }
 
 [[topic]]
 id = "settings"
@@ -60,6 +62,10 @@ shape = "state"
 id = "lantern.lamp"
 shape = "state"
 family = true
+
+[[topic]]
+id = "lantern.finds"  # the lamps and the folk, for the search alone (D508)
+shape = "state"
 
 [[topic]]
 id = "lantern.glasses"  # the glasses a lamp's Change the glass offers (D502)

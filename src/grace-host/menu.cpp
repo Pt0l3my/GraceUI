@@ -204,6 +204,8 @@ struct SpaceView {
   bool watching = false;                          // the menu watches its settings topic (while it is open on it)
   // Its open page's component topics the menu draws (D184), watched while the page is open, and their last rev.
   std::map<std::string, std::uint64_t, std::less<>> topics;
+  bool finding = false;         // the topic of its own things is watched: the search is open (D508)
+  std::uint64_t finds_rev = 0;  // ... and its last rev taken
 };
 
 // The in-game map (D301, D302): a map's texture, composed from its space's tiles on this thread, one map at a time, its
@@ -605,6 +607,38 @@ const char* refusal_words(grace::protocol::ErrorCode code) noexcept {
     case ErrorCode::internal: break;
   }
   return "Something went wrong; the log has the details.";
+}
+
+// The things of the spaces' own the search finds (D508): each space's topic watched while the search is open, whichever
+// space the menu shows, and forgotten as it closes. True if something came for the open search.
+bool serve_finds(State& m) {
+  const bool wanted = on_screen(m) && active_view(m).searching();
+  bool changed = false;
+  for (const auto& space : m.spaces) {
+    const std::string* topic = space->own ? nullptr : space->view.finds_topic();
+    if (topic == nullptr) {
+      continue;
+    }
+    if (wanted != space->finding) {
+      space->finding = wanted;
+      space->finds_rev = 0;
+      spaces::registry().game_watch(space->id, *topic, wanted);
+      if (!wanted) {
+        space->view.forget_finds();
+      }
+    }
+    grace::protocol::Json body;
+    std::uint64_t rev = 0;
+    if (wanted && spaces::registry().game_state(space->id, *topic, space->finds_rev, body, rev)) {
+      space->finds_rev = rev;
+      space->view.set_finds(body);
+      changed = true;
+    }
+  }
+  if (changed) {
+    active_view(m).search_again();
+  }
+  return changed;
 }
 
 // What the menu watches came back: the open mod's space's settings (its values, what its inherit tri-states resolve
@@ -1083,6 +1117,8 @@ void act(State& m, const grace::view::Action& action) {
       activate(m, action.space, action.page, on_switcher ? From::switcher : From::link);  // another space (D79, D171)
       if (!action.key.empty() && m.spaces[m.active]->id == action.space) {
         m.spaces[m.active]->view.reveal(action.key);  // a search hit's row, on its home page (D219)
+      } else if (!action.row.empty() && m.spaces[m.active]->id == action.space) {
+        m.spaces[m.active]->view.open_row(action.page, action.row);  // a thing of the space's own (D508)
       }
       break;
     case grace::view::Action::Kind::opened_page:
@@ -1463,6 +1499,7 @@ void stop_showing(State& m) {
   watch(m, false);            // a mod builds nothing the menu no longer shows
   m.pictures.wanted = false;  // its next showing of a graph is an opening (G47, D371)
   close_view(m);
+  serve_finds(m);  // the search closed with it: no space's things are watched (D508)
 }
 
 // Rows read a page at a time (D254): what the open page asks of its space, sent as the view's own commands are, each
@@ -2034,6 +2071,9 @@ void serve_menu() {
   // as a scope's list, its row's member and the tab that is there with it do one after the other (D431, D432).
   for (int i = 0; i < 5 && watch_topics(m); ++i) {
     take_from_spaces(m);
+    dirty = true;
+  }
+  if (serve_finds(m)) {  // the spaces' own things, while the search is open (D508)
     dirty = true;
   }
   if (send_page_requests(m)) {  // rows read a page at a time: "Loading…" until they come (D254)

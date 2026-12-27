@@ -763,7 +763,7 @@ TEST_CASE("search finds settings by label, synonym and key") {
   CHECK(hits[0].page == "graceui.menu");
   const auto strong = [&](std::string_view query) {
     const auto found = view.search(query);
-    return std::count_if(found.begin(), found.end(), [](const auto& h) { return h.rank == 1 || h.rank == 2; });
+    return std::count_if(found.begin(), found.end(), [](const auto& h) { return h.rank == 2 || h.rank == 4; });
   };
   CHECK(strong("PORT") == 1);
   CHECK(strong("dashboard.") == 3);
@@ -810,16 +810,31 @@ TEST_CASE("search finds pages in game: by name before any setting, by descriptio
   }
 }
 
+namespace {
+
+// The demo's published topics, as its fixtures give them.
+Json demo_topics() {
+  std::ifstream topics(std::string(GRACE_FIXTURES) + "/demo/topics.json");
+  return Json::parse(topics);
+}
+
+}  // namespace
+
 TEST_CASE("what search finds and in which order, the golden the browser view's search is held to (D388)") {
   std::string out;
   for (const char* space : {"graceui", "demo"}) {
     PageView view = loaded(space, std::string_view(space) == "demo" ? "demo.overview" : "graceui.menu");
     view.set_increment("9.0");
+    if (const std::string* topic = view.finds_topic(); topic != nullptr) {
+      view.set_finds(demo_topics().at(*topic));  // the space's own things (D508)
+    }
     for (const char* query : {"light", "gap", "key", "shield", "port", "lantern.", "wick", "menu", "Size", "keepers", "log",
-                              "season", " the ", "glimmer", "zzz", "K\xC3\x89Y", "gl\xC3\xAEmmer"}) {
+                              "season", " the ", "glimmer", "zzz", "K\xC3\x89Y", "gl\xC3\xAEmmer", "harbour", "ivo", "toll",
+                              "mabel", "north"}) {
       out += std::string(space) + " \"" + query + "\":";
       for (const auto& h : view.search(query)) {
-        out += " " + std::to_string(h.rank) + ":" + (h.key.empty() ? "page:" + h.page : h.key);
+        out += " " + std::to_string(h.rank) + ":" +
+               (!h.thing.empty() ? "thing:" + h.thing : h.key.empty() ? "page:" + h.page : h.key);
       }
       out += "\n";
     }
@@ -7642,6 +7657,109 @@ TEST_CASE("an action that asks for a choice first: a window over the page, a sea
   laid_out(view);
   view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-cancel").row));
   CHECK_FALSE(view.capture_open());
+}
+
+TEST_CASE("the search finds a space's own things, and opens the page with the thing's row chosen (D508)") {
+  PageView view = loaded("demo", "demo.overview");
+  view.set_increment("9.0");
+  CHECK(shows(laid_out(view), "Search pages, settings and people"));  // the space's own words for the empty search
+  const auto type = [&](PageView& v, std::string_view words) {
+    press(v, Key::search);
+    REQUIRE(v.searching());
+    v.edit(EditInput{EditKey::select_all});
+    v.edit(EditInput{EditKey::backspace});
+    for (const char c : words) {
+      v.typed(static_cast<unsigned char>(c));
+    }
+  };
+  // Nothing of it before its topic has come; then found again by itself, as it comes.
+  type(view, "ivo");
+  CHECK(shows(laid_out(view), "No results"));
+  const Json body = demo_topics().at("lantern.finds");
+  view.set_finds(body);
+  view.search_again();
+  std::string drawn = laid_out(view);
+  CHECK(shows(drawn, "Ivo Farrow"));
+  CHECK_FALSE(shows(drawn, "No results"));
+  const Action opened = view.edit(EditInput{EditKey::enter});
+  CHECK(opened.kind == Action::Kind::opened_page);
+  CHECK(opened.page == "demo.folk");
+  CHECK(view.page() == "demo.folk");
+  with_fixture_topics(view, "demo");
+  laid_out(view);
+  const auto chosen = [](PageView& v) { return shows(laid_out(v), "The ferry steps"); };
+  CHECK(chosen(view));
+
+  // By its other words, which are never drawn; its note beside it, or its page's name.
+  type(view, "toll keeper");
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "Wren Tolley"));
+  CHECK_FALSE(shows(drawn, "The toll keeper"));
+  type(view, "harbour mouth");
+  drawn = laid_out(view);
+  CHECK(shows(drawn, "Harbour mouth"));
+  CHECK(shows(drawn, "Lamps"));
+  view.edit(EditInput{EditKey::enter});
+  CHECK(view.page() == "demo.lamps");
+
+  // The search closed, what it held is forgotten: found again only as the topic comes again.
+  view.forget_finds();
+  CHECK(view.search("ivo").empty());
+  // A thing on a page that is not there is not found, nor one whose page the space has not.
+  Json changed = body;
+  changed["rows"].push_back(Json{{"id", "x"}, {"label", "Ivo elsewhere"}, {"page", "demo.nowhere"}});
+  view.set_finds(changed);
+  CHECK(view.search("ivo").size() == 1);
+  view.set_increment("0.1");
+  CHECK(view.search("ivo").empty());
+
+  // Two of one label stand together, as the space gave them; and a body that is no such list holds nothing.
+  view.set_increment("9.0");
+  view.set_finds(Json{{"rows", Json::array({Json{{"id", "a"}, {"label", "Ivo"}, {"page", "demo.folk"}},
+                                            Json{{"id", "b"}, {"label", "Other Ivo"}, {"page", "demo.folk"}},
+                                            Json{{"id", "c"}, {"label", "Ivo"}, {"page", "demo.lamps"}}, Json(3)})}});
+  const auto hits = view.search("ivo");
+  REQUIRE(hits.size() == 3);
+  CHECK(hits[0].thing == "a");
+  CHECK(hits[1].thing == "c");
+  CHECK(hits[2].thing == "b");
+  view.set_finds(Json::array());
+  CHECK(view.search("ivo").empty());
+
+  // From GraceUI's own pages: the other space's things, and its words for the empty search; the host opens them there.
+  PageView own = loaded("graceui", "graceui.menu");
+  view.set_finds(body);
+  own.set_search_others({{"demo", "The demo space", &view}});
+  CHECK(shows(laid_out(own), "Search pages, settings and people"));
+  type(own, "wren");
+  const Action there = own.edit(EditInput{EditKey::enter});
+  REQUIRE(there.kind == Action::Kind::switch_space);
+  CHECK(there.space == "demo");
+  CHECK(there.page == "demo.folk");
+  CHECK(there.row == "wren");
+  CHECK(view.open_row(there.page, there.row));
+  CHECK(shows(laid_out(view), "The toll house"));
+  CHECK_FALSE(view.open_row("demo.nowhere", "wren"));
+}
+
+TEST_CASE("what the search finds is on a topic of its own, refused at registration otherwise (D508)") {
+  const auto loads = [](const std::function<void(grace::protocol::SpacePages&)>& change) {
+    auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
+    change(pages);
+    PageView v;
+    std::string why;
+    const bool ok = v.load(pages, test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why);
+    CHECK((ok || why.find("D508") != std::string::npos));
+    return ok;
+  };
+  using grace::protocol::SpacePages;
+  CHECK(loads([](SpacePages&) {}));
+  CHECK(loads([](SpacePages& p) { p.finds.reset(); }));
+  for (const char* topic : {"settings", "lantern.nothing", "lantern.lamp", "lantern.log", "lantern.keepers", "lantern.readings"}) {
+    CAPTURE(topic);  // GraceUI's own, none, a family, a stream, one a page draws, one on this PC alone
+    CHECK_FALSE(loads([&](SpacePages& p) { p.finds->topic = topic; }));
+  }
+  CHECK_FALSE(loads([](SpacePages& p) { p.finds->hint.clear(); }));
 }
 
 namespace {

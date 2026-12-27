@@ -84,6 +84,7 @@ struct Action {
   std::string page;
   std::string space;  // with switch_space
   std::string key;    // with switch_space from a search hit: the setting whose row the host then reveals (D219)
+  std::string row;    // ... or the row of the page's list it then chooses (D508)
 };
 
 // A link on the rail to a page of another space (D79, D171): drawn as a category row (or a page row, indented), and
@@ -111,14 +112,16 @@ struct RailContext {
 };
 
 struct SearchHit {
-  std::string key;   // a setting's; empty for a page (D388)
+  std::string key;   // a setting's; empty for a page (D388) or a thing of the space's own (D508)
   std::string page;  // the page, or the setting's home
   std::string label;
   std::string where;       // a setting's home page's name; a page's category's, unless they are one row (D387)
   std::string space;       // another space's id (D219); empty for the view's own space
   std::string space_name;  // that space's name
-  int rank = 0;  // the browser's: 0 a page's name, 1 a setting's label, 2 its synonyms or key, 3 its help or a page's
-                 // description
+  int rank = 0;  // the browser's: 0 a page's name, 1 a thing's label (D508), 2 a setting's label, 3 a thing's other
+                 // words, 4 a setting's synonyms or key, 5 its help or a page's description
+  std::string thing;  // a thing's id (D508); empty for a page or a setting
+  std::string row;    // the row of the page's list that is it, if there is one
 };
 
 class PageView {
@@ -310,6 +313,16 @@ class PageView {
     const PageView* view = nullptr;
   };
   void set_search_others(std::vector<SearchOther> others);
+  // ---- Things of the space's own in the search (protocol 1.43, D508): the rows of the topic its page data names in
+  // `finds`. The host watches it while the search is open on any space's view, gives each body to its own space's view,
+  // and has the open one search again. A thing on a page that is not present is not found.
+  const std::string* finds_topic() const noexcept { return pages_->finds ? &pages_->finds->topic : nullptr; }
+  void set_finds(const protocol::Json& body);
+  void forget_finds() { finds_.clear(); }  // the search closed: what it held is a moment's
+  bool searching() const noexcept { return edit_.kind == EditKind::search; }
+  void search_again();
+  // A page with a row of its list chosen, once the list has it; false for no such page, or one absent.
+  bool open_row(std::string_view page_id, const std::string& row);
   // This space's hits, then every other space's, sorted by label and then by space; at most `limit`.
   std::vector<SearchHit> search_all(std::string_view query, std::size_t limit) const;
   // A setting's row focused on its home page, its tab chosen and its section and Advanced opened (a search hit from
@@ -773,6 +786,16 @@ class PageView {
   std::string search_query_;
   std::vector<SearchHit> search_hits_;
   std::vector<SearchOther> search_others_;
+  struct Find {
+    std::string id;
+    std::string label;
+    std::string note;
+    std::vector<std::string> also;
+    std::string page;
+    std::string row;
+  };
+  std::vector<Find> finds_;             // the things of the space's own, as last published while the search is open (D508)
+  std::string_view search_hint() const;  // the empty search's words: the space's own, another's, or GraceUI's
   std::size_t search_pick_ = 0;
   Action open_hit(const SearchHit& hit);
   // A setting's row focused on the open page: its tab chosen, its section opened, its Advanced disclosure open.

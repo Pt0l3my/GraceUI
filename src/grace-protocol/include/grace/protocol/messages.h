@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 42;
-inline constexpr std::string_view kProtocolVersion = "1.42";
+inline constexpr std::uint32_t kProtocolMinor = 43;
+inline constexpr std::string_view kProtocolVersion = "1.43";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -722,6 +722,15 @@ struct Category {
 bool decode(const Json& in, Category& out, const std::string& path, DecodeError& e);
 Json encode(const Category& in);
 
+// What the search over every page finds beside the pages and the settings (1.43, D508): a state topic whose rows are {id, label, note, also, page, row}, and the words the empty search says.
+struct SpaceFinds {
+  std::string topic{};
+  std::string hint{};
+  bool operator==(const SpaceFinds&) const = default;
+};
+bool decode(const Json& in, SpaceFinds& out, const std::string& path, DecodeError& e);
+Json encode(const SpaceFinds& in);
+
 // One zoom level of a map (1.24, D296): its tile grid, and its size against the finest; every level shares the top-left corner, and what lies past level 0's grid is margin.
 struct MapLevel {
   std::vector<std::uint32_t> tiles{};
@@ -825,6 +834,7 @@ struct SpacePages {
   std::optional<SpaceScope> scope{};
   std::optional<std::vector<MapInfo>> maps{};
   std::optional<std::vector<GraphInfo>> graphs{};
+  std::optional<SpaceFinds> finds{};
   bool operator==(const SpacePages&) const = default;
 };
 bool decode(const Json& in, SpacePages& out, const std::string& path, DecodeError& e);

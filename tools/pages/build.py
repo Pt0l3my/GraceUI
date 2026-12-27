@@ -137,6 +137,8 @@ def documents(path, schema):
         space_pages["quick"] = space["quick"]  # D252
     if "scope" in space:
         space_pages["scope"] = space["scope"]  # D254
+    if "finds" in space:
+        space_pages["finds"] = space["finds"]  # D508
     if "map" in source:
         space_pages["maps"] = source["map"]  # D296: each [[map]] of the space's
     if "graph" in source:
@@ -492,6 +494,11 @@ def lint(space_pages, description, fixtures, known_spaces):
             failures.append(f"{space}: its scope's field is a name (a-z, 0-9, _; 1 to 32)")
         if not 1 <= len(scope.get("label", "")) <= 32:
             failures.append(f"{space}: its scope's label is 1 to 32 characters")
+
+    # What the search finds of the space's own (1.43, D508): a state topic no page draws, and the empty search's words.
+    finds = space_pages.get("finds")
+    if finds is not None:
+        lint_finds(space, finds, space_pages, topics, families, fixtures, failures)
 
     def page_source(src, where):
         # Rows read a page at a time (D254): a command of the space's own that answers within 10 s, and a state topic
@@ -1640,6 +1647,46 @@ def lint_choice(where, action, topics, families, master, failures, row=False):
         failures.append(f"{where}: its key is neither value nor confirm, which GraceUI sends itself (D502)")
     if not row and key is not None and (master is None or "state" in action):
         failures.append(f"{where}: its key names the chosen row, on a page with a master list, and never a switch's (D503)")
+
+
+def lint_finds(space, finds, space_pages, topics, families, fixtures, failures):
+    """What the search over every page finds of the space's own (1.43, D508): its topic is a state topic of the space's own,
+    neither a family, private nor on this PC alone (every view may watch it, and GraceUI searches it), that no page draws;
+    its rows as the fixtures give them are things, each once, on a page of the space's and, where they name a row, on one
+    with a list to choose it in."""
+    tid = finds["topic"]
+    if tid not in topics or topics[tid]["shape"] != "state" or tid in families or tid in ("settings", SPACE_STATE) or \
+            topics[tid].get("private") or topics[tid].get("pc_only"):
+        failures.append(f"{space}: what its search finds is on a state topic of its own, not a family, nor private, nor on "
+                        "this PC alone (D508)")
+    if any(tid in topics_named(p) for p in space_pages["pages"]):
+        failures.append(f"{space}: {tid} is what its search finds, and no page draws it (D508)")
+    if not 1 <= len(finds["hint"]) <= 48:
+        failures.append(f"{space}: the empty search's words are 1 to 48 characters (D508)")
+    if tid not in fixtures:
+        return
+    body = fixtures[tid]
+    rows = body.get("rows") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or len(rows) > 1000 or any(not isinstance(r, dict) for r in rows):
+        failures.append(f"{space}: fixture {tid}: what the search finds is a list of at most 1000 rows (D508)")
+        return
+    pages = {p["id"]: p for p in space_pages["pages"]}
+    ids = [r.get("id") for r in rows]
+    if len(set(ids)) != len(ids):
+        failures.append(f"{space}: fixture {tid}: each thing has an id of its own (D508)")
+    for r in rows:
+        where = f"{space}: fixture {tid}: {r.get('id')}"
+        words = [r.get(k, "") for k in ("id", "label", "note", "page", "row")]
+        if any(not isinstance(w, str) for w in words) or not r.get("id") or not r.get("label") or \
+                len(r["label"].encode("utf-8")) > 200 or len(r.get("note", "").encode("utf-8")) > 200:
+            failures.append(f"{where}: a thing has an id and a label, and perhaps a note, in words of at most 200 bytes (D508)")
+        elif r.get("page") not in pages or (r.get("row") and "master" not in pages[r["page"]]):
+            failures.append(f"{where}: a thing is on a page of the space's, with a list if it names a row (D508)")
+        also = r.get("also", [])
+        if not isinstance(also, list) or len(also) > 16 or any(not isinstance(w, str) or not w for w in also):
+            failures.append(f"{where}: a thing's other words are at most 16, none empty (D508)")
+        if set(r) - {"id", "label", "note", "also", "page", "row"}:
+            failures.append(f"{where}: a thing has no other member (D508)")
 
 
 def lint_place(where, action, settings, pid, failures):

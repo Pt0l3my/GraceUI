@@ -925,6 +925,27 @@ bool check_parts(const protocol::SpacePages& pages, const std::vector<protocol::
     why = "the space's scope has a label and is on a state topic of its own, not a family";
     return false;
   }
+  // What the search finds of the space's own (1.43, D508): a state topic of its own that no page draws, which every view
+  // may watch and GraceUI may search.
+  if (pages.finds) {
+    const auto topic = std::find_if(pages.topics.begin(), pages.topics.end(),
+                                    [&](const protocol::TopicInfo& t) { return t.id == pages.finds->topic; });
+    const std::function<bool(const Json&)> names_it = [&](const Json& node) {
+      if (node.is_object()) {
+        return std::any_of(node.begin(), node.end(), names_it);
+      }
+      return node.is_array() ? std::any_of(node.begin(), node.end(), names_it) : node == Json(pages.finds->topic);
+    };
+    const bool drawn = std::any_of(pages.pages.begin(), pages.pages.end(), [&](const protocol::Page& page) {
+      return names_it(protocol::encode(page));
+    });
+    if (!own_state(pages.finds->topic) || topic->private_.value_or(false) || topic->pc_only.value_or(false) || drawn ||
+        pages.finds->hint.empty()) {
+      why = "what the search finds is on a state topic of the space's own, neither a family, private nor on this PC "
+            "alone, that no page draws, with words for the empty search (D508)";
+      return false;
+    }
+  }
   const auto source_ok = [&](const protocol::PageSource& src) {
     return usable(src.command) && src.command != "settings.set" && src.command != "settings.reset" &&
            std::find(slow.begin(), slow.end(), src.command) == slow.end() && (!src.changes || own_state(*src.changes));
@@ -3867,18 +3888,9 @@ Action PageView::follow_link(const Focus& f) {
   if (!to.page.empty()) {
     // A row of another page's list (1.34, D409): its page opened, every row of its list shown, and the row chosen once
     // the list has it.
-    const auto page = std::find_if(pages_->pages.begin(), pages_->pages.end(),
-                                   [&](const protocol::Page& p) { return p.id == to.page; });
-    if (page != pages_->pages.end() && page->master) {
-      // Before the page is built, whether its list has come or not: every row stands in it, to be pressed and chosen.
-      filters_.erase("master:" + (page->master->topic ? *page->master->topic : page->id + ".list"));
-    }
-    expected_[to.page] = to.doc;
-    if (!open(to.page)) {
-      expected_.erase(to.page);
+    if (!open_row(to.page, to.doc)) {
       return {};
     }
-    settle_expected();
     Action opened;
     opened.kind = Action::Kind::opened_page;
     opened.page = to.page;
@@ -5488,7 +5500,7 @@ std::vector<PageView::Element> PageView::frame() const {
   for (const std::size_t stop : top_stops()) {
     Element e{name_of(Scope::top, stop), {}, {}, {}};
     if (stop == kTopSearch) {
-      e.label = kSearchWords;
+      e.label = search_hint();
       e.value = search_query_;
     } else if (stop == kTopLive) {
       e.label = "Updates";
@@ -5552,8 +5564,9 @@ void PageView::restore(std::string_view key, const Json& value) {
 }
 
 std::vector<SearchHit> PageView::search(std::string_view query) const {
-  // The pages by name and description, and the settings by label, synonym, key and help, as the browser's search.ts finds
-  // and ranks them (D388): the golden search.txt holds the two to one list.
+  // The pages by name and description, the settings by label, synonym, key and help, and the space's own things by label
+  // and their other words (D508), as the browser's search.ts finds and ranks them (D388): the golden search.txt holds the
+  // two to one list.
   std::vector<SearchHit> hits;
   const std::size_t first = query.find_first_not_of(" \t\n");
   if (first == std::string_view::npos) {
@@ -5562,11 +5575,11 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
   const std::string q = fold(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
   const auto has = [&](const std::string& text) { return fold(text).find(q) != std::string::npos; };
   for (const protocol::Page& p : pages_->pages) {
-    const int rank = has(p.name) ? 0 : has(p.description) ? 3 : -1;
+    const int rank = has(p.name) ? 0 : has(p.description) ? 5 : -1;
     if (rank < 0 || !present(p.id)) {
       continue;
     }
-    SearchHit hit{std::string(), p.id, p.name, std::string(), std::string(), std::string(), rank};
+    SearchHit hit{std::string(), p.id, p.name, std::string(), std::string(), std::string(), rank, {}, {}};
     for (const protocol::Category& c : pages_->categories) {
       if (c.id == p.category && c.name != p.name) {
         hit.where = c.name;
@@ -5576,15 +5589,28 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
   }
   for (const Setting& s : settings_) {
     const auto synonyms = s.synonyms.value_or(std::vector<std::string>{});
-    const int rank = has(s.label) ? 1
-                     : s.key.find(q) != std::string::npos || std::any_of(synonyms.begin(), synonyms.end(), has) ? 2
-                     : has(s.help) ? 3 : -1;
+    const int rank = has(s.label) ? 2
+                     : s.key.find(q) != std::string::npos || std::any_of(synonyms.begin(), synonyms.end(), has) ? 4
+                     : has(s.help) ? 5 : -1;
     if (rank < 0 || !present(s.home)) {
       continue;  // a setting with no page in the view is not shown, so it is not found either
     }
-    SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string(), rank};
+    SearchHit hit{s.key, s.home, s.label, std::string(), std::string(), std::string(), rank, {}, {}};
     for (const protocol::Page& p : pages_->pages) {
       if (p.id == s.home) {
+        hit.where = p.name;
+      }
+    }
+    hits.push_back(std::move(hit));
+  }
+  for (const Find& f : finds_) {
+    const int rank = has(f.label) ? 1 : std::any_of(f.also.begin(), f.also.end(), has) ? 3 : -1;
+    if (rank < 0 || !present(f.page)) {
+      continue;  // a thing whose page is not shown is not found (invariant 2)
+    }
+    SearchHit hit{std::string(), f.page, f.label, f.note, std::string(), std::string(), rank, f.id, f.row};
+    for (const protocol::Page& p : pages_->pages) {
+      if (hit.where.empty() && p.id == f.page) {
         hit.where = p.name;
       }
     }
@@ -5633,6 +5659,82 @@ std::vector<SearchHit> PageView::search_all(std::string_view query, std::size_t 
     hits.resize(limit);
   }
   return hits;
+}
+
+void PageView::set_finds(const Json& body) {
+  finds_.clear();
+  if (!body.is_object() || !body.contains("rows") || !body["rows"].is_array()) {
+    return;
+  }
+  for (const Json& row : body["rows"]) {
+    if (finds_.size() >= 1000) {
+      break;
+    }
+    if (!row.is_object()) {
+      continue;
+    }
+    Find f{cell_words(row, "id"), cell_words(row, "label"), cell_words(row, "note"), {}, cell_words(row, "page"),
+           cell_words(row, "row")};
+    if (f.id.empty() || f.label.empty() || f.label.size() > 200 || f.note.size() > 200 || !has_page(f.page)) {
+      continue;  // as the browser's search.ts leaves it out
+    }
+    if (row.contains("also") && row["also"].is_array()) {
+      for (const Json& words : row["also"]) {
+        if (words.is_string() && f.also.size() < 16) {
+          f.also.push_back(words.get<std::string>());
+        }
+      }
+    }
+    finds_.push_back(std::move(f));
+  }
+}
+
+void PageView::search_again() {
+  if (searching()) {
+    // What came while the search is open: found again, the one picked kept if it still is.
+    const std::string picked = search_pick_ < search_hits_.size()
+                                   ? search_hits_[search_pick_].space + "\n" + search_hits_[search_pick_].page + "\n" +
+                                         search_hits_[search_pick_].key + "\n" + search_hits_[search_pick_].thing
+                                   : std::string();
+    edited();
+    for (std::size_t i = 0; i < search_hits_.size(); ++i) {
+      const SearchHit& h = search_hits_[i];
+      if (h.space + "\n" + h.page + "\n" + h.key + "\n" + h.thing == picked) {
+        search_pick_ = i;
+      }
+    }
+  }
+}
+
+std::string_view PageView::search_hint() const {
+  if (pages_->finds) {
+    return pages_->finds->hint;
+  }
+  for (const SearchOther& other : search_others_) {
+    if (other.view != nullptr && other.view != this && other.view->pages_->finds) {
+      return other.view->pages_->finds->hint;  // GraceUI's own pages, beside a space that has more to find
+    }
+  }
+  return kSearchWords;
+}
+
+bool PageView::open_row(std::string_view page_id, const std::string& row) {
+  const auto page = std::find_if(pages_->pages.begin(), pages_->pages.end(),
+                                 [&](const protocol::Page& p) { return p.id == page_id; });
+  if (page == pages_->pages.end()) {
+    return false;
+  }
+  if (page->master && !row.empty()) {
+    // Before the page is built, whether its list has come or not: every row stands in it, to be pressed and chosen.
+    filters_.erase("master:" + (page->master->topic ? *page->master->topic : page->id + ".list"));
+    expected_[page->id] = row;
+  }
+  if (!open(page->id)) {
+    expected_.erase(page->id);
+    return false;
+  }
+  settle_expected();
+  return true;
 }
 
 void PageView::reveal(std::string_view key) {
@@ -7005,7 +7107,19 @@ Action PageView::open_hit(const SearchHit& hit) {
     action.space = hit.space;
     action.page = hit.page;
     action.key = hit.key;
+    action.row = hit.row;
     scope_ = Scope::page;
+    return action;
+  }
+  if (!hit.thing.empty()) {
+    // A thing of the space's own (D508): its page, with its row chosen in the page's list.
+    if (!present(hit.page) || !open_row(hit.page, hit.row)) {
+      return {};
+    }
+    scope_ = Scope::page;
+    Action action;
+    action.kind = Action::Kind::opened_page;
+    action.page = hit.page;
     return action;
   }
   for (std::size_t p = 0; p < pages_->pages.size(); ++p) {
@@ -9413,7 +9527,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       draw_field(search, search_query_, Colour::ink_hi, true, 255, TypeRole::ui_sm);  // its field (§4.3, G38 (a))
     } else {
       c.fill(search, Colour::ground_well, std::round(tokens::radius::control * s));
-      c.text(search_query_.empty() ? std::string_view(kSearchWords) : std::string_view(search_query_), TypeRole::ui_sm,
+      c.summary(search_query_.empty() ? search_hint() : std::string_view(search_query_), TypeRole::ui_sm,
              search.x + std::round(10 * s), search.y + std::round((search.h - line_height(TypeRole::ui_sm, s)) / 2),
              search.w - std::round(20 * s), search_query_.empty() ? Colour::ink_faint : Colour::ink_body);
     }
