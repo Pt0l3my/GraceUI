@@ -875,7 +875,9 @@ edges too, for words over the game (D491): at 32 texels to its height, about the
   at the next launch), and each rebuild is logged with its size. *(Since D167 a change scales the nearest bake until the
   next session instead, and invariant 11 forbids an upload after load. Plain text's faces, when it is on at warm-up,
   add the serif and display roles in Noto Sans and can double the atlas: 2048 by 2048 at 1080p and a scale of 1.3 with them, 1024 by 2048 at 1.25 without;
-  the atlas then keeps to 4096 by 4096 at any resolution, and they are the first left out, D267.)* A rebuild raises the atlas's generation and tells every
+  the atlas then keeps to 4096 by 4096 at any resolution, and they are the first left out, D267.)* *(Since D523 a mod
+  that uses lists in the world has their letters baked larger too, at most 48 px: 2048 by 2048 at 1080p instead of 1024
+  by 2048, within the same 4096 by 4096, and left out before anything else.)* A rebuild raises the atlas's generation and tells every
   consumer; the checker refuses a draw list built against an older generation, so no stale glyph is drawn (D73).
 
 ### 3.17 What we never do
