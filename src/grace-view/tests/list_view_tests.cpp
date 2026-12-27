@@ -229,6 +229,78 @@ TEST_CASE("a new body keeps the focus on its row and the scroll where it was; an
   press(view, Key::down);
 }
 
+TEST_CASE("a question stands whole over its answers, scrolls with them, and may have no way back") {
+  const auto asked = [](const std::string& text, const char* ids, const char* more = "") {
+    const std::string id(ids);
+    return body(R"({"title": "Tinker", "text": ")" + text + R"(", "rows": [{"id": ")" + id + R"(a", "label": "By the mill"},
+                {"id": ")" + id + R"(b", "label": "I'll wait"}])" + more + "}");
+  };
+  const auto of = [](const DisplayList& list, const Item& i) { return list.text.substr(i.text_first, i.text_size); };
+  const auto said = [&](const DisplayList& list, std::string_view words) {
+    return std::any_of(list.items.begin(), list.items.end(), [&](const Item& i) { return of(list, i).find(words) != std::string::npos; });
+  };
+  ListView view;
+  view.set(asked("The bridge is out.", "q1."));
+  view.set_held(true);
+  DisplayList list = laid(view);
+  const float one = view.height();
+  CHECK(said(list, "The bridge is out."));
+  CHECK(said(list, "Back"));
+  CHECK_FALSE(said(list, "Nothing here."));
+  CHECK(view.focused() == "q1.a");
+  const std::optional<Rect> first = view.row_box("q1.a");
+  REQUIRE(first);
+  CHECK(view.pointer(Pointer{Pointer::Kind::move, first->x + 20, first->y - 10}).kind == Kind::none);  // the words are no row
+  CHECK(click(view, *view.row_box("q1.b")).id == "q1.b");
+  CHECK(press(view, Key::back).kind == Kind::back);
+
+  // Longer than the screen is high: every word of it is there, and the focus leads down to the answers and up again.
+  std::string longer;
+  for (int i = 0; i < 60; ++i) {
+    longer += (i > 0 ? " " : "") + std::string("word") + std::to_string(i);
+  }
+  view.set(asked(longer, "q2.", R"(, "back": false)"));
+  list = laid(view, 300, 260);
+  CHECK(view.height() <= 260.5f);
+  CHECK(view.height() > one);
+  CHECK(view.scrolls());
+  CHECK(view.focused() == "q2.a");
+  CHECK(view.row_box("q2.a"));  // what the keys would choose is in sight
+  CHECK_FALSE(said(list, "Back"));
+  CHECK(press(view, Key::back).kind == Kind::none);
+  std::string read;
+  for (int notch = 0; notch < 40; ++notch) {
+    view.pointer(Pointer{Pointer::Kind::wheel, 100, 150, 1.0f});
+  }
+  CHECK(view.scroll() == 0);
+  for (int notch = 0; notch < 40; ++notch) {
+    list = laid(view, 300, 260);
+    for (const Item& i : list.items) {
+      read += of(list, i) + " ";
+    }
+    view.pointer(Pointer{Pointer::Kind::wheel, 100, 150, -0.5f});
+  }
+  for (int i = 0; i < 60; ++i) {
+    CHECK_MESSAGE(read.find("word" + std::to_string(i)) != std::string::npos, i);
+  }
+  press(view, Key::down);
+  laid(view, 300, 260);
+  CHECK(view.focused() == "q2.b");
+  CHECK(view.row_box("q2.b"));
+
+  // Other words over the same rows are read from their first; and words alone need no "Nothing here.".
+  view.set(asked("Well?", "q2."));
+  list = laid(view, 300, 260);
+  CHECK(view.scroll() == 0);
+  CHECK(view.focused() == "q2.b");
+  view.set(body(R"({"title": "Tinker", "text": "Good day."})"));
+  list = laid(view, 300, 260);
+  CHECK(said(list, "Good day."));
+  CHECK_FALSE(said(list, "Nothing here."));
+  CHECK(refused(R"({"title": "A", "back": "no"})") == "back: not true or false");
+  CHECK(refused(R"({"title": "A", "text": 4})") == "text: not text");
+}
+
 TEST_CASE("a tab the player turned to starts at its top, by the keys and by the mouse, wherever the focus was") {
   const auto tabbed = [](const char* tab, const char* rows) {
     return body(std::string(R"({"title": "Many", "tabs": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "tab": ")") +

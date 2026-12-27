@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// trail.h: when a panel that stands in the world is seen (D522). The picture on the display shows the game as it stood a
+// little before, and one that an upscaler makes shows a moment between two of the game's. A panel put where its mod's
+// newest place has it would stand still in some pictures and jump in others, wherever the game's step and the display's
+// fall out of time. So the last few places are kept, and the panel is drawn as it was one of the game's frames ago,
+// between the two places on either side of that moment. Pure, the present thread's own: it waits for nothing and
+// allocates nothing (invariant 10).
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "grace/draw/places.h"
+#include "grace/draw/world.h"
+
+namespace grace::draw {
+
+inline constexpr std::int64_t kTrailGapUs = 100'000;  // two places further apart are a hitch, no measure of a frame
+inline constexpr float kTrailCutTurn = 0.93f;         // a camera that turns by more than 21 degrees (this is their cosine)
+inline constexpr float kTrailCutMove = 1.5f;          // or anything that moves this far from one place to the next: a cut
+
+// `a` to `b`, `t` of the way: the camera's three vectors stay of length 1 and at right angles.
+WorldPlace between(const WorldPlace& a, const WorldPlace& b, float t) noexcept;
+// Whether the camera, the person or whom the panel faces jumps from `a` to `b`, so that nothing lies between them.
+bool is_cut(const WorldPlace& a, const WorldPlace& b) noexcept;
+
+class Trail {
+ public:
+  // The newest place as read for this picture; the same one again changes nothing.
+  void take(const PlacedPanel& newest) noexcept;
+  // The place for the picture at `now_us`, on the same clock as the places' own. False if there is none.
+  bool at(std::int64_t now_us, WorldPlace& out) const noexcept;
+
+  // The newest one taken: its panel is 0 if there is none.
+  const PlacedPanel& newest() const noexcept { return kept_[newest_]; }
+  // How far apart the places come, in microseconds, 0 until there are two.
+  float gap_us() const noexcept { return gap_us_; }
+
+ private:
+  std::array<PlacedPanel, 4> kept_{};
+  std::size_t count_ = 0;
+  std::size_t newest_ = 0;
+  float gap_us_ = 0;
+};
+
+}  // namespace grace::draw

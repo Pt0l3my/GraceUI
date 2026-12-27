@@ -17511,6 +17511,9 @@ constexpr char kWares[] = R"({"title":"Wandering tinker","note":"1,240","tab":"w
     {"id":"needle","label":"Sail needle","note":"Bone, polished by other hands","value":"8","marked":true},
     {"id":"rope","label":"Twenty paces of rope","value":"25"},
     {"id":"map","label":"A map of nowhere in particular","note":"The ink has run at one corner","value":"90"}]})";
+constexpr char kQuestion[] = R"({"title":"Wandering tinker","back":false,
+  "text":"The bridge is out since the rains. Will you go round by the mill with me, or wait here for the ferry?",
+  "rows":[{"id":"q7.mill","label":"I'll come by the mill"},{"id":"q7.ferry","label":"I'll wait for the ferry"}]})";
 constexpr char kTalk[] = R"({"title":"Wandering tinker","tab":"talk",
   "tabs":[{"id":"wares","label":"Wares"},{"id":"talk","label":"Talk"}],
   "rows":[{"id":"self","label":"About the tinker"},{"id":"road","label":"About the road north"}]})";
@@ -17669,6 +17672,60 @@ void run_standing(const std::wstring& dll) {
         "of the 121 degrees in front it was seen in %u, of the 61 behind in %u; %u jumps while it could be read",
         seen_front, seen_behind, jumps);
 
+  // 3a. A steady turn, 40 of the game's frames a second and several pictures to each, as beside frame generation or on
+  // a display out of step with the game: the panel moves on in every picture, by what is due, and never in the game's
+  // own steps (D522).
+  until([&] { return grace.standing(sign).alpha > 0.99f; });
+  constexpr double kTurn = 40.0;     // degrees a second
+  constexpr double kGameMs = 25.0;   // one of the game's frames
+  LARGE_INTEGER per_second{};
+  QueryPerformanceFrequency(&per_second);
+  const auto clock_ms = [&] {
+    LARGE_INTEGER at{};
+    QueryPerformanceCounter(&at);
+    return static_cast<double>(at.QuadPart) * 1000.0 / static_cast<double>(per_second.QuadPart);
+  };
+  struct Picture {
+    double ms = 0;
+    double x = 0;
+  };
+  std::vector<Picture> pictures;
+  const double turn_from = clock_ms();
+  double next_frame = turn_from;
+  for (double at = turn_from; at - turn_from < 1500.0; at = clock_ms()) {
+    if (at >= next_frame) {
+      const GraceUiPlace place = stall_place(static_cast<float>((at - turn_from) * kTurn / 1000.0 - 30.0), ++number);
+      table->set_panel_place(mod.me, sign, &place);
+      next_frame += kGameMs;
+    }
+    const double shown_at = clock_ms();
+    game.frame(kInputColour, PresentWith::present);
+    const GraceUiTestStanding now = grace.standing(sign);
+    if (shown_at - turn_from > 400.0) {  // its fade over, the beat known
+      pictures.push_back({shown_at, (now.corners[0] + now.corners[2] + now.corners[4] + now.corners[6]) / 4.0});
+    }
+    Sleep(4);
+  }
+  std::uint32_t stood_still = 0;
+  std::uint32_t leapt = 0;
+  double pace = 0;
+  if (pictures.size() > 1) {
+    pace = (pictures.back().x - pictures.front().x) / (pictures.back().ms - pictures.front().ms);
+    for (std::size_t i = 1; i < pictures.size(); ++i) {
+      const double due = pace * (pictures[i].ms - pictures[i - 1].ms);
+      const double moved = pictures[i].x - pictures[i - 1].x;
+      stood_still += std::fabs(moved) < 0.02 ? 1 : 0;
+      leapt += std::fabs(moved - due) > std::fabs(pace) * kGameMs / 2 ? 1 : 0;
+    }
+  }
+  check(pictures.size() >= 80 && std::fabs(pace) > 0.05 && stood_still * 50 <= pictures.size() &&
+            leapt * 50 <= pictures.size(),
+        "standing: a smooth turn",
+        "%zu pictures of a steady turn, %.1f to each of the game's frames, the panel at %.0f pixels a second: it stood "
+        "still in %u of them, and was off its even way by half a frame's or more in %u",
+        pictures.size(), static_cast<double>(pictures.size()) * kGameMs / 1100.0, std::fabs(pace) * 1000, stood_still,
+        leapt);
+
   // 4. The mod says nothing more, as in a load: hidden a quarter of a second later, and back through a fade.
   until([&] { return grace.standing(sign).alpha > 0.99f; });
   frames(game, 2);
@@ -17771,6 +17828,32 @@ void run_standing(const std::wstring& dll) {
   check(talk && wares && talk_high < list.height, "standing: another list",
         "the other tab's two rows, %.0f high where the wares took %.0f (%s); the wares again (%s)", talk_high,
         list.height, talk ? "yes" : "NO", wares ? "yes" : "NO");
+
+  // 7a. A question that has to be answered: its words over two answers, the focus on the first; Escape tells the mod
+  // nothing, Enter gives the answer, and neither reaches the game.
+  poll_stall(table, mod.me);
+  g_seen = Seen{};
+  table->set_panel_list(mod.me, stall, kQuestion, sizeof kQuestion - 1);
+  const bool asked = until([&] { return std::string_view(grace.standing(stall).focused) == "q7.mill"; });
+  key(VK_ESCAPE, 0x01);
+  shot = game.read_back(game.frame(kInputColour, PresentWith::present));
+  save_shot(shot, "standing-question.bmp");
+  const std::vector<StallEvent> unanswered = poll_stall(table, mod.me);
+  key(VK_DOWN, 0x50);
+  key(VK_RETURN, 0x1C);
+  const std::vector<StallEvent> answered = poll_stall(table, mod.me);
+  const bool to_game = g_seen.key_down[VK_RETURN] != 0 || g_seen.key_down[VK_ESCAPE] != 0 || g_seen.key_down[VK_DOWN] != 0;
+  const bool still_held = grace.standing(stall).held != 0;
+  table->set_panel_list(mod.me, stall, kWares, sizeof kWares - 1);
+  const bool wares_after = until([&] {
+    float box[6] = {};
+    return grace.get_list_box(stall, "rope", box) != 0;
+  });
+  check(asked && unanswered.empty() && answered.size() == 1 && is(answered, 0, GRACEUI_LIST_ROW, "q7.ferry") &&
+            !to_game && still_held && wares_after,
+        "standing: a question", "two answers, the focus on the first (%s); Escape told the mod: %s; Down and Enter: %s; "
+        "keys to the game: %s", asked ? "yes" : "NO", unanswered.empty() ? "nothing" : stall_text(unanswered).c_str(),
+        stall_text(answered).c_str(), to_game ? "SOME" : "none");
 
   // 8. The mouse, on a screen that stands askew: the row under it is the one it lights and chooses; a click beside the
   // list chooses nothing.

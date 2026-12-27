@@ -157,6 +157,7 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
   ListBody made;
   const bool read =
       words(at, "title", 80, made.title, "", why) && words(at, "note", 40, made.note, "", why) &&
+      words(at, "text", kListTextMax, made.text, "", why) && yes(at, "back", made.back, "", why) &&
       words(at, "tab", 64, made.tab, "", why) && words(at, "empty", 200, made.empty, "", why) &&
       each(at, "tabs", kListTabsMax, made.tabs, why,
            [&](const Json& one, ListTab& tab, const std::string& where) {
@@ -204,6 +205,7 @@ void ListView::set(ListBody body) {
   const std::string pressed = down_ < body_.rows.size() ? body_.rows[down_].id : std::string();
   const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
+  const bool said_anew = body_.text != body.text;
   const auto same_ids = [](const auto& a, const auto& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) { return x.id == y.id; });
   };
@@ -224,6 +226,10 @@ void ListView::set(ListBody body) {
   down_ = at(body_.rows, pressed);  // a press goes on over a new price, on its own row wherever that is now
   down_tab_ = at(body_.tabs, pressed_tab);
   dragging_ = dragging_ && !first;
+  if (said_anew) {  // read from its first word, as far as the focus lets it
+    scroll_ = 0;
+    follow_ = true;
+  }
   const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
   if (!held_ && marked != body_.rows.end()) {
     // Nobody has moved a focus that nobody sees: it waits on the one talked about, which is kept in sight.
@@ -237,7 +243,8 @@ void ListView::set(ListBody body) {
     focus_ = same;
     return;
   }
-  if (first) {  // another tab's, or the first of all: from its top, on the one talked about if there is one
+  // Another tab's, another question's, or the first of all: from its top, on the one talked about if there is one.
+  if (first || said_anew) {
     scroll_ = 0;
     focus_ = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : 0;
   } else {
@@ -272,7 +279,7 @@ void ListView::show_focus() {
     return;
   }
   const Placed& p = placed_[focus_];
-  scroll_ = std::min(scroll_, p.y);
+  scroll_ = std::min(scroll_, focus_ == 0 ? 0.0f : p.y);  // the first row brings the words over it along
   scroll_ = std::max(scroll_, p.y + p.h - area_.h);
   keep_scroll();
 }
@@ -347,7 +354,7 @@ ListAnswer ListView::input(const Input& in) {
       }
       break;
     case Key::back:
-      if (!in.repeat) {
+      if (!in.repeat && body_.back) {
         out.kind = ListAnswer::Kind::back;
       }
       break;
@@ -545,10 +552,19 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
     Lines label;
     Lines note;
   };
-  const auto measure_rows = [&](float words_w, std::vector<Drawn>& drawn) {
+  // What is asked goes over the rows and scrolls with them, so that no word of it is ever cut.
+  Lines said;
+  Lines none;
+  const auto measure_rows = [&](float words_w, float whole_w, std::vector<Drawn>& drawn) {
     drawn.clear();
     placed_.clear();
-    float at = 0;
+    said = wrapped(c, body_.text, TypeRole::ui, whole_w, std::string::npos);
+    none = body_.rows.empty() && (said.at.empty() || !body_.empty.empty())
+               ? wrapped(c, body_.empty.empty() ? std::string_view("Nothing here.") : std::string_view(body_.empty),
+                         TypeRole::ui, whole_w, std::string::npos)
+               : Lines{};
+    float at = (said.at.empty() ? 0.0f : static_cast<float>(said.at.size()) * line + 2 * px(7)) +
+               (none.at.empty() ? 0.0f : static_cast<float>(none.at.size()) * line + 2 * px(7));
     for (const ListRow& r : body_.rows) {
       Drawn d;
       d.label = wrapped(c, r.label, TypeRole::ui, words_w, kLabelLines);
@@ -564,15 +580,14 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   };
   const float value_gap = values_w > 0 ? values_w + px(16) : 0.0f;
   std::vector<Drawn> drawn;
-  rows_high_ = measure_rows(inner - (words_x - pad) - value_gap, drawn);
-  const float empty_h = body_.rows.empty() ? line + 2 * px(7) : 0.0f;
+  rows_high_ = measure_rows(inner - (words_x - pad) - value_gap, inner, drawn);
   const float room = std::max(px(size::row_compact), most - y - foot_h);
   const bool bar = rows_high_ > room + 0.5f;
   const float bar_w = bar ? px(14) : 0.0f;
   if (bar) {
-    rows_high_ = measure_rows(inner - (words_x - pad) - value_gap - bar_w, drawn);
+    rows_high_ = measure_rows(inner - (words_x - pad) - value_gap - bar_w, inner - bar_w, drawn);
   }
-  area_ = Rect{pad - row_pad, y, inner + 2 * row_pad, body_.rows.empty() ? empty_h : std::min(rows_high_, room)};
+  area_ = Rect{pad - row_pad, y, inner + 2 * row_pad, std::min(rows_high_, room)};
   height_ = y + area_.h + foot_h;
   keep_scroll();
   if (follow_) {
@@ -593,12 +608,22 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   out.items[ground + 1].radius = px(tokens::radius::card);
   out.clips[0].h = height_;
 
-  if (body_.rows.empty()) {
-    c.text(body_.empty.empty() ? std::string_view("Nothing here.") : std::string_view(body_.empty), TypeRole::ui, pad,
-           area_.y + px(7), inner, Colour::ink_mute);
-  }
   out.clips.push_back(area_);
   c.clip = 1;
+  float over_rows = area_.y - std::round(scroll_);
+  for (const auto& [lines, ink] : {std::pair(&said, Colour::ink_body), std::pair(&none, Colour::ink_mute)}) {
+    if (lines->at.empty()) {
+      continue;
+    }
+    over_rows += px(7);
+    for (const std::string& run : lines->at) {
+      if (over_rows + line > area_.y && over_rows < area_.bottom()) {
+        c.text(run, TypeRole::ui, pad, over_rows, inner - bar_w + 1, ink);
+      }
+      over_rows += line;
+    }
+    over_rows += px(7);
+  }
   for (std::size_t i = 0; i < body_.rows.size(); ++i) {
     const ListRow& r = body_.rows[i];
     const Rect box{area_.x, area_.y + placed_[i].y - std::round(scroll_), area_.w - bar_w, placed_[i].h};
@@ -618,7 +643,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
       c.fill(Rect{box.x, box.y, px(3), box.h}, Colour::gold);
       c.focused(box);
     }
-    if (i > 0) {
+    if (i > 0 || !said.at.empty()) {
       c.line(box.x + row_pad, box.y, box.w - 2 * row_pad, Colour::rule);
     }
     const Colour ink = r.off ? Colour::ink_off : r.marked ? Colour::gold : on || i == over_ ? Colour::ink_hi : Colour::ink_body;
@@ -674,7 +699,9 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
     if (body_.tabs.size() > 1) {
       cap(pad_ ? "LB RB" : "Q E", "Tab");
     }
-    cap(pad_ ? "B" : "Esc", "Back");
+    if (body_.back) {
+      cap(pad_ ? "B" : "Esc", "Back");
+    }
   }
 }
 

@@ -63,9 +63,11 @@ whenever something in it changes:
 | The list | |
 |---|---|
 | `title`, `note` | At its top, left and right (80 and 40 characters at the most): who it is, and what the player has to spend |
+| `text` | Over the rows, whole, and scrolling with them (1,000): what is asked |
 | `tabs`, `tab` | Up to 8, each an `id` and a `label` (24 characters), and the one that is open |
 | `rows` | Up to 200 |
 | `empty` | Said when there are none (200) |
+| `back` | `false` when there is no step back: Escape and B then tell the mod nothing |
 
 | A row | |
 |---|---|
@@ -78,6 +80,9 @@ whenever something in it changes:
 
 Only the `title`, and of each row its `id` and `label`, must be there. The whole is UTF-8, 64 KiB at the most. A
 member GraceUI doesn't know is passed over; anything else wrong refuses the list, and the log says where, never what.
+
+A question with its two or three answers is a list too: the question in `text`, the answers as rows, and `back` false if
+the player has to choose. Give each question's answers ids of their own, for the focus stays on a row by its id.
 
 - **Its size is GraceUI's.** 460 px wide by the Menu size, and as high as it needs, up to 46 % of the display's height;
   then the rows scroll. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.

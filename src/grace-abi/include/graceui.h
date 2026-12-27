@@ -560,9 +560,19 @@ typedef struct GraceUiPlace {
  *             {"id": "r2", "label": "Lamp oil", "value": "12", "off": true, "why": "Sold out"}],
  *    "empty": "Nothing to trade today."}
  *
- * Only "title" is required, and of a row its "id" (1 to 64 letters, digits, '.', '_', '-' and ':') and "label". "off" shows a row faint and lets nothing
- * press it, "why" saying why; "marked" shows a row in gold, wherever the focus is: the one being talked about. At most
- * 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI doesn't know is passed over.
+ * Only "title" is required, and of a row its "id" (1 to 64 letters, digits, '.', '_', '-' and ':') and "label". "off"
+ * shows a row faint and lets nothing press it, "why" saying why; "marked" shows a row in gold, wherever the focus is:
+ * the one being talked about. At most 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI
+ * doesn't know is passed over.
+ *
+ * A question with its answers is a list too: "text" (at most 1,000 characters) stands whole over the rows and scrolls
+ * with them, and "back": false says that there is no step back, so that Escape and B tell the mod nothing and are not
+ * shown at the foot. The player's own way out of any holder stays (request_input):
+ *
+ *   {"title": "Wandering tinker", "text": "The bridge is out. Will you go round by the mill, or wait for the ferry?",
+ *    "rows": [{"id": "q7.mill", "label": "By the mill"}, {"id": "q7.ferry", "label": "I'll wait"}], "back": false}
+ *
+ * The focus stays on a row by its id, so another question's answers have other ids.
  *
  * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height, past which its rows scroll:
  * its width and height are GraceUI's from then on, its anchor and offsets the mod's. The mod submits no list to it.
@@ -910,7 +920,8 @@ typedef struct GraceUiEvent {
 /* What the player did in a list (GraceUiEvent.list_event, ABI 1.27). */
 #define GRACEUI_LIST_ROW 1u  /* pressed a row that is not off: its id in `frame` */
 #define GRACEUI_LIST_TAB 2u  /* turned to another tab: its id in `frame`. The mod answers with that tab's rows */
-#define GRACEUI_LIST_BACK 3u /* Escape or B, `frame_length` 0: the mod goes a step back, or lets go of the input */
+#define GRACEUI_LIST_BACK 3u /* Escape or B, `frame_length` 0: the mod goes a step back, or lets go of the input. Never
+                                with "back": false */
 
 /* What happened to a window (GraceUiEvent.window_event, ABI 1.16). */
 #define GRACEUI_WINDOW_OPENED 1u

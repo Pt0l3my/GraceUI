@@ -40,13 +40,16 @@ struct ListRow {
 struct ListBody {
   std::string title;
   std::string note;  // at the title's right end: the player's money
+  std::string text;  // over the rows, whole, and scrolling with them: what is asked
   std::vector<ListTab> tabs;
   std::string tab;  // the one open
   std::vector<ListRow> rows;
   std::string empty;  // said when there are none
+  bool back = true;   // whether there is a step back: Escape and B, and their words at the foot
 };
 
 inline constexpr std::size_t kListBytesMax = 65536;
+inline constexpr std::size_t kListTextMax = 1000;  // characters
 inline constexpr std::size_t kListTabsMax = 8;
 inline constexpr std::size_t kListRowsMax = 200;
 

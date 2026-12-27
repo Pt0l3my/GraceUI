@@ -3995,6 +3995,13 @@ stays 1.44. The guide's page is [docs/modders/world.md](modders/world.md).
   what can't be had now, tabs where a merchant has more than one list, the player's runes in `note`. Give it again when
   something changes. Words of the game's stay between the two DLLs: GraceUI keeps the newest list in memory alone, and
   its log says where a list was wrong, never what it said.
+- **A question inside a talk** (your K1319, 5): the same call, with the person's name as `title`, what is asked in
+  `text` (up to 1,000 characters, never cut: it scrolls with the answers), the two to four answers as rows with ids of
+  their own for each question, and `"back": false`: no "Back" at the foot, and Escape and B tell you nothing. The
+  player's own way out of the input stays (the menu's key twice, or Escape held for a second); the screen stands on
+  then, and the chat box can still answer. A setting that hides the screen is yours: `hide_panel`, and the choices go to
+  the chat box alone. While either of the two holds the input, no key typed reaches the game, the press that closes it
+  among them (invariant 8), so that a typed letter chooses nothing in the game's own window.
 - **Look, or choose.** `show_panel` alone is the look: under the chat box's field, while walking, no key taken. For
   choosing, `request_input` for its panel with `GRACEUI_INPUT_EVENTS`; then `GRACEUI_EVENT_LIST` gives a row's id, a tab's,
   or back. One holder at a time, as ever: while the chat box types, the list is looked at.

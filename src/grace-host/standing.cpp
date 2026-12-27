@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "grace/draw/places.h"
+#include "grace/draw/trail.h"
 #include "grace/input/holder.h"
 #include "hooks.h"
 #include "input.h"
@@ -35,12 +36,12 @@ constinit std::atomic<bool> g_wanted[kMaxPanels] = {};
 constinit std::atomic<bool> g_any_wanted{false};
 constinit std::atomic<Room*> g_rooms[kMaxPanels] = {};
 
-// The present thread's own: what it keeps of each panel between frames, and the newest place it read, which stands in
-// for one it met half written.
+// The present thread's own: what it keeps of each panel between frames, and the last places it read, between which it
+// is drawn (D522), the newest of them standing in for one it met half written.
 struct Kept {
   std::uint64_t panel = 0;
   grace::draw::WorldState state;
-  grace::draw::PlacedPanel place;
+  grace::draw::Trail trail;
   std::int64_t stood_us = 0;  // the last frame it stood in
 };
 constinit Kept g_kept[kMaxPanels] = {};
@@ -148,20 +149,21 @@ bool stand(std::uint32_t index, const grace::abi::PanelView& view, float display
     kept.panel = view.id;
   }
   if (grace::draw::PlacedPanel newest; g_places.read(index, view.id, newest)) {
-    kept.place = newest;
+    kept.trail.take(newest);
   }
   const std::int64_t now = now_us();
-  const bool fresh = kept.place.panel == view.id && now - kept.place.at_us < grace::draw::kPlaceStaleUs;
+  const grace::draw::PlacedPanel& last = kept.trail.newest();
+  const bool fresh = last.panel == view.id && now - last.at_us < grace::draw::kPlaceStaleUs;
   if (!fresh || now - kept.stood_us >= grace::draw::kPlaceStaleUs) {
     kept.state = grace::draw::WorldState{};  // hidden or paused since: it fades in anew, on the better side
   }
   kept.stood_us = now;
-  if (!fresh || g_rooms[index].load(std::memory_order_acquire) == nullptr) {
+  grace::draw::WorldPlace place;
+  if (!fresh || !kept.trail.at(now, place) || g_rooms[index].load(std::memory_order_acquire) == nullptr) {
     g_places.seen(index, view.id, WorldScreen{}, now);
     return false;
   }
-  screen = grace::draw::stand(kept.place.place, view.desc.width, view.desc.height, display_width, display_height, seconds,
-                              kept.state);
+  screen = grace::draw::stand(place, view.desc.width, view.desc.height, display_width, display_height, seconds, kept.state);
   g_places.seen(index, view.id, screen, now);
   return screen.visible;
 }
