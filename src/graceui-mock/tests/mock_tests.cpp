@@ -1615,6 +1615,34 @@ TEST_CASE("a list on a panel: kept as given, no list of the mod's beside it, wha
   CHECK(api->submit(me, panel, &empty) == GRACEUI_OK);
 }
 
+TEST_CASE("a list's sheet of pictures is counted, and refused when it is none (ABI 1.28, D524)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const std::vector<std::uint32_t> pixels(256 * 128);
+  GraceUiPictureSheet sheet{};
+  sheet.size = sizeof sheet;
+  sheet.width = 256;
+  sheet.height = 128;
+  sheet.row_bytes = 256 * 4;
+  sheet.cell_width = sheet.cell_height = 64;
+  sheet.pixels = pixels.data();
+  CHECK(api->set_list_pictures(me, &sheet) == GRACEUI_OK);
+  CHECK(graceui_mock_call(graceui_mock_call_count() - 1)->value == 8);  // eight pictures
+  for (int k = 0; k < 4; ++k) {
+    GraceUiPictureSheet bad = sheet;
+    bad.cell_width = k == 0 ? 300 : bad.cell_width;
+    bad.row_bytes = k == 1 ? 256 : bad.row_bytes;
+    bad.pixels = k == 2 ? nullptr : bad.pixels;
+    bad.width = k == 3 ? GRACEUI_SHEET_SIDE_MAX + 1 : bad.width;
+    CHECK(api->set_list_pictures(me, &bad) == GRACEUI_REFUSED);
+  }
+  CHECK(api->set_list_pictures(me, nullptr) == GRACEUI_OK);
+  graceui_mock_reset();
+  graceui_mock_set_minor(27);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_list_pictures));
+}
+
 TEST_CASE("a hotkey's release comes to a mod of ABI 1.27, after its press (D521)") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

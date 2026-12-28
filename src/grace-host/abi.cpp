@@ -644,7 +644,11 @@ void test_fill_state(GraceUiTestState& out) noexcept {
   out.picture_uploads = state::picture_uploads.load(std::memory_order_relaxed);
   out.pictures_drawn = draw::map_drawable(draw::kPictureSlot) != 0 ? 1u : 0u;
   out.panel_picture_uploads = state::panel_picture_uploads.load(std::memory_order_relaxed);
-  for (std::uint32_t slot = draw::kPanelSlot; slot < draw::kTextureSlots; ++slot) {
+  out.sheet_uploads = state::sheet_uploads.load(std::memory_order_relaxed);
+  for (std::uint32_t slot = draw::kSheetSlot; slot < draw::kTextureSlots; ++slot) {
+    out.sheets_drawn += draw::map_drawable(slot) != 0 ? 1u : 0u;
+  }
+  for (std::uint32_t slot = draw::kPanelSlot; slot < draw::kSheetSlot; ++slot) {
     out.panel_pictures_drawn += draw::map_drawable(slot) != 0 ? 1u : 0u;
   }
   out.faces = session::registry().faces();
@@ -698,6 +702,18 @@ std::uint32_t copy_costs(const std::atomic<std::uint64_t>& counted, const std::a
 
 std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {
   return copy_costs(counters::cost_count, counters::costs_total_ns, counters::costs_submit_ns, out, capacity);
+}
+
+// Of the frames test_copy_frame_costs gives, in its order, the part spent resetting and recording the command list.
+std::uint32_t test_copy_record_costs(std::uint32_t* out, std::uint32_t capacity) noexcept {
+  const std::uint64_t count = counters::cost_count.load(std::memory_order_acquire);
+  const std::uint64_t kept = count < counters::kCostSamples ? count : counters::kCostSamples;
+  const std::uint64_t wanted = kept < capacity ? kept : capacity;
+  for (std::uint64_t i = 0; i < wanted; ++i) {
+    // SAFETY: i < wanted <= capacity, the caller's count of numbers at `out`; the ring is kCostSamples long.
+    out[i] = counters::costs_record_ns[(count - wanted + i) % counters::kCostSamples].load(std::memory_order_relaxed);
+  }
+  return static_cast<std::uint32_t>(wanted);
 }
 
 std::uint32_t test_copy_menu_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept {

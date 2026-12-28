@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 27u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 28u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -72,7 +72,8 @@ extern "C" {
                                  answer, for the browser to save (GraceUI 0.2.171, D464); 25: a face's soft edges
                                  (GraceUI 0.2.181, D491); 26: a face's pairs of glyphs that need room between them
                                  (GraceUI 0.2.182, D493); 27: a panel that stands in the game's world, a list GraceUI
-                                 draws on a mod's panel, and a hotkey's release (GraceUI 0.2.194, G54) */
+                                 draws on a mod's panel, and a hotkey's release (GraceUI 0.2.194, G54); 28: a list as
+                                 a grid of pictures (GraceUI 0.2.195, G55) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -228,6 +229,8 @@ typedef uint32_t GraceUiStatus;
                                                  (D520) */
 #define GRACEUI_CAP_HOTKEY_RELEASE "hotkey-release" /* GRACEUI_EVENT_HOTKEY_RELEASED: since 0.2.194, ABI 1.27
                                                        (D521) */
+#define GRACEUI_CAP_LIST_PICTURES "list-pictures" /* set_list_pictures, and a list's "layout": "grid": since 0.2.195,
+                                                     ABI 1.28 (D524) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -565,7 +568,7 @@ typedef struct GraceUiPlace {
  *
  * Only "title" is required, and of a row its "id" (1 to 64 letters, digits, '.', '_', '-' and ':') and "label". "off"
  * shows a row faint and lets nothing press it, "why" saying why; "marked" shows a row in gold, wherever the focus is:
- * the one being talked about. At most 200 rows and 8 tabs; an "icon" is one of the menu's own names. A member GraceUI
+ * the one being talked about. At most 200 rows and 8 tabs (a grid 24); an "icon" is one of the menu's own names. A member GraceUI
  * doesn't know is passed over.
  *
  * A question with its answers is a list too: "text" (at most 1,000 characters) stands whole over the rows and scrolls
@@ -577,7 +580,24 @@ typedef struct GraceUiPlace {
  *
  * The focus stays on a row by its id, so another question's answers have other ids.
  *
- * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height, past which its rows scroll:
+ * Goods are a list too, as a shop's window has them (ABI 1.28, D524): "layout": "grid" lays the rows out as pictures,
+ * "columns" across (3 to 8, else 5), each with its "value" under it and its "value_note", how many are left, at its
+ * corner. The pictures are the mod's (set_list_pictures), named by their number in its sheet: a row's and a tab's
+ * "picture", the title's own, and "note_picture", the sign of what is paid with, drawn before "note" and before each
+ * value. A picture that isn't there yet leaves its row's or its tab's name in its place. Over the goods stands the name
+ * of the one looked at, and under them its picture once more with what else there is to say of it: its "kind", up to
+ * four "facts" (each a "label" and a "value") and its "note". "dear" draws a value in red: the player can't pay it. The
+ * arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs. A grid has no "text" (it is
+ * refused with one), and draws no row's "icon":
+ *
+ *   {"title": "Wares", "layout": "grid", "note": "1,240", "note_picture": 0, "tab": "all",
+ *    "tabs": [{"id": "all", "label": "All goods", "picture": 1}, {"id": "tools", "label": "Tools", "picture": 2}],
+ *    "rows": [{"id": "g1", "label": "Copper kettle", "picture": 3, "value": "40", "value_note": "3", "kind": "Tool",
+ *              "note": "Dented, but it holds water"},
+ *             {"id": "g2", "label": "Storm lantern", "picture": 4, "value": "2,000", "dear": true}]}
+ *
+ * GraceUI makes the panel as large as the list needs, up to 46 % of the display's height (a grid 80 %, and as wide as
+ * its columns), past which its rows scroll:
  * its width and height are GraceUI's from then on, its anchor and offsets the mod's. The mod submits no list to it.
  * While the panel holds input (request_input, as ever), GraceUI takes the keys, the pad and the mouse for it: the focus
  * moves, the rows scroll, and the mod, if it asked for its holder's events, is told what was chosen
@@ -587,6 +607,21 @@ typedef struct GraceUiPlace {
  * GraceUI itself: a row chosen, a tab turned or Back pressed is the mod's to answer, with another list, or by letting
  * go. While it holds no input the list is shown without a focus. */
 #define GRACEUI_LIST_BYTES_MAX 65536u
+
+/* The pictures of the mod's lists (set_list_pictures, ABI 1.28): equal cells in one picture, numbered from 0 at its top
+ * left, row by row. A cell is drawn as large as fits, in its own proportions: about 96 pixels at 1080 lines, so that 128
+ * to 192 stay crisp up to 4K. */
+#define GRACEUI_SHEET_SIDE_MAX 2048u
+
+typedef struct GraceUiPictureSheet {
+  uint32_t size;        /* sizeof(GraceUiPictureSheet) */
+  uint32_t width;       /* the sheet's, in pixels: at most GRACEUI_SHEET_SIDE_MAX */
+  uint32_t height;
+  uint32_t row_bytes;   /* from one row's start to the next's: at least width * 4 */
+  uint32_t cell_width;  /* a picture's, 16 to 512 */
+  uint32_t cell_height;
+  const void* pixels;   /* four bytes a pixel, R first, straight alpha */
+} GraceUiPictureSheet;
 
 /* ---- Input (D77): one holder in the process at a time, answered at once. */
 
@@ -1431,6 +1466,21 @@ typedef struct GraceUiApi1 {
    * ABI 1.27; or called from inside a callback); _INACTIVE. From any of the mod's threads; it never waits on the game.
    * Since GraceUI 0.2.194 (GRACEUI_CAP_LIST_PANELS). */
   GraceUiStatus (*set_panel_list)(GraceUiConsumer consumer, uint64_t panel_id, const char* json, uint64_t length);
+
+  /* ---- ABI 1.28 (GraceUI 0.2.195, G55; proposal 0024). */
+
+  /* Gives the pictures of the mod's lists (above), one sheet for them all, in place of the one before it; null takes
+   * them away. The pixels are copied before the call returns, and GraceUI's own thread hands them to the GPU a few
+   * frames later: until then the lists show the sheet before it, or names. Each call uploads the whole sheet, so give it
+   * when the goods are shown and again when a picture in it is new, never each frame: GraceUI takes a mod's sheets some
+   * 100 ms apart, the newest of those given meanwhile. While a sheet is on its way, a list is drawn with the one before
+   * it: if the numbers mean other goods from now on, take the old one away first, with a null. Its pictures are kept in memory
+   * alone, for as long as they are shown: never on the disk, in a log or in a report. GRACEUI_OK; _REFUSED (a sheet below
+   * its first size, wider or higher than GRACEUI_SHEET_SIDE_MAX, cells of less than 16 or more than 512 pixels or larger
+   * than the sheet, a row length below its width, no pixels; or called from inside a callback); _FULL (as many mods as
+   * GraceUI serves at once, two, have a sheet already); _INACTIVE. From any of the mod's threads; it never waits on the
+   * game. Since GraceUI 0.2.195 (GRACEUI_CAP_LIST_PICTURES). */
+  GraceUiStatus (*set_list_pictures)(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

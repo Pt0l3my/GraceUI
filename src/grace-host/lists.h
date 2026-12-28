@@ -39,7 +39,8 @@ bool let_go(std::uint32_t generation);
 // buffer too small, and it waits on. False if nothing waits.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, GraceUiStatus& status) noexcept;
 
-// ---- Any thread.
+// ---- Any thread. A sheet was given: the lists are served from now, list or not.
+void wanted() noexcept;
 bool has_list(std::uint32_t index, std::uint64_t panel) noexcept;
 
 // ---- GraceUI's own thread, at each wake.

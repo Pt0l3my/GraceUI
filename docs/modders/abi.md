@@ -149,6 +149,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `world-panels` | `set_panel_place` (D519) | 1.27 |
 | `list-panels` | `set_panel_list`, `GRACEUI_EVENT_LIST` (D520) | 1.27 |
 | `hotkey-release` | `GRACEUI_EVENT_HOTKEY_RELEASED` (D521) | 1.27 |
+| `list-pictures` | `set_list_pictures`, a list's `"layout": "grid"` (D524) | 1.28 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -367,6 +368,10 @@ holds the rules.
 - **`set_panel_list(consumer, panel_id, json, length)`**: a list GraceUI draws on the panel and takes the input for; null
   with a length of 0 takes it away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's, a window, a list that is
   not as it should be, or a mod built before 1.27.
+- **`set_list_pictures(consumer, &sheet)`** (1.28, cap `list-pictures`, D524): the pictures of the mod's lists, one sheet
+  for them all; null takes them away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a sheet past 2,048 pixels a side, cells of less
+  than 16 or more than 512 pixels or larger than the sheet, rows too short or no pixels; `GRACEUI_FULL` while two other
+  mods have one.
 
 ### Hotkeys
 

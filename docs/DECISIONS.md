@@ -1450,3 +1450,26 @@ EldenNet's (its O41 and R2), put by Engine.
 nothing in the game. Trading stays a question of its own.
 
 **Owner's words.** The option chosen: "Build floating menu".
+
+## G55
+
+**A merchant's wares as a grid of the items' own pictures** · *Decided by the owner on 2026-12-27, under a picture of the
+world screen with five invented goods as rows ([proposal 0024](proposals/0024-wares-grid.md))*
+
+**Question.** The list of G54 shows wares as rows: a name, a note, a price. How should a merchant's goods look?
+
+**Decision (2026-12-27).** As the game's own shop shows them: a grid of the items' pictures, in the shop's own order and
+arrangement, on the floating screen. The rows stay for talk, choices and questions. The pictures come from the player's
+own copy of the game while it runs, read by the mod (EldenNet's devkit reads them already); none is ever in this
+repository, on the disk, in a log or in a report. The cells' frames and all lettering are GraceUI's own drawing, so that
+nothing of the game's art is copied into GraceUI.
+
+With it a fourth exception to invariant 11, which it cannot do without: one sheet of a list's pictures for a mod at a
+time, uploaded when its list with pictures is given and again only when a picture in it changed, counted by the upload
+counter. As with G48, the upload was not put to the owner in these words: GraceUI takes it as part of what they asked for,
+and tells them so.
+
+**Not decided here.** Buying from the grid changes the game: a question of EldenNet's (its O41 and R2), as in G54.
+
+**Owner's words.** "for wares, I want their grid based inventory copied and shown as is 1 : 1 on the floating panel, not
+like this. i want the items with their picture shown."

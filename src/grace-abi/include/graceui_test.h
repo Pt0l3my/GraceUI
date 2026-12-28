@@ -137,6 +137,9 @@ typedef struct GraceUiTestState {
   /* Appended for the kept pictures mods show in their own panels (D434): */
   uint32_t panel_picture_uploads; /* recorded for the GPU (O243's upload counter, invariant 11) */
   uint32_t panel_pictures_drawn;  /* the mods' slots that draw one now */
+  /* Appended for the sheets of the mods' lists (G55, D524): */
+  uint32_t sheet_uploads;         /* recorded for the GPU (invariant 11) */
+  uint32_t sheets_drawn;          /* the texture slots that draw one now: one for a mod, two for a frame or so at most */
 } GraceUiTestState;
 
 /* Whether GraceUI runs on a Steam Deck (D338), as GraceUI's Steam check answers: unknown while it cannot ask. */
@@ -169,6 +172,9 @@ typedef struct GraceUiTestFrameCost {
 
 /* Copies up to `capacity` of the newest frames' costs, oldest first; answers how many. */
 GRACEUI_API uint32_t GraceUI_Test_GetFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);
+/* Of the same frames, in the same order, the part of each spent resetting and recording the command list, in the
+ * runtime's own calls and Dear ImGui's backend, in nanoseconds (D524): under Wine its time is vkd3d's. */
+GRACEUI_API uint32_t GraceUI_Test_GetRecordCosts(uint32_t* out, uint32_t capacity);
 /* The same, of the frames that drew the menu, open or fading (D338): U4's menu-open budget, apart from closed frames.
  * GraceUI_Test_ResetCounters resets these too. */
 GRACEUI_API uint32_t GraceUI_Test_GetMenuFrameCosts(GraceUiTestFrameCost* out, uint32_t capacity);

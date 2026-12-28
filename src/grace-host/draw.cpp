@@ -770,9 +770,10 @@ D3D12_GPU_DESCRIPTOR_HANDLE texture_gpu(std::uint32_t slot) noexcept {
   return handle;
 }
 
-// One texture's objects and copy, recorded into the upload list, its view in the heap's descriptor `descriptor`; false
-// if the device refused an object.
-bool record_image(GpuTexture& gpu, UINT descriptor, UINT width, UINT height, const unsigned char* source_rows) {
+// One texture's objects on `device`, its upload buffer filled with the rows; false, with none kept, if the device refused
+// one. Any thread may call it: Direct3D 12's device makes its objects from any.
+bool make_image(ID3D12Device* device, GpuTexture& gpu, D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint, UINT width,
+                UINT height, const unsigned char* source_rows) {
   D3D12_HEAP_PROPERTIES device_heap{};
   device_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
   D3D12_RESOURCE_DESC desc{};
@@ -784,13 +785,12 @@ bool record_image(GpuTexture& gpu, UINT descriptor, UINT width, UINT height, con
   desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
   desc.SampleDesc.Count = 1;
   desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-  if (FAILED(g.device->CreateCommittedResource(&device_heap, D3D12_HEAP_FLAG_NONE, &desc,
-                                               D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&gpu.resource)))) {
+  if (FAILED(device->CreateCommittedResource(&device_heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                             D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&gpu.resource)))) {
     return false;
   }
-  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
   UINT64 upload_bytes = 0;
-  g.device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, nullptr, nullptr, &upload_bytes);
+  device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, nullptr, nullptr, &upload_bytes);
   D3D12_HEAP_PROPERTIES upload_heap{};
   upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
   D3D12_RESOURCE_DESC buffer_desc{};
@@ -804,8 +804,8 @@ bool record_image(GpuTexture& gpu, UINT descriptor, UINT width, UINT height, con
   buffer_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
   void* mapped = nullptr;
   const D3D12_RANGE nothing_read{0, 0};
-  if (FAILED(g.device->CreateCommittedResource(&upload_heap, D3D12_HEAP_FLAG_NONE, &buffer_desc,
-                                               D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&gpu.upload))) ||
+  if (FAILED(device->CreateCommittedResource(&upload_heap, D3D12_HEAP_FLAG_NONE, &buffer_desc,
+                                             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&gpu.upload))) ||
       FAILED(gpu.upload->Map(0, &nothing_read, &mapped))) {
     release(gpu.upload);
     release(gpu.resource);
@@ -819,7 +819,11 @@ bool record_image(GpuTexture& gpu, UINT descriptor, UINT width, UINT height, con
   }
   const D3D12_RANGE written{0, static_cast<SIZE_T>(upload_bytes)};
   gpu.upload->Unmap(0, &written);
+  return true;
+}
 
+// The copy of a texture so made, recorded into the upload list, and its view in the heap's descriptor `descriptor`.
+void copy_image(const GpuTexture& gpu, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint, UINT descriptor) {
   D3D12_SHADER_RESOURCE_VIEW_DESC view{};
   view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
   view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
@@ -839,21 +843,36 @@ bool record_image(GpuTexture& gpu, UINT descriptor, UINT width, UINT height, con
   source.PlacedFootprint = footprint;
   g.upload_list->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
   transition(g.upload_list, gpu.resource, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-  return true;
 }
 
 bool record_texture(std::uint32_t slot, const grace::abi::TexturePixels& pixels) {
-  return record_image(g.textures[slot], 1 + slot, pixels.width, pixels.height, pixels.pixels->data());
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+  if (!make_image(g.device, g.textures[slot], footprint, pixels.width, pixels.height, pixels.pixels->data())) {
+    return false;
+  }
+  copy_image(g.textures[slot], footprint, 1 + slot);
+  return true;
 }
 
 // ---- GraceUI's map textures (D301, D304): composed on GraceUI's thread, handed here, uploaded in the textures' batch,
-// drawn once copied, the one before released once no frame can draw it. Never waits.
+// drawn once copied, the one before released once no frame can draw it. Never waits. Their objects are made and filled
+// on GraceUI's thread too (D525): a sheet of goods is up to 16 MiB, whose copying would be seen in the game's frame.
+
+// Whose turn a slot's offer is; each store hands everything of the offer to the other thread.
+enum class Phase : std::uint32_t {
+  none = 0,     // GraceUI's thread's: a new offer may come
+  offered = 1,  // the present thread's: it lends the game's device, or lets go of an offer nobody wants by now
+  over = 2,     // GraceUI's thread's: what is left of the offer is freed
+  lent = 3,     // GraceUI's thread's: it makes the texture and fills its upload buffer
+  made = 4,     // the present thread's: it records the copy, or, with no texture made, says that it failed
+};
 
 struct MapSlot {
-  // Handed between the threads: GraceUI's thread sets the pixels and stores 1; this thread copies them and stores 2;
-  // GraceUI's thread frees them and stores 0.
-  std::atomic<std::uint32_t> phase{0};
-  std::vector<std::uint8_t>* pixels = nullptr;  // GraceUI's thread's: made and freed there, read here at phase 1
+  std::atomic<Phase> phase{Phase::none};
+  std::vector<std::uint8_t>* pixels = nullptr;  // GraceUI's thread's: made and freed there
+  ID3D12Device* device = nullptr;               // while lent: a reference of its own
+  GpuTexture made{};                            // once made: the texture and its filled upload buffer
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::uint32_t serial = 0;                  // the offer's
@@ -874,17 +893,55 @@ UINT map_descriptor(std::uint32_t slot, int buffer) noexcept {
   return 1 + kTextureDescriptors + 2 * slot + static_cast<UINT>(buffer);
 }
 
-// The offers waiting whose slot has no copy under way, recorded into the upload list; answers how many.
+// Whether the slot's offer is still to be drawn: a mod may show another picture by now, or none (D434).
+bool still_wanted(std::uint32_t slot, const MapSlot& map) noexcept {
+  return slot < kPanelSlot || map.serial == map.wanted.load(std::memory_order_acquire);
+}
+
+// The present thread, done with an offer: GraceUI's thread frees what is left of it.
+void offer_over(MapSlot& map) noexcept {
+  release(map.made.upload);  // made but never copied: no frame knows it
+  release(map.made.resource);
+  map.made = GpuTexture{};
+  map.phase.store(Phase::over, std::memory_order_release);
+  hooks::wake();
+}
+
+// Lends the game's device for the offers waiting whose slot has no copy under way: GraceUI's thread makes their textures.
+void lend_maps() noexcept {
+  for (std::uint32_t slot = 0; slot < kTextureSlots; ++slot) {
+    MapSlot& map = g_maps[slot];
+    if (map.next >= 0 || map.phase.load(std::memory_order_acquire) != Phase::offered) {
+      continue;
+    }
+    if (!still_wanted(slot, map)) {
+      offer_over(map);
+      continue;
+    }
+    map.device = g.device;
+    map.device->AddRef();
+    map.phase.store(Phase::lent, std::memory_order_release);
+    hooks::wake();
+  }
+}
+
+// The textures made whose slot has no copy under way, their copies recorded into the upload list; answers how many.
 std::uint32_t record_maps() {
   std::uint32_t recorded = 0;
   for (std::uint32_t slot = 0; slot < kTextureSlots; ++slot) {
     MapSlot& map = g_maps[slot];
-    if (map.next >= 0 || map.phase.load(std::memory_order_acquire) != 1 || map.pixels == nullptr) {
+    if (map.next >= 0 || map.phase.load(std::memory_order_acquire) != Phase::made) {
       continue;
     }
-    if (slot >= kPanelSlot && map.serial != map.wanted.load(std::memory_order_acquire)) {
-      map.phase.store(2, std::memory_order_release);  // its mod shows another by now, or none: never copied (D434)
-      hooks::wake();
+    if (!still_wanted(slot, map)) {
+      offer_over(map);
+      continue;
+    }
+    if (map.made.resource == nullptr) {
+      log_line("a map's or a picture's texture of %ux%u could not be made on the GPU: it is not drawn", map.width,
+               map.height);
+      map.failed.store(map.serial, std::memory_order_release);  // a mod that waits for its picture is told (D434)
+      offer_over(map);
       continue;
     }
     const int buffer = map.shown == 0 ? 1 : 0;
@@ -894,25 +951,19 @@ std::uint32_t record_maps() {
     }
     release(gpu.upload);  // nothing else is ever left here; let go rather than lost if it were
     release(gpu.resource);
-    gpu = GpuTexture{};
-    const bool ok = record_image(gpu, map_descriptor(slot, buffer), map.width, map.height, map.pixels->data());
-    const std::uint32_t serial = map.serial;
-    const std::uint32_t width = map.width;
-    const std::uint32_t height = map.height;
-    map.phase.store(2, std::memory_order_release);  // copied (or never to be): GraceUI's thread frees the pixels
-    if (!ok) {
-      log_line("a map's or a picture's texture of %ux%u could not be made on the GPU: it is not drawn", width, height);
-      map.failed.store(serial, std::memory_order_release);
-      hooks::wake();  // a mod that waits for its picture is told (D434)
-      continue;
-    }
+    gpu = map.made;
+    map.made = GpuTexture{};
+    copy_image(gpu, map.footprint, map_descriptor(slot, buffer));
     map.next = buffer;
-    map.next_serial = serial;
-    map.next_width = width;
-    map.next_height = height;
+    map.next_serial = map.serial;
+    map.next_width = map.width;
+    map.next_height = map.height;
+    map.phase.store(Phase::over, std::memory_order_release);
     ++recorded;
-    // G26's upload counter, G47's for the picture batch and D434's for a mod's picture: each counted (invariant 11).
-    (slot >= kPanelSlot     ? state::panel_picture_uploads
+    // G26's upload counter, G47's for the picture batch, D434's for a mod's picture and D524's for a list's sheet: each
+    // counted (invariant 11).
+    (slot >= kSheetSlot     ? state::sheet_uploads
+     : slot >= kPanelSlot   ? state::panel_picture_uploads
      : slot == kPictureSlot ? state::picture_uploads
                             : state::map_uploads)
         .fetch_add(1, std::memory_order_relaxed);
@@ -921,8 +972,9 @@ std::uint32_t record_maps() {
 }
 
 // Once a frame: a copy that has passed is drawn from now, and the texture before it released once no frame can draw
-// it; answers whether an offer waits for the next batch.
+// it; answers whether a texture made waits for the next batch.
 bool update_maps() {
+  lend_maps();
   bool waiting = false;
   for (std::uint32_t slot = 0; slot < kTextureSlots; ++slot) {
     MapSlot& map = g_maps[slot];
@@ -953,13 +1005,16 @@ bool update_maps() {
         gpu = GpuTexture{};
       }
     }
-    waiting = waiting || (map.next < 0 && map.phase.load(std::memory_order_acquire) == 1);
+    waiting = waiting || (map.next < 0 && map.phase.load(std::memory_order_acquire) == Phase::made);
   }
   return waiting;
 }
 
 void release_maps() noexcept {
   for (MapSlot& map : g_maps) {
+    if (map.phase.load(std::memory_order_acquire) == Phase::made) {
+      offer_over(map);
+    }
     for (GpuTexture& gpu : map.gpu) {
       release(gpu.upload);
       release(gpu.resource);
@@ -1214,8 +1269,10 @@ bool bake_atlas() {
   const bool plain_wanted = scale > 0.0f && menu::bake_plain();  // Plain text's faces too, when it is on (§3.4, D267)
   bool plain = plain_wanted;
   // A list that stands in the world has its letters once more, larger, if a mod says it uses such panels (D523).
-  bool standing = scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) &&
-                  session::anyone_uses(GRACEUI_CAP_LIST_PANELS);
+  std::uint32_t standing = 0;
+  if (scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) && session::anyone_uses(GRACEUI_CAP_LIST_PANELS)) {
+    standing = session::anyone_uses(GRACEUI_CAP_LIST_PICTURES) ? atlas::kStandingGrid : atlas::kStandingRows;
+  }
   for (;;) {
     try {
       atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing);
@@ -1230,8 +1287,8 @@ bool bake_atlas() {
       }
       abandon_context();
       make_context();
-      if (standing) {
-        standing = false;  // the first to go: a list in the world is then drawn in the menu's own letters
+      if (standing != 0) {
+        standing = 0;  // the first to go: a list in the world is then drawn in the menu's own letters
         log_line("the larger letters for lists in the world were left out, the atlas being full (D523)");
         continue;
       }
@@ -2326,6 +2383,9 @@ ImDrawData* build_frame(const grace::abi::NoticeList& notices, std::int64_t now_
 }
 
 void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
+#if defined(GRACEUI_TEST_EXPORTS)
+  const std::int64_t record_start = qpc_now();
+#endif
   if (FAILED(slot.allocator->Reset()) || FAILED(slot.list->Reset(slot.allocator, nullptr))) {
     turn_off("a command allocator could not be reset");
     return;
@@ -2376,6 +2436,9 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
   }
   ID3D12CommandList* const lists[] = {slot.list};
   const std::int64_t submit_start = qpc_now();
+#if defined(GRACEUI_TEST_EXPORTS)
+  counters::record_ns.store(frame_times::ns_of(submit_start - record_start), std::memory_order_relaxed);  // D524
+#endif
   g.queue->ExecuteCommandLists(1, lists);
   const HRESULT signalled = g.queue->Signal(g.fence, ++g.fence_last);
   frame_times::driver_ticks.fetch_add(qpc_now() - submit_start, std::memory_order_relaxed);
@@ -2527,6 +2590,11 @@ void try_teardown() noexcept {
   g_bake.compare_exchange_strong(asked, Bake::failed, std::memory_order_acq_rel);  // not begun: it never will be
   if (g_bake.load(std::memory_order_acquire) == Bake::baking) {
     return;  // GraceUI's thread is making the atlas on this device: the next frame looks again
+  }
+  for (const MapSlot& map : g_maps) {
+    if (map.phase.load(std::memory_order_acquire) == Phase::lent) {
+      return;  // ... or a map's or a picture's texture (D525)
+    }
   }
   const bool removed = g.device->GetDeviceRemovedReason() != S_OK;
   if (!removed && g.fence != nullptr && !fence_passed(g.fence_last)) {
@@ -2820,7 +2888,7 @@ bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint3
     return false;
   }
   MapSlot& map = g_maps[slot];
-  if (map.phase.load(std::memory_order_acquire) != 0) {
+  if (map.phase.load(std::memory_order_acquire) != Phase::none) {
     return false;  // the last offer is on its way
   }
   try {
@@ -2832,7 +2900,7 @@ bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint3
   map.width = width;
   map.height = height;
   map.serial = serial;
-  map.phase.store(1, std::memory_order_release);
+  map.phase.store(Phase::offered, std::memory_order_release);
   return true;
 }
 
@@ -2850,12 +2918,26 @@ void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept {
   }
 }
 
+void make_maps() noexcept {
+  for (MapSlot& map : g_maps) {
+    if (map.phase.load(std::memory_order_acquire) != Phase::lent) {
+      continue;
+    }
+    make_image(map.device, map.made, map.footprint, map.width, map.height, map.pixels->data());
+    map.device->Release();
+    map.device = nullptr;
+    delete map.pixels;  // in the upload buffer by now, or never to be
+    map.pixels = nullptr;
+    map.phase.store(Phase::made, std::memory_order_release);
+  }
+}
+
 void reclaim_maps() noexcept {
   for (MapSlot& map : g_maps) {
-    if (map.phase.load(std::memory_order_acquire) == 2) {
+    if (map.phase.load(std::memory_order_acquire) == Phase::over) {
       delete map.pixels;  // freed here, on GraceUI's thread, never on the present thread (invariant 10)
       map.pixels = nullptr;
-      map.phase.store(0, std::memory_order_release);
+      map.phase.store(Phase::none, std::memory_order_release);
     }
   }
 }

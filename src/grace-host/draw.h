@@ -78,7 +78,11 @@ inline constexpr std::uint32_t kPictureSlot = kMapTextures;
 // Then the kept pictures mods show in their own panels (show_picture, D434), a slot for each mod that does, on the same
 // path, each drawn only while it is the slot's wanted one (want_picture).
 inline constexpr std::uint32_t kPanelSlot = kMapTextures + 1;
-inline constexpr std::uint32_t kTextureSlots = kPanelSlot + grace::pictures::kShownSlots;
+// Then the sheets of pictures of the mods' lists (sheets.h, D524), two slots for each mod that has one, drawn as the
+// kept pictures are: only while wanted.
+inline constexpr std::uint32_t kSheetSlot = kPanelSlot + grace::pictures::kShownSlots;
+inline constexpr std::uint32_t kSheetSlots = 4;
+inline constexpr std::uint32_t kTextureSlots = kSheetSlot + kSheetSlots;
 // Hands slot `slot` a composed texture, RGBA8 `width` × `height`, taking `pixels` (left empty): false, with nothing
 // taken, while the slot's last offer has not been copied and freed yet (offer it again later).
 bool offer_map(std::uint32_t slot, std::vector<std::uint8_t>& pixels, std::uint32_t width, std::uint32_t height,
@@ -90,7 +94,10 @@ std::uint32_t map_failed(std::uint32_t slot) noexcept;
 // A panel picture's slot (kPanelSlot and after) draws the offer of serial `serial` alone; 0, nothing: any other is let
 // go of at the next frame. From any thread; the present thread reads it.
 void want_picture(std::uint32_t slot, std::uint32_t serial) noexcept;
-// Frees the pixels the present thread has copied; GraceUI's thread calls it at each serve.
+// GraceUI's own thread, when woken: makes and fills the textures of the offers the present thread has lent the game's
+// device for (D525).
+void make_maps() noexcept;
+// Frees what is left of the offers the present thread is done with; GraceUI's thread calls it at each serve.
 void reclaim_maps() noexcept;
 // The map slots drawable now (the test build's), the picture batch's apart.
 std::uint32_t maps_drawn() noexcept;

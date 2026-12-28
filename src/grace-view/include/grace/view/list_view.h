@@ -20,9 +20,18 @@
 
 namespace grace::view {
 
+struct Cursor;
+
 struct ListTab {
   std::string id;
   std::string label;
+  std::optional<std::uint32_t> picture;  // its picture's number in the sheet (a grid's)
+};
+
+// Something said of a row in a grid's foot: "No. held", "0 / 40".
+struct ListFact {
+  std::string label;
+  std::string value;
 };
 
 struct ListRow {
@@ -35,6 +44,11 @@ struct ListRow {
   bool off = false;     // shown faint, and pressed for nothing
   std::string why;      // with off: the reason, in the note's place
   bool marked = false;  // the one being talked about: gold, wherever the focus is
+  bool dear = false;    // its value is more than the player has: in red
+  // Of a grid (D524): its picture's number in the sheet, and what its foot says of it beside its note.
+  std::optional<std::uint32_t> picture;
+  std::string kind;
+  std::vector<ListFact> facts;
 };
 
 struct ListBody {
@@ -45,13 +59,36 @@ struct ListBody {
   std::string tab;  // the one open
   std::vector<ListRow> rows;
   std::string empty;  // said when there are none
+  // Laid out as a grid of pictures, `columns` across, as a shop shows its goods (D524; G55), and not as rows.
+  bool grid = false;
+  std::uint32_t columns = 5;
+  std::optional<std::uint32_t> picture;       // beside the title
+  std::optional<std::uint32_t> note_picture;  // before the note, and before each value: what is paid with
   bool back = true;   // whether there is a step back: Escape and B, and their words at the foot
 };
 
 inline constexpr std::size_t kListBytesMax = 65536;
 inline constexpr std::size_t kListTextMax = 1000;  // characters
-inline constexpr std::size_t kListTabsMax = 8;
+inline constexpr std::size_t kListTabsMax = 8;       // of a list of rows
+inline constexpr std::size_t kListGridTabsMax = 24;  // of a grid, whose tabs move with the open one (D524)
 inline constexpr std::size_t kListRowsMax = 200;
+inline constexpr std::size_t kListFactsMax = 4;
+inline constexpr float kListWidth = 460.0f;    // a list of rows', in design pixels
+inline constexpr float kListMostHigh = 0.46f;  // and its share of the display's height
+inline constexpr std::uint32_t kListColumnsMin = 3;
+inline constexpr std::uint32_t kListColumnsMax = 8;
+
+// The sheet a list's pictures lie in: equal cells, from the top left, row by row.
+struct ListPictures {
+  std::uint64_t texture = 0;  // 0: none is there yet, and a cell shows its name
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::uint32_t cell_width = 0;
+  std::uint32_t cell_height = 0;
+  // Where picture `number` lies in it, in fractions of it, half a texel in so that no neighbour shows at its edge.
+  std::optional<Rect> uv(std::uint32_t number) const noexcept;
+  friend bool operator==(const ListPictures&, const ListPictures&) = default;
+};
 
 // `json` as a list, or false with what is wrong with it and where ("rows[3].id: ..."), never a word of the mod's.
 bool read_list(std::string_view json, ListBody& out, std::string& why);
@@ -67,6 +104,11 @@ class ListView {
   // Another body: the focus stays on its row (by id, or else at its place), and so does the scroll.
   void set(ListBody body);
   const ListBody& body() const noexcept { return body_; }
+  void set_pictures(const ListPictures& pictures) noexcept { pictures_ = pictures; }
+  const ListPictures& pictures() const noexcept { return pictures_; }
+  // How wide it is laid out, and how much of the display's height it takes at the most, in design pixels and as a share.
+  float design_width() const noexcept;
+  float most_high() const noexcept;
 
   // Whether its panel holds the input: only then is there a focus to see, and the keys' words at its foot.
   void set_held(bool held) noexcept;
@@ -92,7 +134,16 @@ class ListView {
   struct Placed {
     float y = 0;  // from the rows' top
     float h = 0;
+    float x = 0;  // from the area's left; with w 0, the whole of it
+    float w = 0;
   };
+  void layout_grid(Cursor& c, float most);
+  void draw_foot(Cursor& c, float pad);
+  void close(DisplayList& out) const;
+  void place_bar(Cursor& c, bool needed, float bar_w, float reach);
+  void draw_bar(Cursor& c);
+  void picture(Cursor& c, std::optional<std::uint32_t> number, Rect box, std::uint8_t alpha = 255) const;
+  bool has_picture(std::optional<std::uint32_t> number) const noexcept;
   void move(int by);
   void turn(int by, ListAnswer& out);
   void show_focus();
@@ -103,6 +154,7 @@ class ListView {
 
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
   ListBody body_;
+  ListPictures pictures_;
   bool held_ = false;
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;
@@ -114,6 +166,8 @@ class ListView {
   bool dragging_ = false;        // the scroll bar's thumb
   float drag_from_ = 0;
   float scroll_ = 0;
+  float line_high_ = 0;          // a grid's, which scrolls by whole lines; 0 for a list of rows
+  float wheel_ = 0;              // of a line, for a wheel that turns by less than a notch
   bool follow_ = true;           // the focus is to be brought in sight at the next layout
   // As last laid out.
   float width_ = 0;

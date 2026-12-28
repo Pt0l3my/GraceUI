@@ -29,6 +29,7 @@ add_library(grace_host STATIC
   menu.cpp
   session.cpp
   spaces.cpp
+  sheets.cpp
   standing.cpp
   steam.cpp
   surfaces.cpp

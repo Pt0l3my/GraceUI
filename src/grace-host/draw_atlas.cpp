@@ -75,7 +75,9 @@ constexpr ImWchar kArrowRanges[] = {0x2190, 0x2193, 0};
 // role that needs it largest, in place of the ordinary bakes' two samples across. Measured at 1080 lines (D523): two
 // thirds more contrast at the letters' edges, and no more wavering as they move.
 constexpr grace::tokens::TypeRole kStandingRoles[] = {grace::tokens::TypeRole::ui, grace::tokens::TypeRole::tab,
-                                                      grace::tokens::TypeRole::num, grace::tokens::TypeRole::display_md};
+                                                      grace::tokens::TypeRole::num, grace::tokens::TypeRole::display_md,
+                                                      grace::tokens::TypeRole::prose, grace::tokens::TypeRole::title};
+static_assert(std::size(kStandingRoles) == kStandingGrid, "a grid's two serif roles come last (D524)");
 constexpr float kStandingTimes = 2.0f;
 constexpr float kStandingPixels = 48.0f;
 
@@ -515,7 +517,7 @@ void test_set_limit(std::uint32_t side) noexcept { g_test_limit.store(side, std:
 #endif
 
 void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
-          bool standing) {
+          std::uint32_t standing) {
   grace::abi::Registry& registry = session::registry();  // sealed by the present thread before this runs (D80)
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
   g_table_count = 0;
@@ -613,10 +615,10 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   // The larger letters of a list in the world (D523), held to the same budget.
   ImFont* standing_fonts[std::size(kStandingRoles)] = {};
   g_standing_baked = false;
-  if (menu && standing) {
+  if (menu && standing != 0) {
     fonts->TexMaxWidth = std::min(fonts->TexMaxWidth, kPlainAtlasMax);
     fonts->TexMaxHeight = std::min(fonts->TexMaxHeight, kPlainAtlasMax);
-    for (std::size_t k = 0; k < std::size(kStandingRoles); ++k) {
+    for (std::size_t k = 0; k < standing; ++k) {
       const grace::tokens::Type& type = grace::tokens::kTypes[static_cast<std::size_t>(kStandingRoles[k])];
       const std::vector<unsigned char>* data = g_menu_data[menu_file(type)];
       if (data == nullptr) {
@@ -779,7 +781,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
                              : "the menu's Plain text faces could not all be baked: its serif roles take the nearest "
                                "Noto Sans, scaled");
     }
-    if (standing) {
+    if (standing != 0) {
       if (g_standing_faces == nullptr) {
         g_standing_faces = new grace::view::Face[std::size(kStandingRoles)]();
         g_standing_fonts = new grace::view::Fonts();
@@ -791,7 +793,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
         table.by_role[static_cast<std::size_t>(role)] = &face;
       };
       bool all = true;
-      for (std::size_t k = 0; k < std::size(kStandingRoles); ++k) {
+      for (std::size_t k = 0; k < standing; ++k) {
         grace::view::Face& face = g_standing_faces[k];
         face = grace::view::Face{};
         make_menu_face(fonts, standing_fonts[k], face);
@@ -801,15 +803,17 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
         }
         const grace::tokens::TypeRole role = kStandingRoles[k];
         take(*g_standing_fonts, role, face);
-        if (role != grace::tokens::TypeRole::display_md) {
+        if (!serif_role(grace::tokens::kTypes[static_cast<std::size_t>(role)])) {
           take(*g_standing_plain, role, face);
         }
         if (role == grace::tokens::TypeRole::ui) {
           take(*g_standing_fonts, grace::tokens::TypeRole::ui_sm, face);  // the same file, a little smaller
           take(*g_standing_plain, grace::tokens::TypeRole::ui_sm, face);
+          take(*g_standing_plain, grace::tokens::TypeRole::prose, face);
         }
         if (role == grace::tokens::TypeRole::tab) {
-          take(*g_standing_plain, grace::tokens::TypeRole::display_md, face);  // Plain text's title is Noto Sans SemiBold
+          take(*g_standing_plain, grace::tokens::TypeRole::display_md, face);  // Plain text's titles are Noto Sans SemiBold
+          take(*g_standing_plain, grace::tokens::TypeRole::title, face);
         }
       }
       g_standing_baked = true;

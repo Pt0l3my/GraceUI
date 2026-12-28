@@ -14,6 +14,7 @@
 #include "fake_face.h"
 #include "grace/draw/pointer.h"
 #include "grace/draw/tessellate.h"
+#include "grace/view/list_view.h"
 #include "grace/view/page_view.h"
 
 namespace {
@@ -933,4 +934,56 @@ TEST_CASE("a long trail in game: forty parts of 256 points, every one drawn with
   CHECK(stats.vertices * sizeof(GraceUiDrawVert) <= GRACEUI_DRAW_VERTEX_BYTES_MAX);
   CHECK(stats.indices * sizeof(std::uint16_t) <= GRACEUI_DRAW_INDEX_BYTES_MAX);
   MESSAGE("the map page with a trail of 10,240 points: ", parts, " parts drawn, ", stats.vertices, " vertices");
+}
+
+TEST_CASE("a grid of goods is cheap to draw: few commands, and no more corners than its pictures and words need (D524)") {
+  std::string json = R"({"title": "Wares", "layout": "grid", "note": "1,240", "note_picture": 0, "tab": "all",
+    "tabs": [{"id": "all", "label": "All goods", "picture": 1}, {"id": "arms", "label": "Arms", "picture": 2}], "rows": [)";
+  for (int i = 0; i < 40; ++i) {
+    const std::string k = std::to_string(i);
+    json += (i > 0 ? "," : "") + std::string(R"({"id": "g)") + k + R"(", "label": "Thing )" + k + R"(", "picture": )" +
+            std::to_string(3 + i) + R"(, "value": "1,240", "value_note": "3", "kind": "Tool", "note": "What it is for, said in a line or two of words."})";
+  }
+  view::ListBody goods;
+  std::string why;
+  REQUIRE_MESSAGE(view::read_list(json + "]}", goods, why), why);
+  view::ListView list;
+  list.set(std::move(goods));
+  list.set_pictures(view::ListPictures{77, 1280, 1280, 160, 160});
+  list.set_held(true);
+  view::DisplayList shown;
+  list.layout(575, 864, 1.25f, view::test::fonts(), shown);
+  abi::DrawListData out;
+  draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+  MESSAGE("a grid of fifteen goods in sight: ", shown.items.size(), " items, ", out.vertices.size(), " vertices, ",
+          out.indices.size(), " indices, ", out.commands.size(), " commands");
+  CHECK(out.commands.size() == 3);  // under the pictures, the pictures, over them
+  CHECK(out.vertices.size() < 3500);
+}
+
+TEST_CASE("the fullest grid there can be has room to stand in the world (D519, D524)") {
+  // The narrowest letters in every place that takes words, no pictures, tabs or foot, so that the most goods are seen.
+  std::string json = R"({"title": "W", "layout": "grid", "columns": 8, "rows": [)";
+  for (int i = 0; i < 120; ++i) {
+    json += (i > 0 ? "," : "") + std::string(R"({"id": "g)") + std::to_string(i) + R"(", "label": ")" +
+            std::string(200, i % 2 == 0 ? 'i' : 'l') + R"(", "value": ")" + std::string(24, 'i') + R"(", "value_note": ")" +
+            std::string(40, 'l') + R"("})";
+  }
+  view::ListBody goods;
+  std::string why;
+  REQUIRE_MESSAGE(view::read_list(json + "]}", goods, why), why);
+  std::size_t most = 0;
+  for (const float scale : {0.5f, 0.6f, 0.75f, 0.9f, 1.0f, 1.25f, 1.5f}) {
+    view::ListView list;
+    list.set(goods);
+    view::DisplayList shown;
+    list.layout(std::round(list.design_width() * scale), std::round(1080 * list.most_high()), scale, view::test::fonts(),
+                shown);
+    abi::DrawListData out;
+    draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+    CAPTURE(scale);
+    CHECK(out.vertices.size() <= 2 * std::size_t{abi::kDrawVerticesMax});
+    most = std::max(most, out.vertices.size());
+  }
+  MESSAGE("the fullest grid: ", most, " vertices of ", 2 * std::size_t{abi::kDrawVerticesMax});
 }

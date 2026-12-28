@@ -85,11 +85,45 @@ whenever something in it changes:
 Only the `title`, and of each row its `id` and `label`, must be there. The whole is UTF-8, 64 KiB at the most. A
 member GraceUI doesn't know is passed over; anything else wrong refuses the list, and the log says where, never what.
 
+### Goods, as pictures
+
+What a merchant has is a list with `"layout": "grid"` (ABI 1.28, cap `list-pictures`): pictures side by side, as a shop's
+window has them, with the open tab's name and what there is to pay with over them, and the one looked at named and told
+of under them.
+
+| Of the list | |
+|---|---|
+| `layout`, `columns` | `grid`, and how many stand side by side: 3 to 8, else 5 |
+| `picture` | Beside the title |
+| `note_picture` | The sign of what is paid with, before `note` and before each price |
+
+| Of a tab, or of a row | |
+|---|---|
+| `picture` | Its number in the sheet |
+| `value`, `value_note` | The price under the picture, and how many are left, at its corner |
+| `dear` | The price in red: more than the player has |
+| `kind`, `facts`, `note` | Under the goods while it is looked at: what kind of thing it is, up to 4 pairs of `label` and `value`, and its words |
+
+The pictures are the mod's. `set_list_pictures(consumer, &sheet)` gives them as one sheet of equal cells, RGBA, at most
+2,048 pixels a side; its pixels are copied before the call returns. Give it when the goods are shown, and again when a
+picture in it is new: each call uploads the whole sheet, so never each frame. A list may come before its pictures: a cell
+shows its name until then. Cells of 128 to 192 pixels stay crisp up to 4K. One sheet serves all of a mod's lists. Take
+it away with a null when the goods are closed: until then its pictures stay on the GPU, and GraceUI never writes them
+anywhere. Take it away too before a sheet whose numbers mean other goods: while a sheet is on its way, a few frames, a
+list is drawn with the one before it. A sheet that only gains pictures keeps its numbers, and needs no null.
+
+The arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs; the one under the mouse is
+looked at, and Enter chooses the one looked at. A grid takes no `text`, and draws no row's `icon`. It takes up to 24
+tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
+baked larger as well.
+
+### A question
+
 A question with its two or three answers is a list too: the question in `text`, the answers as rows, and `back` false if
 the player has to choose. Give each question's answers ids of their own, for the focus stays on a row by its id.
 
 - **Its size is GraceUI's.** 460 px wide by the Menu size, and as high as it needs, up to 46 % of the display's height;
-  then the rows scroll. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
+  then the rows scroll. A grid is as wide as its columns, and up to 80 % of the display's height. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
 - **Say that you use it.** A mod that names `world-panels` and `list-panels` among its `caps` when it connects has the
   letters of its lists baked larger for them, and they stay crisp on a tilted screen. Without that the menu's own letters
   serve, a little softer. A mod that draws a standing panel itself does the same with a face twice as large as it draws.

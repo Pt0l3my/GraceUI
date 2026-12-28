@@ -35,8 +35,12 @@ void load_own_fonts() noexcept;
 // `menu_scale` above 0 bakes the menu's faces too, one for each type role at its size times that scale (the effective
 // scale, §3.13); 0 leaves them out, and the menu cannot open this session (the caller's last try, D167).
 // `content_scale` sizes the mods' GRACEUI_FACE_SCALED faces: each at its pixel height times it, within 6 to 128 px (D180).
-// `standing` bakes the roles of a list that stands in the world once more, twice as large (D523).
-void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain, bool standing);
+// `standing` bakes that many roles of a list that stands in the world once more, twice as large (D523): 0, a list of
+// rows' kStandingRows, or a grid's kStandingGrid (D524).
+inline constexpr std::uint32_t kStandingRows = 4;
+inline constexpr std::uint32_t kStandingGrid = 6;
+void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
+          std::uint32_t standing);
 
 // The atlas's generation: 0 before the bake, then 1 for the session (GraceUI 0.1 never rebuilds it).
 std::uint32_t generation() noexcept;

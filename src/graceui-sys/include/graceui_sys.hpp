@@ -142,6 +142,19 @@ class Api {
     }
     return table_->set_panel_list(consumer, panel, json.empty() ? nullptr : json.data(), json.size());
   }
+  // ABI 1.28 (D524): the pictures of the mod's lists, one sheet for them all; null takes them away. GRACEUI_NOT_YET
+  // before it.
+  GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, set_list_pictures) || !has_cap(GRACEUI_CAP_LIST_PICTURES)) {
+      return GRACEUI_NOT_YET;
+    }
+    if (sheet == nullptr) {
+      return table_->set_list_pictures(consumer, nullptr);
+    }
+    GraceUiPictureSheet copy = *sheet;
+    copy.size = sizeof copy;
+    return table_->set_list_pictures(consumer, &copy);
+  }
   // ABI 1.16 (G46): a window in GraceUI's desktop, made closed, and opened with the keyboard and the pad, answered at
   // once as request_input is; GRACEUI_NOT_YET before it. hide_panel closes one, set_panel_bounds resizes it.
   GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc& window,

@@ -1570,6 +1570,7 @@ void tell_beside() noexcept {
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();
     standing::serve();  // the room a panel in the world is drawn in, at its first place (D519)
+    draw::make_maps();      // the maps', the pictures' and the sheets' textures (D525)
     draw::serve_present();  // the mods whose on_present callbacks the present thread suspended (D259)
     capture::serve();       // the mods' pictures: their objects made, their pixels read and written (D369)
     move_filter();

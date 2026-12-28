@@ -8,6 +8,7 @@
 
 #include "cursor.h"
 #include "grace/view/text_field.h"
+#include "list_text.h"
 
 namespace grace::view {
 namespace {
@@ -108,11 +109,8 @@ bool each(const Json& at, const char* name, std::size_t most, std::vector<T>& ou
   return true;
 }
 
-struct Lines {
-  std::vector<std::string> at;
-};
+}  // namespace
 
-// `text` on as many lines as it needs within `w`, the last of `most` holding the rest, which is cut there.
 Lines wrapped(const Cursor& c, std::string_view text, TypeRole role, float w, std::size_t most) {
   Lines out;
   if (text.empty()) {
@@ -138,6 +136,66 @@ Lines wrapped(const Cursor& c, std::string_view text, TypeRole role, float w, st
   return out;
 }
 
+namespace {
+
+// The number of a picture in the sheet; which there are, only the drawing knows.
+bool numbered(const Json& at, const char* name, std::optional<std::uint32_t>& out, const std::string& where,
+              std::string& why) {
+  const auto found = at.find(name);
+  if (found == at.end()) {
+    return true;
+  }
+  if (!found->is_number_unsigned() || found->get<std::uint64_t>() > 0xFFFFu) {
+    why = where + name + ": not a picture's number";
+    return false;
+  }
+  out = found->get<std::uint32_t>();
+  return true;
+}
+
+bool grid_of(const Json& at, ListBody& out, std::string& why) {
+  if (const auto layout = at.find("layout"); layout != at.end()) {
+    if (!layout->is_string() || (*layout != "rows" && *layout != "grid")) {
+      why = "layout: not rows or grid";
+      return false;
+    }
+    out.grid = *layout == "grid";
+  }
+  if (const auto columns = at.find("columns"); columns != at.end()) {
+    if (!columns->is_number_unsigned() || columns->get<std::uint64_t>() < kListColumnsMin ||
+        columns->get<std::uint64_t>() > kListColumnsMax) {
+      why = "columns: not 3 to 8";
+      return false;
+    }
+    out.columns = columns->get<std::uint32_t>();
+  }
+  return numbered(at, "picture", out.picture, "", why) && numbered(at, "note_picture", out.note_picture, "", why);
+}
+
+bool facts_of(const Json& at, std::vector<ListFact>& out, const std::string& where, std::string& why) {
+  const auto found = at.find("facts");
+  if (found == at.end()) {
+    return true;
+  }
+  if (!found->is_array() || found->size() > kListFactsMax) {
+    why = where + "facts: not a list of " + std::to_string(kListFactsMax) + " at the most";
+    return false;
+  }
+  for (const Json& one : *found) {
+    ListFact fact;
+    if (!one.is_object()) {
+      why = where + "facts: not objects";
+      return false;
+    }
+    if (!words(one, "label", 40, fact.label, where + "facts.", why) ||
+        !words(one, "value", 40, fact.value, where + "facts.", why)) {
+      return false;
+    }
+    out.push_back(std::move(fact));
+  }
+  return true;
+}
+
 bool within(const Rect& r, float x, float y) noexcept {
   return r.w > 0 && r.h > 0 && x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
 }
@@ -158,16 +216,20 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
   const bool read =
       words(at, "title", 80, made.title, "", why) && words(at, "note", 40, made.note, "", why) &&
       words(at, "text", kListTextMax, made.text, "", why) && yes(at, "back", made.back, "", why) &&
+      grid_of(at, made, why) &&
       words(at, "tab", 64, made.tab, "", why) && words(at, "empty", 200, made.empty, "", why) &&
-      each(at, "tabs", kListTabsMax, made.tabs, why,
+      each(at, "tabs", made.grid ? kListGridTabsMax : kListTabsMax, made.tabs, why,
            [&](const Json& one, ListTab& tab, const std::string& where) {
-             return named(one, tab.id, where, why) && words(one, "label", 24, tab.label, where, why);
+             return named(one, tab.id, where, why) && words(one, "label", 24, tab.label, where, why) &&
+                    numbered(one, "picture", tab.picture, where, why);
            }) &&
       each(at, "rows", kListRowsMax, made.rows, why, [&](const Json& one, ListRow& row, const std::string& where) {
         if (!named(one, row.id, where, why) || !words(one, "label", 200, row.label, where, why) ||
             !words(one, "note", 400, row.note, where, why) || !words(one, "value", 24, row.value, where, why) ||
             !words(one, "value_note", 40, row.value_note, where, why) || !words(one, "why", 120, row.why, where, why) ||
-            !yes(one, "off", row.off, where, why) || !yes(one, "marked", row.marked, where, why)) {
+            !yes(one, "off", row.off, where, why) || !yes(one, "marked", row.marked, where, why) ||
+            !yes(one, "dear", row.dear, where, why) || !words(one, "kind", 60, row.kind, where, why) ||
+            !numbered(one, "picture", row.picture, where, why) || !facts_of(one, row.facts, where, why)) {
           return false;
         }
         if (row.label.empty()) {
@@ -191,6 +253,10 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
     why = "title: empty";
     return false;
   }
+  if (made.grid && !made.text.empty()) {
+    why = "text: a grid has none";
+    return false;
+  }
   if (!made.tabs.empty() && std::none_of(made.tabs.begin(), made.tabs.end(),
                                          [&](const ListTab& tab) { return tab.id == made.tab; })) {
     why = "tab: not one of tabs";
@@ -206,6 +272,8 @@ void ListView::set(ListBody body) {
   const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
   const bool said_anew = body_.text != body.text;
+  const bool in_sight = focus_ < placed_.size() && placed_[focus_].y + 0.5f >= scroll_ &&
+                        placed_[focus_].y + placed_[focus_].h <= scroll_ + area_.h + 0.5f;
   const auto same_ids = [](const auto& a, const auto& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) { return x.id == y.id; });
   };
@@ -240,6 +308,9 @@ void ListView::set(ListBody body) {
     return;
   }
   if (const std::size_t same = at(body_.rows, kept); same != npos) {
+    // Another tab has it elsewhere, or rows before it came or went: it stays in sight if it was, and a tab opens on it.
+    scroll_ = first ? 0 : scroll_;
+    follow_ = follow_ || first || (same != focus_ && in_sight);
     focus_ = same;
     return;
   }
@@ -289,8 +360,14 @@ void ListView::move(int by) {
     return;
   }
   const auto last = static_cast<std::ptrdiff_t>(body_.rows.size()) - 1;
-  const std::ptrdiff_t to = std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(focus_) + by, 0, last);
-  focus_ = static_cast<std::size_t>(to);
+  std::ptrdiff_t to = static_cast<std::ptrdiff_t>(focus_) + by;
+  if (const auto across = static_cast<std::ptrdiff_t>(body_.columns); body_.grid && by % across == 0) {
+    // Lines up or down: in its own column for as many as there are, and to the last of all where the last line is short.
+    const auto at = static_cast<std::ptrdiff_t>(focus_);
+    const std::ptrdiff_t line = std::clamp<std::ptrdiff_t>(at / across + by / across, 0, last / across);
+    to = line * across + at % across;
+  }
+  focus_ = static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(to, 0, last));
   follow_ = true;
   show_focus();
 }
@@ -324,28 +401,39 @@ ListAnswer ListView::input(const Input& in) {
     return out;
   }
   pad_ = in.pad;
+  if (body_.grid) {
+    // The one under the mouse is the one named and told about, so a key goes on from it, and Enter chooses it; from then
+    // on what the keys move to is looked at, not what a resting mouse lies on.
+    const bool scrolls = in.key == Key::scroll_up || in.key == Key::scroll_down;
+    if (over_ < body_.rows.size() && !scrolls && in.key != Key::back) {
+      focus_ = over_;
+    }
+    over_ = npos;
+  }
   // How many rows a page is: those that can be seen, less one to read on from.
   const auto seen = static_cast<int>(std::count_if(placed_.begin(), placed_.end(), [&](const Placed& p) {
     return p.y + 0.5f >= scroll_ && p.y + p.h <= scroll_ + area_.h + 0.5f;
   }));
-  const int page = std::max(1, seen - 1);
+  const int across = body_.grid ? static_cast<int>(body_.columns) : 1;
+  const int page = std::max(across, (seen / across - 1) * across);
   switch (in.key) {
-    case Key::up:
+    case Key::up: move(-across); break;
+    case Key::down: move(across); break;
     case Key::previous: move(-1); break;
-    case Key::down:
     case Key::next: move(1); break;
     case Key::previous_page: move(-page); break;
     case Key::next_page: move(page); break;
     case Key::left:
-    case Key::previous_tab:
-      if (!in.repeat) {
-        turn(-1, out);
-      }
-      break;
     case Key::right:
+      if (body_.grid) {  // through the goods, from one line's end to the next one's start; the tabs have their own keys
+        move(in.key == Key::left ? -1 : 1);
+        break;
+      }
+      [[fallthrough]];
+    case Key::previous_tab:
     case Key::next_tab:
       if (!in.repeat) {
-        turn(1, out);
+        turn(in.key == Key::left || in.key == Key::previous_tab ? -1 : 1, out);
       }
       break;
     case Key::activate:
@@ -360,7 +448,7 @@ ListAnswer ListView::input(const Input& in) {
       break;
     case Key::scroll_up:
     case Key::scroll_down:
-      scroll_ += (in.key == Key::scroll_up ? -1.0f : 1.0f) * std::round(32 * scale_);
+      scroll_ += (in.key == Key::scroll_up ? -1.0f : 1.0f) * (line_high_ > 0 ? line_high_ : std::round(32 * scale_));
       follow_ = false;
       keep_scroll();
       break;
@@ -375,7 +463,8 @@ std::size_t ListView::row_at(float x, float y) const noexcept {
   }
   const float at = y - area_.y + scroll_;
   for (std::size_t i = 0; i < placed_.size(); ++i) {
-    if (at >= placed_[i].y && at < placed_[i].y + placed_[i].h) {
+    const Placed& p = placed_[i];
+    if (at >= p.y && at < p.y + p.h && (p.w <= 0 || (x >= area_.x + p.x && x < area_.x + p.x + p.w))) {
       return i;
     }
   }
@@ -405,6 +494,7 @@ ListAnswer ListView::pointer(const Pointer& p) {
       if (dragging_) {
         const float way = std::max(1.0f, bar_.h - thumb_.h);
         scroll_ = (p.y - drag_from_ - bar_.y) / way * room;
+        scroll_ = line_high_ > 0 ? std::round(scroll_ / line_high_) * line_high_ : scroll_;
         follow_ = false;
         keep_scroll();
         break;
@@ -413,7 +503,14 @@ ListAnswer ListView::pointer(const Pointer& p) {
       over_tab_ = tab_at(p.x, p.y);
       break;
     case Pointer::Kind::wheel:
-      scroll_ -= p.wheel * std::round(3 * 24 * scale_);
+      if (line_high_ > 0) {
+        wheel_ += p.wheel;
+        const float lines = std::trunc(wheel_);
+        wheel_ -= lines;
+        scroll_ -= lines * line_high_;
+      } else {
+        scroll_ -= p.wheel * std::round(3 * 24 * scale_);
+      }
       follow_ = false;
       keep_scroll();
       over_ = row_at(p.x, p.y);
@@ -457,7 +554,10 @@ std::optional<Rect> ListView::row_box(std::string_view id) const {
     if (body_.rows[i].id == id) {
       const float top = std::max(area_.y, area_.y + placed_[i].y - scroll_);
       const float bottom = std::min(area_.bottom(), area_.y + placed_[i].y + placed_[i].h - scroll_);
-      return bottom > top ? std::optional<Rect>(Rect{area_.x, top, area_.w - thumb_.w, bottom - top}) : std::nullopt;
+      const Placed& p = placed_[i];
+      const Rect box = p.w > 0 ? Rect{area_.x + p.x, top, p.w, bottom - top}
+                               : Rect{area_.x, top, area_.w - thumb_.w, bottom - top};
+      return bottom > top ? std::optional<Rect>(box) : std::nullopt;
     }
   }
   return std::nullopt;
@@ -466,7 +566,7 @@ std::optional<Rect> ListView::row_box(std::string_view id) const {
 std::optional<Rect> ListView::tab_box(std::string_view id) const {
   for (std::size_t i = 0; i < tab_boxes_.size() && i < body_.tabs.size(); ++i) {
     if (body_.tabs[i].id == id) {
-      return tab_boxes_[i];
+      return tab_boxes_[i].w > 0 ? std::optional<Rect>(tab_boxes_[i]) : std::nullopt;  // none past a strip's end
     }
   }
   return std::nullopt;
@@ -488,10 +588,15 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   const float line = std::round(line_height(TypeRole::ui, s));
   const float small = std::round(line_height(TypeRole::ui_sm, s));
 
-  // The ground and its edge go under everything, once the height is known.
-  const std::size_t ground = out.items.size();
+  // The ground and its edge go under everything, once the height is known (close).
   c.fill(Rect{}, Colour::ground_1);
   c.stroke(Rect{}, Colour::rule_strong, edge);
+  if (body_.grid) {
+    layout_grid(c, most);
+    close(out);
+    return;
+  }
+  line_high_ = 0;
 
   // Its title, and the note at the end of the line.
   float y = px(16);
@@ -535,8 +640,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   y += px(6);
 
   // The keys' words, while it holds the input.
-  const float cap_h = px(22);
-  const float foot_h = held_ ? px(10) + cap_h + px(12) : px(10);
+  const float foot_h = foot_high(s, held_);
 
   // Its rows: measured first, so that its own height is known, then drawn in their window.
   const bool icons = std::any_of(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.icon.has_value(); });
@@ -594,20 +698,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
     show_focus();
     follow_ = false;
   }
-  // Pressed as far as the panel's edge, where the hand goes.
-  bar_ = bar ? Rect{area_.right() - bar_w, area_.y, width - area_.right() + bar_w, area_.h} : Rect{};
-  thumb_ = Rect{};
-  if (bar) {
-    const float h = std::max(px(28), std::round(bar_.h * area_.h / rows_high_));
-    const float way = std::max(1.0f, rows_high_ - area_.h);
-    thumb_ = Rect{bar_.x, bar_.y + std::round((bar_.h - h) * scroll_ / way), bar_w, h};
-  }
-  out.items[ground].rect = Rect{0, 0, width, height_};
-  out.items[ground].radius = px(tokens::radius::card);
-  out.items[ground + 1].rect = Rect{0, 0, width, height_};
-  out.items[ground + 1].radius = px(tokens::radius::card);
-  out.clips[0].h = height_;
-
+  place_bar(c, bar, bar_w, width);
   out.clips.push_back(area_);
   c.clip = 1;
   float over_rows = area_.y - std::round(scroll_);
@@ -666,7 +757,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
     if (!r.value.empty()) {
       const float w = std::min(std::ceil(c.width(r.value, TypeRole::num)), values_w);
       c.text(r.value, TypeRole::num, end - w, vy + std::round((line - line_height(TypeRole::num, s)) / 2), w + 1,
-             r.off ? Colour::ink_off : Colour::ink_hi);
+             r.off ? Colour::ink_off : r.dear ? Colour::rot : Colour::ink_hi);
       vy += line;
     }
     if (!r.value_note.empty()) {
@@ -674,34 +765,71 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
       c.text(r.value_note, TypeRole::ui_sm, end - w, vy, w + 1, under);
     }
   }
-  if (bar) {
-    const float w = px(6);
+  draw_bar(c);
+  c.clip = 0;
+  draw_foot(c, pad);
+  close(out);
+}
+
+// The scroll bar in the area's right end, pressed as far as `reach`, the panel's edge, where the hand goes.
+void ListView::place_bar(Cursor& c, bool needed, float bar_w, float reach) {
+  const float s = c.s;
+  bar_ = needed ? Rect{area_.right() - bar_w, area_.y, reach - area_.right() + bar_w, area_.h} : Rect{};
+  thumb_ = Rect{};
+  if (needed) {
+    const float h = std::max(std::round(28 * s), std::round(bar_.h * area_.h / rows_high_));
+    const float way = std::max(1.0f, rows_high_ - area_.h);
+    thumb_ = Rect{bar_.x, bar_.y + std::round((bar_.h - h) * scroll_ / way), bar_w, h};
+  }
+}
+
+void ListView::draw_bar(Cursor& c) {
+  if (thumb_.h > 0) {
+    const float w = std::round(6 * c.s);
     c.fill(Rect{thumb_.right() - w, thumb_.y, w, thumb_.h}, dragging_ ? Colour::gold : Colour::edge, w / 2);
   }
-  c.clip = 0;
-  if (held_) {
-    float x = pad;
-    const float top = height_ - px(12) - cap_h;
-    const auto cap = [&](std::string_view key, std::string_view what) {
-      const float key_w = std::ceil(c.width(key, TypeRole::ui_sm));
-      const float w = std::max(cap_h, key_w + 2 * px(7));
-      const float said = std::ceil(c.width(what, TypeRole::ui_sm));
-      if (x + w + gap + said > width - pad + 0.5f) {
-        return;  // no room for it: the keys are the menu's all the same
-      }
-      const float ky = top + std::round((cap_h - small) / 2);
-      c.stroke(Rect{x, top, w, cap_h}, Colour::edge, edge, px(tokens::radius::control));
-      c.text(key, TypeRole::ui_sm, x + std::round((w - key_w) / 2), ky, key_w + 1, Colour::ink_hi);
-      c.text(what, TypeRole::ui_sm, x + w + gap, ky, said + 1, Colour::ink_mute);
-      x += w + gap + said + px(20);
-    };
-    cap(pad_ ? "A" : "Enter", "Choose");
-    if (body_.tabs.size() > 1) {
-      cap(pad_ ? "LB RB" : "Q E", "Tab");
+}
+
+// The ground and its edge, the first two items, now that the height is known; and nothing past it.
+void ListView::close(DisplayList& out) const {
+  for (std::size_t i = 0; i < 2; ++i) {
+    out.items[i].rect = Rect{0, 0, width_, height_};
+    out.items[i].radius = std::round(tokens::radius::card * scale_);
+  }
+  out.clips[0].h = height_;
+}
+
+// The keys' words at the foot, while it holds the input.
+void ListView::draw_foot(Cursor& c, float pad) {
+  if (!held_) {
+    return;
+  }
+  const auto px = [&](float v) { return std::round(v * c.s); };
+  const float gap = px(8);
+  const float edge = std::max(1.0f, px(tokens::kGrace.size.edge_width));
+  const float small = std::round(line_height(TypeRole::ui_sm, c.s));
+  const float cap_h = px(kFootCap);
+  float x = pad;
+  const float top = height_ - px(12) - cap_h;
+  const auto cap = [&](std::string_view key, std::string_view what) {
+    const float key_w = std::ceil(c.width(key, TypeRole::ui_sm));
+    const float w = std::max(cap_h, key_w + 2 * px(7));
+    const float said = std::ceil(c.width(what, TypeRole::ui_sm));
+    if (x + w + gap + said > width_ - pad + 0.5f) {
+      return;  // no room for it: the keys are the menu's all the same
     }
-    if (body_.back) {
-      cap(pad_ ? "B" : "Esc", "Back");
-    }
+    const float ky = top + std::round((cap_h - small) / 2);
+    c.stroke(Rect{x, top, w, cap_h}, Colour::edge, edge, px(tokens::radius::control));
+    c.text(key, TypeRole::ui_sm, x + std::round((w - key_w) / 2), ky, key_w + 1, Colour::ink_hi);
+    c.text(what, TypeRole::ui_sm, x + w + gap, ky, said + 1, Colour::ink_mute);
+    x += w + gap + said + px(20);
+  };
+  cap(pad_ ? "A" : "Enter", "Choose");
+  if (body_.tabs.size() > 1 && !body_.grid) {  // a grid has them at its tabs' ends
+    cap(pad_ ? "LB RB" : "Q E", "Tab");
+  }
+  if (body_.back) {
+    cap(pad_ ? "B" : "Esc", "Back");
   }
 }
 

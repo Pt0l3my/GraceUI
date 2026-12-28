@@ -99,6 +99,8 @@ GraceUiStatus forget_pictures(GraceUiConsumer consumer, const char* prefix, std:
 GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel, const GraceUiPlace* place) noexcept;
 GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std::string_view json,
                              bool take_away) noexcept;
+// ABI 1.28 (D524, G55): the sheet of pictures of the mod's lists, or with null none; its pixels read during the call.
+GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept;
 GraceUiStatus show_picture(GraceUiConsumer consumer, std::string_view key, std::uint32_t side,
                            std::uint64_t& texture) noexcept;
 // A bytes capture's JPEG into the mod's buffer (ABI 1.18, D373): `length` its size whatever the answer.
@@ -208,6 +210,7 @@ std::uint32_t test_copy_frame_costs(GraceUiTestFrameCost* out, std::uint32_t cap
 // The same, of the frames that drew the menu (D338).
 std::uint32_t test_copy_menu_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_copy_panel_frame_costs(GraceUiTestFrameCost* out, std::uint32_t capacity) noexcept;  // D340
+std::uint32_t test_copy_record_costs(std::uint32_t* out, std::uint32_t capacity) noexcept;  // D524
 std::uint32_t test_copy_log_line(std::uint32_t index, char* out, std::uint32_t capacity) noexcept;
 std::uint32_t test_copy_log_number(std::uint64_t number, char* out, std::uint32_t capacity) noexcept;  // D230
 std::uint64_t test_log_count() noexcept;                                                              // D230

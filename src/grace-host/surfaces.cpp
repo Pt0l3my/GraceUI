@@ -33,6 +33,7 @@
 #include "log.h"
 #include "menu.h"
 #include "session.h"
+#include "sheets.h"
 #include "spaces.h"
 #include "standing.h"
 #include "state.h"
@@ -683,6 +684,47 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std:
   }
   session::registry().close_window(consumer);  // as a first submit does (D76)
   return GRACEUI_OK;
+}
+
+GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted_in_game(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (sheet == nullptr) {
+    sheets::take_away(consumer);
+    return GRACEUI_OK;
+  }
+  const auto cell = [](std::uint32_t side, std::uint32_t of) { return side >= 16 && side <= 512 && side <= of; };
+  if (sheet->width > GRACEUI_SHEET_SIDE_MAX || sheet->height > GRACEUI_SHEET_SIDE_MAX ||
+      !cell(sheet->cell_width, sheet->width) || !cell(sheet->cell_height, sheet->height) ||
+      sheet->row_bytes / 4 < sheet->width || sheet->pixels == nullptr) {
+    refused("set_list_pictures", "a sheet too large, cells of no use in it, rows too short or no pixels");
+    return GRACEUI_REFUSED;
+  }
+  try {
+    // SAFETY: the mod's rows, each `width` pixels of `row_bytes`, are read during the call alone, as a texture's are.
+    const std::size_t line = std::size_t{sheet->width} * 4;
+    std::vector<std::uint8_t> pixels(line * sheet->height);
+    for (std::uint32_t y = 0; y < sheet->height; ++y) {
+      std::memcpy(pixels.data() + y * line, static_cast<const std::uint8_t*>(sheet->pixels) + std::size_t{y} * sheet->row_bytes, line);
+    }
+    status = sheets::give(consumer, grace::view::ListPictures{0, sheet->width, sheet->height, sheet->cell_width, sheet->cell_height},
+                          std::move(pixels));
+  } catch (...) {
+    fault("set_list_pictures");
+    return GRACEUI_FAULT;
+  }
+  if (status == GRACEUI_FULL) {
+    refused("set_list_pictures", "every place for a sheet is another mod's");
+    return status;
+  }
+  if (session::consumers().owner_of(consumer) != owner) {
+    sheets::take_away(consumer);  // its mod disconnected on another thread meanwhile
+    return GRACEUI_NOT_CONNECTED;
+  }
+  return status;
 }
 
 GraceUiStatus show_picture(GraceUiConsumer consumer, std::string_view key, std::uint32_t side,
@@ -1646,6 +1688,7 @@ void forget(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
   // its panel gone after its grant (and ends its own holder) or was granted before this reads the holder.
   desk::forget(static_cast<std::uint16_t>(owner));  // its windows leave the desktop, untold (G46)
   lists::forget(consumer, owner);  // its lists, and what waited to be told of them (D520)
+  sheets::take_away(consumer);     // and their pictures (D524)
   capture::forget_mod(consumer, owner);  // its captures waiting are dropped, one in flight not kept (D369)
   session::panels().remove_owner(consumer);
   const grace::input::Holder holder = input::capture().holder();

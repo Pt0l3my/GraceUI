@@ -264,13 +264,16 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
     return false;
   };
   const Lens lens(screen);
+  const bool fades = screen.alpha < 1.0f;
   const auto place_one = [&](GraceUiDrawVert v) {
     if (!lens.place(v.x, v.y, v.x, v.y)) {
       return false;
     }
-    const std::uint32_t alpha = v.colour >> 24;
-    const auto faded_to = static_cast<std::uint32_t>(static_cast<float>(alpha) * screen.alpha + 0.5f);
-    v.colour = (v.colour & 0x00FFFFFFu) | (std::min(faded_to, 255u) << 24);
+    if (fades) {
+      const std::uint32_t alpha = v.colour >> 24;
+      const auto faded_to = static_cast<std::uint32_t>(static_cast<float>(alpha) * screen.alpha + 0.5f);
+      v.colour = (v.colour & 0x00FFFFFFu) | (std::min(faded_to, 255u) << 24);
+    }
     out.vertices.push_back(v);  // within the room checked before each call
     return true;
   };
@@ -294,22 +297,31 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
     placed.vertex_offset = static_cast<std::uint32_t>(out.vertices.size());
     placed.index_offset = static_cast<std::uint32_t>(out.indices.size());
     // Its vertices as they are, for the triangles that lie within its clip; a cut one's corners come after them.
+    bool whole = true;  // every corner of the command within its clip, never with one that is no number
     for (std::uint32_t i = 0; i < command.vertex_count; ++i) {
-      if (!place_one(flat.vertices[std::size_t{command.vertex_offset} + i])) {
+      const GraceUiDrawVert& v = flat.vertices[std::size_t{command.vertex_offset} + i];
+      whole = whole && v.x >= clip_x0 && v.x <= clip_x1 && v.y >= clip_y0 && v.y <= clip_y1;
+      if (!place_one(v)) {
         // Beyond the camera's near side: only a point far outside the panel can be, and its triangles are cut below.
         out.vertices.push_back(GraceUiDrawVert{});
       }
     }
-    for (std::uint32_t i = 0; i + 2 < command.index_count; i += 3) {
-      Polygon shape;
-      shape.count = 3;
+    // Nearly every command lies whole within its clip: its triangles are then taken as they are, all at once.
+    const std::uint32_t corners_of = command.index_count - command.index_count % 3;
+    if (whole) {
+      if (out.indices.capacity() - out.indices.size() < corners_of) {
+        return give_up();
+      }
+      const auto from = flat.indices.begin() + static_cast<std::ptrdiff_t>(command.index_offset);
+      out.indices.insert(out.indices.end(), from, from + static_cast<std::ptrdiff_t>(corners_of));
+    }
+    for (std::uint32_t i = 0; !whole && i + 2 < command.index_count; i += 3) {
       bool inside = true;
       std::uint16_t corners[3];
       for (std::size_t k = 0; k < 3; ++k) {
         corners[k] = flat.indices[std::size_t{command.index_offset} + i + k];
-        shape.at[k] = flat.vertices[std::size_t{command.vertex_offset} + corners[k]];
-        inside = inside && shape.at[k].x >= clip_x0 && shape.at[k].x <= clip_x1 && shape.at[k].y >= clip_y0 &&
-                 shape.at[k].y <= clip_y1;  // never for a corner that is no number
+        const GraceUiDrawVert& v = flat.vertices[std::size_t{command.vertex_offset} + corners[k]];
+        inside = inside && v.x >= clip_x0 && v.x <= clip_x1 && v.y >= clip_y0 && v.y <= clip_y1;  // never with no number
       }
       if (out.indices.capacity() - out.indices.size() < 18) {
         return give_up();
@@ -319,6 +331,11 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
           out.indices.push_back(corner);
         }
         continue;
+      }
+      Polygon shape;
+      shape.count = 3;
+      for (std::size_t k = 0; k < 3; ++k) {
+        shape.at[k] = flat.vertices[std::size_t{command.vertex_offset} + corners[k]];
       }
       if (std::any_of(shape.at.begin(), shape.at.begin() + 3,
                       [](const GraceUiDrawVert& v) { return !std::isfinite(v.x) || !std::isfinite(v.y); })) {
