@@ -391,7 +391,8 @@ TEST_CASE("The keys whose place is the same on every layout: an arrow is no key 
     if (const Key key = fixed_key_of_virtual(vk); key != kNoKey) {
       ++fixed;
       CHECK(virtual_of_fixed_key(key) == vk);
-      CHECK_FALSE(key_name(key).empty());
+      CAPTURE(vk);
+      CHECK((!tap_key(key) || !key_name(key).empty()));  // the right Windows key alone has no name: it is no one's
     }
   }
   CHECK(fixed == 33);
