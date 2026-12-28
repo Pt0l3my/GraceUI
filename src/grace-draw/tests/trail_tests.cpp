@@ -96,14 +96,16 @@ Way turn(double game_us, double game_off, double shown_us, double shown_off, boo
 }
 
 // The same turn of a camera that moves once in each of the game's frames, read by a mod on a beat of its own, `read_us`
-// apart give or take `read_off`: how long a step from one picture to the next is at the longest and at the shortest, in
-// steps of an even way, once the beat is known. `counted`: the mod says which of the game's frames it read.
+// apart give or take `read_off`: how long a step from one picture to the next is at the shortest and at the longest, in
+// steps of an even way, once the beat is known, and how far behind the camera the panel is. `watched`: the mod says a
+// place only where the camera has moved since it looked last.
 struct Steps {
-  float longest = 0;
   float shortest = 1000;
-  float delay_ms = 0;
+  float longest = 0;
+  float behind_ms = 0;
 };
-Steps read_apart(double game_us, double read_us, double read_off, double shown_us, bool counted) {
+Steps read_apart(double read_us, double read_off, double shown_us, bool watched) {
+  constexpr double kGameUs = 16667;
   std::uint32_t seed = 7;
   const auto off = [&](double most) {
     seed = seed * 1664525u + 1013904223u;
@@ -113,12 +115,16 @@ Steps read_apart(double game_us, double read_us, double read_off, double shown_u
   PlacedPanel newest;
   Steps steps;
   double read_at = 0;
+  double told = -1;
   double before = 0;
+  std::uint64_t readings = 0;
   for (double now = 3000; now < 3'000'000; now += shown_us) {
     while (read_at <= now) {
-      const double frame = std::floor(read_at / game_us);
-      newest = PlacedPanel{9, static_cast<std::int64_t>(read_at), counted ? static_cast<std::uint64_t>(frame) + 1 : 0,
-                           turned(-60 + frame * game_us * 40e-6)};
+      const double frame = std::floor(read_at / kGameUs);
+      if (!watched || frame != told) {
+        newest = PlacedPanel{9, static_cast<std::int64_t>(read_at), ++readings, turned(-60 + frame * kGameUs * 40e-6)};
+        told = frame;
+      }
       read_at += read_us + off(read_off);
     }
     trail.take(newest);
@@ -129,7 +135,7 @@ Steps read_apart(double game_us, double read_us, double read_off, double shown_u
       const auto step = static_cast<float>((degrees - before) / (shown_us * 40e-6));
       steps.longest = std::max(steps.longest, step);
       steps.shortest = std::min(steps.shortest, step);
-      steps.delay_ms = std::max(steps.delay_ms, trail.delay_us() / 1000);
+      steps.behind_ms = std::max(steps.behind_ms, static_cast<float>((-60 + now * 40e-6 - degrees) / 40 * 1000));
     }
     before = degrees;
   }
@@ -138,19 +144,20 @@ Steps read_apart(double game_us, double read_us, double read_off, double shown_u
 
 }  // namespace
 
-TEST_CASE("a mod that reads the game on a beat of its own, some thirty times a second: an even turn all the same (D526)") {
+TEST_CASE("a mod that reads the game on a beat of its own: the more often it looks, the evener its panel's turn (D526)") {
   for (const double shown : {16667.0, 8333.0}) {
-    const Steps counted = read_apart(16667, 34000, 1000, shown, true);
-    const Steps alone = read_apart(16667, 34000, 1000, shown, false);
-    std::printf("  29 readings, %.0f pictures a second: a step is %.2f to %.2f of an even one, %.0f ms late; without the "
-                "game's count %.2f to %.2f\n",
-                1e6 / shown, static_cast<double>(counted.shortest), static_cast<double>(counted.longest),
-                static_cast<double>(counted.delay_ms), static_cast<double>(alone.shortest), static_cast<double>(alone.longest));
-    CHECK(counted.shortest > 0.75f);
-    CHECK(counted.longest < 1.25f);
-    CHECK(counted.delay_ms < 50);
-    CHECK(alone.shortest > 0.5f);  // it never stands still, or runs back
-    CHECK(alone.longest > counted.longest);
+    const Steps apart = read_apart(33600, 1000, shown, false);
+    const Steps watched = read_apart(2000, 200, shown, true);
+    std::printf("  %.0f pictures a second: read every 33 ms, a step is %.2f to %.2f of an even one, %.0f ms behind at the "
+                "most; watched every 2 ms, %.2f to %.2f, %.0f ms\n",
+                1e6 / shown, static_cast<double>(apart.shortest), static_cast<double>(apart.longest),
+                static_cast<double>(apart.behind_ms), static_cast<double>(watched.shortest),
+                static_cast<double>(watched.longest), static_cast<double>(watched.behind_ms));
+    CHECK(apart.shortest > 0.4f);  // it never stands still, and never runs back
+    CHECK(apart.longest < 1.6f);
+    CHECK(watched.shortest > 0.8f);
+    CHECK(watched.longest < 1.2f);
+    CHECK(watched.behind_ms < 0.6f * apart.behind_ms);
   }
 }
 

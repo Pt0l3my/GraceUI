@@ -4038,3 +4038,16 @@ For your K1331 and K1334 and my GR205 and GR206; the owner's words are in G55. T
 - **Take it away** with a null when the wares close. Nothing of a picture goes to the disk, a log or a report.
 - **It only shows.** A good chosen comes as `GRACEUI_LIST_ROW` with its id. What that leads to is yours, and buying is
   still the owner's question.
+
+## 233. The camera watched while a screen stands (2026-12-28, D526; 0.2.196)
+
+For your K1357 and K1362. Nothing has to change for the next package; this makes the screen, and your words over a head,
+turn evenly and less late.
+
+- **While a screen or words stand, look at the camera every 2 ms**, with whom it stands beside and whom it faces: some
+  hundred bytes. Say a place as soon as anything in it has moved, and one every 100 ms where nothing does. In a steady
+  turn no step is then a tenth longer or shorter than another, and the screen is 20 ms behind the camera. Read every
+  33 ms, some steps are half as long again, and it is up to 51 ms behind (a model of the turn, `trail_tests.cpp`).
+- **The rest of your reader keeps its beat.** Only these few numbers are looked at so often, and only while they are used.
+- **A timer that is fine enough**: Windows' own beat is 15.6 ms unless a program asks for a finer one.
+- **`frame` stays as it is**, a count that rises. It needn't be the game's.

@@ -6,10 +6,9 @@
 // on either side of that moment: as short a moment as lets the next place come in time. Pure, the present thread's own:
 // it waits for nothing and allocates nothing (invariant 10).
 //
-// A mod may read the game on a beat of its own (D526), some thirty times a second, while the game's camera moves once in
-// each of the game's frames: what it reads is then up to a frame old, now more, now less, and a steady turn would come
-// out in steps of two frames and of three. Where the mod says which of the game's frames it read, and passes some by, the
-// places are set as far apart as those frames are. One that reads each frame says it in time, and is taken at its word.
+// A mod that reads the game on a beat of its own (D526) says a camera that is up to one of the game's frames old, now
+// more, now less, and nothing here can tell how old: the more often it looks, and the sooner it says a change, the
+// evener and the less late its panel glides (docs/modders/world.md).
 #pragma once
 
 #include <array>
@@ -23,7 +22,6 @@ namespace grace::draw {
 
 inline constexpr std::int64_t kTrailGapUs = 100'000;  // two places further apart are a hitch, no measure of a frame
 inline constexpr float kTrailCutTurn = 0.643f;        // a camera that turns by more than 50 degrees (this is their cosine)
-inline constexpr float kTrailSkips = 1.2f;            // so many of the game's frames to a reading: a beat of the mod's own
 inline constexpr float kTrailCutMove = 3.5f;          // or anything that moves this far from one place to the next: a cut
 
 // `a` to `b`, `t` of the way: the camera's three vectors stay of length 1 and at right angles.
@@ -48,15 +46,12 @@ class Trail {
   float delay_us() const noexcept { return delay_us_; }
 
  private:
-  std::array<PlacedPanel, 4> kept_{};  // each at the moment it is taken to have stood there
+  std::array<PlacedPanel, 4> kept_{};
   std::size_t count_ = 0;
   std::size_t newest_ = 0;
   std::int64_t heard_us_ = 0;
-  std::int64_t said_us_ = 0;  // when the newest kept was said, however its moment was set
   float gap_us_ = 0;
-  float frame_us_ = 0;  // one of the game's frames, as the mod counts them; 0 until it is known
-  float frames_ = 0;    // and how many of them go by from one reading to the next
-  float need_us_ = 0;   // the longest wait of late from a place's moment to the next place's coming
+  float need_us_ = 0;  // the longest wait of late from one place to the next
   float delay_us_ = 0;
   std::int64_t shown_us_ = 0;  // the last picture
 };
