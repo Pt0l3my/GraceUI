@@ -216,6 +216,7 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
   const bool read =
       words(at, "title", 80, made.title, "", why) && words(at, "note", 40, made.note, "", why) &&
       words(at, "text", kListTextMax, made.text, "", why) && yes(at, "back", made.back, "", why) &&
+      yes(at, "choose", made.choose, "", why) &&
       grid_of(at, made, why) &&
       words(at, "tab", 64, made.tab, "", why) && words(at, "empty", 200, made.empty, "", why) &&
       each(at, "tabs", made.grid ? kListGridTabsMax : kListTabsMax, made.tabs, why,
@@ -389,7 +390,7 @@ void ListView::turn(int by, ListAnswer& out) {
 }
 
 ListAnswer ListView::press(std::size_t row) const {
-  if (row >= body_.rows.size() || body_.rows[row].off) {
+  if (row >= body_.rows.size() || body_.rows[row].off || !body_.choose) {
     return {};
   }
   return {ListAnswer::Kind::row, body_.rows[row].id};
@@ -824,7 +825,9 @@ void ListView::draw_foot(Cursor& c, float pad) {
     c.text(what, TypeRole::ui_sm, x + w + gap, ky, said + 1, Colour::ink_mute);
     x += w + gap + said + px(20);
   };
-  cap(pad_ ? "A" : "Enter", "Choose");
+  if (body_.choose) {
+    cap(pad_ ? "A" : "Enter", "Choose");
+  }
   if (body_.tabs.size() > 1 && !body_.grid) {  // a grid has them at its tabs' ends
     cap(pad_ ? "LB RB" : "Q E", "Tab");
   }

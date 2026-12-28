@@ -691,6 +691,34 @@ TEST_CASE("the one under the mouse is the one Enter chooses and the arrows go on
   CHECK(view.focused() == "g3");
 }
 
+TEST_CASE("a list only to look at: the focus goes along it, and nothing presses a row (D529)") {
+  for (const bool grid : {true, false}) {
+    CAPTURE(grid);
+    ListBody only = goods(12);
+    only.grid = grid;
+    only.choose = false;
+    ListView view;
+    view.set(std::move(only));
+    view.set_pictures(kSheet);
+    view.set_held(true);
+    const float w = view.design_width();
+    DisplayList list = laid(view, w, 900);
+    CHECK_FALSE(says(list, "Choose"));
+    CHECK(says(list, "Back"));
+    press(view, Key::down);
+    CHECK(view.focused() == (grid ? "g5" : "g1"));
+    CHECK(press(view, Key::activate).kind == ListAnswer::Kind::none);
+    laid(view, w, 900);
+    CHECK(click(view, *view.row_box("g2")).kind == ListAnswer::Kind::none);
+    CHECK(view.focused() == "g2");
+    CHECK(press(view, Key::next_tab).id == "arms");
+    CHECK(press(view, Key::back).kind == ListAnswer::Kind::back);
+  }
+  CHECK(body(R"({"title": "A"})").choose);
+  CHECK_FALSE(body(R"({"title": "A", "choose": false})").choose);
+  CHECK(refused(R"({"title": "A", "choose": "no"})") == "choose: not true or false");
+}
+
 TEST_CASE("another tab with the same good in it opens at that good, in sight") {
   ListView view;
   view.set(goods(60));
