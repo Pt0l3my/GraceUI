@@ -1382,14 +1382,18 @@ struct CostWindows {
   bool every(Each&& each) const {
     return std::all_of(runs.begin(), runs.end(), each);
   }
-  // Each window's own work, median / p99 in us.
-  std::string text() const {
+  // Each window's own work, median / p99 in us; with `code`, GraceUI's own code's p99 after it (D524).
+  std::string text(bool code = false) const {
     std::string out;
-    char part[64];
+    char part[96];
     for (const CostWindow& run : runs) {
       std::snprintf(part, sizeof part, "%s%.1f / %.1f", out.empty() ? "" : ", ", run.costs.own.median_us,
                     run.costs.own.p99_us);
       out += part;
+      if (code) {
+        std::snprintf(part, sizeof part, " (its code %.1f)", run.costs.code.p99_us);
+        out += part;
+      }
       if (run.waited_ms > 0) {
         std::snprintf(part, sizeof part, " (after %.1f s for calm)", static_cast<double>(run.waited_ms) / 1000.0);
         out += part;
@@ -1421,6 +1425,12 @@ CostWindows cost_windows_until(const GraceUi& grace, Run&& run, Within&& within)
   }
   return windows;
 }
+
+// What a scenario that draws a large list holds its frames to (D527). Wine's graphics card is this machine's own
+// processors, and one frame in a hundred or so takes vkd3d a millisecond or several to reset the command allocator and
+// record the list, whatever GraceUI does: so the budget at p99 is held against GraceUI's own code, and the whole, vkd3d's
+// part in it, to half of it at the median. In the game `graceui.log` tells the whole on Direct3D's own runtime (D487).
+bool within_budget(const Costs& costs) { return costs.code.p99_us <= 1000.0 && costs.own.median_us <= 500.0; }
 
 // The same, until a window's own work is within `budget_us` at p99.
 template <class Run>
@@ -4996,23 +5006,23 @@ void run_menu(const std::wstring& dll) {
   // 4. Its frames cost the present thread little and allocate nothing (invariant 10): the list is lent, never copied.
   // At 1920 by 1080 Mesa's software renderer fills the screen on the machine's own cores, which the present thread
   // shares, so the budget is held at the other scenarios' 640 by 360; the full size is measured and printed.
-  const CostWindows full = cost_windows(grace, 1000.0, [&] { frames(game, 120); });
+  const CostWindows full = cost_windows_until(grace, [&] { frames(game, 120); }, within_budget);
   const GraceUiTestMenu counted = grace.menu();
   game.resize(640, 360);
   menu = menu_after(game, grace, grace.menu().lists);
-  const CostWindows compact = cost_windows(grace, 1000.0, [&] { frames(game, 120); });
+  const CostWindows compact = cost_windows_until(grace, [&] { frames(game, 120); }, within_budget);
   const std::uint32_t open_menu_frames = menu_frames(grace);
   const std::uint32_t open_frames = frame_costs(grace).count;
   check(open_frames > 0 && open_menu_frames == open_frames, "menu's frames counted",
         "the menu open: %u frames' costs, %u of them the menu's, as the spike's observer reads them (D338)",
         open_frames, open_menu_frames);
-  check(compact.best().costs.own.p99_us <= 1000.0 && compact.allocations() == 0 && full.allocations() == 0 &&
+  check(within_budget(compact.runs.back().costs) && compact.allocations() == 0 && full.allocations() == 0 &&
             compact.every([](const CostWindow& run) { return run.after.frames_drawn > run.before.frames_drawn; }),
         "menu frame cost",
-        "with the menu open, own work median / p99 in us: at 640x360 %s (budget: p99 1000 us, the least window's); at "
-        "1920x1080 %s (measured); allocations and frees on the present thread: %llu; the list at 1920x1080: %u "
+        "with the menu open, own work median / p99 in us: at 640x360 %s (at most 500 at the median, and its own code 1000 "
+        "at p99); at 1920x1080 %s (measured); allocations and frees on the present thread: %llu; the list at 1920x1080: %u "
         "vertices, %u indices, %u commands, laid out in %u us on GraceUI's thread",
-        compact.text().c_str(), full.text().c_str(),
+        compact.text(true).c_str(), full.text(true).c_str(),
         static_cast<unsigned long long>(compact.allocations() + full.allocations()), counted.vertices, counted.indices,
         counted.commands, counted.layout_us);
   game.resize(1920, 1080);
@@ -18098,19 +18108,19 @@ void run_standing(const std::wstring& dll) {
   // Wine's graphics card is this machine's own processors: each frame waits a moment for it, as a game's frames do for
   // their time, or its work would stand in GraceUI's way and be counted as GraceUI's.
   float around = 0.0f;
-  const CostWindows windows = cost_windows(grace, 1000.0, [&] {
+  const CostWindows windows = cost_windows_until(grace, [&] {
     for (int i = 0; i < 300; ++i) {
       around += 0.05f;
       orbit = 25.0f * std::sin(around);
       tick(1);
       Sleep(8);
     }
-  });
+  }, within_budget);
   const bool shown_then = windows.every([](const CostWindow& w) { return w.after.panel_frames - w.before.panel_frames >= 290; });
-  check(grace.standing(stall).visible != 0 && shown_then && windows.allocations() == 0 && windows.best().costs.own.p99_us <= 1000.0, "standing: what it costs",
+  check(grace.standing(stall).visible != 0 && shown_then && windows.allocations() == 0 && within_budget(windows.runs.back().costs), "standing: what it costs",
         "a list of five rows in the world, the camera turning, over 300 frames a window: allocations and frees on the present thread: "
-        "%llu; GraceUI's own work median / p99 in us: %s (budget: p99 at most 1000)",
-        static_cast<unsigned long long>(windows.allocations()), windows.text().c_str());
+        "%llu; GraceUI's own work median / p99 in us: %s (at most 500 at the median, and its own code 1000 at p99)",
+        static_cast<unsigned long long>(windows.allocations()), windows.text(true).c_str());
 
   // 13a. Input that comes with the grant itself is not lost: asked for and Enter pressed at once, twenty times over.
   orbit = 0.0f;
@@ -18510,12 +18520,8 @@ void run_wares(const std::wstring& dll) {
         "wares: another sheet", "given %s: in 40 frames the jar was away in %u and new in %u; %u upload more; %u sheet drawn",
         status_name(again), none, greener, then.sheet_uploads - uploads, then.sheets_drawn);
 
-  // 6. What it costs, the camera turning all the while. One frame in a hundred takes vkd3d about a millisecond to reset
-  // the command allocator and record the list, whatever the pace of the frames, for so large a panel full of pictures:
-  // so here the budget at p99 is held against GraceUI's own code, and the whole, vkd3d's part in it, to half of it at
-  // the median (D524); the whole's p99 is told, and in the game `graceui.log` tells it on Direct3D's own (D487).
+  // 6. What it costs, the camera turning all the while.
   float around = 0.0f;
-  const auto within = [](const Costs& costs) { return costs.code.p99_us <= 1000.0 && costs.own.median_us <= 500.0; };
   const CostWindows windows = cost_windows_until(
       grace,
       [&] {
@@ -18526,9 +18532,9 @@ void run_wares(const std::wstring& dll) {
           Sleep(8);
         }
       },
-      within);
+      within_budget);
   const Costs& least = windows.runs.back().costs;  // the window that was within, or the last
-  check(windows.allocations() == 0 && within(least) && least.count >= 290, "wares: what it costs",
+  check(windows.allocations() == 0 && within_budget(least) && least.count >= 290, "wares: what it costs",
         "eighteen goods in the world, the camera turning, over 300 frames a window: allocations and frees on the present "
         "thread: %llu; GraceUI's own code median / p99 in us: %.1f / %.1f (budget: p99 at most 1000); with vkd3d's recording: "
         "%s (at most 500 at the median)",
