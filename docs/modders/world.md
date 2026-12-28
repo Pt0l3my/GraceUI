@@ -33,8 +33,11 @@ All of them are in the game's own units, metres. What GraceUI then does:
 - **How it moves.** It glides, also where the display shows more pictures than the game has frames (frame generation, a
   fast display): GraceUI keeps the last few places, and draws the screen as it stood one of the game's frames ago,
   between the two on either side of that moment. So give a place in every one of the game's frames, as soon as the
-  camera is read, and never from a slower thread: twenty a second still glide, but trail behind the picture. Where the
-  camera or the person jumps, the screen jumps with them.
+  camera is read, and never from a slower thread. A mod with no code in the game's frames does as well with a thread that
+  looks at the camera every 2 ms and gives a place as soon as it has moved (and one every 100 ms or so where nothing
+  moves): in a steady turn no step is a tenth longer or shorter than another, and the screen is 20 ms behind. Read every
+  33 ms, some steps are half as long again, and it is 50 ms behind. Where the camera or the person jumps, the screen
+  jumps with them.
 - **From behind**, from its edge or from high above, it fades out, between 65 and 80 degrees off its face. A screen that
   faces the player's character is read from about two thirds of all directions of the camera.
 - **What is in front of it.** Nothing in the world covers it: GraceUI knows where the screen is, not how far away what

@@ -289,6 +289,7 @@ struct State {
   std::map<std::uint64_t, std::string> senders;  // a ticket: the button that sent it, which shows its answer (D501)
   std::map<std::uint64_t, std::string> command_names;  // a ticket: its command's name, for a slow one's sender (D216)
   std::set<std::uint64_t> captures;  // the tickets the capture's modal sent: their answers go back to it (D209)
+  std::uint64_t window_ticket = 0;   // the last of them: an older one's window is gone, whatever is open now (D528)
   bool pairing = false;                 // Pair a device's sheet is open (G9)
   // A flow that asks to be shown (D278): landed on once a session, at an opening the player has not moved in yet,
   // within kLandWithinMs of it.
@@ -597,7 +598,7 @@ const char* refusal_words(grace::protocol::ErrorCode code) noexcept {
     case ErrorCode::invalid_value: return "That value is not allowed here.";
     case ErrorCode::locked: return "Locked in this version.";
     case ErrorCode::not_now: return "Not possible right now.";
-    case ErrorCode::busy: return "Already running.";
+    case ErrorCode::busy: return "Busy just now: try again in a moment.";
     case ErrorCode::confirm_required: return "This needs a confirmation first.";
     case ErrorCode::rate_limited: return "Too many changes at once: try again in a moment.";
     case ErrorCode::conflict: return "Changed elsewhere since you opened it.";
@@ -721,9 +722,11 @@ bool take_from_spaces(State& m) {
           if (refused && result.result.detail.has_value() && !result.result.detail->empty()) {
             words = *result.result.detail;
           }
-          view->view.capture_answered(!refused,
-                                      refused && *result.result.error == grace::protocol::ErrorCode::confirm_required,
-                                      words);
+          const bool asks = refused && *result.result.error == grace::protocol::ErrorCode::confirm_required;
+          const bool told = result.ticket == m.window_ticket && view->view.capture_answered(!refused, asks, words);
+          if (refused && !told && !asks) {
+            view->view.refused(it->second.second, words);  // its window was left by Escape meanwhile (D528)
+          }
         }
       }
       m.commands.erase(it);
@@ -990,6 +993,7 @@ void run_command(State& m, const grace::protocol::Cmd& command, const std::strin
       }
       if (capture) {
         m.captures.insert(ticket);
+        m.window_ticket = ticket;
       } else if (name == "settings.set" || name == "settings.reset") {
         space.view.change_sent(where);  // its row shows the player's choice until the mod's answer (D440)
       }

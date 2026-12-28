@@ -2190,19 +2190,20 @@ Action PageView::captured(std::string_view key) {
   return capture_command(false);
 }
 
-void PageView::capture_answered(bool ok, bool confirm_required, std::string_view words) {
+bool PageView::capture_answered(bool ok, bool confirm_required, std::string_view words) {
   if (!capture_open() || capture_.stage != CaptureStage::sent) {
-    return;
+    return false;
   }
   if (ok) {
     close_capture();
-    return;
+    return true;
   }
   capture_.words = words.empty() ? std::string("Not possible right now.") : std::string(words);
   capture_.stage = confirm_required ? CaptureStage::asking : CaptureStage::waiting;
   if (capture_.kind == CaptureKind::words && !confirm_required) {
     type_words();  // refused: what was typed is there to be mended (D511)
   }
+  return true;
 }
 
 Action PageView::capture_input(const Input& in) {
@@ -14241,7 +14242,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       cy = frame.bottom();
       if (!said.empty()) {
         cy += std::round(12 * s);
-        cy += draw_wrapped(said, TypeRole::ui, x, cy, inner, Colour::ink_hi);
+        cy += draw_wrapped(said, TypeRole::ui, x, cy, inner,
+                           capture_.stage == CaptureStage::asking ? Colour::ink_hi : Colour::rot);  // as the words' (D528)
       }
       cy += std::round(20 * s);
       const auto button = [&](const std::string& name, Tone tone, std::string_view words, float right, bool usable) {

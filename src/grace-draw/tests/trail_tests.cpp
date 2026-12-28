@@ -81,7 +81,7 @@ Way turn(double game_us, double game_off, double shown_us, double shown_off, boo
     if (trail_kept) {
       trail.take(newest);
       REQUIRE(trail.at(static_cast<std::int64_t>(now), seen));
-      gap = trail.gap_us();
+      gap = trail.delay_us();
     }
     const float x = middle_of(seen);
     if (beat > 300'000) {  // the beat is known by then
@@ -95,7 +95,71 @@ Way turn(double game_us, double game_off, double shown_us, double shown_off, boo
   return way;
 }
 
+// The same turn of a camera that moves once in each of the game's frames, read by a mod on a beat of its own, `read_us`
+// apart give or take `read_off`: how long a step from one picture to the next is at the shortest and at the longest, in
+// steps of an even way, once the beat is known, and how far behind the camera the panel is. `watched`: the mod says a
+// place only where the camera has moved since it looked last.
+struct Steps {
+  float shortest = 1000;
+  float longest = 0;
+  float behind_ms = 0;
+};
+Steps read_apart(double read_us, double read_off, double shown_us, bool watched) {
+  constexpr double kGameUs = 16667;
+  std::uint32_t seed = 7;
+  const auto off = [&](double most) {
+    seed = seed * 1664525u + 1013904223u;
+    return (static_cast<double>(seed >> 8) / 16777215.0 * 2 - 1) * most;
+  };
+  Trail trail;
+  PlacedPanel newest;
+  Steps steps;
+  double read_at = 0;
+  double told = -1;
+  double before = 0;
+  std::uint64_t readings = 0;
+  for (double now = 3000; now < 3'000'000; now += shown_us) {
+    while (read_at <= now) {
+      const double frame = std::floor(read_at / kGameUs);
+      if (!watched || frame != told) {
+        newest = PlacedPanel{9, static_cast<std::int64_t>(read_at), ++readings, turned(-60 + frame * kGameUs * 40e-6)};
+        told = frame;
+      }
+      read_at += read_us + off(read_off);
+    }
+    trail.take(newest);
+    WorldPlace seen;
+    REQUIRE(trail.at(static_cast<std::int64_t>(now), seen));
+    const double degrees = static_cast<double>(std::atan2(seen.forward.x, seen.forward.z) / kRad);
+    if (now > 1'000'000) {
+      const auto step = static_cast<float>((degrees - before) / (shown_us * 40e-6));
+      steps.longest = std::max(steps.longest, step);
+      steps.shortest = std::min(steps.shortest, step);
+      steps.behind_ms = std::max(steps.behind_ms, static_cast<float>((-60 + now * 40e-6 - degrees) / 40 * 1000));
+    }
+    before = degrees;
+  }
+  return steps;
+}
+
 }  // namespace
+
+TEST_CASE("a mod that reads the game on a beat of its own: the more often it looks, the evener its panel's turn (D526)") {
+  for (const double shown : {16667.0, 8333.0}) {
+    const Steps apart = read_apart(33600, 1000, shown, false);
+    const Steps watched = read_apart(2000, 200, shown, true);
+    std::printf("  %.0f pictures a second: read every 33 ms, a step is %.2f to %.2f of an even one, %.0f ms behind at the "
+                "most; watched every 2 ms, %.2f to %.2f, %.0f ms\n",
+                1e6 / shown, static_cast<double>(apart.shortest), static_cast<double>(apart.longest),
+                static_cast<double>(apart.behind_ms), static_cast<double>(watched.shortest),
+                static_cast<double>(watched.longest), static_cast<double>(watched.behind_ms));
+    CHECK(apart.shortest > 0.4f);  // it never stands still, and never runs back
+    CHECK(apart.longest < 1.6f);
+    CHECK(watched.shortest > 0.8f);
+    CHECK(watched.longest < 1.2f);
+    CHECK(watched.behind_ms < 0.6f * apart.behind_ms);
+  }
+}
 
 TEST_CASE("the camera turns and the panel glides, whatever the beat of the game's frames and the display's (D522)") {
   struct Beat {
@@ -173,12 +237,12 @@ TEST_CASE("where the camera jumps, the panel jumps with it; another panel, a sec
   CHECK(forward_at(36'000) == doctest::Approx(90));
 
   WorldPlace moved = turned(90);
-  moved.beside.x += 3;
+  moved.beside.x += 5;
   put(40'000, 4, moved);  // the person is somewhere else at once
   REQUIRE(trail.at(44'000, out));
   CHECK(out.beside.x == doctest::Approx(0));
   REQUIRE(trail.at(46'000, out));
-  CHECK(out.beside.x == doctest::Approx(3));
+  CHECK(out.beside.x == doctest::Approx(5));
 
   put(15'000, 0, turned(1));  // a clock that went back
   CHECK(forward_at(16'000) == doctest::Approx(1));

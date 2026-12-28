@@ -46,10 +46,11 @@ bool is_cut(const WorldPlace& a, const WorldPlace& b) noexcept {
 }
 
 void Trail::take(const PlacedPanel& newest) noexcept {
+  const std::int64_t before = heard_us_;
   heard_us_ = newest.at_us;
   PlacedPanel& last = kept_[newest_];
   if (count_ != 0 && newest.panel == last.panel) {
-    if (newest.at_us == last.at_us) {
+    if (newest.at_us == before) {
       return;
     }
     if (newest.frame != 0 && newest.frame == last.frame) {
@@ -60,22 +61,30 @@ void Trail::take(const PlacedPanel& newest) noexcept {
     if (gap <= 0) {
       count_ = 0;  // a clock that went back: nothing before it counts
     } else if (gap <= kTrailGapUs) {
-      gap_us_ = gap_us_ > 0 ? gap_us_ + (static_cast<float>(gap) - gap_us_) * 0.1f : static_cast<float>(gap);
+      const auto said = static_cast<float>(gap);
+      gap_us_ = gap_us_ > 0 ? gap_us_ + (said - gap_us_) * 0.1f : said;
+      // The next place has to be there when the last one is drawn. A single late one is a hitch: the panel holds then.
+      const float need = std::min(said, 1.5f * gap_us_);
+      need_us_ = need > need_us_ ? need : need_us_ + (need - need_us_) * 0.02f;
     }
   } else {
     count_ = 0;
-    gap_us_ = 0;
+    gap_us_ = need_us_ = delay_us_ = 0;
   }
   newest_ = (newest_ + 1) % kept_.size();
   kept_[newest_] = newest;
   count_ = std::min(count_ + 1, kept_.size());
 }
 
-bool Trail::at(std::int64_t now_us, WorldPlace& out) const noexcept {
+bool Trail::at(std::int64_t now_us, WorldPlace& out) noexcept {
   if (count_ == 0) {
     return false;
   }
-  const std::int64_t when = now_us - static_cast<std::int64_t>(gap_us_);
+  // The delay follows the need slowly: the panel's time runs a little slower or faster for it, and never back.
+  const auto passed = static_cast<float>(std::clamp<std::int64_t>(now_us - shown_us_, 0, kTrailGapUs));
+  shown_us_ = now_us;
+  delay_us_ = delay_us_ > 0 ? delay_us_ + std::clamp(need_us_ - delay_us_, -0.05f * passed, 0.15f * passed) : need_us_;
+  const std::int64_t when = now_us - static_cast<std::int64_t>(delay_us_);
   const PlacedPanel* to = &kept_[newest_];
   for (std::size_t back = 1; back < count_ && when < to->at_us; ++back) {
     const PlacedPanel* from = &kept_[(newest_ + kept_.size() - back) % kept_.size()];

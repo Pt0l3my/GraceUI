@@ -7618,10 +7618,13 @@ TEST_CASE("an action that asks for a choice first: a window over the page, a sea
   // At work, its OK shows it; refused, the space's words stand in the window, and it waits again.
   view.tick(10'150);
   CHECK_FALSE(shows(laid_out(view), "OK"));
-  view.capture_answered(false, false, "The clear glass is lent out.");
+  CHECK(view.capture_answered(false, false, "The clear glass is lent out."));
   view.answered(sender, PageView::Answer::refused);
   drawn = laid_out(view);
   CHECK(shows(drawn, "The clear glass is lent out."));
+  const std::size_t words_at = drawn.find("\"The clear glass is lent out.\"");
+  CHECK(drawn.substr(drawn.rfind('\n', words_at) + 1, 20).find(" rot ") != std::string::npos);  // as a refusal looks (D528)
+  CHECK_FALSE(view.capture_answered(false, false, "Again."));  // nothing waits for an answer now
   CHECK(shows(drawn, "OK"));
   view.tick(12'000);
   // Typed: what it finds, the first of it chosen, so that Enter takes it. The notes are searched too.
@@ -7655,6 +7658,7 @@ TEST_CASE("an action that asks for a choice first: a window over the page, a sea
   CHECK(view.capture_open());
   view.edit(EditInput{EditKey::escape});
   CHECK_FALSE(view.capture_open());
+  CHECK_FALSE(view.capture_answered(false, false, "Too late."));  // left by Escape: told where the action is (D528)
   press(view, Key::activate);
   laid_out(view);
   view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-cancel").row));
