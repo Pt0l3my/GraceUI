@@ -1473,3 +1473,40 @@ and tells them so.
 
 **Owner's words.** "for wares, I want their grid based inventory copied and shown as is 1 : 1 on the floating panel, not
 like this. i want the items with their picture shown."
+
+## G56
+
+**May GraceUI answer the game's own list for the player?** · *Open since 2026-12-28; EldenNet's session puts it to the
+owner, with its own question on the same matter*
+
+**Question.** The owner wishes to deal with people by speaking alone. EldenNet can read the lines of the game's own
+list, which of them is lit and what was chosen (its O285). What is missing is the last step: that the game takes the
+answer the player has spoken. The filter that hides the player's keys from the game while a panel holds input could also
+show the game a key that nobody pressed. GraceUI has never done that: it takes away, or gives back what the player did
+press (a failed pad chord's tap, D204). May it?
+
+**Options.** (a) **No.** The player answers the game's list by hand, as now. (b) **The lit line alone**: for a mod that
+the player has allowed it, GraceUI gives the game one tap, up or down, and the player presses the key that chooses. (c)
+**The choice too**: as (b), and GraceUI gives the tap that chooses, with the player's own keys held back for at most 150
+ms around it, so that the two never mix.
+
+**Recommendation.** (b) first, and (c) after a round in which (b) has gone well. With (b) nothing can be chosen without
+the player, and it tries the whole road in the game. It isn't the owner's wish yet, which is talk alone.
+
+**The rules, whichever is chosen.** Three actions and no other: up, down, choose; never an entry that presses any key.
+Off for every mod until the player switches it on for that mod. One call is one tap, timed by GraceUI, never held or
+renewed. Refused while anybody holds the input, while the game's window is not in front, while a real key is down, in
+danger and while loading. A real key ends it. Each tap is a line in the log, without anybody's words.
+
+**What GraceUI cannot promise.** Which of the game's windows is up, and that the lit line is the right one: that is the
+mod's. A wrong answer can't be undone in that save. A pad that doesn't come by XInput is neither seen nor held back.
+
+**Not known.** Whether the game's list takes its keys by DirectInput, where the filter stands. It can be seen without
+pressing anything: the player presses the key, and a test build hides it from one road at a time.
+
+**What each answer changes.** (a) nothing. (b) ABI 1.29 with a cap, a switch for each mod in the settings, a list in the
+harness's game, the guide, and the wording of this project's rule that GraceUI is read-only towards the game. (c) the
+holding back on top, a release of its own.
+
+**Follows from.** The owner's words of 2026-12-27 ("everything could be done 100% AI interaction and actions"); D77,
+D102, D127, D204; EldenNet's K1392 and its plan `docs/ops/spikes/2026-12-28-a-key-for-the-player.md`.
