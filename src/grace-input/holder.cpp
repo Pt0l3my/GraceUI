@@ -295,7 +295,59 @@ void Capture::escape(Source source, bool down, std::int64_t now_ms) noexcept {
 
 void Capture::rendered(std::int64_t now_ms) noexcept { last_render_.store(now_ms, std::memory_order_relaxed); }
 
+bool Capture::hold_back(std::uint16_t owner, std::int64_t now_ms) noexcept {
+  if (owner == 0) {
+    return false;
+  }
+  if (held_back_for(owner)) {
+    return true;
+  }
+  if (now_ms < back_rest_.load(std::memory_order_acquire)) {
+    return false;
+  }
+  std::uint64_t none = 0;
+  if (!back_.compare_exchange_strong(none, pack_back(owner, now_ms + kHoldBackMs), std::memory_order_acq_rel)) {
+    return false;
+  }
+  hold_backs_.fetch_add(1, std::memory_order_relaxed);
+  return true;
+}
+
+void Capture::extend_hold_back(std::uint16_t owner, std::int64_t until_ms) noexcept {
+  std::uint64_t word = back_.load(std::memory_order_acquire);
+  while (word != 0 && word != kBackEnding && static_cast<std::uint16_t>(word) == owner &&
+         static_cast<std::int64_t>(word >> 16) < until_ms) {
+    if (back_.compare_exchange_weak(word, pack_back(owner, until_ms), std::memory_order_acq_rel)) {
+      return;
+    }
+  }
+}
+
+void Capture::end_hold_back(std::uint16_t owner, std::int64_t now_ms) noexcept {
+  std::uint64_t word = back_.load(std::memory_order_acquire);
+  while (word != 0 && word != kBackEnding && (owner == 0 || static_cast<std::uint16_t>(word) == owner)) {
+    if (!back_.compare_exchange_weak(word, kBackEnding, std::memory_order_acq_rel)) {
+      continue;
+    }
+    // The releases first: a read that finds it over masks what is held (as at a close); until then it stands.
+    back_rest_.store(now_ms + kHoldBackRestMs, std::memory_order_release);
+    count_release(want_all, now_ms);
+    hold_backs_.fetch_add(1, std::memory_order_relaxed);
+    back_.store(0, std::memory_order_release);
+    return;
+  }
+}
+
+bool Capture::held_back_for(std::uint16_t owner) const noexcept {
+  const std::uint64_t word = back_.load(std::memory_order_acquire);
+  return word != 0 && word != kBackEnding && static_cast<std::uint16_t>(word) == owner;
+}
+
 Holder Capture::tick(std::int64_t now_ms) noexcept {
+  if (const std::uint64_t back = back_.load(std::memory_order_acquire);
+      back != 0 && back != kBackEnding && now_ms >= static_cast<std::int64_t>(back >> 16)) {
+    end_hold_back(0, now_ms);
+  }
   const Holder current = holder();
   if (current.phase != Phase::active) {
     return {};

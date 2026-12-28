@@ -39,6 +39,13 @@ constexpr Key key_from_message(std::uint32_t lparam, std::uint32_t vk) noexcept 
   return static_cast<Key>(scan | (((lparam >> 24) & 1u) != 0 ? 0x80u : 0u));
 }
 
+// The place of a Windows virtual key that is the same key on every layout, and which Windows' own translation may give the
+// place of its neighbour on the numpad (D530): the arrows, Home, End, Page Up and Down, Insert, Delete, the numpad's own
+// keys, the right Ctrl and Alt, the Windows keys and Print Screen, Pause and Num Lock. kNoKey for any other: the
+// layout's to say. And the other way, 0 for a place that is none of them.
+Key fixed_key_of_virtual(std::uint32_t vk) noexcept;
+std::uint32_t virtual_of_fixed_key(Key key) noexcept;
+
 // A key's name as GraceUI shows and stores it (D206): 1 to 12 of A-Z, a-z and 0-9, after the browser's
 // KeyboardEvent.code without its "Key" and "Digit" prefixes (A, 7, F5, PageUp, BracketLeft, NumpadEnter), for the key at
 // that place on a US layout, whatever the player's own layout prints on it. Empty for a code with no name.

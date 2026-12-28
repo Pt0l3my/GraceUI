@@ -76,7 +76,9 @@ extern "C" {
 #define GRACEUI_MOCK_SET_PANEL_PLACE 41u    /* ABI 1.27 */
 #define GRACEUI_MOCK_SET_PANEL_LIST 42u     /* ABI 1.27 */
 #define GRACEUI_MOCK_SET_LIST_PICTURES 43u  /* ABI 1.28 */
-#define GRACEUI_MOCK_SLOTS 44u
+#define GRACEUI_MOCK_TAP_LIST 44u           /* ABI 1.29 */
+#define GRACEUI_MOCK_HOLD_BACK_PLAYER 45u   /* ABI 1.29 */
+#define GRACEUI_MOCK_SLOTS 46u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -314,6 +316,24 @@ int graceui_mock_keep_picture(GraceUiConsumer consumer, const char* key, uint32_
 void graceui_mock_set_pictures_off(GraceUiConsumer consumer, int off);
 /* The key of the picture `consumer`'s texture draws now, or an empty string. */
 const char* graceui_mock_shown_picture(GraceUiConsumer consumer);
+
+/* ---- Taps for the game's own list (ABI 1.29, D530). tap_list checks its request as GraceUI does and answers
+ * GRACEUI_TAP_NOT_ALLOWED until the test allows the mod; then one tap is under way at a time, until the test ends it. The
+ * mock has no game: which line is lit is the test's own to say. The call's record holds the key and the action. */
+
+/* The player's switch for `consumer` (GraceUI's Installed mods page): off by default, and again when the mod connects. */
+void graceui_mock_allow_taps(GraceUiConsumer consumer, int on);
+/* Whether the player holds a key that reaches the game: tap_list answers GRACEUI_TAP_PLAYER meanwhile, unless the mod's
+ * own input or hold_back_player keeps it from the game. */
+void graceui_mock_player_holds_a_key(int held);
+/* The tap under way, its key and its action (GRACEUI_TAP_*), and whose it is: its ticket, 0 for none. */
+uint64_t graceui_mock_tap(uint32_t* action, uint32_t* key, GraceUiConsumer* consumer);
+/* Ends the tap `ticket` with GRACEUI_TAP_END_*, told by its mod's next poll; a choice ends the holding back with it.
+ * Answers 1 if it was under way. */
+int graceui_mock_end_tap(uint64_t ticket, uint32_t how);
+/* Whose player is held back now (hold_back_player), 0 for none; and its 150 ms over. */
+GraceUiConsumer graceui_mock_held_back(void);
+void graceui_mock_end_hold_back(void);
 
 #ifdef __cplusplus
 }

@@ -32,6 +32,7 @@ add_library(grace_host STATIC
   sheets.cpp
   standing.cpp
   steam.cpp
+  taps.cpp
   surfaces.cpp
   wake.cpp)
 target_include_directories(grace_host

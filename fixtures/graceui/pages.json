@@ -332,6 +332,21 @@
               }
             }
           ]
+        },
+        {
+          "id": "answers",
+          "title": "The game's lists",
+          "description": "Mods that would answer the game's own lists and questions for you, by pressing up, down or choose in them. Off until you allow it.",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "table",
+              "topic": "graceui.taps",
+              "props": {
+                "empty": "No mod has asked to."
+              }
+            }
+          ]
         }
       ]
     },
@@ -471,6 +486,10 @@
       "shape": "state"
     },
     {
+      "id": "graceui.taps",
+      "shape": "state"
+    },
+    {
       "id": "graceui.devices",
       "shape": "state"
     },
@@ -498,6 +517,7 @@
     "dashboard.forget_device",
     "mods.notices",
     "mods.pictures",
+    "mods.taps",
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",
@@ -510,6 +530,7 @@
     "dashboard.forget_device",
     "mods.notices",
     "mods.pictures",
+    "mods.taps",
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",

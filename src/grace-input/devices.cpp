@@ -50,7 +50,7 @@ void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, 
   const KeyBits before = latest_.load();
   latest_.store(real);
   reads_.fetch_add(1, std::memory_order_acq_rel);
-  const bool capturing = capture.holder().takes(want_keyboard);
+  const bool capturing = capture.withheld(want_keyboard);
   KeyBits arm;
   if (!capturing && arm_after_release(armed_for_, capture, want_keyboard, real, before, now_ms, arm)) {
     masked_.or_with(arm);
@@ -81,7 +81,7 @@ void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t
   }
   const std::uint8_t before = latest_.exchange(real, std::memory_order_acq_rel);
   reads_.fetch_add(1, std::memory_order_acq_rel);
-  const bool capturing = capture.holder().takes(want_mouse);
+  const bool capturing = capture.withheld(want_mouse);
   std::uint8_t arm = 0;
   if (!capturing && arm_after_release<std::uint8_t>(armed_for_, capture, want_mouse, real, before, now_ms, arm)) {
     masked_.fetch_or(arm, std::memory_order_acq_rel);
@@ -97,6 +97,7 @@ void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t
       state.buttons[i] = 0;
     }
   }
+  given_.store(capturing ? std::uint8_t{0} : static_cast<std::uint8_t>(real & ~masked), std::memory_order_release);
 }
 
 PadControls held_controls(const Pad& pad) noexcept {
@@ -151,10 +152,11 @@ void PadLedger::filter(unsigned index, std::uint32_t& packet, Pad& pad, const Ca
   }
   const Holder holder = capture.holder();
   const bool capturing = holder.takes(want_pad);
+  const bool withheld = capturing || capture.withheld(want_pad);  // or held back for a mod's look (D530): no holder's
 
   // The game's side: a control held at the close stays hidden until it is released.
   PadControls arm = 0;
-  if (!capturing && arm_after_release<PadControls>(one.armed_for, capture, want_pad, real, before, now_ms, arm)) {
+  if (!withheld && arm_after_release<PadControls>(one.armed_for, capture, want_pad, real, before, now_ms, arm)) {
     one.masked.fetch_or(arm, std::memory_order_acq_rel);
   }
   const PadControls masked = one.masked.fetch_and(real, std::memory_order_acq_rel) & real;
@@ -180,8 +182,18 @@ void PadLedger::filter(unsigned index, std::uint32_t& packet, Pad& pad, const Ca
   }
 
   // Every grant, every close and every change of a holder's wants changes the packet number the game reads.
-  packet += holder.generation + static_cast<std::uint32_t>(capture.closes()) + capture.changes();
-  pad = capturing ? Pad{} : without(real_pad, masked);
+  packet += holder.generation + static_cast<std::uint32_t>(capture.closes()) + capture.changes() + capture.hold_backs();
+  pad = withheld ? Pad{} : without(real_pad, masked);
+  one.given.store(withheld ? PadControls{0} : real & ~masked, std::memory_order_release);
+}
+
+bool PadLedger::given() const noexcept {
+  for (const One& one : pads_) {
+    if (one.given.load(std::memory_order_acquire) != 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void PadLedger::disconnected(unsigned index) noexcept {
@@ -192,6 +204,7 @@ void PadLedger::disconnected(unsigned index) noexcept {
   one.latest.store(0, std::memory_order_release);
   one.masked.store(0, std::memory_order_release);
   one.inert.store(0, std::memory_order_release);
+  one.given.store(0, std::memory_order_release);
   HolderPad view;
   if (one.view.read(view) && view.connected != 0) {
     view.connected = 0;

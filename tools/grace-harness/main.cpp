@@ -18348,6 +18348,412 @@ constexpr char kGoods[] = R"({"title":"Tinker's wares","layout":"grid","columns"
   {"id":"note1","label":"Rolled note","picture":23,"value":"200","value_note":"1","kind":"To read","note":"Somebody else's opinion of this road."},
   {"id":"note2","label":"Sealed note","picture":24,"value":"2,000","value_note":"1","dear":true,"kind":"To read","note":"The seal is whole."}]})";
 
+// ---- The game's own list answered for the player (ABI 1.29, D530; G56). The game here has a list of its own that takes
+// its keys from DirectInput's reads, as Elden Ring's most likely does: Down and Up move the lit line, E chooses it, each
+// at a fresh press. Nothing here is the game's: four lines with no words.
+struct GameList {
+  int lines = 4;
+  int lit = 0;
+  int chosen = -1;
+  int presses = 0;  // fresh presses of the three keys, whoever's
+  bool up = false;
+  bool down = false;
+  bool e = false;
+  bool a_seen = false;  // the player's A reached the game
+
+  void read(const std::array<std::uint8_t, 256>& keys) {
+    const auto is_down = [&](int key) { return (keys[static_cast<std::size_t>(key)] & 0x80) != 0; };
+    const bool now_up = is_down(DIK_UP);
+    const bool now_down = is_down(DIK_DOWN);
+    const bool now_e = is_down(DIK_E);
+    lit = now_down && !down ? (lit + 1) % lines : lit;
+    lit = now_up && !up ? (lit + lines - 1) % lines : lit;
+    chosen = now_e && !e ? lit : chosen;
+    presses += (now_down && !down ? 1 : 0) + (now_up && !up ? 1 : 0) + (now_e && !e ? 1 : 0);
+    up = now_up;
+    down = now_down;
+    e = now_e;
+    a_seen = a_seen || is_down(DIK_A);
+  }
+};
+
+void run_answers(const std::wstring& dll) {
+  using grace::protocol::Json;
+  constexpr UINT kScanE = 0x12;
+  constexpr std::uint16_t kPadA = 0x1000;  // XINPUT_GAMEPAD_A
+  Game game(false);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GameInput reads;
+  reads.open(window);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected mine = connect(table, request_for("answer-mod", GRACEUI_VERSION_PACK(0, 2, 198), "Answer mod",
+                                                    "panels input list-taps"));
+  const Connected second = connect(table, request_for("other-mod", GRACEUI_VERSION_PACK(0, 2, 198), "Other mod",
+                                                      "panels input"));
+  GraceUiConnectRequest older_request =
+      request_for("older-mod", GRACEUI_VERSION_PACK(0, 2, 198), "Older mod", "panels list-taps");
+  older_request.abi_minor = 28;
+  const Connected older = connect(table, older_request);
+  HarnessMod mod{table, mine.answer.consumer, 0};
+  HarnessMod other{table, second.answer.consumer, 0};
+  const std::vector<std::uint32_t> white(16, 0xFFFFFFFFu);
+  std::uint64_t box = 0;
+  std::uint64_t other_box = 0;
+  const bool made = mod.texture(4, 4, white.data(), mod.white) == GRACEUI_OK &&
+                    other.texture(4, 4, white.data(), other.white) == GRACEUI_OK &&
+                    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_BOTTOM, 0, -40, 400, 100, GRACEUI_PANEL_TAKES_INPUT,
+                              box) == GRACEUI_OK &&
+                    other.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP, 0, 40, 200, 60, GRACEUI_PANEL_TAKES_INPUT,
+                                other_box) == GRACEUI_OK;
+  mod.quad(box, 400, 100, Colour{40, 60, 90});
+  other.quad(other_box, 200, 60, Colour{90, 60, 40});
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const bool covers = GRACEUI_API1_COVERS(table, hold_back_player) && table->tap_list != nullptr &&
+                      table->has_cap(GRACEUI_CAP_LIST_TAPS, std::strlen(GRACEUI_CAP_LIST_TAPS)) != 0;
+  check(made && covers, "answers: the capability", "made (%s), the table %u bytes, minor %u", made ? "yes" : "NO",
+        table->size, table->abi_minor);
+  if (!covers) {
+    return;
+  }
+
+  GameList list;
+  std::uint16_t pad = 0;
+  bool pad_seen = false;
+  const auto tick = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      pump_messages();
+      list.read(reads.keys());
+      reads.mouse();
+      std::uint32_t packet = 1;
+      pad_seen = grace.pad_read(0, pad, &packet) != 0;
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(8);
+    }
+  };
+  const auto tap = [&](GraceUiConsumer who, std::uint32_t action, UINT vk, std::uint64_t* ticket = nullptr) {
+    GraceUiListTap asked{};
+    asked.size = sizeof asked;
+    asked.action = action;
+    asked.key = vk;
+    GraceUiTapAnswer answer{};
+    answer.size = sizeof answer;
+    const GraceUiStatus status = table->tap_list(who, &asked, &answer);
+    if (ticket != nullptr) {
+      *ticket = answer.ticket;
+    }
+    return status == GRACEUI_OK ? answer.answer : 100u + status;
+  };
+  const auto hold_back = [&](GraceUiConsumer who) {
+    GraceUiTapAnswer answer{};
+    answer.size = sizeof answer;
+    const GraceUiStatus status = table->hold_back_player(who, &answer);
+    return status == GRACEUI_OK ? answer.answer : 100u + status;
+  };
+  // The end of the mod's tap `ticket` as its poll tells it, the game going on; 0 if none came within 2 s.
+  const auto ended = [&](std::uint64_t ticket) {
+    const DWORD start = GetTickCount();
+    while (GetTickCount() - start < 2000) {
+      GraceUiEvent event{};
+      event.size = sizeof event;
+      while (table->poll(mod.me, &event) == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE) {
+        if (event.kind == GRACEUI_EVENT_TAP && event.ticket == ticket) {
+          return event.tap_end;
+        }
+        event = GraceUiEvent{};
+        event.size = sizeof event;
+      }
+      tick(1);
+    }
+    return 0u;
+  };
+  const auto one = [&](std::uint32_t action, UINT vk) {
+    std::uint64_t ticket = 0;
+    const std::uint32_t answer = tap(mod.me, action, vk, &ticket);
+    const std::uint32_t end = answer == GRACEUI_TAP_TAKEN ? ended(ticket) : 0u;
+    tick(3);
+    return std::pair(answer, end);
+  };
+  const auto word = [](const Json& body, const char* id) {
+    if (body.is_object() && body.contains("rows")) {
+      for (const Json& row : body["rows"]) {
+        if (row.value("id", "") == id) {
+          return row.value("taps", "");
+        }
+      }
+    }
+    return std::string("not listed");
+  };
+  tick(5);
+
+  // 1. Off until the player allows it: nothing reaches the list, the page lists the mod, and what is no tap is refused.
+  const std::uint32_t early = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  const std::uint32_t early_hold = hold_back(mod.me);
+  tick(12);
+  const Json listed = own_topic(game, grace, "graceui.taps", [&](const Json& b) { return word(b, "answer-mod") == "Off"; });
+  const std::uint32_t by_older = tap(older.answer.consumer, GRACEUI_TAP_DOWN, VK_DOWN);
+  std::uint32_t bad = 0;
+  for (const auto& [action, vk] : {std::pair<std::uint32_t, UINT>{0, VK_DOWN}, {4, VK_DOWN}, {GRACEUI_TAP_DOWN, 0},
+                                   {GRACEUI_TAP_DOWN, VK_ESCAPE}, {GRACEUI_TAP_DOWN, VK_MENU}, {GRACEUI_TAP_DOWN, VK_LWIN},
+                                   {GRACEUI_TAP_DOWN, VK_F5}, {GRACEUI_TAP_DOWN, VK_LBUTTON}}) {
+    bad += tap(mod.me, action, vk) == 100u + GRACEUI_REFUSED ? 1 : 0;
+  }
+  check(early == GRACEUI_TAP_NOT_ALLOWED && early_hold == GRACEUI_TAP_NOT_ALLOWED && list.presses == 0 &&
+            word(listed, "answer-mod") == "Off" && word(listed, "older-mod") == "Off" &&
+            word(listed, "other-mod") == "not listed" && by_older == 100u + GRACEUI_REFUSED && bad == 8 &&
+            grace.logged("answer-mod asked for a tap for the game's list, which the player has not allowed it"),
+        "answers: off until allowed", "answered %u and %u, %d presses; the page says %s, an older mod %s, one that does "
+        "not ask %s; an older mod answered %u; of 8 that are no taps %u refused", early, early_hold, list.presses,
+        word(listed, "answer-mod").c_str(), word(listed, "older-mod").c_str(), word(listed, "other-mod").c_str(), by_older,
+        bad);
+
+  // 2. The switch, from the menu.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  for (int i = 0; i < 6 && std::string_view(menu.page) != "graceui.mods"; ++i) {
+    press(window, VK_NEXT, 0x51);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string want = "cell:graceui.taps/answer-mod";
+  for (int i = 0; i < 16 && menu.focused != want; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string focused_on = menu.focused;
+  const std::uint32_t while_menu = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  const Json on_body = own_topic(game, grace, "graceui.taps",
+                                 [&](const Json& b) { return word(b, "answer-mod") == "Allowed"; });
+  const std::uint32_t under_menu = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  Json kept_file;
+  for (int i = 0; i < 150; ++i) {
+    kept_file = kept_settings(dll);
+    if (kept_file.is_object() && kept_file.value("taps_allowed", Json()) == Json::array({"answer-mod"})) {
+      break;
+    }
+    frames(game, 1);
+    Sleep(20);
+  }
+  press(window, VK_F5, kScanF5);
+  tick(20);
+  check(focused_on == want && word(on_body, "answer-mod") == "Allowed" && word(on_body, "older-mod") == "Off" &&
+            kept_file.value("taps_allowed", Json()) == Json::array({"answer-mod"}) &&
+            while_menu == GRACEUI_TAP_NOT_ALLOWED && under_menu == GRACEUI_TAP_INPUT_HELD && list.presses == 0,
+        "answers: the switch, from the menu", "focus on %s; the row %s, the older mod's %s; kept %s; asked with the menu "
+        "open: %u, then %u", focused_on.c_str(), word(on_body, "answer-mod").c_str(), word(on_body, "older-mod").c_str(),
+        kept_file.value("taps_allowed", Json()).dump().c_str(), while_menu, under_menu);
+
+  // 3. Lines lit: each ask one line, down and up.
+  const auto [down_1, end_1] = one(GRACEUI_TAP_DOWN, VK_DOWN);
+  const int lit_1 = list.lit;
+  const auto [down_2, end_2] = one(GRACEUI_TAP_DOWN, VK_DOWN);
+  const int lit_2 = list.lit;
+  const auto [up_1, end_3] = one(GRACEUI_TAP_UP, VK_UP);
+  const int lit_3 = list.lit;
+  check(down_1 == 0 && down_2 == 0 && up_1 == 0 && end_1 == GRACEUI_TAP_END_GIVEN && end_2 == GRACEUI_TAP_END_GIVEN &&
+            end_3 == GRACEUI_TAP_END_GIVEN && lit_1 == 1 && lit_2 == 2 && lit_3 == 1 && list.presses == 3 &&
+            list.chosen == -1 && none_down(reads.keys()) &&
+            grace.logged("answer-mod's tap for the game's list, down: read by the game"),
+        "answers: one ask, one line", "down %u/%u, down %u/%u, up %u/%u: lit %d, %d, %d; %d presses", down_1, end_1, down_2,
+        end_2, up_1, end_3, lit_1, lit_2, lit_3, list.presses);
+
+  // 4. Never beside a key of the player's, and theirs ends it at once.
+  inject_key('A', kScanA, true);
+  settle();
+  tick(3);
+  const bool a_reached = list.a_seen;
+  const std::uint32_t beside = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  inject_key('A', kScanA, false);
+  settle();
+  tick(3);
+  std::uint64_t ticket = 0;
+  const std::uint32_t before_theirs = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN, &ticket);
+  inject_key('A', kScanA, true);
+  settle();
+  const std::uint32_t theirs = ended(ticket);
+  const bool let_go = (reads.keys()[DIK_DOWN] & 0x80) == 0;
+  inject_key('A', kScanA, false);
+  settle();
+  tick(3);
+  pad = kPadA;
+  tick(2);
+  const bool pad_reached = pad_seen;
+  const std::uint32_t beside_pad = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  pad = 0;
+  tick(2);
+  check(a_reached && pad_reached && beside == GRACEUI_TAP_PLAYER && beside_pad == GRACEUI_TAP_PLAYER &&
+            before_theirs == GRACEUI_TAP_TAKEN && theirs == GRACEUI_TAP_END_PLAYER && let_go,
+        "answers: never mixed with the player's", "a key held: answered %u; a pad's button held: %u; a key pressed while "
+        "one was under way: ended %u, let go (%s)", beside, beside_pad, theirs, let_go ? "yes" : "NO");
+
+  // 5. A chat box open: the mod holds input itself, the player's keys are its own, and it goes to the line and chooses it.
+  const auto go_to = [&](int line) {
+    std::uint32_t taps = 0;
+    while (list.lit != line && taps < 8) {
+      const auto [answer, end] = one(GRACEUI_TAP_DOWN, VK_DOWN);
+      if (answer != GRACEUI_TAP_TAKEN || end != GRACEUI_TAP_END_GIVEN) {
+        break;
+      }
+      ++taps;
+    }
+    return taps;
+  };
+  table->show_panel(mod.me, box);
+  tick(3);
+  GraceUiInputRequest request{};
+  request.size = sizeof request;
+  request.kind = GRACEUI_HOLDER_PANEL;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  request.panel = box;
+  GraceUiInputAnswer granted{};
+  granted.size = sizeof granted;
+  table->request_input(mod.me, &request, &granted);
+  tick(3);
+  list.a_seen = false;
+  list.presses = 0;
+  inject_key('A', kScanA, true);  // the player goes on typing
+  settle();
+  const int wanted = (list.lit + 2) % list.lines;
+  const std::uint32_t taps_in_box = go_to(wanted);
+  const auto [choose_1, choose_end] = one(GRACEUI_TAP_CHOOSE, 'E');
+  const int chosen_1 = list.chosen;
+  inject_key('A', kScanA, false);
+  settle();
+  table->release_input(mod.me);
+  table->hide_panel(mod.me, box);
+  tick(5);
+  check(granted.answer == GRACEUI_INPUT_GRANTED && taps_in_box == 2 && choose_1 == 0 &&
+            choose_end == GRACEUI_TAP_END_GIVEN && chosen_1 == wanted && !list.a_seen && list.presses == 3,
+        "answers: chosen while the mod's own box is open", "input %u; %u taps to line %d, then the choice %u/%u: chosen %d; "
+        "the player's typing reached the game (%s)", granted.answer, taps_in_box, wanted, choose_1, choose_end, chosen_1,
+        list.a_seen ? "YES" : "no");
+
+  // 6. With no box: the player held back. Down and E of theirs in that moment answer nothing, then or afterwards.
+  list.chosen = -1;
+  list.presses = 0;
+  const std::uint32_t not_held = tap(mod.me, GRACEUI_TAP_CHOOSE, 'E');
+  const int lit_before = list.lit;
+  const std::uint32_t held = hold_back(mod.me);
+  inject_key(VK_DOWN, 0x50, true);
+  inject_key('E', kScanE, true);
+  pad = kPadA;
+  settle();
+  tick(2);
+  const bool unseen = list.lit == lit_before && list.chosen == -1 && !pad_seen;
+  const auto [choose_2, choose_end_2] = one(GRACEUI_TAP_CHOOSE, 'E');
+  const int chosen_2 = list.chosen;
+  const int presses_2 = list.presses;
+  list.chosen = -1;
+  tick(30);
+  const bool quiet_after = list.chosen == -1 && list.lit == lit_before && !pad_seen;  // still held: hidden until let go
+  inject_key('E', kScanE, false);
+  inject_key(VK_DOWN, 0x50, false);
+  pad = 0;
+  settle();
+  tick(3);
+  inject_key('E', kScanE, true);
+  settle();
+  tick(2);
+  const bool theirs_again = list.chosen == lit_before;
+  inject_key('E', kScanE, false);
+  settle();
+  tick(2);
+  check(not_held == GRACEUI_TAP_NOT_HELD_BACK && held == GRACEUI_TAP_TAKEN && unseen && choose_2 == GRACEUI_TAP_TAKEN &&
+            choose_end_2 == GRACEUI_TAP_END_GIVEN && chosen_2 == lit_before && presses_2 == 1 && quiet_after && theirs_again,
+        "answers: chosen while the player is held back", "without: %u; held back %u; their keys unseen (%s); the choice "
+        "%u/%u: chosen %d of %d, %d presses; still held afterwards, unseen (%s); pressed anew, theirs (%s)", not_held, held,
+        unseen ? "yes" : "NO", choose_2, choose_end_2, chosen_2, lit_before, presses_2, quiet_after ? "yes" : "NO",
+        theirs_again ? "yes" : "NO");
+
+  // 7. Held back and nothing chosen: 150 ms, and not again at once.
+  frames(game, 1);
+  Sleep(600);
+  tick(2);
+  const DWORD from = GetTickCount();
+  const std::uint32_t held_2 = hold_back(mod.me);
+  list.a_seen = false;
+  inject_key('A', kScanA, true);
+  settle();
+  tick(2);
+  const bool a_hidden = !list.a_seen;
+  inject_key('A', kScanA, false);
+  while (GetTickCount() - from < 260) {
+    tick(1);
+  }
+  const std::uint32_t at_once = hold_back(mod.me);
+  inject_key('A', kScanA, true);
+  settle();
+  tick(2);
+  const bool a_again = list.a_seen;
+  inject_key('A', kScanA, false);
+  settle();
+  tick(2);
+  check(held_2 == GRACEUI_TAP_TAKEN && a_hidden && at_once == GRACEUI_TAP_TOO_MANY && a_again,
+        "answers: held back for a moment only", "held back %u, a key unseen (%s); again at once %u; the player's again (%s)",
+        held_2, a_hidden ? "yes" : "NO", at_once, a_again ? "yes" : "NO");
+
+  // 8. Another's box; danger; a game that reads nothing; and the switch off again.
+  table->show_panel(other.me, other_box);
+  tick(3);
+  request.panel = other_box;
+  table->request_input(other.me, &request, &granted);
+  const std::uint32_t others = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  const std::uint32_t others_hold = hold_back(mod.me);
+  table->release_input(other.me);
+  table->hide_panel(other.me, other_box);
+  tick(3);
+  list.presses = 0;
+  tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN, &ticket);
+  tick(1);
+  grace.set_world(GRACEUI_TEST_WORLD_DANGER);
+  const std::uint32_t in_danger = ended(ticket);
+  const std::uint32_t during_danger = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  const bool up_in_danger = (reads.keys()[DIK_DOWN] & 0x80) == 0;
+  grace.set_world(0);
+  tick(3);
+  const int lit_now = list.lit;
+  tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN, &ticket);
+  frames(game, 1);
+  Sleep(350);
+  frames(game, 3);  // drawn, but its keyboard not read
+  const std::uint32_t unread = ended(ticket);
+  const bool never_late = list.lit == lit_now;
+  check(others == GRACEUI_TAP_INPUT_HELD && others_hold == GRACEUI_TAP_INPUT_HELD &&
+            in_danger == GRACEUI_TAP_END_STOPPED && during_danger == GRACEUI_TAP_NOT_NOW && up_in_danger &&
+            unread == GRACEUI_TAP_END_UNREAD && never_late,
+        "answers: when it may not", "another holds input: %u and %u; danger ended one %u, then %u; unread: %u, and not late "
+        "(%s)", others, others_hold, in_danger, during_danger, unread, never_late ? "yes" : "NO");
+
+  // 9. Its mod gone in the middle of one: the key does not stay down.
+  tick(3);
+  tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN, &ticket);
+  tick(1);
+  table->disconnect(mod.me);
+  const bool up_when_gone = (reads.keys()[DIK_DOWN] & 0x80) == 0;
+  const Json gone = own_topic(game, grace, "graceui.taps",
+                              [&](const Json& b) { return word(b, "answer-mod") == "not listed"; });
+  const Connected back = connect(table, request_for("answer-mod", GRACEUI_VERSION_PACK(0, 2, 198), "Answer mod", "panels"));
+  mod.me = back.answer.consumer;
+  tick(2);
+  const auto [kept_answer, kept_end] = one(GRACEUI_TAP_DOWN, VK_DOWN);
+  check(up_when_gone && word(gone, "answer-mod") == "not listed" && kept_answer == GRACEUI_TAP_TAKEN &&
+            kept_end == GRACEUI_TAP_END_GIVEN && none_down(reads.keys()),
+        "answers: its mod gone, and back", "let go (%s); the page %s; connected again, still allowed: %u/%u",
+        up_when_gone ? "yes" : "NO", word(gone, "answer-mod").c_str(), kept_answer, kept_end);
+  grace.print_log();
+}
+
 void run_wares(const std::wstring& dll) {
   Game game(false, 1920, 1080);
   const HWND window = game.window();
@@ -18372,7 +18778,7 @@ void run_wares(const std::wstring& dll) {
   until_atlas(game, grace);
   const bool covers = GRACEUI_API1_COVERS(table, set_list_pictures) && table->set_list_pictures != nullptr &&
                       table->has_cap(GRACEUI_CAP_LIST_PICTURES, std::strlen(GRACEUI_CAP_LIST_PICTURES)) != 0;
-  check(made && covers && table->abi_minor == 28, "wares: the capability", "made (%s), the table %u bytes, minor %u",
+  check(made && covers && table->abi_minor == GRACEUI_ABI1_MINOR, "wares: the capability", "made (%s), the table %u bytes, minor %u",
         made ? "yes" : "NO", table->size, table->abi_minor);
   if (!covers) {
     return;
@@ -20825,6 +21231,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"wares") {
     std::printf("-- scenario: a merchant's goods as a grid of pictures (ABI 1.28, G55)\n");
     run_wares(dll);
+  } else if (scenario == L"answers") {
+    std::printf("-- scenario: the game's own list answered for the player (ABI 1.29, G56)\n");
+    run_answers(dll);
   } else if (scenario == L"chords") {
     std::printf("-- scenario: pad chords for mods' hotkeys through ABI 1.3 (D204)\n");
     run_chords(dll);
@@ -20869,7 +21278,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"standing", L"wares", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"standing", L"wares", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

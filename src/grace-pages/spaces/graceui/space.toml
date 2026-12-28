@@ -7,12 +7,13 @@ id = "graceui"
 name = "GraceUI"
 settings_schema = 1
 commands = ["settings.set", "settings.reset", "menu.close", "dashboard.disconnect", "dashboard.pair",
-            "dashboard.forget_device", "mods.notices", "mods.pictures", "hotkeys.key", "hotkeys.chord", "hotkeys.reset",
-            "hotkeys.reset_all", "desktop.reset_places"]
+            "dashboard.forget_device", "mods.notices", "mods.pictures", "mods.taps", "hotkeys.key", "hotkeys.chord",
+            "hotkeys.reset", "hotkeys.reset_all", "desktop.reset_places"]
 # Never from a paired device on the home network (G9, §7.2 item 16): the browser view's own controls, the hotkeys,
-# whose notices show and who may take pictures stay this PC's (D221's review, D369).
+# whose notices show, who may take pictures and who may answer the game's lists stay this PC's (D221's review, D369,
+# D530).
 sensitive_commands = ["dashboard.disconnect", "dashboard.pair", "dashboard.forget_device", "mods.notices", "mods.pictures",
-                      "hotkeys.key", "hotkeys.chord", "hotkeys.reset", "hotkeys.reset_all"]
+                      "mods.taps", "hotkeys.key", "hotkeys.chord", "hotkeys.reset", "hotkeys.reset_all"]
 
 [[topic]]
 id = "settings"
@@ -36,6 +37,10 @@ shape = "state"
 
 [[topic]]
 id = "graceui.pictures"
+shape = "state"
+
+[[topic]]
+id = "graceui.taps"
 shape = "state"
 
 [[topic]]
@@ -375,6 +380,12 @@ id = "pictures"
 title = "Pictures"
 description = "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
 blocks = [{ kind = "component", component = "table", topic = "graceui.pictures", props = { empty = "No mod has taken a picture this session." } }]
+
+[[page.sections]]
+id = "answers"
+title = "The game's lists"
+description = "Mods that would answer the game's own lists and questions for you, by pressing up, down or choose in them. Off until you allow it."
+blocks = [{ kind = "component", component = "table", topic = "graceui.taps", props = { empty = "No mod has asked to." } }]
 
 [[page]]
 id = "graceui.compatibility"

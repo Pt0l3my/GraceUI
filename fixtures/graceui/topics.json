@@ -58,6 +58,15 @@
       {"id": "quiet-camp", "mod": "Quiet Camp", "kept": "3 · 0.4 MiB", "read": "0", "pictures": "Off"}
     ]
   },
+  "graceui.taps": {
+    "columns": [
+      {"id": "mod", "label": "Mod"},
+      {"id": "taps", "label": "Answers the game's lists", "switch": {"command": "mods.taps", "key": "id", "on": "Allowed", "off": "Off"}}
+    ],
+    "rows": [
+      {"id": "tide-charts", "mod": "Tide Charts", "taps": "Off"}
+    ]
+  },
   "graceui.notices": {
     "columns": [
       {"id": "mod", "label": "Mod"},

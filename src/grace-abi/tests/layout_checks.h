@@ -246,7 +246,7 @@ GU_AT(GraceUiEvent, picture_bytes, 216);
 GU_AT(GraceUiEvent, picture_status, 224);
 GU_AT(GraceUiEvent, reserved123, 228);
 GU_AT(GraceUiEvent, list_event, 232);
-GU_AT(GraceUiEvent, reserved127, 236);
+GU_AT(GraceUiEvent, tap_end, 236); /* ABI 1.29 (D530), in 1.27's reserved word */
 
 GU_SIZE(GraceUiSpaceDesc, 64);
 GU_AT(GraceUiSpaceDesc, size, 0);
@@ -265,14 +265,14 @@ GU_AT(GraceUiWorldState, size, 0);
 GU_AT(GraceUiWorldState, flags, 4);
 
 /* The table: its four numbers, then D73's twenty slots in D73's order, 8 bytes each, then ABI 1.1's one (D176). */
-GU_SIZE(GraceUiApi1, 360); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
+GU_SIZE(GraceUiApi1, 376); /* 184 in ABI 1.1 to 1.3; describe_hotkey in 1.4 (D210); wake_event in 1.5 (D212);
                                set_on_present in 1.8 (D259); pad_keyboard in 1.10 (D276); set_hotkey_enabled in 1.11
                                (D280); answer_tile in 1.12 (D298); set_panel_bounds in 1.15 (D350); create_window and
                                open_window in 1.16 (G46); capture and forget_pictures in 1.17 (D369); take_capture in
                                1.18 (D373); set_input_wants and set_pointer_shape in 1.19 (D374); open_page in 1.20
                                (D375); browser_view and stop_serving in 1.22 (D408); show_picture in 1.23 (D434);
                                answer_file in 1.24 (D464); set_panel_place and set_panel_list in 1.27 (G54);
-                               set_list_pictures in 1.28 (G55) */
+                               set_list_pictures in 1.28 (G55); tap_list and hold_back_player in 1.29 (G56) */
 GU_AT(GraceUiApi1, size, 0);
 GU_AT(GraceUiApi1, abi_minor, 4);
 GU_AT(GraceUiApi1, graceui_version, 8);
@@ -320,6 +320,19 @@ GU_AT(GraceUiApi1, answer_file, 328);
 GU_AT(GraceUiApi1, set_panel_place, 336);
 GU_AT(GraceUiApi1, set_panel_list, 344);
 GU_AT(GraceUiApi1, set_list_pictures, 352);
+GU_AT(GraceUiApi1, tap_list, 360);
+GU_AT(GraceUiApi1, hold_back_player, 368);
+
+GU_SIZE(GraceUiListTap, 16); /* ABI 1.29 (D530) */
+GU_AT(GraceUiListTap, size, 0);
+GU_AT(GraceUiListTap, action, 4);
+GU_AT(GraceUiListTap, key, 8);
+GU_AT(GraceUiListTap, reserved, 12);
+
+GU_SIZE(GraceUiTapAnswer, 16);
+GU_AT(GraceUiTapAnswer, size, 0);
+GU_AT(GraceUiTapAnswer, answer, 4);
+GU_AT(GraceUiTapAnswer, ticket, 8);
 
 GU_SIZE(GraceUiPlace, 120); /* ABI 1.27 (D519) */
 GU_AT(GraceUiPlace, size, 0);
@@ -450,8 +463,15 @@ GU_AT(GraceUiPresentHook, user, 24);
  * show_picture, the 38th, with a capture's flag and the event that says how it went (D434); 1.24 answer_file, the
  * 39th (D464); 1.25 a face's soft edges, a flag and an id with its cap and no new slot (D491); 1.26 a glyph
  * table's pairs, with their cap and no new slot (D493); 1.27 set_panel_place and set_panel_list, the 40th and 41st, a
- * list's event and a hotkey's release (G54); 1.28 set_list_pictures, the 42nd (G55). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 28u, "ABI 1.28");
+ * list's event and a hotkey's release (G54); 1.28 set_list_pictures, the 42nd (G55); 1.29 tap_list and
+ * hold_back_player, the 43rd and 44th, and a tap's end in GraceUiEvent (G56). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 29u, "ABI 1.29");
+GU_ASSERT(GRACEUI_TAP_UP == 1u && GRACEUI_TAP_DOWN == 2u && GRACEUI_TAP_CHOOSE == 3u && GRACEUI_TAP_TAKEN == 0u &&
+              GRACEUI_TAP_NOT_ALLOWED == 1u && GRACEUI_TAP_INPUT_HELD == 2u && GRACEUI_TAP_PLAYER == 3u &&
+              GRACEUI_TAP_UNDER_WAY == 4u && GRACEUI_TAP_NOT_HELD_BACK == 5u && GRACEUI_TAP_TOO_MANY == 6u &&
+              GRACEUI_TAP_NOT_NOW == 7u && GRACEUI_TAP_END_GIVEN == 1u && GRACEUI_TAP_END_PLAYER == 2u &&
+              GRACEUI_TAP_END_UNREAD == 3u && GRACEUI_TAP_END_STOPPED == 4u && GRACEUI_EVENT_TAP == 18u,
+          "the taps for the game's own list (D530)");
 GU_ASSERT(GRACEUI_FACE_SCALED == 1u && GRACEUI_FACE_EDGE == 2u && GRACEUI_FACE_EDGES_OF(16u) == 0x80000010u &&
               GRACEUI_FACE_EDGES_OF(GRACEUI_FACE_EDGES_OF(16u)) == 0x80000010u,
           "a face's flags, and its edges' id (D180, D491)");

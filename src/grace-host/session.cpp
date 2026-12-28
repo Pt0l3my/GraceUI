@@ -359,7 +359,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_OPEN_PAGE || name == GRACEUI_CAP_NOTICE_KEYS || name == GRACEUI_CAP_BROWSER_VIEW ||
          name == GRACEUI_CAP_PANEL_PICTURE || name == GRACEUI_CAP_FILES || name == GRACEUI_CAP_FACE_EDGES ||
          name == GRACEUI_CAP_WORLD_PANELS || name == GRACEUI_CAP_LIST_PANELS || name == GRACEUI_CAP_HOTKEY_RELEASE ||
-         name == GRACEUI_CAP_LIST_PICTURES ||
+         name == GRACEUI_CAP_LIST_PICTURES || name == GRACEUI_CAP_LIST_TAPS ||
          name == GRACEUI_CAP_GLYPH_PAIRS;
 }
 

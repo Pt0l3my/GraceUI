@@ -34,6 +34,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu.h"
+#include "taps.h"
 #include "wake.h"
 
 namespace grace::host::hooks_input {
@@ -697,6 +698,7 @@ void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) n
         }
         std::memcpy(t_keys_given, keys, sizeof t_keys_given);
 #endif
+        taps::read(keys, now);  // a tap for the game's own list, by a mod the player allowed it (D530)
       } else if (type == DI8DEVTYPE_MOUSE && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2))) {
 #if defined(GRACEUI_TEST_EXPORTS)
         note_read(counters::poll_mouse, start);

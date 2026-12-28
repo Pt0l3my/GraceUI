@@ -46,6 +46,10 @@ class KeyboardLedger {
   KeyBits latest() const noexcept { return latest_.load(); }   // the newest real state read
   std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }  // reads so far, which wrap
   KeyBits masked() const noexcept { return masked_.load(); }
+  // Whether the game was shown a key of the player's held at its last read, if that was within kShownForMs.
+  bool given(std::int64_t now_ms) const noexcept {
+    return now_ms - shown_at_.load(std::memory_order_acquire) <= kShownForMs && shown_.load().any();
+  }
 
  private:
   AtomicKeyBits latest_;
@@ -78,8 +82,10 @@ class MouseLedger {
   std::uint8_t latest() const noexcept { return latest_.load(std::memory_order_acquire); }  // buttons, one bit each
   std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }
   std::uint8_t masked() const noexcept { return masked_.load(std::memory_order_acquire); }
+  std::uint8_t given() const noexcept { return given_.load(std::memory_order_acquire); }  // what the game last saw down
 
  private:
+  std::atomic<std::uint8_t> given_{0};
   std::atomic<std::uint8_t> latest_{0};
   std::atomic<std::uint32_t> reads_{0};
   std::atomic<std::uint8_t> masked_{0};
@@ -142,6 +148,8 @@ class PadLedger {
   // The holder's view of its newest pad: false if no pad has reported for this holder.
   bool holder_view(std::uint32_t generation, HolderPad& out) const noexcept;
 
+  bool given() const noexcept;  // whether the game last saw a control of any pad held
+
   PadControls masked(unsigned index) const noexcept { return pads_[index].masked.load(std::memory_order_acquire); }
   PadControls inert(unsigned index) const noexcept { return pads_[index].inert.load(std::memory_order_acquire); }
 
@@ -150,6 +158,7 @@ class PadLedger {
     std::atomic<PadControls> latest{0};
     std::atomic<PadControls> masked{0};
     std::atomic<PadControls> inert{0};
+    std::atomic<PadControls> given{0};          // what the game last saw held
     std::atomic<std::uint64_t> armed_for{0};    // the pad's release count the game's masks were armed for
     std::atomic<std::uint32_t> inert_for{0};    // the holder the opening press was marked for, 0 while none takes it
     std::atomic<std::uint32_t> last_packet{0};

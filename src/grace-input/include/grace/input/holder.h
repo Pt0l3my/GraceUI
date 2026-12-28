@@ -97,6 +97,8 @@ struct LastClose {
 inline constexpr std::int64_t kExitPressWindowMs = 2000;  // the second menu-key press (EST, S4 checks)
 inline constexpr std::int64_t kEscapeHoldMs = 1000;       // Escape held (EST, S4 checks)
 inline constexpr std::int64_t kNoRenderMs = 2000;         // the watchdog (EldenNet DESIGN §8.1)
+inline constexpr std::int64_t kHoldBackMs = 150;          // the player's input held back for a mod's look (G56, D530)
+inline constexpr std::int64_t kHoldBackRestMs = 500;      // ... and not again for this long after it (EST)
 
 class Capture {
  public:
@@ -156,11 +158,30 @@ class Capture {
   // next read.
   Holder close(Closed why, std::int64_t now_ms, std::uint32_t generation = 0) noexcept;
 
+  // The player's own input held back from the game for a moment, for `owner`'s look at the game's list and its choice
+  // (G56, D530): no holder, so no pointer, no panel and no events; the game's reads of the keyboard, the mouse and the
+  // pads come back at rest for kHoldBackMs, and what is held at its end stays hidden until released, as after any
+  // capture (invariant 8). The window's messages go on, so the menu key and the hotkeys work as ever. True if it stands
+  // for `owner` now, one it asked for already among them (which is not made longer); false while another's stands or
+  // within kHoldBackRestMs of the last one's end.
+  bool hold_back(std::uint16_t owner, std::int64_t now_ms) noexcept;
+  // It goes on until `until_ms` if it stands for `owner` and would end sooner: for the tap that chooses.
+  void extend_hold_back(std::uint16_t owner, std::int64_t until_ms) noexcept;
+  void end_hold_back(std::uint16_t owner, std::int64_t now_ms) noexcept;  // owner 0: whoever's it is
+  bool held_back_for(std::uint16_t owner) const noexcept;
+  // How many times one began or ended: the pads' packet number changes with it.
+  std::uint32_t hold_backs() const noexcept { return hold_backs_.load(std::memory_order_relaxed); }
+  // Whether the game sees `device` at rest now: a holder takes it, or the player's input is held back.
+  bool withheld(std::uint8_t device) const noexcept {
+    return holder().takes(device) || back_.load(std::memory_order_acquire) != 0;
+  }
+
   // The player's exit and the watchdog. menu_key() takes a fresh press of the menu key, from the window procedure.
   MenuKey menu_key(std::int64_t now_ms) noexcept;
   void escape(Source source, bool down, std::int64_t now_ms) noexcept;
   void rendered(std::int64_t now_ms) noexcept;
-  // Closes on the player's exit (Escape held 1 s while the holder has input) or after 2 s without an overlay frame;
+  // Closes on the player's exit (Escape held 1 s while the holder has input) or after 2 s without an overlay frame, and
+  // ends a hold-back whose time is up;
   // answers the holder it ended, as close() does. Any thread, as often as it likes.
   Holder tick(std::int64_t now_ms) noexcept;
 
@@ -201,7 +222,16 @@ class Capture {
   }
   void count_release(std::uint8_t devices, std::int64_t now_ms) noexcept;
 
+  // A hold-back in one word: when it ends (the rules' clock, 47 bits) and whose it is; kBackEnding while it is ended.
+  static constexpr std::uint64_t kBackEnding = ~std::uint64_t{0};
+  static constexpr std::uint64_t pack_back(std::uint16_t owner, std::int64_t until_ms) noexcept {
+    return (static_cast<std::uint64_t>(until_ms) << 16) | owner;
+  }
+
   std::atomic<std::uint64_t> state_{0};
+  std::atomic<std::uint64_t> back_{0};
+  std::atomic<std::int64_t> back_rest_{0};  // no new one before this
+  std::atomic<std::uint32_t> hold_backs_{0};
   std::atomic<std::uint64_t> closes_{0};
   std::atomic<std::uint64_t> last_close_{0};
   std::atomic<std::uint32_t> closes_by_[kKinds][kWays]{};

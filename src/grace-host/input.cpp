@@ -23,6 +23,7 @@
 #include "session.h"
 #include "state.h"
 #include "steam.h"
+#include "taps.h"
 #include "wake.h"
 
 // Dear ImGui's Win32 backend maps a key message to an ImGuiKey with this function, which it leaves non-static for
@@ -568,7 +569,7 @@ std::uint64_t page_keys_revision() noexcept { return g_page_keys_revision.load(s
 grace::input::PadChords& chords() noexcept { return g_chords; }
 
 grace::input::Aside chord_aside() noexcept {
-  if (g_capture.holder().holds()) {
+  if (g_capture.holder().holds() || g_capture.withheld(grace::input::want_pad)) {
     return grace::input::Aside::holder;
   }
   // Exactly when request_input would answer not_now (D204, proposal 0005 §3), or in the notice-only mode.
@@ -1424,6 +1425,7 @@ void close_away(const char* why) noexcept {
 void world_changed() noexcept {  // invariant 9
   closed(g_capture.settle(&read_conditions, nullptr, now_ms()));
   if (danger_or_loading()) {
+    taps::stop();  // a tap for the game's list, and the player's input held back for one (D530)
     close_away("danger or loading");  // it is drawn all the same while the player is elsewhere (G49)
   }
 }
@@ -1470,6 +1472,7 @@ void closed(const Holder& holder, grace::input::Closed known) noexcept {
 void tick() noexcept {
   const std::int64_t now = now_ms();
   closed(g_capture.tick(now));
+  taps::tick(now);
   if (!g_menu_away.load(std::memory_order_acquire)) {
     return;
   }
@@ -1505,7 +1508,17 @@ void tick() noexcept {
   }
 }
 
-void set_in_front(bool in_front) noexcept { g_in_front.store(in_front, std::memory_order_release); }
+void set_in_front(bool in_front) noexcept {
+  g_in_front.store(in_front, std::memory_order_release);
+  if (!in_front) {
+    taps::stop();
+  }
+}
+
+bool tap_now() noexcept {
+  const grace::input::Conditions now = read_conditions(nullptr);
+  return now.ready && !now.off && !now.danger && !now.loading && !session::notice_only();
+}
 
 void set_menu_away(std::uint32_t generation) noexcept {
   g_menu_return.store(0, std::memory_order_relaxed);
@@ -1542,6 +1555,7 @@ void fault(const char* why) noexcept {
     log_line("input is off for this session: %s", why);
   }
   closed(g_capture.settle(&read_conditions, nullptr, now_ms()));  // off: any holder ends (fault)
+  taps::stop();
   close_away("GraceUI's input is off");
 }
 
@@ -1550,6 +1564,7 @@ void turn_off(const char* why) noexcept {
     log_line("input is off for this session: %s", why);
   }
   closed(g_capture.settle(&read_conditions, nullptr, now_ms()));
+  taps::stop();
   close_away("GraceUI's input is off");
 }
 
