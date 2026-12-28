@@ -18566,6 +18566,31 @@ void run_wares(const std::wstring& dll) {
         static_cast<unsigned long long>(windows.allocations()), least.code.median_us, least.code.p99_us,
         windows.text().c_str());
 
+  // 6a. Goods only to look at (D529): the focus goes on, and neither Enter nor a click tells the mod of a press.
+  std::string only = kGoods;
+  only.insert(1, R"("choose":false,)");
+  const GraceUiStatus looked = table->set_panel_list(mod.me, stall, only.data(), only.size());
+  orbit = 0.0f;
+  wait(300);
+  poll_stall(table, mod.me);
+  const std::string from = grace.standing(stall).focused;
+  key(VK_RIGHT, 0x4D);
+  const std::string to = grace.standing(stall).focused;
+  key(VK_RETURN, 0x1C);
+  const Spot shield = look_at(picture("wares-only.bmp"), "shield");
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(shield.x), static_cast<int>(shield.y)));
+  wait(60);
+  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+  PostMessageW(window, WM_LBUTTONUP, 0, 0);
+  wait(80);
+  const std::vector<StallEvent> nothing = poll_stall(table, mod.me);
+  const std::string on = grace.standing(stall).focused;
+  check(looked == GRACEUI_OK && to != from && nothing.empty() && on == "shield", "wares: only to look at",
+        "the list %s; the focus from %s to %s by a key, to %s by a click; the mod heard: %s", status_name(looked),
+        from.c_str(), to.c_str(), on.c_str(), stall_text(nothing).c_str());
+  table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(5, 1000));
+
   // 7. The pictures taken away: the names again, and nothing of the sheet is kept on the GPU.
   orbit = 0.0f;
   wait(300);

@@ -120,6 +120,12 @@ looked at, and Enter chooses the one looked at. A grid takes no `text`, and draw
 tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
 baked larger as well.
 
+### Only to look at
+
+`choose` false is for rows that nothing comes of yet, such as goods that can't be bought here: the player goes through them
+and reads what is said of each, no press does anything, and the foot doesn't offer it. `text`, `back` and `tabs` are as
+ever. Since GraceUI 0.2.197; an older one tells the mod of a press all the same, so pass it over.
+
 ### A question
 
 A question with its two or three answers is a list too: the question in `text`, the answers as rows, and `back` false if

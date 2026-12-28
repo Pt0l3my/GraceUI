@@ -580,6 +580,9 @@ typedef struct GraceUiPlace {
  *
  * The focus stays on a row by its id, so another question's answers have other ids.
  *
+ * "choose": false (GraceUI 0.2.197) is a list to look through alone: the focus goes along its rows as ever, but nothing
+ * presses one, and the foot doesn't say "Choose". An older GraceUI passes the member over and tells the mod of a press.
+ *
  * Goods are a list too, as a shop's window has them (ABI 1.28, D524): "layout": "grid" lays the rows out as pictures,
  * "columns" across (3 to 8, else 5), each with its "value" under it and its "value_note", how many are left, at its
  * corner. The pictures are the mod's (set_list_pictures), named by their number in its sheet: a row's and a tab's
