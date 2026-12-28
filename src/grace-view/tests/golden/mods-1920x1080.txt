@@ -25,7 +25,7 @@ text    ink.faint     353,  15  211x25   glyphs 22 "Search pages and settings"
 text    ink.faint    1804,  15   76x25   glyphs 7 "F5  Close"
 line    rule          300,  55 1620x1   
 text    ink.hi        340,  86  278x45   clip1 glyphs 13 "Installed mods"
-text    ink.mute      340, 136 1004x25   clip1 glyphs 100 "Every mod connected to GraceUI this session, what each uses, whether its notices show and whether it may take pictures."
+text    ink.mute      340, 136  911x25   clip1 glyphs 90 "Every mod connected to GraceUI this session, what each uses, whether its notices show and what you allow it."
 line    rule.strong   340, 176 1540x1    clip1
 diamond gold.deep     340, 171   11x11   w1 clip1
 fill    ground.2      340, 201 1540x198  r5 clip1
@@ -69,22 +69,30 @@ segment ink.mute     1843, 645    4x4    w2 clip1 ^
 segment ink.mute     1847, 645    4x4    r1 w2 clip1 v
 text    ink.mute      365, 662 1443x25   clip1 glyphs 140 "The mods that capture the game's screen, and what each keeps on this PC. Off, a mod's captures are refused and its pictures are not shown; they stay until it forgets them."
 text    ink.mute      365, 702  135x25   clip1 glyphs 14 "Nothing to show."
-fill    ground.2      340, 772 1540x163  r5 clip1
-stroke  rule          340, 772 1540x163  r5 w1 clip1
-text    gold          365, 792   67x20   clip1 glyphs 7 "Related"
-line    rule          365, 822  730x1    clip1
-text    ink.hi        380, 832  122x28   clip1 glyphs 13 "Compatibility"
-text    ink.mute      380, 860  700x25   clip1 glyphs 69 "Whether the menu shows in the game, GraceUI's versions and its folder's check, and "
-text    ink.mute      380, 885  143x25   clip1 glyphs 15 "each mod's needs."
-segment gold         1063, 846   14x0    w2 clip1 v
-segment gold         1072, 841    5x5    w2 clip1 v
-segment gold         1072, 846    5x5    r1 w2 clip1 ^
-line    rule         1125, 822  730x1    clip1
-text    ink.hi       1140, 832   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute     1140, 860  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-segment gold         1823, 846   14x0    w2 clip1 v
-segment gold         1832, 841    5x5    w2 clip1 v
-segment gold         1832, 846    5x5    r1 w2 clip1 ^
+fill    ground.2      340, 772 1540x135  r5 clip1
+stroke  rule          340, 772 1540x135  r5 w1 clip1
+text    gold          365, 792  154x20   clip1 glyphs 14 "The game's lists"
+segment ink.mute     1843, 800    4x4    w2 clip1 ^
+segment ink.mute     1847, 800    4x4    r1 w2 clip1 v
+text    ink.mute      365, 817 1097x25   clip1 glyphs 106 "Mods that would answer the game's own lists and questions for you, by pressing up, down or choose in them. Off until you allow it."
+text    ink.mute      365, 857  135x25   clip1 glyphs 14 "Nothing to show."
+fill    ground.2      340, 927 1540x163  r5 clip1
+stroke  rule          340, 927 1540x163  r5 w1 clip1
+text    gold          365, 947   67x20   clip1 glyphs 7 "Related"
+line    rule          365, 977  730x1    clip1
+text    ink.hi        380, 987  122x28   clip1 glyphs 13 "Compatibility"
+text    ink.mute      380,1015  700x25   clip1 glyphs 69 "Whether the menu shows in the game, GraceUI's versions and its folder's check, and "
+text    ink.mute      380,1040  143x25   clip1 glyphs 15 "each mod's needs."
+segment gold         1063,1001   14x0    w2 clip1 v
+segment gold         1072, 996    5x5    w2 clip1 v
+segment gold         1072,1001    5x5    r1 w2 clip1 ^
+line    rule         1125, 977  730x1    clip1
+text    ink.hi       1140, 987   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute     1140,1015  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+segment gold         1823,1001   14x0    w2 clip1 v
+segment gold         1832, 996    5x5    w2 clip1 v
+segment gold         1832,1001    5x5    r1 w2 clip1 ^
+fill    edge         1912,  61    4x875  r2 clip1
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   60x28   r3
 stroke  edge          340,1044   60x28   r3 w1

@@ -1269,7 +1269,9 @@ grace::pages::Outcome mods_taps(const protocol::Cmd& command) {
     out.detail = "Too many mods are allowed already.";
     return out;
   }
-  if (!on) {
+  if (on) {
+    session::own_notice_withdraw(session::kOwnKeyTaps);  // what it asked for is done
+  } else {
     taps::stop();
   }
   log_line("%s %s answer the game's lists for the player", info.id, on ? "may" : "may not");

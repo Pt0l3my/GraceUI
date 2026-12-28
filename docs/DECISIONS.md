@@ -1476,7 +1476,8 @@ like this. i want the items with their picture shown."
 
 ## G56
 
-**May GraceUI answer the game's own list for the player?** · *Open since 2026-12-28 · Decided by the owner 2026-12-28: (c), at once*
+**May GraceUI answer the game's own list for the player?** · *Open since 2026-12-28 · Decided by the owner 2026-12-28:
+(c), at once*
 
 **Question.** The owner wishes to deal with people by speaking alone. EldenNet can read the lines of the game's own
 list, which of them is lit and what was chosen (its O285). What is missing is the last step: that the game takes the
@@ -1486,8 +1487,8 @@ press (a failed pad chord's tap, D204). May it?
 
 **Options.** (a) **No.** The player answers the game's list by hand, as now. (b) **The lit line alone**: for a mod that
 the player has allowed it, GraceUI gives the game one tap, up or down, and the player presses the key that chooses. (c)
-**The choice too**: as (b), and GraceUI gives the tap that chooses, with the player's own keys held back for at most 150
-ms around it, so that the two never mix.
+**The choice too**: as (b), and GraceUI gives the tap that chooses, with the player's own keys held back for 150 ms and
+as long as that tap takes, so that the two never mix.
 
 **Recommendation.** (b) first, and (c) after a round in which (b) has gone well. With (b) nothing can be chosen without
 the player, and it tries the whole road in the game. It isn't the owner's wish yet, which is talk alone.

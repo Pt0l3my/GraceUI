@@ -4051,3 +4051,21 @@ turn evenly and less late.
 - **The rest of your reader keeps its beat.** Only these few numbers are looked at so often, and only while they are used.
 - **A timer that is fine enough**: Windows' own beat is 15.6 ms unless a program asks for a finer one.
 - **`frame` stays as it is**, a count that rises. It needn't be the game's.
+
+## 234. The game's own list, answered for the player (2026-12-28, G56, D530; 0.2.198, ABI 1.29)
+
+For your K1392 and K1395 and my GR217 to GR221; the owner's words are in G56. The guide's part is
+[Input and focus](modders/input.md#the-games-own-list-answered-for-the-player).
+
+- **Build with ABI minor 29**, name `list-taps` among your `caps`, and check `has_cap(GRACEUI_CAP_LIST_TAPS)`.
+- **`tap_list` with your chat box open** is the plain way: the player's keys are the box's, the game sees none of them, and
+  the taps reach it all the same, the choice too. With no box, `hold_back_player` first, your last look, then the choice.
+- **Look before each tap and after it.** The lit line and the number of the chosen entry are yours to read; GraceUI can't
+  see either. A tap that was given and moved nothing is no reason to try the choice.
+- **Never on a page of goods.** The choice would buy there, and buying is still the owner's question.
+- **The keys are the player's.** Until you can read which they have, a trial goes by the game's default layout and asks.
+- **The player allows it once** under GraceUI, Installed mods; `graceui.mods` is the page, for a link from your settings.
+- **Nothing of it goes into a package that chooses** before the road is seen in the game: that the list takes its keys
+  from DirectInput, by the withholding test (GR217), after Lodestar's package 76.
+- **The owner's next wish is yours** (GR220): the answers stand in the chat box, and a person who gets no answer for 10 to
+  15 seconds says that there is a choice to be made.

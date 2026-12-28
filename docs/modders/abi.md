@@ -150,6 +150,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `list-panels` | `set_panel_list`, `GRACEUI_EVENT_LIST` (D520) | 1.27 |
 | `hotkey-release` | `GRACEUI_EVENT_HOTKEY_RELEASED` (D521) | 1.27 |
 | `list-pictures` | `set_list_pictures`, a list's `"layout": "grid"` (D524) | 1.28 |
+| `list-taps` | `tap_list`, `hold_back_player`, `GRACEUI_EVENT_TAP` (D530) | 1.29 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -372,6 +373,16 @@ holds the rules.
   for them all; null takes them away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a sheet past 2,048 pixels a side, cells of less
   than 16 or more than 512 pixels or larger than the sheet, rows too short or no pixels; `GRACEUI_FULL` while two other
   mods have one.
+
+### The game's own list
+
+Since ABI 1.29 (cap `list-taps`, D530); the rules are in
+[Input and focus](input.md#the-games-own-list-answered-for-the-player).
+
+- **`tap_list(consumer, &tap, &answer)`**: one tap of one key, up, down or choose, for a mod the player has allowed it.
+  `GRACEUI_OK` with the answer, taken or why not; `GRACEUI_REFUSED` for an action that is none of the three, a key it may
+  not be (Escape, a modifier, a Windows key, a function key, Print Screen, GraceUI's menu key) or a mod built before 1.29.
+- **`hold_back_player(consumer, &answer)`**: the player's input kept from the game for the choice. Statuses as above.
 
 ### Hotkeys
 

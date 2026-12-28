@@ -18536,6 +18536,7 @@ void run_answers(const std::wstring& dll) {
   const Json on_body = own_topic(game, grace, "graceui.taps",
                                  [&](const Json& b) { return word(b, "answer-mod") == "Allowed"; });
   const std::uint32_t under_menu = tap(mod.me, GRACEUI_TAP_DOWN, VK_DOWN);
+  save_shot(game.read_back(game.frame(kInputColour, PresentWith::present)), "answers-page.bmp");
   Json kept_file;
   for (int i = 0; i < 150; ++i) {
     kept_file = kept_settings(dll);

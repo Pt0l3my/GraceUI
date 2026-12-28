@@ -93,7 +93,7 @@ segment gold         1072, 688    5x5    r1 w2 clip1 ^
 line    rule         1125, 664  730x1    clip1
 text    ink.hi       1140, 674  131x28   clip1 glyphs 13 "Installed mods"
 text    ink.mute     1140, 702  683x25   clip1 glyphs 68 "Every mod connected to GraceUI this session, what each uses, whether its notices "
-text    ink.mute     1140, 727  321x25   clip1 glyphs 32 "show and whether it may take pictures."
+text    ink.mute     1140, 727  228x25   clip1 glyphs 22 "show and what you allow it."
 segment gold         1823, 688   14x0    w2 clip1 v
 segment gold         1832, 683    5x5    w2 clip1 v
 segment gold         1832, 688    5x5    r1 w2 clip1 ^
