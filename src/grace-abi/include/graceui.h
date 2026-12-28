@@ -540,7 +540,9 @@ typedef struct GraceUiPlace {
   uint32_t size;            /* sizeof(GraceUiPlace) */
   uint32_t flags;           /* 0 */
   uint64_t frame;           /* the game's frame it was read in, any number that rises: a place with a lower one than the
-                               panel's last is let go, so that a late one never replaces a newer; 0: always taken */
+                               panel's last is let go, so that a late one never replaces a newer; 0: always taken.
+                               The game's own count of its frames is best, above all for a mod that doesn't read every
+                               one: GraceUI then knows how far apart two places are, and the panel glides evenly */
   float camera[3];          /* where the camera is, in the game's own units (metres), as every place here */
   float camera_right[3];    /* its three directions, each of length 1 and at right angles: the picture's right, */
   float camera_up[3];       /*   the picture's up, */

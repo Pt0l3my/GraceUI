@@ -81,7 +81,7 @@ Way turn(double game_us, double game_off, double shown_us, double shown_off, boo
     if (trail_kept) {
       trail.take(newest);
       REQUIRE(trail.at(static_cast<std::int64_t>(now), seen));
-      gap = trail.gap_us();
+      gap = trail.delay_us();
     }
     const float x = middle_of(seen);
     if (beat > 300'000) {  // the beat is known by then
@@ -95,7 +95,64 @@ Way turn(double game_us, double game_off, double shown_us, double shown_off, boo
   return way;
 }
 
+// The same turn of a camera that moves once in each of the game's frames, read by a mod on a beat of its own, `read_us`
+// apart give or take `read_off`: how long a step from one picture to the next is at the longest and at the shortest, in
+// steps of an even way, once the beat is known. `counted`: the mod says which of the game's frames it read.
+struct Steps {
+  float longest = 0;
+  float shortest = 1000;
+  float delay_ms = 0;
+};
+Steps read_apart(double game_us, double read_us, double read_off, double shown_us, bool counted) {
+  std::uint32_t seed = 7;
+  const auto off = [&](double most) {
+    seed = seed * 1664525u + 1013904223u;
+    return (static_cast<double>(seed >> 8) / 16777215.0 * 2 - 1) * most;
+  };
+  Trail trail;
+  PlacedPanel newest;
+  Steps steps;
+  double read_at = 0;
+  double before = 0;
+  for (double now = 3000; now < 3'000'000; now += shown_us) {
+    while (read_at <= now) {
+      const double frame = std::floor(read_at / game_us);
+      newest = PlacedPanel{9, static_cast<std::int64_t>(read_at), counted ? static_cast<std::uint64_t>(frame) + 1 : 0,
+                           turned(-60 + frame * game_us * 40e-6)};
+      read_at += read_us + off(read_off);
+    }
+    trail.take(newest);
+    WorldPlace seen;
+    REQUIRE(trail.at(static_cast<std::int64_t>(now), seen));
+    const double degrees = static_cast<double>(std::atan2(seen.forward.x, seen.forward.z) / kRad);
+    if (now > 1'000'000) {
+      const auto step = static_cast<float>((degrees - before) / (shown_us * 40e-6));
+      steps.longest = std::max(steps.longest, step);
+      steps.shortest = std::min(steps.shortest, step);
+      steps.delay_ms = std::max(steps.delay_ms, trail.delay_us() / 1000);
+    }
+    before = degrees;
+  }
+  return steps;
+}
+
 }  // namespace
+
+TEST_CASE("a mod that reads the game on a beat of its own, some thirty times a second: an even turn all the same (D526)") {
+  for (const double shown : {16667.0, 8333.0}) {
+    const Steps counted = read_apart(16667, 34000, 1000, shown, true);
+    const Steps alone = read_apart(16667, 34000, 1000, shown, false);
+    std::printf("  29 readings, %.0f pictures a second: a step is %.2f to %.2f of an even one, %.0f ms late; without the "
+                "game's count %.2f to %.2f\n",
+                1e6 / shown, static_cast<double>(counted.shortest), static_cast<double>(counted.longest),
+                static_cast<double>(counted.delay_ms), static_cast<double>(alone.shortest), static_cast<double>(alone.longest));
+    CHECK(counted.shortest > 0.75f);
+    CHECK(counted.longest < 1.25f);
+    CHECK(counted.delay_ms < 50);
+    CHECK(alone.shortest > 0.5f);  // it never stands still, or runs back
+    CHECK(alone.longest > counted.longest);
+  }
+}
 
 TEST_CASE("the camera turns and the panel glides, whatever the beat of the game's frames and the display's (D522)") {
   struct Beat {
@@ -173,12 +230,12 @@ TEST_CASE("where the camera jumps, the panel jumps with it; another panel, a sec
   CHECK(forward_at(36'000) == doctest::Approx(90));
 
   WorldPlace moved = turned(90);
-  moved.beside.x += 3;
+  moved.beside.x += 5;
   put(40'000, 4, moved);  // the person is somewhere else at once
   REQUIRE(trail.at(44'000, out));
   CHECK(out.beside.x == doctest::Approx(0));
   REQUIRE(trail.at(46'000, out));
-  CHECK(out.beside.x == doctest::Approx(3));
+  CHECK(out.beside.x == doctest::Approx(5));
 
   put(15'000, 0, turned(1));  // a clock that went back
   CHECK(forward_at(16'000) == doctest::Approx(1));

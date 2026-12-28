@@ -15,7 +15,7 @@ nothing. A null place lays the panel on the display again.
 
 | `GraceUiPlace` | Meaning |
 |---|---|
-| `frame` | The game's frame it was read in, any number that rises: a place with a lower one than the panel's last is let go. 0: always taken |
+| `frame` | The game's frame it was read in, any number that rises: a place with a lower one than the panel's last is let go. 0: always taken. Best the game's own count of its frames: a mod that reads the game on a beat of its own, thirty times a second say, has its panel glide as evenly then as one that reads every frame |
 | `camera` | Where the camera is |
 | `camera_right`, `camera_up`, `camera_forward` | Its three directions, each of length 1 and at right angles to the others. Either handedness |
 | `fov_y` | The picture's vertical field of view, in radians |
