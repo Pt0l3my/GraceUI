@@ -330,6 +330,51 @@ and any GraceUI before 0.2.14, answers a chord `GRACEUI_NOT_YET`.
 A space's row action may also take a key or a pad chord from the player before it is sent (protocol 1.4, D209): see
 [Components](components.md).
 
+## The game's own list, answered for the player
+
+When the player has said their answer, a mod may light the line it stands on in the game's own list, and choose it, by
+single taps of the game's own keys (ABI 1.29, cap `list-taps`, D530). GraceUI gives the game a tap in its own read of the
+keyboard, DirectInput's: nothing goes to Windows, to another program or to a hotkey. It is three actions and no more.
+There is no way here to press a key at large, and none to hold one down.
+
+**The player allows it first**, for each mod, on GraceUI's Installed mods page, and may take it back there. Until then
+every ask is answered `GRACEUI_TAP_NOT_ALLOWED`, and at the first of them GraceUI tells the player where to allow it. Name
+`list-taps` among your `caps`, and you are listed there from your connect on.
+
+`tap_list(consumer, &tap, &answer)` asks for one tap. `tap.action` is `GRACEUI_TAP_UP`, `_DOWN` or `_CHOOSE`; `tap.key` is
+the key the player has for it in the game, a Windows virtual key. It is answered at once:
+
+| `answer` | Meaning |
+|---|---|
+| `GRACEUI_TAP_TAKEN` | Under way; its `ticket` names it in its event |
+| `GRACEUI_TAP_NOT_ALLOWED` | The player has not allowed the mod |
+| `GRACEUI_TAP_INPUT_HELD` | Another mod, or GraceUI's menu, holds input |
+| `GRACEUI_TAP_PLAYER` | The player holds a key, a mouse button or a pad's control that the game sees |
+| `GRACEUI_TAP_UNDER_WAY` | The last tap is not over |
+| `GRACEUI_TAP_NOT_HELD_BACK` | The choice, while a key of the player's could reach the game |
+| `GRACEUI_TAP_TOO_MANY` | 40 taps within 10 s, or held back within the last half second |
+| `GRACEUI_TAP_NOT_NOW` | Danger, a loading screen, the game's window not in front, or GraceUI not drawing |
+
+A tap ends by itself: the game reads the key down twice at least and for 50 ms, then up, whatever the mod does meanwhile.
+`GRACEUI_EVENT_TAP` tells its `ticket` and `tap_end` once: `GRACEUI_TAP_END_GIVEN`; `_PLAYER`, the player pressed something,
+so it was let go at once and the game may have read it or not; `_UNREAD`, the game did not read its keyboard within 200 ms,
+so it never arrived; `_STOPPED`, by danger, a load, the window left or another holder. Ask for the next once it has come.
+
+**The choice** needs the player's own keys kept from the game, so that none of theirs answers instead:
+
+- **With your panel open**, holding the keyboard, the mouse and the pad, there is nothing more to do. The player's keys
+  are your panel's, and the taps reach the game all the same.
+- **With no panel**, `hold_back_player(consumer, &answer)` keeps them from the game for 150 ms, and to the end of a choice
+  taken within them. It is no holder: no pointer, no events, and the menu's key and the hotkeys work as ever. What the
+  player still holds at its end stays hidden from the game until they let go.
+
+**What GraceUI can't see, and you must:** which list is up, which line is lit, and that nothing has changed since you
+looked. So look before each tap and after it; give up when a line is not where it should be; and within the holding back,
+look once more before you choose. Never tap on a page of goods, where the choice buys. A pad that the game doesn't read
+through XInput is neither seen nor held back, nor is a pointer that rests on a line.
+
+Each tap is a line in GraceUI's log: whose, which of the three, and how it ended.
+
 ## Danger
 
 A mod that knows the game's state may register as a world-state provider with `set_world_state` (D78;

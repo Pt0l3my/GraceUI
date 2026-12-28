@@ -201,6 +201,10 @@ void turn_off(const char* why) noexcept;
 bool off() noexcept;
 void note_menu_key(grace::input::MenuKey what) noexcept;  // "‹Mod› has the controls", or the menu opens (D167)
 
+// Whether a tap for the game's own list may be given now (D530): GraceUI draws, the game's window is in front, input is
+// on, and no provider claims danger or a load. A game menu is no hindrance: the list is one.
+bool tap_now() noexcept;
+
 // ---- The present thread (draw.cpp).
 bool wants_frames() noexcept;  // a holder has input: its frames run, its cursor drawn
 void rendered() noexcept;      // the overlay drew, or had nothing to draw: the watchdog's heartbeat

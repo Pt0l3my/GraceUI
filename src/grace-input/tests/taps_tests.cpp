@@ -1,0 +1,461 @@
+// The taps for the game's own list (taps.h, G56, D530), by timelines of the game's reads: one press and one release for
+// each ask, never mixed with the player's own keys, never left down; and the player's input held back around the choice.
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <thread>
+#include <vector>
+
+#include "grace/input/devices.h"
+#include "grace/input/taps.h"
+
+namespace {
+
+using namespace grace::input;
+
+constexpr Conditions kReady{true, false, false, false};
+constexpr std::int64_t kStart = 100000;
+constexpr Key kDown = 0xD0;   // DIK_DOWN
+constexpr Key kE = 0x12;      // DIK_E
+constexpr Key kW = 0x11;
+constexpr std::uint16_t kMod = 3;
+constexpr std::uint16_t kOther = 4;
+
+// The game's keyboard, mouse and pads behind GraceUI's rules, and a list of its own that goes by its reads: a line is
+// gone down at each fresh press of Down, and chosen at one of E.
+struct Game {
+  Capture capture;
+  KeyboardLedger keyboard;
+  MouseLedger mouse;
+  PadLedger pads;
+  ListTaps taps;
+  KeyBits real;             // what the player holds
+  std::uint8_t button = 0;  // their mouse's first button
+  std::uint16_t pad = 0;    // their pad's buttons
+  std::int64_t now = kStart;
+  bool was_down = false;
+  bool was_e = false;
+  int line = 0;
+  int chosen = -1;
+  int w_reads = 0;
+  int ended = 0;
+  EndedTap last;
+
+  bool player() const { return mouse.given() != 0 || pads.given() || keys_given; }
+  bool keys_given = false;
+
+  void read(std::int64_t step = 16) {
+    now += step;
+    MouseState m;
+    m.buttons[0] = button;
+    mouse.filter(m, capture, now);
+    Pad p;
+    p.buttons = pad;
+    std::uint32_t packet = 1;
+    pads.filter(0, packet, p, capture, now);
+    std::uint8_t state[256] = {};
+    for (int k = 0; k < 256; ++k) {
+      state[k] = real.test(static_cast<Key>(k)) ? 0x80 : 0;
+    }
+    keyboard.filter(state, capture, kF5, now);
+    keys_given = false;
+    for (const std::uint8_t key : state) {
+      keys_given = keys_given || key != 0;
+    }
+    if (taps.filter(state, capture, mouse.given() != 0 || pads.given(), now, last)) {
+      ++ended;
+      if (last.tap == Tap::choose) {
+        capture.end_hold_back(last.owner, now);
+      }
+    }
+    line += (state[kDown] & 0x80) != 0 && !was_down ? 1 : 0;
+    if ((state[kE] & 0x80) != 0 && !was_e) {
+      chosen = line;
+    }
+    was_down = (state[kDown] & 0x80) != 0;
+    was_e = (state[kE] & 0x80) != 0;
+    w_reads += (state[kW] & 0x80) != 0 ? 1 : 0;
+    capture.tick(now);
+    if (taps.tick(now, last)) {
+      ++ended;
+    }
+  }
+
+  TapAnswer ask(Tap tap, Key key, std::uint16_t owner = kMod) {
+    std::uint32_t serial = 0;
+    const TapAnswer answer = taps.ask(owner, tap, key, capture, player(), now, serial);
+    if (answer == TapAnswer::taken && tap == Tap::choose) {
+      capture.extend_hold_back(owner, now + kTapWaitMs + kTapMostMs);
+    }
+    return answer;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("One ask is one press and one release of the key, over by itself") {
+  Game game;
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  CHECK(game.taps.under_way());
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::under_way);
+  for (int i = 0; i < 20; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 1);
+  CHECK(game.ended == 1);
+  CHECK(game.last.end == TapEnd::given);
+  CHECK(game.last.reads >= kTapReads);
+  CHECK(game.last.ms >= kTapMs);
+  CHECK(game.last.ms <= kTapMs + 32);
+  CHECK_FALSE(game.taps.under_way());
+  EndedTap told;
+  REQUIRE(game.taps.take(kMod, told));
+  CHECK(told.end == TapEnd::given);
+  CHECK(told.tap == Tap::down);
+  CHECK(told.owner == kMod);
+  CHECK(told.serial == game.last.serial);
+  CHECK(told.reads == game.last.reads);
+  CHECK(told.ms == game.last.ms);
+  CHECK_FALSE(game.taps.take(kMod, told));  // once
+  CHECK_FALSE(game.taps.take(kOther, told));
+}
+
+TEST_CASE("Asked as fast as they are taken, each is a press of its own") {
+  Game game;
+  game.read();
+  int asked = 0;
+  while (asked < 6) {
+    if (game.ask(Tap::down, kDown) == TapAnswer::taken) {
+      ++asked;
+    }
+    game.read();
+  }
+  for (int i = 0; i < 10; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 6);
+  CHECK(game.ended == 6);
+  EndedTap newest;  // the mod that never polled hears of the newest alone
+  REQUIRE(game.taps.take(kMod, newest));
+  CHECK(newest.serial == game.last.serial);
+  CHECK_FALSE(game.taps.take(kMod, newest));
+}
+
+TEST_CASE("At a slow game's reads too: two reads at least, 200 ms at most") {
+  for (const std::int64_t step : {std::int64_t{7}, std::int64_t{33}, std::int64_t{90}, std::int64_t{150}}) {
+    CAPTURE(step);
+    Game game;
+    game.read(step);
+    REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+    for (int i = 0; i < 60; ++i) {
+      game.read(step);
+    }
+    CHECK(game.line == 1);
+    CHECK(game.last.end == TapEnd::given);
+    CHECK(game.last.ms <= kTapMostMs + step);
+    CHECK_FALSE(game.was_down);
+  }
+}
+
+TEST_CASE("A game that reads nothing: it never arrived, and it does not come late") {
+  Game game;
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  EndedTap ended;
+  CHECK_FALSE(game.taps.tick(game.now + kTapWaitMs, ended));
+  REQUIRE(game.taps.tick(game.now + kTapWaitMs + 1, ended));
+  CHECK(ended.end == TapEnd::unread);
+  CHECK(ended.reads == 0);
+  CHECK(ended.ms == 0);
+  game.now += 5000;
+  game.read();
+  CHECK(game.line == 0);
+  // Without a tick between, the first late read says so itself.
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  game.read(kTapWaitMs + 1);
+  CHECK(game.last.end == TapEnd::unread);
+  CHECK(game.line == 0);
+}
+
+TEST_CASE("Reads that stop while it is down: it ends, and the next read shows it up") {
+  Game game;
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  game.read();
+  CHECK(game.was_down);
+  EndedTap ended;
+  REQUIRE(game.taps.tick(game.now + kTapMostMs + 1, ended));
+  CHECK(ended.end == TapEnd::given);
+  CHECK(ended.reads == 1);
+  game.read(1000);
+  CHECK_FALSE(game.was_down);
+  CHECK(game.line == 1);
+}
+
+TEST_CASE("Never while the player presses something the game sees, and theirs ends it at once") {
+  Game game;
+  SUBCASE("a key held") { game.real.set(kW); }
+  SUBCASE("a mouse button held") { game.button = 0x80; }
+  SUBCASE("a pad's button held") { game.pad = 0x1000; }
+  game.read();
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::player);
+  const KeyBits keys = game.real;
+  const std::uint8_t button = game.button;
+  const std::uint16_t pad = game.pad;
+  game.real = KeyBits{};
+  game.button = 0;
+  game.pad = 0;
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  game.read();
+  CHECK(game.was_down);
+  game.real = keys;
+  game.button = button;
+  game.pad = pad;
+  game.read();
+  CHECK(game.last.end == TapEnd::player);
+  CHECK_FALSE(game.was_down);
+  CHECK(game.line == 1);
+}
+
+TEST_CASE("The mod's own holder: the player's keys are the holder's, and the tap reaches the game all the same") {
+  Game game;
+  game.real.set(kW);
+  game.read();
+  CHECK(game.w_reads == 1);
+  REQUIRE(game.capture.request(kMod, Kind::panel, want_all, kReady, game.now).answer == Answer::granted);
+  game.capture.rendered(game.now);
+  game.read();
+  CHECK(game.w_reads == 1);
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  for (int i = 0; i < 8; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 1);
+  // The choice needs nothing more: nothing of the player's reaches the game while the holder has all three.
+  REQUIRE(game.ask(Tap::choose, kE) == TapAnswer::taken);
+  for (int i = 0; i < 8; ++i) {
+    game.read();
+  }
+  CHECK(game.chosen == 1);
+  CHECK(game.w_reads == 1);
+  // A holder that gave the mouse to the game holds back too little for a choice.
+  game.capture.set_wants(kMod, want_keyboard | want_pad, game.now);
+  CHECK(game.ask(Tap::choose, kE) == TapAnswer::not_held_back);
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::taken);
+}
+
+TEST_CASE("Another's holder: refused, and one granted meanwhile stops it") {
+  Game game;
+  REQUIRE(game.capture.request(kOther, Kind::panel, want_all, kReady, game.now).answer == Answer::granted);
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::input_held);
+  game.capture.release(kOther, game.now);
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  game.read();
+  CHECK(game.was_down);
+  REQUIRE(game.capture.request(0, Kind::menu, want_all, kReady, game.now).answer == Answer::granted);
+  game.capture.rendered(game.now);
+  game.read();
+  CHECK(game.last.end == TapEnd::stopped);
+  CHECK_FALSE(game.was_down);
+}
+
+TEST_CASE("The choice: only while the player's input is held back, whose keys then never answer") {
+  Game game;
+  game.read();
+  CHECK(game.ask(Tap::choose, kE) == TapAnswer::not_held_back);
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  CHECK(game.capture.hold_back(kMod, game.now));  // it stands already
+  CHECK_FALSE(game.capture.hold_back(kOther, game.now));
+  CHECK_FALSE(ListTaps::covered(game.capture, kOther));
+  // The player goes down a line and presses E in that very moment: neither reaches the game.
+  game.real.set(kDown);
+  game.real.set(kE);
+  for (int i = 0; i < 3; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 0);
+  CHECK(game.chosen == -1);
+  REQUIRE(game.ask(Tap::choose, kE) == TapAnswer::taken);
+  for (int i = 0; i < 6; ++i) {
+    game.read();
+  }
+  CHECK(game.last.end == TapEnd::given);
+  CHECK(game.chosen == 0);
+  CHECK(game.line == 0);
+  CHECK_FALSE(game.capture.held_back_for(kMod));  // over with the tap
+  // What they still hold answers nothing that comes next, until pressed anew.
+  game.chosen = -1;
+  for (int i = 0; i < 60; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 0);
+  CHECK(game.chosen == -1);
+  game.real = KeyBits{};
+  game.read();
+  game.real.set(kE);
+  game.read();
+  CHECK(game.chosen == 0);
+}
+
+TEST_CASE("Held back and nothing chosen: 150 ms, then the player's again, and not at once once more") {
+  Game game;
+  game.read();
+  game.button = 0x80;
+  game.pad = 0x1000;
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  game.read();
+  CHECK_FALSE(game.player());
+  const std::int64_t from = game.now;
+  while (game.capture.held_back_for(kMod)) {
+    game.read();
+    REQUIRE(game.now - from <= kHoldBackMs + 16);
+  }
+  game.read();
+  CHECK_FALSE(game.player());  // held since before it ended: hidden until released
+  CHECK_FALSE(game.capture.hold_back(kMod, game.now));
+  game.button = 0;
+  game.pad = 0;
+  game.read();
+  game.button = 0x80;
+  game.read();
+  CHECK(game.player());
+  game.button = 0;
+  game.read(kHoldBackRestMs);
+  CHECK(game.capture.hold_back(kOther, game.now));
+}
+
+TEST_CASE("The choice stops when the holding back does") {
+  Game game;
+  game.read();
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  REQUIRE(game.ask(Tap::choose, kE) == TapAnswer::taken);
+  game.capture.end_hold_back(kMod, game.now);  // danger, say
+  game.read();
+  CHECK(game.last.end == TapEnd::stopped);
+  CHECK(game.chosen == -1);
+}
+
+TEST_CASE("Stopped by the host: danger, the focus lost, or the mod gone") {
+  Game game;
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  EndedTap ended;
+  CHECK_FALSE(game.taps.stop(kOther, game.now, ended));
+  REQUIRE(game.taps.stop(kMod, game.now, ended));
+  CHECK(ended.end == TapEnd::stopped);
+  CHECK_FALSE(game.taps.stop(0, game.now, ended));
+  game.read();
+  CHECK(game.line == 0);
+}
+
+TEST_CASE("Too many in a row are refused, and taken again later") {
+  Game game;
+  std::uint32_t taken = 0;
+  bool full = false;
+  for (int i = 0; i < 2000 && !full; ++i) {
+    game.read();
+    const TapAnswer answer = game.ask(Tap::down, kDown);
+    taken += answer == TapAnswer::taken ? 1 : 0;
+    full = answer == TapAnswer::too_many;
+  }
+  CHECK(full);
+  CHECK(taken == kTapsMost);
+  game.now += kTapsWindowMs;
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::taken);
+}
+
+TEST_CASE("The keys a tap may be") {
+  for (const Key key : {Key{0xC8}, kDown, kE, Key{0x1C}, Key{0x9C}, Key{0x39}, Key{0x02}, Key{0x4B}, Key{0x29}}) {
+    CAPTURE(static_cast<int>(key));
+    CHECK(tap_key(key));
+  }
+  for (const Key key : {kNoKey, kEscape, Key{0x1D}, Key{0x9D}, Key{0x2A}, Key{0x36}, Key{0x38}, Key{0xB8}, Key{0x3B},
+                        kF5, Key{0x44}, Key{0x57}, Key{0x58}, Key{0xB7}, Key{0xDB}, Key{0xDC}, Key{0xDD}, Key{0xDE}}) {
+    CAPTURE(static_cast<int>(key));
+    CHECK_FALSE(tap_key(key));
+  }
+}
+
+TEST_CASE("The keys whose place is the same on every layout: an arrow is no key of the numpad") {
+  CHECK(fixed_key_of_virtual(0x28) == 0xD0);  // VK_DOWN, DIK_DOWN
+  CHECK(fixed_key_of_virtual(0x26) == 0xC8);
+  CHECK(fixed_key_of_virtual(0x62) == 0x50);  // VK_NUMPAD2
+  CHECK(fixed_key_of_virtual(0x45) == kNoKey);  // E: the layout's to say
+  CHECK(fixed_key_of_virtual(0) == kNoKey);
+  CHECK(virtual_of_fixed_key(kNoKey) == 0);
+  int fixed = 0;
+  for (std::uint32_t vk = 1; vk < 0xFF; ++vk) {
+    if (const Key key = fixed_key_of_virtual(vk); key != kNoKey) {
+      ++fixed;
+      CHECK(virtual_of_fixed_key(key) == vk);
+      CAPTURE(vk);
+      CHECK((!tap_key(key) || !key_name(key).empty()));  // the right Windows key alone has no name: it is no one's
+    }
+  }
+  CHECK(fixed == 33);
+}
+
+TEST_CASE("An ended tap keeps what it was in one word") {
+  Game game;
+  game.read();
+  for (std::uint16_t owner : {std::uint16_t{1}, std::uint16_t{32}}) {
+    REQUIRE(game.ask(Tap::down, kDown, owner) == TapAnswer::taken);
+    for (int i = 0; i < 8; ++i) {
+      game.read();
+    }
+    EndedTap told;
+    REQUIRE(game.taps.take(owner, told));
+    CHECK(told.owner == owner);
+    CHECK(told.tap == Tap::down);
+    CHECK(told.end == TapEnd::given);
+    CHECK(told.serial == game.last.serial);
+    CHECK(told.reads == game.last.reads);
+    CHECK(told.ms == game.last.ms);
+  }
+  CHECK(game.ask(Tap::down, kDown, 0) != TapAnswer::taken);
+  CHECK(game.ask(Tap::down, kDown, 33) != TapAnswer::taken);
+}
+
+TEST_CASE("Two readers, a mod that asks and a host that stops: every tap ends once, and nothing stays down") {
+  Capture capture;
+  ListTaps taps;
+  std::atomic<std::int64_t> clock{kStart};
+  std::atomic<bool> done{false};
+  std::atomic<std::uint32_t> ended{0};
+  std::atomic<std::uint32_t> taken{0};
+  std::vector<std::thread> threads;
+  for (int reader = 0; reader < 2; ++reader) {
+    threads.emplace_back([&] {
+      while (!done.load()) {
+        std::uint8_t state[256] = {};
+        EndedTap over;
+        ended += taps.filter(state, capture, false, clock.fetch_add(3), over) ? 1 : 0;
+      }
+    });
+  }
+  threads.emplace_back([&] {
+    std::uint32_t serial = 0;
+    while (taken.load() < 400) {
+      const std::int64_t now = clock.fetch_add(1);
+      taken += taps.ask(kMod, Tap::down, kDown, capture, false, now, serial) == TapAnswer::taken ? 1 : 0;
+      EndedTap over;
+      if (taken.load() % 7 == 3) {
+        ended += taps.stop(0, clock.load(), over) ? 1 : 0;
+      }
+      ended += taps.tick(clock.load(), over) ? 1 : 0;
+    }
+    done = true;
+  });
+  for (std::thread& thread : threads) {
+    thread.join();
+  }
+  EndedTap over;
+  ended += taps.stop(0, clock.load(), over) ? 1 : 0;
+  CHECK(ended.load() == taken.load());
+  std::uint8_t state[256] = {};
+  taps.filter(state, capture, false, clock.load() + 1, over);
+  CHECK(state[kDown] == 0);
+}

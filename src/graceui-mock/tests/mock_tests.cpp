@@ -1643,6 +1643,76 @@ TEST_CASE("a list's sheet of pictures is counted, and refused when it is none (A
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_list_pictures));
 }
 
+TEST_CASE("taps for the game's own list: off until allowed, one at a time, and the choice held back (ABI 1.29, D530)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const GraceUiConsumer other = connect("b-mod").answer.consumer;
+  const auto tap = [&](std::uint32_t action, std::uint32_t key, GraceUiConsumer who) {
+    GraceUiListTap asked{};
+    asked.size = sizeof asked;
+    asked.action = action;
+    asked.key = key;
+    GraceUiTapAnswer answer{};
+    answer.size = sizeof answer;
+    const GraceUiStatus status = api->tap_list(who, &asked, &answer);
+    return std::pair(status, answer);
+  };
+  constexpr std::uint32_t kDown = 0x28;  // VK_DOWN
+  CHECK(tap(GRACEUI_TAP_DOWN, kDown, me).second.answer == GRACEUI_TAP_NOT_ALLOWED);
+  graceui_mock_allow_taps(me, 1);
+  for (const std::uint32_t key : {0u, 0x1Bu, 0x10u, 0x11u, 0x5Bu, 0x74u, 0xFFu}) {
+    CAPTURE(key);
+    CHECK(tap(GRACEUI_TAP_DOWN, key, me).first == GRACEUI_REFUSED);
+  }
+  CHECK(tap(4, kDown, me).first == GRACEUI_REFUSED);
+  graceui_mock_player_holds_a_key(1);
+  CHECK(tap(GRACEUI_TAP_DOWN, kDown, me).second.answer == GRACEUI_TAP_PLAYER);
+  graceui_mock_player_holds_a_key(0);
+  const auto [status, taken] = tap(GRACEUI_TAP_DOWN, kDown, me);
+  REQUIRE(status == GRACEUI_OK);
+  REQUIRE(taken.answer == GRACEUI_TAP_TAKEN);
+  CHECK(taken.ticket != 0);
+  CHECK(tap(GRACEUI_TAP_DOWN, kDown, me).second.answer == GRACEUI_TAP_UNDER_WAY);
+  std::uint32_t action = 0;
+  std::uint32_t key = 0;
+  GraceUiConsumer whose = 0;
+  CHECK(graceui_mock_tap(&action, &key, &whose) == taken.ticket);
+  CHECK(action == GRACEUI_TAP_DOWN);
+  CHECK(key == kDown);
+  CHECK(whose == me);
+  REQUIRE(graceui_mock_end_tap(taken.ticket, GRACEUI_TAP_END_GIVEN) == 1);
+  CHECK(graceui_mock_end_tap(taken.ticket, GRACEUI_TAP_END_GIVEN) == 0);
+  CHECK(poll(other).event.kind == GRACEUI_EVENT_NONE);
+  const Polled ended = poll(me);
+  CHECK(ended.event.kind == GRACEUI_EVENT_TAP);
+  CHECK(ended.event.ticket == taken.ticket);
+  CHECK(ended.event.tap_end == GRACEUI_TAP_END_GIVEN);
+
+  // The choice, held back first; it ends the holding back.
+  graceui_mock_player_holds_a_key(1);
+  CHECK(tap(GRACEUI_TAP_CHOOSE, 0x45, me).second.answer == GRACEUI_TAP_NOT_HELD_BACK);
+  GraceUiTapAnswer held{};
+  held.size = sizeof held;
+  REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_TAP_TAKEN);
+  CHECK(graceui_mock_held_back() == me);
+  graceui_mock_allow_taps(other, 1);
+  REQUIRE(api->hold_back_player(other, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_TAP_UNDER_WAY);
+  const auto choice = tap(GRACEUI_TAP_CHOOSE, 0x45, me).second;
+  REQUIRE(choice.answer == GRACEUI_TAP_TAKEN);
+  REQUIRE(graceui_mock_end_tap(choice.ticket, GRACEUI_TAP_END_STOPPED) == 1);
+  CHECK(graceui_mock_held_back() == 0);
+  CHECK(poll(me).event.tap_end == GRACEUI_TAP_END_STOPPED);
+
+  // An older GraceUI has neither slot.
+  graceui_mock_reset();
+  graceui_mock_set_minor(28);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), tap_list));
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), hold_back_player));
+}
+
 TEST_CASE("a hotkey's release comes to a mod of ABI 1.27, after its press (D521)") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

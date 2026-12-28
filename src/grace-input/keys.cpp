@@ -47,6 +47,44 @@ constexpr std::array<Named, 3> kMore = {{{0xD3, "Delete"}, {0xDB, "MetaLeft"}, {
 
 }  // namespace
 
+namespace {
+
+struct Fixed {
+  std::uint8_t vk;
+  Key key;
+};
+constexpr Fixed kFixed[] = {
+    {0x21, 0xC9}, {0x22, 0xD1}, {0x23, 0xCF}, {0x24, 0xC7},                // Page Up, Page Down, End, Home
+    {0x25, 0xCB}, {0x26, 0xC8}, {0x27, 0xCD}, {0x28, 0xD0},                // Left, Up, Right, Down
+    {0x2C, 0xB7}, {0x2D, 0xD2}, {0x2E, 0xD3},                              // Print Screen, Insert, Delete
+    {0x5B, 0xDB}, {0x5C, 0xDC}, {0x5D, 0xDD},                              // the Windows keys, and the menu key
+    {0x60, 0x52}, {0x61, 0x4F}, {0x62, 0x50}, {0x63, 0x51}, {0x64, 0x4B},  // the numpad's 0 to 4
+    {0x65, 0x4C}, {0x66, 0x4D}, {0x67, 0x47}, {0x68, 0x48}, {0x69, 0x49},  // ... 5 to 9
+    {0x6A, 0x37}, {0x6B, 0x4E}, {0x6D, 0x4A}, {0x6E, 0x53}, {0x6F, 0xB5},  // ... multiply, add, subtract, decimal, divide
+    {0x13, 0xC5}, {0x90, 0x45},                                            // Pause and Num Lock (key_from_message)
+    {0xA3, 0x9D}, {0xA5, 0xB8},                                            // the right Ctrl and Alt
+};
+
+}  // namespace
+
+Key fixed_key_of_virtual(std::uint32_t vk) noexcept {
+  for (const Fixed& fixed : kFixed) {
+    if (fixed.vk == vk) {
+      return fixed.key;
+    }
+  }
+  return kNoKey;
+}
+
+std::uint32_t virtual_of_fixed_key(Key key) noexcept {
+  for (const Fixed& fixed : kFixed) {
+    if (fixed.key == key) {
+      return fixed.vk;
+    }
+  }
+  return 0;
+}
+
 std::string_view key_name(Key key) noexcept {
   for (const Named& named : kNames) {
     if (named.key == key) {

@@ -624,7 +624,8 @@ the first is still running ("slow-first"), a second copy with a long name ("long
 device ("device-change"); a mod of EldenNet's kind beside a second copy, each way round ("copy-beside-mod", "copy-beside-mod-reversed",
 D240); the menu by pad alone ("menu-pad", D242); a panel in the world with the camera
 turning round it, a list GraceUI draws there answered by keys, mouse and pad, and a key held to look ("standing", D519 to
-D521); a merchant's goods there as a grid of pictures ("wares", D524); and GraceUI's folder against its `graceui.toml`, from copies of the
+D521); a merchant's goods there as a grid of pictures ("wares", D524); a list of the game's own that reads
+DirectInput, answered by taps ("answers", D530); and GraceUI's folder against its `graceui.toml`, from copies of the
 build's GraceUI folder in `bin\`, whole and then half-copied, a font changed and `NOTICE.txt` gone ("whole-folder",
 "half-copied", D335). Each scenario whose first `GraceUI_RequestApi`
 matters has a process of its own: the anti-cheat check and the mutex are the first request's (D133, D135). A test build

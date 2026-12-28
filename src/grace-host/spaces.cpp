@@ -41,6 +41,7 @@
 #include "session.h"
 #include "state.h"
 #include "steam.h"
+#include "taps.h"
 #include "wake.h"
 
 namespace grace::host::spaces {
@@ -65,6 +66,7 @@ constinit bool g_port_said = false;               // GraceUI's thread
 constinit std::int64_t g_port_asked = 0;          // the setting's port when it was last tried; GraceUI's thread
 constinit std::uint64_t g_kept_revision = 1;  // the own space's revision last written to user\settings.json (GraceUI's thread)
 constinit std::uint64_t g_kept_quiet = 1;     // the quiet mods' revision last written there (D181)
+constinit std::uint64_t g_kept_taps = 1;      // the mods that may answer the game's lists, likewise (D530)
 constinit std::uint64_t g_kept_pictures = 1;  // the mods with pictures off: the revision last written there (D369),
                                               // from the switch's first, so that no file is written unasked
 constinit std::uint64_t g_kept_bindings = 0;  // the kept hotkey bindings' revision last written there (D208)
@@ -100,6 +102,7 @@ struct KnownFile {
   protocol::Json values = protocol::Json::object();
   std::vector<std::string> quiet;
   std::vector<std::string> pictures;
+  std::vector<std::string> taps;
 };
 constinit KnownFile* g_file = nullptr;  // GraceUI's thread; never destroyed
 constinit bool g_no_game_yet = false;  // no game has run with this folder: its first still asks about a Deck (G6)
@@ -403,6 +406,7 @@ void know_file(std::string text, protocol::Json file) {
   g_file->values = file.contains("values") && file["values"].is_object() ? file["values"] : protocol::Json::object();
   g_file->quiet = ids_in(file, "quiet_mods");
   g_file->pictures = ids_in(file, "pictures_off");
+  g_file->taps = ids_in(file, "taps_allowed");
   g_file->file = std::move(file);
   g_file->text = std::move(text);
 }
@@ -511,6 +515,9 @@ Read take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& pat
   for (const auto& [id, on] : grace::spaces::id_changes(base.pictures, capture::off_ids(), ids_in(file, "pictures_off"))) {
     taken += capture::set_off(id, on) ? 1 : 0;
   }
+  for (const auto& [id, on] : grace::spaces::id_changes(base.taps, taps::allowed_ids(), ids_in(file, "taps_allowed"))) {
+    taken += taps::set_allowed(id, on) ? 1 : 0;
+  }
   know_file(std::move(text), std::move(file));
   if (taken != 0) {
     log_line("GraceUI's settings: %u taken from what another GraceUI wrote meanwhile", static_cast<unsigned>(taken));
@@ -530,6 +537,9 @@ protocol::Json own_file(const grace::spaces::OwnSpace& own) {
   }
   if (const std::vector<std::string> off = capture::off_ids(); !off.empty()) {
     file["pictures_off"] = off;  // the mods whose pictures the player turned off (D369)
+  }
+  if (const std::vector<std::string> on = taps::allowed_ids(); !on.empty()) {
+    file["taps_allowed"] = on;  // the mods the player allowed to answer the game's own lists (D530)
   }
   // The player's hotkey bindings (D208): ids and key names only. The game's alone to change, so without one they are what
   // the file last held, whoever wrote it (D413).
@@ -598,6 +608,11 @@ void restore_saved(grace::spaces::OwnSpace& own) {
     log_line("GraceUI's settings: %u mods' pictures kept off", static_cast<unsigned>(taken));
   }
   g_kept_pictures = capture::off_revision();
+  // The mods the player allowed to answer the game's own lists (D530).
+  if (const std::size_t taken = taps::restore_allowed(ids_in(file, "taps_allowed")); taken != 0) {
+    log_line("GraceUI's settings: %u mods may answer the game's lists", static_cast<unsigned>(taken));
+  }
+  g_kept_taps = taps::allowed_revision();
   // The player's hotkey bindings (D208): ids, key names and chords only, each checked as the Hotkeys page would.
   if (const auto found = file.find("hotkey_bindings"); found != file.end() && found->is_array()) {
     std::size_t taken = 0;
@@ -743,7 +758,7 @@ std::string uses_words(std::string_view caps) {
       {GRACEUI_CAP_WORLD_STATE, "world state"},    {GRACEUI_CAP_DISPLAY, "the display"},
       {GRACEUI_CAP_PAD_CHORDS, "pad chords"},      {GRACEUI_CAP_HOTKEY_BINDINGS, "hotkey bindings"},
       {GRACEUI_CAP_WAKE, "a wait handle"},         {GRACEUI_CAP_HOTKEY_BY, "what pressed a hotkey"},
-      {GRACEUI_CAP_PLAIN_TEXT, "Plain text"},
+      {GRACEUI_CAP_PLAIN_TEXT, "Plain text"},      {GRACEUI_CAP_LIST_TAPS, "the game's lists"},
   };
   std::string out;
   for (const auto& [cap, word] : kWords) {
@@ -821,6 +836,24 @@ protocol::Json pictures_body() {
             {{"id", "pictures"},
              {"label", "Pictures"},
              {"switch", {{"command", "mods.pictures"}, {"key", "id"}, {"on", "On"}, {"off", "Off"}}}}}},
+          {"rows", std::move(rows)}};
+}
+
+// The Mods page's Answers (D530): each connected mod that would answer the game's own lists for the player, with its
+// switch, off until the player turns it on.
+protocol::Json taps_body() {
+  protocol::Json rows = protocol::Json::array();
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; session::consumers().info(i, info); ++i) {
+    if (taps::listed(info.owner, info.id, info.caps)) {
+      rows.push_back({{"id", info.id}, {"mod", info.name}, {"taps", taps::allowed(info.id) ? "Allowed" : "Off"}});
+    }
+  }
+  return {{"columns",
+           {{{"id", "mod"}, {"label", "Mod"}},
+            {{"id", "taps"},
+             {"label", "Answers the game's lists"},
+             {"switch", {{"command", "mods.taps"}, {"key", "id"}, {"on", "Allowed"}, {"off", "Off"}}}}}},
           {"rows", std::move(rows)}};
 }
 
@@ -1153,6 +1186,7 @@ void refresh_topics(grace::spaces::OwnSpace& own) {
   for (const auto& [topic, body] : {std::pair<const char*, protocol::Json>{"graceui.mods", mods_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.notices", notices_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.pictures", pictures_body()},
+                                    std::pair<const char*, protocol::Json>{"graceui.taps", taps_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.hotkeys", hotkeys_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.about", about_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.compatibility",
@@ -1200,6 +1234,47 @@ grace::pages::Outcome mods_pictures(const protocol::Cmd& command) {
     return out;
   }
   log_line("%s's pictures are %s", info.id, off ? "off: its captures are refused and its pictures not shown" : "on");
+  if (grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire); own != nullptr) {
+    refresh_topics(*own);
+  }
+  keep_own_settings();
+  out.ok = true;
+  return out;
+}
+
+// mods.taps, from either view on this PC (D530): {"id": a connected mod's id, "on": whether it may answer the game's own
+// lists for the player}. Off, its asks are answered GRACEUI_TAP_NOT_ALLOWED, and a tap of its under way ends.
+grace::pages::Outcome mods_taps(const protocol::Cmd& command) {
+  grace::pages::Outcome out;
+  const protocol::Json& args = command.args;
+  if (!args.is_object() || !args.contains("id") || !args["id"].is_string() || !args.contains("on") ||
+      !args["on"].is_boolean()) {
+    out.error = protocol::ErrorCode::bad_message;
+    return out;
+  }
+  const std::string& id = args["id"].get_ref<const std::string&>();
+  bool connected = false;
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; !connected && session::consumers().info(i, info); ++i) {
+    connected = id == info.id;
+  }
+  if (!connected) {
+    out.error = protocol::ErrorCode::invalid_value;
+    out.detail = "That mod is not connected now.";
+    return out;
+  }
+  const bool on = args["on"].get<bool>();
+  if (!taps::set_allowed(id, on)) {
+    out.error = protocol::ErrorCode::invalid_value;
+    out.detail = "Too many mods are allowed already.";
+    return out;
+  }
+  if (on) {
+    session::own_notice_withdraw(session::kOwnKeyTaps);  // what it asked for is done
+  } else {
+    taps::stop();
+  }
+  log_line("%s %s answer the game's lists for the player", info.id, on ? "may" : "may not");
   if (grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire); own != nullptr) {
     refresh_topics(*own);
   }
@@ -1440,6 +1515,7 @@ grace::pages::Outcome own_command(const protocol::Cmd& command) {
       : command.name == "dashboard.forget_device" ? forget_device(command)
       : command.name == "desktop.reset_places"    ? reset_places()
       : command.name == "mods.pictures"           ? mods_pictures(command)
+      : command.name == "mods.taps"               ? mods_taps(command)
       : command.name == "dashboard.pair"
           // The menu answers it in game; a browser never shows a code (D66).
           ? refusal(protocol::ErrorCode::not_now,
@@ -1574,7 +1650,8 @@ void keep(bool now) noexcept {
   if (own == nullptr || (again ? !now && steady_ms() < g_keep_next_ms
                                : own->revision() == g_kept_revision && session::quiet().ids_revision() == g_kept_quiet &&
                                      input::kept_bindings().revision() == g_kept_bindings &&
-                                     capture::off_revision() == g_kept_pictures)) {
+                                     capture::off_revision() == g_kept_pictures &&
+                                     taps::allowed_revision() == g_kept_taps)) {
     return;
   }
   try {
@@ -1589,6 +1666,7 @@ void keep(bool now) noexcept {
     g_kept_revision = own->revision();
     g_kept_quiet = session::quiet().ids_revision();
     g_kept_pictures = capture::off_revision();
+    g_kept_taps = taps::allowed_revision();
     g_kept_bindings = input::kept_bindings().revision();
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -1793,6 +1871,7 @@ void serve() noexcept {
           g_kept_revision = own_space->revision();
           g_kept_quiet = session::quiet().ids_revision();
           g_kept_pictures = capture::off_revision();
+          g_kept_taps = taps::allowed_revision();
           g_kept_bindings = input::kept_bindings().revision();
         }
       }

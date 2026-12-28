@@ -9,7 +9,8 @@ add_library(grace_input STATIC
   hotkeys.cpp
   kept_bindings.cpp
   keys.cpp
-  messages.cpp)
+  messages.cpp
+  taps.cpp)
 target_include_directories(grace_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 gu_own_code(grace_input)
 gu_dll_module(grace_input)
@@ -26,7 +27,8 @@ if(GRACEUI_UNIT_TESTS)
     tests/hotkeys_tests.cpp
     tests/messages_tests.cpp
     tests/mouse_words_tests.cpp
-    tests/queue_tests.cpp)
+    tests/queue_tests.cpp
+    tests/taps_tests.cpp)
   target_link_libraries(grace_input_tests PRIVATE grace_input gu_doctest)
   if(NOT WIN32)
     find_package(Threads REQUIRED)

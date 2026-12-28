@@ -38,6 +38,7 @@
 #include "standing.h"
 #include "state.h"
 #include "steam.h"
+#include "taps.h"
 #include "wake.h"
 
 namespace grace::host::abi1 {
@@ -1230,9 +1231,10 @@ grace::input::Key key_of_virtual(std::uint32_t vk) noexcept {
     case 0: return grace::input::kNoKey;
     case VK_LBUTTON: case VK_RBUTTON: case VK_MBUTTON: case VK_XBUTTON1: case VK_XBUTTON2: case VK_CANCEL:
       return grace::input::kNoKey;
-    case VK_PAUSE: return 0xC5;    // DIK_PAUSE, as key_from_message names it
-    case VK_NUMLOCK: return 0x45;  // DIK_NUMLOCK
     default: break;
+  }
+  if (const grace::input::Key fixed = grace::input::fixed_key_of_virtual(vk); fixed != grace::input::kNoKey) {
+    return fixed;  // an arrow, not the numpad's key that shares its scan code (D530)
   }
   if (vk > 0xFE) {
     return grace::input::kNoKey;
@@ -1247,11 +1249,11 @@ grace::input::Key key_of_virtual(std::uint32_t vk) noexcept {
 
 // The other way, for describe_hotkey (D210): a DirectInput code's virtual key, or 0.
 std::uint32_t virtual_of_key(grace::input::Key key) noexcept {
-  switch (key) {
-    case grace::input::kNoKey: return 0;
-    case 0xC5: return VK_PAUSE;
-    case 0x45: return VK_NUMLOCK;
-    default: break;
+  if (key == grace::input::kNoKey) {
+    return 0;
+  }
+  if (const std::uint32_t fixed = grace::input::virtual_of_fixed_key(key); fixed != 0) {
+    return fixed;
   }
   const UINT scan = (key & 0x80u) != 0 ? (0xE000u | (key & 0x7Fu)) : key;
   return MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
@@ -1408,6 +1410,52 @@ GraceUiStatus register_hotkey(GraceUiConsumer consumer, std::uint32_t key, std::
   return added == grace::input::Added::unbound ? GRACEUI_UNBOUND : GRACEUI_OK;  // D164: the mod learns which
 }
 
+namespace {
+
+// A mod's number for a slot of ABI 1.29's taps, or 0 with the status.
+std::uint32_t admitted_to_tap(GraceUiConsumer consumer, const char* slot, GraceUiStatus& status) noexcept {
+  const std::uint32_t owner = admitted_in_game(consumer, status);
+  grace::abi::ConsumerInfo info;
+  if (owner != 0 && (!session::consumers().info_of(owner, info) || info.abi_minor < 29)) {
+    refused(slot, "a mod built before ABI 1.29");
+    status = GRACEUI_REFUSED;
+    return 0;
+  }
+  return owner;
+}
+
+}  // namespace
+
+GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key,
+                       GraceUiTapAnswer& out) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted_to_tap(consumer, "tap_list", status);
+  if (owner == 0) {
+    return status;
+  }
+  const grace::input::Key place = key_of_virtual(key);
+  if (action < GRACEUI_TAP_UP || action > GRACEUI_TAP_CHOOSE || !grace::input::tap_key(place) ||
+      place == input::menu_key()) {
+    refused("tap_list", "an action that is not up, down or choose, or a key it may not be");
+    return GRACEUI_REFUSED;
+  }
+  std::uint32_t serial = 0;
+  out.answer = static_cast<std::uint32_t>(taps::ask(owner, static_cast<grace::input::Tap>(action), place, serial));
+  out.ticket = out.answer == GRACEUI_TAP_TAKEN ? serial : 0u;
+  return GRACEUI_OK;
+}
+
+GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer& out) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted_to_tap(consumer, "hold_back_player", status);
+  if (owner == 0) {
+    return status;
+  }
+  out.answer = static_cast<std::uint32_t>(taps::hold_back(owner));
+  out.ticket = 0;
+  return GRACEUI_OK;
+}
+
 void display_at_connect(GraceUiConnectAnswer& out) noexcept {
   const display::Snapshot now = display::read();
   out.ui_scale = now.ui_scale;
@@ -1483,6 +1531,15 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
     out.picture_width = picture.width;
     out.picture_height = picture.height;
     return GRACEUI_OK;
+  }
+  // How its newest tap for the game's list ended (ABI 1.29, D530): to a mod built for it, whose event holds the word.
+  if (grace::abi::ConsumerInfo info; lists && session::consumers().info_of(owner, info) && info.abi_minor >= 29) {
+    if (grace::input::EndedTap tap; taps::take(owner, tap)) {
+      out.kind = GRACEUI_EVENT_TAP;
+      out.ticket = tap.serial;
+      out.tap_end = static_cast<std::uint32_t>(tap.end);
+      return GRACEUI_OK;
+    }
   }
   // The player changed one of its hotkeys (D210): to a mod built for ABI 1.4 or later, which knows the kind.
   if (grace::abi::ConsumerInfo info; session::consumers().info_of(owner, info) && info.abi_minor >= 4) {
@@ -1675,6 +1732,7 @@ GraceUiStatus answer_tile(GraceUiConsumer consumer, std::uint64_t reply, std::ui
 }
 
 void forget(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
+  taps::drop(owner);
   // Its on_present callbacks first (D259): once this returns none of them is running or will be called again, so the
   // mod may unload; the wait is for the frame being drawn, if one is, and never the present thread's. Suspended, even
   // in that frame, it stays so by its id for the session, though GraceUI's own thread has not named it yet.

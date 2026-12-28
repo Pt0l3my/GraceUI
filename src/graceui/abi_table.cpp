@@ -1222,6 +1222,51 @@ GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSh
   }
 }
 
+GraceUiStatus tap_list(GraceUiConsumer consumer, const GraceUiListTap* tap, GraceUiTapAnswer* answer) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("tap_list");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    GraceUiListTap in{};
+    std::uint32_t answer_size = 0;
+    if (!read_in(tap, sizeof(GraceUiListTap), in) || !can_write(answer, sizeof(GraceUiTapAnswer), answer_size)) {
+      return refused_argument(consumer, "tap_list", "a tap or an answer that is null or below its first size");
+    }
+    GraceUiTapAnswer out{};
+    const GraceUiStatus status = grace::host::abi1::tap_list(consumer, in.action, in.key, out);
+    if (status == GRACEUI_OK) {
+      write_out(answer, answer_size, out);
+    }
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("tap_list");
+    return GRACEUI_FAULT;
+  }
+}
+
+GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer* answer) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("hold_back_player");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    std::uint32_t answer_size = 0;
+    if (!can_write(answer, sizeof(GraceUiTapAnswer), answer_size)) {
+      return refused_argument(consumer, "hold_back_player", "an answer that is null or below its first size");
+    }
+    GraceUiTapAnswer out{};
+    const GraceUiStatus status = grace::host::abi1::hold_back_player(consumer, out);
+    if (status == GRACEUI_OK) {
+      write_out(answer, answer_size, out);
+    }
+    return status;
+  } catch (...) {
+    grace::host::abi1::fault("hold_back_player");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1270,6 +1315,8 @@ constinit const GraceUiApi1 kTable = {
     &set_panel_place,
     &set_panel_list,
     &set_list_pictures,
+    &tap_list,
+    &hold_back_player,
 };
 
 }  // namespace

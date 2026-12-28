@@ -155,6 +155,29 @@ class Api {
     copy.size = sizeof copy;
     return table_->set_list_pictures(consumer, &copy);
   }
+  // ABI 1.29 (D530): one tap of one key (a Windows virtual key) for the game's own list, answered at once in `answer`,
+  // and the player's input held back for the choice. GRACEUI_NOT_YET before it.
+  GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key,
+                         GraceUiTapAnswer& answer) const noexcept {
+    answer = GraceUiTapAnswer{};
+    answer.size = sizeof answer;
+    if (!GRACEUI_API1_COVERS(table_, tap_list) || !has_cap(GRACEUI_CAP_LIST_TAPS)) {
+      return GRACEUI_NOT_YET;
+    }
+    GraceUiListTap tap{};
+    tap.size = sizeof tap;
+    tap.action = action;
+    tap.key = key;
+    return table_->tap_list(consumer, &tap, &answer);
+  }
+  GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer& answer) const noexcept {
+    answer = GraceUiTapAnswer{};
+    answer.size = sizeof answer;
+    if (!GRACEUI_API1_COVERS(table_, hold_back_player) || !has_cap(GRACEUI_CAP_LIST_TAPS)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->hold_back_player(consumer, &answer);
+  }
   // ABI 1.16 (G46): a window in GraceUI's desktop, made closed, and opened with the keyboard and the pad, answered at
   // once as request_input is; GRACEUI_NOT_YET before it. hide_panel closes one, set_panel_bounds resizes it.
   GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc& window,
