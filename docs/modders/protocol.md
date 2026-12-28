@@ -126,7 +126,7 @@ sent it with the reason under it (§5.7). A refused command's control goes back 
 | `invalid_value` | Wrong type or out of bounds | The field's error state, with the bounds in words |
 | `locked` | A later-version, always-on or developer-only item | The row's badge |
 | `not_now` | Not allowed at this moment | The reason in words |
-| `busy` | The same action is already running | "Already running" |
+| `busy` | The same action is already running, or the space is at work on what it would change | "Busy just now: try again in a moment" |
 | `confirm_required` | A destructive command without `confirm` | The confirmation |
 | `conflict` | A save against a revision no longer the newest (1.7, D217) | "Changed elsewhere since you opened it.", with Reload |
 | `unauthorised` | No or stale session cookie or device cookie, or a stale ticket | The page loads itself again, where it was (0.2.150, D404); a device is asked to pair |

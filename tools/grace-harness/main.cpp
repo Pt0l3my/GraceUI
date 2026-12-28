@@ -12849,6 +12849,31 @@ void run_choose(const std::wstring& dll) {
         cancelled ? "yes" : "NO", shut ? "yes" : "NO", row_over != row_rest ? "yes" : "NO", args_of(second).c_str(),
         gone ? "yes" : "NO", marked && words_back ? "yes" : "NO");
 
+  // 3a. Left by Escape while its answer is still on its way, and refused then: the page says so where the action is
+  // (D528).
+  settle(1100);
+  move_to(kButton);
+  down(kButton);
+  up(kButton);
+  until_shows(game, grace, "Glass 1");
+  move_to("pick:g4");
+  down("pick:g4");
+  up("pick:g4");
+  settle(80);
+  move_to("pick-ok");
+  down("pick-ok");
+  up("pick-ok");
+  const SpaceEvent left = wait_kind(game, table, mod, GRACEUI_EVENT_COMMAND);
+  press(window, VK_ESCAPE, kScanEscape);
+  const bool away = until_shows(game, grace, "Glass 4", true);
+  answer(left, R"("error":"busy")");
+  const bool told = until_shows(game, grace, "Busy just now: try again in a moment.");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "choose-left-1920x1080.bmp");
+  check(args_of(left) == R"({"id":"harbour-mouth","value":"g4"})" && away && told, "choose: left by Escape before its answer",
+        "sent %s; the window gone: %s; refused after that, the page says that it is busy: %s", args_of(left).c_str(),
+        away ? "yes" : "NO", told ? "yes" : "NO");
+  settle(1100);
+
   // 4. The wheel over the list; and the menu closed with the window open, which is not there at the next open.
   move_to(kButton);
   down(kButton);

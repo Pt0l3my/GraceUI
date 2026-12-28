@@ -98,7 +98,7 @@ export function refusalWords(answer: Answer, setting?: Setting): string {
     case "not_now":
       return "Not possible right now.";
     case "busy":
-      return "Already running.";
+      return "Busy just now: try again in a moment.";
     case "confirm_required":
       return "This needs a confirmation first.";
     case "unauthorised":

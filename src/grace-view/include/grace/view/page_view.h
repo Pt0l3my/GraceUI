@@ -229,7 +229,8 @@ class PageView {
   bool take_place(protocol::Cmd& out);
   // The end of it, whoever ends it: what was moved is kept, or put back. The host keeps it when the menu closes.
   void end_placing(bool keep);
-  void capture_answered(bool ok, bool confirm_required, std::string_view words);
+  // False if no window waits for an answer, as after Escape: the words of a refusal go where the action is then (D528).
+  bool capture_answered(bool ok, bool confirm_required, std::string_view words);
   // A setting's value as the space last gave it, after a refusal: `value`, or its default if null (D171).
   void restore(std::string_view key, const protocol::Json& value);
   // The rail's other spaces (D79, D171): the host sets them whenever the spaces or the open one change.

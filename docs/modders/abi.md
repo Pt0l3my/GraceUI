@@ -165,7 +165,7 @@ Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 | `floor` | The oldest GraceUI it works with, `GRACEUI_VERSION_PACK`; 0 for any |
 | `id`, `id_length` | 3 to 32 of a-z, 0-9 and `-`, unique among the mods connected |
 | `name`, `name_length` | Its display name, which players see: 1 to 64 bytes of UTF-8 |
-| `caps`, `caps_length` | The GraceUI features it uses: cap names separated by spaces, at most 256 bytes, or empty |
+| `caps`, `caps_length` | The GraceUI features it uses: cap names separated by spaces, at most 256 bytes, or empty. Longer, and the whole connect is refused: with many features, leave out what GraceUI doesn't ask for. It asks for `world-panels`, `list-panels` and `list-pictures` alone, to bake the larger letters they need; the others only stand beside the mod in GraceUI's list of mods |
 
 | `GraceUiConnectAnswer` | Meaning |
 |---|---|
