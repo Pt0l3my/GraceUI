@@ -1476,8 +1476,7 @@ like this. i want the items with their picture shown."
 
 ## G56
 
-**May GraceUI answer the game's own list for the player?** · *Open since 2026-12-28; EldenNet's session puts it to the
-owner, with its own question on the same matter*
+**May GraceUI answer the game's own list for the player?** · *Open since 2026-12-28 · Decided by the owner 2026-12-28: (c), at once*
 
 **Question.** The owner wishes to deal with people by speaking alone. EldenNet can read the lines of the game's own
 list, which of them is lit and what was chosen (its O285). What is missing is the last step: that the game takes the
@@ -1510,3 +1509,15 @@ holding back on top, a release of its own.
 
 **Follows from.** The owner's words of 2026-12-27 ("everything could be done 100% AI interaction and actions"); D77,
 D102, D127, D204; EldenNet's K1392 and its plan `docs/ops/spikes/2026-12-28-a-key-for-the-player.md`.
+
+**Decision (2026-12-28).** (c), and at once rather than after a round of (b): for a mod that the player has allowed it,
+GraceUI gives the taps that light the line and the one that chooses it. The recommendation, the lit line alone first,
+was put to the owner and not taken: the game's questions are mostly yes or no, so the player's word is to be enough.
+That a wrong answer can't be undone in that save is accepted. The rules above stand, the switch for each mod among them,
+and so does what GraceUI cannot promise.
+
+**Not decided here.** Buying, selling, and the game's shop: a tap on a page of goods stays out, as before.
+
+**Owner's words.** On lighting the line first, the player pressing the key: "those are mostly yes or no answers, not
+much there to them. player just needs to say yes/no." On choosing for them later: "this is not a pony riding game, if
+they mess up they can start over."
