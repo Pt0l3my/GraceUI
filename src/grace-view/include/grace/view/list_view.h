@@ -136,6 +136,10 @@ class ListView {
   // Whether its panel holds the input: only then is there a focus to see, and the keys' words at its foot.
   void set_held(bool held) noexcept;
   bool held() const noexcept { return held_; }
+  // Whether the pointer alone is its, while the keys and the pad are another panel's (D549): what lies under the pointer
+  // is lit and can be clicked, and no key is named. It counts only while it holds no input.
+  void set_pointed(bool pointed) noexcept;
+  bool pointed() const noexcept { return pointed_ && !held_; }
 
   // Laid out `width` wide and `most` high at the most, both in the panel's pixels, `scale` the menu's; its own height
   // is height() then.
@@ -149,7 +153,7 @@ class ListView {
   ListAnswer pointer(const Pointer& p);
 
   // For the host and the tests.
-  std::string_view focused() const noexcept;
+  std::string_view focused() const noexcept;  // the row that is lit
   bool scrolls() const noexcept { return rows_high_ > area_.h + 0.5f; }
   float scroll() const noexcept { return scroll_; }
   std::optional<Rect> row_box(std::string_view id) const;  // as last laid out, where it can be seen
@@ -183,6 +187,12 @@ class ListView {
   std::size_t row_at(float x, float y) const noexcept;  // the row's index, or npos
   std::size_t tab_at(float x, float y) const noexcept;
   std::size_t looked() const noexcept;  // the row the player looks at, which the button is about; or npos
+  // The row drawn as the one in use: the focus while it holds the input; with the pointer alone the one under it, else
+  // the one last clicked, where a button presses it; or npos.
+  std::size_t lit() const noexcept;
+  bool has_button() const noexcept { return body_.choose && !body_.press.empty(); }
+  bool has_foot() const noexcept { return held_ || (pointed_ && has_button()); }
+  void forget_pointer() noexcept;
   // Whether the focus has only just gone to another row by itself: a second press, meant for the row that is gone, is
   // then none for this one (D546).
   bool settling() const noexcept { return !body_.press.empty() && now_ < settled_; }
@@ -195,6 +205,7 @@ class ListView {
   ListPictures pictures_;
   float seen_at_ = 1.0f;
   bool held_ = false;
+  bool pointed_ = false;
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;
   std::vector<Spot> spots_;      // of each row of a grid

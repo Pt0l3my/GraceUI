@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "grace/abi/panels.h"
+#include "grace/input/holder_mail.h"
 #include "graceui.h"
 
 namespace grace::host::lists {
@@ -45,6 +46,14 @@ std::uint32_t waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept
 // buffer too small, and it waits on. False if nothing waits.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, GraceUiStatus& status) noexcept;
 
+// ---- The pointer alone (D549): while another panel of the mod's holds input with the mouse, its list on `panel` takes
+// the pointer where it points at it; 0 for none. Until the mod says another, or the list is gone.
+void point_at(std::uint32_t owner, std::uint64_t panel) noexcept;
+// The window's thread: whether any mod named one; and a pointer's event of the holder's, in the back buffer's pixels.
+// True if it was the list's, and is none of the holder's. It never waits.
+bool any_pointed() noexcept;
+bool pointer_took(const grace::input::Mail& mail) noexcept;
+
 // ---- Any thread. A sheet was given: the lists are served from now, list or not.
 void wanted() noexcept;
 bool has_list(std::uint32_t index, std::uint64_t panel) noexcept;
@@ -58,7 +67,7 @@ std::uint32_t wait_ms() noexcept;
 #if defined(GRACEUI_TEST_EXPORTS)
 struct TestView {
   std::uint32_t list = 0;   // 1: the panel has a list, laid out
-  std::uint32_t held = 0;   // 1: it holds input
+  std::uint32_t held = 0;   // 1: it holds input; 2: the pointer alone is its (D549)
   float width = 0;
   float height = 0;
   float scroll = 0;

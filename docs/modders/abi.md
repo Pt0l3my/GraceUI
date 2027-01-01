@@ -157,6 +157,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `tap-talk` | `GRACEUI_TAP_TALK` (D542); named by a mod that would press it | 1.30 |
 | `list-apart` | A grid's row with `"apart"`, which begins a sort (D547) | 1.31 |
 | `face-sizes` | `GRACEUI_FACE_SMALLER`, `GRACEUI_FACE_SMALLER_OF` (D548) | 1.31 |
+| `pointer-list` | `set_pointer_list` (D549) | 1.31 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -382,6 +383,9 @@ holds the rules.
   for them all; null takes them away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a sheet past 2,048 pixels a side, cells of less
   than 16 or more than 512 pixels or larger than the sheet, rows too short or no pixels; `GRACEUI_FULL` while two other
   mods have one.
+- **`set_pointer_list(consumer, panel_id)`** (1.31, cap `pointer-list`, D549): the list the mouse reaches while another
+  panel of the mod's holds input ([The mouse, beside a chat box](world.md#the-mouse-beside-a-chat-box)); 0 for none.
+  `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's or without a list.
 
 ### The game's own list
 

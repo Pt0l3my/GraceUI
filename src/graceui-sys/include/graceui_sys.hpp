@@ -178,6 +178,14 @@ class Api {
     }
     return table_->hold_back_player(consumer, &answer);
   }
+  // ABI 1.31 (D549): the list the mouse reaches while another panel of the mod's holds input; 0 for none;
+  // GRACEUI_NOT_YET before it.
+  GraceUiStatus set_pointer_list(GraceUiConsumer consumer, std::uint64_t panel) const noexcept {
+    if (!GRACEUI_API1_COVERS(table_, set_pointer_list) || !has_cap(GRACEUI_CAP_POINTER_LIST)) {
+      return GRACEUI_NOT_YET;
+    }
+    return table_->set_pointer_list(consumer, panel);
+  }
   // ABI 1.16 (G46): a window in GraceUI's desktop, made closed, and opened with the keyboard and the pad, answered at
   // once as request_input is; GRACEUI_NOT_YET before it. hide_panel closes one, set_panel_bounds resizes it.
   GraceUiStatus create_window(GraceUiConsumer consumer, const GraceUiWindowDesc& window,

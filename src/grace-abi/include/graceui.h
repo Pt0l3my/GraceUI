@@ -244,6 +244,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_TAP_TALK "tap-talk" /* GRACEUI_TAP_TALK: since 0.2.201, ABI 1.30 (D542) */
 #define GRACEUI_CAP_LIST_APART "list-apart" /* a grid's row with "apart", which begins a sort: since 0.2.203, ABI 1.31
                                                (D547) */
+#define GRACEUI_CAP_POINTER_LIST "pointer-list" /* set_pointer_list: since 0.2.203, ABI 1.31 (D549) */
 #define GRACEUI_CAP_FACE_SIZES "face-sizes" /* GRACEUI_FACE_SMALLER and GRACEUI_FACE_SMALLER_OF: since 0.2.203, ABI 1.31
                                                (D548) */
 
@@ -648,7 +649,8 @@ typedef struct GraceUiPlace {
  * still come to it then, as GRACEUI_EVENT_HOTKEY, before the list's own keys, so that the key that opened it can close
  * it; if the holder took the keyboard, and never by a pad chord, for the pad is the list's. Nothing is done by
  * GraceUI itself: a row chosen, a tab turned or Back pressed is the mod's to answer, with another list, or by letting
- * go. While it holds no input the list is shown without a focus. */
+ * go. While it holds no input the list is shown without a focus; the mouse alone may still be its, beside a chat box that
+ * has the keys (set_pointer_list). */
 #define GRACEUI_LIST_BYTES_MAX 65536u
 
 /* The pictures of the mod's lists (set_list_pictures, ABI 1.28): equal cells in one picture, numbered from 0 at its top
@@ -1610,6 +1612,21 @@ typedef struct GraceUiApi1 {
    * the menu's key and the keyboard's hotkeys work as ever; a pad chord does nothing meanwhile. Not needed while the
    * mod's own holder has all three devices. Statuses and threads as tap_list's. */
   GraceUiStatus (*hold_back_player)(GraceUiConsumer consumer, GraceUiTapAnswer* answer);
+
+  /* ---- ABI 1.31 (GraceUI 0.2.203, D549). */
+
+  /* Names the one list of the mod's that the mouse reaches while the mod holds input on another of its panels: a chat box
+   * has the keyboard, and the list that stands beside somebody is clicked with the same pointer. `panel` is the mod's and
+   * has a list (set_panel_list), in the world or on the display; 0 takes it back. It may be said at any time, and stands
+   * until another is named, the panel is removed or the mod disconnects. It works while the mod's holder is a
+   * GRACEUI_HOLDER_PANEL on another panel and has the mouse: the row under the pointer is lit, a click on it comes as
+   * GRACEUI_EVENT_LIST with this panel's id, whether or not the holder asked for its events, and a click on a tab and the
+   * wheel work as in a list that holds input. The keys and the pad stay the holder's, and the list names none of them. Where the holder's
+   * panel covers the list, the pointer is the holder's. What the list takes (a press of the left button on it, its
+   * release, the wheel) is told to the holder by no event; the pointer's moves still are. GRACEUI_OK; _REFUSED (a panel
+   * that is not the mod's or has no list, or called from inside a callback); _INACTIVE. From any of the mod's threads; it
+   * never waits on the game. Since GraceUI 0.2.203 (GRACEUI_CAP_POINTER_LIST). */
+  GraceUiStatus (*set_pointer_list)(GraceUiConsumer consumer, uint64_t panel);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

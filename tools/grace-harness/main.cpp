@@ -18939,6 +18939,323 @@ void run_object(const std::wstring& dll) {
         raw_buttons, raw_after);
 }
 
+// ---- The mouse on a list while another panel of its mod's holds input (ABI 1.31, D549): a chat box at the foot of the
+// display has the keyboard, and the question the same mod asks stands beside the tinker with its answers.
+
+constexpr char kWhichWay[] = R"({"title":"Wandering tinker","text":"The bridge is out. Which way will you go?",
+  "tabs":[{"id":"talk","label":"Talk"},{"id":"wares","label":"Wares"}],"tab":"talk","rows":[
+  {"id":"mill","label":"Round by the mill"},{"id":"ferry","label":"I'll wait for the ferry"},
+  {"id":"back","label":"Back home","off":true,"why":"Not by night"}]})";
+
+void run_pointer_list(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const char* const caps = "panels input holder-events world-panels list-panels input-look pointer-list";
+  const Connected mine = connect(table, request_for("talker-mod", GRACEUI_VERSION_PACK(0, 2, 203), "Talker mod", caps));
+  const Connected other = connect(table, request_for("other-mod", GRACEUI_VERSION_PACK(0, 2, 203), "Other mod", caps));
+  HarnessMod mod{table, mine.answer.consumer, 0};
+  std::uint64_t stall = 0;
+  std::uint64_t box = 0;
+  const bool made = mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 60, 80, 200, 100, GRACEUI_PANEL_TAKES_INPUT,
+                              stall) == GRACEUI_OK &&
+                    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 400, 900, 700, 150, GRACEUI_PANEL_TAKES_INPUT,
+                              box) == GRACEUI_OK;
+  const unsigned char white[4] = {255, 255, 255, 255};
+  mod.texture(1, 1, white, mod.white);
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const bool covers = GRACEUI_API1_COVERS(table, set_pointer_list) && table->set_pointer_list != nullptr &&
+                      table->has_cap(GRACEUI_CAP_POINTER_LIST, std::strlen(GRACEUI_CAP_POINTER_LIST)) != 0;
+  if (!covers) {
+    fatal("no set_pointer_list");
+  }
+  mod.quad(box, 700, 150, Colour{24, 24, 20});
+  const GraceUiStatus without = table->set_pointer_list(mod.me, stall);  // it has no list yet
+  const GraceUiStatus listed = table->set_panel_list(mod.me, stall, kWhichWay, sizeof kWhichWay - 1);
+  const GraceUiStatus named = table->set_pointer_list(mod.me, stall);
+  const GraceUiStatus not_its = table->set_pointer_list(other.answer.consumer, stall);
+  table->show_panel(mod.me, stall);
+  table->show_panel(mod.me, box);
+
+  bool in_world = true;
+  float orbit = 0.0f;
+  std::uint64_t number = 0;
+  const auto tick = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      if (in_world) {
+        const GraceUiPlace place = stall_place(orbit, ++number);
+        table->set_panel_place(mod.me, stall, &place);
+      }
+      pump_messages();
+      game.frame(kInputColour, PresentWith::present);
+    }
+  };
+  const auto wait = [&](DWORD ms) {
+    const DWORD start = GetTickCount();
+    while (GetTickCount() - start < ms) {
+      tick(1);
+      Sleep(5);
+    }
+  };
+  // What the mod hears, its pointer's moves left out.
+  const auto heard = [&] {
+    std::string out;
+    char buffer[256];
+    for (int i = 0; i < 64; ++i) {
+      GraceUiEvent event{};
+      event.size = sizeof event;
+      event.frame = buffer;
+      event.frame_capacity = sizeof buffer;
+      if (table->poll(mod.me, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+        break;
+      }
+      std::string one;
+      if (event.kind == GRACEUI_EVENT_LIST) {
+        one = (event.panel_id != stall                  ? "ANOTHER PANEL'S "
+               : event.list_event == GRACEUI_LIST_ROW ? "row "
+               : event.list_event == GRACEUI_LIST_TAB ? "tab "
+                                                      : "back ") +
+              std::string(buffer, static_cast<std::size_t>(event.frame_length));
+      } else if (event.kind == GRACEUI_EVENT_POINTER && event.button_event != 0) {
+        one = event.pressed != 0 ? "down" : "up";
+      } else if (event.kind == GRACEUI_EVENT_POINTER && event.wheel_y != 0) {
+        one = "wheel";
+      } else if (event.kind == GRACEUI_EVENT_KEY && event.pressed != 0) {
+        one = "key " + std::to_string(event.key);
+      } else if (event.kind == GRACEUI_EVENT_INPUT_ENDED) {
+        one = "ended";
+      } else {
+        continue;
+      }
+      out += (out.empty() ? "" : ", ") + one;
+    }
+    return out.empty() ? std::string("nothing") : out;
+  };
+  const auto move = [&](float x, float y) {
+    PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(x), static_cast<int>(y)));
+    wait(70);
+  };
+  const auto button = [&](bool down) { PostMessageW(window, down ? WM_LBUTTONDOWN : WM_LBUTTONUP, down ? MK_LBUTTON : 0, 0); };
+  const auto at = [&](const char* id, float& x, float& y) {
+    float where[6] = {};
+    const bool there = grace.get_list_box(stall, id, where) != 0;
+    x = where[4];
+    y = where[5];
+    return there;
+  };
+  const auto move_to = [&](const char* id) {
+    float x = 0;
+    float y = 0;
+    const bool there = at(id, x, y);
+    move(x, y);
+    return there;
+  };
+  const auto click = [&](const char* id) {
+    if (!move_to(id)) {
+      return std::string("NOT THERE");
+    }
+    button(true);
+    button(false);
+    wait(80);
+    return heard();
+  };
+  GraceUiInputRequest request{};
+  request.size = sizeof request;
+  request.kind = GRACEUI_HOLDER_PANEL;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  request.panel = box;
+  request.flags = GRACEUI_INPUT_EVENTS | GRACEUI_INPUT_LOOK;
+  const auto hold = [&] {
+    GraceUiInputAnswer answer{};
+    answer.size = sizeof answer;
+    return table->request_input(mod.me, &request, &answer) == GRACEUI_OK && answer.answer == GRACEUI_INPUT_GRANTED;
+  };
+
+  // 1. With nothing of the mod's held, the list is the game's to click through.
+  wait(600);
+  g_seen = Seen{};
+  const std::string before = click("mill");
+  const int games = g_seen.mouse;
+  const GraceUiTestStanding quiet = grace.standing(stall);
+  check(made && without == GRACEUI_REFUSED && listed == GRACEUI_OK && named == GRACEUI_OK && not_its == GRACEUI_REFUSED &&
+            quiet.visible == 1 && quiet.held == 0 && quiet.focused[0] == '\0' && before == "nothing" && games > 0,
+        "pointer list: nobody's before a holder",
+        "without a list %s, with one %s, another mod's %s; the list %s; a click then: %s, and the game's (%d)",
+        status_name(without), status_name(named), status_name(not_its), status_name(listed), before.c_str(), games);
+
+  // 2. The chat box holds: the row under the pointer is lit and a click chooses it; what is typed stays the chat box's.
+  const bool held = hold();
+  wait(200);
+  heard();
+  g_seen = Seen{};
+  move_to("ferry");
+  const GraceUiTestStanding over = grace.standing(stall);
+  save_shot(game.read_back(game.frame(kInputColour, PresentWith::present)), "pointer-list.bmp");
+  const std::string chosen = click("mill");
+  const std::string off = click("back");
+  const std::string tab = click("wares");
+  press(window, 'A', 0x1E);
+  press(window, VK_RETURN, 0x1C);
+  wait(80);
+  const std::string typed = heard();
+  move(960, 40);
+  const GraceUiTestStanding away = grace.standing(stall);
+  check(held && over.held == 2 && std::string(over.focused) == "ferry" && chosen == "row mill" && off == "nothing" &&
+            tab == "tab wares" && typed == "key 65, key 13" && away.focused[0] == '\0' && g_seen.mouse == 0 &&
+            g_seen.key_down['A'] == 0,
+        "pointer list: a click beside the chat box",
+        "under the pointer %s is lit; a click: %s; one that is off: %s; a tab: %s; typed: %s; the pointer away: \"%s\"; the "
+        "game saw %d of the mouse's messages",
+        over.focused, chosen.c_str(), off.c_str(), tab.c_str(), typed.c_str(), away.focused, g_seen.mouse);
+
+  // 3. A press ends where it began: let go off the list it chooses nothing, begun in the chat box it stays the box's.
+  move_to("mill");
+  button(true);
+  wait(60);
+  move(960, 40);
+  button(false);
+  wait(80);
+  const std::string slipped = heard();
+  move(500, 950);
+  button(true);
+  wait(60);
+  move_to("mill");
+  const GraceUiTestStanding dragged = grace.standing(stall);
+  button(false);
+  wait(80);
+  const std::string from_box = heard();
+  move(500, 950);
+  button(true);
+  button(false);
+  wait(80);
+  const std::string in_box = heard();
+  check(slipped == "nothing" && from_box == "down, up" && dragged.focused[0] == '\0' && in_box == "down, up",
+        "pointer list: a press ends where it began",
+        "let go beside the list: %s; from the chat box onto it: %s, \"%s\" lit meanwhile; in the box: %s", slipped.c_str(),
+        from_box.c_str(), dragged.focused, in_box.c_str());
+
+  // 4. Where the chat box covers the list, the pointer is the box's.
+  float mill_x = 0;
+  float mill_y = 0;
+  at("mill", mill_x, mill_y);
+  GraceUiPanelDesc bounds{};
+  bounds.size = sizeof bounds;
+  bounds.layer = GRACEUI_LAYER_PANEL;
+  bounds.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+  bounds.flags = GRACEUI_PANEL_TAKES_INPUT;
+  bounds.x = mill_x - 100;
+  bounds.y = mill_y - 60;
+  bounds.width = 700;
+  bounds.height = 150;
+  const GraceUiStatus covered = table->set_panel_bounds(mod.me, box, &bounds);
+  wait(60);
+  move(mill_x, mill_y);
+  const GraceUiTestStanding under = grace.standing(stall);
+  button(true);
+  button(false);
+  wait(80);
+  const std::string on_top = heard();
+  bounds.x = 400;
+  bounds.y = 900;
+  table->set_panel_bounds(mod.me, box, &bounds);
+  wait(60);
+  const std::string uncovered = click("mill");
+  check(covered == GRACEUI_OK && on_top == "down, up" && under.focused[0] == '\0' && uncovered == "row mill",
+        "pointer list: under the chat box", "covered: %s, \"%s\" lit; free again: %s", on_top.c_str(), under.focused,
+        uncovered.c_str());
+
+  // 5. Another question while the pointer rests: what lies under it now is lit. And the wheel turns a long one.
+  move_to("ferry");
+  std::string many = R"({"title":"Wandering tinker","rows":[)";
+  for (int i = 0; i < 40; ++i) {
+    many += (i > 0 ? "," : "") + std::string(R"({"id":"w)") + std::to_string(i) + R"(","label":"Ware number )" +
+            std::to_string(i) + "\"}";
+  }
+  many += "]}";
+  table->set_panel_list(mod.me, stall, many.c_str(), many.size());
+  wait(200);
+  const GraceUiTestStanding anew = grace.standing(stall);
+  PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-3 * WHEEL_DELTA)), 0);
+  wait(120);
+  const GraceUiTestStanding turned = grace.standing(stall);
+  const std::string wheel = heard();
+  move(500, 950);
+  PostMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(-WHEEL_DELTA)), 0);
+  wait(80);
+  const std::string box_wheel = heard();
+  check(anew.focused[0] == 'w' && anew.scroll == 0 && turned.scroll > 60 && turned.focused[0] == 'w' &&
+            std::string(turned.focused) != anew.focused && wheel == "nothing" && box_wheel == "wheel" &&
+            grace.standing(stall).scroll == turned.scroll,
+        "pointer list: another list under a resting pointer, and the wheel",
+        "\"%s\" is lit in it; three notches: %.0f px down, \"%s\" lit, the chat box heard %s; over the box: %s", anew.focused,
+        turned.scroll, turned.focused, wheel.c_str(), box_wheel.c_str());
+
+  // 6. While the right button turns the camera a click is nobody's (its release alone is told, as ever, D540); and with the holder's end it is all over.
+  table->set_panel_list(mod.me, stall, kWhichWay, sizeof kWhichWay - 1);
+  wait(200);
+  move_to("mill");
+  PostMessageW(window, WM_RBUTTONDOWN, MK_RBUTTON, 0);
+  wait(60);
+  button(true);
+  button(false);
+  wait(60);
+  const std::string looking = heard();
+  PostMessageW(window, WM_RBUTTONUP, 0, 0);
+  wait(60);
+  const std::string looked = click("mill");
+  move_to("ferry");
+  button(true);
+  wait(40);
+  table->release_input(mod.me);
+  button(false);
+  wait(100);
+  const std::string over_now = heard();
+  const GraceUiTestStanding after = grace.standing(stall);
+  check(looking == "up" && looked == "row mill" && over_now == "ended" && after.held == 0 && after.focused[0] == '\0',
+        "pointer list: the camera turned, and the holder's end",
+        "a click while it turns: %s, after it: %s; ended with the button down: %s, held %u, \"%s\" lit", looking.c_str(),
+        looked.c_str(), over_now.c_str(), after.held, after.focused);
+
+  // 7. The same on the display; its own holder has the keys too; and taken back, the pointer is the chat box's again.
+  in_world = false;
+  table->set_panel_place(mod.me, stall, nullptr);
+  wait(200);
+  const bool again = hold();
+  wait(150);
+  heard();
+  const std::string flat = click("ferry");
+  request.panel = stall;
+  const bool moved = hold();
+  wait(150);
+  const std::uint32_t its_own = grace.standing(stall).held;
+  const std::string as_holder = click("mill");
+  request.panel = box;
+  hold();
+  wait(150);
+  heard();
+  const std::string back_again = click("ferry");
+  const GraceUiStatus taken_back = table->set_pointer_list(mod.me, 0);
+  wait(60);
+  const std::string without_it = click("ferry");
+  check(again && moved && flat == "row ferry" && its_own == 1 && as_holder == "row mill" && back_again == "row ferry" &&
+            taken_back == GRACEUI_OK && without_it == "down, up",
+        "pointer list: on the display, as the holder, and taken back",
+        "on the display: %s; as the holder itself (held %u): %s; beside the box again: %s; taken back: %s", flat.c_str(),
+        its_own, as_holder.c_str(), back_again.c_str(), without_it.c_str());
+  table->release_input(mod.me);
+}
+
 void run_answers(const std::wstring& dll) {
   using grace::protocol::Json;
   constexpr UINT kScanE = 0x12;
@@ -20167,7 +20484,7 @@ void run_display(const std::wstring& dll) {
   std::uint32_t unknown_id = 0;
   const GraceUiStatus scaled_status = face_of(table, first.answer.consumer, noto, 16, GRACEUI_FACE_SCALED, scaled_id);
   const GraceUiStatus plain_status = face_of(table, first.answer.consumer, noto, 16, 0, plain_id);
-  const GraceUiStatus unknown_flag = face_of(table, older_answer.consumer, noto, 16, 4u, unknown_id);
+  const GraceUiStatus unknown_flag = face_of(table, older_answer.consumer, noto, 16, 8u, unknown_id);
   // EB Garamond Italic from GraceUI's own fonts\ folder (D241), as a mod reads Regular there for its lines: scaled, at
   // 30 px at 1080 lines, by a mod of its own (each mod but EldenNet has two faces).
   const std::vector<unsigned char> italic = read_file(folder_of_this_program() + L"fonts\\EBGaramond-Italic.ttf");
@@ -22123,6 +22440,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"object") {
     std::printf("-- scenario: a screen as an object in the world, its button, and the camera under it (ABI 1.30, D539 to D541)\n");
     run_object(dll);
+  } else if (scenario == L"pointer-list") {
+    std::printf("-- scenario: the mouse on a list beside a chat box that holds the keyboard (ABI 1.31, D549)\n");
+    run_pointer_list(dll);
   } else if (scenario == L"answers") {
     std::printf("-- scenario: the game's own list answered for the player (ABI 1.29, G56)\n");
     run_answers(dll);
@@ -22176,7 +22496,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"pointer-list", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

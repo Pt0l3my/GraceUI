@@ -1674,6 +1674,36 @@ TEST_CASE("a list on a panel: kept as given, no list of the mod's beside it, wha
   CHECK(api->submit(me, panel, &empty) == GRACEUI_OK);
 }
 
+TEST_CASE("the list the mouse reaches while another panel holds input (ABI 1.31, D549)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const std::uint64_t list = make_panel(me);
+  const std::uint64_t box = make_panel(me);
+  CHECK(api->set_pointer_list(me, list) == GRACEUI_REFUSED);  // it has no list yet
+  const std::string_view asked = R"({"title":"Tinker","rows":[{"id":"mill","label":"By the mill"}]})";
+  REQUIRE(api->set_panel_list(me, list, asked.data(), asked.size()) == GRACEUI_OK);
+  CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
+  CHECK(api->set_pointer_list(me, box + 1) == GRACEUI_REFUSED);
+  REQUIRE(api->show_panel(me, list) == GRACEUI_OK);
+  REQUIRE(api->show_panel(me, box) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // nothing of the mod's holds input
+  REQUIRE(request_input(me, box, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // it took the keyboard alone
+  REQUIRE(api->set_input_wants(me, GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_BACK, nullptr) == 0);  // Back is a key's
+  REQUIRE(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 1);
+  const Polled row = poll(me);
+  CHECK(row.event.kind == GRACEUI_EVENT_LIST);
+  CHECK(row.event.panel_id == list);
+  CHECK(row.frame == "mill");
+  CHECK(api->set_pointer_list(me, 0) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);
+  graceui_mock_reset();
+  graceui_mock_set_minor(30);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_pointer_list));
+}
+
 TEST_CASE("a list's sheet of pictures is counted, and refused when it is none (ABI 1.28, D524)") {
   graceui_mock_reset();
   const GraceUiApi1* api = graceui_mock_api();

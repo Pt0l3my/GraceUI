@@ -309,7 +309,7 @@ void ListView::set(ListBody body) {
     follow_ = true;
   }
   const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
-  if (!held_ && marked != body_.rows.end()) {
+  if (!held_ && looked_at_.empty() && marked != body_.rows.end()) {
     // Nobody has moved a focus that nobody sees: it waits on the one talked about, which is kept in sight.
     const auto to = static_cast<std::size_t>(marked - body_.rows.begin());
     follow_ = follow_ || first || to != focus_ || marked->id != kept || body_.grid;
@@ -347,17 +347,42 @@ void ListView::set_held(bool held) noexcept {
   }
   held_ = held;
   follow_ = follow_ || held;
-  if (!held) {
-    over_ = down_ = npos;
-    over_tab_ = down_tab_ = npos;
-    over_button_ = down_button_ = dragging_ = false;
-    button_ = Rect{};
-    looked_at_.clear();
+  forget_pointer();
+}
+
+void ListView::set_pointed(bool pointed) noexcept {
+  if (pointed_ == pointed) {
+    return;
+  }
+  pointed_ = pointed;
+  if (!held_) {
+    forget_pointer();
   }
 }
 
+// Whoever had the pointer: what was under it, or half pressed by it, is nothing to the next.
+void ListView::forget_pointer() noexcept {
+  over_ = down_ = npos;
+  over_tab_ = down_tab_ = npos;
+  over_button_ = down_button_ = dragging_ = false;
+  button_ = Rect{};
+  looked_at_.clear();
+}
+
 std::string_view ListView::focused() const noexcept {
-  return held_ && focus_ < body_.rows.size() ? std::string_view(body_.rows[focus_].id) : std::string_view();
+  const std::size_t row = lit();
+  return row != npos ? std::string_view(body_.rows[row].id) : std::string_view();
+}
+
+std::size_t ListView::lit() const noexcept {
+  const auto here = [this](std::size_t row) { return row < body_.rows.size() ? row : npos; };
+  if (held_) {
+    return here(focus_);
+  }
+  if (!pointed_ || (!body_.choose && !body_.grid)) {
+    return npos;  // rows that nothing presses and that tell nothing more when looked at (D529)
+  }
+  return over_ < body_.rows.size() ? over_ : looked_at_.empty() ? npos : here(focus_);
 }
 
 void ListView::keep_scroll() noexcept {
@@ -466,8 +491,13 @@ bool ListView::may_press(std::size_t row) const noexcept {
 
 std::size_t ListView::looked() const noexcept {
   // In a grid the one under the mouse is named and told of under the goods, before any press.
-  const std::size_t row = body_.grid && over_ < body_.rows.size() ? over_ : focus_;
-  return row < body_.rows.size() ? row : npos;
+  if (body_.grid && over_ < body_.rows.size()) {
+    return over_;
+  }
+  if (!held_ && looked_at_.empty()) {
+    return npos;  // with the pointer alone there is no focus to see before the first click
+  }
+  return focus_ < body_.rows.size() ? focus_ : npos;
 }
 
 ListAnswer ListView::press(std::size_t row) const {
@@ -575,7 +605,7 @@ std::size_t ListView::tab_at(float x, float y) const noexcept {
 
 ListAnswer ListView::pointer(const Pointer& p) {
   ListAnswer out;
-  if (!held_) {
+  if (!held_ && !pointed_) {
     return out;
   }
   const float room = std::max(0.0f, rows_high_ - area_.h);
@@ -620,7 +650,7 @@ ListAnswer ListView::pointer(const Pointer& p) {
         return pointer(Pointer{Pointer::Kind::move, p.x, p.y});
       }
       over_button_ = within(button_, p.x, p.y);
-      down_button_ = over_button_ && !settling() && focus_ < body_.rows.size();
+      down_button_ = over_button_ && !settling() && focus_ < body_.rows.size() && (held_ || !looked_at_.empty());
       down_for_ = down_button_ ? body_.rows[focus_].id : std::string();
       over_ = down_ = row_at(p.x, p.y);
       over_tab_ = down_tab_ = tab_at(p.x, p.y);
@@ -756,7 +786,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   y += px(6);
 
   // The keys' words, while it holds the input.
-  const float foot_h = foot_high(s, held_, body_.choose && !body_.press.empty());
+  const float foot_h = foot_high(s, has_foot(), has_button());
 
   // Its rows: measured first, so that its own height is known, then drawn in their window.
   const bool icons = std::any_of(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.icon.has_value(); });
@@ -837,7 +867,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
     if (box.bottom() <= area_.y || box.y >= area_.bottom()) {
       continue;
     }
-    const bool on = held_ && i == focus_;
+    const bool on = i == lit();
     const bool pressed = !r.off && i == down_ && i == over_;
     if (pressed) {
       c.fill(box, Colour::tint_press);
@@ -918,7 +948,7 @@ void ListView::close(DisplayList& out) const {
 // The keys' words at the foot, while it holds the input, and the button that presses the row in focus (D541).
 void ListView::draw_foot(Cursor& c, float pad) {
   button_ = Rect{};
-  if (!held_) {
+  if (!has_foot()) {
     return;
   }
   const auto px = [&](float v) { return std::round(v * c.s); };
@@ -927,8 +957,7 @@ void ListView::draw_foot(Cursor& c, float pad) {
   const float small = std::round(line_height(TypeRole::ui_sm, c.s));
   const float cap_h = px(kFootCap);
   float x = pad;
-  const bool has_button = body_.choose && !body_.press.empty();
-  const float foot = has_button ? px(kFootButton) : cap_h;
+  const float foot = has_button() ? px(kFootButton) : cap_h;
   const float foot_top = height_ - px(12) - foot;
   const float top = foot_top + std::round((foot - cap_h) / 2);
   const auto cap = [&](std::string_view key, std::string_view what) {
@@ -948,19 +977,21 @@ void ListView::draw_foot(Cursor& c, float pad) {
     return std::max(cap_h, std::ceil(c.width(key, TypeRole::ui_sm)) + 2 * px(7)) + gap +
            std::ceil(c.width(what, TypeRole::ui_sm)) + px(20);
   };
-  if (has_button) {
+  if (has_button()) {
     // The key's cap, then the menu's own gold button (page_view.cpp), at half while the row looked at can't be pressed.
-    const std::string_view key = pad_ ? "A" : "Enter";
-    const float key_w = std::ceil(c.width(key, TypeRole::ui_sm));
-    const float w = std::max(cap_h, key_w + 2 * px(7));
-    c.stroke(Rect{x, top, w, cap_h}, Colour::edge, edge, px(tokens::radius::control));
-    c.text(key, TypeRole::ui_sm, x + std::round((w - key_w) / 2), top + std::round((cap_h - small) / 2), key_w + 1,
-           Colour::ink_hi);
-    x += w + gap;
+    if (held_) {
+      const std::string_view key = pad_ ? "A" : "Enter";
+      const float key_w = std::ceil(c.width(key, TypeRole::ui_sm));
+      const float w = std::max(cap_h, key_w + 2 * px(7));
+      c.stroke(Rect{x, top, w, cap_h}, Colour::edge, edge, px(tokens::radius::control));
+      c.text(key, TypeRole::ui_sm, x + std::round((w - key_w) / 2), top + std::round((cap_h - small) / 2), key_w + 1,
+             Colour::ink_hi);
+      x += w + gap;
+    }
     const std::size_t on = looked();  // the one told of above it
     const bool live = may_press(on);
-    const float back_w = body_.back ? cap_w(pad_ ? "B" : "Esc", "Back") : 0.0f;
-    const float tab_w = body_.tabs.size() > 1 && !body_.grid ? cap_w(pad_ ? "LB RB" : "Q E", "Tab") : 0.0f;
+    const float back_w = held_ && body_.back ? cap_w(pad_ ? "B" : "Esc", "Back") : 0.0f;
+    const float tab_w = held_ && body_.tabs.size() > 1 && !body_.grid ? cap_w(pad_ ? "LB RB" : "Q E", "Tab") : 0.0f;
     const float said = std::ceil(c.width(body_.press, TypeRole::ui));
     const float most = std::max(px(40), width_ - pad - x);
     const Rect box{x, foot_top, std::min(most, said + 2 * px(16)), foot};
@@ -987,6 +1018,9 @@ void ListView::draw_foot(Cursor& c, float pad) {
     }
   } else if (body_.choose) {
     cap(pad_ ? "A" : "Enter", "Choose");
+  }
+  if (!held_) {
+    return;  // the keys are another panel's (D549)
   }
   if (body_.tabs.size() > 1 && !body_.grid) {  // a grid has them at its tabs' ends
     cap(pad_ ? "LB RB" : "Q E", "Tab");

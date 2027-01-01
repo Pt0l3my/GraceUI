@@ -854,6 +854,11 @@ void push_event(HolderEvent event) noexcept {
   if (look_took(event)) {
     return;
   }
+  if (lists::any_pointed() && (event.type == HolderEvent::Type::mouse_move || event.type == HolderEvent::Type::wheel ||
+                               event.type == HolderEvent::Type::mouse_button) &&
+      lists::pointer_took(mail_of(event))) {
+    return;  // on another list of its mod's, which has the pointer there (D549)
+  }
   if (!g_events.push(event) && g_events.dropped() == 1) {
     log_line("the holder's input came faster than its frames: some was dropped");
   }

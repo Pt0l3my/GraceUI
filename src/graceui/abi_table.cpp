@@ -1267,6 +1267,19 @@ GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer* answe
   }
 }
 
+GraceUiStatus set_pointer_list(GraceUiConsumer consumer, std::uint64_t panel) noexcept {
+  try {
+    if (grace::host::abi1::in_present_callback()) {
+      return grace::host::abi1::refused_in_callback("set_pointer_list");  // D259: no slot from inside a callback
+    }
+    const grace::host::abi1::Call call(consumer);  // counted until it returns (0.2.108)
+    return grace::host::abi1::set_pointer_list(consumer, panel);
+  } catch (...) {
+    grace::host::abi1::fault("set_pointer_list");
+    return GRACEUI_FAULT;
+  }
+}
+
 constinit const GraceUiApi1 kTable = {
     sizeof(GraceUiApi1),
     GRACEUI_ABI1_MINOR,
@@ -1317,6 +1330,7 @@ constinit const GraceUiApi1 kTable = {
     &set_list_pictures,
     &tap_list,
     &hold_back_player,
+    &set_pointer_list,
 };
 
 }  // namespace

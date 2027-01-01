@@ -1470,3 +1470,96 @@ TEST_CASE("a sheet's copies keep the colour of clear pixels, which shows at a so
   CHECK(pixels[4 * (4 * across + 8 + 1)] == 240);  // and in the quarter
   CHECK(pixels[4 * (4 * across + 8 + 1) + 3] == 0);
 }
+
+TEST_CASE("the pointer alone: what lies under it is lit and can be clicked, and no key is its (D549)") {
+  ListView view;
+  view.set(body(kWares));
+  const float unheld = (laid(view), view.height());
+  CHECK(click(view, *view.row_box("oil")).kind == Kind::none);  // nobody's yet
+  view.set_pointed(true);
+  CHECK(view.pointed());
+  const DisplayList quiet = laid(view);
+  CHECK(view.height() == doctest::Approx(unheld));  // no foot: no key of the player's is for it
+  CHECK(view.focused().empty());
+  CHECK(press(view, Key::activate).kind == Kind::none);
+  CHECK(press(view, Key::down).kind == Kind::none);
+
+  const Rect oil = *view.row_box("oil");
+  view.pointer(Pointer{Pointer::Kind::move, oil.x + 20, oil.y + 5});
+  CHECK(view.focused() == "oil");
+  const DisplayList lit = laid(view);
+  CHECK(lit.items.size() > quiet.items.size());  // the light and the gold edge
+  ListAnswer a = click(view, oil);
+  CHECK(a.kind == Kind::row);
+  CHECK(a.id == "oil");
+  CHECK(click(view, *view.row_box("glass")).kind == Kind::none);  // off
+  a = click(view, *view.tab_box("sell"));
+  CHECK(a.kind == Kind::tab);
+  CHECK(a.id == "sell");
+  view.pointer(Pointer{Pointer::Kind::leave});
+  CHECK(view.focused().empty());
+
+  // A press begun here and let go by another is none of the next one's.
+  const Rect bell = *view.row_box("bell");
+  view.pointer(Pointer{Pointer::Kind::press, bell.x + 20, bell.y + 5});
+  view.set_pointed(false);
+  view.set_pointed(true);
+  CHECK(view.pointer(Pointer{Pointer::Kind::release, bell.x + 20, bell.y + 5}).kind == Kind::none);
+
+  // Held, the focus is the keys' again.
+  view.set_held(true);
+  CHECK_FALSE(view.pointed());
+  laid(view);
+  CHECK_FALSE(view.focused().empty());
+  CHECK(view.height() > unheld);
+}
+
+TEST_CASE("the pointer alone in a list with a button: a click looks, the button or a second click presses (D549, D541)") {
+  for (const bool grid : {false, true}) {
+    CAPTURE(grid);
+    const std::string json = std::string(R"({"title": "Wares", "press": "Buy in the shop",)") + (grid ? R"("layout": "grid",)" : "") +
+                             R"("rows": [{"id": "jar", "label": "Jar", "marked": true}, {"id": "shield", "label": "Shield"},
+                                {"id": "bell", "label": "Bell", "press": false, "why": "Too few coins"}]})";
+    ListView view;
+    view.set(body(json));
+    view.set_pointed(true);
+    const DisplayList list = laid(view);
+    REQUIRE(view.button_box());
+    CHECK(list.text.find("Enter") == std::string::npos);  // the chat box has the keys
+    CHECK(list.text.find("Esc") == std::string::npos);
+    CHECK(click(view, *view.button_box()).kind == Kind::none);  // nothing looked at yet
+    CHECK(click(view, *view.row_box("shield")).kind == Kind::none);
+    view.pointer(Pointer{Pointer::Kind::leave});
+    CHECK(view.focused() == "shield");  // it stays lit: the button is about it
+    view.set(body(json));               // the same goods said again
+    laid(view);
+    CHECK(view.focused() == "shield");
+    ListAnswer a = click(view, *view.button_box());
+    CHECK(a.kind == Kind::row);
+    CHECK(a.id == "shield");
+    laid(view);
+    CHECK(click(view, *view.row_box("jar")).kind == Kind::none);
+    a = click(view, *view.row_box("jar"));
+    CHECK(a.id == "jar");
+    laid(view);
+    CHECK(click(view, *view.row_box("bell")).kind == Kind::none);
+    CHECK(click(view, *view.button_box()).kind == Kind::none);  // too few coins
+  }
+}
+
+TEST_CASE("the pointer alone over a list only to look at lights no row, and over goods names them (D549, D529)") {
+  ListView view;
+  view.set(body(R"({"title": "A", "choose": false, "rows": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]})"));
+  view.set_pointed(true);
+  laid(view);
+  const Rect b = *view.row_box("b");
+  view.pointer(Pointer{Pointer::Kind::move, b.x + 20, b.y + 5});
+  CHECK(view.focused().empty());
+  CHECK(click(view, b).kind == Kind::none);
+  view.set(body(R"({"title": "A", "choose": false, "layout": "grid", "rows": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]})"));
+  laid(view);
+  const Rect good = *view.row_box("b");
+  view.pointer(Pointer{Pointer::Kind::move, good.x + 5, good.y + 5});
+  CHECK(view.focused() == "b");
+  CHECK(click(view, good).kind == Kind::none);
+}

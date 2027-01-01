@@ -4131,3 +4131,15 @@ From the pictures of wip/b41's floating screens (GR239), and for your 0024 §10.
   says "the smaller letters ... were left out".
 - **Sorts** (D547): `"apart": true` on the first row of each sort in a grid, where `has_cap("list-apart")` answers 1. A
   merchant's own page has no such line.
+
+## 239. The mouse on the floating screen beside the chat box (2027-01-01, D549; 0.2.203, ABI 1.31)
+
+The owner's wish from prealpha.25's round (your K1495.2, my GR243). Nothing old changes by itself.
+
+- Where `has_cap("pointer-list")` answers 1, say `set_pointer_list(consumer, panel)` once the floating screen has its list,
+  and again if you make another panel for it. It stands through every opening and closing of the chat box.
+- A row pressed there comes as `GRACEUI_EVENT_LIST` with that panel's id, also while the chat box is the holder: do with it
+  what the same answer's button in the box does. A tab's click comes the same way.
+- The chat box hears no press that the list took. It still hears the moves, so its buttons go dark as now; if it has set the
+  pointer's shape to the text beam, set the arrow as the pointer leaves the input row.
+- Goods with `"press"` have their button there as well: a click looks, the button or a second click presses.

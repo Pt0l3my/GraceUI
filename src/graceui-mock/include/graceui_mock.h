@@ -78,7 +78,8 @@ extern "C" {
 #define GRACEUI_MOCK_SET_LIST_PICTURES 43u  /* ABI 1.28 */
 #define GRACEUI_MOCK_TAP_LIST 44u           /* ABI 1.29 */
 #define GRACEUI_MOCK_HOLD_BACK_PLAYER 45u   /* ABI 1.29 */
-#define GRACEUI_MOCK_SLOTS 46u
+#define GRACEUI_MOCK_SET_POINTER_LIST 46u   /* ABI 1.31 */
+#define GRACEUI_MOCK_SLOTS 47u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -172,7 +173,8 @@ int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id);
 /* What the player does in the list of a panel that holds input (ABI 1.27, D520): `what` GRACEUI_LIST_ROW, _TAB or _BACK,
  * and `id` the row's or the tab's (NULL for back), queued as GRACEUI_EVENT_LIST. The mock does not look for the id among
  * the list's. Answers 1 if queued; 0 if the panel has no list, holds no input, or its holder did not ask with
- * GRACEUI_INPUT_EVENTS. */
+ * GRACEUI_INPUT_EVENTS. A row or a tab may also be clicked in the list the mod named with set_pointer_list (ABI 1.31),
+ * while another panel of its holds input with the mouse. */
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id);
 
 /* A view's frame for the mod's space: GRACEUI_EVENT_WATCHED, _UNWATCHED or _COMMAND, `frame` its JSON, copied. Answers

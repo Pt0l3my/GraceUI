@@ -56,6 +56,7 @@ typedef struct MockMod {
   uint32_t pictures_off;  /* the player's Pictures switch, as the test set it */
   uint32_t taps_allowed;  /* the player's switch for the game's lists (ABI 1.29, D530), likewise */
   uint32_t names_talk;    /* it named the cap "tap-talk" (ABI 1.30, D542) */
+  uint64_t pointer_list;  /* the panel whose list the mouse reaches beside its holder (ABI 1.31, D549); 0 for none */
   MockEvent queue[MOCK_QUEUE_MAX];
   uint32_t queued;
 } MockMod;
@@ -237,7 +238,7 @@ static const struct {
     {GRACEUI_CAP_HOTKEY_RELEASE, 27}, {GRACEUI_CAP_LIST_PICTURES, 28},
     {GRACEUI_CAP_LIST_TAPS, 29},      {GRACEUI_CAP_WORLD_OBJECT, 30},   {GRACEUI_CAP_INPUT_LOOK, 30},
     {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},       {GRACEUI_CAP_LIST_APART, 31},
-    {GRACEUI_CAP_FACE_SIZES, 31},
+    {GRACEUI_CAP_FACE_SIZES, 31},     {GRACEUI_CAP_POINTER_LIST, 31},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -1177,6 +1178,20 @@ static GraceUiStatus mock_set_panel_list(GraceUiConsumer consumer, uint64_t pane
   }
   return record(GRACEUI_MOCK_SET_PANEL_LIST, status, consumer, panel_id, 0, json,
                 within(json, length, GRACEUI_LIST_BYTES_MAX));
+}
+
+static GraceUiStatus mock_set_pointer_list(GraceUiConsumer consumer, uint64_t panel_id) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_POINTER_LIST, consumer, &mod, 0);
+  if (status == GRACEUI_OK) {
+    const MockPanel* panel = panel_id != 0 ? panel_of(consumer, panel_id) : NULL;
+    if (panel_id != 0 && (panel == NULL || panel->list == NULL)) {
+      status = GRACEUI_REFUSED;
+    } else {
+      mod->pointer_list = panel_id;
+    }
+  }
+  return record(GRACEUI_MOCK_SET_POINTER_LIST, status, consumer, panel_id, 0, NULL, 0);
 }
 
 static GraceUiStatus mock_set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) {
@@ -2553,6 +2568,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor <= 26) return (uint32_t)offsetof(GraceUiApi1, set_panel_place);
   if (minor == 27) return (uint32_t)offsetof(GraceUiApi1, set_list_pictures);
   if (minor == 28) return (uint32_t)offsetof(GraceUiApi1, tap_list);
+  if (minor <= 30) return (uint32_t)offsetof(GraceUiApi1, set_pointer_list);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -2632,6 +2648,7 @@ static void build_table(void) {
     t->tap_list = mock_tap_list;
     t->hold_back_player = mock_hold_back_player;
   }
+  if (g.minor >= 31) t->set_pointer_list = mock_set_pointer_list;
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2854,10 +2871,18 @@ int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id) {
   return 1;
 }
 
+/* Whether the mouse reaches the list on `panel_id` beside its mod's holder (ABI 1.31, D549). */
+static int pointed(uint64_t panel_id) {
+  const MockMod* mod = mod_of(g.holder);
+  return mod != NULL && mod->pointer_list == panel_id && g.holder_panel != panel_id &&
+         g.panels[panel_id - 1].shown && (g.holder_wants & GRACEUI_WANT_MOUSE) != 0;
+}
+
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   MockEvent* slot;
   if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].list == NULL || g.holder == 0 ||
-      g.holder_panel != panel_id || !g.holder_events || what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK) {
+      what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK ||
+      !((g.holder_panel == panel_id && g.holder_events) || (what != GRACEUI_LIST_BACK && pointed(panel_id)))) {
     return 0;
   }
   slot = queue_slot(g.holder);

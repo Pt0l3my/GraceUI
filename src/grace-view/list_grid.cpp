@@ -154,10 +154,8 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float edge = std::max(1.0f, px(tokens::kGrace.size.edge_width));
 
   // What the player looks at: the one in focus, the one under the pointer before any press, or the one talked about.
-  std::size_t looked = npos;
-  if (held_) {
-    looked = this->looked();
-  } else {
+  std::size_t looked = held_ || pointed_ ? this->looked() : npos;
+  if (!held_ && looked == npos) {
     const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
     looked = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : npos;
   }
@@ -286,7 +284,7 @@ void ListView::layout_grid(Cursor& c, float most) {
                                  [](const ListRow& r) { return r.apart; });  // the first begins a line as it is
   const float gap = sorts ? px(kApartHigh) : 0.0f;  // the same over every line, so that they scroll as lines of one height
   const float pitch_y = gap + cell + px(kPriceHigh);
-  const float foot_h = foot_high(s, held_, body_.choose && !body_.press.empty());
+  const float foot_h = foot_high(s, has_foot(), has_button());
 
   // The name of the one looked at, over the goods: as many lines for each as the longest name needs, so that the goods
   // stay where they are, and no more than leave room for a line of them under it.
@@ -415,7 +413,7 @@ void ListView::layout_grid(Cursor& c, float most) {
     if (r.apart && spots_[i].line > 0) {
       c.line(pad, face.y - px(2) - std::round(gap / 2), inner, Colour::rule_strong);
     }
-    const bool on = held_ && i == focus_;
+    const bool on = i == lit();
     if (on || r.marked) {
       c.fill(face, Colour::gold, px(tokens::radius::control), on ? std::uint8_t{92} : std::uint8_t{44});
     }
@@ -450,7 +448,7 @@ void ListView::layout_grid(Cursor& c, float most) {
       continue;
     }
     const ListRow& r = body_.rows[i];
-    const bool on = held_ && i == focus_;
+    const bool on = i == lit();
     if (on || r.marked) {
       c.stroke(face, on ? Colour::gold_hi : Colour::gold, std::max(1.0f, px(on ? 2 : 1)), px(tokens::radius::control));
     }

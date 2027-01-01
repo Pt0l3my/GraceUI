@@ -118,6 +118,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.30 | 0.2.201 | D541 | `list-press` | A list's button, such as Buy, and a click that only looks ([A button](world.md#a-button)) |
 | 1.30 | 0.2.201 | D542 | `tap-talk` | `GRACEUI_TAP_TALK`: the talk the game offers begun for the player ([Input](input.md#the-games-own-list-answered-for-the-player)) |
 | 1.31 | 0.2.203 | D547 | `list-apart` | A line between the sorts of a grid's goods ([Goods in sorts](world.md#goods-in-sorts)) |
+| 1.31 | 0.2.203 | D549 | `pointer-list` | `set_pointer_list`: a list clicked with the mouse while another panel of the mod's, such as a chat box, holds input ([The mouse, beside a chat box](world.md#the-mouse-beside-a-chat-box)) |
 | 1.31 | 0.2.203 | D548 | `face-sizes` | `GRACEUI_FACE_SMALLER`: a face in smaller sizes too, for words of any size ([Words of any size](panels.md#words-of-any-size-131)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the

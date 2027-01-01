@@ -699,6 +699,29 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std:
   return GRACEUI_OK;
 }
 
+GraceUiStatus set_pointer_list(GraceUiConsumer consumer, std::uint64_t panel) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted_in_game(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (panel != 0) {
+    grace::abi::PanelDesc desc;
+    std::uint32_t index = 0;
+    if (session::panels().find(consumer, panel, desc, index) != grace::abi::PanelResult::ok ||
+        !lists::has_list(index, panel)) {
+      refused("set_pointer_list", "a panel that is not the mod's, or has no list (set_panel_list)");
+      return GRACEUI_REFUSED;
+    }
+  }
+  lists::point_at(owner, panel);
+  if (session::consumers().owner_of(consumer) != owner) {
+    lists::forget(consumer, owner);  // its mod disconnected on another thread meanwhile
+    return GRACEUI_NOT_CONNECTED;
+  }
+  return GRACEUI_OK;
+}
+
 GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted_in_game(consumer, status);
@@ -1053,6 +1076,9 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
         input::close_holder(grace::input::Closed::released, answer.holder.generation);
         out.answer = GRACEUI_INPUT_NOT_NOW;
         out.why = GRACEUI_NOT_NOW_NOT_READY;
+      }
+      if (lists::any_pointed()) {
+        hooks::wake();  // the list beside it has the pointer from now (D549)
       }
       break;
     case grace::input::Answer::refused: {
