@@ -2,7 +2,7 @@
 # [-DGOLDEN=<file standard output must equal>] [-DMATCH=<regular expression standard error must match>] -P run_cli.cmake
 string(REPLACE "|" ";" _args "${ARGS}")
 execute_process(COMMAND ${PROGRAM} ${_args} RESULT_VARIABLE _status OUTPUT_VARIABLE _out ERROR_VARIABLE _err
-  TIMEOUT 60)
+  TIMEOUT 180)  # the walk over every page takes 45 s by itself in the build that checks threads
 if(NOT _status STREQUAL "${STATUS}")
   message(FATAL_ERROR "grace-dev exited with ${_status}, not ${STATUS}\n--- stdout\n${_out}\n--- stderr\n${_err}")
 endif()
