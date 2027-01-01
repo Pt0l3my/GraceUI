@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 30u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 31u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -76,7 +76,8 @@ extern "C" {
                                  a grid of pictures (GraceUI 0.2.195, G55); 29: the game's own list answered for the
                                  player, by a mod they allow it (GraceUI 0.2.198, G56); 30: a standing panel of a
                                  fixed size in the world, the camera turned while a panel holds the mouse, a list's
-                                 button, and a fourth tap (GraceUI 0.2.201, D539 to D542) */
+                                 button, and a fourth tap (GraceUI 0.2.201, D539 to D542); 31: a face in smaller sizes
+                                 too, and goods in sorts (GraceUI 0.2.203, D547, D548) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -241,6 +242,11 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_LIST_PRESS "list-press" /* a list's "press", its button in the foot: since 0.2.201, ABI 1.30
                                                (D541) */
 #define GRACEUI_CAP_TAP_TALK "tap-talk" /* GRACEUI_TAP_TALK: since 0.2.201, ABI 1.30 (D542) */
+#define GRACEUI_CAP_LIST_APART "list-apart" /* a grid's row with "apart", which begins a sort: since 0.2.203, ABI 1.31
+                                               (D547) */
+#define GRACEUI_CAP_POINTER_LIST "pointer-list" /* set_pointer_list: since 0.2.203, ABI 1.31 (D549) */
+#define GRACEUI_CAP_FACE_SIZES "face-sizes" /* GRACEUI_FACE_SMALLER and GRACEUI_FACE_SMALLER_OF: since 0.2.203, ABI 1.31
+                                               (D548) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -352,6 +358,18 @@ typedef struct GraceUiFaceDesc {
  * An older GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_EDGES) first. */
 #define GRACEUI_FACE_EDGE 2u
 #define GRACEUI_FACE_EDGES_OF(face_id) ((0u + (face_id)) | 0x80000000u)
+
+/* A face in smaller sizes too (ABI 1.31, D548), for words drawn at more than one size, such as a box whose size the
+ * player sets. A face drawn at less than about 0.7 of the size it was baked at loses strokes: whole rows of its glyphs
+ * fall between two of the display's. With this flag it is baked at about 0.71, 0.5 and 0.35 of its size as well, and
+ * glyph_table answers for each by GRACEUI_FACE_SMALLER_OF(face_id, step), step 1 to 3. Each has the face's own code
+ * points, and its advances, ascent and pairs in proportion to its pixel_height: lay the words out once, and draw each
+ * run from the table whose pixel_height is nearest to the size it is drawn at, scaled by that size / pixel_height. They
+ * have no soft edges (GRACEUI_FACE_EDGE is for the face itself) and count as no faces of their own. Where the atlas is
+ * full they are the first to be left out: glyph_table then refuses them, and the face itself is drawn smaller, as
+ * before. An older GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_SIZES) first. */
+#define GRACEUI_FACE_SMALLER 4u
+#define GRACEUI_FACE_SMALLER_OF(face_id, step) ((0u + (face_id)) | ((0u + (step)) << 28))
 
 typedef struct GraceUiGlyph {
   uint32_t code_point;
@@ -611,7 +629,8 @@ typedef struct GraceUiPlace {
  * "picture", the title's own, and "note_picture", the sign of what is paid with, drawn before "note" and before each
  * value. A picture that isn't there yet leaves its row's or its tab's name in its place. Over the goods stands the name
  * of the one looked at, and under them its picture once more with what else there is to say of it: its "kind", up to
- * four "facts" (each a "label" and a "value") and its "note". "dear" draws a value in red: the player can't pay it. The
+ * four "facts" (each a "label" and a "value") and its "note". "dear" draws a value in red: the player can't pay it.
+ * "apart" (ABI 1.31, D547) says that a sort begins with this row: it starts a new line, with a thin line over it. The
  * arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs. A grid has no "text" (it is
  * refused with one), and draws no row's "icon":
  *
@@ -630,7 +649,8 @@ typedef struct GraceUiPlace {
  * still come to it then, as GRACEUI_EVENT_HOTKEY, before the list's own keys, so that the key that opened it can close
  * it; if the holder took the keyboard, and never by a pad chord, for the pad is the list's. Nothing is done by
  * GraceUI itself: a row chosen, a tab turned or Back pressed is the mod's to answer, with another list, or by letting
- * go. While it holds no input the list is shown without a focus. */
+ * go. While it holds no input the list is shown without a focus; the mouse alone may still be its, beside a chat box that
+ * has the keys (set_pointer_list). */
 #define GRACEUI_LIST_BYTES_MAX 65536u
 
 /* The pictures of the mod's lists (set_list_pictures, ABI 1.28): equal cells in one picture, numbered from 0 at its top
@@ -740,6 +760,12 @@ typedef struct GraceUiTapAnswer {
  * mod is told of the turning by GRACEUI_EVENT_LOOK. Typing goes on. Refused without the mouse. */
 #define GRACEUI_INPUT_LOOK 4u
 
+/* A GRACEUI_HOLDER_PANEL with GRACEUI_WANT_MOUSE and nothing else (since GraceUI 0.2.203, D550) leaves the keys and the pad
+ * as they are without a holder: the mods' hotkeys and pad chords work, and the menu's key opens the menu over it at
+ * once, its mod told GRACEUI_CLOSED_MENU_KEY. Before, every holder silenced them. The mod that holds input may ask again
+ * for another of its panels: the same holder goes there with what that request wants (since GraceUI 0.2.203, for a mod
+ * built with minor 31; before, and for the same panel, its wants stay, and set_input_wants changes them). */
+
 typedef struct GraceUiInputRequest {
   uint32_t size;
   uint32_t kind;      /* GRACEUI_HOLDER_PANEL or GRACEUI_HOLDER_MODAL */
@@ -835,7 +861,7 @@ typedef struct GraceUiPadKeyboard {
 /* ---- Hotkeys (D77, D155): an action with a default key and modifiers or a pad chord; GraceUI's Hotkeys page rebinds it.
  *
  * GraceUI watches for the hotkey in the game's window procedure: a fresh press of its key with exactly its modifiers,
- * while no holder has input, is one press, which the mod takes through poll (GRACEUI_EVENT_HOTKEY) on its own thread.
+ * while no holder has input, or a panel with the mouse alone (D550), is one press, which the mod takes through poll (GRACEUI_EVENT_HOTKEY) on its own thread.
  * The press, its repeats, characters and release never reach the game; a key bound with no modifier is never the
  * game's while it is bound, through DirectInput as well. A default already taken (by another hotkey, or the menu key)
  * registers unbound: the hotkey exists and fires nothing until the player binds it (GraceUI 0.6's Hotkeys page), and
@@ -845,8 +871,9 @@ typedef struct GraceUiPadKeyboard {
  * key, given as GRACEUI_PAD_CHORD(anchor, key). The anchor always reaches the game. A key pressed while the anchor has
  * been held for 150 ms is held back from the game; both held for 0.4 s from the key's press fire the hotkey, the key
  * never reaches the game, and both are hidden from it until each is released. Either released sooner replays the key
- * to the game as one tap. Chords stand aside while any holder has input and whenever request_input would answer
- * not_now (danger, a game menu, loading, not ready): then the key reaches the game at once. The times are estimates
+ * to the game as one tap. Chords stand aside while any holder has input (but one with the mouse alone, D550) and
+ * whenever request_input would answer not_now (danger, a game menu, loading, not ready): then the key reaches the game
+ * at once. The times are estimates
  * (EST) that S4 confirms on a pad. A chord another hotkey has bound registers unbound, as a taken key does; one action
  * may have a key and a chord, each bound on its own, and either fires it. A mod built before ABI 1.3, and any GraceUI
  * before 0.2.14, answers a chord GRACEUI_NOT_YET. */
@@ -949,7 +976,7 @@ typedef struct GraceUiHotkeyDesc {
 
 /* Why a holder ended (GRACEUI_EVENT_INPUT_ENDED's `why`). */
 #define GRACEUI_CLOSED_RELEASED 1u   /* release_input, the holding panel hidden, or its mod gone */
-#define GRACEUI_CLOSED_MENU_KEY 2u
+#define GRACEUI_CLOSED_MENU_KEY 2u   /* the player opened GraceUI's menu over a panel with the mouse alone (D550) */
 #define GRACEUI_CLOSED_DANGER 3u
 #define GRACEUI_CLOSED_LOADING 4u
 #define GRACEUI_CLOSED_FOCUS_LOST 5u
@@ -1592,6 +1619,21 @@ typedef struct GraceUiApi1 {
    * the menu's key and the keyboard's hotkeys work as ever; a pad chord does nothing meanwhile. Not needed while the
    * mod's own holder has all three devices. Statuses and threads as tap_list's. */
   GraceUiStatus (*hold_back_player)(GraceUiConsumer consumer, GraceUiTapAnswer* answer);
+
+  /* ---- ABI 1.31 (GraceUI 0.2.203, D549). */
+
+  /* Names the one list of the mod's that the mouse reaches while the mod holds input on another of its panels: a chat box
+   * has the keyboard, and the list that stands beside somebody is clicked with the same pointer. `panel` is the mod's and
+   * has a list (set_panel_list), in the world or on the display; 0 takes it back. It may be said at any time, and stands
+   * until another is named, the panel is removed or the mod disconnects. It works while the mod's holder is a
+   * GRACEUI_HOLDER_PANEL on another panel and has the mouse: the row under the pointer is lit, a click on it comes as
+   * GRACEUI_EVENT_LIST with this panel's id, whether or not the holder asked for its events, and a click on a tab and the
+   * wheel work as in a list that holds input. The keys and the pad stay the holder's, and the list names none of them. Where the holder's
+   * panel covers the list, the pointer is the holder's. What the list takes (a press of the left button on it, its
+   * release, the wheel) is told to the holder by no event; the pointer's moves still are. GRACEUI_OK; _REFUSED (a panel
+   * that is not the mod's or has no list, or called from inside a callback); _INACTIVE. From any of the mod's threads; it
+   * never waits on the game. Since GraceUI 0.2.203 (GRACEUI_CAP_POINTER_LIST). */
+  GraceUiStatus (*set_pointer_list)(GraceUiConsumer consumer, uint64_t panel);
 } GraceUiApi1;
 
 /* Whether `api`'s size covers `slot` (a member of GraceUiApi1): call a slot only then. */

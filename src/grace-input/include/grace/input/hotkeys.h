@@ -11,7 +11,7 @@
 // A default that another hotkey has taken (the same key and modifiers), or the menu key, registers unbound (D77): the
 // hotkey exists, and fires nothing until the player binds it on GraceUI's Hotkeys page (GraceUI 0.6). A key bound with
 // no modifier is never the game's while bound, as the menu key is not; a press with modifiers is the hotkey's from its
-// press to its release. Hotkeys stand aside while any holder has input (§5.2).
+// press to its release. Hotkeys stand aside while any holder has input (§5.2) but a panel with the mouse alone (D550).
 //
 // A hotkey may also have a default pad chord (D204, proposal 0005): an anchor button and a key button, which chords.h
 // watches for in XInput's reads. A chord another hotkey has bound registers unbound alike; the key and the chord are

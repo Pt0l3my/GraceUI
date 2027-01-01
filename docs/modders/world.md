@@ -135,6 +135,13 @@ looked at, and Enter chooses the one looked at. A grid takes no `text`, and draw
 tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
 baked larger as well.
 
+### Goods in sorts
+
+`"apart": true` says that a sort begins with this row (ABI 1.31, cap `list-apart`, D547), as a player's own things stand
+in sorts within a tab: it starts a new line of pictures, with a thin line over it. The arrows go over the line in their
+own column: past a line too short for it they stand on its last, and come back into the column on the next that is long
+enough. The first row needs no mark. An older GraceUI passes it over, and the goods follow each other without a line.
+
 ### A button
 
 `press` names what pressing a row does, in up to 24 characters, on a button at the foot (ABI 1.30, cap `list-press`,
@@ -191,6 +198,25 @@ mod's.
       REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
       REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "kettle") == 1);
       REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_BACK, nullptr) == 1);
+
+### The mouse, beside a chat box
+
+While another panel of your mod's holds input, such as a chat box the player types in, the list beside it can still be
+clicked (ABI 1.31, cap `pointer-list`, D549). `set_pointer_list(consumer, panel)` names the one list for it, in the world or
+on the display; 0 takes it back. Say it once: it stands until you name another or the panel is removed, and works whenever
+a holder of yours on another panel has the mouse.
+
+- The row under the pointer is lit, and a click on it comes as `GRACEUI_EVENT_LIST` with the list's `panel_id`, a click on
+  a tab and the wheel as in a list that holds input. `press`, `off` and `choose` hold as they do there.
+- A list whose own panel holds the mouse alone ([The mouse alone](input.md#the-mouse-alone)) works in the same way.
+- The keys and the pad stay with the panel that holds input, so the list's foot names none of them and there is no
+  `GRACEUI_LIST_BACK`.
+- Where the holder's panel lies over the list, the pointer is the holder's. Of a click the list took its holder hears
+  nothing; the pointer's moves it always hears.
+
+<!-- snippet: src/graceui-mock/tests/mock_tests.cpp -->
+
+      CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
 
 ## A key held to look
 

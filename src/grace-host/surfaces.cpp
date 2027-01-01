@@ -226,7 +226,8 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::u
   const bool edged = (flags & GRACEUI_FACE_EDGE) != 0;
   std::uint32_t slot = 0;
   switch (registry.begin_face(consumer, eldennet ? grace::abi::kFacesEldenNet : grace::abi::kFacesPerMod,
-                              pixel_height, slot, (flags & GRACEUI_FACE_SCALED) != 0, edged)) {
+                              pixel_height, slot, (flags & GRACEUI_FACE_SCALED) != 0, edged,
+                              (flags & GRACEUI_FACE_SMALLER) != 0)) {
     case grace::abi::Registered::ok: break;
     case grace::abi::Registered::invalid:
       refused("register_face", "a size outside 6 to 128 pixels");
@@ -265,7 +266,8 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::u
     // bake can then never ask Dear ImGui for more than its largest texture holds.
     const std::uint64_t cells = grace::abi::face_cells(data.data(), data.size(),
                                                        range_count == 0 ? nullptr : ranges.data(), pixel_height);
-    // Its soft edges' room beside them (D491): the same whatever its size.
+    // Its soft edges' room beside them (D491): the same whatever its size. Its smaller sizes (D548) are not counted: they
+    // are the first to go where the atlas is full, and the face is there without them.
     const std::uint64_t edges =
         edged ? grace::abi::edge_area(data.data(), data.size(), range_count == 0 ? nullptr : ranges.data()) : 0;
     if (registry.reserve_area(slot, grace::abi::face_area(cells, pixel_height) + edges, eldennet) !=
@@ -697,6 +699,29 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std:
   return GRACEUI_OK;
 }
 
+GraceUiStatus set_pointer_list(GraceUiConsumer consumer, std::uint64_t panel) noexcept {
+  GraceUiStatus status = GRACEUI_OK;
+  const std::uint32_t owner = admitted_in_game(consumer, status);
+  if (owner == 0) {
+    return status;
+  }
+  if (panel != 0) {
+    grace::abi::PanelDesc desc;
+    std::uint32_t index = 0;
+    if (session::panels().find(consumer, panel, desc, index) != grace::abi::PanelResult::ok ||
+        !lists::has_list(index, panel)) {
+      refused("set_pointer_list", "a panel that is not the mod's, or has no list (set_panel_list)");
+      return GRACEUI_REFUSED;
+    }
+  }
+  lists::point_at(owner, panel);
+  if (session::consumers().owner_of(consumer) != owner) {
+    lists::forget(consumer, owner);  // its mod disconnected on another thread meanwhile
+    return GRACEUI_NOT_CONNECTED;
+  }
+  return GRACEUI_OK;
+}
+
 GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted_in_game(consumer, status);
@@ -1006,7 +1031,7 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   input::buffer_size(width, height);
   const bool stands = standing::stands(index, panel);
   if (stands && !standing::can_be_seen(index, panel, desc.width, desc.height, static_cast<float>(width),
-                                       static_cast<float>(height))) {
+                                       static_cast<float>(height), wants != GRACEUI_WANT_MOUSE)) {
     out.answer = GRACEUI_INPUT_NOT_NOW;
     out.why = GRACEUI_NOT_NOW_NOT_READY;  // nor one that stands where the camera can't see it (D519)
     return GRACEUI_OK;
@@ -1026,8 +1051,14 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
                      static_cast<std::uint8_t>(wants), start ? &at : nullptr);
   out.answer = static_cast<std::uint32_t>(answer.answer);
   switch (answer.answer) {
-    case grace::input::Answer::granted:
+    case grace::input::Answer::granted: {
+      // Asked again by the mod that holds it, for another of its panels: what this request names goes with it. For the
+      // same panel its wants stay as they are, set_input_wants' to change (D550).
+      const std::uint64_t before = session::panel_of_holder(answer.holder.generation);
       session::set_input_panel(answer.holder.generation, panel);
+      if (before != 0 && before != panel && answer.holder.wants != wants && info.abi_minor >= 31) {
+        input::set_wants(static_cast<std::uint16_t>(owner), static_cast<std::uint8_t>(wants));
+      }
       input::let_look(answer.holder.generation, look);
       try {
         lists::superseded(answer.holder.generation);
@@ -1052,7 +1083,9 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
         out.answer = GRACEUI_INPUT_NOT_NOW;
         out.why = GRACEUI_NOT_NOW_NOT_READY;
       }
+      hooks::wake();  // the list beside it has the pointer from now (D549), or its own the mouse alone (D550)
       break;
+    }
     case grace::input::Answer::refused: {
       out.holder_kind = static_cast<std::uint32_t>(answer.holder.kind);
       char id[GRACEUI_ID_MAX + 1];
@@ -1501,7 +1534,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
     grace::input::Mail mail;
     std::uint32_t dropped = 0;
     // A list's events wait in a queue of their own: of two holders, the one that held first is told first (D534).
-    const std::uint32_t listed = lists ? lists::waiting_of(consumer, owner) : 0;
+    const grace::input::Before listed = lists ? lists::waiting_of(consumer, owner) : grace::input::Before{};
     while (holder && input::holder_mail()->take(static_cast<std::uint16_t>(owner), consumer, mail, dropped, listed)) {
       if (mail.panel != 0 && !windows) {
         continue;  // a window's event, for an event too small to carry it (ABI 1.16): never given

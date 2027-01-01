@@ -121,10 +121,10 @@ TEST_CASE("what came before another holder alone, for that one's events wait els
   CHECK_FALSE(mail.active_for(kOwner, 5));
   mail.enable(kOwner, kToken, 7);  // holder 6 was a list's, whose events GraceUI keeps
   mail.post(key(7, 'B'));
-  REQUIRE(mail.take(kOwner, kToken, one, dropped, 6));
+  REQUIRE(mail.take(kOwner, kToken, one, dropped, {6}));
   CHECK(one.generation == 5);
-  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped, 6));
-  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped, 6));  // it waits, and isn't lost by being asked for
+  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped, {6}));
+  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped, {6}));  // it waits, and isn't lost by being asked for
   REQUIRE(mail.take(kOwner, kToken, one, dropped));
   CHECK(one.key == 'B');
   CHECK_FALSE(mail.take(kOwner, kToken, one, dropped));
@@ -299,4 +299,40 @@ TEST_CASE("a window's events reach its mod whatever holder is active, and its mo
   CHECK(got[1].x == 2.0f);  // its two moves as one, the newest
   CHECK(got[2].panel == 0x202);  // another window's move is not merged into it
   CHECK(got[3].x == 3.0f);
+}
+
+TEST_CASE("what waits elsewhere for the same holder goes by when it came (D549)") {
+  HolderMail mail;
+  mail.enable(kOwner, kToken, 5);
+  Mail key;
+  key.kind = MailKind::key;
+  key.generation = 5;
+  key.key = 'A';
+  mail.post(key);
+  // A click on the list beside it, in the lists' own box: its number lies between the two keys'.
+  constexpr std::uint16_t kLists = 63;
+  mail.open_box(kLists, 1);
+  Mail click;
+  click.kind = MailKind::pointer;
+  click.generation = 5;
+  click.panel = 77;
+  mail.post_window(kLists, 1, click);
+  key.key = 'B';
+  mail.post(key);
+  Mail out;
+  std::uint32_t dropped = 0;
+  REQUIRE(mail.take(kLists, 1, out, dropped));
+  const grace::input::Before before{out.generation, out.order};
+  REQUIRE(before.order != 0);
+  REQUIRE(mail.take(kOwner, kToken, out, dropped, before));
+  CHECK(out.key == 'A');
+  CHECK_FALSE(mail.take(kOwner, kToken, out, dropped, before));  // the click comes first
+  REQUIRE(mail.take(kOwner, kToken, out, dropped));
+  CHECK(out.key == 'B');
+  // The holder's end comes after the click that came before it, and after nothing else of a later holder.
+  mail.end(5, 1);
+  CHECK_FALSE(mail.take(kOwner, kToken, out, dropped, before));
+  CHECK_FALSE(mail.take(kOwner, kToken, out, dropped, {5}));
+  REQUIRE(mail.take(kOwner, kToken, out, dropped, {6}));
+  CHECK(out.kind == MailKind::ended);
 }

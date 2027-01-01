@@ -631,7 +631,7 @@ TEST_CASE("a face's soft edges: their own table, for a face registered with them
   face.pixel_height = 20;
   face.data = font;
   face.data_length = sizeof font;
-  face.flags = 4;  // no flag of GraceUI's
+  face.flags = 8;  // no flag of GraceUI's
   std::uint32_t plain = 0;
   std::uint32_t edged = 0;
   CHECK(graceui_mock_api()->register_face(me, &face, &plain) == GRACEUI_REFUSED);
@@ -654,6 +654,65 @@ TEST_CASE("a face's soft edges: their own table, for a face registered with them
   CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FACE_EDGES, std::strlen(GRACEUI_CAP_FACE_EDGES)) == 0);
   const GraceUiConsumer older = connect("a-mod").answer.consumer;
   CHECK(graceui_mock_api()->register_face(older, &face, &edged) == GRACEUI_REFUSED);
+}
+
+TEST_CASE("a face in smaller sizes too: three tables of their own, for a face registered with the flag (ABI 1.31, D548)") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  for (const char* cap : {GRACEUI_CAP_FACE_SIZES, GRACEUI_CAP_LIST_APART}) {
+    CHECK(graceui_mock_api()->has_cap(cap, std::strlen(cap)) == 1);
+  }
+  const unsigned char font[4] = {0, 1, 0, 0};
+  GraceUiFaceDesc face{};
+  face.size = sizeof face;
+  face.pixel_height = 20;
+  face.data = font;
+  face.data_length = sizeof font;
+  std::uint32_t plain = 0;
+  std::uint32_t sized = 0;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &plain) == GRACEUI_OK);
+  face.flags = GRACEUI_FACE_SCALED | GRACEUI_FACE_SMALLER;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &sized) == GRACEUI_OK);
+  GraceUiGlyphTable baked{};
+  const GraceUiGlyph glyphs[] = {{'A', 12, 1, 4, 11, 16, 0.1f, 0.2f, 0.3f, 0.4f}, {'V', 10, 0, 4, 10, 16, 0.5f, 0.2f, 0.7f, 0.4f}};
+  const GraceUiPair pairs[] = {{'A', 'V', 2, 0}};
+  baked.generation = 1;
+  baked.pixel_height = 20;
+  baked.ascent = 16;
+  baked.descent = -4;
+  baked.glyph_count = 2;
+  baked.glyphs = glyphs;
+  baked.pair_count = 1;
+  baked.pairs = pairs;
+  graceui_mock_set_glyph_table(&baked);
+  GraceUiGlyphTable table{};
+  table.size = sizeof table;
+  CHECK(graceui_mock_api()->glyph_table(me, sized, &table) == GRACEUI_OK);
+  CHECK(table.pixel_height == 20);
+  for (const auto& [step, height] : {std::pair{1u, 14.2f}, std::pair{2u, 10.0f}, std::pair{3u, 7.0f}}) {
+    CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(sized, step), &table) == GRACEUI_OK);
+    CHECK(table.face_id == GRACEUI_FACE_SMALLER_OF(sized, step));
+    CHECK(table.pixel_height == doctest::Approx(height));
+    // Every measure in proportion, as GraceUI's are: words laid out by one stand as by another.
+    const float times = height / 20;
+    REQUIRE(table.glyph_count == 2);
+    REQUIRE(table.pair_count == 1);
+    CHECK(table.ascent == doctest::Approx(16 * times));
+    CHECK(table.descent == doctest::Approx(-4 * times));
+    CHECK(table.glyphs[1].code_point == 'V');
+    CHECK(table.glyphs[1].advance == doctest::Approx(10 * times));
+    CHECK(table.glyphs[0].y1 == doctest::Approx(16 * times));
+    CHECK(table.glyphs[0].u1 == 0.3f);
+    CHECK(table.pairs[0].room == doctest::Approx(2 * times));
+  }
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(sized, 4), &table) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(plain, 1), &table) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_EDGES_OF(sized), &table) == GRACEUI_REFUSED);
+  graceui_mock_reset();
+  graceui_mock_set_minor(30);  // an older GraceUI: no capability, and the flag refused
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FACE_SIZES, std::strlen(GRACEUI_CAP_FACE_SIZES)) == 0);
+  const GraceUiConsumer older = connect("a-mod").answer.consumer;
+  CHECK(graceui_mock_api()->register_face(older, &face, &sized) == GRACEUI_REFUSED);
 }
 
 TEST_CASE("a glyph table's pairs: given with the glyphs, and no byte past an older mod's table (ABI 1.26, D493)") {
@@ -1613,6 +1672,44 @@ TEST_CASE("a list on a panel: kept as given, no list of the mod's beside it, wha
   CHECK(api->set_panel_list(me, panel, nullptr, 0) == GRACEUI_OK);  // the mod's to draw again
   CHECK(graceui_mock_panel_list(panel) == nullptr);
   CHECK(api->submit(me, panel, &empty) == GRACEUI_OK);
+}
+
+TEST_CASE("the list the mouse reaches while another panel holds input (ABI 1.31, D549)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const std::uint64_t list = make_panel(me);
+  const std::uint64_t box = make_panel(me);
+  const std::uint64_t other = make_panel(me);
+  CHECK(api->set_pointer_list(me, list) == GRACEUI_REFUSED);  // it has no list yet
+  const std::string_view asked = R"({"title":"Tinker","rows":[{"id":"mill","label":"By the mill"}]})";
+  REQUIRE(api->set_panel_list(me, list, asked.data(), asked.size()) == GRACEUI_OK);
+  CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
+  CHECK(api->set_pointer_list(me, other) == GRACEUI_REFUSED);
+  REQUIRE(api->show_panel(me, list) == GRACEUI_OK);
+  REQUIRE(api->show_panel(me, box) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // nothing of the mod's holds input
+  REQUIRE(request_input(me, box, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // it took the keyboard alone
+  REQUIRE(api->set_input_wants(me, GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_BACK, nullptr) == 0);  // Back is a key's
+  REQUIRE(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 1);
+  const Polled row = poll(me);
+  CHECK(row.event.kind == GRACEUI_EVENT_LIST);
+  CHECK(row.event.panel_id == list);
+  CHECK(row.frame == "mill");
+  CHECK(api->set_pointer_list(me, 0) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);
+  // Asked again for another panel, what the request names goes with it; for the same one, its wants stay (D550).
+  CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
+  REQUIRE(request_input(me, box, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 1);  // the mouse is still its
+  REQUIRE(api->show_panel(me, other) == GRACEUI_OK);
+  REQUIRE(request_input(me, other, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // the keyboard alone, as it asked
+  graceui_mock_reset();
+  graceui_mock_set_minor(30);
+  CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_pointer_list));
 }
 
 TEST_CASE("a list's sheet of pictures is counted, and refused when it is none (ABI 1.28, D524)") {

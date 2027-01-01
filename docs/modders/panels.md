@@ -210,6 +210,26 @@ the scale you draw it at. Leave that much room round the text in the panel. The 
 They take about the atlas's room of a 32 px face; where there is none, the face is baked without them, the log says so,
 and `glyph_table` answers `GRACEUI_REFUSED` for them: draw a shadow of your own then, as with an older GraceUI.
 
+### Words of any size (1.31)
+
+A face drawn at less than about 0.7 of the size it was baked at loses strokes: whole rows of its glyphs fall between two
+of the display's, and "Enter" reads "Fnter". Where the player sets a box's size, or your words come in several sizes,
+have the face baked smaller as well (D548):
+
+1. Where `has_cap("face-sizes")` answers 1, register the face with `GRACEUI_FACE_SMALLER`, at the largest size you draw
+   it at.
+2. After warm-up, ask for four tables: `glyph_table` for the face, and for `GRACEUI_FACE_SMALLER_OF(face_id, 1)`, `2` and
+   `3`, which are about 0.71, 0.5 and 0.35 of its size. Their `pixel_height` says what they are.
+3. Lay the words out once, by any of them: all have the same code points, and their advances, `ascent` and pairs are in
+   proportion to their `pixel_height`.
+4. Draw each run from the table whose `pixel_height` is nearest to the size you draw at, scaled by that size divided by
+   `pixel_height`.
+
+Where the size changes as the player looks on, as of a box being dragged larger, leave the table in use until another is
+clearly nearer, by about a tenth: the letters would swap to and fro otherwise. The smaller sizes count as no faces of
+their own and have no soft edges. In a full atlas they are the first to be left out: `glyph_table` answers
+`GRACEUI_REFUSED` for them then, and you draw the face itself smaller, as with an older GraceUI.
+
 ## Colour and HDR
 
 Draw in sRGB, as on any screen: a vertex's colour and a texture's pixels are sRGB values, with straight alpha in a

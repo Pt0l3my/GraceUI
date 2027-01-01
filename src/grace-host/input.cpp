@@ -572,7 +572,8 @@ std::uint64_t page_keys_revision() noexcept { return g_page_keys_revision.load(s
 grace::input::PadChords& chords() noexcept { return g_chords; }
 
 grace::input::Aside chord_aside() noexcept {
-  if (g_capture.holder().holds() || g_capture.withheld(grace::input::want_pad)) {
+  if (const Holder now = g_capture.holder();
+      (now.holds() && !now.mouse_alone()) || g_capture.withheld(grace::input::want_pad)) {
     return grace::input::Aside::holder;
   }
   // Exactly when request_input would answer not_now (D204, proposal 0005 §3), or in the notice-only mode.
@@ -841,6 +842,15 @@ bool look_took(const HolderEvent& event) noexcept {
           (event.type == HolderEvent::Type::mouse_button && event.down != 0));
 }
 
+// Whether `event` is the pointer's on another list of the holder's mod, which has it there (D549). Every road the mouse
+// comes by asks this: the window's messages, its own motion (D232) and the words another window took (D496).
+bool beside_took(const HolderEvent& event) noexcept {
+  return lists::any_pointed() &&
+         (event.type == HolderEvent::Type::mouse_move || event.type == HolderEvent::Type::wheel ||
+          event.type == HolderEvent::Type::mouse_button) &&
+         lists::pointer_took(mail_of(event));
+}
+
 }  // namespace
 
 void let_look(std::uint32_t generation, bool may) noexcept {
@@ -852,6 +862,9 @@ void let_look(std::uint32_t generation, bool may) noexcept {
 
 void push_event(HolderEvent event) noexcept {
   if (look_took(event)) {
+    return;
+  }
+  if (beside_took(event)) {
     return;
   }
   if (!g_events.push(event) && g_events.dropped() == 1) {
@@ -1389,8 +1402,14 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
   return answer;
 }
 
-grace::input::Request hand_to_menu(std::uint16_t owner) noexcept {
-  const grace::input::Capture::Handover handed = g_capture.hand_to_menu(owner, &read_conditions, nullptr, now_ms());
+grace::input::Request request_menu() noexcept {
+  const Holder now = g_capture.holder();
+  return now.mouse_alone() ? hand_to_menu(now.owner, grace::input::Closed::menu_key)
+                           : request(0, Kind::menu, grace::input::want_all, nullptr);
+}
+
+grace::input::Request hand_to_menu(std::uint16_t owner, grace::input::Closed way) noexcept {
+  const grace::input::Capture::Handover handed = g_capture.hand_to_menu(owner, &read_conditions, nullptr, now_ms(), way);
   if (handed.ended.holds()) {
     closed(handed.ended, handed.why);  // its mod hears why, after its other events (D176)
   }
@@ -1552,7 +1571,7 @@ void tick() noexcept {
   if (back == 0) {
     return;
   }
-  const grace::input::Request again = request(0, Kind::menu, grace::input::want_all);
+  const grace::input::Request again = request_menu();  // it was there before a panel that took the mouse since (D550)
   if (again.answer == grace::input::Answer::granted) {
     g_menu_return.store(0, std::memory_order_relaxed);
     if (g_menu_away.exchange(false, std::memory_order_acq_rel)) {
@@ -1788,13 +1807,22 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       g_pointer_client.store(packed(cursor.x, cursor.y), std::memory_order_relaxed);
       io.AddMousePosEvent(scaled(cursor.x, width, g_client_width.load(std::memory_order_relaxed)),
                           scaled(cursor.y, height, g_client_height.load(std::memory_order_relaxed)));
+      HolderEvent at;
+      at.type = HolderEvent::Type::mouse_move;
+      at.a = cursor.x;
+      at.b = cursor.y;
+      at.generation = holder.generation;
       if (menu_holds(holder)) {
-        HolderEvent at;
-        at.type = HolderEvent::Type::mouse_move;
-        at.a = cursor.x;
-        at.b = cursor.y;
-        at.generation = holder.generation;
         to_menu(at, width, height);
+      } else {
+        // A click before any move is where the pointer is drawn. A panel with the mouse alone is told of it as of a move,
+        // so that what lies under it is lit at once (D550); others hear of the first move, as ever.
+        const grace::input::Mail told = mail_of(at);
+        (void)beside_took(at);
+        if (grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire);
+            holder.mouse_alone() && mail != nullptr && mail->active(holder.generation)) {
+          mail->post(told);
+        }
       }
     }
   }
@@ -1871,6 +1899,7 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       if (menu_holds(holder)) {
         to_menu(motion, width, height);
       }
+      (void)beside_took(motion);  // a move is the holder's too, always
       grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire);
       if (mail != nullptr && mail->active(motion.generation)) {
         mail->post(mail_of(motion));  // a mod's holder learns its pointer's place as from a window's move (D176)
@@ -1903,7 +1932,7 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       heard.a = word.what == grace::input::MouseWord::kWheel ? word.amount : 0;
       heard.b = word.what == grace::input::MouseWord::kSideWheel ? word.amount : 0;
       heard.generation = holder.generation;
-      if (look_took(heard)) {
+      if (look_took(heard) || beside_took(heard)) {
         continue;
       }
       feed(io, heard, width, height);

@@ -1553,3 +1553,133 @@ back.
 
 **Owner's words.** "I couldn't find the buy button, and could not access sell menu." And, on asking: "actually don't ask
 for permission for anything."
+
+## G58
+
+**May GraceUI give the taps of a purchase, on the game's own page of goods?** · *Open since 2027-01-01 · Nothing is
+built before EldenNet's package 78 has shown what the game's page tells*
+
+**Question.** The owner wishes to buy from the floating screen. Since prealpha.25 its button leads into the game's own
+page, where the player buys by hand. EldenNet's plan for the rest (its
+`docs/ops/spikes/2026-12-28-a-key-for-the-player.md`, §11; Engine Support's ESG50) is one press of "Buy" for one piece:
+the light goes to the good, the good is chosen, the number 1 is accepted, and the page is left. That needs three keys
+GraceUI doesn't give, left, right and the one that goes back, and taps on a page of goods, which G56 and G57 left out.
+
+**Options.** (a) No: the button leads to the game's page, as now. (b) The three taps and the page of goods under the yes
+the player has given already, for answers and talks. (c) The three taps and the page of goods under a yes of their own,
+and only after the player has pressed the button themselves, by the rules below.
+
+**Recommendation.** (c), once package 78 has shown that the game's page tells which good is lit. A purchase spends runes
+and can't be undone in that save, so a yes to answers shouldn't stand for it.
+
+**The rules of (c).**
+
+- **A switch of its own** for each mod, off, beside the one for answers and talks. Its words say what can go wrong: the
+  wrong thing bought, the runes gone. Who leaves it off keeps the answers and the talks as they are.
+- **The tap says where it is.** One on a page of goods is marked so, and without the switch it is refused. Left, right
+  and back are taken with that mark alone. Back may not be Escape, which opens the game's own menu.
+- **The player's own press first.** GraceUI sees the press of "Buy" itself, on the button of its own list. The marked
+  taps are taken for 30 seconds after it and no longer, and two of them may choose: the good, and the box that says 1. A
+  yes or no the game asks after that is the player's. (The way in, the good and the way out take some seconds as a rule,
+  and 28.5 at the worst by Engine Support's limits, its ESG51.) Without such a press none is taken, whatever the mod
+  asks: not by a fault of the mod's, and not by what a model wrote.
+- **Whatever ends one tap early ends them all**: a key of the player's, danger, a load, the game's window left. The next
+  takes a new press of the button.
+- The rest is G56's: one tap at a time, never held, the player's own keys held back around one that chooses, a line in
+  the log for each.
+
+**What GraceUI cannot promise.** That the lit good is the one the player meant. That is the mod's, and EldenNet's one
+rule for it is that the game itself says so.
+
+**What it does not cover.** Selling, several pieces at once, and buying by speaking: each is a question of its own.
+
+**What each answer changes.** (a) nothing. (b) and (c) a new ABI minor with a cap, the header's sentence "never tap on a
+page of goods", and this project's rule on what GraceUI may put into the game's input; (c) a second switch on the
+Installed mods page too.
+
+**Follows from.** The owner's words of 2027-01-01 ("I couldn't find the buy button, and could not access sell menu");
+EldenNet's O286 with its note of that day; G56, G57; D530, D541, D542.
+
+## G59
+
+**May GraceUI watch two more functions of Direct3D 12, so that things in front of a screen in the world cover it?** ·
+*Decided 2027-01-01: (d), its first step*
+
+> "okay let's not write into the game, then what else can we do?" and, asked whether the listening trial may be built beside
+> the outline: "Allow the trial". And on the three ways that write nothing to the game, the outline, the screen that stands
+> aside, and the listening: "okay let's try those things" (the owner, 2027-01-01)
+
+So: (b) with (f) is built, and the trial of (c), which **only listens** to `CreateDepthStencilView` and `ResourceBarrier` and
+writes what it finds in GraceUI's log: no copy, no command of GraceUI's in the game's lists, nothing drawn by it. It is off
+until the player turns it on, for a test. The real thing, which would put a copy into the game's drawing, is a question of
+its own once the trial has answered. Writing to the game, (e), is ruled out.
+
+**Question.** The owner, on prealpha.25 (by EldenNet's K1495 and K1496): "the floating NPC menu gets rendered over
+everything in sight, this menu needs to be given a place in the 3D world so object can exist in front of it", and "The
+floating NPC menu should not render over everything, it should have a place in 3D world and thing can exist around it."
+To know what stands in front, GraceUI needs the game's depth picture: how far off each point of the display is. It has
+none today (D519).
+
+**What the hooks there are can give: nothing of it.** `ExecuteCommandLists` shows GraceUI each list of the game's drawing
+commands, but a list can't be read, and Direct3D 12 has no call that names the pictures a game has made. EldenNet could
+look for the address of the depth picture in the game's memory; that would not tell in which state the picture is, without
+which using it is undefined, nor when it is gone. Tools that show games with depth effects (ReShade's "generic depth", read
+on 2027-01-01) listen to the making of pictures and views, to the binding and clearing of depth, and to every draw, and on
+Direct3D 12 they always copy the picture in the middle of the frame, because its memory may be something else's by the end.
+
+**Options.**
+
+- **(a) No.** The screen stays over everything.
+- **(b) The player's outline alone.** EldenNet tells with each place where the joints of the player's figure are, and GraceUI
+  leaves that outline free, with a soft edge. No hook, some hundredths of a millisecond, in the next package if the owner
+  likes. It answers the picture the owner sent, the own figure before the merchant. It doesn't answer walls, posts, tables
+  or other people (people could follow in the same way), and it is an outline of a body: a cloak, a wide hat, a shield or a
+  great sword on the back is cut or leaves a gap.
+- **(c) The depth picture.** Two functions more in the list GraceUI publishes (D102): the device's
+  `CreateDepthStencilView`, which tells the depth pictures, their sizes and formats, a few times in a session; and the
+  command list's `ResourceBarrier`, which tells when the game has finished one and what state it is in. At that moment
+  GraceUI copies it, only while a screen stands in sight, and draws the screen with a small drawing program of its own, by
+  the way Dear ImGui provides for it (no patch): each point of the screen shows where the game's picture is further off.
+- **(d) (b) now, and (c) by steps**: first a trial that listens to the two functions, draws nothing with them and writes in
+  the log what the game does with its depth; then, if that says it can be done, the real thing. (b) stays for whoever
+  has no depth picture.
+- **(e) A thing of the game's own.** The owner, 2027-01-01: "is it not possible to place it as an object in 3D so then the
+  game would naturally render it as an object instead of UI?" Two ways lead there. *The game draws it*: a model and its
+  picture among the game's files, put into the world by the game's own code and given a new picture with every line lit.
+  That is writing to the game and calling its code, which this project does not do (EldenNet is read-only, O65; GraceUI's
+  invariants), with files of the game's changed besides. *GraceUI draws it in the middle of the game's picture*, before
+  the game has finished it: then the graphics card itself hides what lies behind. That needs to know the game's depth and
+  the picture it is drawing into, so the two functions of (c) and at least one more. Either way the letters go through
+  all the game does to its picture afterwards: its smoothing over time, which blurs fine letters, its fog, light and
+  colours, and an upscaler's enlarging. (c) gives the same covering with the screen drawn last, so that its words stay
+  crisp. **Ruled out by the owner the same day: "okay let's not write into the game, then what else can we do?"**
+- **(f) Out of the way.** GraceUI chooses the side of the person, and a little more or less height, where the player's figure
+  covers least of the screen. No hook and no cut; but with the camera behind the player there is often no such place, and
+  walls are not seen. It goes well with (b), as what it does first.
+
+**Recommendation.** (d). Only the depth picture gives what the owner asks for; whether this game's can be had is a fact
+nobody here knows, and the trial finds it out without touching a picture on the display.
+
+**What (c) costs and what can go wrong.**
+
+- `ResourceBarrier` is called some hundreds of times in a frame, from several of the game's threads: a comparison each,
+  some hundredths of a millisecond in all (EST). The copy: 8 MB of video memory at 1080 lines, 15 at 1440, 33 at 2160, and
+  0.05 to 0.2 ms of the GPU's (EST), only while a screen is in sight.
+- **A crash** is the gravest: it is code among the game's own drawing. The same functions are ERSS's and ReShade's to hook,
+  and two hooks on one function have crashed the game before (D457). It would stay off beside them until tried there,
+  and a switch turns it off.
+- **The wrong picture.** A game has several: shadows, mirrors, a figure in a menu. GraceUI takes one as large as the
+  game's picture and believes it only where it agrees with what EldenNet tells of the player and the person: both must be
+  as far off in it as they are. Otherwise the screen is drawn as today, never with a wrong hole.
+- **An upscaler** draws the game smaller, and its depth with it: the edges of what stands in front are coarser, by two or
+  three of the display's pixels. Pictures a frame generator makes in between use the last depth, so an edge lags by half a
+  frame in a quick turn.
+- **What writes no depth** never covers the screen: fog, sparks, the soft ends of hair.
+
+**What GraceUI cannot promise.** That the game's depth is still there when it is wanted, before the trial.
+
+**What each answer changes.** (b) a new ABI field for the outline, and EldenNet gives the joints. (c) two functions in the
+published list, in `hooks.cpp` and in invariant 16; a pipeline of GraceUI's own; the camera's near and far planes, or
+two known distances, in each place.
+
+**Follows from.** D102, D457, D519; EldenNet's O65 (a hook after its spike and the owner's approval).

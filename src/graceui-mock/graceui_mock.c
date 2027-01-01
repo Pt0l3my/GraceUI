@@ -56,6 +56,7 @@ typedef struct MockMod {
   uint32_t pictures_off;  /* the player's Pictures switch, as the test set it */
   uint32_t taps_allowed;  /* the player's switch for the game's lists (ABI 1.29, D530), likewise */
   uint32_t names_talk;    /* it named the cap "tap-talk" (ABI 1.30, D542) */
+  uint64_t pointer_list;  /* the panel whose list the mouse reaches beside its holder (ABI 1.31, D549); 0 for none */
   MockEvent queue[MOCK_QUEUE_MAX];
   uint32_t queued;
 } MockMod;
@@ -170,6 +171,7 @@ static struct {
   uint32_t tap_pressed;    /* its key */
   uint32_t player_key;     /* the test's word: the player holds a key */
   GraceUiConsumer held_back; /* whose hold_back_player stands */
+  uint32_t holder_modal;   /* it asked as GRACEUI_HOLDER_MODAL */
   uint32_t holder_wants;   /* what it takes now: request_input's wants, then set_input_wants' (ABI 1.19) */
   uint32_t pointer_shape;  /* set_pointer_shape's, GRACEUI_POINTER_ARROW at each grant (ABI 1.19) */
   uint32_t menu_open;      /* open_page granted (ABI 1.20): GraceUI's menu open on menu_page */
@@ -188,6 +190,9 @@ static struct {
   uint32_t in_present;
   uint32_t warmed_up;
   GraceUiGlyphTable glyphs;
+  GraceUiGlyphTable smaller[3]; /* a face's smaller sizes (ABI 1.31, D548): `glyphs` in proportion, and what it points to */
+  GraceUiGlyph* smaller_glyphs[3];
+  GraceUiPair* smaller_pairs[3];
   MockMod mods[GRACEUI_MODS_MAX];
   uint32_t mod_count;
   MockCapture captures[MOCK_CAPTURES_MAX]; /* waiting until the test ends them (ABI 1.17, D369) */
@@ -233,7 +238,8 @@ static const struct {
     {GRACEUI_CAP_GLYPH_PAIRS, 26},    {GRACEUI_CAP_WORLD_PANELS, 27},     {GRACEUI_CAP_LIST_PANELS, 27},
     {GRACEUI_CAP_HOTKEY_RELEASE, 27}, {GRACEUI_CAP_LIST_PICTURES, 28},
     {GRACEUI_CAP_LIST_TAPS, 29},      {GRACEUI_CAP_WORLD_OBJECT, 30},   {GRACEUI_CAP_INPUT_LOOK, 30},
-    {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},
+    {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},       {GRACEUI_CAP_LIST_APART, 31},
+    {GRACEUI_CAP_FACE_SIZES, 31},     {GRACEUI_CAP_POINTER_LIST, 31},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -248,7 +254,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
     GRACEUI_VERSION_PACK(0, 2, 194), GRACEUI_VERSION_PACK(0, 2, 195), GRACEUI_VERSION_PACK(0, 2, 198),
-    GRACEUI_VERSION_PACK(0, 2, 201),
+    GRACEUI_VERSION_PACK(0, 2, 201), GRACEUI_VERSION_PACK(0, 2, 203),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -916,7 +922,8 @@ static GraceUiStatus mock_register_face(GraceUiConsumer consumer, const GraceUiF
   GraceUiStatus status = gate(GRACEUI_MOCK_REGISTER_FACE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     const uint32_t most = strcmp(mod->id, "eldennet") == 0 ? GRACEUI_FACES_ELDENNET : GRACEUI_FACES_PER_MOD;
-    const uint32_t known = GRACEUI_FACE_SCALED | (g.minor >= 25 ? GRACEUI_FACE_EDGE : 0u);
+    const uint32_t known = GRACEUI_FACE_SCALED | (g.minor >= 25 ? GRACEUI_FACE_EDGE : 0u) |
+                           (g.minor >= 31 ? GRACEUI_FACE_SMALLER : 0u);
     const uint32_t flags = face != NULL && fits(face->size, sizeof(GraceUiFaceDesc)) ? face->flags : 0;
     if (face == NULL || face_id == NULL || !fits(face->size, offsetof(GraceUiFaceDesc, flags)) ||
         face->data == NULL || face->data_length == 0 || face->data_length > GRACEUI_FACE_BYTES_MAX ||
@@ -942,15 +949,17 @@ static GraceUiStatus mock_glyph_table(GraceUiConsumer consumer, uint32_t face_id
   GraceUiStatus status = gate(GRACEUI_MOCK_GLYPH_TABLE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     const int edges = face_id == GRACEUI_FACE_EDGES_OF(face_id); /* its soft edges' table (ABI 1.25, D491) */
-    const uint32_t of = edges ? face_id - GRACEUI_FACE_EDGES_OF(0u) : face_id;
+    const uint32_t step = edges ? 0 : face_id >> 28;              /* one of its smaller sizes' (ABI 1.31, D548) */
+    const uint32_t of = edges ? face_id - GRACEUI_FACE_EDGES_OF(0u) : face_id & 0x0FFFFFFFu;
     if (table == NULL || !fits(table->size, offsetof(GraceUiGlyphTable, pair_count)) || of < MOCK_FIRST_FACE ||
         of >= MOCK_FIRST_FACE + g.face_count ||
-        (edges && (g.face_flags[of - MOCK_FIRST_FACE] & GRACEUI_FACE_EDGE) == 0)) {
+        (edges && (g.face_flags[of - MOCK_FIRST_FACE] & GRACEUI_FACE_EDGE) == 0) || step > 3 ||
+        (step != 0 && (g.face_flags[of - MOCK_FIRST_FACE] & GRACEUI_FACE_SMALLER) == 0)) {
       status = GRACEUI_REFUSED;
     } else if (!g.warmed_up) {
       status = GRACEUI_NOT_READY;
     } else {
-      GraceUiGlyphTable out = g.glyphs;
+      GraceUiGlyphTable out = step != 0 ? g.smaller[step - 1] : g.glyphs;
       out.size = table->size;
       out.face_id = face_id;
       if (g.minor < 26) {
@@ -1172,6 +1181,20 @@ static GraceUiStatus mock_set_panel_list(GraceUiConsumer consumer, uint64_t pane
                 within(json, length, GRACEUI_LIST_BYTES_MAX));
 }
 
+static GraceUiStatus mock_set_pointer_list(GraceUiConsumer consumer, uint64_t panel_id) {
+  MockMod* mod;
+  GraceUiStatus status = gate(GRACEUI_MOCK_SET_POINTER_LIST, consumer, &mod, 0);
+  if (status == GRACEUI_OK) {
+    const MockPanel* panel = panel_id != 0 ? panel_of(consumer, panel_id) : NULL;
+    if (panel_id != 0 && (panel == NULL || panel->list == NULL)) {
+      status = GRACEUI_REFUSED;
+    } else {
+      mod->pointer_list = panel_id;
+    }
+  }
+  return record(GRACEUI_MOCK_SET_POINTER_LIST, status, consumer, panel_id, 0, NULL, 0);
+}
+
 static GraceUiStatus mock_set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_SET_LIST_PICTURES, consumer, &mod, 0);
@@ -1333,6 +1356,9 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         out.why = GRACEUI_NOT_NOW_NOT_READY; /* a hidden view cannot be shown holding input */
       } else if (g.holder == consumer) {
         out.answer = GRACEUI_INPUT_GRANTED; /* asked again: it still holds it, for the panel it names now */
+        if (g.holder_panel != request->panel && g.minor >= 31 && mod->abi_minor >= 31) {
+          g.holder_wants = request->wants; /* another panel, with what this request names (D550) */
+        }
         g.holder_panel = request->panel;
         g.holder_events = g.holder_events || (flags & GRACEUI_INPUT_EVENTS) != 0;
         g.may_look = (flags & GRACEUI_INPUT_LOOK) != 0;
@@ -1372,6 +1398,7 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         g.may_look = (flags & GRACEUI_INPUT_LOOK) != 0;
         g.looking = 0;
         g.holder_wants = request->wants;
+        g.holder_modal = (uint32_t)modal;
         g.pointer_shape = GRACEUI_POINTER_ARROW;
         g.pointer_at = (flags & GRACEUI_INPUT_POINTER_AT) != 0;
         g.pointer_x = g.pointer_at ? request->pointer_x : 0.0f;
@@ -2546,6 +2573,7 @@ static uint32_t size_for_minor(uint32_t minor) {
   if (minor <= 26) return (uint32_t)offsetof(GraceUiApi1, set_panel_place);
   if (minor == 27) return (uint32_t)offsetof(GraceUiApi1, set_list_pictures);
   if (minor == 28) return (uint32_t)offsetof(GraceUiApi1, tap_list);
+  if (minor <= 30) return (uint32_t)offsetof(GraceUiApi1, set_pointer_list);
   return (uint32_t)sizeof(GraceUiApi1);
 }
 
@@ -2625,6 +2653,7 @@ static void build_table(void) {
     t->tap_list = mock_tap_list;
     t->hold_back_player = mock_hold_back_player;
   }
+  if (g.minor >= 31) t->set_pointer_list = mock_set_pointer_list;
   if (g.minor >= 17) {
     t->capture = mock_capture;
     t->forget_pictures = mock_forget_pictures;
@@ -2633,9 +2662,61 @@ static void build_table(void) {
 
 /* ---- The mock's own calls. */
 
+static void drop_smaller(void) {
+  uint32_t i;
+  for (i = 0; i < 3; ++i) {
+    free(g.smaller_glyphs[i]);
+    free(g.smaller_pairs[i]);
+    g.smaller_glyphs[i] = NULL;
+    g.smaller_pairs[i] = NULL;
+    memset(&g.smaller[i], 0, sizeof g.smaller[i]);
+  }
+}
+
+/* The test's table at 0.71, 0.5 and 0.35 of its size, each measure in proportion, as GraceUI's are. */
+static void make_smaller(void) {
+  static const float share[3] = {0.71f, 0.5f, 0.35f};
+  uint32_t i;
+  uint32_t k;
+  for (i = 0; i < 3; ++i) {
+    const float times = share[i];
+    GraceUiGlyphTable* out = &g.smaller[i];
+    GraceUiGlyph* glyphs = NULL;
+    GraceUiPair* pairs = NULL;
+    *out = g.glyphs;
+    out->pixel_height *= times;
+    out->ascent *= times;
+    out->descent *= times;
+    out->line_gap *= times;
+    if (out->glyphs != NULL && out->glyph_count != 0) {
+      glyphs = malloc(sizeof *glyphs * out->glyph_count);
+    }
+    for (k = 0; glyphs != NULL && k < out->glyph_count; ++k) {
+      glyphs[k] = out->glyphs[k];
+      glyphs[k].advance *= times;
+      glyphs[k].x0 *= times;
+      glyphs[k].y0 *= times;
+      glyphs[k].x1 *= times;
+      glyphs[k].y1 *= times;
+    }
+    if (out->pairs != NULL && out->pair_count != 0) {
+      pairs = malloc(sizeof *pairs * out->pair_count);
+    }
+    for (k = 0; pairs != NULL && k < out->pair_count; ++k) {
+      pairs[k] = out->pairs[k];
+      pairs[k].room *= times;
+    }
+    out->glyph_count = glyphs != NULL ? out->glyph_count : 0;
+    out->glyphs = g.smaller_glyphs[i] = glyphs;
+    out->pair_count = pairs != NULL ? out->pair_count : 0;
+    out->pairs = g.smaller_pairs[i] = pairs;
+  }
+}
+
 void graceui_mock_reset(void) {
   uint32_t i;
   size_t c;
+  drop_smaller();
   for (i = 0; i < g.panel_count; ++i) {
     free(g.panels[i].list);
   }
@@ -2743,8 +2824,10 @@ void graceui_mock_set_input_answer(uint32_t answer, uint32_t why, const char* ho
 void graceui_mock_set_glyph_table(const GraceUiGlyphTable* table) {
   ensure_ready();
   g.warmed_up = table != NULL;
+  drop_smaller();
   if (table != NULL) {
     g.glyphs = *table;
+    make_smaller();
   }
 }
 
@@ -2793,10 +2876,18 @@ int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id) {
   return 1;
 }
 
+/* Whether the mouse reaches the list on `panel_id` beside its mod's holder (ABI 1.31, D549). */
+static int pointed(uint64_t panel_id) {
+  const MockMod* mod = mod_of(g.holder);
+  return mod != NULL && mod->pointer_list == panel_id && g.holder_panel != panel_id && !g.holder_modal &&
+         g.panels[panel_id - 1].shown && (g.holder_wants & GRACEUI_WANT_MOUSE) != 0;
+}
+
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   MockEvent* slot;
   if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].list == NULL || g.holder == 0 ||
-      g.holder_panel != panel_id || !g.holder_events || what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK) {
+      what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK ||
+      !((g.holder_panel == panel_id && g.holder_events) || (what != GRACEUI_LIST_BACK && pointed(panel_id)))) {
     return 0;
   }
   slot = queue_slot(g.holder);

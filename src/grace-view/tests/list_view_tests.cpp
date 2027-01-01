@@ -764,13 +764,13 @@ TEST_CASE("in a grid the arrows go through the goods, and the tabs have their ow
   press(view, Key::down);
   CHECK(at("g11"));  // the last line is short: its last
   press(view, Key::up);
-  CHECK(at("g6"));
+  CHECK(at("g9"));  // and back in the column it came from (D547)
   press(view, Key::up);
   press(view, Key::up);
-  CHECK(at("g1"));
+  CHECK(at("g4"));
   press(view, Key::previous_page);
-  CHECK(at("g1"));
-  CHECK(press(view, Key::activate).id == "g1");
+  CHECK(at("g4"));
+  CHECK(press(view, Key::activate).id == "g4");
   const ListAnswer turned = press(view, Key::next_tab);
   CHECK(turned.kind == Kind::tab);
   CHECK(turned.id == "arms");
@@ -820,6 +820,194 @@ TEST_CASE("more goods than the screen is high for scroll by whole lines, and the
     view.pointer(Pointer{Pointer::Kind::wheel, 100, 300, 0.25f});
   }
   CHECK(view.scroll() == doctest::Approx(at - 208));
+}
+
+namespace {
+
+// Goods in sorts of so many each, as a player's own things stand (D547): "s0" to the last, each sort on a line of its own.
+ListBody sorted(const std::vector<int>& sorts) {
+  ListBody all = goods(0);
+  for (std::size_t s = 0; s < sorts.size(); ++s) {
+    for (int i = 0; i < sorts[s]; ++i) {
+      ListRow r;
+      r.id = "s" + std::to_string(all.rows.size());
+      r.label = "Thing " + std::to_string(all.rows.size());
+      r.value = "40";
+      r.picture = 3;
+      r.apart = i == 0;
+      all.rows.push_back(r);
+    }
+  }
+  return all;
+}
+
+std::vector<Rect> rules_in(const DisplayList& list, const Rect& first) {  // the lines drawn from its top on
+  std::vector<Rect> out;
+  for (const Item& i : list.items) {
+    if (i.shape == Shape::line && i.rect.y > first.y - 8) {
+      out.push_back(i.rect);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("goods in sorts: each begins a line of its own, with a thin line over it (D547)") {
+  ListBody read;
+  std::string why;
+  REQUIRE(grace::view::read_list(R"({"title": "Yours", "layout": "grid", "rows": [{"id": "a", "label": "A", "apart": true},
+    {"id": "b", "label": "B"}, {"id": "c", "label": "C", "apart": true}]})", read, why));
+  CHECK((read.rows[0].apart && !read.rows[1].apart && read.rows[2].apart));
+  CHECK_FALSE(grace::view::read_list(R"({"title": "Yours", "layout": "grid", "rows": [{"id": "a", "label": "A", "apart": 1}]})", read, why));
+  CHECK(why.find("rows[0].apart") != std::string::npos);
+
+  // Seven, one, and three: lines of five and two, of one, and of three.
+  ListView view;
+  view.set_pictures(kSheet);
+  view.set(sorted({7, 1, 3}));
+  const DisplayList list = laid_grid(view);
+  const auto box = [&](int i) { return *view.row_box("s" + std::to_string(i)); };
+  const float line = box(5).y - box(0).y;
+  CHECK(box(4).y == box(0).y);
+  CHECK(box(6).y == box(5).y);
+  CHECK(box(7).x == box(0).x);
+  CHECK(box(7).y == doctest::Approx(box(5).y + line));
+  CHECK(box(8).x == box(0).x);
+  CHECK(box(8).y == doctest::Approx(box(7).y + line));
+  CHECK(box(10).y == box(8).y);
+  // A thin line over each sort but the first, between the prices above it and its pictures.
+  const std::vector<Rect> rules = rules_in(list, box(0));
+  REQUIRE(rules.size() == 2);
+  for (const auto& [rule, first] : {std::pair{rules[0], 7}, std::pair{rules[1], 8}}) {
+    CHECK(rule.y >= box(first).y);
+    CHECK(rule.w == doctest::Approx(view.design_width() - 2 * 20));
+    for (const Item& i : list.items) {
+      if (i.shape == Shape::image || i.shape == Shape::text) {
+        CHECK_FALSE((i.rect.y < rule.y && i.rect.bottom() > rule.bottom() && i.rect.y > box(0).y));
+      }
+    }
+  }
+  // All of one sort: no line, and as close together as goods in none.
+  view.set(sorted({11}));
+  CHECK(rules_in(laid_grid(view), box(0)).empty());
+  const float close = box(5).y - box(0).y;
+  CHECK(close < line);
+  ListBody plain = sorted({11});
+  plain.rows[0].apart = false;
+  view.set(plain);
+  laid_grid(view);
+  CHECK(box(5).y - box(0).y == close);
+}
+
+TEST_CASE("the arrows go over the lines between sorts, in their own column past a short one (D547)") {
+  ListView view;
+  view.set_pictures(kSheet);
+  view.set(sorted({7, 1, 3, 5}));  // lines: 0-4, 5-6, 7, 8-10, 11-15
+  view.set_held(true);
+  laid_grid(view);
+  const auto goes = [&](Key key, std::string_view to) {
+    press(view, key);
+    laid_grid(view);
+    CHECK(view.focused() == to);
+  };
+  for (int i = 0; i < 4; ++i) {
+    press(view, Key::right);
+  }
+  CHECK(view.focused() == "s4");
+  goes(Key::down, "s6");   // the last of a short line
+  goes(Key::down, "s7");
+  goes(Key::down, "s10");
+  goes(Key::down, "s15");  // and in the fifth column again, where one is
+  goes(Key::down, "s15");
+  goes(Key::up, "s10");
+  goes(Key::up, "s7");
+  view.set(sorted({7, 1, 3, 5}));  // the same goods again, as at a new sum: still in its column
+  goes(Key::up, "s6");
+  goes(Key::up, "s4");
+  goes(Key::up, "s4");
+  goes(Key::right, "s5");  // from one line's end to the next one's start, over a thin line too
+  goes(Key::right, "s6");
+  goes(Key::right, "s7");
+  goes(Key::right, "s8");
+  goes(Key::up, "s7");     // its own column is the first now
+  goes(Key::up, "s5");
+  goes(Key::left, "s4");
+
+  // A sort that comes before the one in focus moves it a line on: it stays in sight.
+  ListBody few = sorted({5, 5, 5});
+  view.set(few);
+  press(view, Key::previous_page);
+  press(view, Key::previous_page);
+  press(view, Key::down);
+  press(view, Key::down);
+  laid_grid(view, 560);
+  const std::string on(view.focused());
+  few.rows[1].apart = few.rows[2].apart = few.rows[3].apart = few.rows[4].apart = true;
+  view.set(few);
+  laid_grid(view, 560);
+  CHECK(view.scrolls());
+  CHECK(view.focused() == on);
+  CHECK(view.row_box(on).has_value());
+
+  // The first sort of all makes every line higher, so that one line fewer may be in sight: the last one's goods, in focus
+  // or only talked about, stay in it. At every height a display leaves for them.
+  for (float most = 430; most < 700; most += 6) {
+    for (const bool talked_about : {false, true}) {
+      ListBody plain = sorted({30});
+      plain.rows[14].marked = talked_about;
+      ListView one;
+      one.set_pictures(kSheet);
+      one.set_held(!talked_about);
+      one.set(plain);
+      laid_grid(one, most);
+      for (int i = 0; !talked_about && i < 2; ++i) {
+        press(one, Key::down);
+      }
+      laid_grid(one, most);
+      const std::string looked(talked_about ? "s14" : one.focused());
+      CAPTURE(most);
+      CAPTURE(looked);
+      REQUIRE(one.row_box(looked).has_value());
+      plain.rows[25].apart = true;  // after it: neither its number nor its line changes
+      one.set(plain);
+      laid_grid(one, most);
+      CHECK(one.row_box(looked).has_value());
+      plain.rows[2].apart = true;  // and before it
+      one.set(plain);
+      laid_grid(one, most);
+      CHECK(one.row_box(looked).has_value());
+    }
+  }
+
+  // A click on one of the goods begins anew from its own column, also where the keys had just come to it from another.
+  view.set(sorted({7, 1, 3, 5}));
+  laid_grid(view);
+  click(view, *view.row_box("s4"));
+  press(view, Key::down);
+  press(view, Key::down);
+  laid_grid(view);
+  CHECK(view.focused() == "s7");
+  click(view, *view.row_box("s10"));
+  click(view, *view.row_box("s7"));
+  press(view, Key::down);
+  CHECK(view.focused() == "s8");
+
+  // More sorts than the panel is high for: by whole lines, each in sight as the focus comes to it.
+  view.set(sorted({1, 2, 1, 6, 1, 1, 3, 1, 9, 1}));
+  for (int i = 0; i < 20; ++i) {
+    laid_grid(view, 600);
+    REQUIRE(view.scrolls());
+    const auto at = view.row_box(view.focused());
+    REQUIRE(at);
+    CHECK(at->bottom() <= view.height());
+    press(view, Key::down);
+  }
+  CHECK(view.focused() == "s25");
+  press(view, Key::previous_page);
+  laid_grid(view, 600);
+  CHECK(view.focused() != "s25");
+  CHECK(view.row_box(view.focused()).has_value());
 }
 
 TEST_CASE("a grid scrolled at one size stands on whole lines at another, and when it takes a list of rows' place") {
@@ -1040,6 +1228,30 @@ TEST_CASE("a grid's pictures are drawn together: few changes of texture, however
   CHECK(list.clips.size() == 1);
 }
 
+TEST_CASE("a name of many lines on a low display leaves the goods in the panel, and the panel within its room") {
+  ListBody b = goods(7);
+  b.columns = 3;
+  b.rows[0].label = std::string(200, 'W');
+  b.rows[1].label = "The keeper's second best lantern glass, and what is left of its frame, and the box it came in, and a "
+                    "note that says whose it was before the keeper had it and why nobody has asked for it since then";
+  for (const float scale : {0.5f, 1.0f, 2.0f, 4.0f}) {
+    for (float most = 330; most < 700; most += 10) {
+      for (const bool held : {false, true}) {
+        ListView view;
+        view.set(b);
+        view.set_pictures(kSheet);
+        view.set_held(held);
+        laid(view, std::round(view.design_width() * scale), std::round(most * scale), scale);
+        CAPTURE(scale);
+        CAPTURE(most);
+        CAPTURE(held);
+        CHECK(std::ceil(view.height()) <= std::round(most * scale) + 1);
+        CHECK(view.row_box("g0").has_value());
+      }
+    }
+  }
+}
+
 TEST_CASE("without its pictures a grid says the names, and says what is wrong with one") {
   ListView view;
   view.set(goods(3));
@@ -1257,4 +1469,97 @@ TEST_CASE("a sheet's copies keep the colour of clear pixels, which shows at a so
   }
   CHECK(pixels[4 * (4 * across + 8 + 1)] == 240);  // and in the quarter
   CHECK(pixels[4 * (4 * across + 8 + 1) + 3] == 0);
+}
+
+TEST_CASE("the pointer alone: what lies under it is lit and can be clicked, and no key is its (D549)") {
+  ListView view;
+  view.set(body(kWares));
+  const float unheld = (laid(view), view.height());
+  CHECK(click(view, *view.row_box("oil")).kind == Kind::none);  // nobody's yet
+  view.set_pointed(true);
+  CHECK(view.pointed());
+  const DisplayList quiet = laid(view);
+  CHECK(view.height() == doctest::Approx(unheld));  // no foot: no key of the player's is for it
+  CHECK(view.focused().empty());
+  CHECK(press(view, Key::activate).kind == Kind::none);
+  CHECK(press(view, Key::down).kind == Kind::none);
+
+  const Rect oil = *view.row_box("oil");
+  view.pointer(Pointer{Pointer::Kind::move, oil.x + 20, oil.y + 5});
+  CHECK(view.focused() == "oil");
+  const DisplayList lit = laid(view);
+  CHECK(lit.items.size() > quiet.items.size());  // the light and the gold edge
+  ListAnswer a = click(view, oil);
+  CHECK(a.kind == Kind::row);
+  CHECK(a.id == "oil");
+  CHECK(click(view, *view.row_box("glass")).kind == Kind::none);  // off
+  a = click(view, *view.tab_box("sell"));
+  CHECK(a.kind == Kind::tab);
+  CHECK(a.id == "sell");
+  view.pointer(Pointer{Pointer::Kind::leave});
+  CHECK(view.focused().empty());
+
+  // A press begun here and let go by another is none of the next one's.
+  const Rect bell = *view.row_box("bell");
+  view.pointer(Pointer{Pointer::Kind::press, bell.x + 20, bell.y + 5});
+  view.set_pointed(false);
+  view.set_pointed(true);
+  CHECK(view.pointer(Pointer{Pointer::Kind::release, bell.x + 20, bell.y + 5}).kind == Kind::none);
+
+  // Held, the focus is the keys' again.
+  view.set_held(true);
+  CHECK_FALSE(view.pointed());
+  laid(view);
+  CHECK_FALSE(view.focused().empty());
+  CHECK(view.height() > unheld);
+}
+
+TEST_CASE("the pointer alone in a list with a button: a click looks, the button or a second click presses (D549, D541)") {
+  for (const bool grid : {false, true}) {
+    CAPTURE(grid);
+    const std::string json = std::string(R"({"title": "Wares", "press": "Buy in the shop",)") + (grid ? R"("layout": "grid",)" : "") +
+                             R"("rows": [{"id": "jar", "label": "Jar", "marked": true}, {"id": "shield", "label": "Shield"},
+                                {"id": "bell", "label": "Bell", "press": false, "why": "Too few coins"}]})";
+    ListView view;
+    view.set(body(json));
+    view.set_pointed(true);
+    const DisplayList list = laid(view);
+    REQUIRE(view.button_box());
+    CHECK(list.text.find("Enter") == std::string::npos);  // the chat box has the keys
+    CHECK(list.text.find("Esc") == std::string::npos);
+    CHECK(click(view, *view.button_box()).kind == Kind::none);  // nothing looked at yet
+    CHECK(click(view, *view.row_box("shield")).kind == Kind::none);
+    view.pointer(Pointer{Pointer::Kind::leave});
+    CHECK(view.focused() == "shield");  // it stays lit: the button is about it
+    view.set(body(json));               // the same goods said again
+    laid(view);
+    CHECK(view.focused() == "shield");
+    ListAnswer a = click(view, *view.button_box());
+    CHECK(a.kind == Kind::row);
+    CHECK(a.id == "shield");
+    laid(view);
+    CHECK(click(view, *view.row_box("jar")).kind == Kind::none);
+    a = click(view, *view.row_box("jar"));
+    CHECK(a.id == "jar");
+    laid(view);
+    CHECK(click(view, *view.row_box("bell")).kind == Kind::none);
+    CHECK(click(view, *view.button_box()).kind == Kind::none);  // too few coins
+  }
+}
+
+TEST_CASE("the pointer alone over a list only to look at lights no row, and over goods names them (D549, D529)") {
+  ListView view;
+  view.set(body(R"({"title": "A", "choose": false, "rows": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]})"));
+  view.set_pointed(true);
+  laid(view);
+  const Rect b = *view.row_box("b");
+  view.pointer(Pointer{Pointer::Kind::move, b.x + 20, b.y + 5});
+  CHECK(view.focused().empty());
+  CHECK(click(view, b).kind == Kind::none);
+  view.set(body(R"({"title": "A", "choose": false, "layout": "grid", "rows": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]})"));
+  laid(view);
+  const Rect good = *view.row_box("b");
+  view.pointer(Pointer{Pointer::Kind::move, good.x + 5, good.y + 5});
+  CHECK(view.focused() == "b");
+  CHECK(click(view, good).kind == Kind::none);
 }

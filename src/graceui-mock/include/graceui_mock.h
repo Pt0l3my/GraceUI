@@ -78,7 +78,8 @@ extern "C" {
 #define GRACEUI_MOCK_SET_LIST_PICTURES 43u  /* ABI 1.28 */
 #define GRACEUI_MOCK_TAP_LIST 44u           /* ABI 1.29 */
 #define GRACEUI_MOCK_HOLD_BACK_PLAYER 45u   /* ABI 1.29 */
-#define GRACEUI_MOCK_SLOTS 46u
+#define GRACEUI_MOCK_SET_POINTER_LIST 46u   /* ABI 1.31 */
+#define GRACEUI_MOCK_SLOTS 47u
 
 /* The GraceUI version it answers until graceui_mock_set_version or _set_minor: GRACEUI_MOCK_VERSION if the build defines
  * it (GraceUI's own build defines it as its version, for the library and its users alike), or else the GraceUI that
@@ -149,7 +150,9 @@ void graceui_mock_fail_next(uint32_t slot, GraceUiStatus status);
 void graceui_mock_set_input_answer(uint32_t answer, uint32_t why, const char* holder);
 
 /* GraceUI's warm-up: with `table` given, glyph_table answers GRACEUI_OK and that table for every mod's face, and for
- * the soft edges of one registered with GRACEUI_FACE_EDGE (its glyphs the test's own, which must outlive the calls), and
+ * the soft edges of one registered with GRACEUI_FACE_EDGE (its glyphs the test's own, which must outlive the calls); for
+ * the smaller sizes of one registered with GRACEUI_FACE_SMALLER it answers copies of it at 0.71, 0.5 and 0.35 of its
+ * size, each measure in proportion, the mock's own until the next table or reset. And
  * register_face answers GRACEUI_TOO_LATE from now; NULL, the default, for before warm-up, when glyph_table is
  * GRACEUI_NOT_READY. */
 void graceui_mock_set_glyph_table(const GraceUiGlyphTable* table);
@@ -170,7 +173,8 @@ int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id);
 /* What the player does in the list of a panel that holds input (ABI 1.27, D520): `what` GRACEUI_LIST_ROW, _TAB or _BACK,
  * and `id` the row's or the tab's (NULL for back), queued as GRACEUI_EVENT_LIST. The mock does not look for the id among
  * the list's. Answers 1 if queued; 0 if the panel has no list, holds no input, or its holder did not ask with
- * GRACEUI_INPUT_EVENTS. */
+ * GRACEUI_INPUT_EVENTS. A row or a tab may also be clicked in the list the mod named with set_pointer_list (ABI 1.31),
+ * while another panel of its holds input with the mouse. */
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id);
 
 /* A view's frame for the mod's space: GRACEUI_EVENT_WATCHED, _UNWATCHED or _COMMAND, `frame` its JSON, copied. Answers

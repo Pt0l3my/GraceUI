@@ -22,6 +22,7 @@ constexpr float kPad = 20.0f;
 constexpr float kPitchX = 84.0f;
 constexpr float kPictureSide = 78.0f;
 constexpr float kPriceHigh = 26.0f;   // the price's line under it
+constexpr float kApartHigh = 6.0f;    // more between the lines where the goods stand in sorts, for the line over each
 constexpr float kTabSide = 38.0f;
 constexpr float kTabLeast = 44.0f;     // the least width of a tab: narrower, and the strip shows some of them alone
 constexpr float kTabPitch = 70.0f;     // and then they are as far apart as in a shop's window
@@ -153,10 +154,8 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float edge = std::max(1.0f, px(tokens::kGrace.size.edge_width));
 
   // What the player looks at: the one in focus, the one under the pointer before any press, or the one talked about.
-  std::size_t looked = npos;
-  if (held_) {
-    looked = this->looked();
-  } else {
+  std::size_t looked = held_ || pointed_ ? this->looked() : npos;
+  if (!held_ && looked == npos) {
     const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
     looked = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : npos;
   }
@@ -279,14 +278,25 @@ void ListView::layout_grid(Cursor& c, float most) {
     y += px(8);
   }
 
+  const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
+  const float cell = std::min(px(kPictureSide), pitch_x - px(6));
+  const bool sorts = std::any_of(body_.rows.begin() + std::min<std::ptrdiff_t>(1, std::ssize(body_.rows)), body_.rows.end(),
+                                 [](const ListRow& r) { return r.apart; });  // the first begins a line as it is
+  const float gap = sorts ? px(kApartHigh) : 0.0f;  // the same over every line, so that they scroll as lines of one height
+  const float pitch_y = gap + cell + px(kPriceHigh);
+  const float foot_h = foot_high(s, has_foot(), has_button());
+
   // The name of the one looked at, over the goods: as many lines for each as the longest name needs, so that the goods
-  // stay where they are.
+  // stay where they are, and no more than leave room for a line of them under it.
   std::size_t name_lines = 1;
   for (const ListRow& r : body_.rows) {
     name_lines = std::max(name_lines, wrapped(c, r.label, TypeRole::prose, inner, kNameMost).at.size());
   }
+  while (name_lines > 1 && y + static_cast<float>(name_lines) * line + px(4) + pitch_y + foot_h > most) {
+    --name_lines;
+  }
   float name_y = y;
-  for (const std::string& run : at != nullptr ? wrapped(c, at->label, TypeRole::prose, inner, kNameMost).at
+  for (const std::string& run : at != nullptr ? wrapped(c, at->label, TypeRole::prose, inner, name_lines).at
                                               : std::vector<std::string>()) {
     c.text(run, TypeRole::prose, pad, name_y, inner + 1, Colour::ink_hi);
     name_y += line;
@@ -300,11 +310,7 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float side_w = pictured ? foot_picture + px(16) : 0.0f;
   const float words_w = std::max(1.0f, inner - side_w);
   const auto note_of = [](const ListRow& r) -> const std::string& { return r.off && !r.why.empty() ? r.why : r.note; };
-  const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
-  const float cell = std::min(px(kPictureSide), pitch_x - px(6));
-  const float pitch_y = cell + px(kPriceHigh);
-  const float foot_h = foot_high(s, held_, body_.choose && !body_.press.empty());
-  const auto lines = static_cast<std::size_t>((body_.rows.size() + body_.columns - 1) / body_.columns);
+  const std::size_t lines = lines_;
   std::vector<std::size_t> note_lines;  // each note's whole
   std::size_t note_most = 0;
   for (const ListRow& r : body_.rows) {
@@ -344,9 +350,9 @@ void ListView::layout_grid(Cursor& c, float most) {
   area_ = Rect{pad, y, inner, seen};
   height_ = y + seen + about + foot_h;
   placed_.clear();
-  for (std::size_t i = 0; i < body_.rows.size(); ++i) {
-    placed_.push_back(Placed{static_cast<float>(i / body_.columns) * pitch_y, pitch_y,
-                             static_cast<float>(i % body_.columns) * pitch_x, pitch_x});
+  for (const Spot& at_spot : spots_) {
+    placed_.push_back(Placed{static_cast<float>(at_spot.line) * pitch_y, pitch_y,
+                             static_cast<float>(at_spot.column) * pitch_x, pitch_x});
   }
   // The scroll is in whole lines, and stays so when a line has another height than at the last layout: another Menu size,
   // another display, other columns, or rows before.
@@ -379,29 +385,35 @@ void ListView::layout_grid(Cursor& c, float most) {
     c.text(run, TypeRole::prose, pad, none_y, inner + 1, Colour::ink_mute);
     none_y += line;
   }
-  const auto cells = lines * body_.columns;
-  const auto face_of = [&](std::size_t i) {
-    const float left = area_.x + static_cast<float>(i % body_.columns) * pitch_x;
-    const float top = area_.y + static_cast<float>(i / body_.columns) * pitch_y - std::round(scroll_);
+  const auto face_at = [&](std::uint32_t at_line, std::uint32_t column) {
+    const float left = area_.x + static_cast<float>(column) * pitch_x;
+    const float top = area_.y + static_cast<float>(at_line) * pitch_y + gap - std::round(scroll_);
     return Rect{left + std::round((pitch_x - cell) / 2), top + px(2), cell, cell - px(4)};
   };
+  const auto face_of = [&](std::size_t i) { return face_at(spots_[i].line, spots_[i].column); };
   const auto in_sight = [&](const Rect& face) {
-    return face.y > area_.y - pitch_y + px(3) && face.y < area_.bottom() - px(1);
+    return face.y - gap > area_.y - pitch_y + px(3) && face.y - gap < area_.bottom() - px(1);
   };
   const float pay = std::round(line * 0.66f);
   const auto price_w = [&](const ListRow& r) { return std::min(std::ceil(c.width(r.value, TypeRole::prose)), cell); };
   // Under the pictures: the grounds, the light behind the one in focus, and the names of those without a picture.
-  for (std::size_t i = 0; i < cells; ++i) {
+  for (std::uint32_t at_line = 0; at_line < lines_; ++at_line) {
+    for (std::uint32_t column = 0; column < body_.columns; ++column) {  // a short line's empty places too
+      if (const Rect face = face_at(at_line, column); in_sight(face)) {
+        c.fill(face, Colour::ground_2, px(tokens::radius::control));
+      }
+    }
+  }
+  for (std::size_t i = 0; i < body_.rows.size(); ++i) {
     const Rect face = face_of(i);
     if (!in_sight(face)) {
       continue;
     }
-    c.fill(face, Colour::ground_2, px(tokens::radius::control));  // the last line's empty places too
-    if (i >= body_.rows.size()) {
-      continue;
-    }
     const ListRow& r = body_.rows[i];
-    const bool on = held_ && i == focus_;
+    if (r.apart && spots_[i].line > 0) {
+      c.line(pad, face.y - px(2) - std::round(gap / 2), inner, Colour::rule_strong);
+    }
+    const bool on = i == lit();
     if (on || r.marked) {
       c.fill(face, Colour::gold, px(tokens::radius::control), on ? std::uint8_t{92} : std::uint8_t{44});
     }
@@ -436,7 +448,7 @@ void ListView::layout_grid(Cursor& c, float most) {
       continue;
     }
     const ListRow& r = body_.rows[i];
-    const bool on = held_ && i == focus_;
+    const bool on = i == lit();
     if (on || r.marked) {
       c.stroke(face, on ? Colour::gold_hi : Colour::gold, std::max(1.0f, px(on ? 2 : 1)), px(tokens::radius::control));
     }

@@ -509,7 +509,7 @@ typedef struct GraceUiTestStanding {
   float width;         /* the panel's own size, in its pixels */
   float height;
   uint32_t list;       /* 1 once a list of its is laid out */
-  uint32_t held;       /* 1 while that list has the holder's input */
+  uint32_t held;       /* 1 while that list has the holder's input; 2 while it has the pointer alone (D549) */
   float scroll;
   uint32_t layouts;    /* times it was laid out */
   char focused[96];    /* the row in focus, by its id; "" without one */

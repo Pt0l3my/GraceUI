@@ -3,7 +3,7 @@
 // from two pickers, then sent as the action's "value". The browser has no pad in v1 (§5.9), so a chord is chosen, never
 // held. Escape cancels, as in any modal. Once sent it waits for the space's answer (asked.ts): a key that is refused is
 // told here, and another may be pressed at once.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { chordValue, keyText, PAD_BUTTONS } from "../model/keys.ts";
 import { type Ask, heldEnter, useAsked } from "./asked.ts";
 import { Warning } from "./icons.tsx";
@@ -34,9 +34,10 @@ function Capture({ titleId, kind, title, onSend, onLate, onClose }: {
   const [value, setValue] = useState<string | number>("");  // what was sent last, for Yes
   const field = useRef<HTMLButtonElement>(null);
   const yes = useRef<HTMLButtonElement>(null);
-  // The keys come to the key's own field again after a refusal, and to Yes once the space asks.
+  // The keys come to the key's own field again after a refusal, and to Yes once the space asks: as the words are drawn,
+  // not a frame after them, or an Enter in between would go to what had the focus before.
   const refused = said !== null && !asks;
-  useEffect(() => {
+  useLayoutEffect(() => {
     (asks ? yes : field).current?.focus();
   }, [asks, refused]);
   const send = (next: string | number) => {

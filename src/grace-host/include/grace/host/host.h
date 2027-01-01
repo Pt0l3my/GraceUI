@@ -106,6 +106,8 @@ GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSh
 GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key,
                        GraceUiTapAnswer& out) noexcept;
 GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer& out) noexcept;
+// The list of the mod's that the pointer reaches beside its holder (ABI 1.31, D549).
+GraceUiStatus set_pointer_list(GraceUiConsumer consumer, std::uint64_t panel) noexcept;
 GraceUiStatus show_picture(GraceUiConsumer consumer, std::string_view key, std::uint32_t side,
                            std::uint64_t& texture) noexcept;
 // A bytes capture's JPEG into the mod's buffer (ABI 1.18, D373): `length` its size whatever the answer.

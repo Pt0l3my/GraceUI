@@ -173,7 +173,11 @@ void let_look(std::uint32_t generation, bool may) noexcept;
 bool release(std::uint16_t owner) noexcept;
 // open_page (D375): `owner`'s holder hands its input to the menu in one step (Capture::hand_to_menu), its mod told
 // GRACEUI_CLOSED_OPEN_PAGE; with nothing of its own to hand over, the menu's request. Answers as request() does.
-grace::input::Request hand_to_menu(std::uint16_t owner) noexcept;
+grace::input::Request hand_to_menu(std::uint16_t owner,
+                                   grace::input::Closed way = grace::input::Closed::open_page) noexcept;
+// The menu asks for the input because the player pressed its key or a page's: as request() for the menu, and a panel that
+// holds the mouse alone gives way to it in the same step (D550).
+grace::input::Request request_menu() noexcept;
 // What `owner`'s holder takes, changed while it holds (set_input_wants, D374): the holder as it is now, its phase none
 // if `owner` holds nothing or `wants` is not a set of devices. The mouse dropped frees the cursor and hides the
 // pointer; taken back, the pointer shows where it was hidden.

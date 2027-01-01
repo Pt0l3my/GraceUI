@@ -2410,7 +2410,7 @@ void open_requested() noexcept {
     }
     return;
   }
-  const grace::input::Request request = input::request(0, Kind::menu, grace::input::want_all);
+  const grace::input::Request request = input::request_menu();
   if (request.answer == grace::input::Answer::granted) {
     session::own_notice_withdraw(session::kOwnKeyMenu);  // why it did not open a moment ago is no longer true (D490)
     hooks::wake();
@@ -2451,7 +2451,7 @@ bool page_key_pressed(std::uint32_t id) noexcept {
   }
   const grace::input::Holder holder = input::capture().holder();
   if (holder.kind != Kind::menu || holder.phase != grace::input::Phase::active) {
-    if (input::request(0, Kind::menu, grace::input::want_all).answer != grace::input::Answer::granted) {
+    if (input::request_menu().answer != grace::input::Answer::granted) {
       return false;
     }
   }

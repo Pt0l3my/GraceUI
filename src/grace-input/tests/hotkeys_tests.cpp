@@ -266,8 +266,8 @@ TEST_CASE("hotkeys stand aside while a holder has input") {
   CHECK(decision.to_holder);  // a holder that takes the keyboard gets it as any key
   CHECK(world.release(kF11, kVkF11).route == Route::consume);
   world.capture.close(Closed::released, kStart);
-  // A holder that takes only the mouse: the key fires nothing, and is still not the game's.
-  REQUIRE(world.capture.request(2, Kind::panel, want_mouse, kReady, kStart).answer == Answer::granted);
+  // A holder that takes the mouse and the pad: the key fires nothing, and is still not the game's. So does a modal's.
+  REQUIRE(world.capture.request(2, Kind::panel, want_mouse | want_pad, kReady, kStart).answer == Answer::granted);
   decision = world.press(kF11, kVkF11);
   CHECK(decision.hotkey == 0);
   CHECK(decision.route == Route::consume);
@@ -275,6 +275,40 @@ TEST_CASE("hotkeys stand aside while a holder has input") {
   CHECK(world.release(kF11, kVkF11).route == Route::consume);
   Press press;
   CHECK_FALSE(world.hotkeys.take(1, press));
+  world.capture.close(Closed::released, kStart);
+  REQUIRE(world.capture.request(2, Kind::modal, want_mouse, kReady, kStart).answer == Answer::granted);
+  CHECK(world.press(kF11, kVkF11).hotkey == 0);
+  CHECK(world.release(kF11, kVkF11).route == Route::consume);
+  CHECK_FALSE(world.hotkeys.take(1, press));
+}
+
+TEST_CASE("under a panel with the mouse alone the keys are as with no holder: hotkeys, the game's, the menu's (D550)") {
+  World world;
+  std::uint32_t id = 0;
+  REQUIRE(world.hotkeys.add(1, "chat", kF11, 0, kF5, id) == Added::bound);
+  const Request held = world.capture.request(1, Kind::panel, want_mouse, kReady, kStart);
+  REQUIRE(held.answer == Answer::granted);
+  CHECK(held.holder.mouse_alone());
+  Decision decision = world.press(kF11, kVkF11);
+  CHECK(decision.hotkey == id);
+  CHECK(decision.route == Route::consume);
+  Press press;
+  REQUIRE(world.hotkeys.take(1, press));
+  CHECK(press.count == 1);
+  // The chat box it opened has the keyboard now: the key that opened it is none of its, until pressed anew.
+  REQUIRE(world.capture.set_wants(1, want_all, kStart + 5).holds());
+  CHECK(world.release(kF11, kVkF11).route == Route::consume);
+  CHECK(world.press(kF11, kVkF11).to_holder);
+  CHECK(world.release(kF11, kVkF11).to_holder);
+  CHECK_FALSE(world.hotkeys.take(1, press));
+  REQUIRE(world.capture.set_wants(1, want_mouse, kStart + 9).holds());
+  CHECK(world.press(kG, kVkG).route == Route::game);
+  CHECK(world.release(kG, kVkG).route == Route::game);
+  decision = world.press(kF5, 0x74  /* F5 */);
+  CHECK(decision.menu == MenuKey::open_menu);  // at once, and with no word about who has the controls
+  CHECK(decision.route == Route::consume);
+  CHECK_FALSE(decision.closed.holds());
+  CHECK(world.capture.holder().mouse_alone());  // until the menu takes over
 }
 
 TEST_CASE("a hotkey's press that a holder's grant interrupts stays the hotkey's to its release") {

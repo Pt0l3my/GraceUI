@@ -162,7 +162,8 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
     modules take no Win32 (G15 (a); CI checks the module graph, `graceui.dll`'s imports against a reviewed allowlist,
     and EldenNet's hook targets against the published list).
 17. **Honest focus.** One input holder at a time; `request_input` is answered at once: `granted`, `refused` naming the
-    holder, or `not_now` with the reason; nothing deposes the holder or queues behind it; the player's exit (a second
+    holder, or `not_now` with the reason; nothing deposes the holder or queues behind it (a panel with the mouse alone gives way to the menu's key at
+    once, D550); the player's exit (a second
     menu-key press within 2 s, or Escape held 1 s) is never captured (D77; the input tests across holders). GraceUI's
     desktop counts as one holder, the menu's: `open_window` is answered at once as `request_input` is, and inside the
     desktop only the player moves the focus between the menu and the windows (G46, 2026-12-05; D353 to D357; the

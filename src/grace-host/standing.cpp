@@ -107,15 +107,15 @@ int letters(std::uint32_t index, std::uint64_t panel) noexcept {
 }
 
 bool can_be_seen(std::uint32_t index, std::uint64_t panel, float width, float height, float display_width,
-                 float display_height) noexcept {
+                 float display_height, bool kept_in) noexcept {
   grace::draw::PlacedPanel at;
   if (!g_places.read(index, panel, at) || now_us() - at.at_us >= grace::draw::kPlaceStaleUs) {
     return false;
   }
   grace::draw::WorldState state;
   state.shown = 1;
-  state.kept_in = 1;  // as it will stand once it is in use (D539)
-  return grace::draw::stand(at.place, width, height, display_width, display_height, 0, state, true).visible;
+  state.kept_in = kept_in ? 1 : 0;  // as it will stand once it is in use (D539)
+  return grace::draw::stand(at.place, width, height, display_width, display_height, 0, state, kept_in).visible;
 }
 
 bool to_panel(std::uint32_t index, std::uint64_t panel, float display_x, float display_y, float& x, float& y) noexcept {
@@ -176,8 +176,9 @@ bool stand(std::uint32_t index, const grace::abi::PanelView& view, float display
     return false;
   }
   const grace::input::Holder holder = input::capture().holder();
+  // With the mouse alone it stays where it stands: it may be up all the time somebody is near (D550).
   const bool in_use = holder.phase == grace::input::Phase::active && holder.kind != grace::input::Kind::menu &&
-                      session::panel_of_holder(holder.generation) == view.id;
+                      !holder.mouse_alone() && session::panel_of_holder(holder.generation) == view.id;
   screen = grace::draw::stand(place, view.desc.width, view.desc.height, display_width, display_height, seconds, kept.state,
                               in_use);
   g_places.seen(index, view.id, screen, now);

@@ -12,7 +12,7 @@
 // with exactly its modifiers fires it (Decision::hotkey), and the press, its repeats, characters and release are the
 // hotkey's, never the game's. A key bound with no modifier is never the game's while bound, whatever the modifiers and
 // whether or not a holder has input; with a holder that takes the keyboard it goes to the holder as any key does, and
-// fires nothing (hotkeys stand aside). A press the game saw begin keeps reaching the game to its release.
+// fires nothing (hotkeys stand aside, but under a panel with the mouse alone, D550). A press the game saw begin keeps reaching the game to its release.
 #pragma once
 
 #include <atomic>
