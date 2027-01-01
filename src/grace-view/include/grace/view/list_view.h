@@ -83,17 +83,31 @@ inline constexpr float kListMostHigh = 0.46f;  // and its share of the display's
 inline constexpr std::uint32_t kListColumnsMin = 3;
 inline constexpr std::uint32_t kListColumnsMax = 8;
 
-// The sheet a list's pictures lie in: equal cells, from the top left, row by row.
+// The sheet a list's pictures lie in: equal cells, from the top left, row by row; and, to its right in the same texture,
+// its copies at a half and a quarter of its size (D545), for pictures drawn smaller than the sheet has them.
 struct ListPictures {
   std::uint64_t texture = 0;  // 0: none is there yet, and a cell shows its name
-  std::uint32_t width = 0;
+  std::uint32_t width = 0;    // the sheet's own
   std::uint32_t height = 0;
   std::uint32_t cell_width = 0;
   std::uint32_t cell_height = 0;
-  // Where picture `number` lies in it, in fractions of it, half a texel in so that no neighbour shows at its edge.
-  std::optional<Rect> uv(std::uint32_t number) const noexcept;
+  std::uint32_t copies = 0;  // smaller ones beside it: 0, 1 or 2
+  // The texture's width, with the copies beside the sheet; it is as high as the sheet.
+  std::uint32_t texture_width() const noexcept { return copies > 0 ? width + (width + 1) / 2 : width; }
+  // Where picture `number` lies in the texture, in fractions of it, half a texel in so that no neighbour shows at its
+  // edge: in the sheet, or in its copy `copy`, 1 or 2.
+  std::optional<Rect> uv(std::uint32_t number, std::uint32_t copy = 0) const noexcept;
+  // Which of them to draw a picture from that is `across` of the display's pixels wide: the smallest that has some more
+  // texels than that, which are what keeps it sharp.
+  std::uint32_t copy_for(float across) const noexcept;
   friend bool operator==(const ListPictures&, const ListPictures&) = default;
 };
+
+// `pixels`, a sheet's RGBA8, with its copies beside it, and how many in `sheet`: two where its cells' sides can be halved
+// twice, one where once, none (and `pixels` as they are) otherwise, for a copied cell has to end at a texel's edge. Each
+// texel is the mean of its four by how solid they are, so that no colour of a clear one comes in. May throw
+// std::bad_alloc, with both as they were.
+void add_copies(std::vector<std::uint8_t>& pixels, ListPictures& sheet);
 
 // `json` as a list, or false with what is wrong with it and where ("rows[3].id: ..."), never a word of the mod's.
 bool read_list(std::string_view json, ListBody& out, std::string& why);
@@ -111,6 +125,8 @@ class ListView {
   const ListBody& body() const noexcept { return body_; }
   void set_pictures(const ListPictures& pictures) noexcept { pictures_ = pictures; }
   const ListPictures& pictures() const noexcept { return pictures_; }
+  // How large it is seen, for the pictures' copies: the display's pixels to one of its own, 1 for a list on the display.
+  void set_seen_at(float pixels) noexcept { seen_at_ = pixels > 0 ? pixels : 1.0f; }
   // How wide it is laid out, and how much of the display's height it takes at the most, in design pixels and as a share.
   float design_width() const noexcept;
   float most_high() const noexcept;
@@ -163,6 +179,7 @@ class ListView {
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
   ListBody body_;
   ListPictures pictures_;
+  float seen_at_ = 1.0f;
   bool held_ = false;
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;

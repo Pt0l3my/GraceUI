@@ -645,6 +645,101 @@ TEST_CASE("goods as a grid: five across, each picture its own part of the sheet,
   CHECK(view.height() == before);  // the goods stay where they are
 }
 
+TEST_CASE("a sheet has smaller copies beside it, and a picture drawn small is drawn from one (D545)") {
+  // Two cells by one of 8 pixels, and a strip that is no cell's: red, and a green whose left half is clear blue.
+  const std::uint32_t wide = 18;
+  const std::uint32_t high = 9;
+  std::vector<std::uint8_t> pixels(std::size_t{wide} * high * 4, 200);
+  const auto at = [&](std::uint32_t x, std::uint32_t y, std::uint32_t across) { return &pixels[(std::size_t{y} * across + x) * 4]; };
+  for (std::uint32_t y = 0; y < 8; ++y) {
+    for (std::uint32_t x = 0; x < 16; ++x) {
+      const bool clear = x >= 8 && (x & 1) == 0;
+      const std::uint8_t is[4] = {static_cast<std::uint8_t>(x < 8 ? 240 : 0), static_cast<std::uint8_t>(x < 8 || clear ? 0 : 180),
+                                  static_cast<std::uint8_t>(clear ? 255 : 0), static_cast<std::uint8_t>(clear ? 0 : 255)};
+      std::copy_n(is, 4, at(x, y, wide));
+    }
+  }
+  const std::vector<std::uint8_t> before = pixels;
+  ListPictures sheet{77, wide, high, 8, 8};
+  CHECK(sheet.texture_width() == wide);
+  grace::view::add_copies(pixels, sheet);
+  CHECK(sheet.copies == 2);
+  const std::uint32_t across = sheet.texture_width();
+  CHECK(across == 27);
+  REQUIRE(pixels.size() == std::size_t{across} * high * 4);
+  for (std::uint32_t y = 0; y < high; ++y) {
+    CHECK(std::equal(at(0, y, across), at(0, y, across) + wide * 4, before.begin() + static_cast<std::ptrdiff_t>(y * wide * 4)));
+  }
+  // The half at the top of what is beside it, the quarter under that; no colour of a clear pixel's, and no neighbour's.
+  for (const std::uint32_t copy : {1u, 2u}) {
+    const std::uint32_t side = 8u >> copy;
+    const std::uint32_t top = copy == 2 ? 5 : 0;
+    for (std::uint32_t y = 0; y < side; ++y) {
+      for (std::uint32_t x = 0; x < 2 * side; ++x) {
+        const std::uint8_t* const p = at(wide + x, top + y, across);
+        CHECK(p[0] == (x < side ? 240 : 0));
+        CHECK(p[1] == (x < side ? 0 : 180));
+        CHECK(p[2] == 0);
+        CHECK(p[3] == (x < side ? 255 : 128));
+      }
+    }
+  }
+  // Each picture's place in each of them lies within its own cell there.
+  for (const std::uint32_t copy : {0u, 1u, 2u}) {
+    const auto uv = sheet.uv(1, copy);
+    REQUIRE(uv);
+    const auto side = static_cast<float>(8u >> copy);
+    const float left = (copy > 0 ? 18.0f : 0.0f) + side;
+    const float top = copy == 2 ? 5.0f : 0.0f;
+    CHECK(uv->x * static_cast<float>(across) == doctest::Approx(left + 0.5f));
+    CHECK(uv->right() * static_cast<float>(across) == doctest::Approx(left + side - 0.5f));
+    CHECK(uv->y * static_cast<float>(high) == doctest::Approx(top + 0.5f));
+    CHECK(uv->bottom() * static_cast<float>(high) == doctest::Approx(top + side - 0.5f));
+    CHECK_FALSE(sheet.uv(2, copy));
+  }
+  CHECK_FALSE(sheet.uv(0, 3));
+  CHECK(sheet.copy_for(8) == 0);
+  CHECK(sheet.copy_for(4) == 0);
+  CHECK(sheet.copy_for(3.2f) == 1);
+  CHECK(sheet.copy_for(1.6f) == 2);
+  CHECK(sheet.copy_for(0.1f) == 2);
+  // Cells that can be halved once, or not at all, and pixels that are not the sheet's.
+  const auto copies = [](std::uint32_t w, std::uint32_t h, std::size_t size) {
+    std::vector<std::uint8_t> some(size, 7);
+    ListPictures one{77, 60, 60, w, h, 9};
+    grace::view::add_copies(some, one);
+    CHECK(some.size() == std::size_t{one.texture_width()} * 60 * 4 - (size == 60 * 60 * 4 ? 0 : 4));
+    return one.copies;
+  };
+  CHECK(copies(20, 20, 60 * 60 * 4) == 2);
+  CHECK(copies(20, 30, 60 * 60 * 4) == 1);
+  CHECK(copies(15, 20, 60 * 60 * 4) == 0);
+  CHECK(copies(20, 20, 60 * 60 * 4 - 4) == 0);
+
+  // In a grid: large from the sheet, and seen smaller from a copy of it, which the small ones in the tabs are at once.
+  ListView view;
+  view.set(goods(12));
+  ListPictures goods_sheet{77, 1280, 1280, 160, 160, 2};
+  view.set_pictures(goods_sheet);
+  const auto widest = [&](float seen) {
+    view.set_seen_at(seen);
+    float least = 1;
+    float most = 0;
+    for (const Item& i : laid_grid(view).items) {
+      if (i.shape == Shape::image) {
+        const float texels = i.uv.w * static_cast<float>(goods_sheet.texture_width());
+        CHECK(texels + 1 >= i.rect.w * seen);  // never fewer than the pixels it covers
+        least = std::min(least, i.uv.w);
+        most = std::max(most, i.uv.w);
+      }
+    }
+    return std::pair(std::lround(least * 1920), std::lround(most * 1920));
+  };
+  CHECK(widest(1) == std::pair(39L, 159L));
+  CHECK(widest(0.71f) == std::pair(39L, 79L));
+  CHECK(widest(0.35f) == std::pair(39L, 39L));
+}
+
 TEST_CASE("in a grid the arrows go through the goods, and the tabs have their own keys") {
   ListView view;
   view.set(goods(12));

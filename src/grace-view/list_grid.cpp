@@ -31,11 +31,13 @@ constexpr std::size_t kNameMost = 6;   // ... and of a name over the goods
 constexpr std::size_t kGoodsLeast = 2;  // lines of goods in sight before a longer note takes more of the room
 constexpr float kMostHigh = 0.80f;    // of the display's height
 constexpr std::uint8_t kDim = 96;     // a picture of something that can't be had now
+constexpr float kTexels = 1.25f;      // a picture's copy has this many texels to each of the display's pixels, or more
 
 }  // namespace
 
-std::optional<Rect> ListPictures::uv(std::uint32_t number) const noexcept {
-  if (texture == 0 || cell_width == 0 || cell_height == 0 || width < cell_width || height < cell_height) {
+std::optional<Rect> ListPictures::uv(std::uint32_t number, std::uint32_t copy) const noexcept {
+  if (texture == 0 || cell_width == 0 || cell_height == 0 || width < cell_width || height < cell_height ||
+      copy > copies) {
     return std::nullopt;
   }
   const std::uint32_t across = width / cell_width;
@@ -43,11 +45,74 @@ std::optional<Rect> ListPictures::uv(std::uint32_t number) const noexcept {
   if (number >= across * down) {
     return std::nullopt;
   }
-  const auto w = static_cast<float>(width);
+  const auto w = static_cast<float>(texture_width());
   const auto h = static_cast<float>(height);
-  return Rect{(static_cast<float>(number % across * cell_width) + 0.5f) / w,
-              (static_cast<float>(number / across * cell_height) + 0.5f) / h,
-              (static_cast<float>(cell_width) - 1) / w, (static_cast<float>(cell_height) - 1) / h};
+  // The half beside the sheet at its top, the quarter under the half.
+  const std::uint32_t left = copy > 0 ? width : 0;
+  const std::uint32_t top = copy > 1 ? (height + 1) / 2 : 0;
+  const std::uint32_t cw = cell_width >> copy;
+  const std::uint32_t ch = cell_height >> copy;
+  return Rect{(static_cast<float>(left + number % across * cw) + 0.5f) / w,
+              (static_cast<float>(top + number / across * ch) + 0.5f) / h, (static_cast<float>(cw) - 1) / w,
+              (static_cast<float>(ch) - 1) / h};
+}
+
+std::uint32_t ListPictures::copy_for(float across) const noexcept {
+  std::uint32_t copy = 0;
+  while (copy < copies && static_cast<float>(cell_width >> (copy + 1)) >= across * kTexels) {
+    ++copy;
+  }
+  return copy;
+}
+
+void add_copies(std::vector<std::uint8_t>& pixels, ListPictures& sheet) {
+  const std::uint32_t cw = sheet.cell_width;
+  const std::uint32_t ch = sheet.cell_height;
+  sheet.copies = 0;
+  if (cw == 0 || ch == 0 || cw > sheet.width || ch > sheet.height || cw % 2 != 0 || ch % 2 != 0 ||
+      pixels.size() != std::size_t{sheet.width} * sheet.height * 4) {
+    return;
+  }
+  const std::uint32_t copies = cw % 4 == 0 && ch % 4 == 0 ? 2 : 1;
+  ListPictures with = sheet;
+  with.copies = copies;
+  const std::size_t line = std::size_t{with.texture_width()} * 4;
+  const std::size_t own = std::size_t{sheet.width} * 4;
+  std::vector<std::uint8_t> out(line * sheet.height);
+  for (std::uint32_t y = 0; y < sheet.height; ++y) {
+    std::copy_n(pixels.data() + y * own, own, out.data() + y * line);
+  }
+  // Whole cells alone: what lies past the last one is no picture's.
+  std::uint32_t wide = sheet.width / cw * cw;
+  std::uint32_t high = sheet.height / ch * ch;
+  const std::uint8_t* from = out.data();
+  for (std::uint32_t copy = 1; copy <= copies; ++copy) {
+    wide /= 2;
+    high /= 2;
+    std::uint8_t* const to = out.data() + (copy > 1 ? (sheet.height + 1) / 2 * line : 0) + own;
+    for (std::uint32_t y = 0; y < high; ++y) {
+      const std::uint8_t* const a = from + 2 * y * line;
+      std::uint8_t* const t = to + y * line;
+      for (std::uint32_t x = 0; x < wide; ++x) {
+        const std::uint8_t* const four[4] = {a + 8 * x, a + 8 * x + 4, a + line + 8 * x, a + line + 8 * x + 4};
+        std::uint32_t solid = 0;
+        std::uint32_t sum[3] = {0, 0, 0};
+        for (const std::uint8_t* const p : four) {
+          solid += p[3];
+          for (std::size_t c = 0; c < 3; ++c) {
+            sum[c] += std::uint32_t{p[c]} * p[3];
+          }
+        }
+        for (std::size_t c = 0; c < 3; ++c) {
+          t[4 * x + c] = static_cast<std::uint8_t>(solid != 0 ? (sum[c] + solid / 2) / solid : 0);
+        }
+        t[4 * x + 3] = static_cast<std::uint8_t>((solid + 2) / 4);
+      }
+    }
+    from = to;
+  }
+  pixels = std::move(out);
+  sheet.copies = copies;
 }
 
 float ListView::design_width() const noexcept {
@@ -62,8 +127,7 @@ bool ListView::has_picture(std::optional<std::uint32_t> number) const noexcept {
 
 // Picture `number` as large as fits in `box`, in its own proportions, in the middle of it.
 void ListView::picture(Cursor& c, std::optional<std::uint32_t> number, Rect box, std::uint8_t alpha) const {
-  const std::optional<Rect> uv = number ? pictures_.uv(*number) : std::nullopt;
-  if (!uv) {
+  if (!has_picture(number)) {
     return;
   }
   const auto cw = static_cast<float>(pictures_.cell_width);
@@ -71,7 +135,8 @@ void ListView::picture(Cursor& c, std::optional<std::uint32_t> number, Rect box,
   const float k = std::min(box.w / cw, box.h / ch);
   const float w = cw * k;
   const float h = ch * k;
-  c.image(Rect{box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h}, pictures_.texture, *uv, alpha);
+  c.image(Rect{box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h}, pictures_.texture,
+          *pictures_.uv(*number, pictures_.copy_for(w * seen_at_)), alpha);
 }
 
 void ListView::layout_grid(Cursor& c, float most) {

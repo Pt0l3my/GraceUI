@@ -467,6 +467,8 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   if (fonts == nullptr) {
     return;  // the atlas is not baked yet: it is laid out once it is
   }
+  const float seen_at = shown.stands ? grace::draw::kLetters[static_cast<std::size_t>(shown.letters)] : 1.0f;  // (D544)
+  shown.view.set_seen_at(seen_at);
   shown.width = std::round(shown.view.design_width() * look.scale);
   shown.view.layout(shown.width, std::round(shown.view.most_high() * look.high), look.scale, *fonts, shown.list);
   shown.height = std::ceil(shown.view.height());
@@ -479,7 +481,7 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   grace::abi::DrawListData& out = buffers.back();
   grace::draw::tessellate(shown.list, look.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour, atlas,
                           out, 0, 0,
-                          shown.stands ? 1.0f / grace::draw::kLetters[static_cast<std::size_t>(shown.letters)] : 0.0f);
+                          shown.stands ? 1.0f / seen_at : 0.0f);
   out.panel_generation = static_cast<std::uint32_t>(shown.panel >> 8);
   out.atlas_generation = atlas::generation();
   out.placed_x = 0.0f;

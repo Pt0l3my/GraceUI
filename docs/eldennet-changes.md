@@ -4105,6 +4105,8 @@ For your K1433 to K1435 and Support's ESG48. Nothing old changes by itself: each
 - **The floating screen as an object** (D539): give `object_size` in each place, your setting's value over 100. 0 is the
   rule of before. 1 is 3.4 mm a pixel at 1080 lines; what the camera's distance and angle really are in a talk your log
   tells from prealpha.25 on, and then either side can mend the number.
+- **Crisp when small** (D544, D545): nothing for you to do. Your lists' letters come in four sizes and your goods'
+  pictures in three, each taken for how large the screen is seen; your cells of 128 divide by 4, as they have to.
 - **The camera** (D540): `GRACEUI_INPUT_LOOK` in the chat box's and the goods' `request_input`. Ctrl stays as it is.
   `GRACEUI_EVENT_LOOK` tells its beginning and end; taps are refused meanwhile whether you have heard it or not.
 - **Buy** (D541): a list's `"press"`, at most 24 characters ("Buy in the shop"); a row's `"press": false` with `why`. A

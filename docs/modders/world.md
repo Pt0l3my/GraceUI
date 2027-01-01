@@ -120,7 +120,8 @@ of under them.
 The pictures are the mod's. `set_list_pictures(consumer, &sheet)` gives them as one sheet of equal cells, RGBA, at most
 2,048 pixels a side; its pixels are copied before the call returns. Give it when the goods are shown, and again when a
 picture in it is new: each call uploads the whole sheet, so never each frame. A list may come before its pictures: a cell
-shows its name until then. Cells of 128 to 192 pixels stay crisp up to 4K. One sheet serves all of a mod's lists. Take
+shows its name until then. Cells of 128 to 192 pixels stay crisp up to 4K, and with sides that divide by 4 they stay so
+on a screen seen small, for GraceUI then keeps smaller copies of them (D545). One sheet serves all of a mod's lists. Take
 it away with a null when the goods are closed: until then its pictures stay on the GPU, and GraceUI never writes them
 anywhere. Take it away too before a sheet whose numbers mean other goods: while a sheet is on its way, a few frames, a
 list is drawn with the one before it. A sheet that only gains pictures keeps its numbers, and needs no null.

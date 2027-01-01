@@ -19268,7 +19268,8 @@ void run_wares(const std::wstring& dll) {
     fatal("no table");
   }
   const Connected mine = connect(table, request_for("stall-mod", GRACEUI_VERSION_PACK(0, 2, 182), "Stall mod",
-                                                    "panels input holder-events world-panels list-panels list-pictures"));
+                                                    "panels input holder-events world-panels list-panels list-pictures "
+                                                    "world-object"));
   HarnessMod mod{table, mine.answer.consumer, 0};
   std::uint64_t stall = 0;
   const bool made = mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 60, 80, 200, 100, GRACEUI_PANEL_TAKES_INPUT,
@@ -19285,9 +19286,11 @@ void run_wares(const std::wstring& dll) {
   }
   std::uint64_t number = 0;
   float orbit = 0.0f;
+  float size = 0.0f;  // in the world (D539): as on the display
   const auto tick = [&](int count) {
     for (int i = 0; i < count; ++i) {
-      const GraceUiPlace place = stall_place(orbit, ++number);
+      GraceUiPlace place = stall_place(orbit, ++number);
+      place.object_size = size;
       table->set_panel_place(mod.me, stall, &place);
       game.frame(kInputColour, PresentWith::present);
     }
@@ -19496,6 +19499,36 @@ void run_wares(const std::wstring& dll) {
         from.c_str(), to.c_str(), on.c_str(), stall_text(nothing).c_str());
   table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);
   PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(5, 1000));
+
+  // 6b. Seen at less than half its size, its pictures are drawn from a smaller copy of the sheet (D545), the same picture
+  // in each place, with no upload more.
+  orbit = 0.0f;
+  wait(300);
+  const auto far_from = [&](const Spot& a, const Spot& b) {
+    int most = 0;
+    for (const int shift : {0, 8, 16}) {
+      most = std::max(most, std::abs(static_cast<int>((a.colour >> shift) & 0xFF) - static_cast<int>((b.colour >> shift) & 0xFF)));
+    }
+    return most;
+  };
+  const Frame whole = picture("wares-whole.bmp");
+  const Spot jar_whole = look_at(whole, "jar");
+  const Spot shield_whole = look_at(whole, "shield");
+  const std::uint32_t uploads_then = grace.state().sheet_uploads;
+  size = 0.8f;
+  wait(600);
+  const Frame shrunk = picture("wares-small.bmp");
+  const Spot jar_small = look_at(shrunk, "jar");
+  const Spot shield_small = look_at(shrunk, "shield");
+  const GraceUiTestStanding seen_small = grace.standing(stall);
+  check(seen_small.letters >= 2 && jar_small.there && shield_small.there && far_from(jar_whole, jar_small) < 24 &&
+            far_from(shield_whole, shield_small) < 24 && far_from(jar_small, shield_small) > 24 &&
+            grace.state().sheet_uploads == uploads_then,
+        "wares: seen small", "drawn at %.2f, letters of size %u; the jar %06X and %06X before, the shield %06X and %06X; %u "
+        "uploads more", seen_small.drawn_at, seen_small.letters, jar_small.colour & 0xFFFFFFu, jar_whole.colour & 0xFFFFFFu,
+        shield_small.colour & 0xFFFFFFu, shield_whole.colour & 0xFFFFFFu,
+        static_cast<unsigned>(grace.state().sheet_uploads - uploads_then));
+  size = 0.0f;
 
   // 7. The pictures taken away: the names again, and nothing of the sheet is kept on the GPU.
   orbit = 0.0f;
