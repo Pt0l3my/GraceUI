@@ -188,6 +188,7 @@ static struct {
   uint32_t in_present;
   uint32_t warmed_up;
   GraceUiGlyphTable glyphs;
+  GraceUiGlyphTable smaller[3]; /* a face's smaller sizes (ABI 1.31, D548): `glyphs` in proportion, the mock's own */
   MockMod mods[GRACEUI_MODS_MAX];
   uint32_t mod_count;
   MockCapture captures[MOCK_CAPTURES_MAX]; /* waiting until the test ends them (ABI 1.17, D369) */
@@ -943,7 +944,6 @@ static GraceUiStatus mock_glyph_table(GraceUiConsumer consumer, uint32_t face_id
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_GLYPH_TABLE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
-    static const float smaller[3] = {0.71f, 0.5f, 0.35f};
     const int edges = face_id == GRACEUI_FACE_EDGES_OF(face_id); /* its soft edges' table (ABI 1.25, D491) */
     const uint32_t step = edges ? 0 : face_id >> 28;              /* one of its smaller sizes' (ABI 1.31, D548) */
     const uint32_t of = edges ? face_id - GRACEUI_FACE_EDGES_OF(0u) : face_id & 0x0FFFFFFFu;
@@ -955,10 +955,9 @@ static GraceUiStatus mock_glyph_table(GraceUiConsumer consumer, uint32_t face_id
     } else if (!g.warmed_up) {
       status = GRACEUI_NOT_READY;
     } else {
-      GraceUiGlyphTable out = g.glyphs;
+      GraceUiGlyphTable out = step != 0 ? g.smaller[step - 1] : g.glyphs;
       out.size = table->size;
       out.face_id = face_id;
-      out.pixel_height *= step != 0 ? smaller[step - 1] : 1.0f; /* its glyphs stay the test's own, for the whole size */
       if (g.minor < 26) {
         memcpy(table, &out, offsetof(GraceUiGlyphTable, pair_count)); /* it knows no pairs (ABI 1.26, D493) */
       } else {
@@ -2639,9 +2638,59 @@ static void build_table(void) {
 
 /* ---- The mock's own calls. */
 
+static void drop_smaller(void) {
+  uint32_t i;
+  for (i = 0; i < 3; ++i) {
+    free((void*)g.smaller[i].glyphs);
+    free((void*)g.smaller[i].pairs);
+    memset(&g.smaller[i], 0, sizeof g.smaller[i]);
+  }
+}
+
+/* The test's table at 0.71, 0.5 and 0.35 of its size, each measure in proportion, as GraceUI's are. */
+static void make_smaller(void) {
+  static const float share[3] = {0.71f, 0.5f, 0.35f};
+  uint32_t i;
+  uint32_t k;
+  for (i = 0; i < 3; ++i) {
+    const float times = share[i];
+    GraceUiGlyphTable* out = &g.smaller[i];
+    GraceUiGlyph* glyphs = NULL;
+    GraceUiPair* pairs = NULL;
+    *out = g.glyphs;
+    out->pixel_height *= times;
+    out->ascent *= times;
+    out->descent *= times;
+    out->line_gap *= times;
+    if (out->glyphs != NULL && out->glyph_count != 0) {
+      glyphs = malloc(sizeof *glyphs * out->glyph_count);
+    }
+    for (k = 0; glyphs != NULL && k < out->glyph_count; ++k) {
+      glyphs[k] = out->glyphs[k];
+      glyphs[k].advance *= times;
+      glyphs[k].x0 *= times;
+      glyphs[k].y0 *= times;
+      glyphs[k].x1 *= times;
+      glyphs[k].y1 *= times;
+    }
+    if (out->pairs != NULL && out->pair_count != 0) {
+      pairs = malloc(sizeof *pairs * out->pair_count);
+    }
+    for (k = 0; pairs != NULL && k < out->pair_count; ++k) {
+      pairs[k] = out->pairs[k];
+      pairs[k].room *= times;
+    }
+    out->glyph_count = glyphs != NULL ? out->glyph_count : 0;
+    out->glyphs = glyphs;
+    out->pair_count = pairs != NULL ? out->pair_count : 0;
+    out->pairs = pairs;
+  }
+}
+
 void graceui_mock_reset(void) {
   uint32_t i;
   size_t c;
+  drop_smaller();
   for (i = 0; i < g.panel_count; ++i) {
     free(g.panels[i].list);
   }
@@ -2749,8 +2798,10 @@ void graceui_mock_set_input_answer(uint32_t answer, uint32_t why, const char* ho
 void graceui_mock_set_glyph_table(const GraceUiGlyphTable* table) {
   ensure_ready();
   g.warmed_up = table != NULL;
+  drop_smaller();
   if (table != NULL) {
     g.glyphs = *table;
+    make_smaller();
   }
 }
 

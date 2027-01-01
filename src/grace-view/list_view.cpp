@@ -273,7 +273,6 @@ void ListView::set(ListBody body) {
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
   const bool said_anew = body_.text != body.text;
   const bool in_column = column_for_ == focus_;
-  const std::uint32_t was_on = focus_ < spots_.size() ? spots_[focus_].line : 0;
   column_for_ = npos;
   const bool in_sight = focus_ < placed_.size() && placed_[focus_].y + 0.5f >= scroll_ &&
                         placed_[focus_].y + placed_[focus_].h <= scroll_ + area_.h + 0.5f;
@@ -313,7 +312,7 @@ void ListView::set(ListBody body) {
   if (!held_ && marked != body_.rows.end()) {
     // Nobody has moved a focus that nobody sees: it waits on the one talked about, which is kept in sight.
     const auto to = static_cast<std::size_t>(marked - body_.rows.begin());
-    follow_ = follow_ || first || to != focus_ || marked->id != kept;
+    follow_ = follow_ || first || to != focus_ || marked->id != kept || body_.grid;
     scroll_ = first ? 0 : scroll_;
     focus_ = to;
     return;
@@ -321,8 +320,8 @@ void ListView::set(ListBody body) {
   if (const std::size_t same = at(body_.rows, kept); same != npos) {
     // Another tab has it elsewhere, or rows before it came or went: it stays in sight if it was, and a tab opens on it.
     scroll_ = first ? 0 : scroll_;
-    const bool moved = same != focus_ || (body_.grid && spots_[same].line != was_on);  // another sort before it, too
-    follow_ = follow_ || first || (moved && in_sight);
+    // In a grid its place hangs on more than its number: a sort that comes moves it, or makes every line higher (D547).
+    follow_ = follow_ || first || ((same != focus_ || body_.grid) && in_sight);
     focus_ = same;
     column_for_ = in_column ? same : npos;
     return;
@@ -627,6 +626,7 @@ ListAnswer ListView::pointer(const Pointer& p) {
       over_tab_ = down_tab_ = tab_at(p.x, p.y);
       if (down_ != npos) {
         focus_ = down_;
+        column_for_ = npos;  // its own column from here on
       }
       break;
     case Pointer::Kind::release:

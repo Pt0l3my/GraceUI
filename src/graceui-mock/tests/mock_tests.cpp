@@ -674,8 +674,16 @@ TEST_CASE("a face in smaller sizes too: three tables of their own, for a face re
   face.flags = GRACEUI_FACE_SCALED | GRACEUI_FACE_SMALLER;
   REQUIRE(graceui_mock_api()->register_face(me, &face, &sized) == GRACEUI_OK);
   GraceUiGlyphTable baked{};
+  const GraceUiGlyph glyphs[] = {{'A', 12, 1, 4, 11, 16, 0.1f, 0.2f, 0.3f, 0.4f}, {'V', 10, 0, 4, 10, 16, 0.5f, 0.2f, 0.7f, 0.4f}};
+  const GraceUiPair pairs[] = {{'A', 'V', 2, 0}};
   baked.generation = 1;
   baked.pixel_height = 20;
+  baked.ascent = 16;
+  baked.descent = -4;
+  baked.glyph_count = 2;
+  baked.glyphs = glyphs;
+  baked.pair_count = 1;
+  baked.pairs = pairs;
   graceui_mock_set_glyph_table(&baked);
   GraceUiGlyphTable table{};
   table.size = sizeof table;
@@ -685,6 +693,17 @@ TEST_CASE("a face in smaller sizes too: three tables of their own, for a face re
     CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(sized, step), &table) == GRACEUI_OK);
     CHECK(table.face_id == GRACEUI_FACE_SMALLER_OF(sized, step));
     CHECK(table.pixel_height == doctest::Approx(height));
+    // Every measure in proportion, as GraceUI's are: words laid out by one stand as by another.
+    const float times = height / 20;
+    REQUIRE(table.glyph_count == 2);
+    REQUIRE(table.pair_count == 1);
+    CHECK(table.ascent == doctest::Approx(16 * times));
+    CHECK(table.descent == doctest::Approx(-4 * times));
+    CHECK(table.glyphs[1].code_point == 'V');
+    CHECK(table.glyphs[1].advance == doctest::Approx(10 * times));
+    CHECK(table.glyphs[0].y1 == doctest::Approx(16 * times));
+    CHECK(table.glyphs[0].u1 == 0.3f);
+    CHECK(table.pairs[0].room == doctest::Approx(2 * times));
   }
   CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(sized, 4), &table) == GRACEUI_REFUSED);
   CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(plain, 1), &table) == GRACEUI_REFUSED);

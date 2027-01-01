@@ -950,6 +950,49 @@ TEST_CASE("the arrows go over the lines between sorts, in their own column past 
   CHECK(view.focused() == on);
   CHECK(view.row_box(on).has_value());
 
+  // The first sort of all makes every line higher, so that one line fewer may be in sight: the last one's goods, in focus
+  // or only talked about, stay in it. At every height a display leaves for them.
+  for (float most = 430; most < 700; most += 6) {
+    for (const bool talked_about : {false, true}) {
+      ListBody plain = sorted({30});
+      plain.rows[14].marked = talked_about;
+      ListView one;
+      one.set_pictures(kSheet);
+      one.set_held(!talked_about);
+      one.set(plain);
+      laid_grid(one, most);
+      for (int i = 0; !talked_about && i < 2; ++i) {
+        press(one, Key::down);
+      }
+      laid_grid(one, most);
+      const std::string looked(talked_about ? "s14" : one.focused());
+      CAPTURE(most);
+      CAPTURE(looked);
+      REQUIRE(one.row_box(looked).has_value());
+      plain.rows[25].apart = true;  // after it: neither its number nor its line changes
+      one.set(plain);
+      laid_grid(one, most);
+      CHECK(one.row_box(looked).has_value());
+      plain.rows[2].apart = true;  // and before it
+      one.set(plain);
+      laid_grid(one, most);
+      CHECK(one.row_box(looked).has_value());
+    }
+  }
+
+  // A click on one of the goods begins anew from its own column, also where the keys had just come to it from another.
+  view.set(sorted({7, 1, 3, 5}));
+  laid_grid(view);
+  click(view, *view.row_box("s4"));
+  press(view, Key::down);
+  press(view, Key::down);
+  laid_grid(view);
+  CHECK(view.focused() == "s7");
+  click(view, *view.row_box("s10"));
+  click(view, *view.row_box("s7"));
+  press(view, Key::down);
+  CHECK(view.focused() == "s8");
+
   // More sorts than the panel is high for: by whole lines, each in sight as the focus comes to it.
   view.set(sorted({1, 2, 1, 6, 1, 1, 3, 1, 9, 1}));
   for (int i = 0; i < 20; ++i) {
