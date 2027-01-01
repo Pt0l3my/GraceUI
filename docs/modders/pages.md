@@ -388,7 +388,9 @@ The window lists them over the page, with a search over more than ten; the playe
 command goes with it as `value`. `chosen` says which is in use now: for a page's action a member of a state topic,
 `chosen = { topic = "lantern.lamp", member = "glass" }`, a family's being the chosen row's; for a row's action the id of one
 of its columns. That one is marked, and OK on it sends nothing. Such an action has no `confirm`, `capture`, `state` or
-`opens` and is not destructive: its OK is the second press. The demo space's Lamps page has one, Change the glass.
+`opens` and is not destructive: its OK is the second press. The window stays open until you have answered, in both views
+(0.2.199, D531): a refusal's words stand over its buttons with the choice still there, and after `confirm_required` your
+question does, with Yes for OK. The demo space's Lamps page has one, Change the glass.
 
 **A row's words changed in a window (1.44, D511).** For a list of things with a text of their own (memories, notes, names),
 where each is changed by itself. A table's row action with `words` opens a window over the page with one field, filled
