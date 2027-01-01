@@ -1185,6 +1185,30 @@ TEST_CASE("a grid's pictures are drawn together: few changes of texture, however
   CHECK(list.clips.size() == 1);
 }
 
+TEST_CASE("a name of many lines on a low display leaves the goods in the panel, and the panel within its room") {
+  ListBody b = goods(7);
+  b.columns = 3;
+  b.rows[0].label = std::string(200, 'W');
+  b.rows[1].label = "The keeper's second best lantern glass, and what is left of its frame, and the box it came in, and a "
+                    "note that says whose it was before the keeper had it and why nobody has asked for it since then";
+  for (const float scale : {0.5f, 1.0f, 2.0f, 4.0f}) {
+    for (float most = 330; most < 700; most += 10) {
+      for (const bool held : {false, true}) {
+        ListView view;
+        view.set(b);
+        view.set_pictures(kSheet);
+        view.set_held(held);
+        laid(view, std::round(view.design_width() * scale), std::round(most * scale), scale);
+        CAPTURE(scale);
+        CAPTURE(most);
+        CAPTURE(held);
+        CHECK(std::ceil(view.height()) <= std::round(most * scale) + 1);
+        CHECK(view.row_box("g0").has_value());
+      }
+    }
+  }
+}
+
 TEST_CASE("without its pictures a grid says the names, and says what is wrong with one") {
   ListView view;
   view.set(goods(3));

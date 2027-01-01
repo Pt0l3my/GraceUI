@@ -280,14 +280,25 @@ void ListView::layout_grid(Cursor& c, float most) {
     y += px(8);
   }
 
+  const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
+  const float cell = std::min(px(kPictureSide), pitch_x - px(6));
+  const bool sorts = std::any_of(body_.rows.begin() + std::min<std::ptrdiff_t>(1, std::ssize(body_.rows)), body_.rows.end(),
+                                 [](const ListRow& r) { return r.apart; });  // the first begins a line as it is
+  const float gap = sorts ? px(kApartHigh) : 0.0f;  // the same over every line, so that they scroll as lines of one height
+  const float pitch_y = gap + cell + px(kPriceHigh);
+  const float foot_h = foot_high(s, held_, body_.choose && !body_.press.empty());
+
   // The name of the one looked at, over the goods: as many lines for each as the longest name needs, so that the goods
-  // stay where they are.
+  // stay where they are, and no more than leave room for a line of them under it.
   std::size_t name_lines = 1;
   for (const ListRow& r : body_.rows) {
     name_lines = std::max(name_lines, wrapped(c, r.label, TypeRole::prose, inner, kNameMost).at.size());
   }
+  while (name_lines > 1 && y + static_cast<float>(name_lines) * line + px(4) + pitch_y + foot_h > most) {
+    --name_lines;
+  }
   float name_y = y;
-  for (const std::string& run : at != nullptr ? wrapped(c, at->label, TypeRole::prose, inner, kNameMost).at
+  for (const std::string& run : at != nullptr ? wrapped(c, at->label, TypeRole::prose, inner, name_lines).at
                                               : std::vector<std::string>()) {
     c.text(run, TypeRole::prose, pad, name_y, inner + 1, Colour::ink_hi);
     name_y += line;
@@ -301,13 +312,6 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float side_w = pictured ? foot_picture + px(16) : 0.0f;
   const float words_w = std::max(1.0f, inner - side_w);
   const auto note_of = [](const ListRow& r) -> const std::string& { return r.off && !r.why.empty() ? r.why : r.note; };
-  const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
-  const float cell = std::min(px(kPictureSide), pitch_x - px(6));
-  const bool sorts = std::any_of(body_.rows.begin() + std::min<std::ptrdiff_t>(1, std::ssize(body_.rows)), body_.rows.end(),
-                                 [](const ListRow& r) { return r.apart; });  // the first begins a line as it is
-  const float gap = sorts ? px(kApartHigh) : 0.0f;  // the same over every line, so that they scroll as lines of one height
-  const float pitch_y = gap + cell + px(kPriceHigh);
-  const float foot_h = foot_high(s, held_, body_.choose && !body_.press.empty());
   const std::size_t lines = lines_;
   std::vector<std::size_t> note_lines;  // each note's whole
   std::size_t note_most = 0;
