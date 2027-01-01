@@ -86,7 +86,7 @@ TapAnswer ListTaps::ask(std::uint16_t owner, Tap tap, Key key, const Capture& ca
   if (capture.held_back_for_another(owner)) {
     return TapAnswer::under_way;  // that one is looking at the line it will choose (D533)
   }
-  if (capture.looking()) {
+  if (capture.turns_camera()) {
     return TapAnswer::player;  // the mouse's movement reaches the game: it moves the line too (D540)
   }
   const bool kept = covered(capture, owner);
@@ -155,7 +155,7 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
   if (!under_way()) {
     return false;  // nearly every read there is
   }
-  bool player = others || capture.looking();
+  bool player = others || capture.turns_camera();
   for (const std::uint8_t key : state) {
     player = player || (key & 0x80u) != 0;
   }

@@ -1153,3 +1153,108 @@ TEST_CASE("the button's words: the key's cap, and why not beside it, within the 
   CHECK(refused(R"({"title": "A", "press": "Twenty-five characters or so"})") == "press: longer than 24 characters");
   CHECK(refused(R"({"title": "A", "rows": [{"id": "a", "label": "A", "press": "no"}]})") == "rows[0].press: not true or false");
 }
+
+TEST_CASE("the button presses the row it was pressed for, and none that came in its place (D546)") {
+  for (const bool grid : {false, true}) {
+    CAPTURE(grid);
+    const std::string head = std::string(R"({"title": "Wares", "press": "Buy in the shop",)") + (grid ? R"("layout": "grid",)" : "");
+    const std::string both = head + R"("rows": [{"id": "last", "label": "The last lamp"}, {"id": "next", "label": "Storm glass"}]})";
+    const std::string dearer = head + R"("rows": [{"id": "new", "label": "New"}, {"id": "last", "label": "The last lamp", "value": "9"},
+        {"id": "next", "label": "Storm glass"}]})";
+    const std::string sold = head + R"("rows": [{"id": "next", "label": "Storm glass"}]})";
+    ListView view;
+    view.set_now(10000);
+    view.set(body(both));
+    view.set_held(true);
+    laid(view);
+    const auto at_button = [&](Pointer::Kind kind) {
+      const Rect b = *view.button_box();
+      return view.pointer(Pointer{kind, b.x + 4, b.y + 4});
+    };
+    // A new price, or another good before it, between the press and the release: still that row's.
+    CHECK(at_button(Pointer::Kind::press).kind == Kind::none);
+    view.set(body(dearer));
+    ListAnswer said = at_button(Pointer::Kind::release);
+    CHECK(said.kind == Kind::row);
+    CHECK(said.id == "last");
+    laid(view);
+    // The row gone between them: nothing, though another is in focus now.
+    CHECK(at_button(Pointer::Kind::press).kind == Kind::none);
+    view.set(body(sold));
+    CHECK(view.focused() == "next");
+    CHECK(at_button(Pointer::Kind::release).kind == Kind::none);
+    laid(view);
+    // Nor by a second press that was meant for the one that is gone, by the button or by Enter...
+    view.set_now(10300);
+    CHECK(click(view, *view.button_box()).kind == Kind::none);
+    CHECK(press(view, Key::activate).kind == Kind::none);
+    // ... but by one after that.
+    view.set_now(10500);
+    said = click(view, *view.button_box());
+    CHECK(said.kind == Kind::row);
+    CHECK(said.id == "next");
+    // A key that looks about ends the wait.
+    view.set(body(both));
+    CHECK(press(view, Key::previous).kind == Kind::none);
+    CHECK(view.focused() == "last");
+    view.set(body(sold));
+    CHECK(press(view, Key::activate).kind == Kind::none);
+    press(view, Key::next);
+    CHECK(press(view, Key::activate).id == "next");
+  }
+  // A list without a button is as it always was.
+  ListView plain;
+  plain.set_now(10000);
+  plain.set(body(R"({"title": "A", "rows": [{"id": "last", "label": "One"}, {"id": "next", "label": "Two"}]})"));
+  plain.set_held(true);
+  laid(plain);
+  plain.set(body(R"({"title": "A", "rows": [{"id": "next", "label": "Two"}]})"));
+  CHECK(press(plain, Key::activate).id == "next");
+}
+
+TEST_CASE("in a grid the button and its reason are about the good that is told of above them (D546)") {
+  ListView view;
+  view.set(body(R"({"title": "Wares", "press": "Buy in the shop", "layout": "grid", "rows": [
+      {"id": "jar", "label": "Jar"}, {"id": "shield", "label": "Shield", "press": false, "why": "Too few coins"}]})"));
+  view.set_held(true);
+  laid(view);
+  const auto few = [&] { return says(laid(view), "Too few coins"); };
+  const auto over = [&](const char* id) {
+    const Rect r = *view.row_box(id);
+    view.pointer(Pointer{Pointer::Kind::move, r.x + 4, r.y + 4});
+  };
+  click(view, *view.row_box("jar"));
+  CHECK_FALSE(few());
+  over("shield");
+  CHECK(few());
+  CHECK(press(view, Key::activate).kind == Kind::none);  // the shield's
+  click(view, *view.row_box("shield"));
+  CHECK(few());
+  over("jar");
+  CHECK_FALSE(few());
+  CHECK(press(view, Key::activate).id == "jar");
+}
+
+TEST_CASE("a sheet's copies keep the colour of clear pixels, which shows at a solid one's edge (D546)") {
+  // One cell of 8 by 8: its left half solid and light, its right half clear and of the same colour.
+  std::vector<std::uint8_t> pixels(8 * 8 * 4);
+  for (std::size_t i = 0; i < 64; ++i) {
+    pixels[4 * i] = 240;
+    pixels[4 * i + 1] = 230;
+    pixels[4 * i + 2] = 210;
+    pixels[4 * i + 3] = i % 8 < 4 ? 255 : 0;
+  }
+  ListPictures sheet{77, 8, 8, 8, 8, 0};
+  grace::view::add_copies(pixels, sheet);
+  REQUIRE(sheet.copies == 2);
+  const std::size_t across = sheet.texture_width();
+  for (std::size_t x = 0; x < 4; ++x) {
+    const std::uint8_t* const p = pixels.data() + 4 * (8 + x);
+    CHECK(p[0] == 240);
+    CHECK(p[1] == 230);
+    CHECK(p[2] == 210);
+    CHECK(p[3] == (x < 2 ? 255 : 0));
+  }
+  CHECK(pixels[4 * (4 * across + 8 + 1)] == 240);  // and in the quarter
+  CHECK(pixels[4 * (4 * across + 8 + 1) + 3] == 0);
+}

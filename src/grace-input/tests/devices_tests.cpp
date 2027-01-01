@@ -544,10 +544,12 @@ TEST_CASE("DirectInput mouse: while the player turns the camera under a holder, 
   // Held back for a mod's last look, even the movement stays away.
   REQUIRE(capture.look(holder, true));
   REQUIRE(capture.hold_back(1, kStart + 4));
-  CHECK_FALSE(capture.looking());
+  CHECK_FALSE(capture.turns_camera());
+  CHECK(capture.looking());  // nor is it the pointer's, which stays hidden where it was (D546)
   CHECK(read(kStart + 5).x == 0);
   capture.end_hold_back(1, kStart + 6);
-  CHECK(capture.looking());
+  CHECK(capture.turns_camera());
+  CHECK(read(kStart + 6).x == 12);
 
   // The mouse let go by its holder, and the holder's end: the turning is over, and the button stays hidden.
   REQUIRE(capture.set_wants(1, want_keyboard, kStart + 7).holds());

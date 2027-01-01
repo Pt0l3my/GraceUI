@@ -4493,6 +4493,56 @@ void run_decoy_window(const std::wstring& dll) {
   grace.print_log();
 }
 
+// An atlas with room for every letter but not for what is packed after them: the smaller letters of lists in the world go
+// then, and the mods' soft edges and the map's marks stay (D544, D546).
+void run_atlas_order(const std::wstring& dll) {
+  Game game(false);
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  grace.set_atlas_limit(2048);
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected connected = connect(table, request_for("harness-mod", GRACEUI_VERSION_PACK(0, 1, 0), "Harness mod",
+                                                         "panels faces world-panels list-panels list-pictures"));
+  const HarnessMod mod{table, connected.answer.consumer, 0};
+  std::uint32_t face = 0;
+  const std::vector<unsigned char> noto = read_file(folder_of_this_program() + L"fonts\\NotoSans-Regular.ttf");
+  std::uint32_t large = 0;
+  mod.face(noto, 128, large, {0x20, 0x17F}, GRACEUI_FACE_EDGE);
+  const GraceUiStatus taken = mod.face(noto,
+                                       40, face,
+                                       {0x20, 0x17F}, GRACEUI_FACE_EDGE);
+  GraceUiTestState state{};
+  for (int i = 0; i < 1000; ++i) {  // 20 s
+    game.frame(kPanelsColour, PresentWith::present);
+    state = grace.state();
+    if ((state.renderer_ready != 0 && state.atlas_ready != 0) || state.render_off != 0 ||
+        state.host == GRACEUI_TEST_HOST_FAILED) {
+      break;
+    }
+    Sleep(20);
+  }
+  GraceUiGlyphTable edges{};
+  edges.size = sizeof edges;
+  const GraceUiStatus edged = table->glyph_table(mod.me, GRACEUI_FACE_EDGES_OF(face), &edges);
+  const bool small_out = grace.logged("the smaller letters for lists in the world were left out, to make room");
+  const bool large_in = grace.logged("the letters of lists in the world were baked") &&
+                        !grace.logged("the larger letters for lists in the world were left out");
+  const bool all_in = !grace.logged("has no room for the soft edges of face") &&
+                      !grace.logged("has no room for the map's marks");
+  check(taken == GRACEUI_OK && state.atlas_ready == 1 && state.faces_baked == 3 && small_out && large_in && all_in &&
+            edged == GRACEUI_OK && edges.glyph_count > 0,
+        "atlas order: the smaller letters go before the mods' soft edges and the map's marks",
+        "an atlas of %ux%u: the smaller letters %s, the large ones %s, the edges and the marks %s (%s, %u glyphs)",
+        state.atlas_width, state.atlas_height, small_out ? "left out" : "NOT LEFT OUT", large_in ? "baked" : "NOT BAKED",
+        all_in ? "in" : "LEFT OUT", status_name(edged), edges.glyph_count);
+  grace.print_log();
+}
+
 // The shared atlas held to 1024 pixels square (a test build's limit): a mod's 96 px face, though within the atlas's
 // room as it is counted, no longer fits, so the bake on GraceUI's own thread fails, and is made again with the faces
 // before it: the render path stays on for every mod, and the face left out is refused its glyph table.
@@ -18843,6 +18893,44 @@ void run_object(const std::wstring& dll) {
   inject_mouse(10, 5, MOUSEEVENTF_MOVE);
   settle();
   const int raw_after = g_seen.raw_moves + g_seen.raw_buttons;
+
+  // 7. Turned for longer than the watch over a cursor put aside waits (D442): it stays aside, and the pointer is where it
+  // was, from where the mouse moves it again (D546).
+  int until = 0;
+  for (; until < 100 && grace.input().cursor_aside == 0; ++until) {
+    inject_mouse(until % 2 == 0 ? 6 : -6, until % 2 == 0 ? 3 : -3, MOUSEEVENTF_MOVE);
+    wait(20);
+  }
+  wait(100);
+  const GraceUiTestInput put_aside = grace.input();
+  inject_mouse(0, 0, MOUSEEVENTF_RIGHTDOWN);
+  settle();
+  for (int i = 0; i < 90; ++i) {
+    inject_mouse(i % 30 < 15 ? -5 : 5, i % 30 < 15 ? -4 : 4, MOUSEEVENTF_MOVE);
+    wait(8);
+  }
+  const GraceUiTestInput long_turn = grace.input();
+  inject_mouse(0, 0, MOUSEEVENTF_RIGHTUP);
+  settle();
+  wait(200);
+  const GraceUiTestInput turned_back = grace.input();
+  for (int i = 0; i < 10; ++i) {  // in small steps, which X makes no longer
+    inject_mouse(-3, -2, MOUSEEVENTF_MOVE);
+    wait(20);
+  }
+  wait(60);
+  const GraceUiTestInput on_again = grace.input();
+  check(put_aside.cursor_aside == 1 && long_turn.cursor_aside == 1 && turned_back.cursor_aside == 1 &&
+            on_again.cursor_aside == 1 && !grace.logged("the mouse's motion no longer comes") &&
+            turned_back.imgui_mouse_x == put_aside.imgui_mouse_x && turned_back.imgui_mouse_y == put_aside.imgui_mouse_y &&
+            std::abs(on_again.imgui_mouse_x - (put_aside.imgui_mouse_x - 30)) <= 3 &&
+            std::abs(on_again.imgui_mouse_y - (put_aside.imgui_mouse_y - 20)) <= 3,
+        "object: a long turn of the camera beside a free cursor",
+        "the game's cursor put aside after %d moves (%u), while the camera turns (%u), after it (%u) and as the mouse moves "
+        "on (%u); the pointer at %d,%d, then %d,%d, and moved by -30,-20 at %d,%d",
+        until, put_aside.cursor_aside, long_turn.cursor_aside, turned_back.cursor_aside, on_again.cursor_aside,
+        put_aside.imgui_mouse_x, put_aside.imgui_mouse_y, turned_back.imgui_mouse_x, turned_back.imgui_mouse_y,
+        on_again.imgui_mouse_x, on_again.imgui_mouse_y);
   table->release_input(mod.me);
   wait(60);
   check(held_back == 0 && raw_moves >= 2 && raw_buttons == 0 && raw_after == 0 && raw_turning.imgui_draws_cursor == 0,
@@ -21496,6 +21584,8 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"decoy-window") {
     std::printf("-- scenario: a larger window found first, then the swap chain's\n");
     run_decoy_window(dll);
+  } else if (scenario == L"atlas-order") {
+    run_atlas_order(dll);
   } else if (scenario == L"atlas-full") {
     std::printf("-- scenario: the shared atlas runs out of room\n");
     run_atlas_full(dll);
@@ -21822,7 +21912,7 @@ int wmain(int argc, wchar_t** argv) {
            {L"two-queues", L"input", L"input-ansi", L"abi", L"panels", L"copies", L"copy-beside-mod", L"copy-beside-mod-reversed",
             L"found-by-scan", L"anti-cheat",
             L"anti-cheat-parent", L"anti-cheat-asked-again", L"anti-cheat-unknown",
-            L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"slow-first", L"long-name", L"device-change",
+            L"decoy-window", L"beside-mod", L"beside-mod-late", L"beside-mod-queues", L"beside-generator", L"beside-generator-factory", L"beside-generator-under", L"beside-generator-told", L"beside-generator-hidden", L"atlas-full", L"atlas-order", L"slow-first", L"long-name", L"device-change",
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",

@@ -198,17 +198,18 @@ class Capture {
     }
     return may_look(generation) && looking_.exchange(generation, std::memory_order_acq_rel) != generation;
   }
-  // Whether the game gets the mouse's movement now, and nothing else of it. It ends with its holder, and with the
-  // holder's hold on the mouse, whatever became of the button.
+  // Whether the player turns the camera now: the mouse's movement is the camera's, not the pointer's. It ends with its
+  // holder, and with the holder's hold on the mouse, whatever became of the button.
   bool looking() const noexcept {
     const std::uint32_t its = looking_.load(std::memory_order_acquire);
     if (its == 0) {
       return false;
     }
     const Holder now = holder();
-    return now.generation == its && now.phase == Phase::active && now.takes(want_mouse) && may_look(its) &&
-           back_.load(std::memory_order_acquire) == 0;
+    return now.generation == its && now.phase == Phase::active && now.takes(want_mouse) && may_look(its);
   }
+  // Whether the game gets that movement, and nothing else of the mouse: not while the player is held back from it (D533).
+  bool turns_camera() const noexcept { return looking() && back_.load(std::memory_order_acquire) == 0; }
 
   // The player's exit and the watchdog. menu_key() takes a fresh press of the menu key, from the window procedure.
   MenuKey menu_key(std::int64_t now_ms) noexcept;

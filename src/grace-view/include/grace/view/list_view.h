@@ -105,7 +105,8 @@ struct ListPictures {
 
 // `pixels`, a sheet's RGBA8, with its copies beside it, and how many in `sheet`: two where its cells' sides can be halved
 // twice, one where once, none (and `pixels` as they are) otherwise, for a copied cell has to end at a texel's edge. Each
-// texel is the mean of its four by how solid they are, so that no colour of a clear one comes in. May throw
+// texel is the mean of its four by how solid they are, so that no colour of a clear one comes in; where all four are clear,
+// their plain mean, for a clear texel's colour still shows at the edge of the solid one beside it. May throw
 // std::bad_alloc, with both as they were.
 void add_copies(std::vector<std::uint8_t>& pixels, ListPictures& sheet);
 
@@ -140,6 +141,8 @@ class ListView {
   void layout(float width, float most, float scale, const Fonts& fonts, DisplayList& out);
   float height() const noexcept { return height_; }
 
+  // The time, in milliseconds of any clock that only goes on, before what comes at it: a list, an input or the pointer.
+  void set_now(std::int64_t ms) noexcept { now_ = ms; }
   // An input or the pointer (in the panel's pixels), and what it asks of the mod.
   ListAnswer input(const Input& in);
   ListAnswer pointer(const Pointer& p);
@@ -173,10 +176,15 @@ class ListView {
   void keep_scroll() noexcept;
   std::size_t row_at(float x, float y) const noexcept;  // the row's index, or npos
   std::size_t tab_at(float x, float y) const noexcept;
+  std::size_t looked() const noexcept;  // the row the player looks at, which the button is about; or npos
+  // Whether the focus has only just gone to another row by itself: a second press, meant for the row that is gone, is
+  // then none for this one (D546).
+  bool settling() const noexcept { return !body_.press.empty() && now_ < settled_; }
   bool may_press(std::size_t row) const noexcept;
   ListAnswer press(std::size_t row) const;
 
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
+  static constexpr std::int64_t kSettleMs = 500;  // a double click's time (D546)
   ListBody body_;
   ListPictures pictures_;
   float seen_at_ = 1.0f;
@@ -191,6 +199,9 @@ class ListView {
   std::string looked_at_;        // the row last clicked, which a second click presses (D541)
   bool over_button_ = false;     // the foot's
   bool down_button_ = false;
+  std::string down_for_;         // the row it was pressed for, which alone its release presses
+  std::int64_t now_ = 0;
+  std::int64_t settled_ = 0;     // when the focus that went to another row by itself is the player's again
   bool dragging_ = false;        // the scroll bar's thumb
   float drag_from_ = 0;
   float scroll_ = 0;

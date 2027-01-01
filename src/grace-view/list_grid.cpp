@@ -97,14 +97,16 @@ void add_copies(std::vector<std::uint8_t>& pixels, ListPictures& sheet) {
         const std::uint8_t* const four[4] = {a + 8 * x, a + 8 * x + 4, a + line + 8 * x, a + line + 8 * x + 4};
         std::uint32_t solid = 0;
         std::uint32_t sum[3] = {0, 0, 0};
+        std::uint32_t plain[3] = {0, 0, 0};
         for (const std::uint8_t* const p : four) {
           solid += p[3];
           for (std::size_t c = 0; c < 3; ++c) {
             sum[c] += std::uint32_t{p[c]} * p[3];
+            plain[c] += p[c];
           }
         }
         for (std::size_t c = 0; c < 3; ++c) {
-          t[4 * x + c] = static_cast<std::uint8_t>(solid != 0 ? (sum[c] + solid / 2) / solid : 0);
+          t[4 * x + c] = static_cast<std::uint8_t>(solid != 0 ? (sum[c] + solid / 2) / solid : (plain[c] + 2) / 4);
         }
         t[4 * x + 3] = static_cast<std::uint8_t>((solid + 2) / 4);
       }
@@ -153,7 +155,7 @@ void ListView::layout_grid(Cursor& c, float most) {
   // What the player looks at: the one in focus, the one under the pointer before any press, or the one talked about.
   std::size_t looked = npos;
   if (held_) {
-    looked = over_ < body_.rows.size() ? over_ : focus_ < body_.rows.size() ? focus_ : npos;
+    looked = this->looked();
   } else {
     const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
     looked = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : npos;

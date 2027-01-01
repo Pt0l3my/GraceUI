@@ -88,7 +88,7 @@ void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t
   }
   const std::uint8_t masked = static_cast<std::uint8_t>(masked_.fetch_and(real, std::memory_order_acq_rel) & real);
   if (capturing) {
-    if (!capture.looking()) {
+    if (!capture.turns_camera()) {
       state.x = 0;
       state.y = 0;
     }

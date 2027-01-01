@@ -295,7 +295,9 @@ Its first run, on 2026-12-27 at GraceUI 0.2.194, from 30 seeds of invented lists
 none failing. The second, the same day after the review's mends and with questions among the lists: 53,630 runs in 300 s,
 none failing. With grids of pictures among the lists (D524, GraceUI 0.2.195): 65,729 runs in 300 s, and 26,574 in 95 s
 more, three at a time, after that review's mends, none failing; with the strip of sixteen tabs, 30,472 in 75 s, four at a
-time, none failing.
+time, none failing. At GraceUI 0.2.201 it also takes a button and rows that can't be pressed (D541), a size in the world
+(D539), the size a screen is seen at, a sheet's smaller copies (D544, D545) and a screen in use: 87,498 runs in two times
+600 s, beside `grace_registration_fuzz` (11,236) and `grace_frame_fuzz` (2,226,442) at protocol 1.45, none failing.
 
 The whole menu has one (D476), `grace_pages_fuzz` in grace-draw. Its input is a session as bytes: the player opens pages
 and tabs, presses keys, types, pastes and moves the mouse; the mod publishes its topics' own bodies with something in
@@ -775,6 +777,7 @@ answers `ERROR_DEVICE_NOT_CONNECTED`, which the checks require unchanged.
 | held port | (held-port) The browser view's port held by a stand-in program as the game starts: the server waits, says so in the log and tells the player nothing yet; let go after 7 s, it is served on that port within a few seconds (D403) |
 | window followed | (decoy-window) A loader's window of our own, larger than the game's and made before it, is filtered first; once the game's swap chain is bound the filter moves to its window (two windows filtered, one log line), F5 posted to the decoy reaches its own procedure and F5 posted to the game's does not, and a request is granted (D146) |
 | atlas fallback | (atlas-full) With the atlas held to 1,024 px (a test build's limit), a mod's faces of 18 and 96 px: the first bake fails, the second leaves the 96 px face out with a log line, the render path stays on, two faces are baked, and the 96 px face's glyph table is refused (D148) |
+| atlas order | (atlas-order) With the atlas held to 2,048 px and two faces with soft edges, all the letters fit and the edges don't: the smaller letters of lists in the world are left out, and the edges, the map's marks and the larger letters are in (D544, D546) |
 | first request's wait | (slow-first) With the first request slowed by 3 s (a test build's delay), a request on another thread answers null after 2 s, with one log line; the first answers its table, and so does the next request (D153) |
 | long name | (long-name) A second copy two folders of 60 characters of three bytes each deep: named in one notice by the end of its name, after "...", from a character's start (D153) |
 | device change | (device-change) The game's swap chain ends and it goes on with a new device on another window: the render path turns off, and the old device's references come back to what they were before GraceUI loaded (D149) |

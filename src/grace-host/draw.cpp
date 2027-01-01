@@ -1276,8 +1276,14 @@ bool bake_atlas() {
   bool standing_small = standing != 0;  // and smaller, for a screen seen from further off (D544)
   for (;;) {
     try {
-      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing, standing_small);
-      break;
+      if (atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing, standing_small)) {
+        break;
+      }
+      abandon_context();
+      make_context();
+      standing_small = false;
+      log_line("the smaller letters for lists in the world were left out, to make room for the map's marks and the "
+               "mods' soft edges (D544)");
     } catch (const ImGuiAssertion& failed) {
       log_line("the shared atlas could not be baked with %u of the mods' faces%s (a Dear ImGui assertion at line %d: "
                "%.60s)",
