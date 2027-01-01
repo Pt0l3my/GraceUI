@@ -19117,7 +19117,11 @@ void run_depth_trial(const std::wstring& dll) {
   const bool over = play_until("the depth trial is over: its time is up", 1, 2000);
   const bool named = grace.logged(": 1280x720, R32 typeless, a shader may read it; 1 view as D32, 1 for reading") &&
                      grace.logged(": 512x512, R32 typeless, 2 layers, a shader may read it; 1 view as D32");
-  const bool order = grace.logged("one frame in order, 2 lists: [0] 2 write > depth read+pixel read, [1] 2 depth");
+  // Which of the two is heard of first, and so is 1, is as the frames fall.
+  const char* const number = grace.logged("the depth trial: 1: 1280x720") ? "1" : "2";
+  const std::string in_order = std::string("one frame in order, 2 lists: [0] ") + number +
+                               " write > depth read+pixel read, [1] " + number + " depth";
+  const bool order = grace.logged(in_order.c_str());
   const bool ends = grace.logged("never changed from one use to another") && grace.logged(" a frame leaves it in") &&
                     !grace.logged("did not follow on");
   check(told && over && named && order && ends && grace.times_logged("the depth trial: after ") == 4, "depth trial: its log",
