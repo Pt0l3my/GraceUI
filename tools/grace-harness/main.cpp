@@ -19627,6 +19627,41 @@ void run_wares(const std::wstring& dll) {
         static_cast<unsigned>(grace.state().sheet_uploads - uploads_then));
   size = 0.0f;
 
+  // 6c. The same goods in sorts (D547): each on a line of its own, and the arrows down from the fifth of the first line go
+  // to the last of a short one and then to the fifth again.
+  std::string sorts = kGoods;
+  for (const char* const id : {"book1", "arrows", "note1"}) {
+    const std::string row = std::string(R"({"id":")") + id + R"(",)";
+    sorts.insert(sorts.find(row) + row.size(), R"("apart":true,)");
+  }
+  const GraceUiStatus sorted = table->set_panel_list(mod.me, stall, sorts.data(), sorts.size());
+  orbit = 0.0f;
+  wait(400);
+  const Frame in_sorts = picture("wares-sorts.bmp");
+  const Spot sort_one = look_at(in_sorts, "knives");
+  const Spot fifth = look_at(in_sorts, "pouch");
+  const Spot sort_two = look_at(in_sorts, "book1");
+  const Spot sort_three = look_at(in_sorts, "arrows");
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(fifth.x), static_cast<int>(fifth.y)));
+  wait(60);
+  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+  PostMessageW(window, WM_LBUTTONUP, 0, 0);
+  wait(80);
+  const std::string at_first = grace.standing(stall).focused;
+  key(VK_DOWN, 0x50);
+  const std::string at_short = grace.standing(stall).focused;
+  key(VK_DOWN, 0x50);
+  const std::string at_long = grace.standing(stall).focused;
+  poll_stall(table, mod.me);
+  check(sorted == GRACEUI_OK && sort_one.there && fifth.there && sort_two.there && sort_three.there &&
+            std::fabs(sort_two.x - sort_one.x) < 6 && std::fabs(sort_three.x - sort_one.x) < 6 &&
+            sort_two.y > sort_one.y + 20 && sort_three.y > sort_two.y + 20 && at_first == "pouch" && at_short == "herbal" && at_long == "hood",
+        "wares: in sorts", "the list %s; the sorts begin at %.0f,%.0f, %.0f,%.0f and %.0f,%.0f; down from %s to %s and %s",
+        status_name(sorted), sort_one.x, sort_one.y, sort_two.x, sort_two.y, sort_three.x, sort_three.y, at_first.c_str(),
+        at_short.c_str(), at_long.c_str());
+  table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(5, 1000));
+
   // 7. The pictures taken away: the names again, and nothing of the sheet is kept on the GPU.
   orbit = 0.0f;
   wait(300);
