@@ -1602,8 +1602,16 @@ EldenNet's O286 with its note of that day; G56, G57; D530, D541, D542.
 
 ## G59
 
-**May GraceUI watch two more functions of Direct3D 12, so that things in front of a screen in the world cover it?** · *Open
-since 2027-01-01 · Nothing of it is built*
+**May GraceUI watch two more functions of Direct3D 12, so that things in front of a screen in the world cover it?** ·
+*Decided 2027-01-01: (d), its first step*
+
+> "okay let's not write into the game, then what else can we do?" and, asked whether the listening trial may be built beside
+> the outline: "Allow the trial" (the owner, 2027-01-01)
+
+So: (b) with (f) is built, and the trial of (c), which **only listens** to `CreateDepthStencilView` and `ResourceBarrier` and
+writes what it finds in GraceUI's log: no copy, no command of GraceUI's in the game's lists, nothing drawn by it. It is off
+until the player turns it on, for a test. The real thing, which would put a copy into the game's drawing, is a question of
+its own once the trial has answered. Writing to the game, (e), is ruled out.
 
 **Question.** The owner, on prealpha.25 (by EldenNet's K1495 and K1496): "the floating NPC menu gets rendered over
 everything in sight, this menu needs to be given a place in the 3D world so object can exist in front of it", and "The
