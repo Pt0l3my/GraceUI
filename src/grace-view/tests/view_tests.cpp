@@ -3997,7 +3997,8 @@ TEST_CASE("search across spaces in game: another space's settings found, named b
   own.set_search_others({{"demo", "The demo space", &demo}});
   // GraceUI's Menu size, found from the demo space, with its space's name before its page's.
   const auto hits = demo.search_all("menu size", 8);
-  REQUIRE(hits.size() == 1);
+  REQUIRE(hits.size() > 1);  // and after it what has the two words apart (D537)
+  CHECK(demo.search_all("size  menu", 8).size() == hits.size());
   CHECK(hits[0].key == "ui.scale");
   CHECK(hits[0].space == "graceui");
   CHECK(hits[0].where == "Menu");

@@ -20,6 +20,12 @@ graceui "ivo":
 graceui "toll":
 graceui "mabel":
 graceui "north":
+graceui "crane old":
+graceui "lamp the  wall":
+graceui "toll wren":
+graceui "croft mother":
+graceui "theme menu": 4:ui.menu.theme 5:page:graceui.menu
+graceui "lantern nowhere":
 demo "light": 0:page:demo.lightings 2:lantern.festival 3:thing:lamp.harbour-mouth 4:lantern.brightness 4:lantern.enabled 5:page:demo.festival 5:page:demo.handbook 5:lantern.night_only 5:lantern.shield
 demo "gap": 4:lantern.fog_gap_s 4:lantern.hour_gap_s 4:lantern.gap_s
 demo "key": 4:lantern.oil_token 4:lantern.trim_key 5:isle.walk_shown
@@ -42,3 +48,9 @@ demo "ivo": 1:thing:folk.ivo
 demo "toll": 1:thing:folk.wren
 demo "mabel": 1:thing:folk.mabel
 demo "north": 3:thing:lamp.harbour-mouth 5:lantern.enabled
+demo "crane old": 1:thing:lamp.old-crane
+demo "lamp the  wall": 5:page:demo.lamps
+demo "toll wren": 1:thing:folk.wren
+demo "croft mother": 3:thing:folk.mabel
+demo "theme menu":
+demo "lantern nowhere":
