@@ -295,7 +295,9 @@ Its first run, on 2026-12-27 at GraceUI 0.2.194, from 30 seeds of invented lists
 none failing. The second, the same day after the review's mends and with questions among the lists: 53,630 runs in 300 s,
 none failing. With grids of pictures among the lists (D524, GraceUI 0.2.195): 65,729 runs in 300 s, and 26,574 in 95 s
 more, three at a time, after that review's mends, none failing; with the strip of sixteen tabs, 30,472 in 75 s, four at a
-time, none failing.
+time, none failing. At GraceUI 0.2.201 it also takes a button and rows that can't be pressed (D541), a size in the world
+(D539), the size a screen is seen at, a sheet's smaller copies (D544, D545) and a screen in use: 87,498 runs in two times
+600 s, beside `grace_registration_fuzz` (11,236) and `grace_frame_fuzz` (2,226,442) at protocol 1.45, none failing.
 
 The whole menu has one (D476), `grace_pages_fuzz` in grace-draw. Its input is a session as bytes: the player opens pages
 and tabs, presses keys, types, pastes and moves the mouse; the mod publishes its topics' own bodies with something in

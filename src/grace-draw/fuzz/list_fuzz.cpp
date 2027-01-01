@@ -71,6 +71,7 @@ grace::draw::WorldPlace place_of(Bytes& in) {
     p.aspect = in.any();
     p.height = in.any();
     p.radius = in.any();
+    p.object_size = in.any();
     return p;
   }
   const float yaw = in.number(0, 6.3f);
@@ -87,6 +88,7 @@ grace::draw::WorldPlace place_of(Bytes& in) {
   p.aspect = (in.one() & 1) != 0 ? 0.0f : in.number(0.3f, 9);
   p.height = in.number(0.1f, 90);
   p.radius = in.number(0, 90);
+  p.object_size = (in.one() & 1) != 0 ? 0.0f : in.number(grace::draw::kWorldSizeLeast, grace::draw::kWorldSizeMost);
   return p;
 }
 
@@ -116,6 +118,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }();
   const std::size_t vertex_room = room.vertices.capacity();
   grace::draw::WorldState state;
+  float seen_at = 0;  // the display's pixels to one of the panel's, as it last stood: 0 for one on the display (D544)
+  int letters = 0;
   for (int step = 0; step < 24 && in.left > 0; ++step) {
     const float scale = in.number(0.5f, 4);
     const float width = std::round(view.design_width() * scale);
@@ -128,12 +132,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       sheet.height = 16u + in.one() * 8u;
       sheet.cell_width = std::min(sheet.width, 16u + in.one() * 2u);
       sheet.cell_height = std::min(sheet.height, 16u + in.one() * 2u);
+      // Its smaller copies, as add_copies has them for cells of that size (D545).
+      const std::uint32_t both = sheet.cell_width | sheet.cell_height;
+      sheet.copies = both % 4 == 0 ? 2 : both % 2 == 0 ? 1 : 0;
       view.set_pictures(sheet);
     }
+    view.set_seen_at(seen_at);
     view.layout(width, most, scale, test::fonts(), list);
     const float height = std::ceil(view.height());
     must(std::isfinite(height) && height >= 1 && height <= most + 1);
-    grace::draw::tessellate(list, grace::tokens::kGrace.colour, kAtlas, flat, 0, 0, static_cast<float>(in.one() & 7) * 0.5f);
+    // As the host draws it, for the size it is seen at, or askew by any number a caller might give.
+    const std::uint8_t askew = in.one();
+    grace::draw::tessellate(list, grace::tokens::kGrace.colour, kAtlas, flat, 0, 0,
+                            (askew & 8) != 0 && seen_at > 0 ? std::max(1.0f, 1.0f / seen_at)
+                                                            : static_cast<float>(askew & 7) * 0.5f);
+    must(std::isfinite(flat.beyond) && flat.beyond >= 0);
     grace::abi::DrawContext context;
     context.width = width;
     context.height = std::max(most, height);
@@ -148,7 +161,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
          flat.indices.size() > grace::abi::kDrawIndicesMax);
     if (const grace::draw::WorldPlace place = place_of(in); grace::draw::valid_place(place)) {
       const grace::draw::WorldScreen screen =
-          grace::draw::stand(place, width, height, 1920, 1080, in.number(0, 0.3f), state);
+          grace::draw::stand(place, width, height, 1920, 1080, in.number(0, 0.3f), state, (in.one() & 1) != 0);
+      seen_at = grace::draw::drawn_at(screen);
+      must(std::isfinite(seen_at) && seen_at >= 0);
+      letters = grace::draw::letters_for(seen_at, letters);
+      must(letters >= 0 && static_cast<std::size_t>(letters) < grace::draw::kLetters.size());
       if (screen.visible && grace::draw::place_list(flat, screen, 1920, 1080, room)) {
         must(room.vertices.capacity() == vertex_room);
         for (const GraceUiDrawVert& v : room.vertices) {
