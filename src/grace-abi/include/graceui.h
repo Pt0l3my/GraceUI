@@ -558,8 +558,8 @@ typedef struct GraceUiPresentHook {
  *    other has been clearly better for a second;
  *  - it fades out as the camera comes to see it edge-on, from behind or from high above (from 65 to 80 degrees off its
  *    face), and shows nothing while the person is behind the camera;
- *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it: GraceUI
- *    knows how far away the screen is, not how far away what is in the picture is;
+ *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it but what
+ *    `front` names: GraceUI knows how far away the screen is, not how far away what is in the picture is;
  *  - it glides: the picture on the display shows the game as it stood a little before, and there may be more pictures
  *    than the game has frames, so the screen is drawn as it stood one of the game's frames ago, between the last places
  *    given (D522). A place for each of the game's frames, given as soon as it is read, is what makes it smooth;

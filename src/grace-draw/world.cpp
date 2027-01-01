@@ -240,13 +240,18 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   };
   // How well the camera sees each side: the angle, and much worse when its middle lies off the picture.
   float worth[2];
+  bool gone_off[2];
   for (int k = 0; k < 2; ++k) {
     const Vec3 d = sides[k].middle - place.camera;
     const float depth = dot(d, place.forward);
     const bool off = depth < kNearest || std::fabs(dot(d, place.right)) * screen.lens > depth * display_width / 2 ||
                      std::fabs(dot(d, place.up)) * screen.lens > depth * display_height / 2;
     worth[k] = sides[k].angle + (off ? 1.0f : 0.0f);
-    if (place.front.count != 0 && !off) {  // and worse where the figure before it takes more of it (D551)
+    gone_off[k] = off;
+  }
+  // And worse where the figure before it takes more of it (D551); but a side past the picture's edge is no way out of that.
+  if (place.front.count != 0 && !gone_off[0] && !gone_off[1]) {
+    for (int k = 0; k < 2; ++k) {
       WorldScreen there = screen;
       there.visible = true;
       set(there, sides[k]);

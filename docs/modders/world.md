@@ -24,7 +24,6 @@ nothing. A null place lays the panel on the display again.
 | `beside`, `beside_height`, `beside_radius` | The feet of whom it stands beside, their height, and half their width for somebody large (0: a person's) |
 | `faces` | What the screen faces: the player's character |
 | `object_size` | Its size in the world (ABI 1.30, cap `world-object`): 0, or 0.25 to 4; below |
-
 | `front`, `front_count`, `front_size` | What is seen before the screen (ABI 1.32, cap `world-front`): up to 16 rods with round ends; below |
 
 All of them are in the game's own units, metres. What GraceUI then does:
@@ -75,13 +74,14 @@ place.front_count = (uint32_t)rods;
 place.front_size = sizeof body[0];
 ```
 
-- Read the joints in the same frame as the camera. The rods glide with the camera as the screen does; while their number
+- Read the joints in the same frame as the camera, and give a place whenever either has moved: a figure moves while the
+  camera stands still. The rods glide with the camera as the screen does; while their number
   stays the same each goes its own way from place to place, so give them in the same order every time.
 - It is the outline of a body: a cloak, a wide hat or a shield is still drawn over, or leaves a gap. Rods a little thinner
   than the limbs look better than thicker ones: a gap is seen sooner than an edge that is drawn over.
 - **The better side** of the person is now also the one that the figure covers less of: with a quarter of the screen
   behind the figure it goes to the other side, unless that is seen some 14 degrees worse, after a second and through a
-  fade, as ever.
+  fade, as ever. It never goes where its middle would be past the display's edge for that.
 - The array is the mod's own and read within the call. More than 16 rods, a radius outside 0.01 to 2 or a number that is
   none: the whole place is refused.
 - No rod, or `front_count` 0: nothing covers it, as before.

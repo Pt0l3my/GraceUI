@@ -224,6 +224,36 @@ TEST_CASE("the screen takes the side of the person that the figure covers less, 
   CHECK(fresh.side == -side);
 }
 
+TEST_CASE("a figure never drives the screen past the display's edge (D551)") {
+  // The camera a metre behind the character, whose body fills the picture's middle; somebody near and to the left: one
+  // side is wholly behind the character, the other's middle past the edge.
+  WorldPlace p = talk();
+  p.camera = Vec3{0, 1.5f, -1.0f};
+  p.forward = Vec3{0, 0, 1};
+  p.up = Vec3{0, 1, 0};
+  p.right = Vec3{1, 0, 0};
+  p.beside = Vec3{-0.9f, 0, 1.2f};
+  p.object_size = 0.5f;
+  WorldState state;
+  const WorldScreen free = settled(p, &state, 240);
+  REQUIRE(free.visible);
+  float x = 0;
+  float y = 0;
+  REQUIRE(to_display(free, free.width / 2, free.height / 2, x, y));
+  CHECK(x > 0);
+  const int side = state.side;
+  p.front = Front{};
+  p.front.at[0] = Capsule{Vec3{0, 0.8f, -0.2f}, Vec3{0, 1.6f, -0.2f}, 0.45f};
+  p.front.at[1] = Capsule{Vec3{-0.35f, 0.8f, -0.2f}, Vec3{-0.35f, 1.6f, -0.2f}, 0.3f};
+  p.front.count = 2;
+  const WorldScreen after = settled(p, &state, 300);
+  CHECK(taken(after) > 0.7f);
+  CHECK(state.side == side);
+  REQUIRE(to_display(after, after.width / 2, after.height / 2, x, y));
+  CHECK(x > 0);
+  CHECK(x < kWide);
+}
+
 TEST_CASE("the figure glides with the camera, each rod with its own; another number of them is taken at once (D551)") {
   WorldPlace a = talk();
   WorldPlace b = talk();

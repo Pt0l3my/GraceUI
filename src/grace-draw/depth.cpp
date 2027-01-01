@@ -130,11 +130,17 @@ int DepthWatch::keep(DepthName picture, const DepthLike& like) noexcept {
     }
     return at;
   }
-  if (told_.count == DepthTold::kPictures) {
-    ++told_.not_kept;
-    return -1;
+  if (told_.count < DepthTold::kPictures) {
+    at = told_.count++;
+  } else {  // the place of one that is gone, if any is
+    const auto gone = std::find_if(told_.pictures.begin(), told_.pictures.end(),
+                                   [](const DepthPicture& p) { return p.gone; });
+    if (gone == told_.pictures.end()) {
+      ++told_.not_kept;
+      return -1;
+    }
+    at = static_cast<int>(gone - told_.pictures.begin());
   }
-  at = told_.count++;
   told_.pictures[static_cast<std::size_t>(at)] = {};
   told_.pictures[static_cast<std::size_t>(at)].like = like;
   names_[static_cast<std::size_t>(at)].store(picture, std::memory_order_release);
@@ -155,9 +161,16 @@ void DepthWatch::viewed(DepthName picture, const DepthLike& like, std::uint32_t 
   kept.view_format = view_format;
 }
 
-void DepthWatch::changed(DepthName list, DepthName picture, const DepthLike* like,
+void DepthWatch::changed(DepthName list, DepthName picture, const DepthLike& like,
                          const DepthChange& change) noexcept {
-  const int at = like != nullptr ? keep(picture, *like) : find(picture);
+  if ((like.flags & kMayBeDepth) == 0) {
+    if (const int old = find(picture); old >= 0) {
+      names_[static_cast<std::size_t>(old)].store(0, std::memory_order_release);
+      told_.pictures[static_cast<std::size_t>(old)].gone = true;
+    }
+    return;
+  }
+  const int at = keep(picture, like);
   if (at < 0) {
     return;
   }
@@ -169,10 +182,6 @@ void DepthWatch::changed(DepthName list, DepthName picture, const DepthLike* lik
 }
 
 void DepthWatch::aliased(DepthName before, DepthName after) noexcept {
-  if (before == 0 && after == 0) {
-    ++told_.aliasing;
-    return;
-  }
   for (const DepthName side : {before, after}) {
     if (const int at = find(side); at >= 0) {
       ++told_.pictures[static_cast<std::size_t>(at)].shared;
@@ -197,9 +206,11 @@ void DepthWatch::done(const Waiting& waiting, std::uint8_t list) noexcept {
   } else {
     ++picture.more;
   }
-  // The stencil's own changes leave the depth as it was; and a split change is made by its second half.
-  const bool depth = change.part == kWholePicture || change.part == 0;
-  if (depth && !change.begins) {
+  // The stencil's own changes leave the depth as it was, and another mip's or layer's the first one's; and a split change
+  // is made by its second half.
+  picture.in_parts = picture.in_parts || (change.part != kWholePicture && (picture.like.layers > 1 || picture.like.mips > 1));
+  const bool first = change.part == kWholePicture || change.part == 0;
+  if (first && !change.begins) {
     picture.broken += picture.state != kStateUnknown && picture.state != change.before ? 1 : 0;
     picture.state = change.after;
   }
@@ -267,11 +278,21 @@ void DepthWatch::presented() noexcept {
   waiting_count_ = kept;
 }
 
-void DepthWatch::resumed() noexcept {
-  for (DepthPicture& picture : told_.pictures) {
-    picture.state = kStateUnknown;
+void DepthWatch::clear() noexcept {
+  for (std::atomic<DepthName>& name : names_) {
+    name.store(0, std::memory_order_release);
   }
-  waiting_count_ = 0;
+  for (std::atomic<std::uint64_t>& bits : sieve_) {
+    bits.store(0, std::memory_order_release);
+  }
+  for (DepthPicture& picture : told_.pictures) {
+    picture = {};
+  }
+  told_.count = told_.step_count = 0;
+  told_.not_kept = told_.frames = told_.lost = 0;
+  told_.steps_left_out = told_.lists = 0;
+  waiting_count_ = step_count_ = 0;
+  steps_left_out_ = lists_ = 0;
 }
 
 // ---- In words.
@@ -320,6 +341,9 @@ std::size_t depth_picture_words(const DepthTold& told, int picture, char* out, s
       line.add(", %u for reading alone", p.read_only_views);
     }
   }
+  if (p.gone) {
+    line.add("; gone since, its memory another picture's");
+  }
   return line.length();
 }
 
@@ -345,7 +369,7 @@ std::size_t depth_use_words(const DepthTold& told, int picture, char* out, std::
     if (p.more != 0) {
       line.add(", %llu of other kinds", number(p.more));
     }
-    line.add("; a frame leaves it in ");
+    line.add(p.in_parts ? "; a frame leaves its first part in " : "; a frame leaves it in ");
     between = "";
     for (const DepthPicture::End& end : p.ends) {
       if (end.frames != 0) {
@@ -355,7 +379,7 @@ std::size_t depth_use_words(const DepthTold& told, int picture, char* out, std::
         between = ", ";
       }
     }
-    if (p.broken != 0) {
+    if (p.broken != 0 && !p.in_parts) {
       line.add("; %llu did not follow on", number(p.broken));
     }
   }

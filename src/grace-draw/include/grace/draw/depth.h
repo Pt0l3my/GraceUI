@@ -34,7 +34,9 @@ struct DepthLike {
 inline constexpr std::uint32_t kDepthWrite = 0x10;
 inline constexpr std::uint32_t kDepthRead = 0x20;
 inline constexpr std::uint32_t kStateUnknown = 0xFFFFFFFFu;
-// The whole picture, as a barrier names it; 0 is its depth, 1 its stencil where it has one mip and one layer.
+inline constexpr std::uint32_t kMayBeDepth = 0x2;  // D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL: without it it is none
+// The whole picture, as a barrier names it. Else a part: a mip of a layer, and after all of those the stencil's; so 0 is
+// the depth and 1 the stencil where there is one mip and one layer.
 inline constexpr std::uint32_t kWholePicture = 0xFFFFFFFFu;
 
 // One change of a picture's use, as a barrier says it.
@@ -51,7 +53,7 @@ struct DepthPicture {
   std::uint32_t views = 0;            // made of it since it was first heard of; 0: heard of by its changes alone
   std::uint32_t read_only_views = 0;
   std::uint32_t view_format = 0;      // the last view's own, 0 for the picture's
-  std::uint32_t state = kStateUnknown;  // as the lists handed in so far leave it
+  std::uint32_t state = kStateUnknown;  // as the lists handed in so far leave it, or its first part where in_parts
   std::uint64_t changes = 0;            // in all
   std::uint64_t frames = 0;             // with a change of it
   std::uint64_t broken = 0;             // changes that did not begin where the last one ended
@@ -68,6 +70,8 @@ struct DepthPicture {
   };
   std::array<End, 4> ends{};            // the state each frame left it in, and how many frames did
   bool touched = false;                 // in the frame being handed in
+  bool in_parts = false;                // more than one mip or layer, changed one by one: `broken` says nothing then
+  bool gone = false;                    // something else was made at its name since
 };
 
 // One change as it was handed to the queue, for one frame told in order.
@@ -83,9 +87,8 @@ struct DepthTold {
   static constexpr int kSteps = 32;
   std::array<DepthPicture, kPictures> pictures{};
   int count = 0;
-  std::uint64_t not_kept = 0;      // pictures there was no room for
+  std::uint64_t not_kept = 0;      // times one was named that there was no room for
   std::uint64_t frames = 0;
-  std::uint64_t aliasing = 0;      // aliasing barriers that name no picture at all: any memory may have changed hands
   std::uint64_t lost = 0;          // changes recorded and never handed in, or with no room to wait in
   std::array<DepthStep, kSteps> steps{};  // the last whole frame that changed any picture
   int step_count = 0;
@@ -104,20 +107,20 @@ class DepthWatch {
   bool has(DepthName picture) const noexcept;
 
   // A view of `picture` made, in `view_format`, which may be for reading alone. A picture of the same name and
-  // another make is a new one in the old one's place.
+  // another make is a new one in the old one's place, here and in changed().
   void viewed(DepthName picture, const DepthLike& like, std::uint32_t view_format, bool read_only) noexcept;
-  // `list` records a change of `picture`; `like` is asked for only where it is not known yet (has() was false), and
-  // may be null where it is.
-  void changed(DepthName list, DepthName picture, const DepthLike* like, const DepthChange& change) noexcept;
-  // An aliasing barrier, either side of which may be 0 (any picture).
+  // `list` records a change of `picture`, which is `like` this now. If that is no depth picture, the one of its name is
+  // gone, and its memory another's.
+  void changed(DepthName list, DepthName picture, const DepthLike& like, const DepthChange& change) noexcept;
+  // An aliasing barrier, either side of which may be 0 (it doesn't say).
   void aliased(DepthName before, DepthName after) noexcept;
   // The lists handed to a queue, in order: what they recorded is now done.
   void submitted(std::span<const DepthName> lists) noexcept;
   bool waiting() const noexcept { return waiting_count_ != 0; }
   // The game shows a frame.
   void presented() noexcept;
-  // Heard again after a time unheard: what each picture's state is by now, and what was recorded before, nobody knows.
-  void resumed() noexcept;
+  // Everything forgotten, for a trial that begins anew.
+  void clear() noexcept;
 
   const DepthTold& told() const noexcept { return told_; }
 

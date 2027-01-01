@@ -47,11 +47,13 @@ constinit std::atomic<bool> g_waiting{false};  // a list not handed in yet has c
 constinit std::atomic<std::uint64_t> g_calls{0};
 constinit std::atomic<std::uint64_t> g_barriers{0};
 constinit std::atomic<std::uint64_t> g_views{0};
+constinit std::atomic<std::uint64_t> g_unnamed{0};
 constinit std::atomic<std::uint64_t> g_missed{0};
 constinit std::atomic<std::uint64_t> g_timed{0};
 constinit std::atomic<std::int64_t> g_timed_ticks{0};
 constinit std::atomic<std::uint32_t> g_threads{0};
-thread_local bool t_heard = false;
+constinit std::atomic<std::uint32_t> g_round{0};  // which trial it is, counted from 1
+constinit thread_local std::uint32_t t_heard_in = 0;  // the last one this thread was heard in
 constinit std::atomic<ID3D12Device*> g_device{nullptr};  // with a reference, from the frame to take_device()
 
 // GraceUI's own thread's alone.
@@ -111,9 +113,10 @@ void hear_change(ID3D12CommandList* list, const D3D12_RESOURCE_BARRIER& barrier)
   if (name == 0 || (!known && ((before | after) & (grace::draw::kDepthWrite | grace::draw::kDepthRead)) == 0)) {
     return;
   }
-  const DepthLike like = known ? DepthLike{} : like_of(change.pResource);
+  // Asked of a known one too: another picture, of any kind, may have been made where it was.
+  const DepthLike like = like_of(change.pResource);
   if (const Hold hold; hold) {
-    g_book->watch.changed(name_of(list), name, known ? nullptr : &like,
+    g_book->watch.changed(name_of(list), name, like,
                     {before, after, change.Subresource, (barrier.Flags & D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY) != 0});
     g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
   }
@@ -123,8 +126,8 @@ void hear(ID3D12CommandList* list, std::span<const D3D12_RESOURCE_BARRIER> barri
   const bool timed = g_calls.fetch_add(1, std::memory_order_relaxed) % kTimed == 0;
   const std::int64_t start = timed ? frame_times::ticks() : 0;
   g_barriers.fetch_add(barriers.size(), std::memory_order_relaxed);
-  if (!t_heard) {
-    t_heard = true;
+  if (const std::uint32_t round = g_round.load(std::memory_order_relaxed); t_heard_in != round) {
+    t_heard_in = round;
     g_threads.fetch_add(1, std::memory_order_relaxed);
   }
   for (const D3D12_RESOURCE_BARRIER& barrier : barriers) {
@@ -133,10 +136,12 @@ void hear(ID3D12CommandList* list, std::span<const D3D12_RESOURCE_BARRIER> barri
     } else if (barrier.Type == D3D12_RESOURCE_BARRIER_TYPE_ALIASING) {
       const DepthName before = name_of(barrier.Aliasing.pResourceBefore);
       const DepthName after = name_of(barrier.Aliasing.pResourceAfter);
-      if ((before == 0 && after == 0) || g_book->watch.has(before) || g_book->watch.has(after)) {
+      if (g_book->watch.has(before) || g_book->watch.has(after)) {
         if (const Hold hold; hold) {
           g_book->watch.aliased(before, after);
         }
+      } else if (before == 0 || after == 0) {  // it doesn't say whose the memory was, or whose it is now
+        g_unnamed.fetch_add(1, std::memory_order_relaxed);
       }
     }
   }
@@ -242,13 +247,15 @@ void tell(std::uint64_t passed_ms) noexcept {
     log_drain();
   }
   if (told.count > kTellPictures || told.not_kept != 0) {
-    std::snprintf(text.data(), text.size(), "%d smaller or seldom used ones are left out, and %llu found no room",
+    std::snprintf(text.data(), text.size(),
+                  "%d smaller or seldom used ones are left out, and %llu times one was named there was no room for",
                   std::max(told.count - kTellPictures, 0), number(told.not_kept));
     say(text.data());
   }
-  if (told.aliasing != 0) {
-    std::snprintf(text.data(), text.size(), "memory changed hands %llu times without a picture named",
-                  number(told.aliasing));
+  if (const std::uint64_t unnamed = g_unnamed.load(std::memory_order_relaxed); unnamed != 0) {
+    std::snprintf(text.data(), text.size(),
+                  "memory changed hands %llu times without a word on whose it was or is, perhaps one of these",
+                  number(unnamed));
     say(text.data());
   }
   if (grace::draw::depth_order_words(told, text.data(), text.size()) != 0) {
@@ -356,10 +363,17 @@ void begin(const char* refused) noexcept {
     g_over = true;
     return;
   }
+  // Each trial counts for itself: the settings may have changed since the last.
   AcquireSRWLockExclusive(&g_lock);
-  g_book->watch.resumed();
+  g_book->watch.clear();
   ReleaseSRWLockExclusive(&g_lock);
   g_waiting.store(false, std::memory_order_relaxed);
+  for (std::atomic<std::uint64_t>* const sum : {&g_calls, &g_barriers, &g_views, &g_unnamed, &g_missed, &g_timed}) {
+    sum->store(0, std::memory_order_relaxed);
+  }
+  g_timed_ticks.store(0, std::memory_order_relaxed);
+  g_threads.store(0, std::memory_order_relaxed);
+  g_round.fetch_add(1, std::memory_order_relaxed);
   g_since = GetTickCount64();
   g_told = 0;
   listening.store(true, std::memory_order_release);

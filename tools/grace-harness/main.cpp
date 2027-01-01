@@ -18597,6 +18597,7 @@ std::array<float, 3> before_the_camera(const GraceUiPlace& p, float x, float y, 
 }
 
 void run_front(const std::wstring& dll) {
+  constexpr float orbit_of_figure = 14.0f;  // degrees
   Game game(false, 1920, 1080);
   const HWND window = game.window();
   cursor_into(window);
@@ -18773,7 +18774,61 @@ void run_front(const std::wstring& dll) {
         "the screen's middle was %.0f pixels from the person, and is %.0f after two seconds behind the figure, %.2f of it "
         "shown", was, moved_x - person, moved.alpha);
 
-  // 4. What is refused, with the place, and a mod built before, whose word it never was.
+  // 4. A whole figure where the player's character stands, as a mod gives it from its joints; the camera a little to one
+  // side and close behind, so that the figure stands before a part of the screen that is no reason to change sides.
+  const auto rod = [](float ax, float ay, float bx, float by, float radius) {
+    return GraceUiCapsule{{ax, ay, 0.0f}, {bx, by, 0.05f}, radius};
+  };
+  const std::vector<GraceUiCapsule> whole = {
+      rod(0.0f, 1.62f, 0.0f, 1.68f, 0.12f),       // the head
+      rod(0.0f, 1.45f, 0.0f, 1.55f, 0.06f),       // the neck
+      rod(0.0f, 1.0f, 0.0f, 1.3f, 0.17f),         // the trunk
+      rod(-0.15f, 1.4f, 0.15f, 1.4f, 0.08f),      // the shoulders
+      rod(-0.22f, 1.38f, -0.34f, 1.12f, 0.06f), rod(-0.34f, 1.12f, -0.38f, 0.86f, 0.05f),  // the left arm
+      rod(0.22f, 1.38f, 0.34f, 1.12f, 0.06f), rod(0.34f, 1.12f, 0.38f, 0.86f, 0.05f),      // the right
+      rod(-0.1f, 0.92f, -0.13f, 0.5f, 0.09f), rod(-0.13f, 0.5f, -0.15f, 0.08f, 0.07f),     // the legs
+      rod(0.1f, 0.92f, 0.13f, 0.5f, 0.09f), rod(0.13f, 0.5f, 0.15f, 0.08f, 0.07f),
+      rod(-0.15f, 0.05f, -0.16f, 0.05f, 0.05f), rod(0.15f, 0.05f, 0.16f, 0.05f, 0.05f)};   // the feet
+  const auto stand_there = [&](const std::vector<GraceUiCapsule>& some, DWORD ms) {
+    const DWORD start = GetTickCount();
+    GraceUiPlace p{};
+    while (GetTickCount() - start < ms) {
+      p = stall_place(orbit_of_figure, ++number);
+      p.object_size = 1.3f;
+      p.front = some.empty() ? nullptr : some.data();
+      p.front_count = static_cast<std::uint32_t>(some.size());
+      p.front_size = sizeof(GraceUiCapsule);
+      table->set_panel_place(mod.me, stall, &p);
+      pump_messages();
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(3);
+    }
+    return p;
+  };
+  stand_there({}, 1500);
+  const Frame alone = shot("front-figure-without.bmp");
+  const GraceUiPlace from = stand_there(whole, 400);
+  const Frame figure = shot("front-figure.bmp");
+  int before_it = 0;  // rods whose middle the screen covered before
+  int free_now = 0;   // ... and that are free of it now
+  for (const GraceUiCapsule& r : whole) {
+    float d[3];
+    for (std::size_t i = 0; i < 3; ++i) {
+      d[i] = (r.a[i] + r.b[i]) / 2 - from.camera[i];
+    }
+    const auto along = [&d](const float (&axis)[3]) { return d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]; };
+    const float depth = along(from.camera_forward);
+    const auto px = static_cast<UINT>(std::clamp(960 + along(from.camera_right) * lens / depth, 0.0f, 1919.0f));
+    const auto py = static_cast<UINT>(std::clamp(540 - along(from.camera_up) * lens / depth, 0.0f, 1079.0f));
+    const bool covered_before = alone.at(px, py) != games;
+    before_it += covered_before ? 1 : 0;
+    free_now += covered_before && figure.at(px, py) == games ? 1 : 0;
+  }
+  check(before_it >= 3 && free_now == before_it, "front: a whole figure",
+        "fourteen rods where the character stands: the screen lay over the middles of %d, and %d of those are free of it",
+        before_it, free_now);
+
+  // 5. What is refused, with the place, and a mod built before, whose word it never was.
   const auto with_rods = [&](std::vector<GraceUiCapsule> some, std::uint32_t size = sizeof(GraceUiCapsule)) {
     rods = std::move(some);
     GraceUiPlace p = place_now();

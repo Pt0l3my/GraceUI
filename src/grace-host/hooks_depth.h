@@ -6,7 +6,7 @@
 //
 // Off until the player turns on "Listen to the depth picture" on GraceUI › Compatibility. The two hooks are made when
 // it is first on and a frame is shown, stay like every hook of GraceUI's (invariant 16), and only pass calls on once
-// the trial is over: after ten minutes of frames, or as the switch goes off. Never beside another mod that stands in
+// the trial is over: after ten minutes, or as the switch goes off. Never beside another mod that stands in
 // D3D12CreateDevice (D457). The book they keep is grace-draw's DepthWatch, pure and tested by itself.
 #pragma once
 
