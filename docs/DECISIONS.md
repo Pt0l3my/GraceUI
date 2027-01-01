@@ -1522,3 +1522,34 @@ and so does what GraceUI cannot promise.
 **Owner's words.** On lighting the line first, the player pressing the key: "those are mostly yes or no answers, not
 much there to them. player just needs to say yes/no." On choosing for them later: "this is not a pony riding game, if
 they mess up they can start over."
+
+## G57
+
+**May GraceUI give the game a fourth key, the one that begins a talk?** · *Decided 2027-01-01 on the owner's words of that
+day*
+
+**Question.** G56 allows three taps and no other: up, down and choose, in a list the game already shows. On 1 January the
+owner, after playing prealpha.23, could neither buy nor reach the sell menu from the floating screen. EldenNet's answer is
+a row that opens the game's own page for it ("Purchase", "Sell"). For that the talk with the person has to begin first,
+and it begins with a key that is none of the three (EldenNet's K1433, point f; Engine Support's ESG48).
+
+**Options.** (a) No: the player presses the talk key by hand, and the three taps do the rest. (b) A fourth tap, Talk, and
+no more: by the rules of the choice, for a mod that has named it and that the player has allowed it. (c) A call for any
+key of the game's.
+
+**Recommendation.** (b). (c) stays out for good: it would be a key at large.
+
+**The rules.** Those of G56, and of the choice: the player's own keyboard, mouse and pads are held back around it. The
+mod names it when it connects, and the Installed mods page says for each mod which keys it would press. Whoever had
+allowed a mod the three is asked again, for this is more than they said yes to. It begins a talk the game itself offers
+at that moment; the mod looks first that it does, and with whom.
+
+**Decision (2027-01-01).** (b). The owner was not asked this question as such. It rests on their point 6, which can't be
+had without it, and on their word to this session of the same day; they are told of it with the release, and may take it
+back.
+
+**What it does not decide.** Buying and selling without the game's own page, and a tap on a page of goods: both stay out
+(EldenNet's O285 and its successors).
+
+**Owner's words.** "I couldn't find the buy button, and could not access sell menu." And, on asking: "actually don't ask
+for permission for anything."
