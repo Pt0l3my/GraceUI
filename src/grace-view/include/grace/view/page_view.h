@@ -261,6 +261,7 @@ class PageView {
   void set_answers(bool on) noexcept { answers_ = on; }
   // The button whose press sent the command just given, to be named with its answer; empty for a control that shows its
   // answer itself (a setting, a table's switch).
+  std::string acting() const;  // the element whose press an action is: the focused one, or the one that opened the window
   std::string take_sender() { return std::exchange(last_sender_, std::string()); }
   void answered(const std::string& sender, Answer answer);
   // Whether bodies are held (the host keeps a timer while Every 5 s has some), and how many came while held.
@@ -1039,6 +1040,10 @@ class PageView {
   void change_answered(std::string_view key, bool ok);
   void follow_values();  // the pages shown with a setting, as the values stand now
   std::map<std::string, std::string, std::less<>> refusals_;
+  std::size_t prose_first_ = 0;  // the first line in sight of a field that its window can't hold whole (D536)
+  std::map<std::string, std::string, std::less<>> acted_row_;  // the chosen row an action's last press was about (D535)
+  void acted_on(const std::string& id, const protocol::PageAction& a);
+  const std::string* refusal_of(const std::string& id) const;
   std::set<std::string, std::less<>> visit_refusals_;  // those of a form or a section, gone with the visit (D438)
   std::set<std::string, std::less<>> changed_;  // the space's own changed keys (D198)
   bool changed_known_ = false;
@@ -1131,12 +1136,13 @@ class PageView {
   std::size_t rail_focus_ = 0;
   std::size_t page_focus_ = 0;
   std::string confirming_;  // a destructive action's id, waiting for its second press
+  std::optional<std::string> confirming_row_;  // the chosen row it was asked about, where it is about one (D535)
   // Its second press counts from then (D274: confirm_after_ms, up to 3000): 0, at once.
   std::int64_t confirm_armed_at_ = 0;
   bool confirm_waiting_ = false;  // armed later than now as last ticked: tick() redraws it once it is
   bool confirm_gone_ = false;  // a header switch asks, but its state is no longer off: drawn no more (D413)
   // Asks for `name`'s second press, counting only after `after_ms` (D274).
-  void ask(std::string name, std::optional<std::uint32_t> after_ms);
+  void ask(std::string name, std::optional<std::uint32_t> after_ms, bool of_row = false);
   // Whether the confirmation asked for counts a press now.
   bool armed() const noexcept { return confirm_armed_at_ == 0 || now_ms_ >= confirm_armed_at_; }
 
@@ -1160,7 +1166,8 @@ class PageView {
     std::string in_use;
     std::string picked;
     std::string query;
-    std::string sender;             // the button that opened it, which its command's answer belongs to (D501)
+    std::string opener;             // the element that opened it, and its name as the button its command's answer
+    std::string sender;             // belongs to (D501)
     float scroll = 0;
     bool follow = true;             // keep the chosen one in sight, until the wheel or the bar has scrolled
     // A row's words' (D511): the field's label, its most bytes and whether it wraps; in_use holds them as they were and

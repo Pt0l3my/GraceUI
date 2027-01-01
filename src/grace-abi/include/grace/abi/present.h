@@ -105,6 +105,8 @@ class PresentHooks {
   void set_alive(PresentAlive alive) noexcept { alive_.store(alive, std::memory_order_release); }
 
   std::uint32_t count() const noexcept;               // hooks set
+  // Whether slot `index` has a hook for panel `panel`, suspended or not.
+  bool has(std::uint32_t index, std::uint64_t panel) const noexcept;
   // Whether slot `index` has a hook for panel `panel` whose mod is not suspended: the present thread's question before
   // a frame (is there anything to draw), which reads no hook, only what its slot keeps beside it.
   bool wants_frame(std::uint32_t index, std::uint64_t panel) const noexcept;

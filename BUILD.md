@@ -523,6 +523,12 @@ One scenario alone is `--scenario <name>`. Those whose browser opens the app's p
 free-port, held-port, serve-only and their like) need the whole folder beside it, as the full run gives them: `--dll`
 with the Windows path of the build's `GraceUI\graceui.dll`. With `bin\graceui.dll` alone, every page answers 503.
 
+`<name> scenario: its process ended with -2` says that the process ended before its checks were through, most often by a
+signal: under Wine that looks like an end with 0. On a virtual machine whose CPU has not all that it names, Mesa's software
+driver does this to the four scenarios that draw into half-float buffers (`hdr`, `hdr-auto`, `hdr-generator`, `pictures`;
+`dmesg` has "invalid opcode" in `llvmpipe`): run those alone once more with `GALLIUM_OVERRIDE_CPU_CAPS=avx` in the
+environment. Nothing that is timed should run so (D538).
+
 A line `NOTE port 8642: ...` says that a scenario waited 10 s or more for the browser view's port, and what held it.
 `STILL TAKEN`, with a socket listening for `process 0`, is Wine 9.0's: now and then (2 of about 120 pairing runs on
 2026-12-27, on clang-cl, and once in a whole MinGW run) its wineserver keeps the listener and one connection of a

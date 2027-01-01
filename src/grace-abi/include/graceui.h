@@ -644,7 +644,9 @@ typedef struct GraceUiPictureSheet {
  *
  * To choose, the player's own keyboard, mouse and pads must be held back, so that no key of theirs answers instead: by
  * the mod's own holder with all three devices (a chat box that is open), or, with none, by hold_back_player, which holds
- * them back for 150 ms and as long as the choice's tap takes after it. Look at the lit line once more within it. What the
+ * them back for 150 ms and as long as the choice's tap takes after it. Look at the lit line once more within it, and ask
+ * at once: what the player held until then is up for the game before the tap comes (since GraceUI 0.2.199; before, such
+ * an ask could be answered GRACEUI_TAP_PLAYER until the game's next read). Nobody else's tap is taken meanwhile. What the
  * player holds at its end stays hidden from the game until released. A pad the game does not read through XInput, and
  * a pointer that rests on a line, are neither seen nor held back. */
 #define GRACEUI_TAP_UP 1u     /* one line up */
@@ -1345,8 +1347,8 @@ typedef struct GraceUiApi1 {
   /* ---- ABI 1.8 (GraceUI 0.2.52, D259). */
 
   /* Sets, replaces or clears (a null callback) the callback that draws one of the mod's panels each frame (above):
-   * GRACEUI_OK; _REFUSED (a panel not the mod's, a hook null or below its size, capacities outside their bounds, a
-   * callback set while the mod's are suspended (clearing one is taken), or called from inside a callback); _FULL (GRACEUI_PRESENT_HOOKS_PER_MOD, or the
+   * GRACEUI_OK; _REFUSED (a panel not the mod's, or with a list, which GraceUI draws (set_panel_list); a hook null or
+   * below its size, capacities outside their bounds, a callback set while the mod's are suspended (clearing one is taken), or called from inside a callback); _FULL (GRACEUI_PRESENT_HOOKS_PER_MOD, or the
    * session's). Setting one closes the mod's registration window, as its first submit does. It may wait for the frame
    * being drawn to end; GraceUI's present thread never waits for it. Since GraceUI 0.2.52 (GRACEUI_CAP_ON_PRESENT). */
   GraceUiStatus (*set_on_present)(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPresentHook* hook);
@@ -1521,8 +1523,9 @@ typedef struct GraceUiApi1 {
   /* Gives one of the mod's panels a list for GraceUI to draw (above), in place of the one before it; a null `json`, with
    * length 0, takes the list away, and the panel is the mod's to draw again, at the size GraceUI left it. A holder the
    * panel has goes on: its input is the list's from the first list on, and the mod's again once it is taken away. The
-   * focus stays on its row, by its id. It ends the mod's registration window, as a submit does. GRACEUI_OK; _REFUSED (a panel that is not the mod's, or a window; a list that is not as
-   * above, which GraceUI's log says where, never what; a mod whose poll would not hold GRACEUI_EVENT_LIST, built before
+   * focus stays on its row, by its id. It ends the mod's registration window, as a submit does. GRACEUI_OK; _REFUSED (a
+   * panel that is not the mod's, or a window, or one that a callback of the mod's draws (set_on_present); a list that is
+   * not as above, which GraceUI's log says where, never what; a mod whose poll would not hold GRACEUI_EVENT_LIST, built before
    * ABI 1.27; or called from inside a callback); _INACTIVE. From any of the mod's threads; it never waits on the game.
    * Since GraceUI 0.2.194 (GRACEUI_CAP_LIST_PANELS). */
   GraceUiStatus (*set_panel_list)(GraceUiConsumer consumer, uint64_t panel_id, const char* json, uint64_t length);
@@ -1554,8 +1557,8 @@ typedef struct GraceUiApi1 {
   /* Holds the player's keyboard, mouse and pads back from the game for the mod's last look at the list and its choice
    * (above): GRACEUI_TAP_TAKEN, from the game's next read on, for 150 ms, and to the end of a GRACEUI_TAP_CHOOSE taken
    * within them. Asked again while it stands: taken, and not made longer. It is no holder: no pointer, no events, and
-   * the menu's key and the hotkeys work as ever. Not needed while the mod's own holder has all three devices. Statuses
-   * and threads as tap_list's. */
+   * the menu's key and the keyboard's hotkeys work as ever; a pad chord does nothing meanwhile. Not needed while the
+   * mod's own holder has all three devices. Statuses and threads as tap_list's. */
   GraceUiStatus (*hold_back_player)(GraceUiConsumer consumer, GraceUiTapAnswer* answer);
 } GraceUiApi1;
 

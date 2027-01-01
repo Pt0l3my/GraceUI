@@ -95,6 +95,36 @@ describe("a row's words changed in a window (D511)", { skip: built ? false : "bu
       await page.keyboard.press("Enter");
       await closed(page);
       assert.deepEqual(sent().at(-1), ["recall.edit", { id: "ivo-3", value: "One line more" }]);
+      // Asked first: the field holds still, and Yes sends the same with its confirmation (D531).
+      host.refuse.set("recall.edit", "confirm_required");
+      await edit(page);
+      await field(page).fill("Another line");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector("dialog[open] [data-words-ok]")?.textContent === "Yes");
+      await page.keyboard.type(" and more");
+      assert.equal(await field(page).inputValue(), "Another line");
+      host.refuse.delete("recall.edit");
+      await page.locator("[data-words-ok]").click();
+      await closed(page);
+      assert.deepEqual(sent().at(-1), ["recall.edit", { id: "ivo-3", value: "Another line", confirm: true }]);
+      // Left while it is at work, and refused after: told over the table.
+      let done = () => {};
+      host.working.set("recall.edit", new Promise<void>((r) => {
+        done = r;
+      }));
+      host.refuse.set("recall.edit", "not_now");
+      await edit(page);
+      await field(page).fill("A third");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() =>
+        document.querySelector("dialog[open] [data-words-ok]")?.textContent === "One moment…");
+      await page.keyboard.press("Escape");
+      await closed(page);
+      assert.equal(await page.locator(".table__notice").count(), 0);
+      done();
+      await page.locator(".table__notice[role=alert]").waitFor();
+      host.working.delete("recall.edit");
+      host.refuse.delete("recall.edit");
       const before = sent().length;
       await edit(page);
       await field(page).fill("  ");

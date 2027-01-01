@@ -1628,8 +1628,9 @@ def lint_choice(where, action, topics, families, master, failures, row=False):
     source = action.get("choices_from")
     if source is not None:
         if source not in topics or topics[source]["shape"] != "state" or source in ("settings", SPACE_STATE) or \
-                source in families:
-            failures.append(f"{where}: its choices_from is a state topic of the space's own, not a family (D502)")
+                source in families or topics[source].get("private"):
+            failures.append(f"{where}: its choices_from is a state topic of the space's own, neither a family nor "
+                            "private (D502)")
         if action["tone"] == "destructive" or any(k in action for k in ("confirm", "capture", "state", "opens")):
             failures.append(f"{where}: with choices_from it asks nothing else: not destructive, and no confirm, capture, "
                             "state or opens (D502)")

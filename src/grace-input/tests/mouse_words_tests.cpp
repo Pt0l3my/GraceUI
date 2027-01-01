@@ -111,6 +111,15 @@ TEST_CASE("a release of a press from before the holder is nobody's") {
   CHECK(frame(words, 2000).empty());
 }
 
+TEST_CASE("a click nobody asked for while the holder had let the mouse go is not given long after (D534)") {
+  MouseWords words;
+  words.mouse(press(), 1000);
+  CHECK(frame(words, 1000 + MouseWords::kForgetMs + 1).empty());
+  CHECK(words.unheard() == 0);  // not one the window missed: nobody was there to hear
+  words.mouse(press(), 9000);
+  CHECK(frame(words, 9000 + MouseWords::kLateMs).size() == 1);
+}
+
 TEST_CASE("one side alone: a game that gives no word of the mouse's, and more than the ledger holds") {
   MouseWords words;
   for (int i = 0; i < 500; ++i) {

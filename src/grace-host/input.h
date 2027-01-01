@@ -144,7 +144,8 @@ void absolute_motion() noexcept;
 // word comes to the program in front all the same. The window's thread, for raw input: RAWMOUSE's usButtonFlags and
 // usButtonData. The reading thread, for DirectInput: its buttons and its wheel's travel, before they are blanked.
 void raw_mouse(std::uint16_t flags, std::int16_t travel) noexcept;
-void direct_mouse(const std::uint8_t (&buttons)[8], std::int32_t travel) noexcept;
+// `device`: which of the process's DirectInput mice was read. They all say the same, so one alone is listened to (D534).
+void direct_mouse(const void* device, const std::uint8_t (&buttons)[8], std::int32_t travel) noexcept;
 // The window's thread, for a message the holder is to have: what of it the mouse's own word has not given it already.
 grace::input::MouseWord window_mouse(grace::input::MouseWord word) noexcept;
 // The code page an ANSI window's characters are read in: its keyboard layout's (WM_INPUTLANGCHANGE), unless a test set one.

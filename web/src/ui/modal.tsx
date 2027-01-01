@@ -27,7 +27,10 @@ export function Modal({ open, onClose, labelledBy, size, asks, children }: {
   }, [open]);
   return (
     <dialog ref={dialog} class={`modal modal--${size}`} aria-labelledby={open ? labelledBy : undefined}
-            data-asks={asks ? "" : undefined} onClose={() => {
+            // Escape: gone at once, as with Cancel, not first when the browser says it has closed: an answer that comes in
+            // between would be told to a window nobody sees (D531).
+            data-asks={asks ? "" : undefined} onCancel={(e) => e.target === e.currentTarget && onClose()}
+            onClose={() => {
               onClose();
               const back = opener.current as HTMLElement | null;
               opener.current = null;

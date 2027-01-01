@@ -121,6 +121,29 @@ describe("moving something on the screen (D506)", { skip: built ? false : "build
     }
   });
 
+  test("from one arrow key to another without letting go: the one pressed last moves it (D535)", async () => {
+    const { page, close } = await fresh();
+    try {
+      await open(page);
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.down("ArrowDown");
+      await page.keyboard.up("ArrowRight");
+      const [x, y] = await shown(page);
+      await page.waitForTimeout(600);
+      await page.keyboard.down("ArrowDown");  // its own repeat, as the keyboard sends it
+      const now = await shown(page);
+      assert.equal(now[0], x);
+      assert.ok(now[1]! > y! + 1, `${y} to ${now[1]}`);
+      await page.keyboard.up("ArrowDown");
+      await page.waitForTimeout(50);
+      await page.evaluate(() => document.querySelector("form.place")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, repeat: true })));
+      assert.deepEqual(await shown(page), now);
+    } finally {
+      await close();
+    }
+  });
+
   test("a refusal is said on the card, which goes on from what the space has; and hidden, there is nothing to move", async () => {
     const { page, close } = await fresh();
     try {

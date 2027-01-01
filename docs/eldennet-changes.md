@@ -4069,3 +4069,20 @@ For your K1392 and K1395 and my GR217 to GR221; the owner's words are in G56. Th
   from DirectInput, by the withholding test (GR217), after Lodestar's package 76.
 - **The owner's next wish is yours** (GR220): the answers stand in the chat box, and a person who gets no answer for 10 to
   15 seconds says that there is a choice to be made.
+
+## 235. What 0.2.199 mends of what you use (2027-01-01, D531 to D536)
+
+Two independent reviews of 0.2.180 to 0.2.198, and the browser's windows. No change of ABI or protocol, and nothing for you
+to change; what follows is what you may take out or lean on.
+
+- **The screen beside somebody** kept up to 0.1 s behind the camera after the player had stood still, by your 100 ms
+  repeats. Mended here: go on saying the same place as you do.
+- **Moving the compass** (D506), once it can be moved: your answer and your settings may come when they can. No step is
+  lost now, one change waits at a time, and a refusal stands on the card.
+- **Look and choose in one go.** After `hold_back_player` the choice may be asked at once, also while the player holds the
+  key to talk. No other mod's tap comes in between. A pad chord held to talk no longer refuses your taps.
+- **Your chat box after a list** hears the list's end before its own first keys, always.
+- **Long words are shown whole**: an answer, a question of up to 1,000 characters, and a good's name and description. Keep
+  a description under some 250 characters where you can, so that more of the goods stay in sight on a small display.
+- **In the browser** choosing a voice, setting a hotkey and editing a memory wait for your answer as in game: `busy` or a
+  refusal is said in the window, with what was chosen still there.

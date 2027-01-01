@@ -666,6 +666,10 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std:
       }
       return GRACEUI_OK;
     }
+    if (session::present().has(index, panel)) {
+      refused("set_panel_list", "a panel that a callback draws (set_on_present)");
+      return GRACEUI_REFUSED;
+    }
     const bool had = lists::has_list(index, panel);
     std::string why;
     if (!lists::give(consumer, owner, index, panel, json, why)) {
@@ -890,6 +894,10 @@ GraceUiStatus set_on_present(GraceUiConsumer consumer, std::uint64_t panel,
   std::uint64_t textures[grace::abi::kTexturesPerMod] = {};
   std::uint32_t texture_count = 0;
   if (hook.callback != nullptr) {
+    if (lists::has_list(index, panel)) {
+      refused("set_on_present", "a panel with a list, which GraceUI draws (set_panel_list)");
+      return GRACEUI_REFUSED;
+    }
     if (!grace::abi::valid_present_hook(hook)) {
       refused("set_on_present", "capacities outside 1 to a submission's bounds");
       return GRACEUI_REFUSED;
@@ -1008,20 +1016,21 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   switch (answer.answer) {
     case grace::input::Answer::granted:
       session::set_input_panel(answer.holder.generation, panel);
-      if (lists::has_list(index, panel)) {
-        // GraceUI takes them for the list it draws there, and tells the mod what was chosen (D520).
-        try {
+      try {
+        lists::superseded(answer.holder.generation);
+        if (lists::has_list(index, panel)) {
+          // GraceUI takes them for the list it draws there, and tells the mod what was chosen (D520).
           lists::granted(consumer, owner, index, panel, answer.holder.generation, (flags & GRACEUI_INPUT_EVENTS) != 0);
-        } catch (...) {
-          input::close_holder(grace::input::Closed::fault, answer.holder.generation);
-          fault("request_input");
-          return GRACEUI_FAULT;
+        } else if (lists::let_go(answer.holder.generation) || (flags & GRACEUI_INPUT_EVENTS) != 0) {
+          // Its holder's events go to it from now (D176), or again, once its list held them (D520); a request that ends
+          // at once below ends them too.
+          input::holder_mail()->enable(static_cast<std::uint16_t>(owner), consumer, answer.holder.generation);
+          input::holder_mail_enabled(answer.holder.generation);
         }
-      } else if (lists::let_go(answer.holder.generation) || (flags & GRACEUI_INPUT_EVENTS) != 0) {
-        // Its holder's events go to it from now (D176), or again, once its list held them (D520); a request that ends at
-        // once below ends them too.
-        input::holder_mail()->enable(static_cast<std::uint16_t>(owner), consumer, answer.holder.generation);
-        input::holder_mail_enabled(answer.holder.generation);
+      } catch (...) {
+        input::close_holder(grace::input::Closed::fault, answer.holder.generation);
+        fault("request_input");
+        return GRACEUI_FAULT;
       }
       // The panel may have been hidden or removed (its mod's other thread, or its disconnect) between the check above
       // and the grant, and that thread then found no holder of it to end: asked again here, under the panels' lock.
@@ -1478,7 +1487,9 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
   try {
     grace::input::Mail mail;
     std::uint32_t dropped = 0;
-    while (holder && input::holder_mail()->take(static_cast<std::uint16_t>(owner), consumer, mail, dropped)) {
+    // A list's events wait in a queue of their own: of two holders, the one that held first is told first (D534).
+    const std::uint32_t listed = lists ? lists::waiting_of(consumer, owner) : 0;
+    while (holder && input::holder_mail()->take(static_cast<std::uint16_t>(owner), consumer, mail, dropped, listed)) {
       if (mail.panel != 0 && !windows) {
         continue;  // a window's event, for an event too small to carry it (ABI 1.16): never given
       }

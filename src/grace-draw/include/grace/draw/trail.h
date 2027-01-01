@@ -21,11 +21,14 @@
 namespace grace::draw {
 
 inline constexpr std::int64_t kTrailGapUs = 100'000;  // two places further apart are a hitch, no measure of a frame
+inline constexpr float kTrailFirstUs = 25'000;        // the first of a panel's beats counts for no more than this
 inline constexpr float kTrailCutTurn = 0.643f;        // a camera that turns by more than 50 degrees (this is their cosine)
 inline constexpr float kTrailCutMove = 3.5f;          // or anything that moves this far from one place to the next: a cut
 
 // `a` to `b`, `t` of the way: the camera's three vectors stay of length 1 and at right angles.
 WorldPlace between(const WorldPlace& a, const WorldPlace& b, float t) noexcept;
+// Whether nothing moved from `a` to `b`, to the last bit.
+bool same_place(const WorldPlace& a, const WorldPlace& b) noexcept;
 // Whether the camera, the person or whom the panel faces jumps from `a` to `b`, so that nothing lies between them.
 bool is_cut(const WorldPlace& a, const WorldPlace& b) noexcept;
 
@@ -46,6 +49,8 @@ class Trail {
   float delay_us() const noexcept { return delay_us_; }
 
  private:
+  void keep(const PlacedPanel& place) noexcept;
+
   std::array<PlacedPanel, 4> kept_{};
   std::size_t count_ = 0;
   std::size_t newest_ = 0;

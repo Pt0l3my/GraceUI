@@ -1324,6 +1324,9 @@ class MinorFloor(unittest.TestCase):
             glass(sp).update(wrong)
             self.assertTrue(any("D502" in f for f in failures(sp, desc, fx)), wrong)
         sp, desc, fx = demo()
+        next(t for t in sp["topics"] if t["id"] == "lantern.glasses")["private"] = True
+        self.assertTrue(any("neither a family nor private" in f for f in failures(sp, desc, fx)))  # D535's review
+        sp, desc, fx = demo()
         del glass(sp)["choices_from"]
         self.assertTrue(any("chosen says which" in f for f in failures(sp, desc, fx)))
         sp, desc, fx = demo()

@@ -184,7 +184,12 @@ void PadLedger::filter(unsigned index, std::uint32_t& packet, Pad& pad, const Ca
   // Every grant, every close and every change of a holder's wants changes the packet number the game reads.
   packet += holder.generation + static_cast<std::uint32_t>(capture.closes()) + capture.changes() + capture.hold_backs();
   pad = withheld ? Pad{} : without(real_pad, masked);
-  one.given.store(withheld ? PadControls{0} : real & ~masked, std::memory_order_release);
+}
+
+void PadLedger::handed(unsigned index, const Pad& pad) noexcept {
+  if (index < kPads) {
+    pads_[index].given.store(held_controls(pad), std::memory_order_release);
+  }
 }
 
 bool PadLedger::given() const noexcept {

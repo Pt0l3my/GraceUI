@@ -708,7 +708,7 @@ void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) n
         // `size` bytes DIMOUSESTATE2 shares.
         std::memcpy(&mouse, data, size);
         input::relative_motion(input::MotionSource::direct_input, mouse.lX, mouse.lY);  // before it is blanked (D232)
-        input::direct_mouse(mouse.rgbButtons, mouse.lZ);  // likewise (D496)
+        input::direct_mouse(device, mouse.rgbButtons, mouse.lZ);  // likewise (D496)
         grace::input::MouseState view;
         view.x = mouse.lX;
         view.y = mouse.lY;
@@ -814,6 +814,7 @@ void filter_pad(DWORD user, XINPUT_STATE* state, DWORD result) noexcept {
                                    &fired) == grace::input::ChordStep::fired) {
           wake::signal(input::hotkeys().owner_of(fired));  // its mod's poll has a press (D212)
         }
+        input::pads().handed(user, pad);
 #if defined(GRACEUI_TEST_EXPORTS)
         if (!(pad == before)) {
           counters::count_masked(counters::xinput, input::capture().holder().holds());

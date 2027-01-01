@@ -1700,6 +1700,7 @@ TEST_CASE("taps for the game's own list: off until allowed, one at a time, and t
   graceui_mock_allow_taps(other, 1);
   REQUIRE(api->hold_back_player(other, &held) == GRACEUI_OK);
   CHECK(held.answer == GRACEUI_TAP_UNDER_WAY);
+  CHECK(tap(GRACEUI_TAP_DOWN, kDown, other).second.answer == GRACEUI_TAP_UNDER_WAY);  // the line stays where it is
   const auto choice = tap(GRACEUI_TAP_CHOOSE, 0x45, me).second;
   REQUIRE(choice.answer == GRACEUI_TAP_TAKEN);
   REQUIRE(graceui_mock_end_tap(choice.ticket, GRACEUI_TAP_END_STOPPED) == 1);

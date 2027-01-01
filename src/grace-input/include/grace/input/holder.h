@@ -161,7 +161,7 @@ class Capture {
   // The player's own input held back from the game for a moment, for `owner`'s look at the game's list and its choice
   // (G56, D530): no holder, so no pointer, no panel and no events; the game's reads of the keyboard, the mouse and the
   // pads come back at rest for kHoldBackMs, and what is held at its end stays hidden until released, as after any
-  // capture (invariant 8). The window's messages go on, so the menu key and the hotkeys work as ever. True if it stands
+  // capture (invariant 8). The window's messages go on, so the menu key and the keyboard's hotkeys work as ever. True if it stands
   // for `owner` now, one it asked for already among them (which is not made longer); false while another's stands or
   // within kHoldBackRestMs of the last one's end.
   bool hold_back(std::uint16_t owner, std::int64_t now_ms) noexcept;
@@ -169,6 +169,7 @@ class Capture {
   void extend_hold_back(std::uint16_t owner, std::int64_t until_ms) noexcept;
   void end_hold_back(std::uint16_t owner, std::int64_t now_ms) noexcept;  // owner 0: whoever's it is
   bool held_back_for(std::uint16_t owner) const noexcept;
+  bool held_back_for_another(std::uint16_t owner) const noexcept;
   // How many times one began or ended: the pads' packet number changes with it.
   std::uint32_t hold_backs() const noexcept { return hold_backs_.load(std::memory_order_relaxed); }
   // Whether the game sees `device` at rest now: a holder takes it, or the player's input is held back.

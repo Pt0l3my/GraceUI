@@ -71,6 +71,35 @@ describe("a space's own things in the search (§4.3, D508)", { skip: built ? fal
     }
   });
 
+  test("the result that is lit stays lit as others come before it (D535)", async () => {
+    const { page, close } = await fresh();
+    try {
+      const box = page.locator("#search");
+      await box.waitFor();
+      host.hold("demo", "lantern.finds");
+      await box.click();
+      await page.keyboard.type("mo");
+      const lit = () => page.evaluate(() => {
+        const all = [...document.querySelectorAll<HTMLElement>("#search-results [role='option']")];
+        const at = all.findIndex((r) => r.getAttribute("aria-selected") === "true");
+        return { at, of: all.length, what: all[at]?.dataset.result };
+      });
+      await page.waitForFunction(() => document.querySelectorAll("#search-results [role='option']").length > 2);
+      await page.keyboard.press("ArrowUp");  // the last of them: people are found before it
+      const before = await lit();
+      assert.equal(before.at, before.of - 1);
+      host.release("demo", "lantern.finds");
+      await page.waitForFunction((n) => document.querySelectorAll("#search-results [role='option']").length > (n as number),
+                                 before.of);
+      const after = await lit();
+      assert.equal(after.what, before.what);
+      assert.notEqual(after.at, before.at);
+      assert.equal(await box.getAttribute("aria-activedescendant"), `search-result-${after.at}`);
+    } finally {
+      await close();
+    }
+  });
+
   test("with the page open already, and from GraceUI's own pages: the row chosen all the same", async () => {
     const { page, close } = await fresh();
     try {

@@ -142,6 +142,9 @@ class PadLedger {
   // pad's own. Publishes the holder's view as well.
   void filter(unsigned index, std::uint32_t& packet, Pad& pad, const Capture& capture, std::int64_t now_ms) noexcept;
 
+  // What the game is handed in the end, after the chords had their say (D204): what given() goes by.
+  void handed(unsigned index, const Pad& pad) noexcept;
+
   // XInputGetState answered that user `index` has no pad.
   void disconnected(unsigned index) noexcept;
 

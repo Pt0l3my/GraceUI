@@ -25,9 +25,18 @@ bool tap_key(Key key) noexcept {
     case 0xB8:
     case 0x57:  // F11, F12
     case 0x58:
-    case 0x64:  // F13 to F15
+    case 0x64:  // F13 to F24
     case 0x65:
     case 0x66:
+    case 0x67:
+    case 0x68:
+    case 0x69:
+    case 0x6A:
+    case 0x6B:
+    case 0x6C:
+    case 0x6D:
+    case 0x6E:
+    case 0x76:
     case 0xB7:  // Print Screen
     case 0xDB:  // Windows
     case 0xDC:
@@ -74,10 +83,14 @@ TapAnswer ListTaps::ask(std::uint16_t owner, Tap tap, Key key, const Capture& ca
   if (const Holder holder = capture.holder(); holder.holds() && holder.owner != owner) {
     return TapAnswer::input_held;
   }
-  if (tap == Tap::choose && !covered(capture, owner)) {
+  if (capture.held_back_for_another(owner)) {
+    return TapAnswer::under_way;  // that one is looking at the line it will choose (D533)
+  }
+  const bool kept = covered(capture, owner);
+  if (tap == Tap::choose && !kept) {
     return TapAnswer::not_held_back;
   }
-  if (player) {
+  if (player && !kept) {
     return TapAnswer::player;
   }
   int tries = 0;
@@ -108,11 +121,12 @@ TapAnswer ListTaps::ask(std::uint16_t owner, Tap tap, Key key, const Capture& ca
     tap_ = tap;
     key_ = key;
     number_ = number;
+    clear_ = !player;
     reads_ = 0;
     asked_at_ = now_ms;
     shown_at_ = now_ms;
     last_[owner].store(0, std::memory_order_release);  // an end of an earlier one, never taken, is not this one's
-    under_way_.store(true, std::memory_order_release);
+    under_way_.store(owner, std::memory_order_release);
     serial = number;
   }
   busy_.clear(std::memory_order_release);
@@ -130,12 +144,12 @@ void ListTaps::finish(TapEnd end, std::int64_t now_ms, EndedTap& ended) noexcept
                          : static_cast<std::uint16_t>(std::clamp<std::int64_t>(now_ms - shown_at_, 0, 0xFFFF));
   phase_ = Phase::idle;
   last_[owner_].store(pack(ended), std::memory_order_release);
-  under_way_.store(false, std::memory_order_release);
+  under_way_.store(0, std::memory_order_release);
 }
 
 bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool others, std::int64_t now_ms,
                       EndedTap& ended) noexcept {
-  if (!under_way_.load(std::memory_order_acquire)) {
+  if (!under_way()) {
     return false;  // nearly every read there is
   }
   bool player = others;
@@ -146,9 +160,15 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
   if (!busy_.test_and_set(std::memory_order_acquire)) {
     if (phase_ != Phase::idle) {
       const Holder holder = capture.holder();
-      if ((holder.holds() && holder.owner != owner_) || (tap_ == Tap::choose && !covered(capture, owner_))) {
+      const bool kept = covered(capture, owner_);
+      // Held back since its last reads: a mouse or a pad that has not been read since still says what it said then.
+      const bool settling = phase_ == Phase::waiting && kept && now_ms - asked_at_ <= kTapWaitMs;
+      if ((holder.holds() && holder.owner != owner_) || (tap_ == Tap::choose && !kept) ||
+          capture.held_back_for_another(owner_)) {
         finish(TapEnd::stopped, now_ms, ended);
         over = true;
+      } else if (player && settling) {
+        clear_ = false;
       } else if (player) {
         finish(TapEnd::player, now_ms, ended);
         over = true;
@@ -156,6 +176,8 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
         if (now_ms - asked_at_ > kTapWaitMs) {
           finish(TapEnd::unread, now_ms, ended);  // too late: the list may be another by now
           over = true;
+        } else if (!clear_) {
+          clear_ = true;  // this read shows all of it up
         } else {
           phase_ = Phase::down;
           shown_at_ = now_ms;
@@ -178,7 +200,7 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
 }
 
 bool ListTaps::tick(std::int64_t now_ms, EndedTap& ended) noexcept {
-  if (!under_way_.load(std::memory_order_acquire) || busy_.test_and_set(std::memory_order_acquire)) {
+  if (!under_way() || busy_.test_and_set(std::memory_order_acquire)) {
     return false;
   }
   bool over = false;
@@ -194,7 +216,7 @@ bool ListTaps::tick(std::int64_t now_ms, EndedTap& ended) noexcept {
 }
 
 bool ListTaps::stop(std::uint16_t owner, std::int64_t now_ms, EndedTap& ended) noexcept {
-  if (!under_way_.load(std::memory_order_acquire)) {
+  if (!under_way()) {
     return false;
   }
   int tries = 0;

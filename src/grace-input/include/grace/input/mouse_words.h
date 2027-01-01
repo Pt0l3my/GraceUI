@@ -132,7 +132,9 @@ class MouseWords {
 
   void expire(std::int64_t now) noexcept {
     for (std::size_t i = 0; i < count_;) {
-      if (heard_[i].side != Side::mouse && now - heard_[i].at > kForgetMs) {
+      // The mouse's own too: nobody asked for it in all that time, the holder having let the mouse go meanwhile, and a
+      // click is not given long after (D534).
+      if (now - heard_[i].at > kForgetMs) {
         unheard_ += heard_[i].side == Side::given ? 1u : 0u;
         remove(i);
       } else {

@@ -3,7 +3,8 @@
 // key can stay down when the mod falls silent: shown from the first read that comes, for kTapReads of the game's reads
 // and kTapMs, then up. It is never mixed with what the player presses: it is shown only while nothing of theirs reaches
 // the game, and ends at the first read in which something does. The choice needs more: the player's keyboard, mouse and
-// pads held back from the game all the while, by the mod's own holder or by Capture::hold_back.
+// pads held back from the game all the while, by the mod's own holder or by Capture::hold_back; what the player held as
+// that began has no say, and the tap waits for one read with nothing down, so that it is a press of its own (D533).
 //
 // Pure: no Win32, so the rules are tested on Linux by timelines of reads. One reader at a time under a try-lock, as the
 // pad chords' (chords.h): a second reader meanwhile never waits, and gives the game what the last read decided.
@@ -33,7 +34,7 @@ enum class TapAnswer : std::uint8_t {
   not_allowed = 1,    // the player has not allowed the mod (the host's to know)
   input_held = 2,     // another holds input
   player = 3,         // the player holds a key, a mouse button or a pad's control that reaches the game
-  under_way = 4,      // the last tap is not over
+  under_way = 4,      // the last tap is not over, or the player is held back for another mod
   not_held_back = 5,  // the choice, while the player's own input could reach the game
   too_many = 6,       // kTapsMost, or a hold-back too soon after the last
   not_now = 7,        // danger, loading, the game not in front, GraceUI not drawing (the host's to know)
@@ -69,8 +70,8 @@ class ListTaps {
   // Whether `owner` holds back all of the player's input from the game, by its own holder or by hold_back.
   static bool covered(const Capture& capture, std::uint16_t owner) noexcept;
 
-  // Asks for one tap of `key`. `player`: something of the player's reaches the game now. `serial` is its number, for its
-  // end, never 0. Any thread; it never waits.
+  // Asks for one tap of `key`. `player`: something of the player's reached the game at its last reads. `serial` is its
+  // number, for its end, never 0. Any thread; it never waits.
   TapAnswer ask(std::uint16_t owner, Tap tap, Key key, const Capture& capture, bool player, std::int64_t now_ms,
                 std::uint32_t& serial) noexcept;
 
@@ -88,7 +89,11 @@ class ListTaps {
   // The newest end of `owner`'s taps, once: for its poll.
   bool take(std::uint16_t owner, EndedTap& out) noexcept;
 
-  bool under_way() const noexcept { return under_way_.load(std::memory_order_acquire); }
+  bool under_way() const noexcept { return under_way_.load(std::memory_order_acquire) != 0; }
+  bool under_way_for_another(std::uint16_t owner) const noexcept {
+    const std::uint16_t whose = under_way_.load(std::memory_order_acquire);
+    return whose != 0 && whose != owner;
+  }
   std::uint32_t asked() const noexcept { return serial_.load(std::memory_order_relaxed); }  // taps taken so far
 
  private:
@@ -99,7 +104,7 @@ class ListTaps {
   void finish(TapEnd end, std::int64_t now_ms, EndedTap& ended) noexcept;  // under busy_
 
   std::atomic_flag busy_{};
-  std::atomic<bool> under_way_{false};
+  std::atomic<std::uint16_t> under_way_{0};  // whose
   std::atomic<Key> show_{kNoKey};  // what the game is given now
   std::atomic<std::uint32_t> serial_{0};
   // Under busy_:
@@ -107,6 +112,7 @@ class ListTaps {
   std::uint16_t owner_ = 0;
   Tap tap_ = Tap::none;
   Key key_ = kNoKey;
+  bool clear_ = false;  // the game has seen nothing of the player's down since it was asked
   std::uint32_t number_ = 0;
   std::uint32_t reads_ = 0;
   std::int64_t asked_at_ = 0;

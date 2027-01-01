@@ -72,6 +72,7 @@ class HolderMail {
   void post_window(std::uint16_t owner, std::uint64_t token, const Mail& mail) noexcept;
   // Whether the holder `generation` asked for its events, and whether any holder now has.
   bool active(std::uint32_t generation) const noexcept;
+  bool active_for(std::uint16_t owner, std::uint32_t generation) const noexcept;  // ... and they go to box `owner`
   bool any() const noexcept;
 
   // Any thread: an event of the holder `mail.generation`, kept only while that holder is the active one.
@@ -91,7 +92,9 @@ class HolderMail {
   void end(std::uint32_t generation, std::uint32_t why) noexcept;
 
   // The mod's poll, on any of its threads: its next event and how many were dropped before it; false if none waits.
-  bool take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped);
+  // `before`: only what came before the holder of that number, for something of that one waits elsewhere (a list's
+  // events, D534); the rest waits. 0: whatever is next.
+  bool take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped, std::uint32_t before = 0);
 
  private:
   struct Box {

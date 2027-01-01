@@ -207,7 +207,8 @@ function Card({ space, title, titleId, keys, onClose }: {
         usual();
       }
     }} onKeyUp={(e) => {
-      if (KEYS[e.key] !== undefined && held.current?.timer === 0) {
+      // The one that moves it: another let go of after it was pressed stops nothing (D535).
+      if (held.current?.timer === 0 && KEYS[e.key] === held.current.arrow) {
         letGo();
       }
     }}>

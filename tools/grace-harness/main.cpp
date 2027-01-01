@@ -13135,7 +13135,30 @@ void run_place(const std::wstring& dll, bool windowed) {
   std::map<std::string, double> stored;  // those that came without `moving`, as a mod writes them to its file
   int changes = 0;
   int most_waiting = 0;
+  // A mod that is slow (D535): it answers so many ms after it was asked, saying its settings just before; or refuses.
+  struct Late {
+    DWORD due = 0;
+    std::uint64_t reply = 0;
+    std::string key;
+    double value = 0;
+  };
+  DWORD slow = 0;
+  bool refuses = false;
+  int rev = 100;
+  std::deque<Late> late;
   const auto serve = [&] {
+    while (!late.empty() && static_cast<std::int32_t>(GetTickCount() - late.front().due) >= 0) {
+      const Late one = late.front();
+      late.pop_front();
+      if (!refuses) {
+        const std::string state = Json{{"v", 1}, {"t", "state"}, {"space", "demo"}, {"topic", "settings"}, {"rev", ++rev},
+                                       {"body", Json{{"values", Json{{one.key, one.value}}}}}}.dump();
+        table->publish(mod, state.data(), state.size());
+      }
+      const std::string said = refuses ? R"({"v":1,"t":"result","space":"demo","id":0,"error":"not_now","detail":"The chart is nailed down."})"
+                                       : R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})";
+      table->answer(mod, one.reply, said.data(), said.size());
+    }
     int waiting = 0;
     for (SpaceEvent event = poll_space(table, mod); event.status == GRACEUI_OK && event.kind != GRACEUI_EVENT_NONE;
          event = poll_space(table, mod)) {
@@ -13145,11 +13168,19 @@ void run_place(const std::wstring& dll, bool windowed) {
       const Json sent = Json::parse(event.frame, nullptr, false);
       if (sent.is_object() && sent.value("name", "") == "settings.set") {
         const std::string key = sent["args"]["key"].get<std::string>();
-        values[key] = sent["args"]["value"].get<double>();
-        if (!sent["args"].contains("moving")) {
-          stored[key] = values[key];
-        }
+        const double value = sent["args"]["value"].get<double>();
         ++changes;
+        if (!refuses) {
+          values[key] = value;
+          if (!sent["args"].contains("moving")) {
+            stored[key] = value;
+          }
+        }
+        if (slow != 0) {
+          late.push_back(Late{GetTickCount() + slow, event.reply, key, value});
+          most_waiting = std::max(most_waiting, static_cast<int>(late.size()));
+          continue;
+        }
         ++waiting;
       }
       const std::string ok = R"({"v":1,"t":"result","space":"demo","id":0,"ok":true})";
@@ -13307,6 +13338,61 @@ void run_place(const std::wstring& dll, bool windowed) {
         "moved %s; Escape: the page %s, the place %s; F5: closed %s, kept %s; the page at the next open %s", moved ? "yes" : "NO",
         page_again ? "back" : "NOT BACK", put_back ? "as it was" : "NOT AS IT WAS", shut ? "yes" : "NO", kept ? "yes" : "NO",
         page_fresh ? "there" : "NOT THERE");
+
+  // A mod that answers after a moment, and says its settings before it does: no step is lost, never more than one change
+  // waits, and the card goes on from what it shows (D535).
+  slow = 60;
+  settle(200);
+  const double from = values["dial.x"];
+  most_waiting = 0;
+  click(kButton);
+  const bool again = shows("Put back");
+  for (int i = 0; i < 3; ++i) {
+    press(window, VK_RIGHT, 0x4D);
+    settle(30);
+  }
+  const int tapping = most_waiting;
+  press(window, VK_RETURN, 0x1C);  // what is kept goes out at once, behind the one on its way
+  const bool page_slow = shows("Bells");
+  settle(500);
+  const double stepped = stored["dial.x"];
+  const bool same = stored["dial.x"] == values["dial.x"];
+  click(kButton);
+  shows("Put back");
+  most_waiting = tapping;
+  post_key(window, VK_RIGHT, 0x4D, true, false);
+  double last = stepped;
+  bool back_again = false;
+  for (int i = 0; i < 50; ++i) {
+    post_key(window, VK_RIGHT, 0x4D, true, true);
+    settle(30);
+    back_again = back_again || values["dial.x"] < last;
+    last = values["dial.x"];
+  }
+  post_key(window, VK_RIGHT, 0x4D, false, false);
+  settle(300);
+  check(again && page_slow && stepped == from + 3 && same && !back_again && last > stepped + 5 && most_waiting == 1,
+        "place: a mod that answers after a moment",
+        "three taps and Enter: %.0f to %.0f (%s); held on to %.0f, %s; at most %d waiting", from, stepped,
+        same ? "stored as shown" : "NOT AS SHOWN", last, back_again ? "AND BACK MEANWHILE" : "never back", most_waiting);
+
+  // Refused: the card says why, and goes on from what the mod has.
+  const double had = values["dial.x"];
+  refuses = true;
+  press(window, VK_LEFT, 0x4B);
+  settle(300);
+  const bool told = menu_says(grace, "The chart is nailed down.");
+  save_shot(game.frame_and_read(kInputColour, PresentWith::present), "placing-refused.bmp");
+  refuses = false;
+  press(window, VK_RIGHT, 0x4D);
+  settle(300);
+  const bool untold = !menu_says(grace, "The chart is nailed down.");
+  press(window, VK_RETURN, 0x1C);
+  shows("Bells");
+  settle(300);
+  check(told && untold && values["dial.x"] == had + 1 && stored["dial.x"] == had + 1, "place: refused",
+        "the card says why: %s; the next step goes on from what the mod has, %.0f to %.0f, and its words go: %s",
+        told ? "yes" : "NO", had, values["dial.x"], untold ? "yes" : "NO");
   press(window, VK_F5, kScanF5);
   frames(game, 5);
 }
@@ -18046,6 +18132,37 @@ void run_standing(const std::wstring& dll) {
         "asked twice, then for another panel (%s): %s; its list taken away: %s; given one again: %s",
         moved ? "moved" : "NOT MOVED", stall_text(twice).c_str(), stall_text(raw).c_str(), stall_text(given).c_str());
 
+  // From the list to a panel of the mod's own in one breath, and nothing polled meanwhile: what was chosen, that holder's
+  // end, then the new one's keys (D534). And a panel is drawn by a list or by a callback, never by both.
+  key(VK_RETURN, 0x1C);
+  table->release_input(mod.me);
+  table->set_panel_list(mod.me, desk_list, nullptr, 0);
+  table->show_panel(mod.me, desk_list);
+  mod.request(desk_list, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  key(VK_DOWN, 0x50);
+  const std::vector<StallEvent> in_turn = poll_stall(table, mod.me);
+  GraceUiPresentHook hook{};
+  hook.size = sizeof hook;
+  hook.vertex_capacity = 64;
+  hook.index_capacity = 96;
+  hook.command_capacity = 4;
+  hook.callback = [](void*, const GraceUiPresentFrame*, GraceUiDrawList*) -> std::uint32_t { return 0; };
+  const GraceUiStatus hook_on_list = table->set_on_present(mod.me, stall, &hook);
+  const GraceUiStatus hook_alone = table->set_on_present(mod.me, desk_list, &hook);
+  const GraceUiStatus list_on_hook = table->set_panel_list(mod.me, desk_list, kTalk, sizeof kTalk - 1);
+  hook.callback = nullptr;
+  table->set_on_present(mod.me, desk_list, &hook);
+  check(in_turn.size() == 4 && of(in_turn, 0, stall, "needle") && in_turn[1].kind == GRACEUI_EVENT_INPUT_ENDED &&
+            in_turn[1].what == GRACEUI_CLOSED_RELEASED && in_turn[2].kind == GRACEUI_EVENT_KEY &&
+            in_turn[3].kind == GRACEUI_EVENT_KEY && hook_on_list == GRACEUI_REFUSED && hook_alone == GRACEUI_OK &&
+            list_on_hook == GRACEUI_REFUSED,
+        "standing: from a list to the mod's own panel", "the mod heard: %s; a callback on a list's panel: %d, a list on a "
+        "callback's: %d", stall_text(in_turn).c_str(), static_cast<int>(hook_on_list), static_cast<int>(list_on_hook));
+  table->hide_panel(mod.me, desk_list);
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, all, GRACEUI_INPUT_EVENTS);
+  until([&] { return grace.standing(stall).held != 0; });
+  poll_stall(table, mod.me);
+
   // 10. The mod's own key while its list has the input: it hears it, and may close by it.
   key('K', 0x25);
   const std::vector<StallEvent> by_key = poll_stall(table, mod.me);
@@ -20337,8 +20454,17 @@ std::wstring this_program() {
   return std::wstring(program, length);
 }
 
-// Runs `program` (this one, unless named) for one scenario, in a process of its own; answers its exit code.
+// What a scenario's process ends with once its checks are through and have all passed, told to the one that started it.
+// Never 0: under Wine a process that a signal ends (an instruction its CPU has not, in the software Vulkan driver) ends
+// with 0, and a scenario cut off in its middle counted as passed (found 2027-01-01).
+constexpr const wchar_t* kAsked = L"GRACE_HARNESS_ASKED";
+constexpr DWORD kAllPassed = 0x600D;
+constexpr int kNoLastWord = -2;
+
+// Runs `program` (this one, unless named) for one scenario, in a process of its own; answers its exit code, 0 once its
+// checks have all passed, kNoLastWord if it ended with 0 before they were through.
 int run_child(const std::wstring& dll, const wchar_t* scenario, std::wstring program) {
+  SetEnvironmentVariableW(kAsked, L"1");
   std::wstring command = L"\"" + program + L"\" --dll \"" + dll + L"\" --scenario " + scenario;
   STARTUPINFOW startup{};
   startup.cb = sizeof startup;
@@ -20352,7 +20478,7 @@ int run_child(const std::wstring& dll, const wchar_t* scenario, std::wstring pro
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
-  return static_cast<int>(code);
+  return code == kAllPassed ? 0 : code == 0 ? kNoLastWord : static_cast<int>(code);
 }
 
 // ---- D473: nothing kept from what is over. The same round played again and again, and the blocks GraceUI holds (the
@@ -20893,6 +21019,7 @@ int wmain(int argc, wchar_t** argv) {
       heap_guard = std::wcscmp(argv[i + 1], L"on") == 0;
     }
   }
+  const bool asked = GetEnvironmentVariableW(kAsked, nullptr, 0) != 0;
   // D235: the regression run times GraceUI's warm-up, so it makes GraceUI's blocks as a release build does; with
   // --heap-guard on (the breach sweep), every scenario runs with the guard. Children inherit what the first process set.
   wchar_t inherited[8] = {};
@@ -21350,5 +21477,5 @@ int wmain(int argc, wchar_t** argv) {
     }
   }
   std::printf("-- %d passed, %d failed\n", g_passed, g_failed);
-  return g_failed == 0 ? 0 : 1;
+  return g_failed != 0 ? 1 : asked ? static_cast<int>(kAllPassed) : 0;
 }

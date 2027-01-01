@@ -28,6 +28,7 @@ import {
   toggleAdvanced, toggleSection,
 } from "./view-state.ts";
 import type { PageMaster } from "../protocol.ts";
+import type { WindowAnswer } from "./asked.ts";
 import { ActionChoice, ChoicesAhead } from "./choose.tsx";
 import { PlaceDialog, placeWhy } from "./place.tsx";
 import { ConfirmDialog, Modal } from "./modal.tsx";
@@ -266,6 +267,28 @@ function carriedBy(action: PageAction, row: string | null, value?: string, confi
            ...(value !== undefined ? { value } : {}), ...(value !== undefined && confirmed ? { confirm: true } : {}) };
 }
 
+/** What the window an action chose from shows of the space's answer (D531); null: the same is under way already. */
+function windowAnswer(answer: Answer | null, confirmed: boolean): WindowAnswer {
+  if (answer?.ok === true) {
+    return { taken: true };
+  }
+  const said: Answer = answer ?? { ok: false, error: "busy" };
+  const asks = !said.ok && said.error === "confirm_required" && !confirmed;
+  return { taken: false, words: asks && !said.ok ? said.detail ?? "Use it here?" : refusalWords(said), asks };
+}
+
+/** An action pressed once that asks something first: with the chosen row it was pressed for, where it is about one. Its
+ * question goes with that row, never on to the next one chosen (D535); so do the words of a refusal. */
+interface Asked { action: PageAction; row: string | null }
+const askedOf = (action: PageAction, row: string | null): Asked => ({ action, row: action.key !== undefined ? row : null });
+const standing = (asked: Asked | null, row: string | null): PageAction | null =>
+  asked !== null && (asked.action.key === undefined || asked.row === row) ? asked.action : null;
+interface Refusal { words: string; row: string | null }
+const refusalOf = (action: PageAction | null, row: string | null, words: string): Refusal =>
+  ({ words, row: action?.key !== undefined ? row : null });
+const refusalNow = (refusal: Refusal | null, row: string | null): string | null =>
+  refusal !== null && (refusal.row === null || refusal.row === row) ? refusal.words : null;
+
 /** Why an action about the chosen row takes no press while none is (D503), as in game. */
 const NO_ROW = "Choose one in the list first.";
 
@@ -275,26 +298,35 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const inert = greyed.words(greyed.page) !== null;
   const silent = useSaysNothing(space, page, section);
   const row = useContext(FollowContext).key;
-  const [asking, setAsking] = useState<{ action: PageAction; value?: string } | null>(null);
-  const [choosing, setChoosing] = useState<PageAction | null>(null);  // (D502)
-  const [placing, setPlacing] = useState<PageAction | null>(null);    // (D506)
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [asked, setAsking] = useState<Asked | null>(null);
+  const [chosenFor, setChoosing] = useState<Asked | null>(null);    // (D502)
+  const [placing, setPlacing] = useState<PageAction | null>(null);  // (D506)
+  const [refusedOf, setRefusal] = useState<Refusal | null>(null);
+  const asking = standing(asked, row);
+  const choosing = standing(chosenFor, row);
+  const refusal = refusalNow(refusedOf, row);
   const status = sectionStatus(useLiveTopic(space, section.status?.topic), section.status?.field);
   const actions = section.actions ?? [];
   const running = useRunning(session);
-  const act = async (action: PageAction, value?: string, confirmed = false) => {
+  const act = async (action: PageAction) => {
     setRefusal(null);
-    const answer = await running.during(space, section.id, action, carriedBy(action, row, value, confirmed));
+    const answer = await running.during(space, section.id, action, carriedBy(action, row));
     if (answer === null) {
       return;
     }
-    if (!answer.ok && answer.error === "confirm_required" && value !== undefined && !confirmed) {
-      setAsking({ action: { ...action, confirm: answer.detail ?? "Use it here?", confirm_after_ms: 0 }, value });
-    } else if (!answer.ok) {
-      setRefusal(refusalWords(answer));
+    if (!answer.ok) {
+      setRefusal(refusalOf(action, row, refusalWords(answer)));
     } else {
       opened(session, space, page.id, action);
     }
+  };
+  const sendChoice = async (action: PageAction, value: string, confirmed: boolean) => {
+    setRefusal(null);
+    const answer = await running.during(space, section.id, action, carriedBy(action, row, value, confirmed));
+    if (answer?.ok === true) {
+      opened(session, space, page.id, action);
+    }
+    return windowAnswer(answer, confirmed);
   };
   const collapsed = isCollapsed(space, page.id, section);
   const headId = domId("sect-head", space, page.id, section.id);
@@ -329,10 +361,10 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
                 data-why={inert ? undefined : why}
                 aria-busy={running.is(section.id, action) || undefined}
                 onClick={() => (off || running.is(section.id, action) ? undefined
-                  : action.choices_from !== undefined ? setChoosing(action)
+                  : action.choices_from !== undefined ? setChoosing(askedOf(action, row))
                   : action.place !== undefined ? setPlacing(action)
                     : action.confirm !== undefined || action.tone === "destructive"
-                      ? setAsking({ action }) : void act(action))}>
+                      ? setAsking(askedOf(action, row)) : void act(action))}>
           {running.words(section.id, action)}
         </button>
         );
@@ -361,11 +393,12 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
         {flow ? live : extras}
       </div>
       {!flow && refused}
-      <ConfirmDialog space={space} action={asking?.action ?? null} onClose={() => setAsking(null)}
-                     onConfirm={(a) => void act(a, asking?.value, true)} />
+      <ConfirmDialog space={space} action={asking} onClose={() => setAsking(null)}
+                     onConfirm={(a) => void act(a)} />
       <ChoicesAhead space={space} from={actions.map((a) => a.choices_from)} />
       <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)}
-                    onPick={(a, value) => { setRefusal(null); void act(a, value); }} />
+                    onLate={(words) => setRefusal(refusalOf(chosenFor?.action ?? null, chosenFor?.row ?? null, words))}
+                    onSend={sendChoice} />
       <PlaceDialog space={space} action={placing} onClose={() => setPlacing(null)} />
       {section.description !== undefined && <p class="card__desc">{section.description}</p>}
       {!collapsed && (
@@ -642,11 +675,11 @@ function MasterList({ space, page, master, body, current, coming, paged }: {
 export function PageView() {
   const session = useSession();
   const [helpOpen, setHelpOpen] = useState(false);
-  const [confirming, setConfirming] = useState<{ action: PageAction; value?: string } | null>(null);
-  const [choosing, setChoosing] = useState<PageAction | null>(null);  // (D502)
+  const [confirming, setConfirming] = useState<Asked | null>(null);
+  const [choosing, setChoosing] = useState<Asked | null>(null);  // (D502)
   const [placing, setPlacing] = useState<PageAction | null>(null);    // (D506)
   const running = useRunning(session);
-  const [notice, setNotice] = useState<{ page: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<(Refusal & { page: string }) | null>(null);
   const [mapChosen, setMapChosen] = useState<{ at: string; chosen: MapChoice["chosen"] }>({ at: "", chosen: null });
   const route = session.route.value;
   const pages = route ? session.space(route.space)?.pages.value : undefined;
@@ -837,21 +870,28 @@ export function PageView() {
   const panelId = domId("panel", space, page.id);
   const whyNot = (action: PageAction) =>
     action.key !== undefined && follow.key === null ? NO_ROW : placeWhy(session, space, action);
-  const run = async (action: PageAction, confirmed: boolean, value?: string) => {
+  const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
     const answer = action.state !== undefined ? await session.command(space, action.command, { on: true })  // D410
-      : await running.during(space, page.id, action, carriedBy(action, follow.key, value, confirmed));
+      : await running.during(space, page.id, action, carriedBy(action, follow.key));
     if (answer === null) {
       return;
     }
     if (!answer.ok && answer.error === "confirm_required" && !confirmed) {
-      setConfirming(value === undefined ? { action }
-        : { action: { ...action, confirm: answer.detail ?? "Use it here?", confirm_after_ms: 0 }, value });
+      setConfirming(askedOf(action, follow.key));
     } else if (!answer.ok) {
-      setNotice({ page: page.id, text: refusalWords(answer) });
+      setNotice({ page: page.id, ...refusalOf(action, follow.key, refusalWords(answer)) });
     } else {
       opened(session, space, page.id, action);
     }
+  };
+  const sendChoice = async (action: PageAction, value: string, confirmed: boolean) => {
+    setNotice(null);
+    const answer = await running.during(space, page.id, action, carriedBy(action, follow.key, value, confirmed));
+    if (answer?.ok === true) {
+      opened(session, space, page.id, action);
+    }
+    return windowAnswer(answer, confirmed);
   };
   return (
     <LivePage.Provider value={page.live === true}>
@@ -872,20 +912,20 @@ export function PageView() {
           {(page.actions ?? []).length > 0 && (
             <div class="page__actions">
               {(page.actions ?? []).map((action) => action.state !== undefined ? (
-                <HeaderSwitch key={action.id} space={space} action={action} inert={pageWords !== null}
-                              onAsk={() => setConfirming({ action })}
-                              onRefusal={(text) => setNotice({ page: page.id, text })} />
+                <HeaderSwitch key={`${page.id}/${action.id}`} space={space} action={action} inert={pageWords !== null}
+                              onAsk={() => setConfirming(askedOf(action, null))}
+                              onRefusal={(words) => setNotice({ page: page.id, words, row: null })} />
               ) : (
-                <button type="button" key={action.id} data-action={action.id} data-focus={`action:${action.id}`}
+                <button type="button" key={`${page.id}/${action.id}`} data-action={action.id} data-focus={`action:${action.id}`}
                         class={`button button--${action.tone === "destructive" ? "danger" : action.tone}`}
                         aria-disabled={pageWords !== null || whyNot(action) !== undefined || running.is(page.id, action) || undefined}
                         data-why={pageWords === null ? whyNot(action) : undefined}
                         aria-busy={running.is(page.id, action) || undefined}
                         onClick={() => (pageWords !== null || whyNot(action) !== undefined || running.is(page.id, action) ? undefined
-                          : action.choices_from !== undefined ? setChoosing(action)
+                          : action.choices_from !== undefined ? setChoosing(askedOf(action, follow.key))
                           : action.place !== undefined ? setPlacing(action)
                             : action.confirm !== undefined || action.tone === "destructive"
-                              ? setConfirming({ action }) : void run(action, false))}>
+                              ? setConfirming(askedOf(action, follow.key)) : void run(action, false))}>
                   {running.words(page.id, action)}
                 </button>
               ))}
@@ -906,8 +946,8 @@ export function PageView() {
             )}
           </div>
         )}
-        {notice && notice.page === page.id && (
-          <p class="page__notice" role="alert"><Warning /> {notice.text}</p>
+        {notice && notice.page === page.id && refusalNow(notice, follow.key) !== null && (
+          <p class="page__notice" role="alert"><Warning /> {notice.words}</p>
         )}
       </header>
       <div class={master ? "master-detail" : "single"}>
@@ -978,13 +1018,15 @@ export function PageView() {
       </div>
       </div>
       <HelpDialog space={space} page={page} open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <ConfirmDialog space={space} action={confirming?.action ?? null} onClose={() => setConfirming(null)}
-                     onConfirm={(action) => void run(action, true, confirming?.value)} />
+      <ConfirmDialog space={space} action={standing(confirming, follow.key)} onClose={() => setConfirming(null)}
+                     onConfirm={(action) => void run(action, true)} />
       <ChoicesAhead space={space} from={(page.actions ?? []).map((a) => a.choices_from)} />
       <PlaceDialog space={space} action={placing} onClose={() => setPlacing(null)} />
       <FollowContext.Provider value={follow}>
-        <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)}
-                      onPick={(action, value) => void run(action, false, value)} />
+        <ActionChoice space={space} action={standing(choosing, follow.key)} onClose={() => setChoosing(null)}
+                      onLate={(words) => setNotice({
+                        page: page.id, ...refusalOf(choosing?.action ?? null, choosing?.row ?? null, words) })}
+                      onSend={sendChoice} />
       </FollowContext.Provider>
     </main>
     </FlowContext.Provider>

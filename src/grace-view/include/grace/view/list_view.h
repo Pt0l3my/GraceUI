@@ -146,6 +146,7 @@ class ListView {
   void picture(Cursor& c, std::optional<std::uint32_t> number, Rect box, std::uint8_t alpha = 255) const;
   bool has_picture(std::optional<std::uint32_t> number) const noexcept;
   void move(int by);
+  bool read_on(int by);
   void turn(int by, ListAnswer& out);
   void show_focus();
   void keep_scroll() noexcept;
