@@ -374,7 +374,9 @@ so it never arrived; `_STOPPED`, by danger, a load, the window left or another h
 **What GraceUI can't see, and you must:** which list is up, which line is lit, and that nothing has changed since you
 looked. So look before each tap and after it; give up when a line is not where it should be; and within the holding back,
 look once more before you choose. Never tap on a page of goods, where the choice buys. A pad that the game doesn't read
-through XInput is neither seen nor held back, nor is a pointer that rests on a line.
+through XInput is neither seen nor held back, nor is a pointer that rests on a line. And what is held back is what the
+game's window is told and what DirectInput and XInput read: a game that asks Windows itself which keys are down
+(`GetKeyState`, `GetAsyncKeyState`) still sees the player's.
 
 Each tap is a line in GraceUI's log: whose, which of the three, and how it ended.
 
