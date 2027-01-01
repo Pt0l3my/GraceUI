@@ -17,6 +17,7 @@
 
 #include "fake_face.h"
 #include "grace/abi/drawlist.h"
+#include "grace/draw/front.h"
 #include "grace/draw/tessellate.h"
 #include "grace/draw/world.h"
 #include "grace/tokens.h"
@@ -57,6 +58,22 @@ void must(bool ok) {
   }
 }
 
+// What stands before the screen (D551): up to a rod too many, near, far or of any numbers at all.
+void front_of(Bytes& in, bool any, grace::draw::Front& front) {
+  front.count = in.one() % (grace::draw::kFrontMost + 2);
+  for (std::size_t i = 0; i < std::min<std::size_t>(front.count, grace::draw::kFrontMost); ++i) {
+    grace::draw::Capsule& rod = front.at[i];
+    if (any) {
+      rod = {{in.any(), in.any(), in.any()}, {in.any(), in.any(), in.any()}, in.any()};
+    } else {
+      rod.a = {in.number(-20, 20), in.number(-5, 5), in.number(-20, 20)};
+      rod.b = (in.one() & 3) == 0 ? rod.a
+                                  : grace::draw::Vec3{in.number(-20, 20), in.number(-5, 5), in.number(-20, 20)};
+      rod.radius = in.number(0.01f, 2);
+    }
+  }
+}
+
 grace::draw::WorldPlace place_of(Bytes& in) {
   grace::draw::WorldPlace p;
   if (in.one() % 8 == 0) {  // nothing GraceUI has to take
@@ -72,6 +89,7 @@ grace::draw::WorldPlace place_of(Bytes& in) {
     p.height = in.any();
     p.radius = in.any();
     p.object_size = in.any();
+    front_of(in, true, p.front);
     return p;
   }
   const float yaw = in.number(0, 6.3f);
@@ -89,6 +107,7 @@ grace::draw::WorldPlace place_of(Bytes& in) {
   p.height = in.number(0.1f, 90);
   p.radius = in.number(0, 90);
   p.object_size = (in.one() & 1) != 0 ? 0.0f : in.number(grace::draw::kWorldSizeLeast, grace::draw::kWorldSizeMost);
+  front_of(in, false, p.front);
   return p;
 }
 
@@ -166,6 +185,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       must(std::isfinite(seen_at) && seen_at >= 0);
       letters = grace::draw::letters_for(seen_at, letters);
       must(letters >= 0 && static_cast<std::size_t>(letters) < grace::draw::kLetters.size());
+      const grace::draw::FrontSeen front = grace::draw::front_seen(screen);
+      must(front.count <= place.front.count);
+      for (std::uint32_t i = 0; i < front.count; ++i) {
+        const grace::draw::FrontRod& rod = front.rods[i];
+        must(std::isfinite(rod.ax) && std::isfinite(rod.ay) && std::isfinite(rod.bx) && std::isfinite(rod.by) &&
+             std::isfinite(rod.radius) && std::isfinite(rod.near_a) && std::isfinite(rod.near_b));
+      }
+      const float left = grace::draw::left_of_it(front, in.number(0, 1920), in.number(0, 1080));
+      must(left >= 0 && left <= 1);  // not a number is neither
+      const float taken = grace::draw::taken(screen);
+      must(taken >= 0 && taken <= 1);
       if (screen.visible && grace::draw::place_list(flat, screen, 1920, 1080, room)) {
         must(room.vertices.capacity() == vertex_room);
         for (const GraceUiDrawVert& v : room.vertices) {

@@ -18636,6 +18636,7 @@ void run_front(const std::wstring& dll) {
 
   std::uint64_t number = 0;
   std::vector<GraceUiCapsule> rods;
+  GraceUiPlace held{};  // the last place given
   const auto place_now = [&] {
     GraceUiPlace p = stall_place(0.0f, ++number);
     p.object_size = 1.0f;
@@ -18647,17 +18648,20 @@ void run_front(const std::wstring& dll) {
   const auto wait = [&](DWORD ms) {
     const DWORD start = GetTickCount();
     while (GetTickCount() - start < ms) {
-      const GraceUiPlace place = place_now();
-      table->set_panel_place(mod.me, stall, &place);
+      held = place_now();
+      table->set_panel_place(mod.me, stall, &held);
       pump_messages();
       game.frame(kInputColour, PresentWith::present);
       Sleep(3);
     }
   };
-  // A frame that GraceUI drew: one is left out while the GPU still has its last eight, as a software renderer may.
+  // A frame that GraceUI drew, its screen where it stood last: one is left out while the GPU still has its last eight, as
+  // a software renderer may.
   const auto shot = [&](const char* name) {
     Frame taken;
     for (int i = 0; i < 100; ++i) {
+      held.frame = ++number;
+      table->set_panel_place(mod.me, stall, &held);
       const std::uint64_t drawn = grace.state().frames_drawn;
       const UINT index = game.frame(kInputColour, PresentWith::present);
       if (grace.state().frames_drawn > drawn) {
@@ -18665,6 +18669,9 @@ void run_front(const std::wstring& dll) {
         break;
       }
       Sleep(20);
+    }
+    if (taken.pixels.empty()) {
+      fatal("no frame of GraceUI's in two seconds");
     }
     save_shot(taken, name);
     return taken;
@@ -18791,19 +18798,19 @@ void run_front(const std::wstring& dll) {
       rod(-0.15f, 0.05f, -0.16f, 0.05f, 0.05f), rod(0.15f, 0.05f, 0.16f, 0.05f, 0.05f)};   // the feet
   const auto stand_there = [&](const std::vector<GraceUiCapsule>& some, DWORD ms) {
     const DWORD start = GetTickCount();
-    GraceUiPlace p{};
     while (GetTickCount() - start < ms) {
-      p = stall_place(orbit_of_figure, ++number);
+      GraceUiPlace p = stall_place(orbit_of_figure, ++number);
       p.object_size = 1.3f;
       p.front = some.empty() ? nullptr : some.data();
       p.front_count = static_cast<std::uint32_t>(some.size());
       p.front_size = sizeof(GraceUiCapsule);
+      held = p;
       table->set_panel_place(mod.me, stall, &p);
       pump_messages();
       game.frame(kInputColour, PresentWith::present);
       Sleep(3);
     }
-    return p;
+    return held;
   };
   stand_there({}, 1500);
   const Frame alone = shot("front-figure-without.bmp");
