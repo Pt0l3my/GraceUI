@@ -830,7 +830,8 @@ TEST_CASE("what search finds and in which order, the golden the browser view's s
     }
     for (const char* query : {"light", "gap", "key", "shield", "port", "lantern.", "wick", "menu", "Size", "keepers", "log",
                               "season", " the ", "glimmer", "zzz", "K\xC3\x89Y", "gl\xC3\xAEmmer", "harbour", "ivo", "toll",
-                              "mabel", "north"}) {
+                              "mabel", "north", "crane old", "lamp the  wall", "toll wren", "croft mother", "theme menu",
+                              "lantern nowhere"}) {
       out += std::string(space) + " \"" + query + "\":";
       for (const auto& h : view.search(query)) {
         out += " " + std::to_string(h.rank) + ":" +

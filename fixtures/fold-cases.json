@@ -43,5 +43,15 @@
     ["3 × 4 ÷ 2", "3 × 4 ÷ 2"],
     ["Ωmega Имя 灯 😀", "Ωmega Имя 灯 😀"],
     ["", ""]
+  ],
+  "typed": [
+    ["Old crane", ["old", "crane"]],
+    ["  KESTRÉ \t of  the\nWall ", ["kestre", "of", "the", "wall"]],
+    ["north\u00a0light", ["north", "light"]],
+    ["keeper’s", ["keeper's"]],
+    ["\u0301 oil", ["oil"]],
+    ["   ", []],
+    ["\u0301", []],
+    ["", []]
   ]
 }

@@ -59,7 +59,7 @@ state topic no page draws, neither private nor `pc_only`:
 
 `label` is shown and searched. `also`, up to 16 other words for it, is searched and never drawn, though it reaches the
 browser. `note` stands beside the label; without one the page's name does. A press opens `page`, with `row` chosen in its
-list if it has one. A thing on two pages is two rows. At most 1000, and capitals and accents don't matter. You are asked
+list if it has one. A thing on two pages is two rows. At most 1000; capitals and accents don't matter, and each word typed is looked for by itself (0.2.200). You are asked
 for the topic while the player has the search open, so publish it then, and again if it changes meanwhile. What is in it can
 be found: leave out what the player should not know yet. The demo space has its lamps and its folk in it.
 

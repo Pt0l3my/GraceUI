@@ -115,13 +115,8 @@ std::vector<std::size_t> visible_rows(const Json& rows, const protocol::FilterBa
   if (!rows.is_array()) {
     return out;
   }
-  // The search's words, trimmed as the browser's trim() does for these, and folded.
-  std::string needle;
-  if (bar.search) {
-    const std::size_t from = state.search.find_first_not_of(" \t\r\n");
-    const std::size_t to = state.search.find_last_not_of(" \t\r\n");
-    needle = from == std::string::npos ? std::string() : fold(std::string_view(state.search).substr(from, to - from + 1));
-  }
+  // Each word typed stands in the row: in any of the search's columns, and in any order (D537).
+  const std::vector<std::string> words = bar.search ? typed_words(state.search) : std::vector<std::string>();
   for (std::size_t index = 0; index < rows.size(); ++index) {
     const Json& row = rows[index];
     if (!row.is_object()) {
@@ -136,11 +131,16 @@ std::vector<std::size_t> visible_rows(const Json& rows, const protocol::FilterBa
         }
       }
     }
-    if (kept && !needle.empty()) {
-      kept = std::any_of(bar.search->columns.begin(), bar.search->columns.end(), [&](const std::string& c) {
-        const std::vector<std::string> held = filter_values(row, c);
+    if (kept && !words.empty()) {
+      std::vector<std::string> held;
+      for (const std::string& column : bar.search->columns) {
+        for (const std::string& value : filter_values(row, column)) {
+          held.push_back(fold(value));
+        }
+      }
+      kept = std::all_of(words.begin(), words.end(), [&](const std::string& word) {
         return std::any_of(held.begin(), held.end(),
-                           [&](const std::string& w) { return fold(w).find(needle) != std::string::npos; });
+                           [&](const std::string& value) { return value.find(word) != std::string::npos; });
       });
     }
     if (kept) {

@@ -91,6 +91,9 @@ On the block:
     offers each value once and keeps the rows that hold the chosen one, and the search looks at each (1.34, D409). So
     a record with three themes is found under all three.
   - The search and a sort by words pay no heed to capitals or accents, so "eli" finds Éli (0.2.186, D505).
+  - Each word typed is looked for by itself, in any of the search's columns and in any order, so "wall tamsin" finds
+    Tamsin Reed of the Harbour wall (0.2.200, D537; before, all that was typed had to stand as one piece in one value).
+    A column that is only searched, and never drawn, may then hold each word of its texts once.
 - `page`: rows read a page at a time from a command of the space's, with Show more (1.14). See
   [The protocol](protocol.md#rows-a-page-at-a-time-114).
 

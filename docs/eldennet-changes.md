@@ -4086,3 +4086,14 @@ to change; what follows is what you may take out or lean on.
   a description under some 250 characters where you can, so that more of the goods stay in sight on a small display.
 - **In the browser** choosing a voice, setting a hotkey and editing a memory wait for your answer as in game: `busy` or a
   refusal is said in the window, with what was chosen still there.
+
+## 236. Each typed word by itself, in every search (2027-01-01, D537; 0.2.200)
+
+For Quarry's question about the Encyclopedia's list.
+
+- **A search finds a row that holds each typed word**, in any of the search's columns and in any order. Before 0.2.200 all
+  that was typed had to stand as one piece in one value.
+- **The column that is only searched may hold each word of an entry's texts once.** Do it in a build that carries 0.2.200
+  or later: with an older GraceUI such a list misses what is typed as a phrase. The title stays whole, in its own column.
+- **Where you search for a view yourself** (rows asked for a page at a time), do the same: `fixtures/fold-cases.json` has
+  the cutting into words under `typed`, and `fixtures/filter-cases.json` what is found.

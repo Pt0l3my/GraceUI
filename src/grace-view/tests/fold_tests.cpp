@@ -45,6 +45,14 @@ TEST_CASE("whole words fold as the browser's do (D505)") {
   }
 }
 
+TEST_CASE("what is typed is looked for word by word, as in the browser (D537)") {
+  const Json cases = shared_cases();
+  for (const Json& c : cases["typed"]) {
+    CAPTURE(c.dump());
+    CHECK(Json(grace::view::typed_words(c[0].get<std::string>())) == c[1]);
+  }
+}
+
 TEST_CASE("bytes that are no whole letter stay as they are, and nothing past the end is read (D505)") {
   CHECK(fold("\xC3") == "\xC3");
   CHECK(fold("a\xE2\x80") == "a\xE2\x80");

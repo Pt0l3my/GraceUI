@@ -2325,13 +2325,15 @@ std::vector<PageView::Pick> PageView::all_choices(bool& published) const {
 }
 
 std::vector<PageView::Pick> PageView::found_choices(const std::vector<Pick>& all) const {
-  const std::string query = fold(capture_.query);
-  if (query.empty()) {
+  const std::vector<std::string> words = typed_words(capture_.query);
+  if (words.empty()) {
     return all;
   }
   std::vector<Pick> out;
   for (const Pick& pick : all) {
-    if (fold(pick.label + "\n" + pick.note).find(query) != std::string::npos) {
+    const std::string held = fold(pick.label + "\n" + pick.note);
+    if (std::all_of(words.begin(), words.end(),
+                    [&](const std::string& word) { return held.find(word) != std::string::npos; })) {
       out.push_back(pick);
     }
   }
@@ -5420,17 +5422,32 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
   // and their other words (D508), as the browser's search.ts finds and ranks them (D388): the golden search.txt holds the
   // two to one list.
   std::vector<SearchHit> hits;
-  const std::size_t first = query.find_first_not_of(" \t\n");
-  if (first == std::string_view::npos) {
-    return hits;
+  const std::vector<std::string> words = typed_words(query);
+  if (words.empty()) {
+    return hits;  // nothing, or an accent alone, as in the browser
   }
-  const std::string q = fold(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
-  if (q.empty()) {
-    return hits;  // an accent alone, as in the browser
-  }
-  const auto has = [&](const std::string& text) { return fold(text).find(q) != std::string::npos; };
+  // How well the words are found in something: each by the best of its texts that holds it, all by the worst of them; -1
+  // where one is in none (D537).
+  std::vector<std::pair<int, std::string>> texts;
+  const auto rank_of = [&] {
+    int worst = -1;
+    for (const std::string& word : words) {
+      int best = -1;
+      for (const auto& [rank, text] : texts) {
+        if ((best < 0 || rank < best) && text.find(word) != std::string::npos) {
+          best = rank;
+        }
+      }
+      if (best < 0) {
+        return -1;
+      }
+      worst = std::max(worst, best);
+    }
+    return worst;
+  };
   for (const protocol::Page& p : pages_->pages) {
-    const int rank = has(p.name) ? 0 : has(p.description) ? 5 : -1;
+    texts = {{0, fold(p.name)}, {5, fold(p.description)}};
+    const int rank = rank_of();
     if (rank < 0 || !present(p.id)) {
       continue;
     }
@@ -5443,10 +5460,11 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
     hits.push_back(std::move(hit));
   }
   for (const Setting& s : settings_) {
-    const auto synonyms = s.synonyms.value_or(std::vector<std::string>{});
-    const int rank = has(s.label) ? 2
-                     : s.key.find(q) != std::string::npos || std::any_of(synonyms.begin(), synonyms.end(), has) ? 4
-                     : has(s.help) ? 5 : -1;
+    texts = {{2, fold(s.label)}, {4, fold(s.key)}, {5, fold(s.help)}};
+    for (const std::string& synonym : s.synonyms.value_or(std::vector<std::string>{})) {
+      texts.emplace_back(4, fold(synonym));
+    }
+    const int rank = rank_of();
     if (rank < 0 || !present(s.home)) {
       continue;  // a setting with no page in the view is not shown, so it is not found either
     }
@@ -5459,7 +5477,11 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
     hits.push_back(std::move(hit));
   }
   for (const Find& f : finds_) {
-    const int rank = has(f.label) ? 1 : std::any_of(f.also.begin(), f.also.end(), has) ? 3 : -1;
+    texts = {{1, fold(f.label)}};
+    for (const std::string& also : f.also) {
+      texts.emplace_back(3, fold(also));
+    }
+    const int rank = rank_of();
     if (rank < 0 || !present(f.page)) {
       continue;  // a thing whose page is not shown is not found (invariant 2)
     }
