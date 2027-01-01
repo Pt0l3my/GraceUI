@@ -177,6 +177,39 @@ class Capture {
     return holder().takes(device) || back_.load(std::memory_order_acquire) != 0;
   }
 
+  // The camera turned while a holder has the mouse (GRACEUI_INPUT_LOOK, D540). The holder `generation` lets the player
+  // do so, or no longer does.
+  void let_look(std::uint32_t generation, bool may) noexcept {
+    if (may) {
+      may_look_.store(generation, std::memory_order_release);
+    } else {
+      std::uint32_t its = generation;
+      may_look_.compare_exchange_strong(its, 0, std::memory_order_acq_rel);
+    }
+  }
+  bool may_look(std::uint32_t generation) const noexcept {
+    return generation != 0 && may_look_.load(std::memory_order_acquire) == generation;
+  }
+  // That holder's right button went down, or up. Answers whether the turning began or ended by it.
+  bool look(std::uint32_t generation, bool down) noexcept {
+    if (!down) {
+      std::uint32_t its = generation;
+      return generation != 0 && looking_.compare_exchange_strong(its, 0, std::memory_order_acq_rel);
+    }
+    return may_look(generation) && looking_.exchange(generation, std::memory_order_acq_rel) != generation;
+  }
+  // Whether the game gets the mouse's movement now, and nothing else of it. It ends with its holder, and with the
+  // holder's hold on the mouse, whatever became of the button.
+  bool looking() const noexcept {
+    const std::uint32_t its = looking_.load(std::memory_order_acquire);
+    if (its == 0) {
+      return false;
+    }
+    const Holder now = holder();
+    return now.generation == its && now.phase == Phase::active && now.takes(want_mouse) && may_look(its) &&
+           back_.load(std::memory_order_acquire) == 0;
+  }
+
   // The player's exit and the watchdog. menu_key() takes a fresh press of the menu key, from the window procedure.
   MenuKey menu_key(std::int64_t now_ms) noexcept;
   void escape(Source source, bool down, std::int64_t now_ms) noexcept;
@@ -233,6 +266,8 @@ class Capture {
   std::atomic<std::uint64_t> back_{0};
   std::atomic<std::int64_t> back_rest_{0};  // no new one before this
   std::atomic<std::uint32_t> hold_backs_{0};
+  std::atomic<std::uint32_t> may_look_{0};  // the holder that lets the camera be turned...
+  std::atomic<std::uint32_t> looking_{0};   // ... and the one under which it is
   std::atomic<std::uint64_t> closes_{0};
   std::atomic<std::uint64_t> last_close_{0};
   std::atomic<std::uint32_t> closes_by_[kKinds][kWays]{};

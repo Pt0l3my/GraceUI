@@ -23,11 +23,17 @@ nothing. A null place lays the panel on the display again.
 | `world_up` | Away from the ground |
 | `beside`, `beside_height`, `beside_radius` | The feet of whom it stands beside, their height, and half their width for somebody large (0: a person's) |
 | `faces` | What the screen faces: the player's character |
+| `object_size` | Its size in the world (ABI 1.30, cap `world-object`): 0, or 0.25 to 4; below |
 
 All of them are in the game's own units, metres. What GraceUI then does:
 
 - **Its size.** One of the panel's pixels is one of the display's at the person's distance, so that words are as large
   and as sharp as on the display. Past 3.6 m of height the screen grows no more, and looks smaller from further off.
+- **Its size as an object's** (ABI 1.30, D539). With `object_size` above 0 the screen is as large in the world wherever
+  the camera is: smaller further off and larger close by, as the person beside it. 1 is 3.4 mm for one of the panel's
+  pixels at 1080 lines, a list of GraceUI's about as high as a person; 0.5 is half of it. Give the player's own size here,
+  in every place. It never fills more than nine tenths of the display, and far off it may be too small to read: that is
+  what an object does. While it holds input it slides up or down just so far that all of it is seen.
 - **Its side.** It stands on the side of the person that the camera sees better, and changes sides through a fade, once
   the other has been clearly better for a second. It never jumps.
 - **How it moves.** It glides, also where the display shows more pictures than the game has frames (frame generation, a
@@ -83,6 +89,7 @@ whenever something in it changes:
 | `value`, `value_note` | At its right end: a price (24), and under it "3 left" (40) |
 | `icon` | One of the menu's own names ([Components](components.md)) |
 | `off`, `why` | Faint, and pressed for nothing; and why, in the note's place (120) |
+| `press` | `false`: looked at as any other, and not pressed; its `why` stands beside the button ([below](#a-button)) |
 | `marked` | In gold, wherever the focus is: the one being talked about |
 
 Every word is shown: a row is as high as its words need. Where a row, or the question over the first one, is higher than
@@ -125,6 +132,17 @@ The arrows go through the goods, left and right too; Q and E, or LB and RB, turn
 looked at, and Enter chooses the one looked at. A grid takes no `text`, and draws no row's `icon`. It takes up to 24
 tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
 baked larger as well.
+
+### A button
+
+`press` names what pressing a row does, in up to 24 characters, on a button at the foot (ABI 1.30, cap `list-press`,
+D541): `"press": "Buy"`. A click on a row then only looks at it, as the arrows do. The button, Enter, A, or a second click
+on the same row presses it, and the mod hears `GRACEUI_LIST_ROW` as ever. Give it to goods and to whatever else costs
+something.
+
+A row with `"press": false` can't be pressed now: the button is greyed while it is looked at, with the row's `why` beside
+it ("Too few runes" in a few words). Unlike `off`, it leaves the row as it looks. An older GraceUI passes both over: a
+click presses at once there, so weigh the press yourself when it comes.
 
 ### Only to look at
 

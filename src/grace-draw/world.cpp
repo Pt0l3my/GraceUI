@@ -12,6 +12,7 @@ namespace {
 
 constexpr float kNearest = 0.05f;    // in front of the camera, at the least
 constexpr float kFarthest = 1.0e6f;  // a place's numbers at most
+constexpr float kLines = 1080;       // the display that kWorldPixel is for: the panel's own pixels go by its lines
 
 Vec3 operator+(const Vec3& a, const Vec3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec3 operator-(const Vec3& a, const Vec3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -56,6 +57,32 @@ Stance stance(const WorldPlace& p, const Vec3& to_faces, int side, float wide, f
 
 float faded(float angle) noexcept {
   return std::clamp((kWorldGone - angle) / (kWorldGone - kWorldFull), 0.0f, 1.0f);
+}
+
+// How far a screen about `middle` goes up (less than 0: down), in metres, for its corners to lie between the display's
+// lines `top` and `bottom`: as little as will do, or its middle between them when it is taller than that.
+float slide(const WorldScreen& s, const Vec3& middle, const Vec3& half_across, const Vec3& half_up, float top,
+            float bottom) noexcept {
+  const WorldPlace& p = s.seen;
+  const float lift = dot(p.world_up, p.up);        // what a metre upwards is, up the picture...
+  const float deepen = dot(p.world_up, p.forward);  // ... and into it
+  float highest = kWorldSlideMost;
+  float lowest = -kWorldSlideMost;
+  for (const float side : {-1.0f, 1.0f}) {
+    for (const bool upper : {true, false}) {
+      const Vec3 from = middle + half_across * side + half_up * (upper ? 1.0f : -1.0f) - p.camera;
+      const float depth = dot(from, p.forward);
+      const float line = (s.middle_y - (upper ? top : bottom)) / s.lens;  // where it may be at the most, one unit off
+      const float per = lift - line * deepen;
+      if (depth < kNearest || per < 0.1f) {
+        return 0;  // behind the camera, or seen from straight above or below: nothing to be done so
+      }
+      const float there = (line * depth - dot(from, p.up)) / per;
+      (upper ? highest : lowest) = upper ? std::min(highest, there) : std::max(lowest, there);
+    }
+  }
+  const float by = lowest <= highest ? std::clamp(0.0f, lowest, highest) : (lowest + highest) / 2;
+  return std::clamp(by, -kWorldSlideMost, kWorldSlideMost);
 }
 
 GraceUiDrawVert between(const GraceUiDrawVert& a, const GraceUiDrawVert& b, float t) noexcept {
@@ -131,11 +158,12 @@ bool valid_place(const WorldPlace& p) noexcept {
   return sane(p.camera) && sane(p.beside) && sane(p.faces) && is_unit(p.right) && is_unit(p.up) && is_unit(p.forward) &&
          is_unit(p.world_up) && std::fabs(dot(p.right, p.up)) < 0.02f && std::fabs(dot(p.right, p.forward)) < 0.02f &&
          std::fabs(dot(p.up, p.forward)) < 0.02f && p.fov_y > 0.05f && p.fov_y < 3.0f && p.height > 0.05f &&
-         p.height < 100 && p.radius >= 0 && p.radius < 100 && (p.aspect == 0 || (p.aspect > 0.2f && p.aspect < 10));  // not a number is never within
+         p.height < 100 && p.radius >= 0 && p.radius < 100 && (p.aspect == 0 || (p.aspect > 0.2f && p.aspect < 10)) &&
+         (p.object_size == 0 || (p.object_size >= kWorldSizeLeast && p.object_size <= kWorldSizeMost));  // not a number is never within
 }
 
 WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
-                  float seconds, WorldState& state) noexcept {
+                  float seconds, WorldState& state, bool in_use) noexcept {
   WorldScreen screen;
   if (state.side != 0 && length(place.beside - state.beside) > kWorldAnother) {
     state = WorldState{};  // beside another: it fades in there, on the better side, and never slides across
@@ -155,8 +183,14 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
     state.shown = std::max(0.0f, state.shown - step);  // the person is behind the camera
     return screen;
   }
-  // One of the panel's pixels is one of the display's at the person's distance.
-  const float metres = std::min(away / screen.lens, kWorldTallest / height);
+  // One of the panel's pixels is one of the display's at the person's distance; or it is so much of the world, the
+  // panel's pixels being as many more as the display has lines, until it would fill the picture.
+  const float one = away / screen.lens;
+  const float metres =
+      place.object_size > 0
+          ? std::min({place.object_size * kWorldPixel * kLines / display_height, one * kWorldMostOfDisplay * picture / height,
+                      one * kWorldMostOfDisplay * display_width / width})
+          : std::min(one, kWorldTallest / height);
   const float wide = width * metres;
   const float tall = height * metres;
   const float high = std::max(head, tall / 2 + kWorldGround);
@@ -194,13 +228,20 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   } else {
     state.shown = std::min(1.0f, state.shown + step);
   }
-  const Stance& now = sides[state.side > 0 ? 0 : 1];
+  Stance now = sides[state.side > 0 ? 0 : 1];
   screen.angle = now.angle;
   screen.alpha = state.shown * faded(now.angle);
   // Its right, as whoever stands before it and looks at it has it. The camera's own three say which way round this
   // world's axes go.
   const float hand = dot(cross(place.up, place.forward), place.right) < 0 ? -1.0f : 1.0f;
   const Vec3 across = cross(place.world_up, now.face) * -hand;
+  state.kept_in = std::clamp(state.kept_in + (in_use ? step : -step), 0.0f, 1.0f);
+  if (place.object_size > 0 && state.kept_in > 0) {
+    const float margin = (display_height - picture) / 2 + kWorldMargin * picture;
+    now.middle = now.middle + place.world_up * (state.kept_in * slide(screen, now.middle, across * (wide / 2),
+                                                                      place.world_up * (tall / 2), margin,
+                                                                      display_height - margin));
+  }
   screen.across = across * metres;
   screen.down = place.world_up * -metres;
   screen.corner = now.middle - across * (wide / 2) + place.world_up * (tall / 2);

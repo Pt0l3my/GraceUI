@@ -67,7 +67,7 @@ struct Game {
     }
     if (taps.filter(state, capture, mouse.given() != 0 || pads.given(), now, last)) {
       ++ended;
-      if (last.tap == Tap::choose) {
+      if (decides(last.tap)) {
         capture.end_hold_back(last.owner, now);
       }
     }
@@ -87,7 +87,7 @@ struct Game {
   TapAnswer ask(Tap tap, Key key, std::uint16_t owner = kMod) {
     std::uint32_t serial = 0;
     const TapAnswer answer = taps.ask(owner, tap, key, capture, player(), now, serial);
-    if (answer == TapAnswer::taken && tap == Tap::choose) {
+    if (answer == TapAnswer::taken && decides(tap)) {
       capture.extend_hold_back(owner, now + kTapWaitMs + kTapMostMs);
     }
     return answer;
@@ -528,4 +528,73 @@ TEST_CASE("Two readers, a mod that asks and a host that stops: every tap ends on
   std::uint8_t state[256] = {};
   taps.filter(state, capture, false, clock.load() + 1, over);
   CHECK(state[kDown] == 0);
+}
+
+TEST_CASE("The talk the game offers: by the choice's rules, and told as itself (D542)") {
+  Game game;
+  game.read();
+  CHECK(game.ask(Tap::talk, kE) == TapAnswer::not_held_back);
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  game.real.set(kE);  // the player presses it in that very moment: theirs never answers
+  REQUIRE(game.ask(Tap::talk, kE) == TapAnswer::taken);
+  for (int i = 0; i < 10; ++i) {
+    game.read();
+  }
+  CHECK(game.last.end == TapEnd::given);
+  CHECK(game.chosen == 0);
+  CHECK_FALSE(game.capture.held_back_for(kMod));
+  EndedTap told;
+  REQUIRE(game.taps.take(kMod, told));
+  CHECK(told.tap == Tap::talk);
+  CHECK(told.owner == kMod);
+  CHECK(told.end == TapEnd::given);
+  CHECK(told.serial == game.last.serial);
+  CHECK(told.reads == game.last.reads);
+  CHECK(told.ms == game.last.ms);
+}
+
+TEST_CASE("A mod that holds the keyboard and the pad alone holds the mouse back as well for its choice (Support's ESG48)") {
+  for (const Tap tap : {Tap::choose, Tap::talk}) {
+    Game game;
+    game.read();
+    REQUIRE(game.capture.request(kMod, Kind::panel, want_keyboard | want_pad, Conditions{true}, game.now).answer ==
+            Answer::granted);
+    game.button = 0x80;  // the player's own, which reaches the game
+    game.capture.rendered(game.now);
+    game.read();
+    CHECK(game.ask(tap, kE) == TapAnswer::not_held_back);
+    REQUIRE(game.capture.hold_back(kMod, game.now));
+    REQUIRE(game.ask(tap, kE) == TapAnswer::taken);
+    for (int i = 0; i < 10; ++i) {
+      game.capture.rendered(game.now);
+      game.read();
+    }
+    CHECK(game.last.end == TapEnd::given);
+    CHECK(game.chosen == 0);
+    CHECK(game.capture.holder().holds());  // its own hold goes on
+  }
+}
+
+TEST_CASE("While the camera is turned under the mod's own holder no tap is given, and one under way is let go (D540)") {
+  Game game;
+  game.read();
+  const Request asked = game.capture.request(kMod, Kind::panel, want_all, Conditions{true}, game.now);
+  REQUIRE(asked.answer == Answer::granted);
+  game.capture.let_look(asked.holder.generation, true);
+  REQUIRE(game.capture.look(asked.holder.generation, true));
+  for (const Tap tap : {Tap::up, Tap::down, Tap::choose, Tap::talk}) {
+    CHECK(game.ask(tap, kDown) == TapAnswer::player);
+  }
+  CHECK(game.capture.look(asked.holder.generation, false));
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  for (int i = 0; i < 2; ++i) {
+    game.capture.rendered(game.now);
+    game.read();
+  }
+  REQUIRE(game.was_down);
+  REQUIRE(game.capture.look(asked.holder.generation, true));
+  game.capture.rendered(game.now);
+  game.read();
+  CHECK_FALSE(game.was_down);
+  CHECK(game.last.end == TapEnd::player);
 }

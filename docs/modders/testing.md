@@ -114,6 +114,9 @@ time, from one thread: `graceui_mock_reset` starts the next.
 the notices never fill), and has no Hotkeys page, browser or server. Those are GraceUI's, tested by its harness on Windows; a mod's own panels and pages
 are seen in game or with grace-dev.
 
+**The camera turned under your panel** (ABI 1.30): `graceui_mock_look(1)` and `(0)` are the right button, over a holder that
+asked with `GRACEUI_INPUT_LOOK`.
+
 **Taps for the game's own list** (ABI 1.29): `graceui_mock_allow_taps(mod, on)` is the player's switch, off by default.
 `graceui_mock_tap` says which tap is under way, and `graceui_mock_end_tap(ticket, how)` ends it as the game's reads would.
 The mock has no game, so which line is lit is the test's own to say, as it is the mod's to read.

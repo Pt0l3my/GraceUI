@@ -8,7 +8,7 @@ namespace {
 
 constexpr int kTries = 64;  // a reader keeps the lock for some tens of instructions; an ask never waits longer than these
 
-// EndedTap in one word: serial 32, reads 8, tap 2, end 3, owner 6, ms 10, and a bit that is always set.
+// EndedTap in one word: serial 32, reads 8, tap 3, end 3, owner 6, ms 10, and a bit that is always set.
 constexpr std::uint64_t kSet = std::uint64_t{1} << 63;
 
 }  // namespace
@@ -53,18 +53,18 @@ bool tap_key(Key key) noexcept {
 std::uint64_t ListTaps::pack(const EndedTap& ended) noexcept {
   return kSet | std::uint64_t{ended.serial} | (std::uint64_t{std::min<std::uint16_t>(ended.reads, 0xFF)} << 32) |
          (std::uint64_t{static_cast<std::uint8_t>(ended.tap)} << 40) |
-         (std::uint64_t{static_cast<std::uint8_t>(ended.end)} << 42) | (std::uint64_t{ended.owner & 0x3Fu} << 45) |
-         (std::uint64_t{std::min<std::uint16_t>(ended.ms, 0x3FF)} << 51);
+         (std::uint64_t{static_cast<std::uint8_t>(ended.end)} << 43) | (std::uint64_t{ended.owner & 0x3Fu} << 46) |
+         (std::uint64_t{std::min<std::uint16_t>(ended.ms, 0x3FF)} << 52);
 }
 
 EndedTap ListTaps::unpack(std::uint64_t word) noexcept {
   EndedTap out;
   out.serial = static_cast<std::uint32_t>(word);
   out.reads = static_cast<std::uint16_t>((word >> 32) & 0xFFu);
-  out.tap = static_cast<Tap>((word >> 40) & 0x3u);
-  out.end = static_cast<TapEnd>((word >> 42) & 0x7u);
-  out.owner = static_cast<std::uint16_t>((word >> 45) & 0x3Fu);
-  out.ms = static_cast<std::uint16_t>((word >> 51) & 0x3FFu);
+  out.tap = static_cast<Tap>((word >> 40) & 0x7u);
+  out.end = static_cast<TapEnd>((word >> 43) & 0x7u);
+  out.owner = static_cast<std::uint16_t>((word >> 46) & 0x3Fu);
+  out.ms = static_cast<std::uint16_t>((word >> 52) & 0x3FFu);
   return out;
 }
 
@@ -86,8 +86,11 @@ TapAnswer ListTaps::ask(std::uint16_t owner, Tap tap, Key key, const Capture& ca
   if (capture.held_back_for_another(owner)) {
     return TapAnswer::under_way;  // that one is looking at the line it will choose (D533)
   }
+  if (capture.looking()) {
+    return TapAnswer::player;  // the mouse's movement reaches the game: it moves the line too (D540)
+  }
   const bool kept = covered(capture, owner);
-  if (tap == Tap::choose && !kept) {
+  if (decides(tap) && !kept) {
     return TapAnswer::not_held_back;
   }
   if (player && !kept) {
@@ -152,7 +155,7 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
   if (!under_way()) {
     return false;  // nearly every read there is
   }
-  bool player = others;
+  bool player = others || capture.looking();
   for (const std::uint8_t key : state) {
     player = player || (key & 0x80u) != 0;
   }
@@ -163,7 +166,7 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
       const bool kept = covered(capture, owner_);
       // Held back since its last reads: a mouse or a pad that has not been read since still says what it said then.
       const bool settling = phase_ == Phase::waiting && kept && now_ms - asked_at_ <= kTapWaitMs;
-      if ((holder.holds() && holder.owner != owner_) || (tap_ == Tap::choose && !kept) ||
+      if ((holder.holds() && holder.owner != owner_) || (decides(tap_) && !kept) ||
           capture.held_back_for_another(owner_)) {
         finish(TapEnd::stopped, now_ms, ended);
         over = true;

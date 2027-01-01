@@ -509,11 +509,7 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
         const std::uint8_t device = header.dwType == RIM_TYPEMOUSE      ? grace::input::want_mouse
                                     : header.dwType == RIM_TYPEKEYBOARD ? grace::input::want_keyboard
                                                                         : 0;
-        if (device != 0) {
-          out.route = rules.raw_input(device).route;
-          out.device = device;
-          out.passed = 4;
-        }
+        bool moves_only = false;  // a mouse's word of its movement alone, which may be the camera's (D540)
         if (device == grace::input::want_mouse) {
           // The mouse's relative motion, for the pointer while a holder has the mouse (D232); an absolute device's
           // (a tablet, a remote desktop) moves the cursor, which WM_MOUSEMOVE reports.
@@ -522,6 +518,7 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
           // SAFETY: as above; the input is copied into ours, at most sizeof raw bytes.
           if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, &raw, &raw_size, sizeof header) !=
               static_cast<UINT>(-1)) {
+            moves_only = raw.data.mouse.usButtonFlags == 0;
             input::raw_mouse(raw.data.mouse.usButtonFlags, static_cast<std::int16_t>(raw.data.mouse.usButtonData));
             if ((raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
               input::relative_motion(input::MotionSource::raw_input, raw.data.mouse.lLastX, raw.data.mouse.lLastY);
@@ -529,6 +526,11 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
               input::absolute_motion();  // a tablet or a remote desktop: WM_MOUSEMOVE's position is where it points
             }
           }
+        }
+        if (device != 0) {
+          out.route = rules.raw_input(device, moves_only).route;
+          out.device = device;
+          out.passed = 4;
         }
       }
       return out;

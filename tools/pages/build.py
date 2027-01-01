@@ -95,7 +95,7 @@ AVAILABILITY = re.compile(r"live|later|inert|check:[a-z0-9._-]{1,48}|version:\d+
 PAGE_FIELDS = ("id", "category", "name", "description", "help", "related", "increment", "tag", "actions", "tabs",
                "sections", "master", "live", "scoped", "browser_only", "shown_with", "gate", "ribbon", "pc_only", "flow")
 SETTING_FIELDS = ("key", "type", "default", "min", "max", "step", "unit", "choices", "choices_from", "third", "label", "help", "synonyms",
-                  "home", "effect", "availability", "locked", "sensitive", "with", "example")
+                  "home", "effect", "availability", "locked", "sensitive", "with", "example", "preview")
 
 
 class PagesError(Exception):
@@ -958,6 +958,9 @@ def lint(space_pages, description, fixtures, known_spaces):
                                "\n" in s["example"]):
             failures.append(f"{space}: setting {key}: an example is on a text setting that is no picker, one line of 1 to 60 "
                             "characters (D448)")
+        if "preview" in s and (s["type"] not in NUMERIC or not s["default"] > 0 or not s.get("min", 0) > 0 or "with" in s):
+            failures.append(f"{space}: setting {key}: a preview is on a number with a row of its own, whose default and least "
+                            "are above 0: the picture shows the value as a share of the default (D543)")
         source = s.get("choices_from")
         if source is not None and (s["type"] != "text" or "choices" in s or source not in topics or
                                    topics[source]["shape"] != "state" or source in ("settings", SPACE_STATE) or

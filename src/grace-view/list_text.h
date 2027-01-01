@@ -12,10 +12,11 @@
 
 namespace grace::view {
 
-inline constexpr float kFootCap = 22.0f;  // a key's cap at a list's foot
+inline constexpr float kFootCap = 22.0f;     // a key's cap at a list's foot
+inline constexpr float kFootButton = 30.0f;  // and its button, where it has one (D541)
 // How high the foot is at scale `s`: the keys' words while the list holds the input, else a little room.
-inline float foot_high(float s, bool held) noexcept {
-  return std::round(10 * s) + (held ? std::round(kFootCap * s) + std::round(12 * s) : 0.0f);
+inline float foot_high(float s, bool held, bool button) noexcept {
+  return std::round(10 * s) + (held ? std::round((button ? kFootButton : kFootCap) * s) + std::round(12 * s) : 0.0f);
 }
 
 struct Lines {

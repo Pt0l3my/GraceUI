@@ -503,3 +503,65 @@ TEST_CASE("XInput: a changed packet at a drop and a retake, and the press held a
   REQUIRE(pads.holder_view(generation, view));
   CHECK(view.pad.buttons == kButtonA);
 }
+
+TEST_CASE("DirectInput mouse: while the player turns the camera under a holder, its movement alone is the game's (D540)") {
+  Capture capture;
+  MouseLedger ledger;
+  MouseState real;
+  real.x = 12;
+  real.y = -7;
+  real.z = 120;
+  real.buttons[1] = 0x80;
+  real.button_count = 8;
+  const auto read = [&](std::int64_t at) {
+    MouseState seen = real;
+    ledger.filter(seen, capture, at);
+    return seen;
+  };
+  const Request asked = capture.request(1, Kind::panel, want_all, kReady, kStart);
+  REQUIRE(asked.answer == Answer::granted);
+  const std::uint32_t holder = asked.holder.generation;
+  CHECK_FALSE(capture.look(holder, true));  // this holder never said it might
+  CHECK_FALSE(capture.looking());
+  CHECK(read(kStart + 1).x == 0);
+
+  capture.let_look(holder, true);
+  CHECK_FALSE(capture.look(holder + 1, true));
+  CHECK(capture.look(holder, true));
+  CHECK_FALSE(capture.look(holder, true));  // it turns already
+  REQUIRE(capture.looking());
+  MouseState seen = read(kStart + 2);
+  CHECK(seen.x == 12);
+  CHECK(seen.y == -7);
+  CHECK(seen.z == 0);  // no wheel, no button
+  CHECK(std::all_of(seen.buttons.begin(), seen.buttons.end(), [](std::uint8_t b) { return b == 0; }));
+  CHECK(ledger.given() == 0);
+
+  CHECK(capture.look(holder, false));
+  CHECK_FALSE(capture.look(holder, false));
+  CHECK(read(kStart + 3).x == 0);
+
+  // Held back for a mod's last look, even the movement stays away.
+  REQUIRE(capture.look(holder, true));
+  REQUIRE(capture.hold_back(1, kStart + 4));
+  CHECK_FALSE(capture.looking());
+  CHECK(read(kStart + 5).x == 0);
+  capture.end_hold_back(1, kStart + 6);
+  CHECK(capture.looking());
+
+  // The mouse let go by its holder, and the holder's end: the turning is over, and the button stays hidden.
+  REQUIRE(capture.set_wants(1, want_keyboard, kStart + 7).holds());
+  CHECK_FALSE(capture.looking());
+  REQUIRE(capture.set_wants(1, want_all, kStart + 8).holds());
+  capture.look(holder, false);
+  REQUIRE(capture.look(holder, true));
+  capture.close(Closed::released, kStart + 9);
+  CHECK_FALSE(capture.looking());
+  seen = read(kStart + 10);
+  CHECK(seen.x == 12);
+  CHECK(seen.buttons[1] == 0);
+  const Request next = capture.request(1, Kind::panel, want_all, kReady, kStart + 11);
+  REQUIRE(next.answer == Answer::granted);
+  CHECK_FALSE(capture.looking());  // nor does the next holder begin with it
+  CHECK(read(kStart + 12).x == 0);
+}

@@ -979,3 +979,82 @@ TEST_CASE("a grid at every size a display has keeps within it") {
     }
   }
 }
+
+TEST_CASE("a list with a button: a click looks, the button, Enter and a second click press (D541)") {
+  for (const bool grid : {false, true}) {
+    CAPTURE(grid);
+    const std::string head = std::string(R"({"title": "Wares", "press": "Buy in the shop",)") + (grid ? R"("layout": "grid",)" : "");
+    const std::string json = head + R"("rows": [{"id": "oil", "label": "Lamp oil", "value": "120"},
+        {"id": "wick", "label": "Wick", "value": "40"},
+        {"id": "bell", "label": "The keeper's bell", "value": "2,400", "dear": true, "press": false, "why": "Too few coins"},
+        {"id": "glass", "label": "Storm glass", "off": true, "why": "Sold out"}]})";
+    ListView view;
+    view.set(body(json));
+    CHECK_FALSE(view.button_box().has_value());
+    laid(view);
+    CHECK_FALSE(view.button_box().has_value());  // nobody uses it: no button, as no key's words
+    view.set_held(true);
+    laid(view);
+    REQUIRE(view.button_box().has_value());
+    const auto by = [&](const char* id) { return click(view, *view.row_box(id)); };
+    const auto button = [&] { return click(view, *view.button_box()); };
+
+    CHECK(by("oil").kind == Kind::none);  // the first was in focus already: a click on it is a look all the same
+    CHECK(view.focused() == "oil");
+    CHECK(by("wick").kind == Kind::none);
+    CHECK(view.focused() == "wick");
+    ListAnswer said = button();
+    CHECK(said.kind == Kind::row);
+    CHECK(said.id == "wick");
+    CHECK(by("wick").kind == Kind::none);  // after a press the next click is a look again
+    said = by("wick");
+    CHECK(said.kind == Kind::row);
+    CHECK(said.id == "wick");
+    said = press(view, Key::activate);
+    CHECK(said.kind == Kind::row);
+    CHECK(said.id == "wick");
+    CHECK(by("oil").kind == Kind::none);
+    press(view, Key::down);
+    CHECK(by("oil").kind == Kind::none);  // the keys came between: it is looked at anew
+
+    for (const char* id : {"bell", "glass"}) {
+      CHECK(by(id).kind == Kind::none);
+      CHECK(view.focused() == id);
+      CHECK(by(id).kind == Kind::none);
+      CHECK(button().kind == Kind::none);
+      CHECK(press(view, Key::activate).kind == Kind::none);
+    }
+    // Pressed on the button and let go elsewhere, or the other way round: nothing.
+    by("wick");
+    const Rect b = *view.button_box();
+    CHECK(view.pointer(Pointer{Pointer::Kind::press, b.x + 4, b.y + 4}).kind == Kind::none);
+    CHECK(view.pointer(Pointer{Pointer::Kind::release, b.x - 200, b.y + 4}).kind == Kind::none);
+    CHECK(view.pointer(Pointer{Pointer::Kind::press, b.x + 4, b.y - 60}).kind == Kind::none);
+    CHECK(view.pointer(Pointer{Pointer::Kind::release, b.x + 4, b.y + 4}).kind == Kind::none);
+    view.set_held(false);
+    CHECK_FALSE(view.button_box().has_value());
+  }
+}
+
+TEST_CASE("the button's words: the key's cap, and why not beside it, within the panel at every size (D541)") {
+  for (const bool grid : {false, true}) {
+    for (const float scale : {0.75f, 1.0f, 1.5f, 3.0f}) {
+      const std::string json = std::string(R"({"title": "Wares", "press": "Buy in the shop",)") +
+                               (grid ? R"("layout": "grid",)" : "") +
+                               R"("tabs": [{"id": "a", "label": "All"}, {"id": "b", "label": "Tools"}], "tab": "a",
+        "rows": [{"id": "bell", "label": "Bell", "press": false, "why": "Too few coins for that, and more than a few"}]})";
+      ListView view;
+      view.set(body(json));
+      view.set_held(true);
+      const float width = std::round(kListWidth * scale);
+      const DisplayList list = laid(view, width, 900 * scale, scale);
+      const Rect b = *view.button_box();
+      CHECK(b.x >= 0);
+      CHECK(b.right() <= width);
+      CHECK(b.bottom() <= view.height());
+      CHECK(b.h >= 26 * scale);
+    }
+  }
+  CHECK(refused(R"({"title": "A", "press": "Twenty-five characters or so"})") == "press: longer than 24 characters");
+  CHECK(refused(R"({"title": "A", "rows": [{"id": "a", "label": "A", "press": "no"}]})") == "rows[0].press: not true or false");
+}

@@ -4087,13 +4087,30 @@ to change; what follows is what you may take out or lean on.
 - **In the browser** choosing a voice, setting a hotkey and editing a memory wait for your answer as in game: `busy` or a
   refusal is said in the window, with what was chosen still there.
 
-## 236. Each typed word by itself, in every search (2027-01-01, D537; 0.2.200)
+## 236. Each typed word by itself, in every search (2027-01-01, D537; 0.2.201)
 
 For Quarry's question about the Encyclopedia's list.
 
-- **A search finds a row that holds each typed word**, in any of the search's columns and in any order. Before 0.2.200 all
+- **A search finds a row that holds each typed word**, in any of the search's columns and in any order. Before 0.2.201 all
   that was typed had to stand as one piece in one value.
-- **The column that is only searched may hold each word of an entry's texts once.** Do it in a build that carries 0.2.200
+- **The column that is only searched may hold each word of an entry's texts once.** Do it in a build that carries 0.2.201
   or later: with an older GraceUI such a list misses what is typed as a phrase. The title stays whole, in its own column.
 - **Where you search for a view yourself** (rows asked for a page at a time), do the same: `fixtures/fold-cases.json` has
   the cutting into words under `typed`, and `fixtures/filter-cases.json` what is found.
+
+## 237. The owner on prealpha.23: the floating screens, the camera, Buy and Talk (2027-01-01, D539 to D543, G57; 0.2.201, ABI 1.30, protocol 1.45)
+
+For your K1433 to K1435 and Support's ESG48. Nothing old changes by itself: each of these is asked for.
+
+- **The floating screen as an object** (D539): give `object_size` in each place, your setting's value over 100. 0 is the
+  rule of before. 1 is 3.4 mm a pixel at 1080 lines; what the camera's distance and angle really are in a talk your log
+  tells from prealpha.25 on, and then either side can mend the number.
+- **The camera** (D540): `GRACEUI_INPUT_LOOK` in the chat box's and the goods' `request_input`. Ctrl stays as it is.
+  `GRACEUI_EVENT_LOOK` tells its beginning and end; taps are refused meanwhile whether you have heard it or not.
+- **Buy** (D541): a list's `"press"`, at most 24 characters ("Buy in the shop"); a row's `"press": false` with `why`. A
+  click looks, a second click or the button presses.
+- **Talk** (D542, G57): name `tap-talk` beside `list-taps` at connect, then `GRACEUI_TAP_TALK` with the talk key. All three
+  devices held back, as for the choice. **A chat box opened from the pad holds two of them**: call `hold_back_player` first,
+  which takes the mouse for 150 ms and the tap after it; your own hold goes on. This works since 0.2.198.
+- **The slider's picture** (D543): `preview = "beside"` for the floating menu's size and `"box"` for the chat box's, on the
+  number settings themselves. Default 100, 50 to 200, steps of 5, as you have them.

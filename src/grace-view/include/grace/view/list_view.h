@@ -42,7 +42,8 @@ struct ListRow {
   std::string value_note;  // under that: "6 left"
   std::optional<protocol::Icon> icon;
   bool off = false;     // shown faint, and pressed for nothing
-  std::string why;      // with off: the reason, in the note's place
+  std::string why;      // with off: the reason, in the note's place; with press false: beside the button
+  bool press = true;    // false: looked at as any other, and not pressed (D541)
   bool marked = false;  // the one being talked about: gold, wherever the focus is
   bool dear = false;    // its value is more than the player has: in red
   // Of a grid (D524): its picture's number in the sheet, and what its foot says of it beside its note.
@@ -66,6 +67,9 @@ struct ListBody {
   std::optional<std::uint32_t> note_picture;  // before the note, and before each value: what is paid with
   bool back = true;   // whether there is a step back: Escape and B, and their words at the foot
   bool choose = true; // whether a row can be pressed: Enter, A and a click, and their word at the foot (D529)
+  // What pressing a row does, on a button at the foot (D541): a click on a row then only looks at it, and the button,
+  // Enter, A or a second click on it presses. Empty: a click presses at once.
+  std::string press;
 };
 
 inline constexpr std::size_t kListBytesMax = 65536;
@@ -130,6 +134,7 @@ class ListView {
   float scroll() const noexcept { return scroll_; }
   std::optional<Rect> row_box(std::string_view id) const;  // as last laid out, where it can be seen
   std::optional<Rect> tab_box(std::string_view id) const;
+  std::optional<Rect> button_box() const;  // the foot's button, while there is one (D541)
 
  private:
   struct Placed {
@@ -152,6 +157,7 @@ class ListView {
   void keep_scroll() noexcept;
   std::size_t row_at(float x, float y) const noexcept;  // the row's index, or npos
   std::size_t tab_at(float x, float y) const noexcept;
+  bool may_press(std::size_t row) const noexcept;
   ListAnswer press(std::size_t row) const;
 
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
@@ -165,6 +171,9 @@ class ListView {
   std::size_t over_tab_ = npos;
   std::size_t down_ = npos;      // the row pressed and not yet let go
   std::size_t down_tab_ = npos;
+  std::string looked_at_;        // the row last clicked, which a second click presses (D541)
+  bool over_button_ = false;     // the foot's
+  bool down_button_ = false;
   bool dragging_ = false;        // the scroll bar's thumb
   float drag_from_ = 0;
   float scroll_ = 0;
@@ -181,6 +190,7 @@ class ListView {
   Rect thumb_{};
   std::vector<Placed> placed_;
   std::vector<Rect> tab_boxes_;
+  Rect button_{};                // the foot's button, empty without one
 };
 
 }  // namespace grace::view

@@ -236,7 +236,7 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
   const float cell = std::min(px(kPictureSide), pitch_x - px(6));
   const float pitch_y = cell + px(kPriceHigh);
-  const float foot_h = foot_high(s, held_);
+  const float foot_h = foot_high(s, held_, body_.choose && !body_.press.empty());
   const auto lines = static_cast<std::size_t>((body_.rows.size() + body_.columns - 1) / body_.columns);
   std::vector<std::size_t> note_lines;  // each note's whole
   std::size_t note_most = 0;

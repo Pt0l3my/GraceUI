@@ -557,6 +557,38 @@ home = "demo.watch"
 effect = "now"
 availability = "requires:dial.shown"
 
+[[setting]]
+key = "board.size"  # a picture under its slider of the size it gives (1.45, D543): a screen beside a person...
+type = "integer"
+default = 100
+min = 50
+max = 200
+step = 5
+unit = "%"
+label = "Notice board, size"
+help = "How large the board beside a keeper stands. Further off it is smaller, as they are."
+synonyms = ["larger", "smaller", "scale"]
+home = "demo.watch"
+effect = "now"
+availability = "live"
+preview = "beside"
+
+[[setting]]
+key = "slate.size"  # ... and a box at the foot of the display
+type = "integer"
+default = 100
+min = 50
+max = 200
+step = 5
+unit = "%"
+label = "Keeper's slate, size"
+help = "How large the slate at the foot of the screen is, and the words on it."
+synonyms = ["larger", "smaller", "scale"]
+home = "demo.watch"
+effect = "now"
+availability = "live"
+preview = "box"
+
 # ---- Pages.
 
 [[page]]
@@ -744,6 +776,12 @@ id = "dial"
 title = "The hour dial"
 blocks = [{ kind = "settings", keys = ["dial.shown", "dial.x", "dial.y"] }]
 actions = [{ id = "move_dial", label = "Move it on the screen", command = "settings.set", tone = "secondary", place = { x = "dial.x", y = "dial.y", shown_with = "dial.shown" } }]
+
+[[page.sections]]
+id = "sizes"
+title = "Sizes"
+description = "What stands in the watch's way, larger or smaller."
+blocks = [{ kind = "settings", keys = ["board.size", "slate.size"] }]
 
 [[page.sections]]
 id = "roster"

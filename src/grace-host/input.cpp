@@ -663,8 +663,8 @@ void relative_motion(MotionSource source, std::int32_t dx, std::int32_t dy) noex
   g_echo_lock.lock();
   const bool echo = g_echo.heard(dx, dy, now);
   g_echo_lock.unlock();
-  if (echo) {
-    return;  // GraceUI's own move of the cursor (D442)
+  if (echo || g_capture.looking()) {
+    return;  // GraceUI's own move of the cursor (D442); or the camera's, the pointer staying where it is (D540)
   }
   g_motion_holder.store(holder.generation, std::memory_order_relaxed);
   if (source == MotionSource::raw_input || now - g_motion_raw_at.load(std::memory_order_relaxed) >= kMotionLiveMs) {
@@ -807,7 +807,50 @@ void absolute_motion() noexcept {
   g_start_holder.store(0, std::memory_order_relaxed);
 }
 
+namespace {
+
+// The turning of the camera began or ended: its mod, or the list GraceUI draws for it, is told.
+void tell_look(std::uint32_t generation, bool begun) noexcept {
+  grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire);
+  if (mail == nullptr || !mail->active(generation)) {
+    return;
+  }
+  grace::input::Mail told;
+  told.kind = grace::input::MailKind::look;
+  told.generation = generation;
+  told.pressed = begun ? 1 : 0;
+  mail->post(told);
+}
+
+// Whether `event` is the camera's rather than the holder's (GRACEUI_INPUT_LOOK, D540): the right button always, where
+// the holder lets it; and while it is down, the pointer's moves, the wheel and the other buttons' presses. A release
+// goes through: its press may have come before.
+bool look_took(const HolderEvent& event) noexcept {
+  if (event.type == HolderEvent::Type::mouse_button && event.key == GRACEUI_BUTTON_RIGHT &&
+      g_capture.may_look(event.generation)) {
+    if (g_capture.look(event.generation, event.down != 0)) {
+      tell_look(event.generation, event.down != 0);
+    }
+    return true;
+  }
+  return g_capture.looking() &&
+         (event.type == HolderEvent::Type::mouse_move || event.type == HolderEvent::Type::wheel ||
+          (event.type == HolderEvent::Type::mouse_button && event.down != 0));
+}
+
+}  // namespace
+
+void let_look(std::uint32_t generation, bool may) noexcept {
+  g_capture.let_look(generation, may);
+  if (!may && g_capture.look(generation, false)) {
+    tell_look(generation, false);
+  }
+}
+
 void push_event(HolderEvent event) noexcept {
+  if (look_took(event)) {
+    return;
+  }
   if (!g_events.push(event) && g_events.dropped() == 1) {
     log_line("the holder's input came faster than its frames: some was dropped");
   }
@@ -1385,6 +1428,9 @@ Holder set_wants(std::uint16_t owner, std::uint8_t wants) noexcept {
   }
   const bool had = before.takes(grace::input::want_mouse);
   const bool has = now.takes(grace::input::want_mouse);
+  if (had && !has && g_capture.look(now.generation, false)) {
+    tell_look(now.generation, false);  // the mouse is the game's altogether now
+  }
   if (has && !had) {
     // Taken back: the pointer goes on from where it was hidden, and motion from before the drop is the game's.
     for (std::atomic<std::int32_t>* counts : {&g_motion_raw_x, &g_motion_raw_y, &g_motion_dinput_x, &g_motion_dinput_y}) {
@@ -1749,7 +1795,8 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       }
     }
   }
-  io.MouseDrawCursor = active && holder.takes(grace::input::want_mouse);  // the holder's pointer: the Grace pointer (D178)
+  // The holder's pointer: the Grace pointer (D178), hidden while the player turns the camera (D540).
+  io.MouseDrawCursor = active && holder.takes(grace::input::want_mouse) && !g_capture.looking();
   HolderEvent event;
   if (!active) {
     for (int i = 0; i < 256 && g_events.pop(event); ++i) {
@@ -1853,6 +1900,9 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       heard.a = word.what == grace::input::MouseWord::kWheel ? word.amount : 0;
       heard.b = word.what == grace::input::MouseWord::kSideWheel ? word.amount : 0;
       heard.generation = holder.generation;
+      if (look_took(heard)) {
+        continue;
+      }
       feed(io, heard, width, height);
       if (menu_holds(holder)) {
         to_menu(heard, width, height);

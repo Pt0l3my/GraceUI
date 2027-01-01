@@ -61,10 +61,11 @@
   "graceui.taps": {
     "columns": [
       {"id": "mod", "label": "Mod"},
+      {"id": "keys", "label": "Presses"},
       {"id": "taps", "label": "Answers the game's lists", "switch": {"command": "mods.taps", "key": "id", "on": "Allowed", "off": "Off"}}
     ],
     "rows": [
-      {"id": "tide-charts", "mod": "Tide Charts", "taps": "Off"}
+      {"id": "tide-charts", "mod": "Tide Charts", "keys": "Up, down, choose, Talk", "taps": "Off"}
     ]
   },
   "graceui.notices": {

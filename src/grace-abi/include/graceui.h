@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 29u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 30u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -74,7 +74,9 @@ extern "C" {
                                  (GraceUI 0.2.182, D493); 27: a panel that stands in the game's world, a list GraceUI
                                  draws on a mod's panel, and a hotkey's release (GraceUI 0.2.194, G54); 28: a list as
                                  a grid of pictures (GraceUI 0.2.195, G55); 29: the game's own list answered for the
-                                 player, by a mod they allow it (GraceUI 0.2.198, G56) */
+                                 player, by a mod they allow it (GraceUI 0.2.198, G56); 30: a standing panel of a
+                                 fixed size in the world, the camera turned while a panel holds the mouse, a list's
+                                 button, and a fourth tap (GraceUI 0.2.201, D539 to D542) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -233,6 +235,12 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_LIST_PICTURES "list-pictures" /* set_list_pictures, and a list's "layout": "grid": since 0.2.195,
                                                      ABI 1.28 (D524) */
 #define GRACEUI_CAP_LIST_TAPS "list-taps" /* tap_list and hold_back_player: since 0.2.198, ABI 1.29 (D530) */
+#define GRACEUI_CAP_WORLD_OBJECT "world-object" /* GraceUiPlace.object_size: since 0.2.201, ABI 1.30 (D539) */
+#define GRACEUI_CAP_INPUT_LOOK "input-look" /* GRACEUI_INPUT_LOOK and GRACEUI_EVENT_LOOK: since 0.2.201, ABI 1.30
+                                               (D540) */
+#define GRACEUI_CAP_LIST_PRESS "list-press" /* a list's "press", its button in the foot: since 0.2.201, ABI 1.30
+                                               (D541) */
+#define GRACEUI_CAP_TAP_TALK "tap-talk" /* GRACEUI_TAP_TALK: since 0.2.201, ABI 1.30 (D542) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -521,8 +529,11 @@ typedef struct GraceUiPresentHook {
  * set_panel_place puts a panel beside somebody, as an upright flat screen turned to face somewhere (the player's
  * character), seen through the game's camera. GraceUI never reads the game: the mod gives it the camera and the two
  * places, once for each of the game's frames, from the thread that read them, and GraceUI does the rest:
- *  - one of the panel's pixels is one of the display's at the person's distance, so that words are as large and as sharp
- *    as on the display, until the screen would stand higher than 3.6 m: further off it grows smaller instead;
+ *  - its size is one of two. By itself, one of the panel's pixels is one of the display's at the person's distance, so
+ *    that words are as large and as sharp as on the display, until the screen would stand higher than 3.6 m: further off
+ *    it grows smaller instead. Or the mod gives it a size of its own in the world (object_size, ABI 1.30): it is smaller
+ *    further off and larger close by, as the person beside it is, but never larger than nine tenths of the display, and
+ *    while it holds input it slides up or down just so far that all of it is seen;
  *  - it stands on the side of the person that the camera sees better, and changes sides through a fade, only once the
  *    other has been clearly better for a second;
  *  - it fades out as the camera comes to see it edge-on, from behind or from high above (from 65 to 80 degrees off its
@@ -554,7 +565,10 @@ typedef struct GraceUiPlace {
   float beside_height;      /* their height */
   float beside_radius;      /* half their width, for somebody large: the screen stands clear of it; 0: a person's */
   float faces[3];           /* what the screen faces: the player's character */
-  uint32_t reserved;        /* 0 */
+  float object_size;        /* ABI 1.30 (D539), in a word that was reserved: 0, its size on the display is kept as the
+                               camera moves; 0.25 to 4, its size in the world is, 1 being GraceUI's own for it: 3.4 mm
+                               for one of the panel's pixels at 1080 lines. Read from every place given. A GraceUI
+                               without has_cap("world-object") passes it over */
 } GraceUiPlace;
 
 /* ---- A list that GraceUI draws on a mod's panel (ABI 1.27, D520; G54): a title, tabs and rows, in the menu's look and
@@ -584,6 +598,12 @@ typedef struct GraceUiPlace {
  *
  * "choose": false (GraceUI 0.2.197) is a list to look through alone: the focus goes along its rows as ever, but nothing
  * presses one, and the foot doesn't say "Choose". An older GraceUI passes the member over and tells the mod of a press.
+ *
+ * "press": "Buy" (ABI 1.30, D541) names what pressing a row does, in at most 24 characters, on a button at the foot. A
+ * click on a row then only looks at it, as the arrows do; the button, Enter, A, or a second click on the same row
+ * presses it, and the mod hears GRACEUI_LIST_ROW with the row's id, as ever. A row with "press": false can be looked at
+ * as any other, but not pressed: the button is greyed while it is, with the row's "why" beside it ("Too few runes"). An
+ * older GraceUI passes both over: a click presses at once, and the mod is told of it.
  *
  * Goods are a list too, as a shop's window has them (ABI 1.28, D524): "layout": "grid" lays the rows out as pictures,
  * "columns" across (3 to 8, else 5), each with its "value" under it and its "value_note", how many are left, at its
@@ -630,9 +650,11 @@ typedef struct GraceUiPictureSheet {
 
 /* ---- The game's own list answered for the player (ABI 1.29, G56, D530): when the player has said their answer, a mod
  * may light the line it stands on and choose it, by single taps of the game's own keys. GraceUI gives the game a tap in
- * its own read of the keyboard (DirectInput): nothing is sent to Windows, to another program or to a hotkey. It is three
+ * its own read of the keyboard (DirectInput): nothing is sent to Windows, to another program or to a hotkey. It is four
  * actions and no more, for a list or a question of the game's; there is no way here to press a key at large, and none to
- * hold one down.
+ * hold one down. The fourth, GRACEUI_TAP_TALK (ABI 1.30, D542), begins the talk with the person the game offers it for,
+ * so that a mod's own "Purchase" can open the game's page for it. It goes by the choice's rules (below), and a player who
+ * allowed the three before it came is asked again.
  *
  * The player allows it for each mod, on GraceUI's Installed mods page; until then every ask is answered
  * GRACEUI_TAP_NOT_ALLOWED. A mod that names the cap "list-taps" among its caps is listed there from its connect on.
@@ -652,13 +674,15 @@ typedef struct GraceUiPictureSheet {
 #define GRACEUI_TAP_UP 1u     /* one line up */
 #define GRACEUI_TAP_DOWN 2u   /* one line down */
 #define GRACEUI_TAP_CHOOSE 3u /* the lit line */
+#define GRACEUI_TAP_TALK 4u   /* the talk the game offers (ABI 1.30): held back for as GRACEUI_TAP_CHOOSE is */
 
 #define GRACEUI_TAP_TAKEN 0u         /* tap_list: under way, its end comes as GRACEUI_EVENT_TAP; hold_back_player: held back */
 #define GRACEUI_TAP_NOT_ALLOWED 1u   /* the player has not allowed the mod */
 #define GRACEUI_TAP_INPUT_HELD 2u    /* another mod, or GraceUI's menu, holds input */
-#define GRACEUI_TAP_PLAYER 3u        /* the player holds a key, a mouse button or a pad's control that the game sees */
+#define GRACEUI_TAP_PLAYER 3u        /* the player holds a key, a mouse button or a pad's control that the game sees, or
+                                        turns the camera (GRACEUI_INPUT_LOOK) */
 #define GRACEUI_TAP_UNDER_WAY 4u     /* the last tap is not over, or the player is held back for another mod */
-#define GRACEUI_TAP_NOT_HELD_BACK 5u /* GRACEUI_TAP_CHOOSE while a key of the player's could reach the game */
+#define GRACEUI_TAP_NOT_HELD_BACK 5u /* GRACEUI_TAP_CHOOSE or _TALK while a key of the player's could reach the game */
 #define GRACEUI_TAP_TOO_MANY 6u      /* 40 taps within 10 s, or held back within the last half second */
 #define GRACEUI_TAP_NOT_NOW 7u       /* danger, a loading screen, the game's window not in front, or GraceUI not drawing */
 
@@ -710,6 +734,11 @@ typedef struct GraceUiTapAnswer {
  * within its size, rather than where the system cursor is (this game keeps it at the screen's centre). Refused without
  * the mouse, outside the panel, or in a request smaller than 1.19's. */
 #define GRACEUI_INPUT_POINTER_AT 2u
+/* With GRACEUI_WANT_MOUSE (ABI 1.30, D540): while the player holds the right button down, the game gets the mouse's
+ * movement and nothing else, so that the camera turns with the panel open: no button, no wheel, no key. The pointer is
+ * hidden meanwhile and stays where it was. The holder never hears the right button, and a click of it does nothing; its
+ * mod is told of the turning by GRACEUI_EVENT_LOOK. Typing goes on. Refused without the mouse. */
+#define GRACEUI_INPUT_LOOK 4u
 
 typedef struct GraceUiInputRequest {
   uint32_t size;
@@ -720,7 +749,7 @@ typedef struct GraceUiInputRequest {
                          GRACEUI_PANEL_TAKES_INPUT, on the modal layer for GRACEUI_HOLDER_MODAL and on another for
                          GRACEUI_HOLDER_PANEL */
   /* ABI 1.1 (D176): */
-  uint32_t flags;     /* GRACEUI_INPUT_EVENTS, GRACEUI_INPUT_POINTER_AT, or 0; an unknown flag is refused */
+  uint32_t flags;     /* GRACEUI_INPUT_EVENTS, _POINTER_AT and _LOOK, or 0; an unknown flag is refused */
   uint32_t reserved2; /* 0 */
   /* ABI 1.19 (D374): */
   float pointer_x;    /* with GRACEUI_INPUT_POINTER_AT: where the pointer starts, from the panel's left edge */
@@ -911,6 +940,9 @@ typedef struct GraceUiHotkeyDesc {
                                              is shown at the one and hidden at the other */
 /* From ABI 1.29 (D530), to a mod connected with ABI minor 29 or more whose event holds 1.27's fields: */
 #define GRACEUI_EVENT_TAP 18u /* one of the mod's taps is over (ticket): tap_end says how. Only its newest is told */
+/* From ABI 1.30 (D540), to the mod that holds input with GRACEUI_INPUT_EVENTS and GRACEUI_INPUT_LOOK: */
+#define GRACEUI_EVENT_LOOK 19u /* the player turns the camera (pressed 1), or has let go (pressed 0). A holder that ends
+                                  meanwhile ends it: GRACEUI_EVENT_INPUT_ENDED is all that comes then */
 #define GRACEUI_EVENT_TILE 12u /* a view wants one of the space's map tiles: `frame` holds {"v":1,"t":"tile","space",
                                   "map","kind":"image" or "height","rev","level","x","y"}, `reply` the handle
                                   answer_tile takes (below) */
@@ -951,7 +983,7 @@ typedef struct GraceUiEvent {
   /* From ABI 1.1 (D176): a holder's events. An event smaller than this never gets them. */
   uint32_t key;          /* GRACEUI_EVENT_KEY: its virtual key (VK_*) */
   uint32_t modifiers;    /* GRACEUI_EVENT_KEY: GRACEUI_MOD_* held with it */
-  uint32_t pressed;      /* KEY, PAD, and a POINTER button: 1 pressed, 0 released */
+  uint32_t pressed;      /* KEY, PAD, and a POINTER button: 1 pressed, 0 released. LOOK: 1 begun, 0 over */
   uint32_t repeat;       /* GRACEUI_EVENT_KEY: 1 for an auto-repeat of a held key */
   uint32_t code_point;   /* GRACEUI_EVENT_CHARACTER: one Unicode scalar value */
   uint32_t button;       /* POINTER: GRACEUI_BUTTON_*; PAD: one XInput button's mask (XINPUT_GAMEPAD_*) */

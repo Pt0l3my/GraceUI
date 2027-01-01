@@ -1880,6 +1880,48 @@ button.lives-in, button.link, button.quick__home {
   box-shadow: 0 0 0 2px var(--ground-2);
 }
 
+/* What size the number gives, under its slider (D543). */
+.slider:has(> .size-picture) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.size-picture {
+  flex: none;
+  margin-top: var(--space-4);
+}
+
+.size-picture__person {
+  fill: var(--ink-mute);
+}
+
+.size-picture__edge {
+  fill: var(--edge);
+}
+
+.size-picture__display {
+  fill: var(--ground-well);
+  stroke: var(--edge);
+}
+
+.size-picture__panel {
+  fill: var(--ground-4);
+  stroke: var(--gold);
+}
+
+.size-picture__title {
+  fill: var(--gold);
+}
+
+.size-picture__line {
+  fill: var(--ink-faint);
+}
+
+.size-picture__own {
+  fill: none;
+  stroke: var(--ink-faint);
+}
+
 .slider__track:focus-visible {
   outline-offset: var(--size-focus-offset);
 }

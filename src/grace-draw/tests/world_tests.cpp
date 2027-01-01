@@ -512,3 +512,124 @@ TEST_CASE("a list too long for the room is refused whether or not anything of it
     CHECK(small.indices.empty());
   }
 }
+
+TEST_CASE("a screen of a fixed size in the world grows and shrinks on the display as the person beside it does (D539)") {
+  const auto one = [](float distance, float size, float high = kHigh) {
+    WorldPlace p = orbiting(0, distance - 2);
+    p.fov_y = 48 * kRad;
+    p.object_size = size;
+    WorldState state;
+    WorldScreen s;
+    for (int i = 0; i < 60; ++i) {
+      s = draw::stand(p, kW * high / kHigh, kH * high / kHigh, kWide * high / kHigh, high, 1.0f / 60, state);
+    }
+    REQUIRE(s.visible);
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    REQUIRE(draw::to_display(s, 0, 0, x0, y0));
+    REQUIRE(draw::to_display(s, 0, s.height, x1, y1));
+    return (y1 - y0) / high;  // its near edge's height, of the picture's
+  };
+  const float talk = one(5.5f, 1);
+  CHECK(talk == doctest::Approx(0.75f * kH / kHigh).epsilon(0.12));  // a quarter less than it was at a talk's distance
+  CHECK(one(11, 1) == doctest::Approx(talk / 2).epsilon(0.08));      // twice as far, half as large
+  CHECK(one(22, 1) == doctest::Approx(talk / 4).epsilon(0.08));
+  CHECK(one(5.5f, 0.5f) == doctest::Approx(talk / 2).epsilon(0.05));
+  CHECK(one(11, 2) == doctest::Approx(talk).epsilon(0.08));
+  CHECK(one(5.5f, 1, 2160) == doctest::Approx(talk).epsilon(0.01));  // on twice the lines its own pixels are twice as many
+  // Close by, or made large, it never outgrows the picture.
+  for (const float distance : {3.0f, 4.0f, 5.5f}) {
+    CHECK(one(distance, 4) < 1.1f);
+  }
+  // As before without one: as large at any distance.
+  CHECK(one(11, 0) == doctest::Approx(one(5.5f, 0)).epsilon(0.1));
+}
+
+TEST_CASE("its size in the world is one of 0.25 to 4, or none") {
+  WorldPlace p = orbiting(0);
+  for (const float good : {0.0f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f}) {
+    p.object_size = good;
+    CHECK(draw::valid_place(p));
+  }
+  for (const float bad : {-1.0f, 0.1f, 4.1f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+    p.object_size = bad;
+    CHECK_FALSE(draw::valid_place(p));
+  }
+}
+
+TEST_CASE("in use it slides just so far that all of it is seen, and stays where it stands while it is only shown (D539)") {
+  const auto edges = [](const WorldScreen& s, float& top, float& bottom) {
+    top = 1.0e9f;
+    bottom = -1.0e9f;
+    for (const float x : {0.0f, s.width}) {
+      for (const float y : {0.0f, s.height}) {
+        float dx = 0, dy = 0;
+        REQUIRE(draw::to_display(s, x, y, dx, dy));
+        top = std::min(top, dy);
+        bottom = std::max(bottom, dy);
+      }
+    }
+  };
+  for (const float tilt : {-14.0f, -8.0f, 0.0f, 6.0f, 12.0f}) {
+    CAPTURE(tilt);
+    WorldPlace p = orbiting(0, 2.5f);
+    p.fov_y = 48 * kRad;
+    p.object_size = 1;
+    const float b = (9 + tilt) * kRad;  // the camera looks further down, or up, from where it is
+    p.forward = Vec3{0, -std::sin(b), std::cos(b)};
+    p.up = Vec3{0, std::cos(b), std::sin(b)};
+    WorldState state;
+    WorldScreen still;
+    for (int i = 0; i < 60; ++i) {
+      still = draw::stand(p, 700, 760, kWide, kHigh, 1.0f / 60, state, false);
+    }
+    WorldScreen used = still;
+    float before = still.corner.y;
+    float most = 0;
+    for (int i = 0; i < 60; ++i) {
+      used = draw::stand(p, 700, 760, kWide, kHigh, 1.0f / 60, state, true);
+      most = std::max(most, std::fabs(used.corner.y - before));
+      before = used.corner.y;
+    }
+    float top = 0, bottom = 0;
+    edges(used, top, bottom);
+    CHECK(top >= draw::kWorldMargin * kHigh - 1);
+    CHECK(bottom <= kHigh - draw::kWorldMargin * kHigh + 1);
+    edges(still, top, bottom);
+    const bool whole = top >= draw::kWorldMargin * kHigh && bottom <= kHigh * (1 - draw::kWorldMargin);
+    CHECK((std::fabs(used.corner.y - still.corner.y) < 0.001f) == whole);  // no further than it has to
+    CHECK(most < 0.25f);  // it glides there, and does not jump
+    for (int i = 0; i < 60; ++i) {
+      used = draw::stand(p, 700, 760, kWide, kHigh, 1.0f / 60, state, false);
+    }
+    CHECK(used.corner.y == doctest::Approx(still.corner.y));  // and back, once it is let go
+  }
+  // One whose size is kept on the display is never slid: it stood there before this came.
+  WorldPlace p = orbiting(0, 2.5f);
+  WorldState a;
+  WorldState b;
+  for (int i = 0; i < 60; ++i) {
+    draw::stand(p, 700, 1000, kWide, kHigh, 1.0f / 60, a, false);
+    draw::stand(p, 700, 1000, kWide, kHigh, 1.0f / 60, b, true);
+  }
+  CHECK(draw::stand(p, 700, 1000, kWide, kHigh, 0, a, false).corner.y ==
+        doctest::Approx(draw::stand(p, 700, 1000, kWide, kHigh, 0, b, true).corner.y));
+}
+
+TEST_CASE("a screen too far off its height to be slid whole, or behind the camera, gives numbers all the same") {
+  for (const float tilt : {-80.0f, -50.0f, 50.0f, 80.0f}) {
+    WorldPlace p = orbiting(0, 2.5f);
+    p.object_size = 4;
+    const float b = tilt * kRad;
+    p.forward = Vec3{0, -std::sin(b), std::cos(b)};
+    p.up = Vec3{0, std::cos(b), std::sin(b)};
+    REQUIRE(draw::valid_place(p));
+    const WorldScreen still = settled(p, 700, 760);
+    WorldState state;
+    WorldScreen used;
+    for (int i = 0; i < 60; ++i) {
+      used = draw::stand(p, 700, 760, kWide, kHigh, 1.0f / 60, state, true);
+    }
+    CHECK(std::isfinite(used.corner.y));
+    CHECK(std::fabs(used.corner.y - still.corner.y) <= draw::kWorldSlideMost + 0.01f);
+  }
+}

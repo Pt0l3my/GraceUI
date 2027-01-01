@@ -84,7 +84,9 @@ class MessageRules {
 
   Decision mouse_motion() noexcept;               // WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOUSEHWHEEL
   Decision ime() noexcept;                        // WM_IME_*
-  Decision raw_input(std::uint8_t device) noexcept;  // WM_INPUT from a device of this kind (want_keyboard, want_mouse)
+  // WM_INPUT from a device of this kind (want_keyboard, want_mouse). `moves_only`: a mouse's that says it moved, and
+  // nothing of a button or the wheel: the game's while the player turns the camera under a holder (D540).
+  Decision raw_input(std::uint8_t device, bool moves_only = false) noexcept;
 
   // The window lost the keyboard focus: the holder ends (focus_lost), and every key and button seen held is forgotten,
   // since no release will come for it. Answers the holder it ended.

@@ -54,8 +54,8 @@ constexpr std::uint32_t kSheetLookMs = 50;
 struct Said {
   GraceUiConsumer consumer = 0;
   std::uint64_t panel = 0;
-  std::uint32_t kind = 0;  // GRACEUI_EVENT_LIST or _INPUT_ENDED
-  std::uint32_t what = 0;  // GRACEUI_LIST_*, or why it ended
+  std::uint32_t kind = 0;  // GRACEUI_EVENT_LIST, _LOOK or _INPUT_ENDED
+  std::uint32_t what = 0;  // GRACEUI_LIST_*, whether the turning began, or why it ended
   std::string id;
   std::uint32_t generation = 0;  // the holder it is of
 };
@@ -438,6 +438,11 @@ void take_mail(Own& o) {
         pad_button(o, held, mail.button, mail.pressed != 0);
         follow_pad(o, held);
         break;
+      case grace::input::MailKind::look:
+        if (held.told) {
+          say(held, GRACEUI_EVENT_LOOK, mail.pressed, {});
+        }
+        break;
       case grace::input::MailKind::ended: {
         clear_input(o);
         // Any before it have ended too, though a full mailbox may have lost their word: one holder at a time.
@@ -683,6 +688,8 @@ bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, Grac
   out.panel_id = next.kind == GRACEUI_EVENT_LIST ? next.panel : 0;  // a holder's own events name no panel
   if (next.kind == GRACEUI_EVENT_INPUT_ENDED) {
     out.why = next.what;
+  } else if (next.kind == GRACEUI_EVENT_LOOK) {
+    out.pressed = next.what;
   } else {
     out.list_event = next.what;
     out.frame_length = next.id.size();

@@ -317,8 +317,14 @@ void graceui_mock_set_pictures_off(GraceUiConsumer consumer, int off);
 /* The key of the picture `consumer`'s texture draws now, or an empty string. */
 const char* graceui_mock_shown_picture(GraceUiConsumer consumer);
 
+/* The player holds the right button down, or lets it go, over a holder that asked with GRACEUI_INPUT_LOOK (ABI 1.30,
+ * D540): its mod hears GRACEUI_EVENT_LOOK, and every tap is answered GRACEUI_TAP_PLAYER meanwhile. Ends with the holder.
+ * Answers 1, or 0 if no mod holds input, or its holder did not ask for it or has let the mouse go. */
+int graceui_mock_look(int on);
+
 /* ---- Taps for the game's own list (ABI 1.29, D530). tap_list checks its request as GraceUI does and answers
- * GRACEUI_TAP_NOT_ALLOWED until the test allows the mod; then one tap is under way at a time, until the test ends it. The
+ * GRACEUI_TAP_NOT_ALLOWED until the test allows the mod (and for GRACEUI_TAP_TALK, ABI 1.30, unless the mod named the cap
+ * "tap-talk"); then one tap is under way at a time, until the test ends it. The
  * mock has no game: which line is lit is the test's own to say. The call's record holds the key and the action. */
 
 /* The player's switch for `consumer` (GraceUI's Installed mods page): off by default, and again when the mod connects. */
@@ -328,7 +334,7 @@ void graceui_mock_allow_taps(GraceUiConsumer consumer, int on);
 void graceui_mock_player_holds_a_key(int held);
 /* The tap under way, its key and its action (GRACEUI_TAP_*), and whose it is: its ticket, 0 for none. */
 uint64_t graceui_mock_tap(uint32_t* action, uint32_t* key, GraceUiConsumer* consumer);
-/* Ends the tap `ticket` with GRACEUI_TAP_END_*, told by its mod's next poll; a choice ends the holding back with it.
+/* Ends the tap `ticket` with GRACEUI_TAP_END_*, told by its mod's next poll; a choice or a talk ends the holding back with it.
  * Answers 1 if it was under way. */
 int graceui_mock_end_tap(uint64_t ticket, uint32_t how);
 /* Whose player is held back now (hold_back_player), 0 for none; and its 150 ms over. */

@@ -75,8 +75,9 @@ class MouseLedger {
   MouseLedger(const MouseLedger&) = delete;
   MouseLedger& operator=(const MouseLedger&) = delete;
 
-  // While a holder takes the mouse: no movement, wheel or button. After it ends or drops the mouse, a button held then
-  // stays hidden until it is released; movement reaches the game at once.
+  // While a holder takes the mouse: no movement, wheel or button; or the movement alone, while the player turns the camera
+  // under it (Capture::looking, D540). After it ends or drops the mouse, a button held then stays hidden until it is
+  // released; movement reaches the game at once.
   void filter(MouseState& state, const Capture& capture, std::int64_t now_ms) noexcept;
 
   std::uint8_t latest() const noexcept { return latest_.load(std::memory_order_acquire); }  // buttons, one bit each

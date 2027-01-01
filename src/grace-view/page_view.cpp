@@ -3,6 +3,7 @@
 #include "grace/view/page_view.h"
 
 #include "cursor.h"
+#include "size_picture.h"
 #include "grace/icons.h"
 #include "grace/view/fold.h"
 #include "grace/view/member.h"
@@ -13385,10 +13386,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const std::string fallback = own ? std::string() : format(key, st.default_);
               help = fallback.empty() ? st.help : st.help + " Default: " + fallback + ".";
             }
+            // A picture of the size the number gives stands under its slider, and the row's words beside it (D543).
+            const bool pictured = st.preview && !shortcut && !beside && st.availability != "later";
+            const float picture_w = pictured ? std::round(kSizePictureW * s) : 0.0f;
+            const float picture_h = pictured ? std::round(kSizePictureH * s) + std::round(10 * s) : 0.0f;
+            const float said_w = row_w - (pictured ? picture_w + std::round(24 * s) : 0.0f);
             const std::size_t help_lines =
-                focused_row ? std::max<std::size_t>(1, wrapped_lines(help, TypeRole::ui_sm, row_w)) : 0;
+                focused_row ? std::max<std::size_t>(1, wrapped_lines(help, TypeRole::ui_sm, said_w)) : 0;
             const std::size_t refusal_lines =
-                refusal != refusals_.end() ? wrapped_lines(refusal->second, TypeRole::ui_sm, row_w) : 0;
+                refusal != refusals_.end() ? wrapped_lines(refusal->second, TypeRole::ui_sm, said_w) : 0;
             // A choice's or a tri-state's segments, placed first: a second row of them makes the row taller (D380).
             std::vector<std::pair<std::string, bool>> segments;
             const Json& v = value(key);
@@ -13457,7 +13463,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const std::size_t none_lines = none_w > 0 && none_under ? wrapped_lines(none, TypeRole::ui_sm, row_w) : 0;
             const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
             const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
-            const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(none_lines + help_lines + refusal_lines) +
+            const float extra = std::max(picture_h, line_height(TypeRole::ui_sm, s) *
+                                                        static_cast<float>(none_lines + help_lines + refusal_lines)) +
                                 std::max(0.0f, segments_h - std::round(30 * s));
             const Rect row{row_x, y, row_w, row_h + std::round(extra)};
             if (hovered(row)) {
@@ -13497,11 +13504,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                      Colour::ink_faint);
             }
             if (focused_row) {
-              draw_wrapped(help, TypeRole::ui_sm, row.x, line_y, row.w, Colour::ink_mute);
+              draw_wrapped(help, TypeRole::ui_sm, row.x, line_y, said_w, Colour::ink_mute);
               line_y += line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines);
             }
             if (refusal != refusals_.end()) {
-              draw_wrapped(refusal->second, TypeRole::ui_sm, row.x, line_y, row.w, Colour::rot);
+              draw_wrapped(refusal->second, TypeRole::ui_sm, row.x, line_y, said_w, Colour::rot);
+            }
+            if (pictured) {
+              const double whole = st.default_.is_number() ? st.default_.get<double>() : 1.0;
+              const double now = v.is_number() ? v.get<double>() : whole;
+              size_picture(c, *st.preview, Rect{row.right() - picture_w, y + row_h - std::round(2 * s), picture_w,
+                                                picture_h - std::round(10 * s)},
+                           whole > 0 ? static_cast<float>(now / whole) : 1.0f, s, alpha);
             }
             // The control, right-aligned in its fixed column.
             const Rect col{row.right() - own_w, y, own_w, row_h};
