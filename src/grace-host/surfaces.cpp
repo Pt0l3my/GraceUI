@@ -623,13 +623,20 @@ GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel, con
   at.radius = place->beside_radius;
   at.faces = vec(place->faces);
   grace::abi::ConsumerInfo info;
-  if (session::consumers().info_of(owner, info) && info.abi_minor >= 30) {
+  const std::uint32_t minor = session::consumers().info_of(owner, info) ? info.abi_minor : 0;
+  if (minor >= 30) {
     at.object_size = place->object_size;  // the word was reserved before ABI 1.30 (D539): an older mod's says nothing
+  }
+  static_assert(GRACEUI_FRONT_MAX == grace::draw::kFrontMost);
+  for (std::uint32_t i = 0; minor >= 32 && i < place->front_count && i < GRACEUI_FRONT_MAX; ++i) {  // ABI 1.32 (D551)
+    at.front.at[i] = grace::draw::Capsule{vec(place->front[i].a), vec(place->front[i].b), place->front[i].radius};
+    at.front.count = i + 1;
   }
   if (place->flags != 0 || !grace::draw::valid_place(at)) {
     return place_refused(consumer, owner, "a place with a flag GraceUI does not know, a number that is not finite, "
                                           "directions that are not of length 1 or not at right angles, a field of "
-                                          "view or a height that nobody has, or a size outside 0.25 to 4 (logged once "
+                                          "view or a height that nobody has, a size outside 0.25 to 4, or something "
+                                          "before it that is no rod of 0.01 to 2 (logged once "
                                           "for this mod)");
   }
   standing::place(index, panel, at, place->frame);

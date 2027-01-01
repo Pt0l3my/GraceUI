@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// What the game's own calls tell of its depth pictures (D552, G59 (d)): a trial that only listens. The host hands on
+// three things it hears: a view made of a depth picture, a picture changed from one use to another (a resource
+// barrier), and the order in which the recorded lists are handed to the queue. From them this file says, for each
+// picture, how large it is and in which format, how it is used in a frame, and in which state the frame leaves it: what
+// a later copy of it, asked about separately, would have to go by.
+//
+// Nothing here reads or changes the game's memory, its pictures or its lists: a picture and a list are names, numbers
+// the host gives (0 for none), compared and never written to a log. Pure: no Win32, no lock (the host holds one round
+// every call but `has`), no allocation.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace grace::draw {
+
+// A depth picture as the game made it: Direct3D's own numbers.
+struct DepthLike {
+  std::uint64_t width = 0;
+  std::uint32_t height = 0;
+  std::uint32_t format = 0;   // DXGI_FORMAT
+  std::uint32_t samples = 1;
+  std::uint32_t flags = 0;    // D3D12_RESOURCE_FLAGS
+  std::uint32_t layers = 1;
+  std::uint32_t mips = 1;
+  bool operator==(const DepthLike&) const = default;
+};
+
+// Direct3D's states, as far as they concern a depth picture (D3D12_RESOURCE_STATES).
+inline constexpr std::uint32_t kDepthWrite = 0x10;
+inline constexpr std::uint32_t kDepthRead = 0x20;
+inline constexpr std::uint32_t kStateUnknown = 0xFFFFFFFFu;
+// The whole picture, as a barrier names it; 0 is its depth, 1 its stencil where it has one mip and one layer.
+inline constexpr std::uint32_t kWholePicture = 0xFFFFFFFFu;
+
+// One change of a picture's use, as a barrier says it.
+struct DepthChange {
+  std::uint32_t before = 0;
+  std::uint32_t after = 0;
+  std::uint32_t part = kWholePicture;
+  bool begins = false;  // the first half of a split barrier: the change is made by its second
+  bool operator==(const DepthChange&) const = default;
+};
+
+struct DepthPicture {
+  DepthLike like;
+  std::uint32_t views = 0;            // made of it since it was first heard of; 0: heard of by its changes alone
+  std::uint32_t read_only_views = 0;
+  std::uint32_t view_format = 0;      // the last view's own, 0 for the picture's
+  std::uint32_t state = kStateUnknown;  // as the lists handed in so far leave it
+  std::uint64_t changes = 0;            // in all
+  std::uint64_t frames = 0;             // with a change of it
+  std::uint64_t broken = 0;             // changes that did not begin where the last one ended
+  std::uint64_t shared = 0;             // aliasing barriers that name it: another picture lives in its memory
+  struct Kind {
+    DepthChange change;
+    std::uint64_t count = 0;
+  };
+  std::array<Kind, 8> kinds{};          // its changes by kind, the first seen first; what finds no room is in `more`
+  std::uint64_t more = 0;
+  struct End {
+    std::uint32_t state = kStateUnknown;
+    std::uint64_t frames = 0;
+  };
+  std::array<End, 4> ends{};            // the state each frame left it in, and how many frames did
+  bool touched = false;                 // in the frame being handed in
+};
+
+// One change as it was handed to the queue, for one frame told in order.
+struct DepthStep {
+  std::uint8_t picture = 0;
+  std::uint8_t list = 0;  // which list of the frame it stood in, counted from 0
+  DepthChange change;
+};
+
+// All of it but the lists still being recorded: copied under the host's lock, and told from the copy.
+struct DepthTold {
+  static constexpr int kPictures = 48;
+  static constexpr int kSteps = 32;
+  std::array<DepthPicture, kPictures> pictures{};
+  int count = 0;
+  std::uint64_t not_kept = 0;      // pictures there was no room for
+  std::uint64_t frames = 0;
+  std::uint64_t aliasing = 0;      // aliasing barriers that name no picture at all: any memory may have changed hands
+  std::uint64_t lost = 0;          // changes recorded and never handed in, or with no room to wait in
+  std::array<DepthStep, kSteps> steps{};  // the last whole frame that changed any picture
+  int step_count = 0;
+  std::uint32_t steps_left_out = 0;
+  std::uint32_t lists = 0;         // that frame's lists with a change in them
+};
+
+// A picture or a list, by the number the host knows it by; 0 is none.
+using DepthName = std::uint64_t;
+
+class DepthWatch {
+ public:
+  static constexpr int kWaiting = 256;
+
+  // Any thread, without the lock: whether `picture` is one of them. Wrong only for the moment another thread adds it.
+  bool has(DepthName picture) const noexcept;
+
+  // A view of `picture` made, in `view_format`, which may be for reading alone. A picture of the same name and
+  // another make is a new one in the old one's place.
+  void viewed(DepthName picture, const DepthLike& like, std::uint32_t view_format, bool read_only) noexcept;
+  // `list` records a change of `picture`; `like` is asked for only where it is not known yet (has() was false), and
+  // may be null where it is.
+  void changed(DepthName list, DepthName picture, const DepthLike* like, const DepthChange& change) noexcept;
+  // An aliasing barrier, either side of which may be 0 (any picture).
+  void aliased(DepthName before, DepthName after) noexcept;
+  // The lists handed to a queue, in order: what they recorded is now done.
+  void submitted(std::span<const DepthName> lists) noexcept;
+  bool waiting() const noexcept { return waiting_count_ != 0; }
+  // The game shows a frame.
+  void presented() noexcept;
+
+  const DepthTold& told() const noexcept { return told_; }
+
+ private:
+  struct Waiting {
+    DepthName list = 0;
+    std::uint8_t picture = 0;
+    DepthChange change;
+    std::uint64_t frame = 0;
+  };
+  int find(DepthName picture) const noexcept;
+  int keep(DepthName picture, const DepthLike& like) noexcept;
+  void done(const Waiting& change, std::uint8_t list) noexcept;
+
+  std::array<std::atomic<DepthName>, DepthTold::kPictures> names_{};
+  std::array<std::atomic<std::uint64_t>, 8> sieve_{};  // a bit for each name: what is none of them is told at once
+  DepthTold told_{};
+  std::array<Waiting, kWaiting> waiting_{};
+  int waiting_count_ = 0;
+  std::array<DepthStep, DepthTold::kSteps> steps_{};
+  int step_count_ = 0;
+  std::uint32_t steps_left_out_ = 0;
+  std::uint32_t lists_ = 0;
+};
+
+// ---- In words, for the log: never an address. Each writes a line of at most `size` bytes, ended, and answers its
+// length.
+std::size_t depth_state_words(std::uint32_t state, char* out, std::size_t size) noexcept;
+// "1: 1280x720, R32G8X24 typeless, one sample, a shader may read it; 2 views, 1 for reading alone"
+std::size_t depth_picture_words(const DepthTold& told, int picture, char* out, std::size_t size) noexcept;
+// "1: changed in 600 of 600 frames, 1200 times: 600 write > pixel read, 600 pixel read > write; a frame leaves it in
+// write (600)"
+std::size_t depth_use_words(const DepthTold& told, int picture, char* out, std::size_t size) noexcept;
+// "one frame in order, 2 lists: [0] 1 write > pixel read, [1] 1 pixel read > write"
+std::size_t depth_order_words(const DepthTold& told, char* out, std::size_t size) noexcept;
+
+}  // namespace grace::draw

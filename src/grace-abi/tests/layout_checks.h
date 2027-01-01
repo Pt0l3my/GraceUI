@@ -336,7 +336,7 @@ GU_AT(GraceUiTapAnswer, size, 0);
 GU_AT(GraceUiTapAnswer, answer, 4);
 GU_AT(GraceUiTapAnswer, ticket, 8);
 
-GU_SIZE(GraceUiPlace, 120); /* ABI 1.27 (D519) */
+GU_SIZE(GraceUiPlace, 136); /* 120 in ABI 1.27 (D519); the front in 1.32 (D551) */
 GU_AT(GraceUiPlace, size, 0);
 GU_AT(GraceUiPlace, flags, 4);
 GU_AT(GraceUiPlace, frame, 8);
@@ -352,6 +352,14 @@ GU_AT(GraceUiPlace, beside_height, 96);
 GU_AT(GraceUiPlace, beside_radius, 100);
 GU_AT(GraceUiPlace, faces, 104);
 GU_AT(GraceUiPlace, object_size, 116); /* ABI 1.30 (D539), in a word that was reserved */
+GU_AT(GraceUiPlace, front, 120);       /* ABI 1.32 (D551) */
+GU_AT(GraceUiPlace, front_count, 128);
+GU_AT(GraceUiPlace, front_size, 132);
+
+GU_SIZE(GraceUiCapsule, 28); /* ABI 1.32 (D551) */
+GU_AT(GraceUiCapsule, a, 0);
+GU_AT(GraceUiCapsule, b, 12);
+GU_AT(GraceUiCapsule, radius, 24);
 
 GU_SIZE(GraceUiPictureSheet, 32);
 GU_AT(GraceUiPictureSheet, size, 0);
@@ -466,8 +474,9 @@ GU_AT(GraceUiPresentHook, user, 24);
  * 39th (D464); 1.25 a face's soft edges, a flag and an id with its cap and no new slot (D491); 1.26 a glyph
  * table's pairs, with their cap and no new slot (D493); 1.27 set_panel_place and set_panel_list, the 40th and 41st, a
  * list's event and a hotkey's release (G54); 1.28 set_list_pictures, the 42nd (G55); 1.29 tap_list and
- * hold_back_player, the 43rd and 44th, and a tap's end in GraceUiEvent (G56); 1.31 set_pointer_list, the 45th (D549). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 31u, "ABI 1.31");
+ * hold_back_player, the 43rd and 44th, and a tap's end in GraceUiEvent (G56); 1.31 set_pointer_list, the 45th (D549); 1.32
+ * what stands before a screen, in GraceUiPlace, with its cap and no new slot (D551). */
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 32u, "ABI 1.32");
 GU_ASSERT(GRACEUI_TAP_TALK == 4u && GRACEUI_INPUT_LOOK == 4u && GRACEUI_EVENT_LOOK == 19u, "the 1.30 values");
 GU_ASSERT(GRACEUI_TAP_UP == 1u && GRACEUI_TAP_DOWN == 2u && GRACEUI_TAP_CHOOSE == 3u && GRACEUI_TAP_TAKEN == 0u &&
               GRACEUI_TAP_NOT_ALLOWED == 1u && GRACEUI_TAP_INPUT_HELD == 2u && GRACEUI_TAP_PLAYER == 3u &&

@@ -79,6 +79,8 @@ PUBLISHED_HOOKS = {
     "IDXGIFactory::CreateSwapChain",
     "IDXGIFactory2::CreateSwapChainForHwnd",
     "IDXGISwapChain3::SetColorSpace1",
+    "ID3D12Device::CreateDepthStencilView",
+    "ID3D12GraphicsCommandList::ResourceBarrier",
 }
 
 EXCLUDED_PROJECTS = re.compile(r"\bme3\b|fromsoftware-rs|fromsoftware_rs", re.IGNORECASE)

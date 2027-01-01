@@ -39,6 +39,9 @@ bool has_queue() noexcept;
 // The device the bound swap chain's buffers name, borrowed (no reference), or null: to know its queue by, never to make
 // anything with, which is the device the present queue names (D460).
 ID3D12Device* device() noexcept;
+// The device everything of GraceUI's is made with, its present queue's (D460), borrowed, or null before a frame has one.
+// The presenting thread, within its frame.
+ID3D12Device* own_device() noexcept;
 
 // The bound swap chain's present queue, found as D116 says. Takes over `queue`'s reference.
 void set_queue(ID3D12CommandQueue* queue, QueueMethod method) noexcept;

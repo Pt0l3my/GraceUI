@@ -207,6 +207,18 @@ home = "graceui.menu"
 effect = "now"
 availability = "live"
 
+# The depth trial (G59, D552): GraceUI only listens, and writes what it heard to its log.
+[[setting]]
+key = "ui.trial.depth"
+type = "bool"
+default = false
+label = "Listen to the depth picture"
+help = "In game, GraceUI writes to its log how the game keeps what is near and what is far, for ten minutes. It changes nothing."
+synonyms = ["trial", "test", "depth", "listen"]
+home = "graceui.compatibility"
+effect = "now"
+availability = "live"
+
 [[setting]]
 key = "hotkeys.menu"
 type = "key_name"
@@ -401,6 +413,12 @@ help.steps = ["Look for a check that is not passed.", "Read what it names: a fil
 id = "checks"
 title = "Checks"
 blocks = [{ kind = "component", component = "check_list", topic = "graceui.compatibility" }]
+
+[[page.sections]]
+id = "trials"
+title = "For a test"
+description = "Switches a mod's author may ask you to turn on for a test. Leave them off otherwise."
+blocks = [{ kind = "settings", keys = ["ui.trial.depth"] }]
 
 [[page]]
 id = "graceui.log"

@@ -57,6 +57,16 @@ int grace_host_targets_of(void* device, void* chain, grace_host_fn targets[GRACE
  * IDXGISwapChain3 (D468). On the thread that made it, inside the factory's detour. */
 grace_host_fn grace_host_set_color_space1_of(void* chain);
 
+/* The depth trial's two functions, which only listen (D552). */
+enum {
+  GRACE_HOST_HOOK_CREATE_DEPTH_STENCIL_VIEW = 0,
+  GRACE_HOST_HOOK_RESOURCE_BARRIER = 1,
+  GRACE_HOST_DEPTH_HOOKS = 2
+};
+/* Theirs from `device`, an ID3D12Device, and from a command list of GraceUI's own, made with it, never recorded into and
+ * released here. Answers 1, or 0 if the list could not be made. GraceUI's own thread only. */
+int grace_host_read_depth_targets(void* device, grace_host_fn targets[GRACE_HOST_DEPTH_HOOKS]);
+
 /* DirectInput's GetDeviceState as the keyboard and the mouse have it (D69): `create` is DirectInput8Create, found by
  * name in the dinput8.dll already loaded; a short-lived IDirectInput8W makes a keyboard and a mouse device, and their
  * vtables give the functions. The second is null when both devices share one function (as Wine's do). Answers 1 if the

@@ -287,6 +287,30 @@ grace_host_fn grace_host_set_color_space1_of(void* chain) {
   return function;
 }
 
+int grace_host_read_depth_targets(void* device, grace_host_fn targets[GRACE_HOST_DEPTH_HOOKS]) {
+  ID3D12Device* made_with = (ID3D12Device*)device; /* SAFETY: the caller's, with a reference of its own */
+  ID3D12CommandAllocator* allocator = NULL;
+  ID3D12GraphicsCommandList* list = NULL;
+  int found = 0;
+
+  if (made_with == NULL ||
+      FAILED(ID3D12Device_CreateCommandAllocator(made_with, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator,
+                                                 (void**)&allocator))) {
+    return 0;
+  }
+  if (SUCCEEDED(ID3D12Device_CreateCommandList(made_with, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, NULL,
+                                               &IID_ID3D12GraphicsCommandList, (void**)&list))) {
+    /* SAFETY: as in grace_host_read_hook_targets: functions of the implementation's, stored and never called. */
+    targets[GRACE_HOST_HOOK_CREATE_DEPTH_STENCIL_VIEW] = (grace_host_fn)made_with->lpVtbl->CreateDepthStencilView;
+    targets[GRACE_HOST_HOOK_RESOURCE_BARRIER] = (grace_host_fn)list->lpVtbl->ResourceBarrier;
+    ID3D12GraphicsCommandList_Close(list);
+    ID3D12GraphicsCommandList_Release(list);
+    found = 1;
+  }
+  ID3D12CommandAllocator_Release(allocator);
+  return found;
+}
+
 typedef HRESULT(WINAPI* direct_input8_create_fn)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
 
 int grace_host_read_dinput_targets(grace_host_fn create, grace_host_fn targets[GRACE_HOST_DINPUT_TARGETS]) {

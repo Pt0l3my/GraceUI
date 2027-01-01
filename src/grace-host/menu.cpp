@@ -44,6 +44,7 @@
 #include "grace/view/map_image.h"
 #include "grace/view/page_view.h"
 #include "hooks.h"
+#include "hooks_depth.h"
 #include "input.h"
 #include "log.h"
 #include "session.h"
@@ -832,6 +833,7 @@ void follow_settings(State& m) {
     g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
     g_virtual_mouse.store(store.held("ui.pad.virtual_mouse") == true, std::memory_order_relaxed);
     follow_screen(store);
+    hooks_depth::want(store.held("ui.trial.depth") == true);  // D552
     m.backdrop = backdrop_of(store);
     m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
                                                           : grace::desktop::Layout::full;  // G46

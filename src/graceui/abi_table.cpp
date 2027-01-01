@@ -12,6 +12,8 @@
 // never read here: grace-host's draw.cpp calls the one with the other, under its rule (5).
 #include "abi_table.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -499,7 +501,7 @@ constexpr std::uint32_t kPlace127 = 120;     // GraceUiPlace as ABI 1.27 first g
 constexpr std::uint32_t kSpaceDesc02 = 64;   // GraceUiSpaceDesc as GraceUI 0.2 first gave it
 constexpr std::uint32_t kCaret11 = 32;       // GraceUiCaret as ABI 1.1 first gave it
 constexpr std::uint64_t kPagesMax = 1u << 20;  // a space's page data or settings description: 1 MiB (EST)
-static_assert(sizeof(GraceUiEvent) == kEvent127 && sizeof(GraceUiPlace) == kPlace127 && kEvent123 < kEvent127 &&
+static_assert(sizeof(GraceUiEvent) == kEvent127 && offsetof(GraceUiPlace, front) == kPlace127 && kEvent123 < kEvent127 &&
               kEvent118 < kEvent123 && kEvent117 < kEvent118 && kEvent116 < kEvent117 && kEvent19 < kEvent116 && sizeof(GraceUiSpaceDesc) == kSpaceDesc02 &&
               sizeof(GraceUiCaret) == kCaret11);
 
@@ -1171,6 +1173,22 @@ GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel_id, 
     GraceUiPlace in{};
     if (place != nullptr && !read_in(place, kPlace127, in)) {
       return refused_argument(consumer, "set_panel_place", "a place below its first size");
+    }
+    // What stands before it is the mod's own memory, lent for this call: copied here, each rod by the size the mod says.
+    std::array<GraceUiCapsule, GRACEUI_FRONT_MAX> front{};
+    if (in.front_count != 0 && place->size >= offsetof(GraceUiPlace, front_size) + sizeof in.front_size) {
+      if (in.front == nullptr || in.front_count > GRACEUI_FRONT_MAX || in.front_size < sizeof(GraceUiCapsule)) {
+        return refused_argument(consumer, "set_panel_place", "what stands before it is null, too many, or too small");
+      }
+      for (std::uint32_t i = 0; i < in.front_count; ++i) {
+        // SAFETY: the mod's array of front_count times front_size bytes, as the header asks for.
+        std::memcpy(&front[i], reinterpret_cast<const unsigned char*>(in.front) + std::size_t{i} * in.front_size,
+                    sizeof(GraceUiCapsule));
+      }
+      in.front = front.data();
+    } else {
+      in.front = nullptr;
+      in.front_count = 0;
     }
     return grace::host::abi1::set_panel_place(consumer, panel_id, place != nullptr ? &in : nullptr);
   } catch (...) {

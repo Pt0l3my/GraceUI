@@ -94,6 +94,7 @@ typedef struct MockPanel {
   uint32_t placed;
   uint64_t newest_frame;
   GraceUiPlace place;
+  GraceUiCapsule front[GRACEUI_FRONT_MAX]; /* what stands before it (ABI 1.32, D551), which place.front points at */
   char* list;
 } MockPanel;
 
@@ -239,7 +240,7 @@ static const struct {
     {GRACEUI_CAP_HOTKEY_RELEASE, 27}, {GRACEUI_CAP_LIST_PICTURES, 28},
     {GRACEUI_CAP_LIST_TAPS, 29},      {GRACEUI_CAP_WORLD_OBJECT, 30},   {GRACEUI_CAP_INPUT_LOOK, 30},
     {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},       {GRACEUI_CAP_LIST_APART, 31},
-    {GRACEUI_CAP_FACE_SIZES, 31},     {GRACEUI_CAP_POINTER_LIST, 31},
+    {GRACEUI_CAP_FACE_SIZES, 31},     {GRACEUI_CAP_POINTER_LIST, 31},   {GRACEUI_CAP_WORLD_FRONT, 32},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -254,7 +255,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
     GRACEUI_VERSION_PACK(0, 2, 194), GRACEUI_VERSION_PACK(0, 2, 195), GRACEUI_VERSION_PACK(0, 2, 198),
-    GRACEUI_VERSION_PACK(0, 2, 201), GRACEUI_VERSION_PACK(0, 2, 203),
+    GRACEUI_VERSION_PACK(0, 2, 201), GRACEUI_VERSION_PACK(0, 2, 203), GRACEUI_VERSION_PACK(0, 2, 204),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -1139,13 +1140,43 @@ static int object_size_valid(const MockMod* mod, const GraceUiPlace* p) {
   return g.minor < 30 || mod->abi_minor < 30 || p->object_size == 0 || (p->object_size >= 0.25f && p->object_size <= 4);
 }
 
+/* What stands before it (ABI 1.32, D551): read from a place of its size, by a GraceUI and a mod that know it. */
+static uint32_t front_of(const MockMod* mod, const GraceUiPlace* p) {
+  return g.minor >= 32 && mod->abi_minor >= 32 && p->size >= sizeof *p ? p->front_count : 0;
+}
+
+static int front_valid(const GraceUiPlace* p, uint32_t count, GraceUiCapsule* out) {
+  uint32_t i;
+  if (count > GRACEUI_FRONT_MAX || (count != 0 && (p->front == NULL || p->front_size < sizeof *out))) {
+    return 0;
+  }
+  for (i = 0; i < count; ++i) {
+    memcpy(&out[i], (const unsigned char*)p->front + (size_t)i * p->front_size, sizeof *out);
+    if (!sane3(out[i].a) || !sane3(out[i].b) || !(out[i].radius >= 0.01f && out[i].radius <= 2)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static GraceUiStatus mock_set_panel_place(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPlace* place) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_SET_PANEL_PLACE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     MockPanel* panel = panel_of(consumer, panel_id);
-    if (panel == NULL || panel->window || (place != NULL && (!fits(place->size, sizeof *place) || !place_valid(place) ||
-                                                                 !object_size_valid(mod, place)))) {
+    GraceUiPlace in;
+    GraceUiCapsule front[GRACEUI_FRONT_MAX];
+    uint32_t count = 0;
+    const int whole = place == NULL || fits(place->size, offsetof(GraceUiPlace, front)); /* 1.27's size, or more */
+    memset(&in, 0, sizeof in);
+    memset(front, 0, sizeof front);
+    if (place != NULL && whole) {
+      memcpy(&in, place, place->size < sizeof in ? place->size : sizeof in);
+      count = front_of(mod, &in);
+      place = &in;
+    }
+    if (panel == NULL || panel->window || !whole || (place != NULL && (!place_valid(place) || !object_size_valid(mod, place) ||
+                                                                       !front_valid(place, count, front)))) {
       status = GRACEUI_REFUSED;
     } else if (place == NULL) {
       panel->placed = 0;
@@ -1155,6 +1186,10 @@ static GraceUiStatus mock_set_panel_place(GraceUiConsumer consumer, uint64_t pan
       panel->newest_frame = place->frame != 0 ? place->frame : panel->newest_frame;
       panel->place = *place;
       panel->place.size = (uint32_t)sizeof *place;
+      memcpy(panel->front, front, sizeof front);
+      panel->place.front = count != 0 ? panel->front : NULL;
+      panel->place.front_count = count;
+      panel->place.front_size = count != 0 ? (uint32_t)sizeof front[0] : 0;
     }
   }
   return record(GRACEUI_MOCK_SET_PANEL_PLACE, status, consumer, panel_id, place != NULL, NULL, 0);

@@ -60,6 +60,7 @@
 #include "grace/abi/registry.h"
 #include "grace/draw/pointer.h"
 #include "grace/draw/tessellate.h"
+#include "grace/draw/front.h"
 #include "grace/draw/world.h"
 #include "grace/tokens.h"
 #include "grace/view/display.h"
@@ -250,6 +251,16 @@ struct Renderer {
   UINT frame_height;
   D3D12_CPU_DESCRIPTOR_HANDLE frame_rtv;
   D3D12_GPU_DESCRIPTOR_HANDLE frame_srv;
+
+  // What stands before a screen in the world left free of it (D551): a pipeline of GraceUI's own, whose shader is told of
+  // the figure in an upload buffer, a place for each panel in each slot, mapped for good. Without one, the screen is
+  // drawn whole.
+  ID3DBlob* front_vs;
+  ID3DBlob* front_ps;
+  ID3D12RootSignature* front_root;
+  ID3D12PipelineState* front_pso;
+  ID3D12Resource* front_room;
+  unsigned char* front_mapped;
 };
 
 constinit Renderer g{};
@@ -297,6 +308,9 @@ const char* game_word(grace::view::GameSpace game) noexcept {
 // Warm-up's own: one ImDrawList for each panel slot, which lends itself a panel's newest list each frame, and the
 // frame's draw data, which orders every list by layer. Made once, never freed.
 constinit ImDrawList* g_panel_lists[grace::abi::kMaxPanels] = {};
+// What stands before each panel's screen in this frame (D551), and the slot whose list is being recorded.
+constinit grace::draw::FrontSeen g_fronts[grace::abi::kMaxPanels];
+constinit UINT g_recording_slot = 0;
 constinit ImDrawList* g_chrome_lists[desk::kAreaChrome + 1] = {};  // the desktop's frames (G46), lent as a panel's
 constinit ImDrawList* g_menu_list = nullptr;  // the menu's (D167), lent its list as a panel's is
 constinit ImDrawData* g_frame = nullptr;
@@ -414,6 +428,169 @@ void srv_alloc(ImGui_ImplDX12_InitInfo*, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, D3D12
 
 void srv_free(ImGui_ImplDX12_InitInfo*, D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE) {}
 
+bool compile_shader(const char* hlsl, std::size_t length, const char* entry, const char* target, ID3DBlob** out) noexcept {
+  ID3DBlob* errors = nullptr;
+  const HRESULT result = D3DCompile(hlsl, length, nullptr, nullptr, nullptr, entry, target, 0, 0, out, &errors);
+  release(errors);
+  return SUCCEEDED(result) && *out != nullptr;
+}
+
+bool make_root(const D3D12_ROOT_SIGNATURE_DESC& desc, ID3D12RootSignature** out) noexcept {
+  using Serialize = HRESULT(WINAPI*)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**,
+                                     ID3DBlob**);
+  const HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll");  // the game's: loaded, never loaded by GraceUI (D170)
+  const FARPROC found = d3d12 != nullptr ? GetProcAddress(d3d12, "D3D12SerializeRootSignature") : nullptr;
+  if (found == nullptr) {
+    return false;
+  }
+  Serialize serialize = nullptr;
+  std::memcpy(&serialize, &found, sizeof serialize);
+  ID3DBlob* blob = nullptr;
+  ID3DBlob* errors = nullptr;
+  const HRESULT serialized = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
+  release(errors);
+  if (FAILED(serialized) || blob == nullptr) {
+    release(blob);
+    return false;
+  }
+  const HRESULT made = g.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(out));
+  release(blob);
+  return SUCCEEDED(made);
+}
+
+// ---- What stands before a screen in the world (D551; grace/draw/front.h). The screen's list is drawn by a pipeline of
+// GraceUI's own between two callbacks of Dear ImGui's: as the backend draws it, by the same vertices, texture and
+// blending, and each pixel less solid by what of the figure covers it. Nothing of it is done for a panel with no figure
+// before it. Its shaders are compiled at warm-up, its pipeline is made with the backend's own.
+
+constexpr UINT64 kFrontBytes = (sizeof(grace::draw::FrontSeen) + 255) / 256 * 256;  // a constant buffer's own steps
+
+bool make_front_root() noexcept {
+  D3D12_DESCRIPTOR_RANGE range{};
+  range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+  range.NumDescriptors = 1;
+  D3D12_ROOT_PARAMETER parameters[3]{};
+  parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;  // b0: the backend's own first two
+  parameters[0].Constants.Num32BitValues = 16;
+  parameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+  parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;  // t0: it sets each command's texture
+  parameters[1].DescriptorTable.NumDescriptorRanges = 1;
+  parameters[1].DescriptorTable.pDescriptorRanges = &range;
+  parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+  parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;  // b1: the figure
+  parameters[2].Descriptor.ShaderRegister = 1;
+  parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+  D3D12_STATIC_SAMPLER_DESC sampler{};
+  sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+  sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+  sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+  sampler.MaxLOD = D3D12_FLOAT32_MAX;
+  sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+  D3D12_ROOT_SIGNATURE_DESC desc{};
+  desc.NumParameters = 3;
+  desc.pParameters = parameters;
+  desc.NumStaticSamplers = 1;
+  desc.pStaticSamplers = &sampler;
+  desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
+               D3D12_ROOT_SIGNATURE_FLAG_DENY_HULL_SHADER_ROOT_ACCESS |
+               D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
+               D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
+  return make_root(desc, &g.front_root);
+}
+
+bool make_front_pso() noexcept {
+  const D3D12_INPUT_ELEMENT_DESC layout[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(ImDrawVert, pos), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(ImDrawVert, uv), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, offsetof(ImDrawVert, col), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+  };
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+  desc.pRootSignature = g.front_root;
+  desc.VS = {g.front_vs->GetBufferPointer(), g.front_vs->GetBufferSize()};
+  desc.PS = {g.front_ps->GetBufferPointer(), g.front_ps->GetBufferSize()};
+  desc.InputLayout = {layout, 3};
+  // As the backend blends.
+  D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
+  blend.BlendEnable = TRUE;
+  blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+  blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+  blend.BlendOp = D3D12_BLEND_OP_ADD;
+  blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+  blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+  blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+  blend.LogicOp = D3D12_LOGIC_OP_NOOP;
+  blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+  desc.SampleMask = UINT_MAX;
+  desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+  desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+  desc.RasterizerState.DepthClipEnable = TRUE;
+  desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  desc.NumRenderTargets = 1;
+  desc.RTVFormats[0] = g.backend_format;
+  desc.SampleDesc.Count = 1;
+  return SUCCEEDED(g.device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&g.front_pso)));
+}
+
+bool make_front_room() noexcept {
+  D3D12_HEAP_PROPERTIES heap{};
+  heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+  D3D12_RESOURCE_DESC desc{};
+  desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  desc.Width = kFrontBytes * kSlots * grace::abi::kMaxPanels;
+  desc.Height = 1;
+  desc.DepthOrArraySize = 1;
+  desc.MipLevels = 1;
+  desc.SampleDesc.Count = 1;
+  desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+  void* mapped = nullptr;
+  const D3D12_RANGE none{0, 0};
+  if (FAILED(g.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                               nullptr, IID_PPV_ARGS(&g.front_room))) ||
+      FAILED(g.front_room->Map(0, &none, &mapped))) {
+    return false;
+  }
+  g.front_mapped = static_cast<unsigned char*>(mapped);
+  return true;
+}
+
+void release_front() noexcept {
+  release(g.front_pso);
+  release(g.front_root);
+  g.front_mapped = nullptr;
+  release(g.front_room);
+}
+
+// With the backend's own pipeline states, for the format they are made for; nothing of an older one is on the GPU then.
+void make_front() noexcept {
+  release(g.front_pso);
+  if ((g.front_vs == nullptr && !compile_shader(grace::draw::kFrontHlsl, grace::draw::kFrontHlslLength, "vs_main", "vs_5_0",
+                                                &g.front_vs)) ||
+      (g.front_ps == nullptr && !compile_shader(grace::draw::kFrontHlsl, grace::draw::kFrontHlslLength, "ps_main", "ps_5_0",
+                                                &g.front_ps)) ||
+      (g.front_root == nullptr && !make_front_root()) || (g.front_room == nullptr && !make_front_room()) ||
+      !make_front_pso()) {
+    release_front();
+    log_line("what stands before a screen in the world can't be left free of it: its drawing could not be made");
+  }
+}
+
+// Between the lists of the frame, as the backend records them: a screen with something before it from here on.
+void front_begins(const ImDrawList*, const ImDrawCmd* command) {
+  // SAFETY: a panel's number as lend() put it there, never an address.
+  const auto panel = reinterpret_cast<std::uintptr_t>(command->UserCallbackData);
+  ID3D12GraphicsCommandList* const list = g.slots[g_recording_slot].list;
+  const UINT64 at = kFrontBytes * (UINT64{g_recording_slot} * grace::abi::kMaxPanels + panel);
+  // SAFETY: the room made_front_room mapped, this slot's own part of it, which the GPU is done with (its fence).
+  std::memcpy(g.front_mapped + at, &g_fronts[panel], sizeof g_fronts[panel]);
+  const float w = static_cast<float>(g.width);
+  const float h = static_cast<float>(g.height);
+  const float projection[16] = {2 / w, 0, 0, 0, 0, -2 / h, 0, 0, 0, 0, 0.5f, 0, -1, 1, 0.5f, 1};  // the backend's
+  list->SetGraphicsRootSignature(g.front_root);
+  list->SetPipelineState(g.front_pso);
+  list->SetGraphicsRoot32BitConstants(0, 16, projection, 0);
+  list->SetGraphicsRootConstantBufferView(2, g.front_room->GetGPUVirtualAddress() + at);
+}
+
 bool init_dx12_backend() {
   ImGui_ImplDX12_InitInfo info;
   info.Device = g.device;
@@ -437,6 +614,7 @@ bool init_dx12_backend() {
   if (!ImGui_ImplDX12_CreateDeviceObjects()) {
     return false;
   }
+  make_front();
   g.draws = 0;
   return true;
 }
@@ -566,26 +744,13 @@ grace::view::HdrChoice frame_hdr() noexcept {
 
 // The composite's two shaders, from grace/view/hdr.h's HLSL, by the D3DCompile bound at run time (D170). At warm-up.
 bool compile_composite() noexcept {
-  const auto compile = [](const char* entry, const char* target, ID3DBlob** out) {
-    ID3DBlob* errors = nullptr;
-    const HRESULT result = D3DCompile(grace::view::kCompositeHlsl, grace::view::kCompositeHlslLength, nullptr, nullptr,
-                                      nullptr, entry, target, 0, 0, out, &errors);
-    release(errors);
-    return SUCCEEDED(result) && *out != nullptr;
-  };
-  return compile("vs_main", "vs_5_0", &g.composite_vs) && compile("ps_main", "ps_5_0", &g.composite_ps);
+  return compile_shader(grace::view::kCompositeHlsl, grace::view::kCompositeHlslLength, "vs_main", "vs_5_0",
+                        &g.composite_vs) &&
+         compile_shader(grace::view::kCompositeHlsl, grace::view::kCompositeHlslLength, "ps_main", "ps_5_0",
+                        &g.composite_ps);
 }
 
 bool make_composite_root() noexcept {
-  using Serialize = HRESULT(WINAPI*)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**,
-                                     ID3DBlob**);
-  const HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll");  // the game's: loaded, never loaded by GraceUI (D170)
-  const FARPROC found = d3d12 != nullptr ? GetProcAddress(d3d12, "D3D12SerializeRootSignature") : nullptr;
-  if (found == nullptr) {
-    return false;
-  }
-  Serialize serialize = nullptr;
-  std::memcpy(&serialize, &found, sizeof serialize);
   D3D12_DESCRIPTOR_RANGE range{};
   range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
   range.NumDescriptors = 1;
@@ -605,18 +770,7 @@ bool make_composite_root() noexcept {
   desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_DENY_HULL_SHADER_ROOT_ACCESS |
                D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
                D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
-  ID3DBlob* blob = nullptr;
-  ID3DBlob* errors = nullptr;
-  const HRESULT serialized = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
-  release(errors);
-  if (FAILED(serialized) || blob == nullptr) {
-    release(blob);
-    return false;
-  }
-  const HRESULT made = g.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
-                                                     IID_PPV_ARGS(&g.composite_root));
-  release(blob);
-  return SUCCEEDED(made);
+  return make_root(desc, &g.composite_root);
 }
 
 bool make_composite_pso() noexcept {
@@ -1832,8 +1986,17 @@ int layer_index(std::uint32_t layer) noexcept {
 
 // Lends `data`'s arrays to `list` for this frame, its commands' clips moved by (x0, y0) and kept within `bounds`
 // (x0, y0, x1, y1): false if nothing of it is to be drawn.
-bool lend(ImDrawList* list, grace::abi::DrawListData& data, float x0, float y0, const ImVec4& bounds) noexcept {
+// `front`: the panel whose screen leaves free what stands before it (g_fronts, D551), or -1.
+bool lend(ImDrawList* list, grace::abi::DrawListData& data, float x0, float y0, const ImVec4& bounds,
+          int front = -1) noexcept {
   list->CmdBuffer.resize(0);  // within the room reserved at warm-up: no allocation
+  if (front >= 0) {
+    ImDrawCmd begins;
+    begins.UserCallback = &front_begins;
+    // SAFETY: a panel's number, read back as one by front_begins and never followed.
+    begins.UserCallbackData = reinterpret_cast<void*>(static_cast<std::uintptr_t>(front));
+    list->CmdBuffer.push_back(begins);
+  }
   for (const GraceUiDrawCommand& command : data.commands) {
     const ImTextureID texture = texture_of(command.texture);
     if (command.index_count == 0 || texture == ImTextureID{0}) {
@@ -1851,8 +2014,13 @@ bool lend(ImDrawList* list, grace::abi::DrawListData& data, float x0, float y0, 
     cmd.ElemCount = command.index_count;
     list->CmdBuffer.push_back(cmd);
   }
-  if (list->CmdBuffer.Size == 0) {
+  if (list->CmdBuffer.Size <= (front >= 0 ? 1 : 0)) {
     return false;
+  }
+  if (front >= 0) {
+    ImDrawCmd ends;
+    ends.UserCallback = ImGui::GetPlatformIO().DrawCallback_ResetRenderState;  // the backend's own again
+    list->CmdBuffer.push_back(ends);
   }
   // SAFETY: rule (4) above: the list's arrays, lent for this frame's RenderDrawData only.
   list->VtxBuffer.Data = reinterpret_cast<ImDrawVert*>(data.vertices.data());
@@ -2110,8 +2278,13 @@ ImDrawList* standing_list(std::uint32_t i, const grace::abi::PanelView& view, fl
     return nullptr;
   }
   grace::abi::DrawListData* data = standing::on_screen(i, *flat, screen, display_width, display_height);
+  int front = -1;
+  if (g.front_pso != nullptr && screen.seen.front.count != 0) {
+    g_fronts[i] = grace::draw::front_seen(screen);
+    front = g_fronts[i].count != 0 ? static_cast<int>(i) : -1;
+  }
   if (data == nullptr ||
-      !lend(g_panel_lists[i], *data, 0.0f, 0.0f, ImVec4(0.0f, 0.0f, display_width, display_height))) {
+      !lend(g_panel_lists[i], *data, 0.0f, 0.0f, ImVec4(0.0f, 0.0f, display_width, display_height), front)) {
     return nullptr;
   }
   const grace::draw::WorldPlace& seen = screen.seen;
@@ -2268,7 +2441,7 @@ void prime_frame() {
   ImGui::Render();
   for (ImDrawList*& list : g_panel_lists) {
     list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
-    list->CmdBuffer.reserve(static_cast<int>(grace::abi::kDrawCommandsMax));
+    list->CmdBuffer.reserve(static_cast<int>(grace::abi::kDrawCommandsMax) + 2);  // and the two callbacks of D551
   }
   g_menu_list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
   g_menu_list->CmdBuffer.reserve(static_cast<int>(grace::abi::kDrawCommandsMax));
@@ -2409,6 +2582,7 @@ void record_and_submit(Slot& slot, const BackBuffer& buffer, ImDrawData* data) {
     return;
   }
   ID3D12DescriptorHeap* const heaps[] = {g.srv_heap};
+  g_recording_slot = static_cast<UINT>(&slot - g.slots);
   if (g.hdr.path == grace::view::HdrPath::direct) {
     transition(slot.list, buffer.resource, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
     slot.list->OMSetRenderTargets(1, &buffer.rtv, FALSE, nullptr);
@@ -2583,6 +2757,9 @@ void release_device_objects() {
   }
   release_maps();
   release_hdr_frame();
+  release_front();
+  release(g.front_vs);
+  release(g.front_ps);
   release(g.composite_root);
   release(g.composite_vs);
   release(g.composite_ps);
@@ -2702,6 +2879,7 @@ void unbind() noexcept {
 bool has_queue() noexcept { return g.queue != nullptr; }
 
 ID3D12Device* device() noexcept { return g.chain_device; }
+ID3D12Device* own_device() noexcept { return g.device; }
 
 void set_queue(ID3D12CommandQueue* queue, QueueMethod method) noexcept {
   if (queue == g.queue) {

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "grace/abi/drawlist.h"
@@ -20,6 +21,18 @@ struct Vec3 {
   float x = 0;
   float y = 0;
   float z = 0;
+};
+
+// A rod with round ends, in the game's metres: a part of a figure that stands before the screen (D551).
+struct Capsule {
+  Vec3 a;
+  Vec3 b;
+  float radius = 0;
+};
+inline constexpr std::size_t kFrontMost = 16;  // GRACEUI_FRONT_MAX
+struct Front {
+  std::array<Capsule, kFrontMost> at{};
+  std::uint32_t count = 0;  // what lies past it is all 0
 };
 
 // What the mod says for one frame, in the game's own units, metres in all but name, with either handedness.
@@ -36,6 +49,7 @@ struct WorldPlace {
   float radius = 0;  // half their width, for somebody large; 0: a person's
   Vec3 faces;        // what the screen faces: the player's character
   float object_size = 0;  // its size in the world, 1 being kWorldPixel; 0: it keeps its size on the display (D539)
+  Front front;            // the figure that is seen before the screen (D551)
 };
 
 // Whether `place` can be used: every number finite and of a sane size, its vectors of length 1 and, the camera's, at right
@@ -51,6 +65,7 @@ inline constexpr float kWorldHighest = 2.2f;      // ... but beside a giant no h
 inline constexpr float kWorldFull = 1.134f;       // seen whole up to 65 degrees off its face...
 inline constexpr float kWorldGone = 1.396f;       // ... and not at all from 80
 inline constexpr float kWorldBetter = 0.21f;      // the other side has to be 12 degrees better...
+inline constexpr float kWorldTaken = 1.8f;        // ... a quarter of it behind the figure counting as 26 (D551)...
 inline constexpr float kWorldBetterFor = 1.0f;    // ... for a second before it changes sides
 inline constexpr float kWorldFade = 0.15f;        // seconds from nothing to all of it
 inline constexpr float kWorldSliver = 24.0f;      // pixels of it on the display, across and down, at least to be seen
