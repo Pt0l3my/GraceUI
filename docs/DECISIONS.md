@@ -1556,14 +1556,14 @@ for permission for anything."
 
 ## G58
 
-**May GraceUI give the taps of a purchase, on the game's own page of goods?** · *Open since 2027-01-01 · Nothing is built
-before EldenNet's package 78 has shown what the game's page tells*
+**May GraceUI give the taps of a purchase, on the game's own page of goods?** · *Open since 2027-01-01 · Nothing is
+built before EldenNet's package 78 has shown what the game's page tells*
 
 **Question.** The owner wishes to buy from the floating screen. Since prealpha.25 its button leads into the game's own
 page, where the player buys by hand. EldenNet's plan for the rest (its
-`docs/ops/spikes/2026-12-28-a-key-for-the-player.md`, §11; Engine Support's ESG50) is one press of "Buy" for one piece: the light goes to the good, the good is chosen, the
-number 1 is accepted, and the page is left. That needs three keys GraceUI doesn't give, left, right and the
-one that goes back, and taps on a page of goods, which G56 and G57 left out.
+`docs/ops/spikes/2026-12-28-a-key-for-the-player.md`, §11; Engine Support's ESG50) is one press of "Buy" for one piece:
+the light goes to the good, the good is chosen, the number 1 is accepted, and the page is left. That needs three keys
+GraceUI doesn't give, left, right and the one that goes back, and taps on a page of goods, which G56 and G57 left out.
 
 **Options.** (a) No: the button leads to the game's page, as now. (b) The three taps and the page of goods under the yes
 the player has given already, for answers and talks. (c) The three taps and the page of goods under a yes of their own,
@@ -1581,7 +1581,8 @@ and can't be undone in that save, so a yes to answers shouldn't stand for it.
 - **The player's own press first.** GraceUI sees the press of "Buy" itself, on the button of its own list. The marked
   taps are taken for 30 seconds after it and no longer, and two of them may choose: the good, and the box that says 1. A
   yes or no the game asks after that is the player's. (The way in, the good and the way out take some seconds as a rule,
-  and 28.5 at the worst by Engine Support's limits, its ESG51.) Without such a press none is taken, whatever the mod asks: not by a fault of the mod's, and not by what a model wrote.
+  and 28.5 at the worst by Engine Support's limits, its ESG51.) Without such a press none is taken, whatever the mod
+  asks: not by a fault of the mod's, and not by what a model wrote.
 - **Whatever ends one tap early ends them all**: a key of the player's, danger, a load, the game's window left. The next
   takes a new press of the button.
 - The rest is G56's: one tap at a time, never held, the player's own keys held back around one that chooses, a line in
