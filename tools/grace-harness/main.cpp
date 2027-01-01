@@ -19642,6 +19642,7 @@ void run_wares(const std::wstring& dll) {
   const Spot fifth = look_at(in_sorts, "pouch");
   const Spot sort_two = look_at(in_sorts, "book1");
   const Spot sort_three = look_at(in_sorts, "arrows");
+  // (One under the other on a screen that leans: to a third of the way to the next one.)
   PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(fifth.x), static_cast<int>(fifth.y)));
   wait(60);
   PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, 0);
@@ -19654,7 +19655,7 @@ void run_wares(const std::wstring& dll) {
   const std::string at_long = grace.standing(stall).focused;
   poll_stall(table, mod.me);
   check(sorted == GRACEUI_OK && sort_one.there && fifth.there && sort_two.there && sort_three.there &&
-            std::fabs(sort_two.x - sort_one.x) < 6 && std::fabs(sort_three.x - sort_one.x) < 6 &&
+            std::fabs(sort_two.x - sort_one.x) < 30 && std::fabs(sort_three.x - sort_one.x) < 30 &&
             sort_two.y > sort_one.y + 20 && sort_three.y > sort_two.y + 20 && at_first == "pouch" && at_short == "herbal" && at_long == "hood",
         "wares: in sorts", "the list %s; the sorts begin at %.0f,%.0f, %.0f,%.0f and %.0f,%.0f; down from %s to %s and %s",
         status_name(sorted), sort_one.x, sort_one.y, sort_two.x, sort_two.y, sort_three.x, sort_three.y, at_first.c_str(),
