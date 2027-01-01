@@ -659,7 +659,10 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   for (std::size_t at = 0; at < sizes; ++at) {
     for (std::size_t k = 0; k < standing; ++k) {
       const grace::tokens::Type& type = grace::tokens::kTypes[static_cast<std::size_t>(kStandingRoles[k])];
-      const std::vector<unsigned char>* data = g_menu_data[menu_file(type)];
+      // A number's letters there are Noto Sans, whose figures are all as wide as each other: its mono strikes its noughts
+      // through, and seen small a 0 then reads as an 8 (D544).
+      const MenuFile file = kStandingRoles[k] == grace::tokens::TypeRole::num ? noto_regular : menu_file(type);
+      const std::vector<unsigned char>* data = g_menu_data[file];
       if (data == nullptr) {
         continue;  // its role keeps the ordinary bake, which says what is missing
       }
@@ -674,7 +677,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
       standing_fonts[at][k] = fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data->data()),
                                                           static_cast<int>(data->size()), pixels, &config, kMenuRanges);
       if (const std::vector<unsigned char>* mono = g_menu_data[noto_mono];
-          standing_fonts[at][k] != nullptr && !has_arrows(menu_file(type)) && mono != nullptr) {
+          standing_fonts[at][k] != nullptr && !has_arrows(file) && mono != nullptr) {
         config.MergeMode = true;
         // SAFETY: as above.
         fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(mono->data()), static_cast<int>(mono->size()), pixels,

@@ -763,7 +763,7 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
     follow_ = false;
   }
   place_bar(c, bar, bar_w, width);
-  out.clips.push_back(area_);
+  out.clips.push_back(Rect{0, area_.y, width, area_.h});  // not at its sides, where the lit row's soft edge is (D544)
   c.clip = 1;
   float over_rows = area_.y - std::round(scroll_);
   for (const auto& [lines, ink] : {std::pair(&said, Colour::ink_body), std::pair(&none, Colour::ink_mute)}) {

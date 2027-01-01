@@ -369,7 +369,7 @@ void ListView::layout_grid(Cursor& c, float most) {
   // Lines are shown whole and scroll whole, so that nothing has to be cut at the goods' window; only on a display too low
   // for one line is there a cut.
   if (area_.h + 0.5f < pitch_y) {
-    c.out.clips.push_back(area_);
+    c.out.clips.push_back(Rect{0, area_.y, width, area_.h});  // not at its sides, as in a list of rows
     c.clip = static_cast<std::uint16_t>(c.out.clips.size() - 1);
   }
   float none_y = y + px(4);
