@@ -1606,7 +1606,8 @@ EldenNet's O286 with its note of that day; G56, G57; D530, D541, D542.
 *Decided 2027-01-01: (d), its first step*
 
 > "okay let's not write into the game, then what else can we do?" and, asked whether the listening trial may be built beside
-> the outline: "Allow the trial" (the owner, 2027-01-01)
+> the outline: "Allow the trial". And on the three ways that write nothing to the game, the outline, the screen that stands
+> aside, and the listening: "okay let's try those things" (the owner, 2027-01-01)
 
 So: (b) with (f) is built, and the trial of (c), which **only listens** to `CreateDepthStencilView` and `ResourceBarrier` and
 writes what it finds in GraceUI's log: no copy, no command of GraceUI's in the game's lists, nothing drawn by it. It is off
