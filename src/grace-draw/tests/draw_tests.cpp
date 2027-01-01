@@ -203,7 +203,7 @@ TEST_CASE("for a panel that stands askew a hairline has soft edges, so that it n
     line.rect = Rect{10, 20, 200, 1};
     line.colour = tokens::Colour::rule;
     abi::DrawListData out;
-    draw::tessellate(one(line), tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+    draw::tessellate(one(line), tokens::kGrace.colour, kAtlas, out, 0, 0, 1);
     REQUIRE(out.vertices.size() == 8);  // its body, here no wider than a line, and a fringe to nothing round it
     float solid_top = 1000;
     float clear_top = 1000;
@@ -219,6 +219,58 @@ TEST_CASE("for a panel that stands askew a hairline has soft edges, so that it n
     CHECK(solid_top == doctest::Approx(20.5f));
     CHECK(clear_top == doctest::Approx(19.5f));
     CHECK(clear_bottom == doctest::Approx(21.5f));
+  }
+}
+
+TEST_CASE("seen small, a line keeps its pixel of the display and every shape stays the right way out (D544)") {
+  const auto extent = [](const abi::DrawListData& out, bool solid) {
+    float top = 1000;
+    float bottom = 0;
+    for (const GraceUiDrawVert& v : out.vertices) {
+      if (((v.colour >> 24) != 0) == solid) {
+        top = std::min(top, v.y);
+        bottom = std::max(bottom, v.y);
+      }
+    }
+    return bottom - top;
+  };
+  for (const float askew : {1.0f, 1.41f, 2.0f, 2.86f}) {
+    // A hairline and a border's stroke: one of the display's pixels wide, with a soft edge of half one on either side.
+    Item line;
+    line.shape = Shape::line;
+    line.rect = Rect{10, 20, 200, 1};
+    line.colour = tokens::Colour::rule;
+    abi::DrawListData out;
+    draw::tessellate(one(line), tokens::kGrace.colour, kAtlas, out, 0, 0, askew);
+    CHECK(extent(out, true) == doctest::Approx(0).epsilon(0.01));
+    CHECK(extent(out, false) == doctest::Approx(2 * askew));
+    Item border;
+    border.shape = Shape::stroke;
+    border.rect = Rect{10, 20, 200, 60};
+    border.width = 1;
+    border.colour = tokens::Colour::rule;
+    draw::tessellate(one(border), tokens::kGrace.colour, kAtlas, out, 0, 0, askew);
+    REQUIRE(out.vertices.size() == 16);
+    CHECK(out.vertices[0].y == doctest::Approx(20 - askew / 2));       // clear, outside
+    CHECK(out.vertices[4].y == doctest::Approx(20 + askew / 2));       // solid
+    CHECK(out.vertices[12].y == doctest::Approx(20 + askew * 1.5f));   // clear again, inside
+    // A shape smaller than that edge: its solid middle never turns over, whatever it is.
+    for (const Shape shape : {Shape::fill, Shape::circle, Shape::triangle}) {
+      for (const float side : {2.0f, 3.0f, 5.0f, 12.0f}) {
+        Item small;
+        small.shape = shape;
+        small.rect = Rect{50, 50, side, side};
+        small.radius = shape == Shape::fill ? side / 2 : 0;
+        small.colour = tokens::Colour::rule;
+        draw::tessellate(one(small), tokens::kGrace.colour, kAtlas, out, 0, 0, askew);
+        for (std::size_t t = 0; t + 2 < out.indices.size(); t += 3) {
+          const auto& a = out.vertices[out.indices[t]];
+          const auto& b = out.vertices[out.indices[t + 1]];
+          const auto& c = out.vertices[out.indices[t + 2]];
+          CHECK((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) >= -0.02f);
+        }
+      }
+    }
   }
 }
 
@@ -954,7 +1006,7 @@ TEST_CASE("a grid of goods is cheap to draw: few commands, and no more corners t
   view::DisplayList shown;
   list.layout(575, 864, 1.25f, view::test::fonts(), shown);
   abi::DrawListData out;
-  draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+  draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, 1);
   MESSAGE("a grid of fifteen goods in sight: ", shown.items.size(), " items, ", out.vertices.size(), " vertices, ",
           out.indices.size(), " indices, ", out.commands.size(), " commands");
   CHECK(out.commands.size() == 3);  // under the pictures, the pictures, over them
@@ -980,7 +1032,7 @@ TEST_CASE("the fullest grid there can be has room to stand in the world (D519, D
     list.layout(std::round(list.design_width() * scale), std::round(1080 * list.most_high()), scale, view::test::fonts(),
                 shown);
     abi::DrawListData out;
-    draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, true);
+    draw::tessellate(shown, tokens::kGrace.colour, kAtlas, out, 0, 0, 1);
     CAPTURE(scale);
     CHECK(out.vertices.size() <= 2 * std::size_t{abi::kDrawVerticesMax});
     most = std::max(most, out.vertices.size());

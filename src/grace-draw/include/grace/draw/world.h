@@ -9,6 +9,7 @@
 // and allocates nothing once its lists have their room (invariant 10).
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "grace/abi/drawlist.h"
@@ -95,6 +96,16 @@ struct WorldScreen {
 // it holds input; one of a fixed size in the world is then slid up or down just so far that it is seen whole.
 WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
                   float seconds, WorldState& state, bool in_use = false) noexcept;
+
+// The sizes a list's letters are baked at for a screen in the world, of the menu's own (D544): the first is the large one,
+// drawn between the display's pixels (D523), for a screen seen near its own size; each other is for one seen about that
+// small, where the large letters would lose strokes between the display's pixels.
+inline constexpr std::array<float, 4> kLetters = {1.0f, 0.71f, 0.5f, 0.35f};
+// The display's pixels to one of the panel's, down its middle: 0 for a screen nobody sees.
+float drawn_at(const WorldScreen& screen) noexcept;
+// Which of them a screen drawn that large takes, having `now`: another only once it is clearly nearer to it, so that no
+// breath of the camera's changes them back and forth.
+int letters_for(float drawn_at, int now) noexcept;
 
 // One of the panel's points on the display: false if it lies behind the camera.
 bool to_display(const WorldScreen& screen, float x, float y, float& display_x, float& display_y) noexcept;

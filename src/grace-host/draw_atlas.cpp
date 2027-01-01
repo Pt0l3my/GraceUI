@@ -23,6 +23,7 @@
 #include "grace/abi/font_check.h"
 #include "grace/abi/glyph_pairs.h"
 #include "grace/abi/registry.h"
+#include "grace/draw/world.h"
 #include "grace/tokens.h"
 #include "grace/view/faces.h"
 #include "grace/view/map_sprites.h"
@@ -80,6 +81,9 @@ constexpr grace::tokens::TypeRole kStandingRoles[] = {grace::tokens::TypeRole::u
 static_assert(std::size(kStandingRoles) == kStandingGrid, "a grid's two serif roles come last (D524)");
 constexpr float kStandingTimes = 2.0f;
 constexpr float kStandingPixels = 48.0f;
+// And once more for each size of grace-draw's kLetters after the first (D544), for a screen seen that small: with two
+// samples across and down, so that a stroke thinner than one of the display's pixels is paler, never lost between two.
+constexpr std::size_t kStandingSizes = grace::draw::kLetters.size();
 
 struct Table {
   std::uint32_t face_id;
@@ -109,12 +113,12 @@ constinit grace::view::Face* g_menu_faces = nullptr;   // kTypeCount of them
 constinit grace::view::Fonts* g_plain_fonts = nullptr;
 constinit grace::view::Face* g_plain_faces = nullptr;  // kTypeCount of them, the serif and display roles' only
 constinit bool g_plain_baked = false;
-// The two tables of a list that stands in the world (D523): its roles from their larger bakes, every other role as the
-// menu's or Plain text's has it.
-constinit grace::view::Fonts* g_standing_fonts = nullptr;
-constinit grace::view::Fonts* g_standing_plain = nullptr;
-constinit grace::view::Face* g_standing_faces = nullptr;  // kStandingRoles of them
-constinit bool g_standing_baked = false;
+// The two tables of a list that stands in the world (D523), for each of its letters' sizes (D544): its roles from their
+// own bakes, every other role as the menu's or Plain text's has it.
+constinit grace::view::Fonts* g_standing_fonts = nullptr;  // kStandingSizes of them
+constinit grace::view::Fonts* g_standing_plain = nullptr;  // and of them
+constinit grace::view::Face* g_standing_faces = nullptr;   // kStandingRoles for each of them
+constinit std::size_t g_standing_baked = 0;                // how many sizes there are, the large one first
 constinit float g_white_u = 0.0f;
 constinit float g_white_v = 0.0f;
 constinit float g_menu_scale = 0.0f;
@@ -455,6 +459,38 @@ void make_menu_face(ImFontAtlas* fonts, ImFont* font, grace::view::Face& face) {
   }
 }
 
+// One of a standing list's smaller bakes, laid out just as its large one is (D544): the same room between its letters and
+// the same line under them, so that nothing in a list moves when the other is taken. Dear ImGui rounds a bake's line to
+// whole pixels, and a small bake's pairs are measured too coarsely to be told apart from the large one's.
+void make_small_face(ImFont* font, const grace::view::Face& large, grace::view::Face& face) {
+  ImFontBaked* baked = font != nullptr ? font->GetFontBaked(font->LegacySize) : nullptr;
+  if (baked == nullptr || large.glyphs.empty() || large.pixel_height <= 0) {
+    return;
+  }
+  const float times = baked->Size / large.pixel_height;
+  const float down = std::round(large.ascent) * times - std::round(baked->Ascent);
+  auto* glyphs = new std::vector<grace::view::Glyph>();
+  glyphs->reserve(large.glyphs.size());
+  for (const grace::view::Glyph& as : large.glyphs) {
+    const ImFontGlyph* const glyph = baked->FindGlyphNoFallback(static_cast<ImWchar>(as.code_point));
+    if (glyph != nullptr) {
+      glyphs->push_back(grace::view::Glyph{as.code_point, as.advance * times, glyph->X0, glyph->Y0 + down, glyph->X1,
+                                           glyph->Y1 + down, glyph->U0, glyph->V0, glyph->U1, glyph->V1});
+    }
+  }
+  face.pixel_height = baked->Size;
+  face.ascent = large.ascent * times;
+  face.descent = large.descent * times;
+  face.texture = grace::abi::kAtlasTexture;
+  face.glyphs = std::span<const grace::view::Glyph>(glyphs->data(), glyphs->size());
+  auto* pairs = new std::vector<grace::view::Pair>(large.pairs.begin(), large.pairs.end());
+  for (grace::view::Pair& pair : *pairs) {
+    pair.room *= times;
+  }
+  face.pairs = std::span<const grace::view::Pair>(pairs->data(), pairs->size());
+  face.pairs_at = *new std::vector<std::uint32_t>(grace::view::index_pairs(face.glyphs, face.pairs));
+}
+
 void load_menu_fonts(const std::vector<wchar_t>& folder_path, DWORD folder) {
   bool any = false;
   for (int i = 0; i < kMenuFiles; ++i) {
@@ -517,7 +553,7 @@ void test_set_limit(std::uint32_t side) noexcept { g_test_limit.store(side, std:
 #endif
 
 void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
-          std::uint32_t standing) {
+          std::uint32_t standing, bool standing_small) {
   grace::abi::Registry& registry = session::registry();  // sealed by the present thread before this runs (D80)
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
   g_table_count = 0;
@@ -612,12 +648,15 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
     }
   }
 
-  // The larger letters of a list in the world (D523), held to the same budget.
-  ImFont* standing_fonts[std::size(kStandingRoles)] = {};
-  g_standing_baked = false;
-  if (menu && standing != 0) {
+  // The larger letters of a list in the world (D523), and its smaller ones (D544), held to the same budget.
+  ImFont* standing_fonts[kStandingSizes][std::size(kStandingRoles)] = {};
+  g_standing_baked = 0;
+  const std::size_t sizes = !menu || standing == 0 ? 0 : standing_small ? kStandingSizes : 1;
+  if (sizes != 0) {
     fonts->TexMaxWidth = std::min(fonts->TexMaxWidth, kPlainAtlasMax);
     fonts->TexMaxHeight = std::min(fonts->TexMaxHeight, kPlainAtlasMax);
+  }
+  for (std::size_t at = 0; at < sizes; ++at) {
     for (std::size_t k = 0; k < standing; ++k) {
       const grace::tokens::Type& type = grace::tokens::kTypes[static_cast<std::size_t>(kStandingRoles[k])];
       const std::vector<unsigned char>* data = g_menu_data[menu_file(type)];
@@ -625,14 +664,17 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
         continue;  // its role keeps the ordinary bake, which says what is missing
       }
       const float size = type.size * menu_scale;
-      const float pixels = std::clamp(std::min(size * kStandingTimes, std::max(size, kStandingPixels)), 6.0f, 128.0f);
+      const float pixels =
+          at == 0 ? std::clamp(std::min(size * kStandingTimes, std::max(size, kStandingPixels)), 6.0f, 128.0f)
+                  : std::clamp(size * grace::draw::kLetters[at], 4.0f, 128.0f);
       ImFontConfig config = face_config();
-      config.OversampleH = 1;
+      config.OversampleH = at == 0 ? 1 : 2;
+      config.OversampleV = at == 0 ? 1 : 2;
       // SAFETY: as above.
-      standing_fonts[k] = fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data->data()),
-                                                      static_cast<int>(data->size()), pixels, &config, kMenuRanges);
+      standing_fonts[at][k] = fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data->data()),
+                                                          static_cast<int>(data->size()), pixels, &config, kMenuRanges);
       if (const std::vector<unsigned char>* mono = g_menu_data[noto_mono];
-          standing_fonts[k] != nullptr && !has_arrows(menu_file(type)) && mono != nullptr) {
+          standing_fonts[at][k] != nullptr && !has_arrows(menu_file(type)) && mono != nullptr) {
         config.MergeMode = true;
         // SAFETY: as above.
         fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(mono->data()), static_cast<int>(mono->size()), pixels,
@@ -781,44 +823,52 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
                              : "the menu's Plain text faces could not all be baked: its serif roles take the nearest "
                                "Noto Sans, scaled");
     }
-    if (standing != 0) {
-      if (g_standing_faces == nullptr) {
-        g_standing_faces = new grace::view::Face[std::size(kStandingRoles)]();
-        g_standing_fonts = new grace::view::Fonts();
-        g_standing_plain = new grace::view::Fonts();
-      }
-      *g_standing_fonts = *g_menu_fonts;
-      *g_standing_plain = *g_plain_fonts;
+    if (sizes != 0 && g_standing_faces == nullptr) {
+      g_standing_faces = new grace::view::Face[kStandingSizes * std::size(kStandingRoles)]();
+      g_standing_fonts = new grace::view::Fonts[kStandingSizes]();
+      g_standing_plain = new grace::view::Fonts[kStandingSizes]();
+    }
+    bool all = true;
+    for (std::size_t at = 0; at < sizes; ++at) {
+      grace::view::Fonts& own_look = g_standing_fonts[at];
+      grace::view::Fonts& plain_look = g_standing_plain[at];
+      own_look = *g_menu_fonts;
+      plain_look = *g_plain_fonts;
       const auto take = [](grace::view::Fonts& table, grace::tokens::TypeRole role, const grace::view::Face& face) {
         table.by_role[static_cast<std::size_t>(role)] = &face;
       };
-      bool all = true;
       for (std::size_t k = 0; k < standing; ++k) {
-        grace::view::Face& face = g_standing_faces[k];
+        grace::view::Face& face = g_standing_faces[at * std::size(kStandingRoles) + k];
         face = grace::view::Face{};
-        make_menu_face(fonts, standing_fonts[k], face);
+        if (at == 0) {
+          make_menu_face(fonts, standing_fonts[at][k], face);
+        } else {
+          make_small_face(standing_fonts[at][k], g_standing_faces[k], face);
+        }
         if (face.glyphs.empty()) {
           all = false;
           continue;
         }
         const grace::tokens::TypeRole role = kStandingRoles[k];
-        take(*g_standing_fonts, role, face);
+        take(own_look, role, face);
         if (!serif_role(grace::tokens::kTypes[static_cast<std::size_t>(role)])) {
-          take(*g_standing_plain, role, face);
+          take(plain_look, role, face);
         }
         if (role == grace::tokens::TypeRole::ui) {
-          take(*g_standing_fonts, grace::tokens::TypeRole::ui_sm, face);  // the same file, a little smaller
-          take(*g_standing_plain, grace::tokens::TypeRole::ui_sm, face);
-          take(*g_standing_plain, grace::tokens::TypeRole::prose, face);
+          take(own_look, grace::tokens::TypeRole::ui_sm, face);  // the same file, a little smaller
+          take(plain_look, grace::tokens::TypeRole::ui_sm, face);
+          take(plain_look, grace::tokens::TypeRole::prose, face);
         }
         if (role == grace::tokens::TypeRole::tab) {
-          take(*g_standing_plain, grace::tokens::TypeRole::display_md, face);  // Plain text's titles are Noto Sans SemiBold
-          take(*g_standing_plain, grace::tokens::TypeRole::title, face);
+          take(plain_look, grace::tokens::TypeRole::display_md, face);  // Plain text's titles are Noto Sans SemiBold
+          take(plain_look, grace::tokens::TypeRole::title, face);
         }
       }
-      g_standing_baked = true;
-      log_line(all ? "the letters of lists in the world were baked too, larger (D523)"
-                   : "the letters of lists in the world were baked larger where their files are there (D523)");
+    }
+    g_standing_baked = sizes;
+    if (sizes != 0) {
+      log_line("the letters of lists in the world were baked too, larger (D523)%s%s",
+               sizes > 1 ? " and in three smaller sizes (D544)" : "", all ? "" : ", where their files are there");
     }
     g_menu_scale = whole ? menu_scale : 0.0f;
     if (!whole) {
@@ -896,12 +946,12 @@ bool own_folder(std::wstring& out) noexcept {
   }
 }
 
-const grace::view::Fonts* menu_fonts(bool plain, bool standing) noexcept {
+const grace::view::Fonts* menu_fonts(bool plain, int standing) noexcept {
   if (g_generation.load(std::memory_order_acquire) == 0 || g_menu_scale <= 0.0f) {
     return nullptr;
   }
-  if (standing && g_standing_baked) {
-    return plain ? g_standing_plain : g_standing_fonts;
+  if (const auto at = static_cast<std::size_t>(standing); standing >= 0 && at < g_standing_baked) {
+    return plain ? &g_standing_plain[at] : &g_standing_fonts[at];
   }
   return plain && g_plain_fonts != nullptr ? g_plain_fonts : g_menu_fonts;
 }

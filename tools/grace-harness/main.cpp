@@ -4541,9 +4541,10 @@ void run_atlas_full(const std::wstring& dll) {
   const GraceUiStatus edge_glyphs = table->glyph_table(mod.me, GRACEUI_FACE_EDGES_OF(small_face), &edge_table);
   const bool edges_logged = grace.logged("has no room for the soft edges of face");
   // The larger letters of lists in the world go before any mod's face does (D523).
-  const bool letters_first = grace.logged("the larger letters for lists in the world were left out") &&
+  const bool letters_first = grace.logged("the smaller letters for lists in the world were left out") &&  // (D544)
+                             grace.logged("the larger letters for lists in the world were left out") &&
                              !grace.logged("the letters of lists in the world were baked");
-  check(letters_first, "atlas fallback: a list's larger letters", "a mod uses lists in the world: their larger letters %s",
+  check(letters_first, "atlas fallback: a list's larger letters", "a mod uses lists in the world: their larger letters, and the smaller, %s",
         letters_first ? "left out first, and said so" : "NOT LEFT OUT FIRST");
   check(edge_glyphs == GRACEUI_REFUSED && edges_logged && small_glyphs == GRACEUI_OK, "atlas fallback: soft edges",
         "with no room for them the 18 px face's edges are %s (%s), its own glyphs %s", status_name(edge_glyphs),
@@ -18609,11 +18610,13 @@ void run_object(const std::wstring& dll) {
   // any distance; and a number that is none, or a mod built before, says nothing.
   wait(700);
   const float near_by = seen().high;
+  const GraceUiTestStanding letters_near = grace.standing(stall);
   save_shot(game.read_back(game.frame(kInputColour, PresentWith::present)), "object-near.bmp");
   const float distance = 4.0f * std::cos(8 * kDegree) + 3.0f;
   back = distance;
   wait(500);
   const float far_off = seen().high;
+  const GraceUiTestStanding letters_far = grace.standing(stall);
   save_shot(game.read_back(game.frame(kInputColour, PresentWith::present)), "object-far.bmp");
   size = 2.0f;
   wait(400);
@@ -18624,6 +18627,7 @@ void run_object(const std::wstring& dll) {
   back = 0.0f;
   wait(500);
   const float flat_near = seen().high;
+  const GraceUiTestStanding letters_flat = grace.standing(stall);
   GraceUiPlace bad = place_now();
   bad.object_size = 9.0f;
   const GraceUiStatus too_large = table->set_panel_place(mod.me, stall, &bad);
@@ -18638,6 +18642,15 @@ void run_object(const std::wstring& dll) {
         "%.0f high; twice as far %.0f; at 200 %% there %.0f; without a size %.0f near and %.0f far; 900 %% %s, the same "
         "word from a mod of 1.29 %s",
         near_by, far_off, doubled, flat_near, flat_far, status_name(too_large), status_name(from_older));
+  // Its letters are baked for about the size it is seen at, and laid out again only as that changes (D544).
+  wait(600);
+  const std::uint32_t laid_out = grace.standing(stall).layouts;
+  wait(600);
+  check(letters_near.letters == 1 && letters_far.letters == 3 && letters_flat.letters == 0 &&
+            letters_far.layouts > letters_near.layouts && grace.standing(stall).layouts == laid_out,
+        "object: its letters", "drawn at %.2f: size %u; at %.2f: size %u; at %.2f: size %u; laid out %u times, and %u "
+        "after it stood still", letters_near.drawn_at, letters_near.letters, letters_far.drawn_at, letters_far.letters,
+        letters_flat.drawn_at, letters_flat.letters, laid_out, grace.standing(stall).layouts - laid_out);
 
   // 2. In use it slides into the picture; only shown it stays where it stands.
   tilt = -19.0f;  // the camera looks down at the tinker's feet: the screen's top is past the display's
@@ -18794,8 +18807,10 @@ void run_object(const std::wstring& dll) {
   // 6. The same for a game that hears the mouse as raw input: each word of movement, none of a button or the wheel, and
   // none at all before and after.
   game.read_raw_mouse(true);
+  wait(100);  // its place has to be fresh for it to be granted (kPlaceStaleUs)
   request.panel = stall;
-  table->request_input(mod.me, &request, &answer);
+  const GraceUiStatus raw_asked = table->request_input(mod.me, &request, &answer);
+  const std::uint32_t raw_answer = answer.answer;
   wait(200);
   g_seen = Seen{};
   inject_mouse(10, 5, MOUSEEVENTF_MOVE);
@@ -18822,8 +18837,9 @@ void run_object(const std::wstring& dll) {
   table->release_input(mod.me);
   wait(60);
   check(held_back == 0 && raw_moves >= 2 && raw_buttons == 0 && raw_after == 0 && raw_turning.imgui_draws_cursor == 0,
-        "object: the same as raw input", "%d words while the panel has the mouse; turning %d of movement and %d of a button "
-        "or the wheel; afterwards %d", held_back, raw_moves, raw_buttons, raw_after);
+        "object: the same as raw input", "asked again: %s, answer %u; %d words while the panel has the mouse; turning %d of "
+        "movement and %d of a button or the wheel; afterwards %d", status_name(raw_asked), raw_answer, held_back, raw_moves,
+        raw_buttons, raw_after);
 }
 
 void run_answers(const std::wstring& dll) {

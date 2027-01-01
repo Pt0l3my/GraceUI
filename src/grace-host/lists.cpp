@@ -104,6 +104,7 @@ struct Shown {
   grace::view::DisplayList list;
   bool dirty = true;
   bool stands = false;  // it was drawn for a panel that stands in the world (soft edges, D519)
+  int letters = 0;      // and with letters and lines of this size (D544)
   float width = 0;
   float height = 0;
   std::uint32_t layouts = 0;
@@ -462,7 +463,7 @@ void take_mail(Own& o) {
 }
 
 void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
-  const grace::view::Fonts* fonts = atlas::menu_fonts(look.plain, shown.stands);
+  const grace::view::Fonts* fonts = atlas::menu_fonts(look.plain, shown.stands ? shown.letters : -1);
   if (fonts == nullptr) {
     return;  // the atlas is not baked yet: it is laid out once it is
   }
@@ -477,7 +478,8 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   const grace::abi::SpinGuard guard(buffers.writer_lock());
   grace::abi::DrawListData& out = buffers.back();
   grace::draw::tessellate(shown.list, look.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour, atlas,
-                          out, 0, 0, shown.stands);
+                          out, 0, 0,
+                          shown.stands ? 1.0f / grace::draw::kLetters[static_cast<std::size_t>(shown.letters)] : 0.0f);
   out.panel_generation = static_cast<std::uint32_t>(shown.panel >> 8);
   out.atlas_generation = atlas::generation();
   out.placed_x = 0.0f;
@@ -527,6 +529,10 @@ void serve_all() {
     }
     if (const bool stands = standing::stands(i, shown.panel); stands != shown.stands) {
       shown.stands = stands;
+      shown.dirty = true;
+    }
+    if (const int letters = standing::letters(i, shown.panel); shown.stands && letters != shown.letters) {
+      shown.letters = letters;
       shown.dirty = true;
     }
     if (const grace::view::ListPictures pictures = sheets::shown(shown.consumer); !(pictures == shown.view.pictures())) {

@@ -12,6 +12,7 @@ namespace {
 
 constexpr float kNearest = 0.05f;    // in front of the camera, at the least
 constexpr float kFarthest = 1.0e6f;  // a place's numbers at most
+constexpr float kBeyondMost = 2;     // a soft edge past the panel's own, in its pixels
 constexpr float kLines = 1080;       // the display that kWorldPixel is for: the panel's own pixels go by its lines
 
 Vec3 operator+(const Vec3& a, const Vec3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -309,6 +310,29 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   return screen;
 }
 
+float drawn_at(const WorldScreen& s) noexcept {
+  const Vec3 middle = s.corner + s.across * (s.width / 2) + s.down * (s.height / 2);
+  const float depth = dot(middle - s.seen.camera, s.seen.forward);
+  return s.visible && depth > kNearest ? length(s.down) * s.lens / depth : 0.0f;
+}
+
+int letters_for(float drawn_at, int now) noexcept {
+  constexpr float kUpTo = 1.09f;  // a bake serves a screen up to this much larger than it...
+  constexpr float kClearly = 1.04f;  // ... and is left this much later than it is taken
+  constexpr int kLast = static_cast<int>(kLetters.size()) - 1;
+  int at = std::clamp(now, 0, kLast);
+  if (!(drawn_at > 0)) {
+    return at;
+  }
+  while (at < kLast && drawn_at * kClearly < kLetters[static_cast<std::size_t>(at) + 1] * kUpTo) {
+    ++at;
+  }
+  while (at > 0 && drawn_at > kLetters[static_cast<std::size_t>(at)] * kUpTo * kClearly) {
+    --at;
+  }
+  return at;
+}
+
 bool to_display(const WorldScreen& s, float x, float y, float& display_x, float& display_y) noexcept {
   return Lens(s).place(x, y, display_x, display_y);
 }
@@ -348,6 +372,7 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
   };
   const Lens lens(screen);
   const bool fades = screen.alpha < 1.0f;
+  const float beyond = flat.beyond > 0 ? std::min(flat.beyond, kBeyondMost) : 0.0f;
   const auto place_one = [&](GraceUiDrawVert v) {
     if (!lens.place(v.x, v.y, v.x, v.y)) {
       return false;
@@ -368,10 +393,12 @@ bool place_list(const abi::DrawListData& flat, const WorldScreen& screen, float 
         out.vertices.capacity() - out.vertices.size() < command.vertex_count) {
       return give_up();
     }
-    const float clip_x0 = std::max(command.clip_x0, 0.0f);
-    const float clip_y0 = std::max(command.clip_y0, 0.0f);
-    const float clip_x1 = std::min(command.clip_x1, screen.width);  // a panel made smaller cuts its older list
-    const float clip_y1 = std::min(command.clip_y1, screen.height);
+    // A panel made smaller cuts its older list. At the panel's own edges there is room for the soft edge of what ends
+    // there, or its border would be cut in steps (D544).
+    const float clip_x0 = command.clip_x0 > 0 ? command.clip_x0 : -beyond;
+    const float clip_y0 = command.clip_y0 > 0 ? command.clip_y0 : -beyond;
+    const float clip_x1 = command.clip_x1 < screen.width ? command.clip_x1 : screen.width + beyond;
+    const float clip_y1 = command.clip_y1 < screen.height ? command.clip_y1 : screen.height + beyond;
     GraceUiDrawCommand placed = command;
     placed.clip_x0 = 0;
     placed.clip_y0 = 0;

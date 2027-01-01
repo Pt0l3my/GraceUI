@@ -1273,9 +1273,10 @@ bool bake_atlas() {
   if (scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) && session::anyone_uses(GRACEUI_CAP_LIST_PANELS)) {
     standing = session::anyone_uses(GRACEUI_CAP_LIST_PICTURES) ? atlas::kStandingGrid : atlas::kStandingRows;
   }
+  bool standing_small = standing != 0;  // and smaller, for a screen seen from further off (D544)
   for (;;) {
     try {
-      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing);
+      atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing, standing_small);
       break;
     } catch (const ImGuiAssertion& failed) {
       log_line("the shared atlas could not be baked with %u of the mods' faces%s (a Dear ImGui assertion at line %d: "
@@ -1287,8 +1288,13 @@ bool bake_atlas() {
       }
       abandon_context();
       make_context();
+      if (standing_small) {
+        standing_small = false;  // the first to go: a list in the world is then drawn in its large letters at any distance
+        log_line("the smaller letters for lists in the world were left out, the atlas being full (D544)");
+        continue;
+      }
       if (standing != 0) {
-        standing = 0;  // the first to go: a list in the world is then drawn in the menu's own letters
+        standing = 0;  // the next: a list in the world is then drawn in the menu's own letters
         log_line("the larger letters for lists in the world were left out, the atlas being full (D523)");
         continue;
       }

@@ -36,11 +36,12 @@ void load_own_fonts() noexcept;
 // scale, §3.13); 0 leaves them out, and the menu cannot open this session (the caller's last try, D167).
 // `content_scale` sizes the mods' GRACEUI_FACE_SCALED faces: each at its pixel height times it, within 6 to 128 px (D180).
 // `standing` bakes that many roles of a list that stands in the world once more, twice as large (D523): 0, a list of
-// rows' kStandingRows, or a grid's kStandingGrid (D524).
+// rows' kStandingRows, or a grid's kStandingGrid (D524). `standing_small`: and in the smaller sizes of a screen seen from
+// further off, grace-draw's kLetters (D544).
 inline constexpr std::uint32_t kStandingRows = 4;
 inline constexpr std::uint32_t kStandingGrid = 6;
 void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
-          std::uint32_t standing);
+          std::uint32_t standing, bool standing_small);
 
 // The atlas's generation: 0 before the bake, then 1 for the session (GraceUI 0.1 never rebuilds it).
 std::uint32_t generation() noexcept;
@@ -63,9 +64,10 @@ bool own_folder(std::wstring& out) noexcept;
 // atlas's white pixel, which solid shapes sample; and the scale they were baked at.
 // With `plain`, Plain text's table (D267): its serif and display roles in Noto Sans, from their own bakes when Plain
 // text was on at the bake (plain_baked), else from the nearest sans bake, scaled.
-// With `standing`, a list's roles from their larger bakes, for a list seen tilted and moving (D523); the ordinary ones
-// where there are none.
-const grace::view::Fonts* menu_fonts(bool plain = false, bool standing = false) noexcept;
+// With `standing` of 0 or more, a list's roles from their own bakes, for a list seen tilted and moving: the large ones at 0
+// (D523), and after it each smaller size of grace-draw's kLetters, for one seen from further off (D544); the ordinary ones
+// where that one was not baked.
+const grace::view::Fonts* menu_fonts(bool plain = false, int standing = -1) noexcept;
 bool plain_baked() noexcept;
 // Why the menu cannot open in this session (D484), known once the atlas is baked: its font files (all its roles fall back
 // on Noto Sans Regular, so that one is what it cannot do without), or no room for its faces in the atlas.

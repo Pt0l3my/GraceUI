@@ -871,6 +871,7 @@ GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel, const ListSh
   back.panel_generation = static_cast<std::uint32_t>(panel >> 8);
   back.placed_x = 0.0f;
   back.placed_y = 0.0f;
+  back.beyond = 0.0f;  // a list GraceUI drew there before had its own (D544)
   const grace::abi::Refusal refusal = grace::abi::check_draw_list(back, checks);
   if (refusal != grace::abi::Refusal::none) {
     log_list_refusal(consumer, owner, grace::abi::refusal_name(refusal));

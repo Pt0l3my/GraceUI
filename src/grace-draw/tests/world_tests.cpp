@@ -248,6 +248,31 @@ TEST_CASE("its list is cut at its clips before it tilts, and fades with it") {
   }
   CHECK(least == doctest::Approx(150));
   CHECK(most == doctest::Approx(250));
+  // A list of GraceUI's own may have a soft edge past the panel's (D544), and no more than that; a mod's may not.
+  for (const float beyond : {0.0f, 0.7f, 50.0f}) {
+    flat = quad(-9, -9, kW + 9, kH + 9, 0, 0, kW, kH);
+    flat.beyond = beyond;
+    REQUIRE(draw::place_list(flat, s, kWide, kHigh, out));
+    least = 1.0e9f;
+    most = -1.0e9f;
+    for (const std::uint16_t i : out.indices) {
+      float x = 0, y = 0;
+      REQUIRE(draw::from_display(s, out.vertices[i].x, out.vertices[i].y, x, y));
+      least = std::min(least, std::min(x, y));
+      most = std::max(most, x);
+    }
+    CHECK(least == doctest::Approx(-std::min(beyond, 2.0f)).epsilon(0.02));
+    CHECK(most == doctest::Approx(kW + std::min(beyond, 2.0f)).epsilon(0.0002));
+    flat.commands[0].clip_x0 = 150;  // a clip within the panel cuts where it says
+    REQUIRE(draw::place_list(flat, s, kWide, kHigh, out));
+    least = 1.0e9f;
+    for (const std::uint16_t i : out.indices) {
+      float x = 0, y = 0;
+      REQUIRE(draw::from_display(s, out.vertices[i].x, out.vertices[i].y, x, y));
+      least = std::min(least, x);
+    }
+    CHECK(least == doctest::Approx(150).epsilon(0.001));
+  }
   // Wholly outside: nothing.
   flat = quad(10, 10, 40, 40, 150, 120, 250, 400);
   REQUIRE(draw::place_list(flat, s, kWide, kHigh, out));
@@ -543,6 +568,48 @@ TEST_CASE("a screen of a fixed size in the world grows and shrinks on the displa
   }
   // As before without one: as large at any distance.
   CHECK(one(11, 0) == doctest::Approx(one(5.5f, 0)).epsilon(0.1));
+}
+
+TEST_CASE("its letters go by how large it is seen, and no breath of the camera's changes them back and forth (D544)") {
+  const auto at = [](float distance) {
+    WorldPlace p = orbiting(0, distance - 2);
+    p.fov_y = 48 * kRad;
+    p.object_size = 1;
+    return draw::drawn_at(settled(p));
+  };
+  CHECK(at(11) == doctest::Approx(at(5.5f) / 2).epsilon(0.08));
+  CHECK(at(5.5f) == doctest::Approx(0.75f).epsilon(0.12));  // as it was before, less a quarter
+  CHECK(draw::drawn_at(WorldScreen{}) == 0);                // nobody sees it
+  // Near its own size the large ones; further off each smaller one, for what is about as small; then the smallest.
+  CHECK(draw::letters_for(1.0f, 0) == 0);
+  CHECK(draw::letters_for(0.8f, 0) == 0);
+  CHECK(draw::letters_for(0.7f, 0) == 1);
+  CHECK(draw::letters_for(0.5f, 0) == 2);
+  CHECK(draw::letters_for(0.35f, 0) == 3);
+  CHECK(draw::letters_for(0.05f, 0) == 3);
+  CHECK(draw::letters_for(1.0f, 3) == 0);
+  CHECK(draw::letters_for(0, 2) == 2);  // not seen: as it is
+  CHECK(draw::letters_for(std::nanf(""), 2) == 2);
+  CHECK(draw::letters_for(1.0f, 99) == 0);
+  CHECK(draw::letters_for(0.05f, -1) == 3);
+  // Whatever it has, a bake is never drawn much larger than it is, nor at less than 0.6 of it; and a tremble of a
+  // hundredth either way never changes it twice.
+  for (float k = 0.25f; k < 1.5f; k += 0.003f) {
+    for (int now = 0; now < 4; ++now) {
+      const int took = draw::letters_for(k, now);
+      CHECK(draw::letters_for(k, took) == took);
+      if (took > 0) {
+        CHECK(k <= draw::kLetters[static_cast<std::size_t>(took)] * 1.14f);
+      }
+      if (took < 3) {
+        CHECK(k >= draw::kLetters[static_cast<std::size_t>(took) + 1]);
+      }
+      const int less = draw::letters_for(k * 0.99f, took);
+      CHECK((less == took || draw::letters_for(k * 1.01f, less) == less));
+      const int more = draw::letters_for(k * 1.01f, took);
+      CHECK((more == took || draw::letters_for(k * 0.99f, more) == more));
+    }
+  }
 }
 
 TEST_CASE("its size in the world is one of 0.25 to 4, or none") {

@@ -35,6 +35,12 @@ constinit grace::draw::Places<kMaxPanels> g_places;
 constinit std::atomic<bool> g_wanted[kMaxPanels] = {};
 constinit std::atomic<bool> g_any_wanted{false};
 constinit std::atomic<Room*> g_rooms[kMaxPanels] = {};
+// The size of letters each slot's list is to have (D544), from the present thread: with its panel, so that the slot's
+// next one starts from the first.
+constinit std::atomic<std::uint64_t> g_letters[kMaxPanels] = {};
+constexpr std::uint64_t letters_word(std::uint64_t panel, int at) noexcept {
+  return (panel << 4) | static_cast<std::uint64_t>(at);
+}
 
 // The present thread's own: what it keeps of each panel between frames, and the last places it read, between which it
 // is drawn (D522), the newest of them standing in for one it met half written.
@@ -43,6 +49,7 @@ struct Kept {
   grace::draw::WorldState state;
   grace::draw::Trail trail;
   std::int64_t stood_us = 0;  // the last frame it stood in
+  int letters = 0;            // one of kLetters
 };
 constinit Kept g_kept[kMaxPanels] = {};
 constinit bool g_too_large_said = false;
@@ -92,6 +99,11 @@ void lift(std::uint32_t index, std::uint64_t panel) noexcept {
 
 bool stands(std::uint32_t index, std::uint64_t panel) noexcept {
   return panel != 0 && g_places.standing(index) == panel;
+}
+
+int letters(std::uint32_t index, std::uint64_t panel) noexcept {
+  const std::uint64_t word = index < kMaxPanels ? g_letters[index].load(std::memory_order_acquire) : 0;
+  return word >> 4 == (panel << 4) >> 4 ? static_cast<int>(word & 0xF) : 0;
 }
 
 bool can_be_seen(std::uint32_t index, std::uint64_t panel, float width, float height, float display_width,
@@ -169,6 +181,14 @@ bool stand(std::uint32_t index, const grace::abi::PanelView& view, float display
   screen = grace::draw::stand(place, view.desc.width, view.desc.height, display_width, display_height, seconds, kept.state,
                               in_use);
   g_places.seen(index, view.id, screen, now);
+  // A list GraceUI draws there has its letters and lines at about the size they are seen at (D544): another is laid out on
+  // GraceUI's own thread, and the one there is stays until it is ready.
+  if (const int at = grace::draw::letters_for(grace::draw::drawn_at(screen), kept.letters);
+      g_letters[index].load(std::memory_order_relaxed) != letters_word(view.id, at)) {
+    kept.letters = at;
+    g_letters[index].store(letters_word(view.id, at), std::memory_order_release);
+    hooks::wake();
+  }
   return screen.visible;
 }
 
@@ -228,6 +248,8 @@ bool test_view(std::uint32_t index, std::uint64_t panel, TestView& out) noexcept
   out.visible = seen.screen.visible ? 1 : 0;
   out.alpha = seen.screen.alpha;
   out.angle = seen.screen.angle;
+  out.drawn_at = grace::draw::drawn_at(seen.screen);
+  out.letters = static_cast<std::uint32_t>(letters(index, panel));
   grace::abi::PanelView view;
   if (session::panels().view(index, view) && view.id == panel) {
     out.width = view.desc.width;

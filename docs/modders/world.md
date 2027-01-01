@@ -159,8 +159,9 @@ the player has to choose. Give each question's answers ids of their own, for the
   then the rows scroll. A grid is as wide as its columns, and up to 80 % of the display's height. `set_panel_bounds` still moves a list that lies on the display. `submit` and
   `set_on_present` are refused.
 - **Say that you use it.** A mod that names `world-panels` and `list-panels` among its `caps` when it connects has the
-  letters of its lists baked larger for them, and they stay crisp on a tilted screen. Without that the menu's own letters
-  serve, a little softer. A mod that draws a standing panel itself does the same with a face twice as large as it draws.
+  letters of its lists baked larger for them, and smaller too (D544), so that they stay crisp on a tilted screen and on
+  one seen from further off; its lines keep a pixel of the display. Without that the menu's own letters serve, a little
+  softer. A mod that draws a standing panel itself does the same with a face about twice as large as it is seen.
 - **Without the input** it is shown with no focus and no keys at its foot: something to look at while the player walks,
   fights or types in a field of the mod's.
 - **With it** (`request_input` for its panel), GraceUI takes the keys (the arrows, Page Up and Down, Enter, Q and E for
