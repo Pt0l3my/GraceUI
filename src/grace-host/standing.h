@@ -23,6 +23,9 @@ void lift(std::uint32_t index, std::uint64_t panel) noexcept;
 // ---- Any thread.
 // Whether `panel`, of slot `index`, stands in the world now, seen or not.
 bool stands(std::uint32_t index, std::uint64_t panel) noexcept;
+// Which size of letters its list is to be laid out in, as large as it was last drawn: one of grace-draw's kLetters
+// (D544). A list of GraceUI's own hears of another by hooks::wake.
+int letters(std::uint32_t index, std::uint64_t panel) noexcept;
 // Whether it could be seen now, `width` by `height`, on a display of this size: its place is not stale, the person is
 // before the camera, and the camera sees its face (request_input: a view that can't be seen holds no input).
 bool can_be_seen(std::uint32_t index, std::uint64_t panel, float width, float height, float display_width,
@@ -58,6 +61,8 @@ struct TestView {
   std::uint32_t visible = 0;   // drawn in the last frame
   float alpha = 0;
   float angle = 0;             // between its face and the camera, in radians
+  float drawn_at = 0;          // the display's pixels to one of its own
+  std::uint32_t letters = 0;   // the size its list's letters are to be
   float corners[8] = {};       // the display's x and y of its top left, top right, bottom left and bottom right
   float width = 0;             // the panel's own size
   float height = 0;

@@ -25,6 +25,8 @@ constexpr std::uint64_t kLetGoMs = 100;
 struct Sheet {
   ListPictures made;
   std::vector<std::uint8_t> pixels;  // until it is offered
+  std::uint64_t number = 0;  // counted up at each that is given
+  bool whole = false;        // its copies are beside it, or never will be (D545)
   std::uint32_t serial = 0;  // of its offer to the present thread; 0 until then
   std::uint32_t side = 0;    // which of the mod's two texture slots
 };
@@ -41,6 +43,7 @@ struct All {
   std::mutex lock;  // the mods' threads and GraceUI's: never the present thread's
   std::array<Mod, kMods> mods;
   std::uint32_t serial = 0;
+  std::uint64_t given = 0;
 };
 
 All& all() {
@@ -75,7 +78,7 @@ void serve_one(All& a, std::size_t index) {
       }
     }
   }
-  if (!m.given || m.coming) {
+  if (!m.given || !m.given->whole || m.coming) {
     return;
   }
   // The slot that no list names, if there is one: a sheet taken away just now is still named for a moment.
@@ -87,7 +90,7 @@ void serve_one(All& a, std::size_t index) {
   std::uint32_t serial = a.serial + 1;
   serial = serial == 0 ? 1 : serial;
   draw::want_picture(slot, serial);
-  if (!draw::offer_map(slot, m.given->pixels, m.given->made.width, m.given->made.height, serial)) {
+  if (!draw::offer_map(slot, m.given->pixels, m.given->made.texture_width(), m.given->made.height, serial)) {
     return;  // the slot's last offer is on its way still: at the next wake
   }
   a.serial = serial;
@@ -95,6 +98,36 @@ void serve_one(All& a, std::size_t index) {
   m.given->side = side;
   m.coming = std::move(m.given);
   m.given.reset();
+}
+
+// The smaller copies of a sheet given since the last time (D545), made with nobody waiting for the lock: 16 MiB of it take
+// tens of milliseconds.
+void add_copies(All& a) {
+  for (Mod& m : a.mods) {
+    std::vector<std::uint8_t> pixels;
+    ListPictures made;
+    std::uint64_t number = 0;
+    {
+      const std::lock_guard<std::mutex> guard(a.lock);
+      if (!m.given || m.given->whole) {
+        continue;
+      }
+      pixels = std::move(m.given->pixels);
+      made = m.given->made;
+      number = m.given->number;
+    }
+    try {
+      grace::view::add_copies(pixels, made);
+    } catch (...) {
+      log_line("no room for the smaller copies of a list's pictures: they are drawn from the sheet alone");
+    }
+    const std::lock_guard<std::mutex> guard(a.lock);
+    if (m.given && m.given->number == number) {  // not taken away, nor another in its place, meanwhile
+      m.given->pixels = std::move(pixels);
+      m.given->made = made;
+      m.given->whole = true;
+    }
+  }
 }
 
 }  // namespace
@@ -115,7 +148,7 @@ GraceUiStatus give(GraceUiConsumer consumer, const ListPictures& made, std::vect
       return GRACEUI_FULL;
     }
     mine->consumer = consumer;
-    mine->given = Sheet{made, std::move(pixels), 0, 0};
+    mine->given = Sheet{made, std::move(pixels), ++a.given, false, 0, 0};
     mine->given->made.texture = 0;
   }
   lists::wanted();
@@ -147,6 +180,7 @@ void take_away(GraceUiConsumer consumer) noexcept {
 
 void serve() noexcept {
   All& a = all();
+  add_copies(a);
   const std::lock_guard<std::mutex> guard(a.lock);
   bool any = false;
   for (const Mod& m : a.mods) {

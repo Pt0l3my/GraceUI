@@ -284,6 +284,9 @@ setting:dial.y	Hour dial, down	0
 section:roster	On the wall		
 section:tide	The tide		
 section:talk	What was said		
+section:sizes	Sizes		
+setting:board.size	Notice board, size	100%	
+setting:slate.size	Keeper's slate, size	100%	
 related:demo.keepers	Keepers		
 == demo demo.lamps#lamp
 rail:category:lanterns	Lanterns		

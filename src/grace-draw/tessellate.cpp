@@ -13,7 +13,7 @@ using view::Item;
 using view::Rect;
 using view::Shape;
 
-constexpr float kFringe = 1.0f;          // the anti-aliasing fringe's width, in pixels
+constexpr float kFringe = 1.0f;          // the anti-aliasing fringe's width, in the display's pixels
 constexpr std::uint32_t kMaxVertices = 65536;  // a command's vertices (D76)
 constexpr int kMaxArc = 12;              // segments a quarter circle takes at most
 constexpr float kPi = 3.14159265358979f;
@@ -137,7 +137,8 @@ void normals(const std::array<Point, N>& p, int count, std::array<Point, N>& out
 
 // A filled convex polygon: its body opaque, and a fringe from its edge to nothing.
 template <std::size_t N>
-void fill_convex(Writer& w, const std::array<Point, N>& p, int count, std::uint32_t colour, const Rect& clip) {
+void fill_convex(Writer& w, const std::array<Point, N>& p, int count, std::uint32_t colour, const Rect& clip,
+                 float fringe) {
   std::array<Point, N> n{};
   normals(p, count, n);
   const std::uint32_t clear = colour & 0x00FFFFFFu;
@@ -146,12 +147,12 @@ void fill_convex(Writer& w, const std::array<Point, N>& p, int count, std::uint3
   for (int i = 0; i < count; ++i) {
     const Point& q = p[static_cast<std::size_t>(i)];
     const Point& m = n[static_cast<std::size_t>(i)];
-    w.solid(q.x - m.x * kFringe * 0.5f, q.y - m.y * kFringe * 0.5f, colour);
+    w.solid(q.x - m.x * fringe * 0.5f, q.y - m.y * fringe * 0.5f, colour);
   }
   for (int i = 0; i < count; ++i) {
     const Point& q = p[static_cast<std::size_t>(i)];
     const Point& m = n[static_cast<std::size_t>(i)];
-    w.solid(q.x + m.x * kFringe * 0.5f, q.y + m.y * kFringe * 0.5f, clear);
+    w.solid(q.x + m.x * fringe * 0.5f, q.y + m.y * fringe * 0.5f, clear);
   }
   for (std::uint32_t i = 1; i + 1 < c; ++i) {
     w.triangle(base, base + i, base + i + 1);
@@ -168,7 +169,7 @@ void fill_convex(Writer& w, const std::array<Point, N>& p, int count, std::uint3
 // its edge to nothing, its texels those of the edge's own (clamped to the part, so that no neighbour's colour comes in).
 template <std::size_t N>
 void fill_textured(Writer& w, const std::array<Point, N>& p, int count, const Rect& r, const Rect& uv,
-                   std::uint64_t texture, std::uint32_t colour, const Rect& clip) {
+                   std::uint64_t texture, std::uint32_t colour, const Rect& clip, float fringe) {
   std::array<Point, N> n{};
   normals(p, count, n);
   const std::uint32_t clear = colour & 0x00FFFFFFu;
@@ -179,14 +180,14 @@ void fill_textured(Writer& w, const std::array<Point, N>& p, int count, const Re
   for (int i = 0; i < count; ++i) {
     const Point& q = p[static_cast<std::size_t>(i)];
     const Point& m = n[static_cast<std::size_t>(i)];
-    const float x = q.x - m.x * kFringe * 0.5f;
-    const float y = q.y - m.y * kFringe * 0.5f;
+    const float x = q.x - m.x * fringe * 0.5f;
+    const float y = q.y - m.y * fringe * 0.5f;
     w.vertex(x, y, colour, u_of(x), v_of(y));
   }
   for (int i = 0; i < count; ++i) {
     const Point& q = p[static_cast<std::size_t>(i)];
     const Point& m = n[static_cast<std::size_t>(i)];
-    w.vertex(q.x + m.x * kFringe * 0.5f, q.y + m.y * kFringe * 0.5f, clear, u_of(q.x), v_of(q.y));
+    w.vertex(q.x + m.x * fringe * 0.5f, q.y + m.y * fringe * 0.5f, clear, u_of(q.x), v_of(q.y));
   }
   for (std::uint32_t i = 1; i + 1 < c; ++i) {
     w.triangle(base, base + i, base + i + 1);
@@ -201,15 +202,15 @@ void fill_textured(Writer& w, const std::array<Point, N>& p, int count, const Re
 // A closed outline `width` wide, inside the polygon's edge, with a fringe on both sides.
 template <std::size_t N>
 void stroke_convex(Writer& w, const std::array<Point, N>& p, int count, float width, std::uint32_t colour,
-                   const Rect& clip) {
+                   const Rect& clip, float fringe) {
   std::array<Point, N> n{};
   normals(p, count, n);
   const std::uint32_t clear = colour & 0x00FFFFFFu;
   const auto c = static_cast<std::uint32_t>(count);
   const std::uint32_t base = w.begin(4 * c, w.solid_texture(), clip);
-  const float body = std::max(width - kFringe, 0.0f);
+  const float body = std::max(width - fringe, 0.0f);
   // Four rings, outermost first: clear at +half a fringe, solid at -half, solid at -(half + body), clear at -(width).
-  const float offsets[4] = {kFringe * 0.5f, -kFringe * 0.5f, -kFringe * 0.5f - body, -width - kFringe * 0.5f};
+  const float offsets[4] = {fringe * 0.5f, -fringe * 0.5f, -fringe * 0.5f - body, -width - fringe * 0.5f};
   const std::uint32_t colours[4] = {clear, colour, colour, clear};
   for (int ring = 0; ring < 4; ++ring) {
     for (int i = 0; i < count; ++i) {
@@ -242,15 +243,20 @@ void quad(Writer& w, float x0, float y0, float x1, float y1, std::uint32_t colou
 }  // namespace
 
 Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, const Atlas& atlas,
-                 abi::DrawListData& out, float offset_x, float offset_y, bool askew) {
+                 abi::DrawListData& out, float offset_x, float offset_y, float askew) {
   out.vertices.clear();
   out.indices.clear();
   out.commands.clear();
   out.atlas_generation = list.generation;
   Writer w(out, atlas, offset_x, offset_y);
+  // One of the display's pixels in the list's (D544): what a soft edge is wide, and a line at the least. A shape smaller
+  // than its soft edge would be turned inside out: there it is as wide as the shape, or one, as it always was.
+  const float pixel = askew > 0 ? std::max(askew, 1.0f) * kFringe : kFringe;
+  const auto soft = [pixel](float smallest) { return std::min(pixel, std::max(kFringe, smallest)); };
   static const Rect kNoClip{0, 0, 1e6f, 1e6f};
   std::array<Point, 4 * (kMaxArc + 1)> points{};
   Stats stats;
+  out.beyond = askew > 0 ? pixel / 2 : 0.0f;
   out.body_first = 0;
   out.body_end = 0;
   out.ring_first = 0;
@@ -308,7 +314,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
     }
     // Wholly outside its clip (a long page's rows above or below the view): nothing of it would show, so no vertex is
     // spent on it. A stroke's width reaches past its rectangle, hence the margin.
-    const float margin = std::max(item.width, 1.0f) + 1.0f;
+    const float margin = std::max(item.width, pixel) + pixel;
     if (item.rect.right() + margin < clip.x || item.rect.x - margin > clip.right() ||
         item.rect.bottom() + margin < clip.y || item.rect.y - margin > clip.bottom()) {
       continue;
@@ -317,27 +323,27 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
     const Rect& r = item.rect;
     switch (item.shape) {
       case Shape::fill: {
-        if (item.radius < 0.5f && !askew) {
+        if (item.radius < 0.5f && askew <= 0) {
           quad(w, r.x, r.y, r.right(), r.bottom(), colour, clip);
         } else {
           const int count = outline(r, item.radius, points);
-          fill_convex(w, points, count, colour, clip);
+          fill_convex(w, points, count, colour, clip, soft(std::min(r.w, r.h) * 0.9f));  // its corners' reach further
         }
         break;
       }
       case Shape::stroke: {
         const int count = outline(r, item.radius, points);
-        stroke_convex(w, points, count, std::max(item.width, 1.0f), colour, clip);
+        stroke_convex(w, points, count, std::max(item.width, pixel), colour, clip, pixel);
         break;
       }
       case Shape::line: {
-        // A hairline snapped to whole device pixels: crisp at any scale.
+        // A hairline snapped to whole device pixels: crisp at any scale. Askew, one of the display's at the least.
         const float x0 = std::round(r.x);
         const float y0 = std::floor(r.y);
-        const float h = std::max(1.0f, std::round(r.h));
-        if (askew) {
+        const float h = std::max(pixel, std::round(r.h));
+        if (askew > 0) {
           const int count = outline(Rect{x0, y0, std::round(r.right()) - x0, h}, 0, points);
-          fill_convex(w, points, count, colour, clip);
+          fill_convex(w, points, count, colour, clip, pixel);
         } else {
           quad(w, x0, y0, std::round(r.right()), y0 + h, colour, clip);
         }
@@ -351,7 +357,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
           const float a = 2 * kPi * static_cast<float>(i) / static_cast<float>(count);
           points[static_cast<std::size_t>(i)] = {centre.x + radius * std::cos(a), centre.y + radius * std::sin(a)};
         }
-        fill_convex(w, points, count, colour, clip);
+        fill_convex(w, points, count, colour, clip, soft(radius));
         break;
       }
       case Shape::diamond: {
@@ -359,7 +365,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         points[1] = {r.right(), r.y + r.h / 2};
         points[2] = {r.x + r.w / 2, r.bottom()};
         points[3] = {r.x, r.y + r.h / 2};
-        stroke_convex(w, points, 4, std::max(item.width, 1.0f), colour, clip);
+        stroke_convex(w, points, 4, std::max(item.width, pixel), colour, clip, pixel);
         break;
       }
       case Shape::triangle: {
@@ -386,7 +392,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
             points[2] = {r.x, r.bottom()};
             break;
         }
-        fill_convex(w, points, 3, colour, clip);
+        fill_convex(w, points, 3, colour, clip, soft(std::min(r.w, r.h) / 2));
         break;
       }
       case Shape::segment: {
@@ -394,7 +400,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         // joins (D277): the quad clockwise on the display, as fill_convex's normals need.
         const Point a = item.facing == view::Facing::up ? Point{r.x, r.bottom()} : Point{r.x, r.y};
         const Point b = item.facing == view::Facing::up ? Point{r.right(), r.y} : Point{r.right(), r.bottom()};
-        const float half = std::max(item.width, 1.0f) / 2;  // at least a pixel, as a stroke is
+        const float half = std::max(item.width, pixel) / 2;  // at least a pixel, as a stroke is
         const float dx = b.x - a.x;
         const float dy = b.y - a.y;
         const float length = std::sqrt(dx * dx + dy * dy);
@@ -405,7 +411,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
           points[1] = {b.x - nx, b.y - ny};
           points[2] = {b.x + nx, b.y + ny};
           points[3] = {a.x + nx, a.y + ny};
-          fill_convex(w, points, 4, colour, clip);
+          fill_convex(w, points, 4, colour, clip, pixel);
         }
         // A segment joined to the one before it (`radius` 1, D277) leaves its start's disc to that one's end.
         const bool joined = item.radius >= 0.5f;
@@ -416,7 +422,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
             const float t = 2 * kPi * static_cast<float>(i) / static_cast<float>(sides);
             points[static_cast<std::size_t>(i)] = {end.x + half * std::cos(t), end.y + half * std::sin(t)};
           }
-          fill_convex(w, points, sides, colour, clip);
+          fill_convex(w, points, sides, colour, clip, pixel);
         }
         break;
       }
@@ -430,7 +436,7 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         if (item.radius >= 0.5f) {
           // Cut to its rounded rectangle, a disc where the radius is half its side (a picture's face, D371).
           const int count = outline(r, item.radius, points);
-          fill_textured(w, points, count, r, item.uv, item.texture, white, clip);
+          fill_textured(w, points, count, r, item.uv, item.texture, white, clip, soft(std::min(r.w, r.h) * 0.9f));
           break;
         }
         const std::uint32_t base = w.begin(4, item.texture, clip);
@@ -506,9 +512,9 @@ Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, 
         }
         const view::MeshVertex* p = &list.mesh_vertices[item.mesh_first];
         const std::uint32_t n = item.mesh_count;
-        const float half = std::max(item.width, 1.0f) / 2;
-        const float inner = std::max(half - kFringe * 0.5f, 0.0f);
-        const float outer = half + kFringe * 0.5f;
+        const float half = std::max(item.width, pixel) / 2;
+        const float inner = std::max(half - pixel * 0.5f, 0.0f);
+        const float outer = half + pixel * 0.5f;
         const std::uint32_t rgb = colour & 0x00FFFFFFu;
         const float alpha = static_cast<float>(colour >> 24);
         constexpr std::uint32_t kPart = kMaxVertices / 4;

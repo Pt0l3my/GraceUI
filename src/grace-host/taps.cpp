@@ -23,7 +23,8 @@ using grace::input::TapAnswer;
 using grace::input::TapEnd;
 
 static_assert(static_cast<unsigned>(Tap::up) == GRACEUI_TAP_UP && static_cast<unsigned>(Tap::down) == GRACEUI_TAP_DOWN &&
-              static_cast<unsigned>(Tap::choose) == GRACEUI_TAP_CHOOSE);
+              static_cast<unsigned>(Tap::choose) == GRACEUI_TAP_CHOOSE &&
+              static_cast<unsigned>(Tap::talk) == GRACEUI_TAP_TALK);
 static_assert(static_cast<unsigned>(TapAnswer::taken) == GRACEUI_TAP_TAKEN &&
               static_cast<unsigned>(TapAnswer::not_allowed) == GRACEUI_TAP_NOT_ALLOWED &&
               static_cast<unsigned>(TapAnswer::input_held) == GRACEUI_TAP_INPUT_HELD &&
@@ -44,7 +45,7 @@ constinit std::atomic<std::uint32_t> g_asked{0};
 
 // The allowed ids, under a lock that no reader of the game's input ever takes.
 constinit SRWLOCK g_lock = SRWLOCK_INIT;
-constinit std::vector<std::string>* g_allowed = nullptr;  // made at the first id; never destroyed
+constinit std::vector<std::string>* g_granted[2] = {};  // by Grant: made at the first id; never destroyed
 constinit std::uint64_t g_revision = 1;
 constexpr std::size_t kAllowedMax = GRACEUI_MODS_MAX * 4;
 
@@ -65,15 +66,21 @@ std::uint32_t bit_of(std::uint32_t owner) noexcept {
   return owner >= 1 && owner <= GRACEUI_MODS_MAX ? std::uint32_t{1} << (owner - 1) : 0u;
 }
 
-bool names_cap(std::string_view caps) noexcept {
+bool names_cap(std::string_view caps, std::string_view cap) noexcept {
   for (std::size_t at = 0; at < caps.size();) {
     const std::size_t end = std::min(caps.find(' ', at), caps.size());
-    if (caps.substr(at, end - at) == GRACEUI_CAP_LIST_TAPS) {
+    if (caps.substr(at, end - at) == cap) {
       return true;
     }
     at = end + 1;
   }
   return false;
+}
+
+// Under the lock, shared or alone.
+bool has_locked(Grant grant, std::string_view id) noexcept {
+  const std::vector<std::string>* const ids = g_granted[static_cast<std::size_t>(grant)];
+  return ids != nullptr && std::find(ids->begin(), ids->end(), id) != ids->end();
 }
 
 // What both asks weigh first: taken, or why not.
@@ -82,12 +89,14 @@ TapAnswer may(std::uint32_t owner) noexcept {
   if (!session::consumers().info_of(owner, info)) {
     return TapAnswer::not_now;
   }
-  if (!allowed(info.id)) {
+  if (!allowed(info.id, info.caps)) {
     const std::uint32_t bit = bit_of(owner);
     if ((g_asked.fetch_or(bit, std::memory_order_acq_rel) & bit) == 0) {
       session::own_notice(session::kOwnKeyTaps, GRACEUI_TONE_NORMAL,
-                          "%s would like to answer the game's lists for you. You can allow it in the menu: GraceUI, "
-                          "Installed mods.",
+                          wants_talk(info.caps) ? "%s would like to begin talks and answer the game's lists for you. You "
+                                                  "can allow it in the menu: GraceUI, Installed mods."
+                                                : "%s would like to answer the game's lists for you. You can allow it in "
+                                                  "the menu: GraceUI, Installed mods.",
                           info.name);
       log_line("%s asked for a tap for the game's list, which the player has not allowed it", info.id);
       hooks::wake();  // the Installed mods page lists it
@@ -98,12 +107,12 @@ TapAnswer may(std::uint32_t owner) noexcept {
 }
 
 const char* tap_word(Tap tap) noexcept {
-  return tap == Tap::up ? "up" : tap == Tap::down ? "down" : "choose";
+  return tap == Tap::up ? "up" : tap == Tap::down ? "down" : tap == Tap::talk ? "talk" : "choose";
 }
 
 // A tap ended: its mod's poll has it, the choice's holding back ends with it, and the log has a line. Any thread.
 void ended(const EndedTap& tap, std::int64_t now_ms) noexcept {
-  if (tap.tap == Tap::choose) {
+  if (grace::input::decides(tap.tap)) {
     input::capture().end_hold_back(tap.owner, now_ms);
   }
   wake::signal(tap.owner);
@@ -125,6 +134,10 @@ TapAnswer ask(std::uint32_t owner, Tap tap, grace::input::Key key, std::uint32_t
   if (const TapAnswer first = may(owner); first != TapAnswer::taken) {
     return first;
   }
+  if (grace::abi::ConsumerInfo info;
+      tap == Tap::talk && !(session::consumers().info_of(owner, info) && wants_talk(info.caps))) {
+    return TapAnswer::not_allowed;  // the player was never told that it would
+  }
   const auto mod = static_cast<std::uint16_t>(owner);
   const std::int64_t now = input::now_ms();
   const bool player = others_given() || input::keyboard().given(now);
@@ -132,7 +145,7 @@ TapAnswer ask(std::uint32_t owner, Tap tap, grace::input::Key key, std::uint32_t
   if (answer != TapAnswer::taken) {
     return answer;
   }
-  if (tap == Tap::choose) {
+  if (grace::input::decides(tap)) {
     input::capture().extend_hold_back(mod, now + grace::input::kTapWaitMs + grace::input::kTapMostMs);
   }
   // Danger or a load that came in between ended none (it found no tap): it does now.
@@ -209,28 +222,31 @@ void drop(std::uint32_t owner) noexcept {
   g_asked.fetch_and(~bit_of(owner), std::memory_order_acq_rel);
 }
 
-bool allowed(std::string_view id) noexcept {
+bool wants_talk(std::string_view caps) noexcept { return names_cap(caps, GRACEUI_CAP_TAP_TALK); }
+
+bool allowed(std::string_view id, std::string_view caps) noexcept {
   const Shared shared;
-  return g_allowed != nullptr && std::find(g_allowed->begin(), g_allowed->end(), id) != g_allowed->end();
+  return has_locked(Grant::lists, id) && (!wants_talk(caps) || has_locked(Grant::talk, id));
 }
 
-bool set_allowed(std::string_view id, bool on) noexcept {
+bool set_granted(Grant grant, std::string_view id, bool on) noexcept {
   try {
     const Alone alone;
-    if (g_allowed == nullptr) {
-      g_allowed = new std::vector<std::string>();
+    std::vector<std::string>*& ids = g_granted[static_cast<std::size_t>(grant)];
+    if (ids == nullptr) {
+      ids = new std::vector<std::string>();
     }
-    const auto found = std::find(g_allowed->begin(), g_allowed->end(), id);
-    if (on == (found != g_allowed->end())) {
+    const auto found = std::find(ids->begin(), ids->end(), id);
+    if (on == (found != ids->end())) {
       return true;
     }
     if (!on) {
-      g_allowed->erase(found);
-    } else if (g_allowed->size() >= kAllowedMax) {
+      ids->erase(found);
+    } else if (ids->size() >= kAllowedMax) {
       return false;
     } else {
-      g_allowed->emplace_back(id);
-      std::sort(g_allowed->begin(), g_allowed->end());
+      ids->emplace_back(id);
+      std::sort(ids->begin(), ids->end());
     }
     ++g_revision;
     return true;
@@ -239,15 +255,26 @@ bool set_allowed(std::string_view id, bool on) noexcept {
   }
 }
 
-std::vector<std::string> allowed_ids() {
-  const Shared shared;
-  return g_allowed != nullptr ? *g_allowed : std::vector<std::string>();
+bool set_allowed(std::string_view id, std::string_view caps, bool on) noexcept {
+  // Off takes both away; on gives what the page names for this mod, and no more.
+  const bool talk = set_granted(Grant::talk, id, on && wants_talk(caps));
+  return set_granted(Grant::lists, id, on) && talk;
 }
 
-std::size_t restore_allowed(const std::vector<std::string>& ids) {
+std::vector<std::string> granted_ids(Grant grant) {
+  const Shared shared;
+  const std::vector<std::string>* const ids = g_granted[static_cast<std::size_t>(grant)];
+  return ids != nullptr ? *ids : std::vector<std::string>();
+}
+
+std::size_t restore_granted(Grant grant, const std::vector<std::string>& ids) {
   std::size_t taken = 0;
   for (const std::string& id : ids) {
-    taken += !allowed(id) && set_allowed(id, true) ? 1 : 0;
+    const bool had = [&] {
+      const Shared shared;
+      return has_locked(grant, id);
+    }();
+    taken += !had && set_granted(grant, id, true) ? 1 : 0;
   }
   return taken;
 }
@@ -258,7 +285,11 @@ std::uint64_t allowed_revision() noexcept {
 }
 
 bool listed(std::uint32_t owner, std::string_view id, std::string_view caps) noexcept {
-  return names_cap(caps) || (g_asked.load(std::memory_order_acquire) & bit_of(owner)) != 0 || allowed(id);
+  if (names_cap(caps, GRACEUI_CAP_LIST_TAPS) || (g_asked.load(std::memory_order_acquire) & bit_of(owner)) != 0) {
+    return true;
+  }
+  const Shared shared;
+  return has_locked(Grant::lists, id);
 }
 
 }  // namespace grace::host::taps

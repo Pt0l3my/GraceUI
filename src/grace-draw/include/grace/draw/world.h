@@ -2,12 +2,14 @@
 // world.h: a panel standing in the world (G54, D519; proposal 0023): a flat list in the panel's own pixels, placed as an
 // upright screen beside somebody and turned to face somewhere, seen through the game's camera as the panel's mod gave it
 // (GraceUI never reads the game). One of the panel's pixels is one of the display's at the person's distance, so its
-// words are as large and as sharp as on the screen, until the screen would stand higher than its most. It stands on the
+// words are as large and as sharp as on the screen, until the screen would stand higher than its most; or its mod gives
+// it a size of its own in the world, and it grows and shrinks on the display as the person does (D539). It stands on the
 // side of the person that the camera sees better, changes sides through a fade, and fades out as the camera comes to see
 // it edge-on or from behind. Pure: no Win32, no Dear ImGui; everything here runs on the present thread, waits for nothing
 // and allocates nothing once its lists have their room (invariant 10).
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "grace/abi/drawlist.h"
@@ -33,6 +35,7 @@ struct WorldPlace {
   float height = 0;  // the person's
   float radius = 0;  // half their width, for somebody large; 0: a person's
   Vec3 faces;        // what the screen faces: the player's character
+  float object_size = 0;  // its size in the world, 1 being kWorldPixel; 0: it keeps its size on the display (D539)
 };
 
 // Whether `place` can be used: every number finite and of a sane size, its vectors of length 1 and, the camera's, at right
@@ -53,12 +56,23 @@ inline constexpr float kWorldFade = 0.15f;        // seconds from nothing to all
 inline constexpr float kWorldSliver = 24.0f;      // pixels of it on the display, across and down, at least to be seen
 inline constexpr float kWorldAnother = 1.5f;      // nobody moves this far in a frame: it stands beside somebody else now
 
+// A screen of a fixed size in the world (object_size, D539). At 100 % one of the panel's pixels, at 1080 lines, is this
+// many metres: what it was at a talk's distance before (5.5 m, seen with 48 degrees), less a quarter (the owner,
+// 2027-01-01: "make the default size the current's 75%").
+inline constexpr float kWorldPixel = 0.0034f;
+inline constexpr float kWorldSizeLeast = 0.25f;
+inline constexpr float kWorldSizeMost = 4.0f;
+inline constexpr float kWorldMostOfDisplay = 0.9f;  // close by it grows no larger than this much of the picture
+inline constexpr float kWorldMargin = 0.02f;      // in use it is kept this much of the picture's height within it...
+inline constexpr float kWorldSlideMost = 2.0f;    // ... by sliding up or down, metres at most
+
 // What is kept of one panel between frames, the present thread's own.
 struct WorldState {
   int side = 0;          // 1 or -1 once it stands
   bool leaving = false;  // fading out to change sides
   float better = 0;      // how long the other side has been better, in seconds
   float shown = 0;       // 0 to 1: how far it has faded in
+  float kept_in = 0;     // 0 to 1: how far it is slid into the picture, as it comes into use and goes out of it
   Vec3 beside;           // where the person stood in the last frame
 };
 
@@ -78,9 +92,20 @@ struct WorldScreen {
   float height = 0;
 };
 
-// Where the panel, `width` by `height` of its own pixels, stands in this frame, `seconds` after the last one.
+// Where the panel, `width` by `height` of its own pixels, stands in this frame, `seconds` after the last one. `in_use`:
+// it holds input; one of a fixed size in the world is then slid up or down just so far that it is seen whole.
 WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
-                  float seconds, WorldState& state) noexcept;
+                  float seconds, WorldState& state, bool in_use = false) noexcept;
+
+// The sizes a list's letters are baked at for a screen in the world, of the menu's own (D544): the first is the large one,
+// drawn between the display's pixels (D523), for a screen seen near its own size; each other is for one seen about that
+// small, where the large letters would lose strokes between the display's pixels.
+inline constexpr std::array<float, 4> kLetters = {1.0f, 0.71f, 0.5f, 0.35f};
+// The display's pixels to one of the panel's, down its middle: 0 for a screen nobody sees.
+float drawn_at(const WorldScreen& screen) noexcept;
+// Which of them a screen drawn that large takes, having `now`: another only once it is clearly nearer to it, so that no
+// breath of the camera's changes them back and forth.
+int letters_for(float drawn_at, int now) noexcept;
 
 // One of the panel's points on the display: false if it lies behind the camera.
 bool to_display(const WorldScreen& screen, float x, float y, float& display_x, float& display_y) noexcept;

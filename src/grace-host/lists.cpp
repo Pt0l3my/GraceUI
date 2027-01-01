@@ -54,8 +54,8 @@ constexpr std::uint32_t kSheetLookMs = 50;
 struct Said {
   GraceUiConsumer consumer = 0;
   std::uint64_t panel = 0;
-  std::uint32_t kind = 0;  // GRACEUI_EVENT_LIST or _INPUT_ENDED
-  std::uint32_t what = 0;  // GRACEUI_LIST_*, or why it ended
+  std::uint32_t kind = 0;  // GRACEUI_EVENT_LIST, _LOOK or _INPUT_ENDED
+  std::uint32_t what = 0;  // GRACEUI_LIST_*, whether the turning began, or why it ended
   std::string id;
   std::uint32_t generation = 0;  // the holder it is of
 };
@@ -104,6 +104,7 @@ struct Shown {
   grace::view::DisplayList list;
   bool dirty = true;
   bool stands = false;  // it was drawn for a panel that stands in the world (soft edges, D519)
+  int letters = 0;      // and with letters and lines of this size (D544)
   float width = 0;
   float height = 0;
   std::uint32_t layouts = 0;
@@ -438,6 +439,11 @@ void take_mail(Own& o) {
         pad_button(o, held, mail.button, mail.pressed != 0);
         follow_pad(o, held);
         break;
+      case grace::input::MailKind::look:
+        if (held.told) {
+          say(held, GRACEUI_EVENT_LOOK, mail.pressed, {});
+        }
+        break;
       case grace::input::MailKind::ended: {
         clear_input(o);
         // Any before it have ended too, though a full mailbox may have lost their word: one holder at a time.
@@ -457,10 +463,12 @@ void take_mail(Own& o) {
 }
 
 void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
-  const grace::view::Fonts* fonts = atlas::menu_fonts(look.plain, shown.stands);
+  const grace::view::Fonts* fonts = atlas::menu_fonts(look.plain, shown.stands ? shown.letters : -1);
   if (fonts == nullptr) {
     return;  // the atlas is not baked yet: it is laid out once it is
   }
+  const float seen_at = shown.stands ? grace::draw::kLetters[static_cast<std::size_t>(shown.letters)] : 1.0f;  // (D544)
+  shown.view.set_seen_at(seen_at);
   shown.width = std::round(shown.view.design_width() * look.scale);
   shown.view.layout(shown.width, std::round(shown.view.most_high() * look.high), look.scale, *fonts, shown.list);
   shown.height = std::ceil(shown.view.height());
@@ -472,7 +480,8 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   const grace::abi::SpinGuard guard(buffers.writer_lock());
   grace::abi::DrawListData& out = buffers.back();
   grace::draw::tessellate(shown.list, look.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour, atlas,
-                          out, 0, 0, shown.stands);
+                          out, 0, 0,
+                          shown.stands ? 1.0f / seen_at : 0.0f);
   out.panel_generation = static_cast<std::uint32_t>(shown.panel >> 8);
   out.atlas_generation = atlas::generation();
   out.placed_x = 0.0f;
@@ -522,6 +531,10 @@ void serve_all() {
     }
     if (const bool stands = standing::stands(i, shown.panel); stands != shown.stands) {
       shown.stands = stands;
+      shown.dirty = true;
+    }
+    if (const int letters = standing::letters(i, shown.panel); shown.stands && letters != shown.letters) {
+      shown.letters = letters;
       shown.dirty = true;
     }
     if (const grace::view::ListPictures pictures = sheets::shown(shown.consumer); !(pictures == shown.view.pictures())) {
@@ -683,6 +696,8 @@ bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, Grac
   out.panel_id = next.kind == GRACEUI_EVENT_LIST ? next.panel : 0;  // a holder's own events name no panel
   if (next.kind == GRACEUI_EVENT_INPUT_ENDED) {
     out.why = next.what;
+  } else if (next.kind == GRACEUI_EVENT_LOOK) {
+    out.pressed = next.what;
   } else {
     out.list_event = next.what;
     out.frame_length = next.id.size();
@@ -746,7 +761,8 @@ bool test_box(std::uint32_t index, std::uint64_t panel, const char* id, float (&
     return false;
   }
   const grace::view::ListView& view = own().shown[index].view;
-  std::optional<grace::view::Rect> box = view.row_box(id);
+  std::optional<grace::view::Rect> box =
+      std::string_view(id) == "*button" ? view.button_box() : view.row_box(id);  // its foot's button (D541)
   if (!box) {
     box = view.tab_box(id);
   }

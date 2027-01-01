@@ -5,6 +5,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace grace::view {
 
@@ -12,5 +13,9 @@ namespace grace::view {
 // Extended-A, D139); a letter that is two in plain writing as two (ae, oe, th, ss, ij); a mark that comes after its
 // letter as nothing; quotes and dashes as the keyboard has them. Every other byte as it is.
 std::string fold(std::string_view text);
+
+// What is typed in a search, word by word and folded: each has to be found, wherever it stands and in whichever order
+// (D537).
+std::vector<std::string> typed_words(std::string_view typed);
 
 }  // namespace grace::view

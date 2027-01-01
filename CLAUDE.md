@@ -91,8 +91,9 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
 - **Read-only towards the game.** GraceUI never reads or writes game memory and calls no game code; its hooks are on
   system DLLs only (Present, the window procedure, DInput and XInput), and it sees only what its spaces publish and
   its world-state providers report (EldenNet first, D78). One thing it may put in where it otherwise only takes away
-  (G56 (c), 2026-12-28; D530): for a mod the player has allowed it, one tap at a time of the key for up, down or choose
-  in the game's own list, shown in DirectInput's read and never sent to Windows; never any other key, never one held.
+  (G56 (c), 2026-12-28, D530; G57 (b), 2027-01-01, D542): for a mod the player has allowed it, one tap at a time of the
+  key for up, down or choose in the game's own list, or of the one that begins a talk the game offers, shown in
+  DirectInput's read and never sent to Windows; never any other key, never one held.
 - **v1 is dialogue only.** Acts and gestures appear only as "later version" seams.
 - **Spoiler layers apply to the UI** as they do to prompts: EldenNet's spoiler rules SP1–SP9 (its PAGES §4.8, since G20
   (a)) bind every page of EldenNet's, count, search result, title and URL, in both views; GraceUI's own form of them,

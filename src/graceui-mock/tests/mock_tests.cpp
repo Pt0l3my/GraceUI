@@ -1665,7 +1665,7 @@ TEST_CASE("taps for the game's own list: off until allowed, one at a time, and t
     CAPTURE(key);
     CHECK(tap(GRACEUI_TAP_DOWN, key, me).first == GRACEUI_REFUSED);
   }
-  CHECK(tap(4, kDown, me).first == GRACEUI_REFUSED);
+  CHECK(tap(5, kDown, me).first == GRACEUI_REFUSED);
   graceui_mock_player_holds_a_key(1);
   CHECK(tap(GRACEUI_TAP_DOWN, kDown, me).second.answer == GRACEUI_TAP_PLAYER);
   graceui_mock_player_holds_a_key(0);
@@ -1726,4 +1726,89 @@ TEST_CASE("a hotkey's release comes to a mod of ABI 1.27, after its press (D521)
   const Polled up = poll(me);
   CHECK(up.event.kind == GRACEUI_EVENT_HOTKEY_RELEASED);
   CHECK(up.event.hotkey_id == hotkey);
+}
+
+TEST_CASE("the camera turned while the mod holds the mouse, a place's size in the world, and the talk (ABI 1.30)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  for (const char* cap : {GRACEUI_CAP_WORLD_OBJECT, GRACEUI_CAP_INPUT_LOOK, GRACEUI_CAP_LIST_PRESS, GRACEUI_CAP_TAP_TALK}) {
+    CHECK(api->has_cap(cap, std::strlen(cap)) == 1);
+  }
+  GraceUiConnectRequest request{};
+  request.size = sizeof request;
+  request.abi_minor = GRACEUI_ABI1_MINOR;
+  request.id = "talker";
+  request.id_length = 6;
+  request.name = "Talker";
+  request.name_length = 6;
+  request.caps = "list-taps tap-talk";
+  request.caps_length = 18;
+  GraceUiConnectAnswer answer{};
+  answer.size = sizeof answer;
+  REQUIRE(api->connect(&request, &answer) == GRACEUI_OK);
+  const GraceUiConsumer me = answer.consumer;
+  const GraceUiConsumer plain = connect("a-mod").answer.consumer;
+  const std::uint64_t panel = make_panel(me);
+  REQUIRE(api->show_panel(me, panel) == GRACEUI_OK);
+
+  GraceUiPlace place = somewhere(1);
+  for (const float good : {0.0f, 0.25f, 1.0f, 4.0f}) {
+    place.object_size = good;
+    CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  }
+  for (const float bad : {0.1f, 5.0f, -1.0f, std::numeric_limits<float>::quiet_NaN()}) {
+    place.object_size = bad;
+    CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_REFUSED);
+  }
+
+  CHECK(graceui_mock_look(1) == 0);  // nobody holds input
+  GraceUiInputRequest asked{};
+  asked.size = sizeof asked;
+  asked.kind = GRACEUI_HOLDER_PANEL;
+  asked.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_PAD;
+  asked.panel = panel;
+  asked.flags = GRACEUI_INPUT_EVENTS | GRACEUI_INPUT_LOOK;
+  GraceUiInputAnswer given{};
+  given.size = sizeof given;
+  CHECK(api->request_input(me, &asked, &given) == GRACEUI_REFUSED);  // without the mouse
+  asked.wants |= GRACEUI_WANT_MOUSE;
+  REQUIRE(api->request_input(me, &asked, &given) == GRACEUI_OK);
+  REQUIRE(given.answer == GRACEUI_INPUT_GRANTED);
+
+  const auto tap = [&](std::uint32_t action, GraceUiConsumer who) {
+    GraceUiListTap one{};
+    one.size = sizeof one;
+    one.action = action;
+    one.key = 'E';
+    GraceUiTapAnswer out{};
+    out.size = sizeof out;
+    REQUIRE(api->tap_list(who, &one, &out) == GRACEUI_OK);
+    return out.answer;
+  };
+  graceui_mock_allow_taps(me, 1);
+  graceui_mock_allow_taps(plain, 1);
+  CHECK(tap(GRACEUI_TAP_TALK, plain) == GRACEUI_TAP_NOT_ALLOWED);  // it never named the cap
+  REQUIRE(graceui_mock_look(1) == 1);
+  CHECK(tap(GRACEUI_TAP_DOWN, me) == GRACEUI_TAP_PLAYER);
+  REQUIRE(graceui_mock_look(0) == 1);
+  CHECK(tap(GRACEUI_TAP_TALK, me) == GRACEUI_TAP_TAKEN);
+  GraceUiEvent event{};
+  event.size = sizeof event;
+  for (const std::uint32_t on : {1u, 0u}) {
+    REQUIRE(api->poll(me, &event) == GRACEUI_OK);
+    CHECK(event.kind == GRACEUI_EVENT_LOOK);
+    CHECK(event.pressed == on);
+  }
+  // It ends with the holder, whose end alone is told.
+  REQUIRE(graceui_mock_look(1) == 1);
+  REQUIRE(api->poll(me, &event) == GRACEUI_OK);
+  REQUIRE(api->release_input(me) == GRACEUI_OK);
+  REQUIRE(api->poll(me, &event) == GRACEUI_OK);
+  CHECK(event.kind == GRACEUI_EVENT_INPUT_ENDED);
+  CHECK(graceui_mock_look(0) == 0);
+
+  graceui_mock_reset();
+  graceui_mock_set_minor(29);
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_TAP_TALK, std::strlen(GRACEUI_CAP_TAP_TALK)) == 0);
+  graceui_mock_reset();
 }

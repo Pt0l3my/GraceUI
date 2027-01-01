@@ -349,7 +349,7 @@ GU_AT(GraceUiPlace, beside, 84);
 GU_AT(GraceUiPlace, beside_height, 96);
 GU_AT(GraceUiPlace, beside_radius, 100);
 GU_AT(GraceUiPlace, faces, 104);
-GU_AT(GraceUiPlace, reserved, 116);
+GU_AT(GraceUiPlace, object_size, 116); /* ABI 1.30 (D539), in a word that was reserved */
 
 GU_SIZE(GraceUiPictureSheet, 32);
 GU_AT(GraceUiPictureSheet, size, 0);
@@ -465,7 +465,8 @@ GU_AT(GraceUiPresentHook, user, 24);
  * table's pairs, with their cap and no new slot (D493); 1.27 set_panel_place and set_panel_list, the 40th and 41st, a
  * list's event and a hotkey's release (G54); 1.28 set_list_pictures, the 42nd (G55); 1.29 tap_list and
  * hold_back_player, the 43rd and 44th, and a tap's end in GraceUiEvent (G56). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 29u, "ABI 1.29");
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 30u, "ABI 1.30");
+GU_ASSERT(GRACEUI_TAP_TALK == 4u && GRACEUI_INPUT_LOOK == 4u && GRACEUI_EVENT_LOOK == 19u, "the 1.30 values");
 GU_ASSERT(GRACEUI_TAP_UP == 1u && GRACEUI_TAP_DOWN == 2u && GRACEUI_TAP_CHOOSE == 3u && GRACEUI_TAP_TAKEN == 0u &&
               GRACEUI_TAP_NOT_ALLOWED == 1u && GRACEUI_TAP_INPUT_HELD == 2u && GRACEUI_TAP_PLAYER == 3u &&
               GRACEUI_TAP_UNDER_WAY == 4u && GRACEUI_TAP_NOT_HELD_BACK == 5u && GRACEUI_TAP_TOO_MANY == 6u &&

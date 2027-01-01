@@ -91,6 +91,23 @@ bool from_string(std::string_view text, TriThird& out) noexcept {
   return false;
 }
 
+std::string_view to_string(SettingPreview value) noexcept {
+  static constexpr std::array<std::string_view, 2> kNames = {"beside", "box"};
+  const auto index = static_cast<std::size_t>(value);
+  return index < kNames.size() ? kNames[index] : std::string_view("");
+}
+
+bool from_string(std::string_view text, SettingPreview& out) noexcept {
+  static constexpr std::array<std::string_view, 2> kNames = {"beside", "box"};
+  for (std::size_t i = 0; i < kNames.size(); ++i) {
+    if (kNames[i] == text) {
+      out = static_cast<SettingPreview>(i);
+      return true;
+    }
+  }
+  return false;
+}
+
 std::string_view to_string(ResetScopeKind value) noexcept {
   static constexpr std::array<std::string_view, 3> kNames = {"key", "page", "all"};
   const auto index = static_cast<std::size_t>(value);
@@ -651,6 +668,15 @@ bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& 
   } else if (!e.field.empty()) {
     return false;
   }
+  if (const Json* v = field(in, "preview", false, path, e)) {
+    const std::string p = path.empty() ? std::string("preview") : path + ".preview";
+    out.preview.emplace();
+    if (!read_enum(*v, *out.preview, p, e)) {
+      return false;
+    }
+  } else if (!e.field.empty()) {
+    return false;
+  }
   return true;
 }
 
@@ -697,6 +723,9 @@ Json encode(const Setting& in) {
   }
   if (in.example) {
     out["example"] = Json(*in.example);
+  }
+  if (in.preview) {
+    out["preview"] = Json(to_string(*in.preview));
   }
   return out;
 }

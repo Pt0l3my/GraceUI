@@ -1,7 +1,7 @@
 # grace-view: one space's menu in game (§2.2, §3.16, §5.7; D162): page data, settings and values laid out with the Grace
 # tokens into a display list, and the keyboard's and pad's navigation turned into the protocol's commands. Pure: no
 # ImGui, no Win32; it links the protocol's types and the tokens, both pure.
-add_library(grace_view STATIC display.cpp document.cpp editor.cpp filter.cpp fold.cpp graph_layout.cpp graph_scene.cpp hdr.cpp list_grid.cpp list_view.cpp
+add_library(grace_view STATIC display.cpp document.cpp editor.cpp filter.cpp fold.cpp graph_layout.cpp graph_scene.cpp hdr.cpp list_grid.cpp list_view.cpp size_picture.cpp
             map_image.cpp map_layers.cpp map_overlay.cpp map_relief.cpp map_sprites.cpp member.cpp page_view.cpp place.cpp
             structure.cpp text.cpp text_field.cpp transcript.cpp typed.cpp)
 target_include_directories(grace_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

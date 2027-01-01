@@ -1,7 +1,7 @@
 {
   "space": "demo",
   "name": "Demo space",
-  "minor": 44,
+  "minor": 45,
   "categories": [
     {
       "id": "lanterns",
@@ -685,6 +685,20 @@
             }
           ],
           "column": 2
+        },
+        {
+          "id": "sizes",
+          "title": "Sizes",
+          "description": "What stands in the watch's way, larger or smaller.",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "board.size",
+                "slate.size"
+              ]
+            }
+          ]
         }
       ]
     },

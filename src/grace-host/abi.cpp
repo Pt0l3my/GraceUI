@@ -527,6 +527,8 @@ void test_fill_standing(std::uint64_t panel, GraceUiTestStanding& out) noexcept 
     out.visible = view.visible;
     out.alpha = view.alpha;
     out.angle = view.angle;
+    out.drawn_at = view.drawn_at;
+    out.letters = view.letters;
     std::copy(std::begin(view.corners), std::end(view.corners), std::begin(out.corners));
     out.width = view.width;
     out.height = view.height;

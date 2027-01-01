@@ -151,6 +151,10 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `hotkey-release` | `GRACEUI_EVENT_HOTKEY_RELEASED` (D521) | 1.27 |
 | `list-pictures` | `set_list_pictures`, a list's `"layout": "grid"` (D524) | 1.28 |
 | `list-taps` | `tap_list`, `hold_back_player`, `GRACEUI_EVENT_TAP` (D530) | 1.29 |
+| `world-object` | `GraceUiPlace`'s `object_size` (D539) | 1.30 |
+| `input-look` | `GRACEUI_INPUT_LOOK`, `GRACEUI_EVENT_LOOK` (D540) | 1.30 |
+| `list-press` | A list's `"press"`, its button (D541) | 1.30 |
+| `tap-talk` | `GRACEUI_TAP_TALK` (D542); named by a mod that would press it | 1.30 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -379,8 +383,8 @@ holds the rules.
 Since ABI 1.29 (cap `list-taps`, D530); the rules are in
 [Input and focus](input.md#the-games-own-list-answered-for-the-player).
 
-- **`tap_list(consumer, &tap, &answer)`**: one tap of one key, up, down or choose, for a mod the player has allowed it.
-  `GRACEUI_OK` with the answer, taken or why not; `GRACEUI_REFUSED` for an action that is none of the three, a key it may
+- **`tap_list(consumer, &tap, &answer)`**: one tap of one key, up, down, choose or (1.30, cap `tap-talk`) talk, for a mod
+  the player has allowed it. `GRACEUI_OK` with the answer, taken or why not; `GRACEUI_REFUSED` for another action, a key it may
   not be (Escape, a modifier, a Windows key, a function key, Print Screen, GraceUI's menu key) or a mod built before 1.29.
 - **`hold_back_player(consumer, &answer)`**: the player's input kept from the game for the choice. Statuses as above.
 

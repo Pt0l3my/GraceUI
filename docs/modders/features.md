@@ -72,6 +72,8 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.42 | 0.2.187 | D506 | An action's `place`: two of your numbers moved on the screen with the arrows, the menu out of the way; `moving` with each change but the last |
 | 1.43 | 0.2.188 | D508 | `finds`: things of your own, such as people, found by the search over every page |
 | 1.44 | 0.2.190 | D511 | A row action's `words`: one of the row's texts changed in a window, sent as `value`; `row_detail` beside a master list |
+| | 0.2.201 | D537 | A search looks for each typed word by itself, in any column and any order; no change to a page |
+| 1.45 | 0.2.201 | D543 | A number setting's `preview`: a small picture under its slider of the size it gives |
 | 1.34 | 0.2.153 | D410 | A header switch with words to confirm, asked before it is turned on; what a confirmation asks, read in game |
 
 ## The C ABI
@@ -111,6 +113,10 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.27 | 0.2.194 | D521 | `hotkey-release` | `GRACEUI_EVENT_HOTKEY_RELEASED`: a hotkey let go, for what shows while a key is held ([Input](input.md#letting-go-of-a-hotkey)) |
 | 1.28 | 0.2.195 | D524 | `list-pictures` | `set_list_pictures`, and a list with `"layout": "grid"`: a merchant's goods as pictures, with their price and what is left of them ([Goods, as pictures](world.md#goods-as-pictures)) |
 | 1.29 | 0.2.198 | D530 | `list-taps` | `tap_list` and `hold_back_player`: a line of the game's own list lit and chosen for the player, by a mod they allow it ([Input](input.md#the-games-own-list-answered-for-the-player)) |
+| 1.30 | 0.2.201 | D539 | `world-object` | `object_size`: a standing panel of a fixed size in the world, smaller further off ([A panel in the world](world.md)) |
+| 1.30 | 0.2.201 | D540 | `input-look` | `GRACEUI_INPUT_LOOK`: the camera turned with the right button held while a panel has the mouse ([Input](input.md#the-camera-with-the-right-button)) |
+| 1.30 | 0.2.201 | D541 | `list-press` | A list's button, such as Buy, and a click that only looks ([A button](world.md#a-button)) |
+| 1.30 | 0.2.201 | D542 | `tap-talk` | `GRACEUI_TAP_TALK`: the talk the game offers begun for the player ([Input](input.md#the-games-own-list-answered-for-the-player)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

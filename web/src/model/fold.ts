@@ -37,6 +37,11 @@ export function fold(text: string): string {
                       (c) => (c <= "Z" ? String.fromCharCode(c.charCodeAt(0) + 32) : TO.get(c) ?? c));
 }
 
+/** What is typed in a search, word by word: each has to be found, wherever it stands and in whichever order (D537). */
+export function typedWords(query: string, as: (text: string) => string = fold): string[] {
+  return as(query).split(/[ \t\r\n]+/).filter((word) => word !== "");
+}
+
 /** As fold, with every other script's capitals small as well: for the browser view's own searches, whose page may
  *  hold letters the game's faces have not. What the game finds is found here too. */
 export function plain(text: string): string {

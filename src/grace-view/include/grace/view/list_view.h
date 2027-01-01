@@ -42,7 +42,8 @@ struct ListRow {
   std::string value_note;  // under that: "6 left"
   std::optional<protocol::Icon> icon;
   bool off = false;     // shown faint, and pressed for nothing
-  std::string why;      // with off: the reason, in the note's place
+  std::string why;      // with off: the reason, in the note's place; with press false: beside the button
+  bool press = true;    // false: looked at as any other, and not pressed (D541)
   bool marked = false;  // the one being talked about: gold, wherever the focus is
   bool dear = false;    // its value is more than the player has: in red
   // Of a grid (D524): its picture's number in the sheet, and what its foot says of it beside its note.
@@ -66,6 +67,9 @@ struct ListBody {
   std::optional<std::uint32_t> note_picture;  // before the note, and before each value: what is paid with
   bool back = true;   // whether there is a step back: Escape and B, and their words at the foot
   bool choose = true; // whether a row can be pressed: Enter, A and a click, and their word at the foot (D529)
+  // What pressing a row does, on a button at the foot (D541): a click on a row then only looks at it, and the button,
+  // Enter, A or a second click on it presses. Empty: a click presses at once.
+  std::string press;
 };
 
 inline constexpr std::size_t kListBytesMax = 65536;
@@ -79,17 +83,31 @@ inline constexpr float kListMostHigh = 0.46f;  // and its share of the display's
 inline constexpr std::uint32_t kListColumnsMin = 3;
 inline constexpr std::uint32_t kListColumnsMax = 8;
 
-// The sheet a list's pictures lie in: equal cells, from the top left, row by row.
+// The sheet a list's pictures lie in: equal cells, from the top left, row by row; and, to its right in the same texture,
+// its copies at a half and a quarter of its size (D545), for pictures drawn smaller than the sheet has them.
 struct ListPictures {
   std::uint64_t texture = 0;  // 0: none is there yet, and a cell shows its name
-  std::uint32_t width = 0;
+  std::uint32_t width = 0;    // the sheet's own
   std::uint32_t height = 0;
   std::uint32_t cell_width = 0;
   std::uint32_t cell_height = 0;
-  // Where picture `number` lies in it, in fractions of it, half a texel in so that no neighbour shows at its edge.
-  std::optional<Rect> uv(std::uint32_t number) const noexcept;
+  std::uint32_t copies = 0;  // smaller ones beside it: 0, 1 or 2
+  // The texture's width, with the copies beside the sheet; it is as high as the sheet.
+  std::uint32_t texture_width() const noexcept { return copies > 0 ? width + (width + 1) / 2 : width; }
+  // Where picture `number` lies in the texture, in fractions of it, half a texel in so that no neighbour shows at its
+  // edge: in the sheet, or in its copy `copy`, 1 or 2.
+  std::optional<Rect> uv(std::uint32_t number, std::uint32_t copy = 0) const noexcept;
+  // Which of them to draw a picture from that is `across` of the display's pixels wide: the smallest that has some more
+  // texels than that, which are what keeps it sharp.
+  std::uint32_t copy_for(float across) const noexcept;
   friend bool operator==(const ListPictures&, const ListPictures&) = default;
 };
+
+// `pixels`, a sheet's RGBA8, with its copies beside it, and how many in `sheet`: two where its cells' sides can be halved
+// twice, one where once, none (and `pixels` as they are) otherwise, for a copied cell has to end at a texel's edge. Each
+// texel is the mean of its four by how solid they are, so that no colour of a clear one comes in. May throw
+// std::bad_alloc, with both as they were.
+void add_copies(std::vector<std::uint8_t>& pixels, ListPictures& sheet);
 
 // `json` as a list, or false with what is wrong with it and where ("rows[3].id: ..."), never a word of the mod's.
 bool read_list(std::string_view json, ListBody& out, std::string& why);
@@ -107,6 +125,8 @@ class ListView {
   const ListBody& body() const noexcept { return body_; }
   void set_pictures(const ListPictures& pictures) noexcept { pictures_ = pictures; }
   const ListPictures& pictures() const noexcept { return pictures_; }
+  // How large it is seen, for the pictures' copies: the display's pixels to one of its own, 1 for a list on the display.
+  void set_seen_at(float pixels) noexcept { seen_at_ = pixels > 0 ? pixels : 1.0f; }
   // How wide it is laid out, and how much of the display's height it takes at the most, in design pixels and as a share.
   float design_width() const noexcept;
   float most_high() const noexcept;
@@ -130,6 +150,7 @@ class ListView {
   float scroll() const noexcept { return scroll_; }
   std::optional<Rect> row_box(std::string_view id) const;  // as last laid out, where it can be seen
   std::optional<Rect> tab_box(std::string_view id) const;
+  std::optional<Rect> button_box() const;  // the foot's button, while there is one (D541)
 
  private:
   struct Placed {
@@ -152,11 +173,13 @@ class ListView {
   void keep_scroll() noexcept;
   std::size_t row_at(float x, float y) const noexcept;  // the row's index, or npos
   std::size_t tab_at(float x, float y) const noexcept;
+  bool may_press(std::size_t row) const noexcept;
   ListAnswer press(std::size_t row) const;
 
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
   ListBody body_;
   ListPictures pictures_;
+  float seen_at_ = 1.0f;
   bool held_ = false;
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;
@@ -165,6 +188,9 @@ class ListView {
   std::size_t over_tab_ = npos;
   std::size_t down_ = npos;      // the row pressed and not yet let go
   std::size_t down_tab_ = npos;
+  std::string looked_at_;        // the row last clicked, which a second click presses (D541)
+  bool over_button_ = false;     // the foot's
+  bool down_button_ = false;
   bool dragging_ = false;        // the scroll bar's thumb
   float drag_from_ = 0;
   float scroll_ = 0;
@@ -181,6 +207,7 @@ class ListView {
   Rect thumb_{};
   std::vector<Placed> placed_;
   std::vector<Rect> tab_boxes_;
+  Rect button_{};                // the foot's button, empty without one
 };
 
 }  // namespace grace::view

@@ -133,7 +133,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     view.layout(width, most, scale, test::fonts(), list);
     const float height = std::ceil(view.height());
     must(std::isfinite(height) && height >= 1 && height <= most + 1);
-    grace::draw::tessellate(list, grace::tokens::kGrace.colour, kAtlas, flat, 0, 0, (in.one() & 1) != 0);
+    grace::draw::tessellate(list, grace::tokens::kGrace.colour, kAtlas, flat, 0, 0, static_cast<float>(in.one() & 7) * 0.5f);
     grace::abi::DrawContext context;
     context.width = width;
     context.height = std::max(most, height);

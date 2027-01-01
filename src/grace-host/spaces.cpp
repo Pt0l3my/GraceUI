@@ -103,6 +103,7 @@ struct KnownFile {
   std::vector<std::string> quiet;
   std::vector<std::string> pictures;
   std::vector<std::string> taps;
+  std::vector<std::string> talk;
 };
 constinit KnownFile* g_file = nullptr;  // GraceUI's thread; never destroyed
 constinit bool g_no_game_yet = false;  // no game has run with this folder: its first still asks about a Deck (G6)
@@ -407,6 +408,7 @@ void know_file(std::string text, protocol::Json file) {
   g_file->quiet = ids_in(file, "quiet_mods");
   g_file->pictures = ids_in(file, "pictures_off");
   g_file->taps = ids_in(file, "taps_allowed");
+  g_file->talk = ids_in(file, "talk_allowed");
   g_file->file = std::move(file);
   g_file->text = std::move(text);
 }
@@ -515,8 +517,13 @@ Read take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& pat
   for (const auto& [id, on] : grace::spaces::id_changes(base.pictures, capture::off_ids(), ids_in(file, "pictures_off"))) {
     taken += capture::set_off(id, on) ? 1 : 0;
   }
-  for (const auto& [id, on] : grace::spaces::id_changes(base.taps, taps::allowed_ids(), ids_in(file, "taps_allowed"))) {
-    taken += taps::set_allowed(id, on) ? 1 : 0;
+  for (const auto& [id, on] : grace::spaces::id_changes(base.talk, taps::granted_ids(taps::Grant::talk),
+                                                        ids_in(file, "talk_allowed"))) {
+    taken += taps::set_granted(taps::Grant::talk, id, on) ? 1 : 0;
+  }
+  for (const auto& [id, on] : grace::spaces::id_changes(base.taps, taps::granted_ids(taps::Grant::lists),
+                                                        ids_in(file, "taps_allowed"))) {
+    taken += taps::set_granted(taps::Grant::lists, id, on) ? 1 : 0;
   }
   know_file(std::move(text), std::move(file));
   if (taken != 0) {
@@ -538,7 +545,10 @@ protocol::Json own_file(const grace::spaces::OwnSpace& own) {
   if (const std::vector<std::string> off = capture::off_ids(); !off.empty()) {
     file["pictures_off"] = off;  // the mods whose pictures the player turned off (D369)
   }
-  if (const std::vector<std::string> on = taps::allowed_ids(); !on.empty()) {
+  if (const std::vector<std::string> on = taps::granted_ids(taps::Grant::talk); !on.empty()) {
+    file["talk_allowed"] = on;  // ... and to begin a talk (D542)
+  }
+  if (const std::vector<std::string> on = taps::granted_ids(taps::Grant::lists); !on.empty()) {
     file["taps_allowed"] = on;  // the mods the player allowed to answer the game's own lists (D530)
   }
   // The player's hotkey bindings (D208): ids and key names only. The game's alone to change, so without one they are what
@@ -609,7 +619,8 @@ void restore_saved(grace::spaces::OwnSpace& own) {
   }
   g_kept_pictures = capture::off_revision();
   // The mods the player allowed to answer the game's own lists (D530).
-  if (const std::size_t taken = taps::restore_allowed(ids_in(file, "taps_allowed")); taken != 0) {
+  taps::restore_granted(taps::Grant::talk, ids_in(file, "talk_allowed"));
+  if (const std::size_t taken = taps::restore_granted(taps::Grant::lists, ids_in(file, "taps_allowed")); taken != 0) {
     log_line("GraceUI's settings: %u mods may answer the game's lists", static_cast<unsigned>(taken));
   }
   g_kept_taps = taps::allowed_revision();
@@ -846,11 +857,15 @@ protocol::Json taps_body() {
   grace::abi::ConsumerInfo info;
   for (std::uint32_t i = 0; session::consumers().info(i, info); ++i) {
     if (taps::listed(info.owner, info.id, info.caps)) {
-      rows.push_back({{"id", info.id}, {"mod", info.name}, {"taps", taps::allowed(info.id) ? "Allowed" : "Off"}});
+      rows.push_back({{"id", info.id},
+                      {"mod", info.name},
+                      {"keys", taps::wants_talk(info.caps) ? "Up, down, choose, Talk" : "Up, down, choose"},
+                      {"taps", taps::allowed(info.id, info.caps) ? "Allowed" : "Off"}});
     }
   }
   return {{"columns",
            {{{"id", "mod"}, {"label", "Mod"}},
+            {{"id", "keys"}, {"label", "Presses"}},
             {{"id", "taps"},
              {"label", "Answers the game's lists"},
              {"switch", {{"command", "mods.taps"}, {"key", "id"}, {"on", "Allowed"}, {"off", "Off"}}}}}},
@@ -1264,7 +1279,7 @@ grace::pages::Outcome mods_taps(const protocol::Cmd& command) {
     return out;
   }
   const bool on = args["on"].get<bool>();
-  if (!taps::set_allowed(id, on)) {
+  if (!taps::set_allowed(id, info.caps, on)) {
     out.error = protocol::ErrorCode::invalid_value;
     out.detail = "Too many mods are allowed already.";
     return out;

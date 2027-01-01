@@ -59,7 +59,7 @@ state topic no page draws, neither private nor `pc_only`:
 
 `label` is shown and searched. `also`, up to 16 other words for it, is searched and never drawn, though it reaches the
 browser. `note` stands beside the label; without one the page's name does. A press opens `page`, with `row` chosen in its
-list if it has one. A thing on two pages is two rows. At most 1000, and capitals and accents don't matter. You are asked
+list if it has one. A thing on two pages is two rows. At most 1000; capitals and accents don't matter, and each word typed is looked for by itself (0.2.201). You are asked
 for the topic while the player has the search open, so publish it then, and again if it changes meanwhile. What is in it can
 be found: leave out what the player should not know yet. The demo space has its lamps and its folk in it.
 
@@ -388,7 +388,9 @@ The window lists them over the page, with a search over more than ten; the playe
 command goes with it as `value`. `chosen` says which is in use now: for a page's action a member of a state topic,
 `chosen = { topic = "lantern.lamp", member = "glass" }`, a family's being the chosen row's; for a row's action the id of one
 of its columns. That one is marked, and OK on it sends nothing. Such an action has no `confirm`, `capture`, `state` or
-`opens` and is not destructive: its OK is the second press. The demo space's Lamps page has one, Change the glass.
+`opens` and is not destructive: its OK is the second press. The window stays open until you have answered, in both views
+(0.2.199, D531): a refusal's words stand over its buttons with the choice still there, and after `confirm_required` your
+question does, with Yes for OK. The demo space's Lamps page has one, Change the glass.
 
 **A row's words changed in a window (1.44, D511).** For a list of things with a text of their own (memories, notes, names),
 where each is changed by itself. A table's row action with `words` opens a window over the page with one field, filled

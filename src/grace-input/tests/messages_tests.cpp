@@ -335,3 +335,18 @@ TEST_CASE("a key the holder saw keeps its release after the holder drops the key
   CHECK_FALSE(decision.to_holder);
   CHECK(world.press(kW, kVkW).to_holder);
 }
+
+TEST_CASE("raw input while the player turns the camera under a holder: a word of movement alone is the game's (D540)") {
+  World world;
+  const Request asked = world.take();
+  REQUIRE(asked.answer == Answer::granted);
+  CHECK(world.rules.raw_input(want_mouse, true).route == Route::default_proc);
+  world.capture.let_look(asked.holder.generation, true);
+  REQUIRE(world.capture.look(asked.holder.generation, true));
+  CHECK(world.rules.raw_input(want_mouse, true).route == Route::game);
+  CHECK(world.rules.raw_input(want_mouse, false).route == Route::default_proc);  // a button's or the wheel's
+  CHECK(world.rules.raw_input(want_keyboard, true).route == Route::default_proc);
+  CHECK(world.rules.mouse_motion().route == Route::consume);  // the cursor's place is GraceUI's all the while
+  world.capture.look(asked.holder.generation, false);
+  CHECK(world.rules.raw_input(want_mouse, true).route == Route::default_proc);
+}

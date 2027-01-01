@@ -69,4 +69,16 @@ std::string fold(std::string_view text) {
   return out;
 }
 
+std::vector<std::string> typed_words(std::string_view typed) {
+  constexpr std::string_view kBlank = " \t\r\n";
+  const std::string plain = fold(typed);
+  std::vector<std::string> out;
+  for (std::size_t at = plain.find_first_not_of(kBlank); at != std::string::npos;) {
+    const std::size_t end = std::min(plain.find_first_of(kBlank, at), plain.size());
+    out.push_back(plain.substr(at, end - at));
+    at = plain.find_first_not_of(kBlank, end);
+  }
+  return out;
+}
+
 }  // namespace grace::view

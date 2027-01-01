@@ -108,7 +108,8 @@ static_assert(static_cast<std::uint32_t>(grace::input::MailKind::key) == GRACEUI
               static_cast<std::uint32_t>(grace::input::MailKind::character) == GRACEUI_EVENT_CHARACTER &&
               static_cast<std::uint32_t>(grace::input::MailKind::pointer) == GRACEUI_EVENT_POINTER &&
               static_cast<std::uint32_t>(grace::input::MailKind::ended) == GRACEUI_EVENT_INPUT_ENDED &&
-              static_cast<std::uint32_t>(grace::input::MailKind::pad) == GRACEUI_EVENT_PAD);
+              static_cast<std::uint32_t>(grace::input::MailKind::pad) == GRACEUI_EVENT_PAD &&
+              static_cast<std::uint32_t>(grace::input::MailKind::look) == GRACEUI_EVENT_LOOK);
 static_assert(static_cast<std::uint32_t>(grace::input::Closed::released) == GRACEUI_CLOSED_RELEASED &&
               static_cast<std::uint32_t>(grace::input::Closed::menu_key) == GRACEUI_CLOSED_MENU_KEY &&
               static_cast<std::uint32_t>(grace::input::Closed::danger) == GRACEUI_CLOSED_DANGER &&
@@ -619,10 +620,15 @@ GraceUiStatus set_panel_place(GraceUiConsumer consumer, std::uint64_t panel, con
   at.height = place->beside_height;
   at.radius = place->beside_radius;
   at.faces = vec(place->faces);
+  grace::abi::ConsumerInfo info;
+  if (session::consumers().info_of(owner, info) && info.abi_minor >= 30) {
+    at.object_size = place->object_size;  // the word was reserved before ABI 1.30 (D539): an older mod's says nothing
+  }
   if (place->flags != 0 || !grace::draw::valid_place(at)) {
     return place_refused(consumer, owner, "a place with a flag GraceUI does not know, a number that is not finite, "
-                                          "directions that are not of length 1 or not at right angles, or a field of "
-                                          "view or a height that nobody has (logged once for this mod)");
+                                          "directions that are not of length 1 or not at right angles, a field of "
+                                          "view or a height that nobody has, or a size outside 0.25 to 4 (logged once "
+                                          "for this mod)");
   }
   standing::place(index, panel, at, place->frame);
   return GRACEUI_OK;
@@ -865,6 +871,7 @@ GraceUiStatus submit(GraceUiConsumer consumer, std::uint64_t panel, const ListSh
   back.panel_generation = static_cast<std::uint32_t>(panel >> 8);
   back.placed_x = 0.0f;
   back.placed_y = 0.0f;
+  back.beyond = 0.0f;  // a list GraceUI drew there before had its own (D544)
   const grace::abi::Refusal refusal = grace::abi::check_draw_list(back, checks);
   if (refusal != grace::abi::Refusal::none) {
     log_list_refusal(consumer, owner, grace::abi::refusal_name(refusal));
@@ -971,10 +978,15 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   std::uint32_t index = 0;
   const bool modal = kind == GRACEUI_HOLDER_MODAL;
   // The pointer's start (ABI 1.19, D374) only from a request of 1.19's size, with the mouse, within the panel.
-  const std::uint32_t known = GRACEUI_INPUT_EVENTS | (start_sized ? std::uint32_t{GRACEUI_INPUT_POINTER_AT} : 0u);
+  // The camera's turning (ABI 1.30, D540) only from a mod built for it, whose poll knows its event.
+  grace::abi::ConsumerInfo info;
+  const bool looks = session::consumers().info_of(owner, info) && info.abi_minor >= 30;
+  const std::uint32_t known = GRACEUI_INPUT_EVENTS | (start_sized ? std::uint32_t{GRACEUI_INPUT_POINTER_AT} : 0u) |
+                              (looks ? std::uint32_t{GRACEUI_INPUT_LOOK} : 0u);
   const bool start = (flags & GRACEUI_INPUT_POINTER_AT) != 0;
+  const bool look = (flags & GRACEUI_INPUT_LOOK) != 0;
   if ((kind != GRACEUI_HOLDER_PANEL && !modal) || wants == 0 || (wants & ~std::uint32_t{7}) != 0 ||
-      (flags & ~known) != 0 || (start && (wants & GRACEUI_WANT_MOUSE) == 0) ||
+      (flags & ~known) != 0 || ((start || look) && (wants & GRACEUI_WANT_MOUSE) == 0) ||
       panels.find(consumer, panel, desc, index) != grace::abi::PanelResult::ok ||
       (desc.flags & GRACEUI_PANEL_TAKES_INPUT) == 0 || modal != (desc.layer == GRACEUI_LAYER_MODAL) ||
       (desc.flags & grace::abi::kPanelWindow) != 0 || (start && !grace::abi::within(desc, pointer_x, pointer_y))) {
@@ -1016,6 +1028,7 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   switch (answer.answer) {
     case grace::input::Answer::granted:
       session::set_input_panel(answer.holder.generation, panel);
+      input::let_look(answer.holder.generation, look);
       try {
         lists::superseded(answer.holder.generation);
         if (lists::has_list(index, panel)) {
@@ -1443,9 +1456,9 @@ GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint
     return status;
   }
   const grace::input::Key place = key_of_virtual(key);
-  if (action < GRACEUI_TAP_UP || action > GRACEUI_TAP_CHOOSE || !grace::input::tap_key(place) ||
+  if (action < GRACEUI_TAP_UP || action > GRACEUI_TAP_TALK || !grace::input::tap_key(place) ||
       place == input::menu_key()) {
-    refused("tap_list", "an action that is not up, down or choose, or a key it may not be");
+    refused("tap_list", "an action that is not up, down, choose or talk, or a key it may not be");
     return GRACEUI_REFUSED;
   }
   std::uint32_t serial = 0;

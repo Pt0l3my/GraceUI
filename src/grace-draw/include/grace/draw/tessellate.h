@@ -34,11 +34,13 @@ struct Stats {
 };
 
 // Writes `list` drawn in `palette` into `out` (cleared first, its vectors' room kept), its vertices in the display's
-// pixels. `offset_x` and `offset_y` move everything (a panel's list is in its own pixels). With `askew`, for a panel that
-// stands in the world (D519), its straight fills have the soft edges its rounded ones have: tilted, a line one pixel wide
-// would break up without them.
+// pixels. `offset_x` and `offset_y` move everything (a panel's list is in its own pixels). `askew` above 0 is for a panel
+// that stands in the world (D519): its straight fills have the soft edges its rounded ones have, for tilted, a line one
+// pixel wide would break up without them. And it is how many of the list's pixels one of the display's is (1 at the
+// least): a panel seen small has its soft edges and its thinnest lines that much wider, so that they keep their pixel of
+// the display (D544).
 Stats tessellate(const view::DisplayList& list, const tokens::Palette& palette, const Atlas& atlas,
-                 abi::DrawListData& out, float offset_x = 0, float offset_y = 0, bool askew = false);
+                 abi::DrawListData& out, float offset_x = 0, float offset_y = 0, float askew = 0);
 
 // RGBA bytes, R first, as GraceUiDrawVert holds a colour.
 constexpr std::uint32_t pack(tokens::Rgba c, std::uint8_t alpha) noexcept {

@@ -166,6 +166,10 @@ struct PointerStart {
 };
 grace::input::Request request(std::uint16_t owner, grace::input::Kind kind, std::uint8_t wants,
                               const PointerStart* start = nullptr) noexcept;
+// The camera turned while a mod's holder has the mouse (GRACEUI_INPUT_LOOK, D540): whether its holder `generation` lets
+// the player do so. From the right button's press to its release the game then gets the mouse's movement and nothing
+// else of it, the pointer is hidden and stays where it was, and the mod hears GRACEUI_EVENT_LOOK at each end.
+void let_look(std::uint32_t generation, bool may) noexcept;
 bool release(std::uint16_t owner) noexcept;
 // open_page (D375): `owner`'s holder hands its input to the menu in one step (Capture::hand_to_menu), its mod told
 // GRACEUI_CLOSED_OPEN_PAGE; with nothing of its own to hand over, the menu's request. Answers as request() does.

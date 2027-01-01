@@ -3,6 +3,7 @@
 #include "grace/view/page_view.h"
 
 #include "cursor.h"
+#include "size_picture.h"
 #include "grace/icons.h"
 #include "grace/view/fold.h"
 #include "grace/view/member.h"
@@ -2325,13 +2326,15 @@ std::vector<PageView::Pick> PageView::all_choices(bool& published) const {
 }
 
 std::vector<PageView::Pick> PageView::found_choices(const std::vector<Pick>& all) const {
-  const std::string query = fold(capture_.query);
-  if (query.empty()) {
+  const std::vector<std::string> words = typed_words(capture_.query);
+  if (words.empty()) {
     return all;
   }
   std::vector<Pick> out;
   for (const Pick& pick : all) {
-    if (fold(pick.label + "\n" + pick.note).find(query) != std::string::npos) {
+    const std::string held = fold(pick.label + "\n" + pick.note);
+    if (std::all_of(words.begin(), words.end(),
+                    [&](const std::string& word) { return held.find(word) != std::string::npos; })) {
       out.push_back(pick);
     }
   }
@@ -5420,17 +5423,32 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
   // and their other words (D508), as the browser's search.ts finds and ranks them (D388): the golden search.txt holds the
   // two to one list.
   std::vector<SearchHit> hits;
-  const std::size_t first = query.find_first_not_of(" \t\n");
-  if (first == std::string_view::npos) {
-    return hits;
+  const std::vector<std::string> words = typed_words(query);
+  if (words.empty()) {
+    return hits;  // nothing, or an accent alone, as in the browser
   }
-  const std::string q = fold(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
-  if (q.empty()) {
-    return hits;  // an accent alone, as in the browser
-  }
-  const auto has = [&](const std::string& text) { return fold(text).find(q) != std::string::npos; };
+  // How well the words are found in something: each by the best of its texts that holds it, all by the worst of them; -1
+  // where one is in none (D537).
+  std::vector<std::pair<int, std::string>> texts;
+  const auto rank_of = [&] {
+    int worst = -1;
+    for (const std::string& word : words) {
+      int best = -1;
+      for (const auto& [rank, text] : texts) {
+        if ((best < 0 || rank < best) && text.find(word) != std::string::npos) {
+          best = rank;
+        }
+      }
+      if (best < 0) {
+        return -1;
+      }
+      worst = std::max(worst, best);
+    }
+    return worst;
+  };
   for (const protocol::Page& p : pages_->pages) {
-    const int rank = has(p.name) ? 0 : has(p.description) ? 5 : -1;
+    texts = {{0, fold(p.name)}, {5, fold(p.description)}};
+    const int rank = rank_of();
     if (rank < 0 || !present(p.id)) {
       continue;
     }
@@ -5443,10 +5461,11 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
     hits.push_back(std::move(hit));
   }
   for (const Setting& s : settings_) {
-    const auto synonyms = s.synonyms.value_or(std::vector<std::string>{});
-    const int rank = has(s.label) ? 2
-                     : s.key.find(q) != std::string::npos || std::any_of(synonyms.begin(), synonyms.end(), has) ? 4
-                     : has(s.help) ? 5 : -1;
+    texts = {{2, fold(s.label)}, {4, fold(s.key)}, {5, fold(s.help)}};
+    for (const std::string& synonym : s.synonyms.value_or(std::vector<std::string>{})) {
+      texts.emplace_back(4, fold(synonym));
+    }
+    const int rank = rank_of();
     if (rank < 0 || !present(s.home)) {
       continue;  // a setting with no page in the view is not shown, so it is not found either
     }
@@ -5459,7 +5478,11 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
     hits.push_back(std::move(hit));
   }
   for (const Find& f : finds_) {
-    const int rank = has(f.label) ? 1 : std::any_of(f.also.begin(), f.also.end(), has) ? 3 : -1;
+    texts = {{1, fold(f.label)}};
+    for (const std::string& also : f.also) {
+      texts.emplace_back(3, fold(also));
+    }
+    const int rank = rank_of();
     if (rank < 0 || !present(f.page)) {
       continue;  // a thing whose page is not shown is not found (invariant 2)
     }
@@ -13363,10 +13386,15 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
               const std::string fallback = own ? std::string() : format(key, st.default_);
               help = fallback.empty() ? st.help : st.help + " Default: " + fallback + ".";
             }
+            // A picture of the size the number gives stands under its slider, and the row's words beside it (D543).
+            const bool pictured = st.preview && !shortcut && !beside && st.availability != "later";
+            const float picture_w = pictured ? std::round(kSizePictureW * s) : 0.0f;
+            const float picture_h = pictured ? std::round(kSizePictureH * s) + std::round(10 * s) : 0.0f;
+            const float said_w = row_w - (pictured ? picture_w + std::round(24 * s) : 0.0f);
             const std::size_t help_lines =
-                focused_row ? std::max<std::size_t>(1, wrapped_lines(help, TypeRole::ui_sm, row_w)) : 0;
+                focused_row ? std::max<std::size_t>(1, wrapped_lines(help, TypeRole::ui_sm, said_w)) : 0;
             const std::size_t refusal_lines =
-                refusal != refusals_.end() ? wrapped_lines(refusal->second, TypeRole::ui_sm, row_w) : 0;
+                refusal != refusals_.end() ? wrapped_lines(refusal->second, TypeRole::ui_sm, said_w) : 0;
             // A choice's or a tri-state's segments, placed first: a second row of them makes the row taller (D380).
             std::vector<std::pair<std::string, bool>> segments;
             const Json& v = value(key);
@@ -13435,7 +13463,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
             const std::size_t none_lines = none_w > 0 && none_under ? wrapped_lines(none, TypeRole::ui_sm, row_w) : 0;
             const std::vector<Rect> placed = place_segments(segment_need, own_w, std::round(30 * s));
             const float segments_h = placed.empty() ? 0.0f : placed.back().bottom();
-            const float extra = line_height(TypeRole::ui_sm, s) * static_cast<float>(none_lines + help_lines + refusal_lines) +
+            const float extra = std::max(picture_h, line_height(TypeRole::ui_sm, s) *
+                                                        static_cast<float>(none_lines + help_lines + refusal_lines)) +
                                 std::max(0.0f, segments_h - std::round(30 * s));
             const Rect row{row_x, y, row_w, row_h + std::round(extra)};
             if (hovered(row)) {
@@ -13475,11 +13504,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                      Colour::ink_faint);
             }
             if (focused_row) {
-              draw_wrapped(help, TypeRole::ui_sm, row.x, line_y, row.w, Colour::ink_mute);
+              draw_wrapped(help, TypeRole::ui_sm, row.x, line_y, said_w, Colour::ink_mute);
               line_y += line_height(TypeRole::ui_sm, s) * static_cast<float>(help_lines);
             }
             if (refusal != refusals_.end()) {
-              draw_wrapped(refusal->second, TypeRole::ui_sm, row.x, line_y, row.w, Colour::rot);
+              draw_wrapped(refusal->second, TypeRole::ui_sm, row.x, line_y, said_w, Colour::rot);
+            }
+            if (pictured) {
+              const double whole = st.default_.is_number() ? st.default_.get<double>() : 1.0;
+              const double now = v.is_number() ? v.get<double>() : whole;
+              size_picture(c, *st.preview, Rect{row.right() - picture_w, y + row_h - std::round(2 * s), picture_w,
+                                                picture_h - std::round(10 * s)},
+                           whole > 0 ? static_cast<float>(now / whole) : 1.0f, s, alpha);
             }
             // The control, right-aligned in its fixed column.
             const Rect col{row.right() - own_w, y, own_w, row_h};
@@ -13588,6 +13624,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 segment_count, shortcut ? Rect{} : value_rect);
             if (focused_row) {
               c.focused(control);
+              focus_foot = pictured ? row.bottom() - control.bottom() : 0;  // its picture comes into sight with it
             }
             if (leads) {
               lead_h = row.h;  // the next stands beside it

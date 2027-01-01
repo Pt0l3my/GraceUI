@@ -38,6 +38,12 @@ def page(space_pages, pid):
     return next(p for p in space_pages["pages"] if p["id"] == pid)
 
 
+def without_previews(description):
+    """The demo's settings without the pictures of their size (D543), for a check of an older minor."""
+    for one in description["settings"]:
+        one.pop("preview", None)
+
+
 def setting(description, key):
     return next(s for s in description["settings"] if s["key"] == key)
 
@@ -286,8 +292,8 @@ class Seeded(unittest.TestCase):
         # The demo's watch has two sides (1.35, D426): column 1's sections, then column 2's.
         sp, desc, fx = demo()
         sections = page(sp, "demo.watch")["sections"]
-        self.assertEqual([s.get("column") for s in sections], [None, None, 1, 1, 2])
-        sections = sections[1:]  # the bells stay whole over them
+        self.assertEqual([s.get("column") for s in sections], [None, None, 1, 1, 2, None])
+        sections = sections[1:5]  # the bells stay whole over them, the sizes under them
         for columns in ([None, 1, 1, 1], [None, 2, 1, 1], [1, None, 1, 2], [2, 2, 2, 2]):
             for section, column in zip(sections, columns):
                 section.pop("column", None)
@@ -437,6 +443,11 @@ class Seeded(unittest.TestCase):
             sp, desc, fx = demo()
             setting(desc, key)["example"] = example
             self.expect("an example is on a text setting that is no picker, one line of 1 to 60 characters (D448)", sp, desc, fx)
+        for key, field, value in (("lantern.keeper", "preview", "box"), ("lantern.hour_gap_s", "preview", "box"),
+                                  ("board.size", "default", 0), ("board.size", "min", 0)):
+            sp, desc, fx = demo()
+            setting(desc, key)[field] = value
+            self.expect("a preview is on a number with a row of its own, whose default and least are above 0", sp, desc, fx)
         sp, desc, fx = demo()
         setting(desc, "lantern.wicks")["choices_from"] = "lantern.oils"
         self.expect("choices_from is on a text setting", sp, desc, fx)
@@ -1298,6 +1309,7 @@ class MinorFloor(unittest.TestCase):
         lamps(sp).extend([form, files])
         self.assertEqual(failures(sp, desc, fx), [])
         sp["minor"] = 39
+        without_previews(desc)  # the newest of all (D543)
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
         del sp["finds"]                                                  # and newer (D508)
@@ -1433,7 +1445,8 @@ class MinorFloor(unittest.TestCase):
         del page(sp, "demo.lamps")["tabs"][0]["sections"][0]["actions"]  # newer still (D502)
         del page(sp, "demo.watch")["sections"][1]["actions"]             # and newer yet (D506)
         del sp["finds"]                                                  # and newer (D508)
-        del recalled(sp)["words"]                                        # and the newest (D511)
+        del recalled(sp)["words"]                                        # and newer (D511)
+        without_previews(desc)                                           # and the newest (D543)
         added = [f"devkit.part{i}" for i in range(24 - len(sp["sensitive_commands"]))]
         sp["commands"] += added
         sp["sensitive_commands"] += added
@@ -1461,6 +1474,9 @@ class MinorFloor(unittest.TestCase):
         self.assertEqual(self.found(sp, desc, fx), [])
         sp["minor"] = 23
         self.assertEqual(self.found(sp, desc, fx), [
+            "demo: settings.settings[25].preview: preview arrived in protocol 1.45, after this page data's minor 23; build "
+            "with --minor 45 or more, or leave it out, so that an older GraceUI refuses the pages rather than lose it "
+            "(D331, D264)",
             "demo: pages[demo.folk].tabs[recalled].sections[recalled].blocks[1].row_actions[change].words: words arrived in "
             "protocol 1.44, after this page data's minor 23; build with --minor 44 or more, or leave it out, so that an "
             "older GraceUI refuses the pages rather than lose it (D331, D264)",

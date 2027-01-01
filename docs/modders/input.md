@@ -15,7 +15,7 @@ A mod asks for input with `request_input(consumer, &request, &answer)` (cap `inp
 | `kind` | `GRACEUI_HOLDER_PANEL` or `GRACEUI_HOLDER_MODAL` |
 | `wants` | `GRACEUI_WANT_KEYBOARD`, `_MOUSE` and `_PAD`, any together |
 | `panel` | The panel whose view takes the input: the mod's own, shown, made with `GRACEUI_PANEL_TAKES_INPUT`; on the modal layer for a modal, on another for a panel |
-| `flags` | `GRACEUI_INPUT_EVENTS` (ABI 1.1), `GRACEUI_INPUT_POINTER_AT` (ABI 1.19), or 0; an unknown flag is refused |
+| `flags` | `GRACEUI_INPUT_EVENTS` (ABI 1.1), `GRACEUI_INPUT_POINTER_AT` (ABI 1.19), `GRACEUI_INPUT_LOOK` (ABI 1.30, [below](#the-camera-with-the-right-button)), or 0; an unknown flag is refused |
 | `pointer_x`, `pointer_y` | With `GRACEUI_INPUT_POINTER_AT` (ABI 1.19): where the pointer starts, in the panel's own pixels ([below](#the-holders-pointer)) |
 
 The slot answers `GRACEUI_REFUSED` for a request that names no panel of the mod's that may take input, or a kind that
@@ -71,6 +71,23 @@ camera turns with the box open, and takes it back when Ctrl is let go:
 It answers `GRACEUI_OK`, also when nothing changes or the mod holds nothing (the holder's end is in its events), and
 `GRACEUI_REFUSED` for wants of 0 or another device. Ctrl comes to the holder as a key, with its modifiers, while the
 holder keeps the keyboard.
+
+### The camera with the right button
+
+With `GRACEUI_INPUT_LOOK` and the mouse in `wants` (ABI 1.30, cap `input-look`, D540), the player turns the camera while
+your panel is open, by holding the right button down:
+
+- The game gets the mouse's movement and nothing else: no button, no wheel, no key.
+- The pointer is hidden and stays where it was. Typing goes on into your field.
+- You never hear the right button, and a click of it does nothing. Other buttons' presses and the wheel go nowhere
+  meanwhile.
+- With `GRACEUI_INPUT_EVENTS` you hear `GRACEUI_EVENT_LOOK`: `pressed` 1 as it begins and 0 as it ends. If your holder ends
+  meanwhile, `GRACEUI_EVENT_INPUT_ENDED` is all that comes.
+- A tap for the game's own list is answered `GRACEUI_TAP_PLAYER` for as long as it lasts, since the movement moves the lit
+  line too.
+
+It is a flag because the right button may be yours: without it you get its presses as any other's. A request with it from
+a mod built before 1.30, or without the mouse, is refused. Dropping the mouse by `set_input_wants` ends it.
 
 **Its shape.** `set_pointer_shape(consumer, shape)` asks for `GRACEUI_POINTER_ARROW`, `_TEXT` (a text beam, over a
 field the pointer places the caret in), `_MOVE` (four arrows, for a drag that moves), `_RESIZE_NWSE` or
@@ -334,24 +351,24 @@ A space's row action may also take a key or a pad chord from the player before i
 
 When the player has said their answer, a mod may light the line it stands on in the game's own list, and choose it, by
 single taps of the game's own keys (ABI 1.29, cap `list-taps`, D530). GraceUI gives the game a tap in its own read of the
-keyboard, DirectInput's: nothing goes to Windows, to another program or to a hotkey. It is three actions and no more.
+keyboard, DirectInput's: nothing goes to Windows, to another program or to a hotkey. It is four actions and no more.
 There is no way here to press a key at large, and none to hold one down.
 
 **The player allows it first**, for each mod, on GraceUI's Installed mods page, and may take it back there. Until then
 every ask is answered `GRACEUI_TAP_NOT_ALLOWED`, and at the first of them GraceUI tells the player where to allow it. Name
 `list-taps` among your `caps`, and you are listed there from your connect on.
 
-`tap_list(consumer, &tap, &answer)` asks for one tap. `tap.action` is `GRACEUI_TAP_UP`, `_DOWN` or `_CHOOSE`; `tap.key` is
-the key the player has for it in the game, a Windows virtual key. It is answered at once:
+`tap_list(consumer, &tap, &answer)` asks for one tap. `tap.action` is `GRACEUI_TAP_UP`, `_DOWN`, `_CHOOSE` or `_TALK`;
+`tap.key` is the key the player has for it in the game, a Windows virtual key. It is answered at once:
 
 | `answer` | Meaning |
 |---|---|
 | `GRACEUI_TAP_TAKEN` | Under way; its `ticket` names it in its event |
 | `GRACEUI_TAP_NOT_ALLOWED` | The player has not allowed the mod |
 | `GRACEUI_TAP_INPUT_HELD` | Another mod, or GraceUI's menu, holds input |
-| `GRACEUI_TAP_PLAYER` | The player holds a key, a mouse button or a pad's control that the game sees |
+| `GRACEUI_TAP_PLAYER` | The player holds a key, a mouse button or a pad's control that the game sees, or turns the camera under your panel |
 | `GRACEUI_TAP_UNDER_WAY` | The last tap is not over, or the player is held back for another mod |
-| `GRACEUI_TAP_NOT_HELD_BACK` | The choice, while a key of the player's could reach the game |
+| `GRACEUI_TAP_NOT_HELD_BACK` | The choice or the talk, while a key of the player's could reach the game |
 | `GRACEUI_TAP_TOO_MANY` | 40 taps within 10 s, or held back within the last half second |
 | `GRACEUI_TAP_NOT_NOW` | Danger, a loading screen, the game's window not in front, or GraceUI not drawing |
 
@@ -364,6 +381,8 @@ so it never arrived; `_STOPPED`, by danger, a load, the window left or another h
 
 - **With your panel open**, holding the keyboard, the mouse and the pad, there is nothing more to do. The player's keys
   are your panel's, and the taps reach the game all the same.
+- **With your panel holding less than all three** (a chat box opened from a pad, which leaves the mouse to the game),
+  `hold_back_player` holds the rest back around the choice, as below; your own hold goes on.
 - **With no panel**, `hold_back_player(consumer, &answer)` keeps them from the game for 150 ms, and to the end of a choice
   taken within them. Look at the lit line and ask at once: what the player held until then is up for the game before the
   tap comes (before GraceUI 0.2.199 such an ask could be answered `GRACEUI_TAP_PLAYER` until the game's next read: ask
@@ -371,10 +390,18 @@ so it never arrived; `_STOPPED`, by danger, a load, the window left or another h
   menu's key and the keyboard's hotkeys work as ever; a pad chord does nothing meanwhile. What the player still holds at
   its end stays hidden from the game until they let go.
 
+**The talk** (`GRACEUI_TAP_TALK`, ABI 1.30, cap `tap-talk`, D542) begins the talk the game offers, so that a row of yours
+can open the game's own page for it. It goes by the choice's rules. Name `tap-talk` among your `caps` beside `list-taps`:
+without it the tap is answered `GRACEUI_TAP_NOT_ALLOWED`, for the player was never told. A player who allowed you the three
+before you named it is asked again, and until then no tap of yours is taken. The same key does other things where no talk
+is offered: look first that one is, and with whom, and that no window of a talk is up.
+
 **What GraceUI can't see, and you must:** which list is up, which line is lit, and that nothing has changed since you
 looked. So look before each tap and after it; give up when a line is not where it should be; and within the holding back,
 look once more before you choose. Never tap on a page of goods, where the choice buys. A pad that the game doesn't read
-through XInput is neither seen nor held back, nor is a pointer that rests on a line.
+through XInput is neither seen nor held back, nor is a pointer that rests on a line. And what is held back is what the
+game's window is told and what DirectInput and XInput read: a game that asks Windows itself which keys are down
+(`GetKeyState`, `GetAsyncKeyState`) still sees the player's.
 
 Each tap is a line in GraceUI's log: whose, which of the three, and how it ended.
 

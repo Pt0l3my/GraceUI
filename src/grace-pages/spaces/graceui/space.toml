@@ -384,7 +384,7 @@ blocks = [{ kind = "component", component = "table", topic = "graceui.pictures",
 [[page.sections]]
 id = "answers"
 title = "The game's lists"
-description = "Mods that would answer the game's own lists and questions for you, by pressing up, down or choose in them. Off until you allow it."
+description = "Mods that would answer the game's own lists and questions for you, or begin a talk, by pressing the game's keys named here and no others. Off until you allow it."
 blocks = [{ kind = "component", component = "table", topic = "graceui.taps", props = { empty = "No mod has asked to." } }]
 
 [[page]]

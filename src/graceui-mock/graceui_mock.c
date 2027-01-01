@@ -55,6 +55,7 @@ typedef struct MockMod {
   char picture_key[65];   /* the picture drawn in it, or empty */
   uint32_t pictures_off;  /* the player's Pictures switch, as the test set it */
   uint32_t taps_allowed;  /* the player's switch for the game's lists (ABI 1.29, D530), likewise */
+  uint32_t names_talk;    /* it named the cap "tap-talk" (ABI 1.30, D542) */
   MockEvent queue[MOCK_QUEUE_MAX];
   uint32_t queued;
 } MockMod;
@@ -182,6 +183,8 @@ static struct {
   uint64_t focus;     /* the window with the focus, 0 for the menu */
   uint64_t raises;
   uint32_t holder_events;
+  uint32_t may_look;  /* the grant named GRACEUI_INPUT_LOOK (ABI 1.30, D540) */
+  uint32_t looking;   /* the test's word: the player turns the camera */
   uint32_t in_present;
   uint32_t warmed_up;
   GraceUiGlyphTable glyphs;
@@ -229,7 +232,8 @@ static const struct {
     {GRACEUI_CAP_PANEL_PICTURE, 23},  {GRACEUI_CAP_FILES, 24},          {GRACEUI_CAP_FACE_EDGES, 25},
     {GRACEUI_CAP_GLYPH_PAIRS, 26},    {GRACEUI_CAP_WORLD_PANELS, 27},     {GRACEUI_CAP_LIST_PANELS, 27},
     {GRACEUI_CAP_HOTKEY_RELEASE, 27}, {GRACEUI_CAP_LIST_PICTURES, 28},
-    {GRACEUI_CAP_LIST_TAPS, 29},
+    {GRACEUI_CAP_LIST_TAPS, 29},      {GRACEUI_CAP_WORLD_OBJECT, 30},   {GRACEUI_CAP_INPUT_LOOK, 30},
+    {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -244,6 +248,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
     GRACEUI_VERSION_PACK(0, 2, 194), GRACEUI_VERSION_PACK(0, 2, 195), GRACEUI_VERSION_PACK(0, 2, 198),
+    GRACEUI_VERSION_PACK(0, 2, 201),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -413,6 +418,19 @@ static int valid_name(const char* text, uint64_t length, uint64_t least, uint64_
 }
 
 /* The holder ends: its mod told once, with why, if it asked for its holder's events (0: its mod is gone). */
+/* Whether `words`, names separated by spaces, hold `name`. */
+static int names_word(const char* words, uint64_t length, const char* name) {
+  const size_t wanted = strlen(name);
+  uint64_t at = 0;
+  while (words != NULL && at < length) {
+    uint64_t end = at;
+    while (end < length && words[end] != ' ') ++end;
+    if (end - at == wanted && memcmp(words + at, name, wanted) == 0) return 1;
+    at = end + 1;
+  }
+  return 0;
+}
+
 static void end_holder(uint32_t why) {
   GraceUiConsumer holder = g.holder;
   uint32_t events = g.holder_events;
@@ -422,6 +440,8 @@ static void end_holder(uint32_t why) {
   g.holder_wants = 0;
   g.pointer_shape = GRACEUI_POINTER_ARROW;
   g.pointer_at = 0;
+  g.may_look = 0;
+  g.looking = 0; /* a turning of the camera ends with it, told by the end alone (D540) */
   if (holder != 0 && events && why != 0) {
     queue_ended(holder, why);
   }
@@ -602,6 +622,7 @@ static GraceUiStatus mock_connect(const GraceUiConnectRequest* request, GraceUiC
       mod->connected = 1;
       mod->abi_minor = request->abi_minor;
       memcpy(mod->id, request->id, (size_t)request->id_length);
+      mod->names_talk = (uint32_t)names_word(request->caps, request->caps_length, GRACEUI_CAP_TAP_TALK);
       out.consumer = mod->handle;
       if (g.inactive != 0) {
         out.status = GRACEUI_INACTIVE;
@@ -762,6 +783,9 @@ static int holds(const MockMod* mod, const GraceUiEvent* event, const GraceUiEve
   }
   if (kind == GRACEUI_EVENT_TAP) {
     return mod->abi_minor >= 29 && fits(event->size, sizeof(GraceUiEvent)); /* a tap's end (ABI 1.29) */
+  }
+  if (kind == GRACEUI_EVENT_LOOK) {
+    return mod->abi_minor >= 30 && fits(event->size, offsetof(GraceUiEvent, display_width)); /* ABI 1.30 */
   }
   if (kind == GRACEUI_EVENT_LIST) {
     return fits(event->size, sizeof(GraceUiEvent)); /* a list's (ABI 1.27): never to a smaller event */
@@ -1101,12 +1125,18 @@ static int place_valid(const GraceUiPlace* p) {
          (p->aspect == 0 || (p->aspect > 0.2f && p->aspect < 10));
 }
 
+/* Its size in the world (ABI 1.30, D539), a word that was reserved before: 0, or within 0.25 to 4. */
+static int object_size_valid(const MockMod* mod, const GraceUiPlace* p) {
+  return g.minor < 30 || mod->abi_minor < 30 || p->object_size == 0 || (p->object_size >= 0.25f && p->object_size <= 4);
+}
+
 static GraceUiStatus mock_set_panel_place(GraceUiConsumer consumer, uint64_t panel_id, const GraceUiPlace* place) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_SET_PANEL_PLACE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     MockPanel* panel = panel_of(consumer, panel_id);
-    if (panel == NULL || panel->window || (place != NULL && (!fits(place->size, sizeof *place) || !place_valid(place)))) {
+    if (panel == NULL || panel->window || (place != NULL && (!fits(place->size, sizeof *place) || !place_valid(place) ||
+                                                                 !object_size_valid(mod, place)))) {
       status = GRACEUI_REFUSED;
     } else if (place == NULL) {
       panel->placed = 0;
@@ -1172,6 +1202,9 @@ static int tap_covered(GraceUiConsumer consumer) {
   return g.held_back == consumer || (g.holder == consumer && (g.holder_wants & all) == all);
 }
 
+/* The taps that do something at once: the choice, and the talk (ABI 1.30, D542). */
+static int tap_decides(uint32_t action) { return action == GRACEUI_TAP_CHOOSE || action == GRACEUI_TAP_TALK; }
+
 static uint32_t tap_refusal(const MockMod* mod) {
   if (!mod->taps_allowed) return GRACEUI_TAP_NOT_ALLOWED;
   if (world_flags() & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING)) return GRACEUI_TAP_NOT_NOW;
@@ -1184,16 +1217,20 @@ static GraceUiStatus mock_tap_list(GraceUiConsumer consumer, const GraceUiListTa
   GraceUiStatus status = gate(GRACEUI_MOCK_TAP_LIST, consumer, &mod, 0);
   if (status == GRACEUI_OK &&
       (tap == NULL || !fits(tap->size, sizeof *tap) || answer == NULL || !fits(answer->size, sizeof *answer) ||
-       mod->abi_minor < 29 || tap->action < GRACEUI_TAP_UP || tap->action > GRACEUI_TAP_CHOOSE || !tap_key(tap->key))) {
+       mod->abi_minor < 29 || tap->action < GRACEUI_TAP_UP ||
+       tap->action > (g.minor >= 30 ? GRACEUI_TAP_TALK : GRACEUI_TAP_CHOOSE) || !tap_key(tap->key))) {
     status = GRACEUI_REFUSED;
   }
   if (status == GRACEUI_OK) {
-    answer->answer = tap_refusal(mod);
+    answer->answer = tap->action == GRACEUI_TAP_TALK && !mod->names_talk ? GRACEUI_TAP_NOT_ALLOWED : tap_refusal(mod);
     answer->ticket = 0;
+    if (answer->answer == GRACEUI_TAP_TAKEN && g.looking && g.held_back != consumer) {
+      answer->answer = GRACEUI_TAP_PLAYER; /* the mouse's movement reaches the game (ABI 1.30, D540) */
+    }
     if (answer->answer == GRACEUI_TAP_TAKEN && g.held_back != 0 && g.held_back != consumer) {
       answer->answer = GRACEUI_TAP_UNDER_WAY; /* that mod is looking at the line it will choose */
     }
-    if (answer->answer == GRACEUI_TAP_TAKEN && tap->action == GRACEUI_TAP_CHOOSE && !tap_covered(consumer)) {
+    if (answer->answer == GRACEUI_TAP_TAKEN && tap_decides(tap->action) && !tap_covered(consumer)) {
       answer->answer = GRACEUI_TAP_NOT_HELD_BACK;
     }
     if (answer->answer == GRACEUI_TAP_TAKEN && g.player_key && !tap_covered(consumer)) {
@@ -1271,12 +1308,14 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
     int modal = request != NULL && request->kind == GRACEUI_HOLDER_MODAL;
     /* ABI 1.1's flags, and 1.19's pointer start: a request smaller than 1.19's may not name it. */
     const int sized_19 = request != NULL && fits(request->size, offsetof(GraceUiInputRequest, pointer_y) + 4);
-    const uint32_t known = GRACEUI_INPUT_EVENTS | (sized_19 ? GRACEUI_INPUT_POINTER_AT : 0u);
+    const uint32_t known = GRACEUI_INPUT_EVENTS | (sized_19 ? GRACEUI_INPUT_POINTER_AT : 0u) |
+                           (g.minor >= 30 && mod->abi_minor >= 30 ? GRACEUI_INPUT_LOOK : 0u); /* ABI 1.30's */
     flags = request != NULL && fits(request->size, offsetof(GraceUiInputRequest, reserved2) + 4) ? request->flags : 0;
     if (request == NULL || answer == NULL || !fits(request->size, offsetof(GraceUiInputRequest, flags)) ||
         !fits(answer->size, sizeof(GraceUiInputAnswer)) ||
         (request->kind != GRACEUI_HOLDER_PANEL && !modal) || request->wants == 0 || (request->wants & ~7u) != 0 ||
         (flags & ~known) != 0 || panel == NULL ||
+        ((flags & GRACEUI_INPUT_LOOK) != 0 && (request->wants & GRACEUI_WANT_MOUSE) == 0) ||
         ((flags & GRACEUI_INPUT_POINTER_AT) != 0 &&
          ((request->wants & GRACEUI_WANT_MOUSE) == 0 || !(request->pointer_x >= 0.0f) ||
           !(request->pointer_y >= 0.0f) || request->pointer_x > panel->desc.width ||
@@ -1296,6 +1335,8 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         out.answer = GRACEUI_INPUT_GRANTED; /* asked again: it still holds it, for the panel it names now */
         g.holder_panel = request->panel;
         g.holder_events = g.holder_events || (flags & GRACEUI_INPUT_EVENTS) != 0;
+        g.may_look = (flags & GRACEUI_INPUT_LOOK) != 0;
+        graceui_mock_look(g.may_look && g.looking);
       } else if (g.holder != 0) {
         const MockMod* holder = mod_of(g.holder);
         out.answer = GRACEUI_INPUT_REFUSED;
@@ -1328,6 +1369,8 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         g.holder = consumer;
         g.holder_panel = request->panel;
         g.holder_events = (flags & GRACEUI_INPUT_EVENTS) != 0;
+        g.may_look = (flags & GRACEUI_INPUT_LOOK) != 0;
+        g.looking = 0;
         g.holder_wants = request->wants;
         g.pointer_shape = GRACEUI_POINTER_ARROW;
         g.pointer_at = (flags & GRACEUI_INPUT_POINTER_AT) != 0;
@@ -2072,6 +2115,9 @@ static GraceUiStatus mock_set_input_wants(GraceUiConsumer consumer, uint32_t wan
   }
   if (status == GRACEUI_OK && g.holder == consumer) {
     g.holder_wants = wants; /* none held: nothing to do, answered OK (its holder's end is in its events) */
+    if ((wants & GRACEUI_WANT_MOUSE) == 0) {
+      graceui_mock_look(0); /* the mouse is the game's altogether now (D540) */
+    }
   }
   return record(GRACEUI_MOCK_SET_INPUT_WANTS, status, consumer, wants, 0, NULL, 0);
 }
@@ -2765,6 +2811,25 @@ int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   return 1;
 }
 
+int graceui_mock_look(int on) {
+  MockEvent* slot;
+  const uint32_t turning = on ? 1u : 0u;
+  ensure_ready();
+  if (g.holder == 0 || (turning && (!g.may_look || (g.holder_wants & GRACEUI_WANT_MOUSE) == 0))) {
+    return 0;
+  }
+  if (g.looking == turning) {
+    return 1;
+  }
+  g.looking = turning;
+  slot = g.holder_events ? queue_slot(g.holder) : NULL;
+  if (slot != NULL) {
+    slot->event.kind = GRACEUI_EVENT_LOOK;
+    slot->event.pressed = turning;
+  }
+  return 1;
+}
+
 void graceui_mock_allow_taps(GraceUiConsumer consumer, int on) {
   MockMod* mod;
   ensure_ready();
@@ -2792,7 +2857,7 @@ int graceui_mock_end_tap(uint64_t ticket, uint32_t how) {
   if (ticket == 0 || ticket != g.tap_ticket || how < GRACEUI_TAP_END_GIVEN || how > GRACEUI_TAP_END_STOPPED) {
     return 0;
   }
-  if (g.tap_action == GRACEUI_TAP_CHOOSE && g.held_back == g.tap_owner) {
+  if (tap_decides(g.tap_action) && g.held_back == g.tap_owner) {
     g.held_back = 0;
   }
   g.tap_ticket = 0;

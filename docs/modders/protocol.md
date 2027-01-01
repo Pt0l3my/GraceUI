@@ -213,7 +213,8 @@ object of at most 4096 bytes; `changes` is a state topic of the space's, not a f
 - The view sends the command with its `args` and, as the player sets them, `filters` (each filter's chosen value by its
   column), `sort` (its `key` and `direction`), `search` (trimmed, if it holds words), `scope` on a scoped page, and
   `cursor` for Show more. Compare the `search` as the view does its own, without capitals, accents or curled quotes:
-  `fixtures/fold-cases.json` has each letter's plain form, and words to test yours with (D505).
+  `fixtures/fold-cases.json` has each letter's plain form, and words to test yours with (D505); and each typed word by
+  itself, in any of a row's searched values (`typed` there, D537).
 - The space answers in the result's `body`: `{"columns", "rows", "next", "total"}`. The view reads at most 200 object
   rows; `next` is the cursor for Show more, and with `total` the view shows "1,234 in all".
 - Any change of filter, sort, search or scope asks for the first page again. A change of the `changes` topic asks for

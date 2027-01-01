@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "3bc393a7cec63a96"
+    "hash": "0421841f499538f8"
   },
   "settings": [
     {
@@ -444,6 +444,48 @@
       "effect": "now",
       "availability": "requires:dial.shown",
       "locked": false
+    },
+    {
+      "key": "board.size",
+      "type": "integer",
+      "default": 100,
+      "min": 50,
+      "max": 200,
+      "step": 5,
+      "unit": "%",
+      "label": "Notice board, size",
+      "help": "How large the board beside a keeper stands. Further off it is smaller, as they are.",
+      "synonyms": [
+        "larger",
+        "smaller",
+        "scale"
+      ],
+      "home": "demo.watch",
+      "effect": "now",
+      "availability": "live",
+      "locked": false,
+      "preview": "beside"
+    },
+    {
+      "key": "slate.size",
+      "type": "integer",
+      "default": 100,
+      "min": 50,
+      "max": 200,
+      "step": 5,
+      "unit": "%",
+      "label": "Keeper's slate, size",
+      "help": "How large the slate at the foot of the screen is, and the words on it.",
+      "synonyms": [
+        "larger",
+        "smaller",
+        "scale"
+      ],
+      "home": "demo.watch",
+      "effect": "now",
+      "availability": "live",
+      "locked": false,
+      "preview": "box"
     }
   ]
 }

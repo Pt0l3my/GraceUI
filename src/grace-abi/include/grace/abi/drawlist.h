@@ -83,6 +83,9 @@ struct DrawListData {
   static constexpr std::size_t kTints = 8;
   std::array<Tint, kTints> tints{};
   std::uint32_t tint_count = 0;
+  // GraceUI's own lists', for a panel in the world (D544): how far past the panel's edges its outermost shapes' soft edges
+  // reach, and may be seen. 0 for a mod's, which ends at its panel's edges.
+  float beyond = 0.0f;
   // The reader's own: where its vertices now are, in the display's pixels (it moves them where the panel is placed).
   float placed_x = 0.0f;
   float placed_y = 0.0f;

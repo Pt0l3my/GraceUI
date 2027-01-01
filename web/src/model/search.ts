@@ -5,7 +5,7 @@
 // indexed (invariants 1 and 2). A setting grace-view's search finds (label, synonym or key) is always
 // found here too, and in this order: one golden, search.txt, holds both (page_view.cpp's search, D388).
 import type { Json, JsonObject, Setting, SpacePages } from "../protocol.ts";
-import { fold, plain } from "./fold.ts";
+import { fold, plain, typedWords } from "./fold.ts";
 import { categoryOf, pageById } from "./layout.ts";
 
 export interface SearchSpace {
@@ -44,8 +44,19 @@ export interface SearchResult {
 
 export const MAX_RESULTS = 20;
 
-function has(text: string | undefined, q: string): boolean {
-  return text !== undefined && plain(text).includes(q);
+/** How well `words` are found in something: each by the best of its texts that holds it, all by the worst of them; -1
+ * where one is in none (D537). */
+function rankOf(words: readonly string[], texts: readonly (readonly [rank: number, text: string | undefined])[]): number {
+  const held = texts.filter(([, text]) => text !== undefined).map(([rank, text]) => [rank, plain(text!)] as const);
+  let worst = -1;
+  for (const word of words) {
+    const best = Math.min(...held.filter(([, text]) => text.includes(word)).map(([rank]) => rank));
+    if (best === Infinity) {
+      return -1;
+    }
+    worst = Math.max(worst, best);
+  }
+  return worst;
 }
 
 const MOST_THINGS = 1000;
@@ -76,8 +87,8 @@ export function findsIn(body: JsonObject | undefined): Find[] {
 }
 
 export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS): SearchResult[] {
-  const q = plain(query.trim());
-  if (q.length === 0) {
+  const words = typedWords(query, plain);
+  if (words.length === 0) {
     return [];
   }
   const results: SearchResult[] = [];
@@ -85,7 +96,7 @@ export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS
     for (const page of space.pages.pages) {
       const category = categoryOf(space.pages, page);
       const crumbs = category && category.name !== page.name ? [category.name, page.name] : [page.name];  // once (D387)
-      const rank = has(page.name, q) ? 0 : has(page.description, q) ? 5 : -1;
+      const rank = rankOf(words, [[0, page.name], [5, page.description]]);
       if (rank >= 0) {
         results.push({ kind: "page", space: space.id, spaceName: space.name, page: page.id, label: page.name,
                        breadcrumb: crumbs, rank });
@@ -96,9 +107,7 @@ export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS
       if (!home) {
         continue;  // a setting with no page in the view is not shown, so it is not found either
       }
-      const rank = has(s.label, q) ? 2
-        : (s.synonyms ?? []).some((w) => has(w, q)) || s.key.includes(q) ? 4
-        : has(s.help, q) ? 5 : -1;
+      const rank = rankOf(words, [[2, s.label], ...(s.synonyms ?? []).map((w) => [4, w] as const), [4, s.key], [5, s.help]]);
       if (rank < 0) {
         continue;
       }
@@ -109,7 +118,7 @@ export function search(spaces: SearchSpace[], query: string, limit = MAX_RESULTS
     }
     for (const f of space.things ?? []) {
       const page = pageById(space.pages, f.page);
-      const rank = has(f.label, q) ? 1 : f.also.some((w) => has(w, q)) ? 3 : -1;
+      const rank = rankOf(words, [[1, f.label], ...f.also.map((w) => [3, w] as const)]);
       if (page && rank >= 0) {  // a thing whose page is not in the view is not found
         results.push({ kind: "thing", space: space.id, spaceName: space.name, page: page.id, thing: f.id, row: f.row,
                        label: f.label, breadcrumb: [f.note !== "" ? f.note : page.name], rank });

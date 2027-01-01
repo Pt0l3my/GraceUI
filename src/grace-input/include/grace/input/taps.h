@@ -1,8 +1,9 @@
 // taps.h: the taps for the game's own list (G56, D530): for a mod the player has allowed it, one tap of one key, given to
-// the game in DirectInput's keyboard reads: a line up, a line down, or the choice. One at a time, timed here, so that no
+// the game in DirectInput's keyboard reads: a line up, a line down, the choice, or the talk the game offers (D542). One at a time, timed here, so that no
 // key can stay down when the mod falls silent: shown from the first read that comes, for kTapReads of the game's reads
 // and kTapMs, then up. It is never mixed with what the player presses: it is shown only while nothing of theirs reaches
-// the game, and ends at the first read in which something does. The choice needs more: the player's keyboard, mouse and
+// the game, and ends at the first read in which something does; the camera turned under the mod's own holder is such a
+// something too (D540). The choice and the talk need more: the player's keyboard, mouse and
 // pads held back from the game all the while, by the mod's own holder or by Capture::hold_back; what the player held as
 // that began has no say, and the tap waits for one read with nothing down, so that it is a press of its own (D533).
 //
@@ -27,7 +28,10 @@ inline constexpr std::uint32_t kTapsMost = 40;     // taps in kTapsWindowMs at m
 inline constexpr std::int64_t kTapsWindowMs = 10000;  // whose reading of the list is stuck does not walk it for ever
 inline constexpr std::size_t kTapOwners = 33;      // the mods' numbers, 1 to 32 (GRACEUI_MODS_MAX)
 
-enum class Tap : std::uint8_t { none = 0, up = 1, down = 2, choose = 3 };
+enum class Tap : std::uint8_t { none = 0, up = 1, down = 2, choose = 3, talk = 4 };
+
+// The taps that do something at once, and so are given only while nothing of the player's can reach the game.
+constexpr bool decides(Tap tap) noexcept { return tap == Tap::choose || tap == Tap::talk; }
 
 enum class TapAnswer : std::uint8_t {
   taken = 0,
@@ -35,7 +39,7 @@ enum class TapAnswer : std::uint8_t {
   input_held = 2,     // another holds input
   player = 3,         // the player holds a key, a mouse button or a pad's control that reaches the game
   under_way = 4,      // the last tap is not over, or the player is held back for another mod
-  not_held_back = 5,  // the choice, while the player's own input could reach the game
+  not_held_back = 5,  // the choice or the talk, while the player's own input could reach the game
   too_many = 6,       // kTapsMost, or a hold-back too soon after the last
   not_now = 7,        // danger, loading, the game not in front, GraceUI not drawing (the host's to know)
 };

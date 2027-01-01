@@ -21,7 +21,10 @@
 namespace grace::input {
 
 // GRACEUI_EVENT_*'s values for a holder's kinds.
-enum class MailKind : std::uint8_t { none = 0, key = 5, character = 6, pointer = 7, ended = 8, pad = 9, window = 13 };
+enum class MailKind : std::uint8_t {
+  none = 0, key = 5, character = 6, pointer = 7, ended = 8, pad = 9, window = 13,
+  look = 19,  // the camera's turning under a holder began (pressed 1) or ended (D540)
+};
 
 struct Mail {
   MailKind kind = MailKind::none;

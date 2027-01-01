@@ -6,11 +6,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { foundChoices } from "../../src/model/choices.ts";
-import { fold, plain } from "../../src/model/fold.ts";
+import { fold, plain, typedWords } from "../../src/model/fold.ts";
 import { search } from "../../src/model/search.ts";
 import { ROOT, builtinSpaces } from "../support/fixtures.ts";
 
-interface Cases { letters: Record<string, string>; words: [string, string][] }
+interface Cases { letters: Record<string, string>; words: [string, string][]; typed: [string, string[]][] }
 
 const shared = JSON.parse(readFileSync(join(ROOT, "fixtures", "fold-cases.json"), "utf8")) as Cases;
 
@@ -31,6 +31,17 @@ test("whole words fold as the game's do, and a word folded once is folded", () =
     assert.equal(fold(words), to);
     assert.equal(fold(to), to);
   }
+});
+
+test("what is typed is looked for word by word, as in the game (D537)", () => {
+  for (const [typed, words] of shared.typed) {
+    assert.deepEqual(typedWords(typed), words, JSON.stringify(typed));
+    assert.deepEqual(typedWords(typed, plain), words, JSON.stringify(typed));
+  }
+  const choices = [{ value: "a", label: "Harbour mouth", note: "north end" }, { value: "b", label: "Old crane", note: "" }];
+  assert.deepEqual(foundChoices(choices, "north harb").map((c) => c.value), ["a"]);
+  assert.deepEqual(foundChoices(choices, "old north"), []);
+  assert.equal(foundChoices(choices, "  ").length, 2);
 });
 
 test("the browser's own searches have every other script's small letters too", () => {

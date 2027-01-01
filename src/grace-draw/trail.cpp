@@ -38,6 +38,9 @@ WorldPlace between(const WorldPlace& a, const WorldPlace& b, float t) noexcept {
   p.height = mix(a.height, b.height, t);
   p.radius = mix(a.radius, b.radius, t);
   p.faces = mix(a.faces, b.faces, t);
+  if (a.object_size > 0 && b.object_size > 0) {
+    p.object_size = mix(a.object_size, b.object_size, t);  // from or to a size kept on the display, at once
+  }
   return p;
 }
 

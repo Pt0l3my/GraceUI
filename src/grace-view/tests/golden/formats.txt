@@ -38,3 +38,5 @@ demo	lantern.wakes_watch	default=On	right={"key":"lantern.wakes_watch","value":f
 demo	dial.shown	default=On	right={"key":"dial.shown","value":false}|Off	left={"key":"dial.shown","value":false}|Off	shift_right={"key":"dial.shown","value":false}|Off	shift_left={"key":"dial.shown","value":false}|Off
 demo	dial.x	default=0	right={"key":"dial.x","value":1}|1	left={"key":"dial.x","value":-1}|-1	shift_right={"key":"dial.x","value":10}|10	shift_left={"key":"dial.x","value":-10}|-10
 demo	dial.y	default=0	right={"key":"dial.y","value":1}|1	left={"key":"dial.y","value":-1}|-1	shift_right={"key":"dial.y","value":10}|10	shift_left={"key":"dial.y","value":-10}|-10
+demo	board.size	default=100%	right={"key":"board.size","value":105}|105%	left={"key":"board.size","value":95}|95%	shift_right={"key":"board.size","value":150}|150%	shift_left={"key":"board.size","value":50}|50%
+demo	slate.size	default=100%	right={"key":"slate.size","value":105}|105%	left={"key":"slate.size","value":95}|95%	shift_right={"key":"slate.size","value":150}|150%	shift_left={"key":"slate.size","value":50}|50%

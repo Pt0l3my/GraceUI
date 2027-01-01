@@ -17,6 +17,7 @@ import { useTopic } from "./components.tsx";
 import type { TopicData } from "../model/session.ts";
 import { Lozenge, ResetMark, SwitchWord, Warning } from "./icons.tsx";
 import { revealSetting } from "./navigate.ts";
+import { SizePicture } from "./size-picture.tsx";
 import { domId, found } from "./view-state.ts";
 
 interface ControlProps {
@@ -226,6 +227,9 @@ function SliderControl({ s, space, shown, labelId, helpId, disabled, shortcut }:
                 aria-disabled={disabled || undefined} data-value={s.key} onClick={open}>
           {text}
         </button>
+      )}
+      {s.preview && !shortcut && (
+        <SizePicture what={s.preview} value={value} whole={typeof s.default === "number" ? s.default : 1} />
       )}
     </span>
   );

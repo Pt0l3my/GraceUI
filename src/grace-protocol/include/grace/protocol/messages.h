@@ -17,8 +17,8 @@
 namespace grace::protocol {
 
 inline constexpr std::uint32_t kProtocolMajor = 1;
-inline constexpr std::uint32_t kProtocolMinor = 44;
-inline constexpr std::string_view kProtocolVersion = "1.44";
+inline constexpr std::uint32_t kProtocolMinor = 45;
+inline constexpr std::string_view kProtocolVersion = "1.45";
 
 inline constexpr std::size_t kFrameFromPage = 16384;
 inline constexpr std::size_t kFrameToPage = 262144;
@@ -93,6 +93,13 @@ enum class TriThird : std::uint8_t {
 };
 std::string_view to_string(TriThird value) noexcept;
 bool from_string(std::string_view text, TriThird& out) noexcept;
+
+enum class SettingPreview : std::uint8_t {
+  beside,
+  box,
+};
+std::string_view to_string(SettingPreview value) noexcept;
+bool from_string(std::string_view text, SettingPreview& out) noexcept;
 
 enum class ResetScopeKind : std::uint8_t {
   key,
@@ -312,6 +319,7 @@ struct Setting {
   std::optional<bool> sensitive{};
   std::optional<SettingWith> with{};
   std::optional<std::string> example{};
+  std::optional<SettingPreview> preview{};
   bool operator==(const Setting&) const = default;
 };
 bool decode(const Json& in, Setting& out, const std::string& path, DecodeError& e);

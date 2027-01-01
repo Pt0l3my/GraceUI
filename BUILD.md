@@ -529,6 +529,11 @@ driver does this to the four scenarios that draw into half-float buffers (`hdr`,
 `dmesg` has "invalid opcode" in `llvmpipe`): run those alone once more with `GALLIUM_OVERRIDE_CPU_CAPS=avx` in the
 environment. Nothing that is timed should run so (D538).
 
+Two checks time the machine as much as GraceUI, and fail now and then on a slow one: `wares: what it costs` (its p99 over
+1 ms) and `standing: a smooth turn` (fewer than two pictures to each of the game's frames). On the machine of 2027-01-01
+they did so with GraceUI 0.2.198 too, the two versions run in turn. Before such a failure is put down to the machine, run
+that scenario alone, and then the version before in the same hour.
+
 A line `NOTE port 8642: ...` says that a scenario waited 10 s or more for the browser view's port, and what held it.
 `STILL TAKEN`, with a socket listening for `process 0`, is Wine 9.0's: now and then (2 of about 120 pairing runs on
 2026-12-27, on clang-cl, and once in a whole MinGW run) its wineserver keeps the listener and one connection of a

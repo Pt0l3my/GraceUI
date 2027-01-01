@@ -4,7 +4,7 @@
 // never differ: a cell's words as the table draws them; text compared by code point, folded (fold.ts, D505); two
 // numbers as numbers; a row with no value for the sort key last in either direction; equal rows in the space's order.
 import type { Json, JsonObject } from "../protocol.ts";
-import { fold } from "./fold.ts";
+import { fold, typedWords } from "./fold.ts";
 
 export type Direction = "ascending" | "descending";
 
@@ -96,7 +96,12 @@ export function narrowed(spec: FilterBarSpec, state: FilterState): boolean {
 
 /** The rows that show, as indices into `rows`, in the order they show. */
 export function visible(rows: readonly Json[], spec: FilterBarSpec, state: FilterState): number[] {
-  const needle = spec.search !== undefined ? fold(state.search.trim()) : "";
+  const words = spec.search !== undefined ? typedWords(state.search) : [];
+  // Each word typed stands in the row: in any of the search's columns, and in any order (D537).
+  const found = (row: JsonObject) => {
+    const held = words.length > 0 ? (spec.search?.columns ?? []).flatMap((c) => values(row, c)).map(fold) : [];
+    return words.every((word) => held.some((w) => w.includes(word)));
+  };
   const out: number[] = [];
   rows.forEach((row, index) => {
     if (typeof row !== "object" || row === null || Array.isArray(row)) {
@@ -105,7 +110,7 @@ export function visible(rows: readonly Json[], spec: FilterBarSpec, state: Filte
     const kept = (spec.filters ?? []).every((f, i) => {
       const want = state.chosen[i] ?? null;
       return want === null || values(row, f.column).includes(want);
-    }) && (needle === "" || (spec.search?.columns ?? []).some((c) => values(row, c).some((w) => fold(w).includes(needle))));
+    }) && found(row);
     if (kept) {
       out.push(index);
     }
