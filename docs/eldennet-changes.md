@@ -4116,3 +4116,44 @@ For your K1433 to K1435 and Support's ESG48. Nothing old changes by itself: each
   which takes the mouse for 150 ms and the tap after it; your own hold goes on. This works since 0.2.198.
 - **The slider's picture** (D543): `preview = "beside"` for the floating menu's size and `"box"` for the chat box's, on the
   number settings themselves. Default 100, 50 to 200, steps of 5, as you have them.
+
+## 238. Letters of any size, and the line between sorts (2027-01-01, D547, D548; 0.2.203, ABI 1.31)
+
+From the pictures of wip/b41's floating screens (GR239), and for your 0024 §10. Nothing old changes by itself.
+
+- **The chat box's letters** (D548): where `has_cap("face-sizes")` answers 1, register the text's, the ui's, the italic's
+  and the label's face with `GRACEUI_FACE_SMALLER` beside the flags they have. Each then has three smaller tables,
+  `glyph_table` for `GRACEUI_FACE_SMALLER_OF(id, 1)` to `3`, at about 0.71, 0.5 and 0.35 of its size. Draw each run of
+  words from the one whose `pixel_height` is nearest to the size it is drawn at. Your layout stays as it is: advances,
+  ascent and pairs are in proportion. Leave the table in use until another is nearer by about a tenth, as you have it.
+  At 200 the box is drawn at one and a half times the old size: what is largest there may need a larger face.
+- **If the atlas is full** the smaller tables are refused, and you draw the face itself smaller, as now. GraceUI's log
+  says "the smaller letters ... were left out".
+- **Sorts** (D547): `"apart": true` on the first row of each sort in a grid, where `has_cap("list-apart")` answers 1. A
+  merchant's own page has no such line.
+
+## 239. The mouse on the floating screen beside the chat box (2027-01-01, D549; 0.2.203, ABI 1.31)
+
+The owner's wish from prealpha.25's round (your K1495.2, my GR243). Nothing old changes by itself.
+
+- Where `has_cap("pointer-list")` answers 1, say `set_pointer_list(consumer, panel)` once the floating screen has its list,
+  and again if you make another panel for it. It stands through every opening and closing of the chat box.
+- A row pressed there comes as `GRACEUI_EVENT_LIST` with that panel's id, also while the chat box is the holder: do with it
+  what the same answer's button in the box does. A tab's click comes the same way.
+- The chat box hears no press that the list took. It still hears the moves, so its buttons go dark as now; if it has set the
+  pointer's shape to the text beam, set the arrow as the pointer leaves the input row.
+- Goods with `"press"` have their button there as well: a click looks, the button or a second click presses.
+
+**The pointer without the chat box** (your K1496.3, D550). Ask on the floating screen's panel for `GRACEUI_WANT_MOUSE` alone,
+with `GRACEUI_INPUT_EVENTS` and `GRACEUI_INPUT_LOOK`:
+
+- The row under the pointer is lit, a click chooses it, the wheel scrolls, and the foot names no keys.
+- Your hotkeys and chords go on, the keys and the pad are the game's, and F5 opens GraceUI's menu with one press. Your
+  holder then ends with `GRACEUI_CLOSED_MENU_KEY`; ask again once you are no longer refused.
+- Goods on the same panel: `set_input_wants` for all three gives the list its focus and its foot at once, and back to the
+  mouse alone takes them away.
+- The chat box: ask for its panel with all three while you hold the mouse, without letting go first. The same holder goes
+  there with what that request names, and `GRACEUI_INPUT_POINTER_AT` has no part in it, for the pointer is there already.
+  When it closes, ask for the screen's panel with the mouse alone, again without letting go.
+- While the camera can't see the screen for 2 s the holder ends (`GRACEUI_CLOSED_NO_RENDER`), and a request is not now
+  until it can.
