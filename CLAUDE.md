@@ -157,7 +157,9 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
     the functions GraceUI hooks: the swap chain's `Present`, `Present1`, `ResizeBuffers`, `ResizeBuffers1` and
     `SetColorSpace1` (G51, D463: listened to alone), the command queue's `ExecuteCommandLists`, the game's window
     procedure, DirectInput's `GetDeviceState` and XInput's `XInputGetState`, and the DXGI factory's `CreateSwapChain` and
-    `CreateSwapChainForHwnd` (G50, D457; in every start since G52, D468), a list GraceUI publishes (D102). No consumer links a hook library, hooks one
+    `CreateSwapChainForHwnd` (G50, D457; in every start since G52, D468), and the device's `CreateDepthStencilView` and the
+    command list's `ResourceBarrier` (G59, D552: listened to alone, and only once the player turns the depth trial on), a
+    list GraceUI publishes (D102). No consumer links a hook library, hooks one
     of those functions or hands GraceUI an ImGui context; EldenNet's own hooks on other functions follow its R12 (EldenNet O65); the pure
     modules take no Win32 (G15 (a); CI checks the module graph, `graceui.dll`'s imports against a reviewed allowlist,
     and EldenNet's hook targets against the published list).

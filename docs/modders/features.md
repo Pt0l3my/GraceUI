@@ -120,6 +120,7 @@ Both majors are 1. The decision named in each row is in `docs/DESIGN.md` §13.
 | 1.31 | 0.2.203 | D547 | `list-apart` | A line between the sorts of a grid's goods ([Goods in sorts](world.md#goods-in-sorts)) |
 | 1.31 | 0.2.203 | D549 | `pointer-list` | `set_pointer_list`: a list clicked with the mouse while another panel of the mod's, such as a chat box, holds input ([The mouse, beside a chat box](world.md#the-mouse-beside-a-chat-box)) |
 | 1.31 | 0.2.203 | D548 | `face-sizes` | `GRACEUI_FACE_SMALLER`: a face in smaller sizes too, for words of any size ([Words of any size](panels.md#words-of-any-size-131)) |
+| 1.32 | 0.2.204 | D551 | `world-front` | `front`: the player's character, or whoever stands before a screen in the world, left free of it ([Somebody before it](world.md#somebody-before-it)) |
 
 A cap names what a mod may rely on; GraceUI's version does not. A mod that finds a cap missing goes without the
 feature, and says so in its own words if the player would notice.

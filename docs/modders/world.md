@@ -25,6 +25,8 @@ nothing. A null place lays the panel on the display again.
 | `faces` | What the screen faces: the player's character |
 | `object_size` | Its size in the world (ABI 1.30, cap `world-object`): 0, or 0.25 to 4; below |
 
+| `front`, `front_count`, `front_size` | What is seen before the screen (ABI 1.32, cap `world-front`): up to 16 rods with round ends; below |
+
 All of them are in the game's own units, metres. What GraceUI then does:
 
 - **Its size.** One of the panel's pixels is one of the display's at the person's distance, so that words are as large
@@ -47,12 +49,42 @@ All of them are in the game's own units, metres. What GraceUI then does:
   jumps with them.
 - **From behind**, from its edge or from high above, it fades out, between 65 and 80 degrees off its face. A screen that
   faces the player's character is read from about two thirds of all directions of the camera.
-- **What is in front of it.** Nothing in the world covers it: GraceUI knows where the screen is, not how far away what
-  is in the picture is. It is drawn beneath every panel that lies on the display, and the farther of two first.
+- **What is in front of it.** GraceUI knows where the screen is, not how far away what is in the picture is, so nothing
+  in the world covers it but what the mod names itself ([Somebody before it](#somebody-before-it)). It is drawn beneath
+  every panel that lies on the display, and the farther of two first.
 - **When the mod says nothing.** A place 250 ms old hides it. A load or a pause needs no call.
 
 Everything else is as for any panel: `show_panel` and `hide_panel`, the mod's own draw lists in the panel's own pixels,
 an `on_present` callback (its `x` and `y` are then 0). While it stands its anchor and offsets are not used.
+
+### Somebody before it
+
+With ABI 1.32 (cap `world-front`, D551) a place also says what stands before the screen, the player's own character above
+all: up to `GRACEUI_FRONT_MAX` (16) rods with round ends, each from `a` to `b` in metres with its `radius` (0.01 to 2).
+The screen is then not drawn where a rod is nearer to the camera than it is, with an edge of some 3 cm that fades, so that
+it seems to stand behind the figure.
+
+```c
+GraceUiCapsule body[14];
+size_t rods = 0;
+body[rods++] = (GraceUiCapsule){{px, py, pz}, {cx, cy, cz}, 0.17f};  /* the pelvis to the chest */
+body[rods++] = (GraceUiCapsule){{hx, hy, hz}, {tx, ty, tz}, 0.13f};  /* the head */
+/* the upper and lower arms at about 0.06, the thighs at 0.09, the lower legs at 0.07 ... */
+place.front = body;
+place.front_count = (uint32_t)rods;
+place.front_size = sizeof body[0];
+```
+
+- Read the joints in the same frame as the camera. The rods glide with the camera as the screen does; while their number
+  stays the same each goes its own way from place to place, so give them in the same order every time.
+- It is the outline of a body: a cloak, a wide hat or a shield is still drawn over, or leaves a gap. Rods a little thinner
+  than the limbs look better than thicker ones: a gap is seen sooner than an edge that is drawn over.
+- **The better side** of the person is now also the one that the figure covers less of: with a quarter of the screen
+  behind the figure it goes to the other side, unless that is seen some 14 degrees worse, after a second and through a
+  fade, as ever.
+- The array is the mod's own and read within the call. More than 16 rods, a radius outside 0.01 to 2 or a number that is
+  none: the whole place is refused.
+- No rod, or `front_count` 0: nothing covers it, as before.
 
 **Input.** `request_input` works as ever, and a pointer event gives the point of the panel under the pointer, however it
 stands; past the screen's plane it is -1, -1. While the screen can't be seen, from behind, off the display or with an old

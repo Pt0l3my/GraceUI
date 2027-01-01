@@ -110,7 +110,9 @@ commit, which says why (D132).
 The functions GraceUI hooks, which no mod hooks (D102): the swap chain's `Present`, `Present1`, `ResizeBuffers`,
 `ResizeBuffers1` and `SetColorSpace1`, the command queue's `ExecuteCommandLists`, the game's window procedure,
 DirectInput's `GetDeviceState`, XInput's `XInputGetState`, and the DXGI factory's `CreateSwapChain` and
-`CreateSwapChainForHwnd` (D457; in every start since 0.2.171, D468). Start GraceUI as early as your mod is loaded: it
+`CreateSwapChainForHwnd` (D457; in every start since 0.2.171, D468). Since 0.2.204 two more are on the list, the device's
+`CreateDepthStencilView` and the command list's `ResourceBarrier`: GraceUI hooks them only once a player turns on "Listen
+to the depth picture" for a test, and only listens (D552). Start GraceUI as early as your mod is loaded: it
 then sees the game's swap chain made, and knows whether the game's picture is HDR. Beside a mod that stands in
 `D3D12CreateDevice`, an upscaler or a frame generator, it makes no Direct3D device of its own and draws once the game has
 made its swap chain.

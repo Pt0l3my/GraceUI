@@ -267,6 +267,13 @@ void DepthWatch::presented() noexcept {
   waiting_count_ = kept;
 }
 
+void DepthWatch::resumed() noexcept {
+  for (DepthPicture& picture : told_.pictures) {
+    picture.state = kStateUnknown;
+  }
+  waiting_count_ = 0;
+}
+
 // ---- In words.
 
 std::size_t depth_state_words(std::uint32_t state, char* out, std::size_t size) noexcept {

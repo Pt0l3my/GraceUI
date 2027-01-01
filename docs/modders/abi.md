@@ -158,6 +158,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `list-apart` | A grid's row with `"apart"`, which begins a sort (D547) | 1.31 |
 | `face-sizes` | `GRACEUI_FACE_SMALLER`, `GRACEUI_FACE_SMALLER_OF` (D548) | 1.31 |
 | `pointer-list` | `set_pointer_list` (D549) | 1.31 |
+| `world-front` | `GraceUiPlace`'s `front`, `front_count` and `front_size`, `GraceUiCapsule` (D551) | 1.32 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 

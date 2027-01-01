@@ -116,6 +116,8 @@ class DepthWatch {
   bool waiting() const noexcept { return waiting_count_ != 0; }
   // The game shows a frame.
   void presented() noexcept;
+  // Heard again after a time unheard: what each picture's state is by now, and what was recorded before, nobody knows.
+  void resumed() noexcept;
 
   const DepthTold& told() const noexcept { return told_; }
 

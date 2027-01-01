@@ -125,6 +125,23 @@ TEST_CASE("depth watch: heard of by its use alone, and what a change says of its
         "from (1); 1 did not follow on");
 }
 
+TEST_CASE("depth watch: after a time unheard no change is said not to follow on") {
+  const auto watch = std::make_unique<DepthWatch>();
+  watch->viewed(0x1000, kMain, 0, false);
+  watch->changed(1, 0x1000, nullptr, kToRead);
+  submit(*watch, {1});
+  watch->presented();
+  watch->changed(2, 0x1000, nullptr, kToRead);  // recorded, and handed in while nobody listens
+  watch->resumed();
+  CHECK_FALSE(watch->waiting());
+  CHECK(watch->told().pictures[0].state == kStateUnknown);
+  watch->changed(3, 0x1000, nullptr, kToRead);
+  submit(*watch, {3});
+  watch->presented();
+  CHECK(watch->told().pictures[0].broken == 0);
+  CHECK(watch->told().pictures[0].frames == 2);
+}
+
 TEST_CASE("depth watch: memory that changes hands, and another picture where one had been") {
   const auto watch = std::make_unique<DepthWatch>();
   watch->viewed(0x1000, kMain, 20, false);

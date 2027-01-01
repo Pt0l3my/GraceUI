@@ -792,6 +792,7 @@ class Game {
     }
   }
   ID3D12Device* device() const { return device_; }
+  ID3D12CommandQueue* queue() const { return queue_; }
   IDXGISwapChain3* swap_chain() const { return swap_chain_; }
 
  private:
@@ -1164,7 +1165,8 @@ constexpr const char* kPublishedHooks[] = {"IDXGISwapChain::Present", "IDXGISwap
                                            "ID3D12CommandQueue::ExecuteCommandLists", "the game's window procedure",
                                            "IDirectInputDevice8::GetDeviceState", "XInputGetState",
                                            "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd",
-                                           "IDXGISwapChain3::SetColorSpace1"};
+                                           "IDXGISwapChain3::SetColorSpace1", "ID3D12Device::CreateDepthStencilView",
+                                           "ID3D12GraphicsCommandList::ResourceBarrier"};
 
 // Every installed hook is named in D102's list (its name up to " in <DLL>"); answers the list, for the report.
 bool hooks_published(const GraceUi& grace, std::string& text) {
@@ -18581,6 +18583,512 @@ constexpr char kForSale[] = R"({"title":"Wandering tinker","note":"1,240","press
   {"id":"map","label":"A map of nowhere in particular","value":"9,000","dear":true,"press":false,"why":"Too few coins"},
   {"id":"rope","label":"Twenty paces of rope","value":"25"}]})";
 
+// ---- Something before the screen (ABI 1.32, D551): the outline of a figure is left free of it.
+
+// Where the display's point (x, y) lies in stall_place()'s world, `depth` metres from the camera: worked out here anew.
+std::array<float, 3> before_the_camera(const GraceUiPlace& p, float x, float y, float depth) {
+  const float lens = 540.0f / std::tan(p.fov_y / 2);
+  std::array<float, 3> at{};
+  for (std::size_t i = 0; i < 3; ++i) {
+    at[i] = p.camera[i] +
+            (p.camera_forward[i] + p.camera_right[i] * ((x - 960) / lens) + p.camera_up[i] * ((540 - y) / lens)) * depth;
+  }
+  return at;
+}
+
+void run_front(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected mine = connect(table, request_for("stall-mod", GRACEUI_VERSION_PACK(0, 2, 204), "Stall mod",
+                                                    "panels textures input world-panels list-panels world-object "
+                                                    "world-front"));
+  GraceUiConnectRequest older_request =
+      request_for("older-mod", GRACEUI_VERSION_PACK(0, 2, 203), "Older mod", "panels input world-panels");
+  older_request.abi_minor = 31;
+  const Connected older = connect(table, older_request);
+  HarnessMod mod{table, mine.answer.consumer, 0};
+  HarnessMod old{table, older.answer.consumer, 0};
+  const std::uint32_t white_pixels[16] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                          0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+  mod.texture(4, 4, white_pixels, mod.white);
+  std::uint64_t stall = 0;
+  std::uint64_t sign = 0;
+  std::uint64_t old_panel = 0;
+  mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 60, 80, 200, 100, GRACEUI_PANEL_TAKES_INPUT, stall);
+  old.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 0, 0, 100, 100, GRACEUI_PANEL_TAKES_INPUT, old_panel);
+  start_host(game, grace);
+  frames(game, 30);
+  until_atlas(game, grace);
+  const GraceUiStatus listed = table->set_panel_list(mod.me, stall, kForSale, sizeof kForSale - 1);
+  table->show_panel(mod.me, stall);
+
+  std::uint64_t number = 0;
+  std::vector<GraceUiCapsule> rods;
+  const auto place_now = [&] {
+    GraceUiPlace p = stall_place(0.0f, ++number);
+    p.object_size = 1.0f;
+    p.front = rods.empty() ? nullptr : rods.data();
+    p.front_count = static_cast<std::uint32_t>(rods.size());
+    p.front_size = sizeof(GraceUiCapsule);
+    return p;
+  };
+  const auto wait = [&](DWORD ms) {
+    const DWORD start = GetTickCount();
+    while (GetTickCount() - start < ms) {
+      const GraceUiPlace place = place_now();
+      table->set_panel_place(mod.me, stall, &place);
+      pump_messages();
+      game.frame(kInputColour, PresentWith::present);
+      Sleep(3);
+    }
+  };
+  // A frame that GraceUI drew: one is left out while the GPU still has its last eight, as a software renderer may.
+  const auto shot = [&](const char* name) {
+    Frame taken;
+    for (int i = 0; i < 100; ++i) {
+      const std::uint64_t drawn = grace.state().frames_drawn;
+      const UINT index = game.frame(kInputColour, PresentWith::present);
+      if (grace.state().frames_drawn > drawn) {
+        taken = game.read_back(index);
+        break;
+      }
+      Sleep(20);
+    }
+    save_shot(taken, name);
+    return taken;
+  };
+  const auto middle = [&](float& x, float& y) {
+    const GraceUiTestStanding s = grace.standing(stall);
+    x = (s.corners[0] + s.corners[2] + s.corners[4] + s.corners[6]) / 4;
+    y = (s.corners[1] + s.corners[3] + s.corners[5] + s.corners[7]) / 4;
+  };
+  const std::uint32_t games = packed(kInputColour);
+
+  // 1. Without a figure; then with a rod before the screen's middle; then one behind the person: as without.
+  wait(700);
+  grace.reset_counters();
+  float x = 0;
+  float y = 0;
+  middle(x, y);
+  const Frame without = shot("front-without.bmp");
+  const GraceUiPlace seen_from = place_now();
+  const auto rod_at = [&](float depth) {
+    const std::array<float, 3> at = before_the_camera(seen_from, x, y, depth);
+    return GraceUiCapsule{{at[0], at[1] - 0.05f, at[2]}, {at[0], at[1] + 0.05f, at[2]}, 0.12f};
+  };
+  constexpr float kDepth = 2.5f;
+  rods = {rod_at(kDepth)};
+  wait(350);  // less than the second after which it would change sides
+  const Frame with = shot("front-with.bmp");
+  rods = {rod_at(9.0f)};
+  wait(200);
+  const Frame behind = shot("front-behind.bmp");
+  rods.clear();
+  const float lens = 540.0f / std::tan(seen_from.fov_y / 2);
+  const float radius = 0.12f * lens / kDepth;
+  const float half = 0.05f * lens / kDepth;
+  int inside = 0;       // pixels of the outline, but for its edge
+  int inside_game = 0;  // ... that are the game's own now
+  int far_changed = 0;  // pixels well outside it that are not what they were
+  int edge_between = 0;  // pixels of its edge that are neither
+  int covered = 0;       // pixels of the outline the screen had covered
+  for (UINT py = 0; py < with.height; ++py) {
+    for (UINT px = 0; px < with.width; ++px) {
+      const float dx = static_cast<float>(px) + 0.5f - x;
+      const float dy = std::max(std::fabs(static_cast<float>(py) + 0.5f - y) - half, 0.0f);
+      const float off = std::sqrt(dx * dx + dy * dy) - radius;
+      const std::uint32_t now = with.at(px, py);
+      const std::uint32_t then = without.at(px, py);
+      if (off < -2) {
+        ++inside;
+        inside_game += now == games ? 1 : 0;
+        covered += then != games ? 1 : 0;
+      } else if (off > 40) {
+        far_changed += now != then ? 1 : 0;
+      } else {
+        edge_between += now != then && now != games ? 1 : 0;
+      }
+    }
+  }
+  int behind_changed = 0;
+  for (std::size_t i = 0; i < behind.pixels.size(); ++i) {
+    behind_changed += behind.pixels[i] != without.pixels[i] ? 1 : 0;
+  }
+  check(listed == GRACEUI_OK && table->has_cap(GRACEUI_CAP_WORLD_FRONT, std::strlen(GRACEUI_CAP_WORLD_FRONT)) != 0 &&
+            inside > 5000 && covered == inside && inside_game == inside && far_changed == 0 && edge_between > 100 &&
+            behind_changed == 0,
+        "front: its outline left free",
+        "a rod 0.24 m wide, %.1f m from the camera, before the screen's middle at %.0f,%.0f: of %d pixels inside it, all "
+        "the screen's before (%d), %d are the game's now; its soft edge %d pixels; elsewhere %d changed; 9 m away, behind "
+        "the screen, %d changed", kDepth, x, y, inside, covered, inside_game, edge_between, far_changed, behind_changed);
+
+  // 2. A panel of the mod's own on the display, drawn after it over the same place, is whole.
+  constexpr Colour kSign{30, 200, 90};
+  const bool signed_up =
+      mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, std::floor(x) - 30, std::floor(y) - 30, 60, 60, 0, sign) ==
+          GRACEUI_OK &&
+      mod.quad(sign, 60, 60, kSign) == GRACEUI_OK && table->show_panel(mod.me, sign) == GRACEUI_OK;
+  rods = {rod_at(kDepth)};
+  wait(300);
+  const Frame both = shot("front-and-a-sign.bmp");
+  rods.clear();
+  int of_sign = 0;
+  for (UINT py = static_cast<UINT>(y) - 24; py < static_cast<UINT>(y) + 24; ++py) {
+    for (UINT px = static_cast<UINT>(x) - 24; px < static_cast<UINT>(x) + 24; ++px) {
+      of_sign += both.at(px, py) == packed(kSign) ? 1 : 0;
+    }
+  }
+  table->hide_panel(mod.me, sign);
+  check(signed_up && of_sign == 48 * 48, "front: what is drawn after it", "a panel on the display over the outline: %d of "
+        "%d pixels its own", of_sign, 48 * 48);
+
+  // 3. Left standing there, the screen goes to the person's other side, where nothing is before it.
+  wait(300);
+  const float person = 960;
+  middle(x, y);
+  const float was = x - person;
+  rods = {rod_at(kDepth)};
+  rods.push_back(rods[0]);
+  rods[1].b[1] += 0.3f;
+  rods[1].radius = 0.2f;
+  rods[0].a[1] -= 0.3f;
+  rods[0].radius = 0.2f;
+  wait(2200);
+  float moved_x = 0;
+  middle(moved_x, y);
+  const GraceUiTestStanding moved = grace.standing(stall);
+  shot("front-other-side.bmp");
+  check(was * (moved_x - person) < 0 && moved.visible == 1 && moved.alpha > 0.99f, "front: the better side",
+        "the screen's middle was %.0f pixels from the person, and is %.0f after two seconds behind the figure, %.2f of it "
+        "shown", was, moved_x - person, moved.alpha);
+
+  // 4. What is refused, with the place, and a mod built before, whose word it never was.
+  const auto with_rods = [&](std::vector<GraceUiCapsule> some, std::uint32_t size = sizeof(GraceUiCapsule)) {
+    rods = std::move(some);
+    GraceUiPlace p = place_now();
+    p.front_size = size;
+    return table->set_panel_place(mod.me, stall, &p);
+  };
+  const GraceUiCapsule good = rods[0];
+  GraceUiCapsule thin = good;
+  thin.radius = 0;
+  GraceUiCapsule lost = good;
+  lost.b[2] = std::numeric_limits<float>::quiet_NaN();
+  const GraceUiStatus sixteen = with_rods(std::vector<GraceUiCapsule>(16, good));
+  const GraceUiStatus seventeen = with_rods(std::vector<GraceUiCapsule>(17, good));
+  const GraceUiStatus none_thick = with_rods({good, thin});
+  const GraceUiStatus no_number = with_rods({lost});
+  const GraceUiStatus too_short = with_rods({good}, 20);
+  GraceUiPlace nowhere = place_now();
+  nowhere.front = nullptr;
+  nowhere.front_count = 2;
+  const GraceUiStatus null = table->set_panel_place(mod.me, stall, &nowhere);
+  nowhere.size = 120;  // ABI 1.31's: what lies past it is not read
+  const GraceUiStatus from_older = table->set_panel_place(old.me, old_panel, &nowhere);
+  check(sixteen == GRACEUI_OK && seventeen == GRACEUI_REFUSED && none_thick == GRACEUI_REFUSED &&
+            no_number == GRACEUI_REFUSED && too_short == GRACEUI_REFUSED && null == GRACEUI_REFUSED && from_older == GRACEUI_OK,
+        "front: what is refused",
+        "sixteen rods %s, seventeen %s, one of no thickness %s, one of no number %s, rods of 20 bytes %s, no rods at all "
+        "%s; a place of ABI 1.31's %s", status_name(sixteen), status_name(seventeen), status_name(none_thick),
+        status_name(no_number), status_name(too_short), status_name(null), status_name(from_older));
+  const GraceUiTestState state = grace.state();
+  check(state.allocations == 0, "front: the present thread", "%llu allocations after warm-up",
+        static_cast<unsigned long long>(state.allocations));
+  if (grace.logged("can't be left free of it")) {
+    grace.print_log();
+  }
+}
+
+// ---- The depth trial (D552): GraceUI listens to two more of Direct3D's functions, and only while the player asks.
+
+// A game's depth picture and the two lists a frame changes it in, recorded in the other order than they are handed in.
+class DepthUser {
+ public:
+  explicit DepthUser(Game& game) : device_(game.device()), queue_(game.queue()) {
+    D3D12_DESCRIPTOR_HEAP_DESC heap{};
+    heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+    heap.NumDescriptors = 4;
+    require(device_->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&heap_)), "a heap of depth views");
+    for (std::size_t i = 0; i < 2; ++i) {
+      require(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocators_[i])),
+              "CreateCommandAllocator");
+      require(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocators_[i], nullptr,
+                                         IID_PPV_ARGS(&lists_[i])),
+              "CreateCommandList");
+      require(lists_[i]->Close(), "Close");
+    }
+    require(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
+    main_ = make(1280, 720, 1);
+    view(main_, 0, D3D12_DSV_FLAG_NONE);
+  }
+  ~DepthUser() {
+    idle();
+    for (std::size_t i = 0; i < 2; ++i) {
+      release(lists_[i]);
+      release(allocators_[i]);
+    }
+    release(shadow_);
+    release(main_);
+    release(heap_);
+    release(fence_);
+  }
+  DepthUser(const DepthUser&) = delete;
+  DepthUser& operator=(const DepthUser&) = delete;
+
+  // A second one, and a view of the first for reading alone: made while GraceUI listens.
+  void make_more() {
+    shadow_ = make(512, 512, 2);
+    view(shadow_, 1, D3D12_DSV_FLAG_NONE);
+    view(main_, 2, D3D12_DSV_FLAG_READ_ONLY_DEPTH);
+  }
+  void frame() {
+    idle();
+    constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    const D3D12_RESOURCE_STATES read = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    record(1, read, kWrite);  // the frame's second list, recorded first
+    record(0, kWrite, read);
+    ID3D12CommandList* lists[] = {lists_[0], lists_[1]};
+    queue_->ExecuteCommandLists(2, lists);
+    require(queue_->Signal(fence_, ++value_), "Signal");
+  }
+
+ private:
+  ID3D12Resource* make(UINT64 width, UINT height, UINT16 layers) {
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = width;
+    desc.Height = height;
+    desc.DepthOrArraySize = layers;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_R32_TYPELESS;
+    desc.SampleDesc.Count = 1;
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = DXGI_FORMAT_D32_FLOAT;
+    ID3D12Resource* made = nullptr;
+    require(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear,
+                                             IID_PPV_ARGS(&made)),
+            "a depth picture");
+    return made;
+  }
+  void view(ID3D12Resource* picture, UINT at, D3D12_DSV_FLAGS flags) {
+    D3D12_DEPTH_STENCIL_VIEW_DESC desc{};
+    desc.Format = DXGI_FORMAT_D32_FLOAT;
+    desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    desc.Flags = flags;
+    D3D12_CPU_DESCRIPTOR_HANDLE handle = heap_->GetCPUDescriptorHandleForHeapStart();
+    handle.ptr += static_cast<SIZE_T>(at) * device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+    device_->CreateDepthStencilView(picture, &desc, handle);
+  }
+  void record(std::size_t which, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+    require(allocators_[which]->Reset(), "Reset");
+    require(lists_[which]->Reset(allocators_[which], nullptr), "Reset");
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = main_;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+    lists_[which]->ResourceBarrier(1, &barrier);
+    require(lists_[which]->Close(), "Close");
+  }
+  void idle() {
+    while (fence_->GetCompletedValue() < value_) {
+      Sleep(1);
+    }
+  }
+
+  ID3D12Device* device_;
+  ID3D12CommandQueue* queue_;
+  ID3D12DescriptorHeap* heap_ = nullptr;
+  ID3D12CommandAllocator* allocators_[2] = {};
+  ID3D12GraphicsCommandList* lists_[2] = {};
+  ID3D12Fence* fence_ = nullptr;
+  UINT64 value_ = 0;
+  ID3D12Resource* main_ = nullptr;
+  ID3D12Resource* shadow_ = nullptr;
+};
+
+// Beside another mod that stands in D3D12CreateDevice, with the switch left on by an earlier session: not at all (D457).
+void run_depth_trial_beside(const std::wstring& dll) {
+  g_keep_settings = true;
+  const std::wstring file = settings_file_of(dll);
+  CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
+  const HANDLE out =
+      CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const std::string kept = R"({"values": {"ui.trial.depth": true}})";
+  DWORD written = 0;
+  if (out != INVALID_HANDLE_VALUE) {
+    WriteFile(out, kept.data(), static_cast<DWORD>(kept.size()), &written, nullptr);
+    CloseHandle(out);
+  }
+  Game game(Game::WindowFirst{});
+  if (!lay_device_layer()) {
+    fatal("no jump could be laid over D3D12CreateDevice");
+  }
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  grace.table();
+  for (int i = 0; i < 1500 && grace.init_step() != 8; ++i) {
+    pump_messages();
+    Sleep(20);
+  }
+  game.start_graphics(false);
+  start_host(game, grace);
+  until_atlas(game, grace);
+  DepthUser depth(game);
+  constexpr const char* kRefused = "the depth trial does not run: another mod stands between the game and Direct3D";
+  for (int i = 0; i < 300 && !grace.logged(kRefused); ++i) {
+    depth.frame();
+    game.frame(kInputColour, PresentWith::present);
+    Sleep(10);
+  }
+  int two = 0;
+  for (const std::string& name : grace.hooks()) {
+    two += name == "ID3D12Device::CreateDepthStencilView" || name == "ID3D12GraphicsCommandList::ResourceBarrier" ? 1 : 0;
+  }
+  const bool ok = written == kept.size() && grace.setting("ui.trial.depth") == "true" && two == 0 &&
+                  grace.times_logged(kRefused) == 1 && !grace.logged("listening to how the game uses");
+  check(ok, "depth trial beside a mod: not at all", "the switch kept as %s; %d of its hooks; refused in the log %zu times",
+        grace.setting("ui.trial.depth").c_str(), two, grace.times_logged(kRefused));
+  if (!ok) {
+    grace.print_log();
+  }
+}
+
+void run_depth_trial(const std::wstring& dll) {
+  SetEnvironmentVariableW(L"GRACEUI_TEST_DEPTH_MS", L"900");  // in a player's build after 20 s, 1 minute, 3 and 10
+  Game game(false, 1920, 1080);
+  const HWND window = game.window();
+  cursor_into(window);
+  pump_messages();
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  if (grace.table() == nullptr) {
+    fatal("no table");
+  }
+  start_host(game, grace);
+  until_atlas(game, grace);
+  note("GraceUI is ready");
+  DepthUser depth(game);
+  const auto play = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      depth.frame();
+      game.frame(kInputColour, PresentWith::present);
+    }
+  };
+  const auto hooked = [&] {
+    int two = 0;
+    for (const std::string& name : grace.hooks()) {
+      two += name == "ID3D12Device::CreateDepthStencilView" || name == "ID3D12GraphicsCommandList::ResourceBarrier" ? 1 : 0;
+    }
+    return two;
+  };
+  const auto play_until = [&](const char* text, std::size_t times, int most) {
+    for (int i = 0; i < most && grace.times_logged(text) < times; ++i) {
+      play(1);
+      Sleep(5);
+    }
+    return grace.times_logged(text) >= times;
+  };
+  play(30);
+  grace.reset_counters();
+  const std::uint32_t hooks_before = grace.state().hooks_installed;
+  const int none = hooked();
+  note("%d frames with a depth picture of the game's own", 30);
+
+  // 1. The switch, on GraceUI › Compatibility: off as the player finds it, and nothing hooked until it is on.
+  press(window, VK_F5, kScanF5);
+  GraceUiTestMenu menu = menu_after(game, grace, 0);
+  note("the menu is open at \"%s\", %u hooks", menu.focused, hooks_before);
+  const std::string at_first = grace.setting("ui.trial.depth");
+  for (int i = 0; i < 4 && !std::string_view(menu.focused).starts_with("rail:"); ++i) {
+    press(window, VK_ESCAPE, 0x01);
+    menu = menu_after(game, grace, menu.lists);
+    if (menu.open == 0) {
+      press(window, VK_F5, kScanF5);
+      menu = menu_after(game, grace, menu.lists);
+    }
+  }
+  for (int i = 0; i < 12 && std::strcmp(menu.focused, "rail:graceui.compatibility") != 0; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  press(window, VK_RETURN, 0x1C);
+  menu = menu_after(game, grace, menu.lists);
+  for (int i = 0; i < 10 && std::strcmp(menu.focused, "setting:ui.trial.depth") != 0; ++i) {
+    press(window, VK_DOWN, 0x50);
+    menu = menu_after(game, grace, menu.lists);
+  }
+  const std::string on_row = menu.focused;
+  note("the focus is on \"%s\"", on_row.c_str());
+  save_shot(game.read_back(game.frame(kInputColour, PresentWith::present)), "depth-trial-switch.bmp");
+  press(window, VK_RETURN, 0x1C);
+  const bool listening = play_until("listening to how the game uses its depth pictures", 1, 400);
+  check(none == 0 && at_first == "false" && on_row == "setting:ui.trial.depth" && listening &&
+            grace.setting("ui.trial.depth") == "true" && hooked() == 2 &&
+            grace.state().hooks_installed == hooks_before + 2,
+        "depth trial: off until it is switched on",
+        "%d of its hooks before; the switch %s, found at \"%s\"; then %s, %d hooks more, %u in all", none, at_first.c_str(),
+        on_row.c_str(), grace.setting("ui.trial.depth").c_str(), hooked(), grace.state().hooks_installed);
+
+  // 2. What it says: each picture, its use in the order the lists are handed in, and the state a frame leaves it in.
+  depth.make_more();
+  const bool told = play_until("the depth trial: one frame in order", 1, 600);
+  const bool over = play_until("the depth trial is over: its time is up", 1, 2000);
+  const bool named = grace.logged(": 1280x720, R32 typeless, a shader may read it; 1 view as D32, 1 for reading") &&
+                     grace.logged(": 512x512, R32 typeless, 2 layers, a shader may read it; 1 view as D32");
+  const bool order = grace.logged("one frame in order, 2 lists: [0] 2 write > depth read+pixel read, [1] 2 depth");
+  const bool ends = grace.logged("never changed from one use to another") && grace.logged(" a frame leaves it in") &&
+                    !grace.logged("did not follow on");
+  check(told && over && named && order && ends && grace.times_logged("the depth trial: after ") == 4, "depth trial: its log",
+        "told %zu times; the pictures %s, the order %s, the state a frame leaves %s; over: %s",
+        grace.times_logged("the depth trial: after "), named ? "named" : "NOT NAMED", order ? "right" : "NOT RIGHT",
+        ends ? "said" : "NOT SAID", over ? "yes" : "NO");
+
+  // 3. Over, its hooks only pass calls on; off and on again it begins anew, with no hook more.
+  const std::size_t lines = grace.times_logged("the depth trial");
+  play(150);
+  const std::size_t after = grace.times_logged("the depth trial");
+  press(window, VK_RETURN, 0x1C);
+  for (int i = 0; i < 200 && grace.setting("ui.trial.depth") != "false"; ++i) {
+    play(1);
+    Sleep(10);
+  }
+  press(window, VK_RETURN, 0x1C);
+  const bool again = play_until("listening to how the game uses its depth pictures", 2, 400);
+  play(20);
+  press(window, VK_RETURN, 0x1C);
+  const bool off = play_until("the depth trial is over: it was switched off", 1, 400);
+  const GraceUiTestState state = grace.state();
+  std::string lead;
+  const bool here = hooks_lead_here(grace, lead);
+  check(after == lines && again && off && hooked() == 2 && state.hooks_installed == hooks_before + 2 && here &&
+            state.allocations == 0,
+        "depth trial: again, and off",
+        "%zu lines more once it was over; on again: %s; switched off: %s; %u hooks in all; %s; %llu allocations on the "
+        "present thread", after - lines, again ? "yes" : "NO", off ? "yes" : "NO", state.hooks_installed, lead.c_str(),
+        static_cast<unsigned long long>(state.allocations));
+  grace.print_log();
+}
+
 void run_object(const std::wstring& dll) {
   constexpr UINT kScanEnter = 0x1C;
   Game game(false, 1920, 1080);
@@ -22714,6 +23222,15 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"pointer-list") {
     std::printf("-- scenario: the mouse on a list beside a chat box that holds the keyboard (ABI 1.31, D549)\n");
     run_pointer_list(dll);
+  } else if (scenario == L"front") {
+    std::printf("-- scenario: a figure before a screen in the world is left free of it (ABI 1.32, D551)\n");
+    run_front(dll);
+  } else if (scenario == L"depth-trial-beside") {
+    std::printf("-- scenario: the depth trial beside a mod that stands in D3D12CreateDevice (D552, D457)\n");
+    run_depth_trial_beside(dll);
+  } else if (scenario == L"depth-trial") {
+    std::printf("-- scenario: the depth trial, which only listens, from its switch to its log (D552)\n");
+    run_depth_trial(dll);
   } else if (scenario == L"answers") {
     std::printf("-- scenario: the game's own list answered for the player (ABI 1.29, G56)\n");
     run_answers(dll);
@@ -22767,7 +23284,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"pointer-list", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"pointer-list", L"front", L"depth-trial", L"depth-trial-beside", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

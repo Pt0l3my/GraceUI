@@ -356,6 +356,10 @@ void begin(const char* refused) noexcept {
     g_over = true;
     return;
   }
+  AcquireSRWLockExclusive(&g_lock);
+  g_book->watch.resumed();
+  ReleaseSRWLockExclusive(&g_lock);
+  g_waiting.store(false, std::memory_order_relaxed);
   g_since = GetTickCount64();
   g_told = 0;
   listening.store(true, std::memory_order_release);

@@ -102,7 +102,8 @@ constexpr UINT kTextureDescriptors = grace::abi::kMaxTextures;
 constexpr UINT kMapDescriptors = 2 * kTextureSlots;
 // Then GraceUI's own frame, read by the HDR composite (D321).
 constexpr UINT kFrameDescriptor = 1 + kTextureDescriptors + kMapDescriptors;
-constexpr UINT kSrvDescriptors = kFrameDescriptor + 1 + 16;
+constexpr UINT kFrontDescriptors = kFrameDescriptor + 1 + 16;  // then what stands before each screen, for each slot (D551)
+constexpr UINT kSrvDescriptors = kFrontDescriptors + kSlots * grace::abi::kMaxPanels;
 
 // A panel's vertices and indices are drawn as they lie (SAFETY (4)): GraceUI's vertex is Dear ImGui's.
 static_assert(sizeof(GraceUiDrawVert) == sizeof(ImDrawVert) && offsetof(GraceUiDrawVert, x) == offsetof(ImDrawVert, pos) &&
@@ -420,7 +421,7 @@ const char* method_name(QueueMethod method) noexcept {
 // The DX12 backend's descriptor callbacks. The backend calls them only from its own texture path, which GraceUI never
 // runs (D117), but its Init requires them; they hand out the shader-visible heap's descriptors after the atlas's.
 void srv_alloc(ImGui_ImplDX12_InitInfo*, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, D3D12_GPU_DESCRIPTOR_HANDLE* gpu) {
-  IM_ASSERT(g.srv_used < kSrvDescriptors && "GraceUI's shader-visible heap is full");
+  IM_ASSERT(g.srv_used < kFrontDescriptors && "GraceUI's shader-visible heap is full");
   cpu->ptr = g.srv_cpu_start.ptr + static_cast<SIZE_T>(g.srv_used) * g.srv_increment;
   gpu->ptr = g.srv_gpu_start.ptr + static_cast<UINT64>(g.srv_used) * g.srv_increment;
   ++g.srv_used;
@@ -469,6 +470,10 @@ bool make_front_root() noexcept {
   D3D12_DESCRIPTOR_RANGE range{};
   range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
   range.NumDescriptors = 1;
+  D3D12_DESCRIPTOR_RANGE figure{};
+  figure.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
+  figure.NumDescriptors = 1;
+  figure.BaseShaderRegister = 1;
   D3D12_ROOT_PARAMETER parameters[3]{};
   parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;  // b0: the backend's own first two
   parameters[0].Constants.Num32BitValues = 16;
@@ -477,8 +482,11 @@ bool make_front_root() noexcept {
   parameters[1].DescriptorTable.NumDescriptorRanges = 1;
   parameters[1].DescriptorTable.pDescriptorRanges = &range;
   parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-  parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;  // b1: the figure
-  parameters[2].Descriptor.ShaderRegister = 1;
+  // b1: the figure. By a place in the heap, as the textures: a root descriptor is a ninth set of Vulkan's for Wine's own
+  // Direct3D 12, which may have only eight.
+  parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+  parameters[2].DescriptorTable.NumDescriptorRanges = 1;
+  parameters[2].DescriptorTable.pDescriptorRanges = &figure;
   parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
   D3D12_STATIC_SAMPLER_DESC sampler{};
   sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -550,6 +558,14 @@ bool make_front_room() noexcept {
     return false;
   }
   g.front_mapped = static_cast<unsigned char*>(mapped);
+  for (UINT i = 0; i < kSlots * grace::abi::kMaxPanels; ++i) {
+    D3D12_CONSTANT_BUFFER_VIEW_DESC view{};
+    view.BufferLocation = g.front_room->GetGPUVirtualAddress() + kFrontBytes * i;
+    view.SizeInBytes = static_cast<UINT>(kFrontBytes);
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srv_cpu_start;
+    cpu.ptr += static_cast<SIZE_T>(kFrontDescriptors + i) * g.srv_increment;
+    g.device->CreateConstantBufferView(&view, cpu);
+  }
   return true;
 }
 
@@ -579,16 +595,18 @@ void front_begins(const ImDrawList*, const ImDrawCmd* command) {
   // SAFETY: a panel's number as lend() put it there, never an address.
   const auto panel = reinterpret_cast<std::uintptr_t>(command->UserCallbackData);
   ID3D12GraphicsCommandList* const list = g.slots[g_recording_slot].list;
-  const UINT64 at = kFrontBytes * (UINT64{g_recording_slot} * grace::abi::kMaxPanels + panel);
-  // SAFETY: the room made_front_room mapped, this slot's own part of it, which the GPU is done with (its fence).
-  std::memcpy(g.front_mapped + at, &g_fronts[panel], sizeof g_fronts[panel]);
+  const UINT64 at = UINT64{g_recording_slot} * grace::abi::kMaxPanels + panel;
+  // SAFETY: the room make_front_room mapped, this slot's own part of it, which the GPU is done with (its fence).
+  std::memcpy(g.front_mapped + kFrontBytes * at, &g_fronts[panel], sizeof g_fronts[panel]);
   const float w = static_cast<float>(g.width);
   const float h = static_cast<float>(g.height);
   const float projection[16] = {2 / w, 0, 0, 0, 0, -2 / h, 0, 0, 0, 0, 0.5f, 0, -1, 1, 0.5f, 1};  // the backend's
   list->SetGraphicsRootSignature(g.front_root);
   list->SetPipelineState(g.front_pso);
   list->SetGraphicsRoot32BitConstants(0, 16, projection, 0);
-  list->SetGraphicsRootConstantBufferView(2, g.front_room->GetGPUVirtualAddress() + at);
+  D3D12_GPU_DESCRIPTOR_HANDLE figure = g.srv_gpu_start;
+  figure.ptr += (kFrontDescriptors + at) * g.srv_increment;
+  list->SetGraphicsRootDescriptorTable(2, figure);
 }
 
 bool init_dx12_backend() {
