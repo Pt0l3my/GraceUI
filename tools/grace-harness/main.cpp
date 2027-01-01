@@ -20454,8 +20454,17 @@ std::wstring this_program() {
   return std::wstring(program, length);
 }
 
-// Runs `program` (this one, unless named) for one scenario, in a process of its own; answers its exit code.
+// What a scenario's process ends with once its checks are through and have all passed, told to the one that started it.
+// Never 0: under Wine a process that a signal ends (an instruction its CPU has not, in the software Vulkan driver) ends
+// with 0, and a scenario cut off in its middle counted as passed (found 2027-01-01).
+constexpr const wchar_t* kAsked = L"GRACE_HARNESS_ASKED";
+constexpr DWORD kAllPassed = 0x600D;
+constexpr int kNoLastWord = -2;
+
+// Runs `program` (this one, unless named) for one scenario, in a process of its own; answers its exit code, 0 once its
+// checks have all passed, kNoLastWord if it ended with 0 before they were through.
 int run_child(const std::wstring& dll, const wchar_t* scenario, std::wstring program) {
+  SetEnvironmentVariableW(kAsked, L"1");
   std::wstring command = L"\"" + program + L"\" --dll \"" + dll + L"\" --scenario " + scenario;
   STARTUPINFOW startup{};
   startup.cb = sizeof startup;
@@ -20469,7 +20478,7 @@ int run_child(const std::wstring& dll, const wchar_t* scenario, std::wstring pro
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
-  return static_cast<int>(code);
+  return code == kAllPassed ? 0 : code == 0 ? kNoLastWord : static_cast<int>(code);
 }
 
 // ---- D473: nothing kept from what is over. The same round played again and again, and the blocks GraceUI holds (the
@@ -21010,6 +21019,7 @@ int wmain(int argc, wchar_t** argv) {
       heap_guard = std::wcscmp(argv[i + 1], L"on") == 0;
     }
   }
+  const bool asked = GetEnvironmentVariableW(kAsked, nullptr, 0) != 0;
   // D235: the regression run times GraceUI's warm-up, so it makes GraceUI's blocks as a release build does; with
   // --heap-guard on (the breach sweep), every scenario runs with the guard. Children inherit what the first process set.
   wchar_t inherited[8] = {};
@@ -21467,5 +21477,5 @@ int wmain(int argc, wchar_t** argv) {
     }
   }
   std::printf("-- %d passed, %d failed\n", g_passed, g_failed);
-  return g_failed == 0 ? 0 : 1;
+  return g_failed != 0 ? 1 : asked ? static_cast<int>(kAllPassed) : 0;
 }
